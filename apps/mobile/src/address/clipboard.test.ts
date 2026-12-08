@@ -6,7 +6,7 @@ const other = '0x3333333333333333333333333333333333333333';
 
 function guard() {
   const clock = { now: 1_000 };
-  return { clock, guard: createClipboardGuard(new Uint8Array([1, 2, 3]), () => clock.now) };
+  return { clock, guard: createClipboardGuard(() => clock.now) };
 }
 
 describe('clipboard guard', () => {

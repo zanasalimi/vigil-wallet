@@ -1,4 +1,4 @@
-import { isAddress, keccak256, toBytes, toHex } from 'viem';
+import { isAddress } from 'viem';
 
 /** How long an address Vigil copied is remembered, per the clipboard-hijack rule. */
 export const clipboardMemoryMs = 10 * 60_000;
@@ -17,41 +17,40 @@ export interface ClipboardGuard {
 }
 
 interface Copied {
-  hash: string;
-  /** Kept only to show both addresses in full when they differ; it is public, not a secret. */
   address: string;
   at: number;
 }
 
-/**
- * Lives in memory for one unlocked session, so locking drops it with everything else. It never
- * touches storage, and it compares salted hashes so nothing is matched by plain text.
- */
-export function createClipboardGuard(salt: Uint8Array, nowMs: () => number): ClipboardGuard {
-  const saltHex = toHex(salt);
-  let copied: Copied | null = null;
-  let pasted: { hash: string } | null = null;
+const isAnyAddress = (value: string): boolean => isAddress(value, { strict: false });
+const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-  const hashOf = (address: string): string =>
-    keccak256(toBytes(`${saltHex}${address.toLowerCase()}`));
+/**
+ * Lives in memory for one unlocked session, so locking drops it with everything else and it
+ * never touches storage. Addresses are public, so they are compared directly.
+ */
+export function createClipboardGuard(nowMs: () => number): ClipboardGuard {
+  let copied: Copied | null = null;
+  let pasted: string | null = null;
+
   const fresh = (): Copied | null =>
     copied !== null && nowMs() - copied.at < clipboardMemoryMs ? copied : null;
 
   return {
     remember(address) {
-      if (!isAddress(address, { strict: false })) return;
-      copied = { hash: hashOf(address), address, at: nowMs() };
+      if (!isAnyAddress(address)) return;
+      copied = { address, at: nowMs() };
     },
     notePaste(text) {
       const candidate = text.trim();
-      pasted = isAddress(candidate, { strict: false }) ? { hash: hashOf(candidate) } : null;
+      pasted = isAnyAddress(candidate) ? candidate : null;
     },
     mismatchFor(recipient) {
       const known = fresh();
       if (known === null || pasted === null) return null;
-      if (!isAddress(recipient, { strict: false })) return null;
-      const hash = hashOf(recipient);
-      return hash === pasted.hash && hash !== known.hash ? known.address : null;
+      if (!isAnyAddress(recipient)) return null;
+      return sameAddress(recipient, pasted) && !sameAddress(recipient, known.address)
+        ? known.address
+        : null;
     },
     clear() {
       copied = null;

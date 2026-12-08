@@ -174,6 +174,9 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
             state={state}
             chainName={chain.name}
             onScan={onScan}
+            onTextPasted={(pasted) => {
+              wallet.clipboard.notePaste(pasted);
+            }}
             onPaste={() => {
               void wallet.platform.readText().then((pasted) => {
                 wallet.clipboard.notePaste(pasted);

@@ -167,6 +167,28 @@ describe('SendScreen', () => {
       expect(screen.getByTestId('send-continue')).toBeEnabled();
     });
 
+    // The keyboard's own paste menu never goes through the Paste button.
+    it('warns on a system paste into the field, not only the Paste button', async () => {
+      const wallet = services({ kind: 'unavailable' });
+      wallet.clipboard.remember(copied);
+      await show(wallet);
+      await fireEvent.changeText(screen.getByTestId('send-recipient-input'), pasted);
+      await settle();
+      expect(screen.getByText('The address changed after you copied it')).toBeOnTheScreen();
+      expect(screen.getByTestId('clipboard-copied')).toBeOnTheScreen();
+    });
+
+    it('does not treat typing the last character as a paste', async () => {
+      const wallet = services({ kind: 'unavailable' });
+      wallet.clipboard.remember(copied);
+      await show(wallet);
+      const input = screen.getByTestId('send-recipient-input');
+      await fireEvent.changeText(input, pasted.slice(0, -1));
+      await fireEvent.changeText(input, pasted);
+      await settle();
+      expect(screen.queryByTestId('clipboard-copied')).toBeNull();
+    });
+
     it('lets the user switch to the copied address', async () => {
       const wallet = withClipboard(pasted);
       wallet.clipboard.remember(copied);

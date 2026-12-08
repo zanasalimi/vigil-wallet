@@ -25,6 +25,8 @@ export interface RecipientStepProps {
   chainName: string;
   onScan: () => void;
   onPaste: () => void;
+  /** Text that arrived in the field in one step, which is how a system paste looks. */
+  onTextPasted: (text: string) => void;
   onContinue: () => void;
 }
 
@@ -95,6 +97,7 @@ export function RecipientStep({
   chainName,
   onScan,
   onPaste,
+  onTextPasted,
   onContinue,
 }: RecipientStepProps) {
   const wallet = useWallet();
@@ -119,6 +122,7 @@ export function RecipientStep({
         value={text}
         onChangeText={(next) => {
           setChecked(false);
+          if (next.length - text.length > 1) onTextPasted(next);
           onChangeText(next);
         }}
         placeholder={copy.send.placeholder}

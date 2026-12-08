@@ -92,7 +92,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
       readText: () => Promise.resolve(''),
       openSystemSettings: () => undefined,
     },
-    clipboard: createClipboardGuard(new Uint8Array(16), () => clock.now),
+    clipboard: createClipboardGuard(() => clock.now),
     nowMs: () => clock.now,
     clock,
     copied,
