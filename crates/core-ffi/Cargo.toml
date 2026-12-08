@@ -18,6 +18,7 @@ dev-key = ["vigil-core/dev-key"]
 dev-fixtures = ["signer", "dev-key", "dep:ed25519-dalek"]
 
 [dependencies]
+alloy-primitives.workspace = true
 ed25519-dalek = { workspace = true, optional = true }
 thiserror.workspace = true
 uniffi.workspace = true
@@ -25,9 +26,12 @@ vigil-core.workspace = true
 zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
-alloy-primitives.workspace = true
+alloy-rlp.workspace = true
 ed25519-dalek.workspace = true
 hmac.workspace = true
+k256.workspace = true
+p256.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 
 [[test]]
@@ -36,6 +40,10 @@ required-features = ["signer"]
 
 [[test]]
 name = "signer"
+required-features = ["signer"]
+
+[[test]]
+name = "signing"
 required-features = ["signer"]
 
 [[test]]

@@ -1,0 +1,710 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "tests assert by panicking"
+)]
+
+//! The signing flow as the native signer drives it: prepare the sheet, confirm its digest, sign.
+//! Everything goes through the exported surface, so these tests are what Kotlin and Swift see.
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use alloy_primitives::{Address, U256, address, hex, keccak256};
+use alloy_rlp::{Encodable, Header};
+use ed25519_dalek::SigningKey;
+use hmac::{Hmac, KeyInit, Mac};
+use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
+use serde_json::{Value, json};
+use sha2::Sha256;
+use vigil_core::digest::{SigningKind, signing_digest};
+use vigil_core::signed_response::{ResponseHeader, sign_response};
+use vigil_core_ffi::{
+    Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome, Prepared,
+    ReasonCode, Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
+    TrustAnchor, Verdict, install_trust_anchor, provision, summarize, unlock,
+};
+
+const PIN: &[u8] = b"123456";
+const DURESS_PIN: &[u8] = b"654321";
+const SEPOLIA: u64 = 11_155_111;
+const BOB: Address = address!("0000000000000000000000000000000000000B0b");
+/// An EIP-2612 permit on Sepolia: a document the core reads fully and still never signs.
+const PERMIT: &str = r#"{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],"Permit":[{"name":"owner","type":"address"},{"name":"spender","type":"address"},{"name":"value","type":"uint256"},{"name":"nonce","type":"uint256"},{"name":"deadline","type":"uint256"}]},"primaryType":"Permit","domain":{"name":"USDC","version":"2","chainId":11155111,"verifyingContract":"0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"},"message":{"owner":"0x00000000000000000000000000000000000A11cE","spender":"0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E","value":"100000000","nonce":"0","deadline":"1796689800"}}"#;
+const FLOOR: KdfParams = KdfParams {
+    memory_kib: 65_536,
+    iterations: 3,
+    parallelism: 1,
+};
+
+struct Android;
+
+impl HardwareBinding for Android {
+    fn kind(&self) -> HardwareKind {
+        HardwareKind::Hmac
+    }
+
+    fn derive(&self, slot: SlotId, input: Vec<u8>) -> Result<Vec<u8>, HardwareError> {
+        let letter = match slot {
+            SlotId::A => b'A',
+            SlotId::B => b'B',
+        };
+        let mut mac = Hmac::<Sha256>::new_from_slice(&[letter; 32]).unwrap();
+        mac.update(&input);
+        Ok(mac.finalize().into_bytes().to_vec())
+    }
+}
+
+fn hardware() -> Arc<dyn HardwareBinding> {
+    Arc::new(Android)
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn server_key() -> SigningKey {
+    SigningKey::from_bytes(&[7u8; 32])
+}
+
+fn trust_server() {
+    install_trust_anchor(TrustAnchor::Custom {
+        public_key: server_key().verifying_key().to_bytes().to_vec(),
+    })
+    .unwrap();
+}
+
+/// A P-256 key standing in for the slot's presence key in the platform keystore.
+struct Presence(p256::ecdsa::SigningKey);
+
+impl Presence {
+    fn new(seed: u8) -> Self {
+        Self(p256::ecdsa::SigningKey::from_slice(&[seed; 32]).unwrap())
+    }
+
+    fn public(&self) -> Vec<u8> {
+        self.0
+            .verifying_key()
+            .to_sec1_point(false)
+            .as_bytes()
+            .to_vec()
+    }
+
+    fn confirm(&self, confirm_digest: &[u8]) -> Vec<u8> {
+        use p256::ecdsa::signature::Signer as _;
+        let mut message = b"VIGIL-CONFIRM-V1\n".to_vec();
+        message.extend_from_slice(confirm_digest);
+        let signature: p256::ecdsa::Signature = self.0.sign(&message);
+        signature.to_der().as_bytes().to_vec()
+    }
+}
+
+struct Wallet {
+    session: Arc<Session>,
+    slot_a: Vec<u8>,
+    presence: Presence,
+}
+
+fn wallet() -> Wallet {
+    let presence = Presence::new(1);
+    let decoy_presence = Presence::new(2);
+    let provisioned = provision(
+        Seed::from_entropy(vec![0x7f; 16]).unwrap(),
+        PIN.to_vec(),
+        FLOOR,
+        Some(presence.public()),
+        Some(decoy_presence.public()),
+        hardware(),
+    )
+    .unwrap();
+    let session = unlock(
+        PIN.to_vec(),
+        provisioned.slot_a.clone(),
+        provisioned.slot_b,
+        hardware(),
+    )
+    .unwrap();
+    Wallet {
+        session,
+        slot_a: provisioned.slot_a,
+        presence,
+    }
+}
+
+fn address_of(session: &Session) -> Address {
+    session.address(0).unwrap().parse().unwrap()
+}
+
+/// An EIP-1559 transaction to `to`.
+fn eip1559(chain_id: u64, to: Address, value: u64, max_fee: u64) -> Vec<u8> {
+    let mut fields = Vec::new();
+    chain_id.encode(&mut fields);
+    7u64.encode(&mut fields);
+    1_000_000_000u64.encode(&mut fields);
+    max_fee.encode(&mut fields);
+    21_000u64.encode(&mut fields);
+    fields.push(0x94);
+    fields.extend_from_slice(to.as_slice());
+    value.encode(&mut fields);
+    fields.push(0x80);
+    fields.push(0xc0);
+    let mut out = vec![0x02];
+    Header {
+        list: true,
+        payload_length: fields.len(),
+    }
+    .encode(&mut out);
+    out.extend_from_slice(&fields);
+    out
+}
+
+fn send(value: u64) -> SignRequest {
+    SignRequest::Transaction {
+        signer: Signer::Derived { index: 0 },
+        chain_id: SEPOLIA,
+        tx: eip1559(SEPOLIA, BOB, value, 3_000_000_000),
+    }
+}
+
+fn tx_of(request: &SignRequest) -> &[u8] {
+    match request {
+        SignRequest::Transaction { tx, .. } => tx,
+        _ => panic!("not a transaction"),
+    }
+}
+
+fn context() -> SignContext {
+    SignContext {
+        requester: Requester::Wallet,
+        client_cautions: vec![],
+        assets: vec![],
+        head: None,
+        l1_fee_estimate: None,
+    }
+}
+
+/// A verdict the server would sign for a plain native send from `from`.
+fn simulation_verdict(request: &SignRequest, from: Address, value: u64) -> Verdict {
+    let digest = signing_digest(SigningKind::Transaction, SEPOLIA, tx_of(request));
+    let body: Value = json!({
+        "verdict": "simulation",
+        "digest": hex::encode(digest),
+        "from": from.to_checksum(None),
+        "status": "success",
+        "revert_data": null,
+        "gas_used": "21000",
+        "base_fee_per_gas": "1000000000",
+        "block_gas_limit": "60000000",
+        "deltas": [{"standard": "native", "token": null, "token_id": null, "amount": format!("-{value}")}],
+        "approvals": []
+    });
+    let header = ResponseHeader {
+        chain_id: SEPOLIA,
+        block_number: 100,
+        issued_at: now() - 10,
+        expires_at: now() + 50,
+    };
+    let request_hash = [9u8; 32];
+    Verdict {
+        envelope: sign_response(
+            &server_key(),
+            &request_hash,
+            &header,
+            body.to_string().as_bytes(),
+        ),
+        request_hash: request_hash.to_vec(),
+        min_block: 90,
+    }
+}
+
+fn sign_with_pin(
+    session: &Session,
+    request: &SignRequest,
+    verdicts: &[Verdict],
+    confirmed: &[u8],
+    pin: &[u8],
+) -> Result<Vec<u8>, SignError> {
+    session.sign(
+        request.clone(),
+        verdicts.to_vec(),
+        context(),
+        confirmed.to_vec(),
+        Confirmation::Pin { pin: pin.to_vec() },
+        hardware(),
+    )
+}
+
+fn uint(buf: &mut &[u8]) -> U256 {
+    let header = Header::decode(buf).unwrap();
+    assert!(!header.list);
+    let value = U256::from_be_slice(&buf[..header.payload_length]);
+    *buf = &buf[header.payload_length..];
+    value
+}
+
+/// The address that signed `signed`, an EIP-1559 transaction made from `unsigned`.
+fn signer_of(signed: &[u8], unsigned: &[u8]) -> Address {
+    assert_eq!(signed[0], 0x02);
+    let mut buf = &signed[1..];
+    let list = Header::decode(&mut buf).unwrap();
+    assert!(list.list && list.payload_length == buf.len());
+    // chain, nonce, priority fee, max fee, gas, to, value, data, access list
+    for _ in 0..5 {
+        uint(&mut buf);
+    }
+    let to = Header::decode(&mut buf).unwrap();
+    buf = &buf[to.payload_length..];
+    uint(&mut buf);
+    let data = Header::decode(&mut buf).unwrap();
+    assert!(!data.list);
+    buf = &buf[data.payload_length..];
+    let access = Header::decode(&mut buf).unwrap();
+    assert!(access.list);
+    buf = &buf[access.payload_length..];
+    let parity = u8::try_from(uint(&mut buf)).unwrap();
+    let r = uint(&mut buf);
+    let s = uint(&mut buf);
+    assert!(buf.is_empty());
+
+    let signature = Signature::from_scalars(r.to_be_bytes::<32>(), s.to_be_bytes::<32>()).unwrap();
+    let key = VerifyingKey::recover_from_prehash(
+        keccak256(unsigned).as_slice(),
+        &signature,
+        RecoveryId::from_byte(parity).unwrap(),
+    )
+    .unwrap();
+    Address::from_word(keccak256(&key.to_sec1_point(false).as_bytes()[1..]))
+}
+
+fn reasons(outcome: &PolicyOutcome) -> &[ReasonCode] {
+    match outcome {
+        PolicyOutcome::Allowed => &[],
+        PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => reasons,
+    }
+}
+
+#[test]
+fn a_prepared_sheet_confirmed_with_the_pin_signs_a_valid_eip1559_transaction() {
+    trust_server();
+    let w = wallet();
+    let request = send(1_000);
+    let verdict = simulation_verdict(&request, address_of(&w.session), 1_000);
+
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![verdict.clone()], context())
+        .unwrap();
+    assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
+    assert_eq!(prepared.digest.len(), 32);
+    assert_eq!(prepared.confirm_digest.len(), 32);
+    assert_eq!(
+        prepared.summary.from,
+        address_of(&w.session).to_checksum(None)
+    );
+    assert!(prepared.summary.simulation.is_some());
+
+    let signed = sign_with_pin(
+        &w.session,
+        &request,
+        &[verdict],
+        &prepared.confirm_digest,
+        PIN,
+    )
+    .unwrap();
+    assert_eq!(signer_of(&signed, tx_of(&request)), address_of(&w.session));
+}
+
+#[test]
+fn a_presence_confirmation_signs_and_an_empty_or_foreign_one_does_not() {
+    trust_server();
+    let w = wallet();
+    let request = send(5);
+    let verdict = simulation_verdict(&request, address_of(&w.session), 5);
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![verdict.clone()], context())
+        .unwrap();
+    let attempt = |signature: Vec<u8>, confirmed: &[u8]| {
+        w.session.sign(
+            request.clone(),
+            vec![verdict.clone()],
+            context(),
+            confirmed.to_vec(),
+            Confirmation::Presence { signature },
+            hardware(),
+        )
+    };
+
+    let signed = attempt(
+        w.presence.confirm(&prepared.confirm_digest),
+        &prepared.confirm_digest,
+    )
+    .unwrap();
+    assert_eq!(signer_of(&signed, tx_of(&request)), address_of(&w.session));
+
+    // Nothing was confirmed.
+    assert_eq!(
+        attempt(vec![], &prepared.confirm_digest),
+        Err(SignError::ConfirmationInvalid)
+    );
+    // Confirmed something else, or by another key.
+    assert_eq!(
+        attempt(w.presence.confirm(&[0; 32]), &prepared.confirm_digest),
+        Err(SignError::ConfirmationInvalid)
+    );
+    assert_eq!(
+        attempt(
+            Presence::new(9).confirm(&prepared.confirm_digest),
+            &prepared.confirm_digest
+        ),
+        Err(SignError::ConfirmationInvalid)
+    );
+}
+
+#[test]
+fn a_missing_wrong_or_empty_pin_does_not_sign() {
+    trust_server();
+    let w = wallet();
+    let request = send(5);
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![], context())
+        .unwrap();
+    for pin in [&b""[..], b"000000", b"12345", &[0xff; 64]] {
+        assert_eq!(
+            sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, pin),
+            Err(SignError::ConfirmationInvalid)
+        );
+    }
+}
+
+#[test]
+fn a_confirmation_for_another_sheet_is_refused() {
+    trust_server();
+    let w = wallet();
+    let request = send(1_000);
+    let verdict = simulation_verdict(&request, address_of(&w.session), 1_000);
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![verdict.clone()], context())
+        .unwrap();
+
+    // The sheet the user confirmed was for a different amount.
+    let other = send(9_000);
+    let other_prepared = w
+        .session
+        .prepare(
+            other.clone(),
+            vec![simulation_verdict(&other, address_of(&w.session), 9_000)],
+            context(),
+        )
+        .unwrap();
+    assert_eq!(
+        sign_with_pin(
+            &w.session,
+            &request,
+            std::slice::from_ref(&verdict),
+            &other_prepared.confirm_digest,
+            PIN
+        ),
+        Err(SignError::ConfirmationInvalid)
+    );
+
+    // Any change to the digest, or one of the wrong length.
+    let mut flipped = prepared.confirm_digest.clone();
+    flipped[31] ^= 1;
+    for confirmed in [
+        flipped,
+        vec![0; 32],
+        prepared.digest.clone(),
+        prepared.confirm_digest[..31].to_vec(),
+        [prepared.confirm_digest.clone(), vec![0]].concat(),
+        vec![],
+    ] {
+        assert_eq!(
+            sign_with_pin(
+                &w.session,
+                &request,
+                std::slice::from_ref(&verdict),
+                &confirmed,
+                PIN
+            ),
+            Err(SignError::ConfirmationInvalid)
+        );
+    }
+
+    // The verdict that made the sheet safe is gone: the sheet is now a different one.
+    assert_eq!(
+        sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN),
+        Err(SignError::ConfirmationInvalid)
+    );
+
+    // The confirmed digest still signs the sheet it was made for.
+    assert!(
+        sign_with_pin(
+            &w.session,
+            &request,
+            &[verdict],
+            &prepared.confirm_digest,
+            PIN
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_refused_request_is_shown_but_never_signed() {
+    trust_server();
+    let w = wallet();
+    // A chain the wallet does not know.
+    let request = SignRequest::Transaction {
+        signer: Signer::Derived { index: 0 },
+        chain_id: 999_999,
+        tx: eip1559(999_999, BOB, 1, 3_000_000_000),
+    };
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![], context())
+        .unwrap();
+    assert!(matches!(&prepared.outcome, PolicyOutcome::Blocked { .. }));
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::UnknownChain));
+
+    match sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN) {
+        Err(SignError::Refused { reasons }) => assert!(reasons.contains(&ReasonCode::UnknownChain)),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_red_request_is_blocked_whatever_is_confirmed() {
+    trust_server();
+    let w = wallet();
+    // A fee a thousand times the block's base fee.
+    let request = SignRequest::Transaction {
+        signer: Signer::Derived { index: 0 },
+        chain_id: SEPOLIA,
+        tx: eip1559(SEPOLIA, BOB, 1, 1_000_000_000_000),
+    };
+    let mut context = context();
+    context.head = Some(vigil_core_ffi::ChainHead {
+        base_fee_per_gas: "1000000000".to_owned(),
+        gas_limit: 30_000_000,
+    });
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![], context.clone())
+        .unwrap();
+    assert!(matches!(&prepared.outcome, PolicyOutcome::Blocked { .. }));
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::FeeAbsurd));
+
+    let attempt = |confirmation| {
+        w.session.sign(
+            request.clone(),
+            vec![],
+            context.clone(),
+            prepared.confirm_digest.clone(),
+            confirmation,
+            hardware(),
+        )
+    };
+    for confirmation in [
+        Confirmation::Pin { pin: PIN.to_vec() },
+        Confirmation::Presence {
+            signature: w.presence.confirm(&prepared.confirm_digest),
+        },
+    ] {
+        match attempt(confirmation) {
+            Err(SignError::Blocked { reasons }) => {
+                assert!(reasons.contains(&ReasonCode::FeeAbsurd))
+            }
+            other => panic!("expected a block, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn typed_data_is_shown_as_refused_and_never_signed() {
+    trust_server();
+    let w = wallet();
+    let request = SignRequest::TypedData {
+        signer: Signer::Derived { index: 0 },
+        chain_id: SEPOLIA,
+        json: PERMIT.as_bytes().to_vec(),
+    };
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![], context())
+        .unwrap();
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::TypedDataDisabled));
+    assert!(matches!(
+        sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN),
+        Err(SignError::Refused { .. })
+    ));
+}
+
+#[test]
+fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
+    trust_server();
+    let w = wallet();
+    let real = address_of(&w.session);
+    let sealed = w
+        .session
+        .seal_decoy(
+            DURESS_PIN.to_vec(),
+            Some(Presence::new(2).public()),
+            hardware(),
+        )
+        .unwrap();
+    let decoy = unlock(
+        DURESS_PIN.to_vec(),
+        w.slot_a.clone(),
+        sealed.slot,
+        hardware(),
+    )
+    .unwrap();
+    assert_eq!(decoy.slot().unwrap(), SlotId::B);
+    let decoy_address = address_of(&decoy);
+    assert_ne!(decoy_address, real);
+
+    let request = send(1_000);
+    // A verdict that names the real address does not count for the decoy.
+    let foreign = simulation_verdict(&request, real, 1_000);
+    let unverified = decoy
+        .prepare(request.clone(), vec![foreign.clone()], context())
+        .unwrap();
+    assert!(reasons(&unverified.outcome).contains(&ReasonCode::VerdictUnavailable));
+    assert!(unverified.summary.simulation.is_none());
+
+    let own = simulation_verdict(&request, decoy_address, 1_000);
+    let prepared = decoy
+        .prepare(request.clone(), vec![own.clone()], context())
+        .unwrap();
+    assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
+    assert_eq!(prepared.summary.from, decoy_address.to_checksum(None));
+
+    let signed = decoy
+        .sign(
+            request.clone(),
+            vec![own.clone()],
+            context(),
+            prepared.confirm_digest.clone(),
+            Confirmation::Pin {
+                pin: DURESS_PIN.to_vec(),
+            },
+            hardware(),
+        )
+        .unwrap();
+    assert_eq!(signer_of(&signed, tx_of(&request)), decoy_address);
+
+    // The real PIN is not a confirmation in the duress session, nor the duress PIN a way to
+    // sign as the real persona.
+    assert_eq!(
+        sign_with_pin(&decoy, &request, &[own], &prepared.confirm_digest, PIN),
+        Err(SignError::ConfirmationInvalid)
+    );
+    let real_prepared = w.session.prepare(send(1_000), vec![], context()).unwrap();
+    assert_eq!(
+        sign_with_pin(
+            &w.session,
+            &send(1_000),
+            &[],
+            &real_prepared.confirm_digest,
+            DURESS_PIN
+        ),
+        Err(SignError::ConfirmationInvalid)
+    );
+}
+
+#[test]
+fn a_locked_session_prepares_and_signs_nothing() {
+    trust_server();
+    let w = wallet();
+    let request = send(5);
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![], context())
+        .unwrap();
+    w.session.lock();
+    assert_eq!(
+        w.session.prepare(request.clone(), vec![], context()).err(),
+        Some(SignError::Locked)
+    );
+    assert_eq!(
+        sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN),
+        Err(SignError::Locked)
+    );
+}
+
+#[test]
+fn bad_inputs_are_refused_as_malformed() {
+    trust_server();
+    let w = wallet();
+    let request = send(5);
+    // A signer the session does not hold.
+    let unknown = SignRequest::Transaction {
+        signer: Signer::Imported { slot: 3 },
+        chain_id: SEPOLIA,
+        tx: tx_of(&request).to_vec(),
+    };
+    // Numbers that are not plain decimals.
+    for bad in ["", "01", "-1", "1.5", "0x10", " 1", &"9".repeat(79)] {
+        let mut context = context();
+        context.l1_fee_estimate = Some(bad.to_owned());
+        assert_eq!(
+            w.session.prepare(request.clone(), vec![], context).err(),
+            Some(SignError::Refused {
+                reasons: vec![ReasonCode::MalformedInput]
+            }),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        w.session.prepare(unknown, vec![], context()).err(),
+        Some(SignError::Refused {
+            reasons: vec![ReasonCode::MalformedInput]
+        })
+    );
+    // Garbage bytes cannot be decoded at all.
+    let garbage = SignRequest::Transaction {
+        signer: Signer::Derived { index: 0 },
+        chain_id: SEPOLIA,
+        tx: vec![0xff; 10],
+    };
+    assert!(matches!(
+        w.session.prepare(garbage, vec![], context()).err(),
+        Some(SignError::Refused { .. })
+    ));
+}
+
+#[test]
+fn the_advisory_summary_matches_what_the_session_prepares() {
+    trust_server();
+    let w = wallet();
+    let from = address_of(&w.session);
+    let request = send(1_000);
+    let verdict = simulation_verdict(&request, from, 1_000);
+
+    let advisory: Prepared = summarize(
+        request.clone(),
+        vec![verdict.clone()],
+        context(),
+        from.to_checksum(None),
+    )
+    .unwrap();
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![verdict], context())
+        .unwrap();
+    assert_eq!(advisory, prepared);
+
+    assert_eq!(
+        summarize(request, vec![], context(), "not an address".to_owned()).err(),
+        Some(SignError::Refused {
+            reasons: vec![ReasonCode::MalformedInput]
+        })
+    );
+}

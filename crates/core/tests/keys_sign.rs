@@ -15,7 +15,8 @@ use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
 use keys_support::*;
 use sha2::{Digest, Sha256};
 use vigil_core::keys::{Confirmation, DEVICE_FLOOR, KeyError, Session, SlotId, provision, unlock};
-use vigil_core::signing::{ConfirmGate, SignFailure, SignRequest, SignatureError, Signer};
+use vigil_core::policy::{SignRequest, Signer, signing_digest};
+use vigil_core::signing::{ConfirmGate, SignFailure, SignatureError};
 use zeroize::Zeroizing;
 
 /// Stands in for the policy layer: the confirmation digest covers the request and the signer.
@@ -29,14 +30,14 @@ impl ConfirmGate for Gate {
 
     fn confirm_digest(
         &self,
-        request: &SignRequest<'_>,
+        request: &SignRequest,
         signer: Address,
     ) -> Result<[u8; 32], &'static str> {
         if self.deny {
             return Err("blocked");
         }
         let mut hasher = Sha256::new();
-        hasher.update(request.digest());
+        hasher.update(signing_digest(request));
         hasher.update(signer.as_slice());
         hasher.update([self.salt]);
         Ok(hasher.finalize().into())
@@ -48,7 +49,7 @@ const GATE: Gate = Gate {
     salt: 0,
 };
 
-fn confirm_for(request: &SignRequest<'_>, signer: Address, gate: &Gate) -> [u8; 32] {
+fn confirm_for(request: &SignRequest, signer: Address, gate: &Gate) -> [u8; 32] {
     gate.confirm_digest(request, signer).unwrap()
 }
 
@@ -126,7 +127,7 @@ fn a_pin_confirmed_transaction_is_signed_by_the_derived_key() {
     let request = SignRequest::Transaction {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
-        tx: &tx,
+        tx: tx.clone(),
     };
     let confirmed = confirm_for(&request, signer0(&f.session), &GATE);
     let signed = f
@@ -176,7 +177,7 @@ fn a_presence_confirmed_personal_message_is_signed_by_an_imported_key() {
             slot: imported.key.slot,
         },
         chain_id: 1,
-        message: b"Some data",
+        message: b"Some data".to_vec(),
     };
     let signer: Address = imported.key.address.parse().unwrap();
     let confirmed = confirm_for(&request, signer, &GATE);
@@ -211,7 +212,7 @@ fn a_high_s_presence_signature_is_accepted() {
     let request = SignRequest::PersonalMessage {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
-        message: b"hello",
+        message: b"hello".to_vec(),
     };
     let confirmed = confirm_for(&request, signer0(&f.session), &GATE);
     let signature = f.device.confirm_high_s(&confirmed);
@@ -236,7 +237,7 @@ fn a_changed_sheet_needs_a_new_confirmation() {
     let confirmed_for = SignRequest::Transaction {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
-        tx: &tx,
+        tx: tx.clone(),
     };
     let confirmed = confirm_for(&confirmed_for, signer0(&f.session), &GATE);
     let pin = Confirmation::Pin {
@@ -251,7 +252,7 @@ fn a_changed_sheet_needs_a_new_confirmation() {
             SignRequest::Transaction {
                 signer: Signer::Derived { index: 0 },
                 chain_id: 1,
-                tx: &other_tx,
+                tx: other_tx.clone(),
             },
             GATE,
         ),
@@ -259,7 +260,7 @@ fn a_changed_sheet_needs_a_new_confirmation() {
             SignRequest::Transaction {
                 signer: Signer::Derived { index: 1 },
                 chain_id: 1,
-                tx: &tx,
+                tx: tx.clone(),
             },
             GATE,
         ),
@@ -267,7 +268,7 @@ fn a_changed_sheet_needs_a_new_confirmation() {
             SignRequest::Transaction {
                 signer: Signer::Derived { index: 0 },
                 chain_id: 1,
-                tx: &tx,
+                tx: tx.clone(),
             },
             Gate {
                 deny: false,
@@ -301,7 +302,7 @@ fn bad_confirmations_do_not_sign() {
     let request = SignRequest::PersonalMessage {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
-        message: b"hello",
+        message: b"hello".to_vec(),
     };
     let confirmed = confirm_for(&request, signer0(&f.session), &GATE);
     let attempt = |confirmation: Confirmation| {
@@ -356,7 +357,7 @@ fn a_slot_without_a_presence_key_accepts_only_the_pin() {
     let request = SignRequest::PersonalMessage {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
-        message: b"hello",
+        message: b"hello".to_vec(),
     };
     let confirmed = confirm_for(&request, signer0(&session), &GATE);
     let device = PresenceDevice::new(1);
@@ -393,7 +394,7 @@ fn a_denied_request_never_reaches_the_confirmation() {
     let request = SignRequest::PersonalMessage {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
-        message: b"hello",
+        message: b"hello".to_vec(),
     };
     let confirmed = confirm_for(&request, signer0(&f.session), &GATE);
     f.hardware.reset();
@@ -425,7 +426,7 @@ fn a_pin_confirmation_costs_one_derivation_for_this_slot() {
     let request = SignRequest::PersonalMessage {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
-        message: b"hello",
+        message: b"hello".to_vec(),
     };
     let confirmed = confirm_for(&request, signer0(&f.session), &GATE);
     f.hardware.reset();
@@ -452,7 +453,7 @@ fn typed_data_and_unknown_signers_are_not_signable() {
     let typed = SignRequest::TypedData {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
-        json: b"{}",
+        json: b"{}".to_vec(),
     };
     let confirmed = confirm_for(&typed, signer0(&f.session), &GATE);
     assert_eq!(
@@ -463,7 +464,7 @@ fn typed_data_and_unknown_signers_are_not_signable() {
     let message = |signer| SignRequest::PersonalMessage {
         signer,
         chain_id: 1,
-        message: b"hello",
+        message: b"hello".to_vec(),
     };
     for signer in [
         Signer::Imported { slot: 0 },
@@ -485,7 +486,7 @@ fn a_transaction_for_a_different_chain_than_requested_is_not_signed() {
     let request = SignRequest::Transaction {
         signer: Signer::Derived { index: 0 },
         chain_id: 137,
-        tx: &tx,
+        tx: tx.clone(),
     };
     let confirmed = confirm_for(&request, signer0(&f.session), &GATE);
     assert_eq!(
@@ -507,10 +508,25 @@ fn the_request_digest_follows_the_documented_layout() {
     let request = SignRequest::PersonalMessage {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
-        message: b"hello",
+        message: b"hello".to_vec(),
     };
     assert_eq!(
-        request.digest(),
+        signing_digest(&request),
         hex!("9b4fef296b2afb795d8ccf80d7e10535a793f89d1b120150b37518b977290918")
+    );
+}
+
+#[test]
+fn a_signer_has_one_address_that_the_policy_names() {
+    let f = fixture();
+    assert_eq!(
+        f.session
+            .signer_address(Signer::Derived { index: 0 })
+            .unwrap(),
+        signer0(&f.session)
+    );
+    assert_eq!(
+        f.session.signer_address(Signer::Imported { slot: 0 }),
+        Err(KeyError::IndexOutOfRange)
     );
 }

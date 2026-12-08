@@ -6,7 +6,6 @@
 mod errors;
 mod guard;
 mod hardware;
-mod request;
 mod session;
 
 use std::sync::Arc;
@@ -17,7 +16,6 @@ use zeroize::Zeroizing;
 
 pub use errors::{BackupError, KeyError, UnlockError};
 pub use hardware::{HardwareBinding, HardwareError, HardwareKind, SlotId};
-pub use request::{SignRequest, Signer};
 pub use session::{
     BackupWritten, Confirmation, GatedSignError, ImportedKey, KeyImported, SealedPersona, Session,
 };

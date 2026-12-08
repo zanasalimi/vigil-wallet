@@ -1,14 +1,15 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use alloy_primitives::Address;
 use vigil_core::keys as core;
-use vigil_core::signing::{ConfirmGate, SignFailure};
+use vigil_core::signing::{ConfirmGate, PolicyGate, SignFailure};
 use zeroize::Zeroizing;
 
 use super::errors::KeyError;
 use super::hardware::{HardwareBinding, Native, SlotId};
-use super::request::SignRequest;
 use super::{KdfParams, Seed};
+use crate::policy::{self, Inputs, Prepared, SignContext, SignError, SignRequest, Verdict};
 
 /// Carries a PIN, so it has neither `Debug` nor `Clone`.
 #[derive(uniffi::Enum)]
@@ -99,8 +100,7 @@ impl Session {
     }
 
     /// Rebuilds the sheet through `gate` and signs only if it equals `confirmed`; see
-    /// [`core::Session::sign`]. The exported `sign` of the contract wraps this with the policy
-    /// layer's gate.
+    /// [`core::Session::sign`]. The exported `sign` wraps this with the policy layer's gate.
     pub fn sign_confirmed<G: ConfirmGate>(
         &self,
         request: &SignRequest,
@@ -120,7 +120,7 @@ impl Session {
             let session = guard.as_ref().ok_or(GatedSignError::Locked)?;
             session
                 .sign(
-                    &request.as_core(),
+                    &request.into(),
                     gate,
                     confirmed,
                     &confirmation,
@@ -132,8 +132,105 @@ impl Session {
     }
 }
 
+/// What a failed gated signature means to the app.
+fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -> SignError {
+    use vigil_core::signing::SignatureError;
+    let refused = |reason| SignError::Refused {
+        reasons: vec![reason],
+    };
+    match error {
+        GatedSignError::Locked => SignError::Locked,
+        GatedSignError::Internal => SignError::Internal,
+        GatedSignError::Failed(failure) => match failure {
+            SignFailure::Denied(denied) => denied.into(),
+            SignFailure::ConfirmationInvalid => SignError::ConfirmationInvalid,
+            SignFailure::Key(core::KeyError::IndexOutOfRange) => {
+                refused(policy::ReasonCode::MalformedInput)
+            }
+            SignFailure::Key(_) | SignFailure::Signature(SignatureError::InvalidKey) => {
+                SignError::Internal
+            }
+            SignFailure::Signature(SignatureError::ChainMismatch) => {
+                refused(policy::ReasonCode::ChainIdMismatch)
+            }
+            SignFailure::Signature(SignatureError::UnsupportedTransaction) => {
+                refused(policy::ReasonCode::UnsupportedTransactionType)
+            }
+            SignFailure::Signature(SignatureError::MalformedTransaction) => {
+                refused(policy::ReasonCode::MalformedInput)
+            }
+            SignFailure::Unsupported => refused(policy::ReasonCode::TypedDataDisabled),
+        },
+    }
+}
+
+impl Session {
+    /// The address the policy names as the sender of `request`.
+    fn signer_address(&self, signer: vigil_core::policy::Signer) -> Result<Address, SignError> {
+        catch_unwind(AssertUnwindSafe(|| {
+            let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            let session = guard.as_ref().ok_or(SignError::Locked)?;
+            session.signer_address(signer).map_err(|error| match error {
+                core::KeyError::IndexOutOfRange => SignError::Refused {
+                    reasons: vec![policy::ReasonCode::MalformedInput],
+                },
+                _ => SignError::Internal,
+            })
+        }))
+        .unwrap_or(Err(SignError::Internal))
+    }
+}
+
 #[uniffi::export]
 impl Session {
+    /// Builds the sheet for `request` from its bytes, the verdicts that count for this
+    /// signer's address and the context. Returns `Ok` with a blocked outcome whenever a
+    /// summary can be built, refusals included; `Err(Refused)` only when the bytes cannot be
+    /// decoded at all or an input is malformed.
+    pub fn prepare(
+        &self,
+        request: SignRequest,
+        verdicts: Vec<Verdict>,
+        context: SignContext,
+    ) -> Result<Prepared, SignError> {
+        policy::guarded(|| {
+            let inputs = Inputs::parse(&request, &verdicts, &context)?;
+            let from = self.signer_address(inputs.request.signer())?;
+            inputs.prepare(from)
+        })
+    }
+
+    /// Rebuilds the sheet from the same inputs and requires its `confirm_digest` to equal
+    /// `confirmed`, then verifies the confirmation and signs. A blocked or refused outcome
+    /// never signs, whatever was confirmed. Returns the signed transaction or the 65-byte
+    /// `personal_sign` signature.
+    pub fn sign(
+        &self,
+        request: SignRequest,
+        verdicts: Vec<Verdict>,
+        context: SignContext,
+        confirmed: Vec<u8>,
+        confirmation: Confirmation,
+        hardware: Arc<dyn HardwareBinding>,
+    ) -> Result<Vec<u8>, SignError> {
+        policy::guarded(|| {
+            let inputs = Inputs::parse(&request, &verdicts, &context)?;
+            inputs.with_environment(|verdicts, anchor, now| {
+                let gate = PolicyGate {
+                    verdicts,
+                    context: &inputs.context,
+                    anchor,
+                    now,
+                    // See `Inputs::prepare`.
+                    risk: &[],
+                    confirmed: &confirmed,
+                };
+                self.sign_confirmed(&request, &gate, &confirmed, confirmation, hardware)
+                    .map_err(sign_error)
+            })
+        })
+    }
+
     pub fn slot(&self) -> Result<SlotId, KeyError> {
         self.with(|session| Ok(session.slot().into()))
     }

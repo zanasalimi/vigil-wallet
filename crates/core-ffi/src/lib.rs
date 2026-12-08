@@ -9,6 +9,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vigil_core::signed_response::{self as core, Binding};
 
+mod policy;
+pub use policy::*;
+
 #[cfg(feature = "signer")]
 mod signer;
 #[cfg(feature = "signer")]

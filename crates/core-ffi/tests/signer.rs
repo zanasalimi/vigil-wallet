@@ -70,11 +70,11 @@ impl ConfirmGate for Gate {
 
     fn confirm_digest(
         &self,
-        request: &vigil_core::signing::SignRequest<'_>,
+        request: &vigil_core::policy::SignRequest,
         signer: alloy_primitives::Address,
     ) -> Result<[u8; 32], ()> {
         let mut hasher = Sha256::new();
-        hasher.update(request.digest());
+        hasher.update(vigil_core::policy::signing_digest(request));
         hasher.update(signer.as_slice());
         Ok(hasher.finalize().into())
     }
@@ -275,10 +275,10 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
         message: b"hello".to_vec(),
     };
     let signer: alloy_primitives::Address = session.address(0).unwrap().parse().unwrap();
-    let same_request = vigil_core::signing::SignRequest::PersonalMessage {
-        signer: vigil_core::signing::Signer::Derived { index: 0 },
+    let same_request = vigil_core::policy::SignRequest::PersonalMessage {
+        signer: vigil_core::policy::Signer::Derived { index: 0 },
         chain_id: 1,
-        message: b"hello",
+        message: b"hello".to_vec(),
     };
     let confirmed = Gate.confirm_digest(&same_request, signer).unwrap();
     let pin = || Confirmation::Pin { pin: PIN.to_vec() };

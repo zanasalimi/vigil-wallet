@@ -73,5 +73,5 @@ void test('no signer-surface name appears in the generated TypeScript or C++', (
 
 void test('exported functions are exactly the TypeScript surface built so far', () => {
   const functions = [...typescript.matchAll(/^export function (\w+)/gm)].map((match) => match[1]);
-  assert.deepEqual(functions, ['verifySignedResponse']);
+  assert.deepEqual(functions, ['summarize', 'verifySignedResponse']);
 });

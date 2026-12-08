@@ -1,15 +1,15 @@
-//! Signing: the secp256k1 signatures themselves, the request digest, and the gate that releases
+//! Signing: the secp256k1 signatures themselves and the gate that releases
 //! a signature only for the exact sheet the user confirmed.
 //!
-//! The sheet comes from the policy layer, which this module does not know. It reaches `sign`
-//! through [`ConfirmGate`]: given the request and the signer's address, the gate rebuilds
-//! the confirmation digest from scratch, or refuses.
+//! The sheet comes from the policy layer. It reaches `sign` through [`ConfirmGate`]: given the
+//! request and the signer's address, the gate rebuilds the confirmation digest from scratch,
+//! or refuses.
 
-mod digest;
 mod eth;
+mod gate;
 
-pub use digest::{RequestKind, signing_digest};
 pub use eth::{SignatureError, address_of, sign_personal_message, sign_transaction};
+pub use gate::PolicyGate;
 
 use alloy_primitives::Address;
 use p256::ecdsa::{
@@ -19,75 +19,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::keys::{Confirmation, Hardware, KeyError, Session};
-
-/// Which key signs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Signer {
-    /// `m/44'/60'/0'/0/index`, index below 2^31.
-    Derived { index: u32 },
-    /// A key imported into slot `slot`, 0 to 7.
-    Imported { slot: u8 },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignRequest<'a> {
-    /// Unsigned EIP-2718 or EIP-155 legacy encoding.
-    Transaction {
-        signer: Signer,
-        chain_id: u64,
-        tx: &'a [u8],
-    },
-    PersonalMessage {
-        signer: Signer,
-        chain_id: u64,
-        message: &'a [u8],
-    },
-    /// Not signable until typed-data signing ships.
-    TypedData {
-        signer: Signer,
-        chain_id: u64,
-        json: &'a [u8],
-    },
-}
-
-impl SignRequest<'_> {
-    pub fn signer(&self) -> Signer {
-        match self {
-            Self::Transaction { signer, .. }
-            | Self::PersonalMessage { signer, .. }
-            | Self::TypedData { signer, .. } => *signer,
-        }
-    }
-
-    pub fn chain_id(&self) -> u64 {
-        match self {
-            Self::Transaction { chain_id, .. }
-            | Self::PersonalMessage { chain_id, .. }
-            | Self::TypedData { chain_id, .. } => *chain_id,
-        }
-    }
-
-    pub fn kind(&self) -> RequestKind {
-        match self {
-            Self::Transaction { .. } => RequestKind::Transaction,
-            Self::PersonalMessage { .. } => RequestKind::PersonalMessage,
-            Self::TypedData { .. } => RequestKind::TypedData,
-        }
-    }
-
-    fn payload(&self) -> &[u8] {
-        match self {
-            Self::Transaction { tx, .. } => tx,
-            Self::PersonalMessage { message, .. } => message,
-            Self::TypedData { json, .. } => json,
-        }
-    }
-
-    /// See [`signing_digest`].
-    pub fn digest(&self) -> [u8; 32] {
-        signing_digest(self.kind(), self.chain_id(), self.payload())
-    }
-}
+use crate::policy::{SignRequest, Signer};
 
 /// Rebuilds the confirmation digest for a request, as the policy layer sees it now. Refusals
 /// and blocked outcomes come back as `Denied` and stop signing.
@@ -96,7 +28,7 @@ pub trait ConfirmGate {
 
     fn confirm_digest(
         &self,
-        request: &SignRequest<'_>,
+        request: &SignRequest,
         signer: Address,
     ) -> Result<[u8; 32], Self::Denied>;
 }
@@ -134,6 +66,11 @@ impl Session {
         }
     }
 
+    /// The address `signer` signs from. The sheet names it and verdicts bind to it.
+    pub fn signer_address(&self, signer: Signer) -> Result<Address, KeyError> {
+        address_of(&*self.signer_key(signer)?)
+    }
+
     fn confirmation_valid(
         &self,
         confirm_digest: &[u8; 32],
@@ -166,7 +103,7 @@ impl Session {
     /// transaction, or the 65-byte `personal_sign` signature.
     pub fn sign<G: ConfirmGate>(
         &self,
-        request: &SignRequest<'_>,
+        request: &SignRequest,
         gate: &G,
         confirmed: &[u8],
         confirmation: &Confirmation,

@@ -1,0 +1,246 @@
+//! What the app hands to the signing policy, and the checks that turn it into the core's
+//! types. Strings that hold addresses and amounts are parsed strictly here; whatever does not
+//! parse is refused as malformed input.
+
+use std::str::FromStr;
+
+use alloy_primitives::{Address, U256};
+use vigil_core::policy as core;
+
+use super::{ReasonCode, SignError};
+
+/// Which key signs. A verdict counts only if it names this signer's address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Signer {
+    /// `m/44'/60'/0'/0/index`, index below 2^31.
+    Derived { index: u32 },
+    /// 0 to 7, as listed by the wallet's imported keys.
+    Imported { slot: u8 },
+}
+
+impl From<Signer> for core::Signer {
+    fn from(signer: Signer) -> Self {
+        match signer {
+            Signer::Derived { index } => Self::Derived { index },
+            Signer::Imported { slot } => Self::Imported { slot },
+        }
+    }
+}
+
+impl From<core::Signer> for Signer {
+    fn from(signer: core::Signer) -> Self {
+        match signer {
+            core::Signer::Derived { index } => Self::Derived { index },
+            core::Signer::Imported { slot } => Self::Imported { slot },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum SignRequest {
+    /// Unsigned EIP-2718 or EIP-155 legacy encoding.
+    Transaction {
+        signer: Signer,
+        chain_id: u64,
+        tx: Vec<u8>,
+    },
+    PersonalMessage {
+        signer: Signer,
+        chain_id: u64,
+        message: Vec<u8>,
+    },
+    /// EIP-712 JSON.
+    TypedData {
+        signer: Signer,
+        chain_id: u64,
+        json: Vec<u8>,
+    },
+}
+
+impl From<&SignRequest> for core::SignRequest {
+    fn from(request: &SignRequest) -> Self {
+        match request {
+            SignRequest::Transaction {
+                signer,
+                chain_id,
+                tx,
+            } => Self::Transaction {
+                signer: (*signer).into(),
+                chain_id: *chain_id,
+                tx: tx.clone(),
+            },
+            SignRequest::PersonalMessage {
+                signer,
+                chain_id,
+                message,
+            } => Self::PersonalMessage {
+                signer: (*signer).into(),
+                chain_id: *chain_id,
+                message: message.clone(),
+            },
+            SignRequest::TypedData {
+                signer,
+                chain_id,
+                json,
+            } => Self::TypedData {
+                signer: (*signer).into(),
+                chain_id: *chain_id,
+                json: json.clone(),
+            },
+        }
+    }
+}
+
+/// A signed server response with the request it answers.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Verdict {
+    /// Signed simulation, risk or intent response.
+    pub envelope: Vec<u8>,
+    /// Hash of the request that produced it.
+    pub request_hash: Vec<u8>,
+    /// Newest head from the app's RPCs minus 64.
+    pub min_block: u64,
+}
+
+impl From<&Verdict> for core::Verdict {
+    fn from(verdict: &Verdict) -> Self {
+        Self {
+            envelope: verdict.envelope.clone(),
+            request_hash: verdict.request_hash.clone(),
+            min_block: verdict.min_block,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Requester {
+    /// Built by the app's own send flow.
+    Wallet,
+    /// WalletConnect peer host: lowercase ASCII, IDNs as A-labels, at most 253 characters.
+    Dapp { domain: String },
+}
+
+impl From<Requester> for core::Requester {
+    fn from(requester: Requester) -> Self {
+        match requester {
+            Requester::Wallet => Self::Wallet,
+            Requester::Dapp { domain } => Self::Dapp { domain },
+        }
+    }
+}
+
+impl From<core::Requester> for Requester {
+    fn from(requester: core::Requester) -> Self {
+        match requester {
+            core::Requester::Wallet => Self::Wallet,
+            core::Requester::Dapp { domain } => Self::Dapp { domain },
+        }
+    }
+}
+
+/// Token metadata the app read from its token lists or the chain. Used only to format
+/// amounts and to tell listed tokens from unlisted ones.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AssetInfo {
+    /// EIP-55 address on the request's chain.
+    pub token: String,
+    /// Sanitised by the core before display.
+    pub symbol: String,
+    /// `0..=36`; anything else makes the token's amounts unreadable.
+    pub decimals: u8,
+    /// On a bundled token list.
+    pub listed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChainHead {
+    /// Wei, decimal.
+    pub base_fee_per_gas: String,
+    pub gas_limit: u64,
+}
+
+/// What the app knows besides the bytes. Every field can only add reasons or display data:
+/// nothing here can make an outcome less severe than the request and verdicts alone allow.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SignContext {
+    pub requester: Requester,
+    /// Only codes the registry marks as raised by the app; duplicates are ignored.
+    pub client_cautions: Vec<ReasonCode>,
+    /// At most 64.
+    pub assets: Vec<AssetInfo>,
+    /// Latest block from the app's RPCs.
+    pub head: Option<ChainHead>,
+    /// Wei, decimal; the OP-stack L1 data fee, shown as an estimate.
+    pub l1_fee_estimate: Option<String>,
+}
+
+fn malformed() -> SignError {
+    SignError::Refused {
+        reasons: vec![ReasonCode::MalformedInput],
+    }
+}
+
+/// An address as the app writes it. Case is not significant here: the core always prints the
+/// EIP-55 form.
+pub(super) fn parse_address(text: &str) -> Result<Address, SignError> {
+    if text.len() != 42 {
+        return Err(malformed());
+    }
+    Address::from_str(text).map_err(|_| malformed())
+}
+
+/// A base-10 integer with no sign, no leading zeros and no more digits than `U256` has.
+pub(super) fn parse_amount(text: &str) -> Result<U256, SignError> {
+    let plain = !text.is_empty()
+        && text.len() <= 78
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && (text == "0" || !text.starts_with('0'));
+    if !plain {
+        return Err(malformed());
+    }
+    U256::from_str_radix(text, 10).map_err(|_| malformed())
+}
+
+impl TryFrom<&SignContext> for core::SignContext {
+    type Error = SignError;
+
+    fn try_from(context: &SignContext) -> Result<Self, SignError> {
+        let assets = context
+            .assets
+            .iter()
+            .map(|asset| {
+                Ok(core::AssetInfo {
+                    token: parse_address(&asset.token)?,
+                    symbol: asset.symbol.clone(),
+                    decimals: asset.decimals,
+                    listed: asset.listed,
+                })
+            })
+            .collect::<Result<Vec<_>, SignError>>()?;
+        let head = context
+            .head
+            .as_ref()
+            .map(|head| {
+                Ok::<_, SignError>(core::ChainHead {
+                    base_fee_per_gas: parse_amount(&head.base_fee_per_gas)?,
+                    gas_limit: head.gas_limit,
+                })
+            })
+            .transpose()?;
+        Ok(Self {
+            requester: context.requester.clone().into(),
+            client_cautions: context
+                .client_cautions
+                .iter()
+                .map(|code| (*code).into())
+                .collect(),
+            assets,
+            head,
+            l1_fee_estimate: context
+                .l1_fee_estimate
+                .as_deref()
+                .map(parse_amount)
+                .transpose()?,
+        })
+    }
+}

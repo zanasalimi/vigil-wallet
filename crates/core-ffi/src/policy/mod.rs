@@ -1,0 +1,138 @@
+//! The signing policy on the FFI boundary. The types follow `docs/api/contracts.md` and map
+//! one to one onto `vigil_core::policy`; no rule is decided here. `summarize` is the advisory
+//! preview for in-app screens and is part of the TypeScript surface. `Session::prepare` and
+//! `Session::sign` on the native signer surface run the same code with the session's own
+//! address.
+
+mod reason;
+mod request;
+mod summary;
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use alloy_primitives::Address;
+use vigil_core::policy as core;
+use vigil_core::signed_response::TrustAnchor;
+
+pub use reason::ReasonCode;
+pub use request::{AssetInfo, ChainHead, Requester, SignContext, SignRequest, Signer, Verdict};
+pub use summary::{
+    Amount, ApprovalChange, ApprovalStandard, Asset, PolicyOutcome, Prepared, Severity, Simulation,
+    SimulationStatus, Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary,
+};
+
+use crate::TRUST_ANCHOR;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum SignError {
+    /// Never signable.
+    #[error("the request cannot be signed")]
+    Refused { reasons: Vec<ReasonCode> },
+    /// Red, or an intent mismatch.
+    #[error("the request is blocked")]
+    Blocked { reasons: Vec<ReasonCode> },
+    #[error("the confirmation does not match what is being signed")]
+    ConfirmationInvalid,
+    #[error("the session is locked")]
+    Locked,
+    #[error("internal error")]
+    Internal,
+}
+
+impl From<core::SignError> for SignError {
+    fn from(error: core::SignError) -> Self {
+        match error {
+            core::SignError::Refused { reasons } => Self::Refused {
+                reasons: reasons.into_iter().map(Into::into).collect(),
+            },
+            core::SignError::Blocked { reasons } => Self::Blocked {
+                reasons: reasons.into_iter().map(Into::into).collect(),
+            },
+            core::SignError::ConfirmationInvalid => Self::ConfirmationInvalid,
+            core::SignError::Locked => Self::Locked,
+            core::SignError::Internal => Self::Internal,
+        }
+    }
+}
+
+/// The request and context in the core's types, validated.
+pub(crate) struct Inputs {
+    pub request: core::SignRequest,
+    pub verdicts: Vec<core::Verdict>,
+    pub context: core::SignContext,
+}
+
+impl Inputs {
+    pub(crate) fn parse(
+        request: &SignRequest,
+        verdicts: &[Verdict],
+        context: &SignContext,
+    ) -> Result<Self, SignError> {
+        Ok(Self {
+            request: request.into(),
+            verdicts: verdicts.iter().map(Into::into).collect(),
+            context: context.try_into()?,
+        })
+    }
+
+    /// Runs `call` with the trust anchor and the clock the policy judges verdicts by. Without
+    /// an installed anchor no verdict can be verified, so none is passed on and the sheet
+    /// reports the check as unavailable.
+    pub(crate) fn with_environment<T>(
+        &self,
+        call: impl FnOnce(&[core::Verdict], &TrustAnchor, u64) -> Result<T, SignError>,
+    ) -> Result<T, SignError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| SignError::Internal)?
+            .as_secs();
+        let installed = TRUST_ANCHOR.read().map_err(|_| SignError::Internal)?;
+        match installed.as_ref() {
+            Some(anchor) => call(&self.verdicts, anchor, now),
+            None => call(&[], &TrustAnchor::bundled(), now),
+        }
+    }
+
+    pub(crate) fn prepare(&self, from: Address) -> Result<Prepared, SignError> {
+        self.with_environment(|verdicts, anchor, now| {
+            core::prepare(&core::PrepareInputs {
+                request: &self.request,
+                verdicts,
+                context: &self.context,
+                from,
+                anchor,
+                now,
+                // Risk and intent verdicts are not part of the FFI contract yet, so none is
+                // counted, which can only leave a sheet less severe than the server saw.
+                risk: &[],
+            })
+            .map(Into::into)
+            .map_err(Into::into)
+        })
+    }
+}
+
+/// Runs `call`, turning a panic into `Internal` instead of unwinding into the app.
+pub(crate) fn guarded<T>(call: impl FnOnce() -> Result<T, SignError>) -> Result<T, SignError> {
+    catch_unwind(AssertUnwindSafe(call)).unwrap_or(Err(SignError::Internal))
+}
+
+/// Advisory preview for in-app screens. Runs the same decoder and policy as the native
+/// signer's `prepare`; `from` stands in for the address the unlocked wallet would derive.
+///
+/// Returns `Ok` with a blocked outcome whenever a summary can be built, refusals included, so
+/// the sheet can show what was refused and why. `Err(Refused)` only when the bytes cannot be
+/// decoded at all or an input is malformed.
+#[uniffi::export]
+pub fn summarize(
+    request: SignRequest,
+    verdicts: Vec<Verdict>,
+    context: SignContext,
+    from: String,
+) -> Result<Prepared, SignError> {
+    guarded(|| {
+        let from = request::parse_address(&from)?;
+        Inputs::parse(&request, &verdicts, &context)?.prepare(from)
+    })
+}

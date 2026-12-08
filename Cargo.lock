@@ -6225,8 +6225,12 @@ name = "vigil-core-ffi"
 version = "0.1.0"
 dependencies = [
  "alloy-primitives",
+ "alloy-rlp",
  "ed25519-dalek",
  "hmac 0.13.0",
+ "k256 0.14.0",
+ "p256 0.14.0",
+ "serde_json",
  "sha2 0.11.0",
  "thiserror",
  "uniffi",
