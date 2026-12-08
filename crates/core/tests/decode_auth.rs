@@ -30,6 +30,8 @@ fn listed_delegate_is_shown_and_cautioned() {
     let allow = [DELEGATE];
     let ctx = DecodeContext {
         chain_id: 1,
+        now: 1_796_688_000,
+        signer: alloy_primitives::Address::ZERO,
         eip7702_allow_list: &allow,
     };
     let summary = decode_authorization(&ctx, &auth(1, DELEGATE)).unwrap();
@@ -42,6 +44,8 @@ fn allow_list_does_not_cover_other_addresses() {
     let allow = [DELEGATE];
     let ctx = DecodeContext {
         chain_id: 1,
+        now: 1_796_688_000,
+        signer: alloy_primitives::Address::ZERO,
         eip7702_allow_list: &allow,
     };
     let other = address!("00000000000000000000000000000000DeaDBeee");
@@ -59,6 +63,8 @@ fn wrong_chain_is_refused_and_any_chain_is_flagged() {
     let allow = [DELEGATE];
     let ctx = DecodeContext {
         chain_id: 1,
+        now: 1_796_688_000,
+        signer: alloy_primitives::Address::ZERO,
         eip7702_allow_list: &allow,
     };
     assert_eq!(

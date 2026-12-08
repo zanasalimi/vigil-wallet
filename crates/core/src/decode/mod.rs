@@ -1,7 +1,7 @@
 //! Decoders that turn exactly the bytes a user is asked to sign into a human-readable
 //! [`Summary`]. Every decoder is pure, bounded in work and never panics on hostile input.
 
-mod abi;
+pub(crate) mod abi;
 mod authorization;
 mod calldata;
 mod personal;
@@ -14,12 +14,12 @@ mod typed_known;
 
 pub use authorization::decode_authorization;
 pub use calldata::{
-    Arg, Call, MultiSendTx, Nested, Permit2Details, SafeAdminFn, decode_calldata, describe_call,
-    selectors,
+    Arg, Call, DelayFn, MultiSendTx, Nested, Permit2Details, SafeAdminFn, decode_calldata,
+    describe_call, selectors,
 };
-pub use personal::{decode_personal_message, refuse_eth_sign};
+pub use personal::{decode_personal_message, readable_message, refuse_eth_sign};
 pub use summary::{Item, ReasonCode, Refusal, Severity, Summary, SummaryKind};
-pub use tx::decode_transaction;
+pub use tx::{TransactionFields, decode_transaction, transaction_fields};
 pub use typed_data::decode_typed_data;
 
 use alloy_primitives::{Address, address};
@@ -34,8 +34,26 @@ pub const MAX_INPUT_BYTES: usize = 128 * 1024;
 pub struct DecodeContext<'a> {
     /// Chain the user is asked to sign for.
     pub chain_id: u64,
+    /// Unix seconds: the later of the system clock and the newest block timestamp, so a
+    /// device clock set back cannot make an expiry look near.
+    pub now: u64,
+    /// The account that signs. Transfers out of it to someone else, and swap outputs that
+    /// do not come back to it, are judged against this address.
+    pub signer: Address,
     /// Delegation targets that EIP-7702 authorisations may point at.
     pub eip7702_allow_list: &'a [Address],
+}
+
+impl DecodeContext<'static> {
+    /// A context whose allow-list is the one compiled into the core.
+    pub fn new(chain_id: u64, now: u64, signer: Address) -> Self {
+        Self {
+            chain_id,
+            now,
+            signer,
+            eip7702_allow_list: crate::eip7702::allow_list(chain_id),
+        }
+    }
 }
 
 /// Official Safe `MultiSendCallOnly` deployments (v1.3.0 canonical and v1.4.1). `MultiSend`

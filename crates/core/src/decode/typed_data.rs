@@ -71,6 +71,7 @@ pub(super) fn matches_shape(fields: &[Field], shape: &[(&str, &str)]) -> bool {
 }
 
 pub(super) struct Request<'a> {
+    pub ctx: &'a DecodeContext<'a>,
     pub types: Types,
     pub primary: &'a str,
     pub message: &'a Value,
@@ -104,6 +105,7 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
 
     let (chain_id, verifying_contract) = validate_domain(&types, domain, ctx.chain_id)?;
     let request = Request {
+        ctx,
         types,
         primary,
         message,

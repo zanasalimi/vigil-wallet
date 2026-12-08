@@ -16,9 +16,14 @@ pub const WETH: Address = address!("C02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 pub const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
 pub const MULTICALL3: Address = address!("cA11bde05977b3631167028862bE2a173976CA11");
 
+/// One day before the 2030-01-01 expiries the decode fixtures carry, so those stay near.
+pub const NOW: u64 = 1_893_369_600;
+
 pub fn ctx(chain_id: u64) -> DecodeContext<'static> {
     DecodeContext {
         chain_id,
+        now: NOW,
+        signer: alloy_primitives::Address::ZERO,
         eip7702_allow_list: &[],
     }
 }
@@ -147,4 +152,27 @@ pub fn texts(s: &Summary) -> String {
         .map(|i| i.text.as_str())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// An unsigned EIP-1559 transaction.
+pub fn eip1559_tx(
+    chain_id: u64,
+    to: Option<Address>,
+    value: impl AsU256,
+    data: &[u8],
+    gas_limit: u64,
+    max_fee: impl AsU256,
+) -> Vec<u8> {
+    let body = rlp_list(&[
+        rlp_u(chain_id),
+        rlp_u(7u64),
+        rlp_u(1_000_000_000u64),
+        rlp_u(max_fee),
+        rlp_u(gas_limit),
+        rlp_bytes(to.as_ref().map_or(&[][..], |a| a.as_slice())),
+        rlp_u(value),
+        rlp_bytes(data),
+        rlp_list(&[]),
+    ]);
+    [&[0x02u8][..], &body].concat()
 }

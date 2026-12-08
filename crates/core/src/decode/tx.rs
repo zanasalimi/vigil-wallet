@@ -12,17 +12,7 @@ const TYPE_SET_CODE: u8 = 0x04;
 /// Decodes an unsigned transaction: the EIP-155 legacy encoding or an EIP-2718 envelope of
 /// type 1, 2 or 4. The summary is built from these exact bytes.
 pub fn decode_transaction(ctx: &DecodeContext<'_>, raw: &[u8]) -> Result<Summary, Refusal> {
-    if raw.len() > MAX_INPUT_BYTES {
-        return Err(Refusal::new(ReasonCode::InputTooLarge));
-    }
-    let first = *raw.first().ok_or_else(Refusal::malformed)?;
-    let tx = match first {
-        0xc0..=0xff => legacy(raw)?,
-        TYPE_ACCESS_LIST | TYPE_DYNAMIC_FEE | TYPE_SET_CODE => {
-            typed(first, raw.get(1..).unwrap_or_default())?
-        }
-        _ => return Err(Refusal::new(ReasonCode::UnsupportedTransactionType)),
-    };
+    let tx = parse(raw)?;
     if tx.chain_id != ctx.chain_id {
         return Err(Refusal::new(ReasonCode::ChainIdMismatch));
     }
@@ -32,12 +22,60 @@ pub fn decode_transaction(ctx: &DecodeContext<'_>, raw: &[u8]) -> Result<Summary
     Ok(summary)
 }
 
+/// The fields of an unsigned transaction that the signing policy judges, owned so they can
+/// outlive the request bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionFields {
+    pub chain_id: u64,
+    pub nonce: u64,
+    pub gas_limit: u64,
+    /// `gasPrice` for legacy transactions, `maxFeePerGas` otherwise.
+    pub max_fee_per_gas: U256,
+    /// `None` for legacy and access-list transactions, which have a single gas price.
+    pub max_priority_fee_per_gas: Option<U256>,
+    /// `None` for contract creation.
+    pub to: Option<Address>,
+    pub value: U256,
+    pub data: Vec<u8>,
+}
+
+/// Reads the fields of an unsigned transaction from the same bytes [`decode_transaction`]
+/// describes.
+pub fn transaction_fields(raw: &[u8]) -> Result<TransactionFields, Refusal> {
+    let tx = parse(raw)?;
+    Ok(TransactionFields {
+        chain_id: tx.chain_id,
+        nonce: tx.nonce,
+        gas_limit: tx.gas_limit,
+        max_fee_per_gas: tx.max_fee_per_gas,
+        max_priority_fee_per_gas: tx.max_priority_fee_per_gas,
+        to: tx.to,
+        value: tx.value,
+        data: tx.data.to_vec(),
+    })
+}
+
+fn parse(raw: &[u8]) -> Result<Tx<'_>, Refusal> {
+    if raw.len() > MAX_INPUT_BYTES {
+        return Err(Refusal::new(ReasonCode::InputTooLarge));
+    }
+    let first = *raw.first().ok_or_else(Refusal::malformed)?;
+    match first {
+        0xc0..=0xff => legacy(raw),
+        TYPE_ACCESS_LIST | TYPE_DYNAMIC_FEE | TYPE_SET_CODE => {
+            typed(first, raw.get(1..).unwrap_or_default())
+        }
+        _ => Err(Refusal::new(ReasonCode::UnsupportedTransactionType)),
+    }
+}
+
 struct Tx<'a> {
     chain_id: u64,
     nonce: u64,
     gas_limit: u64,
     /// Highest price per gas the sender pays: `gasPrice` or `maxFeePerGas`.
     max_fee_per_gas: U256,
+    max_priority_fee_per_gas: Option<U256>,
     to: Option<Address>,
     value: U256,
     data: &'a [u8],
@@ -59,6 +97,7 @@ fn legacy(raw: &[u8]) -> Result<Tx<'_>, Refusal> {
                 chain_id: at(6)?.u64()?,
                 nonce: at(0)?.u64()?,
                 max_fee_per_gas: at(1)?.uint()?,
+                max_priority_fee_per_gas: None,
                 gas_limit: at(2)?.u64()?,
                 to: at(3)?.optional_address()?,
                 value: at(4)?.uint()?,
@@ -90,14 +129,16 @@ fn typed(kind: u8, body: &[u8]) -> Result<Tx<'_>, Refusal> {
     if kind == TYPE_SET_CODE && to.is_none() {
         return Err(Refusal::malformed());
     }
-    if kind != TYPE_ACCESS_LIST {
-        // maxPriorityFeePerGas must parse even though only the cap is shown.
-        at(2)?.uint()?;
-    }
+    let max_priority_fee_per_gas = if kind == TYPE_ACCESS_LIST {
+        None
+    } else {
+        Some(at(2)?.uint()?)
+    };
     Ok(Tx {
         chain_id: at(0)?.u64()?,
         nonce: at(1)?.u64()?,
         max_fee_per_gas: at(fee)?.uint()?,
+        max_priority_fee_per_gas,
         gas_limit: at(gas)?.u64()?,
         to,
         value: at(value)?.uint()?,
@@ -146,7 +187,7 @@ fn describe_body(ctx: &DecodeContext<'_>, tx: &Tx<'_>, out: &mut Summary) -> Res
             if tx.value.is_zero() && tx.data.is_empty() {
                 out.info(format!("Sends nothing to {to}"));
             } else if !tx.data.is_empty() {
-                describe_call(&call, Some(to), out);
+                describe_call(ctx, &call, Some(to), out);
             }
         }
     }

@@ -1,9 +1,9 @@
 use alloy_primitives::{Address, U256};
 
-use super::MAX_CALL_DEPTH;
 use super::abi::Args;
 use super::summary::{ReasonCode, Severity, Summary};
 use super::text::{amount_or_unlimited, is_far_future, is_unlimited, raw_preview};
+use super::{DecodeContext, MAX_CALL_DEPTH};
 
 /// Function selectors recognised by the decoder. A test recomputes each one from its
 /// signature so a typo cannot ship.
@@ -38,6 +38,11 @@ pub mod selectors {
     pub const SAFE_ADD_OWNER_WITH_THRESHOLD: [u8; 4] = [0x0d, 0x58, 0x2f, 0x13];
     pub const SAFE_REMOVE_OWNER: [u8; 4] = [0xf8, 0xdc, 0x5d, 0xd9];
     pub const SAFE_SWAP_OWNER: [u8; 4] = [0xe3, 0x18, 0xb5, 0x2b];
+    pub const DELAY_SET_TX_COOLDOWN: [u8; 4] = [0xeb, 0xb2, 0xb4, 0xa2];
+    pub const DELAY_SET_TX_EXPIRATION: [u8; 4] = [0x9b, 0x56, 0xd5, 0xbe];
+    pub const SWAP_ROUTER02_EXACT_INPUT_SINGLE: [u8; 4] = [0x04, 0xe4, 0x5a, 0xaf];
+    /// Uniswap v3 position manager `collect((uint256,address,uint128,uint128))`.
+    pub const POSITION_MANAGER_COLLECT: [u8; 4] = [0xfc, 0x6f, 0x78, 0x65];
 }
 
 /// One entry of a Permit2 allowance (`PermitDetails`).
@@ -114,6 +119,31 @@ impl SafeAdminFn {
             Self::AddOwnerWithThreshold => "Adds an owner to the Safe",
             Self::RemoveOwner => "Removes an owner from the Safe",
             Self::SwapOwner => "Replaces an owner of the Safe",
+        }
+    }
+}
+
+/// A setting of the Zodiac Delay module that protects a vault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DelayFn {
+    /// How long a queued transaction must wait.
+    TxCooldown,
+    /// How long a queued transaction stays executable.
+    TxExpiration,
+}
+
+impl DelayFn {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::TxCooldown => "setTxCooldown",
+            Self::TxExpiration => "setTxExpiration",
+        }
+    }
+
+    const fn setting(self) -> &'static str {
+        match self {
+            Self::TxCooldown => "waiting period",
+            Self::TxExpiration => "expiry window",
         }
     }
 }
@@ -195,6 +225,23 @@ pub enum Call {
     SafeAdmin {
         function: SafeAdminFn,
         args: Vec<Arg>,
+    },
+    DelayConfig {
+        function: DelayFn,
+        value: U256,
+    },
+    /// Uniswap v3 `exactInputSingle` on SwapRouter02.
+    Swap {
+        token_in: Address,
+        token_out: Address,
+        recipient: Address,
+        amount_in: U256,
+        min_out: U256,
+    },
+    /// Pays out the fees a liquidity position has earned.
+    CollectFees {
+        token_id: U256,
+        recipient: Address,
     },
     /// Nesting beyond [`MAX_CALL_DEPTH`]; the contents are not decoded.
     TooDeep,
@@ -316,6 +363,25 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
         s::MULTICALL3_TRY_AGGREGATE => multicall3(&a, 1, Mc3::Plain, depth)?,
         s::MULTICALL3_AGGREGATE3 => multicall3(&a, 0, Mc3::WithFlag, depth)?,
         s::MULTICALL3_AGGREGATE3_VALUE => multicall3(&a, 0, Mc3::WithValue, depth)?,
+        s::DELAY_SET_TX_COOLDOWN => Call::DelayConfig {
+            function: DelayFn::TxCooldown,
+            value: a.uint(0)?,
+        },
+        s::DELAY_SET_TX_EXPIRATION => Call::DelayConfig {
+            function: DelayFn::TxExpiration,
+            value: a.uint(0)?,
+        },
+        s::SWAP_ROUTER02_EXACT_INPUT_SINGLE => Call::Swap {
+            token_in: a.address(0)?,
+            token_out: a.address(1)?,
+            recipient: a.address(3)?,
+            amount_in: a.uint(4)?,
+            min_out: a.uint(5)?,
+        },
+        s::POSITION_MANAGER_COLLECT => Call::CollectFees {
+            token_id: a.uint(0)?,
+            recipient: a.address(1)?,
+        },
         s::PERMIT2_APPROVE => Call::Permit2Approve {
             token: a.address(0)?,
             spender: a.address(1)?,
@@ -491,16 +557,30 @@ fn multi_send(mut packed: &[u8], depth: usize) -> Option<Call> {
 }
 
 /// Adds plain-language items for `call`, executed against `target` when known.
-pub fn describe_call(call: &Call, target: Option<Address>, out: &mut Summary) {
-    describe_inner(call, target, out, "");
+pub fn describe_call(
+    ctx: &DecodeContext<'_>,
+    call: &Call,
+    target: Option<Address>,
+    out: &mut Summary,
+) {
+    describe_inner(ctx, call, target, out, "");
 }
 
 fn on_token(target: Option<Address>) -> String {
     target.map_or_else(String::new, |t| format!(" (contract {t})"))
 }
 
-fn describe_inner(call: &Call, target: Option<Address>, out: &mut Summary, prefix: &str) {
+fn describe_inner(
+    ctx: &DecodeContext<'_>,
+    call: &Call,
+    target: Option<Address>,
+    out: &mut Summary,
+    prefix: &str,
+) {
     let tok = on_token(target);
+    if !prefix.is_empty() {
+        hidden_transfer(ctx, call, out, prefix);
+    }
     match call {
         Call::Empty => out.info(format!("{prefix}Sends no data")),
         Call::Transfer { to, amount } => {
@@ -544,7 +624,7 @@ fn describe_inner(call: &Call, target: Option<Address>, out: &mut Summary, prefi
                 if let Some(value) = nested.value.filter(|v| !v.is_zero()) {
                     out.info(format!("{inner}Sends {value} wei with the next call"));
                 }
-                describe_inner(&nested.call, nested.target.or(target), out, &inner);
+                describe_inner(ctx, &nested.call, nested.target.or(target), out, &inner);
             }
         }
         Call::Permit2Approve { token, spender, amount: value, expiration } => {
@@ -553,7 +633,7 @@ fn describe_inner(call: &Call, target: Option<Address>, out: &mut Summary, prefi
                 amount_or_unlimited(*value, 160)
             ));
             unlimited_flag(*value, 160, out);
-            expiry_flag(*expiration, out, prefix);
+            expiry_flag(*expiration, ctx.now, out, prefix);
         }
         Call::Permit2Permit { owner, details, spender, sig_deadline } => {
             out.info(format!("{prefix}Applies a signed Permit2 allowance of {owner} to {spender} (signature valid until unix {sig_deadline})"));
@@ -565,7 +645,7 @@ fn describe_inner(call: &Call, target: Option<Address>, out: &mut Summary, prefi
                     d.expiration
                 ));
                 unlimited_flag(d.amount, 160, out);
-                expiry_flag(d.expiration, out, prefix);
+                expiry_flag(d.expiration, ctx.now, out, prefix);
             }
         }
         Call::Permit2TransferFrom { transfers } => {
@@ -593,7 +673,7 @@ fn describe_inner(call: &Call, target: Option<Address>, out: &mut Summary, prefi
                 if !tx.value.is_zero() {
                     out.info(format!("{inner}Sends {} wei to {}", tx.value, tx.to));
                 }
-                describe_inner(&tx.call, Some(tx.to), out, &inner);
+                describe_inner(ctx, &tx.call, Some(tx.to), out, &inner);
             }
         }
         Call::SafeAdmin { function, args } => {
@@ -610,6 +690,39 @@ fn describe_inner(call: &Call, target: Option<Address>, out: &mut Summary, prefi
                 format!("{prefix}{}: {}({})", function.plain_effect(), function.name(), rendered.join(", ")),
             );
         }
+        Call::DelayConfig { function, value } => out.flag(
+            Severity::Red,
+            ReasonCode::DelayConfigChange,
+            format!(
+                "{prefix}Changes the vault's Delay module {} to {value} seconds: {}({value})",
+                function.setting(),
+                function.name()
+            ),
+        ),
+        Call::Swap {
+            token_in,
+            token_out,
+            recipient,
+            amount_in,
+            min_out,
+        } => swap(
+            ctx,
+            &Swap {
+                token_in: *token_in,
+                token_out: *token_out,
+                recipient: *recipient,
+                amount_in: *amount_in,
+                min_out: *min_out,
+            },
+            out,
+            prefix,
+        ),
+        Call::CollectFees {
+            token_id,
+            recipient,
+        } => out.info(format!(
+            "{prefix}Collects the fees of liquidity position {token_id}, paid to {recipient}"
+        )),
         Call::TooDeep => out.flag(
             Severity::Red,
             ReasonCode::NestedTooDeep,
@@ -656,12 +769,76 @@ fn unlimited_flag(value: U256, bits: usize, out: &mut Summary) {
     }
 }
 
-fn expiry_flag(expiration: u64, out: &mut Summary, prefix: &str) {
-    if is_far_future(U256::from(expiration)) {
+fn expiry_flag(expiration: u64, now: u64, out: &mut Summary, prefix: &str) {
+    if is_far_future(U256::from(expiration), now) {
         out.flag(
             Severity::Caution,
             ReasonCode::FarExpiry,
-            format!("{prefix}The allowance never expires"),
+            format!("{prefix}The allowance lasts more than 30 days"),
+        );
+    }
+}
+
+struct Swap {
+    token_in: Address,
+    token_out: Address,
+    recipient: Address,
+    amount_in: U256,
+    min_out: U256,
+}
+
+/// SwapRouter02 reads this recipient as "whoever called me".
+const ROUTER_MSG_SENDER: Address = Address::with_last_byte(1);
+
+fn swap(ctx: &DecodeContext<'_>, swap: &Swap, out: &mut Summary, prefix: &str) {
+    out.info(format!(
+        "{prefix}Swaps {} base units of {} for at least {} base units of {}, sent to {}",
+        swap.amount_in, swap.token_in, swap.min_out, swap.token_out, swap.recipient
+    ));
+    if swap.min_out.is_zero() {
+        out.flag(
+            Severity::Caution,
+            ReasonCode::NoSlippageProtection,
+            format!("{prefix}The swap accepts any amount in return, so it can be sandwiched down to nothing"),
+        );
+    }
+    if swap.recipient != ctx.signer && swap.recipient != ROUTER_MSG_SENDER {
+        out.flag(
+            Severity::Caution,
+            ReasonCode::RecipientNotSender,
+            format!(
+                "{prefix}The swapped tokens go to {}, not to you",
+                swap.recipient
+            ),
+        );
+    }
+}
+
+/// A step inside a multicall that moves the signer's asset to someone else. On its own such
+/// a transfer is plainly shown; buried among other calls it is easy to miss.
+fn hidden_transfer(ctx: &DecodeContext<'_>, call: &Call, out: &mut Summary, prefix: &str) {
+    let leaves = |from: &Address, to: &Address| *from == ctx.signer && *to != ctx.signer;
+    let recipient = match call {
+        Call::TransferFrom { from, to, .. }
+        | Call::Erc721SafeTransferFrom { from, to, .. }
+        | Call::Erc1155SafeTransferFrom { from, to, .. }
+        | Call::Erc1155SafeBatchTransferFrom { from, to, .. }
+            if leaves(from, to) =>
+        {
+            Some(*to)
+        }
+        Call::CollectFees { recipient, .. } if *recipient != ctx.signer => Some(*recipient),
+        Call::Permit2TransferFrom { transfers } => transfers
+            .iter()
+            .find(|t| leaves(&t.from, &t.to))
+            .map(|t| t.to),
+        _ => None,
+    };
+    if let Some(to) = recipient {
+        out.flag(
+            Severity::Red,
+            ReasonCode::HiddenTransfer,
+            format!("{prefix}This step sends your assets to {to}, inside a batch of other calls"),
         );
     }
 }

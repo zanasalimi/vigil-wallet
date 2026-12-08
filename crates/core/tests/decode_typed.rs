@@ -156,7 +156,7 @@ fn permit2_look_alike_contract_is_red() {
     assert!(
         summary
             .reasons()
-            .contains(&ReasonCode::UnknownVerifyingContract)
+            .contains(&ReasonCode::VerifyingContractLookalike)
     );
     assert_eq!(summary.severity(), Severity::Red);
 }
@@ -230,7 +230,9 @@ fn seaport_listing_reads_gives_away_for() {
     let text = texts(&summary);
     assert!(text.contains("gives away NFT #1234 of 0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D for 1000000000000000000 wei of native currency"));
     assert!(text.contains("Also pays out: 25000000000000000 wei"));
-    assert_eq!(summary.severity(), Severity::Info);
+    // Any marketplace order is a standing offer that anyone can fill later.
+    assert_eq!(summary.reasons(), vec![ReasonCode::OffchainOrder]);
+    assert_eq!(summary.severity(), Severity::Caution);
 }
 
 #[test]
@@ -260,25 +262,26 @@ fn seaport_order_for_zero_wei_is_red() {
 }
 
 #[test]
-fn seaport_offer_of_tokens_for_an_nft_is_a_purchase() {
+fn seaport_offer_of_tokens_for_an_nft_is_a_purchase_and_still_an_order() {
     let mut v = fixture("seaport_listing.json");
     v["message"]["offer"] = json!([{"itemType": "1", "token": USDC.to_string(), "identifierOrCriteria": "0", "startAmount": "100", "endAmount": "100"}]);
     v["message"]["consideration"] = json!([{"itemType": "2", "token": WETH.to_string(), "identifierOrCriteria": "5", "startAmount": "1", "endAmount": "1", "recipient": VITALIK.to_string()}]);
     let summary = run(1, &v).unwrap();
     assert!(texts(&summary).contains("gives away 100 base units of token"));
-    assert!(!summary.reasons().contains(&ReasonCode::OffchainOrder));
+    assert_eq!(summary.reasons(), vec![ReasonCode::OffchainOrder]);
 }
 
 #[test]
-fn seaport_unknown_verifying_contract_is_red() {
+fn seaport_look_alike_verifying_contract_is_red() {
     let mut v = fixture("seaport_listing.json");
     v["domain"]["verifyingContract"] = json!("0x0000000000000068F116a894984e2DB1123eB396");
     let summary = run(1, &v).unwrap();
     assert!(
         summary
             .reasons()
-            .contains(&ReasonCode::UnknownVerifyingContract)
+            .contains(&ReasonCode::VerifyingContractLookalike)
     );
+    assert_eq!(summary.severity(), Severity::Red);
 }
 
 #[test]
@@ -296,6 +299,10 @@ fn safe_delegatecall_is_red_unless_multisend_call_only() {
     let summary = run(1, &v).unwrap();
     assert_eq!(summary.severity(), Severity::Red);
     assert!(summary.reasons().contains(&ReasonCode::SafeDelegatecall));
+    assert_eq!(
+        summary.refusal_reasons(),
+        vec![ReasonCode::SafeDelegatecall]
+    );
 
     for official in [
         "0x40A2aCCbd92BCA938b02010E17A5b8929b49130D",

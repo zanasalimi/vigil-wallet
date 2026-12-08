@@ -61,7 +61,7 @@ proptest! {
     fn calldata_never_panics(data in prop::collection::vec(any::<u8>(), 0..600)) {
         let call = decode_calldata(&data);
         let mut summary = Summary { kind: SummaryKind::Transaction, items: vec![] };
-        describe_call(&call, None, &mut summary);
+        describe_call(&ctx(1), &call, None, &mut summary);
         prop_assert!(!summary.items.is_empty());
     }
 
@@ -83,7 +83,7 @@ proptest! {
         let data = [selector(sigs[which]).to_vec(), body].concat();
         let call = decode_calldata(&data);
         let mut summary = Summary { kind: SummaryKind::Transaction, items: vec![] };
-        describe_call(&call, None, &mut summary);
+        describe_call(&ctx(1), &call, None, &mut summary);
     }
 
     #[test]
@@ -113,7 +113,7 @@ proptest! {
 
     #[test]
     fn authorizations_never_panic(data in prop::collection::vec(any::<u8>(), 0..120)) {
-        let _ = decode_authorization(&DecodeContext { chain_id: 1, eip7702_allow_list: &[] }, &data);
+        let _ = decode_authorization(&DecodeContext { chain_id: 1, now: 1_796_688_000, signer: alloy_primitives::Address::ZERO, eip7702_allow_list: &[] }, &data);
     }
 
     #[test]
@@ -178,7 +178,7 @@ proptest! {
         let value = U256::ONE << shift;
         let data = call(selector("approve(address,uint256)"), &[word_addr(ROUTER), word_u(value)]);
         let mut summary = Summary { kind: SummaryKind::Transaction, items: vec![] };
-        describe_call(&decode_calldata(&data), None, &mut summary);
+        describe_call(&ctx(1), &decode_calldata(&data), None, &mut summary);
         prop_assert_eq!(summary.severity() == Severity::Caution, shift >= 255);
     }
 }

@@ -23,12 +23,7 @@ pub fn decode_personal_message(message: &[u8]) -> Result<Summary, Refusal> {
     if message.len() == 32 {
         return Err(Refusal::new(ReasonCode::HashShapedMessage));
     }
-    let text =
-        core::str::from_utf8(message).map_err(|_| Refusal::new(ReasonCode::BinaryMessage))?;
-    if is_hex_shaped(text) {
-        return Err(Refusal::new(ReasonCode::HashShapedMessage));
-    }
-    let (shown, escaped) = sanitize(text).ok_or_else(|| Refusal::new(ReasonCode::BinaryMessage))?;
+    let (shown, escaped) = readable(message)?;
     let mut summary = Summary::new(SummaryKind::PersonalMessage);
     summary.info(format!("Signs this message: {shown}"));
     if escaped {
@@ -39,6 +34,22 @@ pub fn decode_personal_message(message: &[u8]) -> Result<Summary, Refusal> {
         );
     }
     Ok(summary)
+}
+
+/// The text of a message that [`decode_personal_message`] accepts, with invisible and
+/// text-reordering characters shown as escapes. This is what the user is shown in full.
+pub fn readable_message(message: &[u8]) -> Result<String, Refusal> {
+    decode_personal_message(message)?;
+    readable(message).map(|(shown, _)| shown)
+}
+
+fn readable(message: &[u8]) -> Result<(String, bool), Refusal> {
+    let text =
+        core::str::from_utf8(message).map_err(|_| Refusal::new(ReasonCode::BinaryMessage))?;
+    if is_hex_shaped(text) {
+        return Err(Refusal::new(ReasonCode::HashShapedMessage));
+    }
+    sanitize(text).ok_or_else(|| Refusal::new(ReasonCode::BinaryMessage))
 }
 
 fn is_hex_shaped(text: &str) -> bool {

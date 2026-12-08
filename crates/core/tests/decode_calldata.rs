@@ -21,7 +21,7 @@ fn describe(data: &[u8], target: Option<Address>) -> Summary {
         kind: SummaryKind::Transaction,
         items: vec![],
     };
-    describe_call(&decode_calldata(data), target, &mut summary);
+    describe_call(&ctx(1), &decode_calldata(data), target, &mut summary);
     summary
 }
 
@@ -669,6 +669,10 @@ fn multisend_lists_each_call_and_flags_inner_delegatecall() {
     let summary = describe(&with_delegate, None);
     assert_eq!(summary.severity(), Severity::Red);
     assert!(summary.reasons().contains(&ReasonCode::SafeDelegatecall));
+    assert_eq!(
+        summary.refusal_reasons(),
+        vec![ReasonCode::SafeDelegatecall]
+    );
 }
 
 #[test]

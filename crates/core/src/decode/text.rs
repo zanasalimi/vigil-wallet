@@ -1,5 +1,5 @@
 //! Display helpers shared by the decoders. Amounts stay integers; nothing here uses floats.
-use alloy_primitives::{U256, hex};
+use alloy_primitives::{Address, U256, hex};
 
 /// Amounts at or above half of the type's range are indistinguishable from "max" in practice
 /// (the remainder is never spendable), so they are shown as unlimited.
@@ -58,7 +58,19 @@ fn is_invisible_format(code: u32) -> bool {
         | 0xE0000..=0xE0FFF)
 }
 
-/// Deadlines beyond 2^40 seconds (about 35,000 years) are "never" for every practical purpose.
-pub(crate) fn is_far_future(timestamp: U256) -> bool {
-    timestamp.bit_len() > 40
+/// A permit that stays valid longer than this after `now` is a standing offer to an attacker.
+pub(crate) const FAR_EXPIRY_SECS: u64 = 2_592_000;
+
+/// True when `timestamp` lies more than 30 days after `now`. Exactly 30 days is not far.
+pub(crate) fn is_far_future(timestamp: U256, now: u64) -> bool {
+    timestamp > U256::from(now).saturating_add(U256::from(FAR_EXPIRY_SECS))
+}
+
+/// Whether `b` is made to pass for `a`: it differs in at most two bytes, or it starts with
+/// the same six bytes and ends with the same two, which is what a vanity address grinds for
+/// and a glance at the ends accepts.
+pub(crate) fn resembles(a: Address, b: Address) -> bool {
+    let (a, b) = (a.as_slice(), b.as_slice());
+    let differing = a.iter().zip(b).filter(|(x, y)| x != y).count();
+    differing > 0 && (differing <= 2 || (a.get(..6) == b.get(..6) && a.get(18..) == b.get(18..)))
 }

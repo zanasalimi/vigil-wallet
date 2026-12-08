@@ -268,6 +268,8 @@ fn eip7702_to_allowed_delegate_is_a_caution() {
     let allow = [DELEGATE];
     let ctx = DecodeContext {
         chain_id: 1,
+        now: 1_796_688_000,
+        signer: alloy_primitives::Address::ZERO,
         eip7702_allow_list: &allow,
     };
     let summary = decode_transaction(&ctx, &set_code_tx(1, DELEGATE)).unwrap();
@@ -281,6 +283,8 @@ fn eip7702_any_chain_authorization_is_called_out() {
     let allow = [DELEGATE];
     let ctx = DecodeContext {
         chain_id: 1,
+        now: 1_796_688_000,
+        signer: alloy_primitives::Address::ZERO,
         eip7702_allow_list: &allow,
     };
     let summary = decode_transaction(&ctx, &set_code_tx(0, DELEGATE)).unwrap();
@@ -292,6 +296,8 @@ fn eip7702_for_another_chain_is_refused() {
     let allow = [DELEGATE];
     let ctx = DecodeContext {
         chain_id: 1,
+        now: 1_796_688_000,
+        signer: alloy_primitives::Address::ZERO,
         eip7702_allow_list: &allow,
     };
     assert_eq!(

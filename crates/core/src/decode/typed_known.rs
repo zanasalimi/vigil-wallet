@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::MULTISEND_CALL_ONLY;
 use super::calldata::{decode_calldata, describe_call};
 use super::summary::{ReasonCode, Refusal, Severity, Summary};
-use super::text::{amount_or_unlimited, is_far_future, is_unlimited};
+use super::text::{amount_or_unlimited, is_far_future, is_unlimited, resembles};
 use super::typed_data::{Request, flatten, matches_shape, parse_address, parse_bytes, parse_uint};
 
 const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
@@ -130,13 +130,13 @@ pub(super) fn describe(req: &Request<'_>, out: &mut Summary) -> Result<bool, Ref
     Ok(true)
 }
 
-fn expiry(out: &mut Summary, label: &str, ts: U256) {
+fn expiry(now: u64, out: &mut Summary, label: &str, ts: U256) {
     out.info(format!("{label} until unix time {ts}"));
-    if is_far_future(ts) {
+    if is_far_future(ts, now) {
         out.flag(
             Severity::Caution,
             ReasonCode::FarExpiry,
-            format!("{label} effectively never expires"),
+            format!("{label} for more than 30 days"),
         );
     }
 }
@@ -168,7 +168,7 @@ fn eip2612(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         value,
         256,
     );
-    expiry(out, "This signature is valid", deadline);
+    expiry(req.ctx.now, out, "This signature is valid", deadline);
     Ok(())
 }
 
@@ -196,24 +196,42 @@ fn dai_permit(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             req.verifying_contract
         ));
     }
-    expiry(out, "This signature is valid", expiry_ts);
+    expiry(req.ctx.now, out, "This signature is valid", expiry_ts);
     Ok(())
 }
 
 fn permit2_domain(req: &Request<'_>, out: &mut Summary) {
-    if req.verifying_contract != PERMIT2 {
+    check_verifying_contract(req.verifying_contract, &[PERMIT2], "Permit2", out);
+}
+
+/// A request shaped like a known protocol's must be addressed to that protocol. An address
+/// that only imitates a known one, by sharing its start and end, is the worse case: it is
+/// made to pass a glance at the first and last characters.
+fn check_verifying_contract(actual: Address, known: &[Address], name: &str, out: &mut Summary) {
+    if known.contains(&actual) {
+        return;
+    }
+    if let Some(real) = known.iter().find(|k| resembles(**k, actual)) {
         out.flag(
             Severity::Red,
+            ReasonCode::VerifyingContractLookalike,
+            format!("This {name} request is addressed to {actual}, which imitates the real contract {real} but is a different address"),
+        );
+    } else {
+        out.flag(
+            Severity::Caution,
             ReasonCode::UnknownVerifyingContract,
-            format!(
-                "This looks like a Permit2 request but is addressed to {}, not the real Permit2 contract {PERMIT2}",
-                req.verifying_contract
-            ),
+            format!("This looks like a {name} request but is addressed to {actual}, which is not a known {name} contract"),
         );
     }
 }
 
-fn permit_details_item(out: &mut Summary, spender: Address, d: &Value) -> Result<(), Refusal> {
+fn permit_details_item(
+    now: u64,
+    out: &mut Summary,
+    spender: Address,
+    d: &Value,
+) -> Result<(), Refusal> {
     let token = addr(d, "token")?;
     let amount = uint(d, "amount", 160)?;
     let expiration = uint(d, "expiration", 48)?;
@@ -227,7 +245,7 @@ fn permit_details_item(out: &mut Summary, spender: Address, d: &Value) -> Result
         amount,
         160,
     );
-    expiry(out, "The allowance lasts", expiration);
+    expiry(now, out, "The allowance lasts", expiration);
     Ok(())
 }
 
@@ -241,12 +259,12 @@ fn permit2_allowance(req: &Request<'_>, out: &mut Summary, batch: bool) -> Resul
             .as_array()
             .ok_or_else(Refusal::malformed)?
         {
-            permit_details_item(out, spender, d)?;
+            permit_details_item(req.ctx.now, out, spender, d)?;
         }
     } else {
-        permit_details_item(out, spender, field(m, "details")?)?;
+        permit_details_item(req.ctx.now, out, spender, field(m, "details")?)?;
     }
-    expiry(out, "This signature is valid", sig_deadline);
+    expiry(req.ctx.now, out, "This signature is valid", sig_deadline);
     Ok(())
 }
 
@@ -314,7 +332,7 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
             256,
         );
     }
-    expiry(out, "This signature is valid", deadline);
+    expiry(req.ctx.now, out, "This signature is valid", deadline);
     if req.primary.contains("Witness") {
         out.flag(
             Severity::Caution,
@@ -405,13 +423,7 @@ fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
 
 fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     let m = req.message;
-    if !SEAPORT.contains(&req.verifying_contract) {
-        out.flag(
-            Severity::Red,
-            ReasonCode::UnknownVerifyingContract,
-            format!("This looks like a Seaport order but is addressed to {}, which is not a known Seaport contract", req.verifying_contract),
-        );
-    }
+    check_verifying_contract(req.verifying_contract, &SEAPORT, "Seaport", out);
     let offerer = addr(m, "offerer")?;
     let end_time = uint(m, "endTime", 256)?;
     let give = field(m, "offer")?
@@ -461,8 +473,14 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             ReasonCode::OffchainOrder,
             "The offerer receives nothing of value for what they give away",
         );
+    } else {
+        out.flag(
+            Severity::Caution,
+            ReasonCode::OffchainOrder,
+            "This signs an order that anyone can fill later, until it expires",
+        );
     }
-    expiry(out, "The order stays fillable", end_time);
+    expiry(req.ctx.now, out, "The order stays fillable", end_time);
     Ok(())
 }
 
@@ -514,6 +532,6 @@ fn safe_tx(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         ),
         _ => return malformed(),
     }
-    describe_call(&decode_calldata(&data), Some(to), out);
+    describe_call(req.ctx, &decode_calldata(&data), Some(to), out);
     Ok(())
 }

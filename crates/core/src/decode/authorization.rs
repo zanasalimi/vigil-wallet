@@ -3,6 +3,7 @@ use alloy_primitives::{Address, U256};
 use super::rlp::{self, Node};
 use super::summary::{ReasonCode, Refusal, Severity, Summary, SummaryKind};
 use super::{DecodeContext, MAX_INPUT_BYTES};
+use crate::eip7702;
 
 /// Decodes an EIP-7702 authorisation tuple, `rlp([chain_id, address, nonce])`: the payload
 /// that follows the `0x05` magic byte when it is signed.
@@ -56,14 +57,14 @@ fn describe(
     if !chain_id.is_zero() && chain_id != U256::from(ctx.chain_id) {
         return Err(Refusal::new(ReasonCode::ChainIdMismatch));
     }
-    if delegate == Address::ZERO {
+    if !eip7702::permits(ctx.eip7702_allow_list, &delegate) {
+        return Err(Refusal::new(ReasonCode::Eip7702NotAllowed));
+    }
+    if delegate.is_zero() {
         out.info(format!(
             "Removes the code delegation from your account (authorisation nonce {nonce})"
         ));
         return Ok(());
-    }
-    if !ctx.eip7702_allow_list.contains(&delegate) {
-        return Err(Refusal::new(ReasonCode::Eip7702NotAllowed));
     }
     out.flag(
         Severity::Caution,
