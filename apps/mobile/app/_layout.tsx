@@ -9,11 +9,14 @@ import { usePrices } from '../src/prices/usePrices';
 import { AppRoot } from '../src/shell/AppRoot';
 import { SigningPromptHost } from '../src/signing/ui/SigningPromptHost';
 import { theme } from '../src/theme';
+import { linkInbox } from '../src/walletconnect/links';
+import { usePairingLinks } from '../src/walletconnect/usePairingLinks';
 import { DappPromptHost } from '../src/walletconnect/ui/DappPromptHost';
 
-function PriceRefresh() {
+function PriceRefresh({ onLinkFailure }: { onLinkFailure: (message: string) => void }) {
   usePrices();
   useBackendRefresh();
+  usePairingLinks(linkInbox, onLinkFailure);
   return null;
 }
 
@@ -28,7 +31,11 @@ export default function RootLayout() {
         void Linking.openSettings();
       }}
     >
-      <PriceRefresh />
+      <PriceRefresh
+        onLinkFailure={(message) => {
+          app.dappPrompts.notify(message);
+        }}
+      />
       <SigningPromptHost bus={app.prompts} />
       <DappPromptHost bus={app.dappPrompts} />
       <StatusBar style="light" />

@@ -134,6 +134,30 @@ describe('WalletConnect runtime', () => {
     expect(await pairing).toEqual({ ok: true });
   });
 
+  it('lets a pairing that arrives while the client is starting wait for it', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { runtime, gateway, kits } = setup({ accounts: () => gate.then(() => [account]) });
+    const starting = runtime.start(session());
+    const pairing = gateway.pair(uri);
+    release();
+    await starting;
+    await Promise.resolve();
+    expect(kits[0]?.paired).toEqual([uri]);
+    kits[0]?.propose({
+      id: 1,
+      proposal: {
+        proposer: { name: 'Example', url: 'https://app.example.org' },
+        verify: { validation: 'VALID', origin: 'https://app.example.org', isScam: false },
+        requiredNamespaces: {},
+        optionalNamespaces: {},
+      },
+    });
+    expect(await pairing).toEqual({ ok: true });
+  });
+
   it('gives the dapp review the persona accounts that can sign', async () => {
     const { runtime, kits, reviews } = setup();
     await runtime.start(session());

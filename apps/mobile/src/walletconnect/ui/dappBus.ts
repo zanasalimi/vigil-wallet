@@ -19,6 +19,8 @@ export interface DappBus {
   current(): DappPrompt | null;
   /** The toast text on screen, or null. */
   toast(): string | null;
+  /** Shows a plain message in the toast, for what did not come from the manager. */
+  notify(message: string): void;
   clearToast(): void;
   /** Declines everything waiting: the wallet locked and nothing may stay open. */
   cancelAll(): void;
@@ -86,6 +88,10 @@ export function createDappBus(): DappBus {
     },
     current: () => queue[0]?.prompt ?? null,
     toast: () => toastText,
+    notify(message) {
+      toastText = message;
+      changed();
+    },
     clearToast() {
       toastText = null;
       changed();

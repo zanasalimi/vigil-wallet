@@ -67,6 +67,12 @@ describe('dapp prompt bus', () => {
     expect(seen).toEqual(['Connected to app.example.org', null]);
   });
 
+  it('shows a plain message as a toast', () => {
+    const bus = createDappBus();
+    bus.notify('Try again');
+    expect(bus.toast()).toBe('Try again');
+  });
+
   it('cancels what is waiting when the wallet locks', async () => {
     const bus = createDappBus();
     const review = bus.ui.reviewProposal(assessment, proposal);

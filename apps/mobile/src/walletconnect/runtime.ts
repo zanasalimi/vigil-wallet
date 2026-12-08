@@ -53,15 +53,23 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
         ui: deps.ui,
         pairingTimeoutMs: deps.pairingTimeoutMs,
       });
+      let usable = false;
       const ready = (async () => {
         try {
           accounts = await deps.accounts();
           await manager.start(createPersonaSection(session.persona, () => session.flush()));
-          deps.gateway.attach(manager);
+          usable = true;
         } catch {
           // Pairing then answers "unreachable"; the wallet itself is unaffected.
         }
       })();
+      // A link that opens the app right after unlock waits for the client instead of failing.
+      deps.gateway.attach({
+        async pairAndWait(uri) {
+          await ready;
+          return usable ? manager.pairAndWait(uri) : { ok: false, code: 'relay_unreachable' };
+        },
+      });
       current = { manager, ready };
       return ready;
     },
