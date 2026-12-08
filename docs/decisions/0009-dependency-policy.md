@@ -31,7 +31,8 @@ encoding. No hand-rolled primitives.
   - `licenses`: allow MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-2-Clause,
     BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0, MPL-2.0; everything else denied.
   - `sources`: crates.io only; git dependencies denied.
-  - `advisories`: RustSec vulnerabilities and yanked crates denied, unmaintained warned.
+  - `advisories`: RustSec vulnerabilities and yanked crates denied; unmaintained crates are reported as
+    warnings by `cargo audit`.
   - `bans`: `openssl` and `openssl-sys` denied (rustls everywhere, which also keeps
     cross-compilation for mobile simple); duplicate versions warned.
 - `cargo audit` in CI in addition, so advisories fail even if the deny config drifts.
@@ -39,9 +40,10 @@ encoding. No hand-rolled primitives.
 **JavaScript.**
 
 - pnpm with `pnpm-lock.yaml` committed; CI installs with `--frozen-lockfile`.
-- Exact versions only (`save-exact=true`).
+- Exact versions only (`saveExact: true` in `pnpm-workspace.yaml`).
 - Dependency lifecycle scripts do not run; packages that genuinely need a build step are
-  listed in `onlyBuiltDependencies` after review.
+  listed in `allowBuilds` after review, and `strictDepBuilds` fails the install on any
+  unreviewed build script.
 - `minimumReleaseAge` of 7 days, so a freshly published malicious version is not installed
   before the ecosystem has had time to catch it.
 - `pnpm audit --audit-level high` in CI.

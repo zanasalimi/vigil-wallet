@@ -29,7 +29,7 @@ Layout follows `AGENTS.md`: `apps/mobile`, `crates/*`, `docs/`, `design-system/`
 - **Cargo:** single workspace at the root, edition 2024, resolver 3, toolchain pinned in
   `rust-toolchain.toml`. Crates are added only when they have code. Shared dependency
   versions live in `[workspace.dependencies]`.
-- **JavaScript:** pnpm workspace with `node-linker=hoisted`, because Metro and React Native
+- **JavaScript:** pnpm workspace with `nodeLinker: hoisted`, because Metro and React Native
   autolinking expect a flat `node_modules`. Node and pnpm versions pinned (`packageManager`
   and `engines`).
 - **Task runner:** `just`. `just check` runs format check, lint, typecheck, tests and audits
