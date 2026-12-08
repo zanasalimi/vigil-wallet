@@ -47,6 +47,18 @@ export const alertsCopy = {
     cancelledBody: 'Your guardian stopped a withdrawal. Nothing left your vault.',
     cancelGuardian: 'Cancel from guardian',
   },
+  watch: {
+    inactiveTitle: "Alerts for this vault aren't active",
+    inactiveBody:
+      "Vigil couldn't register it with the server. Open Vigil online and it tries again.",
+    active: 'Alerts for this vault are on',
+    renewed: (days: number) =>
+      days === 0
+        ? 'Alerts for this vault are on · renewed today'
+        : days === 1
+          ? 'Alerts for this vault are on · renewed yesterday'
+          : `Alerts for this vault are on · renewed ${String(days)} days ago`,
+  },
   atRisk: 'At risk',
   atRiskUnknown: "Couldn't confirm the amount. Revoking is still safe.",
   fromWallets: (count: number) => `from ${String(count)} wallets`,

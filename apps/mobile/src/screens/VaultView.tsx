@@ -25,6 +25,7 @@ export interface VaultViewProps
       | 'onQueue'
       | 'onExecute'
       | 'onClearExpired'
+      | 'watchStatus'
       | 'onTopUp'
       | 'onMarkTested'
       | 'onCopyAddress'

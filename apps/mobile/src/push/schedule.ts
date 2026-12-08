@@ -51,8 +51,9 @@ export const watchKey = (vault: Pick<VaultWatchInput, 'chainId' | 'safe'>): stri
   `${String(vault.chainId)}|${vault.safe.toLowerCase()}`;
 
 /**
- * Registers each of this persona's vaults that is new or due for renewal and returns the new
- * schedule. A vault whose request failed is left out, so the next run tries it again.
+ * Registers each vault that is new or due for renewal and returns the new list. A vault whose
+ * request failed stays in it, marked and due at once, so the next run tries again and the
+ * status line can say the server may not be watching it.
  */
 export async function renewVaultWatches(input: {
   vaults: readonly VaultWatchInput[];
@@ -65,12 +66,30 @@ export async function renewVaultWatches(input: {
   for (const vault of input.vaults) {
     const key = watchKey(vault);
     const known = input.watches.find((entry) => entry.key === key);
-    if (known !== undefined && known.nextAtMs > input.nowMs) {
+    if (known !== undefined && known.failed !== true && known.nextAtMs > input.nowMs) {
       next.push(known);
       continue;
     }
-    const result = await input.watch(vault);
-    if (result.ok) next.push({ key, nextAtMs: nextRenewalMs(input.nowMs, input.random) });
+    const base = { key };
+    const result = await input.watch({
+      chainId: vault.chainId,
+      safe: vault.safe,
+      delay: vault.delay,
+    });
+    if (result.ok) {
+      next.push({
+        ...base,
+        nextAtMs: nextRenewalMs(input.nowMs, input.random),
+        registeredAtMs: input.nowMs,
+      });
+    } else {
+      next.push({
+        ...base,
+        nextAtMs: input.nowMs,
+        ...(known?.registeredAtMs === undefined ? {} : { registeredAtMs: known.registeredAtMs }),
+        failed: true,
+      });
+    }
   }
   return next;
 }

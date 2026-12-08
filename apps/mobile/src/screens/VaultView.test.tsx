@@ -256,6 +256,18 @@ describe('vault dashboard', () => {
     expect(screen.getByText(copy.vault.depositNote('Base Sepolia'))).toBeTruthy();
   });
 
+  it('warns when the server is not watching the vault, and says how old a live watch is', async () => {
+    const view = await render(
+      <VaultView {...props(ready(), { watchStatus: { kind: 'inactive' } })} />,
+    );
+    expect(screen.getByText("Alerts for this vault aren't active")).toBeTruthy();
+    await view.rerender(
+      <VaultView {...props(ready(), { watchStatus: { kind: 'active', ageDays: 3 } })} />,
+    );
+    expect(screen.queryByText("Alerts for this vault aren't active")).toBeNull();
+    expect(screen.getByText('Alerts for this vault are on · renewed 3 days ago')).toBeTruthy();
+  });
+
   it('shows an empty queue as nothing waiting', async () => {
     await render(<VaultView {...props(ready())} />);
     expect(screen.getByText(copy.vault.queueEmptyTitle)).toBeTruthy();

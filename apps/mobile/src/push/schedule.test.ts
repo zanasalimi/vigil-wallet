@@ -88,9 +88,12 @@ describe('renewVaultWatches', () => {
   const delay = '0x1111111111111111111111111111111111111111' as const;
   const vault = { chainId: 84532, safe, delay };
   const key = `84532|${safe.toLowerCase()}`;
+  const entry = { key };
+  const ok = () => Promise.resolve({ ok: true } as const);
+  const down = () => Promise.resolve({ ok: false, reason: 'unavailable' } as const);
 
-  it('registers a vault that has no entry and records when to renew it', async () => {
-    const watch = jest.fn(() => Promise.resolve({ ok: true } as const));
+  it('registers a vault that has no entry and records when it did and when to renew', async () => {
+    const watch = jest.fn(ok);
     const next = await renewVaultWatches({
       vaults: [vault],
       watches: [],
@@ -99,12 +102,12 @@ describe('renewVaultWatches', () => {
       random: () => 0,
     });
     expect(watch).toHaveBeenCalledWith(vault);
-    expect(next).toEqual([{ key, nextAtMs: 5 + 20 * day }]);
+    expect(next).toEqual([{ ...entry, nextAtMs: 5 + 20 * day, registeredAtMs: 5 }]);
   });
 
   it('leaves a vault alone until it is due', async () => {
-    const watch = jest.fn(() => Promise.resolve({ ok: true } as const));
-    const watches = [{ key, nextAtMs: 100 }];
+    const watch = jest.fn(ok);
+    const watches = [{ ...entry, nextAtMs: 100, registeredAtMs: 1 }];
     const next = await renewVaultWatches({
       vaults: [vault],
       watches,
@@ -116,24 +119,44 @@ describe('renewVaultWatches', () => {
     expect(next).toEqual(watches);
   });
 
-  it('keeps a failed vault due so the next run tries again', async () => {
-    const watch = jest.fn(() => Promise.resolve({ ok: false, reason: 'unavailable' } as const));
+  it('keeps a vault whose request failed, marked, and due at once so the next run retries', async () => {
     const next = await renewVaultWatches({
       vaults: [vault],
       watches: [],
-      watch,
+      watch: down,
       nowMs: 5,
       random: () => 0,
     });
-    expect(next).toEqual([]);
+    expect(next).toEqual([{ ...entry, nextAtMs: 5, failed: true }]);
+  });
+
+  it('remembers when a renewal that failed was last accepted', async () => {
+    const next = await renewVaultWatches({
+      vaults: [vault],
+      watches: [{ ...entry, nextAtMs: 10, registeredAtMs: 3 }],
+      watch: down,
+      nowMs: 20,
+      random: () => 0,
+    });
+    expect(next).toEqual([{ ...entry, nextAtMs: 20, registeredAtMs: 3, failed: true }]);
+  });
+
+  it('clears the failure when a later request is accepted', async () => {
+    const next = await renewVaultWatches({
+      vaults: [vault],
+      watches: [{ ...entry, nextAtMs: 20, failed: true }],
+      watch: ok,
+      nowMs: 30,
+      random: () => 0,
+    });
+    expect(next).toEqual([{ ...entry, nextAtMs: 30 + 20 * day, registeredAtMs: 30 }]);
   });
 
   it('forgets the entry of a vault that is gone', async () => {
-    const watch = jest.fn(() => Promise.resolve({ ok: true } as const));
     const next = await renewVaultWatches({
       vaults: [],
-      watches: [{ key, nextAtMs: 100 }],
-      watch,
+      watches: [{ ...entry, nextAtMs: 100 }],
+      watch: jest.fn(ok),
       nowMs: 5,
       random: () => 0,
     });

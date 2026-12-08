@@ -1,13 +1,14 @@
 import { useEffect } from 'react';
 
 import { useStore } from '../store/store';
-import { renewVaultWatches, createPushRegistrar, type PushRegistrar } from '../push/schedule';
+import { createPushRegistrar, renewVaultWatches, type PushRegistrar } from '../push/schedule';
 import { useWallet } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { enabledChains } from '../wallet/settings';
 import { syncFilter } from './filterSync';
 import { createAlertsController, type AlertsController, type AlertsState } from './controller';
 import type { AlertsData } from './types';
+import { watchStatus, type WatchStatus } from './watchStatus';
 
 // One controller per unlocked persona: the services object is rebuilt on every unlock, so
 // nothing matched under one persona is still in reach under the next.
@@ -86,12 +87,7 @@ export function useAlertsRefresh(): void {
       random: Math.random,
     }).then((watches) => {
       const before = wallet.persona.get().alerts.watches;
-      const same =
-        before.length === watches.length &&
-        before.every(
-          (entry, at) => entry.key === watches[at]?.key && entry.nextAtMs === watches[at].nextAtMs,
-        );
-      if (!same) {
+      if (JSON.stringify(before) !== JSON.stringify(watches)) {
         wallet.persona.set((data) => ({ ...data, alerts: { ...data.alerts, watches } }));
       }
     });
@@ -100,4 +96,14 @@ export function useAlertsRefresh(): void {
       stopWake?.();
     };
   }, [wallet]);
+}
+
+/**
+ * Whether the server is watching this persona's vaults, for the status line on the vault and
+ * guardian screens. Null when there is nothing to say.
+ */
+export function useWatchStatus(): WatchStatus | null {
+  const wallet = useWallet();
+  const persona = useStore(wallet.persona, (value) => value);
+  return watchStatus(wallet.alerts.vaultsOf(persona), persona.alerts.watches, wallet.nowMs());
 }

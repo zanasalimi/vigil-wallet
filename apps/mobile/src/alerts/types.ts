@@ -59,11 +59,16 @@ export interface OwnCancel {
   nonce: string;
 }
 
-/** When one owned vault's watch registration is next renewed. */
+/** One owned vault's registration with the server's watch set. */
 export interface VaultWatchState {
   /** `chain id | safe`, lower case. */
   key: string;
+  /** When the registration is next renewed, or retried after a failure. */
   nextAtMs: number;
+  /** When the server last accepted it. Absent until it has. */
+  registeredAtMs?: number;
+  /** The last attempt failed, so the server may not be watching this vault. */
+  failed?: boolean;
 }
 
 /** Everything one persona keeps about alerts, in its sealed store. */
@@ -76,7 +81,7 @@ export interface AlertsData {
   ownCancels: readonly OwnCancel[];
   /** Set when the persona was away longer than the cache reaches. */
   missed: boolean;
-  /** Renewal times of this persona's vault watch registrations. */
+  /** Registrations of this persona's vaults. Kept in its sealed store: they name its vaults. */
   watches: readonly VaultWatchState[];
 }
 

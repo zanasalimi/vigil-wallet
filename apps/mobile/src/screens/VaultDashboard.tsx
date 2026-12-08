@@ -22,6 +22,8 @@ import { formatCountdown } from '../vaults/format';
 import type { QueueItem } from '../vaults/queue';
 import { countdownSeconds } from '../vaults/status';
 import type { ItemFields } from '../vaults/types';
+import { WatchStatusLine } from '../alerts/WatchStatusLine';
+import type { WatchStatus } from '../alerts/watchStatus';
 
 export interface VaultDashboardProps {
   state: VaultState;
@@ -36,6 +38,8 @@ export interface VaultDashboardProps {
   onTopUp: (amount: bigint) => void;
   onMarkTested: () => void;
   onCopyAddress: (address: string) => void;
+  /** Whether the server is watching the vault; null or absent says nothing. */
+  watchStatus?: WatchStatus | null;
   bottomClearance?: number;
 }
 
@@ -56,6 +60,7 @@ export function VaultDashboard({
   onTopUp,
   onMarkTested,
   onCopyAddress,
+  watchStatus = null,
   bottomClearance = 0,
 }: VaultDashboardProps) {
   const [cancelSheet, setCancelSheet] = useState(false);
@@ -82,6 +87,7 @@ export function VaultDashboard({
       testID="vault-dashboard"
     >
       <GuardPill tone="safe" label={copy.vault.protectedLabel(hours)} />
+      <WatchStatusLine status={watchStatus} />
 
       {guardianLow ? (
         <Banner

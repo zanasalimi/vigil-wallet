@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { useWatchStatus } from '../alerts/useAlerts';
 import { chainById, nativeInfo } from '../chains/chains';
 import { useTabBarClearance } from '../shell/FloatingTabBar';
 import { useStore } from '../store/store';
@@ -21,6 +22,7 @@ export function VaultScreen({ account, onPair }: VaultScreenProps) {
   const { mode } = useSettings();
   const { state, controller } = useVault(account);
   const paired = useStore(wallet.pairedGuardian, (value) => value);
+  const watchStatus = useWatchStatus();
   const clearance = useTabBarClearance();
   const created = state.stage.kind === 'ready';
   // The agreement is for one vault. Once it exists the pairing has done its job.
@@ -42,6 +44,7 @@ export function VaultScreen({ account, onPair }: VaultScreenProps) {
       decimals={native.decimals}
       topUpWei={topUpWei}
       ownAddress={account.address}
+      watchStatus={watchStatus}
       bottomClearance={clearance}
       reserveFor={controller.reserveFor}
       onCreate={(input) => {

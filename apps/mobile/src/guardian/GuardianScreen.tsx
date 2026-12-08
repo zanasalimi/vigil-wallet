@@ -1,3 +1,4 @@
+import { useWatchStatus } from '../alerts/useAlerts';
 import { chainById, nativeInfo } from '../chains/chains';
 import { useSecureScreen } from '../shell/useSecureScreen';
 import { vaultChainId } from '../vaults/useVault';
@@ -17,12 +18,14 @@ export function GuardianScreen({ account, onPair }: GuardianScreenProps) {
   const wallet = useWallet();
   const { state, controller } = useGuardian(account);
   useSecureScreen(wallet.vault);
+  const watchStatus = useWatchStatus();
   const native = nativeInfo(chainById(vaultChainId));
   return (
     <GuardianView
       state={state}
       symbol={native.symbol}
       decimals={native.decimals}
+      watchStatus={watchStatus}
       onPair={onPair}
       onRefresh={() => {
         void controller.load();

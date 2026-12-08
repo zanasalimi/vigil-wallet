@@ -11,6 +11,8 @@ import { SectionHeader } from '../components/SectionHeader';
 import { Sheet } from '../components/Sheet';
 import { Skeleton } from '../components/Skeleton';
 import { Toast } from '../components/Toast';
+import { WatchStatusLine } from '../alerts/WatchStatusLine';
+import type { WatchStatus } from '../alerts/watchStatus';
 import { copy } from '../copy/copy';
 import { formatTokenDetail } from '../money/amount';
 import { Screen } from '../screens/Screen';
@@ -30,6 +32,8 @@ export interface GuardianViewProps {
   onStop: (target: StopTarget) => void;
   onDismissNotice: () => void;
   onLock: () => void;
+  /** Whether the server is watching the paired vault; null or absent says nothing. */
+  watchStatus?: WatchStatus | null;
   bottomInset?: number;
 }
 
@@ -109,6 +113,7 @@ export function GuardianView(props: GuardianViewProps) {
           subtitle={text.pairedBody}
           surface="card"
         />
+        <WatchStatusLine status={props.watchStatus ?? null} />
         {state.gas.kind === 'none' ? (
           <Banner
             variant="danger"

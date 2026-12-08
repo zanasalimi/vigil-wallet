@@ -4,7 +4,7 @@ import { Text } from 'react-native';
 import { testServices } from '../../test/fakes/services';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
-import { useAlerts, useAlertsRefresh } from './useAlerts';
+import { useAlerts, useAlertsRefresh, useWatchStatus } from './useAlerts';
 
 function Refresher() {
   useAlertsRefresh();
@@ -97,6 +97,87 @@ describe('useAlertsRefresh', () => {
     await render(mount(services));
     await jest.advanceTimersByTimeAsync(0);
     expect(registerPush).not.toHaveBeenCalled();
+  });
+});
+
+const vault = {
+  chainId: 84532,
+  safe: '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed',
+  delay: '0x1111111111111111111111111111111111111111',
+} as const;
+
+function Status() {
+  const status = useWatchStatus();
+  return <Text testID="status">{status === null ? 'none' : JSON.stringify(status)}</Text>;
+}
+
+describe('vault watches', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('are registered on start and kept in the the persona store', async () => {
+    const services = testServices();
+    services.alerts.vaultsOf = () => [vault];
+    const watch = jest.spyOn(services.backend, 'watchVault').mockResolvedValue({ ok: true });
+    await render(mount(services));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(watch).toHaveBeenCalledWith(vault);
+    const [entry] = services.persona.get().alerts.watches;
+    expect(entry?.registeredAtMs).toBe(services.nowMs());
+    expect(entry?.failed).toBeUndefined();
+  });
+
+  it('are marked when the server did not accept them, and the status says so', async () => {
+    const services = testServices();
+    services.alerts.vaultsOf = () => [vault];
+    jest
+      .spyOn(services.backend, 'watchVault')
+      .mockResolvedValue({ ok: false, reason: 'unavailable' });
+    await render(
+      mount(
+        services,
+        <>
+          <Refresher />
+          <Status />
+        </>,
+      ),
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(services.persona.get().alerts.watches[0]?.failed).toBe(true);
+    expect(screen.getByTestId('status')).toHaveTextContent('{"kind":"inactive"}');
+  });
+
+  it('are reported active with their age once registered', async () => {
+    const services = testServices();
+    services.alerts.vaultsOf = () => [vault];
+    jest.spyOn(services.backend, 'watchVault').mockResolvedValue({ ok: true });
+    await render(
+      mount(
+        services,
+        <>
+          <Refresher />
+          <Status />
+        </>,
+      ),
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId('status')).toHaveTextContent('{"kind":"active","ageDays":0}');
+  });
+
+  it('are not reported for an install without a vault', async () => {
+    const services = testServices();
+    await render(mount(services, <Status />));
+    expect(screen.getByTestId('status')).toHaveTextContent('none');
   });
 });
 
