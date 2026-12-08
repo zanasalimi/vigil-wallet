@@ -1,11 +1,22 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
 
+import { createServices } from '../src/app/createServices';
+import { usePrices } from '../src/prices/usePrices';
 import { theme } from '../src/theme';
+import { WalletProvider } from '../src/wallet/context';
+
+function PriceRefresh() {
+  usePrices();
+  return null;
+}
 
 export default function RootLayout() {
+  const [services] = useState(() => createServices());
   return (
-    <>
+    <WalletProvider services={services}>
+      <PriceRefresh />
       <StatusBar style="light" />
       <Stack
         screenOptions={{
@@ -13,6 +24,6 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: theme.color.background.canvas },
         }}
       />
-    </>
+    </WalletProvider>
   );
 }

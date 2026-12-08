@@ -10,7 +10,8 @@
       "supportsTablet": false
     },
     "android": {
-      "package": "app.vigil.wallet"
+      "package": "app.vigil.wallet",
+      "predictiveBackGestureEnabled": true
     },
     "plugins": [
       "expo-router",
@@ -22,6 +23,14 @@
             "./assets/fonts/Geist-Medium.ttf",
             "./assets/fonts/Geist-SemiBold.ttf"
           ]
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Vigil uses the camera to scan addresses and payment codes.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
         }
       ]
     ],
