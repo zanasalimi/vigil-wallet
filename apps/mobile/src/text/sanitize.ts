@@ -26,7 +26,8 @@ function clusters(text: string): string[] {
   return out;
 }
 
-function sanitize(raw: string, limit: number): Sanitized {
+/** Sanitises text to at most `limit` clusters. Names and symbols have fixed limits of their own. */
+export function sanitizeLimited(raw: string, limit: number): Sanitized {
   const normalised = raw.normalize('NFC');
   const revealed = hidden.test(normalised);
   const visible = normalised.replace(hiddenGlobal, reveal);
@@ -37,12 +38,12 @@ function sanitize(raw: string, limit: number): Sanitized {
 
 /** Token symbols: at most 12 clusters. Hidden characters become visible tokens; nothing is linked. */
 export function sanitizeSymbol(raw: string): Sanitized {
-  return sanitize(raw, symbolLimit);
+  return sanitizeLimited(raw, symbolLimit);
 }
 
 /** Token and contact names: at most 32 clusters. */
 export function sanitizeName(raw: string): Sanitized {
-  return sanitize(raw, nameLimit);
+  return sanitizeLimited(raw, nameLimit);
 }
 
 // A deliberately small slice of the Unicode confusables table: the letters scammers actually

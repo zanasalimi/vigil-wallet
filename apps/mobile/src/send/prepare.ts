@@ -1,0 +1,165 @@
+import { decodeErrorResult, BaseError, type Address, type Hex } from 'viem';
+
+import type { SupportedChain } from '../chains/chains';
+import type { ChainAccess } from '../rpc/access';
+import { readFees, readNonce } from '../rpc/crossCheck';
+import type { ClientCaution, SigningAsset, TransactionRequest } from '../signing/signer';
+import { sanitizeLimited } from '../text/sanitize';
+import {
+  bufferL1Fee,
+  gasLimitFor,
+  maxFeePerGas as computeMaxFee,
+  maxTotalFee,
+  type FeePair,
+} from './fees';
+import { buildUnsignedTransaction, transferCall } from './transaction';
+
+export type SendAsset =
+  | { kind: 'native' }
+  | { kind: 'token'; address: Address; symbol: string; decimals: number; listed: boolean };
+
+export interface SendDraft {
+  chain: SupportedChain;
+  from: Address;
+  recipient: Address;
+  asset: SendAsset;
+  amount: bigint;
+  /** The recipient has no code, so a native send needs the fixed 21,000 gas. */
+  recipientIsPlainAddress: boolean;
+  cautions: readonly ClientCaution[];
+}
+
+export interface PreparedSend {
+  nonce: number;
+  gasLimit: bigint;
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+  l1FeeBuffer: bigint;
+  /** Largest total fee in wei: gas times max fee plus the buffered layer-one fee. */
+  maxTotalFee: bigint;
+  unsignedTransaction: Hex;
+  cautions: readonly ClientCaution[];
+  /** What the native sheet needs besides the signer, which the caller adds. */
+  request: Omit<TransactionRequest, 'signer'>;
+}
+
+export type PrepareFailure =
+  { kind: 'unreachable' } | { kind: 'would-fail'; reason: string | null };
+
+export type PrepareResult =
+  { ok: true; prepared: PreparedSend } | { ok: false; reason: PrepareFailure };
+
+const revertSelector = '0x08c379a0';
+const maxReasonLength = 120;
+const blockGasLimitFallback = 30_000_000n;
+
+/** The `Error(string)` text of a failed estimate, sanitised and capped, or null. */
+export function revertReason(error: unknown): string | null {
+  if (!(error instanceof BaseError)) return null;
+  const found = error.walk((cause) => {
+    const data = (cause as { data?: unknown }).data;
+    return typeof data === 'string' && data.startsWith(revertSelector);
+  });
+  const data = (found as { data?: unknown } | null)?.data;
+  if (typeof data !== 'string') return null;
+  try {
+    const decoded = decodeErrorResult({
+      abi: [{ type: 'error', name: 'Error', inputs: [{ type: 'string', name: 'message' }] }],
+      data: data as Hex,
+    });
+    const message = decoded.args[0];
+    return sanitizeLimited(message, maxReasonLength).text;
+  } catch {
+    return null;
+  }
+}
+
+function assetOf(asset: SendAsset): SigningAsset[] {
+  return asset.kind === 'token'
+    ? [
+        {
+          token: asset.address,
+          symbol: asset.symbol,
+          decimals: asset.decimals,
+          listed: asset.listed,
+        },
+      ]
+    : [];
+}
+
+/**
+ * Everything a transaction needs from the chain, read fresh from two sources: nonce
+ * (pending), fees and gas. Vigil sets the fees itself and the user never edits them.
+ */
+export async function prepareSend(access: ChainAccess, draft: SendDraft): Promise<PrepareResult> {
+  const unreachable: PrepareResult = { ok: false, reason: { kind: 'unreachable' } };
+  const pair = access.signingPair(draft.chain);
+  if (pair === null) return unreachable;
+
+  const [nonce, fees] = await Promise.all([readNonce(pair, draft.from), readFees(pair)]);
+  if (nonce.kind === 'unavailable' || nonce.kind === 'single') return unreachable;
+  if (fees.kind === 'unavailable' || fees.kind === 'single') return unreachable;
+
+  const cautions = new Set<ClientCaution>(draft.cautions);
+  if (nonce.kind === 'disagree' || fees.kind === 'disagree') cautions.add('sources_disagree');
+
+  const feePair: FeePair = {
+    maxFeePerGas: computeMaxFee(fees.value.baseFee, fees.value.priorityFee),
+    maxPriorityFeePerGas: fees.value.priorityFee,
+  };
+  const call = transferCall({
+    recipient: draft.recipient,
+    amount: draft.amount,
+    token: draft.asset.kind === 'token' ? draft.asset.address : null,
+  });
+
+  const nativeToPlain = draft.asset.kind === 'native' && draft.recipientIsPlainAddress;
+  let estimate = 0n;
+  if (!nativeToPlain) {
+    try {
+      estimate = await pair[0].estimateGas({ from: draft.from, ...call });
+    } catch (error) {
+      return { ok: false, reason: { kind: 'would-fail', reason: revertReason(error) } };
+    }
+  }
+  const gasLimit = gasLimitFor({ nativeToPlainAddress: nativeToPlain, estimate });
+
+  const unsigned = buildUnsignedTransaction({
+    chainId: draft.chain.id,
+    nonce: nonce.value,
+    call,
+    gas: gasLimit,
+    fees: feePair,
+  });
+
+  let l1Fee: bigint | null = null;
+  if (draft.chain.feeModel === 'op-stack') {
+    try {
+      l1Fee = await pair[0].l1Fee(unsigned);
+    } catch {
+      return unreachable;
+    }
+  }
+  const l1FeeBuffer = l1Fee === null ? 0n : bufferL1Fee(l1Fee);
+
+  return {
+    ok: true,
+    prepared: {
+      nonce: nonce.value,
+      gasLimit,
+      ...feePair,
+      l1FeeBuffer,
+      maxTotalFee: maxTotalFee({ gasLimit, maxFeePerGas: feePair.maxFeePerGas, l1FeeBuffer }),
+      unsignedTransaction: unsigned,
+      cautions: [...cautions],
+      request: {
+        chainId: draft.chain.id,
+        unsignedTransaction: unsigned,
+        assets: assetOf(draft.asset),
+        head: { baseFeePerGas: fees.value.baseFee, gasLimit: blockGasLimitFallback },
+        l1FeeEstimate: l1Fee,
+        cautions: [...cautions],
+      },
+    },
+  };
+}

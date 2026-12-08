@@ -1,0 +1,150 @@
+import { BaseError, encodeAbiParameters, parseTransaction } from 'viem';
+
+import { fakeReader } from '../../test/fakes/reader';
+import { chainById } from '../chains/chains';
+import type { ChainAccess } from '../rpc/access';
+import type { ChainReader } from '../rpc/reader';
+import { prepareSend, revertReason, type SendDraft } from './prepare';
+
+const from = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const to = '0x1111111111111111111111111111111111111111';
+const usdc = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
+
+function accessOf(first: ChainReader, second: ChainReader): ChainAccess {
+  return {
+    signingPair: () => [first, second],
+    display: () => [first, second],
+    ensPair: () => null,
+    allDown: () => false,
+  };
+}
+
+const head = (number: bigint, base = 10n) => ({ number, timestamp: 1000n, baseFeePerGas: base });
+
+function node(url: string, overrides: Partial<ChainReader> = {}) {
+  return fakeReader(url, {
+    head: () => Promise.resolve(head(100n)),
+    transactionCount: () => Promise.resolve(41),
+    priorityFee: () => Promise.resolve(2n),
+    estimateGas: () => Promise.resolve(50_000n),
+    l1Fee: () => Promise.resolve(100n),
+    ...overrides,
+  });
+}
+
+function draft(overrides: Partial<SendDraft> = {}): SendDraft {
+  return {
+    chain: chainById(11155111),
+    from,
+    recipient: to,
+    asset: { kind: 'native' },
+    amount: 10n ** 17n,
+    recipientIsPlainAddress: true,
+    cautions: [],
+    ...overrides,
+  };
+}
+
+describe('prepareSend', () => {
+  it('reads the nonce from the chain and builds an EIP-1559 transaction', async () => {
+    const result = await prepareSend(accessOf(node('a'), node('b')), draft());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared).toMatchObject({
+      nonce: 41,
+      gasLimit: 21_000n,
+      maxFeePerGas: 22n,
+      maxPriorityFeePerGas: 2n,
+      l1FeeBuffer: 0n,
+      maxTotalFee: 21_000n * 22n,
+      cautions: [],
+    });
+    expect(parseTransaction(result.prepared.unsignedTransaction)).toMatchObject({
+      nonce: 41,
+      chainId: 11155111,
+    });
+  });
+
+  it('estimates gas with a 20 percent margin for a token transfer', async () => {
+    const result = await prepareSend(
+      accessOf(node('a'), node('b')),
+      draft({
+        asset: { kind: 'token', address: usdc, symbol: 'USDC', decimals: 6, listed: true },
+        amount: 1_000_000n,
+      }),
+    );
+    expect(result.ok && result.prepared.gasLimit).toBe(60_000n);
+  });
+
+  it('adds the buffered layer-one fee on an OP-stack chain', async () => {
+    const result = await prepareSend(
+      accessOf(node('a'), node('b')),
+      draft({ chain: chainById(84532) }),
+    );
+    expect(result.ok && result.prepared).toMatchObject({
+      l1FeeBuffer: 125n,
+      maxTotalFee: 21_000n * 22n + 125n,
+    });
+    expect(result.ok && result.prepared.request.l1FeeEstimate).toBe(100n);
+  });
+
+  it('raises the sources caution and uses the higher nonce when the sources disagree', async () => {
+    const result = await prepareSend(
+      accessOf(node('a', { transactionCount: () => Promise.resolve(40) }), node('b')),
+      draft(),
+    );
+    expect(result.ok && result.prepared.nonce).toBe(41);
+    expect(result.ok && result.prepared.cautions).toEqual(['sources_disagree']);
+  });
+
+  it('keeps the recipient cautions', async () => {
+    const result = await prepareSend(
+      accessOf(node('a'), node('b')),
+      draft({ cautions: ['address_lookalike'] }),
+    );
+    expect(result.ok && result.prepared.cautions).toEqual(['address_lookalike']);
+  });
+
+  it('is unreachable without two live sources or when a nonce read fails', async () => {
+    const none: ChainAccess = { ...accessOf(node('a'), node('b')), signingPair: () => null };
+    expect(await prepareSend(none, draft())).toEqual({
+      ok: false,
+      reason: { kind: 'unreachable' },
+    });
+    const failing = node('b', { transactionCount: () => Promise.reject(new Error('down')) });
+    expect(await prepareSend(accessOf(node('a'), failing), draft())).toEqual({
+      ok: false,
+      reason: { kind: 'unreachable' },
+    });
+  });
+
+  it('says the transfer would fail, with the decoded reason when there is one', async () => {
+    const data =
+      `0x08c379a0${encodeAbiParameters([{ type: 'string' }], ['ERC20: transfer amount exceeds balance']).slice(2)}` as const;
+    const revert = new BaseError('execution reverted', {
+      cause: Object.assign(new Error('x'), { data }),
+    });
+    const result = await prepareSend(
+      accessOf(node('a', { estimateGas: () => Promise.reject(revert) }), node('b')),
+      draft({ asset: { kind: 'token', address: usdc, symbol: 'USDC', decimals: 6, listed: true } }),
+    );
+    expect(result).toEqual({
+      ok: false,
+      reason: { kind: 'would-fail', reason: 'ERC20: transfer amount exceeds balance' },
+    });
+  });
+});
+
+describe('revertReason', () => {
+  it('is null for an error with no revert data', () => {
+    expect(revertReason(new Error('boom'))).toBeNull();
+  });
+
+  it('shortens and sanitises long reasons to 120 characters', () => {
+    const text = 'x'.repeat(300);
+    const data = `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [text]).slice(2)}` as const;
+    const error = new BaseError('r', { cause: Object.assign(new Error('x'), { data }) });
+    const reason = revertReason(error);
+    expect(reason).toBe(`${'x'.repeat(120)}…`);
+  });
+});

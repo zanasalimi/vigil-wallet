@@ -1,0 +1,80 @@
+import type { Hex } from 'viem';
+
+import type { ChainAccess } from '../rpc/access';
+import type { SignerRef, TransactionSigner } from '../signing/signer';
+import { recordSend, rememberResolution, type PersonaData, type SentKind } from '../store/persona';
+import type { Store } from '../store/store';
+import { broadcastTransaction, type BroadcastFailure } from './broadcast';
+import type { PreparedSend, SendDraft } from './prepare';
+
+export interface ExecuteDeps {
+  access: ChainAccess;
+  signer: TransactionSigner;
+  persona: Store<PersonaData>;
+  nowMs: () => number;
+}
+
+export interface ExecuteInput {
+  draft: SendDraft;
+  prepared: PreparedSend;
+  signer: SignerRef;
+  /** The ENS name the user typed, remembered after a successful send. */
+  recipientName: string | null;
+  symbol: string;
+  decimals: number;
+  kind?: SentKind;
+  replaces?: Hex;
+}
+
+export type ExecuteResult =
+  | { kind: 'sent'; hash: Hex }
+  | { kind: 'cancelled' }
+  | { kind: 'blocked'; reasons: readonly string[] }
+  | { kind: 'locked' }
+  | { kind: 'unavailable' }
+  | { kind: 'broadcast-failed'; reason: BroadcastFailure };
+
+/**
+ * Hands the transaction to the native sheet and, only if the user signs there, broadcasts it
+ * and keeps the raw bytes for speed up, cancel and "send again".
+ */
+export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promise<ExecuteResult> {
+  const outcome = await deps.signer.requestSignature({
+    ...input.prepared.request,
+    signer: input.signer,
+  });
+  if (outcome.kind !== 'signed') return outcome;
+
+  const sent = await broadcastTransaction(deps.access, input.draft.chain, outcome.rawTransaction);
+  if (!sent.ok) return { kind: 'broadcast-failed', reason: sent.reason };
+
+  deps.persona.set((data) => {
+    const withRecord = recordSend(data, {
+      hash: sent.hash,
+      chainId: input.draft.chain.id,
+      from: input.draft.from,
+      to: input.draft.recipient,
+      recipientName: input.recipientName,
+      token: input.draft.asset.kind === 'token' ? input.draft.asset.address : null,
+      amount: input.draft.amount,
+      symbol: input.symbol,
+      decimals: input.decimals,
+      nonce: input.prepared.nonce,
+      rawTransaction: outcome.rawTransaction,
+      sentAtMs: deps.nowMs(),
+      kind: input.kind ?? 'send',
+      replaces: input.replaces ?? null,
+      status: 'pending',
+      feePaid: null,
+      maxFeePerGas: input.prepared.maxFeePerGas,
+      maxPriorityFeePerGas: input.prepared.maxPriorityFeePerGas,
+      gasLimit: input.prepared.gasLimit,
+      l1FeeBuffer: input.prepared.l1FeeBuffer,
+    });
+    // The name-to-address mapping is trusted for the next send only after this one succeeded.
+    return input.recipientName === null
+      ? withRecord
+      : rememberResolution(withRecord, input.recipientName, input.draft.recipient);
+  });
+  return { kind: 'sent', hash: sent.hash };
+}

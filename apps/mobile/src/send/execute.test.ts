@@ -1,0 +1,113 @@
+import { fakeReader } from '../../test/fakes/reader';
+import { fakeSigner } from '../../test/fakes/signer';
+import { chainById } from '../chains/chains';
+import type { ChainAccess } from '../rpc/access';
+import { createStore } from '../store/store';
+import { emptyPersona } from '../store/persona';
+import { executeSend } from './execute';
+import type { PreparedSend, SendDraft } from './prepare';
+
+const from = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const to = '0x1111111111111111111111111111111111111111';
+const raw = '0x02f86a';
+
+const draft: SendDraft = {
+  chain: chainById(11155111),
+  from,
+  recipient: to,
+  asset: { kind: 'native' },
+  amount: 10n ** 17n,
+  recipientIsPlainAddress: true,
+  cautions: [],
+};
+
+const prepared: PreparedSend = {
+  nonce: 7,
+  gasLimit: 21_000n,
+  maxFeePerGas: 30n,
+  maxPriorityFeePerGas: 2n,
+  l1FeeBuffer: 0n,
+  maxTotalFee: 630_000n,
+  unsignedTransaction: '0x02',
+  cautions: ['address_lookalike'],
+  request: {
+    chainId: 11155111,
+    unsignedTransaction: '0x02',
+    assets: [],
+    head: null,
+    l1FeeEstimate: null,
+    cautions: ['address_lookalike'],
+  },
+};
+
+function setup(broadcast: () => Promise<`0x${string}`>) {
+  const reader = fakeReader('a', { broadcast });
+  const access: ChainAccess = {
+    signingPair: () => null,
+    display: () => [reader],
+    ensPair: () => null,
+    allDown: () => false,
+  };
+  return { access, persona: createStore(emptyPersona) };
+}
+
+const signer = { kind: 'derived', index: 0 } as const;
+
+describe('executeSend', () => {
+  it('signs, broadcasts and records the send with its raw transaction', async () => {
+    const { access, persona } = setup(() => Promise.resolve('0x1'));
+    const fake = fakeSigner({ kind: 'signed', rawTransaction: raw });
+    const result = await executeSend(
+      { access, signer: fake, persona, nowMs: () => 5000 },
+      { draft, prepared, signer, recipientName: 'ali.eth', symbol: 'ETH', decimals: 18 },
+    );
+    expect(result.kind).toBe('sent');
+    expect(fake.requests[0]).toMatchObject({
+      signer,
+      chainId: 11155111,
+      cautions: ['address_lookalike'],
+    });
+    expect(persona.get().sent[0]).toMatchObject({
+      nonce: 7,
+      to,
+      recipientName: 'ali.eth',
+      rawTransaction: raw,
+      status: 'pending',
+      sentAtMs: 5000,
+      kind: 'send',
+    });
+    expect(persona.get().ensLast['ali.eth']).toBe(to);
+  });
+
+  it.each([
+    [{ kind: 'cancelled' }, 'cancelled'],
+    [{ kind: 'locked' }, 'locked'],
+    [{ kind: 'unavailable' }, 'unavailable'],
+    [{ kind: 'blocked', reasons: ['intent_mismatch'] }, 'blocked'],
+  ] as const)('stops without sending when the signer answers %j', async (outcome, kind) => {
+    const broadcast = jest.fn(() => Promise.resolve('0x1' as const));
+    const { access, persona } = setup(broadcast);
+    const result = await executeSend(
+      { access, signer: fakeSigner(outcome), persona, nowMs: () => 0 },
+      { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+    );
+    expect(result.kind).toBe(kind);
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(persona.get().sent).toHaveLength(0);
+  });
+
+  it('keeps the inputs and records nothing when the broadcast fails', async () => {
+    const { access, persona } = setup(() => Promise.reject(new Error('nonce too low')));
+    const result = await executeSend(
+      {
+        access,
+        signer: fakeSigner({ kind: 'signed', rawTransaction: raw }),
+        persona,
+        nowMs: () => 0,
+      },
+      { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+    );
+    expect(result).toEqual({ kind: 'broadcast-failed', reason: 'slot-used' });
+    expect(persona.get().sent).toHaveLength(0);
+  });
+});

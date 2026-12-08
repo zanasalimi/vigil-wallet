@@ -1,0 +1,154 @@
+import { analyzeRecipient, type RecipientContext } from './recipient';
+
+const target = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const other = '0x2222222222222222222222222222222222222222';
+const now = 1_800_000_000_000;
+
+function context(overrides: Partial<RecipientContext> = {}): RecipientContext {
+  return {
+    contacts: [],
+    recents: [],
+    own: [],
+    tokenContracts: [],
+    code: { kind: 'agree', value: '0x' },
+    ens: null,
+    now,
+    ...overrides,
+  };
+}
+
+describe('analyzeRecipient', () => {
+  it('calls an address never sent to new', () => {
+    expect(analyzeRecipient(target, context())).toMatchObject({
+      status: { kind: 'new' },
+      cautions: [],
+      acknowledgement: false,
+      canContinue: true,
+    });
+  });
+
+  it('recognises a contact and counts past sends', () => {
+    const result = analyzeRecipient(
+      target,
+      context({
+        contacts: [{ name: 'Sara', address: target }],
+        recents: [{ address: target, lastUsedAt: now - 1000, count: 4 }],
+      }),
+    );
+    expect(result.status).toEqual({ kind: 'known', name: 'Sara', times: 4 });
+  });
+
+  it('recognises an own account', () => {
+    expect(
+      analyzeRecipient(
+        target,
+        context({ own: [{ address: target.toLowerCase(), name: 'Savings' }] }),
+      ).status,
+    ).toEqual({ kind: 'own', name: 'Savings' });
+  });
+
+  it('blocks the burn address and the token contract with no way through', () => {
+    const burn = analyzeRecipient(`0x${'0'.repeat(40)}`, context());
+    expect(burn).toMatchObject({ status: { kind: 'blocked', reason: 'burn' }, canContinue: false });
+    const tokenSelf = analyzeRecipient(target, context({ tokenContracts: [target] }));
+    expect(tokenSelf).toMatchObject({
+      status: { kind: 'blocked', reason: 'token-contract' },
+      canContinue: false,
+    });
+  });
+
+  it('warns about a lookalike of a contact and requires acknowledgement', () => {
+    const real = `0x1234${'a'.repeat(32)}5678` as const;
+    const fake = `0x1234${'b'.repeat(32)}5678` as const;
+    const result = analyzeRecipient(fake, context({ contacts: [{ name: 'Sara', address: real }] }));
+    expect(result).toMatchObject({
+      status: { kind: 'similar', of: { address: real, label: 'Sara' } },
+      cautions: ['address_lookalike'],
+      acknowledgement: true,
+    });
+  });
+
+  it('checks recents and own accounts for lookalikes too', () => {
+    const real = `0x1234${'a'.repeat(32)}5678` as const;
+    const fake = `0x1234${'b'.repeat(32)}5678` as const;
+    expect(
+      analyzeRecipient(fake, context({ recents: [{ address: real, lastUsedAt: now, count: 1 }] }))
+        .status.kind,
+    ).toBe('similar');
+    expect(
+      analyzeRecipient(fake, context({ own: [{ address: real, name: 'Savings' }] })).status.kind,
+    ).toBe('similar');
+  });
+
+  it('ranks a lookalike above a contract and keeps both cautions', () => {
+    const real = `0x1234${'a'.repeat(32)}5678` as const;
+    const fake = `0x1234${'b'.repeat(32)}5678` as const;
+    const result = analyzeRecipient(
+      fake,
+      context({
+        contacts: [{ name: 'Sara', address: real }],
+        code: { kind: 'agree', value: '0x6001' },
+      }),
+    );
+    expect(result.status.kind).toBe('similar');
+    expect(result.cautions).toEqual(['address_lookalike', 'recipient_is_contract']);
+  });
+
+  it('warns when a name now points elsewhere', () => {
+    const result = analyzeRecipient(
+      target,
+      context({ ens: { name: 'ali.eth', previous: other, chainRecordMissing: false } }),
+    );
+    expect(result).toMatchObject({
+      status: { kind: 'ens-changed', name: 'ali.eth', previous: other, current: target },
+      cautions: ['recipient_name_changed'],
+      acknowledgement: false,
+    });
+  });
+
+  it('does not warn about a name seen for the first time or unchanged', () => {
+    expect(
+      analyzeRecipient(
+        target,
+        context({ ens: { name: 'ali.eth', previous: null, chainRecordMissing: false } }),
+      ).status.kind,
+    ).toBe('new');
+    expect(
+      analyzeRecipient(
+        target,
+        context({
+          ens: { name: 'ali.eth', previous: target.toLowerCase(), chainRecordMissing: false },
+        }),
+      ).status.kind,
+    ).toBe('new');
+  });
+
+  it('flags a contract and an EIP-7702 delegated account differently', () => {
+    expect(
+      analyzeRecipient(target, context({ code: { kind: 'agree', value: '0x6080' } })),
+    ).toMatchObject({
+      status: { kind: 'contract' },
+      cautions: ['recipient_is_contract'],
+    });
+    expect(
+      analyzeRecipient(
+        target,
+        context({ code: { kind: 'agree', value: `0xef0100${'ab'.repeat(20)}` } }),
+      ),
+    ).toMatchObject({ status: { kind: 'delegated' }, cautions: ['recipient_delegated'] });
+  });
+
+  it('adds the sources caution when the two sources disagree about code', () => {
+    const result = analyzeRecipient(
+      target,
+      context({ code: { kind: 'disagree', value: '0x6001' } }),
+    );
+    expect(result.cautions).toEqual(['sources_disagree', 'recipient_is_contract']);
+  });
+
+  it('does not let the user continue when code could not be read', () => {
+    expect(analyzeRecipient(target, context({ code: { kind: 'unavailable' } })).canContinue).toBe(
+      false,
+    );
+  });
+});
