@@ -1,0 +1,147 @@
+import type { TransferLog } from '../rpc/reader';
+import type { SentRecord } from '../store/persona';
+import { buildHistory, filterEntries, type HistoryInput, type LogObservation } from './build';
+
+const me = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const sara = `0x1234${'a'.repeat(32)}5678` as const;
+const fakeSara = `0x1234${'b'.repeat(32)}5678` as const;
+const stranger = '0x2222222222222222222222222222222222222222';
+const usdc = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
+const junk = '0x3333333333333333333333333333333333333333';
+const txHash = (n: number) => `0x${n.toString(16).padStart(64, '0')}` as const;
+
+function log(overrides: Partial<TransferLog> = {}): TransferLog {
+  return {
+    token: usdc,
+    from: stranger,
+    to: me,
+    value: 5_000_000n,
+    blockNumber: 100n,
+    transactionHash: txHash(1),
+    logIndex: 0,
+    ...overrides,
+  };
+}
+
+function seen(entry: TransferLog, overrides: Partial<LogObservation> = {}): LogObservation {
+  return { log: entry, atMs: 1_000, txSender: entry.from, ...overrides };
+}
+
+const tokens = (_chainId: number, address: string) =>
+  address === junk
+    ? { symbol: 'JUNK', decimals: 18, spam: true }
+    : { symbol: 'USDC', decimals: 6, spam: false };
+
+const base: Omit<HistoryInput, 'logs'> = {
+  account: me,
+  chainId: 11155111,
+  sent: [],
+  known: [{ address: sara, label: 'Sara', lastUsedAt: null }],
+  tokenInfo: tokens,
+  nowMs: 2_000,
+};
+
+function local(overrides: Partial<SentRecord> = {}): SentRecord {
+  return {
+    hash: txHash(9),
+    chainId: 11155111,
+    from: me,
+    to: stranger,
+    recipientName: null,
+    token: null,
+    amount: 10n ** 17n,
+    symbol: 'ETH',
+    decimals: 18,
+    nonce: 3,
+    rawTransaction: '0x02',
+    sentAtMs: 5_000,
+    kind: 'send',
+    replaces: null,
+    status: 'pending',
+    feePaid: null,
+    maxFeePerGas: 1n,
+    maxPriorityFeePerGas: 1n,
+    gasLimit: 21_000n,
+    l1FeeBuffer: 0n,
+    ...overrides,
+  };
+}
+
+describe('buildHistory', () => {
+  it('lists received transfers and what Vigil sent, newest first', () => {
+    const result = buildHistory({ ...base, sent: [local()], logs: [seen(log())] });
+    expect(result.visible.map((entry) => [entry.direction, entry.symbol, entry.amount])).toEqual([
+      ['sent', 'ETH', 10n ** 17n],
+      ['received', 'USDC', 5_000_000n],
+    ]);
+    expect(result.hidden).toEqual([]);
+  });
+
+  it('shows a token send once, from the local record', () => {
+    const outgoing = log({ from: me, to: stranger, transactionHash: txHash(9) });
+    const result = buildHistory({
+      ...base,
+      sent: [local({ token: usdc, symbol: 'USDC', decimals: 6, amount: 5_000_000n })],
+      logs: [seen(outgoing)],
+    });
+    expect(result.visible).toHaveLength(1);
+    expect(result.visible[0]?.local).not.toBeNull();
+  });
+
+  it('shows a send made from this account elsewhere when the account itself signed it', () => {
+    const external = log({ from: me, to: stranger, transactionHash: txHash(4) });
+    const result = buildHistory({ ...base, logs: [seen(external, { txSender: me })] });
+    expect(result.visible.map((entry) => entry.direction)).toEqual(['sent']);
+  });
+
+  it('hides a zero-value transfer that pretends to come from the account (a)', () => {
+    const forged = log({ from: me, to: sara, value: 0n });
+    const result = buildHistory({ ...base, logs: [seen(forged, { txSender: stranger })] });
+    expect(result.visible).toEqual([]);
+    expect(result.hidden[0]?.hidden).toBe('forged-zero');
+  });
+
+  it('hides incoming transfers of a token hidden as spam (b)', () => {
+    const result = buildHistory({ ...base, logs: [seen(log({ token: junk }))] });
+    expect(result.hidden[0]?.hidden).toBe('spam-token');
+  });
+
+  it('hides incoming transfers from a lookalike of a known address (c)', () => {
+    const result = buildHistory({ ...base, logs: [seen(log({ from: fakeSara }))] });
+    expect(result.hidden[0]?.hidden).toBe('lookalike-sender');
+  });
+
+  it('hides zero-value incoming transfers (d)', () => {
+    const result = buildHistory({ ...base, logs: [seen(log({ value: 0n }))] });
+    expect(result.hidden[0]?.hidden).toBe('zero-value');
+  });
+
+  it('does not treat the known address itself as a lookalike', () => {
+    const result = buildHistory({ ...base, logs: [seen(log({ from: sara }))] });
+    expect(result.visible).toHaveLength(1);
+  });
+
+  it('only lists transfers that involve the account', () => {
+    const result = buildHistory({ ...base, logs: [seen(log({ from: stranger, to: junk }))] });
+    expect(result.visible).toEqual([]);
+    expect(result.hidden).toEqual([]);
+  });
+
+  it('keeps local records of other networks and accounts out', () => {
+    const result = buildHistory({
+      ...base,
+      sent: [local({ chainId: 1 }), local({ from: stranger })],
+      logs: [],
+    });
+    expect(result.visible).toEqual([]);
+  });
+});
+
+describe('filterEntries', () => {
+  it('filters by direction', () => {
+    const result = buildHistory({ ...base, sent: [local()], logs: [seen(log())] });
+    expect(filterEntries(result.visible, 'sent')).toHaveLength(1);
+    expect(filterEntries(result.visible, 'received')).toHaveLength(1);
+    expect(filterEntries(result.visible, 'all')).toHaveLength(2);
+  });
+});

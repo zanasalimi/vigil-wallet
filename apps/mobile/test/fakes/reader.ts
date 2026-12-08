@@ -8,6 +8,7 @@ export function fakeReader(url: string, overrides: Partial<ChainReader> = {}): C
     url,
     chainId: unreachable('chainId'),
     head: unreachable('head'),
+    blockTime: unreachable('blockTime'),
     balance: unreachable('balance'),
     transactionCount: unreachable('transactionCount'),
     code: unreachable('code'),

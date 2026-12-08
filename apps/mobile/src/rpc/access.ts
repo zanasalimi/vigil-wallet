@@ -40,6 +40,7 @@ function monitored(reader: ChainReader, pool: EndpointPool): ChainReader {
     url,
     chainId: () => track(reader.chainId()),
     head: () => track(reader.head()),
+    blockTime: (block) => track(reader.blockTime(block)),
     balance: (address, block) => track(reader.balance(address, block)),
     transactionCount: (address, tag) => track(reader.transactionCount(address, tag)),
     code: (address) => track(reader.code(address)),

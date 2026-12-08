@@ -49,6 +49,8 @@ export interface ChainReader {
   readonly url: string;
   chainId(): Promise<number>;
   head(): Promise<BlockHead>;
+  /** Timestamp of a block in seconds, for dating transfers found in logs. */
+  blockTime(blockNumber: bigint): Promise<bigint>;
   balance(address: Address, blockNumber: bigint): Promise<bigint>;
   transactionCount(address: Address, tag: 'pending' | 'latest'): Promise<number>;
   code(address: Address): Promise<Hex>;

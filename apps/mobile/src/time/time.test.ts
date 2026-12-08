@@ -1,0 +1,54 @@
+import {
+  dayLabel,
+  formatAbsolute,
+  formatClock,
+  formatRelative,
+  formatUpdated,
+  groupByDay,
+} from './time';
+
+const local = (year: number, month: number, day: number, hour = 12, minute = 0) =>
+  new Date(year, month - 1, day, hour, minute).getTime();
+
+describe('time formatting', () => {
+  const now = local(2026, 12, 8, 14, 30);
+
+  it('formats a clock time with a leading zero', () => {
+    expect(formatClock(local(2026, 12, 8, 9, 5))).toBe('09:05');
+  });
+
+  it('formats an absolute date and time', () => {
+    expect(formatAbsolute(local(2026, 12, 8, 14, 2))).toBe('8 Dec, 14:02');
+  });
+
+  it('formats relative time under an hour', () => {
+    expect(formatRelative(now - 20_000, now)).toBe('just now');
+    expect(formatRelative(now - 2 * 60_000, now)).toBe('2 min ago');
+    expect(formatRelative(now - 59 * 60_000, now)).toBe('59 min ago');
+  });
+
+  it('switches to the absolute form after an hour', () => {
+    expect(formatUpdated(now - 60 * 60_000, now)).toBe(formatAbsolute(now - 60 * 60_000));
+    expect(formatUpdated(now - 5 * 60_000, now)).toBe('5 min ago');
+  });
+
+  it('labels days', () => {
+    expect(dayLabel(local(2026, 12, 8, 1), now)).toBe('Today');
+    expect(dayLabel(local(2026, 12, 7, 23), now)).toBe('Yesterday');
+    expect(dayLabel(local(2026, 12, 3, 10), now)).toBe('Thu 3 Dec');
+  });
+
+  it('groups entries by day keeping their order', () => {
+    const items = [
+      { id: 'a', atMs: local(2026, 12, 8, 13) },
+      { id: 'b', atMs: local(2026, 12, 8, 9) },
+      { id: 'c', atMs: local(2026, 12, 7, 20) },
+    ];
+    expect(
+      groupByDay(items, now).map((group) => [group.label, group.items.map((item) => item.id)]),
+    ).toEqual([
+      ['Today', ['a', 'b']],
+      ['Yesterday', ['c']],
+    ]);
+  });
+});

@@ -52,6 +52,9 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
         baseFeePerGas: block.baseFeePerGas ?? null,
       };
     },
+    async blockTime(blockNumber) {
+      return (await client.getBlock({ blockNumber })).timestamp;
+    },
     balance: (address, blockNumber) => client.getBalance({ address, blockNumber }),
     transactionCount: (address, blockTag) => client.getTransactionCount({ address, blockTag }),
     async code(address) {
