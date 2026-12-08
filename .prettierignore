@@ -2,3 +2,5 @@ pnpm-lock.yaml
 # Prose and design references are written by hand; the formatter would reflow them.
 *.md
 design-system/
+# Written by cargo sqlx prepare; CI regenerates it and fails on any difference.
+.sqlx/
