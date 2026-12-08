@@ -7,6 +7,7 @@ use std::panic::{UnwindSafe, catch_unwind};
 use std::sync::RwLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use vigil_core::input::walletconnect::{self as pairing, PairingError};
 use vigil_core::signed_response::{self as core, Binding};
 
 mod policy;
@@ -145,6 +146,58 @@ pub fn verify_signed_response(
             expires_at: verified.header.expires_at,
         })
     })
+}
+
+/// The app's own cap on a pairing link, tighter than the parser's, because real links are
+/// about 200 characters and anything longer is not one.
+const MAX_PAIRING_LINK_LEN: usize = 512;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum PairingUriError {
+    #[error("not a WalletConnect link Vigil can use")]
+    Invalid,
+    #[error("the pairing link has expired")]
+    Expired,
+    #[error("internal error")]
+    Internal,
+}
+
+/// What JavaScript learns from a pairing link. The symmetric key stays in the link itself:
+/// the WalletConnect client reads it from the string, and this record never carries it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CheckedPairing {
+    /// Lowercase hex of the 32-byte pairing topic.
+    pub topic: String,
+}
+
+/// Validates a `wc:` pairing link with the strict core parser and the system clock. Only
+/// version 2 on the `irn` relay is accepted.
+#[uniffi::export]
+pub fn check_pairing_uri(uri: String) -> Result<CheckedPairing, PairingUriError> {
+    catch_unwind(move || {
+        if uri.len() > MAX_PAIRING_LINK_LEN {
+            return Err(PairingUriError::Invalid);
+        }
+        let parsed = pairing::parse(&uri).map_err(|_: PairingError| PairingUriError::Invalid)?;
+        if parsed.relay_protocol != "irn" {
+            return Err(PairingUriError::Invalid);
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| PairingUriError::Internal)?
+            .as_secs();
+        if parsed.is_expired_at(now) {
+            return Err(PairingUriError::Expired);
+        }
+        Ok(CheckedPairing {
+            topic: parsed
+                .topic
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        })
+    })
+    .unwrap_or(Err(PairingUriError::Internal))
 }
 
 #[cfg(feature = "signer")]
