@@ -42,7 +42,8 @@ const txStatus: Readonly<Record<HistoryEntry['status'], TxStatus>> = {
 
 function who(entry: HistoryEntry): string {
   if (entry.counterpartyName !== null) return entry.counterpartyName;
-  return `${entry.counterparty.slice(0, 6)}…${entry.counterparty.slice(-4)}`;
+  // The word joiner stops a line break after the ellipsis, which would strand the last four characters.
+  return `${entry.counterparty.slice(0, 6)}…⁠${entry.counterparty.slice(-4)}`;
 }
 
 function describe(entry: HistoryEntry, chainName: string): { title: string; subtitle: string } {

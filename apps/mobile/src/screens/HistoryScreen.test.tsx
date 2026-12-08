@@ -105,6 +105,11 @@ describe('HistoryScreen', () => {
     expect(screen.getByText(/Pending/)).toBeOnTheScreen();
   });
 
+  it('keeps the shortened recipient on one line by joining it across the ellipsis', async () => {
+    await show(build(true).wallet);
+    expect(screen.getByText('Sent ETH to 0x2222…⁠2222')).toBeOnTheScreen();
+  });
+
   it('speeds up a pending send with the Fast fee by default', async () => {
     const { wallet, signer } = build(true);
     await show(wallet);
