@@ -27,7 +27,7 @@ pub use kdf::{BACKUP_FLOOR, DEVICE_FLOOR, KdfParams, calibrate_backup_kdf, calib
 pub use pin::validate_pin;
 pub use provision::{Provisioned, provision, restore, unlock, unlock_with_keys};
 pub use session::{BackupWritten, Confirmation, ImportedKey, KeyImported, SealedPersona, Session};
-pub use slot::{MAX_IMPORTED_KEYS, SLOT_BLOB_LEN};
+pub use slot::{MAX_IMPORTED_KEYS, SLOT_BLOB_LEN, SlotMode};
 pub use store::{STORE_BLOB_LEN, STORE_PLAINTEXT_LEN};
 
 pub(crate) fn fill_random(buffer: &mut [u8]) -> Result<(), KeyError> {

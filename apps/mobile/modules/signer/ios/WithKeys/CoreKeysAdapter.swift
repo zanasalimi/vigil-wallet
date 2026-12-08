@@ -37,7 +37,7 @@ final class CoreKeysAdapter: KeyCore {
     }
     do {
       let blobs = try CoreFfi.provision(
-        seed: inner, pin: pin,
+        seed: inner, mode: .wallet, pin: pin,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
@@ -79,7 +79,7 @@ final class CoreKeysAdapter: KeyCore {
     }
     do {
       let blobs = try CoreFfi.restore(
-        backup: inner, pin: pin,
+        backup: inner, mode: .wallet, pin: pin,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))

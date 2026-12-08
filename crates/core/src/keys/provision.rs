@@ -2,7 +2,7 @@ use super::backup::OpenedBackup;
 use super::filter::random_filter;
 use super::kdf::{self, DEVICE_FLOOR, KdfParams, Kek};
 use super::session::{Session, new_contents, parse_presence_key};
-use super::slot::{self, BackupLink, HeaderError, SlotContents};
+use super::slot::{self, BackupLink, HeaderError, SlotContents, SlotMode};
 use super::store::{self, EMPTY_DOCUMENT};
 use super::{Hardware, KeyError, SlotId, UnlockError, fill_random, validate_pin};
 use crate::derivation::Entropy;
@@ -33,13 +33,14 @@ fn presence_pair(a: Option<&[u8]>, b: Option<&[u8]>) -> Result<PresencePair, Key
 /// restoring `entropy` restores both personas.
 pub fn provision(
     entropy: &Entropy,
+    mode: SlotMode,
     pin: &[u8],
     params: &KdfParams,
     presence_key_a: Option<&[u8]>,
     presence_key_b: Option<&[u8]>,
     hardware: &dyn Hardware,
 ) -> Result<Provisioned, KeyError> {
-    let contents = new_contents(entropy.as_bytes(), None)?;
+    let contents = new_contents(entropy.as_bytes(), None, mode)?;
     build(
         contents,
         None,
@@ -54,13 +55,14 @@ pub fn provision(
 /// Like [`provision`], with the entropy, imported keys, lists and backup link from a backup.
 pub fn restore(
     backup: &OpenedBackup,
+    mode: SlotMode,
     pin: &[u8],
     params: &KdfParams,
     presence_key_a: Option<&[u8]>,
     presence_key_b: Option<&[u8]>,
     hardware: &dyn Hardware,
 ) -> Result<Provisioned, KeyError> {
-    let mut contents = new_contents(&backup.entropy, None)?;
+    let mut contents = new_contents(&backup.entropy, None, mode)?;
     contents.imported = backup.imported_keys();
     contents.backup = Some(backup.link());
     build(
@@ -91,7 +93,7 @@ fn build(
     contents_a.presence_key = presence_a;
     let entropy = Entropy::from_bytes(&contents_a.entropy).map_err(|_| KeyError::InvalidEntropy)?;
     let decoy = entropy.decoy().map_err(|_| KeyError::Internal)?;
-    let mut contents_b = new_contents(decoy.as_bytes(), presence_b)?;
+    let mut contents_b = new_contents(decoy.as_bytes(), presence_b, contents_a.mode)?;
 
     // Each persona owns one section of the backup file for good. Fixing the pair here, the
     // decoy's as the complement of the real one's, means they can never write the same one.

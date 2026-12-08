@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 
 use super::errors::KeyError;
 use super::hardware::{HardwareBinding, Native, SlotId};
-use super::{KdfParams, Seed};
+use super::{KdfParams, Seed, SlotMode};
 use crate::policy::{self, Inputs, Prepared, SignContext, SignError, SignRequest, Verdict};
 
 /// Carries a PIN, so it has neither `Debug` nor `Clone`.
@@ -232,6 +232,12 @@ impl Session {
 
     pub fn slot(&self) -> Result<SlotId, KeyError> {
         self.with(|session| Ok(session.slot().into()))
+    }
+
+    /// Wallet or guardian, fixed when the install was provisioned. A decoy persona reports the
+    /// same mode as the real one.
+    pub fn slot_mode(&self) -> Result<SlotMode, KeyError> {
+        self.with(|session| Ok(session.mode().into()))
     }
 
     /// EIP-55 address at `m/44'/60'/0'/0/index`; index below 2^31.

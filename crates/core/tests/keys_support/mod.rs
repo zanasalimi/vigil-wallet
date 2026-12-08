@@ -17,7 +17,7 @@ use p256::{AffinePoint, ProjectivePoint, Scalar, Sec1Point};
 use sha2::Sha256;
 use vigil_core::derivation::Entropy;
 use vigil_core::keys::{
-    DEVICE_FLOOR, Hardware, HardwareError, HardwareKind, Provisioned, SlotId, provision,
+    DEVICE_FLOOR, Hardware, HardwareError, HardwareKind, Provisioned, SlotId, SlotMode, provision,
 };
 use zeroize::Zeroizing;
 
@@ -127,7 +127,16 @@ impl PresenceDevice {
 }
 
 pub fn provisioned(hardware: &TestHardware) -> Provisioned {
-    provision(&entropy(), PIN, &DEVICE_FLOOR, None, None, hardware).unwrap()
+    provision(
+        &entropy(),
+        SlotMode::Wallet,
+        PIN,
+        &DEVICE_FLOOR,
+        None,
+        None,
+        hardware,
+    )
+    .unwrap()
 }
 
 impl PresenceDevice {

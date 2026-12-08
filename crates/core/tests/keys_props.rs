@@ -11,7 +11,8 @@ mod keys_support;
 use keys_support::*;
 use proptest::prelude::*;
 use vigil_core::keys::{
-    DEVICE_FLOOR, KeyError, SLOT_BLOB_LEN, STORE_BLOB_LEN, SlotId, UnlockError, provision, unlock,
+    DEVICE_FLOOR, KeyError, SLOT_BLOB_LEN, STORE_BLOB_LEN, SlotId, SlotMode, UnlockError,
+    provision, unlock,
 };
 
 fn pins() -> impl Strategy<Value = Vec<u8>> {
@@ -27,7 +28,7 @@ proptest! {
     #[test]
     fn any_valid_pin_round_trips_and_any_other_fails(pin in pins(), other in pins()) {
         let hardware = TestHardware::android();
-        let provisioned = provision(&entropy(), &pin, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+        let provisioned = provision(&entropy(), SlotMode::Wallet, &pin, &DEVICE_FLOOR, None, None, &hardware).unwrap();
         prop_assert_eq!(provisioned.slot_a.len(), SLOT_BLOB_LEN);
         let session = unlock(&pin, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
         prop_assert_eq!(session.slot(), SlotId::A);
@@ -44,7 +45,7 @@ proptest! {
         let hardware = TestHardware::android();
         let presence = PresenceDevice::new(3).public();
         let provisioned = provision(
-            &entropy(), PIN, &DEVICE_FLOOR,
+            &entropy(), SlotMode::Wallet, PIN, &DEVICE_FLOOR,
             with_presence.then_some(presence.as_slice()),
             with_presence.then_some(presence.as_slice()),
             &hardware,

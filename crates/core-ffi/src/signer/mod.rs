@@ -29,6 +29,32 @@ pub enum WordCount {
     TwentyFour,
 }
 
+/// What an install is for. It is chosen once, when the slots are first written, and applies to
+/// both personas; a wallet cannot become a guardian without being erased.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SlotMode {
+    Wallet,
+    Guardian,
+}
+
+impl From<SlotMode> for core::SlotMode {
+    fn from(mode: SlotMode) -> Self {
+        match mode {
+            SlotMode::Wallet => Self::Wallet,
+            SlotMode::Guardian => Self::Guardian,
+        }
+    }
+}
+
+impl From<core::SlotMode> for SlotMode {
+    fn from(mode: core::SlotMode) -> Self {
+        match mode {
+            core::SlotMode::Wallet => Self::Wallet,
+            core::SlotMode::Guardian => Self::Guardian,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct KdfParams {
     pub memory_kib: u32,
@@ -173,6 +199,7 @@ impl From<core::Provisioned> for Provisioned {
 #[uniffi::export]
 pub fn provision(
     seed: Arc<Seed>,
+    mode: SlotMode,
     pin: Vec<u8>,
     params: KdfParams,
     presence_key_a: Option<Vec<u8>>,
@@ -183,6 +210,7 @@ pub fn provision(
         let pin = Zeroizing::new(pin);
         Ok(core::provision(
             &seed.entropy,
+            mode.into(),
             &pin,
             &params.into(),
             presence_key_a.as_deref(),
@@ -233,6 +261,7 @@ pub fn open_backup(file: Vec<u8>, passphrase: Vec<u8>) -> Result<Arc<OpenedBacku
 #[uniffi::export]
 pub fn restore(
     backup: Arc<OpenedBackup>,
+    mode: SlotMode,
     pin: Vec<u8>,
     params: KdfParams,
     presence_key_a: Option<Vec<u8>>,
@@ -243,6 +272,7 @@ pub fn restore(
         let pin = Zeroizing::new(pin);
         Ok(core::restore(
             &backup.inner,
+            mode.into(),
             &pin,
             &params.into(),
             presence_key_a.as_deref(),

@@ -73,6 +73,10 @@ name = "keys_props"
 required-features = ["signer"]
 
 [[test]]
+name = "keys_mode"
+required-features = ["signer"]
+
+[[test]]
 name = "vault_sign"
 required-features = ["signer"]
 

@@ -64,7 +64,7 @@ class UniffiKeyCore : KeyCore {
     guardKey {
       val held = seed as Held
       uniffi.vigil_core_ffi.provision(
-        held.seed, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
+        held.seed, uniffi.vigil_core_ffi.SlotMode.WALLET, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
         presenceKeyA, presenceKeyB, Binding(hardware),
       ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
     }
@@ -92,7 +92,7 @@ class UniffiKeyCore : KeyCore {
     guardKey {
       val opened = backup as OpenedFile
       uniffi.vigil_core_ffi.restore(
-        opened.backup, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
+        opened.backup, uniffi.vigil_core_ffi.SlotMode.WALLET, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
         presenceKeyA, presenceKeyB, Binding(hardware),
       ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
     }

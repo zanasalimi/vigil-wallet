@@ -14,8 +14,9 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
     Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome,
-    Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId, VaultActionKind,
-    VaultConfig, VaultParams, provision, replace_guardian_request, unlock, vault_plan,
+    Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId, SlotMode,
+    VaultActionKind, VaultConfig, VaultParams, provision, replace_guardian_request, unlock,
+    vault_plan,
 };
 
 const PIN: &[u8] = b"123456";
@@ -62,6 +63,7 @@ fn public(seed: u8) -> Vec<u8> {
 fn session() -> Arc<Session> {
     let provisioned = provision(
         Seed::from_entropy(vec![0x7f; 16]).unwrap(),
+        SlotMode::Wallet,
         PIN.to_vec(),
         FLOOR,
         Some(public(1)),
