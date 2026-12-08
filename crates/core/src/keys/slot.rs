@@ -28,6 +28,7 @@ const PLAINTEXT_LEN: usize = 512;
 
 const FLAG_PRESENCE: u8 = 0b01;
 const FLAG_BACKUP: u8 = 0b10;
+const FLAG_SECTION: u8 = 0b100;
 
 const OFFSET_ENTROPY: usize = 4;
 const OFFSET_PERSONA_KEY: usize = 36;
@@ -48,9 +49,11 @@ pub(crate) struct SlotContents {
     pub backup: Option<BackupLink>,
 }
 
-/// Where this slot's section sits in the backup file and the key that opens it.
+/// Which section of the backup file is this slot's. The index is fixed when the slot is
+/// created, the decoy's as the complement of the real one's, so the two personas can never
+/// write the same section. The key that opens the section exists once the slot has written it.
 pub(crate) struct BackupLink {
-    pub key: SecretKey,
+    pub key: Option<SecretKey>,
     pub index: u8,
 }
 
@@ -157,8 +160,11 @@ impl SlotContents {
         if self.presence_key.is_some() {
             flags |= FLAG_PRESENCE;
         }
-        if self.backup.is_some() {
-            flags |= FLAG_BACKUP;
+        if let Some(link) = &self.backup {
+            flags |= FLAG_SECTION;
+            if link.key.is_some() {
+                flags |= FLAG_BACKUP;
+            }
         }
         let mut mask = 0u8;
         for (position, key) in self.imported.iter().enumerate() {
@@ -183,7 +189,9 @@ impl SlotContents {
             }
         }
         if let Some(link) = &self.backup {
-            put(&mut out, OFFSET_BACKUP_KEY, &*link.key)?;
+            if let Some(key) = &link.key {
+                put(&mut out, OFFSET_BACKUP_KEY, &**key)?;
+            }
             put(&mut out, OFFSET_BACKUP_INDEX, &[link.index])?;
         }
         put(&mut out, OFFSET_MASK, &[mask])?;
@@ -200,7 +208,9 @@ impl SlotContents {
         let mask = *plaintext.get(OFFSET_MASK)?;
         if !(entropy_len == 16 || entropy_len == 32)
             || usize::try_from(mask.count_ones()).ok()? != count
-            || flags & !(FLAG_PRESENCE | FLAG_BACKUP) != 0
+            || flags & !(FLAG_PRESENCE | FLAG_BACKUP | FLAG_SECTION) != 0
+            // A section key without a section to open is not a state the core writes.
+            || (flags & FLAG_BACKUP != 0 && flags & FLAG_SECTION == 0)
         {
             return None;
         }
@@ -224,15 +234,17 @@ impl SlotContents {
                 )?));
             }
         }
-        let backup = if flags & FLAG_BACKUP != 0 {
+        let backup = if flags & FLAG_SECTION != 0 {
             let index = *plaintext.get(OFFSET_BACKUP_INDEX)?;
             if index > 1 {
                 return None;
             }
-            Some(BackupLink {
-                key: Zeroizing::new(array_at(plaintext, OFFSET_BACKUP_KEY)?),
-                index,
-            })
+            let key = if flags & FLAG_BACKUP != 0 {
+                Some(Zeroizing::new(array_at(plaintext, OFFSET_BACKUP_KEY)?))
+            } else {
+                None
+            };
+            Some(BackupLink { key, index })
         } else {
             None
         };
@@ -268,7 +280,7 @@ mod tests {
             presence_key: Some([0x04; 65]),
             imported,
             backup: Some(BackupLink {
-                key: Zeroizing::new([0xcc; 32]),
+                key: Some(Zeroizing::new([0xcc; 32])),
                 index: 1,
             }),
         }
@@ -306,7 +318,25 @@ mod tests {
         assert_eq!(opened.imported[6].as_deref(), Some(&[0x66; 32]));
         assert_eq!(opened.imported.iter().flatten().count(), 2);
         let link = opened.backup.unwrap();
-        assert_eq!((*link.key, link.index), ([0xcc; 32], 1));
+        assert_eq!(
+            (link.key.as_deref().copied(), link.index),
+            (Some([0xcc; 32]), 1)
+        );
+    }
+
+    #[test]
+    fn a_section_without_a_key_round_trips() {
+        let mut claimed = contents();
+        claimed.backup = Some(BackupLink {
+            key: None,
+            index: 1,
+        });
+        let kek = Kek::from_bytes([9; 32]);
+        let blob = seal(&claimed, &kek, &[3; 16], &DEVICE_FLOOR, SlotId::A).unwrap();
+        let opened = parse_header(&blob).unwrap().open(&kek, SlotId::A).unwrap();
+        let link = opened.backup.unwrap();
+        assert!(link.key.is_none());
+        assert_eq!(link.index, 1);
     }
 
     #[test]
@@ -389,7 +419,14 @@ mod tests {
     fn plaintext_with_an_inconsistent_count_or_entropy_length_is_rejected() {
         let kek = Kek::from_bytes([9; 32]);
         let good = contents().to_plaintext().unwrap();
-        for (offset, value) in [(1usize, 20u8), (2, 3), (3, 0b100)] {
+        // Bit 3 is unknown, and a section key without its flag for the section is not a state
+        // the core writes.
+        for (offset, value) in [
+            (1usize, 20u8),
+            (2, 3),
+            (3, 0b1000),
+            (3, FLAG_PRESENCE | FLAG_BACKUP),
+        ] {
             let mut bad = good.to_vec();
             bad[offset] = value;
             assert!(

@@ -2,7 +2,7 @@ use super::backup::OpenedBackup;
 use super::filter::random_filter;
 use super::kdf::{self, DEVICE_FLOOR, KdfParams, Kek};
 use super::session::{Session, new_contents, parse_presence_key};
-use super::slot::{self, HeaderError, SlotContents};
+use super::slot::{self, BackupLink, HeaderError, SlotContents};
 use super::store::{self, EMPTY_DOCUMENT};
 use super::{Hardware, KeyError, SlotId, UnlockError, fill_random, validate_pin};
 use crate::derivation::Entropy;
@@ -91,7 +91,24 @@ fn build(
     contents_a.presence_key = presence_a;
     let entropy = Entropy::from_bytes(&contents_a.entropy).map_err(|_| KeyError::InvalidEntropy)?;
     let decoy = entropy.decoy().map_err(|_| KeyError::Internal)?;
-    let contents_b = new_contents(decoy.as_bytes(), presence_b)?;
+    let mut contents_b = new_contents(decoy.as_bytes(), presence_b)?;
+
+    // Each persona owns one section of the backup file for good. Fixing the pair here, the
+    // decoy's as the complement of the real one's, means they can never write the same one.
+    let index_a = match &contents_a.backup {
+        Some(link) => link.index,
+        None => {
+            let mut coin = [0u8; 1];
+            fill_random(&mut coin)?;
+            let index = coin[0] & 1;
+            contents_a.backup = Some(BackupLink { key: None, index });
+            index
+        }
+    };
+    contents_b.backup = Some(BackupLink {
+        key: None,
+        index: index_a ^ 1,
+    });
 
     let mut salt_a = [0u8; 16];
     let mut salt_b = [0u8; 16];

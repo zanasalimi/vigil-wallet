@@ -287,11 +287,12 @@ fn the_two_personas_keep_separate_sections_and_cannot_share_a_passphrase() {
         .seal_decoy(DURESS_PIN, None, &world.hardware)
         .unwrap();
     let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
-    // The decoy has no section yet.
+    // The decoy has no key for its section yet, so there is nothing to update.
     assert_eq!(
         decoy.backup_update(&real.file, &sealed.store).err(),
         Some(KeyError::NotAvailable)
     );
+    // Its section was fixed when the decoy was sealed, so the real passphrase is simply taken.
     assert_eq!(
         decoy
             .backup_seal(
@@ -302,7 +303,7 @@ fn the_two_personas_keep_separate_sections_and_cannot_share_a_passphrase() {
                 &world.hardware
             )
             .err(),
-        Some(KeyError::NotAvailable)
+        Some(KeyError::PassphraseInUse)
     );
     // A decoy that makes a new file replaces the real one; the app only offers this where the
     // persona has none of its own to keep. Here we check the file it writes is the same size.
@@ -356,4 +357,197 @@ fn a_store_that_is_not_a_map_cannot_be_backed_up() {
             .err(),
         Some(KeyError::Corrupted)
     );
+}
+
+/// Which of the two sections of a file differ between `before` and `after`.
+fn changed_sections(before: &[u8], after: &[u8]) -> Vec<usize> {
+    (0..2)
+        .filter(|section| {
+            let range = 15 + section * 32_824..15 + (section + 1) * 32_824;
+            before[range.clone()] != after[range]
+        })
+        .collect()
+}
+
+fn address_in(file: &[u8], passphrase: &[u8], hardware: &TestHardware) -> String {
+    let backup = open_backup(file, passphrase).unwrap();
+    let restored = restore(&backup, PIN, &DEVICE_FLOOR, None, None, hardware).unwrap();
+    unlock(PIN, &restored.slot_a, &restored.slot_b, hardware)
+        .unwrap()
+        .address(0)
+        .unwrap()
+}
+
+// The section a persona writes is fixed when its slot is created, as the complement of the
+// other's. Each case runs several times because a random choice would collide half the time.
+const ROUNDS: usize = 6;
+
+#[test]
+fn the_decoy_claims_its_own_section_in_a_file_the_real_slot_created() {
+    for _ in 0..ROUNDS {
+        let mut world = world();
+        let store = world.store.clone();
+        let real = world
+            .session
+            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+            .unwrap();
+        let sealed = world
+            .session
+            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .unwrap();
+        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+
+        let both = decoy
+            .backup_seal(
+                DURESS_PASSPHRASE,
+                &BACKUP_FLOOR,
+                Some(&real.file),
+                &sealed.store,
+                &world.hardware,
+            )
+            .unwrap();
+
+        // Same size, same header, and the real section is exactly as the real slot left it.
+        assert_eq!(both.file.len(), BACKUP_FILE_LEN);
+        assert_eq!(both.file[..15], real.file[..15]);
+        assert_eq!(changed_sections(&real.file, &both.file).len(), 1);
+        assert_eq!(
+            address_in(&both.file, PASSPHRASE, &world.hardware),
+            TEST_JUNK_ADDRESS_0
+        );
+        assert_ne!(
+            address_in(&both.file, DURESS_PASSPHRASE, &world.hardware),
+            TEST_JUNK_ADDRESS_0
+        );
+        // The decoy now holds the key to its section and can update it later.
+        let updated = decoy.backup_update(&both.file, &sealed.store).unwrap();
+        assert_eq!(updated.len(), BACKUP_FILE_LEN);
+    }
+}
+
+#[test]
+fn the_real_slot_claims_its_own_section_in_a_file_the_decoy_created() {
+    for _ in 0..ROUNDS {
+        let mut world = world();
+        let store = world.store.clone();
+        let sealed = world
+            .session
+            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .unwrap();
+        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+        let first = decoy
+            .backup_seal(
+                DURESS_PASSPHRASE,
+                &BACKUP_FLOOR,
+                None,
+                &sealed.store,
+                &world.hardware,
+            )
+            .unwrap();
+
+        let both = world
+            .session
+            .backup_seal(
+                PASSPHRASE,
+                &BACKUP_FLOOR,
+                Some(&first.file),
+                &store,
+                &world.hardware,
+            )
+            .unwrap();
+
+        assert_eq!(both.file.len(), BACKUP_FILE_LEN);
+        assert_eq!(both.file[..15], first.file[..15]);
+        assert_eq!(changed_sections(&first.file, &both.file).len(), 1);
+        assert_eq!(
+            address_in(&both.file, PASSPHRASE, &world.hardware),
+            TEST_JUNK_ADDRESS_0
+        );
+        assert_ne!(
+            address_in(&both.file, DURESS_PASSPHRASE, &world.hardware),
+            TEST_JUNK_ADDRESS_0
+        );
+    }
+}
+
+#[test]
+fn a_restored_install_keeps_the_two_sections_apart() {
+    let mut world = world();
+    let store = world.store.clone();
+    let written = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+
+    let hardware = TestHardware::android();
+    let backup = open_backup(&written.file, PASSPHRASE).unwrap();
+    let restored = restore(&backup, PIN, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let session = unlock(PIN, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
+    let sealed = session.seal_decoy(DURESS_PIN, None, &hardware).unwrap();
+    let mut decoy = unlock(DURESS_PIN, &restored.slot_a, &sealed.slot, &hardware).unwrap();
+    let both = decoy
+        .backup_seal(
+            DURESS_PASSPHRASE,
+            &BACKUP_FLOOR,
+            Some(&written.file),
+            &sealed.store,
+            &hardware,
+        )
+        .unwrap();
+    assert!(open_backup(&both.file, PASSPHRASE).is_ok());
+    assert!(open_backup(&both.file, DURESS_PASSPHRASE).is_ok());
+}
+
+#[test]
+fn a_file_looks_the_same_whoever_wrote_first() {
+    let mut sizes = Vec::new();
+    for real_first in [true, false] {
+        let mut world = world();
+        let store = world.store.clone();
+        let sealed = world
+            .session
+            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .unwrap();
+        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+        let (first, second) = if real_first {
+            let real = world
+                .session
+                .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+                .unwrap();
+            let both = decoy
+                .backup_seal(
+                    DURESS_PASSPHRASE,
+                    &BACKUP_FLOOR,
+                    Some(&real.file),
+                    &sealed.store,
+                    &world.hardware,
+                )
+                .unwrap();
+            (real.file, both.file)
+        } else {
+            let own = decoy
+                .backup_seal(
+                    DURESS_PASSPHRASE,
+                    &BACKUP_FLOOR,
+                    None,
+                    &sealed.store,
+                    &world.hardware,
+                )
+                .unwrap();
+            let both = world
+                .session
+                .backup_seal(
+                    PASSPHRASE,
+                    &BACKUP_FLOOR,
+                    Some(&own.file),
+                    &store,
+                    &world.hardware,
+                )
+                .unwrap();
+            (own.file, both.file)
+        };
+        sizes.push((first.len(), second.len(), first[..6].to_vec()));
+    }
+    assert_eq!(sizes[0], sizes[1]);
+    assert_eq!(sizes[0].0, BACKUP_FILE_LEN);
 }

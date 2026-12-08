@@ -3,7 +3,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use super::kdf::{self, KdfParams, Kek};
-use super::slot::{self, SecretKey, SlotContents};
+use super::slot::{self, BackupLink, SecretKey, SlotContents};
 use super::store::{self, EMPTY_DOCUMENT};
 use super::{Hardware, KeyError, SlotId, fill_random, validate_pin};
 use crate::derivation::{DerivationError, Entropy};
@@ -197,7 +197,14 @@ impl Session {
             return Err(KeyError::PinsEqual);
         }
         let decoy = self.entropy()?.decoy().map_err(derivation_error)?;
-        let contents = new_contents(decoy.as_bytes(), presence_key)?;
+        let mut contents = new_contents(decoy.as_bytes(), presence_key)?;
+        // The decoy's backup section is the one this slot does not use, so the two personas
+        // can share a file without ever writing the same section.
+        let own = self.contents.backup.as_ref().ok_or(KeyError::Internal)?;
+        contents.backup = Some(BackupLink {
+            key: None,
+            index: own.index ^ 1,
+        });
         let store = store::seal_store(&contents.persona_key, SlotId::B, EMPTY_DOCUMENT)?;
         let slot = slot::seal(&contents, &kek_b, &salt_b, &self.params, SlotId::B)?;
         Ok(SealedPersona { slot, store })

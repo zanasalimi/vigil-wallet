@@ -291,7 +291,7 @@ impl OpenedBackup {
 
     pub(crate) fn link(&self) -> BackupLink {
         BackupLink {
-            key: Zeroizing::new(*self.key),
+            key: Some(Zeroizing::new(*self.key)),
             index: self.index,
         }
     }
@@ -365,8 +365,9 @@ impl Session {
     }
 
     /// Seals this slot's backup section from the slot and its sealed persona store. `file`
-    /// `None` creates a new file that replaces any existing one; `Some` updates this slot's
-    /// section (`NotAvailable` if it has none yet) and keeps the file's KDF parameters. The
+    /// `None` creates a new file that replaces any existing one; `Some` writes this slot's
+    /// section of it, claiming the section the slot was given when it was created
+    /// (`NotAvailable` if it was given none), and keeps the file's KDF parameters. The
     /// passphrase is always tried as this slot's PIN (a counted attempt) and, with a file,
     /// against the other section; either opening makes it `PassphraseInUse`.
     pub fn backup_seal(
@@ -381,17 +382,13 @@ impl Session {
             return Err(KeyError::WeakPassphrase);
         }
         let passphrase = normalize(passphrase).ok_or(KeyError::WeakPassphrase)?;
+        let assigned = self.contents.backup.as_ref().map(|link| link.index);
         let existing = file
             .map(|bytes| parse_file(bytes).ok_or(KeyError::Corrupted))
             .transpose()?;
         let (header, params, index, other) = match &existing {
             Some(file) => {
-                let index = self
-                    .contents
-                    .backup
-                    .as_ref()
-                    .ok_or(KeyError::NotAvailable)?
-                    .index;
+                let index = assigned.ok_or(KeyError::NotAvailable)?;
                 let other = file
                     .sections
                     .get(usize::from(index ^ 1))
@@ -403,9 +400,16 @@ impl Session {
                 if !params.is_within(&BACKUP_FLOOR) {
                     return Err(KeyError::InvalidParams);
                 }
-                let mut coin = [0u8; 1];
-                fill_random(&mut coin)?;
-                (header_bytes(params), *params, coin[0] & 1, None)
+                let index = match assigned {
+                    Some(index) => index,
+                    // Only a slot that was never given a section picks one here.
+                    None => {
+                        let mut coin = [0u8; 1];
+                        fill_random(&mut coin)?;
+                        coin[0] & 1
+                    }
+                };
+                (header_bytes(params), *params, index, None)
             }
         };
         let plaintext = self.backup_plaintext(store)?;
@@ -452,7 +456,10 @@ impl Session {
                 assemble(&header, sections)
             }
         };
-        self.contents.backup = Some(BackupLink { key, index });
+        self.contents.backup = Some(BackupLink {
+            key: Some(key),
+            index,
+        });
         Ok(BackupWritten {
             file,
             slot_blob: self.seal()?,
@@ -466,6 +473,7 @@ impl Session {
             .backup
             .as_ref()
             .ok_or(KeyError::NotAvailable)?;
+        let key = link.key.as_ref().ok_or(KeyError::NotAvailable)?;
         let file = parse_file(file).ok_or(KeyError::Corrupted)?;
         let current = file
             .sections
@@ -473,7 +481,7 @@ impl Session {
             .ok_or(KeyError::Corrupted)?;
         let salt: [u8; SALT_LEN] = array_at(current, 0).ok_or(KeyError::Corrupted)?;
         let plaintext = self.backup_plaintext(store)?;
-        let mine = seal_section(file.header, &salt, &link.key, &plaintext)?;
+        let mine = seal_section(file.header, &salt, key, &plaintext)?;
         Ok(assemble(
             file.header,
             with_section(file.sections, link.index, &mine),
@@ -729,8 +737,7 @@ mod tests {
         );
     }
 
-    // The two personas' sections share one file only when the slots hold different indexes.
-    // The index is random, so these tests set it directly to cover both cases.
+    // The two personas share one file because their slots hold different indexes.
     mod other_section {
         use super::*;
         use crate::keys::kdf::{DEVICE_FLOOR, Kek};
@@ -753,8 +760,9 @@ mod tests {
         const REAL: &[u8] = b"k9#Lm2$vQx7!pR4z";
         const DURESS: &[u8] = b"Tq5&zW1^nB8*cD3y";
 
-        fn session(slot: SlotId) -> (Session, Vec<u8>) {
-            let contents = new_contents(&[slot.letter(); 16], None).unwrap();
+        fn session(slot: SlotId, index: u8) -> (Session, Vec<u8>) {
+            let mut contents = new_contents(&[slot.letter(); 16], None).unwrap();
+            contents.backup = Some(BackupLink { key: None, index });
             let store = seal_store(&contents.persona_key, slot, EMPTY_DOCUMENT).unwrap();
             let session = Session::new(
                 slot,
@@ -766,42 +774,20 @@ mod tests {
             (session, store)
         }
 
-        fn index(session: &Session) -> u8 {
-            session.contents.backup.as_ref().unwrap().index
-        }
-
-        /// The decoy's file, and a real slot whose own section sits at `real_index`.
-        fn files(real_index: u8) -> (Vec<u8>, Session, Vec<u8>) {
-            let (mut decoy, decoy_store) = session(SlotId::B);
+        /// The decoy's file, and the real slot, whose section is the one the decoy's is not.
+        fn files() -> (Vec<u8>, Session, Vec<u8>) {
+            let (mut decoy, decoy_store) = session(SlotId::B, 1);
             let decoy_file = decoy
                 .backup_seal(DURESS, &BACKUP_FLOOR, None, &decoy_store, &Hmac)
                 .unwrap()
                 .file;
-            let (mut real, real_store) = session(SlotId::A);
-            // Give the real slot a link at the chosen index, as if it had written its own file.
-            let mut own = None;
-            while own.is_none() {
-                real.backup_seal(REAL, &BACKUP_FLOOR, None, &real_store, &Hmac)
-                    .unwrap();
-                if index(&real) == real_index {
-                    own = Some(());
-                }
-            }
+            let (real, real_store) = session(SlotId::A, 0);
             (decoy_file, real, real_store)
         }
 
         #[test]
         fn a_passphrase_that_opens_the_other_section_is_refused() {
-            let (decoy_file, mut real, store) = {
-                // Retry until the decoy's section is not at the real slot's index.
-                loop {
-                    let (decoy_file, real, store) = files(0);
-                    let decoy_index = open_backup(&decoy_file, DURESS).unwrap().index;
-                    if decoy_index == 1 {
-                        break (decoy_file, real, store);
-                    }
-                }
-            };
+            let (decoy_file, mut real, store) = files();
             assert_eq!(
                 real.backup_seal(DURESS, &BACKUP_FLOOR, Some(&decoy_file), &store, &Hmac)
                     .err(),
@@ -811,12 +797,7 @@ mod tests {
 
         #[test]
         fn a_passphrase_that_opens_nothing_is_accepted_and_replaces_only_this_section() {
-            let (decoy_file, mut real, store) = loop {
-                let (decoy_file, real, store) = files(0);
-                if open_backup(&decoy_file, DURESS).unwrap().index == 1 {
-                    break (decoy_file, real, store);
-                }
-            };
+            let (decoy_file, mut real, store) = files();
             let written = real
                 .backup_seal(REAL, &BACKUP_FLOOR, Some(&decoy_file), &store, &Hmac)
                 .unwrap();
@@ -829,6 +810,18 @@ mod tests {
             assert_ne!(before.sections[0], after.sections[0]);
             assert!(open_backup(&written.file, REAL).is_ok());
             assert!(open_backup(&written.file, DURESS).is_ok());
+        }
+
+        #[test]
+        fn a_slot_given_no_section_cannot_claim_one_in_an_existing_file() {
+            let (decoy_file, _, store) = files();
+            let (mut bare, _) = session(SlotId::A, 0);
+            bare.contents.backup = None;
+            assert_eq!(
+                bare.backup_seal(REAL, &BACKUP_FLOOR, Some(&decoy_file), &store, &Hmac)
+                    .err(),
+                Some(KeyError::NotAvailable)
+            );
         }
     }
 }
