@@ -12,8 +12,10 @@ use vigil_core::signed_response::{self as core, Binding};
 
 mod policy;
 mod request;
+mod vault;
 pub use policy::*;
 pub use request::{CanonicalRequest, RequestError, RequestParts, canonical_request, solve_pow};
+pub use vault::*;
 
 #[cfg(feature = "signer")]
 mod signer;

@@ -3,12 +3,14 @@
 //! parse is refused as malformed input.
 
 use std::str::FromStr;
+use std::sync::Arc;
 
 use alloy_primitives::{Address, U256};
 use vigil_core::policy as core;
 
 use super::summary::Asset;
 use super::{ReasonCode, SignError};
+use crate::vault::AdminTicket;
 
 /// Which key signs. A verdict counts only if it names this signer's address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -56,11 +58,30 @@ pub enum SignRequest {
         chain_id: u64,
         json: Vec<u8>,
     },
+    /// An owner signature on a Safe transaction. `ticket` is set only for an admin change the
+    /// core built itself; without it, admin calls to the Safe are refused.
+    SafeTx {
+        signer: Signer,
+        tx: crate::vault::SafeTx,
+        ticket: Option<Arc<AdminTicket>>,
+    },
+    /// The one transaction that creates a vault. The core builds it from the parameters.
+    VaultCreate {
+        signer: Signer,
+        params: crate::vault::VaultParams,
+        nonce: u64,
+        /// Wei, decimal.
+        max_fee_per_gas: String,
+        /// Wei, decimal.
+        max_priority_fee_per_gas: String,
+    },
 }
 
-impl From<&SignRequest> for core::SignRequest {
-    fn from(request: &SignRequest) -> Self {
-        match request {
+impl TryFrom<&SignRequest> for core::SignRequest {
+    type Error = SignError;
+
+    fn try_from(request: &SignRequest) -> Result<Self, SignError> {
+        Ok(match request {
             SignRequest::Transaction {
                 signer,
                 chain_id,
@@ -88,7 +109,25 @@ impl From<&SignRequest> for core::SignRequest {
                 chain_id: *chain_id,
                 json: json.clone(),
             },
-        }
+            SignRequest::SafeTx { signer, tx, ticket } => Self::SafeTx {
+                signer: (*signer).into(),
+                tx: tx.try_into()?,
+                ticket: ticket.as_ref().map(|ticket| ticket.inner.clone()),
+            },
+            SignRequest::VaultCreate {
+                signer,
+                params,
+                nonce,
+                max_fee_per_gas,
+                max_priority_fee_per_gas,
+            } => Self::VaultCreate {
+                signer: (*signer).into(),
+                params: params.try_into()?,
+                nonce: *nonce,
+                max_fee_per_gas: parse_amount(max_fee_per_gas)?,
+                max_priority_fee_per_gas: parse_amount(max_priority_fee_per_gas)?,
+            },
+        })
     }
 }
 
@@ -297,7 +336,7 @@ fn malformed() -> SignError {
 
 /// An address as the app writes it. Case is not significant here: the core always prints the
 /// EIP-55 form.
-pub(super) fn parse_address(text: &str) -> Result<Address, SignError> {
+pub(crate) fn parse_address(text: &str) -> Result<Address, SignError> {
     if text.len() != 42 {
         return Err(malformed());
     }
@@ -305,7 +344,7 @@ pub(super) fn parse_address(text: &str) -> Result<Address, SignError> {
 }
 
 /// A base-10 integer with no sign, no leading zeros and no more digits than `U256` has.
-pub(super) fn parse_amount(text: &str) -> Result<U256, SignError> {
+pub(crate) fn parse_amount(text: &str) -> Result<U256, SignError> {
     let plain = !text.is_empty()
         && text.len() <= 78
         && text.bytes().all(|byte| byte.is_ascii_digit())

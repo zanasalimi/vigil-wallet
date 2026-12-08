@@ -332,7 +332,9 @@ fn signer_of(signed: &[u8], unsigned: &[u8]) -> Address {
 fn reasons(outcome: &PolicyOutcome) -> &[ReasonCode] {
     match outcome {
         PolicyOutcome::Allowed => &[],
-        PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => reasons,
+        PolicyOutcome::Caution { reasons }
+        | PolicyOutcome::Blocked { reasons }
+        | PolicyOutcome::Guarded { reasons } => reasons,
     }
 }
 

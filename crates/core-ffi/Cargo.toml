@@ -47,6 +47,10 @@ name = "signing"
 required-features = ["signer"]
 
 [[test]]
+name = "vault_signing"
+required-features = ["signer"]
+
+[[test]]
 name = "dev_fixtures"
 required-features = ["dev-fixtures"]
 

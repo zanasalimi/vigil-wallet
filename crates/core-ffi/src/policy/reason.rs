@@ -57,6 +57,9 @@ mirror! {
     SchemeNotAllowed,
     RequestExpired,
     ReservedName,
+    SafeRefundParams,
+    VaultRequestExternal,
+    SafeNotPaired,
     SpenderIsEoa,
     HiddenTransfer,
     OrderNoPayment,
@@ -67,6 +70,7 @@ mirror! {
     DelayConfigChange,
     FeeAbsurd,
     GasLimitAbsurd,
+    VaultWrongChain,
     NestedTooDeep,
     NonCanonicalCalldata,
     IntentMismatch,
@@ -115,6 +119,8 @@ mirror! {
     VerdictUnavailable,
     SimulationFailed,
     SimulationReverted,
+    DelayBypass,
+    VaultStateUnverified,
 }
 
 #[cfg(test)]

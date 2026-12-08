@@ -54,6 +54,9 @@ const signerOnly = [
   'HardwareError',
   'SlotId',
   'WordCount',
+  // The signer-only `ReplaceGuardian` record shares its name with a public enum variant, so
+  // the function that returns it stands in for both.
+  'replace_guardian_request',
 ];
 
 function camel(name: string): string {
@@ -78,12 +81,23 @@ void test('exported functions are exactly the TypeScript surface built so far', 
   assert.deepEqual(functions, [
     'canonicalRequest',
     'checkPairingUri',
+    'delayExecuteCall',
+    'delayItemHash',
+    'delayQueueCall',
+    'delayReleaseRequest',
+    'delaySkipExpiredCall',
+    'guardianCancelCall',
     'isBroadGrant',
     'limitApproval',
     'maxRiskSubjects',
     'revokeCall',
+    'safeExecCall',
+    'safeTxHash',
     'solvePow',
     'summarize',
+    'vaultPlan',
+    'vaultReadCalls',
+    'vaultVerify',
     'verifySignedResponse',
   ]);
 });

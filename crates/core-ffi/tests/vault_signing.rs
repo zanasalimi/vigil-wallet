@@ -1,0 +1,241 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "tests assert by panicking"
+)]
+
+//! Vault requests through the native signer: the one-transaction creation, and the admin
+//! change that only the PIN can confirm.
+
+use std::sync::Arc;
+
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
+use vigil_core_ffi::{
+    Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome,
+    Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId, VaultActionKind,
+    VaultConfig, VaultParams, provision, replace_guardian_request, unlock, vault_plan,
+};
+
+const PIN: &[u8] = b"123456";
+const GUARDIAN: &str = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const NEW_GUARDIAN: &str = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+const FLOOR: KdfParams = KdfParams {
+    memory_kib: 65_536,
+    iterations: 3,
+    parallelism: 1,
+};
+const SIGNER: Signer = Signer::Derived { index: 0 };
+
+struct Android;
+
+impl HardwareBinding for Android {
+    fn kind(&self) -> HardwareKind {
+        HardwareKind::Hmac
+    }
+
+    fn derive(&self, slot: SlotId, input: Vec<u8>) -> Result<Vec<u8>, HardwareError> {
+        let letter = match slot {
+            SlotId::A => b'A',
+            SlotId::B => b'B',
+        };
+        let mut mac = Hmac::<Sha256>::new_from_slice(&[letter; 32]).unwrap();
+        mac.update(&input);
+        Ok(mac.finalize().into_bytes().to_vec())
+    }
+}
+
+fn hardware() -> Arc<dyn HardwareBinding> {
+    Arc::new(Android)
+}
+
+fn public(seed: u8) -> Vec<u8> {
+    p256::ecdsa::SigningKey::from_slice(&[seed; 32])
+        .unwrap()
+        .verifying_key()
+        .to_sec1_point(false)
+        .as_bytes()
+        .to_vec()
+}
+
+fn session() -> Arc<Session> {
+    let provisioned = provision(
+        Seed::from_entropy(vec![0x7f; 16]).unwrap(),
+        PIN.to_vec(),
+        FLOOR,
+        Some(public(1)),
+        Some(public(2)),
+        hardware(),
+    )
+    .unwrap();
+    unlock(
+        PIN.to_vec(),
+        provisioned.slot_a,
+        provisioned.slot_b,
+        hardware(),
+    )
+    .unwrap()
+}
+
+fn context() -> SignContext {
+    SignContext {
+        requester: Requester::Wallet,
+        client_cautions: vec![],
+        assets: vec![],
+        head: None,
+        l1_fee_estimate: None,
+        intent: None,
+    }
+}
+
+fn params(owner: String) -> VaultParams {
+    VaultParams {
+        chain_id: 84_532,
+        owner,
+        guardian: GUARDIAN.into(),
+        cooldown_secs: 86_400,
+        salt: vec![5; 32],
+    }
+}
+
+fn create(owner: String) -> SignRequest {
+    SignRequest::VaultCreate {
+        signer: SIGNER,
+        params: params(owner),
+        nonce: 0,
+        max_fee_per_gas: "2000000000".into(),
+        max_priority_fee_per_gas: "1000000".into(),
+    }
+}
+
+fn sign(session: &Session, request: &SignRequest, confirmed: &[u8]) -> Result<Vec<u8>, SignError> {
+    session.sign(
+        request.clone(),
+        vec![],
+        context(),
+        confirmed.to_vec(),
+        Confirmation::Pin { pin: PIN.to_vec() },
+        hardware(),
+    )
+}
+
+#[test]
+fn a_vault_creation_is_prepared_and_signed_with_the_pin() {
+    let session = session();
+    let request = create(session.address(0).unwrap());
+    let prepared = session.prepare(request.clone(), vec![], context()).unwrap();
+    assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
+    let vault = prepared.summary.vault.unwrap();
+    assert_eq!(vault.kind, VaultActionKind::Create);
+    let signed = sign(&session, &request, &prepared.confirm_digest).unwrap();
+    assert_eq!(signed[0], 0x02);
+}
+
+#[test]
+fn a_creation_for_another_owner_is_refused() {
+    let session = session();
+    let request = create(GUARDIAN.into());
+    assert!(matches!(
+        session.prepare(request.clone(), vec![], context()),
+        Err(SignError::Refused { .. })
+    ));
+    assert!(sign(&session, &request, &[0; 32]).is_err());
+}
+
+#[test]
+fn a_malformed_creation_is_refused_without_a_panic() {
+    let session = session();
+    let mut bad = create(session.address(0).unwrap());
+    if let SignRequest::VaultCreate {
+        max_fee_per_gas, ..
+    } = &mut bad
+    {
+        *max_fee_per_gas = "1.5".into();
+    }
+    assert!(matches!(
+        session.prepare(bad, vec![], context()),
+        Err(SignError::Refused { .. })
+    ));
+}
+
+fn replacement(session: &Session) -> (VaultConfig, vigil_core_ffi::ReplaceGuardian) {
+    let owner = session.address(0).unwrap();
+    let config = vault_plan(params(owner.clone())).unwrap().config;
+    let request = replace_guardian_request(
+        config.clone(),
+        vec![GUARDIAN.into(), owner],
+        vec![config.canceller.clone(), config.delay.clone()],
+        NEW_GUARDIAN.into(),
+        "1".into(),
+    )
+    .unwrap();
+    (config, request)
+}
+
+#[test]
+fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_pin() {
+    let session = session();
+    let (config, replacement) = replacement(&session);
+    assert_eq!(replacement.tx.safe, config.safe);
+
+    let with_ticket = SignRequest::SafeTx {
+        signer: SIGNER,
+        tx: replacement.tx.clone(),
+        ticket: Some(replacement.ticket.clone()),
+    };
+    let prepared = session
+        .prepare(with_ticket.clone(), vec![], context())
+        .unwrap();
+    assert!(matches!(prepared.outcome, PolicyOutcome::Guarded { .. }));
+    assert_eq!(
+        prepared.summary.vault.unwrap().kind,
+        VaultActionKind::ReplaceGuardian
+    );
+    let signature = sign(&session, &with_ticket, &prepared.confirm_digest).unwrap();
+    assert_eq!(signature.len(), 65);
+
+    // The same transaction without the ticket is an admin call the policy refuses.
+    let without = SignRequest::SafeTx {
+        signer: SIGNER,
+        tx: replacement.tx.clone(),
+        ticket: None,
+    };
+    match session.prepare(without, vec![], context()) {
+        Ok(prepared) => assert!(!matches!(prepared.outcome, PolicyOutcome::Allowed)),
+        Err(error) => assert!(matches!(error, SignError::Refused { .. })),
+    }
+
+    // A ticket does not carry over to a changed transaction.
+    let mut changed = replacement.tx;
+    changed.nonce = "2".into();
+    let forged = SignRequest::SafeTx {
+        signer: SIGNER,
+        tx: changed,
+        ticket: Some(replacement.ticket),
+    };
+    let prepared = session.prepare(forged, vec![], context());
+    assert!(!matches!(
+        prepared,
+        Ok(vigil_core_ffi::Prepared {
+            outcome: PolicyOutcome::Guarded { .. },
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_replacement_for_reads_that_are_not_this_vault_is_refused() {
+    let session = session();
+    let owner = session.address(0).unwrap();
+    let config = vault_plan(params(owner.clone())).unwrap().config;
+    let error = replace_guardian_request(
+        config.clone(),
+        vec![owner],
+        vec![config.delay.clone()],
+        NEW_GUARDIAN.into(),
+        "1".into(),
+    )
+    .unwrap_err();
+    assert!(matches!(error, SignError::Refused { .. }));
+}

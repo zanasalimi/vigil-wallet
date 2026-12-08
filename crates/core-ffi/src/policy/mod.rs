@@ -21,6 +21,7 @@ pub use reason::ReasonCode;
 pub use request::{
     AssetInfo, ChainHead, Intent, Requester, SignContext, SignRequest, Signer, Verdict,
 };
+pub(crate) use request::{parse_address, parse_amount};
 pub use summary::{
     Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, DomainSummary, Grant,
     IntentResult, OrderItem, OrderSummary, PolicyOutcome, Prepared, Severity, Simulation,
@@ -76,7 +77,7 @@ impl Inputs {
         context: &SignContext,
     ) -> Result<Self, SignError> {
         Ok(Self {
-            request: request.into(),
+            request: request.try_into()?,
             verdicts: verdicts.iter().map(Into::into).collect(),
             context: context.try_into()?,
         })
@@ -136,7 +137,7 @@ pub fn summarize(
     from: String,
 ) -> Result<Prepared, SignError> {
     guarded(|| {
-        let from = request::parse_address(&from)?;
+        let from = parse_address(&from)?;
         Inputs::parse(&request, &verdicts, &context)?.prepare(from)
     })
 }

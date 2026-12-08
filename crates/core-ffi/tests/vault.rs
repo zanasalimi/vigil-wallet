@@ -1,0 +1,230 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "tests assert by panicking"
+)]
+
+//! The vault functions the TypeScript bindings expose. They are thin over `vigil_core::vault`,
+//! so these tests pin the boundary: strict parsing, typed errors and no panic on bad input.
+
+use vigil_core_ffi::{
+    ChainCall, DelayItem, DelayState, SafeOperation, SafeSignature, SafeTx, SignError, VaultConfig,
+    VaultError, VaultParams, VaultSnapshot, delay_execute_call, delay_item_hash, delay_queue_call,
+    delay_release_request, delay_skip_expired_call, guardian_cancel_call, safe_exec_call,
+    safe_tx_hash, vault_plan, vault_read_calls, vault_verify,
+};
+
+const OWNER: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+const GUARDIAN: &str = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+
+fn params() -> VaultParams {
+    let mut salt = vec![0u8; 32];
+    salt[31] = 1;
+    VaultParams {
+        chain_id: 84_532,
+        owner: OWNER.into(),
+        guardian: GUARDIAN.into(),
+        cooldown_secs: 86_400,
+        salt,
+    }
+}
+
+fn config() -> VaultConfig {
+    vault_plan(params()).unwrap().config
+}
+
+fn safe_tx(config: &VaultConfig) -> SafeTx {
+    SafeTx {
+        chain_id: config.chain_id,
+        safe: config.safe.clone(),
+        to: GUARDIAN.into(),
+        value: "5".into(),
+        data: vec![],
+        operation: SafeOperation::Call,
+        nonce: "0".into(),
+    }
+}
+
+fn item(to: &str) -> DelayItem {
+    DelayItem {
+        to: to.into(),
+        value: "1".into(),
+        data: vec![],
+        operation: SafeOperation::Call,
+    }
+}
+
+fn state() -> DelayState {
+    DelayState {
+        tx_nonce: "2".into(),
+        queue_nonce: "4".into(),
+        cooldown: 86_400,
+        expiration: 604_800,
+        head_timestamp: 0,
+    }
+}
+
+fn refused(error: SignError) -> bool {
+    matches!(error, SignError::Refused { .. })
+}
+
+#[test]
+fn the_plan_has_the_addresses_the_factories_return() {
+    let plan = vault_plan(params()).unwrap();
+    assert_eq!(
+        plan.config.safe,
+        "0xB0d543191779654E8149967D62b529be877b36Dc"
+    );
+    assert_eq!(
+        plan.config.delay,
+        "0x14D6dD741260822E0A3476459D4E31452b248991"
+    );
+    assert_eq!(
+        plan.config.canceller,
+        "0x58810fB7e6126229990ACD213a76dc0cED06Cc89"
+    );
+    assert_eq!(plan.config.owner, OWNER);
+    assert_eq!(plan.gas_reserve, "500000000000000");
+}
+
+#[test]
+fn a_plan_that_cannot_be_made_says_why() {
+    let with = |change: fn(&mut VaultParams)| {
+        let mut p = params();
+        change(&mut p);
+        vault_plan(p).unwrap_err()
+    };
+    assert_eq!(with(|p| p.chain_id = 1), VaultError::UnsupportedChain);
+    assert_eq!(
+        with(|p| p.cooldown_secs = 3_600),
+        VaultError::CooldownNotAllowed
+    );
+    assert_eq!(
+        with(|p| p.guardian = p.owner.clone()),
+        VaultError::SameOwner
+    );
+    assert_eq!(with(|p| p.salt = vec![1; 31]), VaultError::BadSalt);
+    assert_eq!(
+        with(|p| p.owner = "not an address".into()),
+        VaultError::BadAddress
+    );
+}
+
+#[test]
+fn a_config_with_a_bad_address_is_refused_before_any_read() {
+    let mut broken = config();
+    broken.safe = "0x12".into();
+    assert_eq!(
+        vault_read_calls(broken).unwrap_err(),
+        VaultError::BadAddress
+    );
+}
+
+#[test]
+fn the_reads_are_sent_to_the_vault_and_a_short_snapshot_does_not_verify() {
+    let config = config();
+    let calls: Vec<ChainCall> = vault_read_calls(config.clone()).unwrap();
+    assert_eq!(calls.len(), 16);
+    assert!(calls[0].data.is_empty(), "the first read is eth_getCode");
+    let error = vault_verify(config, VaultSnapshot { results: vec![] }).unwrap_err();
+    assert!(matches!(
+        error,
+        VaultError::Mismatch { .. } | VaultError::Internal
+    ));
+}
+
+#[test]
+fn the_safe_hash_is_32_bytes_and_depends_on_every_field() {
+    let config = config();
+    let base = safe_tx_hash(safe_tx(&config)).unwrap();
+    assert_eq!(base.len(), 32);
+    let mut other = safe_tx(&config);
+    other.nonce = "1".into();
+    assert_ne!(safe_tx_hash(other).unwrap(), base);
+    let mut other = safe_tx(&config);
+    other.operation = SafeOperation::DelegateCall;
+    assert_ne!(safe_tx_hash(other).unwrap(), base);
+}
+
+#[test]
+fn amounts_must_be_plain_decimal_integers() {
+    let config = config();
+    for bad in ["", "01", "-1", "1.5", "0x10", " 1", "1e3"] {
+        let mut tx = safe_tx(&config);
+        tx.value = bad.into();
+        assert!(refused(safe_tx_hash(tx).unwrap_err()), "{bad:?}");
+    }
+    let mut tx = safe_tx(&config);
+    tx.nonce = "9".repeat(79);
+    assert!(refused(safe_tx_hash(tx).unwrap_err()));
+}
+
+#[test]
+fn an_exec_call_needs_well_formed_signatures() {
+    let config = config();
+    let short = SafeSignature {
+        signer: OWNER.into(),
+        signature: vec![0; 64],
+    };
+    let error = safe_exec_call(safe_tx(&config), vec![OWNER.into()], 1, vec![short]).unwrap_err();
+    assert!(refused(error));
+    let unsigned = SafeSignature {
+        signer: OWNER.into(),
+        signature: vec![0; 65],
+    };
+    let error =
+        safe_exec_call(safe_tx(&config), vec![OWNER.into()], 1, vec![unsigned]).unwrap_err();
+    assert!(refused(error));
+}
+
+#[test]
+fn the_delay_item_hash_is_32_bytes() {
+    assert_eq!(delay_item_hash(item(GUARDIAN)).unwrap().len(), 32);
+}
+
+#[test]
+fn queueing_to_the_vault_itself_or_by_delegate_call_is_refused() {
+    let config = config();
+    let ok = delay_queue_call(config.clone(), item(GUARDIAN)).unwrap();
+    assert_eq!(ok.to, config.delay);
+    assert!(refused(
+        delay_queue_call(config.clone(), item(&config.safe)).unwrap_err()
+    ));
+    let mut delegate = item(GUARDIAN);
+    delegate.operation = SafeOperation::DelegateCall;
+    assert!(refused(
+        delay_execute_call(config.clone(), delegate).unwrap_err()
+    ));
+    assert_eq!(
+        delay_execute_call(config, item(GUARDIAN)).unwrap().value,
+        "0"
+    );
+}
+
+#[test]
+fn the_guardian_can_cancel_only_what_is_queued() {
+    let config = config();
+    let call = guardian_cancel_call(config.clone(), state(), "4".into()).unwrap();
+    assert_eq!(call.to, config.canceller);
+    for bad in ["2", "5", "x"] {
+        let error = guardian_cancel_call(config.clone(), state(), bad.into()).unwrap_err();
+        assert!(refused(error), "{bad}");
+    }
+}
+
+#[test]
+fn an_early_release_needs_something_queued() {
+    let config = config();
+    let tx = delay_release_request(config.clone(), state(), "0".into(), item(GUARDIAN)).unwrap();
+    assert_eq!(tx.safe, config.safe);
+    let mut empty = state();
+    empty.queue_nonce = "2".into();
+    let error =
+        delay_release_request(config.clone(), empty, "0".into(), item(GUARDIAN)).unwrap_err();
+    assert!(refused(error));
+    assert_eq!(
+        delay_skip_expired_call(config.clone()).unwrap().to,
+        config.delay
+    );
+}

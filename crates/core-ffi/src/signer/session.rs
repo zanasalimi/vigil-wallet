@@ -115,17 +115,16 @@ impl Session {
                 pin: Zeroizing::new(pin),
             },
         };
+        // `sign` has parsed the request already; a caller that skipped it and passes a
+        // malformed one gets `Internal` rather than a signature.
+        let Ok(request) = vigil_core::policy::SignRequest::try_from(request) else {
+            return Err(GatedSignError::Internal);
+        };
         catch_unwind(AssertUnwindSafe(|| {
             let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
             let session = guard.as_ref().ok_or(GatedSignError::Locked)?;
             session
-                .sign(
-                    &request.into(),
-                    gate,
-                    confirmed,
-                    &confirmation,
-                    &Native(hardware),
-                )
+                .sign(&request, gate, confirmed, &confirmation, &Native(hardware))
                 .map_err(GatedSignError::Failed)
         }))
         .unwrap_or(Err(GatedSignError::Internal))
@@ -159,7 +158,9 @@ fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -> SignError
             SignFailure::Signature(SignatureError::MalformedTransaction) => {
                 refused(policy::ReasonCode::MalformedInput)
             }
-            SignFailure::TypedDataUnreadable => refused(policy::ReasonCode::MalformedInput),
+            SignFailure::TypedDataUnreadable | SignFailure::VaultUnreadable => {
+                refused(policy::ReasonCode::MalformedInput)
+            }
         },
     }
 }
