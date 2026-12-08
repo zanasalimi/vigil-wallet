@@ -16,7 +16,7 @@ import type { SigningService } from '../signing/types';
 import type { Vault } from '../vault/vault';
 import { createWalletConnectGateway } from '../walletconnect/gateway';
 import { knownDappDomains } from '../walletconnect/knownDomains';
-import { walletConnectMetadata } from '../walletconnect/metadata';
+import { metadataUrlFor, walletConnectMetadata } from '../walletconnect/metadata';
 import { checkPairing } from '../walletconnect/pairing';
 import { readProjectId } from '../walletconnect/projectId';
 import { createWalletConnectRuntime } from '../walletconnect/runtime';
@@ -83,7 +83,7 @@ export function createApp(): App {
 
   const extra = Constants.expoConfig?.extra;
   const metadata = walletConnectMetadata(
-    readBackendConfig(extra, __DEV__)?.walletConnectMetadataUrl ?? null,
+    metadataUrlFor(readBackendConfig(extra, __DEV__)?.walletConnectMetadataUrl ?? null, __DEV__),
   );
   const runtime = createWalletConnectRuntime({
     gateway,

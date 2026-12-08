@@ -15,3 +15,11 @@ export function walletConnectMetadata(url: string | null): WalletConnectMetadata
     icons: [],
   };
 }
+
+/** Shown to dapps by development builds that have no public address configured. */
+export const devMetadataUrl = 'https://vigil.invalid';
+
+/** A release build with no configured address has none, and WalletConnect stays off. */
+export function metadataUrlFor(configured: string | null, development: boolean): string | null {
+  return configured ?? (development ? devMetadataUrl : null);
+}
