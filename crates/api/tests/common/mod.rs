@@ -8,6 +8,7 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -21,7 +22,12 @@ use testcontainers::core::{ContainerPort, Healthcheck, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, CopyDataSource, GenericImage, ImageExt};
 use tower::ServiceExt;
-use vigil_api::{AppState, db, redis_store};
+use vigil_api::chain::{Chain, FixtureChain};
+use vigil_api::nonce::NonceEpoch;
+use vigil_api::prices::{PriceSource, Prices, TokenList};
+use vigil_api::signing::Signer;
+use vigil_api::{AppState, Clock, Services, db, redis_store};
+use vigil_core::signed_response::{Binding as Bind, TrustAnchor, verify};
 
 pub const POSTGRES_IMAGE: &str = "postgres";
 pub const POSTGRES_TAG: &str = "18.7-alpine";
@@ -121,11 +127,57 @@ pub async fn api_pool(backend: &Backend) -> PgPool {
     db::connect_api(&backend.api_url).await.unwrap()
 }
 
-pub async fn app(backend: &Backend) -> Router {
+pub const ORIGIN: &str = "https://api.vigil.test";
+/// Low enough that solving a proof takes microseconds in a debug build.
+pub const TEST_DIFFICULTY: u8 = 6;
+pub const SIGNER_SEED: [u8; 32] = [7; 32];
+
+/// The collaborators a test swaps out; everything else is fixed.
+pub struct Setup {
+    pub chain: Arc<dyn Chain>,
+    pub prices: Option<Arc<dyn PriceSource>>,
+    pub clock: Clock,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            chain: Arc::new(FixtureChain::new()),
+            prices: None,
+            clock: vigil_api::system_clock(),
+        }
+    }
+}
+
+pub async fn state_with(backend: &Backend, setup: Setup) -> AppState {
     let pool = api_pool(backend).await;
     let redis = redis_store::connect(&backend.redis_url).await.unwrap();
+    let nonce_epoch = NonceEpoch::start(redis.clone(), setup.clock.clone())
+        .await
+        .unwrap();
+    let services = Services {
+        origin: ORIGIN.to_owned(),
+        pow_difficulty: TEST_DIFFICULTY,
+        signer: Signer::from_seed(&SIGNER_SEED),
+        chain: setup.chain,
+        prices: Prices::new(setup.prices, TokenList::embedded().unwrap()),
+        clock: setup.clock,
+        nonce_epoch,
+    };
+    AppState::new(pool, redis, services)
+}
+
+pub async fn state(backend: &Backend) -> AppState {
+    state_with(backend, Setup::default()).await
+}
+
+pub async fn app_with(backend: &Backend, setup: Setup) -> Router {
     let client: SocketAddr = format!("{CLIENT_IP}:40000").parse().unwrap();
-    vigil_api::router(AppState::new(pool, redis)).layer(MockConnectInfo(client))
+    vigil_api::router(state_with(backend, setup).await).layer(MockConnectInfo(client))
+}
+
+pub async fn app(backend: &Backend) -> Router {
+    app_with(backend, Setup::default()).await
 }
 
 pub async fn send(app: &Router, request: Request<Body>) -> Response<Body> {
@@ -145,4 +197,132 @@ pub async fn container_logs(container: &ContainerAsync<GenericImage>) -> String 
     let mut logs = container.stdout_to_vec().await.unwrap();
     logs.extend(container.stderr_to_vec().await.unwrap());
     String::from_utf8_lossy(&logs).into_owned()
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+pub fn fresh_nonce() -> String {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).unwrap();
+    base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes)
+}
+
+/// The pieces of a protected request a test may want to tamper with.
+pub struct Protected {
+    pub method: &'static str,
+    pub uri: String,
+    pub body: Option<String>,
+    pub timestamp: u64,
+    pub nonce: String,
+    pub origin: String,
+    pub difficulty: u8,
+}
+
+impl Protected {
+    pub fn new(method: &'static str, uri: &str, body: Option<&str>) -> Self {
+        Self {
+            method,
+            uri: uri.to_owned(),
+            body: body.map(str::to_owned),
+            timestamp: now(),
+            nonce: fresh_nonce(),
+            origin: ORIGIN.to_owned(),
+            difficulty: TEST_DIFFICULTY,
+        }
+    }
+
+    pub fn get(uri: &str) -> Self {
+        Self::new("GET", uri, None)
+    }
+
+    pub fn post(uri: &str, body: &str) -> Self {
+        Self::new("POST", uri, Some(body))
+    }
+
+    /// The request hash the response must be bound to.
+    pub fn hash(&self) -> [u8; 32] {
+        let (path, query) = self.uri.split_once('?').unwrap_or((&self.uri, ""));
+        vigil_core::request::request_hash(&vigil_core::request::RequestParts {
+            origin: &self.origin,
+            method: self.method,
+            path,
+            query,
+            timestamp: self.timestamp,
+            nonce: &self.nonce,
+            body: self.body.as_deref().unwrap_or("").as_bytes(),
+        })
+        .unwrap()
+    }
+
+    pub fn build(&self) -> Request<Body> {
+        let pow = vigil_core::request::solve_pow(&self.hash(), self.difficulty).unwrap();
+        let builder = Request::builder()
+            .method(self.method)
+            .uri(&self.uri)
+            .header("vigil-timestamp", self.timestamp.to_string())
+            .header("vigil-nonce", &self.nonce)
+            .header("vigil-pow", vigil_core::request::encode_pow(&pow));
+        match &self.body {
+            Some(body) => builder
+                .header("content-type", "application/json")
+                .body(Body::from(body.clone())),
+            None => builder.body(Body::empty()),
+        }
+        .unwrap()
+    }
+}
+
+/// Sends a protected request and, for a 200, checks the envelope against the server key and the
+/// request it answered. Returns the status and the verified body.
+pub async fn call(
+    app: &Router,
+    request: &Protected,
+) -> (axum::http::StatusCode, serde_json::Value) {
+    call_bound(app, request, Bind::ChainIndependent).await
+}
+
+pub async fn call_bound(
+    app: &Router,
+    request: &Protected,
+    binding: Bind,
+) -> (axum::http::StatusCode, serde_json::Value) {
+    let response = send(app, request.build()).await;
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    if status != axum::http::StatusCode::OK {
+        let value = if bytes.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        return (status, value);
+    }
+    let verified = verify_envelope(&bytes, &request.hash(), &binding);
+    (status, serde_json::from_slice(&verified.body).unwrap())
+}
+
+pub fn verify_envelope(
+    envelope: &[u8],
+    request_hash: &[u8; 32],
+    binding: &Bind,
+) -> vigil_core::signed_response::VerifiedResponse {
+    let public = Signer::from_seed(&SIGNER_SEED).verifying_key();
+    let anchor = TrustAnchor::custom(public.as_bytes()).unwrap();
+    verify(envelope, request_hash, binding, &anchor, now()).unwrap()
+}
+
+/// For routes that answer 204: the status and nothing to verify.
+pub async fn send_protected(
+    app: &Router,
+    request: &Protected,
+) -> (axum::http::StatusCode, Vec<u8>) {
+    let response = send(app, request.build()).await;
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, bytes.to_vec())
 }

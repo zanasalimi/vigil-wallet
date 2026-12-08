@@ -105,7 +105,14 @@ async fn no_marker_reaches_any_log() {
     .unwrap();
 
     let backend = common::start_migrated().await;
-    let app = common::app(&backend).await;
+    let app = common::app_with(
+        &backend,
+        common::Setup {
+            chain: std::sync::Arc::new(vigil_api::chain::FixtureChain::new().with_head(1, 10)),
+            ..common::Setup::default()
+        },
+    )
+    .await;
 
     let approvals = format!(r#"{{"chain_id":"1","owner":"{OWNER_ADDRESS}","from_block":"0"}}"#);
     let simulation = format!(r#"{{"from":"{OWNER_ADDRESS}","data":"0xmk-calldata-9f13"}}"#);
@@ -119,6 +126,22 @@ async fn no_marker_reaches_any_log() {
         marked("POST", "/health", push),
     ] {
         common::send(&app, request).await;
+    }
+
+    // Requests that pass protection, so the handlers themselves run with marked input.
+    let routed = format!(r#"{{"chain_id":"1","from":"{OWNER_ADDRESS}","tx":"mk-tx-8d21"}}"#);
+    let vault =
+        format!(r#"{{"chain_id":"1","safe":"{OWNER_ADDRESS}","delay_module":"{OWNER_ADDRESS}"}}"#);
+    for request in [
+        common::Protected::post("/v1/approvals?q=mk-query-a90e", &approvals),
+        common::Protected::post("/v1/simulate?q=mk-query-a90e", &routed),
+        common::Protected::post("/v1/push-tokens", push),
+        common::Protected::post("/v1/push-tokens/remove", push),
+        common::Protected::post("/v1/vaults/watch", &vault),
+        common::Protected::get("/v1/flags?since=mk-since-77aa"),
+        common::Protected::get("/v1/phishing-domains?since=mk-since-77aa"),
+    ] {
+        common::send(&app, request.build()).await;
     }
 
     // Failing statements whose error text would quote the marker if the server echoed it.
@@ -139,7 +162,7 @@ async fn no_marker_reaches_any_log() {
         .filter(|line| line.contains(r#""route""#) || line.contains(r#""status""#))
         .count();
     assert!(
-        request_events >= 6,
+        request_events >= 13,
         "request events were not logged:\n{api_logs}"
     );
     for line in api_logs.lines() {

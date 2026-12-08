@@ -1,0 +1,147 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "helpers outside #[test] functions should fail the test on any setup error"
+)]
+
+mod common;
+
+use alloy_primitives::{B256, address};
+use vigil_api::store::{self, Store};
+use vigil_watcher::store::FlagStore;
+use vigil_watcher::types::{Cursor, FlagKind, NewFlag, Severity};
+
+fn flag(kind: FlagKind, block_number: u64, tx: u8) -> NewFlag {
+    NewFlag {
+        chain_id: 1,
+        address: address!("00000000000000000000000000000000000000aa"),
+        kind,
+        block_number,
+        tx_hash: Some(B256::repeat_byte(tx)),
+        log_index: Some(0),
+    }
+}
+
+#[tokio::test]
+async fn flags_keep_ids_dedup_and_severity() {
+    let backend = common::start_migrated().await;
+    let store = Store::new(common::api_pool(&backend).await);
+    let now = common::now();
+
+    let first = store
+        .append_flags(
+            vec![
+                flag(FlagKind::ProxyUpgrade, 5, 1),
+                flag(FlagKind::VaultTxQueued, 6, 2),
+            ],
+            now,
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.len(), 2);
+    assert!(first[0].id < first[1].id);
+    assert_eq!(first[0].severity, Severity::Caution);
+    assert_eq!(first[1].severity, Severity::Red);
+
+    let again = store
+        .append_flags(
+            vec![
+                flag(FlagKind::ProxyUpgrade, 5, 1),
+                flag(FlagKind::OwnershipChange, 7, 3),
+            ],
+            now,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        again.len(),
+        1,
+        "a flag already stored is not appended twice"
+    );
+
+    let after = store.flags_since(first[0].id, 10).await.unwrap();
+    assert_eq!(after.len(), 2);
+    assert_eq!(after[0].flag.kind, FlagKind::VaultTxQueued);
+    assert_eq!(after[0].published_at, now);
+}
+
+#[tokio::test]
+async fn a_flag_without_a_transaction_is_unique_per_address_and_kind() {
+    let backend = common::start_migrated().await;
+    let store = Store::new(common::api_pool(&backend).await);
+    let listed = NewFlag {
+        tx_hash: None,
+        log_index: None,
+        ..flag(FlagKind::HackedList, 0, 0)
+    };
+
+    let first = store
+        .append_flags(vec![listed.clone()], common::now())
+        .await
+        .unwrap();
+    let second = store
+        .append_flags(vec![listed], common::now())
+        .await
+        .unwrap();
+
+    assert_eq!(first.len(), 1);
+    assert!(second.is_empty());
+}
+
+#[tokio::test]
+async fn cursors_are_saved_and_overwritten() {
+    let backend = common::start_migrated().await;
+    let store = Store::new(common::api_pool(&backend).await);
+    assert_eq!(store.cursor(1).await.unwrap(), None);
+
+    let first = Cursor {
+        block_number: 10,
+        block_hash: B256::repeat_byte(1),
+    };
+    let second = Cursor {
+        block_number: 11,
+        block_hash: B256::repeat_byte(2),
+    };
+    store.save_cursor(1, first).await.unwrap();
+    store.save_cursor(1, second).await.unwrap();
+
+    assert_eq!(store.cursor(1).await.unwrap(), Some(second));
+    assert_eq!(store.cursor(2).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn pruning_removes_what_outlived_its_retention() {
+    let backend = common::start_migrated().await;
+    let pool = common::api_pool(&backend).await;
+    let store = Store::new(pool.clone());
+    let now = common::now();
+    store
+        .append_flags(
+            vec![flag(FlagKind::ProxyUpgrade, 5, 1)],
+            now - store::RETENTION_SECS - 10,
+        )
+        .await
+        .unwrap();
+    store
+        .append_flags(vec![flag(FlagKind::ProxyUpgrade, 6, 2)], now)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO vault_watch (chain_id, safe, delay_module, expires_at) VALUES (1, $1, $2, now() - interval '1 hour')")
+        .bind([1_u8; 20].as_slice())
+        .bind([2_u8; 20].as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    store::prune(&store, now).await.unwrap();
+
+    let flags = store.flags_since(0, 10).await.unwrap();
+    assert_eq!(flags.len(), 1);
+    assert_eq!(flags[0].flag.block_number, 6);
+    assert!(store.active_vaults(1, now).await.unwrap().is_empty());
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM vault_watch")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+}

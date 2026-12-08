@@ -12,7 +12,6 @@ use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use serde_json::json;
-use vigil_api::{AppState, redis_store};
 
 async fn assert_error(response: axum::http::Response<Body>, status: StatusCode, code: &str) {
     assert_eq!(response.status(), status);
@@ -80,10 +79,9 @@ async fn limits_each_client_ip_and_names_the_wait() {
     assert_error(limited, StatusCode::TOO_MANY_REQUESTS, "rate_limited").await;
 
     // Another address has its own bucket.
-    let pool = common::api_pool(&backend).await;
-    let redis = redis_store::connect(&backend.redis_url).await.unwrap();
+    let state = common::state(&backend).await;
     let other: SocketAddr = "198.51.100.9:40000".parse().unwrap();
-    let other_client = vigil_api::router(AppState::new(pool, redis)).layer(MockConnectInfo(other));
+    let other_client = vigil_api::router(state).layer(MockConnectInfo(other));
     let response = common::send(&other_client, common::get("/health")).await;
     assert_eq!(response.status(), StatusCode::OK);
 }
