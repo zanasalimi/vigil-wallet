@@ -8,9 +8,9 @@ use alloy_primitives::{Address, U256};
 use super::chain::{self, Chain};
 use super::types::{
     Amount, ApprovalChange, ApprovalStandard, Asset, AssetInfo, DecodedCall, Delegation,
-    DomainSummary, Grant, Intent, MAX_ASSETS, OrderItem, OrderSummary, PolicyOutcome, ReasonCode,
-    Requester, SignContext, SignError, SignRequest, Simulation, SimulationStatus, Summary,
-    SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataSummary,
+    DomainSummary, Grant, Intent, IntentResult, MAX_ASSETS, OrderItem, OrderSummary, PolicyOutcome,
+    ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation, SimulationStatus,
+    Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataSummary,
 };
 use super::verdict::{Approval, CountedSimulation, Delta, Outcome, RiskRole, RiskVerdict};
 use super::{format, revert, text};
@@ -161,6 +161,7 @@ struct Builder<'a> {
     typed_grants: Vec<decode::TypedGrant>,
     /// Set for a wallet-built revoke, whose token and gas still have to look ordinary.
     revoke: Option<RevokeFacts>,
+    intent_status: Option<IntentResult>,
     delegations: Vec<Delegation>,
     calls: Vec<DecodedCall>,
     /// Addresses the request gives a permission to, each of which needs a counted verdict.
@@ -195,6 +196,7 @@ impl<'a> Builder<'a> {
             typed_data: None,
             typed_grants: Vec::new(),
             revoke: None,
+            intent_status: None,
             delegations: Vec::new(),
             calls: Vec::new(),
             spenders: Vec::new(),
@@ -637,6 +639,7 @@ impl<'a> Builder<'a> {
         let difference = match &intent {
             Intent::NotSure => {
                 self.reasons.add(ReasonCode::IntentUnsure);
+                self.intent_status = Some(IntentResult::Unsure);
                 return;
             }
             Intent::SignIn => self.sign_in_difference(),
@@ -653,6 +656,18 @@ impl<'a> Builder<'a> {
                 buy_min,
             } => self.swap_difference(sell, *sell_amount, buy, *buy_min),
         };
+        let needs_simulation = match &intent {
+            Intent::SignIn | Intent::NotSure => false,
+            Intent::Approve { .. } => self.kind != SummaryKind::TypedData,
+            Intent::Send { .. } | Intent::Swap { .. } => true,
+        };
+        self.intent_status = Some(if difference.is_some() {
+            IntentResult::Mismatch
+        } else if needs_simulation && self.counted_success().is_none() {
+            IntentResult::NotCompared
+        } else {
+            IntentResult::Matched
+        });
         if let Some(text) = difference {
             self.reasons.add(ReasonCode::IntentMismatch);
             self.lines.push(SummaryLine {
@@ -853,6 +868,7 @@ impl<'a> Builder<'a> {
             delegations: self.delegations,
             calls: self.calls,
             intent: self.inputs.context.intent.clone(),
+            intent_status: self.intent_status,
         };
         (summary, outcome)
     }

@@ -15,8 +15,8 @@ use policy_support::*;
 use serde_json::{Value, json};
 use vigil_core::decode::selectors;
 use vigil_core::policy::{
-    Asset, Intent, PolicyOutcome, Prepared, ReasonCode as R, Requester, SignContext, SignRequest,
-    SummaryKind, TypedDataKind, Verdict,
+    Asset, Intent, IntentResult, PolicyOutcome, Prepared, ReasonCode as R, Requester, SignContext,
+    SignRequest, SummaryKind, TypedDataKind, Verdict,
 };
 
 fn reasons(p: &Prepared) -> Vec<R> {
@@ -392,6 +392,49 @@ fn no_simulation_means_no_comparison_only_verdict_unavailable() {
     let p = run(&request, &[], &with_intent(native_intent(ALICE, 1))).unwrap();
     assert!(!reasons(&p).contains(&R::IntentMismatch));
     assert!(reasons(&p).contains(&R::VerdictUnavailable));
+}
+
+fn intent_result(
+    request: &SignRequest,
+    verdicts: &[Verdict],
+    intent: Option<Intent>,
+) -> Option<IntentResult> {
+    let mut ctx = context();
+    ctx.intent = intent;
+    run(request, verdicts, &ctx).unwrap().summary.intent_status
+}
+
+#[test]
+fn the_summary_says_whether_the_intent_was_compared() {
+    let (request, v) = matching_native(1000);
+    let send = native_intent(BOB, 1000);
+    assert_eq!(intent_result(&request, &[v.clone()], None), None);
+    assert_eq!(
+        intent_result(&request, &[v.clone()], Some(send.clone())),
+        Some(IntentResult::Matched)
+    );
+    assert_eq!(
+        intent_result(&request, &[v.clone()], Some(native_intent(ALICE, 1000))),
+        Some(IntentResult::Mismatch)
+    );
+    assert_eq!(
+        intent_result(&request, &[v], Some(Intent::NotSure)),
+        Some(IntentResult::Unsure)
+    );
+    // Without a counted simulation that ran to the end there is nothing to compare against.
+    assert_eq!(
+        intent_result(&request, &[], Some(send.clone())),
+        Some(IntentResult::NotCompared)
+    );
+    for status in ["reverted", "error"] {
+        let mut body = body_for(&request, json!([native_delta("-1000")]));
+        body["status"] = json!(status);
+        assert_eq!(
+            intent_result(&request, &[verdict(&body)], Some(send.clone())),
+            Some(IntentResult::NotCompared),
+            "{status}"
+        );
+    }
 }
 
 fn swap_request() -> SignRequest {

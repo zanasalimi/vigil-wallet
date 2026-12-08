@@ -296,6 +296,20 @@ pub struct Summary {
     pub calls: Vec<DecodedCall>,
     /// The answer the user gave, echoed so the confirmation covers it.
     pub intent: Option<Intent>,
+    /// What the comparison of that answer with the request found; `None` without an answer.
+    pub intent_status: Option<IntentResult>,
+}
+
+/// How the stated intent compares with the request, decided by the core so no screen has to
+/// infer it from other reasons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntentResult {
+    Matched,
+    Mismatch,
+    /// The user said they were not sure, so there is nothing to compare.
+    Unsure,
+    /// The request could not be compared, for want of a simulation that ran to the end.
+    NotCompared,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
