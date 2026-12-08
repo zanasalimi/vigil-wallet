@@ -20,6 +20,7 @@ crates/core-ffi/    Thin uniffi layer exposing core to the app
 fuzz/               cargo-fuzz targets for the decoders
 fixtures/           Shared test data, including the attack scenario cases
 docker/             Postgres and Redis configuration and the sqlx query check script
+contracts/          Solidity canceller module for vaults (Foundry)
 docs/decisions/     Architecture decision records (ADRs)
 design-system/      Brand, tokens, components and motion guidelines
 ```

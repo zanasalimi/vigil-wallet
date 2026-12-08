@@ -10,7 +10,7 @@ files := "git ls-files -z --cached --others --exclude-standard"
 js := "git ls-files -z --cached --others --exclude-standard -- '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts'"
 
 # Everything CI runs.
-check: lint test release-gate sqlx-check audit
+check: lint test contracts release-gate sqlx-check audit
 
 # JavaScript bindings for the Rust core, generated from a build without the signer surface.
 bindings:
@@ -53,6 +53,11 @@ test: bindings
     pnpm -r --if-present run test
     node --test fixtures/attacks/validate.test.mjs
     if [ "{{ rust }}" = yes ]; then cargo test --workspace --all-features --locked; else echo "No Rust crates; skipping cargo test."; fi
+
+# Builds and tests the canceller contract and checks the build against the bytecode lock the
+# core embeds. Skipped when Foundry is not installed.
+contracts:
+    if command -v forge >/dev/null 2>&1; then cd contracts && forge build && forge test && node scripts/lock.mjs; else echo "Foundry not found; skipping contracts."; fi
 
 # Maestro flows against an emulator that is already running with the app installed.
 # See apps/mobile/e2e/README.md for the build, the test dapp and the environment they need.

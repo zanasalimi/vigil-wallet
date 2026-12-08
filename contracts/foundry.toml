@@ -1,0 +1,32 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+cache_path = "cache"
+libs = []
+# The compiler and every setting that reaches the bytecode are pinned: the core embeds the
+# result and compares chain code against it.
+solc = "0.8.26"
+auto_detect_solc = false
+offline = true
+evm_version = "paris"
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+# No metadata hash, so the bytecode does not depend on file paths or comments.
+bytecode_hash = "none"
+cbor_metadata = false
+extra_output = ["evm.deployedBytecode.immutableReferences"]
+ast = true
+
+[profile.default.lint]
+lint_on_build = false
+
+[profile.default.fuzz]
+runs = 512
+seed = "0x56494749"
+
+[profile.default.invariant]
+runs = 64
+depth = 64
+fail_on_revert = false
