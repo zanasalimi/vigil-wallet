@@ -13,6 +13,8 @@ pub mod selectors {
     pub const APPROVE: [u8; 4] = [0x09, 0x5e, 0xa7, 0xb3];
     pub const INCREASE_ALLOWANCE: [u8; 4] = [0x39, 0x50, 0x93, 0x51];
     pub const SET_APPROVAL_FOR_ALL: [u8; 4] = [0xa2, 0x2c, 0xb4, 0x65];
+    pub const AUTHORIZE_OPERATOR: [u8; 4] = [0x95, 0x9b, 0x8c, 0x3f];
+    pub const REVOKE_OPERATOR: [u8; 4] = [0xfa, 0xd8, 0xb3, 0x2a];
     pub const ERC721_SAFE_TRANSFER_FROM: [u8; 4] = [0x42, 0x84, 0x2e, 0x0e];
     pub const ERC721_SAFE_TRANSFER_FROM_DATA: [u8; 4] = [0xb8, 0x8d, 0x4f, 0xde];
     pub const ERC1155_SAFE_TRANSFER_FROM: [u8; 4] = [0xf2, 0x42, 0x43, 0x2a];
@@ -182,6 +184,13 @@ pub enum Call {
         operator: Address,
         approved: bool,
     },
+    /// ERC-777: the operator may move every token of the holder, like `setApprovalForAll`.
+    AuthorizeOperator {
+        operator: Address,
+    },
+    RevokeOperator {
+        operator: Address,
+    },
     Erc721SafeTransferFrom {
         from: Address,
         to: Address,
@@ -324,6 +333,12 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
         s::SET_APPROVAL_FOR_ALL => Call::SetApprovalForAll {
             operator: a.address(0)?,
             approved: a.boolean(1)?,
+        },
+        s::AUTHORIZE_OPERATOR => Call::AuthorizeOperator {
+            operator: a.address(0)?,
+        },
+        s::REVOKE_OPERATOR => Call::RevokeOperator {
+            operator: a.address(0)?,
         },
         s::ERC721_SAFE_TRANSFER_FROM => Call::Erc721SafeTransferFrom {
             from: a.address(0)?,
@@ -603,6 +618,14 @@ fn describe_inner(
         ),
         Call::SetApprovalForAll { operator, approved: false } => {
             out.info(format!("{prefix}Revokes the permission of {operator} over your whole collection{tok}"));
+        }
+        Call::AuthorizeOperator { operator } => out.flag(
+            Severity::Caution,
+            ReasonCode::ApprovalForAll,
+            format!("{prefix}Lets {operator} move every token you hold in this contract{tok}"),
+        ),
+        Call::RevokeOperator { operator } => {
+            out.info(format!("{prefix}Takes away the permission of {operator} to move your tokens{tok}"));
         }
         Call::Erc721SafeTransferFrom { from, to, token_id, data } => out.info(format!(
             "{prefix}Transfers NFT #{token_id} from {from} to {to}{tok}{}",
@@ -915,6 +938,16 @@ pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut 
                 field("approved", approved.to_string()),
             ],
         )),
+        Call::AuthorizeOperator { operator } => Some(entry(
+            s::AUTHORIZE_OPERATOR,
+            Some("authorizeOperator"),
+            vec![field("operator", operator.to_string())],
+        )),
+        Call::RevokeOperator { operator } => Some(entry(
+            s::REVOKE_OPERATOR,
+            Some("revokeOperator"),
+            vec![field("operator", operator.to_string())],
+        )),
         Call::Permit2Approve {
             token,
             spender,
@@ -962,6 +995,7 @@ pub(super) fn spenders_of(call: &Call, out: &mut Vec<Address>) {
             operator,
             approved: true,
         } => out.push(*operator),
+        Call::AuthorizeOperator { operator } => out.push(*operator),
         Call::Permit2Approve {
             spender, amount, ..
         } if !amount.is_zero() => out.push(*spender),

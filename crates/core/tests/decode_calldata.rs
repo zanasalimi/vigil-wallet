@@ -30,6 +30,8 @@ fn selector_constants_match_their_signatures() {
         (s::APPROVE, "approve(address,uint256)"),
         (s::INCREASE_ALLOWANCE, "increaseAllowance(address,uint256)"),
         (s::SET_APPROVAL_FOR_ALL, "setApprovalForAll(address,bool)"),
+        (s::AUTHORIZE_OPERATOR, "authorizeOperator(address)"),
+        (s::REVOKE_OPERATOR, "revokeOperator(address)"),
         (
             s::ERC721_SAFE_TRANSFER_FROM,
             "safeTransferFrom(address,address,uint256)",
@@ -199,6 +201,24 @@ fn set_approval_for_all_true_and_false() {
 
     let off = call(s::SET_APPROVAL_FOR_ALL, &[word_addr(ROUTER), word_u(0u64)]);
     assert_eq!(describe(&off, None).severity(), Severity::Info);
+}
+
+#[test]
+fn erc777_operator_calls_are_a_grant_and_a_revoke() {
+    let grant = call(s::AUTHORIZE_OPERATOR, &[word_addr(ROUTER)]);
+    assert_eq!(
+        decode_calldata(&grant),
+        Call::AuthorizeOperator { operator: ROUTER }
+    );
+    let summary = describe(&grant, Some(WETH));
+    assert!(summary.reasons().contains(&ReasonCode::ApprovalForAll));
+
+    let revoke = call(s::REVOKE_OPERATOR, &[word_addr(ROUTER)]);
+    assert_eq!(
+        decode_calldata(&revoke),
+        Call::RevokeOperator { operator: ROUTER }
+    );
+    assert_eq!(describe(&revoke, Some(WETH)).severity(), Severity::Info);
 }
 
 #[test]
