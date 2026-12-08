@@ -39,6 +39,9 @@ function fromEnvironment(name: string): string | null {
 // Adds the values that come from the environment. The rest lives in app.json.
 export default ({ config }: ConfigContext): ExpoConfig => {
   const extra: Record<string, unknown> = config.extra ?? {};
+  const eas: Record<string, unknown> =
+    typeof extra['eas'] === 'object' && extra['eas'] !== null ? { ...extra['eas'] } : {};
+  const projectId = fromEnvironment('EAS_PROJECT_ID');
   return {
     name: 'Vigil',
     slug: 'vigil',
@@ -50,6 +53,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         walletConnectMetadataUrl: fromEnvironment('EXPO_PUBLIC_WALLETCONNECT_METADATA_URL'),
         backendUrl: fromEnvironment('EXPO_PUBLIC_VIGIL_API_URL'),
       }),
+      // Left out when unset: the manifest would turn a null into an empty object.
+      ...(projectId === null ? {} : { eas: { ...eas, projectId } }),
     },
   };
 };
