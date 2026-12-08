@@ -113,7 +113,7 @@ fn eip1559_chain_mismatch_is_refused() {
 fn drainer_approve_is_flagged() {
     let data = hex_fixture("erc20_approve_max.hex");
     let summary = decode_transaction(&ctx(1), &eip1559(1, Some(USDC), 0, &data)).unwrap();
-    assert!(summary.reasons().contains(&ReasonCode::UnlimitedAmount));
+    assert!(summary.reasons().contains(&ReasonCode::UnlimitedApproval));
 }
 
 #[test]

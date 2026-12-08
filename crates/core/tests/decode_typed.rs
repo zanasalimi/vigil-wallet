@@ -44,7 +44,8 @@ fn eip2612_unlimited_value_and_far_deadline_are_flagged() {
     let summary = run(1, &v).unwrap();
     let reasons = summary.reasons();
     assert!(
-        reasons.contains(&ReasonCode::UnlimitedAmount) && reasons.contains(&ReasonCode::NoExpiry)
+        reasons.contains(&ReasonCode::UnlimitedApproval)
+            && reasons.contains(&ReasonCode::FarExpiry)
     );
 }
 
@@ -60,7 +61,7 @@ fn dai_style_permit_with_allowed_true_is_unlimited() {
     ]);
     v["message"] = json!({"holder": VITALIK.to_string(), "spender": ROUTER.to_string(), "nonce": "0", "expiry": "1893456000", "allowed": true});
     let summary = run(1, &v).unwrap();
-    assert!(summary.reasons().contains(&ReasonCode::UnlimitedAmount));
+    assert!(summary.reasons().contains(&ReasonCode::UnlimitedApproval));
 }
 
 #[test]
@@ -134,8 +135,8 @@ fn permit2_single_shows_token_spender_amount_expiry() {
     let text = texts(&summary);
     assert!(text.contains(&USDC.to_string()));
     assert!(text.contains("0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"));
-    assert!(summary.reasons().contains(&ReasonCode::UnlimitedAmount));
-    assert!(summary.reasons().contains(&ReasonCode::NoExpiry));
+    assert!(summary.reasons().contains(&ReasonCode::UnlimitedApproval));
+    assert!(summary.reasons().contains(&ReasonCode::FarExpiry));
 }
 
 #[test]
@@ -240,7 +241,7 @@ fn seaport_order_that_receives_nothing_is_red() {
         .unwrap()
         .remove(0);
     let summary = run(1, &v).unwrap();
-    assert!(summary.reasons().contains(&ReasonCode::OrderGivesAway));
+    assert!(summary.reasons().contains(&ReasonCode::OffchainOrder));
     assert_eq!(summary.severity(), Severity::Red);
     assert!(texts(&summary).contains("for nothing"));
 }
@@ -254,7 +255,7 @@ fn seaport_order_for_zero_wei_is_red() {
         run(1, &v)
             .unwrap()
             .reasons()
-            .contains(&ReasonCode::OrderGivesAway)
+            .contains(&ReasonCode::OffchainOrder)
     );
 }
 
@@ -265,7 +266,7 @@ fn seaport_offer_of_tokens_for_an_nft_is_a_purchase() {
     v["message"]["consideration"] = json!([{"itemType": "2", "token": WETH.to_string(), "identifierOrCriteria": "5", "startAmount": "1", "endAmount": "1", "recipient": VITALIK.to_string()}]);
     let summary = run(1, &v).unwrap();
     assert!(texts(&summary).contains("gives away 100 base units of token"));
-    assert!(!summary.reasons().contains(&ReasonCode::OrderGivesAway));
+    assert!(!summary.reasons().contains(&ReasonCode::OffchainOrder));
 }
 
 #[test]
@@ -294,7 +295,7 @@ fn safe_delegatecall_is_red_unless_multisend_call_only() {
     v["message"]["operation"] = json!(1);
     let summary = run(1, &v).unwrap();
     assert_eq!(summary.severity(), Severity::Red);
-    assert!(summary.reasons().contains(&ReasonCode::DelegateCall));
+    assert!(summary.reasons().contains(&ReasonCode::SafeDelegatecall));
 
     for official in [
         "0x40A2aCCbd92BCA938b02010E17A5b8929b49130D",
@@ -317,7 +318,7 @@ fn safe_delegatecall_is_red_unless_multisend_call_only() {
         ok["message"]["data"] = json!(format!("0x{}", alloy_primitives::hex::encode(multisend)));
         let summary = run(1, &ok).unwrap();
         assert!(
-            !summary.reasons().contains(&ReasonCode::DelegateCall),
+            !summary.reasons().contains(&ReasonCode::SafeDelegatecall),
             "{official}"
         );
         assert_eq!(summary.severity(), Severity::Info);
@@ -348,7 +349,7 @@ fn safe_multisend_call_only_with_inner_delegatecall_is_still_red() {
         run(1, &v)
             .unwrap()
             .reasons()
-            .contains(&ReasonCode::DelegateCall)
+            .contains(&ReasonCode::SafeDelegatecall)
     );
 }
 

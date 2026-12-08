@@ -135,7 +135,7 @@ fn expiry(out: &mut Summary, label: &str, ts: U256) {
     if is_far_future(ts) {
         out.flag(
             Severity::Caution,
-            ReasonCode::NoExpiry,
+            ReasonCode::FarExpiry,
             format!("{label} effectively never expires"),
         );
     }
@@ -146,7 +146,7 @@ fn amount_item(out: &mut Summary, text: String, amount: U256, bits: usize) {
     if is_unlimited(amount, bits) {
         out.flag(
             Severity::Caution,
-            ReasonCode::UnlimitedAmount,
+            ReasonCode::UnlimitedApproval,
             "The amount is effectively unlimited",
         );
     }
@@ -187,7 +187,7 @@ fn dai_permit(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         ));
         out.flag(
             Severity::Caution,
-            ReasonCode::UnlimitedAmount,
+            ReasonCode::UnlimitedApproval,
             "This permit grants an unlimited allowance",
         );
     } else {
@@ -458,7 +458,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     if !given.is_empty() && !received.iter().any(|r| r.has_value) {
         out.flag(
             Severity::Red,
-            ReasonCode::OrderGivesAway,
+            ReasonCode::OffchainOrder,
             "The offerer receives nothing of value for what they give away",
         );
     }
@@ -509,7 +509,7 @@ fn safe_tx(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         }
         1 => out.flag(
             Severity::Red,
-            ReasonCode::DelegateCall,
+            ReasonCode::SafeDelegatecall,
             format!("Delegate call to {to}: that code runs inside your Safe with full authority over it and can take everything"),
         ),
         _ => return malformed(),

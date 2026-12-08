@@ -586,7 +586,7 @@ fn describe_inner(call: &Call, target: Option<Address>, out: &mut Summary, prefi
                 if tx.operation != 0 {
                     out.flag(
                         Severity::Red,
-                        ReasonCode::DelegateCall,
+                        ReasonCode::SafeDelegatecall,
                         format!("{inner}Delegate call to {}: that code runs with the Safe's full authority", tx.to),
                     );
                 }
@@ -650,7 +650,7 @@ fn unlimited_flag(value: U256, bits: usize, out: &mut Summary) {
     if is_unlimited(value, bits) {
         out.flag(
             Severity::Caution,
-            ReasonCode::UnlimitedAmount,
+            ReasonCode::UnlimitedApproval,
             "The amount is effectively unlimited",
         );
     }
@@ -660,7 +660,7 @@ fn expiry_flag(expiration: u64, out: &mut Summary, prefix: &str) {
     if is_far_future(U256::from(expiration)) {
         out.flag(
             Severity::Caution,
-            ReasonCode::NoExpiry,
+            ReasonCode::FarExpiry,
             format!("{prefix}The allowance never expires"),
         );
     }

@@ -78,7 +78,7 @@ fn bidi_and_zero_width_characters_are_escaped_and_flagged() {
     let text = &summary.items[0].text;
     assert!(!text.contains('\u{202E}') && !text.contains('\u{200B}'));
     assert!(text.contains("\\u{202E}") && text.contains("\\u{200B}"));
-    assert!(summary.reasons().contains(&ReasonCode::HiddenCharacters));
+    assert!(summary.reasons().contains(&ReasonCode::ControlCharacters));
     assert_eq!(summary.severity(), Severity::Caution);
 }
 

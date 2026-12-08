@@ -133,7 +133,7 @@ fn unlimited_approval_fixture_is_marked() {
         }
     );
     let summary = describe(&data, Some(USDC));
-    assert!(summary.reasons().contains(&ReasonCode::UnlimitedAmount));
+    assert!(summary.reasons().contains(&ReasonCode::UnlimitedApproval));
     assert!(texts(&summary).contains("unlimited"));
     assert_eq!(summary.severity(), Severity::Caution);
 }
@@ -145,13 +145,13 @@ fn amount_at_two_pow_255_is_unlimited_but_one_below_is_not() {
     assert!(
         describe(&data, None)
             .reasons()
-            .contains(&ReasonCode::UnlimitedAmount)
+            .contains(&ReasonCode::UnlimitedApproval)
     );
     let data = call(s::APPROVE, &[word_addr(ROUTER), word_u(at - U256::ONE)]);
     assert!(
         !describe(&data, None)
             .reasons()
-            .contains(&ReasonCode::UnlimitedAmount)
+            .contains(&ReasonCode::UnlimitedApproval)
     );
 }
 
@@ -354,7 +354,7 @@ fn uniswap_multicall_shows_every_inner_call() {
     assert_eq!(calls.len(), 2);
     assert!(matches!(calls[0].call, Call::Approve { .. }));
     let summary = describe(&data, Some(USDC));
-    assert!(summary.reasons().contains(&ReasonCode::UnlimitedAmount));
+    assert!(summary.reasons().contains(&ReasonCode::UnlimitedApproval));
 }
 
 #[test]
@@ -495,7 +495,7 @@ fn multicall_with_absurd_array_length_is_unknown() {
 }
 
 #[test]
-fn permit2_approve_flags_unlimited_and_no_expiry() {
+fn permit2_approve_flags_unlimited_and_far_expiry() {
     let data = call(
         s::PERMIT2_APPROVE,
         &[
@@ -510,8 +510,8 @@ fn permit2_approve_flags_unlimited_and_no_expiry() {
         Call::Permit2Approve { .. }
     ));
     let reasons = describe(&data, Some(PERMIT2)).reasons();
-    assert!(reasons.contains(&ReasonCode::UnlimitedAmount));
-    assert!(reasons.contains(&ReasonCode::NoExpiry));
+    assert!(reasons.contains(&ReasonCode::UnlimitedApproval));
+    assert!(reasons.contains(&ReasonCode::FarExpiry));
 }
 
 #[test]
@@ -668,7 +668,7 @@ fn multisend_lists_each_call_and_flags_inner_delegatecall() {
     assert_eq!(txs.len(), 2);
     let summary = describe(&with_delegate, None);
     assert_eq!(summary.severity(), Severity::Red);
-    assert!(summary.reasons().contains(&ReasonCode::DelegateCall));
+    assert!(summary.reasons().contains(&ReasonCode::SafeDelegatecall));
 }
 
 #[test]

@@ -34,7 +34,7 @@ pub fn decode_personal_message(message: &[u8]) -> Result<Summary, Refusal> {
     if escaped {
         summary.flag(
             Severity::Caution,
-            ReasonCode::HiddenCharacters,
+            ReasonCode::ControlCharacters,
             "The message contains invisible or text-reordering characters, shown here as \\u{...} escapes",
         );
     }
