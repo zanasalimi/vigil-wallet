@@ -28,3 +28,16 @@ export interface NotificationsPort {
    */
   showAlertNotification(): Promise<void>;
 }
+
+/**
+ * What the app hears from the notification service. No listener receives the notification,
+ * because a push is only a trigger and its content never steers anything.
+ */
+export interface WakeEvents {
+  /** A push arrived while the app is running. Returns the unsubscribe function. */
+  onWake(listener: () => void): () => void;
+  /** The user tapped a notification while the app was running. Returns the unsubscribe function. */
+  onTap(listener: () => void): () => void;
+  /** Whether the user's tap on a notification started this launch; reading it clears it. */
+  launchedByTap(): Promise<boolean>;
+}

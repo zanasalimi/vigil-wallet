@@ -3,7 +3,7 @@ import type { PersonaData } from '../store/persona';
 import type { InstallFlags, InstallStorage } from './cache';
 import { createFeedHealth, type FeedHealth } from './freshness';
 import { emptyInstallFlags } from './cache';
-import type { NotificationsPort } from '../push/port';
+import type { NotificationsPort, WakeEvents } from '../push/port';
 import type { PushSchedule } from '../push/schedule';
 import type { WatchedVault } from './types';
 
@@ -18,6 +18,8 @@ export interface AlertServices {
   health: FeedHealth;
   /** Null in a build without a notification service: the app then only polls. */
   notifications: NotificationsPort | null;
+  /** Null when the build has no notification service; then nothing wakes or routes the app. */
+  wakes: WakeEvents | null;
   pushSchedule: Store<PushSchedule>;
   /** The vaults the open persona owns. */
   vaultsOf: (persona: PersonaData) => readonly WatchedVault[];
@@ -27,6 +29,7 @@ export function createAlertServices(
   options: {
     storage?: InstallStorage | null;
     notifications?: NotificationsPort | null;
+    wakes?: WakeEvents | null;
   } = {},
 ): AlertServices {
   return {
@@ -34,6 +37,7 @@ export function createAlertServices(
     storage: options.storage ?? null,
     health: createFeedHealth(),
     notifications: options.notifications ?? null,
+    wakes: options.wakes ?? null,
     pushSchedule: createStore<PushSchedule>({ nextAtMs: null }),
     vaultsOf: () => [],
   };

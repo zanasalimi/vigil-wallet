@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { pushRegistrar } from '../alerts/useAlerts';
 import { useWallet } from '../wallet/context';
 import { turnOn } from './permission';
 import type { NotificationPermission } from './port';
@@ -14,7 +15,8 @@ export function useNotificationPermission(): {
   turnOn: () => Promise<NotificationPermission>;
   openSettings: () => void;
 } {
-  const { notifications } = useWallet().alerts;
+  const wallet = useWallet();
+  const { notifications } = wallet.alerts;
   const [permission, setPermission] = useState<NotificationPermission>(
     notifications === null ? 'unsupported' : 'ask',
   );
@@ -40,6 +42,8 @@ export function useNotificationPermission(): {
       if (notifications === null) return 'unsupported';
       const next = await turnOn(notifications);
       setPermission(next);
+      // Opting in is the one moment a token is first requested.
+      if (next === 'granted') void pushRegistrar(wallet)?.ensure();
       return next;
     },
     openSettings: () => {

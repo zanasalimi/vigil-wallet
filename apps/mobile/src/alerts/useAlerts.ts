@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 import { useStore } from '../store/store';
-import { renewVaultWatches, createPushRegistrar } from '../push/schedule';
+import { renewVaultWatches, createPushRegistrar, type PushRegistrar } from '../push/schedule';
 import { useWallet } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { enabledChains } from '../wallet/settings';
@@ -30,6 +30,22 @@ export function alertsController(wallet: WalletServices): AlertsController {
   return created;
 }
 
+/**
+ * Registers the install's push token, which only happens once the user has allowed
+ * notifications; the registrar checks the permission itself and never prompts.
+ */
+export function pushRegistrar(wallet: WalletServices): PushRegistrar | null {
+  const { notifications } = wallet.alerts;
+  if (notifications === null) return null;
+  return createPushRegistrar({
+    port: notifications,
+    register: wallet.backend.registerPush,
+    schedule: wallet.alerts.pushSchedule,
+    nowMs: wallet.nowMs,
+    random: Math.random,
+  });
+}
+
 export function useAlerts(): {
   data: AlertsData;
   state: AlertsState;
@@ -52,16 +68,13 @@ export function useAlertsRefresh(): void {
   useEffect(() => {
     const controller = alertsController(wallet);
     const stop = controller.startPolling();
-    const { notifications } = wallet.alerts;
-    if (notifications !== null) {
-      void createPushRegistrar({
-        port: notifications,
-        register: wallet.backend.registerPush,
-        schedule: wallet.alerts.pushSchedule,
-        nowMs: wallet.nowMs,
-        random: Math.random,
-      }).ensure();
-    }
+    const registrar = pushRegistrar(wallet);
+    if (registrar !== null) void registrar.ensure();
+    // A push only wakes the app: the feed is fetched and matched here, never read from the push.
+    const stopWake =
+      wallet.alerts.wakes?.onWake(() => {
+        void controller.refresh('wake');
+      }) ?? null;
     void renewVaultWatches({
       vaults: wallet.alerts.vaultsOf(wallet.persona.get()),
       watches: wallet.persona.get().alerts.watches,
@@ -79,6 +92,9 @@ export function useAlertsRefresh(): void {
         wallet.persona.set((data) => ({ ...data, alerts: { ...data.alerts, watches } }));
       }
     });
-    return stop;
+    return () => {
+      stop();
+      stopWake?.();
+    };
   }, [wallet]);
 }

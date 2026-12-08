@@ -21,6 +21,7 @@ import { toHex } from 'viem';
 import type { ConnectivityState, WalletServices } from '../wallet/services';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
 import { bundledPhishingList } from '../walletconnect/bundledPhishing';
+import { createDeviceNotifications } from '../push/device';
 import { createPlatform } from './platform';
 
 function randomSalt32(): `0x${string}` {
@@ -62,7 +63,7 @@ export function createBaseServices(
     priceClient,
     backend,
     walletConnect,
-    alerts: createAlertServices(),
+    alerts: createAlertServices(createDeviceNotifications()),
     native: noPendingNative,
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: createPlatform(),

@@ -65,6 +65,32 @@ describe('useAlertsRefresh', () => {
     });
   });
 
+  it('checks the feed again when a push wakes the app, and stops listening on unmount', async () => {
+    const services = testServices();
+    let wake: (() => void) | null = null;
+    const unsubscribe = jest.fn();
+    services.alerts.wakes = {
+      onWake: (listener) => {
+        wake = listener;
+        return unsubscribe;
+      },
+      onTap: () => () => undefined,
+      launchedByTap: () => Promise.resolve(false),
+    };
+    const flags = jest.spyOn(services.backend, 'flags');
+    const view = await render(mount(services));
+    await jest.advanceTimersByTimeAsync(0);
+    const before = flags.mock.calls.length;
+    await act(async () => {
+      wake?.();
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(flags.mock.calls.length).toBe(before + 1);
+    expect(services.persona.get().pushHistory).toHaveLength(1);
+    await view.unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it('does not ask for a token when the build has no notification service', async () => {
     const services = testServices();
     const registerPush = jest.spyOn(services.backend, 'registerPush');
