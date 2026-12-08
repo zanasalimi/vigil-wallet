@@ -22,6 +22,9 @@ export default function HomeRoute() {
           onVault={() => {
             router.navigate('/vault');
           }}
+          onAlerts={() => {
+            router.push('/alerts');
+          }}
           onScan={() => {
             router.push('/scan');
           }}

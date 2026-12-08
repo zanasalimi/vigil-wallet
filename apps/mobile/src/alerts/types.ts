@@ -59,6 +59,13 @@ export interface OwnCancel {
   nonce: string;
 }
 
+/** When one owned vault's watch registration is next renewed. */
+export interface VaultWatchState {
+  /** `chain id | safe`, lower case. */
+  key: string;
+  nextAtMs: number;
+}
+
 /** Everything one persona keeps about alerts, in its sealed store. */
 export interface AlertsData {
   items: readonly Alert[];
@@ -69,6 +76,8 @@ export interface AlertsData {
   ownCancels: readonly OwnCancel[];
   /** Set when the persona was away longer than the cache reaches. */
   missed: boolean;
+  /** Renewal times of this persona's vault watch registrations. */
+  watches: readonly VaultWatchState[];
 }
 
 export const emptyAlerts: AlertsData = {
@@ -77,6 +86,7 @@ export const emptyAlerts: AlertsData = {
   expected: [],
   ownCancels: [],
   missed: false,
+  watches: [],
 };
 
 /** What a flag can concern: places this persona has approved, tokens it holds, vaults it owns. */

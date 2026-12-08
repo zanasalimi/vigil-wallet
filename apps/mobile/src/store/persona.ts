@@ -113,6 +113,8 @@ export interface PersonaData {
   duressSet: boolean;
   /** Set once the lost-phone review has been shown after a restore. */
   recoveryReviewed: boolean;
+  /** The flagged set whose Home warning the user dismissed; it returns when the set changes. */
+  approvalBannerDismissed: string;
 }
 
 export interface PushEvent {
@@ -141,6 +143,7 @@ export const emptyPersona: PersonaData = {
   pushHistory: [],
   duressSet: false,
   recoveryReviewed: false,
+  approvalBannerDismissed: '',
 };
 
 export function tokenKey(chainId: number, address: string): string {

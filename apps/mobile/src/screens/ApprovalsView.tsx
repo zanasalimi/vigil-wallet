@@ -54,7 +54,7 @@ const filterOptions = [
   { key: 'unlimited', label: copy.approvals.filters.unlimited },
 ] as const;
 
-function noticeText(notice: Notice): string {
+export function noticeText(notice: Notice): string {
   switch (notice.kind) {
     case 'revoked':
       return copy.approvals.revokedToast(shortAddress(notice.spender), notice.symbol);

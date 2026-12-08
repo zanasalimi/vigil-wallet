@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Linking } from 'react-native';
 import { useState } from 'react';
 
+import { useAlertsRefresh } from '../src/alerts/useAlerts';
 import { useBackendRefresh } from '../src/api/useBackendRefresh';
 import { createApp } from '../src/app/createApp';
 import { usePrices } from '../src/prices/usePrices';
@@ -19,6 +20,7 @@ import { DappPromptHost } from '../src/walletconnect/ui/DappPromptHost';
 function PriceRefresh({ onLinkFailure }: { onLinkFailure: (message: string) => void }) {
   usePrices();
   useBackendRefresh();
+  useAlertsRefresh();
   usePairingLinks(linkInbox, onLinkFailure);
   return null;
 }

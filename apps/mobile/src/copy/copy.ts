@@ -213,6 +213,7 @@ export const copy = {
     bannerTitle: (count: number) => `${String(count)} approvals need a look`,
     bannerOne: (amount: string) => `${amount} to a contract Vigil can't verify`,
     bannerOneTitle: '1 approval needs a look',
+    bannerMany: 'Open Approvals to review them.',
     filters: { all: 'All', risky: 'Risky', unlimited: 'Unlimited' },
     filterLabel: 'Approval filter',
     allNetworks: 'All networks',

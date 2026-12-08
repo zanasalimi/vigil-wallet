@@ -1,3 +1,4 @@
+import type { VaultWatchState } from '../alerts/types';
 import type { Store } from '../store/store';
 import type { NotificationsPort } from './port';
 import type { VaultWatchInput, WriteResult } from './registration';
@@ -44,12 +45,6 @@ export function createPushRegistrar(deps: {
       return 'registered';
     },
   };
-}
-
-export interface VaultWatchState {
-  /** `chain id | safe`, lower case. */
-  key: string;
-  nextAtMs: number;
 }
 
 export const watchKey = (vault: Pick<VaultWatchInput, 'chainId' | 'safe'>): string =>

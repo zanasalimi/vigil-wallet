@@ -1,0 +1,84 @@
+import { useEffect } from 'react';
+
+import { useStore } from '../store/store';
+import { renewVaultWatches, createPushRegistrar } from '../push/schedule';
+import { useWallet } from '../wallet/context';
+import type { WalletServices } from '../wallet/services';
+import { enabledChains } from '../wallet/settings';
+import { createAlertsController, type AlertsController, type AlertsState } from './controller';
+import type { AlertsData } from './types';
+
+// One controller per unlocked persona: the services object is rebuilt on every unlock, so
+// nothing matched under one persona is still in reach under the next.
+const controllers = new WeakMap<WalletServices, AlertsController>();
+
+export function alertsController(wallet: WalletServices): AlertsController {
+  const existing = controllers.get(wallet);
+  if (existing !== undefined) return existing;
+  const created = createAlertsController({
+    persona: wallet.persona,
+    install: wallet.alerts.install,
+    storage: wallet.alerts.storage,
+    health: wallet.alerts.health,
+    fetch: wallet.backend.flags,
+    access: wallet.access,
+    chains: () => enabledChains(wallet.settings.get()),
+    vaults: () => wallet.alerts.vaultsOf(wallet.persona.get()),
+    nowMs: wallet.nowMs,
+  });
+  controllers.set(wallet, created);
+  return created;
+}
+
+export function useAlerts(): {
+  data: AlertsData;
+  state: AlertsState;
+  controller: AlertsController;
+} {
+  const wallet = useWallet();
+  const controller = alertsController(wallet);
+  const data = useStore(wallet.persona, (persona) => persona.alerts);
+  const state = useStore(controller.state, (value) => value);
+  return { data, state, controller };
+}
+
+/**
+ * Keeps alerts current while the app is open and a persona is unlocked: the signed feed on
+ * start and every 30 seconds, then the push token and vault watch renewals. The same code
+ * and schedule run in both personas.
+ */
+export function useAlertsRefresh(): void {
+  const wallet = useWallet();
+  useEffect(() => {
+    const controller = alertsController(wallet);
+    const stop = controller.startPolling();
+    const { notifications } = wallet.alerts;
+    if (notifications !== null) {
+      void createPushRegistrar({
+        port: notifications,
+        register: wallet.backend.registerPush,
+        schedule: wallet.alerts.pushSchedule,
+        nowMs: wallet.nowMs,
+        random: Math.random,
+      }).ensure();
+    }
+    void renewVaultWatches({
+      vaults: wallet.alerts.vaultsOf(wallet.persona.get()),
+      watches: wallet.persona.get().alerts.watches,
+      watch: wallet.backend.watchVault,
+      nowMs: wallet.nowMs(),
+      random: Math.random,
+    }).then((watches) => {
+      const before = wallet.persona.get().alerts.watches;
+      const same =
+        before.length === watches.length &&
+        before.every(
+          (entry, at) => entry.key === watches[at]?.key && entry.nextAtMs === watches[at].nextAtMs,
+        );
+      if (!same) {
+        wallet.persona.set((data) => ({ ...data, alerts: { ...data.alerts, watches } }));
+      }
+    });
+    return stop;
+  }, [wallet]);
+}
