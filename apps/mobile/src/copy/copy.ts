@@ -594,7 +594,7 @@ export const copy = {
     showReplyBody: 'Ask the main phone to scan this code, then choose Next on this phone.',
     showRevealTitle: 'Show this to the guardian phone',
     showRevealBody:
-      'Let the guardian phone scan this code. Then compare the six digits on both phones.',
+      'Let the guardian phone scan this code. When it shows six digits, choose Next on this phone.',
     scanReplyTitle: "Scan the guardian phone's code",
     scanCommitTitle: "Scan the main phone's code",
     scanRevealTitle: "Scan the main phone's second code",
@@ -616,12 +616,9 @@ export const copy = {
     openSettings: 'Open Settings',
     paste: 'Paste text instead',
     pasteEmpty: 'Nothing to paste. Copy the text from the other phone first.',
-    compareTitle: 'Do the six digits match?',
-    compareBody:
-      'Check that both phones show the same digits. If they differ, stop: someone may be in between.',
-    codeLabel: (digits: string) => `Pairing code ${digits.split('').join(' ')}`,
-    matches: 'They match',
-    differs: "They don't match",
+    compareWaiting: 'Compare the digits',
+    compareWaitingBody:
+      'Vigil shows the six digits in its own window. Check that both phones show the same ones.',
     mismatchTitle: "The digits didn't match",
     mismatchBody:
       'Nothing was saved. Start again, and if it happens twice, do it in person on a different network.',

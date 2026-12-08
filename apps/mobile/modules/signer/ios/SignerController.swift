@@ -882,9 +882,17 @@ final class SignerController {
 
   func pairAccept(_ parts: [String]) throws { try pairingFlow().accept(parts) }
 
-  func pairCode() throws -> String { try pairingFlow().code() }
-
-  func pairConfirm(_ matches: Bool) throws -> PairedPeer? { try pairingFlow().confirm(matches) }
+  /// Shows the six digits in a native window and returns what the user decided. The digits never
+  /// reach JavaScript, and neither does a way to confirm: only a tap in the window can.
+  func pairCompare() async throws -> PairedPeer? {
+    let flow = try pairingFlow()
+    return try await flow.compare { [presenter] digits in
+      // Locking while the digits are up closes the window, which counts as "different".
+      await presenter.run(cancelValue: CompareOutcome.differ) { finish in
+        PairCompareView(digits: digits, finish: finish)
+      } == .match
+    }
+  }
 
   func pairJoin(_ parts: [String]) throws -> VaultPin { try pairingFlow().join(parts) }
 

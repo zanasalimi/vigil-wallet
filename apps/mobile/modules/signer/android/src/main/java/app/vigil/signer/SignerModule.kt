@@ -145,11 +145,10 @@ class SignerModule : Module() {
       }
     }
 
-    AsyncFunction("pairCode") { pairOutcome { mapOf("status" to "ok", "code" to controller.pairCode()) } }
-
-    AsyncFunction("pairConfirm") { matches: Boolean ->
+    // The digits are shown and confirmed in a native window; JavaScript only starts it and gets the outcome.
+    AsyncFunction("pairCompare") Coroutine { ->
       pairOutcome {
-        controller.pairConfirm(matches)?.let { mapOf("status" to "paired", "peer" to peerMap(it)) } ?: mapOf("status" to "discarded")
+        controller.pairCompare()?.let { mapOf("status" to "paired", "peer" to peerMap(it)) } ?: mapOf("status" to "discarded")
       }
     }
 
@@ -213,7 +212,7 @@ class SignerModule : Module() {
     }
   }
 
-  private fun pairOutcome(block: () -> Map<String, Any?>): Map<String, Any?> =
+  private inline fun pairOutcome(block: () -> Map<String, Any?>): Map<String, Any?> =
     try {
       block()
     } catch (failure: PairFailure) {

@@ -47,6 +47,20 @@ enum Copy {
   static let erasePrompt = "Erase Vigil from this phone"
 
   // Seed
+  static let compareTitle = "Compare the codes"
+  static let compareBody = "Look at the other phone. Both phones must show the same six digits."
+  static let codesMatch = "The codes match"
+  static let codesDiffer = "They're different"
+
+  /// Two groups of three read faster and are harder to mix up when two people compare them.
+  static func groupedCode(_ digits: String) -> String {
+    digits.count == 6 ? "\(digits.prefix(3)) \(digits.dropFirst(3))" : digits
+  }
+
+  static func spokenCode(_ digits: String) -> String {
+    groupedCode(digits).map { $0 == " " ? "," : String($0) }.joined(separator: " ")
+  }
+
   static let revealTitle = "Your recovery phrase"
   static let revealBody = "Write them down in order. Anyone who has them can take everything."
   static let holdToReveal = "Hold to reveal"

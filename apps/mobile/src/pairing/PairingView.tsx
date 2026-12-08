@@ -11,7 +11,7 @@ import { Screen } from '../screens/Screen';
 import { theme } from '../theme';
 import type { PairingState } from './controller';
 import { FrameQr } from './FrameQr';
-import { failureCopy, groupDigits, stepTitle } from './present';
+import { failureCopy, showBody, stepTitle } from './present';
 
 export type CameraPermission = 'undetermined' | 'granted' | 'denied';
 
@@ -27,7 +27,6 @@ export interface PairingViewProps {
   /** One scanned text from the camera. */
   onCode: (text: string) => void;
   onPaste: () => void;
-  onConfirm: (matches: boolean) => void;
   onFinish: () => void;
   onRetry: () => void;
   onCancel: () => void;
@@ -74,9 +73,7 @@ function Body(props: PairingViewProps) {
           <AppText variant="title-1" accessibilityRole="header">
             {stepTitle(role, state)}
           </AppText>
-          <AppText color="secondary">
-            {state.step === 'commit' ? copy.pairing.showCommitBody : copy.pairing.showReplyBody}
-          </AppText>
+          <AppText color="secondary">{showBody(state.step)}</AppText>
           <FrameQr parts={state.parts} />
           <Button
             label={copy.pairing.next}
@@ -90,44 +87,14 @@ function Body(props: PairingViewProps) {
       return <Scan {...props} state={state} />;
     case 'compare':
       return (
-        <ScrollView contentContainerStyle={styles.content} testID="pair-compare">
-          <AppText variant="title-1" accessibilityRole="header">
-            {copy.pairing.compareTitle}
-          </AppText>
-          <AppText color="secondary">{copy.pairing.compareBody}</AppText>
-          <AppText
-            variant="display-lg"
-            style={styles.digits}
-            accessibilityLabel={copy.pairing.codeLabel(state.code)}
-            testID="pair-code"
-          >
-            {groupDigits(state.code)}
-          </AppText>
-          {state.parts.length > 0 ? (
-            <>
-              <AppText color="secondary">{copy.pairing.showRevealBody}</AppText>
-              <FrameQr parts={state.parts} />
-            </>
-          ) : null}
-          <Button
-            label={copy.pairing.matches}
-            variant="confirm"
-            width="full"
-            onPress={() => {
-              props.onConfirm(true);
-            }}
-            testID="pair-matches"
+        <View style={styles.centered}>
+          <EmptyState
+            mood="scan"
+            title={copy.pairing.compareWaiting}
+            body={copy.pairing.compareWaitingBody}
+            testID="pair-compare"
           />
-          <Button
-            label={copy.pairing.differs}
-            variant="destructive-soft"
-            width="full"
-            onPress={() => {
-              props.onConfirm(false);
-            }}
-            testID="pair-differs"
-          />
-        </ScrollView>
+        </View>
       );
     case 'plan':
       return (

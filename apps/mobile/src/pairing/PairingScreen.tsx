@@ -55,8 +55,7 @@ export function PairingScreen(props: PairingScreenProps) {
           begin: vault.pairBegin,
           frames: vault.pairFrames,
           accept: vault.pairAccept,
-          code: vault.pairCode,
-          confirm: vault.pairConfirm,
+          compare: vault.pairCompare,
           join: vault.pairJoin,
           cancel: vault.pairCancel,
         },
@@ -93,15 +92,14 @@ export function PairingScreen(props: PairingScreenProps) {
       offline={offline}
       onRequestPermission={props.onRequestPermission}
       onOpenSettings={wallet.platform.openSystemSettings}
-      onNext={controller.next}
+      onNext={() => {
+        void controller.next();
+      }}
       onCode={(text) => {
         void controller.feed(text);
       }}
       onPaste={() => {
         void paste();
-      }}
-      onConfirm={(matches) => {
-        void controller.confirm(matches);
       }}
       onFinish={controller.finish}
       onRetry={() => {

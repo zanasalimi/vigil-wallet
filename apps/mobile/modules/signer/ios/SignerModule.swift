@@ -247,13 +247,10 @@ public class SignerModule: Module {
       }
     }
 
-    AsyncFunction("pairCode") { () -> [String: Any] in
-      try await self.pairCall { ["status": "ok", "code": try $0.pairCode()] }
-    }
-
-    AsyncFunction("pairConfirm") { (matches: Bool) -> [String: Any] in
+    // The digits are shown and confirmed in a native window; JavaScript only starts it and gets the outcome.
+    AsyncFunction("pairCompare") { () -> [String: Any] in
       try await self.pairCall { controller in
-        guard let peer = try controller.pairConfirm(matches) else { return ["status": "discarded"] }
+        guard let peer = try await controller.pairCompare() else { return ["status": "discarded"] }
         return ["status": "paired", "peer": peerMap(peer)]
       }
     }

@@ -41,8 +41,7 @@ function scripted() {
     ),
   );
   vault.pairAccept = jest.fn(() => Promise.resolve({ status: 'ok' as const }));
-  vault.pairCode = jest.fn(() => Promise.resolve({ status: 'ok' as const, code: '042917' }));
-  vault.pairConfirm = jest.fn(() => Promise.resolve({ status: 'paired' as const, peer }));
+  vault.pairCompare = jest.fn(() => Promise.resolve({ status: 'paired' as const, peer }));
   vault.pairCancel = jest.fn(() => Promise.resolve());
   vault.pairJoin = jest.fn(() =>
     Promise.resolve({ status: 'failed' as const, reason: 'plan_mismatch' as const }),
@@ -101,12 +100,12 @@ describe('PairingScreen', () => {
     expect(await screen.findByTestId('frame-qr')).toBeTruthy();
   });
 
-  it('walks the owner from the commit through the reveal and code to the vault plan', async () => {
-    const { props } = await show();
+  it('walks the owner from the commit through the reveal and the signer comparison to the vault plan', async () => {
+    const { props, vault } = await show();
     await fireEvent.press(await screen.findByTestId('pair-next'));
     await fireEvent.press(screen.getByTestId('camera'));
-    expect(await screen.findByText('042 917')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('pair-matches'));
+    await fireEvent.press(await screen.findByTestId('pair-next'));
+    expect(vault.pairCompare).toHaveBeenCalledTimes(1);
     expect(await screen.findByTestId('pair-plan')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('pair-finish'));
     expect(props.onFinished).toHaveBeenCalledWith({

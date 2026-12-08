@@ -86,6 +86,16 @@ internal object Copy {
   fun wordSlot(position: Int) = "Word $position"
   const val EMPTY_SLOT = "empty"
 
+  const val COMPARE_TITLE = "Compare the codes"
+  const val COMPARE_BODY = "Look at the other phone. Both phones must show the same six digits."
+  const val CODES_MATCH = "The codes match"
+  const val CODES_DIFFER = "They're different"
+
+  /** Two groups of three read faster and are harder to mix up when two people compare them. */
+  fun groupedCode(digits: String) = if (digits.length == 6) "${digits.take(3)} ${digits.drop(3)}" else digits
+
+  fun spokenCode(digits: String) = groupedCode(digits).map { if (it == ' ') "," else it.toString() }.joinToString(" ")
+
   const val BADGE_SAFE = "Looks safe"
   const val BADGE_CAUTION = "Check this"
   const val BADGE_BLOCKED = "Blocked"

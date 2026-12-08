@@ -1,6 +1,6 @@
 import type { PairFailureReason } from '../../modules/signer';
 import { copy } from '../copy/copy';
-import { failureCopy, groupDigits, stepTitle } from './present';
+import { failureCopy, showBody, stepTitle } from './present';
 
 describe('pairing copy', () => {
   it.each([
@@ -24,9 +24,10 @@ describe('pairing copy', () => {
     },
   );
 
-  it('groups the six digits in two threes and keeps leading zeros', () => {
-    expect(groupDigits('042917')).toBe('042 917');
-    expect(groupDigits('123')).toBe('123');
+  it('says what to do with the frames on screen at each step', () => {
+    expect(showBody('commit')).toBe(copy.pairing.showCommitBody);
+    expect(showBody('reply')).toBe(copy.pairing.showReplyBody);
+    expect(showBody('reveal')).toBe(copy.pairing.showRevealBody);
   });
 
   it('names what the screen asks for at each step', () => {
@@ -41,6 +42,9 @@ describe('pairing copy', () => {
     );
     expect(stepTitle('guardian', { kind: 'show', step: 'reply', parts: [] })).toBe(
       copy.pairing.showReplyTitle,
+    );
+    expect(stepTitle('main', { kind: 'show', step: 'reveal', parts: [] })).toBe(
+      copy.pairing.showRevealTitle,
     );
     expect(stepTitle('guardian', { kind: 'scan', step: 'reveal', have: 0, total: 0 })).toBe(
       copy.pairing.scanRevealTitle,

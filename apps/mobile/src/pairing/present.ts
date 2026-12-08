@@ -39,15 +39,24 @@ export function failureCopy(reason: PairFailureReason): { title: string; body: s
   }
 }
 
-/** Two groups of three read faster and are harder to mix up when two people compare them. */
-export function groupDigits(digits: string): string {
-  return digits.length === 6 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
+const showTitles = {
+  commit: copy.pairing.showCommitTitle,
+  reply: copy.pairing.showReplyTitle,
+  reveal: copy.pairing.showRevealTitle,
+} as const;
+
+const showBodies = {
+  commit: copy.pairing.showCommitBody,
+  reply: copy.pairing.showReplyBody,
+  reveal: copy.pairing.showRevealBody,
+} as const;
+
+export function showBody(step: 'commit' | 'reply' | 'reveal'): string {
+  return showBodies[step];
 }
 
 export function stepTitle(role: PairRole, state: PairingState): string {
-  if (state.kind === 'show') {
-    return state.step === 'commit' ? copy.pairing.showCommitTitle : copy.pairing.showReplyTitle;
-  }
+  if (state.kind === 'show') return showTitles[state.step];
   if (state.kind === 'scan') {
     switch (state.step) {
       case 'reply':

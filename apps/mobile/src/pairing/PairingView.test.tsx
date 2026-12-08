@@ -21,7 +21,6 @@ function props(state: PairingState, overrides: Partial<PairingViewProps> = {}): 
     onNext: jest.fn(),
     onCode: jest.fn(),
     onPaste: jest.fn(),
-    onConfirm: jest.fn(),
     onFinish: jest.fn(),
     onRetry: jest.fn(),
     onCancel: jest.fn(),
@@ -86,26 +85,23 @@ describe('PairingView', () => {
     expect(view.onRequestPermission).toHaveBeenCalled();
   });
 
-  it('shows the digits in groups, with spaced digits for screen readers, and both answers', async () => {
-    const view = props({ kind: 'compare', code: '042917', parts });
+  it('shows the reveal frames to the owner before the digits', async () => {
+    const view = props({ kind: 'show', step: 'reveal', parts });
     await render(<PairingView {...view} />);
-    expect(screen.getByText('042 917')).toBeTruthy();
-    expect(screen.getByLabelText(copy.pairing.codeLabel('042917'))).toBeTruthy();
+    expect(screen.getByText(copy.pairing.showRevealTitle)).toBeTruthy();
     expect(screen.getByTestId('frame-qr')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('pair-matches'));
-    expect(view.onConfirm).toHaveBeenCalledWith(true);
-    await fireEvent.press(screen.getByTestId('pair-differs'));
-    expect(view.onConfirm).toHaveBeenCalledWith(false);
+    await fireEvent.press(screen.getByTestId('pair-next'));
+    expect(view.onNext).toHaveBeenCalled();
   });
 
-  it('shows no QR on the guardian when there is nothing to show', async () => {
-    await render(
-      <PairingView
-        {...props({ kind: 'compare', code: '000007', parts: [] }, { role: 'guardian' })}
-      />,
-    );
+  it('only points at the signer window while the digits are up, and shows no digits or answers', async () => {
+    await render(<PairingView {...props({ kind: 'compare' })} />);
+    expect(screen.getByTestId('pair-compare')).toBeTruthy();
+    expect(screen.getByText(copy.pairing.compareWaiting)).toBeTruthy();
+    expect(screen.queryByTestId('pair-code')).toBeNull();
+    expect(screen.queryByTestId('pair-matches')).toBeNull();
+    expect(screen.queryByTestId('pair-differs')).toBeNull();
     expect(screen.queryByTestId('frame-qr')).toBeNull();
-    expect(screen.getByText('000 007')).toBeTruthy();
   });
 
   it('shows the vault plan to the guardian and waits for the owner to continue', async () => {

@@ -113,8 +113,8 @@ export interface PairedState {
 
 export type PairStepResult = { status: 'ok' } | PairFailed;
 export type PairFramesResult = { status: 'ok'; parts: string[] } | PairFailed;
-export type PairCodeResult = { status: 'ok'; code: string } | PairFailed;
-export type PairConfirmResult =
+/** What the user decided in the signer's own window; the digits are never part of it. */
+export type PairCompareResult =
   { status: 'paired'; peer: PairedPeer } | { status: 'discarded' } | PairFailed;
 export type PairJoinResult = { status: 'joined'; vault: PairedVault } | PairFailed;
 
@@ -296,8 +296,11 @@ interface SignerModule {
   /** The text parts of the frame to show next, as the core encoded them. */
   pairFrames(): Promise<PairFramesResult>;
   pairAccept(parts: string[]): Promise<PairStepResult>;
-  pairCode(): Promise<PairCodeResult>;
-  pairConfirm(matches: boolean): Promise<PairConfirmResult>;
+  /**
+   * Shows the six digits in a window the signer owns and resolves with the user's answer. The app
+   * never receives the digits and has no call that says they match.
+   */
+  pairCompare(): Promise<PairCompareResult>;
   /** The guardian takes the vault plan frame; the signer pins the vault only if it fits the pairing. */
   pairJoin(parts: string[]): Promise<PairJoinResult>;
   pairCancel(): Promise<void>;
@@ -507,12 +510,8 @@ export function pairAccept(parts: string[]): Promise<PairStepResult> {
   return signer().pairAccept(parts);
 }
 
-export function pairCode(): Promise<PairCodeResult> {
-  return signer().pairCode();
-}
-
-export function pairConfirm(matches: boolean): Promise<PairConfirmResult> {
-  return signer().pairConfirm(matches);
+export function pairCompare(): Promise<PairCompareResult> {
+  return signer().pairCompare();
 }
 
 export function pairJoin(parts: string[]): Promise<PairJoinResult> {

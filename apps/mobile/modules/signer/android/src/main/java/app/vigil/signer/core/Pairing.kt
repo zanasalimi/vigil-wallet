@@ -107,10 +107,23 @@ class PairingFlow(
 
   fun accept(parts: List<String>) = step { it.accept(parts) }
 
-  fun code(): String = step { it.code() }
+  /**
+   * The user's answer about the six digits. The digits go to [show] and nowhere else: this class has
+   * no call that returns them or confirms for the user, so the app can neither read them nor say they
+   * match. Null when the user said the codes differ or walked away; the exchange is over either way.
+   */
+  suspend fun compare(show: suspend (String) -> Boolean): PairedPeer? {
+    val digits = step { it.code() }
+    val matches = try {
+      show(digits)
+    } catch (gone: Throwable) {
+      cancel()
+      throw gone
+    }
+    return confirm(matches)
+  }
 
-  /** Null when the user said the codes differ; the exchange is over either way. */
-  fun confirm(matches: Boolean): PairedPeer? {
+  private fun confirm(matches: Boolean): PairedPeer? {
     val peer = step { it.confirm(matches) }
     cancel()
     if (peer != null) store.write(store.read().copy(peer = peer))

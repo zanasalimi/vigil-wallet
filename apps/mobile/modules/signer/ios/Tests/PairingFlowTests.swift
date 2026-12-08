@@ -76,24 +76,38 @@ final class PairingFlowTests: XCTestCase {
     } catch let failure as PairFailure { return failure.code } catch { return nil }
   }
 
-  func testAConfirmedPairingStoresTheAgreementAndNothingElse() throws {
+  func testAConfirmedPairingStoresTheAgreementAndNothingElse() async throws {
     let store = MemoryStore()
     let flow = flow(store)
     try flow.begin(role: .guardian, account: 0, label: "Pixel 8", settings: nil)
-    XCTAssertEqual(try flow.code(), "042917")
-    XCTAssertEqual(try flow.confirm(true), peerFor(.guardian))
+    var shown: String?
+    let peer = try await flow.compare { digits in
+      shown = digits
+      return true
+    }
+    XCTAssertEqual(shown, "042917")
+    XCTAssertEqual(peer, peerFor(.guardian))
     XCTAssertEqual(store.record, PairedRecord(peer: peerFor(.guardian), vaults: []))
   }
 
-  func testCodesThatDifferStoreNothingAndEndTheSession() throws {
+  private func codeAsync(_ body: () async throws -> Void) async -> PairFailureCode? {
+    do {
+      try await body()
+      return nil
+    } catch let failure as PairFailure { return failure.code } catch { return nil }
+  }
+
+  func testCodesThatDifferStoreNothingAndEndTheSession() async throws {
     let store = MemoryStore()
     let made = Made()
     let flow = flow(store, made: made)
     try flow.begin(role: .guardian, account: 0, label: "Pixel 8", settings: nil)
-    XCTAssertNil(try flow.confirm(false))
+    let peer = try await flow.compare { _ in false }
+    XCTAssertNil(peer)
     XCTAssertEqual(store.record, .empty)
     XCTAssertTrue(made.all[0].closed)
-    XCTAssertEqual(code { _ = try flow.code() }, .notAvailable)
+    let again = await codeAsync { _ = try await flow.compare { _ in true } }
+    XCTAssertEqual(again, .notAvailable)
   }
 
   func testAFailedStepEndsTheSession() throws {
@@ -147,11 +161,12 @@ final class PairingFlowTests: XCTestCase {
     XCTAssertEqual(store.record.vaults, [plan().pin])
   }
 
-  func testAnUnreadableRecordIsNeverWrittenOver() throws {
+  func testAnUnreadableRecordIsNeverWrittenOver() async throws {
     let store = UnreadableStore()
     let flow = PairingFlow(begin: { role, _, _, _ in FakePairing(role) }, store: store, plan: { _ in plan() })
     try flow.begin(role: .guardian, account: 0, label: "Pixel 8", settings: nil)
-    XCTAssertEqual(code { _ = try flow.confirm(true) }, .internal)
+    let failure = await codeAsync { _ = try await flow.compare { _ in true } }
+    XCTAssertEqual(failure, .internal)
     XCTAssertEqual(store.writes, 0)
   }
 

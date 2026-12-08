@@ -5,7 +5,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
+import kotlin.coroutines.cancellation.CancellationException
 
 private const val MAIN = "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
 private const val GUARDIAN = "0x27b1fdb04752bbc536007a920d24acb045561c26"
@@ -83,7 +85,7 @@ class PairingFlowTest {
     }
     val flow = PairingFlow(begin = { role, _, _, _ -> FakePairing(role) }, store = store, plan = { plan() })
     flow.begin(PairedRole.Guardian, 0u, "Pixel 8", null)
-    assertThrows(PairFailure::class.java) { flow.confirm(true) }
+    assertThrows(PairFailure::class.java) { runBlocking { flow.compare { true } } }
     assertEquals(0, store.writes)
   }
 
@@ -102,9 +104,35 @@ class PairingFlowTest {
     val store = MemoryStore()
     val flow = flow(store)
     flow.begin(PairedRole.Guardian, 0u, "Pixel 8", null)
-    assertEquals("042917", flow.code())
-    assertEquals(peerFor(PairedRole.Guardian), flow.confirm(true))
+    var shown: String? = null
+    val peer = runBlocking {
+      flow.compare {
+        shown = it
+        true
+      }
+    }
+    assertEquals("042917", shown)
+    assertEquals(peerFor(PairedRole.Guardian), peer)
     assertEquals(PairedRecord(peerFor(PairedRole.Guardian), emptyList()), store.record)
+  }
+
+  @Test
+  fun `the digits reach only the screen, and nothing confirms without its answer`() {
+    val flow = flow(MemoryStore())
+    flow.begin(PairedRole.Guardian, 0u, "Pixel 8", null)
+    // There is no call that returns the digits or confirms a pairing, so only compare can end the exchange.
+    assertTrue(PairingFlow::class.java.methods.none { it.name == "code" || it.name == "confirm" })
+  }
+
+  @Test
+  fun `a screen that goes away without an answer discards the pairing and stores nothing`() {
+    val store = MemoryStore()
+    val made = mutableListOf<FakePairing>()
+    val flow = flow(store, made)
+    flow.begin(PairedRole.Guardian, 0u, "Pixel 8", null)
+    assertThrows(CancellationException::class.java) { runBlocking { flow.compare { throw CancellationException("locked") } } }
+    assertEquals(PairedRecord.empty, store.record)
+    assertTrue(made.single().closed)
   }
 
   @Test
@@ -113,10 +141,10 @@ class PairingFlowTest {
     val made = mutableListOf<FakePairing>()
     val flow = flow(store, made)
     flow.begin(PairedRole.Guardian, 0u, "Pixel 8", null)
-    assertNull(flow.confirm(false))
+    assertNull(runBlocking { flow.compare { false } })
     assertEquals(PairedRecord.empty, store.record)
     assertTrue(made.single().closed)
-    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { flow.code() }.code)
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { runBlocking { flow.compare { true } } }.code)
   }
 
   @Test

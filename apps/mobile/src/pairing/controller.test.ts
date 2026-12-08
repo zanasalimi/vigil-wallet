@@ -1,6 +1,5 @@
 import type {
-  PairCodeResult,
-  PairConfirmResult,
+  PairCompareResult,
   PairedPeer,
   PairFramesResult,
   PairJoinResult,
@@ -30,8 +29,7 @@ interface Script {
   begin?: PairStepResult;
   frames?: PairFramesResult[];
   accept?: PairStepResult[];
-  code?: PairCodeResult;
-  confirm?: PairConfirmResult;
+  compare?: PairCompareResult;
   join?: PairJoinResult;
 }
 
@@ -52,13 +50,9 @@ function harness(role: 'main' | 'guardian', script: Script = {}) {
       calls.push(`accept:${parts.join('|')}`);
       return Promise.resolve(accepts.shift() ?? ok);
     },
-    code: () => {
-      calls.push('code');
-      return Promise.resolve(script.code ?? { status: 'ok', code: '042917' });
-    },
-    confirm: (matches) => {
-      calls.push(`confirm:${String(matches)}`);
-      return Promise.resolve(script.confirm ?? { status: 'paired', peer });
+    compare: () => {
+      calls.push('compare');
+      return Promise.resolve(script.compare ?? { status: 'paired', peer });
     },
     join: (parts) => {
       calls.push(`join:${parts.join('|')}`);
@@ -82,7 +76,7 @@ function harness(role: 'main' | 'guardian', script: Script = {}) {
 }
 
 describe('pairing, owner side', () => {
-  it('shows the commit, scans the reply, shows the reveal with the code, then the vault plan', async () => {
+  it('shows the commit, scans the reply, shows the reveal, compares in the signer, then shows the vault plan', async () => {
     const { controller, calls, state } = harness('main', {
       frames: [
         { status: 'ok', parts: ['vgp1:1/1:COMMIT'] },
@@ -91,18 +85,19 @@ describe('pairing, owner side', () => {
     });
     await controller.start();
     expect(state()).toEqual({ kind: 'show', step: 'commit', parts: ['vgp1:1/1:COMMIT'] });
-    controller.next();
+    await controller.next();
     expect(state()).toEqual({ kind: 'scan', step: 'reply', have: 0, total: 0 });
 
     await controller.feed('vgp1:1/1:GUARDIAN');
     expect(calls).toContain('accept:vgp1:1/1:GUARDIAN');
     expect(state()).toEqual({
-      kind: 'compare',
-      code: '042917',
+      kind: 'show',
+      step: 'reveal',
       parts: ['vgp1:1/2:R1', 'vgp1:2/2:R2'],
     });
 
-    await controller.confirm(true);
+    await controller.next();
+    expect(calls).toContain('compare');
     const plan = state();
     expect(plan).toEqual({
       kind: 'plan',
@@ -126,19 +121,37 @@ describe('pairing, owner side', () => {
   it('reports progress on a partial scan and keeps the camera going', async () => {
     const { controller, state } = harness('main');
     await controller.start();
-    controller.next();
+    await controller.next();
     await controller.feed('vgp1:1/2:AAAA');
     expect(state()).toEqual({ kind: 'scan', step: 'reply', have: 1, total: 2 });
   });
 
   it('shows the mismatch screen when the user says the codes differ, and keeps nothing', async () => {
-    const { controller, calls, state } = harness('main', { confirm: { status: 'discarded' } });
+    const { controller, calls, state } = harness('main', { compare: { status: 'discarded' } });
     await controller.start();
-    controller.next();
+    await controller.next();
     await controller.feed('vgp1:1/1:G');
-    await controller.confirm(false);
+    await controller.next();
     expect(state()).toEqual({ kind: 'mismatch' });
-    expect(calls).toContain('confirm:false');
+    expect(calls).toContain('compare');
+  });
+
+  it('never asks the signer for the digits or says for the user that they match', async () => {
+    const { controller } = harness('main');
+    expect(Object.keys(controller)).not.toContain('confirm');
+    await controller.start();
+    expect(Object.keys(controller.state.get())).not.toContain('code');
+  });
+
+  it('fails with the signer reason when the comparison cannot run', async () => {
+    const { controller, state } = harness('main', {
+      compare: { status: 'failed', reason: 'locked' },
+    });
+    await controller.start();
+    await controller.next();
+    await controller.feed('vgp1:1/1:G');
+    await controller.next();
+    expect(state()).toEqual({ kind: 'failed', reason: 'locked' });
   });
 
   it.each([
@@ -152,7 +165,7 @@ describe('pairing, owner side', () => {
     async (reason, shown) => {
       const { controller, state } = harness('main', { accept: [{ status: 'failed', reason }] });
       await controller.start();
-      controller.next();
+      await controller.next();
       await controller.feed('vgp1:1/1:G');
       expect(state()).toEqual({ kind: 'failed', reason: shown });
     },
@@ -171,7 +184,7 @@ describe('pairing, owner side', () => {
       accept: [{ status: 'failed', reason: 'expired' }],
     });
     await controller.start();
-    controller.next();
+    await controller.next();
     await controller.feed('vgp1:1/1:G');
     await controller.start();
     expect(state().kind).toBe('show');
@@ -189,7 +202,7 @@ describe('pairing, owner side', () => {
   it('ignores text that is not a frame part', async () => {
     const { controller, calls, state } = harness('main');
     await controller.start();
-    controller.next();
+    await controller.next();
     await controller.feed('hello');
     expect(state()).toEqual({ kind: 'scan', step: 'reply', have: 0, total: 0 });
     expect(calls.some((call) => call.startsWith('accept'))).toBe(false);
@@ -205,11 +218,10 @@ describe('pairing, guardian side', () => {
     expect(state()).toEqual({ kind: 'scan', step: 'commit', have: 0, total: 0 });
     await controller.feed('vgp1:1/1:COMMIT');
     expect(state()).toEqual({ kind: 'show', step: 'reply', parts: ['vgp1:1/1:GUARDIAN'] });
-    controller.next();
+    await controller.next();
     expect(state()).toEqual({ kind: 'scan', step: 'reveal', have: 0, total: 0 });
     await controller.feed('vgp1:1/1:REVEAL');
-    expect(state()).toEqual({ kind: 'compare', code: '042917', parts: [] });
-    await controller.confirm(true);
+    expect(calls).toContain('compare');
     expect(state()).toEqual({ kind: 'scan', step: 'plan', have: 0, total: 0 });
     await controller.feed('vgp1:1/1:PLAN');
     expect(calls).toContain('join:vgp1:1/1:PLAN');
@@ -225,9 +237,8 @@ describe('pairing, guardian side', () => {
     });
     await controller.start();
     await controller.feed('vgp1:1/1:COMMIT');
-    controller.next();
+    await controller.next();
     await controller.feed('vgp1:1/1:REVEAL');
-    await controller.confirm(true);
     await controller.feed('vgp1:1/1:PLAN');
     expect(state()).toEqual({ kind: 'failed', reason: 'plan_mismatch' });
   });

@@ -117,10 +117,17 @@ final class PairingFlow {
 
   func accept(_ parts: [String]) throws { try step { try $0.accept(parts) } }
 
-  func code() throws -> String { try step { try $0.code() } }
+  /// The user's answer about the six digits. The digits go to `show` and nowhere else: this class
+  /// has no call that returns them or confirms for the user, so the app can neither read them nor
+  /// say they match. Nil when the user said the codes differ or walked away; the exchange is over
+  /// either way.
+  func compare(_ show: @escaping (String) async -> Bool) async throws -> PairedPeer? {
+    let digits = try step { try $0.code() }
+    let matches = await show(digits)
+    return try confirm(matches)
+  }
 
-  /// Nil when the user said the codes differ; the exchange is over either way.
-  func confirm(_ matches: Bool) throws -> PairedPeer? {
+  private func confirm(_ matches: Bool) throws -> PairedPeer? {
     let peer = try step { try $0.confirm(matches) }
     cancel()
     if let peer {

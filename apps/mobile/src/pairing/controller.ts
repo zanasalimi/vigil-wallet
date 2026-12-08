@@ -1,6 +1,5 @@
 import type {
-  PairCodeResult,
-  PairConfirmResult,
+  PairCompareResult,
   PairedPeer,
   PairedVault,
   PairFailureReason,
@@ -23,8 +22,11 @@ export interface PairingPort {
   ) => Promise<PairStepResult>;
   frames: () => Promise<PairFramesResult>;
   accept: (parts: string[]) => Promise<PairStepResult>;
-  code: () => Promise<PairCodeResult>;
-  confirm: (matches: boolean) => Promise<PairConfirmResult>;
+  /**
+   * Shows the six digits in a window the signer owns and resolves with what the user decided. The
+   * digits and the answer never pass through the app.
+   */
+  compare: () => Promise<PairCompareResult>;
   join: (parts: string[]) => Promise<PairJoinResult>;
   cancel: () => Promise<void>;
 }
@@ -43,11 +45,11 @@ export type ScanStep = 'reply' | 'commit' | 'reveal' | 'plan';
 export type PairingState =
   | { kind: 'starting' }
   /** Frames this phone shows for the other one to scan. */
-  | { kind: 'show'; step: 'commit' | 'reply'; parts: string[] }
+  | { kind: 'show'; step: 'commit' | 'reply' | 'reveal'; parts: string[] }
   /** Waiting for the other phone's frame; `have` of `total` parts are in. */
   | { kind: 'scan'; step: ScanStep; have: number; total: number }
-  /** The six digits to compare. The owner also shows the reveal frames here. */
-  | { kind: 'compare'; code: string; parts: string[] }
+  /** The signer's own window is up with the six digits; nothing about them is known here. */
+  | { kind: 'compare' }
   /** Owner: the vault the guardian has to join, as frames to scan. */
   | { kind: 'plan'; parts: string[]; peer: PairedPeer; salt: string }
   | { kind: 'done'; result: PairingResult }
@@ -83,11 +85,10 @@ export interface PairingDeps {
 export interface PairingController {
   state: Store<PairingState>;
   start: () => Promise<void>;
-  /** Moves from showing frames to scanning the other phone's reply. */
-  next: () => void;
+  /** Moves from showing frames to scanning the other phone's frame, or to the comparison. */
+  next: () => Promise<void>;
   /** Feeds one scanned or pasted text. */
   feed: (text: string) => Promise<void>;
-  confirm: (matches: boolean) => Promise<void>;
   /** The owner has watched the guardian join. */
   finish: () => void;
   /** A guardian that paired but has not yet scanned the vault plan. */
@@ -111,7 +112,7 @@ export function createPairingController(deps: PairingDeps): PairingController {
     state.set({ kind: 'scan', step, have: 0, total: 0 });
   };
 
-  async function showFrames(step: 'commit' | 'reply'): Promise<boolean> {
+  async function showFrames(step: 'commit' | 'reply' | 'reveal'): Promise<boolean> {
     const frames = await deps.port.frames();
     if (frames.status === 'failed') {
       await fail(frames.reason);
@@ -121,14 +122,28 @@ export function createPairingController(deps: PairingDeps): PairingController {
     return true;
   }
 
-  async function toCompare(withFrames: boolean): Promise<void> {
-    const frames: PairFramesResult = withFrames
-      ? await deps.port.frames()
-      : { status: 'ok', parts: [] };
-    if (frames.status === 'failed') return fail(frames.reason);
-    const code = await deps.port.code();
-    if (code.status === 'failed') return fail(code.reason);
-    state.set({ kind: 'compare', code: code.code, parts: frames.parts });
+  async function compare(): Promise<void> {
+    state.set({ kind: 'compare' });
+    const result = await deps.port.compare();
+    if (result.status === 'failed') return fail(result.reason);
+    if (result.status === 'discarded') {
+      state.set({ kind: 'mismatch' });
+      return;
+    }
+    if (!owner) {
+      scan('plan');
+      return;
+    }
+    const salt = deps.randomSalt();
+    const parts = deps.encodePlan({
+      chainId: result.peer.chainId,
+      owner: result.peer.own,
+      guardian: result.peer.peer,
+      cooldownSecs: result.peer.cooldownSecs,
+      salt,
+    });
+    if (parts === null) return fail('bad_params');
+    state.set({ kind: 'plan', parts, peer: result.peer, salt });
   }
 
   async function accepted(parts: string[]): Promise<void> {
@@ -147,8 +162,12 @@ export function createPairingController(deps: PairingDeps): PairingController {
       await showFrames('reply');
       return;
     }
-    // The owner shows the reveal together with the digits; the guardian only the digits.
-    await toCompare(owner);
+    // The owner shows the reveal first, so the guardian can reach the digits too.
+    if (current.step === 'reply') {
+      await showFrames('reveal');
+      return;
+    }
+    await compare();
   }
 
   return {
@@ -166,9 +185,13 @@ export function createPairingController(deps: PairingDeps): PairingController {
       else scan('commit');
     },
 
-    next() {
+    async next() {
       const current = state.get();
       if (current.kind !== 'show') return;
+      if (current.step === 'reveal') {
+        await compare();
+        return;
+      }
       scan(current.step === 'commit' ? 'reply' : 'reveal');
     },
 
@@ -187,29 +210,6 @@ export function createPairingController(deps: PairingDeps): PairingController {
       } finally {
         busy = false;
       }
-    },
-
-    async confirm(matches) {
-      const result = await deps.port.confirm(matches);
-      if (result.status === 'failed') return fail(result.reason);
-      if (result.status === 'discarded') {
-        state.set({ kind: 'mismatch' });
-        return;
-      }
-      if (!owner) {
-        scan('plan');
-        return;
-      }
-      const salt = deps.randomSalt();
-      const parts = deps.encodePlan({
-        chainId: result.peer.chainId,
-        owner: result.peer.own,
-        guardian: result.peer.peer,
-        cooldownSecs: result.peer.cooldownSecs,
-        salt,
-      });
-      if (parts === null) return fail('bad_params');
-      state.set({ kind: 'plan', parts, peer: result.peer, salt });
     },
 
     finish() {

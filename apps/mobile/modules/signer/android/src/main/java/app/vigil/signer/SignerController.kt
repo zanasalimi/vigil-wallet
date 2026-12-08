@@ -72,6 +72,8 @@ import app.vigil.signer.ui.PinPad
 import app.vigil.signer.ui.PinPadSpec
 import app.vigil.signer.ui.SeedCheck
 import app.vigil.signer.ui.SeedEvent
+import app.vigil.signer.ui.CompareEvent
+import app.vigil.signer.ui.PairCompare
 import app.vigil.signer.ui.SeedReveal
 import app.vigil.signer.ui.SheetEvent
 import app.vigil.signer.ui.WordPickerView
@@ -828,9 +830,22 @@ class SignerController(
 
   fun pairAccept(parts: List<String>) = pairingFlow().accept(parts)
 
-  fun pairCode(): String = pairingFlow().code()
-
-  fun pairConfirm(matches: Boolean): PairedPeer? = pairingFlow().confirm(matches)
+  /**
+   * Shows the six digits in a native window and returns what the user decided. The digits never
+   * reach JavaScript, and neither does a way to confirm: only a tap in the window can.
+   */
+  suspend fun pairCompare(): PairedPeer? =
+    pairingFlow().compare { digits ->
+      val screen = onMain { PairCompare(requireActivity(), digits).also { it.show() } }
+      // Locking while the digits are up counts as "different".
+      val unregister = register { screen.events.trySend(CompareEvent.Differ) }
+      try {
+        screen.events.receive() == CompareEvent.Match
+      } finally {
+        unregister()
+        onMain { screen.dismiss() }
+      }
+    }
 
   fun pairJoin(parts: List<String>): VaultPin = pairingFlow().join(parts)
 
