@@ -11,7 +11,10 @@ description = "Risk rules, address-poisoning check and intent check for Vigil"
 workspace = true
 
 [dependencies]
+vigil-core.workspace = true
 alloy-primitives = { version = "1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 proptest = "1"
+alloy-rlp.workspace = true
+serde_json.workspace = true

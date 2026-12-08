@@ -101,8 +101,10 @@ fn merged_grants(input: &RiskInput) -> Vec<Grant> {
         .actions
         .iter()
         .filter_map(|a| match a {
+            // An allowance of zero is a revoke: it lets nobody spend anything.
+            Action::Grant(g) if g.amount.is_zero() => None,
             Action::Grant(g) => Some(*g),
-            Action::Delegate7702 { .. } => None,
+            Action::Delegate7702 { .. } | Action::Call { .. } => None,
         })
         .collect();
     if let Simulation::Succeeded(effects) = &input.simulation {
@@ -273,14 +275,26 @@ fn hack_flag_caution(ctx: &Context<'_>, out: &mut Vec<Finding>) {
 }
 
 fn delegation_unknown(ctx: &Context<'_>, out: &mut Vec<Finding>) {
-    for action in &ctx.input.actions {
-        let Action::Delegate7702 { delegate } = action else {
-            continue;
-        };
-        if matches!(
-            classify(&ctx.input.facts, delegate),
-            SpenderClass::Trusted | SpenderClass::Phishing
-        ) {
+    let delegates = ctx.input.actions.iter().filter_map(|action| match action {
+        Action::Delegate7702 { delegate } => Some(delegate),
+        Action::Grant(_) | Action::Call { .. } => None,
+    });
+    delegation_findings(
+        vigil_core::eip7702::allow_list(ctx.input.chain_id),
+        delegates,
+        out,
+    );
+}
+
+/// The allow-list is the same one the decoder checks, so a delegate the decoder would refuse
+/// is never described as acceptable here, whatever the server knows about it.
+fn delegation_findings<'a>(
+    allow_list: &[Address],
+    delegates: impl Iterator<Item = &'a Address>,
+    out: &mut Vec<Finding>,
+) {
+    for delegate in delegates {
+        if vigil_core::eip7702::permits(allow_list, delegate) {
             continue;
         }
         push(
@@ -492,6 +506,21 @@ fn unverified_contract(ctx: &Context<'_>, out: &mut Vec<Finding>) {
         ReasonCode::UnverifiedContract,
         |_, _| "Its code is not verified.".to_owned(),
     );
+    for action in &ctx.input.actions {
+        let Action::Call { target } = action else {
+            continue;
+        };
+        if classify(&ctx.input.facts, target) == SpenderClass::Unverified {
+            push(
+                out,
+                ReasonCode::UnverifiedContract,
+                format!(
+                    "This calls {}, whose code is not verified, so what it does cannot be checked.",
+                    text::address(target)
+                ),
+            );
+        }
+    }
 }
 
 fn spender_young(ctx: &Context<'_>, out: &mut Vec<Finding>) {
@@ -580,6 +609,7 @@ mod tests {
             facts.insert(addr(SPENDER), s);
         }
         RiskInput {
+            chain_id: 1,
             now: NOW,
             actions,
             simulation: Simulation::Succeeded(Effects::default()),
@@ -775,6 +805,13 @@ mod tests {
     }
 
     #[test]
+    fn revoking_an_allowance_is_safe_whoever_the_spender_is() {
+        let v = assess(&base(vec![approve(U256::ZERO)], Some(eoa())));
+        assert_eq!(codes(&v), Vec::<ReasonCode>::new());
+        assert_eq!(v.level, Level::Safe);
+    }
+
+    #[test]
     fn limited_approval_to_unverified_young_unknown_is_caution() {
         let cases = [
             (Some(unverified()), ReasonCode::UnverifiedContract),
@@ -862,14 +899,15 @@ mod tests {
     }
 
     #[test]
-    fn delegation_7702_table() {
-        let cases: Vec<(&str, Option<ContractFacts>, bool)> = vec![
-            ("no facts", None, true),
-            ("eoa", Some(eoa()), true),
-            ("unverified", Some(unverified()), true),
-            ("trusted", Some(trusted_contract()), false),
+    fn delegation_7702_depends_only_on_the_compiled_allow_list() {
+        // Whatever the facts say about the delegate, only the allow-list decides.
+        let cases: Vec<(&str, Option<ContractFacts>)> = vec![
+            ("no facts", None),
+            ("eoa", Some(eoa())),
+            ("unverified", Some(unverified())),
+            ("trusted", Some(trusted_contract())),
         ];
-        for (name, facts, danger) in cases {
+        for (name, facts) in cases {
             let mut input = base(
                 vec![Action::Delegate7702 {
                     delegate: addr(SPENDER),
@@ -878,12 +916,52 @@ mod tests {
             );
             input.simulation = Simulation::Succeeded(Effects::default());
             let v = assess(&input);
-            assert_eq!(
-                codes(&v).contains(&ReasonCode::Eip7702NotAllowed),
-                danger,
-                "{name}"
-            );
+            assert!(codes(&v).contains(&ReasonCode::Eip7702NotAllowed), "{name}");
         }
+    }
+
+    #[test]
+    fn a_call_to_an_unverified_contract_is_flagged_and_other_calls_are_not() {
+        let call = |facts: Option<ContractFacts>| {
+            let input = base(
+                vec![Action::Call {
+                    target: addr(SPENDER),
+                }],
+                facts,
+            );
+            codes(&assess(&input))
+        };
+        assert_eq!(
+            call(Some(unverified())),
+            vec![ReasonCode::UnverifiedContract]
+        );
+        assert!(call(Some(trusted_contract())).is_empty());
+        assert!(call(Some(eoa())).is_empty());
+    }
+
+    #[test]
+    fn delegation_to_the_zero_address_is_allowed() {
+        let mut input = base(
+            vec![Action::Delegate7702 {
+                delegate: Address::ZERO,
+            }],
+            None,
+        );
+        input.simulation = Simulation::Succeeded(Effects::default());
+        assert!(!codes(&assess(&input)).contains(&ReasonCode::Eip7702NotAllowed));
+    }
+
+    #[test]
+    fn delegation_on_the_list_is_allowed_and_off_it_is_not() {
+        let listed = addr(SPENDER);
+        let other = addr(USDC);
+        let list = [listed];
+        let mut out = Vec::new();
+        for delegate in [listed, other, Address::ZERO] {
+            delegation_findings(&list, std::iter::once(&delegate), &mut out);
+        }
+        assert_eq!(out.len(), 1);
+        assert!(out[0].text.contains(&text::address(&other)));
     }
 
     #[test]

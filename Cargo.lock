@@ -5981,7 +5981,10 @@ name = "vigil-risk"
 version = "0.1.0"
 dependencies = [
  "alloy-primitives",
+ "alloy-rlp",
  "proptest",
+ "serde_json",
+ "vigil-core",
 ]
 
 [[package]]

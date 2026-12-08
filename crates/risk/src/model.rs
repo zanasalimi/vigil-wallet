@@ -60,6 +60,10 @@ pub enum Action {
     Delegate7702 {
         delegate: Address,
     },
+    /// The transaction calls this contract with calldata, whatever the call does.
+    Call {
+        target: Address,
+    },
 }
 
 /// What the simulator observed.
@@ -94,6 +98,8 @@ pub struct Origin {
 /// Everything the rule engine needs for one request.
 #[derive(Clone, Debug)]
 pub struct RiskInput {
+    /// The chain the request is for; the EIP-7702 allow-list is kept per chain.
+    pub chain_id: u64,
     /// Unix seconds, supplied by the caller.
     pub now: u64,
     pub actions: Vec<Action>,
