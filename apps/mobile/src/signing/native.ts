@@ -35,6 +35,8 @@ export interface MessageRequest {
   /** Lowercase hex without prefix. The core decides whether it is readable text. */
   messageHex: string;
   requester: Requester;
+  /** The newest block the app read, so the core judges expiry by the chain's clock. */
+  head?: TransactionRequest['head'];
 }
 
 export interface TypedDataRequest {
@@ -48,6 +50,7 @@ export interface TypedDataRequest {
   intent?: IntentInput;
   cautions?: readonly ClientCaution[];
   verdicts?: readonly SigningVerdict[];
+  head?: TransactionRequest['head'];
 }
 
 export type MessageOutcome =
@@ -220,7 +223,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
           payload: request.messageHex,
         },
         [],
-        contextOf(request.requester),
+        contextOf(request.requester, { head: request.head ?? null }),
         1,
       );
       return messageOutcome(result);
@@ -238,7 +241,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
         contextOf(request.requester, {
           assets: request.assets,
           cautions: request.cautions ?? [],
-          head: null,
+          head: request.head ?? null,
           l1FeeEstimate: null,
           ...(request.intent === undefined ? {} : { intent: request.intent }),
         }),

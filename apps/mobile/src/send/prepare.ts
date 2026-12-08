@@ -4,6 +4,7 @@ import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readFees, readNonce } from '../rpc/crossCheck';
 import type { ClientCaution, SigningAsset, TransactionRequest } from '../signing/signer';
+import { blockGasLimitFallback } from '../signing/head';
 import { sanitizeLimited } from '../text/sanitize';
 import {
   bufferL1Fee,
@@ -54,7 +55,6 @@ export type PrepareResult =
 
 const revertSelector = '0x08c379a0';
 const maxReasonLength = 120;
-const blockGasLimitFallback = 30_000_000n;
 
 /** The `Error(string)` text of a failed estimate, sanitised and capped, or null. */
 export function revertReason(error: unknown): string | null {

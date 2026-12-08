@@ -697,3 +697,56 @@ describe('signing service, spenders that are not contracts', () => {
     expect(empty).not.toHaveBeenCalled();
   });
 });
+
+describe('signing service, the head for typed data and messages', () => {
+  const typed = { requester, account, chainId: 11155111, json: '{"types":{}}' };
+  const message = { requester, account, chainId: 11155111, messageHex: '68690a' };
+  const head = () => Promise.resolve({ number: 9n, timestamp: 1_700_000_000n, baseFeePerGas: 7n });
+  const withHead: ChainAccess = {
+    ...access,
+    signingPair: () => [
+      fakeReader('https://a.example', { head }),
+      fakeReader('https://b.example', { head }),
+    ],
+  };
+  const failingHead: ChainAccess = {
+    ...access,
+    signingPair: () => [fakeReader('https://a.example'), fakeReader('https://b.example')],
+  };
+
+  it('passes the head of the signing reader with typed data', async () => {
+    const seen: unknown[] = [];
+    const { native } = signing({
+      signTypedData: (request) => {
+        seen.push(request.head);
+        return Promise.resolve({ kind: 'signed', signature: `0x${'cd'.repeat(65)}` });
+      },
+    });
+    await createSigningService({ signing: native, access: withHead }).signTypedData(typed);
+    expect(seen[0]).toMatchObject({ timestamp: 1_700_000_000n });
+  });
+
+  it('passes the head with a personal message', async () => {
+    const seen: unknown[] = [];
+    const { native } = signing({
+      signMessage: (request) => {
+        seen.push(request.head);
+        return Promise.resolve({ kind: 'signed', signature: `0x${'ab'.repeat(65)}` });
+      },
+    });
+    await createSigningService({ signing: native, access: withHead }).signPersonalMessage(message);
+    expect(seen[0]).toMatchObject({ timestamp: 1_700_000_000n });
+  });
+
+  it('keeps null when the head cannot be read, so the core uses the clock', async () => {
+    const seen: unknown[] = [];
+    const { native } = signing({
+      signTypedData: (request) => {
+        seen.push(request.head ?? null);
+        return Promise.resolve({ kind: 'signed', signature: `0x${'cd'.repeat(65)}` });
+      },
+    });
+    await createSigningService({ signing: native, access: failingHead }).signTypedData(typed);
+    expect(seen[0]).toBeNull();
+  });
+});

@@ -224,6 +224,25 @@ describe('native signing', () => {
       expect(captured[0]?.context.assets).toEqual([]);
     });
 
+    it('passes the head it was given, and null otherwise', async () => {
+      const { native, captured } = deps([
+        { status: 'signed', signature: 'ab'.repeat(65) },
+        { status: 'signed', signature: 'ab'.repeat(65) },
+      ]);
+      const signing = createNativeSigning(native);
+      await signing.signMessage({
+        ...message,
+        head: { baseFeePerGas: 15n, gasLimit: 30_000_000n, timestamp: 1_700_000_000n },
+      });
+      await signing.signMessage(message);
+      expect(captured[0]?.context.head).toEqual({
+        baseFeePerGas: '15',
+        gasLimit: '30000000',
+        timestamp: '1700000000',
+      });
+      expect(captured[1]?.context.head).toBeNull();
+    });
+
     it('refuses a signature of the wrong length', async () => {
       const { native } = deps([{ status: 'signed', signature: 'ab' }]);
       expect(await createNativeSigning(native).signMessage(message)).toEqual({
@@ -304,6 +323,19 @@ describe('native typed data', () => {
       assets: [{ symbol: 'USDC', decimals: 6, listed: true }],
       head: null,
       l1FeeEstimate: null,
+    });
+  });
+
+  it('passes the head it was given', async () => {
+    const { native, captured } = deps([{ status: 'signed', signature: 'ab'.repeat(65) }]);
+    await createNativeSigning(native).signTypedData({
+      ...typed,
+      head: { baseFeePerGas: 15n, gasLimit: 30_000_000n, timestamp: 1_700_000_000n },
+    });
+    expect(captured[0]?.context.head).toEqual({
+      baseFeePerGas: '15',
+      gasLimit: '30000000',
+      timestamp: '1700000000',
     });
   });
 

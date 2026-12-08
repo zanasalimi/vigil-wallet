@@ -9,6 +9,7 @@ import { broadcastTransaction } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
 import type { Call } from '../send/transaction';
 import { unlimitedApprove } from './approveCall';
+import { readSigningHead } from './head';
 import { implementationChanged, type ProxyImplementation } from './implementation';
 import type { RiskSubject, SubjectRequest } from './riskSubjects';
 import type { IntentAsset } from './intent';
@@ -308,6 +309,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         chainId: input.chainId,
         messageHex: input.messageHex,
         requester: input.requester,
+        head: await readSigningHead(access, input.chainId),
       });
       if (outcome.kind === 'cancelled') return rejected;
       return outcome.kind === 'signed' ? { status: 'signed', result: outcome.signature } : refused;
@@ -325,6 +327,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         { kind: 'typed_data', chainId: input.chainId, from: input.account, json: input.json },
         null,
       );
+      const head = await readSigningHead(access, input.chainId);
 
       let outcome;
       for (;;) {
@@ -336,6 +339,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           assets: assetsOn(input.chainId),
           cautions: [...cautions],
           verdicts,
+          head,
           ...(intent === undefined ? {} : { intent }),
         });
         const mismatch = outcome.kind === 'blocked' && outcome.reasons.includes(intentMismatch);
