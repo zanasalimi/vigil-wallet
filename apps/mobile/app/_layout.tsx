@@ -1,12 +1,13 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { Linking } from 'react-native';
 import { useState } from 'react';
 
 import { useBackendRefresh } from '../src/api/useBackendRefresh';
-import { createServices } from '../src/app/createServices';
+import { createApp } from '../src/app/createApp';
 import { usePrices } from '../src/prices/usePrices';
+import { AppRoot } from '../src/shell/AppRoot';
 import { theme } from '../src/theme';
-import { WalletProvider } from '../src/wallet/context';
 
 function PriceRefresh() {
   usePrices();
@@ -15,9 +16,16 @@ function PriceRefresh() {
 }
 
 export default function RootLayout() {
-  const [services] = useState(() => createServices());
+  const [app] = useState(createApp);
   return (
-    <WalletProvider services={services}>
+    <AppRoot
+      shell={app.shell}
+      vault={app.vault}
+      base={app.base}
+      openSystemSettings={() => {
+        void Linking.openSettings();
+      }}
+    >
       <PriceRefresh />
       <StatusBar style="light" />
       <Stack
@@ -26,6 +34,6 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: theme.color.background.canvas },
         }}
       />
-    </WalletProvider>
+    </AppRoot>
   );
 }

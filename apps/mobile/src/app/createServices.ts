@@ -5,24 +5,19 @@ import { readBackendConfig } from '../api/config';
 import { nativeProtection } from '../api/nativeProtection';
 import { createChainAccess } from '../rpc/access';
 import { createReader } from '../rpc/viemReader';
-import type { TransactionSigner } from '../signing/signer';
-import { emptyPersona } from '../store/persona';
+import type { ShellSession } from '../shell/controller';
 import { createStore } from '../store/store';
-import { defaultSettings } from '../wallet/settings';
-import type { ConnectivityState, WalletServices } from '../wallet/services';
 import type { PriceSnapshot } from '../prices/prices';
+import type { TransactionSigner } from '../signing/signer';
+import type { ConnectivityState, WalletServices } from '../wallet/services';
 import { createWalletConnectGateway } from '../walletconnect/gateway';
 import { PhishingList } from '../walletconnect/phishing';
 import { createPlatform } from './platform';
 
-// The native signer module is not part of this build yet. Until it is, the wallet shows
-// no accounts and every signing request ends in "unavailable" rather than pretending to sign.
-const absentSigner: TransactionSigner = {
-  accounts: () => Promise.resolve([]),
-  requestSignature: () => Promise.resolve({ kind: 'unavailable' }),
-};
+/** Everything a wallet screen needs that does not belong to one persona. */
+export type BaseServices = Omit<WalletServices, 'persona' | 'settings'>;
 
-export function createServices(signer: TransactionSigner = absentSigner): WalletServices {
+export function createBaseServices(signer: TransactionSigner): BaseServices {
   // No lists are bundled with the app yet, so until the first sync the phishing check reports
   // them as unavailable rather than as clear.
   const { priceClient, ...backend } = createBackend({
@@ -39,8 +34,6 @@ export function createServices(signer: TransactionSigner = absentSigner): Wallet
       now: Date.now,
     }),
     signer,
-    persona: createStore(emptyPersona),
-    settings: createStore(defaultSettings),
     prices: createStore<PriceSnapshot | null>(null),
     priceClient,
     backend,
@@ -48,5 +41,19 @@ export function createServices(signer: TransactionSigner = absentSigner): Wallet
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: createPlatform(),
     nowMs: Date.now,
+  };
+}
+
+/**
+ * The services of one unlocked persona. The prices and connectivity stores are fresh for each
+ * unlock, so nothing read under one persona is still in memory under the next.
+ */
+export function bindSession(base: BaseServices, session: ShellSession): WalletServices {
+  return {
+    ...base,
+    prices: createStore<PriceSnapshot | null>(null),
+    connectivity: createStore<ConnectivityState>({ offline: false }),
+    persona: session.persona,
+    settings: session.settings,
   };
 }
