@@ -14,7 +14,7 @@
       "predictiveBackGestureEnabled": true
     },
     "plugins": [
-      "expo-router",
+      ["expo-router", { "root": "app" }],
       [
         "expo-font",
         {

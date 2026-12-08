@@ -6,7 +6,7 @@
   "scripts": {
     "start": "expo start --dev-client",
     "android": "pnpm --filter @vigil/core-ffi bindings:android && expo run:android",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "expo customize tsconfig.json && tsc --noEmit",
     "generate:theme": "node scripts/generate-theme.mjs",
     "check:theme": "node scripts/generate-theme.mjs --check",
     "test:theme": "node --test \"scripts/*.test.mjs\"",
