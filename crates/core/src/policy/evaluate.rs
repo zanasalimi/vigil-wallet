@@ -157,6 +157,8 @@ struct Builder<'a> {
     /// its simulation.
     verified_send: bool,
     typed_data: Option<TypedDataSummary>,
+    /// The grants as decoded, so the intent check compares integers and not display text.
+    typed_grants: Vec<decode::TypedGrant>,
     delegations: Vec<Delegation>,
     calls: Vec<DecodedCall>,
     /// Addresses the request gives a permission to, each of which needs a counted verdict.
@@ -189,6 +191,7 @@ impl<'a> Builder<'a> {
             simulation: None,
             verified_send: false,
             typed_data: None,
+            typed_grants: Vec::new(),
             delegations: Vec::new(),
             calls: Vec::new(),
             spenders: Vec::new(),
@@ -230,6 +233,7 @@ impl<'a> Builder<'a> {
                     .as_ref()
                     .map(|typed| typed.domain.verifying_contract);
                 if let Some(typed) = &summary.typed_data {
+                    self.typed_grants.clone_from(&typed.grants);
                     self.check_permit_token(typed);
                 }
                 self.delegations.extend(summary.delegations);
@@ -628,11 +632,10 @@ impl<'a> Builder<'a> {
             let Some(typed) = &self.typed_data else {
                 return Some(MISMATCH);
             };
-            let [grant] = typed.grants.as_slice() else {
+            let [grant] = self.typed_grants.as_slice() else {
                 return Some(MISMATCH);
             };
-            let amount = U256::from_str_radix(&grant.amount.raw, 10).ok()?;
-            let within = limit.is_none_or(|max| amount <= max);
+            let within = limit.is_none_or(|max| grant.amount <= max);
             return (typed.order.is_some()
                 || *asset != (Asset::Erc20 { token: grant.token })
                 || !within)
