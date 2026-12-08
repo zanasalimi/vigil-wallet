@@ -221,6 +221,10 @@ fn run_phishing(runtime: &tokio::runtime::Runtime, args: Vec<String>) -> ExitCod
     {
         ["import", path] => runtime.block_on(import_lists(PathBuf::from(path))),
         ["snapshot", path] => print_snapshot(&PathBuf::from(path)),
+        ["import-metamask", path] => runtime.block_on(import_metamask(PathBuf::from(path))),
+        ["reduced-metamask", path, count] => {
+            runtime.block_on(print_reduced(PathBuf::from(path), count))
+        }
         _ => return ExitCode::from(2),
     };
     report(outcome)
@@ -256,6 +260,52 @@ async fn import_lists(path: PathBuf) -> Result<(), StartupError> {
         "lists are up to date"
     );
     Ok(())
+}
+
+/// The pinned MetaMask list, checked against its hash, as the pair of lists the database holds.
+async fn pinned_entries() -> Result<vigil_api::phishing_metamask::Entries, StartupError> {
+    let bytes = vigil_api::phishing_metamask::Pin::committed()
+        .map_err(|_| StartupError::Source)?
+        .fetch()
+        .await
+        .map_err(|_| StartupError::Source)?;
+    vigil_api::phishing_metamask::entries(&bytes).map_err(|_| StartupError::Source)
+}
+
+async fn import_metamask(reviewed: PathBuf) -> Result<(), StartupError> {
+    let reviewed = read_lists(&reviewed)?;
+    let entries = pinned_entries().await?;
+    let skipped = entries.skipped;
+    let lists = entries.into_lists(&reviewed.allow, vigil_api::system_clock()());
+    let config = MigrateConfig::from_env()?;
+    let pool = db::connect_api(&config.database_url).await?;
+    db::check_schema(&pool).await?;
+    let summary = Store::new(pool.clone())
+        .import_phishing(&lists, lists.updated_at)
+        .await
+        .map_err(|_| StartupError::Store)?;
+    pool.close().await;
+    tracing::info!(
+        event = "phishing_imported",
+        added = summary.added,
+        removed = summary.removed,
+        blocked = lists.block.len(),
+        allowed = lists.allow.len(),
+        skipped,
+        "pinned list is loaded"
+    );
+    Ok(())
+}
+
+async fn print_reduced(reviewed: PathBuf, count: &str) -> Result<(), StartupError> {
+    let count: usize = count.parse().map_err(|_| StartupError::ListFile)?;
+    let reviewed = read_lists(&reviewed)?;
+    let entries = pinned_entries().await?;
+    let now = vigil_api::system_clock()();
+    std::io::stdout()
+        .lock()
+        .write_all(entries.reduced_file(&reviewed.allow, count, now).as_bytes())
+        .map_err(|_| StartupError::ListFile)
 }
 
 fn print_snapshot(path: &PathBuf) -> Result<(), StartupError> {

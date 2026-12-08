@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "tolerance": 1,
+  "fuzzylist": ["metamask.io", "opensea.io"],
+  "whitelist": ["metamask.tools", "Opensea.Pro", "app.uniswap.org"],
+  "blacklist": [
+    "old-claim.example",
+    "Mixed-Case.example",
+    "coinbase_login.godaddysites.com",
+    "metamask.tools",
+    "dup.example",
+    "dup.example",
+    "wallet-verify.example",
+    "xn--80ak6aa92e.com",
+    "no-dot",
+    "new-drop.example"
+  ]
+}

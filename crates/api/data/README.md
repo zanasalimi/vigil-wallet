@@ -1,6 +1,6 @@
 # Phishing lists
 
-`phishing-domains.txt` is the only source of `/v1/phishing-domains`. Format and rules are in
+`phishing-domains.txt` and the pinned MetaMask list are the sources of `/v1/phishing-domains`. Format and rules are in
 `src/phishing_import.rs`.
 
 Load it into a database (`DATABASE_URL` as for `vigil-api migrate`):
@@ -19,3 +19,38 @@ vigil-api phishing snapshot crates/api/data/phishing-domains.txt > apps/mobile/s
 ```
 
 A test fails when the two disagree.
+
+## MetaMask list
+
+The block entries come from MetaMask's
+[eth-phishing-detect](https://github.com/MetaMask/eth-phishing-detect) list (`src/config.json`),
+used under the DON'T BE A DICK PUBLIC LICENSE, version 1.2. Copyright (C) 2018 kumavis.
+
+`metamask-source.json` pins the list to one commit and the SHA-256 of the file. The full list is
+not committed:
+
+```
+vigil-api phishing import-metamask crates/api/data/phishing-domains.txt
+```
+
+fetches the pinned commit over HTTPS, refuses it unless the hash matches, and loads its
+`blacklist` as block entries and its `whitelist` as allow entries, together with the allow
+entries of the reviewed file. Names are lowercased; those that are not valid domains under the
+format in `src/phishing_import.rs` (for example with underscores) are skipped. `fuzzylist` and
+`tolerance` are not used, because they drive edit-distance matching and Vigil matches a name or
+a parent of it exactly.
+
+`phishing-domains.txt` holds the allow entries and the 9,000 newest block entries of the pinned
+list, which keeps the app's bundled snapshot under 300 KB. The rest reaches the app through
+`/v1/phishing-domains`. To move to a newer list, change `metamask-source.json` after reviewing
+it, then regenerate both files:
+
+```
+vigil-api phishing reduced-metamask crates/api/data/phishing-domains.txt 9000 > reduced.txt
+mv reduced.txt crates/api/data/phishing-domains.txt
+vigil-api phishing snapshot crates/api/data/phishing-domains.txt > apps/mobile/src/walletconnect/phishingSnapshot.json
+```
+
+Names that trip the repository's content checks are removed from `phishing-domains.txt` by
+hand after regenerating it. They are still in the full list, so the server and, through sync,
+the app have them.

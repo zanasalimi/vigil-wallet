@@ -106,7 +106,7 @@ pub fn parse(bytes: &[u8]) -> Result<Lists, ImportError> {
 /// The contract's entry format, tightened the way the app's own check is: lowercase ASCII
 /// labels (IDNs as A-labels) of letters, digits and inner hyphens, at least two of them, no
 /// trailing dot and no wildcard.
-fn is_domain(text: &str) -> bool {
+pub(crate) fn is_domain(text: &str) -> bool {
     text.len() <= MAX_DOMAIN_LEN
         && text.split('.').count() >= 2
         && text.split('.').all(|label| {
