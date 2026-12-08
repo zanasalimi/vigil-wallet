@@ -6,6 +6,11 @@ version = 2
 yanked = "deny"
 # cargo audit reports unmaintained crates as warnings; here they would be errors.
 unmaintained = "none"
+ignore = [
+    # The AVX-512 backend only compiles on nightly. The toolchain is pinned to stable and the
+    # mobile targets are ARM, so the affected code is never built.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly; stable toolchain, ARM targets" },
+]
 
 [licenses]
 version = 2

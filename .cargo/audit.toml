@@ -1,0 +1,4 @@
+[advisories]
+# The AVX-512 backend of curve25519-dalek only compiles on nightly. The toolchain is pinned
+# to stable and the mobile targets are ARM, so the affected code is never built.
+ignore = ["RUSTSEC-2026-0620"]
