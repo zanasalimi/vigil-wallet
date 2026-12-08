@@ -34,8 +34,10 @@ pub struct Delta {
 pub enum GrantKind {
     /// `approve`, or an allowance seen in simulation.
     Allowance,
-    /// A signed permit or Permit2 entry; `expiry` is unix seconds, `u64::MAX` for never.
+    /// A signed EIP-2612 permit; `expiry` is unix seconds, `u64::MAX` for never.
     Permit { expiry: u64 },
+    /// A Permit2 entry. Its amount is a `uint160`, so the unlimited threshold is lower.
+    Permit2 { expiry: u64 },
     /// `setApprovalForAll(true)`: every item of the collection.
     OperatorForAll,
 }

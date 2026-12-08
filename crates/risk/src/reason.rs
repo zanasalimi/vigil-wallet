@@ -8,18 +8,17 @@ pub enum ReasonCode {
     PhishingDomain,
     PhishingAddress,
     HackFlagRed,
-    Delegation7702Unknown,
-    UnlimitedApprovalRiskySpender,
-    ApprovalToEoa,
-    PermitFarExpiry,
-    PredictedRevert,
+    Eip7702NotAllowed,
+    SpenderIsEoa,
     // Caution
+    FarExpiry,
+    SimulationReverted,
     SimulationFailed,
-    SimulationUnavailable,
+    VerdictUnavailable,
     EnvOpcodeOnValuePath,
     UnknownTokenOutflow,
     SpenderUnknown,
-    SpenderUnverified,
+    UnverifiedContract,
     SpenderYoung,
     UnlimitedApproval,
     UpgradeableContract,
@@ -33,17 +32,16 @@ impl ReasonCode {
             Self::PhishingDomain
             | Self::PhishingAddress
             | Self::HackFlagRed
-            | Self::Delegation7702Unknown
-            | Self::UnlimitedApprovalRiskySpender
-            | Self::ApprovalToEoa
-            | Self::PermitFarExpiry
-            | Self::PredictedRevert => Level::Danger,
-            Self::SimulationFailed
-            | Self::SimulationUnavailable
+            | Self::Eip7702NotAllowed
+            | Self::SpenderIsEoa => Level::Danger,
+            Self::FarExpiry
+            | Self::SimulationReverted
+            | Self::SimulationFailed
+            | Self::VerdictUnavailable
             | Self::EnvOpcodeOnValuePath
             | Self::UnknownTokenOutflow
             | Self::SpenderUnknown
-            | Self::SpenderUnverified
+            | Self::UnverifiedContract
             | Self::SpenderYoung
             | Self::UnlimitedApproval
             | Self::UpgradeableContract
@@ -58,17 +56,16 @@ impl ReasonCode {
             Self::PhishingDomain => "phishing_domain",
             Self::PhishingAddress => "phishing_address",
             Self::HackFlagRed => "hack_flag_red",
-            Self::Delegation7702Unknown => "delegation_7702_unknown",
-            Self::UnlimitedApprovalRiskySpender => "unlimited_approval_risky_spender",
-            Self::ApprovalToEoa => "approval_to_eoa",
-            Self::PermitFarExpiry => "permit_far_expiry",
-            Self::PredictedRevert => "predicted_revert",
+            Self::Eip7702NotAllowed => "eip7702_not_allowed",
+            Self::SpenderIsEoa => "spender_is_eoa",
+            Self::FarExpiry => "far_expiry",
+            Self::SimulationReverted => "simulation_reverted",
             Self::SimulationFailed => "simulation_failed",
-            Self::SimulationUnavailable => "simulation_unavailable",
+            Self::VerdictUnavailable => "verdict_unavailable",
             Self::EnvOpcodeOnValuePath => "env_opcode_on_value_path",
             Self::UnknownTokenOutflow => "unknown_token_outflow",
             Self::SpenderUnknown => "spender_unknown",
-            Self::SpenderUnverified => "spender_unverified",
+            Self::UnverifiedContract => "unverified_contract",
             Self::SpenderYoung => "spender_young",
             Self::UnlimitedApproval => "unlimited_approval",
             Self::UpgradeableContract => "upgradeable_contract",
@@ -107,15 +104,14 @@ impl Verdict {
         self.level == Level::Danger
     }
 
-    /// Only a predicted revert may be overridden by the user (it costs gas, not funds); any
-    /// other danger reason cannot.
+    /// A simulated revert carries a confirmation the user may accept (it costs gas, not
+    /// funds). Any danger reason removes that option.
     #[must_use]
     pub fn is_overridable(&self) -> bool {
-        self.is_blocking()
+        !self.is_blocking()
             && self
                 .reasons
                 .iter()
-                .filter(|r| r.level == Level::Danger)
-                .all(|r| r.code == ReasonCode::PredictedRevert)
+                .any(|r| r.code == ReasonCode::SimulationReverted)
     }
 }

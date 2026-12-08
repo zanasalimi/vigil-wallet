@@ -13,8 +13,8 @@ use crate::text;
 
 /// A contract younger than this has no track record.
 pub const YOUNG_CONTRACT_SECS: u64 = 7 * 24 * 60 * 60;
-/// A permit valid for longer than this is a standing offer to an attacker.
-pub const FAR_EXPIRY_SECS: u64 = 30 * 24 * 60 * 60;
+/// A permit valid for more than this (30 days) is a standing offer to an attacker.
+pub const FAR_EXPIRY_SECS: u64 = 2_592_000;
 const DAY_SECS: u64 = 24 * 60 * 60;
 
 struct Finding {
@@ -36,16 +36,15 @@ const RULES: &[Rule] = &[
     phishing_address,
     hack_flag_red,
     delegation_unknown,
-    unlimited_to_risky_spender,
-    approval_to_eoa,
-    permit_far_expiry,
-    predicted_revert,
+    spender_is_eoa,
+    far_expiry,
+    simulation_reverted,
     simulation_failed,
-    simulation_unavailable,
+    verdict_unavailable,
     env_opcode_on_value_path,
     unknown_token_outflow,
     spender_unknown,
-    spender_unverified,
+    unverified_contract,
     spender_young,
     unlimited_approval,
     upgradeable_contract,
@@ -64,17 +63,37 @@ pub fn assess(input: &RiskInput) -> Verdict {
         rule(&ctx, &mut findings);
     }
     // Stable sort keeps discovery order among equal codes.
-    findings.sort_by_key(|f| (Reverse(f.code.level()), f.code));
+    let escalated = unlimited_to_risky_spender(&findings);
+    let level_of = |code: ReasonCode| {
+        if escalated && code == ReasonCode::UnlimitedApproval {
+            Level::Danger
+        } else {
+            code.level()
+        }
+    };
+    findings.sort_by_key(|f| (Reverse(level_of(f.code)), f.code));
     let reasons: Vec<Reason> = findings
         .into_iter()
         .map(|f| Reason {
             code: f.code,
-            level: f.code.level(),
+            level: level_of(f.code),
             text: f.text,
         })
         .collect();
     let level = reasons.iter().map(|r| r.level).max().unwrap_or(Level::Safe);
     Verdict { level, reasons }
+}
+
+/// An unlimited approval is only a caution for a spender Vigil can vouch for. Beside a spender
+/// that is unknown, young or unverified it becomes a danger.
+fn unlimited_to_risky_spender(findings: &[Finding]) -> bool {
+    let has = |wanted: &[ReasonCode]| findings.iter().any(|f| wanted.contains(&f.code));
+    has(&[ReasonCode::UnlimitedApproval])
+        && has(&[
+            ReasonCode::SpenderUnknown,
+            ReasonCode::SpenderYoung,
+            ReasonCode::UnverifiedContract,
+        ])
 }
 
 fn merged_grants(input: &RiskInput) -> Vec<Grant> {
@@ -136,7 +155,13 @@ fn classify(facts: &Facts, address: &Address) -> SpenderClass {
 }
 
 fn is_unlimited(grant: &Grant) -> bool {
-    grant.kind == GrantKind::OperatorForAll || grant.amount >= (U256::MAX >> 1)
+    let threshold = match grant.kind {
+        GrantKind::OperatorForAll => return true,
+        // Permit2 amounts are a uint160, so "unlimited" starts lower.
+        GrantKind::Permit2 { .. } => U256::ONE.wrapping_shl(159),
+        GrantKind::Allowance | GrantKind::Permit { .. } => U256::ONE.wrapping_shl(255),
+    };
+    grant.amount >= threshold
 }
 
 fn grant_phrase(grant: &Grant, facts: &Facts) -> String {
@@ -260,7 +285,7 @@ fn delegation_unknown(ctx: &Context<'_>, out: &mut Vec<Finding>) {
         }
         push(
             out,
-            ReasonCode::Delegation7702Unknown,
+            ReasonCode::Eip7702NotAllowed,
             format!(
                 "This lets {} run code as your account (EIP-7702), and Vigil cannot vouch for it.",
                 text::address(delegate)
@@ -269,28 +294,12 @@ fn delegation_unknown(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-fn unlimited_to_risky_spender(ctx: &Context<'_>, out: &mut Vec<Finding>) {
-    for grant in ctx.grants.iter().filter(|g| is_unlimited(g)) {
-        let why = match classify(&ctx.input.facts, &grant.spender) {
-            SpenderClass::Eoa => "It is a regular wallet address, not a smart contract.".to_owned(),
-            SpenderClass::Unverified => "Its code is not verified.".to_owned(),
-            SpenderClass::Young => age_phrase(&ctx.input.facts, &grant.spender),
-            _ => continue,
-        };
-        push(
-            out,
-            ReasonCode::UnlimitedApprovalRiskySpender,
-            format!("{} {why}", grant_sentence(grant, &ctx.input.facts)),
-        );
-    }
-}
-
-fn approval_to_eoa(ctx: &Context<'_>, out: &mut Vec<Finding>) {
-    for grant in ctx.grants.iter().filter(|g| !is_unlimited(g)) {
+fn spender_is_eoa(ctx: &Context<'_>, out: &mut Vec<Finding>) {
+    for grant in &ctx.grants {
         if classify(&ctx.input.facts, &grant.spender) == SpenderClass::Eoa {
             push(
                 out,
-                ReasonCode::ApprovalToEoa,
+                ReasonCode::SpenderIsEoa,
                 format!(
                     "{} It is a regular wallet address, not a smart contract.",
                     grant_sentence(grant, &ctx.input.facts)
@@ -300,10 +309,10 @@ fn approval_to_eoa(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-fn permit_far_expiry(ctx: &Context<'_>, out: &mut Vec<Finding>) {
+fn far_expiry(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     let limit = ctx.input.now.saturating_add(FAR_EXPIRY_SECS);
     for grant in &ctx.grants {
-        let GrantKind::Permit { expiry } = grant.kind else {
+        let (GrantKind::Permit { expiry } | GrantKind::Permit2 { expiry }) = grant.kind else {
             continue;
         };
         if expiry <= limit {
@@ -325,7 +334,7 @@ fn permit_far_expiry(ctx: &Context<'_>, out: &mut Vec<Finding>) {
         };
         push(
             out,
-            ReasonCode::PermitFarExpiry,
+            ReasonCode::FarExpiry,
             format!(
                 "This permit lets {} {} {duration}. Vigil does not know that address.",
                 text::address(&grant.spender),
@@ -335,11 +344,11 @@ fn permit_far_expiry(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-fn predicted_revert(ctx: &Context<'_>, out: &mut Vec<Finding>) {
+fn simulation_reverted(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     if ctx.input.simulation == Simulation::Reverted {
         push(
             out,
-            ReasonCode::PredictedRevert,
+            ReasonCode::SimulationReverted,
             "This transaction would fail if sent now, so you would only pay the network fee."
                 .to_owned(),
         );
@@ -356,11 +365,11 @@ fn simulation_failed(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-fn simulation_unavailable(ctx: &Context<'_>, out: &mut Vec<Finding>) {
+fn verdict_unavailable(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     if ctx.input.simulation == Simulation::Unavailable {
         push(
             out,
-            ReasonCode::SimulationUnavailable,
+            ReasonCode::VerdictUnavailable,
             "Vigil couldn't check this transaction, so what it does is unknown.".to_owned(),
         );
     }
@@ -450,9 +459,7 @@ fn spender_findings(
     code: ReasonCode,
     why: fn(&Facts, &Address) -> String,
 ) {
-    // Unlimited approvals to unverified or young spenders are already danger.
-    let covered = matches!(class, SpenderClass::Unverified | SpenderClass::Young);
-    for grant in ctx.grants.iter().filter(|g| !(covered && is_unlimited(g))) {
+    for grant in &ctx.grants {
         if classify(&ctx.input.facts, &grant.spender) == class {
             push(
                 out,
@@ -477,12 +484,12 @@ fn spender_unknown(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     );
 }
 
-fn spender_unverified(ctx: &Context<'_>, out: &mut Vec<Finding>) {
+fn unverified_contract(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     spender_findings(
         ctx,
         out,
         SpenderClass::Unverified,
-        ReasonCode::SpenderUnverified,
+        ReasonCode::UnverifiedContract,
         |_, _| "Its code is not verified.".to_owned(),
     );
 }
@@ -499,10 +506,8 @@ fn spender_young(ctx: &Context<'_>, out: &mut Vec<Finding>) {
 
 fn unlimited_approval(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     for grant in ctx.grants.iter().filter(|g| is_unlimited(g)) {
-        if matches!(
-            classify(&ctx.input.facts, &grant.spender),
-            SpenderClass::Trusted | SpenderClass::Unknown
-        ) {
+        // A phishing-listed spender already has its own, stronger reason.
+        if classify(&ctx.input.facts, &grant.spender) != SpenderClass::Phishing {
             push(
                 out,
                 ReasonCode::UnlimitedApproval,
@@ -605,6 +610,13 @@ mod tests {
         v.reasons.iter().map(|r| r.code).collect()
     }
 
+    fn reason_text(v: &Verdict, code: ReasonCode) -> &str {
+        v.reasons
+            .iter()
+            .find(|r| r.code == code)
+            .map_or("", |r| r.text.as_str())
+    }
+
     fn eoa() -> ContractFacts {
         ContractFacts {
             kind: AccountKind::Eoa,
@@ -643,78 +655,117 @@ mod tests {
 
     #[test]
     fn unlimited_approval_table() {
-        let cases: Vec<(&str, Option<ContractFacts>, Level, ReasonCode)> = vec![
+        let cases: Vec<(&str, Option<ContractFacts>, Level, Vec<ReasonCode>)> = vec![
             (
                 "eoa",
                 Some(eoa()),
                 Level::Danger,
-                ReasonCode::UnlimitedApprovalRiskySpender,
+                vec![ReasonCode::SpenderIsEoa, ReasonCode::UnlimitedApproval],
             ),
             (
                 "unverified",
                 Some(unverified()),
                 Level::Danger,
-                ReasonCode::UnlimitedApprovalRiskySpender,
+                vec![
+                    ReasonCode::UnlimitedApproval,
+                    ReasonCode::UnverifiedContract,
+                ],
             ),
             (
                 "young",
                 Some(young()),
                 Level::Danger,
-                ReasonCode::UnlimitedApprovalRiskySpender,
+                vec![ReasonCode::UnlimitedApproval, ReasonCode::SpenderYoung],
+            ),
+            (
+                "no facts",
+                None,
+                Level::Danger,
+                vec![ReasonCode::UnlimitedApproval, ReasonCode::SpenderUnknown],
             ),
             (
                 "trusted",
                 Some(trusted_contract()),
                 Level::Caution,
-                ReasonCode::UnlimitedApproval,
-            ),
-            ("no facts", None, Level::Caution, ReasonCode::SpenderUnknown),
-            (
-                "no facts, also flagged unlimited",
-                None,
-                Level::Caution,
-                ReasonCode::UnlimitedApproval,
+                vec![ReasonCode::UnlimitedApproval],
             ),
         ];
-        for (name, facts, level, code) in cases {
+        for (name, facts, level, expected) in cases {
             let v = assess(&base(vec![approve(U256::MAX)], facts));
             assert_eq!(v.level, level, "{name}");
-            assert!(codes(&v).contains(&code), "{name}: {:?}", codes(&v));
+            assert_eq!(codes(&v), expected, "{name}");
         }
+    }
+
+    #[test]
+    fn the_level_rule_raises_only_the_unlimited_approval_reason() {
+        let v = assess(&base(vec![approve(U256::MAX)], Some(unverified())));
+        let levels: Vec<_> = v.reasons.iter().map(|r| (r.code, r.level)).collect();
+        assert_eq!(
+            levels,
+            vec![
+                (ReasonCode::UnlimitedApproval, Level::Danger),
+                (ReasonCode::UnverifiedContract, Level::Caution),
+            ]
+        );
+        assert!(v.is_blocking() && !v.is_overridable());
     }
 
     #[test]
     fn unlimited_text_names_amount_token_and_spender() {
         let v = assess(&base(vec![approve(U256::MAX)], Some(unverified())));
-        let text = &v.reasons[0].text;
+        let text = reason_text(&v, ReasonCode::UnlimitedApproval);
         assert!(text.contains("unlimited amount of your USDC"), "{text}");
         assert!(text.contains(&addr(SPENDER).to_checksum(None)), "{text}");
-        assert!(text.contains("not verified"), "{text}");
+        assert!(
+            reason_text(&v, ReasonCode::UnverifiedContract).contains("not verified"),
+            "{v:?}"
+        );
     }
 
     #[test]
     fn young_text_gives_age_in_days() {
         let v = assess(&base(vec![approve(U256::MAX)], Some(young())));
-        assert!(
-            v.reasons[0].text.contains("created 2 days ago"),
-            "{}",
-            v.reasons[0].text
-        );
+        let text = reason_text(&v, ReasonCode::SpenderYoung);
+        assert!(text.contains("created 2 days ago"), "{text}");
     }
 
     #[test]
-    fn near_max_allowance_counts_as_unlimited() {
-        let v = assess(&base(
-            vec![approve(U256::MAX - U256::from(1u8))],
-            Some(eoa()),
+    fn unlimited_threshold_is_two_to_the_255() {
+        let threshold = U256::ONE.wrapping_shl(255);
+        let below = assess(&base(
+            vec![approve(threshold - U256::ONE)],
+            Some(trusted_contract()),
         ));
-        assert_eq!(codes(&v), vec![ReasonCode::UnlimitedApprovalRiskySpender]);
+        assert!(codes(&below).is_empty());
+        let at = assess(&base(vec![approve(threshold)], Some(trusted_contract())));
+        assert_eq!(codes(&at), vec![ReasonCode::UnlimitedApproval]);
+    }
+
+    #[test]
+    fn permit2_unlimited_threshold_is_two_to_the_159() {
+        let threshold = U256::ONE.wrapping_shl(159);
+        let permit2 = |amount| {
+            Action::Grant(Grant {
+                token: addr(USDC),
+                spender: addr(SPENDER),
+                amount,
+                kind: GrantKind::Permit2 { expiry: NOW + DAY },
+            })
+        };
+        let below = assess(&base(
+            vec![permit2(threshold - U256::ONE)],
+            Some(trusted_contract()),
+        ));
+        assert!(codes(&below).is_empty());
+        let at = assess(&base(vec![permit2(threshold)], Some(trusted_contract())));
+        assert_eq!(codes(&at), vec![ReasonCode::UnlimitedApproval]);
     }
 
     #[test]
     fn limited_approval_to_eoa_is_danger_with_amount_in_text() {
         let v = assess(&base(vec![approve(U256::from(1_500_000u64))], Some(eoa())));
-        assert_eq!(codes(&v), vec![ReasonCode::ApprovalToEoa]);
+        assert_eq!(codes(&v), vec![ReasonCode::SpenderIsEoa]);
         assert_eq!(v.level, Level::Danger);
         assert!(
             v.reasons[0].text.contains("spend up to 1.5 USDC"),
@@ -726,7 +777,7 @@ mod tests {
     #[test]
     fn limited_approval_to_unverified_young_unknown_is_caution() {
         let cases = [
-            (Some(unverified()), ReasonCode::SpenderUnverified),
+            (Some(unverified()), ReasonCode::UnverifiedContract),
             (Some(young()), ReasonCode::SpenderYoung),
             (None, ReasonCode::SpenderUnknown),
             (
@@ -766,10 +817,15 @@ mod tests {
             kind: GrantKind::OperatorForAll,
         });
         let v = assess(&base(vec![all], Some(unverified())));
-        assert_eq!(codes(&v), vec![ReasonCode::UnlimitedApprovalRiskySpender]);
+        assert_eq!(
+            codes(&v),
+            vec![
+                ReasonCode::UnlimitedApproval,
+                ReasonCode::UnverifiedContract
+            ]
+        );
         assert!(
-            v.reasons[0]
-                .text
+            reason_text(&v, ReasonCode::UnlimitedApproval)
                 .contains("move every item you own in USDC")
         );
     }
@@ -780,28 +836,29 @@ mod tests {
         let cases: Vec<(&str, u64, Option<ContractFacts>, bool)> = vec![
             ("unknown, never", u64::MAX, None, true),
             ("unknown, 31 days", NOW + 31 * DAY, None, true),
-            ("unknown, exactly 30 days", NOW + 30 * DAY, None, false),
+            ("unknown, exactly 30 days", NOW + 2_592_000, None, false),
+            ("unknown, 30 days and 1 s", NOW + 2_592_001, None, true),
             ("unknown, 1 day", NOW + DAY, None, false),
             ("young, 90 days", NOW + 90 * DAY, Some(young()), true),
             ("trusted, never", u64::MAX, Some(trusted_contract()), false),
         ];
-        for (name, expiry, facts, danger) in cases {
+        for (name, expiry, facts, flagged) in cases {
             let v = assess(&base(vec![permit(amount, expiry)], facts));
             assert_eq!(
-                codes(&v).contains(&ReasonCode::PermitFarExpiry),
-                danger,
+                codes(&v).contains(&ReasonCode::FarExpiry),
+                flagged,
                 "{name}"
             );
-            assert_eq!(v.level == Level::Danger, danger, "{name}");
+            assert_eq!(ReasonCode::FarExpiry.level(), Level::Caution);
         }
     }
 
     #[test]
     fn permit_text_says_duration() {
         let never = assess(&base(vec![permit(U256::from(100u8), u64::MAX)], None));
-        assert!(never.reasons[0].text.contains("never expires"));
+        assert!(reason_text(&never, ReasonCode::FarExpiry).contains("never expires"));
         let long = assess(&base(vec![permit(U256::from(100u8), NOW + 90 * DAY)], None));
-        assert!(long.reasons[0].text.contains("about 90 days"));
+        assert!(reason_text(&long, ReasonCode::FarExpiry).contains("about 90 days"));
     }
 
     #[test]
@@ -822,7 +879,7 @@ mod tests {
             input.simulation = Simulation::Succeeded(Effects::default());
             let v = assess(&input);
             assert_eq!(
-                codes(&v).contains(&ReasonCode::Delegation7702Unknown),
+                codes(&v).contains(&ReasonCode::Eip7702NotAllowed),
                 danger,
                 "{name}"
             );
@@ -840,12 +897,12 @@ mod tests {
             (
                 Simulation::Unavailable,
                 Level::Caution,
-                ReasonCode::SimulationUnavailable,
+                ReasonCode::VerdictUnavailable,
             ),
             (
                 Simulation::Reverted,
-                Level::Danger,
-                ReasonCode::PredictedRevert,
+                Level::Caution,
+                ReasonCode::SimulationReverted,
             ),
         ];
         for (sim, level, code) in cases {
@@ -861,14 +918,15 @@ mod tests {
         let mut input = base(vec![], None);
         input.simulation = Simulation::Reverted;
         let v = assess(&input);
-        assert!(v.is_blocking() && v.is_overridable());
+        assert!(!v.is_blocking() && v.is_overridable());
 
         input.actions = vec![approve(U256::MAX)];
         input.facts.insert(addr(SPENDER), eoa());
         let v = assess(&input);
         assert!(v.is_blocking() && !v.is_overridable());
 
-        assert!(!assess(&base(vec![], None)).is_blocking());
+        let clean = assess(&base(vec![], None));
+        assert!(!clean.is_blocking() && !clean.is_overridable());
     }
 
     #[test]
@@ -1057,11 +1115,11 @@ mod tests {
         });
         assert_eq!(
             codes(&assess(&input)),
-            vec![ReasonCode::UnlimitedApprovalRiskySpender]
+            vec![ReasonCode::SpenderIsEoa, ReasonCode::UnlimitedApproval]
         );
 
         input.actions = vec![Action::Grant(grant)];
-        assert_eq!(codes(&assess(&input)).len(), 1);
+        assert_eq!(codes(&assess(&input)).len(), 2);
     }
 
     #[test]
@@ -1084,8 +1142,9 @@ mod tests {
             codes(&v),
             vec![
                 ReasonCode::PhishingDomain,
-                ReasonCode::UnlimitedApprovalRiskySpender,
+                ReasonCode::SpenderIsEoa,
                 ReasonCode::SimulationFailed,
+                ReasonCode::UnlimitedApproval,
                 ReasonCode::UpgradeableContract,
             ]
         );
@@ -1099,17 +1158,16 @@ mod tests {
             ReasonCode::PhishingDomain,
             ReasonCode::PhishingAddress,
             ReasonCode::HackFlagRed,
-            ReasonCode::Delegation7702Unknown,
-            ReasonCode::UnlimitedApprovalRiskySpender,
-            ReasonCode::ApprovalToEoa,
-            ReasonCode::PermitFarExpiry,
-            ReasonCode::PredictedRevert,
+            ReasonCode::Eip7702NotAllowed,
+            ReasonCode::SpenderIsEoa,
+            ReasonCode::FarExpiry,
+            ReasonCode::SimulationReverted,
             ReasonCode::SimulationFailed,
-            ReasonCode::SimulationUnavailable,
+            ReasonCode::VerdictUnavailable,
             ReasonCode::EnvOpcodeOnValuePath,
             ReasonCode::UnknownTokenOutflow,
             ReasonCode::SpenderUnknown,
-            ReasonCode::SpenderUnverified,
+            ReasonCode::UnverifiedContract,
             ReasonCode::SpenderYoung,
             ReasonCode::UnlimitedApproval,
             ReasonCode::UpgradeableContract,
@@ -1139,7 +1197,8 @@ mod tests {
                 ..usdc_facts()
             },
         );
-        let text = &assess(&input).reasons[0].text;
+        let verdict = assess(&input);
+        let text = reason_text(&verdict, ReasonCode::UnlimitedApproval);
         assert!(
             !text.contains("https") || text.contains("SAFEvisithttp"),
             "{text}"
