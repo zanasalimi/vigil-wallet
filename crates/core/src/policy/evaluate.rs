@@ -196,6 +196,23 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// An EIP-2612 permit is addressed to the token itself, so the only way to tell a real
+    /// token from a made-up one is the token list the app holds.
+    fn check_permit_token(&mut self, typed: &decode::TypedData) {
+        if typed.kind != decode::TypedDataKind::Eip2612Permit {
+            return;
+        }
+        let token = typed.domain.verifying_contract;
+        if self.is_listed(token) {
+            return;
+        }
+        self.reasons.add(if decode::imitates_known_contract(token) {
+            ReasonCode::VerifyingContractLookalike
+        } else {
+            ReasonCode::UnknownVerifyingContract
+        });
+    }
+
     /// Takes a decoder's findings, or its refusal. A request that cannot be read at all is an
     /// error; any other refusal still gets a sheet that says why.
     fn absorb(&mut self, decoded: Result<decode::Summary, Refusal>) -> Result<(), SignError> {
@@ -209,6 +226,9 @@ impl<'a> Builder<'a> {
                     .typed_data
                     .as_ref()
                     .map(|typed| typed.domain.verifying_contract);
+                if let Some(typed) = &summary.typed_data {
+                    self.check_permit_token(typed);
+                }
                 self.delegations.extend(summary.delegations);
                 self.calls.extend(summary.calls);
                 self.spenders.extend(summary.spenders);

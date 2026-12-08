@@ -233,3 +233,31 @@ fn the_digest_names_the_exact_json() {
         prepare_with(&b, &[]).confirm_digest
     );
 }
+
+#[test]
+fn a_permit_for_a_listed_token_raises_no_contract_reason() {
+    let mut v = permit("1000000", near());
+    v["domain"]["verifyingContract"] = json!(USDC.to_string());
+    let p = prepare_with(&v, &[spender_verdict(&[])]);
+    let found = reasons(&p);
+    assert!(!found.contains(&R::UnknownVerifyingContract));
+    assert!(!found.contains(&R::VerifyingContractLookalike));
+}
+
+#[test]
+fn a_permit_for_a_token_nobody_listed_is_a_caution() {
+    let mut v = permit("1000000", near());
+    v["domain"]["verifyingContract"] = json!("0x00000000000000000000000000000000000C0FFE");
+    let p = prepare_with(&v, &[spender_verdict(&[])]);
+    assert!(reasons(&p).contains(&R::UnknownVerifyingContract));
+    assert!(matches!(p.outcome, PolicyOutcome::Caution { .. }));
+}
+
+#[test]
+fn a_permit_for_an_address_imitating_permit2_is_red() {
+    let mut v = permit("1000000", near());
+    v["domain"]["verifyingContract"] = json!("0x000000000022D473030F116dDEE9F6B43aC78BA4");
+    let p = prepare_with(&v, &[spender_verdict(&[])]);
+    assert!(reasons(&p).contains(&R::VerifyingContractLookalike));
+    assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+}

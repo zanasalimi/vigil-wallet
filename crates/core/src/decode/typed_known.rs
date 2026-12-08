@@ -284,6 +284,14 @@ fn permit2_domain(req: &Request<'_>, out: &mut Summary) {
     check_verifying_contract(req.verifying_contract, &[PERMIT2], "Permit2", out);
 }
 
+/// Whether an address imitates a compiled-in contract without being it. Used for the token a
+/// permit is addressed to, which cannot be compared with one fixed address.
+pub(crate) fn imitates_known_contract(actual: Address) -> bool {
+    std::iter::once(&PERMIT2)
+        .chain(SEAPORT.iter())
+        .any(|known| resembles(*known, actual))
+}
+
 /// A request shaped like a known protocol's must be addressed to that protocol. An address
 /// that only imitates a known one, by sharing its start and end, is the worse case: it is
 /// made to pass a glance at the first and last characters.
