@@ -161,6 +161,41 @@ async fn one_pass_reads_every_chunk_and_dates_and_judges_each_allowance() {
     assert_eq!(of(WALLET)["level"], "red");
     assert_eq!(of(WALLET)["kind"], "eoa");
     assert_eq!(of(WALLET)["reasons"], json!(["spender_is_eoa"]));
+    assert_eq!(body["risk_complete"], true);
+}
+
+#[tokio::test]
+async fn spenders_past_the_upstream_budget_get_no_risk_and_the_answer_says_so() {
+    let backend = common::start_migrated().await;
+    let logs: Vec<ChainLog> = (1..=60_u64)
+        .map(|n| {
+            let spender = Address::left_padding_from(&(0x1000 + n).to_be_bytes());
+            approval(spender, 1, n)
+        })
+        .collect();
+    let chain = FixtureChain::new()
+        .with_head(1, HEAD)
+        .with_clock(1, common::now() - HEAD * STEP, STEP)
+        .with_logs(1, logs);
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(chain),
+            scan: ScanSettings {
+                chunk_blocks: 10_000,
+                budget: Duration::from_secs(30),
+            },
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let (status, body) = page(&app, 0).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["approvals"].as_array().unwrap().len(), 60);
+    assert_eq!(body["risk"].as_array().unwrap().len(), 40, "{body}");
+    assert_eq!(body["risk_complete"], false);
 }
 
 #[tokio::test]
@@ -174,5 +209,6 @@ async fn an_owner_past_the_head_has_nothing_and_nothing_more() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["approvals"], json!([]));
     assert_eq!(body["risk"], json!([]));
+    assert_eq!(body["risk_complete"], true);
     assert_eq!(body["has_more"], false);
 }

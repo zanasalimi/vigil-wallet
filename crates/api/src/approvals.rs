@@ -12,6 +12,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::chain::{Chain, ChainError, ChainLog, LogFilter};
@@ -25,8 +26,16 @@ use crate::{AppState, RequestHash, ScanSettings};
 const LIFETIME_SECS: u64 = 300;
 /// Requests one call may make for logs, counting every split of an over-large range.
 const MAX_LOG_REQUESTS: u32 = 256;
-/// Spenders whose risk one answer carries.
-const MAX_RISK: usize = 200;
+/// Upstream reads (code probes, storage, block times, Sourcify) one request may spend on
+/// judging spenders. A spender costs up to `CALLS_PER_SPENDER`: a bisection over the chain's
+/// history, its confirmation reads, the implementation slot and one Sourcify call.
+const UPSTREAM_CALL_BUDGET: usize = 1_200;
+const CALLS_PER_SPENDER: usize = 30;
+/// Spenders whose risk one answer carries; the rest get no entry and the app treats them as
+/// unchecked.
+const MAX_CHECKED_SPENDERS: usize = UPSTREAM_CALL_BUDGET / CALLS_PER_SPENDER;
+/// Spender lookups in flight at once, so one request cannot take the whole RPC rate limit.
+const SPENDER_CONCURRENCY: usize = 8;
 /// The largest answer, which the contract promises.
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 /// Block times and spender lookups together, after the scan; the request has ten seconds.
@@ -64,6 +73,9 @@ struct Request {
 struct Body {
     approvals: Vec<ApprovalJson>,
     risk: Vec<RiskJson>,
+    /// `false` when some spender has no entry in `risk`, because the request ran out of
+    /// upstream budget or time.
+    risk_complete: bool,
     to_block: String,
     head_block: String,
     has_more: bool,
@@ -113,6 +125,7 @@ pub(crate) async fn approvals(
     let head = chain.head(chain_id).await.map_err(unavailable)?;
     let mut approvals = Vec::new();
     let mut risk = Vec::new();
+    let mut risk_complete = true;
     let mut to_block = head;
     if from_block <= head {
         let scanned = scan(
@@ -130,11 +143,12 @@ pub(crate) async fn approvals(
         let entries = fold(&logs, state.now());
         approvals = describe(chain, chain_id, head, entries).await?;
         stamp_times(&state, chain_id, &mut approvals).await;
-        risk = spender_risk(&state, chain_id, head, &approvals).await;
+        (risk, risk_complete) = spender_risk(&state, chain_id, head, &approvals).await;
     }
     let body = Body {
         approvals,
         risk,
+        risk_complete,
         to_block: to_block.to_string(),
         head_block: head.to_string(),
         has_more: to_block < head,
@@ -264,14 +278,53 @@ async fn stamp_times(state: &AppState, chain_id: u64, approvals: &mut [ApprovalJ
     }
 }
 
-/// The risk of each distinct spender, at most `MAX_RISK` of them, oldest allowance first. A
-/// spender not read in time has no entry, which the app shows as unchecked.
+const fn spenders_within_budget(spenders: usize) -> usize {
+    if spenders < MAX_CHECKED_SPENDERS {
+        spenders
+    } else {
+        MAX_CHECKED_SPENDERS
+    }
+}
+
+/// Runs `jobs` with at most `limit` in flight and returns what finished within `deadline`;
+/// the rest are cancelled.
+async fn run_bounded<T, F>(jobs: Vec<F>, limit: usize, deadline: Duration) -> Vec<T>
+where
+    T: Send + 'static,
+    F: std::future::Future<Output = T> + Send + 'static,
+{
+    let permits = Arc::new(Semaphore::new(limit.max(1)));
+    let mut tasks = JoinSet::new();
+    for job in jobs {
+        let permits = Arc::clone(&permits);
+        tasks.spawn(async move {
+            // The semaphore is never closed, so acquiring cannot fail; if it ever did, the
+            // job is skipped, which only leaves a spender unchecked.
+            let _permit = permits.acquire_owned().await.ok()?;
+            Some(job.await)
+        });
+    }
+    let mut done = Vec::new();
+    let _ = tokio::time::timeout(deadline, async {
+        while let Some(finished) = tasks.join_next().await {
+            if let Ok(Some(value)) = finished {
+                done.push(value);
+            }
+        }
+    })
+    .await;
+    done
+}
+
+/// The risk of each distinct spender the request's budget covers, oldest allowance first,
+/// and whether every spender got one. A spender beyond the budget or not read in time has no
+/// entry, which the app shows as unchecked.
 async fn spender_risk(
     state: &AppState,
     chain_id: u64,
     head: u64,
     approvals: &[ApprovalJson],
-) -> Vec<RiskJson> {
+) -> (Vec<RiskJson>, bool) {
     let mut spenders: Vec<Address> = Vec::new();
     for approval in approvals {
         if let Ok(spender) = approval.spender.parse::<Address>()
@@ -280,38 +333,38 @@ async fn spender_risk(
             spenders.push(spender);
         }
     }
-    spenders.truncate(MAX_RISK);
+    let total = spenders.len();
+    spenders.truncate(spenders_within_budget(total));
     let now = state.now();
-    let mut tasks = JoinSet::new();
-    for spender in spenders {
-        let chain = Arc::clone(&state.services.chain);
-        let lookup = state.services.lookup.clone();
-        let store = state.store();
-        tasks.spawn(async move {
-            risk::assess_with(
-                &lookup,
-                chain.as_ref(),
-                &store,
-                chain_id,
-                spender,
-                Role::Spender,
-                head,
-                now,
-            )
-            .await
-            .map(|assessed| (spender, assessed))
-        });
-    }
-    let mut found: BTreeMap<Address, Assessed> = BTreeMap::new();
-    let _ = tokio::time::timeout(AUX_BUDGET, async {
-        while let Some(done) = tasks.join_next().await {
-            if let Ok(Ok((spender, assessed))) = done {
-                found.insert(spender, assessed);
+    let jobs: Vec<_> = spenders
+        .into_iter()
+        .map(|spender| {
+            let chain = Arc::clone(&state.services.chain);
+            let lookup = state.services.lookup.clone();
+            let store = state.store();
+            async move {
+                risk::assess_with(
+                    &lookup,
+                    chain.as_ref(),
+                    &store,
+                    chain_id,
+                    spender,
+                    Role::Spender,
+                    head,
+                    now,
+                )
+                .await
+                .map(|assessed| (spender, assessed))
             }
-        }
-    })
-    .await;
-    found
+        })
+        .collect();
+    let found: BTreeMap<Address, Assessed> = run_bounded(jobs, SPENDER_CONCURRENCY, AUX_BUDGET)
+        .await
+        .into_iter()
+        .filter_map(Result::ok)
+        .collect();
+    let complete = found.len() == total;
+    let entries = found
         .into_iter()
         .map(|(spender, assessed)| RiskJson {
             spender: spender.to_checksum(None),
@@ -326,7 +379,8 @@ async fn spender_risk(
             source: risk::source_name(assessed.read.source),
             age_days: risk::age_days(&assessed.read, now),
         })
-        .collect()
+        .collect();
+    (entries, complete)
 }
 
 /// Asks for the whole range and halves it whenever the node says it is too large.
@@ -609,6 +663,50 @@ mod tests {
             block,
             0,
         )
+    }
+
+    #[test]
+    fn the_budget_covers_a_fixed_number_of_spenders() {
+        assert_eq!(spenders_within_budget(0), 0);
+        assert_eq!(spenders_within_budget(3), 3);
+        assert_eq!(spenders_within_budget(10_000), MAX_CHECKED_SPENDERS);
+        assert_eq!(MAX_CHECKED_SPENDERS, 40);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_more_lookups_run_at_once_than_the_limit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let running = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let jobs: Vec<_> = (0..30)
+            .map(|index| {
+                let (running, peak) = (Arc::clone(&running), Arc::clone(&peak));
+                async move {
+                    let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    running.fetch_sub(1, Ordering::SeqCst);
+                    index
+                }
+            })
+            .collect();
+        let mut done = run_bounded(jobs, 4, Duration::from_secs(60)).await;
+        done.sort_unstable();
+        assert_eq!(done, (0..30).collect::<Vec<_>>());
+        assert_eq!(peak.load(Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn lookups_still_running_at_the_deadline_are_dropped() {
+        let jobs: Vec<_> = [1_u64, 1, 100]
+            .into_iter()
+            .map(|secs| async move {
+                tokio::time::sleep(Duration::from_secs(secs)).await;
+                secs
+            })
+            .collect();
+        let done = run_bounded(jobs, 3, Duration::from_secs(5)).await;
+        assert_eq!(done, [1, 1]);
     }
 
     #[test]

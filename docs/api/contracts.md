@@ -229,6 +229,7 @@ Signed body (item fields extensible):
     "source": "none",
     "age_days": 3
   }],
+  "risk_complete": true,
   "to_block": "7311925",
   "head_block": "7312000",
   "has_more": true
@@ -241,7 +242,8 @@ where not applicable.
 | Field | Content |
 | --- | --- |
 | `approved_at` | RFC 3339 of the log's block, for sorting and the age shown in a row; `null` when the block's time could not be read in time |
-| `risk` | one entry per distinct spender of this page, role `spender`, with the level, reasons, `source` and `age_days` of [`GET /v1/risk`](#get-v1riskchainaddress); at most 200, display only on the Approvals screen and never used for signing. A spender with no entry was not read in time |
+| `risk` | one entry per distinct spender of this page, role `spender`, with the level, reasons, `source` and `age_days` of [`GET /v1/risk`](#get-v1riskchainaddress); at most 40 (the request's upstream read budget), display only on the Approvals screen and never used for signing. A spender with no entry was not read within the budget or in time |
+| `risk_complete` | `true` when every distinct spender has an entry in `risk`; `false` when some were left out, which the app treats as unchecked and never as safe |
 | `to_block` | the last block whose logs are all in this answer; at most `head_block` |
 | `head_block` | the chain head the scan ran against; the envelope's `block_number` is the same |
 | `has_more` | the scan stopped before `head_block`, because its time budget (5 s) ran out or a log request failed after the first; request again from `to_block + 1` |

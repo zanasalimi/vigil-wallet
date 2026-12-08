@@ -285,12 +285,7 @@ mod tests {
         ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
             Box::pin(async { Err(ChainError::Rejected) })
         }
-        fn code(
-            &self,
-            _: u64,
-            _: Address,
-            block: u64,
-        ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+        fn code(&self, _: u64, _: Address, block: u64) -> BoxFuture<'_, Result<Bytes, ChainError>> {
             self.reads.fetch_add(1, Ordering::Relaxed);
             let code = (self.code)(block);
             Box::pin(async move { Ok(code) })
@@ -320,7 +315,13 @@ mod tests {
 
     #[tokio::test]
     async fn finds_the_first_block_of_a_steady_contract() {
-        let chain = code_at(|block| if block >= 640 { contract() } else { Bytes::new() });
+        let chain = code_at(|block| {
+            if block >= 640 {
+                contract()
+            } else {
+                Bytes::new()
+            }
+        });
         let found = first_block_with_code(&chain, 1, Address::ZERO, HEAD).await;
         assert_eq!(found, Ok(Some(640)));
     }
