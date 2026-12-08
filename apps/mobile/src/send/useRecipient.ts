@@ -30,6 +30,8 @@ export function useRecipient(text: string, ownAddresses: readonly Address[]) {
   const settings = useSettings();
   const persona = useStore(wallet.persona, (value) => value);
   const [state, setState] = useState<RecipientState>({ kind: 'empty' });
+  // Bumped to analyse the same text again once the clipboard guard learned something new.
+  const [round, setRound] = useState(0);
   // Callers pass a fresh array every render; the effect keys on its content instead.
   const ownKey = ownAddresses.join(',');
 
@@ -98,9 +100,24 @@ export function useRecipient(text: string, ownAddresses: readonly Address[]) {
     return () => {
       ticket.live = false;
     };
-  }, [text, chain, settings.mode, wallet, persona.contacts, persona.sent, persona.ensLast, ownKey]);
+  }, [
+    text,
+    chain,
+    settings.mode,
+    wallet,
+    persona.contacts,
+    persona.sent,
+    persona.ensLast,
+    ownKey,
+    round,
+  ]);
 
-  return { state };
+  return {
+    state,
+    recheck: () => {
+      setRound((value) => value + 1);
+    },
+  };
 }
 
 function recentsOf(sent: readonly { to: string; sentAtMs: number }[]) {

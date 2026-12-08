@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { Address } from 'viem';
+import { isAddress, type Address } from 'viem';
 
 import { diffAddresses } from '../../address/address';
 import { AddressText } from '../../components/AddressText';
@@ -90,6 +90,23 @@ function SimilarDiff({ typed, of }: { typed: Address; of: string }) {
   );
 }
 
+/** One character added or removed anywhere: what typing, backspace or a keyboard suggestion does. */
+function isSingleCharacterEdit(before: string, after: string): boolean {
+  if (Math.abs(before.length - after.length) !== 1) return false;
+  const [short, long] = before.length < after.length ? [before, after] : [after, before];
+  let at = 0;
+  while (at < short.length && short[at] === long[at]) at += 1;
+  return short.slice(at) === long.slice(at + 1);
+}
+
+/**
+ * The keyboard's own paste never goes through the Paste button, so a change counts as one
+ * when the new text is a whole address and it did not arrive one character at a time.
+ */
+function looksPasted(before: string, after: string): boolean {
+  return isAddress(after.trim(), { strict: false }) && !isSingleCharacterEdit(before, after);
+}
+
 export function RecipientStep({
   text,
   onChangeText,
@@ -122,7 +139,7 @@ export function RecipientStep({
         value={text}
         onChangeText={(next) => {
           setChecked(false);
-          if (next.length - text.length > 1) onTextPasted(next);
+          if (looksPasted(text, next)) onTextPasted(next);
           onChangeText(next);
         }}
         placeholder={copy.send.placeholder}

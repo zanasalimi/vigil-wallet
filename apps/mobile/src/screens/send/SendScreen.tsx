@@ -1,7 +1,7 @@
 import { reasonSummary } from '../../signing/reasons';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import type { Hex } from 'viem';
+import { isAddress, type Hex } from 'viem';
 
 import { copy } from '../../copy/copy';
 import { useHomeData } from '../../home/useHomeData';
@@ -76,7 +76,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
   const [assetKey, setAssetKey] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const { state } = useRecipient(text, [account.address]);
+  const { state, recheck } = useRecipient(text, [account.address]);
 
   // A scan that returns to this screen updates the fields instead of opening a second send.
   useEffect(() => {
@@ -95,6 +95,31 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
   const fee = useFeeEstimate(chain, asset?.token === null);
   const native = nativeInfo(chain);
   const nativeBalance = persona.balances[balanceKey(chain.id, account.address)]?.native ?? 0n;
+
+  /**
+   * The system paste menu can bypass the field's change handler, so before moving on the field
+   * is compared with what is on the clipboard. A match goes through the same guard as a paste.
+   */
+  async function continueFromRecipient() {
+    const clipboard = await wallet.platform
+      .readText()
+      .then((value) => value.trim())
+      .catch(() => '');
+    const equal = clipboard !== '' && clipboard.toLowerCase() === text.trim().toLowerCase();
+    if (equal && isAddress(clipboard, { strict: false })) {
+      wallet.clipboard.notePaste(clipboard);
+      const warned = state.kind === 'ready' && state.status.kind === 'clipboard-mismatch';
+      if (
+        state.kind === 'ready' &&
+        !warned &&
+        wallet.clipboard.mismatchFor(state.address) !== null
+      ) {
+        recheck();
+        return;
+      }
+    }
+    setStep('amount');
+  }
 
   async function review(value: bigint) {
     if (state.kind !== 'ready' || asset === undefined) return;
@@ -184,7 +209,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
               });
             }}
             onContinue={() => {
-              setStep('amount');
+              void continueFromRecipient();
             }}
           />
         ) : (

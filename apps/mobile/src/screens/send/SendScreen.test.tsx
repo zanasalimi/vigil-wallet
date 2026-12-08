@@ -76,6 +76,7 @@ async function toAmountStep() {
   await fireEvent.changeText(screen.getByTestId('send-recipient-input'), other);
   await settle();
   await fireEvent.press(screen.getByTestId('send-continue'));
+  await settle();
 }
 
 describe('SendScreen', () => {
@@ -187,6 +188,58 @@ describe('SendScreen', () => {
       await fireEvent.changeText(input, pasted);
       await settle();
       expect(screen.queryByTestId('clipboard-copied')).toBeNull();
+    });
+
+    it('treats a same-length replacement with an address as a paste', async () => {
+      const wallet = services({ kind: 'unavailable' });
+      wallet.clipboard.remember(copied);
+      await show(wallet);
+      const input = screen.getByTestId('send-recipient-input');
+      await fireEvent.changeText(input, other);
+      await settle();
+      await fireEvent.changeText(input, pasted);
+      await settle();
+      expect(screen.getByText('The address changed after you copied it')).toBeOnTheScreen();
+    });
+
+    it('treats removing one character as typing, not a paste', async () => {
+      const wallet = services({ kind: 'unavailable' });
+      wallet.clipboard.remember(copied);
+      await show(wallet);
+      const input = screen.getByTestId('send-recipient-input');
+      await fireEvent.changeText(input, `${pasted}0`);
+      await fireEvent.changeText(input, pasted);
+      await settle();
+      expect(screen.queryByTestId('clipboard-copied')).toBeNull();
+    });
+
+    it('checks Continue against the clipboard and stops on a mismatch', async () => {
+      const wallet = withClipboard(pasted);
+      wallet.clipboard.remember(copied);
+      await show(wallet);
+      const input = screen.getByTestId('send-recipient-input');
+      await fireEvent.changeText(input, pasted.slice(0, -1));
+      await fireEvent.changeText(input, pasted);
+      await settle();
+      expect(screen.queryByTestId('clipboard-copied')).toBeNull();
+      await fireEvent.press(screen.getByTestId('send-continue'));
+      await settle();
+      expect(screen.getByTestId('clipboard-copied')).toBeOnTheScreen();
+      expect(screen.queryByTestId('send-asset')).toBeNull();
+      expect(screen.getByTestId('send-continue')).toBeDisabled();
+    });
+
+    it('continues when the clipboard holds something else', async () => {
+      const wallet = withClipboard(other);
+      wallet.clipboard.remember(copied);
+      await show(wallet);
+      const input = screen.getByTestId('send-recipient-input');
+      await fireEvent.changeText(input, pasted.slice(0, -1));
+      await fireEvent.changeText(input, pasted);
+      await settle();
+      await fireEvent.press(screen.getByTestId('send-continue'));
+      await settle();
+      expect(screen.getByTestId('send-asset')).toBeOnTheScreen();
     });
 
     it('lets the user switch to the copied address', async () => {
