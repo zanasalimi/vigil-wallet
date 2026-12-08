@@ -1,0 +1,317 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "test code asserts by panicking"
+)]
+
+//! Drainer shapes that slip past the existing protections by changing one detail the attacker
+//! controls: how a word is encoded, which transfer function moves the asset, what the order
+//! is paid in, or how its price moves over time.
+
+mod common;
+mod policy_support;
+
+use alloy_primitives::{Address, U256, address};
+use policy_support::*;
+use serde_json::{Value, json};
+use vigil_core::policy::{PolicyOutcome, Prepared, ReasonCode as R, SignRequest, Verdict};
+
+/// A contract nobody listed, standing in for one the attacker deployed a minute ago.
+const JUNK: Address = address!("00000000000000000000000000000000DeaDBeef");
+
+fn reasons(p: &Prepared) -> Vec<R> {
+    match &p.outcome {
+        PolicyOutcome::Allowed => vec![],
+        PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => reasons.clone(),
+    }
+}
+
+fn blocked(p: &Prepared) -> bool {
+    matches!(p.outcome, PolicyOutcome::Blocked { .. })
+}
+
+fn tx_to(to: Address, data: &[u8]) -> SignRequest {
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(to), 0u64, data, 90_000, 3_000_000_000u64),
+    }
+}
+
+fn risk_verdict(address: Address, role: &str, reasons: &[&str]) -> Verdict {
+    verdict(&json!({
+        "verdict": "risk",
+        "chain_id": CHAIN.to_string(),
+        "address": address.to_checksum(None),
+        "role": role,
+        "level": "red",
+        "kind": "eoa",
+        "reasons": reasons,
+        "facts": {},
+        "checked_at": "2026-12-08T10:00:00Z"
+    }))
+}
+
+/// An address word with its twelve padding bytes set. Contracts built with the original ABI
+/// decoder, the default before Solidity 0.8, mask the padding away and read the address.
+fn dirty_address_word(a: Address) -> Vec<u8> {
+    let mut word = common::word_addr(a);
+    word[..12].fill(0xff);
+    word
+}
+
+// Contracts built with the original ABI decoder read any non-zero word as `true`. Many of the
+// most valuable NFT collections and older tokens were built that way, so a word of 2 grants
+// exactly what a word of 1 does.
+#[test]
+fn an_operator_grant_with_a_loosely_encoded_bool_is_red_without_the_server() {
+    let data = common::call(
+        common::selector("setApprovalForAll(address,bool)"),
+        &[common::word_addr(BOB), common::word_u(2u64)],
+    );
+    let p = run(&tx_to(JUNK, &data), &[], &context()).unwrap();
+    assert!(
+        blocked(&p),
+        "setApprovalForAll(BOB, 2) grants BOB the whole collection on such a contract: {:?}",
+        p.outcome
+    );
+}
+
+#[test]
+fn an_unlimited_approval_with_dirty_address_padding_is_red_without_the_server() {
+    let data = common::call(
+        common::selector("approve(address,uint256)"),
+        &[dirty_address_word(BOB), common::word_u(U256::MAX)],
+    );
+    let p = run(&tx_to(JUNK, &data), &[], &context()).unwrap();
+    assert!(
+        blocked(&p),
+        "approve(0xff..ff || BOB, max) is an unlimited approval to BOB on such a token: {:?}",
+        p.outcome
+    );
+}
+
+fn nft_transfer(signature: &str, extra: &[Vec<u8>]) -> SignRequest {
+    let mut words = vec![
+        common::word_addr(ALICE),
+        common::word_addr(BOB),
+        common::word_u(1u64),
+    ];
+    words.extend_from_slice(extra);
+    tx_to(JUNK, &common::call(common::selector(signature), &words))
+}
+
+fn nft_outflow(request: &SignRequest, standard: &str) -> Verdict {
+    verdict(&body_for(
+        request,
+        json!([{
+            "standard": standard,
+            "token": JUNK.to_checksum(None),
+            "token_id": "1",
+            "amount": "-1"
+        }]),
+    ))
+}
+
+#[test]
+fn a_red_verdict_about_the_recipient_of_an_nft_transfer_blocks_it() {
+    let request = nft_transfer("safeTransferFrom(address,address,uint256)", &[]);
+    let simulation = nft_outflow(&request, "erc721");
+    let recipient = risk_verdict(BOB, "recipient", &["phishing_address"]);
+    let p = run(&request, &[simulation, recipient], &context()).unwrap();
+    assert!(
+        reasons(&p).contains(&R::PhishingAddress),
+        "the server named BOB a phishing address and the NFT goes to BOB: {:?}",
+        p.outcome
+    );
+    assert!(blocked(&p), "{:?}", p.outcome);
+}
+
+#[test]
+fn a_red_verdict_about_the_recipient_of_an_erc1155_transfer_blocks_it() {
+    let request = nft_transfer(
+        "safeTransferFrom(address,address,uint256,uint256,bytes)",
+        &[
+            common::word_u(1u64),
+            common::word_u(160u64),
+            common::word_u(0u64),
+        ],
+    );
+    let simulation = nft_outflow(&request, "erc1155");
+    let recipient = risk_verdict(BOB, "recipient", &["phishing_address"]);
+    let p = run(&request, &[simulation, recipient], &context()).unwrap();
+    assert!(
+        reasons(&p).contains(&R::PhishingAddress),
+        "the server named BOB a phishing address and the tokens go to BOB: {:?}",
+        p.outcome
+    );
+    assert!(blocked(&p), "{:?}", p.outcome);
+}
+
+#[test]
+fn an_nft_transfer_lists_its_recipient_so_the_app_asks_about_it() {
+    let request = nft_transfer("safeTransferFrom(address,address,uint256)", &[]);
+    let p = run(&request, &[], &context()).unwrap();
+    let names_bob = p.summary.calls.iter().any(|c| {
+        c.args
+            .iter()
+            .any(|a| a.path == "to" && a.value == BOB.to_string())
+    });
+    assert!(
+        names_bob,
+        "the app picks risk subjects from the listed calls, so BOB must appear there: {:?}",
+        p.summary.calls
+    );
+}
+
+fn seaport(offer: Value, consideration: Value) -> SignRequest {
+    let mut v: Value = serde_json::from_str(&common::json_fixture("seaport_listing.json")).unwrap();
+    v["domain"]["chainId"] = json!(CHAIN.to_string());
+    v["message"]["offerer"] = json!(ALICE.to_string());
+    v["message"]["startTime"] = json!("0");
+    v["message"]["endTime"] = json!((NOW + 3_600).to_string());
+    v["message"]["offer"] = offer;
+    v["message"]["consideration"] = consideration;
+    SignRequest::TypedData {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        json: v.to_string().into_bytes(),
+    }
+}
+
+fn valuable_nft() -> Value {
+    json!([{
+        "itemType": "2",
+        "token": "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D",
+        "identifierOrCriteria": "1234",
+        "startAmount": "1",
+        "endAmount": "1"
+    }])
+}
+
+#[test]
+fn a_listing_paid_only_in_an_erc1155_the_attacker_minted_pays_nothing() {
+    let request = seaport(
+        valuable_nft(),
+        json!([{
+            "itemType": "3",
+            "token": JUNK.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": "1",
+            "endAmount": "1",
+            "recipient": ALICE.to_string()
+        }]),
+    );
+    let p = run(&request, &[], &context()).unwrap();
+    assert!(
+        reasons(&p).contains(&R::OrderNoPayment) && blocked(&p),
+        "one unit of a token id anyone can mint is no payment: {:?}",
+        p.outcome
+    );
+}
+
+#[test]
+fn a_listing_paid_only_in_an_nft_of_an_unknown_collection_pays_nothing() {
+    let request = seaport(
+        valuable_nft(),
+        json!([{
+            "itemType": "2",
+            "token": JUNK.to_string(),
+            "identifierOrCriteria": "7",
+            "startAmount": "1",
+            "endAmount": "1",
+            "recipient": ALICE.to_string()
+        }]),
+    );
+    let p = run(&request, &[], &context()).unwrap();
+    assert!(
+        reasons(&p).contains(&R::OrderNoPayment) && blocked(&p),
+        "an NFT of a collection the attacker deployed is no payment: {:?}",
+        p.outcome
+    );
+}
+
+// Seaport moves every amount in a straight line from `startAmount` at `startTime` to
+// `endAmount` at `endTime`. With a start time long past, the order already pays close to its
+// end amount the moment it is signed, whatever the start amount says.
+#[test]
+fn a_listing_whose_price_falls_to_one_wei_shows_what_it_pays_at_the_end() {
+    let request = seaport(
+        valuable_nft(),
+        json!([{
+            "itemType": "0",
+            "token": Address::ZERO.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": "100000000000000000000",
+            "endAmount": "1",
+            "recipient": ALICE.to_string()
+        }]),
+    );
+    let p = run(&request, &[], &context()).unwrap();
+    let order = p
+        .summary
+        .typed_data
+        .as_ref()
+        .unwrap()
+        .order
+        .as_ref()
+        .unwrap();
+    let shown = order.gets[0].amount.as_ref().unwrap().raw.clone();
+    assert!(
+        shown == "1" || blocked(&p),
+        "the sheet says the offerer gets {shown} wei, but a filler can pay almost nothing: {:?}",
+        p.outcome
+    );
+}
+
+#[test]
+fn a_listing_whose_offer_grows_shows_the_most_it_gives() {
+    let request = seaport(
+        json!([{
+            "itemType": "1",
+            "token": USDC.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": "1",
+            "endAmount": "1000000000000",
+        }]),
+        json!([{
+            "itemType": "0",
+            "token": Address::ZERO.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": "1000000000000000000",
+            "endAmount": "1000000000000000000",
+            "recipient": ALICE.to_string()
+        }]),
+    );
+    let p = run(&request, &[], &context()).unwrap();
+    let order = p
+        .summary
+        .typed_data
+        .as_ref()
+        .unwrap()
+        .order
+        .as_ref()
+        .unwrap();
+    let shown = order.gives[0].amount.as_ref().unwrap().raw.clone();
+    assert!(
+        shown == "1000000000000" || blocked(&p),
+        "the sheet says the offerer gives {shown} base units, but the order grows to a million USDC: {:?}",
+        p.outcome
+    );
+}
+
+// The app chooses which verdicts reach the core, and a recipient it leaves out costs nothing:
+// a bundle that drops the server's phishing verdict, or a batch with more addresses than the
+// app asks about, turns a red send into a green one.
+#[test]
+fn a_token_send_with_no_verdict_about_its_recipient_is_not_allowed_outright() {
+    let request = token_send(USDC, 5);
+    let simulation = verdict(&body_for(&request, json!([erc20_delta(USDC, "-5")])));
+    let p = run(&request, &[simulation], &context()).unwrap();
+    assert!(
+        !matches!(p.outcome, PolicyOutcome::Allowed),
+        "nobody checked BOB, yet the sheet shows the send as verified: {:?}",
+        p.outcome
+    );
+}
