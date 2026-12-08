@@ -3,10 +3,10 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
+import { Chip } from '../components/Chip';
 import { Button } from '../components/Button';
 import { RadioCard } from '../components/RadioCard';
 import { Row } from '../components/Row';
-import { SegmentedControl } from '../components/SegmentedControl';
 import { Sheet } from '../components/Sheet';
 import { chainById, nativeInfo } from '../chains/chains';
 import { copy } from '../copy/copy';
@@ -131,7 +131,7 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
     `${formatTokenDetail(prepared.maxTotalFee, 18)} ${nativeInfo(chainById(chainId)).symbol}`;
 
   return (
-    <Screen title="Activity" onBack={onBack}>
+    <Screen title="Activity" heading="large" onBack={onBack}>
       <ScrollView contentContainerStyle={styles.content}>
         {noteSeen ? null : (
           <Banner
@@ -147,16 +147,23 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
         {activity.originalConfirmedFirst ? (
           <AppText variant="footnote">{copy.history.originalConfirmed}</AppText>
         ) : null}
-        <SegmentedControl
-          label="Activity filter"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { key: 'all', label: copy.history.filters.all },
-            { key: 'sent', label: copy.history.filters.sent },
-            { key: 'received', label: copy.history.filters.received },
-          ]}
-        />
+        <View
+          style={styles.filters}
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Activity filter"
+        >
+          {(['all', 'sent', 'received'] as const).map((key) => (
+            <Chip
+              key={key}
+              label={copy.history.filters[key]}
+              selected={filter === key}
+              onPress={() => {
+                setFilter(key);
+              }}
+              testID={`history-filter-${key}`}
+            />
+          ))}
+        </View>
         <ActivityList
           activity={shown}
           nowMs={now}
@@ -312,4 +319,5 @@ const styles = StyleSheet.create({
     gap: theme.space['4'],
   },
   detail: { gap: theme.space['2'] },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
 });

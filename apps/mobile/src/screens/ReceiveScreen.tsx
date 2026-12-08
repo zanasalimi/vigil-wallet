@@ -3,9 +3,11 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
-import { Badge } from '../components/Badge';
+import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
+import { GuardianMark } from '../components/GuardianMark';
+import { Icon } from '../components/Icon';
 import { QrCode } from '../components/QrCode';
 import { Sheet } from '../components/Sheet';
 import { Toast } from '../components/Toast';
@@ -62,16 +64,25 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
             label={`Address QR code for ${account.name}`}
             testID="receive-qr"
           />
+          {/* The code survives this cover: it hides about 5% of the area, well inside the error margin. */}
+          <View style={styles.cover} pointerEvents="none">
+            <GuardianMark size="badge" mood={copied ? 'happy' : 'idle'} decorative />
+          </View>
         </View>
-        <AddressText address={account.address} testID="receive-address" />
-        {testnet ? <Badge variant="warning" label={copy.receive.testnetBadge} /> : null}
-        <AppText variant="footnote" color="secondary" style={styles.note}>
-          {testnet ? copy.receive.testnetWarning : copy.receive.sameAddress(chain.name)}
-        </AppText>
+        <View style={styles.identity}>
+          <AppText variant="headline">{account.name}</AppText>
+          <AddressText address={account.address} testID="receive-address" />
+        </View>
 
         <View style={styles.actions}>
           <Button
             label={copy.receive.copy}
+            size="md"
+            width="auto"
+            variant="secondary"
+            icon={
+              <Icon name="copy" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+            }
             testID="receive-copy"
             onPress={() => {
               void wallet.platform.copyText(account.address).then(() => {
@@ -81,11 +92,31 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
           />
           <Button
             variant="secondary"
+            size="md"
+            width="auto"
             label={copy.receive.share}
+            icon={
+              <Icon name="share" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+            }
             testID="receive-share"
             onPress={() => {
               void wallet.platform.shareText(account.address);
             }}
+          />
+        </View>
+
+        <View style={styles.banners}>
+          {testnet ? (
+            <Banner
+              variant="warning"
+              title={copy.receive.testnetBadge}
+              message={copy.receive.testnetWarning}
+            />
+          ) : null}
+          <Banner
+            variant="info"
+            title={copy.receive.worksEverywhere}
+            message={copy.receive.sameAddress(chain.name)}
           />
         </View>
       </ScrollView>
@@ -123,6 +154,8 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
   );
 }
 
+const cover = theme.size['button-md'];
+
 const styles = StyleSheet.create({
   content: {
     alignItems: 'center',
@@ -131,7 +164,20 @@ const styles = StyleSheet.create({
     gap: theme.space['4'],
   },
   chips: { gap: theme.space['2'] },
-  qr: { paddingTop: theme.space['4'] },
-  note: { textAlign: 'center' },
-  actions: { width: '100%', gap: theme.space['3'] },
+  qr: { alignItems: 'center', justifyContent: 'center', paddingTop: theme.space['4'] },
+  cover: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background.canvas,
+    borderColor: theme.color.text.primary,
+    borderRadius: theme.radius.sm,
+    borderWidth: theme.space['1'],
+    height: cover,
+    justifyContent: 'center',
+    marginTop: theme.space['4'],
+    position: 'absolute',
+    width: cover,
+  },
+  identity: { alignItems: 'center', gap: theme.space['1'] },
+  actions: { flexDirection: 'row', gap: theme.space['2.5'] },
+  banners: { alignSelf: 'stretch', gap: theme.space['2.5'], paddingTop: theme.space['2'] },
 });

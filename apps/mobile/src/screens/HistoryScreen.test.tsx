@@ -76,6 +76,22 @@ describe('HistoryScreen', () => {
     expect(screen.getByText('Nothing here yet')).toBeOnTheScreen();
   });
 
+  it('has a large title and the filters as chips, with All chosen first', async () => {
+    await show(build(false).wallet);
+    expect(screen.getByRole('header', { name: 'Activity' })).toBeOnTheScreen();
+    expect(screen.getByTestId('history-filter-all')).toBeSelected();
+    await fireEvent.press(screen.getByTestId('history-filter-sent'));
+    expect(screen.getByTestId('history-filter-sent')).toBeSelected();
+    expect(screen.getByTestId('history-filter-all')).not.toBeSelected();
+  });
+
+  it('draws a pending send with its glyph and a clock badge', async () => {
+    await show(build(true).wallet);
+    expect(
+      screen.getByTestId('tx-icon-pending', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+  });
+
   it('shows the one-time note and remembers that it was dismissed', async () => {
     const { wallet } = build(false);
     await show(wallet);

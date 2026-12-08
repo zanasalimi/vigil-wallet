@@ -89,6 +89,11 @@ export function AmountStep({
 
   return (
     <View style={styles.step}>
+      <View style={styles.asset} testID="send-asset">
+        <AppText variant="callout" weight="600">
+          {copy.send.assetOn(asset.symbol, chainName)}
+        </AppText>
+      </View>
       {assets.length > 1 ? (
         <View style={styles.chips}>
           {assets.map((row) => (
@@ -170,5 +175,12 @@ export function AmountStep({
 
 const styles = StyleSheet.create({
   step: { gap: theme.space['4'] },
+  asset: {
+    alignSelf: 'center',
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.full,
+    paddingHorizontal: theme.space['4'],
+    paddingVertical: theme.space['2'],
+  },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
 });

@@ -235,6 +235,7 @@ export function HomeScreen({
               </View>
             ) : empty ? (
               <EmptyState
+                mood="sleep"
                 title={copy.home.emptyTitle}
                 body={copy.home.emptyBody}
                 actionLabel={copy.home.receive}

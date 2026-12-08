@@ -143,6 +143,12 @@ describe('SendScreen', () => {
     expect(screen.getByTestId('send-continue')).toBeEnabled();
   });
 
+  it('names the asset and the network above the amount', async () => {
+    await show(services({ kind: 'unavailable' }));
+    await toAmountStep();
+    expect(screen.getByTestId('send-asset')).toHaveTextContent('ETH on Sepolia');
+  });
+
   it('keeps Review off for an amount over the balance', async () => {
     await show(services({ kind: 'unavailable' }));
     await toAmountStep();

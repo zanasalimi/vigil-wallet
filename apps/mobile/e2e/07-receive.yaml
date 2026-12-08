@@ -17,7 +17,8 @@ env:
     id: receive-qr
 - assertVisible: Testnet
 - assertVisible: Test network. Only send Sepolia test tokens here; real funds sent here are lost.
-- assertVisible: Same address on every network. Ask the sender to choose Sepolia.
+- assertVisible: Works on every network
+- assertVisible: Ask the sender to choose Sepolia. Tokens sent on another network still arrive, just there.
 
 # The address is shown whole, in groups, and checksummed.
 - assertVisible:

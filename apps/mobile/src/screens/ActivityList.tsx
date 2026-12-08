@@ -4,8 +4,9 @@ import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Row } from '../components/Row';
+import { SectionHeader } from '../components/SectionHeader';
 import { Skeleton } from '../components/Skeleton';
-import { TokenAvatar } from '../components/TokenAvatar';
+import { TxIcon, type TxStatus } from '../components/TxIcon';
 import { copy } from '../copy/copy';
 import { chainById } from '../chains/chains';
 import type { Activity } from '../history/useActivity';
@@ -28,6 +29,15 @@ const statusText: Readonly<Record<HistoryEntry['status'], string>> = {
   replaced: copy.history.status.replaced,
   cancelled: copy.history.status.cancelled,
   'not-sent': copy.history.status.notSent,
+};
+
+const txStatus: Readonly<Record<HistoryEntry['status'], TxStatus>> = {
+  pending: 'pending',
+  confirmed: 'confirmed',
+  failed: 'failed',
+  replaced: 'stopped',
+  cancelled: 'stopped',
+  'not-sent': 'stopped',
 };
 
 function who(entry: HistoryEntry): string {
@@ -70,6 +80,7 @@ export function ActivityList({ activity, nowMs, onOpen, onRetry }: ActivityListP
   if (activity.entries.length === 0) {
     return (
       <EmptyState
+        mood="sleep"
         title={copy.history.emptyTitle}
         body={copy.history.emptyBody}
         testID="activity-empty"
@@ -85,14 +96,7 @@ export function ActivityList({ activity, nowMs, onOpen, onRetry }: ActivityListP
       ))}
       {groupByDay(activity.entries, nowMs).map((group) => (
         <View key={group.label}>
-          <AppText
-            variant="footnote"
-            color="secondary"
-            accessibilityRole="header"
-            style={styles.day}
-          >
-            {group.label}
-          </AppText>
+          <SectionHeader title={group.label} />
           {group.items.map((entry) => {
             const text = describe(entry, chainById(entry.chainId).name);
             const sign = entry.direction === 'sent' ? minus : '+';
@@ -102,9 +106,15 @@ export function ActivityList({ activity, nowMs, onOpen, onRetry }: ActivityListP
                 variant="transaction"
                 title={text.title}
                 subtitle={text.subtitle}
-                leading={<TokenAvatar symbol={entry.symbol} />}
+                leading={<TxIcon direction={entry.direction} status={txStatus[entry.status]} />}
                 value={`${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`}
-                valueTone={entry.status === 'failed' ? 'danger' : 'default'}
+                valueTone={
+                  entry.status === 'failed'
+                    ? 'danger'
+                    : entry.direction === 'received'
+                      ? 'positive'
+                      : 'default'
+                }
                 onPress={() => {
                   onOpen(entry);
                 }}
@@ -133,6 +143,5 @@ export function ActivityList({ activity, nowMs, onOpen, onRetry }: ActivityListP
 const styles = StyleSheet.create({
   skeletons: { gap: theme.space['3'], paddingVertical: theme.space['4'] },
   partial: { paddingVertical: theme.space['2'] },
-  day: { paddingTop: theme.space['4'], paddingBottom: theme.space['2'] },
   older: { paddingVertical: theme.space['4'] },
 });

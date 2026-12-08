@@ -8,7 +8,9 @@ import { AppText } from '../../components/AppText';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
+import { Monogram } from '../../components/Monogram';
 import { Row } from '../../components/Row';
+import { SectionHeader } from '../../components/SectionHeader';
 import { TextField } from '../../components/TextField';
 import { copy } from '../../copy/copy';
 import type { RecipientState } from '../../send/useRecipient';
@@ -174,14 +176,13 @@ export function RecipientStep({
 
       {state.kind === 'empty' && contacts.length > 0 ? (
         <View>
-          <AppText variant="footnote" color="secondary" accessibilityRole="header">
-            {copy.send.addressBook}
-          </AppText>
+          <SectionHeader title={copy.send.addressBook} />
           {contacts.map((contact) => (
             <Row
               key={contact.address}
               variant="contact"
               title={contact.name}
+              leading={<Monogram name={contact.name} />}
               subtitle={`${contact.address.slice(0, 6)}\u2026${contact.address.slice(-4)}`}
               onPress={() => {
                 onChangeText(contact.address);

@@ -32,12 +32,20 @@ describe('ReceiveScreen', () => {
     expect(screen.getByText('Testnet')).toBeOnTheScreen();
   });
 
+  it('names the account, tells the sender which network to pick and keeps the guardian on the code', async () => {
+    await show(testServices());
+    expect(screen.getByText('Works on every network')).toBeOnTheScreen();
+    expect(screen.getByText(/Ask the sender to choose Sepolia/)).toBeOnTheScreen();
+    expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
   it('copies the address and confirms it', async () => {
     const services = testServices();
     await show(services);
     await fireEvent.press(screen.getByText('Copy'));
     expect(services.copied).toEqual([testAccount.address]);
     expect(screen.getByText('Address copied')).toBeOnTheScreen();
+    expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
   it('shares the plain address', async () => {

@@ -125,6 +125,7 @@ export const copy = {
         : `This code is for ${network}, a test network. Turn off mainnet in Settings to use it.`,
     feesIgnored: 'Vigil sets the network fee itself. Fee values in the code were ignored.',
     amountFromCode: 'Amount from QR code',
+    assetOn: (symbol: string, network: string) => `${symbol} on ${network}`,
     balance: (amount: string) => `Balance ${amount}`,
     max: 'Max',
     invalidAmount: 'Enter an amount like 0.5.',
@@ -177,8 +178,9 @@ export const copy = {
   },
   receive: {
     title: 'Receive',
+    worksEverywhere: 'Works on every network',
     sameAddress: (network: string) =>
-      `Same address on every network. Ask the sender to choose ${network}.`,
+      `Ask the sender to choose ${network}. Tokens sent on another network still arrive, just there.`,
     testnetWarning:
       'Test network. Only send Sepolia test tokens here; real funds sent here are lost.',
     copied: 'Address copied',

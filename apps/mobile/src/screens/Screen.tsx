@@ -10,11 +10,14 @@ export interface ScreenProps {
   title?: string;
   onBack?: () => void;
   trailing?: ReactNode;
+  /** `large` puts the title big and left-aligned under the bar, as the design system does for lists. */
+  heading?: 'bar' | 'large';
   children: ReactNode;
 }
 
 /** Safe-area shell shared by every wallet screen. Edge-to-edge on Android, notch-aware on iOS. */
-export function Screen({ title, onBack, trailing, children }: ScreenProps) {
+export function Screen({ title, onBack, trailing, heading = 'bar', children }: ScreenProps) {
+  const large = heading === 'large' && title !== undefined;
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       {title === undefined && onBack === undefined ? null : (
@@ -24,17 +27,26 @@ export function Screen({ title, onBack, trailing, children }: ScreenProps) {
               <IconButton icon="chevron-left" label="Back" onPress={onBack} testID="nav-back" />
             )}
           </View>
-          <AppText
-            variant="title-3"
-            accessibilityRole="header"
-            numberOfLines={1}
-            style={styles.title}
-          >
-            {title}
-          </AppText>
+          {large ? (
+            <View style={styles.spacer} />
+          ) : (
+            <AppText
+              variant="headline"
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={styles.title}
+            >
+              {title}
+            </AppText>
+          )}
           <View style={styles.side}>{trailing}</View>
         </View>
       )}
+      {large ? (
+        <AppText variant="title-1" accessibilityRole="header" style={styles.largeTitle}>
+          {title}
+        </AppText>
+      ) : null}
       {children}
     </SafeAreaView>
   );
@@ -46,8 +58,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: theme.space['screen-gutter'],
-    minHeight: theme.size['touch-min-android'],
+    minHeight: theme.size['touch-min-android'] + theme.space['3'],
   },
-  side: { width: theme.size['touch-min-android'], alignItems: 'center' },
+  side: { width: theme.size['touch-min-android'], alignItems: 'flex-start' },
+  spacer: { flex: 1 },
   title: { flex: 1, textAlign: 'center' },
+  largeTitle: {
+    paddingBottom: theme.space['3'],
+    paddingHorizontal: theme.space['screen-gutter'],
+    paddingTop: theme.space['1'],
+  },
 });
