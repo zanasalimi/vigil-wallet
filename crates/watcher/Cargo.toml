@@ -13,10 +13,6 @@ workspace = true
 name = "vigil_watcher"
 path = "src/lib.rs"
 
-[[bin]]
-name = "vigil-watcher"
-path = "src/main.rs"
-
 [dependencies]
 alloy-primitives = { workspace = true, features = ["serde"] }
 alloy-sol-types = { version = "=1.7.3", default-features = false, features = ["std"] }
@@ -31,7 +27,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "time", "signal", "sync"] }
 tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "ansi", "env-filter"] }
 url = "=2.5.9"
 
 [dev-dependencies]

@@ -9,8 +9,13 @@ mod common;
 use alloy_primitives::{B256, address};
 use vigil_api::phishing_import::Lists;
 use vigil_api::store::{self, ImportSummary, Store};
+use vigil_watcher::Watcher;
+use vigil_watcher::config::{BurstSettings, ChainConfig, WatcherConfig};
+use vigil_watcher::error::WakeError;
+use vigil_watcher::fixture::FixtureSource;
 use vigil_watcher::store::FlagStore;
 use vigil_watcher::types::{Cursor, FlagKind, NewFlag, Severity};
+use vigil_watcher::wake::WakeSink;
 
 fn flag(kind: FlagKind, block_number: u64, tx: u8) -> NewFlag {
     NewFlag {
@@ -248,4 +253,51 @@ async fn an_import_makes_the_stored_lists_equal_to_the_file() {
             removed: 0
         }
     );
+}
+
+struct NoWake;
+
+impl WakeSink for NoWake {
+    async fn wake(&self) -> Result<(), WakeError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn the_watcher_keeps_its_flags_and_cursor_in_postgres() {
+    let backend = common::start_migrated().await;
+    let store = Store::new(common::api_pool(&backend).await);
+    let config = WatcherConfig {
+        chains: vec![ChainConfig {
+            chain_id: 1,
+            confirmations: 12,
+            max_log_range: 100,
+            max_blocks_per_tick: 10_000,
+            start_block: Some(900),
+            fallback_rpc_url: None,
+        }],
+        burst: BurstSettings {
+            min_distinct_holders: 5,
+            window_blocks: 50,
+            max_tracked_pairs: 1000,
+        },
+        wake_interval_secs: 10,
+        poll_interval_secs: 4,
+        hacked_list_path: None,
+    };
+    let fixture = include_bytes!("../../watcher/tests/fixtures/global.json");
+    let source = FixtureSource::from_json(fixture).unwrap();
+
+    let mut watcher = Watcher::new(&config, source, store.clone(), NoWake).unwrap();
+    let report = watcher.tick(1, common::now()).await.unwrap();
+    assert_eq!(report.new_flags, 4);
+    let stored = store.flags_since(0, 100).await.unwrap();
+    assert_eq!(stored.len(), 4);
+    assert!(stored.windows(2).all(|pair| pair[0].id < pair[1].id));
+
+    // A new watcher on the same database resumes after the saved cursor and adds nothing.
+    let source = FixtureSource::from_json(fixture).unwrap();
+    let mut resumed = Watcher::new(&config, source, store.clone(), NoWake).unwrap();
+    assert_eq!(resumed.tick(1, common::now()).await.unwrap().new_flags, 0);
+    assert_eq!(store.flags_since(0, 100).await.unwrap().len(), 4);
 }

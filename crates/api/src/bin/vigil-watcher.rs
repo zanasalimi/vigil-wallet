@@ -1,0 +1,67 @@
+//! The contract watcher, wired to the Postgres flag store the API serves `/v1/flags` from.
+//!
+//! The store is chosen by the environment: with `DATABASE_URL` flags go to Postgres, without
+//! it they stay in memory, which is what fixture runs and local experiments want. Everything
+//! else, the chain source included, is the watcher library's own configuration.
+
+#![forbid(unsafe_code)]
+
+use std::process::ExitCode;
+
+use tracing::level_filters::LevelFilter;
+use vigil_api::config::MigrateConfig;
+use vigil_api::db;
+use vigil_api::store::Store;
+use vigil_api::telemetry;
+use vigil_watcher::runner;
+use vigil_watcher::store::MemoryStore;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let config = std::env::var_os("DATABASE_URL")
+        .is_some()
+        .then(MigrateConfig::from_env);
+    let level = config
+        .as_ref()
+        .and_then(|config| config.as_ref().ok())
+        .map_or(LevelFilter::INFO, |config| config.log_level);
+    // Fails only if a subscriber is already installed, which leaves logging working.
+    let _ = tracing::subscriber::set_global_default(telemetry::subscriber(level, std::io::stdout));
+    telemetry::install_panic_hook();
+
+    let outcome = match config {
+        Some(Ok(config)) => run_on_postgres(config).await,
+        Some(Err(_)) => Err("DATABASE_URL is not usable".to_owned()),
+        None => {
+            tracing::warn!(
+                event = "memory_store",
+                "DATABASE_URL is not set, flags are kept in memory"
+            );
+            runner::run(MemoryStore::new())
+                .await
+                .map_err(|error| format!("{error:#}"))
+        }
+    };
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(reason) => {
+            // Reasons are fixed texts or the library's own setup errors, which name no key or URL.
+            tracing::error!(event = "watcher_failed", "{reason}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run_on_postgres(config: MigrateConfig) -> Result<(), String> {
+    let pool = db::connect_api(&config.database_url)
+        .await
+        .map_err(|_| "could not connect to the database".to_owned())?;
+    db::check_schema(&pool)
+        .await
+        .map_err(|_| "the database schema does not match this release".to_owned())?;
+    let outcome = runner::run(Store::new(pool.clone()))
+        .await
+        .map_err(|error| format!("{error:#}"));
+    pool.close().await;
+    outcome
+}

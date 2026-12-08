@@ -1,6 +1,6 @@
 //! Structured JSON logs carrying only allow-listed fields.
 //!
-//! Only this crate's events are emitted. Dependencies log URLs, statements and peer addresses
+//! Only this crate's events and the watcher's are emitted. Dependencies log URLs, statements and peer addresses
 //! that the policy forbids, so their events are dropped instead of scrubbed.
 
 use tracing::Subscriber;
@@ -19,7 +19,12 @@ where
         .with_current_span(false)
         .with_span_list(false)
         .with_writer(writer)
-        .with_filter(Targets::new().with_target(env!("CARGO_CRATE_NAME"), level));
+        // The watcher runs in the same image and logs only fixed event names.
+        .with_filter(
+            Targets::new()
+                .with_target(env!("CARGO_CRATE_NAME"), level)
+                .with_target("vigil_watcher", level),
+        );
     registry().with(json)
 }
 
