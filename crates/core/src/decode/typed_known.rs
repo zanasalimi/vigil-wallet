@@ -13,6 +13,7 @@ use super::typed_data::{
     Request, flag_hidden_characters, flatten, matches_shape, parse_address, parse_bytes, parse_uint,
 };
 use crate::policy::Asset;
+use crate::tokens;
 
 pub(crate) const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
 const SEAPORT: [Address; 4] = [
@@ -512,6 +513,18 @@ struct SeaportItem {
     any_of_collection: bool,
 }
 
+impl SeaportItem {
+    /// An ERC-20 counts only when the core's own list knows it: an order priced in a token
+    /// the offerer deployed pays nothing that can be sold.
+    fn is_payment(&self, chain_id: u64) -> bool {
+        self.has_value
+            && match &self.asset {
+                Asset::Erc20 { token } => tokens::lookup(chain_id, *token).is_some(),
+                _ => true,
+            }
+    }
+}
+
 fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
     let kind = small(item, "itemType", 8)?;
     let token = addr(item, "token")?;
@@ -602,7 +615,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     for line in to_others {
         out.info(format!("Also pays out: {line}"));
     }
-    if !given.is_empty() && !received.iter().any(|r| r.has_value) {
+    if !given.is_empty() && !received.iter().any(|r| r.is_payment(req.ctx.chain_id)) {
         out.flag(
             Severity::Red,
             ReasonCode::OrderNoPayment,

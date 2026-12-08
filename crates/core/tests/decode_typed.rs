@@ -407,7 +407,11 @@ fn seaport_paying(item_type: &str, token: &str, start: &str, end: &str) -> Value
 }
 
 fn pays_nothing(v: &Value) -> bool {
-    run(1, v)
+    pays_nothing_on(1, v)
+}
+
+fn pays_nothing_on(chain: u64, v: &Value) -> bool {
+    run(chain, v)
         .unwrap()
         .reasons()
         .contains(&ReasonCode::OrderNoPayment)
@@ -439,6 +443,46 @@ fn seaport_nft_for_nft_is_a_payment() {
         "1",
         "1"
     )));
+}
+
+#[test]
+fn seaport_listing_paid_in_a_listed_token_is_a_payment() {
+    let usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+    assert!(!pays_nothing(&seaport_paying("1", usdc, "1", "1")));
+    assert!(pays_nothing(&seaport_paying("1", usdc, "0", "0")));
+}
+
+#[test]
+fn seaport_listing_paid_only_in_an_unlisted_token_pays_nothing() {
+    // The attacker can deploy a token worth nothing and price the order in it.
+    assert!(pays_nothing(&seaport_paying(
+        "1",
+        BOB_ADDRESS,
+        "1000",
+        "1000"
+    )));
+    // On a chain where the list has no entry, even a mainnet token is unknown.
+    let usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+    let mut optimism = seaport_paying("1", usdc, "1", "1");
+    optimism["domain"]["chainId"] = json!("10");
+    assert!(pays_nothing_on(10, &optimism));
+}
+
+#[test]
+fn seaport_listing_with_one_valued_payment_among_unlisted_ones_is_paid() {
+    let mut v = seaport_paying("1", BOB_ADDRESS, "5", "5");
+    v["message"]["consideration"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "itemType": "0",
+            "token": alloy_primitives::Address::ZERO.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": "1",
+            "endAmount": "1",
+            "recipient": VITALIK.to_string()
+        }));
+    assert!(!pays_nothing(&v));
 }
 
 #[test]
