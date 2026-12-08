@@ -1,3 +1,4 @@
+import type { Address } from 'viem';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
@@ -39,7 +40,7 @@ export function RecoveryReview({
 }: RecoveryReviewProps) {
   const wallet = useWallet();
   const [index, setIndex] = useState(0);
-  const vault = useVaultCheck(candidates);
+  const vault = useVaultCheck(candidates, account.address);
   const step = steps[index] ?? 'vault';
   const last = index === steps.length - 1;
 
@@ -84,7 +85,7 @@ export function RecoveryReview({
   );
 }
 
-function useVaultCheck(candidates: readonly VaultCandidate[]) {
+function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) {
   const { native } = useWallet();
   const [result, setResult] = useState<VaultResult>('checking');
 
@@ -99,7 +100,7 @@ function useVaultCheck(candidates: readonly VaultCandidate[]) {
     }
     setResult('checking');
     const verify = native.verifyVault;
-    void Promise.all(candidates.map((candidate) => verify(candidate)))
+    void Promise.all(candidates.map((candidate) => verify(candidate, account)))
       .then((answers) => {
         if (answers.some((answer) => answer.kind === 'verified')) setResult('found');
         else if (answers.some((answer) => answer.kind === 'unreadable')) setResult('not-checked');
@@ -108,7 +109,7 @@ function useVaultCheck(candidates: readonly VaultCandidate[]) {
       .catch(() => {
         setResult('not-checked');
       });
-  }, [candidates, native]);
+  }, [account, candidates, native]);
 
   useEffect(run, [run]);
   return { result, retry: run };

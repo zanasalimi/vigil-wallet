@@ -13,6 +13,7 @@ import { createBackend } from '../api/backend';
 import { readBackendConfig } from '../api/config';
 import { nativeProtection } from '../api/nativeProtection';
 import { coreRevokeBuilder } from '../approvals/coreRevoke';
+import { supportedChains } from '../chains/chains';
 import { createChainAccess } from '../rpc/access';
 import { netInfoConnectivity } from '../rpc/netInfoConnectivity';
 import { createReader } from '../rpc/viemReader';
@@ -22,6 +23,7 @@ import { createStore } from '../store/store';
 import type { PriceSnapshot } from '../prices/prices';
 import type { NativeSigning } from '../signing/native';
 import { coreVault } from '../vaults/core';
+import { verifyRecoveryCandidate } from '../vaults/recovery';
 import type { PairedGuardian } from '../vaults/types';
 import { toHex } from 'viem';
 import type { ConnectivityState, WalletServices } from '../wallet/services';
@@ -54,16 +56,18 @@ export function createBaseServices(
     nowMs: Date.now,
     bundledPhishing: bundledPhishingList(),
   });
+  const access = createChainAccess({
+    makeReader: (chain, url) => createReader(chain, url),
+    now: Date.now,
+    connectivity: netInfoConnectivity,
+  });
+  const vaultCore = coreVault();
   return {
     vault,
-    access: createChainAccess({
-      makeReader: (chain, url) => createReader(chain, url),
-      now: Date.now,
-      connectivity: netInfoConnectivity,
-    }),
+    access,
     signer,
     revokeBuilder: coreRevokeBuilder(),
-    vaultCore: coreVault(),
+    vaultCore,
     vaultSigner: signer,
     randomSalt: randomSalt32,
     prices: createStore<PriceSnapshot | null>(null),
@@ -77,7 +81,17 @@ export function createBaseServices(
       storage: nativeInstallStorage(install),
       filter: nativeFilterPort(install),
     }),
-    native: nativeCallsFrom(install),
+    native: nativeCallsFrom(install, (candidate, account) =>
+      verifyRecoveryCandidate(
+        {
+          access,
+          vaultCore,
+          chainFor: (id) => supportedChains.find((chain) => chain.id === id) ?? null,
+        },
+        candidate,
+        account,
+      ),
+    ),
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: createPlatform(),
     nowMs: Date.now,

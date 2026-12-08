@@ -67,6 +67,15 @@ describe('RecoveryReview', () => {
     expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
   });
 
+  it('checks each candidate against the account that was restored', async () => {
+    const services = testServices();
+    const verifyVault = jest.fn(() => Promise.resolve({ kind: 'not-a-vault' } as const));
+    services.native = { ...services.native, verifyVault };
+    await show(services, [candidate]);
+    await screen.findByText(recoveryCopy.vault.missingTitle);
+    expect(verifyVault).toHaveBeenCalledWith(candidate, account.address);
+  });
+
   it('never shows a candidate the check rejected', async () => {
     const services = testServices();
     services.native = {

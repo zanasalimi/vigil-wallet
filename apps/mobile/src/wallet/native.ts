@@ -19,18 +19,19 @@ export type VaultVerification =
 export interface PendingNativeCalls {
   /** The open slot's decoy account address, derived in the core from its own entropy. */
   decoyAddress: ((accountIndex: number) => Promise<string>) | null;
-  /** The core's `vault_verify` against the chain: this account is an owner and the Delay is enabled. */
-  verifyVault: ((candidate: VaultCandidate) => Promise<VaultVerification>) | null;
+  /** Reads the candidate from the chain and has the core verify it: `account` is an owner and its Delay is enabled. */
+  verifyVault: ((candidate: VaultCandidate, account: Address) => Promise<VaultVerification>) | null;
 }
 
 export const noPendingNative: PendingNativeCalls = { decoyAddress: null, verifyVault: null };
 
-/** The calls the signer module provides today; the vault check is still pending. */
-export function nativeCallsFrom(install: {
-  decoyAddress(accountIndex: number): Promise<string>;
-}): PendingNativeCalls {
+/** The calls the signer module provides, and the vault check the app builds on the core. */
+export function nativeCallsFrom(
+  install: { decoyAddress(accountIndex: number): Promise<string> },
+  verifyVault: PendingNativeCalls['verifyVault'],
+): PendingNativeCalls {
   return {
     decoyAddress: async (accountIndex) => install.decoyAddress(accountIndex),
-    verifyVault: null,
+    verifyVault,
   };
 }
