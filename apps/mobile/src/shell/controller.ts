@@ -1,0 +1,175 @@
+import { decodeDocument, DocumentError } from '../store/document';
+import { createStore, type Store } from '../store/store';
+import { autoLockDelayMs } from '../wallet/settings';
+import type { EraseAuth } from '../../modules/signer';
+import type { Vault } from '../vault/vault';
+import { shouldLockOnReturn, type ClockReading } from './autoLock';
+import { createSessionStores, type SessionStores } from './persistence';
+
+/** What the wallet shows while a PIN check and the store read are under way, at the least. */
+export const unlockFloorMs = 500;
+
+export interface ShellSession {
+  persona: SessionStores['persona'];
+  settings: SessionStores['settings'];
+  flush: SessionStores['flush'];
+}
+
+export type ShellPhase =
+  | { kind: 'booting' }
+  | { kind: 'onboarding'; entry: 'welcome' | 'restore' }
+  | { kind: 'locked' }
+  | { kind: 'unlocking' }
+  | { kind: 'unlocked'; session: ShellSession }
+  /** This build has no native signer, so nothing can be opened or created. */
+  | { kind: 'unavailable' }
+  /** The sealed store opened but its contents were not valid. */
+  | { kind: 'unreadable' };
+
+export type AppActivity = 'active' | 'inactive' | 'background';
+
+/** The slice of the WalletConnect manager the lock flow needs. */
+export interface WalletConnectHooks {
+  flush(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+export interface ShellDeps {
+  vault: Vault;
+  clock: () => ClockReading;
+  sleep: (ms: number) => Promise<void>;
+  walletConnect: WalletConnectHooks | null;
+  onSaveError: (error: unknown) => void;
+}
+
+export interface Shell {
+  phase: Store<ShellPhase>;
+  start(): void;
+  /** Opens the native PIN screen and, once the wallet is open, loads the persona store. */
+  unlock(): Promise<void>;
+  /** Called when onboarding or a restore has provisioned the wallet. */
+  finishSetup(): Promise<void>;
+  appState(next: AppActivity): Promise<void>;
+  lock(): Promise<void>;
+  erase(auth: EraseAuth, then: 'welcome' | 'restore'): Promise<void>;
+}
+
+export function createShell(deps: ShellDeps): Shell {
+  const { vault } = deps;
+  const phase = createStore<ShellPhase>({ kind: 'booting' });
+  let stores: SessionStores | null = null;
+  let leftAt: ClockReading | null = null;
+  let busy = false;
+
+  async function loadSession(): Promise<ShellPhase> {
+    try {
+      const document = decodeDocument(await vault.openStore());
+      const current = createSessionStores(
+        document,
+        (encoded) => vault.sealStore(encoded),
+        deps.onSaveError,
+      );
+      stores = current;
+      return {
+        kind: 'unlocked',
+        session: {
+          persona: current.persona,
+          settings: current.settings,
+          flush: () => current.flush(),
+        },
+      };
+    } catch (error) {
+      // An open native session with nothing readable in it is closed again, not left open.
+      await vault.lock();
+      return { kind: error instanceof DocumentError ? 'unreadable' : 'unavailable' };
+    }
+  }
+
+  async function teardown(flush: boolean): Promise<void> {
+    const current = stores;
+    stores = null;
+    leftAt = null;
+    if (current !== null) {
+      if (flush) await current.flush();
+      current.dispose();
+    }
+    await deps.walletConnect?.stop();
+  }
+
+  async function lock(): Promise<void> {
+    if (phase.get().kind !== 'unlocked') return;
+    // The phase changes only after teardown so no screen reads state that is being dropped.
+    await teardown(true);
+    await vault.lock();
+    phase.set({ kind: 'locked' });
+  }
+
+  return {
+    phase,
+    start() {
+      try {
+        if (!vault.walletExists()) {
+          phase.set({ kind: 'onboarding', entry: 'welcome' });
+        } else if (vault.isUnlocked()) {
+          phase.set({ kind: 'unlocking' });
+          void loadSession().then((next) => {
+            phase.set(next);
+          });
+        } else {
+          phase.set({ kind: 'locked' });
+        }
+      } catch {
+        phase.set({ kind: 'unavailable' });
+      }
+    },
+    async unlock() {
+      if (busy) return;
+      busy = true;
+      try {
+        const began = deps.clock().monotonicMs;
+        phase.set({ kind: 'unlocking' });
+        const result = await vault.unlock();
+        if (result.status === 'cancelled') {
+          phase.set({ kind: 'locked' });
+          return;
+        }
+        const next = await loadSession();
+        // The same floor for every PIN, so how long the store took to read says nothing.
+        const spent = deps.clock().monotonicMs - began;
+        if (spent < unlockFloorMs) await deps.sleep(unlockFloorMs - spent);
+        phase.set(next);
+      } finally {
+        busy = false;
+      }
+    },
+    async finishSetup() {
+      if (vault.isUnlocked()) {
+        phase.set({ kind: 'unlocking' });
+        phase.set(await loadSession());
+      } else {
+        phase.set({ kind: 'locked' });
+      }
+    },
+    async appState(next) {
+      const current = phase.get();
+      if (current.kind !== 'unlocked') return;
+      if (next === 'background') {
+        leftAt = deps.clock();
+        await current.session.flush();
+        await deps.walletConnect?.flush();
+        if (autoLockDelayMs(current.session.settings.get().autoLock) === 0) await lock();
+      } else if (next === 'active' && leftAt !== null) {
+        const delay = autoLockDelayMs(current.session.settings.get().autoLock);
+        const mark = leftAt;
+        leftAt = null;
+        if (shouldLockOnReturn(mark, deps.clock(), delay)) await lock();
+      }
+    },
+    lock,
+    async erase(auth, then) {
+      if ((await vault.erase(auth)) === 'cancelled') return;
+      await teardown(false);
+      phase.set({ kind: 'onboarding', entry: then });
+    },
+  };
+}

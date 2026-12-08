@@ -1,0 +1,181 @@
+import type {
+  BackupExportResult,
+  BackupSealResult,
+  BiometricEnrolResult,
+  ChangePinResult,
+  DuressResult,
+  EraseAuth,
+  EraseResult,
+  PickSeedResult,
+  ProvisionResult,
+  RecoveryPhraseResult,
+  RestoreResult,
+  RevealResult,
+  SeedCheckResult,
+  SeedHandle,
+  SignerCapabilities,
+  UnlockResult,
+} from '../../modules/signer';
+import type { Vault } from '../../src/vault/vault';
+
+export interface FakeVaultOptions {
+  exists?: boolean;
+  /** Base64 documents the sealed store opens to, by slot. */
+  stores?: Readonly<Record<'A' | 'B', string>>;
+  /** Which slot the next PIN opens. The app never learns it; only the test does. */
+  slot?: 'A' | 'B';
+  capabilities?: SignerCapabilities;
+}
+
+export type FakeVault = Vault & {
+  /** Every call, in order, with the name only: nothing a call returned or was given. */
+  calls: string[];
+  sealed: string[];
+  unlocked: boolean;
+  exists: boolean;
+  lockout: number;
+  results: {
+    unlock: UnlockResult;
+    provision: ProvisionResult;
+    reveal: RevealResult;
+    check: SeedCheckResult;
+    pick: PickSeedResult;
+    duress: DuressResult;
+    sealBackup: BackupSealResult;
+    exportBackup: BackupExportResult;
+    restore: RestoreResult;
+    erase: EraseResult;
+    enrol: BiometricEnrolResult;
+    changePin: ChangePinResult;
+    phrase: RecoveryPhraseResult;
+  };
+};
+
+const handle = 'seed-1' as SeedHandle;
+
+/** A native signer stand-in that records the order of calls and answers with set outcomes. */
+export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
+  const stores = options.stores ?? { A: '', B: '' };
+  const slot = options.slot ?? 'A';
+  const calls: string[] = [];
+  const fake: FakeVault = {
+    calls,
+    sealed: [],
+    unlocked: false,
+    exists: options.exists ?? true,
+    lockout: 0,
+    results: {
+      unlock: { status: 'unlocked' },
+      provision: { status: 'provisioned', presenceKeys: true },
+      reveal: 'done',
+      check: 'passed',
+      pick: { status: 'imported', handle },
+      duress: 'set',
+      sealBackup: { status: 'sealed' },
+      exportBackup: 'exported',
+      restore: { status: 'restored' },
+      erase: 'erased',
+      enrol: 'enrolled',
+      changePin: 'changed',
+      phrase: 'done',
+    },
+    capabilities: () =>
+      options.capabilities ?? { screenLock: true, biometrics: 'enrolled', hardware: 'strongbox' },
+    walletExists: () => fake.exists,
+    isUnlocked: () => fake.unlocked,
+    lockoutRemainingMs: () => fake.lockout,
+    biometricsEnrolled: () => true,
+    generateSeed: () => {
+      calls.push('generateSeed');
+      return Promise.resolve(handle);
+    },
+    revealSeed: () => {
+      calls.push('revealSeed');
+      return Promise.resolve(fake.results.reveal);
+    },
+    checkSeed: () => {
+      calls.push('checkSeed');
+      return Promise.resolve(fake.results.check);
+    },
+    pickSeed: () => {
+      calls.push('pickSeed');
+      return Promise.resolve(fake.results.pick);
+    },
+    discardSeed: () => {
+      calls.push('discardSeed');
+      return Promise.resolve();
+    },
+    provision: () => {
+      calls.push('provision');
+      if (fake.results.provision.status === 'provisioned') {
+        fake.exists = true;
+        fake.unlocked = true;
+      }
+      return Promise.resolve(fake.results.provision);
+    },
+    setDuress: () => {
+      calls.push('setDuress');
+      return Promise.resolve(fake.results.duress);
+    },
+    unlock: () => {
+      calls.push('unlock');
+      fake.unlocked = fake.results.unlock.status === 'unlocked';
+      return Promise.resolve(fake.results.unlock);
+    },
+    lock: () => {
+      calls.push('lock');
+      fake.unlocked = false;
+      return Promise.resolve();
+    },
+    enrolBiometrics: () => {
+      calls.push('enrolBiometrics');
+      return Promise.resolve(fake.results.enrol);
+    },
+    disableBiometrics: () => {
+      calls.push('disableBiometrics');
+      return Promise.resolve();
+    },
+    changePin: () => {
+      calls.push('changePin');
+      return Promise.resolve(fake.results.changePin);
+    },
+    showRecoveryPhrase: () => {
+      calls.push('showRecoveryPhrase');
+      return Promise.resolve(fake.results.phrase);
+    },
+    openStore: () => {
+      calls.push('openStore');
+      return Promise.resolve(stores[slot]);
+    },
+    sealStore: (document) => {
+      calls.push('sealStore');
+      fake.sealed.push(document);
+      return Promise.resolve();
+    },
+    sealBackup: () => {
+      calls.push('sealBackup');
+      return Promise.resolve(fake.results.sealBackup);
+    },
+    exportBackup: () => {
+      calls.push('exportBackup');
+      return Promise.resolve(fake.results.exportBackup);
+    },
+    restoreBackup: () => {
+      calls.push('restoreBackup');
+      if (fake.results.restore.status === 'restored') {
+        fake.exists = true;
+        fake.unlocked = true;
+      }
+      return Promise.resolve(fake.results.restore);
+    },
+    erase: (auth: EraseAuth) => {
+      calls.push(`erase:${auth}`);
+      if (fake.results.erase === 'erased') {
+        fake.exists = false;
+        fake.unlocked = false;
+      }
+      return Promise.resolve(fake.results.erase);
+    },
+  };
+  return fake;
+}

@@ -1,6 +1,7 @@
 import { chainById } from '../chains/chains';
 import {
   activeChain,
+  autoLockDelayMs,
   defaultSettings,
   enabledChains,
   setActiveChain,
@@ -51,5 +52,18 @@ describe('wallet settings', () => {
   it('ignores an unknown chain id', () => {
     expect(setActiveChain(defaultSettings, 56)).toBe(defaultSettings);
     expect(chainById(11155111).name).toBe('Sepolia');
+  });
+});
+
+describe('auto-lock setting', () => {
+  it('defaults to one minute', () => {
+    expect(defaultSettings.autoLock).toBe('1m');
+  });
+
+  it('maps each choice to a delay in milliseconds', () => {
+    expect(autoLockDelayMs('immediately')).toBe(0);
+    expect(autoLockDelayMs('1m')).toBe(60_000);
+    expect(autoLockDelayMs('5m')).toBe(300_000);
+    expect(autoLockDelayMs('15m')).toBe(900_000);
   });
 });

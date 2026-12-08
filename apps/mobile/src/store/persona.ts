@@ -54,6 +54,35 @@ export interface ScannedRange {
   highestBlock: bigint;
 }
 
+export type PhraseBackup =
+  | { state: 'none' }
+  | { state: 'checked'; atMs: number }
+  // The user typed the words in, so they already hold them.
+  | { state: 'imported' };
+
+/** What protects this persona's funds if the phone is lost. */
+export interface BackupStatus {
+  phrase: PhraseBackup;
+  /** When an encrypted backup file was last exported, or null if never. */
+  file: { atMs: number } | null;
+}
+
+export function isBackedUp(status: BackupStatus): boolean {
+  return status.phrase.state !== 'none' || status.file !== null;
+}
+
+export function markPhraseChecked(status: BackupStatus, atMs: number): BackupStatus {
+  return { ...status, phrase: { state: 'checked', atMs } };
+}
+
+export function markPhraseImported(status: BackupStatus): BackupStatus {
+  return { ...status, phrase: { state: 'imported' } };
+}
+
+export function markFileExported(status: BackupStatus, atMs: number): BackupStatus {
+  return { ...status, file: { atMs } };
+}
+
 /** Everything one persona keeps. It lives in the sealed persona store, never in plain storage. */
 export interface PersonaData {
   contacts: readonly Contact[];
@@ -66,6 +95,7 @@ export interface PersonaData {
   scanned: readonly ScannedRange[];
   historyNoteSeen: boolean;
   receiveBackupSheetSeen: boolean;
+  backup: BackupStatus;
 }
 
 export const emptyPersona: PersonaData = {
@@ -78,6 +108,7 @@ export const emptyPersona: PersonaData = {
   scanned: [],
   historyNoteSeen: false,
   receiveBackupSheetSeen: false,
+  backup: { phrase: { state: 'none' }, file: null },
 };
 
 export function tokenKey(chainId: number, address: string): string {

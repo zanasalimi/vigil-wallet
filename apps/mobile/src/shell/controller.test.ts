@@ -1,0 +1,266 @@
+import { fakeVault, type FakeVault } from '../../test/fakes/vault';
+import { encodeDocument } from '../store/document';
+import { emptyPersona } from '../store/persona';
+import { defaultSettings } from '../wallet/settings';
+import { createShell, unlockFloorMs, type Shell, type ShellPhase } from './controller';
+
+const minute = 60_000;
+const document = encodeDocument({
+  persona: { ...emptyPersona, historyNoteSeen: true },
+  settings: defaultSettings,
+});
+
+function harness(vault: FakeVault = fakeVault({ stores: { A: document, B: document } })) {
+  const time = { wall: 1_000_000, mono: 5_000 };
+  const log: string[] = [];
+  const walletConnect = {
+    flush: jest.fn(() => {
+      log.push('wc.flush');
+      return Promise.resolve();
+    }),
+    stop: jest.fn(() => {
+      log.push('wc.stop');
+      return Promise.resolve();
+    }),
+  };
+  const sleeps: number[] = [];
+  const shell = createShell({
+    vault,
+    clock: () => ({ wallMs: time.wall, monotonicMs: time.mono }),
+    sleep: (ms) => {
+      sleeps.push(ms);
+      time.wall += ms;
+      time.mono += ms;
+      return Promise.resolve();
+    },
+    walletConnect,
+    onSaveError: jest.fn(),
+  });
+  const phases: string[] = [];
+  shell.phase.subscribe(() => phases.push(shell.phase.get().kind));
+  return { shell, vault, time, walletConnect, sleeps, phases, log };
+}
+
+const kind = (shell: Shell): ShellPhase['kind'] => shell.phase.get().kind;
+
+describe('app shell', () => {
+  it('starts in onboarding when no wallet exists', () => {
+    const { shell } = harness(fakeVault({ exists: false }));
+    shell.start();
+    expect(shell.phase.get()).toEqual({ kind: 'onboarding', entry: 'welcome' });
+  });
+
+  it('starts locked when a wallet exists', () => {
+    const { shell } = harness();
+    shell.start();
+    expect(kind(shell)).toBe('locked');
+  });
+
+  it('reports an unavailable signer instead of pretending', () => {
+    const vault = fakeVault();
+    vault.walletExists = () => {
+      throw new Error('no module');
+    };
+    const { shell } = harness(vault);
+    shell.start();
+    expect(kind(shell)).toBe('unavailable');
+  });
+
+  it('loads the persona store on unlock and exposes it', async () => {
+    const { shell } = harness();
+    shell.start();
+    await shell.unlock();
+    const phase = shell.phase.get();
+    expect(phase.kind).toBe('unlocked');
+    if (phase.kind === 'unlocked') {
+      expect(phase.session.persona.get().historyNoteSeen).toBe(true);
+    }
+  });
+
+  it('returns to locked when the native pad is dismissed', async () => {
+    const { shell, vault } = harness();
+    vault.results.unlock = { status: 'cancelled' };
+    shell.start();
+    await shell.unlock();
+    expect(kind(shell)).toBe('locked');
+  });
+
+  it('closes the wallet again when the stored data cannot be read', async () => {
+    const vault = fakeVault({ stores: { A: btoa('garbage'), B: btoa('garbage') } });
+    const { shell } = harness(vault);
+    shell.start();
+    await shell.unlock();
+    expect(kind(shell)).toBe('unreadable');
+    expect(vault.calls).toContain('lock');
+  });
+
+  it('holds the unlocking state for the same minimum time every time', async () => {
+    const { shell, sleeps } = harness();
+    shell.start();
+    await shell.unlock();
+    expect(sleeps).toEqual([unlockFloorMs]);
+  });
+
+  it('opens the wallet straight after setup, which leaves the session open', async () => {
+    const vault = fakeVault({ exists: false, stores: { A: '', B: '' } });
+    const { shell } = harness(vault);
+    shell.start();
+    await vault.provision('seed-1' as never);
+    await shell.finishSetup();
+    expect(kind(shell)).toBe('unlocked');
+  });
+
+  it('asks for the PIN when setup finished but no session is open', async () => {
+    const vault = fakeVault();
+    const { shell } = harness(vault);
+    shell.start();
+    await shell.finishSetup();
+    expect(kind(shell)).toBe('locked');
+  });
+
+  describe('lock', () => {
+    async function unlocked() {
+      const parts = harness();
+      parts.shell.start();
+      await parts.shell.unlock();
+      parts.log.length = 0;
+      return parts;
+    }
+
+    it('flushes, stops WalletConnect, drops the persona and locks the native session', async () => {
+      const parts = await unlocked();
+      const phase = parts.shell.phase.get();
+      if (phase.kind !== 'unlocked') throw new Error('not unlocked');
+      phase.session.persona.set((data) => ({ ...data, receiveBackupSheetSeen: true }));
+      await parts.shell.lock();
+      expect(parts.vault.sealed).toHaveLength(1);
+      expect(parts.walletConnect.stop).toHaveBeenCalledTimes(1);
+      expect(parts.vault.calls.at(-1)).toBe('lock');
+      expect(kind(parts.shell)).toBe('locked');
+      // Nothing may be written once locked.
+      phase.session.persona.set((data) => ({ ...data, historyNoteSeen: false }));
+      await Promise.resolve();
+      expect(parts.vault.sealed).toHaveLength(1);
+    });
+
+    it('locks on every background when auto-lock is immediate', async () => {
+      const parts = await unlocked();
+      const phase = parts.shell.phase.get();
+      if (phase.kind !== 'unlocked') throw new Error('not unlocked');
+      phase.session.settings.set((value) => ({ ...value, autoLock: 'immediately' }));
+      await parts.shell.appState('background');
+      expect(kind(parts.shell)).toBe('locked');
+    });
+
+    it('flushes WalletConnect and the store on background but stays open under the delay', async () => {
+      const parts = await unlocked();
+      await parts.shell.appState('background');
+      expect(parts.walletConnect.flush).toHaveBeenCalledTimes(1);
+      parts.time.wall += minute - 1;
+      parts.time.mono += minute - 1;
+      await parts.shell.appState('active');
+      expect(kind(parts.shell)).toBe('unlocked');
+    });
+
+    it('locks on return after the delay', async () => {
+      const parts = await unlocked();
+      await parts.shell.appState('background');
+      parts.time.mono += minute;
+      await parts.shell.appState('active');
+      expect(kind(parts.shell)).toBe('locked');
+    });
+
+    it('ignores the inactive state, which only means a system dialog or the switcher', async () => {
+      const parts = await unlocked();
+      await parts.shell.appState('inactive');
+      await parts.shell.appState('active');
+      expect(kind(parts.shell)).toBe('unlocked');
+    });
+
+    it('does nothing when already locked', async () => {
+      const parts = harness();
+      parts.shell.start();
+      await parts.shell.appState('background');
+      await parts.shell.appState('active');
+      expect(kind(parts.shell)).toBe('locked');
+      expect(parts.vault.calls).toEqual([]);
+    });
+  });
+
+  describe('erase', () => {
+    it('goes to the welcome screen after a reset behind the PIN', async () => {
+      const parts = harness();
+      parts.shell.start();
+      await parts.shell.unlock();
+      await parts.shell.erase('pin', 'welcome');
+      expect(parts.vault.calls).toContain('erase:pin');
+      expect(parts.shell.phase.get()).toEqual({ kind: 'onboarding', entry: 'welcome' });
+      expect(parts.walletConnect.stop).toHaveBeenCalled();
+    });
+
+    it('goes to restore after "Forgot PIN?" behind the device credential', async () => {
+      const parts = harness();
+      parts.shell.start();
+      await parts.shell.erase('device', 'restore');
+      expect(parts.vault.calls).toEqual(['erase:device']);
+      expect(parts.shell.phase.get()).toEqual({ kind: 'onboarding', entry: 'restore' });
+    });
+
+    it('stays put when the user cancels the credential prompt', async () => {
+      const parts = harness();
+      parts.vault.results.erase = 'cancelled';
+      parts.shell.start();
+      await parts.shell.erase('device', 'restore');
+      expect(kind(parts.shell)).toBe('locked');
+    });
+  });
+});
+
+// The real PIN and the duress PIN must look the same from JavaScript: the same calls in the
+// same order, the same screens, the same waiting time. JavaScript never learns the slot.
+describe('duress parity', () => {
+  const real = encodeDocument({
+    persona: { ...emptyPersona, contacts: [{ name: 'Mum', address: '0x01' }] },
+    settings: defaultSettings,
+  });
+  const decoy = encodeDocument({ persona: emptyPersona, settings: defaultSettings });
+  const stores = { A: real, B: decoy };
+
+  async function run(slot: 'A' | 'B') {
+    const parts = harness(fakeVault({ stores, slot }));
+    parts.shell.start();
+    await parts.shell.unlock();
+    await parts.shell.appState('background');
+    parts.time.mono += 2 * minute;
+    await parts.shell.appState('active');
+    await parts.shell.unlock();
+    await parts.shell.lock();
+    return parts;
+  }
+
+  it('makes the same native calls and shows the same phases', async () => {
+    const a = await run('A');
+    const b = await run('B');
+    expect(b.vault.calls).toEqual(a.vault.calls);
+    expect(b.phases).toEqual(a.phases);
+    expect(b.log).toEqual(a.log);
+  });
+
+  it('waits the same time before showing the wallet', async () => {
+    const a = await run('A');
+    const b = await run('B');
+    expect(b.sleeps).toEqual(a.sleeps);
+    expect(b.time.wall).toBe(a.time.wall);
+  });
+
+  it('gives the shell no way to tell which slot opened', async () => {
+    const parts = harness(fakeVault({ stores, slot: 'B' }));
+    parts.shell.start();
+    await parts.shell.unlock();
+    expect(
+      JSON.stringify(parts.shell.phase.get(), (_k, v: unknown) =>
+        typeof v === 'function' ? undefined : v,
+      ),
+    ).not.toMatch(/slot|duress|decoy/i);
+  });
+});

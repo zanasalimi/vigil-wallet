@@ -1,6 +1,10 @@
 import {
   addContact,
   emptyPersona,
+  isBackedUp,
+  markFileExported,
+  markPhraseChecked,
+  markPhraseImported,
   recordSend,
   rememberResolution,
   setSentStatus,
@@ -72,5 +76,29 @@ describe('persona reducers', () => {
   it('stores token choices by chain and address', () => {
     const data = setTokenChoice(emptyPersona, 1, alice, 'shown');
     expect(data.tokenChoices[tokenKey(1, alice.toLowerCase())]).toBe('shown');
+  });
+});
+
+describe('backup status', () => {
+  it('starts with nothing backed up', () => {
+    expect(isBackedUp(emptyPersona.backup)).toBe(false);
+  });
+
+  it('counts a checked recovery phrase', () => {
+    expect(isBackedUp(markPhraseChecked(emptyPersona.backup, 5))).toBe(true);
+  });
+
+  it('counts an imported phrase, because the user already holds the words', () => {
+    expect(isBackedUp(markPhraseImported(emptyPersona.backup))).toBe(true);
+  });
+
+  it('counts an exported backup file', () => {
+    expect(isBackedUp(markFileExported(emptyPersona.backup, 9))).toBe(true);
+  });
+
+  it('keeps the phrase state when a file is exported and the reverse', () => {
+    const both = markFileExported(markPhraseChecked(emptyPersona.backup, 1), 2);
+    expect(both.phrase).toEqual({ state: 'checked', atMs: 1 });
+    expect(both.file).toEqual({ atMs: 2 });
   });
 });

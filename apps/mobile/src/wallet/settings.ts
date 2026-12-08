@@ -6,17 +6,34 @@ import {
   type SupportedChain,
 } from '../chains/chains';
 
+export type AutoLock = 'immediately' | '1m' | '5m' | '15m';
+
+export const autoLockChoices: readonly AutoLock[] = ['immediately', '1m', '5m', '15m'];
+
+const autoLockDelays: Readonly<Record<AutoLock, number>> = {
+  immediately: 0,
+  '1m': 60_000,
+  '5m': 300_000,
+  '15m': 900_000,
+};
+
+export function autoLockDelayMs(choice: AutoLock): number {
+  return autoLockDelays[choice];
+}
+
 /** Shared by both personas (identical in normal and duress mode). */
 export interface WalletSettings {
   mode: NetworkMode;
   activeChainIds: Readonly<Record<NetworkMode, number>>;
   enabledChainIds: readonly number[];
+  autoLock: AutoLock;
 }
 
 export const defaultSettings: WalletSettings = {
   mode: 'testnet',
   activeChainIds: { testnet: defaultChain('testnet').id, mainnet: defaultChain('mainnet').id },
   enabledChainIds: supportedChains.map((chain) => chain.id),
+  autoLock: '1m',
 };
 
 export function enabledChains(settings: WalletSettings): SupportedChain[] {

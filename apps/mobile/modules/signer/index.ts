@@ -88,6 +88,18 @@ export type SignResult =
   | { status: 'stale' }
   | { status: 'error' };
 
+/** Whether a native flow finished, was closed by the user, or failed. */
+export type DuressResult = 'set' | 'cancelled' | 'failed';
+export type BackupSealResult =
+  | { status: 'sealed' }
+  | { status: 'cancelled' }
+  | { status: 'failed'; reason: 'memory' | 'internal' };
+export type BackupExportResult = 'exported' | 'cancelled' | 'failed';
+export type RestoreResult =
+  | { status: 'restored' }
+  | { status: 'cancelled' }
+  | { status: 'failed'; reason: 'no_file' | 'unreadable' | 'memory' | 'internal' };
+
 interface SignerModule {
   devFixtures(): DevFixture[];
   capabilities(): SignerCapabilities;
@@ -116,7 +128,25 @@ interface SignerModule {
   erase(auth: EraseAuth): Promise<EraseResult>;
 }
 
-const native = requireOptionalNativeModule<SignerModule>('VigilSigner');
+/**
+ * Flows whose native half is built apart from the signing core. A build whose native module
+ * does not carry one reports the signer as unavailable instead of failing half way through.
+ */
+interface FlowsModule {
+  walletExists(): boolean;
+  /** Milliseconds left of the current PIN lock-out, zero when there is none. */
+  lockoutRemainingMs(): number;
+  /** Native entry of the second PIN. Weak or equal PINs are refused inside the native view. */
+  setDuress(): Promise<DuressResult>;
+  /** Native password field, Rust strength check and KDF; keeps the sealed file in native memory. */
+  sealBackup(): Promise<BackupSealResult>;
+  /** Hands the sealed file to the platform share sheet or document picker. */
+  exportBackup(): Promise<BackupExportResult>;
+  /** Document picker, native password field and PIN creation; restores and unlocks. */
+  restoreBackup(): Promise<RestoreResult>;
+}
+
+const native = requireOptionalNativeModule<SignerModule & Partial<FlowsModule>>('VigilSigner');
 
 /** Raised when a build has no native signer. Callers treat it as "cannot sign". */
 export class SignerUnavailableError extends Error {
@@ -129,6 +159,20 @@ export class SignerUnavailableError extends Error {
 function signer(): SignerModule {
   if (native === null) throw new SignerUnavailableError();
   return native;
+}
+
+function flows(): FlowsModule {
+  if (
+    native?.walletExists === undefined ||
+    native.lockoutRemainingMs === undefined ||
+    native.setDuress === undefined ||
+    native.sealBackup === undefined ||
+    native.exportBackup === undefined ||
+    native.restoreBackup === undefined
+  ) {
+    throw new SignerUnavailableError();
+  }
+  return native as FlowsModule;
 }
 
 /** Development fixtures, or null when this build has no signer module or no development key. */
@@ -220,4 +264,28 @@ export function sign(
 
 export function erase(auth: EraseAuth): Promise<EraseResult> {
   return signer().erase(auth);
+}
+
+export function walletExists(): boolean {
+  return flows().walletExists();
+}
+
+export function lockoutRemainingMs(): number {
+  return flows().lockoutRemainingMs();
+}
+
+export function setDuress(): Promise<DuressResult> {
+  return flows().setDuress();
+}
+
+export function sealBackup(): Promise<BackupSealResult> {
+  return flows().sealBackup();
+}
+
+export function exportBackup(): Promise<BackupExportResult> {
+  return flows().exportBackup();
+}
+
+export function restoreBackup(): Promise<RestoreResult> {
+  return flows().restoreBackup();
 }

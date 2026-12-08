@@ -1,0 +1,82 @@
+import fc from 'fast-check';
+
+import { emptyPersona, type PersonaData } from './persona';
+import { DocumentError, decodeDocument, encodeDocument, type SessionDocument } from './document';
+import { defaultSettings } from '../wallet/settings';
+
+const base64 = (text: string) => btoa(text);
+const fresh: SessionDocument = { persona: emptyPersona, settings: defaultSettings };
+
+describe('session document', () => {
+  it('reads an empty store as a new wallet', () => {
+    expect(decodeDocument('')).toEqual(fresh);
+  });
+
+  it('round-trips amounts above 2^53 without loss', () => {
+    fc.assert(
+      fc.property(fc.bigInt({ min: 0n, max: 2n ** 256n - 1n }), (amount) => {
+        const persona: PersonaData = {
+          ...emptyPersona,
+          sent: [
+            {
+              hash: '0x01',
+              chainId: 1,
+              from: '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed',
+              to: '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed',
+              recipientName: null,
+              token: null,
+              amount,
+              symbol: 'ETH',
+              decimals: 18,
+              nonce: 0,
+              rawTransaction: '0x02',
+              sentAtMs: 1,
+              kind: 'send',
+              replaces: null,
+              status: 'pending',
+              feePaid: null,
+              maxFeePerGas: amount,
+              maxPriorityFeePerGas: 0n,
+              gasLimit: 21000n,
+              l1FeeBuffer: 0n,
+            },
+          ],
+        };
+        const back = decodeDocument(encodeDocument({ persona, settings: defaultSettings }));
+        expect(back.persona.sent[0]?.amount).toBe(amount);
+        expect(back.persona.sent[0]?.maxFeePerGas).toBe(amount);
+      }),
+    );
+  });
+
+  it('keeps backup status and the auto-lock choice', () => {
+    const document: SessionDocument = {
+      persona: {
+        ...emptyPersona,
+        backup: { phrase: { state: 'checked', atMs: 7 }, file: { atMs: 9 } },
+      },
+      settings: { ...defaultSettings, autoLock: '15m' },
+    };
+    expect(decodeDocument(encodeDocument(document))).toEqual(document);
+  });
+
+  it('fills keys a older document lacks from the defaults', () => {
+    const old = base64(JSON.stringify({ v: 1, persona: { historyNoteSeen: true }, settings: {} }));
+    const read = decodeDocument(old);
+    expect(read.persona.historyNoteSeen).toBe(true);
+    expect(read.persona.backup).toEqual(emptyPersona.backup);
+    expect(read.settings).toEqual(defaultSettings);
+  });
+
+  it.each([
+    ['not base64', '%%%'],
+    ['not JSON', base64('hello')],
+    ['no version', base64('{}')],
+    ['a newer version', base64('{"v":2}')],
+    ['wrong key type', base64('{"v":1,"persona":{"contacts":"x"},"settings":{}}')],
+    ['unknown auto-lock', base64('{"v":1,"persona":{},"settings":{"autoLock":"never"}}')],
+    ['unknown mode', base64('{"v":1,"persona":{},"settings":{"mode":"devnet"}}')],
+  ])('refuses %s', (_name, input) => {
+    expect(() => decodeDocument(input)).toThrow(DocumentError);
+  });
+});
