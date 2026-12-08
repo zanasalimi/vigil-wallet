@@ -23,11 +23,13 @@ use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, CopyDataSource, GenericImage, ImageExt};
 use tower::ServiceExt;
 use vigil_api::chain::{Chain, FixtureChain};
+use vigil_api::lookup::{FixtureSourcify, Lookup, Sourcify};
 use vigil_api::nonce::NonceEpoch;
 use vigil_api::prices::{PriceSource, Prices, TokenList};
 use vigil_api::signing::Signer;
 use vigil_api::{AppState, Clock, Services, db, redis_store};
 use vigil_core::signed_response::{Binding as Bind, TrustAnchor, verify};
+use vigil_risk::tokens::TokenLists;
 
 pub const POSTGRES_IMAGE: &str = "postgres";
 pub const POSTGRES_TAG: &str = "18.7-alpine";
@@ -136,6 +138,7 @@ pub const SIGNER_SEED: [u8; 32] = [7; 32];
 pub struct Setup {
     pub chain: Arc<dyn Chain>,
     pub prices: Option<Arc<dyn PriceSource>>,
+    pub sourcify: Arc<dyn Sourcify>,
     pub clock: Clock,
 }
 
@@ -145,6 +148,7 @@ impl Default for Setup {
             chain: Arc::new(FixtureChain::new()),
             prices: None,
             clock: vigil_api::system_clock(),
+            sourcify: Arc::new(FixtureSourcify::new()),
         }
     }
 }
@@ -164,6 +168,7 @@ pub async fn state_with(backend: &Backend, setup: Setup) -> AppState {
         prices: Prices::new(setup.prices, TokenList::embedded().unwrap()),
         clock: setup.clock,
         nonce_epoch,
+        lookup: Lookup::new(setup.sourcify, TokenLists::embedded().unwrap()),
     };
     AppState::new(pool, redis, services)
 }

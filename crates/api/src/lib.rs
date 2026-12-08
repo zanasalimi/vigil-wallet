@@ -10,6 +10,7 @@ pub mod error;
 mod flags;
 mod health;
 mod http;
+pub mod lookup;
 pub mod nonce;
 mod phishing;
 pub mod phishing_import;
@@ -23,6 +24,7 @@ pub mod redis_store;
 mod request;
 mod respond;
 mod retry;
+mod risk;
 pub mod server;
 pub mod signing;
 mod simulate;
@@ -65,6 +67,7 @@ pub struct Services {
     pub prices: prices::Prices,
     pub clock: Clock,
     pub nonce_epoch: nonce::NonceEpoch,
+    pub lookup: lookup::Lookup,
 }
 
 #[derive(Clone)]

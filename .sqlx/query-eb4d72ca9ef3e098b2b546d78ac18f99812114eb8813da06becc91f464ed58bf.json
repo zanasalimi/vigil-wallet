@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO contract_risk\n                   (chain_id, address, first_seen_block, source_verified, source_match, checked_at)\n               VALUES ($1, $2, $3, $4, $5, to_timestamp($6::bigint::double precision))\n               ON CONFLICT (chain_id, address) DO UPDATE SET\n                   first_seen_block = COALESCE(contract_risk.first_seen_block,\n                                               EXCLUDED.first_seen_block),\n                   source_verified = COALESCE(EXCLUDED.source_verified,\n                                              contract_risk.source_verified),\n                   source_match = COALESCE(EXCLUDED.source_match, contract_risk.source_match),\n                   checked_at = CASE WHEN EXCLUDED.source_match IS NULL\n                                     THEN contract_risk.checked_at ELSE EXCLUDED.checked_at END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea",
+        "Int8",
+        "Bool",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eb4d72ca9ef3e098b2b546d78ac18f99812114eb8813da06becc91f464ed58bf"
+}

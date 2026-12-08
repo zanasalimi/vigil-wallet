@@ -201,6 +201,70 @@ impl Chain for RpcChain {
         })
     }
 
+    fn code(
+        &self,
+        chain_id: u64,
+        address: Address,
+        block: u64,
+    ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+        Box::pin(async move {
+            let client = self.client(chain_id)?;
+            with_retry(self.settings.bulk, || async {
+                client
+                    .request("eth_getCode", (address, BlockNumberOrTag::Number(block)))
+                    .await
+                    .map_err(|e| classify(&e))
+            })
+            .await
+            .map_err(convert)
+        })
+    }
+
+    fn storage(
+        &self,
+        chain_id: u64,
+        address: Address,
+        slot: B256,
+        block: u64,
+    ) -> BoxFuture<'_, Result<B256, ChainError>> {
+        Box::pin(async move {
+            let client = self.client(chain_id)?;
+            with_retry(self.settings.bulk, || async {
+                client
+                    .request(
+                        "eth_getStorageAt",
+                        (address, slot, BlockNumberOrTag::Number(block)),
+                    )
+                    .await
+                    .map_err(|e| classify(&e))
+            })
+            .await
+            .map_err(convert)
+        })
+    }
+
+    fn block_time(&self, chain_id: u64, block: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
+        #[derive(Debug, Deserialize)]
+        struct Stamp {
+            timestamp: U64,
+        }
+        Box::pin(async move {
+            let client = self.client(chain_id)?;
+            let header: Option<Stamp> = with_retry(self.settings.bulk, || async {
+                client
+                    .request(
+                        "eth_getBlockByNumber",
+                        (BlockNumberOrTag::Number(block), false),
+                    )
+                    .await
+                    .map_err(|e| classify(&e))
+            })
+            .await
+            .map_err(convert)?;
+            Ok(header.ok_or(ChainError::Malformed)?.timestamp.to())
+        })
+    }
+
     fn pin(&self, chain_id: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>> {
         Box::pin(async move {
             let client = self.client(chain_id)?;

@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT first_seen_block, source_match,\n                      EXTRACT(EPOCH FROM checked_at)::bigint AS \"checked_at!\"\n               FROM contract_risk WHERE chain_id = $1 AND address = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "first_seen_block",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "contract_risk",
+            "name": "first_seen_block"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source_match",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "contract_risk",
+            "name": "source_match"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "checked_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "4ff2e871883f0fae4adb89bbefde7cf26ebf58bd25ab1b80090972d2fce9367d"
+}

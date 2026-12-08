@@ -85,6 +85,27 @@ pub trait Chain: Send + Sync {
         block: u64,
     ) -> BoxFuture<'_, Result<Bytes, ChainError>>;
 
+    /// The code of an account at block `block`; empty for a wallet or an account that did not
+    /// exist yet.
+    fn code(
+        &self,
+        chain_id: u64,
+        address: Address,
+        block: u64,
+    ) -> BoxFuture<'_, Result<Bytes, ChainError>>;
+
+    /// One storage word at block `block`.
+    fn storage(
+        &self,
+        chain_id: u64,
+        address: Address,
+        slot: B256,
+        block: u64,
+    ) -> BoxFuture<'_, Result<B256, ChainError>>;
+
+    /// Unix seconds of block `block`.
+    fn block_time(&self, chain_id: u64, block: u64) -> BoxFuture<'_, Result<u64, ChainError>>;
+
     /// Fixes the latest block once, so every read of one simulation sees the same state.
     fn pin(&self, chain_id: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>>;
 }
@@ -110,6 +131,24 @@ impl Chain for NoChain {
         _: Bytes,
         _: u64,
     ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+        Box::pin(async { Err(ChainError::Unavailable) })
+    }
+
+    fn code(&self, _: u64, _: Address, _: u64) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+        Box::pin(async { Err(ChainError::Unavailable) })
+    }
+
+    fn storage(
+        &self,
+        _: u64,
+        _: Address,
+        _: B256,
+        _: u64,
+    ) -> BoxFuture<'_, Result<B256, ChainError>> {
+        Box::pin(async { Err(ChainError::Unavailable) })
+    }
+
+    fn block_time(&self, _: u64, _: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
         Box::pin(async { Err(ChainError::Unavailable) })
     }
 

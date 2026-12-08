@@ -12,6 +12,7 @@ use tracing::level_filters::LevelFilter;
 use vigil_api::chain::{Chain, NoChain, RpcChain, RpcSettings};
 use vigil_api::config::{self, ConfigError, MigrateConfig, ServeConfig};
 use vigil_api::db::{self, DbError, SchemaError};
+use vigil_api::lookup::{HttpSourcify, Lookup};
 use vigil_api::nonce::NonceEpoch;
 use vigil_api::phishing_import::{self, ImportError, Lists};
 use vigil_api::prices::{CoinGecko, PriceSource, Prices, TokenList};
@@ -19,6 +20,7 @@ use vigil_api::redis_store::{self, RedisError};
 use vigil_api::signing::{self, Signer, SignerError};
 use vigil_api::store::{self, Store};
 use vigil_api::{AppState, Services, probe, server, system_clock, telemetry};
+use vigil_risk::tokens::TokenLists;
 
 #[derive(Debug, thiserror::Error)]
 enum StartupError {
@@ -159,6 +161,10 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
             prices: Prices::new(price_source, list),
             clock: Arc::clone(&clock),
             nonce_epoch,
+            lookup: Lookup::new(
+                Arc::new(HttpSourcify::new().map_err(|_| StartupError::Source)?),
+                TokenLists::embedded().map_err(|_| StartupError::Source)?,
+            ),
         },
     );
     tokio::spawn(prune_forever(Store::new(pool.clone()), clock));

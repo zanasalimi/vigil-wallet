@@ -15,7 +15,7 @@ use crate::error::{self, ApiError};
 use crate::protect::{self, POW_DIFFICULTY_HEADER, RouteGuard};
 use crate::rate_limit::{self, Limit, RouteLimiter};
 use crate::{
-    AppState, approvals, flags, health, phishing, prices, push, simulate, vaults, well_known,
+    AppState, approvals, flags, health, phishing, prices, push, risk, simulate, vaults, well_known,
 };
 
 /// Upper bound for a body on routes that take a small one.
@@ -63,6 +63,11 @@ const HISTORY_LIMIT: Limit = Limit {
 const APPROVALS_LIMIT: Limit = Limit {
     per_ip: 20,
     global: 300,
+    window: WINDOW,
+};
+const RISK_LIMIT: Limit = Limit {
+    per_ip: 60,
+    global: 1_200,
     window: WINDOW,
 };
 const SIMULATE_LIMIT: Limit = Limit {
@@ -158,6 +163,10 @@ pub fn router(state: AppState) -> Router {
                 SMALL_BODY_BYTES,
                 post(approvals::approvals),
             ),
+        )
+        .route(
+            "/v1/risk/{chain}/{address}",
+            protected("risk", RISK_LIMIT, SMALL_BODY_BYTES, get(risk::risk)),
         )
         .route(
             "/v1/simulate",

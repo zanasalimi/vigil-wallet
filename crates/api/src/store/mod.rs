@@ -4,6 +4,7 @@
 mod flags;
 mod phishing;
 mod push;
+mod risk;
 mod vaults;
 
 use sqlx::PgPool;
@@ -11,6 +12,7 @@ use sqlx::PgPool;
 pub use flags::{FeedPage, WatcherHead};
 pub use phishing::{ImportSummary, PhishingChanges, PhishingCursor};
 pub use push::{PushProvider, PushToken};
+pub use risk::{CachedRisk, SourceMatch};
 
 /// Flags and phishing changes older than this are dropped, and a cursor older than this is
 /// answered with `gone`.

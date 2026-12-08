@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use alloy_primitives::{Address, Bytes};
+use alloy_primitives::{Address, B256, Bytes};
 use vigil_simulator::Fixture;
 
 use super::{BoxFuture, Chain, ChainError, ChainLog, LogFilter, PinnedState};
@@ -14,6 +14,11 @@ pub struct FixtureChain {
     logs: HashMap<u64, Vec<ChainLog>>,
     calls: HashMap<(u64, Address, Bytes), Bytes>,
     states: HashMap<u64, Fixture>,
+    /// Code and the block it first appears in.
+    code: HashMap<(u64, Address), (u64, Bytes)>,
+    storage: HashMap<(u64, Address, B256), B256>,
+    /// Genesis time and seconds per block, so block N is at `genesis + N * step`.
+    clocks: HashMap<u64, (u64, u64)>,
     /// Chains whose reads fail as an unreachable node would.
     down: Vec<u64>,
 }
@@ -45,6 +50,31 @@ impl FixtureChain {
     #[must_use]
     pub fn with_state(mut self, chain_id: u64, state: Fixture) -> Self {
         self.states.insert(chain_id, state);
+        self
+    }
+
+    /// Gives `address` code from block `since` on.
+    #[must_use]
+    pub fn with_code(mut self, chain_id: u64, address: Address, since: u64, code: Bytes) -> Self {
+        self.code.insert((chain_id, address), (since, code));
+        self
+    }
+
+    #[must_use]
+    pub fn with_storage(
+        mut self,
+        chain_id: u64,
+        address: Address,
+        slot: B256,
+        value: B256,
+    ) -> Self {
+        self.storage.insert((chain_id, address, slot), value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_clock(mut self, chain_id: u64, genesis: u64, secs_per_block: u64) -> Self {
+        self.clocks.insert(chain_id, (genesis, secs_per_block));
         self
     }
 
@@ -116,6 +146,50 @@ impl Chain for FixtureChain {
                 .get(&(chain_id, to, data))
                 .cloned()
                 .ok_or(ChainError::Rejected)
+        })
+    }
+
+    fn code(
+        &self,
+        chain_id: u64,
+        address: Address,
+        block: u64,
+    ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+        Box::pin(async move {
+            self.check(chain_id)?;
+            Ok(match self.code.get(&(chain_id, address)) {
+                Some((since, code)) if block >= *since => code.clone(),
+                _ => Bytes::new(),
+            })
+        })
+    }
+
+    fn storage(
+        &self,
+        chain_id: u64,
+        address: Address,
+        slot: B256,
+        _block: u64,
+    ) -> BoxFuture<'_, Result<B256, ChainError>> {
+        Box::pin(async move {
+            self.check(chain_id)?;
+            Ok(self
+                .storage
+                .get(&(chain_id, address, slot))
+                .copied()
+                .unwrap_or_default())
+        })
+    }
+
+    fn block_time(&self, chain_id: u64, block: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
+        Box::pin(async move {
+            self.check(chain_id)?;
+            let (genesis, step) = self
+                .clocks
+                .get(&chain_id)
+                .copied()
+                .ok_or(ChainError::UnsupportedChain)?;
+            Ok(genesis + block * step)
         })
     }
 
