@@ -1,0 +1,408 @@
+//! `POST /v1/simulate`: runs one unsigned transaction for one sender at the chain head and
+//! signs what happened.
+//!
+//! The digest in the answer is computed here from the bytes that were executed, so a client
+//! cannot be handed a verdict that names one transaction while describing another.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use alloy_primitives::{Address, Bytes as EvmBytes, U256};
+use alloy_sol_types::{Panic, Revert, SolError};
+use axum::Extension;
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::response::Response;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::{Deserialize, Serialize};
+use vigil_core::decode::{MAX_INPUT_BYTES, ReasonCode, transaction_fields};
+use vigil_core::digest::{SigningKind, signing_digest};
+use vigil_simulator::{
+    Approval, BlockContext, Config, RevertReason, Simulation, SimulationError, Status,
+    TokenStandard, Transaction,
+};
+
+use crate::chain::PinnedState;
+use crate::error::{ApiError, Reason};
+use crate::request::{address, invalid, json_body, required, supported_chain};
+use crate::respond::{self, Binding};
+use crate::{AppState, RequestHash};
+
+const LIFETIME_SECS: u64 = 60;
+/// Longer than the node reads' own deadline, so a stuck read ends the simulation first.
+const RUN_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_ITEMS: usize = 128;
+const MAX_REVERT_BYTES: usize = 1_024;
+/// Length of `MAX_INPUT_BYTES` bytes in unpadded base64url.
+const MAX_ENCODED_TX: usize = MAX_INPUT_BYTES.div_ceil(3) * 4;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    chain_id: Option<String>,
+    from: Option<String>,
+    tx: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Body {
+    verdict: &'static str,
+    digest: String,
+    from: String,
+    status: &'static str,
+    revert_data: Option<String>,
+    gas_used: String,
+    base_fee_per_gas: String,
+    block_gas_limit: String,
+    deltas: Vec<Delta>,
+    approvals: Vec<ApprovalJson>,
+}
+
+#[derive(Serialize)]
+struct Delta {
+    standard: &'static str,
+    token: Option<String>,
+    token_id: Option<String>,
+    amount: String,
+}
+
+#[derive(Serialize)]
+struct ApprovalJson {
+    standard: &'static str,
+    token: String,
+    spender: String,
+    token_id: Option<String>,
+    amount: Option<String>,
+    granted: bool,
+}
+
+pub(crate) async fn simulate(
+    State(state): State<AppState>,
+    Extension(request): Extension<RequestHash>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let parsed: Request = json_body(&headers, &body)?;
+    let chain_id = supported_chain(
+        required(parsed.chain_id.as_deref(), "chain_id")?,
+        "chain_id",
+    )?;
+    let from = address(required(parsed.from.as_deref(), "from")?, "from")?;
+    let raw = decode_tx(required(parsed.tx.as_deref(), "tx")?)?;
+    let tx = transaction_fields(&raw).map_err(|refusal| {
+        let reason = if refusal.reasons.contains(&ReasonCode::InputTooLarge) {
+            Reason::TooLong
+        } else {
+            Reason::InvalidFormat
+        };
+        invalid("tx", reason)
+    })?;
+    // The signed bytes name their chain; a mismatch with the request would simulate a
+    // transaction no wallet could send.
+    if tx.chain_id != chain_id || tx.has_authorizations {
+        return Err(invalid("tx", Reason::InvalidValue));
+    }
+    let digest = signing_digest(SigningKind::Transaction, chain_id, &raw);
+
+    let gas_limit = tx.gas_limit;
+    let transaction = Transaction {
+        from,
+        to: tx.to,
+        value: tx.value,
+        data: EvmBytes::from(tx.data),
+        gas_limit,
+        chain_id,
+    };
+    let pinned = state
+        .services
+        .chain
+        .pin(chain_id)
+        .await
+        .map_err(|_| ApiError::Unavailable)?;
+    let block = pinned.block();
+    let outcome = execute(pinned, transaction).await?;
+
+    let body = build_body(digest, from, &block, outcome);
+    respond::signed(
+        &state,
+        request,
+        Binding {
+            chain_id,
+            block_number: block.number,
+            lifetime_secs: LIFETIME_SECS,
+        },
+        &body,
+    )
+}
+
+fn decode_tx(text: &str) -> Result<Vec<u8>, ApiError> {
+    if text.is_empty() {
+        return Err(invalid("tx", Reason::TooShort));
+    }
+    if text.len() > MAX_ENCODED_TX {
+        return Err(invalid("tx", Reason::TooLong));
+    }
+    URL_SAFE_NO_PAD
+        .decode(text)
+        .map_err(|_| invalid("tx", Reason::InvalidFormat))
+}
+
+/// Runs the simulator on a blocking thread, because it is synchronous and its state reads
+/// block. The timeout ends the wait, and the reads' own deadline ends the thread.
+async fn execute(
+    state: PinnedState,
+    transaction: Transaction,
+) -> Result<Result<Simulation, SimulationError>, ApiError> {
+    let task = tokio::task::spawn_blocking(move || {
+        vigil_simulator::simulate(&*state, &transaction, &Config::default())
+    });
+    let outcome = tokio::time::timeout(RUN_TIMEOUT, task)
+        .await
+        .map_err(|_| ApiError::Unavailable)?
+        .map_err(|_| ApiError::Unavailable)?;
+    match outcome {
+        // The node could not answer, which says nothing about the transaction.
+        Err(SimulationError::State(_) | SimulationError::MalformedState) => {
+            Err(ApiError::Unavailable)
+        }
+        Err(SimulationError::ChainMismatch) => Err(ApiError::Internal),
+        other => Ok(other),
+    }
+}
+
+fn build_body(
+    digest: [u8; 32],
+    from: Address,
+    block: &BlockContext,
+    outcome: Result<Simulation, SimulationError>,
+) -> Body {
+    let mut body = Body {
+        verdict: "simulation",
+        digest: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+        from: from.to_checksum(None),
+        status: "error",
+        revert_data: None,
+        gas_used: "0".to_owned(),
+        base_fee_per_gas: block.basefee.to_string(),
+        block_gas_limit: block.gas_limit.to_string(),
+        deltas: Vec::new(),
+        approvals: Vec::new(),
+    };
+    // Anything rejected before execution keeps the `error` defaults.
+    let Ok(simulation) = outcome else {
+        return body;
+    };
+    body.gas_used = simulation.gas_used.to_string();
+    match &simulation.status {
+        Status::Success => {
+            let Some(deltas) = deltas(&simulation, from) else {
+                return body;
+            };
+            let approvals = approvals(&simulation, from);
+            if deltas.len() > MAX_ITEMS || approvals.len() > MAX_ITEMS {
+                return body;
+            }
+            body.status = "success";
+            body.deltas = deltas;
+            body.approvals = approvals;
+        }
+        Status::Reverted(reason) => {
+            body.status = "reverted";
+            body.revert_data = Some(hex(&revert_bytes(reason)));
+            body.deltas = native_only(&simulation, from).unwrap_or_default();
+        }
+        Status::Halted(halt) => match halt {
+            vigil_simulator::Halt::OutOfGas | vigil_simulator::Halt::Other => {
+                body.status = "reverted";
+            }
+            // The simulator's own budgets ran out, so nothing was learned about the
+            // transaction.
+            vigil_simulator::Halt::MemoryLimit | vigil_simulator::Halt::StepBudget => {
+                body.gas_used = "0".to_owned();
+            }
+        },
+    }
+    body
+}
+
+fn revert_bytes(reason: &RevertReason) -> Vec<u8> {
+    let mut bytes = match reason {
+        RevertReason::Empty => Vec::new(),
+        RevertReason::Error(text) => Revert::from(text.as_str()).abi_encode(),
+        RevertReason::Panic(code) => Panic { code: *code }.abi_encode(),
+        RevertReason::Custom(data) => data.to_vec(),
+    };
+    bytes.truncate(MAX_REVERT_BYTES);
+    bytes
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// A signed decimal for a change of `after - before`, or `None` when nothing changed.
+fn signed_amount(before: U256, after: U256) -> Option<String> {
+    match after.cmp(&before) {
+        std::cmp::Ordering::Equal => None,
+        std::cmp::Ordering::Greater => Some((after - before).to_string()),
+        std::cmp::Ordering::Less => Some(format!("-{}", before - after)),
+    }
+}
+
+/// The sender's native balance change without the fee, which the contract leaves out.
+fn native_delta(simulation: &Simulation, from: Address) -> Option<Option<Delta>> {
+    let Some(change) = simulation.native_changes.iter().find(|c| c.account == from) else {
+        return Some(None);
+    };
+    // The fee is already deducted from `after`; adding it back isolates the transfer.
+    let after = change.after.checked_add(simulation.fee)?;
+    Some(signed_amount(change.before, after).map(|amount| Delta {
+        standard: "native",
+        token: None,
+        token_id: None,
+        amount,
+    }))
+}
+
+fn native_only(simulation: &Simulation, from: Address) -> Option<Vec<Delta>> {
+    Some(native_delta(simulation, from)?.into_iter().collect())
+}
+
+fn deltas(simulation: &Simulation, from: Address) -> Option<Vec<Delta>> {
+    let mut out = native_only(simulation, from)?;
+    for flow in simulation
+        .token_flows
+        .iter()
+        .filter(|flow| flow.holder == from)
+    {
+        let Some(amount) = signed_amount(flow.sent, flow.received) else {
+            continue;
+        };
+        let (standard, token_id) = match flow.standard {
+            TokenStandard::Erc20 => ("erc20", None),
+            TokenStandard::Erc721 => ("erc721", flow.id),
+            TokenStandard::Erc1155 => ("erc1155", flow.id),
+        };
+        out.push(Delta {
+            standard,
+            token: Some(flow.token.to_checksum(None)),
+            token_id: token_id.map(|id| id.to_string()),
+            amount,
+        });
+    }
+    Some(out)
+}
+
+fn approvals(simulation: &Simulation, from: Address) -> Vec<ApprovalJson> {
+    // `ApprovalForAll` is shared by ERC-721 and ERC-1155; a token seen moving ERC-1155 balances
+    // in this transaction is the latter, anything else is reported as the former.
+    let erc1155: BTreeMap<Address, ()> = simulation
+        .token_flows
+        .iter()
+        .filter(|flow| flow.standard == TokenStandard::Erc1155)
+        .map(|flow| (flow.token, ()))
+        .collect();
+    simulation
+        .approvals
+        .iter()
+        .filter_map(|approval| match approval {
+            Approval::Erc20 {
+                token,
+                owner,
+                spender,
+                amount,
+            } if *owner == from => Some(ApprovalJson {
+                standard: "erc20",
+                token: token.to_checksum(None),
+                spender: spender.to_checksum(None),
+                token_id: None,
+                amount: Some(amount.to_string()),
+                granted: *amount != U256::ZERO,
+            }),
+            Approval::Erc721 {
+                token,
+                owner,
+                approved,
+                token_id,
+            } if *owner == from => Some(ApprovalJson {
+                standard: "erc721",
+                token: token.to_checksum(None),
+                spender: approved.to_checksum(None),
+                token_id: Some(token_id.to_string()),
+                amount: None,
+                granted: *approved != Address::ZERO,
+            }),
+            Approval::ForAll {
+                token,
+                owner,
+                operator,
+                approved,
+            } if *owner == from => Some(ApprovalJson {
+                standard: if erc1155.contains_key(token) {
+                    "erc1155_all"
+                } else {
+                    "erc721_all"
+                },
+                token: token.to_checksum(None),
+                spender: operator.to_checksum(None),
+                token_id: None,
+                amount: None,
+                granted: *approved,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_amounts_have_one_sign_and_no_zero() {
+        assert_eq!(signed_amount(U256::from(5), U256::from(5)), None);
+        assert_eq!(
+            signed_amount(U256::from(5), U256::from(8)).as_deref(),
+            Some("3")
+        );
+        assert_eq!(
+            signed_amount(U256::from(8), U256::from(5)).as_deref(),
+            Some("-3")
+        );
+        assert_eq!(
+            signed_amount(U256::ZERO, U256::MAX).as_deref(),
+            Some(U256::MAX.to_string().as_str())
+        );
+        assert_eq!(
+            signed_amount(U256::MAX, U256::ZERO).unwrap(),
+            format!("-{}", U256::MAX)
+        );
+    }
+
+    #[test]
+    fn encoded_transactions_are_canonical_and_bounded() {
+        assert!(decode_tx("AvhvgwCqNg").is_ok());
+        for bad in ["", "AvhvgwCqNg==", "Avh+gwCqNg", "Avhv gwCq", "AvhvgwCqNh"] {
+            assert!(decode_tx(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            decode_tx(&"A".repeat(MAX_ENCODED_TX + 1)),
+            Err(invalid("tx", Reason::TooLong))
+        );
+    }
+
+    #[test]
+    fn revert_data_is_re_encoded_and_capped() {
+        assert!(revert_bytes(&RevertReason::Empty).is_empty());
+        let encoded = revert_bytes(&RevertReason::Error("no".to_owned()));
+        assert_eq!(encoded[..4], [0x08, 0xc3, 0x79, 0xa0]);
+        assert_eq!(
+            revert_bytes(&RevertReason::Panic(U256::from(0x11)))[..4],
+            [0x4e, 0x48, 0x7b, 0x71]
+        );
+        let long = revert_bytes(&RevertReason::Custom(vec![7; 5_000].into()));
+        assert_eq!(long.len(), MAX_REVERT_BYTES);
+    }
+}

@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 vigil-core = { path = "crates/core" }
+vigil-simulator = { path = "crates/simulator" }
 vigil-watcher = { path = "crates/watcher" }
 alloy-primitives = { version = "=1.7.3", default-features = false, features = ["std"] }
 alloy-rlp = { version = "=0.3.17", default-features = false, features = ["std"] }

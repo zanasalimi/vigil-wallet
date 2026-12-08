@@ -1,0 +1,101 @@
+//! `GET /v1/flags`: the global feed of public facts about contracts.
+
+use axum::Extension;
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::Uri;
+use axum::response::Response;
+use serde::Serialize;
+use vigil_watcher::types::Flag;
+
+use crate::error::ApiError;
+use crate::request::{no_body, since_cursor};
+use crate::respond::{self, Binding};
+use crate::time::rfc3339;
+use crate::{AppState, RequestHash};
+
+/// The contract's page size.
+const PAGE: usize = 500;
+const LIFETIME_SECS: u64 = 60;
+
+#[derive(Serialize)]
+struct Body {
+    flags: Vec<FlagJson>,
+    next: String,
+    has_more: bool,
+    watcher_head: Vec<HeadJson>,
+}
+
+#[derive(Serialize)]
+struct FlagJson {
+    id: String,
+    chain_id: String,
+    address: String,
+    kind: &'static str,
+    severity: &'static str,
+    block_number: String,
+    published_at: String,
+}
+
+#[derive(Serialize)]
+struct HeadJson {
+    chain_id: String,
+    block_number: String,
+}
+
+impl From<&Flag> for FlagJson {
+    fn from(flag: &Flag) -> Self {
+        Self {
+            id: flag.id.to_string(),
+            chain_id: flag.flag.chain_id.to_string(),
+            address: flag.flag.address.to_checksum(None),
+            kind: flag.flag.kind.as_str(),
+            severity: flag.severity.as_str(),
+            block_number: flag.flag.block_number.to_string(),
+            published_at: rfc3339(flag.published_at),
+        }
+    }
+}
+
+pub(crate) async fn feed(
+    State(state): State<AppState>,
+    Extension(request): Extension<RequestHash>,
+    uri: Uri,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    no_body(&body)?;
+    let since = since_cursor(uri.query())?;
+    let store = state.store();
+    let page = store
+        .feed(since, state.now(), PAGE)
+        .await
+        .map_err(|_| ApiError::Unavailable)?
+        .ok_or(ApiError::Gone)?;
+    let heads = store
+        .watcher_heads()
+        .await
+        .map_err(|_| ApiError::Unavailable)?;
+    let next = page
+        .flags
+        .last()
+        .map_or(since.unwrap_or(0), |flag| flag.id)
+        .to_string();
+    let body = Body {
+        flags: page.flags.iter().map(FlagJson::from).collect(),
+        next,
+        has_more: page.has_more,
+        watcher_head: heads
+            .into_iter()
+            .map(|head| HeadJson {
+                chain_id: head.chain_id.to_string(),
+                block_number: head.block_number.to_string(),
+            })
+            .collect(),
+    };
+    respond::signed(
+        &state,
+        request,
+        Binding::chain_independent(LIFETIME_SECS),
+        &body,
+    )
+}

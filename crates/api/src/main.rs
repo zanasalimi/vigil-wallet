@@ -9,9 +9,11 @@ use std::time::Duration;
 
 use tokio::net::TcpListener;
 use tracing::level_filters::LevelFilter;
+use vigil_api::chain::{Chain, NoChain, RpcChain, RpcSettings};
 use vigil_api::config::{self, ConfigError, MigrateConfig, ServeConfig};
 use vigil_api::db::{self, DbError, SchemaError};
 use vigil_api::nonce::NonceEpoch;
+use vigil_api::prices::{CoinGecko, PriceSource, Prices, TokenList};
 use vigil_api::redis_store::{self, RedisError};
 use vigil_api::signing::{self, Signer, SignerError};
 use vigil_api::store::{self, Store};
@@ -31,6 +33,8 @@ enum StartupError {
     Signer(#[from] SignerError),
     #[error("the nonce store could not be read")]
     NonceStore,
+    #[error("a data source could not be set up")]
+    Source,
     #[error("could not listen on VIGIL_LISTEN_ADDR")]
     Bind,
 }
@@ -42,6 +46,7 @@ impl StartupError {
             Self::Db(_) | Self::Schema(_) => "postgres",
             Self::Redis(_) | Self::NonceStore => "redis",
             Self::Signer(_) => "signing_key",
+            Self::Source => "source",
             Self::Bind => "listener",
         }
     }
@@ -108,6 +113,28 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
     let nonce_epoch = NonceEpoch::start(redis.clone(), Arc::clone(&clock))
         .await
         .map_err(|_| StartupError::NonceStore)?;
+    let chain: Arc<dyn Chain> = match &config.alchemy_api_key {
+        Some(key) => Arc::new(
+            RpcChain::alchemy(key, RpcSettings::default()).map_err(|_| StartupError::Source)?,
+        ),
+        None => {
+            tracing::warn!(
+                event = "no_chain_provider",
+                "simulation and approvals are unavailable"
+            );
+            Arc::new(NoChain)
+        }
+    };
+    let list = TokenList::embedded().map_err(|_| StartupError::Source)?;
+    let price_source: Option<Arc<dyn PriceSource>> = match &config.coingecko_api_key {
+        Some(key) => Some(Arc::new(
+            CoinGecko::new(Some(key.clone()), list.clone()).map_err(|_| StartupError::Source)?,
+        )),
+        None => {
+            tracing::warn!(event = "no_price_source", "prices are unavailable");
+            None
+        }
+    };
     let state = AppState::new(
         pool.clone(),
         redis,
@@ -115,6 +142,8 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
             origin: config.public_origin.clone(),
             pow_difficulty: config.pow_difficulty,
             signer,
+            chain,
+            prices: Prices::new(price_source, list),
             clock: Arc::clone(&clock),
             nonce_epoch,
         },

@@ -2,21 +2,32 @@
 
 #![forbid(unsafe_code)]
 
+mod approvals;
+pub mod chain;
 pub mod config;
 pub mod db;
 pub mod error;
+mod flags;
 mod health;
 mod http;
 pub mod nonce;
+mod phishing;
+pub mod prices;
 pub mod probe;
 mod protect;
+mod push;
 mod rate_limit;
 pub mod redis_store;
+mod request;
+mod respond;
 mod retry;
 pub mod server;
 pub mod signing;
+mod simulate;
 pub mod store;
 pub mod telemetry;
+mod time;
+mod vaults;
 mod well_known;
 
 use std::sync::Arc;
@@ -48,6 +59,8 @@ pub struct Services {
     /// Leading zero bits of proof of work every protected request must carry.
     pub pow_difficulty: u8,
     pub signer: signing::Signer,
+    pub chain: Arc<dyn chain::Chain>,
+    pub prices: prices::Prices,
     pub clock: Clock,
     pub nonce_epoch: nonce::NonceEpoch,
 }

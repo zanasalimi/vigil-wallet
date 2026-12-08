@@ -8,16 +8,21 @@ use axum::extract::{MatchedPath, Request};
 use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{MethodRouter, get};
+use axum::routing::{MethodRouter, get, post};
 use uuid::Uuid;
 
 use crate::error::{self, ApiError};
 use crate::protect::{self, POW_DIFFICULTY_HEADER, RouteGuard};
 use crate::rate_limit::{self, Limit, RouteLimiter};
-use crate::{AppState, health, well_known};
+use crate::{
+    AppState, approvals, flags, health, phishing, prices, push, simulate, vaults, well_known,
+};
 
 /// Upper bound for a body on routes that take a small one.
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
+const SMALL_BODY_BYTES: usize = 1024;
+/// Contract limit for `POST /v1/simulate`.
+const SIMULATE_BODY_BYTES: usize = 192 * 1024;
 
 const WINDOW: Duration = Duration::from_secs(60);
 
@@ -33,6 +38,46 @@ pub const HEALTH_LIMIT: Limit = Limit {
 const KEY_LIMIT: Limit = Limit {
     per_ip: 30,
     global: 600,
+    window: WINDOW,
+};
+const FLAGS_LIMIT: Limit = Limit {
+    per_ip: 120,
+    global: 6_000,
+    window: WINDOW,
+};
+const PHISHING_LIMIT: Limit = Limit {
+    per_ip: 60,
+    global: 1_200,
+    window: WINDOW,
+};
+const PRICES_LIMIT: Limit = Limit {
+    per_ip: 60,
+    global: 3_000,
+    window: WINDOW,
+};
+const HISTORY_LIMIT: Limit = Limit {
+    per_ip: 30,
+    global: 600,
+    window: WINDOW,
+};
+const APPROVALS_LIMIT: Limit = Limit {
+    per_ip: 20,
+    global: 300,
+    window: WINDOW,
+};
+const SIMULATE_LIMIT: Limit = Limit {
+    per_ip: 30,
+    global: 600,
+    window: WINDOW,
+};
+const PUSH_LIMIT: Limit = Limit {
+    per_ip: 10,
+    global: 600,
+    window: WINDOW,
+};
+const VAULT_LIMIT: Limit = Limit {
+    per_ip: 10,
+    global: 300,
     window: WINDOW,
 };
 
@@ -73,6 +118,82 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/.well-known/vigil-key",
             open("vigil-key", KEY_LIMIT, get(well_known::key)),
+        )
+        .route(
+            "/v1/flags",
+            protected("flags", FLAGS_LIMIT, SMALL_BODY_BYTES, get(flags::feed)),
+        )
+        .route(
+            "/v1/phishing-domains",
+            protected(
+                "phishing-domains",
+                PHISHING_LIMIT,
+                SMALL_BODY_BYTES,
+                get(phishing::changes),
+            ),
+        )
+        .route(
+            "/v1/prices",
+            protected(
+                "prices",
+                PRICES_LIMIT,
+                SMALL_BODY_BYTES,
+                get(prices::routes::current),
+            ),
+        )
+        .route(
+            "/v1/prices/history",
+            protected(
+                "prices-history",
+                HISTORY_LIMIT,
+                SMALL_BODY_BYTES,
+                post(prices::routes::history),
+            ),
+        )
+        .route(
+            "/v1/approvals",
+            protected(
+                "approvals",
+                APPROVALS_LIMIT,
+                SMALL_BODY_BYTES,
+                post(approvals::approvals),
+            ),
+        )
+        .route(
+            "/v1/simulate",
+            protected(
+                "simulate",
+                SIMULATE_LIMIT,
+                SIMULATE_BODY_BYTES,
+                post(simulate::simulate),
+            ),
+        )
+        .route(
+            "/v1/push-tokens",
+            protected(
+                "push-tokens",
+                PUSH_LIMIT,
+                SMALL_BODY_BYTES,
+                post(push::register),
+            ),
+        )
+        .route(
+            "/v1/push-tokens/remove",
+            protected(
+                "push-tokens-remove",
+                PUSH_LIMIT,
+                SMALL_BODY_BYTES,
+                post(push::remove),
+            ),
+        )
+        .route(
+            "/v1/vaults/watch",
+            protected(
+                "vaults-watch",
+                VAULT_LIMIT,
+                SMALL_BODY_BYTES,
+                post(vaults::watch),
+            ),
         )
         .fallback(|| async { ApiError::NotFound })
         .method_not_allowed_fallback(|| async { ApiError::MethodNotAllowed })

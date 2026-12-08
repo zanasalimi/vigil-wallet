@@ -1,0 +1,136 @@
+//! Read access to the chains the API serves: the head, logs, calls and a block-pinned view of
+//! state for simulation. The API depends on this trait, not on a provider, so tests and fixture
+//! mode run without a network.
+
+mod fixture;
+mod rpc;
+
+use std::future::Future;
+use std::pin::Pin;
+
+use alloy_primitives::{Address, B256, Bytes};
+use vigil_simulator::StateSource;
+
+pub use fixture::FixtureChain;
+pub use rpc::{RpcChain, RpcSettings};
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Testnets first, then mainnets, in the order of the contract's table.
+pub const SUPPORTED_CHAINS: [u64; 10] = [
+    11_155_111, 84_532, 421_614, 11_155_420, 80_002, 1, 8_453, 42_161, 10, 137,
+];
+
+#[must_use]
+pub fn is_supported(chain_id: u64) -> bool {
+    SUPPORTED_CHAINS.contains(&chain_id)
+}
+
+/// Failures of a chain read. None carries provider text, which can repeat the endpoint URL
+/// and with it the API key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ChainError {
+    #[error("the chain is not configured")]
+    UnsupportedChain,
+    #[error("the node could not be reached in time")]
+    Unavailable,
+    #[error("the node returned data that does not parse")]
+    Malformed,
+    #[error("the log range or result set is over the node's limit")]
+    RangeTooLarge,
+    #[error("the node refused the request")]
+    Rejected,
+}
+
+/// An `eth_getLogs` filter: a block range, optional emitters, any of `topic0`, and the value
+/// the second topic must have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogFilter {
+    pub from_block: u64,
+    pub to_block: u64,
+    pub addresses: Vec<Address>,
+    pub topic0: Vec<B256>,
+    pub topic1: Option<B256>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainLog {
+    pub address: Address,
+    pub topics: Vec<B256>,
+    pub data: Bytes,
+    pub block_number: u64,
+    pub log_index: u64,
+}
+
+/// State at one block, readable synchronously because the simulator is. Reads must be made
+/// from a blocking thread.
+pub type PinnedState = Box<dyn StateSource + Send + Sync>;
+
+pub trait Chain: Send + Sync {
+    fn head(&self, chain_id: u64) -> BoxFuture<'_, Result<u64, ChainError>>;
+
+    /// Logs in block order. Fails with `RangeTooLarge` rather than truncating.
+    fn logs(
+        &self,
+        chain_id: u64,
+        filter: LogFilter,
+    ) -> BoxFuture<'_, Result<Vec<ChainLog>, ChainError>>;
+
+    /// A read-only call executed at block `block`.
+    fn call(
+        &self,
+        chain_id: u64,
+        to: Address,
+        data: Bytes,
+        block: u64,
+    ) -> BoxFuture<'_, Result<Bytes, ChainError>>;
+
+    /// Fixes the latest block once, so every read of one simulation sees the same state.
+    fn pin(&self, chain_id: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>>;
+}
+
+/// The chain backend when no provider key is configured: every read is unavailable, which the
+/// endpoints report as such rather than as an answer.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoChain;
+
+impl Chain for NoChain {
+    fn head(&self, _: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
+        Box::pin(async { Err(ChainError::Unavailable) })
+    }
+
+    fn logs(&self, _: u64, _: LogFilter) -> BoxFuture<'_, Result<Vec<ChainLog>, ChainError>> {
+        Box::pin(async { Err(ChainError::Unavailable) })
+    }
+
+    fn call(
+        &self,
+        _: u64,
+        _: Address,
+        _: Bytes,
+        _: u64,
+    ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+        Box::pin(async { Err(ChainError::Unavailable) })
+    }
+
+    fn pin(&self, _: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>> {
+        Box::pin(async { Err(ChainError::Unavailable) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_supported_list_is_the_contracts_table() {
+        for id in [
+            11_155_111, 84_532, 421_614, 11_155_420, 80_002, 1, 8_453, 42_161, 10, 137,
+        ] {
+            assert!(is_supported(id));
+        }
+        for id in [0, 5, 56, 43_114, 324] {
+            assert!(!is_supported(id));
+        }
+    }
+}
