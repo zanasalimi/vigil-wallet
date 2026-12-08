@@ -69,7 +69,8 @@ export type PairFailureReason =
   | 'unknown_kind'
   | 'malformed'
   | 'trailing_data'
-  | 'plan_mismatch';
+  | 'plan_mismatch'
+  | 'vaults_full';
 
 export interface PairFailed {
   status: 'failed';

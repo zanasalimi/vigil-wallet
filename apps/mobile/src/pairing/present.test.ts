@@ -12,6 +12,7 @@ describe('pairing copy', () => {
     ['commit_mismatch', copy.pairing.failed.tampered],
     ['bad_signature', copy.pairing.failed.tampered],
     ['plan_mismatch', copy.pairing.failed.plan],
+    ['vaults_full', copy.pairing.failed.full],
     ['same_key', copy.pairing.failed.same],
     ['locked', copy.pairing.failed.locked],
     ['internal', copy.pairing.failed.other],

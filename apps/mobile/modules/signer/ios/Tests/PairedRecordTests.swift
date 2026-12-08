@@ -83,16 +83,41 @@ final class PairedRecordTests: XCTestCase {
     }
   }
 
-  func testTheSameVaultIsNotPinnedTwice() {
-    let once = PairedRecord.empty.withVault(vault)
+  func testAnOverFullListIsAnErrorForAWriteAndNothingForSigning() {
+    let entries = (1...9).map { entry(String($0), vault.safe, vault.delay, vault.canceller) }.joined(separator: ",")
+    let document = Data(#"{"native":{"vaults":[\#(entries)]}}"#.utf8)
+    XCTAssertThrowsError(try PairedRecord.readStrict(document))
+    XCTAssertThrowsError(try PairedRecord.readStrict(Data(#"{"native":"x"}"#.utf8)))
+    XCTAssertEqual(PairedRecord.read(document), .empty)
+  }
+
+  func testADocumentWithNoNativeSectionIsNobodyPairedNotAnError() throws {
+    XCTAssertEqual(try PairedRecord.readStrict(nil), .empty)
+    XCTAssertEqual(try PairedRecord.readStrict(Data(#"{"v":1}"#.utf8)), .empty)
+  }
+
+  func testAFullListTakesNoNinthPinAndKeepsThePeer() throws {
+    var full = PairedRecord(peer: peer, vaults: [])
+    for id in 1...8 {
+      full = try full.withVault(VaultPin(chainId: UInt64(id), safe: vault.safe, delay: vault.delay, canceller: vault.canceller))
+    }
+    XCTAssertEqual(full.vaults.count, 8)
+    let ninth = VaultPin(chainId: 99, safe: vault.safe, delay: vault.delay, canceller: vault.canceller)
+    XCTAssertThrowsError(try full.withVault(ninth)) { XCTAssertEqual($0 as? PairFailure, PairFailure(code: .vaultsFull)) }
+    let known = VaultPin(chainId: 3, safe: vault.safe, delay: vault.delay, canceller: vault.canceller)
+    XCTAssertEqual(try full.withVault(known), full)
+  }
+
+  func testTheSameVaultIsNotPinnedTwice() throws {
+    let once = try PairedRecord.empty.withVault(vault)
     let lower = VaultPin(chainId: vault.chainId, safe: vault.safe.lowercased(), delay: vault.delay, canceller: vault.canceller)
-    XCTAssertEqual(once, once.withVault(lower))
+    XCTAssertEqual(once, try once.withVault(lower))
     XCTAssertEqual(once.vaults.count, 1)
   }
 
-  func testPinningKeepsThePeerAndASecondChainAddsAnEntry() {
+  func testPinningKeepsThePeerAndASecondChainAddsAnEntry() throws {
     let other = VaultPin(chainId: 1, safe: vault.safe, delay: vault.delay, canceller: vault.canceller)
-    let record = PairedRecord(peer: peer, vaults: [vault]).withVault(other)
+    let record = try PairedRecord(peer: peer, vaults: [vault]).withVault(other)
     XCTAssertEqual(record.vaults.count, 2)
     XCTAssertEqual(record.peer, peer)
   }

@@ -69,6 +69,30 @@ class PairedRecordTest {
   }
 
   @Test
+  fun `an over-full list reads as nothing for signing but is an error for a write`() {
+    val entries = (1..9).joinToString(",") {
+      """{"chainId":"$it","safe":"${vault.safe}","delay":"${vault.delay}","canceller":"${vault.canceller}"}"""
+    }
+    val document = """{"native":{"vaults":[$entries]}}""".toByteArray()
+    assertThrows(PairedRecordUnreadable::class.java) { PairedRecord.readStrict(document) }
+    assertThrows(PairedRecordUnreadable::class.java) { PairedRecord.readStrict("""{"native":"x"}""".toByteArray()) }
+  }
+
+  @Test
+  fun `a document with no native section is a phone paired with nobody, not an error`() {
+    assertEquals(PairedRecord.empty, PairedRecord.readStrict(null))
+    assertEquals(PairedRecord.empty, PairedRecord.readStrict("""{"v":1}""".toByteArray()))
+  }
+
+  @Test
+  fun `a full list takes no ninth pin and keeps the peer`() {
+    val full = (1..8).fold(PairedRecord(peer, emptyList())) { record, id -> record.withVault(vault.copy(chainId = id.toULong())) }
+    assertEquals(8, full.vaults.size)
+    assertEquals(PairFailureCode.VaultsFull, assertThrows(PairFailure::class.java) { full.withVault(vault.copy(chainId = 99uL)) }.code)
+    assertEquals(full, full.withVault(vault.copy(chainId = 3uL)))
+  }
+
+  @Test
   fun `more vaults than a persona can have are refused`() {
     val entries = (1..9).joinToString(",") {
       """{"chainId":"$it","safe":"${vault.safe}","delay":"${vault.delay}","canceller":"${vault.canceller}"}"""

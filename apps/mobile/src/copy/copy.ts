@@ -656,6 +656,10 @@ export const copy = {
         title: "That isn't the vault you agreed on",
         body: "The details don't match the two phones you paired. Nothing was saved.",
       },
+      full: {
+        title: 'This phone is watching as many vaults as it can',
+        body: 'It keeps up to 8. Nothing was saved. Forget a vault you no longer use, then try again.',
+      },
       same: {
         title: 'Both phones show the same account',
         body: 'The guardian has to be a different phone with its own recovery phrase.',

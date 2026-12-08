@@ -8,6 +8,8 @@ enum class PairFailureCode {
   BadPart, TooLarge, Incomplete, Inconsistent, UnknownVersion, UnknownKind, Malformed, TrailingData,
   // The vault the main phone described is not the one these two keys agreed to pair for.
   PlanMismatch,
+  // This phone already recognises as many vaults as it can hold.
+  VaultsFull,
 }
 
 class PairFailure(val code: PairFailureCode) : Exception(code.name)

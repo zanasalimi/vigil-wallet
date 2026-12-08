@@ -20,6 +20,7 @@ import app.vigil.signer.core.PairFailure
 import app.vigil.signer.core.PairFailureCode
 import app.vigil.signer.core.PairedPeer
 import app.vigil.signer.core.PairedRecord
+import app.vigil.signer.core.PairedRecordUnreadable
 import app.vigil.signer.core.UnreadableDocument
 import app.vigil.signer.core.PairedRole
 import app.vigil.signer.core.PairedStore
@@ -765,7 +766,19 @@ class SignerController(
     }.getOrDefault(PairedRecord.empty)
 
   private fun pairedStore(open: CoreSession) = object : PairedStore {
-    override fun read(): PairedRecord = readPaired(open)
+    override fun read(): PairedRecord =
+      try {
+        val document = openOwnStore(open)
+        try {
+          PairedRecord.readStrict(document)
+        } finally {
+          document.wipe()
+        }
+      } catch (unreadable: PairedRecordUnreadable) {
+        throw PairFailure(PairFailureCode.Internal)
+      } catch (failure: KeyFailure) {
+        throw PairFailure(PairFailureCode.Internal)
+      }
 
     override fun write(record: PairedRecord) {
       val document = openOwnStore(open)

@@ -13,6 +13,8 @@ enum PairFailureCode: String {
   case trailingData = "trailing_data"
   // The vault the main phone described is not the one these two keys agreed to pair for.
   case planMismatch = "plan_mismatch"
+  // This phone already recognises as many vaults as it can hold.
+  case vaultsFull = "vaults_full"
 
   var wire: String { rawValue }
 }
@@ -70,7 +72,7 @@ enum PairingRules {
 
 /// Where the agreement and the pins are kept: the open persona's sealed document.
 protocol PairedStore: AnyObject {
-  func read() -> PairedRecord
+  func read() throws -> PairedRecord
   func write(_ record: PairedRecord) throws
 }
 
@@ -108,7 +110,7 @@ final class PairingFlow {
     let peer = try step { try $0.confirm(matches) }
     cancel()
     if let peer {
-      var record = store.read()
+      var record = try store.read()
       record.peer = peer
       try store.write(record)
     }
@@ -117,15 +119,15 @@ final class PairingFlow {
 
   /// Guardian side: the plan frame names the vault; it is pinned only if it fits the agreement.
   func join(_ parts: [String]) throws -> VaultPin {
-    guard let peer = store.read().peer else { throw PairFailure(code: .notAvailable) }
+    guard let peer = try store.read().peer else { throw PairFailure(code: .notAvailable) }
     let pin = try PairingRules.joinable(try plan(parts), peer: peer)
-    try store.write(store.read().withVault(pin))
+    try store.write(try store.read().withVault(pin))
     return pin
   }
 
   /// Main side: the vault this phone just asked the core to create is one it must recognise.
   func pinOwn(_ planned: PlannedVault) throws {
-    try store.write(store.read().withVault(planned.pin))
+    try store.write(try store.read().withVault(planned.pin))
   }
 
   func cancel() {

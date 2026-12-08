@@ -841,7 +841,11 @@ final class SignerController {
       self.open = open
     }
 
-    func read() -> PairedRecord { controller.readPaired(open) }
+    func read() throws -> PairedRecord {
+      guard var document = try? controller.openOwnStore(open) else { throw PairFailure(code: .internal) }
+      defer { wipe(&document) }
+      do { return try PairedRecord.readStrict(document) } catch { throw PairFailure(code: .internal) }
+    }
 
     func write(_ record: PairedRecord) throws {
       var document = try controller.openOwnStore(open)

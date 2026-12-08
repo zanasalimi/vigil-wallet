@@ -10,6 +10,9 @@ struct VaultPin: Equatable {
   var key: String { "\(chainId):\(safe.lowercased())" }
 }
 
+/// The sealed document has a native section that cannot be read. Writing over it would drop the pairing.
+struct PairedRecordUnreadable: Error, Equatable {}
+
 /// The app handed over a store document that is not a JSON object.
 struct UnreadableDocument: Error, Equatable {}
 
@@ -37,17 +40,30 @@ struct PairedRecord: Equatable {
 
   static let empty = PairedRecord(peer: nil, vaults: [])
 
-  func withVault(_ pin: VaultPin) -> PairedRecord {
+  /// A full list takes no new pin. Dropping an old one to make room would silently stop this phone
+  /// recognising a vault that may still hold funds, so the new one is refused instead.
+  func withVault(_ pin: VaultPin) throws -> PairedRecord {
     if vaults.contains(where: { $0.key == pin.key }) { return self }
+    guard vaults.count < Self.maxVaults else { throw PairFailure(code: .vaultsFull) }
     return PairedRecord(peer: peer, vaults: vaults + [pin])
   }
 
   private static let section = "native"
-  private static let maxVaults = 8
+  static let maxVaults = 8
 
+  /// For deciding what to sign: anything unreadable reads as nothing paired, so the core refuses more.
   static func read(_ document: Data?) -> PairedRecord {
-    guard let root = parse(document), let native = root[section] as? [String: Any] else { return .empty }
-    return decode(native) ?? .empty
+    (try? readStrict(document)) ?? .empty
+  }
+
+  /// For changing the record: a native section that exists but cannot be read is an error, because
+  /// treating it as empty and writing back would wipe the peer and every pin.
+  static func readStrict(_ document: Data?) throws -> PairedRecord {
+    guard let root = parse(document), let raw = root[section] else { return .empty }
+    guard let native = raw as? [String: Any], let record = decode(native) else {
+      throw PairedRecordUnreadable()
+    }
+    return record
   }
 
   static func write(_ document: Data?, _ record: PairedRecord) -> Data {

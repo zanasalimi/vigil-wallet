@@ -9,6 +9,9 @@ data class VaultPin(val chainId: ULong, val safe: String, val delay: String, val
   val key: String get() = "$chainId:${safe.lowercase()}"
 }
 
+/** The sealed document has a native section that cannot be read. Writing over it would drop the pairing. */
+class PairedRecordUnreadable : Exception("The native section of the store is unreadable")
+
 /** The app handed over a store document that is not a JSON object. */
 class UnreadableDocument : Exception("The store document is not a JSON object")
 
@@ -33,26 +36,47 @@ data class PairedPeer(
  * Anything unreadable reads as nothing paired, which makes the core refuse more, not less.
  */
 data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>) {
+  /**
+   * A full list takes no new pin. Dropping an old one to make room would silently stop this phone
+   * recognising a vault that may still hold funds, so the new one is refused instead.
+   */
   fun withVault(pin: VaultPin): PairedRecord =
-    if (vaults.any { it.key == pin.key }) this else copy(vaults = vaults + pin)
+    when {
+      vaults.any { it.key == pin.key } -> this
+      vaults.size >= MAX_VAULTS -> throw PairFailure(PairFailureCode.VaultsFull)
+      else -> copy(vaults = vaults + pin)
+    }
 
   companion object {
     val empty = PairedRecord(null, emptyList())
 
     private const val KEY = "native"
-    private const val MAX_VAULTS = 8
+    const val MAX_VAULTS = 8
     private val address = Regex("^0x[0-9a-fA-F]{40}$")
     private val digits = Regex("^[0-9]{1,20}$")
 
-    fun read(document: ByteArray?): PairedRecord {
+    /** For deciding what to sign: anything unreadable reads as nothing paired, so the core refuses more. */
+    fun read(document: ByteArray?): PairedRecord =
+      try {
+        readStrict(document)
+      } catch (unreadable: PairedRecordUnreadable) {
+        empty
+      }
+
+    /**
+     * For changing the record: a native section that exists but cannot be read is an error, because
+     * treating it as empty and writing back would wipe the peer and every pin.
+     */
+    fun readStrict(document: ByteArray?): PairedRecord {
       val root = parse(document) ?: return empty
-      val section = root.optJSONObject(KEY) ?: return empty
+      if (!root.has(KEY)) return empty
+      val section = root.optJSONObject(KEY) ?: throw PairedRecordUnreadable()
       return try {
         decode(section)
       } catch (invalid: JSONException) {
-        empty
+        throw PairedRecordUnreadable()
       } catch (invalid: IllegalArgumentException) {
-        empty
+        throw PairedRecordUnreadable()
       }
     }
 

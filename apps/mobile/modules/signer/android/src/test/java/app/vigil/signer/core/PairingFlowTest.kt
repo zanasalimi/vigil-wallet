@@ -71,6 +71,33 @@ class PairingFlowTest {
   )
 
   @Test
+  fun `an unreadable record is never written over`() {
+    val store = object : PairedStore {
+      var writes = 0
+
+      override fun read(): PairedRecord = throw PairFailure(PairFailureCode.Internal)
+
+      override fun write(record: PairedRecord) {
+        writes++
+      }
+    }
+    val flow = PairingFlow(begin = { role, _, _, _ -> FakePairing(role) }, store = store, plan = { plan() })
+    flow.begin(PairedRole.Guardian, 0u, "Pixel 8", null)
+    assertThrows(PairFailure::class.java) { flow.confirm(true) }
+    assertEquals(0, store.writes)
+  }
+
+  @Test
+  fun `a vault is refused when the list is full and nothing is written`() {
+    val full = (1..8).fold(PairedRecord(peerFor(PairedRole.Guardian), emptyList())) { record, id ->
+      record.withVault(plan().pin().copy(chainId = id.toULong() + 1000uL))
+    }
+    val store = MemoryStore(full)
+    assertEquals(PairFailureCode.VaultsFull, assertThrows(PairFailure::class.java) { flow(store).join(listOf("vgp1:1/1:abc")) }.code)
+    assertEquals(full, store.record)
+  }
+
+  @Test
   fun `a confirmed pairing stores the agreement and nothing else`() {
     val store = MemoryStore()
     val flow = flow(store)

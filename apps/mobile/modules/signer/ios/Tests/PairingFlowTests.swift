@@ -26,8 +26,14 @@ private func plan(
 private final class MemoryStore: PairedStore {
   var record: PairedRecord
   init(_ record: PairedRecord = .empty) { self.record = record }
-  func read() -> PairedRecord { record }
+  func read() throws -> PairedRecord { record }
   func write(_ record: PairedRecord) throws { self.record = record }
+}
+
+private final class UnreadableStore: PairedStore {
+  var writes = 0
+  func read() throws -> PairedRecord { throw PairFailure(code: .internal) }
+  func write(_ record: PairedRecord) throws { writes += 1 }
 }
 
 private final class FakePairing: CorePairing {
@@ -139,5 +145,24 @@ final class PairingFlowTests: XCTestCase {
     try flow.pinOwn(plan())
     try flow.pinOwn(plan())
     XCTAssertEqual(store.record.vaults, [plan().pin])
+  }
+
+  func testAnUnreadableRecordIsNeverWrittenOver() throws {
+    let store = UnreadableStore()
+    let flow = PairingFlow(begin: { role, _, _, _ in FakePairing(role) }, store: store, plan: { _ in plan() })
+    try flow.begin(role: .guardian, account: 0, label: "Pixel 8", settings: nil)
+    XCTAssertEqual(code { _ = try flow.confirm(true) }, .internal)
+    XCTAssertEqual(store.writes, 0)
+  }
+
+  func testAVaultIsRefusedWhenTheListIsFullAndNothingIsWritten() throws {
+    var full = PairedRecord(peer: peerFor(.guardian), vaults: [])
+    for id in 1...8 {
+      let pin = VaultPin(chainId: UInt64(1000 + id), safe: plan().safe, delay: plan().delay, canceller: plan().canceller)
+      full = try full.withVault(pin)
+    }
+    let store = MemoryStore(full)
+    XCTAssertEqual(code { _ = try flow(store).join(["p"]) }, .vaultsFull)
+    XCTAssertEqual(store.record, full)
   }
 }

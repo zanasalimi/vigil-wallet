@@ -23,6 +23,8 @@ export function failureCopy(reason: PairFailureReason): { title: string; body: s
       return failed.tampered;
     case 'plan_mismatch':
       return failed.plan;
+    case 'vaults_full':
+      return failed.full;
     case 'same_key':
       return failed.same;
     case 'locked':
