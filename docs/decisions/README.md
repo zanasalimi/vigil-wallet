@@ -1,0 +1,26 @@
+# Architecture decision records
+
+Each record states one decision, why it was made and what it costs. Records are not edited
+after acceptance except to change their status; a changed decision gets a new record that
+supersedes the old one.
+
+| No. | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-stack-and-monorepo.md) | Stack and monorepo | Accepted |
+| [0002](0002-crate-split-and-ffi-unsafe-policy.md) | Crate split and FFI unsafe policy | Accepted |
+| [0003](0003-signing-boundary.md) | Signing boundary | Accepted |
+| [0004](0004-key-storage-and-persona-partitioning.md) | Key storage, persona partitioning and duress | Accepted |
+| [0005](0005-anonymous-request-protection.md) | Anonymous request protection | Accepted |
+| [0006](0006-signed-responses-and-server-key-trust.md) | Signed responses, key pinning, rotation and self-host trust | Accepted |
+| [0007](0007-database-migrations.md) | Database migration ownership | Accepted |
+| [0008](0008-logging-and-crash-policy.md) | Logging and crash policy | Accepted |
+| [0009](0009-dependency-policy.md) | Dependency policy | Accepted |
+| [0010](0010-e2e-testing-without-a-mac.md) | End-to-end testing without a Mac | Accepted |
+| [0011](0011-push-notification-provider.md) | Push notification provider and broadcast wake | Accepted |
+| [0012](0012-rpc-providers-and-privacy.md) | RPC providers and privacy | Accepted |
+| [0013](0013-simulation-test-fixtures.md) | Simulation test fixtures | Accepted |
+| [0014](0014-backup-format.md) | Encrypted backup format | Accepted |
+| [0015](0015-blind-backend.md) | Blind backend: global flags, local matching | Accepted |
+
+Format: Status, Context, Decision, Consequences, Alternatives considered. New records take the
+next number and a short kebab-case title.
