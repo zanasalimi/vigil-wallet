@@ -16,4 +16,9 @@ describe('EmptyState', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Receive' }));
     expect(onAction).toHaveBeenCalledTimes(1);
   });
+
+  it('shows the guardian in a calm mood instead of an icon', async () => {
+    await render(<EmptyState title="Nothing here yet" body="b" mood="sleep" />);
+    expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
 });

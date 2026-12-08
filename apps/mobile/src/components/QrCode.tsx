@@ -53,7 +53,7 @@ export function QrCode({ value, label, testID = 'qr-code' }: QrCodeProps) {
 const styles = StyleSheet.create({
   card: {
     backgroundColor: theme.color.text.primary,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.xl,
     height: theme.size['qr-code'],
     overflow: 'hidden',
     width: theme.size['qr-code'],

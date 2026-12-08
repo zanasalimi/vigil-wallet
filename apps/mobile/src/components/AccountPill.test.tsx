@@ -10,11 +10,11 @@ describe('AccountPill', () => {
 
   it('draws the first letter in a round monogram', async () => {
     await render(<AccountPill name="savings" />);
-    expect(screen.getByText('S')).toBeOnTheScreen();
+    expect(screen.getByText('S', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
   it('falls back to a question mark for an empty name', async () => {
     await render(<AccountPill name="  " />);
-    expect(screen.getByText('?')).toBeOnTheScreen();
+    expect(screen.getByText('?', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 });

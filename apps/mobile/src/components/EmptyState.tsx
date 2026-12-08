@@ -3,12 +3,16 @@ import { StyleSheet, View } from 'react-native';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 import { Button } from './Button';
+import { GuardianMark } from './GuardianMark';
+import type { GuardianMood } from './guardian';
 import { Icon, type IconName } from './Icon';
 
 export interface EmptyStateProps {
   title: string;
   body: string;
   icon?: IconName;
+  /** Shows the guardian in this mood instead of an icon, for states that are calm rather than broken. */
+  mood?: GuardianMood;
   /** At most one action, as the design system allows. */
   actionLabel?: string;
   onAction?: () => void;
@@ -19,15 +23,22 @@ export function EmptyState({
   title,
   body,
   icon = 'info',
+  mood,
   actionLabel,
   onAction,
   testID = 'empty-state',
 }: EmptyStateProps) {
   return (
     <View testID={testID} accessibilityRole="summary" style={styles.container}>
-      <View style={styles.mark}>
-        <Icon name={icon} size={theme.size['icon-lg']} color={theme.color.text.secondary} />
-      </View>
+      {mood === undefined ? (
+        <View style={styles.mark}>
+          <Icon name={icon} size={theme.size['icon-lg']} color={theme.color.text.secondary} />
+        </View>
+      ) : (
+        <View style={styles.guardian}>
+          <GuardianMark size="md" mood={mood} decorative />
+        </View>
+      )}
       <AppText variant="headline" style={styles.center}>
         {title}
       </AppText>
@@ -56,5 +67,6 @@ const styles = StyleSheet.create({
     marginBottom: theme.space['2'],
     width: theme.size['button-lg'],
   },
+  guardian: { marginBottom: theme.space['2'] },
   center: { textAlign: 'center' },
 });

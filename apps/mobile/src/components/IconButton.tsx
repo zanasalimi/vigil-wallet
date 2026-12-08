@@ -33,7 +33,7 @@ export function IconButton({
         {
           backgroundColor: pressed
             ? theme.color.background['surface-3']
-            : theme.color.background['surface-1'],
+            : theme.color.background['surface-2'],
           opacity: disabled ? theme.opacity.disabled : 1,
         },
       ]}
