@@ -461,8 +461,8 @@ fn leaf_of(call: &Call) -> &Call {
 }
 
 #[test]
-fn nesting_up_to_depth_four_is_decoded() {
-    let data = nest(4, transfer_data(VITALIK, 1));
+fn nesting_up_to_depth_three_is_decoded() {
+    let data = nest(3, transfer_data(VITALIK, 1));
     assert!(matches!(
         leaf_of(&decode_calldata(&data)),
         Call::Transfer { .. }
@@ -470,8 +470,8 @@ fn nesting_up_to_depth_four_is_decoded() {
 }
 
 #[test]
-fn nesting_past_depth_four_is_red() {
-    let data = nest(5, transfer_data(VITALIK, 1));
+fn nesting_past_depth_three_is_red() {
+    let data = nest(4, transfer_data(VITALIK, 1));
     assert_eq!(leaf_of(&decode_calldata(&data)), &Call::TooDeep);
     let summary = describe(&data, None);
     assert_eq!(summary.severity(), Severity::Red);

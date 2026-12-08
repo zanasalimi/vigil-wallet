@@ -31,7 +31,7 @@ pub(crate) use typed_known::PERMIT2;
 use alloy_primitives::{Address, address};
 
 /// Longest nesting of multicall-style wrappers that is decoded. Deeper payloads are shown as red.
-pub const MAX_CALL_DEPTH: usize = 4;
+pub const MAX_CALL_DEPTH: usize = 3;
 /// Upper bound on any single transaction, calldata or message accepted for decoding.
 pub const MAX_INPUT_BYTES: usize = 128 * 1024;
 
