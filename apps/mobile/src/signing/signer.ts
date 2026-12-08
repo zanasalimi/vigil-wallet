@@ -20,6 +20,16 @@ export interface SigningAsset {
   listed: boolean;
 }
 
+/** A signed simulation response, unchanged, for the core to verify. Mirrors `Verdict`. */
+export interface SigningVerdict {
+  /** Base64 of the envelope exactly as the server returned it. */
+  envelope: string;
+  /** Lowercase hex of the request hash. */
+  requestHash: string;
+  /** Decimal u64: the newest head the app saw, minus 64. */
+  minBlock: string;
+}
+
 export interface TransactionRequest {
   signer: SignerRef;
   chainId: number;
@@ -30,6 +40,8 @@ export interface TransactionRequest {
   /** Wei, OP-stack layer-one data fee, shown as an estimate. */
   l1FeeEstimate: bigint | null;
   cautions: readonly ClientCaution[];
+  /** Zero or one simulation verdict. Without one the core marks the transaction as unchecked. */
+  verdicts?: readonly SigningVerdict[];
 }
 
 export type SigningOutcome =

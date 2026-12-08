@@ -52,6 +52,7 @@ describe('prepareSend', () => {
     if (!result.ok) return;
     expect(result.prepared).toMatchObject({
       nonce: 41,
+      headBlock: 100n,
       gasLimit: 21_000n,
       maxFeePerGas: 22n,
       maxPriorityFeePerGas: 2n,

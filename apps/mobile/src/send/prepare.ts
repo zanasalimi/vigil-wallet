@@ -31,6 +31,8 @@ export interface SendDraft {
 
 export interface PreparedSend {
   nonce: number;
+  /** Newest block the fee sources agreed on, when they reported it. */
+  headBlock?: bigint;
   gasLimit: bigint;
   maxFeePerGas: bigint;
   maxPriorityFeePerGas: bigint;
@@ -146,6 +148,7 @@ export async function prepareSend(access: ChainAccess, draft: SendDraft): Promis
     ok: true,
     prepared: {
       nonce: nonce.value,
+      ...(fees.blockNumber === undefined ? {} : { headBlock: fees.blockNumber }),
       gasLimit,
       ...feePair,
       l1FeeBuffer,

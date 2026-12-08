@@ -5,6 +5,7 @@ import type { SignerRef, TransactionSigner } from '../signing/signer';
 import { recordSend, rememberResolution, type PersonaData, type SentKind } from '../store/persona';
 import type { Store } from '../store/store';
 import { broadcastTransaction, type BroadcastFailure } from './broadcast';
+import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { PreparedSend, SendDraft } from './prepare';
 
 export interface ExecuteDeps {
@@ -12,6 +13,8 @@ export interface ExecuteDeps {
   signer: TransactionSigner;
   persona: Store<PersonaData>;
   nowMs: () => number;
+  /** Asks the backend to simulate the transaction. Absent when no backend is configured. */
+  verdict?: (query: VerdictInput) => Promise<VerdictResult>;
 }
 
 export interface ExecuteInput {
@@ -39,9 +42,20 @@ export type ExecuteResult =
  * and keeps the raw bytes for speed up, cancel and "send again".
  */
 export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promise<ExecuteResult> {
+  // A missing verdict is not an error: the core marks the transaction as unchecked and asks
+  // for more from the user, so every failure here only narrows what is handed over.
+  const verdict = await deps
+    .verdict?.({
+      chainId: input.draft.chain.id,
+      from: input.draft.from,
+      unsignedTransaction: input.prepared.unsignedTransaction,
+      headBlock: input.prepared.headBlock ?? null,
+    })
+    .catch(() => null);
   const outcome = await deps.signer.requestSignature({
     ...input.prepared.request,
     signer: input.signer,
+    verdicts: verdict?.ok === true ? [verdict.verdict] : [],
   });
   if (outcome.kind !== 'signed') return outcome;
 

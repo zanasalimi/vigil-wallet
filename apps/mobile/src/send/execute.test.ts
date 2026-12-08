@@ -79,6 +79,83 @@ describe('executeSend', () => {
     expect(persona.get().ensLast['ali.eth']).toBe(to);
   });
 
+  describe('simulation verdict', () => {
+    const verdict = { envelope: 'e30=', requestHash: 'abcd', minBlock: '100' };
+
+    it('asks for a verdict for the exact bytes and hands it to the signer', async () => {
+      const { access, persona } = setup(() => Promise.resolve('0x1'));
+      const fake = fakeSigner({ kind: 'cancelled' });
+      const asked: unknown[] = [];
+      await executeSend(
+        {
+          access,
+          signer: fake,
+          persona,
+          nowMs: () => 0,
+          verdict: (query) => {
+            asked.push(query);
+            return Promise.resolve({ ok: true, verdict });
+          },
+        },
+        {
+          draft,
+          prepared: { ...prepared, headBlock: 164n },
+          signer,
+          recipientName: null,
+          symbol: 'ETH',
+          decimals: 18,
+        },
+      );
+      expect(asked).toEqual([
+        { chainId: 11155111, from, unsignedTransaction: '0x02', headBlock: 164n },
+      ]);
+      expect(fake.requests[0]?.verdicts).toEqual([verdict]);
+    });
+
+    it('still opens the signer, with no verdict, when the backend gave none', async () => {
+      const { access, persona } = setup(() => Promise.resolve('0x1'));
+      const fake = fakeSigner({ kind: 'cancelled' });
+      const result = await executeSend(
+        {
+          access,
+          signer: fake,
+          persona,
+          nowMs: () => 0,
+          verdict: () => Promise.resolve({ ok: false, reason: 'timeout' }),
+        },
+        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      );
+      expect(result.kind).toBe('cancelled');
+      expect(fake.requests[0]?.verdicts).toEqual([]);
+    });
+
+    it('treats a verdict request that throws like a missing verdict', async () => {
+      const { access, persona } = setup(() => Promise.resolve('0x1'));
+      const fake = fakeSigner({ kind: 'cancelled' });
+      await executeSend(
+        {
+          access,
+          signer: fake,
+          persona,
+          nowMs: () => 0,
+          verdict: () => Promise.reject(new Error('boom')),
+        },
+        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      );
+      expect(fake.requests[0]?.verdicts).toEqual([]);
+    });
+
+    it('sends no verdicts field when no backend is configured', async () => {
+      const { access, persona } = setup(() => Promise.resolve('0x1'));
+      const fake = fakeSigner({ kind: 'cancelled' });
+      await executeSend(
+        { access, signer: fake, persona, nowMs: () => 0 },
+        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      );
+      expect(fake.requests[0]?.verdicts).toEqual([]);
+    });
+  });
+
   it.each([
     [{ kind: 'cancelled' }, 'cancelled'],
     [{ kind: 'locked' }, 'locked'],
