@@ -1,0 +1,131 @@
+import type { Address, Hex } from 'viem';
+
+import type { SupportedChain } from '../chains/chains';
+import type { ChainAccess } from '../rpc/access';
+import { readBalance } from '../rpc/crossCheck';
+import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
+import { prepareCall } from '../send/prepare';
+import type { Call } from '../send/transaction';
+import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { VaultCore } from './core';
+import type { ItemFields, VaultConfig } from './types';
+
+export interface OperationDeps {
+  access: ChainAccess;
+  vaultCore: VaultCore;
+  signer: TransactionSigner;
+}
+
+export type VaultOperation =
+  | { kind: 'queue'; item: ItemFields }
+  | { kind: 'execute'; item: ItemFields }
+  | { kind: 'clear-expired' };
+
+export type OperationResult =
+  /** `itemHash` is set for a queued item so the screen can mark it as sent from this phone. */
+  | { kind: 'sent'; hash: Hex; itemHash: Hex | null }
+  | { kind: 'cancelled' }
+  | { kind: 'blocked'; reasons: readonly string[] }
+  | { kind: 'locked' }
+  | { kind: 'unavailable' }
+  | { kind: 'unreachable' }
+  /** The estimate failed, so the chain would reject it; nothing was signed. */
+  | { kind: 'would-fail'; reason: string | null }
+  | { kind: 'short-of-fee'; shortfall: bigint }
+  | { kind: 'broadcast-failed'; reason: BroadcastFailure };
+
+interface SendInput {
+  chain: SupportedChain;
+  from: Address;
+  signer: SignerRef;
+  call: Call;
+  plainRecipient: boolean;
+}
+
+async function send(
+  deps: Pick<OperationDeps, 'access' | 'signer'>,
+  input: SendInput,
+): Promise<OperationResult> {
+  const pair = deps.access.signingPair(input.chain);
+  if (pair === null) return { kind: 'unreachable' };
+  const prepared = await prepareCall(deps.access, {
+    chain: input.chain,
+    from: input.from,
+    call: input.call,
+    nativeToPlainAddress: input.plainRecipient,
+    assets: [],
+    cautions: [],
+  });
+  if (!prepared.ok) {
+    return prepared.reason.kind === 'would-fail'
+      ? { kind: 'would-fail', reason: prepared.reason.reason }
+      : { kind: 'unreachable' };
+  }
+  const balance = await readBalance(pair, input.from);
+  if (balance.kind === 'unavailable' || balance.kind === 'single') return { kind: 'unreachable' };
+  const needed = prepared.prepared.maxTotalFee + input.call.value;
+  if (balance.value < needed) return { kind: 'short-of-fee', shortfall: needed - balance.value };
+
+  const outcome = await deps.signer.requestSignature({
+    ...prepared.prepared.request,
+    signer: input.signer,
+  });
+  if (outcome.kind !== 'signed') return outcome;
+  const sent = await broadcastTransaction(deps.access, input.chain, outcome.rawTransaction);
+  return sent.ok
+    ? { kind: 'sent', hash: sent.hash, itemHash: null }
+    : { kind: 'broadcast-failed', reason: sent.reason };
+}
+
+/**
+ * Queues, runs or clears a withdrawal. The calldata comes only from the core; this adds the
+ * nonce and fees and sends what the native sheet returns signed.
+ */
+export async function sendVaultOperation(
+  deps: OperationDeps,
+  input: {
+    chain: SupportedChain;
+    config: VaultConfig;
+    signer: SignerRef;
+    operation: VaultOperation;
+  },
+): Promise<OperationResult> {
+  const { operation, config } = input;
+  const built =
+    operation.kind === 'queue'
+      ? deps.vaultCore.queueCall(config, operation.item)
+      : operation.kind === 'execute'
+        ? deps.vaultCore.executeCall(config, operation.item)
+        : deps.vaultCore.skipExpiredCall(config);
+  if (built === null) return { kind: 'unavailable' };
+
+  const result = await send(deps, {
+    chain: input.chain,
+    from: config.owner,
+    signer: input.signer,
+    call: built,
+    plainRecipient: false,
+  });
+  if (result.kind !== 'sent' || operation.kind !== 'queue') return result;
+  return { ...result, itemHash: deps.vaultCore.itemHash(operation.item) };
+}
+
+/** Sends native coin from the owner account to the guardian so it can keep cancelling. */
+export function sendTopUp(
+  deps: Pick<OperationDeps, 'access' | 'signer'>,
+  input: {
+    chain: SupportedChain;
+    from: Address;
+    signer: SignerRef;
+    guardian: Address;
+    amount: bigint;
+  },
+): Promise<OperationResult> {
+  return send(deps, {
+    chain: input.chain,
+    from: input.from,
+    signer: input.signer,
+    call: { to: input.guardian, value: input.amount, data: '0x' },
+    plainRecipient: true,
+  });
+}
