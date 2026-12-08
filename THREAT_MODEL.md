@@ -1,6 +1,6 @@
 # Threat model
 
-Version 0, 2026-12-08. This document describes what Vigil defends against, how, and what it
+Version 1, 2026-12-09. This document describes what Vigil defends against, how, and what it
 deliberately does not. It is updated with every change that adds an attack surface or changes
 a mitigation. Design rationale for each mechanism is in the
 [architecture decision records](docs/decisions/README.md).
@@ -13,9 +13,8 @@ Covered: the iOS and Android app (Expo, native signer module, Rust core through 
 Rust backend (API, watcher, simulator, risk engine), the encrypted cloud backup format, and the
 build and release pipeline in this repository.
 
-Every mitigation below is a design commitment. As of this version **none is marked
-Implemented or Tested**; the status column changes only when code and a test that reproduces
-the attack exist.
+Rows marked Planned are design commitments. A row becomes Implemented when its code is merged
+and reviewed, and Tested only when a test that reproduces the attack also exists.
 
 | Status | Meaning |
 | --- | --- |
@@ -101,28 +100,24 @@ Derived properties the design relies on:
 IDs are stable and referenced from specifications and tests. Gaps in numbering are
 intentional.
 
-Risk and intent verdicts are verified by the app but not yet consumed by the signing
-policy, so the mitigations below that rely on them (S1, S2, S7, S10 and others) are
-Planned until the policy reads them.
-
 ### S. Signing and transactions
 
 | ID | Threat | Mitigation | Status |
 | --- | --- | --- | --- |
-| S1 | Drainer: `approve(max)`, `setApprovalForAll`, full transfers, hidden in nested multicall | Full calldata decode including nested multicall; simulated outflows shown; red on unknown spender with broad approval | Planned |
-| S2 | Permit and Permit2 phishing (EIP-2612, PermitSingle, PermitBatch, PermitTransferFrom with witness) | Every permit type decoded; spender, amount and expiry in plain language; red for unknown spender or far expiry | Planned |
-| S3 | EIP-712 domain spoofing (wrong `chainId`, lookalike `verifyingContract`, missing fields) | Typed data without `chainId` or `verifyingContract`, or with a chain other than the request's, refused in the Rust core; unsupported primary types refused; domain contract must be known or analysed | Planned |
-| S4 | Off-chain order phishing (Seaport, Blur, limit orders listing assets for near zero) | Known order schemas decoded; what is given and what is received shown | Planned |
-| S5 | Blind signing: `eth_sign`, `personal_sign` of a 32-byte hash or unreadable bytes | No `eth_sign` API exists; `personal_sign` of non-UTF-8, 32-byte or hex-shaped payloads refused with an explanation | Planned |
-| S6 | EIP-7702 authorization phishing | Authorizations to delegates not on the allow-list refused; always red | Planned |
-| S7 | Intent mismatch: hidden recipient, `minOut = 0`, wrong token out | Intent check compares simulated balance deltas to stated intent; mismatch blocks signing | Planned |
-| S8 | Simulation evasion via block environment, `gasleft`, `tx.origin` or simulator detection | Realistic block environment; contracts reading environment opcodes on value paths flagged; unknown and unverified is caution at minimum | Planned |
-| S9 | State or proxy implementation change between simulation and inclusion | Verdicts bound to a block and valid for at most 300 s; implementation slot re-checked at submit; upgradeable targets warned | Planned |
-| S10 | Unlimited approval, approval to an EOA or a fresh unverified contract | Exact amount by default; red for EOA spender; contract age and source verification in the risk score | Planned |
-| S11 | Fee-on-transfer, rebasing, ERC-777 hooks, hidden native value | Deltas taken from simulated balances, not calldata; native value always shown | Planned |
-| S12 | Gas griefing through absurd gas limit or price | Fee caps relative to the network; maximum fee shown; absurd limits blocked | Planned |
+| S1 | Drainer: `approve(max)`, `setApprovalForAll`, full transfers, hidden in nested multicall | Full calldata decode including nested multicall; simulated outflows shown; every spender and operator, ERC-777 operators included, needs a counted risk verdict, and an unlimited, long-lived or collection-wide grant to one without a clean verdict is red | Tested |
+| S2 | Permit and Permit2 phishing (EIP-2612, PermitSingle, PermitBatch, PermitTransferFrom with witness) | Every permit type decoded; spender, amount and expiry in plain language; red for any permit whose spender is unknown, young or unverified, whatever its amount | Tested |
+| S3 | EIP-712 domain spoofing (wrong `chainId`, lookalike `verifyingContract`, missing fields) | Typed data without `chainId` or `verifyingContract`, or with a chain other than the request's, refused in the Rust core; unsupported primary types refused; a verifying contract imitating Permit2 or Seaport is red; one without a counted verdict is a caution that the check is incomplete | Tested |
+| S4 | Off-chain order phishing (Seaport, Blur, limit orders listing assets for near zero) | Seaport orders decoded into what is given, what is received and what others are paid; an order that pays the signer nothing, or only in unlisted tokens, is red; other order schemas are refused as unsupported | Tested |
+| S5 | Blind signing: `eth_sign`, `personal_sign` of a 32-byte hash or unreadable bytes | No `eth_sign` API exists; `personal_sign` of non-UTF-8, 32-byte or hex-shaped payloads refused with an explanation | Tested |
+| S6 | EIP-7702 authorization phishing | Authorizations to delegates not on the allow-list refused; always red | Tested |
+| S7 | Intent mismatch: hidden recipient, `minOut = 0`, wrong token out | The Rust core compares the stated intent with the decoded request and the simulated balance deltas, every swap recipient in a multicall included; a mismatch blocks signing; the sheet shows whether the intent was compared at all | Tested |
+| S8 | Simulation evasion via block environment, `gasleft`, `tx.origin` or simulator detection | Realistic block environment; contracts reading environment opcodes on value paths flagged; unknown and unverified is caution at minimum | Tested |
+| S9 | State or proxy implementation change between simulation and inclusion | Verdicts bound to a block and valid for at most 300 s; implementation slot re-checked at submit; upgradeable targets warned | Tested |
+| S10 | Unlimited approval, approval to an EOA or a fresh unverified contract | Unlimited approvals can be narrowed to an exact amount before signing; red for an EOA spender, which the app also reads from its own RPCs; contract age and source verification in the risk score | Tested |
+| S11 | Fee-on-transfer, rebasing, ERC-777 hooks, hidden native value | Deltas taken from simulated balances, not calldata; native value always shown | Tested |
+| S12 | Gas griefing through absurd gas limit or price | Fee caps relative to the network; maximum fee shown; absurd limits blocked | Tested |
 | S13 | Nonce tricks: replacement or cancel abuse, gaps caused by other wallets | Nonce read from chain; replacement only for own pending transactions, showing what is replaced | Planned |
-| S14 | Cross-chain replay, wrong-chain signing | Encoded chain ID must equal the request's chain, which is shown and included in the signed digest; legacy transactions without EIP-155 refused | Planned |
+| S14 | Cross-chain replay, wrong-chain signing | Encoded chain ID must equal the request's chain, which is shown and included in the signed digest; legacy transactions without EIP-155 refused | Tested |
 | S15 | Signature malleability, abused EIP-1271 contract signatures | RFC 6979 nonces and low-s via audited libraries; EIP-1271 shown as a contract signature | Planned |
 | X14 | L2 fee tricks: hidden L1 data fee, deposit or aliased transactions | Total fee including L1 cost shown | Planned |
 | X16 | Panic or crash across the FFI boundary used to skip a check | Every exported function catches panics and returns an error; the operation does not happen | Planned |
@@ -132,8 +127,16 @@ obtain one by itself. The native module calls `prepare` in the Rust core, render
 summary in a native sheet with warnings pinned above the scroll area, and requires a
 hardware-backed user-presence signature over the digest; `sign` then repeats decoding and
 policy, verifies that confirmation, and only then signs. A red verdict or intent mismatch
-shows no confirm control. Missing, invalid or expired verdicts give a "could not check"
-caution. The outcome is always the most severe of the local finding and the verdict.
+shows no confirm control. A missing, invalid or expired simulation gives a "could not check"
+caution, and a spender without a counted risk verdict counts as unknown. The outcome is always
+the most severe of the local finding and the verdicts.
+
+A revoke is the one contract call that can be signed with a tap. Its bytes come only from the
+Rust core; the app offers it only for a grant the chain confirms as a token allowance; and the
+tap is offered only for a revoke the wallet built, on a listed token or, for NFT approvals, a
+contract with a clean counted verdict, within a gas limit of 100,000 (80,000 for Permit2), whose
+simulation shows exactly that one permission removed. A revoke whose simulation shows anything
+else is blocked; one that fails the token or gas condition needs the hold.
 
 ### V. Vault (Safe with Zodiac Delay)
 
@@ -159,14 +162,14 @@ caution. The outcome is always the most severe of the local finding and the verd
 | D3 | `wallet_addEthereumChain` with a malicious RPC, switch to an unknown chain | Unknown chains refused; RPCs only from the built-in list or entered by the user | Planned |
 | D4 | `wallet_watchAsset` spoofing a known token | Address checked against token lists; mismatched symbol flagged | Planned |
 | D5 | Request flooding, stale or replayed session requests | Per-session rate limit, one prompt at a time, expired sessions rejected | Planned |
-| D6 | Malicious `wc:` or deep-link payloads | Strict URI parsing, allow-listed schemes, no auto-approve | Planned |
+| D6 | Malicious `wc:` or deep-link payloads | Strict URI parsing, allow-listed schemes, no auto-approve; a link from another app can only start a WalletConnect pairing | Tested |
 
 ### A. Addresses and assets
 
 | ID | Threat | Mitigation | Status |
 | --- | --- | --- | --- |
 | A1 | Address poisoning (lookalike prefix and suffix, zero-value and fake `transferFrom` entries) | Similarity check against history and address book; poisoned entries hidden; full-address confirmation | Planned |
-| A2 | Clipboard hijack | Pasted address compared to the last copied one; checked on paste and again before signing | Planned |
+| A2 | Clipboard hijack | Pasted address compared to the last copied one, from the Paste button and the system menu alike; checked on paste and again before signing | Tested |
 | A3 | ENS spoofing: homoglyph names, changed resolution | Resolved address always shown; warning if resolution changed since last use | Planned |
 | A4 | Fake tokens: same symbol or logo, Unicode names, URLs in token names | Token-list match; spam hidden by default; names sanitised and length-capped; links never rendered | Planned |
 | A5 | Malicious QR (EIP-681 with value or function call, oversized payload) | Strict EIP-681 parser; calls routed through the full signing flow | Planned |
@@ -188,12 +191,12 @@ caution. The outcome is always the most severe of the local finding and the verd
 | M1 | Stolen phone, PIN brute force | Slot key derived from Argon2id(PIN) (calibrated to at least 500 ms, 64 MiB floor) combined with a per-slot hardware key usable only while the device is unlocked, so every guess needs this device; one attempt counter for both slots, persisted before each attempt; five free attempts, then 30 s rising to 1 h per attempt on a boot-monotonic clock; no auto-wipe; optional alphanumeric passcode Residual risk: the counter lives in app-sandbox storage on Android and in the keychain on iOS, so an attacker who can roll back the sandbox or restore a device image can reset it. The hardware key and Argon2id still bound every guess to this device, but the delay schedule is not tamper-proof against that attacker. A missing or unreadable record counts as the longest delay, never as zero attempts. | Planned |
 | M2 | Coercion | Duress PIN opens a decoy persona whose seed is one-way derived from the real one. Two slots and two fixed-size persona stores always exist, with or without a duress PIN; unlock runs both derivations concurrently in equal time; no code path branches on persona; no plaintext record of the last opened slot; footprint and unlock timing tested identical Residual risk: biometrics are not a secret, so a coerced fingerprint or face opens whichever persona is enrolled for them. The duress PIN is the only protection under coercion; keep biometrics off for the persona that must be deniable. | Planned |
 | M3 | Screenshots, screen recording, app-switcher snapshot | `FLAG_SECURE` on Android; capture blocking and snapshot blur on iOS for seed and signing screens | Planned |
-| M4 | Overlay and tapjacking (Android) | `filterTouchesWhenObscured` on critical controls; overlay detection banner | Planned |
+| M4 | Overlay and tapjacking (Android) | `filterTouchesWhenObscured` on critical controls; overlay windows hidden from Android 12; an overlay detected during signing blocks it | Implemented |
 | M5 | Accessibility-service malware, third-party keyboards reading seed entry | Secure text entry, no personalised learning, in-app word picker for seed import | Planned |
 | M6 | Backup extraction (adb backup, iTunes, device transfer) | `allowBackup=false`; keychain items restricted to this device; nothing secret in MMKV or AsyncStorage | Planned |
 | M7 | Secrets in logs, crash reports, JS heap, navigation params | Keys, PINs and slots handled only in native code and Rust; secret-handling FFI items excluded from the TypeScript bindings, enforced by a required CI check; zeroize on drop; no crash reporter or remote logging Residual risk: uniffi copies arguments and return values through buffers that are not zeroized, so seed and key bytes can linger in native memory after a call until the allocator reuses it. Neither reaches JavaScript or storage. | Planned |
 | M8 | Rooted or jailbroken device, hooking, repackaged APK | Permanent warning; installed APK signature check; no claim of safety on such devices | Planned |
-| M9 | Deep link and intent hijacking (Android) | Verified App Links; explicit intents; all incoming parameters validated | Planned |
+| M9 | Deep link and intent hijacking (Android) | A link from another app can carry only a WalletConnect pairing code; every other link opens the home screen with nothing filled in; explicit intents | Tested |
 | M10 | Lock-screen leakage | Notifications show only a fixed string, never amounts or addresses | Planned |
 | M11 | Biometric enrolment change | Biometric key invalidated on enrolment change; the PIN still unlocks | Planned |
 | X1 | Backend URL or pinned key swapped through social engineering or a link | Custom backend set only in a native flow behind the PIN, with fingerprint confirmation; never settable from JS, a deep link, QR or WalletConnect; tamper-evident storage reverts to the bundled backend; persistent "Custom backend" banner The same release gate keeps the development key out of builds, where it would let anyone with the public seed forge verdicts or be confirmed as a custom backend key. | Planned |
@@ -226,7 +229,7 @@ caution. The outcome is always the most severe of the local finding and the verd
 | N11 | Price feed manipulation | Prices are display-only and never used in risk decisions; stale prices flagged | Planned |
 | N12 | Linking addresses to IPs or devices | No IP, address, token, query string or body in API, proxy or database logs; Redis without persistence; approval queries carry addresses in the body and are not stored | Planned |
 | X2 | User-entered RPC lying about `eth_chainId` or state | Chain ID checked against the built-in value on add and on every connect; a user RPC is never the only source of signing data | Planned |
-| X3 | Compromised server serving a malicious revoke | Revokes built locally as `approve(spender, 0)` or `setApprovalForAll(false)` only | Planned |
+| X3 | Compromised server serving a malicious revoke | Revokes built only in the Rust core as one of four exact calls; one-tap only under the conditions above; a revoke whose simulation shows anything else is blocked | Tested |
 | X4 | Alert suppression by server compromise or denial of service | "Watcher last seen" per chain shown; stale banner | Planned |
 | X5 | Push-token registration abuse | Anonymous registration under IP buckets and proof of work; tokens expire after 60 days; only the official backend's access token can send to official-app tokens | Planned |
 | X10 | Revoke racing a drainer | High-priority fee for revokes | Planned |
@@ -267,10 +270,17 @@ Known, recorded, and not mitigated further in this version.
 | R15 | Alert delivery depends on Expo, FCM and APNs, which learn that a token received a wake at a given time | Every token receives the same wakes, so timing reveals nothing per user |
 | R16 | The backend's RPC provider sees which contracts and addresses are simulated, indexed and watched, and when | It does not see user IPs |
 | R17 | An app that is not updated keeps trusting a retired or leaked server key until the key's `not_after` | `not_after` is at most 18 months after the release that adds the key; a compromise triggers immediate rotation |
-| R18 | A compromised JS bundle can draw misleading screens outside the confirmation sheet and withhold verdicts | It cannot obtain a signature without the native Rust summary and user presence, cannot remove a red result, and withheld verdicts produce a visible caution |
+| R18 | A compromised JS bundle can draw misleading screens outside the confirmation sheet and withhold verdicts | It cannot obtain a signature without the native Rust summary and user presence, and cannot remove a red result. A withheld simulation produces a visible caution, a withheld spender verdict counts as an unknown spender, and withheld target verdicts raise `risk_incomplete` for typed data |
 | R19 | A device clock more than 60 s behind makes fresh responses look not yet valid unless a recent block timestamp is available | Fails closed: the backend is treated as unavailable for that decision |
 | R20 | iOS hardware paths (Secure Enclave PIN binding, presence keys, Face ID and Touch ID prompts, enrolment-change invalidation, capture blocking) are untested until a physical iPhone is available | Must be proven on hardware before any release. Android hardware paths are checked manually on a physical device each release |
 | R21 | Simulators and emulators cannot exercise Secure Enclave, StrongBox, Face ID, real biometric sensors, hardware-bound PIN timing, real push delivery or real screen-capture blocking; E2E tests use software key stand-ins | Covered only by manual testing on physical devices |
+| R22 | A compromised server that answers "no reasons" about a hostile contract spender turns a red unlimited approval into a caution | The sheet still shows "Unlimited" and needs a hold. The server cannot unlock a refusal from the core, an EOA spender (the app reads code through its own RPCs), an intent mismatch or a verifying contract imitating a known one |
+| R23 | A Seaport order that pays a small non-zero amount is not judged as underpriced | Prices never enter risk decisions. Every item given and received is shown, signing needs a hold, and `order_no_payment` covers orders paid nothing or only in unlisted tokens |
+| R24 | Any contract can emit an `Approval` event naming the user, so the Approvals screen can list grants that do not exist or tokens that are not real | Rows on unlisted tokens are marked unverified, are never a one-tap revoke, and a revoke of them is held to the same gas ceiling |
+| R25 | Spender age is counted from the first block with code, so EIP-7702 delegations and redeployed contracts can blur it | Delegated accounts read as EOAs; an age is believed only if code is still present at evenly spaced blocks up to head; an established spender also needs a Sourcify match |
+| R26 | Symbol and decimals of a token that is not on the compiled list come from the app | They are shown marked as unverified and never make a token listed or raise trust |
+| R27 | On Android 11 and earlier, non-touchable overlays cannot be hidden | Touches through an overlay are filtered on every version; overlays are hidden from Android 12; detection blocks signing while an overlay is present |
+| R28 | Simulation runs only at the block after head and fifty blocks later, so a contract that changes behaviour at another time is not seen | Environment reads on a value path raise `env_opcode_on_value_path`; proxy implementations are read again before broadcast; signing anything but a plain send needs a hold |
 
 ## 8. Out of scope
 
