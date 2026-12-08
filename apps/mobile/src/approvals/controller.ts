@@ -162,6 +162,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
           amount: confirmation?.kind === 'active' ? confirmation.amount : null,
           confirmed: confirmation?.kind === 'active',
           revocable: confirmation?.kind === 'active',
+          tokenListed: findListedToken(chainId, record.token) !== undefined,
           risk: riskOf(risk, record.approvedAtMs, now, age),
           symbol: info.symbol,
           decimals: info.decimals,

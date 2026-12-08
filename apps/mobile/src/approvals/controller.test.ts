@@ -137,6 +137,29 @@ describe('approvals controller', () => {
     });
   });
 
+  it('flags a token that is not in the listed set, whatever symbol it claims', async () => {
+    const reader = chainReader(
+      { [router.toLowerCase()]: 5n, [second.toLowerCase()]: 5n },
+      { tokenMetadata: () => Promise.resolve({ symbol: 'USDC', name: 'USD Coin', decimals: 6 }) },
+    );
+    const { controller } = build({
+      reader,
+      pages: [
+        Promise.resolve({
+          ok: true as const,
+          page: page({
+            approvals: [record(), record({ token: second, spender: second })],
+            risk: [],
+          }),
+        }),
+      ],
+    });
+    await controller.load();
+    const rows = view(controller)?.rows ?? [];
+    expect(rows.find((item) => item.token === usdc)?.tokenListed).toBe(true);
+    expect(rows.find((item) => item.token === second)?.tokenListed).toBe(false);
+  });
+
   it('drops a row the chain reads as zero', async () => {
     const { controller } = build({ allowances: {} });
     await controller.load();

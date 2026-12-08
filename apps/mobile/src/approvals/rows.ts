@@ -40,6 +40,8 @@ export interface ApprovalRow {
    * that could not be read, or whose token calls itself an ERC-721, is shown but never revoked.
    */
   revocable: boolean;
+  /** Whether the token is in the bundled list. A symbol from the chain is only a claim. */
+  tokenListed: boolean;
   approvedAtMs: number | null;
   risk: RowRisk;
   symbol: string;
@@ -140,6 +142,11 @@ export function titleOf(row: ApprovalRow): string {
   return shortAddress(row.spender);
 }
 
+/** Only fungible grants are judged against the token list; NFT collections are never on it. */
+export function unverifiedTokenFlag(row: ApprovalRow): boolean {
+  return !row.tokenListed && (row.standard === 'erc20' || row.standard === 'permit2');
+}
+
 /** "Unlimited USDC", "1,234.5 USDC", "APE #7", "All ITEM". Exact digits, never rounded. */
 export function amountText(row: ApprovalRow): string {
   switch (row.standard) {
@@ -218,6 +225,7 @@ export function rowFromRecord(input: {
   amount: bigint | null;
   confirmed: boolean;
   revocable: boolean;
+  tokenListed: boolean;
   risk: RowRisk;
   symbol: string;
   decimals: number | null;
@@ -233,6 +241,7 @@ export function rowFromRecord(input: {
     amount: input.amount,
     confirmed: input.confirmed,
     revocable: input.revocable,
+    tokenListed: input.tokenListed,
     approvedAtMs: record.approvedAtMs,
     risk: input.risk,
     symbol: input.symbol,

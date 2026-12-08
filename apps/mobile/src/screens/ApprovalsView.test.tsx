@@ -23,6 +23,7 @@ function row(overrides: Partial<ApprovalRow> = {}): ApprovalRow {
     amount: 5_000_000n,
     confirmed: true,
     revocable: true,
+    tokenListed: true,
     approvedAtMs: now - 3 * day,
     risk: { level: 'safe', badge: 'verified', reasons: [] },
     symbol: 'USDC',
@@ -74,6 +75,14 @@ describe('ApprovalsView', () => {
     expect(screen.getByText('5 USDC · 3 days')).toBeOnTheScreen();
     expect(screen.getByText('Unlimited USDC · 3 days')).toBeOnTheScreen();
     expect(screen.getByText('2 approvals')).toBeOnTheScreen();
+  });
+
+  it('says Unverified token on the row and in the detail for a token outside the list', async () => {
+    const odd = row({ key: 'odd', tokenListed: false });
+    await render(<ApprovalsView {...props([chain({ rows: [odd] })])} />);
+    expect(screen.getByText('5 USDC · 3 days · Unverified token')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('approval-odd'));
+    expect(screen.getAllByText('Unverified token').length).toBeGreaterThan(0);
   });
 
   it('puts the riskiest row first', async () => {

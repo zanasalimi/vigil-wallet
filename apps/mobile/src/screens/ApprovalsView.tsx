@@ -10,6 +10,7 @@ import {
   filterRows,
   shortAddress,
   titleOf,
+  unverifiedTokenFlag,
   type ApprovalFilter,
   type ApprovalRow,
 } from '../approvals/rows';
@@ -271,7 +272,11 @@ export function ApprovalsView({
               subtitle={
                 busy
                   ? copy.approvals.revoking
-                  : `${amountText(row)} · ${ageText(row.approvedAtMs, nowMs)}`
+                  : [
+                      amountText(row),
+                      ageText(row.approvedAtMs, nowMs),
+                      ...(unverifiedTokenFlag(row) ? [copy.approvals.unverifiedToken] : []),
+                    ].join(' · ')
               }
               leading={<TokenAvatar symbol={row.symbol} />}
               badge={{ label: badge.label, variant: badge.variant }}
@@ -389,6 +394,9 @@ function Detail({
 
       <Field label={copy.approvals.detail.network} value={chain.name} />
       <Field label={copy.approvals.detail.token} value={row.symbol} />
+      {unverifiedTokenFlag(row) ? (
+        <AppText variant="subhead">{copy.approvals.unverifiedToken}</AppText>
+      ) : null}
       <Field
         label={copy.approvals.detail.amount}
         value={

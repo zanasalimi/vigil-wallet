@@ -7,6 +7,7 @@ import {
   isUnlimited,
   riskOf,
   titleOf,
+  unverifiedTokenFlag,
   type ApprovalRow,
 } from './rows';
 
@@ -90,6 +91,7 @@ function row(overrides: Partial<ApprovalRow>): ApprovalRow {
     amount: 5n,
     confirmed: true,
     revocable: true,
+    tokenListed: true,
     approvedAtMs: now - day,
     risk: { level: 'safe', badge: 'verified', reasons: [] },
     symbol: 'USDC',
@@ -136,6 +138,12 @@ describe('text', () => {
   it('writes the amount exactly, or Unlimited', () => {
     expect(amountText(row({ amount: 1_234_567_891n }))).toBe('1,234.567891 USDC');
     expect(amountText(row({ amount: max }))).toBe('Unlimited USDC');
+  });
+
+  it('says Unverified token for a token outside the listed set, never for an NFT', () => {
+    expect(unverifiedTokenFlag(row({ tokenListed: false }))).toBe(true);
+    expect(unverifiedTokenFlag(row({ tokenListed: true }))).toBe(false);
+    expect(unverifiedTokenFlag(row({ standard: 'erc721', tokenListed: false }))).toBe(false);
   });
 
   it('writes unconfirmed, nft and operator rows', () => {
