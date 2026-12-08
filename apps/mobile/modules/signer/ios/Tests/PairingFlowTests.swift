@@ -165,4 +165,37 @@ final class PairingFlowTests: XCTestCase {
     XCTAssertEqual(code { _ = try flow(store).join(["p"]) }, .vaultsFull)
     XCTAssertEqual(store.record, full)
   }
+
+  private func create(
+    owner: String = mainAddress, guardian: String = guardianAddress, cooldown: UInt32 = 86_400
+  ) -> VaultCreateData {
+    VaultCreateData(
+      owner: owner, guardian: guardian, cooldownSecs: cooldown, salt: Data(count: 32), nonce: 0,
+      maxFeePerGas: "1", maxPriorityFeePerGas: "1")
+  }
+
+  func testTheMainPhoneCreatesOnlyTheVaultItsPairingAgreedOnInAnyLetterCase() throws {
+    let peer = peerFor(.main)
+    XCTAssertEqual(try PairingRules.creatable(create(), chainId: 84532, peer: peer), peer)
+    let upper = create(owner: mainAddress.uppercased().replacingOccurrences(of: "0X", with: "0x"))
+    XCTAssertEqual(try PairingRules.creatable(upper, chainId: 84532, peer: peer), peer)
+  }
+
+  func testAVaultForAnotherGuardianOwnerChainOrDelayIsRefused() {
+    let stranger = "0x1111111111111111111111111111111111111111"
+    let peer = peerFor(.main)
+    let cases: [(VaultCreateData, UInt64)] = [
+      (create(guardian: stranger), 84532), (create(owner: stranger), 84532), (create(), 1),
+      (create(cooldown: 172_800), 84532),
+    ]
+    for (request, chain) in cases {
+      XCTAssertEqual(code { _ = try PairingRules.creatable(request, chainId: chain, peer: peer) }, .planMismatch)
+    }
+  }
+
+  func testAVaultIsRefusedWhenNothingIsPairedOrThisPhoneIsTheGuardian() {
+    for peer in [nil, peerFor(.guardian)] {
+      XCTAssertEqual(code { _ = try PairingRules.creatable(create(), chainId: 84532, peer: peer) }, .notAvailable)
+    }
+  }
 }

@@ -908,10 +908,20 @@ final class SignerController {
   func sign(_ request: SignInput) async -> [String: Any] {
     guard let open = session else { return ["status": "error"] }
     var input = request
-    input.vaults = readPaired(open).vaults
+    let paired = readPaired(open)
+    input.vaults = paired.vaults
+    // Which guardian goes into a new vault is decided here, from the pairing this phone stored,
+    // and never by what the app sent.
+    var guardian: VaultGuardian?
+    if case let .create(create)? = input.vault {
+      guard let peer = try? PairingRules.creatable(create, chainId: input.chainId, peer: paired.peer) else {
+        return ["status": "blocked", "reasons": ["safe_not_paired"]]
+      }
+      guardian = VaultGuardian(label: peer.peerLabel, address: peer.peer)
+    }
     let prepared: Prepared
     do {
-      prepared = try open.prepare(input)
+      prepared = try open.prepare(input).withGuardian(guardian)
     } catch let failure as SignFailure where failure.code == .refused || failure.code == .blocked {
       return ["status": "blocked", "reasons": failure.reasons]
     } catch {

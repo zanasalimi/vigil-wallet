@@ -179,4 +179,38 @@ class PairingFlowTest {
     flow.pinOwn(plan())
     assertEquals(listOf(plan().pin()), store.record.vaults)
   }
+
+  private fun create(
+    owner: String = MAIN,
+    guardian: String = GUARDIAN,
+    cooldown: UInt = 86_400u,
+  ) = VaultRequest.Create(owner, guardian, cooldown, ByteArray(32), 0uL, "1", "1")
+
+  @Test
+  fun `the main phone creates only the vault its pairing agreed on, in any letter case`() {
+    val peer = peerFor(PairedRole.Main)
+    assertEquals(peer, PairingRules.creatable(create(), 84532uL, peer))
+    assertEquals(peer, PairingRules.creatable(create(owner = MAIN.uppercase().replace("0X", "0x"), guardian = GUARDIAN.uppercase().replace("0X", "0x")), 84532uL, peer))
+  }
+
+  @Test
+  fun `a vault for another guardian, owner, chain or delay is refused`() {
+    val stranger = "0x1111111111111111111111111111111111111111"
+    val peer = peerFor(PairedRole.Main)
+    for ((request, chain) in listOf(
+      create(guardian = stranger) to 84532uL,
+      create(owner = stranger) to 84532uL,
+      create() to 1uL,
+      create(cooldown = 172_800u) to 84532uL,
+    )) {
+      assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { PairingRules.creatable(request, chain, peer) }.code)
+    }
+  }
+
+  @Test
+  fun `a vault is refused when nothing is paired or this phone is the guardian`() {
+    for (peer in listOf(null, peerFor(PairedRole.Guardian))) {
+      assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { PairingRules.creatable(create(), 84532uL, peer) }.code)
+    }
+  }
 }

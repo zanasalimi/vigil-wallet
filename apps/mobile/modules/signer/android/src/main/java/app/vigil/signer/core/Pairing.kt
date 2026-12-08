@@ -61,6 +61,22 @@ object PairingRules {
     if (!same) throw PairFailure(PairFailureCode.PlanMismatch)
     return planned.pin()
   }
+
+  /**
+   * The vault the main phone may sign the creation of: the one its own pairing agreed on, for this
+   * guardian, this owner account, this network and this waiting time. Whatever the app asks for
+   * is checked against what native code stored, so a compromised app cannot swap in a guardian
+   * the user never paired with. Returns the stored pairing, whose label the sheet shows.
+   */
+  fun creatable(create: VaultRequest.Create, chainId: ULong, peer: PairedPeer?): PairedPeer {
+    if (peer == null || peer.role != PairedRole.Main) throw PairFailure(PairFailureCode.NotAvailable)
+    val same = create.guardian.equals(peer.peer, ignoreCase = true) &&
+      create.owner.equals(peer.own, ignoreCase = true) &&
+      chainId == peer.chainId &&
+      create.cooldownSecs == peer.cooldownSecs
+    if (!same) throw PairFailure(PairFailureCode.PlanMismatch)
+    return peer
+  }
 }
 
 /** Where the agreement and the pins are kept: the open persona's sealed document. */

@@ -26,6 +26,8 @@ import app.vigil.signer.core.PairedRole
 import app.vigil.signer.core.PairedStore
 import app.vigil.signer.core.PairingFlow
 import app.vigil.signer.core.PairingSettings
+import app.vigil.signer.core.VaultGuardian
+import app.vigil.signer.core.PairingRules
 import app.vigil.signer.core.Provisioned
 import app.vigil.signer.core.SignFailure
 import app.vigil.signer.core.SignFailureCode
@@ -965,9 +967,21 @@ class SignerController(
 
   private suspend fun signLocked(request: SignInput): SignOutcome {
     val open = session ?: return SignOutcome.Failed
-    val input = request.copy(vaults = readPaired(open).vaults)
+    val paired = readPaired(open)
+    val input = request.copy(vaults = paired.vaults)
+    // Which guardian goes into a new vault is decided here, from the pairing this phone stored,
+    // and never by what the app sent.
+    var guardian: VaultGuardian? = null
+    (input.vault as? VaultRequest.Create)?.let { create ->
+      val peer = try {
+        PairingRules.creatable(create, input.chainId, paired.peer)
+      } catch (refused: PairFailure) {
+        return SignOutcome.Blocked(listOf(NOT_PAIRED))
+      }
+      guardian = VaultGuardian(peer.peerLabel, peer.peer)
+    }
     val prepared = try {
-      withContext(Dispatchers.Default) { open.prepare(input) }
+      withContext(Dispatchers.Default) { open.prepare(input) }.withGuardian(guardian)
     } catch (failure: SignFailure) {
       return if (failure.code == SignFailureCode.Refused || failure.code == SignFailureCode.Blocked) {
         SignOutcome.Blocked(failure.reasons)
@@ -1332,6 +1346,7 @@ class SignerController(
 
   private companion object {
     const val HANDLE_BYTES = 16
+    const val NOT_PAIRED = "safe_not_paired"
     const val AUTO_HIDE_MILLIS = 60_000L
     const val BACKUP_FILE_NAME = "vigil-backup.vigil"
     val CONFIRM_PREFIX = "VIGIL-CONFIRM-V1\n".toByteArray(Charsets.UTF_8)

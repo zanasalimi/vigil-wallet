@@ -6,6 +6,15 @@ struct Prepared {
   let outcome: OutcomeKind
   let digest: Data
   let confirmDigest: Data
+
+  /// The same decision with the guardian this phone stored shown on a vault creation.
+  func withGuardian(_ guardian: VaultGuardian?) -> Prepared {
+    guard let guardian, var vault = sheet.vault, vault.kind == .create else { return self }
+    vault.guardian = guardian
+    var model = sheet
+    model.vault = vault
+    return Prepared(sheet: model, outcome: outcome, digest: digest, confirmDigest: confirmDigest)
+  }
 }
 
 enum LineSeverity { case info, caution, red }
@@ -62,6 +71,19 @@ enum VaultKind { case create, replaceGuardian, transfer, other }
 struct VaultView: Equatable {
   let safe: String
   let kind: VaultKind
+  var guardian: VaultGuardian?
+
+  init(safe: String, kind: VaultKind, guardian: VaultGuardian? = nil) {
+    self.safe = safe
+    self.kind = kind
+    self.guardian = guardian
+  }
+}
+
+/// The guardian of a vault being created, as this phone's own pairing stored it rather than as the app described it.
+struct VaultGuardian: Equatable {
+  let label: String
+  let address: String
 }
 
 struct SheetModel: Equatable {

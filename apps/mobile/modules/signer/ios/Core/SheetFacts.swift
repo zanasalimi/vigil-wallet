@@ -127,9 +127,12 @@ enum SheetFacts {
     case .other: title = Copy.vaultOtherTitle
     }
     // Skipping the waiting time is the one vault action that removes the protection, so it is drawn in red.
-    return SheetSection(
-      title: title, body: nil, rows: [SheetField(path: Copy.vault, value: vault.safe)],
-      tone: vault.kind == .transfer ? .red : .caution)
+    var rows = [SheetField(path: Copy.vault, value: vault.safe)]
+    if let guardian = vault.guardian {
+      rows.append(SheetField(path: Copy.guardian, value: guardian.label))
+      rows.append(SheetField(path: Copy.guardianAccount, value: guardian.address))
+    }
+    return SheetSection(title: title, body: nil, rows: rows, tone: vault.kind == .transfer ? .red : .caution)
   }
 
   static func intentCheck(_ model: SheetModel) -> IntentCheck? {

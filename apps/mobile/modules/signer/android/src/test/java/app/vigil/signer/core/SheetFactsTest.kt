@@ -1,5 +1,6 @@
 package app.vigil.signer.core
 
+import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.ui.Copy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -290,6 +291,27 @@ class SheetFactsTest {
     assertEquals(listOf(SheetField(Copy.VAULT, vault)), create.rows)
     val replace = SheetFacts.sections(model(null).copy(vault = VaultView(vault, VaultKind.ReplaceGuardian))).first()
     assertEquals(Copy.VAULT_REPLACE_TITLE, replace.title)
+  }
+
+  @Test
+  fun `a vault creation names the guardian by the label the pairing stored`() {
+    val guardian = VaultGuardian("Pixel 8", "0x27b1fdb04752bbc536007a920d24acb045561c26")
+    val section = SheetFacts.sections(model(null).copy(vault = VaultView(vault, VaultKind.Create, guardian))).first()
+    assertEquals(
+      listOf(SheetField(Copy.VAULT, vault), SheetField(Copy.GUARDIAN, "Pixel 8"), SheetField(Copy.GUARDIAN_ACCOUNT, guardian.address)),
+      section.rows,
+    )
+  }
+
+  @Test
+  fun `the stored guardian is added to a creation sheet and to nothing else`() {
+    val guardian = VaultGuardian("Pixel 8", "0x27b1fdb04752bbc536007a920d24acb045561c26")
+    val bytes = ByteArray(32)
+    fun prepared(kind: VaultKind?) = Prepared(model(null).copy(vault = kind?.let { VaultView(vault, it) }), OutcomeKind.Guarded, bytes, bytes)
+    assertEquals(guardian, prepared(VaultKind.Create).withGuardian(guardian).sheet.vault?.guardian)
+    assertNull(prepared(VaultKind.Create).withGuardian(null).sheet.vault?.guardian)
+    assertNull(prepared(VaultKind.Transfer).withGuardian(guardian).sheet.vault?.guardian)
+    assertNull(prepared(null).withGuardian(guardian).sheet.vault)
   }
 
   @Test

@@ -68,6 +68,20 @@ enum PairingRules {
     guard same else { throw PairFailure(code: .planMismatch) }
     return planned.pin
   }
+
+  /// The vault the main phone may sign the creation of: the one its own pairing agreed on, for this
+  /// guardian, this owner account, this network and this waiting time. Whatever the app asks for is
+  /// checked against what native code stored, so a compromised app cannot swap in a guardian the
+  /// user never paired with. Returns the stored pairing, whose label the sheet shows.
+  static func creatable(_ create: VaultCreateData, chainId: UInt64, peer: PairedPeer?) throws -> PairedPeer {
+    guard let peer, peer.role == .main else { throw PairFailure(code: .notAvailable) }
+    let same =
+      create.guardian.lowercased() == peer.peer.lowercased()
+      && create.owner.lowercased() == peer.own.lowercased()
+      && chainId == peer.chainId && create.cooldownSecs == peer.cooldownSecs
+    guard same else { throw PairFailure(code: .planMismatch) }
+    return peer
+  }
 }
 
 /// Where the agreement and the pins are kept: the open persona's sealed document.

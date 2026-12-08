@@ -131,7 +131,14 @@ object SheetFacts {
     }
     // Skipping the waiting time is the one vault action that removes the protection, so it is drawn in red.
     val tone = if (vault.kind == VaultKind.Transfer) Tone.Red else Tone.Caution
-    return SheetSection(title, null, listOf(SheetField(Copy.VAULT, vault.safe)), tone)
+    val rows = buildList {
+      add(SheetField(Copy.VAULT, vault.safe))
+      vault.guardian?.let {
+        add(SheetField(Copy.GUARDIAN, it.label))
+        add(SheetField(Copy.GUARDIAN_ACCOUNT, it.address))
+      }
+    }
+    return SheetSection(title, null, rows, tone)
   }
 
   private fun typedSections(typed: TypedDataView): List<SheetSection> =

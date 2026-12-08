@@ -250,6 +250,31 @@ final class IntentTextTests: XCTestCase {
     XCTAssertEqual(SheetFacts.sections(replace).first?.title, Copy.vaultReplaceTitle)
   }
 
+  func testAVaultCreationNamesTheGuardianByTheLabelThePairingStored() {
+    let guardian = VaultGuardian(label: "Pixel 8", address: "0x27b1fdb04752bbc536007a920d24acb045561c26")
+    var create = model(nil)
+    create.vault = VaultView(safe: vault, kind: .create, guardian: guardian)
+    XCTAssertEqual(
+      SheetFacts.sections(create).first?.rows,
+      [
+        SheetField(path: Copy.vault, value: vault), SheetField(path: Copy.guardian, value: "Pixel 8"),
+        SheetField(path: Copy.guardianAccount, value: guardian.address),
+      ])
+  }
+
+  func testTheStoredGuardianIsAddedToACreationSheetAndToNothingElse() {
+    let guardian = VaultGuardian(label: "Pixel 8", address: "0x27b1fdb04752bbc536007a920d24acb045561c26")
+    func prepared(_ kind: VaultKind?) -> Prepared {
+      var sheet = model(nil)
+      sheet.vault = kind.map { VaultView(safe: vault, kind: $0) }
+      return Prepared(sheet: sheet, outcome: .guarded, digest: Data(), confirmDigest: Data())
+    }
+    XCTAssertEqual(prepared(.create).withGuardian(guardian).sheet.vault?.guardian, guardian)
+    XCTAssertNil(prepared(.create).withGuardian(nil).sheet.vault?.guardian)
+    XCTAssertNil(prepared(.transfer).withGuardian(guardian).sheet.vault?.guardian)
+    XCTAssertNil(prepared(nil).withGuardian(guardian).sheet.vault)
+  }
+
   func testAVaultTransferIsMarkedAsSkippingTheDelay() {
     var transfer = model(nil)
     transfer.vault = VaultView(safe: vault, kind: .transfer)

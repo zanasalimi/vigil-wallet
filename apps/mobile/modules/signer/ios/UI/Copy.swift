@@ -114,6 +114,8 @@ enum Copy {
   static let anyNetwork = "Any network"
   static let callsTitle = "Steps inside this transaction"
   static let vault = "Vault"
+  static let guardian = "Guardian"
+  static let guardianAccount = "Guardian account"
   static let vaultCreateTitle = "Create a vault"
   static let vaultReplaceTitle = "Replace the guardian"
   static let vaultTransferTitle = "Skip the vault's waiting time"

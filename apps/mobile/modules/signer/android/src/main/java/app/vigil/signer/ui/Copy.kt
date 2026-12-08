@@ -134,6 +134,8 @@ internal object Copy {
   const val ANY_NETWORK = "Any network"
   const val CALLS_TITLE = "Steps inside this transaction"
   const val VAULT = "Vault"
+  const val GUARDIAN = "Guardian"
+  const val GUARDIAN_ACCOUNT = "Guardian account"
   const val VAULT_CREATE_TITLE = "Create a vault"
   const val VAULT_REPLACE_TITLE = "Replace the guardian"
   const val VAULT_TRANSFER_TITLE = "Skip the vault's waiting time"
