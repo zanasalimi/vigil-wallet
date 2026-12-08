@@ -803,12 +803,7 @@ fn client_cautions_do_not_clear_a_blocked_outcome() {
 
 #[test]
 fn a_client_caution_the_app_may_not_raise_is_an_invalid_context() {
-    for code in [
-        R::SpenderIsEoa,
-        R::VerdictUnavailable,
-        R::MalformedInput,
-        R::FarExpiry,
-    ] {
+    for code in [R::VerdictUnavailable, R::MalformedInput, R::FarExpiry] {
         let mut ctx = context();
         ctx.client_cautions = vec![code];
         assert_eq!(
@@ -819,6 +814,20 @@ fn a_client_caution_the_app_may_not_raise_is_an_invalid_context() {
             "{code}"
         );
     }
+}
+
+#[test]
+fn a_spender_the_app_found_to_be_an_eoa_blocks_an_approval_even_offline() {
+    // The app reads the code at the spender itself, so this holds with no server verdict.
+    let mut ctx = context();
+    ctx.client_cautions = vec![R::SpenderIsEoa];
+    let p = run(&contract_call(), &[], &ctx).unwrap();
+    assert!(reasons(&p).contains(&R::SpenderIsEoa));
+    assert!(
+        matches!(p.outcome, PolicyOutcome::Blocked { .. }),
+        "{:?}",
+        p.outcome
+    );
 }
 
 /// A verdict for a plain send of 5 wei that carries the server's risk findings.

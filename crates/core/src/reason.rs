@@ -79,7 +79,7 @@ registry! {
     SchemeNotAllowed => "scheme_not_allowed", Refused, false;
     RequestExpired => "request_expired", Refused, false;
     ReservedName => "reserved_name", Refused, false;
-    SpenderIsEoa => "spender_is_eoa", Red, false;
+    SpenderIsEoa => "spender_is_eoa", Red, true;
     HiddenTransfer => "hidden_transfer", Red, false;
     OrderNoPayment => "order_no_payment", Red, false;
     OverlayDetected => "overlay_detected", Red, true;

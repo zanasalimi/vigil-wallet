@@ -102,6 +102,7 @@ const APP: &[&str] = &[
     "overlay_detected",
     "implementation_changed",
     "intent_changed",
+    "spender_is_eoa",
 ];
 const POLICY: &[&str] = &[
     "contract_call",
