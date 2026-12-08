@@ -334,7 +334,26 @@ where
     done
 }
 
-/// The risk of each distinct spender the request's budget covers, oldest allowance first,
+/// Distinct spenders, the one with the most recent grant first. A fresh drainer is the one a
+/// budget must not leave unchecked, so it cannot sit behind older allowances. Spenders granted
+/// in the same block keep the order the rows came in.
+fn spenders_newest_first(approvals: &[ApprovalJson]) -> Vec<Address> {
+    let mut latest: Vec<(Address, u64)> = Vec::new();
+    for approval in approvals {
+        let Ok(spender) = approval.spender.parse::<Address>() else {
+            continue;
+        };
+        let block = approval.block_number.parse::<u64>().unwrap_or(0);
+        match latest.iter_mut().find(|(known, _)| *known == spender) {
+            Some((_, seen)) => *seen = (*seen).max(block),
+            None => latest.push((spender, block)),
+        }
+    }
+    latest.sort_by_key(|(_, block)| std::cmp::Reverse(*block));
+    latest.into_iter().map(|(spender, _)| spender).collect()
+}
+
+/// The risk of each distinct spender the request's budget covers, newest grant first,
 /// and whether every spender got one. A spender beyond the budget or not read in time has no
 /// entry, which the app shows as unchecked.
 async fn spender_risk(
@@ -343,14 +362,7 @@ async fn spender_risk(
     head: u64,
     approvals: &[ApprovalJson],
 ) -> (Vec<RiskJson>, bool) {
-    let mut spenders: Vec<Address> = Vec::new();
-    for approval in approvals {
-        if let Ok(spender) = approval.spender.parse::<Address>()
-            && !spenders.contains(&spender)
-        {
-            spenders.push(spender);
-        }
-    }
+    let mut spenders = spenders_newest_first(approvals);
     let total = spenders.len();
     spenders.truncate(spenders_within_budget(total));
     let now = state.now();
@@ -719,6 +731,29 @@ mod tests {
         );
         mark_listed(&lists, 10, &mut rows);
         assert_eq!(rows[0].token_listed, Some(false), "listing is per chain");
+    }
+
+    #[test]
+    fn the_budget_goes_to_the_newest_grants_first() {
+        let spender = |n: u8| Address::repeat_byte(n);
+        let granted = |n: u8, block: u64| ApprovalJson {
+            spender: spender(n).to_checksum(None),
+            block_number: block.to_string(),
+            ..row(TOKEN, "erc20")
+        };
+        // Spender 1 has an old and a recent grant, so it ranks by the recent one.
+        let rows = [granted(1, 10), granted(2, 50), granted(3, 30), granted(1, 40)];
+        assert_eq!(
+            spenders_newest_first(&rows),
+            vec![spender(2), spender(1), spender(3)]
+        );
+        let many: Vec<_> = (1..=MAX_CHECKED_SPENDERS as u64 + 5)
+            .map(|n| granted(u8::try_from(n).unwrap(), n))
+            .collect();
+        let mut order = spenders_newest_first(&many);
+        order.truncate(spenders_within_budget(order.len()));
+        assert!(order.contains(&spender(u8::try_from(MAX_CHECKED_SPENDERS + 5).unwrap())));
+        assert!(!order.contains(&spender(1)));
     }
 
     #[test]
