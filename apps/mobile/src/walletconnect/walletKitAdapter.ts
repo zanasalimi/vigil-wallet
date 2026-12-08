@@ -1,3 +1,4 @@
+import { ProjectIdMissingError } from './errors';
 import './polyfills';
 
 import { Core } from '@walletconnect/core';
@@ -54,7 +55,7 @@ export async function createWalletKitPort(
   deps: WalletKitFactoryDeps,
 ): Promise<WalletKitPort> {
   const projectId = readProjectId({ walletConnectProjectId: deps.projectId });
-  if (projectId === null) throw new Error('project_id_missing');
+  if (projectId === null) throw new ProjectIdMissingError();
   isolateCore();
   // The client types its storage as an abstract class; PersonaStorage matches its shape.
   const core = new Core({

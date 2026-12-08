@@ -1,3 +1,4 @@
+import { ProjectIdMissingError } from './errors';
 import { emptyPersona } from '../store/persona';
 import { createStore } from '../store/store';
 import { defaultSettings } from '../wallet/settings';
@@ -194,7 +195,7 @@ describe('WalletConnect runtime', () => {
 
   it('says WalletConnect is not set up when the project id is missing', async () => {
     const { runtime, gateway } = setup({
-      createKit: () => Promise.reject(new Error('project_id_missing')),
+      createKit: () => Promise.reject(new ProjectIdMissingError()),
     });
     await runtime.start(session());
     expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'chain_unsupported' });

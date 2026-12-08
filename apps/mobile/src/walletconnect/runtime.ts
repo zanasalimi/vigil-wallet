@@ -1,3 +1,4 @@
+import { ProjectIdMissingError } from './errors';
 import type { SigningService } from '../signing/types';
 import type { ShellSession, WalletConnectHooks } from '../shell/controller';
 import type { AttachableGateway } from './gateway';
@@ -61,7 +62,7 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
           await manager.start(createPersonaSection(session.persona, () => session.flush()));
           usable = true;
         } catch (error) {
-          notConfigured = error instanceof Error && error.message === 'project_id_missing';
+          notConfigured = error instanceof ProjectIdMissingError;
           // Pairing then answers "unreachable"; the wallet itself is unaffected.
         }
       })();

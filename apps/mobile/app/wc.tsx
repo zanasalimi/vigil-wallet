@@ -1,4 +1,5 @@
 import { Redirect, useLocalSearchParams } from 'expo-router';
+import { useEffect } from 'react';
 
 import { linkInbox, pairingUriFromLink } from '../src/walletconnect/links';
 
@@ -9,6 +10,8 @@ import { linkInbox, pairingUriFromLink } from '../src/walletconnect/links';
 export default function WalletConnectLinkRoute() {
   const { uri } = useLocalSearchParams<{ uri?: string }>();
   const code = typeof uri === 'string' ? pairingUriFromLink(uri) : null;
-  if (code !== null) linkInbox.put(code);
+  useEffect(() => {
+    if (code !== null) linkInbox.put(code);
+  }, [code]);
   return <Redirect href="/" />;
 }
