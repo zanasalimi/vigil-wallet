@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+
+# Metro and React Native autolinking expect a flat node_modules.
+nodeLinker: hoisted
+saveExact: true
+engineStrict: true
+
+# A week, in minutes: time for a malicious release to be caught before it reaches us.
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
+
+# Dependency lifecycle scripts never run unless the package is reviewed and listed under
+# allowBuilds; an unreviewed build script fails the install instead of being skipped quietly.
+strictDepBuilds: true

@@ -1,0 +1,4 @@
+pnpm-lock.yaml
+# Prose and design references are written by hand; the formatter would reflow them.
+*.md
+design-system/
