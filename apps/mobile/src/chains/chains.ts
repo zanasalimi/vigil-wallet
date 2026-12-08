@@ -43,7 +43,7 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: sepolia,
     feeModel: 'standard',
     blocksPerDay: 7200,
-    rpcUrls: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://1rpc.io/sepolia'],
+    rpcUrls: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://rpc.sepolia.ethpandaops.io'],
   },
   {
     id: 84532,
