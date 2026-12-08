@@ -497,8 +497,8 @@ fn is_seaport_order(req: &Request<'_>) -> bool {
 
 struct SeaportItem {
     text: String,
-    /// True for items that carry real value even at amount zero (NFTs); false for fungible
-    /// amounts, which are worthless when zero.
+    /// True when either end of the amount is non-zero. An NFT item at amount zero pays
+    /// nothing either, so the kind does not matter.
     has_value: bool,
     asset: Asset,
     amount: Option<U256>,
@@ -516,19 +516,13 @@ fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
     } else {
         format!("{start} to {end}")
     };
-    let (text, nft) = match kind {
-        0 => (format!("{qty} wei of native currency"), false),
-        1 => (format!("{qty} base units of token {token}"), false),
-        2 => (format!("NFT #{id} of {token}"), true),
-        3 => (format!("{qty} of token id {id} in {token}"), true),
-        4 => (
-            format!("any NFT of collection {token} matching criteria {id}"),
-            true,
-        ),
-        5 => (
-            format!("{qty} of any token id of {token} matching criteria {id}"),
-            true,
-        ),
+    let text = match kind {
+        0 => format!("{qty} wei of native currency"),
+        1 => format!("{qty} base units of token {token}"),
+        2 => format!("NFT #{id} of {token}"),
+        3 => format!("{qty} of token id {id} in {token}"),
+        4 => format!("any NFT of collection {token} matching criteria {id}"),
+        5 => format!("{qty} of any token id of {token} matching criteria {id}"),
         _ => return malformed(),
     };
     let asset = match kind {
@@ -545,7 +539,7 @@ fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
     };
     Ok(SeaportItem {
         text,
-        has_value: nft || !(start.is_zero() && end.is_zero()),
+        has_value: !(start.is_zero() && end.is_zero()),
         asset,
         amount: (kind != 2 && kind != 4).then_some(start),
         any_of_collection: kind == 4 || kind == 5,

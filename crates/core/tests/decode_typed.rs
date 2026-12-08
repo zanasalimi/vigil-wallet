@@ -582,3 +582,19 @@ fn a_request_over_64_kib_is_too_large() {
         vec![ReasonCode::InputTooLarge]
     );
 }
+
+#[test]
+fn seaport_listing_paid_in_zero_of_a_token_id_is_blocked() {
+    for kind in ["2", "3", "4", "5"] {
+        let v = seaport_paying(kind, &WETH.to_string(), "0", "0");
+        assert!(pays_nothing(&v), "item type {kind}");
+    }
+}
+
+#[test]
+fn seaport_listing_paid_by_an_amount_that_starts_at_zero_counts_as_payment() {
+    let v = seaport_paying("1", &USDC.to_string(), "0", "5");
+    assert!(!pays_nothing(&v));
+    let v = seaport_paying("3", &WETH.to_string(), "1", "1");
+    assert!(!pays_nothing(&v));
+}
