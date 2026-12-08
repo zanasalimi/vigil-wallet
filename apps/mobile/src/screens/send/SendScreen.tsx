@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import type { Hex } from 'viem';
 
@@ -76,6 +76,14 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
   const [reviewing, setReviewing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const { state } = useRecipient(text, [account.address]);
+
+  // A scan that returns to this screen updates the fields instead of opening a second send.
+  useEffect(() => {
+    if (prefill?.recipient === undefined) return;
+    setText(prefill.recipient);
+    setAmountText(prefill.amountText ?? '');
+    setStep(prefill.amountText === undefined ? 'recipient' : 'amount');
+  }, [prefill?.recipient, prefill?.amountText]);
 
   const assets = model.rows.filter((row) => row.chainId === chain.id);
   const wantedToken = prefill?.token?.toLowerCase();

@@ -15,7 +15,9 @@ export type CameraPermission = 'undetermined' | 'granted' | 'denied';
 export interface ScannerScreenProps {
   permission: CameraPermission;
   onRequestPermission: () => void;
-  onResult: (outcome: Exclude<ScanOutcome, { kind: 'error' }>) => void;
+  onResult: (outcome: Extract<ScanOutcome, { kind: 'send' }>) => void;
+  /** Where a WalletConnect pairing code goes. Without it the code is refused with a message. */
+  onWalletConnect?: (uri: string) => void;
   onPaste: () => void;
   onBack: () => void;
   /** The live preview; the route supplies the camera so this screen stays testable. */
@@ -26,6 +28,7 @@ export function ScannerScreen({
   permission,
   onRequestPermission,
   onResult,
+  onWalletConnect,
   onPaste,
   onBack,
   renderCamera,
@@ -40,6 +43,15 @@ export function ScannerScreen({
     const outcome = interpretScan(data, mode);
     if (outcome.kind === 'error') {
       setError(outcome.message);
+      return;
+    }
+    if (outcome.kind === 'walletconnect') {
+      if (onWalletConnect === undefined) {
+        setError(copy.send.walletConnectUnavailable);
+        return;
+      }
+      handled.current = true;
+      onWalletConnect(outcome.uri);
       return;
     }
     handled.current = true;

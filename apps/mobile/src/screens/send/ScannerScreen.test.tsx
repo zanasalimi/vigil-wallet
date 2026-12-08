@@ -70,4 +70,11 @@ describe('ScannerScreen', () => {
     ).toBeOnTheScreen();
     expect(props.onResult).not.toHaveBeenCalled();
   });
+
+  it('refuses a WalletConnect code while pairing is not available', async () => {
+    const { props } = await show('granted', 'wc:abc@2?relay=x');
+    await fireEvent.press(screen.getByTestId('camera'));
+    expect(screen.getByText("WalletConnect isn't available in this build yet.")).toBeOnTheScreen();
+    expect(props.onResult).not.toHaveBeenCalled();
+  });
 });

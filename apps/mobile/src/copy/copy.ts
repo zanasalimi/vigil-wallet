@@ -152,6 +152,7 @@ export const copy = {
     openSettings: 'Open Settings',
     pasteInstead: 'Paste instead',
     cameraAsk: 'Allow camera',
+    walletConnectUnavailable: "WalletConnect isn't available in this build yet.",
     scanNotUsable: "This code isn't an address, payment request or WalletConnect code.",
     discard: 'Discard this send?',
     discardBody: 'What you entered will be lost.',
@@ -225,6 +226,7 @@ export const copy = {
     kind: { imported: 'Imported', watch: 'Watch only' },
     noPrice: 'No price',
     updating: 'Updating\u2026',
+    unavailable: 'No account is available in this build yet.',
   },
   common: {
     retry: 'Try again',
