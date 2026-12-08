@@ -29,6 +29,7 @@ lint: bindings
     {{ files }} | xargs -0 -r pnpm exec prettier --check --ignore-unknown
     {{ js }} | xargs -0 -r pnpm exec eslint
     pnpm -r --if-present run typecheck
+    pnpm --filter @vigil/mobile run check:theme
     if [ "{{ rust }}" = yes ]; then cargo fmt --all --check; else echo "No Rust crates; skipping rustfmt."; fi
     if [ "{{ rust }}" = yes ]; then cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; else echo "No Rust crates; skipping clippy."; fi
 
