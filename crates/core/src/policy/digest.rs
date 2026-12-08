@@ -6,8 +6,8 @@ use alloy_primitives::{Address, U256};
 use sha2::{Digest, Sha256};
 
 use super::types::{
-    Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, Intent, OrderItem,
-    PolicyOutcome, ReasonCode, Requester, Severity, SignRequest, Signer, Simulation,
+    Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, Intent, IntentResult,
+    OrderItem, PolicyOutcome, ReasonCode, Requester, Severity, SignRequest, Signer, Simulation,
     SimulationStatus, Summary, SummaryKind, SummaryLine, TransactionSummary, TypedDataKind,
     TypedDataSummary, TypedField,
 };
@@ -255,6 +255,15 @@ impl Encoder {
         }
     }
 
+    fn intent_status(&mut self, status: &IntentResult) {
+        self.u8(match status {
+            IntentResult::Matched => 0,
+            IntentResult::Mismatch => 1,
+            IntentResult::Unsure => 2,
+            IntentResult::NotCompared => 3,
+        });
+    }
+
     fn delegation(&mut self, delegation: &Delegation) {
         self.address(delegation.delegate);
         self.u256(delegation.chain_id);
@@ -333,6 +342,7 @@ impl Encoder {
         self.list(&summary.delegations, Self::delegation);
         self.list(&summary.calls, Self::call);
         self.option(summary.intent.as_ref(), Self::intent);
+        self.option(summary.intent_status.as_ref(), Self::intent_status);
     }
 
     fn outcome(&mut self, outcome: &PolicyOutcome) {

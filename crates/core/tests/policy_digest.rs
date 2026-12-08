@@ -16,9 +16,9 @@ use policy_support::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use vigil_core::policy::{
-    Amount, Asset, PolicyOutcome, Prepared, ReasonCode as R, Requester, Severity, SignError,
-    SignRequest, Signer, SimulationStatus, SummaryKind, SummaryLine, confirm_digest,
-    signing_digest,
+    Amount, Asset, Intent, IntentResult, PolicyOutcome, Prepared, ReasonCode as R, Requester,
+    Severity, SignError, SignRequest, Signer, SimulationStatus, SummaryKind, SummaryLine,
+    confirm_digest, signing_digest,
 };
 
 #[test]
@@ -301,6 +301,14 @@ fn every_field_of_the_sheet_changes_the_confirmation() {
         (
             "sim expiry",
             Box::new(|p| p.summary.simulation.as_mut().unwrap().expires_at += 1),
+        ),
+        (
+            "intent",
+            Box::new(|p| p.summary.intent = Some(Intent::SignIn)),
+        ),
+        (
+            "intent status",
+            Box::new(|p| p.summary.intent_status = Some(IntentResult::Mismatch)),
         ),
     ];
     for (name, edit) in edits {
