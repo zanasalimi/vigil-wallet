@@ -1,0 +1,320 @@
+import type { SigningService } from '../signing/types';
+import type { NetworkContext } from './chains';
+import { hostOf } from './domain';
+import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
+import type { PhishingList } from './phishing';
+import {
+  assessProposal,
+  buildApproval,
+  type ApprovedNamespaces,
+  type ProposalAssessment,
+  type ProposalInput,
+} from './proposal';
+import {
+  RequestCoordinator,
+  type RequestPresenter,
+  type RpcResponse,
+  type SessionRequest,
+  type SessionView,
+  type TokenGateway,
+} from './requests';
+
+export interface ActiveSession {
+  topic: string;
+  /** Unix seconds. */
+  expiry: number;
+  chains: number[];
+  account: string;
+  /** What the dapp called its own URL. Untrusted; used only when no record of the session exists. */
+  peerUrl: string;
+}
+
+export interface ProposalEvent {
+  id: number;
+  proposal: ProposalInput;
+}
+
+/**
+ * The slice of the WalletConnect client this module uses. The real client is wrapped to this
+ * shape in one place, so everything else is testable and the client's own storage can never
+ * be reached through it.
+ */
+export interface WalletKitPort {
+  on(event: 'proposal', handler: (payload: ProposalEvent) => void): () => void;
+  on(event: 'request', handler: (payload: SessionRequest) => void): () => void;
+  on(
+    event: 'ended',
+    handler: (payload: { topic: string; reason: 'deleted' | 'expired' }) => void,
+  ): () => void;
+  pair(uri: string): Promise<void>;
+  approveSession(input: {
+    id: number;
+    namespaces: ApprovedNamespaces;
+  }): Promise<{ topic: string; expiry: number }>;
+  rejectSession(id: number): Promise<void>;
+  respond(topic: string, id: number, response: RpcResponse): Promise<void>;
+  disconnect(topic: string): Promise<void>;
+  activeSessions(): ActiveSession[];
+  updateSessionChains(topic: string, chains: number[], account: string): Promise<void>;
+  emitChainChanged(topic: string, chainId: number): Promise<void>;
+  destroy(): Promise<void>;
+}
+
+export type ReviewResult = { decision: 'approve'; account: string } | { decision: 'cancel' };
+
+export interface ManagerUi extends RequestPresenter {
+  /** Resolves with the user's decision; a blocked assessment can only be closed. */
+  reviewProposal(assessment: ProposalAssessment, proposal: ProposalInput): Promise<ReviewResult>;
+}
+
+export type PairingFailure = 'invalid_link' | 'dapp_no_response' | 'offline' | 'relay_unreachable';
+export type PairingResult = { ok: true } | { ok: false; code: PairingFailure };
+
+export interface ManagerDeps {
+  /** Creates the client on the given storage. Called once per unlock. */
+  createKit(storage: PersonaStorage): Promise<WalletKitPort>;
+  /** The Rust parser, through the JavaScript-visible surface of the core. */
+  checkPairingUri(uri: string): { ok: boolean };
+  isOnline(): boolean;
+  nowSeconds(): number;
+  scheduler: Scheduler;
+  storageClock(): number;
+  network(): NetworkContext;
+  phishing(): PhishingList;
+  knownDomains: readonly string[];
+  signingAccounts(): readonly string[];
+  signing: SigningService;
+  tokens: TokenGateway;
+  ui: ManagerUi;
+  pairingTimeoutMs: number;
+}
+
+export interface SessionSummary {
+  topic: string;
+  domain: string;
+  account: string;
+  chains: readonly number[];
+  connectedAt: number;
+  lastUsedAt: number;
+}
+
+interface SessionRecord {
+  domain: string;
+  connectedAt: number;
+  lastUsedAt: number;
+}
+
+// Not a client key: the app's own record of when sessions began and were last used.
+const recordsKey = 'vigil@1:sessions';
+
+/**
+ * Owns the WalletConnect client of the unlocked persona. It exists only between `start` and
+ * `stop`, which the lock flow calls, so no WalletConnect state is in memory while locked.
+ */
+export class WalletConnectManager {
+  private storage: PersonaStorage | null = null;
+  private kit: WalletKitPort | null = null;
+  private coordinator: RequestCoordinator | null = null;
+  private unsubscribe: (() => void)[] = [];
+  private records: Record<string, SessionRecord> = {};
+  private proposalWaiters: (() => void)[] = [];
+
+  constructor(private readonly deps: ManagerDeps) {}
+
+  async start(section: PersonaSection): Promise<void> {
+    if (this.kit !== null) throw new Error('already_started');
+    const storage = new PersonaStorage(section, this.deps.scheduler, () =>
+      this.deps.storageClock(),
+    );
+    this.storage = storage;
+    this.records = (await storage.getItem<Record<string, SessionRecord>>(recordsKey)) ?? {};
+    const kit = await this.deps.createKit(storage);
+    this.kit = kit;
+    this.coordinator = new RequestCoordinator({
+      nowSeconds: () => this.deps.nowSeconds(),
+      sessions: {
+        get: (topic) => this.view(topic),
+        switchChain: (topic, chainId) => this.switchChain(topic, chainId),
+      },
+      network: () => this.deps.network(),
+      respond: (topic, id, response) => kit.respond(topic, id, response),
+      signing: this.deps.signing,
+      presenter: this.deps.ui,
+      tokens: this.deps.tokens,
+    });
+    this.unsubscribe = [
+      kit.on('proposal', (event) => void this.onProposal(kit, event)),
+      kit.on('request', (request) => {
+        void this.touch(request.topic);
+        this.coordinator?.handle(request);
+      }),
+      kit.on('ended', ({ topic }) => void this.onEnded(topic)),
+    ];
+  }
+
+  /** Called on lock. Leaves nothing of the persona in memory. */
+  async stop(): Promise<void> {
+    const { kit, storage } = this;
+    this.kit = null;
+    this.storage = null;
+    this.records = {};
+    this.proposalWaiters = [];
+    this.unsubscribe.forEach((off) => {
+      off();
+    });
+    this.unsubscribe = [];
+    this.coordinator?.close();
+    this.coordinator = null;
+    try {
+      await kit?.destroy();
+    } catch {
+      // The relay connection may already be gone; the storage below is what must not be lost.
+    } finally {
+      try {
+        await storage?.flush();
+      } finally {
+        storage?.dispose();
+      }
+    }
+  }
+
+  /** Flushes pending writes without stopping, for when the app moves to the background. */
+  async flush(): Promise<void> {
+    await this.storage?.flush();
+  }
+
+  async pair(uri: string): Promise<PairingResult> {
+    if (this.kit === null) return { ok: false, code: 'relay_unreachable' };
+    if (!this.deps.checkPairingUri(uri).ok) return { ok: false, code: 'invalid_link' };
+    if (!this.deps.isOnline()) return { ok: false, code: 'offline' };
+    try {
+      await this.kit.pair(uri);
+    } catch {
+      return { ok: false, code: 'relay_unreachable' };
+    }
+    return { ok: true };
+  }
+
+  /** Pairs and waits for the dapp's proposal; a proposal that never comes is `dapp_no_response`. */
+  async pairAndWait(uri: string): Promise<PairingResult> {
+    const arrival = new Promise<void>((resolve) => this.proposalWaiters.push(resolve));
+    let cancelTimeout: () => void = () => undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      cancelTimeout = this.deps.scheduler.after(this.deps.pairingTimeoutMs, () => {
+        resolve('timeout');
+      });
+    });
+    const paired = await this.pair(uri);
+    if (!paired.ok) {
+      cancelTimeout();
+      return paired;
+    }
+    const first = await Promise.race([arrival.then(() => 'proposal' as const), timeout]);
+    cancelTimeout();
+    return first === 'proposal' ? { ok: true } : { ok: false, code: 'dapp_no_response' };
+  }
+
+  sessions(): SessionSummary[] {
+    const kit = this.kit;
+    if (kit === null) return [];
+    return kit.activeSessions().map((session) => {
+      const record = this.records[session.topic];
+      return {
+        topic: session.topic,
+        domain: record?.domain ?? hostOf(session.peerUrl)?.host ?? 'unknown',
+        account: session.account,
+        chains: session.chains,
+        connectedAt: record?.connectedAt ?? 0,
+        lastUsedAt: record?.lastUsedAt ?? record?.connectedAt ?? 0,
+      };
+    });
+  }
+
+  async disconnect(topic: string): Promise<void> {
+    await this.kit?.disconnect(topic);
+    await this.forget(topic);
+  }
+
+  async disconnectAll(): Promise<void> {
+    for (const { topic } of this.kit?.activeSessions() ?? []) {
+      await this.disconnect(topic);
+    }
+  }
+
+  private view(topic: string): SessionView | undefined {
+    const session = this.kit?.activeSessions().find((candidate) => candidate.topic === topic);
+    if (session === undefined) return undefined;
+    return {
+      topic,
+      domain: this.records[topic]?.domain ?? hostOf(session.peerUrl)?.host ?? 'unknown',
+      account: session.account,
+      chains: session.chains,
+    };
+  }
+
+  private async switchChain(topic: string, chainId: number): Promise<void> {
+    const session = this.kit?.activeSessions().find((candidate) => candidate.topic === topic);
+    if (this.kit === null || session === undefined) return;
+    if (!session.chains.includes(chainId)) {
+      await this.kit.updateSessionChains(topic, [...session.chains, chainId], session.account);
+    }
+    await this.kit.emitChainChanged(topic, chainId);
+  }
+
+  private async onProposal(kit: WalletKitPort, event: ProposalEvent): Promise<void> {
+    this.proposalWaiters.splice(0).forEach((resolve) => {
+      resolve();
+    });
+    const assessment = assessProposal(event.proposal, {
+      now: this.deps.nowSeconds(),
+      phishing: this.deps.phishing(),
+      knownDomains: this.deps.knownDomains,
+      network: this.deps.network(),
+      signingAccounts: this.deps.signingAccounts(),
+    });
+    const review = await this.deps.ui.reviewProposal(assessment, event.proposal);
+    // The outcome is rechecked here: the screen cannot approve what the assessment blocked.
+    if (review.decision !== 'approve' || assessment.outcome === 'blocked') {
+      await kit.rejectSession(event.id).catch(() => undefined);
+      return;
+    }
+    try {
+      const namespaces = buildApproval(assessment, review.account);
+      const approved = await kit.approveSession({ id: event.id, namespaces });
+      const now = this.deps.nowSeconds();
+      await this.record(approved.topic, {
+        domain: assessment.host ?? 'unknown',
+        connectedAt: now,
+        lastUsedAt: now,
+      });
+      this.deps.ui.toast('session_connected', assessment.host ?? 'unknown');
+    } catch {
+      await kit.rejectSession(event.id).catch(() => undefined);
+    }
+  }
+
+  private async onEnded(topic: string): Promise<void> {
+    const domain = this.records[topic]?.domain;
+    await this.forget(topic);
+    if (domain !== undefined) this.deps.ui.toast('session_disconnected', domain);
+  }
+
+  private async touch(topic: string): Promise<void> {
+    const record = this.records[topic];
+    if (record === undefined) return;
+    await this.record(topic, { ...record, lastUsedAt: this.deps.nowSeconds() });
+  }
+
+  private async record(topic: string, record: SessionRecord): Promise<void> {
+    this.records = { ...this.records, [topic]: record };
+    await this.storage?.setItem(recordsKey, this.records);
+  }
+
+  private async forget(topic: string): Promise<void> {
+    if (!(topic in this.records)) return;
+    this.records = Object.fromEntries(
+      Object.entries(this.records).filter(([existing]) => existing !== topic),
+    );
+    await this.storage?.setItem(recordsKey, this.records);
+  }
+}

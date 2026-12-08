@@ -1,0 +1,436 @@
+import { getAddress, isAddress, isAddressEqual, stringToHex } from 'viem';
+
+import type { SigningOutcome, SigningService } from '../signing/types';
+import {
+  chainName,
+  chainStatus,
+  parseEip155Chain,
+  parseHexChainId,
+  type ChainStatus,
+  type NetworkContext,
+} from './chains';
+import { routeMethod, rpcCodes } from './methods';
+
+export interface SessionRequest {
+  topic: string;
+  id: number;
+  /** CAIP-2 chain the dapp addressed, `eip155:<id>`. */
+  chainId: string;
+  method: string;
+  params: unknown;
+  /** Unix seconds after which the dapp no longer waits for an answer. */
+  expiryTimestamp?: number;
+}
+
+export interface SessionView {
+  topic: string;
+  /** Lowercase host that identified the dapp when the session was approved. */
+  domain: string;
+  account: string;
+  chains: readonly number[];
+}
+
+export type RpcResponse = { result: unknown } | { error: { code: number; message: string } };
+
+export type RefusalCode =
+  | 'eth_sign_refused'
+  | 'old_typed_data_refused'
+  | 'chain_unsupported'
+  | 'mainnet_off'
+  | 'account_not_connected'
+  | 'contract_creation_refused'
+  | 'method_unsupported';
+
+export interface RefusalInfo {
+  code: RefusalCode;
+  method: string;
+  domain: string;
+  chainId?: number;
+}
+
+export type ToastCode =
+  | 'session_connected'
+  | 'session_disconnected'
+  | 'network_switched'
+  | 'request_expired'
+  | 'request_rate_limited';
+
+export type WatchAssetPrompt =
+  | { kind: 'listed'; domain: string; symbol: string; address: string; decimals: number }
+  | {
+      kind: 'symbol_mismatch';
+      domain: string;
+      /** The name on the token list, which is what the token will be called. */
+      symbol: string;
+      claimedSymbol: string;
+      address: string;
+      decimals: number;
+    }
+  | { kind: 'unlisted'; domain: string; symbol: string; address: string; decimals: number };
+
+export interface RequestPresenter {
+  /** Informational sheet with no confirm control. Resolves when the user dismisses it. */
+  showRefusal(info: RefusalInfo): Promise<void>;
+  confirmWatchAsset(prompt: WatchAssetPrompt): Promise<'add' | 'cancel'>;
+  toast(code: ToastCode, domain: string, detail?: string): void;
+}
+
+/** What `wallet_watchAsset` needs from the wallet's token data. */
+export interface TokenGateway {
+  /** Symbol and decimals read from the contract, or null when it is not a token contract. */
+  onChainInfo(
+    chainId: number,
+    address: string,
+  ): Promise<{ symbol: string; decimals: number } | null>;
+  /** The token's entry on a known list, or null. */
+  listedToken(chainId: number, address: string): Promise<{ symbol: string } | null>;
+  add(chainId: number, address: string, hidden: boolean): Promise<void>;
+}
+
+export interface CoordinatorDeps {
+  nowSeconds(): number;
+  sessions: {
+    get(topic: string): SessionView | undefined;
+    switchChain(topic: string, chainId: number): Promise<void>;
+  };
+  network(): NetworkContext;
+  respond(topic: string, id: number, response: RpcResponse): Promise<void>;
+  signing: SigningService;
+  presenter: RequestPresenter;
+  tokens: TokenGateway;
+}
+
+const rateWindowSeconds = 60;
+const maxRequestsPerWindow = 10;
+const maxQueuedPerSession = 5;
+const maxSeenIds = 1_000;
+const maxMessageChars = 100_000;
+const maxSymbolChars = 32;
+
+const failure = (code: number, message: string): RpcResponse => ({ error: { code, message } });
+const rejected = failure(rpcCodes.userRejected, 'User rejected the request');
+const invalidParams = failure(rpcCodes.invalidParams, 'Invalid params');
+const unsupported = failure(rpcCodes.unsupportedMethod, 'Method not supported');
+const accountNotConnected = failure(rpcCodes.unauthorizedAccount, 'Account not connected');
+const chainNotApproved = failure(rpcCodes.unsupportedChain, 'Chain not approved');
+const expired = failure(rpcCodes.expired, 'Request expired');
+
+interface SessionState {
+  seen: Set<number>;
+  window: number[];
+  blockedUntil: number;
+  queued: number;
+  expiryToasted: boolean;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function singleObject(params: unknown): Record<string, unknown> | null {
+  if (Array.isArray(params)) {
+    return params.length === 1 && isRecord(params[0]) ? params[0] : null;
+  }
+  return isRecord(params) ? params : null;
+}
+
+/**
+ * Takes requests from every session and runs them one prompt at a time. It decides what each
+ * method means and what the dapp is told; the signing interface decides everything about
+ * what is signed.
+ */
+export class RequestCoordinator {
+  private readonly states = new Map<string, SessionState>();
+  private readonly queue: { topic: string; run: () => Promise<void> }[] = [];
+  private running = false;
+  private closed = false;
+
+  constructor(private readonly deps: CoordinatorDeps) {}
+
+  /** Stops accepting requests and drops the queue. The relay connection is gone with it. */
+  close(): void {
+    this.closed = true;
+    this.queue.length = 0;
+  }
+
+  handle(request: SessionRequest): void {
+    if (this.closed) return;
+    const session = this.deps.sessions.get(request.topic);
+    if (session === undefined) {
+      void this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Session not found'));
+      return;
+    }
+    const state = this.stateOf(request.topic);
+    if (state.seen.has(request.id)) return;
+    state.seen.add(request.id);
+    if (state.seen.size > maxSeenIds) {
+      const oldest = state.seen.values().next().value;
+      if (oldest !== undefined) state.seen.delete(oldest);
+    }
+
+    const now = this.deps.nowSeconds();
+    if (state.blockedUntil > now) {
+      void this.reply(request, failure(rpcCodes.rateLimited, 'Too many requests'));
+      return;
+    }
+    state.window = state.window.filter((at) => now - at < rateWindowSeconds);
+    if (state.window.length >= maxRequestsPerWindow || state.queued >= maxQueuedPerSession) {
+      state.blockedUntil = now + rateWindowSeconds;
+      void this.reply(request, failure(rpcCodes.rateLimited, 'Too many requests'));
+      this.deps.presenter.toast('request_rate_limited', session.domain);
+      return;
+    }
+    state.window.push(now);
+
+    if (this.isExpired(request)) {
+      this.expire(request, session, state);
+      return;
+    }
+    const route = routeMethod(request.method);
+    if (route.kind === 'refuse') {
+      void this.reply(request, unsupported);
+      this.enqueue(request.topic, () =>
+        this.deps.presenter.showRefusal({
+          code: route.code,
+          method: request.method,
+          domain: session.domain,
+        }),
+      );
+      return;
+    }
+    this.enqueue(request.topic, async () => {
+      if (this.isExpired(request)) {
+        this.expire(request, session, state);
+        return;
+      }
+      try {
+        await this.dispatch(route.kind, request, session);
+      } catch {
+        // Anything unexpected answers as a rejection: nothing was signed and the dapp learns nothing more.
+        await this.reply(request, rejected);
+      }
+    });
+  }
+
+  private stateOf(topic: string): SessionState {
+    const existing = this.states.get(topic);
+    if (existing !== undefined) return existing;
+    const created: SessionState = {
+      seen: new Set(),
+      window: [],
+      blockedUntil: 0,
+      queued: 0,
+      expiryToasted: false,
+    };
+    this.states.set(topic, created);
+    return created;
+  }
+
+  private isExpired(request: SessionRequest): boolean {
+    return (
+      request.expiryTimestamp !== undefined && request.expiryTimestamp <= this.deps.nowSeconds()
+    );
+  }
+
+  private expire(request: SessionRequest, session: SessionView, state: SessionState): void {
+    void this.reply(request, expired);
+    if (!state.expiryToasted) {
+      state.expiryToasted = true;
+      this.deps.presenter.toast('request_expired', session.domain);
+    }
+  }
+
+  private enqueue(topic: string, run: () => Promise<void>): void {
+    this.stateOf(topic).queued += 1;
+    this.queue.push({ topic, run });
+    void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) {
+        this.stateOf(next.topic).queued -= 1;
+        await next.run().catch(() => undefined);
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private reply(request: SessionRequest, response: RpcResponse): Promise<void> {
+    return this.deps.respond(request.topic, request.id, response).catch(() => undefined);
+  }
+
+  private async refuse(
+    request: SessionRequest,
+    session: SessionView,
+    response: RpcResponse,
+    info?: { code: RefusalCode; chainId?: number },
+  ): Promise<void> {
+    await this.reply(request, response);
+    if (info === undefined) return;
+    await this.deps.presenter.showRefusal({
+      code: info.code,
+      method: request.method,
+      domain: session.domain,
+      ...(info.chainId === undefined ? {} : { chainId: info.chainId }),
+    });
+  }
+
+  private async dispatch(
+    kind: 'send_transaction' | 'personal_sign' | 'switch_chain' | 'add_chain' | 'watch_asset',
+    request: SessionRequest,
+    session: SessionView,
+  ): Promise<void> {
+    switch (kind) {
+      case 'send_transaction':
+        return this.sendTransaction(request, session);
+      case 'personal_sign':
+        return this.personalSign(request, session);
+      case 'switch_chain':
+      case 'add_chain':
+        return this.switchChain(request, session);
+      case 'watch_asset':
+        return this.watchAsset(request, session);
+    }
+  }
+
+  /** The chain a request addresses, when the session holds it and it is still switched on. */
+  private requestChain(request: SessionRequest, session: SessionView): number | null {
+    const chainId = parseEip155Chain(request.chainId);
+    if (chainId === null || !session.chains.includes(chainId)) return null;
+    return chainStatus(chainId, this.deps.network()) === 'available' ? chainId : null;
+  }
+
+  private answer(request: SessionRequest, outcome: SigningOutcome): Promise<void> {
+    return this.reply(request, outcome.status === 'signed' ? { result: outcome.result } : rejected);
+  }
+
+  private async sendTransaction(request: SessionRequest, session: SessionView): Promise<void> {
+    const transaction = singleObject(request.params);
+    if (
+      transaction === null ||
+      typeof transaction['from'] !== 'string' ||
+      !isAddress(transaction['from'], { strict: false })
+    ) {
+      return this.reply(request, invalidParams);
+    }
+    if (!isAddressEqual(transaction['from'], session.account as `0x${string}`)) {
+      return this.refuse(request, session, accountNotConnected, { code: 'account_not_connected' });
+    }
+    const chainId = this.requestChain(request, session);
+    if (chainId === null) return this.reply(request, chainNotApproved);
+    const to = transaction['to'];
+    if (to === undefined || to === null || to === '') {
+      return this.refuse(
+        request,
+        session,
+        failure(rpcCodes.unsupportedMethod, 'Contract creation is not supported'),
+        {
+          code: 'contract_creation_refused',
+        },
+      );
+    }
+    const outcome = await this.deps.signing.sendTransaction({
+      requester: { kind: 'dapp', domain: session.domain },
+      account: session.account,
+      chainId,
+      transaction,
+    });
+    return this.answer(request, outcome);
+  }
+
+  private async personalSign(request: SessionRequest, session: SessionView): Promise<void> {
+    const params = request.params;
+    if (!Array.isArray(params) || params.length < 2) return this.reply(request, invalidParams);
+    const [message, address] = params as unknown[];
+    if (
+      typeof message !== 'string' ||
+      message.length > maxMessageChars ||
+      typeof address !== 'string' ||
+      !isAddress(address, { strict: false })
+    ) {
+      return this.reply(request, invalidParams);
+    }
+    if (!isAddressEqual(address, session.account as `0x${string}`)) {
+      return this.refuse(request, session, accountNotConnected, { code: 'account_not_connected' });
+    }
+    const chainId = this.requestChain(request, session);
+    if (chainId === null) return this.reply(request, chainNotApproved);
+    const messageHex = /^0x(?:[0-9a-fA-F]{2})*$/.test(message)
+      ? message.slice(2).toLowerCase()
+      : stringToHex(message).slice(2);
+    const outcome = await this.deps.signing.signPersonalMessage({
+      requester: { kind: 'dapp', domain: session.domain },
+      account: session.account,
+      chainId,
+      messageHex,
+    });
+    return this.answer(request, outcome);
+  }
+
+  private async switchChain(request: SessionRequest, session: SessionView): Promise<void> {
+    const requested = singleObject(request.params);
+    const chainId = requested === null ? null : parseHexChainId(requested['chainId']);
+    if (chainId === null) return this.reply(request, invalidParams);
+    const status: ChainStatus = chainStatus(chainId, this.deps.network());
+    if (status !== 'available') {
+      return this.refuse(
+        request,
+        session,
+        failure(rpcCodes.unrecognizedChain, 'Unrecognized chain'),
+        {
+          code: status === 'other_mode' ? 'mainnet_off' : 'chain_unsupported',
+          chainId,
+        },
+      );
+    }
+    await this.deps.sessions.switchChain(request.topic, chainId);
+    this.deps.presenter.toast('network_switched', session.domain, chainName(chainId));
+    await this.reply(request, { result: null });
+  }
+
+  private async watchAsset(request: SessionRequest, session: SessionView): Promise<void> {
+    const params = singleObject(request.params);
+    if (params === null) return this.reply(request, invalidParams);
+    if (params['type'] !== 'ERC20') return this.reply(request, unsupported);
+    const options = params['options'];
+    if (!isRecord(options)) return this.reply(request, invalidParams);
+    const { address, symbol, decimals } = options;
+    if (
+      typeof address !== 'string' ||
+      !isAddress(address, { strict: false }) ||
+      typeof symbol !== 'string' ||
+      symbol.length === 0 ||
+      symbol.length > maxSymbolChars ||
+      typeof decimals !== 'number' ||
+      !Number.isInteger(decimals)
+    ) {
+      return this.reply(request, invalidParams);
+    }
+    const chainId = this.requestChain(request, session);
+    if (chainId === null) return this.reply(request, chainNotApproved);
+
+    const token = getAddress(address);
+    // The image field is never read: fetching a dapp-chosen URL would tell it when the user looked.
+    const onChain = await this.deps.tokens.onChainInfo(chainId, token);
+    if (onChain === null) return this.reply(request, invalidParams);
+    const listed = await this.deps.tokens.listedToken(chainId, token);
+
+    const base = { domain: session.domain, address: token, decimals: onChain.decimals };
+    let prompt: WatchAssetPrompt;
+    if (listed === null) {
+      prompt = { kind: 'unlisted', ...base, symbol: onChain.symbol };
+    } else if (listed.symbol.toLowerCase() === symbol.toLowerCase()) {
+      prompt = { kind: 'listed', ...base, symbol: listed.symbol };
+    } else {
+      prompt = { kind: 'symbol_mismatch', ...base, symbol: listed.symbol, claimedSymbol: symbol };
+    }
+    const decision = await this.deps.presenter.confirmWatchAsset(prompt);
+    if (decision === 'cancel') return this.reply(request, rejected);
+    await this.deps.tokens.add(chainId, token, prompt.kind === 'unlisted');
+    await this.reply(request, { result: true });
+  }
+}

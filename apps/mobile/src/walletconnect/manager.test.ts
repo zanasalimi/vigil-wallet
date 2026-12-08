@@ -1,0 +1,396 @@
+import type { SigningService } from '../signing/types';
+import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
+import { PhishingList } from './phishing';
+import {
+  WalletConnectManager,
+  type ActiveSession,
+  type ManagerDeps,
+  type WalletKitPort,
+} from './manager';
+import type { ProposalAssessment, ProposalInput } from './proposal';
+import type { RpcResponse } from './requests';
+
+const account = '0x52908400098527886E0F7030069857D2E4169EE7';
+const uri =
+  'wc:7f6e504bfad60b485450578e05678ed3e8e8c4751d3c6160be17160d63ec90f9@2?relay-protocol=irn&symKey=587d5484ce2a2a6ee3ba1962fdd7e8588e06200c46823bd18fbd67def96ad303';
+
+const scheduler: Scheduler = {
+  nowMs: () => 0,
+  after: () => () => undefined,
+};
+
+class MemorySection implements PersonaSection {
+  writes: Record<string, string>[] = [];
+  constructor(private stored: Record<string, string> = {}) {}
+  read() {
+    return this.stored;
+  }
+  write(entries: Record<string, string>) {
+    this.writes.push(entries);
+    this.stored = entries;
+    return Promise.resolve();
+  }
+}
+
+class FakeKit implements WalletKitPort {
+  handlers = new Map<string, (event: never) => void>();
+  destroyed = false;
+  paired: string[] = [];
+  approved: { id: number; namespaces: unknown }[] = [];
+  rejected: number[] = [];
+  disconnected: string[] = [];
+  responses: { topic: string; id: number; response: RpcResponse }[] = [];
+  sessions: ActiveSession[] = [];
+  pairError: Error | null = null;
+
+  constructor(readonly storage: PersonaStorage) {}
+
+  on(event: 'proposal' | 'request' | 'ended', handler: (payload: never) => void): () => void {
+    this.handlers.set(event, handler);
+    return () => {
+      this.handlers.delete(event);
+    };
+  }
+  pair(value: string) {
+    this.paired.push(value);
+    return this.pairError === null ? Promise.resolve() : Promise.reject(this.pairError);
+  }
+  approveSession(input: { id: number; namespaces: unknown }) {
+    this.approved.push(input);
+    return Promise.resolve({ topic: 'topic-new', expiry: 9_999_999_999 });
+  }
+  rejectSession(id: number) {
+    this.rejected.push(id);
+    return Promise.resolve();
+  }
+  respond(topic: string, id: number, response: RpcResponse) {
+    this.responses.push({ topic, id, response });
+    return Promise.resolve();
+  }
+  disconnect(topic: string) {
+    this.disconnected.push(topic);
+    return Promise.resolve();
+  }
+  activeSessions() {
+    return this.sessions;
+  }
+  updateSessionChains() {
+    return Promise.resolve();
+  }
+  emitChainChanged() {
+    return Promise.resolve();
+  }
+  destroy() {
+    this.destroyed = true;
+    return Promise.resolve();
+  }
+
+  fire(event: 'proposal' | 'request' | 'ended', payload: unknown): void {
+    this.handlers.get(event)?.(payload as never);
+  }
+}
+
+function setup(overrides: Partial<ManagerDeps> = {}) {
+  const section = new MemorySection();
+  const kits: FakeKit[] = [];
+  const shown: ProposalAssessment[] = [];
+  const toasts: string[] = [];
+  const deps: ManagerDeps = {
+    createKit: (storage) => {
+      const kit = new FakeKit(storage);
+      kits.push(kit);
+      return Promise.resolve(kit);
+    },
+    checkPairingUri: () => ({ ok: true }),
+    isOnline: () => true,
+    nowSeconds: () => 1_000,
+    scheduler,
+    storageClock: () => 1_000,
+    network: () => ({ mode: 'testnet', enabledChainIds: new Set([11155111]) }),
+    phishing: () =>
+      PhishingList.fromSnapshot({ block: [], allow: [], cursor: '1', sourceUpdatedAt: 999 }),
+    knownDomains: ['uniswap.org'],
+    signingAccounts: () => [account],
+    signing: {} as SigningService,
+    tokens: {
+      onChainInfo: () => Promise.resolve(null),
+      listedToken: () => Promise.resolve(null),
+      add: () => Promise.resolve(),
+    },
+    ui: {
+      showRefusal: () => Promise.resolve(),
+      confirmWatchAsset: () => Promise.resolve('cancel'),
+      toast: (code) => {
+        toasts.push(code);
+      },
+      reviewProposal: (assessment) => {
+        shown.push(assessment);
+        return Promise.resolve({ decision: 'approve', account });
+      },
+    },
+    pairingTimeoutMs: 15_000,
+    ...overrides,
+  };
+  return { manager: new WalletConnectManager(deps), section, kits, shown, toasts };
+}
+
+const proposalEvent = {
+  id: 7,
+  proposal: {
+    proposer: { name: 'Example', url: 'https://app.example.org' },
+    verify: { validation: 'VALID', origin: 'https://app.example.org', isScam: false },
+    requiredNamespaces: {
+      eip155: { chains: ['eip155:11155111'], methods: ['personal_sign'], events: [] },
+    },
+    optionalNamespaces: {},
+  } satisfies ProposalInput,
+};
+
+describe('lifecycle', () => {
+  it('creates no client until a persona is unlocked', () => {
+    const { kits } = setup();
+    expect(kits).toHaveLength(0);
+  });
+
+  it('gives the client the persona storage, never anything else', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    expect(kits).toHaveLength(1);
+    expect(kits[0]?.storage).toBeInstanceOf(PersonaStorage);
+  });
+
+  it('refuses to start twice without a stop', async () => {
+    const { manager, section } = setup();
+    await manager.start(section);
+    await expect(manager.start(section)).rejects.toThrow('already_started');
+  });
+
+  it('flushes storage, destroys the client and forgets everything on stop', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    await kits[0]?.storage.setItem('k', 1);
+    await manager.stop();
+    expect(kits[0]?.destroyed).toBe(true);
+    expect(section.writes).toEqual([{ k: '1' }]);
+    await expect(kits[0]?.storage.setItem('later', 1)).rejects.toThrow('disposed');
+    await expect(manager.pair(uri)).resolves.toEqual({ ok: false, code: 'relay_unreachable' });
+  });
+
+  it('still releases storage when the client fails to shut down', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    const kit = kits[0];
+    if (kit === undefined) throw new Error('missing kit');
+    kit.destroy = () => Promise.reject(new Error('relay'));
+    await kit.storage.setItem('k', 1);
+    await expect(manager.stop()).resolves.toBeUndefined();
+    expect(section.writes).toEqual([{ k: '1' }]);
+  });
+
+  it('starts a separate client with separate storage for a second persona', async () => {
+    const first = setup();
+    const second = setup();
+    const sectionA = new MemorySection();
+    const sectionB = new MemorySection();
+    await first.manager.start(sectionA);
+    await second.manager.start(sectionB);
+    await first.kits[0]?.storage.setItem('wc@2:core:0.3//client_id', 'a');
+    await first.manager.stop();
+    expect(sectionB.read()).toEqual({});
+    expect(await second.kits[0]?.storage.getKeys()).toEqual([]);
+  });
+});
+
+describe('pairing', () => {
+  it('maps an invalid link to invalid_link without contacting the relay', async () => {
+    const { manager, kits, section } = setup({ checkPairingUri: () => ({ ok: false }) });
+    await manager.start(section);
+    expect(await manager.pair('nonsense')).toEqual({ ok: false, code: 'invalid_link' });
+    expect(kits[0]?.paired).toEqual([]);
+  });
+
+  it('reports being offline before trying the relay', async () => {
+    const { manager, kits, section } = setup({ isOnline: () => false });
+    await manager.start(section);
+    expect(await manager.pair(uri)).toEqual({ ok: false, code: 'offline' });
+    expect(kits[0]?.paired).toEqual([]);
+  });
+
+  it('reports a relay failure as relay_unreachable', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    if (kits[0] !== undefined) kits[0].pairError = new Error('relay down');
+    expect(await manager.pair(uri)).toEqual({ ok: false, code: 'relay_unreachable' });
+  });
+
+  it('hands the original link to the client once it checks out', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    expect(await manager.pair(uri)).toEqual({ ok: true });
+    expect(kits[0]?.paired).toEqual([uri]);
+  });
+
+  it('reports dapp_no_response when no proposal arrives in time', async () => {
+    let fire: () => void = () => undefined;
+    const timed = {
+      nowMs: () => 0,
+      after: (_ms: number, run: () => void) => {
+        fire = run;
+        return () => undefined;
+      },
+    };
+    const { manager, section } = setup({ scheduler: timed });
+    await manager.start(section);
+    const waiting = manager.pairAndWait(uri);
+    await Promise.resolve();
+    await Promise.resolve();
+    fire();
+    expect(await waiting).toEqual({ ok: false, code: 'dapp_no_response' });
+  });
+});
+
+describe('proposals', () => {
+  it('shows the assessment and approves with the chosen account', async () => {
+    const { manager, kits, section, shown } = setup();
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(shown[0]?.outcome).toBe('safe');
+    expect(kits[0]?.approved).toEqual([
+      {
+        id: 7,
+        namespaces: {
+          eip155: {
+            chains: ['eip155:11155111'],
+            accounts: [`eip155:11155111:${account}`],
+            methods: ['personal_sign'],
+            events: ['chainChanged', 'accountsChanged'],
+          },
+        },
+      },
+    ]);
+  });
+
+  it('rejects the proposal when the user cancels', async () => {
+    const { manager, kits, section } = setup({
+      ui: {
+        showRefusal: () => Promise.resolve(),
+        confirmWatchAsset: () => Promise.resolve('cancel'),
+        toast: () => undefined,
+        reviewProposal: () => Promise.resolve({ decision: 'cancel' }),
+      },
+    });
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(kits[0]?.rejected).toEqual([7]);
+    expect(kits[0]?.approved).toEqual([]);
+  });
+
+  it('never approves a blocked proposal, even if the screen says approve', async () => {
+    const { manager, kits, section } = setup({
+      phishing: () =>
+        PhishingList.fromSnapshot({
+          block: ['example.org'],
+          allow: [],
+          cursor: '1',
+          sourceUpdatedAt: 999,
+        }),
+    });
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(kits[0]?.approved).toEqual([]);
+    expect(kits[0]?.rejected).toEqual([7]);
+  });
+
+  it('records the session and shows the connected toast', async () => {
+    const { manager, kits, section, toasts } = setup();
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(toasts).toContain('session_connected');
+  });
+});
+
+describe('sessions', () => {
+  it('lists sessions with domain, account, networks and times', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (kits[0] !== undefined) {
+      kits[0].sessions = [
+        {
+          topic: 'topic-new',
+          expiry: 9_999_999_999,
+          chains: [11155111],
+          account,
+          peerUrl: 'https://app.example.org',
+        },
+      ];
+    }
+    expect(manager.sessions()).toEqual([
+      {
+        topic: 'topic-new',
+        domain: 'app.example.org',
+        account,
+        chains: [11155111],
+        connectedAt: 1_000,
+        lastUsedAt: 1_000,
+      },
+    ]);
+  });
+
+  it('falls back to the URL the dapp gave when no record of the session survived', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    if (kits[0] !== undefined) {
+      kits[0].sessions = [
+        {
+          topic: 'orphan',
+          expiry: 9_999_999_999,
+          chains: [1],
+          account,
+          peerUrl: 'https://Orphan.Example/path',
+        },
+      ];
+    }
+    expect(manager.sessions()[0]).toMatchObject({ topic: 'orphan', domain: 'orphan.example' });
+  });
+
+  it('disconnects one session and all sessions', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    if (kits[0] !== undefined) {
+      kits[0].sessions = [
+        { topic: 'a', expiry: 9_999_999_999, chains: [1], account, peerUrl: 'https://x.example' },
+        { topic: 'b', expiry: 9_999_999_999, chains: [1], account, peerUrl: 'https://x.example' },
+      ];
+    }
+    await manager.disconnect('a');
+    await manager.disconnectAll();
+    expect(kits[0]?.disconnected).toEqual(['a', 'a', 'b']);
+  });
+
+  it('removes a session the dapp ended and says so', async () => {
+    const { manager, kits, section, toasts } = setup();
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    kits[0]?.fire('ended', { topic: 'topic-new', reason: 'deleted' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(toasts).toContain('session_disconnected');
+    expect(manager.sessions()).toEqual([]);
+  });
+
+  it('removes an expired session and says so', async () => {
+    const { manager, kits, section, toasts } = setup();
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    kits[0]?.fire('ended', { topic: 'topic-new', reason: 'expired' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(toasts.filter((code) => code === 'session_disconnected')).toHaveLength(1);
+  });
+});

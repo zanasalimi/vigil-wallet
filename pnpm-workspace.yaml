@@ -19,3 +19,9 @@ allowBuilds:
   # Reviewed: its install script compiles only when building from source is requested, and
   # the platform binary comes from an optional dependency instead.
   '@parcel/watcher': false
+
+# viem pulls in ws through isows for its websocket transport. Versions before 8.23.0 can be
+# exhausted of memory by pong floods; the app never opens a websocket through viem, but the
+# audit gate is on the installed tree.
+overrides:
+  'ws@>=8.0.0 <8.23.0': 8.23.1
