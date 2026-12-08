@@ -19,10 +19,12 @@ final class KeychainAttemptStore: AttemptStore {
       attempts: stored.attempts, startedAtMillis: stored.startedAtMillis, bootId: stored.bootId)
   }
 
-  func write(_ record: AttemptRecord) {
+  func write(_ record: AttemptRecord) throws {
     let stored = Stored(
       attempts: record.attempts, startedAtMillis: record.startedAtMillis, bootId: record.bootId)
-    if let data = try? JSONEncoder().encode(stored) { Keychain.write(Self.account, data) }
+    guard let data = try? JSONEncoder().encode(stored), Keychain.write(Self.account, data) else {
+      throw AttemptStoreError()
+    }
   }
 }
 

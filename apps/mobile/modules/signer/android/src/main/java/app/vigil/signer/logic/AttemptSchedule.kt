@@ -9,6 +9,9 @@ object AttemptSchedule {
 
   private val delaysMillis = longArrayOf(30_000, 60_000, 300_000, 900_000, 3_600_000)
 
+  /** The longest wait, imposed when the counter's record is missing or cannot be read. */
+  val maxDelayMillis: Long = delaysMillis.last()
+
   /** Wait imposed after [failedAttempts] failures in a row, zero while attempts are still free. */
   fun delayAfter(failedAttempts: Int): Long {
     if (failedAttempts <= FREE_ATTEMPTS) return 0

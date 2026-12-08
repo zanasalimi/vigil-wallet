@@ -33,7 +33,7 @@ export type PickSeedResult = { status: 'imported'; handle: SeedHandle } | { stat
 export type ProvisionResult =
   | { status: 'provisioned'; presenceKeys: boolean }
   | { status: 'cancelled' }
-  | { status: 'failed'; reason: 'hardware' | 'memory' | 'internal' };
+  | { status: 'failed'; reason: 'hardware' | 'memory' | 'internal' | 'already_provisioned' };
 
 export type UnlockResult = { status: 'unlocked' } | { status: 'cancelled' };
 export type BiometricEnrolResult = 'enrolled' | 'cancelled' | 'unavailable' | 'pin_rejected';

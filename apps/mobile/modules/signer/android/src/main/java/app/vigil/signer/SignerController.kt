@@ -229,6 +229,9 @@ class SignerController(
 
   private suspend fun provisionLocked(handle: String): ProvisionOutcome {
     val seed = seeds[handle] ?: return ProvisionOutcome.Failed("internal")
+    // Provisioning replaces the key slots. Over a live wallet it would destroy it, so the
+    // authenticated erase has to come first.
+    if (runCatching { vault.isProvisioned() }.getOrDefault(true)) return ProvisionOutcome.Failed("already_provisioned")
     if (!keys.supported) return ProvisionOutcome.Failed("hardware")
     var pin: ByteArray? = null
     return try {
@@ -250,6 +253,7 @@ class SignerController(
       }
       vault.writeProvisioned(provisioned, ByteArray(BioBlob.SIZE).also(random::nextBytes))
       vault.writeFlags(Vault.Flags(passcode = pin.size != PinRules.DIGITS))
+      counter.initialize()
       session = openSession(pin)
       seeds.remove(handle)?.close()
       ProvisionOutcome.Provisioned(presenceKeys = presence != null)

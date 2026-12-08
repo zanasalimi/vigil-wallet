@@ -3,7 +3,11 @@ package app.vigil.signer.logic
 /** The persisted state of the one counter shared by both slots. */
 data class AttemptRecord(val attempts: Int, val startedAtMillis: Long, val bootId: String)
 
-/** Where the counter survives restarts. The Android implementation seals it under the `wrap` key. */
+/**
+ * Where the counter survives restarts. The Android implementation seals it under the `wrap` key.
+ * [read] returns null for a missing record and may throw for one it cannot open; the counter
+ * treats both as the worst case.
+ */
 interface AttemptStore {
   fun read(): AttemptRecord?
 
@@ -32,13 +36,29 @@ class LockedOutException(val remainingMillis: Long) : Exception("PIN entry is lo
 /**
  * One counter for both slots. It is written before the key derivation starts, so killing the
  * app mid-attempt never gives a free guess, and cleared only by a correct PIN.
+ *
+ * The record is created when the wallet is provisioned. A missing or unreadable record means it
+ * was deleted or damaged, which an attacker gains from by resetting the count, so it reads as
+ * locked out at the longest delay rather than as zero attempts.
  */
 class AttemptCounter(private val store: AttemptStore, private val clock: BootClock) {
   val failedAttempts: Int
-    get() = store.read()?.attempts ?: 0
+    get() = load()?.attempts ?: Int.MAX_VALUE
+
+  /** Creates the record for a freshly provisioned wallet. Throws if it cannot be persisted. */
+  fun initialize() {
+    store.write(AttemptRecord(0, 0, clock.bootId()))
+  }
+
+  // Any failure to open the record, whatever the keystore throws, must lock rather than open.
+  private fun load(): AttemptRecord? = try {
+    store.read()
+  } catch (_: Exception) {
+    null
+  }
 
   fun gate(): AttemptGate {
-    val record = store.read() ?: return AttemptGate.Open
+    val record = load() ?: return AttemptGate.LockedOut(AttemptSchedule.maxDelayMillis)
     val delay = AttemptSchedule.delayAfter(record.attempts)
     if (delay == 0L) return AttemptGate.Open
     // After a reboot the elapsed clock restarted, so the delay starts over in full.

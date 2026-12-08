@@ -213,6 +213,9 @@ final class SignerController {
   func provision(handle: String) async throws -> [String: Any] {
     let core = try requireCore()
     let seed = try self.seed(handle)
+    // Provisioning replaces the key slots. Over a live wallet it would destroy it, so the
+    // authenticated erase has to come first.
+    guard !storage.isProvisioned else { return ["status": "failed", "reason": "already_provisioned"] }
     guard EnclaveCrypto.isHardwareBacked || Self.isDebugBuild else {
       return ["status": "failed", "reason": "hardware"]
     }
@@ -236,6 +239,7 @@ final class SignerController {
         seed: seed, pin: pinData, params: params, presenceKeyA: presenceA,
         presenceKeyB: presenceB, hardware: hardware)
       try storage.saveProvisioned(blobs)
+      try attempts.initialize()
       session = try core.unlock(pin: pinData, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
       discardSeed(handle: handle)
       return ["status": "provisioned", "presenceKeys": presenceA != nil]

@@ -7,6 +7,9 @@ enum AttemptSchedule {
 
   private static let delaysMillis: [Int64] = [30_000, 60_000, 300_000, 900_000, 3_600_000]
 
+  /// The longest wait, imposed when the counter's record is missing or cannot be read.
+  static let maxDelayMillis: Int64 = 3_600_000
+
   /// Wait imposed after `failedAttempts` failures in a row, zero while attempts are still free.
   static func delayAfter(_ failedAttempts: Int) -> Int64 {
     if failedAttempts <= freeAttempts { return 0 }

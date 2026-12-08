@@ -21,7 +21,7 @@ private class FakeClock(var now: Long = 0, var boot: String = "boot-1") : BootCl
 }
 
 class AttemptCounterTest {
-  private val store = MemoryStore()
+  private val store = MemoryStore(AttemptRecord(0, 0, "boot-1"))
   private val clock = FakeClock()
   private val counter = AttemptCounter(store, clock)
 
@@ -30,6 +30,32 @@ class AttemptCounterTest {
     (counter.gate() as? AttemptGate.LockedOut)?.let { clock.now += it.remainingMillis }
     counter.begin()
     clock.now += 1_000
+  }
+
+  @Test
+  fun `a missing record is locked out at the longest delay, not zero attempts`() {
+    val missing = AttemptCounter(MemoryStore(), clock)
+    assertEquals(AttemptGate.LockedOut(AttemptSchedule.maxDelayMillis), missing.gate())
+    assertThrows(LockedOutException::class.java) { missing.begin() }
+  }
+
+  @Test
+  fun `a record that cannot be read is locked out like a missing one`() {
+    val unreadable = object : AttemptStore {
+      override fun read(): AttemptRecord? = throw IllegalStateException("cannot unwrap")
+
+      override fun write(record: AttemptRecord) = Unit
+    }
+    assertEquals(AttemptGate.LockedOut(AttemptSchedule.maxDelayMillis), AttemptCounter(unreadable, clock).gate())
+  }
+
+  @Test
+  fun `provisioning creates a record that leaves the gate open`() {
+    val fresh = MemoryStore()
+    val provisioned = AttemptCounter(fresh, clock)
+    provisioned.initialize()
+    assertEquals(AttemptGate.Open, provisioned.gate())
+    assertEquals(0, provisioned.failedAttempts)
   }
 
   @Test

@@ -48,7 +48,32 @@ final class AttemptCounterTests: XCTestCase {
   private let clock = FakeClock()
   private var counter: AttemptCounter!
 
-  override func setUp() { counter = AttemptCounter(store: store, clock: clock) }
+  override func setUp() {
+    counter = AttemptCounter(store: store, clock: clock)
+    try? counter.initialize()
+  }
+
+  func testAMissingRecordIsLockedOutAtTheLongestDelay() {
+    let missing = AttemptCounter(store: MemoryStore(), clock: clock)
+    XCTAssertEqual(missing.gate(), .lockedOut(remainingMillis: AttemptSchedule.maxDelayMillis))
+    XCTAssertThrowsError(try missing.begin())
+  }
+
+  func testProvisioningCreatesARecordThatLeavesTheGateOpen() throws {
+    let fresh = AttemptCounter(store: MemoryStore(), clock: clock)
+    try fresh.initialize()
+    XCTAssertEqual(fresh.gate(), .open)
+    XCTAssertEqual(fresh.failedAttempts, 0)
+  }
+
+  func testAnAttemptThatCannotBePersistedDoesNotRun() {
+    final class FailingStore: AttemptStore {
+      func read() -> AttemptRecord? { AttemptRecord(attempts: 0, startedAtMillis: 0, bootId: "boot-1") }
+      func write(_ record: AttemptRecord) throws { throw AttemptStoreError() }
+    }
+    let counter = AttemptCounter(store: FailingStore(), clock: clock)
+    XCTAssertThrowsError(try counter.begin())
+  }
 
   // Waits out any delay first, as a user would, then fails one second after the attempt starts.
   private func fail(_ times: Int) throws {
