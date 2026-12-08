@@ -111,6 +111,12 @@ export interface PersonaData {
   alerts: AlertsData;
   /** When each wake was handled; a wake that led to nothing is still a row, so the list tells nothing. */
   pushHistory: readonly PushEvent[];
+  /**
+   * This persona's share of the install's union filter: its 256 inserts in base64, and a hash of
+   * the watched set they were made from. Both are empty until the first update.
+   */
+  filterInserts: string;
+  filterKey: string;
   /** Whether a duress PIN was set, so a restore can offer to set it again. Never shown as a state. */
   duressSet: boolean;
   /** Set after a restore until the lost-phone review has been shown or skipped. */
@@ -144,6 +150,8 @@ export const emptyPersona: PersonaData = {
   pendingVaults: [],
   alerts: emptyAlerts,
   pushHistory: [],
+  filterInserts: '',
+  filterKey: '',
   duressSet: false,
   recoveryPending: false,
   approvalBannerDismissed: '',
