@@ -39,6 +39,20 @@ class SheetController(
   var cancelsInARow: Int = 0
     private set
 
+  /** Another app is drawing over the sheet, so nothing on it can be trusted to be what it seems. */
+  var overlayDetected: Boolean = false
+    private set
+
+  /** A touch arrived through another window. Signing is refused until a clean touch clears it. */
+  fun overlayObscured() {
+    overlayDetected = true
+  }
+
+  /** A touch on the header arrived with nothing on top. */
+  fun overlayCleared() {
+    overlayDetected = false
+  }
+
   /** After three cancelled prompts the sheet explains what signing needs. */
   val showsPresenceHelp: Boolean
     get() = cancelsInARow >= PRESENCE_HELP_AFTER
@@ -58,10 +72,12 @@ class SheetController(
     }
 
   fun signAnyway() {
+    if (overlayDetected) return
     if (step == SheetStep.RevertGate) step = SheetStep.Acknowledge(ticked = false)
   }
 
   fun acknowledge(ticked: Boolean) {
+    if (overlayDetected) return
     if (step is SheetStep.Acknowledge) {
       step = if (ticked) SheetStep.Control(controlGesture()) else SheetStep.Acknowledge(false)
     }
@@ -69,7 +85,7 @@ class SheetController(
 
   /** A tap on the control, or the first screen-reader step. Returns true when presence is due. */
   fun tap(): Boolean =
-    when ((step as? SheetStep.Control)?.gesture) {
+    if (overlayDetected) false else when ((step as? SheetStep.Control)?.gesture) {
       Gesture.Tap, Gesture.TwoStepConfirm -> requestPresence()
       Gesture.TwoStepSign -> {
         step = SheetStep.Control(Gesture.TwoStepConfirm)
@@ -80,7 +96,7 @@ class SheetController(
 
   /** The hold ring filled. Returns true when presence is due. */
   fun holdCompleted(): Boolean =
-    if ((step as? SheetStep.Control)?.gesture == Gesture.Hold) requestPresence() else false
+    if (!overlayDetected && (step as? SheetStep.Control)?.gesture == Gesture.Hold) requestPresence() else false
 
   private fun requestPresence(): Boolean {
     step = SheetStep.Presence

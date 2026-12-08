@@ -127,7 +127,7 @@ private final class AdapterSession: CoreSession {
     do {
       let prepared = try session.prepare(
         request: mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context))
-      return mapPrepared(prepared)
+      return mapPrepared(prepared, context: input.context)
     } catch { throw signFailure(error) }
   }
 
@@ -326,7 +326,100 @@ private func mapContext(_ context: ContextData) throws -> CoreFfi.SignContext {
       CoreFfi.AssetInfo(token: $0.token, symbol: $0.symbol, decimals: $0.decimals, listed: $0.listed)
     },
     head: context.head.map { CoreFfi.ChainHead(baseFeePerGas: $0.baseFeePerGas, gasLimit: $0.gasLimit) },
-    l1FeeEstimate: context.l1FeeEstimate, intent: nil)
+    l1FeeEstimate: context.l1FeeEstimate, intent: context.intent.map(ffiIntent))
+}
+
+// MARK: Intent
+
+private func ffiAsset(_ asset: IntentAsset) -> CoreFfi.Asset {
+  switch asset {
+  case .native: return .native
+  case let .erc20(token): return .erc20(token: token)
+  case let .nft(standard, token, tokenId):
+    return standard == .erc721 ? .erc721(token: token, tokenId: tokenId) : .erc1155(token: token, tokenId: tokenId)
+  }
+}
+
+private func ffiIntent(_ intent: IntentData) -> CoreFfi.Intent {
+  switch intent {
+  case let .send(asset, recipient, amount): return .send(asset: ffiAsset(asset), recipient: recipient, amount: amount)
+  case let .swap(sell, sellAmount, buy, buyMin):
+    return .swap(sell: ffiAsset(sell), sellAmount: sellAmount, buy: ffiAsset(buy), buyMin: buyMin)
+  case let .approve(asset, amount): return .approve(asset: ffiAsset(asset), amount: amount)
+  case .signIn: return .signIn
+  case .notSure: return .notSure
+  }
+}
+
+/// The echoed answer, read back into the shape the sheet describes. The core already validated it.
+private func intentData(_ intent: CoreFfi.Intent) -> IntentData {
+  switch intent {
+  case let .send(asset, recipient, amount): return .send(asset: viewAsset(asset), recipient: recipient, amount: amount)
+  case let .swap(sell, sellAmount, buy, buyMin):
+    return .swap(sell: viewAsset(sell), sellAmount: sellAmount, buy: viewAsset(buy), buyMin: buyMin)
+  case let .approve(asset, amount): return .approve(asset: viewAsset(asset), amount: amount)
+  case .signIn: return .signIn
+  case .notSure: return .notSure
+  }
+}
+
+private func viewAsset(_ asset: CoreFfi.Asset) -> IntentAsset {
+  switch asset {
+  case .native: return .native
+  case let .erc20(token): return .erc20(token: token)
+  case let .erc721(token, tokenId): return .nft(standard: .erc721, token: token, tokenId: tokenId)
+  case let .erc1155(token, tokenId): return .nft(standard: .erc1155, token: token, tokenId: tokenId)
+  }
+}
+
+private func assetLabel(_ asset: CoreFfi.Asset) -> String {
+  switch asset {
+  case .native: return "Native currency"
+  case let .erc20(token): return token
+  case let .erc721(token, tokenId): return "NFT #\(tokenId) of \(token)"
+  case let .erc1155(token, tokenId): return "Token #\(tokenId) of \(token)"
+  }
+}
+
+// MARK: Typed data
+
+private func mapField(_ field: CoreFfi.TypedField) -> SheetField { SheetField(path: field.path, value: field.value) }
+
+private func mapOrderItem(_ item: CoreFfi.OrderItem) -> OrderItemView {
+  OrderItemView(
+    asset: assetLabel(item.asset), amount: item.amount.map(mapAmount), anyOfCollection: item.anyOfCollection,
+    recipient: item.recipient)
+}
+
+private func mapTypedKind(_ kind: CoreFfi.TypedDataKind) -> TypedKind {
+  switch kind {
+  case .eip2612Permit: return .eip2612Permit
+  case .permit2Single: return .permit2Single
+  case .permit2Batch: return .permit2Batch
+  case .permit2TransferFrom: return .permit2TransferFrom
+  case .permit2BatchTransferFrom: return .permit2BatchTransferFrom
+  case .seaportOrder: return .seaportOrder
+  case .contractAccountMessage: return .contractAccountMessage
+  }
+}
+
+private func mapTypedData(_ typed: CoreFfi.TypedDataSummary) -> TypedDataView {
+  TypedDataView(
+    kind: mapTypedKind(typed.kind), primaryType: typed.primaryType,
+    domain: DomainView(
+      name: typed.domain.name, version: typed.domain.version, chainId: typed.domain.chainId,
+      verifyingContract: typed.domain.verifyingContract, label: typed.domain.verifyingContractLabel),
+    grants: typed.grants.map {
+      GrantView(
+        token: $0.token, spender: $0.spender, amount: mapAmount($0.amount), unlimited: $0.unlimited,
+        expiresAt: $0.expiresAt, singleUse: $0.singleUse)
+    },
+    order: typed.order.map {
+      OrderView(
+        gives: $0.gives.map(mapOrderItem), gets: $0.gets.map(mapOrderItem), othersGet: $0.othersGet.map(mapOrderItem),
+        expiresAt: $0.expiresAt, zone: $0.zone)
+    },
+    witness: typed.witness.map(mapField), fields: typed.fields.map(mapField))
 }
 
 // MARK: Summary
@@ -337,7 +430,7 @@ private func mapAmount(_ amount: CoreFfi.Amount) -> SheetAmount {
   return SheetAmount(text: amount.raw, readable: false)
 }
 
-private func mapPrepared(_ prepared: CoreFfi.Prepared) -> Prepared {
+private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> Prepared {
   let summary = prepared.summary
   let outcome: OutcomeKind
   var outcomeReasons: [CoreFfi.ReasonCode] = []
@@ -408,11 +501,25 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared) -> Prepared {
       dataHex: tx.data.map { String(format: "%02x", $0) }.joined())
   }
 
-  let model = SheetModel(
+  var model = SheetModel(
     kind: kind, requester: requester, from: summary.from, chainId: summary.chainId,
     chainName: summary.chainName, lines: lines, reasons: outcomeReasons.map(wireName),
     simulation: simulation, transaction: transaction, message: summary.message,
     verdictExpiresAt: expires)
+  model.codes = outcomeReasons.map(wireName)
+  model.typedData = summary.typedData.map(mapTypedData)
+  model.delegations = summary.delegations.map {
+    DelegationView(delegate: $0.delegate, chainId: $0.chainId, nonce: $0.nonce, clears: $0.clears)
+  }
+  model.calls = summary.calls.map {
+    CallView(
+      depth: Int($0.depth), to: $0.to, selector: $0.selector.map { String(format: "%02x", $0) }.joined(),
+      name: $0.name, args: $0.args.map(mapField))
+  }
+  // The phrase is built from the core's echo, so what the user reads is what the core compared.
+  model.intent = summary.intent.map {
+    IntentText.describe(intentData($0), assets: context.assets, nativeSymbol: SheetFacts.nativeSymbol(model))
+  }
   return Prepared(
     sheet: model, outcome: outcome, digest: prepared.digest, confirmDigest: prepared.confirmDigest)
 }

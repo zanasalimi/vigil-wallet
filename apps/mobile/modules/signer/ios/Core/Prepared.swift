@@ -43,49 +43,6 @@ struct SheetTransfer: Equatable {
   let amount: SheetAmount
 }
 
-/// What the sheet states for a transaction, chosen in one place so the confirmation digest and
-/// the screen cannot drift apart: everything the user confirms is drawn, and the party that
-/// receives the funds is never behind a toggle.
-enum SheetFacts {
-  /// For a token transfer the recipient is inside the calldata; `to` is only the contract.
-  static func recipient(_ model: SheetModel) -> String? {
-    guard let tx = model.transaction else { return nil }
-    return tx.transfer?.recipient ?? tx.to
-  }
-
-  /// The amount that leaves the wallet, from the transaction itself when no check backs it.
-  static func headline(_ model: SheetModel) -> SheetAmount? {
-    guard let tx = model.transaction else { return nil }
-    return tx.transfer?.amount ?? tx.value
-  }
-
-  static func infoLines(_ model: SheetModel) -> [SheetLine] {
-    model.lines.filter { $0.severity == .info }
-  }
-
-  /// Name and value of every row in the details list, in display order.
-  static func detailRows(_ model: SheetModel) -> [(name: String, value: String)] {
-    guard let tx = model.transaction else { return [] }
-    var rows = [
-      (name: "Network", value: "\(model.chainName) (\(String(model.chainId)))"),
-      (name: "From", value: model.from),
-    ]
-    if let transfer = tx.transfer {
-      rows.append((name: "Recipient", value: transfer.recipient))
-      rows.append((name: "Amount", value: transfer.amount.text))
-      rows.append((name: "Contract", value: tx.to ?? "New contract"))
-    } else {
-      rows.append((name: "To", value: tx.to ?? "New contract"))
-      rows.append((name: "Amount", value: tx.value.text))
-    }
-    rows.append((name: "Nonce", value: String(tx.nonce)))
-    rows.append((name: "Network fee, up to", value: tx.feeCap.text))
-    if let l1 = tx.l1FeeEstimate { rows.append((name: "Layer 1 fee, estimate", value: l1.text)) }
-    if !tx.dataHex.isEmpty { rows.append((name: "Data", value: tx.dataHex)) }
-    return rows
-  }
-}
-
 struct TransactionView: Equatable {
   let to: String?
   let value: SheetAmount
@@ -112,4 +69,83 @@ struct SheetModel: Equatable {
   let message: String?
   /// Unix seconds after which the check needs refreshing, when the core reported one.
   let verdictExpiresAt: UInt64?
+  /// Every reason code behind the outcome, in the registry's wire names.
+  var codes: [String] = []
+  var typedData: TypedDataView?
+  var delegations: [DelegationView] = []
+  var calls: [CallView] = []
+  /// What the user said they meant to do, as one phrase, when an answer was given.
+  var intent: String?
+}
+
+/// One decoded leaf of typed data or one argument of a call, already sanitised by the core.
+struct SheetField: Equatable {
+  let path: String
+  let value: String
+}
+
+enum TypedKind {
+  case eip2612Permit, permit2Single, permit2Batch, permit2TransferFrom, permit2BatchTransferFrom
+  case seaportOrder, contractAccountMessage
+}
+
+struct DomainView: Equatable {
+  let name: String?
+  let version: String?
+  let chainId: String?
+  let verifyingContract: String?
+  /// "Permit2" or "Seaport 1.6", set only for contracts compiled into the core.
+  let label: String?
+}
+
+struct GrantView: Equatable {
+  let token: String
+  let spender: String
+  let amount: SheetAmount
+  let unlimited: Bool
+  /// Unix seconds; the core saturates a permit that never expires to the largest value.
+  let expiresAt: UInt64?
+  let singleUse: Bool
+}
+
+struct OrderItemView: Equatable {
+  /// What the item is when no amount is readable: a token address, an NFT or a collection.
+  let asset: String
+  let amount: SheetAmount?
+  let anyOfCollection: Bool
+  let recipient: String?
+}
+
+struct OrderView: Equatable {
+  let gives: [OrderItemView]
+  let gets: [OrderItemView]
+  let othersGet: [OrderItemView]
+  let expiresAt: UInt64
+  let zone: String?
+}
+
+struct TypedDataView: Equatable {
+  let kind: TypedKind
+  let primaryType: String
+  let domain: DomainView
+  let grants: [GrantView]
+  let order: OrderView?
+  let witness: [SheetField]
+  let fields: [SheetField]
+}
+
+/// One EIP-7702 authorisation of a type-4 transaction.
+struct DelegationView: Equatable {
+  let delegate: String
+  let chainId: String
+  let nonce: UInt64
+  let clears: Bool
+}
+
+struct CallView: Equatable {
+  let depth: Int
+  let to: String
+  let selector: String
+  let name: String?
+  let args: [SheetField]
 }

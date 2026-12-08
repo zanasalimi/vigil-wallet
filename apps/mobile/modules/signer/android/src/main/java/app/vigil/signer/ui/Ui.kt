@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -21,6 +22,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import app.vigil.signer.logic.Overlay
 
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -102,6 +104,10 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
       // are dropped while anything covers the window, and from Android 12 overlays are hidden.
       window.decorView.filterTouchesWhenObscured = true
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
+      // Only accessibility tools such as a screen reader may read this window's content.
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+      }
       window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Palette.canvas))
       WindowCompat.setDecorFitsSystemWindows(window, false)
       WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -116,6 +122,22 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
         override fun handleOnBackPressed() = onBack()
       },
     )
+  }
+
+  /** A touch arrived through another window drawn over this one. It is dropped before any view sees it. */
+  protected open fun onObscuredTouch() = Unit
+
+  /** A touch that nothing covered, before the views get it. */
+  protected open fun onCleanTouch(event: MotionEvent) = Unit
+
+  // The view-level filter drops obscured touches too, but only this hook can tell the screen it happened.
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (Overlay.isObscured(ev.flags)) {
+      onObscuredTouch()
+      return true
+    }
+    onCleanTouch(ev)
+    return super.dispatchTouchEvent(ev)
   }
 
   fun setScreen(content: View) {

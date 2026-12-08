@@ -75,6 +75,9 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
   private val keys = mutableListOf<View>()
   private val field: EditText? = if (spec.kind == PinKind.Passcode) passcodeField() else null
   private var state: PadState = PadState.Idle
+
+  /** Another app is drawing over the pad; the keys stay off until a clean touch lands on the title. */
+  private var covered = false
   private var heading = spec.title
   private val ticker = object : Runnable {
     override fun run() {
@@ -109,10 +112,31 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
     clearEntry()
   }
 
+  override fun onObscuredTouch() {
+    if (covered) return
+    covered = true
+    render(state)
+    status.text = Copy.reason(OVERLAY_CODE)
+    status.setTextColor(Palette.danger)
+    hapticReject()
+    status.announceForAccessibility(status.text)
+  }
+
+  override fun onCleanTouch(event: MotionEvent) {
+    if (!covered || event.actionMasked != MotionEvent.ACTION_DOWN) return
+    val spot = IntArray(2)
+    title.getLocationOnScreen(spot)
+    val inside = event.rawX >= spot[0] && event.rawX <= spot[0] + title.width &&
+      event.rawY >= spot[1] && event.rawY <= spot[1] + title.height
+    if (!inside) return
+    covered = false
+    render(state)
+  }
+
   fun render(next: PadState) {
     state = next
     status.removeCallbacks(ticker)
-    val enabled = next is PadState.Idle || next is PadState.Wrong
+    val enabled = (next is PadState.Idle || next is PadState.Wrong) && !covered
     keys.forEach {
       it.isEnabled = enabled
       it.alpha = if (enabled) 1f else Sizes.DISABLED_ALPHA
@@ -345,6 +369,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
     const val KEY_RADIUS = 36
     const val PRESSED_SCALE = 0.92f
     const val TICK_MILLIS = 250L
+    const val OVERLAY_CODE = "overlay_detected"
     const val MAX_ASCII = 0x7e
     const val BIOMETRIC = "bio"
     const val BACKSPACE = "back"

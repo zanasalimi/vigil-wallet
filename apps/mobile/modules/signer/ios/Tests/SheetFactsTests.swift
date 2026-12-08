@@ -1,0 +1,224 @@
+import XCTest
+
+@testable import VigilSigner
+
+final class SheetFactsTests: XCTestCase {
+  private let recipient = "0x" + String(repeating: "11", count: 20)
+  private let token = "0x" + String(repeating: "22", count: 20)
+  private let spender = "0x" + String(repeating: "44", count: 20)
+
+  private func amount(_ text: String, readable: Bool = true) -> SheetAmount { SheetAmount(text: text, readable: readable) }
+
+  private func transaction(to: String?, value: String = "0 ETH") -> TransactionView {
+    TransactionView(
+      to: to, value: amount(value), transfer: nil, nonce: 7, gasLimit: 60_000, feeCap: amount("0.0002 ETH"),
+      l1FeeEstimate: amount("0.00001 ETH"), dataHex: "a9059cbb")
+  }
+
+  private func model(
+    _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction
+  ) -> SheetModel {
+    SheetModel(
+      kind: kind, requester: nil, from: "0x" + String(repeating: "33", count: 20), chainId: 1, chainName: "Ethereum",
+      lines: lines, reasons: [], simulation: .none, transaction: transaction, message: nil, verdictExpiresAt: nil)
+  }
+
+  private func grant(
+    _ text: String = "1,000 USDC", readable: Bool = true, unlimited: Bool = false, expires: UInt64? = 1_796_738_580,
+    singleUse: Bool = false
+  ) -> GrantView {
+    GrantView(
+      token: token, spender: spender, amount: amount(text, readable: readable), unlimited: unlimited,
+      expiresAt: expires, singleUse: singleUse)
+  }
+
+  private func typed(
+    _ kind: TypedKind, grants: [GrantView] = [], order: OrderView? = nil, witness: [SheetField] = []
+  ) -> SheetModel {
+    var sheet = model(nil, kind: .typedData)
+    sheet.typedData = TypedDataView(
+      kind: kind, primaryType: "Permit",
+      domain: DomainView(name: "USD Coin", version: "2", chainId: "1", verifyingContract: token, label: nil),
+      grants: grants, order: order, witness: witness, fields: [SheetField(path: "owner", value: recipient)])
+    return sheet
+  }
+
+  func testAPermitStatesWhoMaySpendWhichTokenHowMuchAndUntilWhen() {
+    let section = SheetFacts.sections(typed(.eip2612Permit, grants: [grant()]))[0]
+    XCTAssertEqual(section.title, "Let 0x4444…4444 spend your USDC")
+    XCTAssertTrue((section.body ?? "").contains("Up to 1,000 USDC, until 8 Dec 2026, 14:03 UTC"))
+    let values = section.rows.map(\.value)
+    for expected in [spender, token, "1,000 USDC", "8 Dec 2026, 14:03 UTC"] { XCTAssertTrue(values.contains(expected)) }
+  }
+
+  func testAMaximumGrantReadsUnlimitedAndAnEndlessOneHasNoDate() {
+    let section = SheetFacts.sections(typed(.permit2Single, grants: [grant(unlimited: true, expires: UInt64.max)]))[0]
+    XCTAssertEqual(section.title, "Let 0x4444…4444 use Unlimited USDC through Permit2")
+    XCTAssertEqual(section.body, "Access lasts until No expiry.")
+  }
+
+  func testASingleUseTransferSaysSoAndAnUnreadableTokenIsNamedUnknownWithItsAddress() {
+    let once = SheetFacts.sections(typed(.permit2TransferFrom, grants: [grant(singleUse: true)]))[0]
+    XCTAssertEqual(once.title, "Let 0x4444…4444 take up to 1,000 USDC once")
+    XCTAssertEqual(once.body, "This signature is single use.")
+    let unknown = SheetFacts.sections(typed(.eip2612Permit, grants: [grant("5 (\(token))", readable: false)]))[0]
+    XCTAssertEqual(unknown.title, "Unknown token")
+    XCTAssertTrue((unknown.body ?? "").hasPrefix(token))
+  }
+
+  func testASeaportOrderListsWhatYouGiveGetAndWhatOthersGet() {
+    let order = OrderView(
+      gives: [OrderItemView(asset: "NFT #5 of \(token)", amount: nil, anyOfCollection: false, recipient: nil)],
+      gets: [OrderItemView(asset: "native", amount: amount("2 ETH"), anyOfCollection: false, recipient: recipient)],
+      othersGet: [OrderItemView(asset: token, amount: nil, anyOfCollection: true, recipient: spender)],
+      expiresAt: 1_796_738_580, zone: spender)
+    let sections = SheetFacts.sections(typed(.seaportOrder, order: order))
+    XCTAssertEqual(sections.map(\.title), ["You give", "You get", "Others get", "Offer valid until"])
+    XCTAssertEqual(sections[0].rows[0].path, "NFT #5 of \(token)")
+    XCTAssertEqual(sections[1].rows[0].path, "2 ETH")
+    XCTAssertEqual(sections[2].rows[0].path, "Any item from \(token)")
+    XCTAssertTrue(sections[3].rows.contains { $0.path == "Restricted by \(spender)" })
+    XCTAssertTrue(sections[3].rows.contains { $0.value == "8 Dec 2026, 14:03 UTC" })
+  }
+
+  func testAContractSignatureAndExtraDataAreCalledOut() {
+    let sections = SheetFacts.sections(
+      typed(.contractAccountMessage, witness: [SheetField(path: "witness.note", value: "hello")]))
+    XCTAssertEqual(sections[0].title, "Contract signature")
+    XCTAssertEqual(sections[1].title, "Extra data attached")
+    XCTAssertTrue((sections[1].body ?? "").contains("witness.note"))
+  }
+
+  func testADelegationIsRedAndNamesTheDelegateTheNetworkAndTheNonce() {
+    var sheet = model(nil)
+    sheet.delegations = [DelegationView(delegate: spender, chainId: "0", nonce: 3, clears: false)]
+    let section = SheetFacts.sections(sheet)[0]
+    XCTAssertEqual(section.tone, .red)
+    let values = section.rows.map(\.value)
+    for expected in [spender, "Any network", "3"] { XCTAssertTrue(values.contains(expected)) }
+  }
+
+  func testRemovingADelegationIsStatedPlainlyAndIsNotAnAlarm() {
+    var sheet = model(nil)
+    sheet.delegations = [DelegationView(delegate: spender, chainId: "1", nonce: 0, clears: true)]
+    XCTAssertEqual(SheetFacts.sections(sheet)[0].title, "Removes the delegation")
+    XCTAssertEqual(SheetFacts.sections(sheet)[0].tone, .neutral)
+  }
+
+  func testNestedCallsAreListedInOrderWithTheirArguments() {
+    var sheet = model(nil)
+    sheet.calls = [
+      CallView(depth: 0, to: token, selector: "82ad56cb", name: "aggregate3", args: []),
+      CallView(
+        depth: 1, to: spender, selector: "095ea7b3", name: "approve",
+        args: [SheetField(path: "spender", value: recipient), SheetField(path: "amount", value: "5")]),
+      CallView(depth: 1, to: spender, selector: "deadbeef", name: nil, args: []),
+    ]
+    let rows = SheetFacts.sections(sheet)[0].rows
+    XCTAssertEqual(rows.map(\.path), ["aggregate3 → \(token)", "  approve → \(spender)", "  0xdeadbeef → \(spender)"])
+    XCTAssertEqual(rows[1].value, "spender = \(recipient)\namount = 5")
+  }
+
+  func testTheDetailsOfTypedDataCarryTheDomainAndEveryLeaf() {
+    let values = SheetFacts.typedDetailRows(typed(.eip2612Permit)).map(\.value)
+    for expected in ["Permit", "USD Coin", "2", "1", token, recipient] { XCTAssertTrue(values.contains(expected)) }
+  }
+
+  func testTheCoresWeiWordingReadsInTheChainsOwnUnitInTheSheet() {
+    let sheet = model(transaction(to: recipient, value: "0.001 ETH"))
+    let send = SheetLine(
+      severity: .info, code: nil, text: "Sends 1000000000000000 wei of the network's native currency to \(recipient)")
+    XCTAssertEqual(
+      SheetFacts.infoText(sheet, send), "Sends 0.001 ETH of the network's native currency to \(recipient)")
+    let fee = SheetLine(
+      severity: .info, code: nil, text: "Network fee: at most 23784600000 wei (gas limit 1 at up to 23784600000 wei per gas)")
+    XCTAssertEqual(
+      SheetFacts.infoText(sheet, fee), "Network fee: at most 0.0000000237846 ETH (gas limit 1 at up to 23.7846 gwei per gas)")
+  }
+
+  func testRedWarningsComeFirstAndAReasonShowsOnce() {
+    let lines = [
+      SheetLine(severity: .caution, code: "far_expiry", text: "Lasts a year"),
+      SheetLine(severity: .red, code: "spender_is_eoa", text: "Spender is a person"),
+      SheetLine(severity: .caution, code: "far_expiry", text: "Lasts a year"),
+    ]
+    XCTAssertEqual(SheetFacts.warnings(model(nil, lines: lines)).map(\.text), ["Spender is a person", "Lasts a year"])
+  }
+
+  func testAReasonTheCoreRaisedWithoutASentenceIsWrittenFromTheCopyTable() {
+    let lines = [SheetLine(severity: .red, code: "overlay_detected", text: "")]
+    XCTAssertTrue(SheetFacts.warnings(model(nil, lines: lines))[0].text.hasPrefix("Another app is drawing over Vigil"))
+  }
+
+  func testTheIntentResultFollowsTheCodesTheCoreRaised() {
+    func status(_ codes: [String]) -> IntentStatus? {
+      var sheet = model(nil)
+      sheet.intent = "send 1 ETH"
+      sheet.codes = codes
+      return SheetFacts.intentCheck(sheet)?.status
+    }
+    XCTAssertEqual(status([]), .matches)
+    XCTAssertEqual(status(["intent_mismatch", "intent_changed"]), .mismatch)
+    XCTAssertEqual(status(["intent_changed"]), .changed)
+    XCTAssertEqual(status(["intent_unsure"]), .unsure)
+    XCTAssertEqual(status(["verdict_unavailable"]), .unavailable)
+    XCTAssertNil(SheetFacts.intentCheck(model(nil)))
+  }
+
+  func testEveryFieldTheTypedConfirmationCoversReachesTheScreen() {
+    let sheet = typed(.permit2Single, grants: [grant()])
+    let shown =
+      SheetFacts.sections(sheet).flatMap { [$0.title, $0.body ?? ""] + $0.rows.flatMap { [$0.path, $0.value] } }
+      + SheetFacts.typedDetailRows(sheet).flatMap { [$0.path, $0.value] }
+    for field in [spender, token, "1,000 USDC", "8 Dec 2026, 14:03 UTC", recipient] {
+      XCTAssertTrue(shown.contains { $0.contains(field) }, "\(field) is not rendered")
+    }
+  }
+
+  func testEveryFieldTheTransactionConfirmationCoversReachesTheScreen() {
+    let info = SheetLine(severity: .info, code: nil, text: "Transfers 25 USDC")
+    var tx = transaction(to: token)
+    tx = TransactionView(
+      to: token, value: tx.value, transfer: SheetTransfer(recipient: recipient, amount: amount("25 USDC")), nonce: 7,
+      gasLimit: 60_000, feeCap: tx.feeCap, l1FeeEstimate: tx.l1FeeEstimate, dataHex: "a9059cbb")
+    let sheet = model(tx, lines: [info])
+    let rendered =
+      SheetFacts.detailRows(sheet).map(\.value) + [SheetFacts.recipient(sheet) ?? "", SheetFacts.headline(sheet)?.text ?? ""]
+      + SheetFacts.infoLines(sheet).map(\.text)
+    for field in [sheet.from, "Ethereum", token, recipient, "25 USDC", "7", "0.0002 ETH", "0.00001 ETH", "a9059cbb", info.text] {
+      XCTAssertTrue(rendered.contains { $0.contains(field) }, "\(field) is not rendered")
+    }
+  }
+}
+
+final class IntentTextTests: XCTestCase {
+  private let holder = "0x12ab" + String(repeating: "0", count: 32) + "89ef"
+  private let usdc = "0x" + String(repeating: "aa", count: 20)
+  private var assets: [AssetData] { [AssetData(token: usdc, symbol: "USDC", decimals: 6, listed: true)] }
+
+  func testASendReadsWithTheTokensDecimalsAndAShortAddress() {
+    XCTAssertEqual(
+      IntentText.describe(.send(asset: .erc20(token: usdc), recipient: holder, amount: "1500000"), assets: assets, nativeSymbol: "ETH"),
+      "send 1.5 USDC to 0x12ab…89ef")
+  }
+
+  func testASwapNamesWhatIsSoldWhatIsBoughtAndTheFloor() {
+    let intent = IntentData.swap(sell: .erc20(token: usdc), sellAmount: "100000000", buy: .native, buyMin: "20000000000000000")
+    XCTAssertEqual(IntentText.describe(intent, assets: assets, nativeSymbol: "ETH"), "swap 100 USDC for ETH, at least 0.02 ETH")
+  }
+
+  func testAnApprovalASignInAndNotBeingSureEachReadPlainly() {
+    XCTAssertEqual(
+      IntentText.describe(.approve(asset: .erc20(token: usdc), amount: "5000000"), assets: assets, nativeSymbol: nil),
+      "approve USDC up to 5 USDC")
+    XCTAssertEqual(IntentText.describe(.signIn, assets: assets, nativeSymbol: nil), "sign in")
+    XCTAssertEqual(IntentText.describe(.notSure, assets: assets, nativeSymbol: nil), "you weren't sure what this does")
+  }
+
+  func testAnUnlistedTokenFallsBackToItsShortAddressNeverAGuessedSymbol() {
+    let other = "0x" + String(repeating: "bb", count: 20)
+    XCTAssertEqual(
+      IntentText.describe(.send(asset: .erc20(token: other), recipient: holder, amount: "7"), assets: assets, nativeSymbol: nil),
+      "send 7 units of 0xbbbb…bbbb to 0x12ab…89ef")
+  }
+}

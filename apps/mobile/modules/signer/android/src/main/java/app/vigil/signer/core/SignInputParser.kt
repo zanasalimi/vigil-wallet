@@ -18,6 +18,8 @@ object SignInputParser {
   private const val MAX_IMPORTED_SLOT = 7
   private const val MAX_DECIMALS = 36
   private const val REQUEST_HASH_BYTES = 32
+  private const val ADDRESS_LENGTH = 42
+  private const val MAX_AMOUNT_DIGITS = 78
 
   fun parse(request: Map<String, Any?>, verdicts: List<Map<String, Any?>>, context: Map<String, Any?>): SignInput {
     val kind = when (request["kind"]) {
@@ -102,8 +104,49 @@ object SignInputParser {
     val head = map["head"].asMap()?.let {
       HeadData(it["baseFeePerGas"] as? String ?: throw InvalidSignInput("head"), u64(it["gasLimit"], "head.gasLimit"))
     }
-    return ContextData(requester, cautions, assets, head, map["l1FeeEstimate"] as? String)
+    return ContextData(requester, cautions, assets, head, map["l1FeeEstimate"] as? String, intent(map["intent"]))
   }
+
+  private fun intent(value: Any?): IntentData? {
+    if (value == null) return null
+    val map = value.asMap() ?: throw InvalidSignInput("intent")
+    return when (map["kind"]) {
+      "send" -> IntentData.Send(
+        asset(map["asset"], "intent.asset"),
+        address(map["recipient"], "intent.recipient"),
+        amount(map["amount"], "intent.amount"),
+      )
+      "swap" -> IntentData.Swap(
+        asset(map["sell"], "intent.sell"),
+        amount(map["sellAmount"], "intent.sellAmount"),
+        asset(map["buy"], "intent.buy"),
+        map["buyMin"]?.let { amount(it, "intent.buyMin") },
+      )
+      "approve" -> IntentData.Approve(asset(map["asset"], "intent.asset"), map["amount"]?.let { amount(it, "intent.amount") })
+      "sign_in" -> IntentData.SignIn
+      "not_sure" -> IntentData.NotSure
+      else -> throw InvalidSignInput("intent")
+    }
+  }
+
+  private fun asset(value: Any?, field: String): IntentAsset {
+    val map = value.asMap() ?: throw InvalidSignInput(field)
+    return when (map["kind"]) {
+      "native" -> IntentAsset.Native
+      "erc20" -> IntentAsset.Erc20(address(map["token"], field))
+      "erc721" -> IntentAsset.Nft(NftStandard.Erc721, address(map["token"], field), amount(map["tokenId"], field))
+      "erc1155" -> IntentAsset.Nft(NftStandard.Erc1155, address(map["token"], field), amount(map["tokenId"], field))
+      else -> throw InvalidSignInput(field)
+    }
+  }
+
+  // The core parses and checksums the address; this only keeps obviously wrong values from crossing.
+  private fun address(value: Any?, field: String): String =
+    (value as? String)?.takeIf { it.length == ADDRESS_LENGTH && it.startsWith("0x") } ?: throw InvalidSignInput(field)
+
+  private fun amount(value: Any?, field: String): String =
+    (value as? String)?.takeIf { it.length in 1..MAX_AMOUNT_DIGITS && it.all { c -> c in '0'..'9' } }
+      ?: throw InvalidSignInput(field)
 
   @Suppress("UNCHECKED_CAST")
   private fun Any?.asMap(): Map<String, Any?>? = (this as? Map<*, *>)?.takeIf { m -> m.keys.all { it is String } } as Map<String, Any?>?

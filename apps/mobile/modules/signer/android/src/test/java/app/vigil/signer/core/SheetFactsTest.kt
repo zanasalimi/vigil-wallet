@@ -83,4 +83,179 @@ class SheetFactsTest {
       assertTrue("$field is not rendered", rendered.any { it.contains(field) })
     }
   }
+
+  private val spender = "0x4444444444444444444444444444444444444444"
+
+  private fun grant(amount: SheetAmount = SheetAmount("1,000 USDC", true), unlimited: Boolean = false, expires: ULong? = 1_796_738_580uL, singleUse: Boolean = false) =
+    GrantView(token, spender, amount, unlimited, expires, singleUse)
+
+  private fun typed(kind: TypedKind, grants: List<GrantView> = emptyList(), order: OrderView? = null, witness: List<SheetField> = emptyList()) =
+    TypedDataView(kind, "Permit", DomainView("USD Coin", "2", "1", token, null), grants, order, witness, listOf(SheetField("owner", recipient)))
+
+  private fun typedModel(typedData: TypedDataView, codes: List<String> = emptyList()) =
+    model(null).copy(kind = RequestKind.TypedData, typedData = typedData, codes = codes)
+
+  @Test
+  fun `a permit states who may spend which token, how much and until when`() {
+    val section = SheetFacts.sections(typedModel(typed(TypedKind.Eip2612Permit, listOf(grant())))).single()
+    assertEquals("Let 0x4444…4444 spend your USDC", section.title)
+    assertTrue(section.body.orEmpty().contains("Up to 1,000 USDC, until 8 Dec 2026, 14:03 UTC"))
+    val values = section.rows.map { it.value }
+    assertTrue(values.containsAll(listOf(spender, token, "1,000 USDC", "8 Dec 2026, 14:03 UTC")))
+  }
+
+  @Test
+  fun `a maximum grant reads Unlimited and an endless one has no date`() {
+    val section = SheetFacts.sections(
+      typedModel(typed(TypedKind.Permit2Single, listOf(grant(unlimited = true, expires = ULong.MAX_VALUE)))),
+    ).single()
+    assertEquals("Let 0x4444…4444 use Unlimited USDC through Permit2", section.title)
+    assertEquals("Access lasts until No expiry.", section.body)
+    assertTrue(section.rows.any { it.value == "Unlimited USDC" })
+  }
+
+  @Test
+  fun `a single-use transfer says so, and an unreadable token is named unknown with its address`() {
+    val once = SheetFacts.sections(typedModel(typed(TypedKind.Permit2TransferFrom, listOf(grant(singleUse = true))))).single()
+    assertEquals("Let 0x4444…4444 take up to 1,000 USDC once", once.title)
+    assertEquals("This signature is single use.", once.body)
+    val unknown = SheetFacts.sections(
+      typedModel(typed(TypedKind.Eip2612Permit, listOf(grant(amount = SheetAmount("5 ($token)", false))))),
+    ).single()
+    assertEquals("Unknown token", unknown.title)
+    assertTrue(unknown.body.orEmpty().startsWith(token))
+  }
+
+  @Test
+  fun `a batch gets one section per token`() {
+    val sections = SheetFacts.sections(typedModel(typed(TypedKind.Permit2Batch, listOf(grant(), grant(SheetAmount("2 DAI", true))))))
+    assertEquals(2, sections.size)
+    assertTrue(sections[1].title.contains("2 DAI"))
+  }
+
+  @Test
+  fun `a seaport order lists what you give, get and what others get`() {
+    val order = OrderView(
+      gives = listOf(OrderItemView("NFT #5 of $token", null, false, null)),
+      gets = listOf(OrderItemView("native", SheetAmount("2 ETH", true), false, recipient)),
+      othersGet = listOf(OrderItemView(token, null, true, spender)),
+      expiresAt = 1_796_738_580uL,
+      zone = spender,
+    )
+    val sections = SheetFacts.sections(typedModel(typed(TypedKind.SeaportOrder, order = order)))
+    assertEquals(listOf("You give", "You get", "Others get", "Offer valid until"), sections.map { it.title })
+    assertEquals("NFT #5 of $token", sections[0].rows.single().path)
+    assertEquals("2 ETH", sections[1].rows.single().path)
+    assertEquals("Any item from $token", sections[2].rows.single().path)
+    assertTrue(sections[3].rows.any { it.path == "Restricted by $spender" })
+    assertTrue(sections[3].rows.any { it.value == "8 Dec 2026, 14:03 UTC" })
+  }
+
+  @Test
+  fun `an order with nothing to get shows an empty get section rather than hiding it`() {
+    val order = OrderView(listOf(OrderItemView("NFT #1", null, false, null)), emptyList(), emptyList(), 0uL, null)
+    val titles = SheetFacts.sections(typedModel(typed(TypedKind.SeaportOrder, order = order))).map { it.title }
+    assertTrue("You get" in titles)
+  }
+
+  @Test
+  fun `a contract signature and extra data are called out`() {
+    val sections = SheetFacts.sections(
+      typedModel(typed(TypedKind.ContractAccountMessage, witness = listOf(SheetField("witness.note", "hello")))),
+    )
+    assertEquals("Contract signature", sections[0].title)
+    assertEquals("Extra data attached", sections[1].title)
+    assertTrue(sections[1].body.orEmpty().contains("witness.note"))
+  }
+
+  @Test
+  fun `a delegation is red and names the delegate, the network and the nonce`() {
+    val section = SheetFacts.sections(
+      model(null).copy(delegations = listOf(DelegationView(spender, "0", 3uL, clears = false))),
+    ).single()
+    assertEquals(Tone.Red, section.tone)
+    assertTrue(section.rows.any { it.value == spender })
+    assertTrue(section.rows.any { it.value == "Any network" })
+    assertTrue(section.rows.any { it.value == "3" })
+  }
+
+  @Test
+  fun `removing a delegation is stated plainly and is not an alarm`() {
+    val section = SheetFacts.sections(model(null).copy(delegations = listOf(DelegationView(spender, "1", 0uL, true)))).single()
+    assertEquals("Removes the delegation", section.title)
+    assertEquals(Tone.Neutral, section.tone)
+  }
+
+  @Test
+  fun `nested calls are listed in order with their arguments`() {
+    val calls = listOf(
+      CallView(0, token, "82ad56cb", "aggregate3", emptyList()),
+      CallView(1, spender, "095ea7b3", "approve", listOf(SheetField("spender", recipient), SheetField("amount", "5"))),
+      CallView(1, spender, "deadbeef", null, emptyList()),
+    )
+    val rows = SheetFacts.sections(model(null).copy(calls = calls)).single().rows
+    assertEquals(listOf("aggregate3 → $token", "  approve → $spender", "  0xdeadbeef → $spender"), rows.map { it.path })
+    assertEquals("spender = $recipient\namount = 5", rows[1].value)
+  }
+
+  @Test
+  fun `the details of typed data carry the domain and every leaf`() {
+    val rows = SheetFacts.typedDetailRows(typedModel(typed(TypedKind.Eip2612Permit))).map { it.value }
+    assertTrue(rows.containsAll(listOf("Permit", "USD Coin", "2", "1", token, recipient)))
+  }
+
+  @Test
+  fun `every field a typed-data confirmation covers reaches the screen`() {
+    val sheet = typedModel(typed(TypedKind.Permit2Single, listOf(grant())))
+    val shown = SheetFacts.sections(sheet).flatMap { listOf(it.title, it.body.orEmpty()) + it.rows.flatMap { r -> listOf(r.path, r.value) } } +
+      SheetFacts.typedDetailRows(sheet).flatMap { listOf(it.path, it.value) }
+    listOf(spender, token, "1,000 USDC", "8 Dec 2026, 14:03 UTC", recipient).forEach { field ->
+      assertTrue("$field is not rendered", shown.any { it.contains(field) })
+    }
+  }
+
+  @Test
+  fun `the core's wei wording reads in the chain's own unit in the sheet`() {
+    val send = transaction(recipient, null).copy(value = SheetAmount("0.001 ETH", true))
+    val line = SheetLine(LineSeverity.Info, null, "Sends 1000000000000000 wei of the network's native currency to $recipient")
+    val sheet = model(send, listOf(line))
+    assertEquals("Sends 0.001 ETH of the network's native currency to $recipient", SheetFacts.infoText(sheet, line))
+    val fee = SheetLine(LineSeverity.Info, null, "Network fee: at most 23784600000 wei (gas limit 1 at up to 23784600000 wei per gas)")
+    assertEquals("Network fee: at most 0.0000000237846 ETH (gas limit 1 at up to 23.7846 gwei per gas)", SheetFacts.infoText(sheet, fee))
+  }
+
+  @Test
+  fun `red warnings come first and a reason shows once`() {
+    val caution = SheetLine(LineSeverity.Caution, "far_expiry", "Lasts a year")
+    val red = SheetLine(LineSeverity.Red, "spender_is_eoa", "Spender is a person")
+    val sheet = model(null, listOf(caution, red)).copy(reasons = listOf("Lasts a year", "Another reason"))
+    assertEquals(listOf("Spender is a person", "Lasts a year", "Another reason"), SheetFacts.warnings(sheet, blocked = false, overlay = false).map { it.text })
+  }
+
+  @Test
+  fun `an overlay leads the warnings and is red`() {
+    val sheet = model(null, listOf(SheetLine(LineSeverity.Caution, "far_expiry", "Lasts a year")))
+    val rows = SheetFacts.warnings(sheet, blocked = false, overlay = true)
+    assertEquals(LineSeverity.Red, rows.first().severity)
+    assertEquals("overlay_detected", rows.first().code)
+    assertTrue(rows.first().text.startsWith("Another app is drawing over Vigil"))
+  }
+
+  @Test
+  fun `the intent result follows the codes the core raised`() {
+    fun status(vararg codes: String) = SheetFacts.intentCheck(model(null).copy(intent = "send 1 ETH", codes = codes.toList()))?.status
+    assertEquals(IntentStatus.Matches, status())
+    assertEquals(IntentStatus.Mismatch, status("intent_mismatch", "intent_changed"))
+    assertEquals(IntentStatus.Changed, status("intent_changed"))
+    assertEquals(IntentStatus.Unsure, status("intent_unsure"))
+    assertEquals(IntentStatus.Unavailable, status("verdict_unavailable"))
+    assertNull(SheetFacts.intentCheck(model(null)))
+  }
+
+  @Test
+  fun `a mismatch carries the core's own description of the difference`() {
+    val line = SheetLine(LineSeverity.Red, "intent_mismatch", "This also sends 0.5 ETH")
+    val check = SheetFacts.intentCheck(model(null, listOf(line)).copy(intent = "send 1 ETH", codes = listOf("intent_mismatch")))
+    assertEquals("This also sends 0.5 ETH", check?.detail)
+  }
 }

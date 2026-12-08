@@ -113,4 +113,37 @@ class SheetControllerTest {
     sheet.holdCompleted()
     sheet.presenceCancelled()
   }
+
+  @Test
+  fun `an overlay stops every way to sign until a clean touch clears it`() {
+    val sheet = controller(OutcomeKind.Caution)
+    sheet.overlayObscured()
+    assertTrue(sheet.overlayDetected)
+    assertFalse(sheet.holdCompleted())
+    assertFalse(sheet.tap())
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    sheet.overlayCleared()
+    assertTrue(sheet.holdCompleted())
+  }
+
+  @Test
+  fun `an overlay also stops the revert gate and its acknowledgement`() {
+    val sheet = controller(OutcomeKind.Caution, reverted = true)
+    sheet.overlayObscured()
+    sheet.signAnyway()
+    assertEquals(SheetStep.RevertGate, sheet.step)
+    sheet.overlayCleared()
+    sheet.signAnyway()
+    sheet.overlayObscured()
+    sheet.acknowledge(true)
+    assertEquals(SheetStep.Acknowledge(false), sheet.step)
+  }
+
+  @Test
+  fun `an overlay stops a safe sheet's tap as well`() {
+    val sheet = controller(OutcomeKind.Safe)
+    sheet.overlayObscured()
+    assertFalse(sheet.tap())
+    assertEquals(SheetStep.Control(Gesture.Tap), sheet.step)
+  }
 }

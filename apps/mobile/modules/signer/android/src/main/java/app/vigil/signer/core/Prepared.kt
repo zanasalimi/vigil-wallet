@@ -47,6 +47,64 @@ data class TransactionView(
   val dataHex: String,
 )
 
+/** One decoded leaf of typed data or one argument of a call, already sanitised by the core. */
+data class SheetField(val path: String, val value: String)
+
+enum class TypedKind {
+  Eip2612Permit, Permit2Single, Permit2Batch, Permit2TransferFrom, Permit2BatchTransferFrom,
+  SeaportOrder, ContractAccountMessage,
+}
+
+data class DomainView(
+  val name: String?,
+  val version: String?,
+  val chainId: String?,
+  val verifyingContract: String?,
+  /** "Permit2" or "Seaport 1.6", set only for contracts compiled into the core. */
+  val label: String?,
+)
+
+data class GrantView(
+  val token: String,
+  val spender: String,
+  val amount: SheetAmount,
+  val unlimited: Boolean,
+  /** Unix seconds; the core saturates a permit that never expires to the largest value. */
+  val expiresAt: ULong?,
+  val singleUse: Boolean,
+)
+
+data class OrderItemView(
+  /** What the item is when no amount is readable: a token address, an NFT or a collection. */
+  val asset: String,
+  val amount: SheetAmount?,
+  val anyOfCollection: Boolean,
+  val recipient: String?,
+)
+
+data class OrderView(
+  val gives: List<OrderItemView>,
+  val gets: List<OrderItemView>,
+  val othersGet: List<OrderItemView>,
+  val expiresAt: ULong,
+  val zone: String?,
+)
+
+data class TypedDataView(
+  val kind: TypedKind,
+  val primaryType: String,
+  val domain: DomainView,
+  val grants: List<GrantView>,
+  val order: OrderView?,
+  val witness: List<SheetField>,
+  val fields: List<SheetField>,
+)
+
+/** One EIP-7702 authorisation of a type-4 transaction. */
+data class DelegationView(val delegate: String, val chainId: String, val nonce: ULong, val clears: Boolean)
+
+data class CallView(val depth: Int, val to: String, val selector: String, val name: String?, val args: List<SheetField>)
+
 data class SheetTransfer(val recipient: String, val amount: SheetAmount)
 
 data class SheetModel(
@@ -64,42 +122,11 @@ data class SheetModel(
   val message: String?,
   /** Unix seconds after which the check needs refreshing, when the core reported one. */
   val verdictExpiresAt: ULong?,
+  /** Every reason code behind the outcome, in the registry's wire names. */
+  val codes: List<String> = emptyList(),
+  val typedData: TypedDataView? = null,
+  val delegations: List<DelegationView> = emptyList(),
+  val calls: List<CallView> = emptyList(),
+  /** What the user said they meant to do, as one phrase, when an answer was given. */
+  val intent: String? = null,
 )
-
-enum class DetailField { Network, From, To, Recipient, TransferAmount, Nonce, NetworkFee, L1Fee, RawData }
-
-/**
- * What the sheet states for a transaction, chosen in one place so the confirmation digest and
- * the screen cannot drift apart: everything the user confirms is drawn, and the party that
- * receives the funds is never behind a toggle.
- */
-object SheetFacts {
-  /** For a token transfer the recipient is inside the calldata; `to` is only the contract. */
-  fun recipient(model: SheetModel): String? =
-    model.transaction?.let { it.transfer?.recipient ?: it.to }
-
-  /** The amount that leaves the wallet, from the transaction itself when no check backs it. */
-  fun headline(model: SheetModel): SheetAmount? {
-    val transaction = model.transaction ?: return null
-    return transaction.transfer?.amount ?: transaction.value
-  }
-
-  fun infoLines(model: SheetModel): List<SheetLine> = model.lines.filter { it.severity == LineSeverity.Info }
-
-  fun detailRows(model: SheetModel): List<Pair<DetailField, String>> {
-    val transaction = model.transaction ?: return emptyList()
-    return buildList {
-      add(DetailField.Network to "${model.chainName} (${model.chainId})")
-      add(DetailField.From to model.from)
-      transaction.transfer?.let {
-        add(DetailField.Recipient to it.recipient)
-        add(DetailField.TransferAmount to it.amount.text)
-      }
-      add(DetailField.To to (transaction.to ?: ""))
-      add(DetailField.Nonce to transaction.nonce.toString())
-      add(DetailField.NetworkFee to transaction.feeCap.text)
-      transaction.l1FeeEstimate?.let { add(DetailField.L1Fee to it.text) }
-      if (transaction.dataHex.isNotEmpty()) add(DetailField.RawData to transaction.dataHex)
-    }
-  }
-}

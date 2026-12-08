@@ -14,11 +14,11 @@ final class SignInputParserTests: XCTestCase {
 
   private func context(
     requester: [String: Any] = ["kind": "wallet"], cautions: [String] = [], assets: [[String: Any]] = [],
-    head: Any = NSNull()
+    head: Any = NSNull(), intent: Any = NSNull()
   ) -> [String: Any] {
     [
       "requester": requester, "clientCautions": cautions, "assets": assets, "head": head,
-      "l1FeeEstimate": NSNull(),
+      "l1FeeEstimate": NSNull(), "intent": intent,
     ]
   }
 
@@ -106,5 +106,50 @@ final class SignInputParserTests: XCTestCase {
     let head: [String: Any] = ["baseFeePerGas": "1000", "gasLimit": "30000000"]
     XCTAssertEqual(try parse(request(), context: context(head: head)).context.head?.gasLimit, 30_000_000)
     XCTAssertThrowsError(try parse(request(), context: context(head: ["baseFeePerGas": "1", "gasLimit": 3])))
+  }
+
+  private let holder = "0x" + String(repeating: "11", count: 20)
+  private let token = "0x" + String(repeating: "22", count: 20)
+
+  private func intent(_ value: Any) throws -> IntentData? {
+    try parse(request(), context: context(intent: value)).context.intent
+  }
+
+  func testTypedDataIsARequestKindOfItsOwn() throws {
+    XCTAssertEqual(try parse(request(kind: "typed_data", payload: "7b7d")).kind, .typedData)
+  }
+
+  func testARequestWithoutAnIntentCarriesNone() throws {
+    XCTAssertNil(try intent(NSNull()))
+  }
+
+  func testEveryIntentKindParsesToItsTypedForm() throws {
+    XCTAssertEqual(
+      try intent(["kind": "send", "asset": ["kind": "erc20", "token": token], "recipient": holder, "amount": "500000"]),
+      .send(asset: .erc20(token: token), recipient: holder, amount: "500000"))
+    XCTAssertEqual(
+      try intent([
+        "kind": "swap", "sell": ["kind": "erc20", "token": token], "sellAmount": "100", "buy": ["kind": "native"],
+        "buyMin": "7",
+      ]),
+      .swap(sell: .erc20(token: token), sellAmount: "100", buy: .native, buyMin: "7"))
+    XCTAssertEqual(
+      try intent(["kind": "approve", "asset": ["kind": "erc721", "token": token, "tokenId": "9"], "amount": NSNull()]),
+      .approve(asset: .nft(standard: .erc721, token: token, tokenId: "9"), amount: nil))
+    XCTAssertEqual(try intent(["kind": "sign_in"]), .signIn)
+    XCTAssertEqual(try intent(["kind": "not_sure"]), .notSure)
+  }
+
+  func testAMalformedIntentIsRefusedBeforeTheCoreSeesIt() {
+    let native: [String: Any] = ["kind": "native"]
+    let bad: [Any] = [
+      "text", ["kind": "claim"],
+      ["kind": "send", "asset": native, "recipient": "alice.eth", "amount": "1"],
+      ["kind": "send", "asset": native, "recipient": holder, "amount": "1.5"],
+      ["kind": "send", "asset": native, "recipient": holder, "amount": String(repeating: "9", count: 79)],
+      ["kind": "send", "asset": ["kind": "gold"], "recipient": holder, "amount": "1"],
+      ["kind": "swap", "sell": native, "sellAmount": "1", "buy": native, "buyMin": "-1"],
+    ]
+    for value in bad { XCTAssertThrowsError(try intent(value), "\(value)") }
   }
 }

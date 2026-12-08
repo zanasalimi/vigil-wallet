@@ -46,4 +46,23 @@ struct ContextData {
   let assets: [AssetData]
   let head: HeadData?
   let l1FeeEstimate: String?
+  var intent: IntentData?
+}
+
+/// An asset as the user's answer names it. Token ids are decimal digits.
+enum IntentAsset: Equatable {
+  case native
+  case erc20(token: String)
+  case nft(standard: NftStandard, token: String, tokenId: String)
+}
+
+enum NftStandard { case erc721, erc1155 }
+
+/// What the user said they meant to do. Amounts are decimal base units, never floats.
+enum IntentData: Equatable {
+  case send(asset: IntentAsset, recipient: String, amount: String)
+  case swap(sell: IntentAsset, sellAmount: String, buy: IntentAsset, buyMin: String?)
+  case approve(asset: IntentAsset, amount: String?)
+  case signIn
+  case notSure
 }

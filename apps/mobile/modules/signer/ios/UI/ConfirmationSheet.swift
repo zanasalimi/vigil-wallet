@@ -88,6 +88,8 @@ struct ConfirmationSheetView: View {
   @StateObject private var capture = CaptureMonitor()
   @State private var detailsOpen = false
   @State private var acknowledged = false
+  @State private var warningsExpanded = false
+  @State private var typedDetailsOpen = false
 
   var body: some View {
     ZStack {
@@ -133,7 +135,11 @@ struct ConfirmationSheetView: View {
         Spacer()
         badge
       }
-      ForEach(Array(warnings.enumerated()), id: \.offset) { _, line in warning(line) }
+      ForEach(Array(shownWarnings.enumerated()), id: \.offset) { _, line in warning(line) }
+      if hiddenWarnings > 0 {
+        Button(Copy.moreChecks(hiddenWarnings)) { warningsExpanded = true }
+          .font(.callout).foregroundColor(Palette.textSecondary).frame(minHeight: Size.touchMin)
+      }
       if model.sheet.transaction != nil { recipientBlock }
     }
     .padding(Space.gutter)
@@ -149,9 +155,17 @@ struct ConfirmationSheetView: View {
     .accessibilityElement(children: .combine)
   }
 
-  private var warnings: [SheetLine] {
-    model.sheet.lines.filter { $0.severity != .info }
+  /// Red first, then Caution; three rows at most, and the rest one tap away, never hidden.
+  private var shownWarnings: [SheetLine] {
+    let rows = SheetFacts.warnings(model.sheet)
+    return warningsExpanded ? rows : Array(rows.prefix(Self.maxPinned))
   }
+
+  private var hiddenWarnings: Int {
+    SheetFacts.warnings(model.sheet).count - shownWarnings.count
+  }
+
+  private static let maxPinned = 3
 
   private var badge: some View {
     let (text, icon, colour, background): (String, String, Color, Color) = {
@@ -168,31 +182,110 @@ struct ConfirmationSheetView: View {
       .accessibilityElement(children: .combine)
   }
 
+  /// A word and a glyph accompany the colour, and a screen reader hears the word first.
   private func warning(_ line: SheetLine) -> some View {
-    let colour = line.severity == .red ? Palette.danger : Palette.warning
+    let red = line.severity == .red
+    let colour = red ? Palette.danger : Palette.warning
     return HStack(alignment: .top, spacing: Space.s2) {
-      Image(systemName: line.severity == .red ? "xmark.octagon" : "exclamationmark.triangle")
-        .foregroundColor(colour)
-      Text(line.text.isEmpty ? (Copy.lineFor(code: line.code) ?? Copy.genericCaution) : line.text)
-        .font(.callout).foregroundColor(Palette.textPrimary)
+      Image(systemName: red ? "xmark.octagon" : "exclamationmark.triangle").foregroundColor(colour)
+      Text(line.text).font(.callout).foregroundColor(Palette.textPrimary)
       Spacer(minLength: 0)
     }
-    .accessibilityElement(children: .combine)
+    .padding(Space.s3)
+    .background(red ? Palette.dangerBackground : Palette.warningBackground)
+    .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(red ? Copy.blockedWord : Copy.checkWord). \(line.text)")
   }
 
   // MARK: Scrolling
 
   private var scrolling: some View {
     VStack(alignment: .leading, spacing: Space.sectionGap) {
+      if let check = SheetFacts.intentCheck(model.sheet) { intentBlock(check) }
       ForEach(Array(SheetFacts.infoLines(model.sheet).enumerated()), id: \.offset) { _, line in
-        Text(line.text).font(.callout).foregroundColor(Palette.textSecondary)
+        Text(SheetFacts.infoText(model.sheet, line)).font(.callout).foregroundColor(Palette.textSecondary)
       }
       if let message = model.sheet.message { messageBlock(message) }
+      signingCard
       simulation
       headline
       details
+      typedDetails
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// The user's own answer and how the request compares with it. A word and a glyph carry the result.
+  private func intentBlock(_ check: IntentCheck) -> some View {
+    let (icon, label, colour): (String, String, Color) = {
+      switch check.status {
+      case .matches: return ("checkmark.circle", Copy.intentMatches, Palette.safe)
+      case .mismatch: return ("xmark.octagon", Copy.intentMismatch, Palette.danger)
+      case .unsure: return ("exclamationmark.triangle", Copy.intentUnsure, Palette.warning)
+      case .changed: return ("exclamationmark.triangle", Copy.intentChanged, Palette.warning)
+      case .unavailable: return ("exclamationmark.triangle", Copy.intentUnavailable, Palette.warning)
+      }
+    }()
+    return card {
+      Text("\(Copy.intentSaid): \(check.said)").foregroundColor(Palette.textPrimary)
+      Label(label, systemImage: icon).font(.body.weight(.semibold)).foregroundColor(colour)
+      if let detail = check.detail { Text(detail).font(.callout).foregroundColor(Palette.textSecondary) }
+    }
+  }
+
+  /// Typed data, delegations and nested calls, with the exact values under each headline.
+  @ViewBuilder private var signingCard: some View {
+    let sections = SheetFacts.sections(model.sheet)
+    if !sections.isEmpty {
+      VStack(alignment: .leading, spacing: Space.s2) {
+        if model.sheet.typedData != nil {
+          Text(Copy.signingWhat).font(.footnote.weight(.semibold)).foregroundColor(Palette.textTertiary)
+        }
+        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in sectionCard(section) }
+        if model.sheet.typedData != nil {
+          Text(Copy.typedCaption).font(.footnote).foregroundColor(Palette.textTertiary)
+        }
+      }
+    }
+  }
+
+  private func sectionCard(_ section: SheetSection) -> some View {
+    let tint: Color = {
+      switch section.tone {
+      case .red: return Palette.danger
+      case .caution: return Palette.textPrimary
+      case .neutral: return Palette.textTertiary
+      }
+    }()
+    return VStack(alignment: .leading, spacing: Space.s2) {
+      Text(section.title).font(.body.weight(.semibold)).foregroundColor(tint)
+      if let body = section.body { Text(body).font(.callout).foregroundColor(Palette.textSecondary) }
+      ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
+        if row.value.isEmpty {
+          Text(row.path).font(.footnote.monospaced()).foregroundColor(Palette.textPrimary)
+        } else {
+          detail(row.path, row.value)
+        }
+      }
+    }
+    .padding(Space.s4).frame(maxWidth: .infinity, alignment: .leading)
+    .background(section.tone == .red ? Palette.dangerBackground : Palette.surface1)
+    .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    .accessibilityElement(children: .combine)
+  }
+
+  @ViewBuilder private var typedDetails: some View {
+    let rows = SheetFacts.typedDetailRows(model.sheet)
+    if !rows.isEmpty {
+      DisclosureGroup(Copy.details, isExpanded: $typedDetailsOpen) {
+        VStack(alignment: .leading, spacing: Space.s2) {
+          ForEach(Array(rows.enumerated()), id: \.offset) { _, row in detail(row.path, row.value) }
+        }
+        .padding(.top, Space.s2)
+      }
+      .foregroundColor(Palette.textSecondary)
+    }
   }
 
   private func messageBlock(_ message: String) -> some View {
@@ -214,8 +307,8 @@ struct ConfirmationSheetView: View {
         if deltas.isEmpty && approvals.isEmpty {
           Text(Copy.nothingLeaves).foregroundColor(Palette.textPrimary)
         }
-        ForEach(Array(deltas.enumerated()), id: \.offset) { _, delta in deltaRow(delta) }
-        ForEach(Array(approvals.enumerated()), id: \.offset) { _, approval in approvalRow(approval) }
+        ForEach(Array(deltas.enumerated()), X) { _, delta in deltaRow(delta) }
+        ForEach(Array(approvals.enumerated()), X) { _, approval in approvalRow(approval) }
       }
     case let .reverted(reason):
       card {
@@ -243,7 +336,7 @@ struct ConfirmationSheetView: View {
       .font(.body)
       .padding(Space.s4).frame(maxWidth: .infinity, alignment: .leading)
       .background(Palette.surface1)
-      .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+      .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
   }
 
   private func deltaRow(_ delta: SheetAmount) -> some View {
@@ -272,7 +365,7 @@ struct ConfirmationSheetView: View {
   private var details: some View {
     DisclosureGroup("Details", isExpanded: $detailsOpen) {
       VStack(alignment: .leading, spacing: Space.s2) {
-        ForEach(Array(SheetFacts.detailRows(model.sheet).enumerated()), id: \.offset) { _, row in
+        ForEach(Array(SheetFacts.detailRows(model.sheet).enumerated()), X) { _, row in
           detail(row.name, row.value)
         }
       }

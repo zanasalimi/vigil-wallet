@@ -20,6 +20,9 @@ import uniffi.vigil_core_ffi.SlotId
 import uniffi.vigil_core_ffi.SummaryKind
 import uniffi.vigil_core_ffi.Verdict
 import uniffi.vigil_core_ffi.Amount as FfiAmount
+import uniffi.vigil_core_ffi.Intent as FfiIntent
+import uniffi.vigil_core_ffi.TypedDataKind
+import uniffi.vigil_core_ffi.OrderItem as FfiOrderItem
 import uniffi.vigil_core_ffi.Confirmation as FfiConfirmation
 import uniffi.vigil_core_ffi.KdfParams as FfiKdfParams
 import uniffi.vigil_core_ffi.BackupException
@@ -125,7 +128,7 @@ class UniffiKeyCore : KeyCore {
 
     override fun prepare(input: SignInput): Prepared =
       guardSign {
-        session.prepare(input.request(), input.verdicts(), input.context()).let(::toPrepared)
+        session.prepare(input.request(), input.verdicts(), input.context()).let { toPrepared(it, input.context) }
       }
 
     override fun sign(
@@ -248,10 +251,71 @@ private fun SignInput.context(): SignContext =
     assets = context.assets.map { AssetInfo(it.token, it.symbol, it.decimals, it.listed) },
     head = context.head?.let { ChainHead(it.baseFeePerGas, it.gasLimit) },
     l1FeeEstimate = context.l1FeeEstimate,
-    intent = null,
+    intent = context.intent?.let(::ffiIntent),
   )
 
-private fun toPrepared(prepared: FfiPrepared): Prepared {
+private fun ffiAsset(asset: IntentAsset): Asset =
+  when (asset) {
+    IntentAsset.Native -> Asset.Native
+    is IntentAsset.Erc20 -> Asset.Erc20(asset.token)
+    is IntentAsset.Nft -> when (asset.standard) {
+      NftStandard.Erc721 -> Asset.Erc721(asset.token, asset.tokenId)
+      NftStandard.Erc1155 -> Asset.Erc1155(asset.token, asset.tokenId)
+    }
+  }
+
+private fun ffiIntent(intent: IntentData): FfiIntent =
+  when (intent) {
+    is IntentData.Send -> FfiIntent.Send(ffiAsset(intent.asset), intent.recipient, intent.amount)
+    is IntentData.Swap -> FfiIntent.Swap(ffiAsset(intent.sell), intent.sellAmount, ffiAsset(intent.buy), intent.buyMin)
+    is IntentData.Approve -> FfiIntent.Approve(ffiAsset(intent.asset), intent.amount)
+    IntentData.SignIn -> FfiIntent.SignIn
+    IntentData.NotSure -> FfiIntent.NotSure
+  }
+
+/** The echoed answer, read back into the shape the sheet describes. The core already validated it. */
+private fun intentData(intent: FfiIntent): IntentData =
+  when (intent) {
+    is FfiIntent.Send -> IntentData.Send(viewAsset(intent.asset), intent.recipient, intent.amount)
+    is FfiIntent.Swap -> IntentData.Swap(viewAsset(intent.sell), intent.sellAmount, viewAsset(intent.buy), intent.buyMin)
+    is FfiIntent.Approve -> IntentData.Approve(viewAsset(intent.asset), intent.amount)
+    FfiIntent.SignIn -> IntentData.SignIn
+    FfiIntent.NotSure -> IntentData.NotSure
+  }
+
+private fun viewAsset(asset: Asset): IntentAsset =
+  when (asset) {
+    Asset.Native -> IntentAsset.Native
+    is Asset.Erc20 -> IntentAsset.Erc20(asset.token)
+    is Asset.Erc721 -> IntentAsset.Nft(NftStandard.Erc721, asset.token, asset.tokenId)
+    is Asset.Erc1155 -> IntentAsset.Nft(NftStandard.Erc1155, asset.token, asset.tokenId)
+  }
+
+private fun assetLabel(asset: Asset): String =
+  when (asset) {
+    Asset.Native -> "Native currency"
+    is Asset.Erc20 -> asset.token
+    is Asset.Erc721 -> "NFT #${asset.tokenId} of ${asset.token}"
+    is Asset.Erc1155 -> "Token #${asset.tokenId} of ${asset.token}"
+  }
+
+private fun orderItem(item: FfiOrderItem) =
+  OrderItemView(assetLabel(item.asset), item.amount?.let(::amount), item.anyOfCollection, item.recipient)
+
+private fun field(field: uniffi.vigil_core_ffi.TypedField) = SheetField(field.path, field.value)
+
+private fun typedKind(kind: TypedDataKind): TypedKind =
+  when (kind) {
+    TypedDataKind.EIP2612_PERMIT -> TypedKind.Eip2612Permit
+    TypedDataKind.PERMIT2_SINGLE -> TypedKind.Permit2Single
+    TypedDataKind.PERMIT2_BATCH -> TypedKind.Permit2Batch
+    TypedDataKind.PERMIT2_TRANSFER_FROM -> TypedKind.Permit2TransferFrom
+    TypedDataKind.PERMIT2_BATCH_TRANSFER_FROM -> TypedKind.Permit2BatchTransferFrom
+    TypedDataKind.SEAPORT_ORDER -> TypedKind.SeaportOrder
+    TypedDataKind.CONTRACT_ACCOUNT_MESSAGE -> TypedKind.ContractAccountMessage
+  }
+
+private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
   val summary = prepared.summary
   val (outcome, codes) = when (val o = prepared.outcome) {
     PolicyOutcome.Allowed -> OutcomeKind.Safe to emptyList()
@@ -312,8 +376,38 @@ private fun toPrepared(prepared: FfiPrepared): Prepared {
     },
     message = summary.message,
     verdictExpiresAt = summary.simulation?.expiresAt,
+    codes = codes,
+    typedData = summary.typedData?.let { typed ->
+      TypedDataView(
+        kind = typedKind(typed.kind),
+        primaryType = typed.primaryType,
+        domain = DomainView(
+          typed.domain.name, typed.domain.version, typed.domain.chainId, typed.domain.verifyingContract,
+          typed.domain.verifyingContractLabel,
+        ),
+        grants = typed.grants.map {
+          GrantView(it.token, it.spender, amount(it.amount), it.unlimited, it.expiresAt, it.singleUse)
+        },
+        order = typed.order?.let { order ->
+          OrderView(
+            order.gives.map(::orderItem), order.gets.map(::orderItem), order.othersGet.map(::orderItem),
+            order.expiresAt, order.zone,
+          )
+        },
+        witness = typed.witness.map(::field),
+        fields = typed.fields.map(::field),
+      )
+    },
+    delegations = summary.delegations.map { DelegationView(it.delegate, it.chainId, it.nonce, it.clears) },
+    calls = summary.calls.map {
+      CallView(it.depth.toInt(), it.to, app.vigil.signer.logic.Encoding.toHex(it.selector), it.name, it.args.map(::field))
+    },
   )
-  return Prepared(sheet, outcome, prepared.digest, prepared.confirmDigest)
+  // The phrase is built from the core's echo, so what the user reads is what the core compared.
+  val said = summary.intent?.let {
+    IntentText.describe(intentData(it), context.assets, SheetFacts.nativeSymbol(sheet))
+  }
+  return Prepared(sheet.copy(intent = said), outcome, prepared.digest, prepared.confirmDigest)
 }
 
 // An amount the core could not format is shown in base units with its asset, never as a guess.

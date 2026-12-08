@@ -36,4 +36,29 @@ data class ContextData(
   val assets: List<AssetData>,
   val head: HeadData?,
   val l1FeeEstimate: String?,
+  val intent: IntentData? = null,
 )
+
+/** An asset as the user's answer names it. Token ids are decimal digits. */
+sealed interface IntentAsset {
+  data object Native : IntentAsset
+
+  data class Erc20(val token: String) : IntentAsset
+
+  data class Nft(val standard: NftStandard, val token: String, val tokenId: String) : IntentAsset
+}
+
+enum class NftStandard { Erc721, Erc1155 }
+
+/** What the user said they meant to do. Amounts are decimal base units, never floats. */
+sealed interface IntentData {
+  data class Send(val asset: IntentAsset, val recipient: String, val amount: String) : IntentData
+
+  data class Swap(val sell: IntentAsset, val sellAmount: String, val buy: IntentAsset, val buyMin: String?) : IntentData
+
+  data class Approve(val asset: IntentAsset, val amount: String?) : IntentData
+
+  data object SignIn : IntentData
+
+  data object NotSure : IntentData
+}

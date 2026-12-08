@@ -70,6 +70,29 @@ export interface AssetInfoInput {
   listed: boolean;
 }
 
+/** An asset as the intent names it. Token ids are decimal strings. */
+export type IntentAssetInput =
+  | { kind: 'native' }
+  | { kind: 'erc20'; token: string }
+  | { kind: 'erc721' | 'erc1155'; token: string; tokenId: string };
+
+/**
+ * What the user said they meant to do, in their own words. Amounts are decimal base units.
+ * The core compares it with what the request does.
+ */
+export type IntentInput =
+  | { kind: 'send'; asset: IntentAssetInput; recipient: string; amount: string }
+  | {
+      kind: 'swap';
+      sell: IntentAssetInput;
+      sellAmount: string;
+      buy: IntentAssetInput;
+      buyMin: string | null;
+    }
+  | { kind: 'approve'; asset: IntentAssetInput; amount: string | null }
+  | { kind: 'sign_in' }
+  | { kind: 'not_sure' };
+
 export interface SignContextInput {
   /** `verified: false` means WalletConnect Verify did not confirm the dapp's domain. */
   requester: { kind: 'wallet' } | { kind: 'dapp'; domain: string; verified?: boolean };
@@ -78,6 +101,8 @@ export interface SignContextInput {
   assets: AssetInfoInput[];
   head: { baseFeePerGas: string; gasLimit: string } | null;
   l1FeeEstimate: string | null;
+  /** Absent for requests the wallet built itself, which carry their own intent. */
+  intent?: IntentInput | null;
 }
 
 export type SignResult =
