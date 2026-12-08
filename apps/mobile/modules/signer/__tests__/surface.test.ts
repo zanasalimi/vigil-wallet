@@ -23,6 +23,7 @@ function nativeMethods(): string[] {
   return [
     ...interfaceMethods(/interface SignerModule \{([\s\S]*?)\n\}/.exec(indexSource)),
     ...interfaceMethods(/interface FlowsModule \{([\s\S]*?)\n\}/.exec(indexSource)),
+    ...interfaceMethods(/interface AlertsModule \{([\s\S]*?)\n\}/.exec(indexSource)),
   ].sort();
 }
 
@@ -40,6 +41,7 @@ describe('signer JavaScript surface', () => {
         'capabilities',
         'changePin',
         'checkSeed',
+        'decoyAddress',
         'devFixtures',
         'disableBiometrics',
         'discardSeed',
@@ -47,6 +49,8 @@ describe('signer JavaScript surface', () => {
         'erase',
         'exportBackup',
         'generateSeed',
+        'installFlagsLoad',
+        'installFlagsSave',
         'installMode',
         'isUnlocked',
         'lock',
@@ -71,6 +75,8 @@ describe('signer JavaScript surface', () => {
         'showRecoveryPhrase',
         'sign',
         'unlock',
+        'updateFilter',
+        'wakeMatches',
         'walletExists',
       ].sort(),
     );

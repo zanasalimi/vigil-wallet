@@ -113,7 +113,8 @@ export interface PairedState {
 export type PairStepResult = { status: 'ok' } | PairFailed;
 export type PairFramesResult = { status: 'ok'; parts: string[] } | PairFailed;
 export type PairCodeResult = { status: 'ok'; code: string } | PairFailed;
-export type PairConfirmResult = { status: 'paired'; peer: PairedPeer } | { status: 'discarded' } | PairFailed;
+export type PairConfirmResult =
+  { status: 'paired'; peer: PairedPeer } | { status: 'discarded' } | PairFailed;
 export type PairJoinResult = { status: 'joined'; vault: PairedVault } | PairFailed;
 
 /** Which key signs. Mirrors the contract's `Signer`. */
@@ -328,7 +329,42 @@ interface FlowsModule {
   restoreBackup(): Promise<RestoreResult>;
 }
 
-const native = requireOptionalNativeModule<SignerModule & Partial<FlowsModule>>('VigilSigner');
+/** One fetched page of the signed flag feed, kept exactly as the server sent it. */
+export interface FeedPageInput {
+  /** Base64 of the envelope. */
+  envelope: string;
+  /** Lowercase hex of the request hash. */
+  requestHash: string;
+}
+
+/** A contract or token a persona wants a wake for. The chain id is decimal. */
+export interface FilterEntryInput {
+  chainId: string;
+  address: string;
+}
+
+/**
+ * The install's alert state, which the core reads without a persona open. The filter and salt
+ * stay native: the push handler sends the fetched pages and gets one answer back.
+ */
+interface AlertsModule {
+  /** The public flag cache as saved last; empty before the first fetch, null on an install without one. */
+  installFlagsLoad(): Promise<string | null>;
+  installFlagsSave(text: string): Promise<void>;
+  /** Whether anything in these pages deserves the fixed notification. Pages that do not verify count as nothing. */
+  wakeMatches(pages: FeedPageInput[]): Promise<boolean>;
+  /**
+   * Replaces the open persona's share of the union filter and returns its inserts in base64, to
+   * keep in the persona's own store and pass back next time (empty the first time).
+   */
+  updateFilter(previousInserts: string, entries: FilterEntryInput[]): Promise<string>;
+  /** The open slot's decoy account address, derived in the core from the slot's own entropy. */
+  decoyAddress(index: number): Promise<string>;
+}
+
+const native = requireOptionalNativeModule<
+  SignerModule & Partial<FlowsModule> & Partial<AlertsModule>
+>('VigilSigner');
 
 /** Raised when a build has no native signer. Callers treat it as "cannot sign". */
 export class SignerUnavailableError extends Error {
@@ -355,6 +391,19 @@ function flows(): FlowsModule {
     throw new SignerUnavailableError();
   }
   return native as FlowsModule;
+}
+
+function alerts(): AlertsModule {
+  if (
+    native?.installFlagsLoad === undefined ||
+    native.installFlagsSave === undefined ||
+    native.wakeMatches === undefined ||
+    native.updateFilter === undefined ||
+    native.decoyAddress === undefined
+  ) {
+    throw new SignerUnavailableError();
+  }
+  return native as AlertsModule;
 }
 
 /** Development fixtures, or null when this build has no signer module or no development key. */
@@ -515,4 +564,27 @@ export function exportBackup(): Promise<BackupExportResult> {
 
 export function restoreBackup(): Promise<RestoreResult> {
   return flows().restoreBackup();
+}
+
+export function installFlagsLoad(): Promise<string | null> {
+  return alerts().installFlagsLoad();
+}
+
+export function installFlagsSave(text: string): Promise<void> {
+  return alerts().installFlagsSave(text);
+}
+
+export function wakeMatches(pages: FeedPageInput[]): Promise<boolean> {
+  return alerts().wakeMatches(pages);
+}
+
+export function updateFilter(
+  previousInserts: string,
+  entries: FilterEntryInput[],
+): Promise<string> {
+  return alerts().updateFilter(previousInserts, entries);
+}
+
+export function decoyAddress(index: number): Promise<string> {
+  return alerts().decoyAddress(index);
 }
