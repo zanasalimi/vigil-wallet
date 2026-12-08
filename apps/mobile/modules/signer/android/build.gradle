@@ -10,7 +10,7 @@ version = '0.1.0'
 // core. Until a build has them, the module compiles without the code that calls them and
 // reports no key support, so a build never fails halfway through a feature.
 def generatedBindings = file('../../core-ffi/android/src/main/java/uniffi/vigil_core_ffi/vigil_core_ffi.kt')
-def coreHasKeys = generatedBindings.exists() && generatedBindings.text.contains('fun provision(')
+def coreHasKeys = generatedBindings.exists() && generatedBindings.text.contains('fun `provision`(')
 
 android {
   namespace "app.vigil.signer"
