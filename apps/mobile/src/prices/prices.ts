@@ -1,6 +1,6 @@
 import { isAddress, type Address } from 'viem';
 
-import type { SignedRequest, SignedResult } from '../net/signedRequest';
+import type { Send, SignedResult } from '../api/signedRequest';
 
 export interface PriceEntry {
   chainId: number;
@@ -24,7 +24,6 @@ export interface PricePoint {
 
 export type PriceFreshness = 'fresh' | 'stale' | 'unavailable';
 
-type Send = (request: SignedRequest) => Promise<SignedResult>;
 export type PriceFailure = Extract<SignedResult, { ok: false }>;
 
 const maxEntries = 4000;

@@ -1,3 +1,4 @@
+import { verifiedBody } from '../../test/fakes/signed';
 import {
   fetchHistory,
   fetchPrices,
@@ -112,7 +113,7 @@ describe('fetchPrices', () => {
     const seen: unknown[] = [];
     const result = await fetchPrices((request) => {
       seen.push(request);
-      return Promise.resolve({ ok: true, body: new TextEncoder().encode(body) });
+      return Promise.resolve(verifiedBody(body));
     });
     expect(seen).toEqual([{ method: 'GET', path: '/v1/prices' }]);
     expect(result.ok).toBe(true);
@@ -126,9 +127,7 @@ describe('fetchPrices', () => {
   });
 
   it('treats a verified but malformed body as unverified', async () => {
-    const result = await fetchPrices(() =>
-      Promise.resolve({ ok: true, body: new TextEncoder().encode('{}') }),
-    );
+    const result = await fetchPrices(() => Promise.resolve(verifiedBody('{}')));
     expect(result).toEqual({ ok: false, reason: 'unverified' });
   });
 });
@@ -165,7 +164,7 @@ describe('history', () => {
     await fetchHistory(
       (request) => {
         seen.push(request);
-        return Promise.resolve({ ok: true, body: new TextEncoder().encode(history) });
+        return Promise.resolve(verifiedBody(history));
       },
       { chainId: 1, token: usdc, range: 'week' },
     );
