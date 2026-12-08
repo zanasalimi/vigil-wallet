@@ -20,7 +20,7 @@ const monotonicMs = (): number => performance.now();
 export function createApp(): App {
   const vault: Vault = signerModule;
   const nativeSigning = createNativeSigning(signerModule);
-  const base = createBaseServices(nativeSigning);
+  const base = createBaseServices(nativeSigning, vault);
   const shell = createShell({
     vault,
     clock: () => ({ wallMs: Date.now(), monotonicMs: monotonicMs() }),

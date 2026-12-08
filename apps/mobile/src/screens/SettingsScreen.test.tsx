@@ -1,22 +1,40 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../test/fakes/services';
+import { fakeVault } from '../../test/fakes/vault';
+import { copy } from '../copy/copy';
 import { WalletProvider } from '../wallet/context';
-import { SettingsScreen } from './SettingsScreen';
+import { SettingsScreen, type SettingsScreenProps } from './SettingsScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
+
+const handlers = (): SettingsScreenProps => ({
+  onNetworks: jest.fn(),
+  onBackup: jest.fn(),
+  onReset: jest.fn(),
+});
+
+async function mount(
+  props: Partial<SettingsScreenProps> = {},
+  vault = fakeVault(),
+  services = testServices({ vault }),
+) {
+  const base = handlers();
+  await render(
+    <WalletProvider services={services}>
+      <SettingsScreen {...base} {...props} />
+    </WalletProvider>,
+  );
+  return { ...base, ...props, vault, services };
+}
 
 describe('SettingsScreen', () => {
   it('shows the current mode and opens networks', async () => {
-    const onNetworks = jest.fn();
-    await render(
-      <WalletProvider services={testServices()}>
-        <SettingsScreen onNetworks={onNetworks} />
-      </WalletProvider>,
-    );
+    const { onNetworks } = await mount();
     expect(screen.getByText('Testnet')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('settings-networks'));
     expect(onNetworks).toHaveBeenCalledTimes(1);
@@ -24,11 +42,89 @@ describe('SettingsScreen', () => {
   });
 
   it('offers the verification screen only when given', async () => {
-    await render(
-      <WalletProvider services={testServices()}>
-        <SettingsScreen onNetworks={() => undefined} onVerification={() => undefined} />
-      </WalletProvider>,
-    );
+    await mount({ onVerification: () => undefined });
     expect(screen.getByTestId('settings-verification')).toBeOnTheScreen();
+  });
+
+  it('opens backup and reset', async () => {
+    const { onBackup, onReset } = await mount();
+    await fireEvent.press(screen.getByTestId('settings-backup'));
+    await fireEvent.press(screen.getByTestId('settings-reset'));
+    expect(onBackup).toHaveBeenCalledTimes(1);
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  describe('auto-lock', () => {
+    it('shows one minute by default and lists all four choices', async () => {
+      await mount();
+      expect(screen.getByText(copy.security.autoLockValues['1m'])).toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId('settings-auto-lock'));
+      for (const label of Object.values(copy.security.autoLockValues)) {
+        expect(await screen.findAllByText(label)).not.toHaveLength(0);
+      }
+      expect(screen.queryByText(/never/i)).toBeNull();
+    });
+
+    it('stores the choice in the persona-shared settings', async () => {
+      const { services } = await mount();
+      await fireEvent.press(screen.getByTestId('settings-auto-lock'));
+      await fireEvent.press(await screen.findByTestId('auto-lock-5m'));
+      expect(services.settings.get().autoLock).toBe('5m');
+      await fireEvent.press(screen.getByTestId('auto-lock-immediately'));
+      expect(services.settings.get().autoLock).toBe('immediately');
+    });
+  });
+
+  describe('PIN, phrase and second PIN', () => {
+    it('changes the PIN natively and confirms with a toast', async () => {
+      const { vault } = await mount();
+      await fireEvent.press(screen.getByTestId('settings-change-pin'));
+      expect(vault.calls).toContain('changePin');
+      expect(await screen.findByText(copy.security.pinChanged)).toBeOnTheScreen();
+    });
+
+    it('says nothing when the PIN change is cancelled', async () => {
+      const vault = fakeVault();
+      vault.results.changePin = 'cancelled';
+      await mount({}, vault);
+      await fireEvent.press(screen.getByTestId('settings-change-pin'));
+      expect(screen.queryByText(copy.security.pinChanged)).toBeNull();
+    });
+
+    it('shows the recovery phrase through the native view', async () => {
+      const { vault } = await mount();
+      await fireEvent.press(screen.getByTestId('settings-phrase'));
+      expect(vault.calls).toEqual(['showRecoveryPhrase']);
+    });
+
+    it('opens the second PIN entry without showing whether one exists', async () => {
+      const { vault } = await mount();
+      expect(screen.getByText(copy.security.secondPin)).toBeOnTheScreen();
+      expect(screen.queryByText(/not set|is set|enabled|disabled/i)).toBeNull();
+      await fireEvent.press(screen.getByTestId('settings-second-pin'));
+      expect(vault.calls).toEqual(['setDuress']);
+    });
+  });
+
+  describe('biometrics', () => {
+    it('turns them on through the system prompt and off again', async () => {
+      const vault = fakeVault();
+      vault.biometricsEnrolled = () => false;
+      await mount({}, vault);
+      const row = screen.getByTestId('settings-biometrics');
+      await fireEvent(row, 'checkedChange', true);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(vault.calls).toContain('enrolBiometrics');
+    });
+
+    it('is disabled with a hint when the phone has none enrolled', async () => {
+      const vault = fakeVault({
+        capabilities: { screenLock: true, biometrics: 'none', hardware: 'tee' },
+      });
+      await mount({}, vault);
+      expect(screen.getByText(copy.security.biometricsUnavailable)).toBeOnTheScreen();
+    });
   });
 });

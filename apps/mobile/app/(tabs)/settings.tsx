@@ -9,6 +9,12 @@ export default function SettingsRoute() {
       onNetworks={() => {
         router.push('/networks');
       }}
+      onBackup={() => {
+        router.push('/backup');
+      }}
+      onReset={() => {
+        router.push('/reset');
+      }}
       {...(__DEV__
         ? {
             onVerification: () => {

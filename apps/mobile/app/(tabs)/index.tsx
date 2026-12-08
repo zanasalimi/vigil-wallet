@@ -25,6 +25,9 @@ export default function HomeRoute() {
               params: { chainId: String(row.chainId), token: row.token ?? 'native' },
             });
           }}
+          onBackUp={() => {
+            router.push('/backup');
+          }}
           onOpenActivity={() => {
             router.push('/history');
           }}

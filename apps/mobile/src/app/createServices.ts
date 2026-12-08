@@ -5,7 +5,8 @@ import { readBackendConfig } from '../api/config';
 import { nativeProtection } from '../api/nativeProtection';
 import { createChainAccess } from '../rpc/access';
 import { createReader } from '../rpc/viemReader';
-import type { ShellSession } from '../shell/controller';
+import type { Shell, ShellSession } from '../shell/controller';
+import type { Vault } from '../vault/vault';
 import { createStore } from '../store/store';
 import type { PriceSnapshot } from '../prices/prices';
 import type { TransactionSigner } from '../signing/signer';
@@ -15,9 +16,9 @@ import { PhishingList } from '../walletconnect/phishing';
 import { createPlatform } from './platform';
 
 /** Everything a wallet screen needs that does not belong to one persona. */
-export type BaseServices = Omit<WalletServices, 'persona' | 'settings'>;
+export type BaseServices = Omit<WalletServices, 'persona' | 'settings' | 'lifecycle'>;
 
-export function createBaseServices(signer: TransactionSigner): BaseServices {
+export function createBaseServices(signer: TransactionSigner, vault: Vault): BaseServices {
   // No lists are bundled with the app yet, so until the first sync the phishing check reports
   // them as unavailable rather than as clear.
   const { priceClient, ...backend } = createBackend({
@@ -29,6 +30,7 @@ export function createBaseServices(signer: TransactionSigner): BaseServices {
     bundledPhishing: PhishingList.empty(),
   });
   return {
+    vault,
     access: createChainAccess({
       makeReader: (chain, url) => createReader(chain, url),
       now: Date.now,
@@ -48,11 +50,22 @@ export function createBaseServices(signer: TransactionSigner): BaseServices {
  * The services of one unlocked persona. The prices and connectivity stores are fresh for each
  * unlock, so nothing read under one persona is still in memory under the next.
  */
-export function bindSession(base: BaseServices, session: ShellSession): WalletServices {
+export function bindSession(
+  base: BaseServices,
+  session: ShellSession,
+  shell: Shell,
+): WalletServices {
   return {
     ...base,
     prices: createStore<PriceSnapshot | null>(null),
     connectivity: createStore<ConnectivityState>({ offline: false }),
+    lifecycle: {
+      lock: () => shell.lock(),
+      reset: async () => {
+        await shell.erase('pin', 'welcome');
+        return shell.phase.get().kind === 'onboarding';
+      },
+    },
     persona: session.persona,
     settings: session.settings,
   };

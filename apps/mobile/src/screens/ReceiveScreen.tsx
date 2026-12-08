@@ -10,6 +10,7 @@ import { QrCode } from '../components/QrCode';
 import { Sheet } from '../components/Sheet';
 import { Toast } from '../components/Toast';
 import { copy } from '../copy/copy';
+import { isBackedUp } from '../store/persona';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { useActiveChain, useEnabledChains, useWallet } from '../wallet/context';
@@ -19,16 +20,15 @@ import { Screen } from './Screen';
 
 export interface ReceiveScreenProps {
   account: WalletAccount;
-  /** False while the recovery phrase has not been confirmed on this phone. */
-  backedUp: boolean;
   onBackUp: () => void;
   onBack: () => void;
 }
 
-export function ReceiveScreen({ account, backedUp, onBackUp, onBack }: ReceiveScreenProps) {
+export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps) {
   const wallet = useWallet();
   const chain = useActiveChain();
   const chains = useEnabledChains();
+  const backedUp = useStore(wallet.persona, (data) => isBackedUp(data.backup));
   const seen = useStore(wallet.persona, (data) => data.receiveBackupSheetSeen);
   const [copied, setCopied] = useState(false);
   const testnet = chain.mode === 'testnet';

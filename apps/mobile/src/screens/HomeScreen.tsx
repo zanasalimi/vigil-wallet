@@ -20,7 +20,8 @@ import { useHomeData } from '../home/useHomeData';
 import type { HomeRow } from '../home/model';
 import type { HistoryEntry } from '../history/build';
 import { useActivity } from '../history/useActivity';
-import { setTokenChoice } from '../store/persona';
+import { isBackedUp, setTokenChoice } from '../store/persona';
+import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 import { useEnabledChains, useSettings, useWallet } from '../wallet/context';
@@ -35,6 +36,7 @@ export interface HomeScreenProps {
   onScan: () => void;
   onOpenToken: (row: HomeRow) => void;
   onOpenActivity: (entry: HistoryEntry) => void;
+  onBackUp: () => void;
 }
 
 type Tab = 'tokens' | 'activity';
@@ -46,8 +48,10 @@ export function HomeScreen({
   onScan,
   onOpenToken,
   onOpenActivity,
+  onBackUp,
 }: HomeScreenProps) {
   const wallet = useWallet();
+  const backedUp = useStore(wallet.persona, (data) => isBackedUp(data.backup));
   const settings = useSettings();
   const chains = useEnabledChains();
   const { model, status, refreshing, refresh } = useHomeData(account.address);
@@ -81,6 +85,15 @@ export function HomeScreen({
           />
         }
       >
+        {backedUp ? null : (
+          <Banner
+            variant="backup"
+            title={copy.backup.bannerTitle}
+            message={copy.backup.bannerBody}
+            actionLabel={copy.backup.bannerAction}
+            onAction={onBackUp}
+          />
+        )}
         {mainnet ? (
           <Banner
             variant="warning"

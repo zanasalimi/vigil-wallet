@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testAccount, testServices } from '../../test/fakes/services';
+import { markPhraseChecked } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { ReceiveScreen } from './ReceiveScreen';
@@ -13,14 +14,12 @@ jest.mock('react-native-safe-area-context', () => ({
 const account = { ...testAccount, name: 'Account 1' };
 
 async function show(services: WalletServices, backedUp = true, onBackUp = () => undefined) {
+  // The sheet follows the persona's real backup status.
+  if (backedUp)
+    services.persona.set((data) => ({ ...data, backup: markPhraseChecked(data.backup, 1) }));
   await render(
     <WalletProvider services={services}>
-      <ReceiveScreen
-        account={account}
-        backedUp={backedUp}
-        onBackUp={onBackUp}
-        onBack={() => undefined}
-      />
+      <ReceiveScreen account={account} onBackUp={onBackUp} onBack={() => undefined} />
     </WalletProvider>,
   );
 }

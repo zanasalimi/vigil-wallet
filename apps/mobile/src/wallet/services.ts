@@ -7,6 +7,7 @@ import type { PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
 import type { BackendServices } from '../api/backend';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
+import type { Vault } from '../vault/vault';
 import type { WalletSettings } from './settings';
 
 export interface PriceClient {
@@ -37,7 +38,16 @@ export interface ConnectivityState {
   offline: boolean;
 }
 
+/** Ends the unlocked session: both go through the shell so nothing is left in memory. */
+export interface Lifecycle {
+  lock: () => Promise<void>;
+  /** Erases this phone's wallet after the native PIN check. Resolves false if the user backed out. */
+  reset: () => Promise<boolean>;
+}
+
 export interface WalletServices {
+  vault: Vault;
+  lifecycle: Lifecycle;
   access: ChainAccess;
   signer: TransactionSigner;
   persona: Store<PersonaData>;

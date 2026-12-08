@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
 import { fakeReader } from '../../test/fakes/reader';
-import { balanceKey } from '../store/persona';
+import { balanceKey, markPhraseChecked, markFileExported } from '../store/persona';
+import { copy } from '../copy/copy';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { HomeScreen } from './HomeScreen';
@@ -27,6 +28,7 @@ const handlers = {
   onScan: noop,
   onOpenToken: noop,
   onOpenActivity: noop,
+  onBackUp: noop,
 };
 
 async function show(services: WalletServices, extra: Partial<typeof handlers> = {}) {
@@ -36,6 +38,32 @@ async function show(services: WalletServices, extra: Partial<typeof handlers> = 
     </WalletProvider>,
   );
 }
+
+describe('HomeScreen backup banner', () => {
+  it('shows while nothing is backed up and opens the backup screen', async () => {
+    const onBackUp = jest.fn();
+    await show(testServices(), { onBackUp });
+    expect(screen.getByText(copy.backup.bannerTitle)).toBeOnTheScreen();
+    expect(screen.getByText(copy.backup.bannerBody)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(copy.backup.bannerAction));
+    expect(onBackUp).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a checked phrase', markPhraseChecked],
+    ['an exported file', markFileExported],
+  ])('is gone with %s', async (_name, mark) => {
+    const services = testServices();
+    services.persona.set((data) => ({ ...data, backup: mark(data.backup, 1) }));
+    await show(services);
+    expect(screen.queryByText(copy.backup.bannerTitle)).toBeNull();
+  });
+
+  it('cannot be dismissed', async () => {
+    await show(testServices());
+    expect(screen.queryByLabelText(/dismiss/i)).toBeNull();
+  });
+});
 
 describe('HomeScreen', () => {
   it('shows the native balance and the testnet note on a testnet', async () => {

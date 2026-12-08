@@ -10,11 +10,8 @@ export default function ReceiveRoute() {
       {(account) => (
         <ReceiveScreen
           account={account}
-          // The backup status comes from the signer module; until it reports one the
-          // wallet assumes nothing is backed up and shows the sheet once.
-          backedUp={false}
           onBackUp={() => {
-            router.back();
+            router.replace('/backup');
           }}
           onBack={() => {
             router.back();

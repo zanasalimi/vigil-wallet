@@ -47,8 +47,8 @@ export function AppRoot({ shell, vault, base, openSystemSettings, children }: Ap
 
   const session = phase.kind === 'unlocked' ? phase.session : null;
   const services = useMemo(
-    () => (session === null ? null : bindSession(base, session)),
-    [base, session],
+    () => (session === null ? null : bindSession(base, session, shell)),
+    [base, session, shell],
   );
 
   useEffect(() => {

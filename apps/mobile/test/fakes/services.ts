@@ -10,6 +10,7 @@ import { createBackend } from '../../src/api/backend';
 import { createWalletConnectGateway } from '../../src/walletconnect/gateway';
 import { PhishingList } from '../../src/walletconnect/phishing';
 import { fakeSigner } from './signer';
+import { fakeVault } from './vault';
 
 export const testAccount: SignerAccount = {
   signer: { kind: 'derived', index: 0 },
@@ -66,6 +67,8 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
   const copied: string[] = [];
   const shared: string[] = [];
   return {
+    vault: fakeVault(),
+    lifecycle: { lock: () => Promise.resolve(), reset: () => Promise.resolve(true) },
     access: accessWith([]),
     signer: fakeSigner({ kind: 'unavailable' }, [testAccount]),
     persona: createStore(emptyPersona),

@@ -336,6 +336,7 @@ export const copy = {
   backup: {
     title: 'Backup',
     bannerTitle: 'Back up your wallet',
+    bannerAction: 'Back up',
     bannerBody: 'Takes a minute. Do it before you receive funds.',
     phraseRow: 'Recovery phrase',
     phraseNone: 'Not checked',
