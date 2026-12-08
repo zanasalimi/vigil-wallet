@@ -48,6 +48,7 @@ function page(overrides: Partial<ApprovalsPage> = {}): ApprovalsPage {
     toBlock: 100n,
     headBlock: 100n,
     hasMore: false,
+    riskComplete: true,
     ...overrides,
   };
 }
@@ -158,6 +159,37 @@ describe('approvals controller', () => {
     const rows = view(controller)?.rows ?? [];
     expect(rows.find((item) => item.token === usdc)?.tokenListed).toBe(true);
     expect(rows.find((item) => item.token === second)?.tokenListed).toBe(false);
+  });
+
+  it('trusts the token_listed from the server over the app list, and falls back when it is null', async () => {
+    const reader = chainReader({ [router.toLowerCase()]: 5n, [second.toLowerCase()]: 5n });
+    const { controller } = build({
+      reader,
+      pages: [
+        Promise.resolve({
+          ok: true as const,
+          page: page({
+            approvals: [
+              record({ tokenListed: false }),
+              record({ token: second, spender: second, tokenListed: true }),
+            ],
+            risk: [],
+          }),
+        }),
+      ],
+    });
+    await controller.load();
+    const rows = view(controller)?.rows ?? [];
+    expect(rows.find((item) => item.token === usdc)?.tokenListed).toBe(false);
+    expect(rows.find((item) => item.token === second)?.tokenListed).toBe(true);
+  });
+
+  it('reports that some spenders could not be checked while the page says so', async () => {
+    const { controller } = build({
+      pages: [Promise.resolve({ ok: true as const, page: page({ riskComplete: false }) })],
+    });
+    await controller.load();
+    expect(view(controller)?.riskComplete).toBe(false);
   });
 
   it('drops a row the chain reads as zero', async () => {

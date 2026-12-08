@@ -216,6 +216,7 @@ export const copy = {
     updated: (when: string) => `Updated ${when}`,
     stale: (when: string) =>
       `Showing what was found ${when}. New approvals may be missing until Vigil reconnects.`,
+    partialRisk: "Vigil couldn't check some of these spenders, so they are not marked safe.",
     unverifiedToken: 'Unverified token',
     notRevocable:
       "Vigil couldn't confirm this approval on the network, so it can't be revoked here yet. Try again in a moment.",

@@ -57,6 +57,7 @@ function record(raw: unknown): ApprovalRecord | null {
     tokenId,
     blockNumber,
     approvedAtMs: Number.isNaN(date) ? null : date,
+    tokenListed: typeof raw['token_listed'] === 'boolean' ? raw['token_listed'] : null,
   };
 }
 
@@ -114,5 +115,7 @@ export function parseApprovalsPage(body: Uint8Array): ApprovalsPage | null {
     toBlock,
     headBlock,
     hasMore,
+    // Absent means an older server, which never said; present but not a boolean is not trusted.
+    riskComplete: parsed['risk_complete'] === undefined ? true : parsed['risk_complete'] === true,
   };
 }

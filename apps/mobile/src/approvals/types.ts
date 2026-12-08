@@ -21,6 +21,11 @@ export interface ApprovalRecord {
   blockNumber: bigint;
   /** Null when the server gave no usable date. */
   approvedAtMs: number | null;
+  /**
+   * The server's word on whether the token is on the reviewed list: null for NFT standards, for
+   * an older server that does not say, and for a snapshot saved before the field existed.
+   */
+  tokenListed?: boolean | null;
 }
 
 export type RiskLevel = 'safe' | 'caution' | 'red';
@@ -39,6 +44,8 @@ export interface ApprovalsPage {
   toBlock: bigint;
   headBlock: bigint;
   hasMore: boolean;
+  /** False when the server left some spenders without a risk entry; they stay unchecked. */
+  riskComplete: boolean;
 }
 
 /** At most this many records are kept per network, so the stored slot stays a fixed size. */

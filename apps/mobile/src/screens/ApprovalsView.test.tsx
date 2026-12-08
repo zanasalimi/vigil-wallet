@@ -40,6 +40,7 @@ function chain(overrides: Partial<ChainView> = {}): ChainView {
     status: 'ready',
     rows: [],
     cached: false,
+    riskComplete: true,
     updatedAtMs: now,
     ...overrides,
   };
@@ -84,6 +85,11 @@ describe('ApprovalsView', () => {
     expect(screen.getByText('5 USDC · 3 days · Unverified token')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('approval-odd'));
     expect(screen.getAllByText('Unverified token').length).toBeGreaterThan(0);
+  });
+
+  it('says some spenders were not checked when the server could not check them all', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()], riskComplete: false })])} />);
+    expect(screen.getByText(copy.approvals.partialRisk)).toBeOnTheScreen();
   });
 
   it('puts the riskiest row first', async () => {

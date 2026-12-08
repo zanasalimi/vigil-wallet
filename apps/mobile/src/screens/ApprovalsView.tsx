@@ -178,6 +178,11 @@ export function ApprovalsView({
             testID="approvals-limited"
           />
         ) : null}
+        {state.chains.some((chain) => !chain.riskComplete) ? (
+          <AppText variant="footnote" color="secondary" testID="approvals-partial-risk">
+            {copy.approvals.partialRisk}
+          </AppText>
+        ) : null}
         {offline && !unavailableWithData && oldest !== null ? (
           <AppText variant="footnote" color="secondary">
             {copy.approvals.updated(formatUpdated(oldest, nowMs))}

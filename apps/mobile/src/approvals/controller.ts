@@ -36,6 +36,8 @@ export interface ChainView {
   name: string;
   status: ChainStatus;
   rows: ApprovalRow[];
+  /** False when the server could not check every spender of the rows shown. */
+  riskComplete: boolean;
   /** The rows come from a stored scan, not from this session. */
   cached: boolean;
   /** When the backend last answered, or null if it never has. */
@@ -88,6 +90,7 @@ interface ChainData {
   toBlock: bigint | null;
   headBlock: bigint;
   atMs: number | null;
+  riskComplete: boolean;
   status: ChainStatus;
   cached: boolean;
 }
@@ -125,6 +128,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       toBlock: stored?.toBlock ?? null,
       headBlock: stored?.headBlock ?? 0n,
       atMs: stored?.atMs ?? null,
+      riskComplete: true,
       status: 'loading',
       cached: stored !== undefined,
     };
@@ -162,7 +166,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
           amount: confirmation?.kind === 'active' ? confirmation.amount : null,
           confirmed: confirmation?.kind === 'active',
           revocable: confirmation?.kind === 'active',
-          tokenListed: findListedToken(chainId, record.token) !== undefined,
+          tokenListed: record.tokenListed ?? findListedToken(chainId, record.token) !== undefined,
           risk: riskOf(risk, record.approvedAtMs, now, age),
           symbol: info.symbol,
           decimals: info.decimals,
@@ -181,6 +185,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
           name: chain.name,
           status: entry.status,
           rows: rowsOf(chain.id),
+          riskComplete: entry.riskComplete,
           cached: entry.cached,
           updatedAtMs: entry.atMs,
         };
@@ -319,6 +324,8 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       await resolveTokens(chain, page.approvals);
       await confirm(chain, page.approvals);
       merge({ target: entry, incoming: page.approvals, risk: page.risk });
+      // One incomplete page leaves the whole scan incomplete; a later page cannot undo it.
+      entry.riskComplete = entry.riskComplete && page.riskComplete;
       const progressed = entry.toBlock === null || page.toBlock > entry.toBlock;
       entry.toBlock = page.toBlock;
       entry.headBlock = page.headBlock;

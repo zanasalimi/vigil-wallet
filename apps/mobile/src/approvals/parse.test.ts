@@ -47,13 +47,33 @@ describe('parseApprovalsPage', () => {
           tokenId: null,
           blockNumber: 7_311_000n,
           approvedAtMs: Date.parse('2026-10-01T08:00:00Z'),
+          tokenListed: null,
         },
       ],
       risk: [{ spender, level: 'caution', kind: 'contract', reasons: ['spender_unknown'] }],
       toBlock: 7_311_925n,
       headBlock: 7_312_000n,
       hasMore: true,
+      riskComplete: true,
     });
+  });
+
+  it('reads token_listed as true, false or unknown, and ignores anything else', () => {
+    const listed = (value: unknown) =>
+      parseApprovalsPage(body({ approvals: [{ ...item, token_listed: value }] }))?.approvals[0]
+        ?.tokenListed;
+    expect(listed(true)).toBe(true);
+    expect(listed(false)).toBe(false);
+    expect(listed(null)).toBeNull();
+    expect(listed('yes')).toBeNull();
+  });
+
+  it('reads risk_complete, and takes an absent field as complete', () => {
+    expect(parseApprovalsPage(body({ risk_complete: false }))?.riskComplete).toBe(false);
+    expect(parseApprovalsPage(body({ risk_complete: true }))?.riskComplete).toBe(true);
+    expect(parseApprovalsPage(body())?.riskComplete).toBe(true);
+    // A value that is not a boolean is not trusted to mean complete.
+    expect(parseApprovalsPage(body({ risk_complete: 'yes' }))?.riskComplete).toBe(false);
   });
 
   it('keeps amounts above 2^53 exact', () => {
