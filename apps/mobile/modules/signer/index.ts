@@ -45,14 +45,70 @@ export type EraseResult = 'erased' | 'cancelled';
 /** Which key signs. Mirrors the contract's `Signer`. */
 export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
 
-export interface SignRequestInput {
-  kind: 'transaction' | 'personal_message' | 'typed_data';
+interface SignRequestBase {
   signer: SignerRef;
   /** Decimal u64. */
   chainId: string;
-  /** Lowercase hex without prefix: unsigned transaction, message bytes or EIP-712 JSON. */
-  payload: string;
 }
+
+/** A Safe transaction. Gas, refund and gas token fields do not exist: they are always zero. */
+export interface SafeTxInput {
+  safe: string;
+  to: string;
+  /** Decimal wei. */
+  value: string;
+  /** Lowercase hex without prefix. */
+  data: string;
+  operation: 'call' | 'delegate_call';
+  /** The Safe's nonce, decimal. */
+  nonce: string;
+}
+
+/** What the core builds the one vault-creating transaction from. */
+export interface VaultCreateInput {
+  owner: string;
+  guardian: string;
+  /** 86400 or 172800; the core refuses anything else. */
+  cooldownSecs: number;
+  /** 32 random bytes, lowercase hex without prefix. */
+  salt: string;
+  /** The owner account's transaction nonce, decimal. */
+  nonce: string;
+  maxFeePerGas: string;
+  maxPriorityFeePerGas: string;
+}
+
+export interface VaultConfigInput {
+  safe: string;
+  delay: string;
+  canceller: string;
+  owner: string;
+  guardian: string;
+  cooldownSecs: number;
+  expirationSecs: number;
+}
+
+/**
+ * Fresh reads of the vault for a guardian replacement. The admin ticket is not an input: the
+ * native side asks the core for one, so JavaScript cannot name it.
+ */
+export interface ReplaceGuardianInput {
+  config: VaultConfigInput;
+  owners: string[];
+  modules: string[];
+  newGuardian: string;
+  safeNonce: string;
+}
+
+export type SignRequestInput =
+  | (SignRequestBase & {
+      kind: 'transaction' | 'personal_message' | 'typed_data';
+      /** Lowercase hex without prefix: unsigned transaction, message bytes or EIP-712 JSON. */
+      payload: string;
+    })
+  | (SignRequestBase & { kind: 'safe_tx'; safeTx: SafeTxInput })
+  | (SignRequestBase & { kind: 'vault_create'; vaultCreate: VaultCreateInput })
+  | (SignRequestBase & { kind: 'replace_guardian'; replaceGuardian: ReplaceGuardianInput });
 
 export interface VerdictInput {
   /** Base64 of the signed envelope exactly as the server returned it. */

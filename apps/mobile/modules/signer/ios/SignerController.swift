@@ -836,7 +836,8 @@ final class SignerController {
 
   private func confirmAndSign(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
     let slot = open.slot()
-    let hasPresence = (try? open.presenceKey()) != nil && crypto.exists(.presence(slot))
+    // A guarded change is confirmed with the PIN; the core rejects presence alone for it.
+    let hasPresence = prepared.outcome != .guarded && (try? open.presenceKey()) != nil && crypto.exists(.presence(slot))
     if hasPresence {
       let message = presenceMessage(prepared.confirmDigest)
       let reason = reason(for: prepared)

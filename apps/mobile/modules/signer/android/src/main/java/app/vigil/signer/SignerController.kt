@@ -38,6 +38,7 @@ import app.vigil.signer.hardware.Vault
 import app.vigil.signer.logic.AttemptCounter
 import app.vigil.signer.logic.AttemptGate
 import app.vigil.signer.logic.Encoding
+import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.logic.LockedOutException
 import app.vigil.signer.logic.PinCheck
 import app.vigil.signer.logic.PinKind
@@ -817,7 +818,11 @@ class SignerController(
         when (sheet.events.receive()) {
           SheetEvent.Reject -> return SignOutcome.Rejected
           SheetEvent.RequestPresence -> {
-            val confirmation = confirm(open, prepared.confirmDigest, prepared.sheet.chainName)
+            val confirmation = if (prepared.outcome == OutcomeKind.Guarded) {
+              pinConfirmation(Copy.GUARDED_PIN_TITLE, Copy.GUARDED_PIN_BODY)
+            } else {
+              confirm(open, prepared.confirmDigest, prepared.sheet.chainName)
+            }
             if (confirmation == null) {
               onMain { sheet.presenceCancelled() }
               continue
@@ -879,8 +884,8 @@ class SignerController(
     return pinConfirmation()
   }
 
-  private suspend fun pinConfirmation(): Confirmation? {
-    val pad = openPad(PinPadSpec(Copy.SIGN_PIN_TITLE, Copy.SIGN_PIN_BODY, if (vault.flags().passcode) PinKind.Passcode else PinKind.Digits))
+  private suspend fun pinConfirmation(title: String = Copy.SIGN_PIN_TITLE, body: String = Copy.SIGN_PIN_BODY): Confirmation? {
+    val pad = openPad(PinPadSpec(title, body, if (vault.flags().passcode) PinKind.Passcode else PinKind.Digits))
     val unregister = register { pad.events.trySend(PinEvent.Cancel) }
     try {
       while (true) {

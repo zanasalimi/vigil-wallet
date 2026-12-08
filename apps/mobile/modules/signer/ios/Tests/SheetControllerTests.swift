@@ -127,4 +127,28 @@ final class SheetControllerTests: XCTestCase {
     sheet.signAnyway()
     XCTAssertEqual(sheet.step, .acknowledge(ticked: false))
   }
+
+  func testGuardedIsAHoldThatNeedsThePinAndNotPresenceAlone() {
+    let sheet = controller(.guarded)
+    XCTAssertEqual(sheet.step, .control(.hold))
+    XCTAssertTrue(sheet.requiresPin)
+    XCTAssertFalse(sheet.tap())
+    XCTAssertTrue(sheet.holdCompleted())
+    XCTAssertEqual(sheet.step, .presence)
+  }
+
+  func testOnlyGuardedNeedsThePinAndItHoldsForThreeSeconds() {
+    XCTAssertFalse(controller(.safe).requiresPin)
+    XCTAssertFalse(controller(.caution).requiresPin)
+    XCTAssertEqual(OutcomeKind.guarded.holdMillis, 3_000)
+    XCTAssertEqual(OutcomeKind.caution.holdMillis, 1_200)
+  }
+
+  func testGuardedGivesVoiceOverTwoTapsLikeCautionDoes() {
+    let sheet = controller(.guarded, twoStep: true)
+    XCTAssertEqual(sheet.step, .control(.twoStepSign))
+    XCTAssertFalse(sheet.tap())
+    XCTAssertEqual(sheet.step, .control(.twoStepConfirm))
+    XCTAssertTrue(sheet.tap())
+  }
 }

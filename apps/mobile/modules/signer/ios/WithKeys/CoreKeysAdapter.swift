@@ -126,7 +126,7 @@ private final class AdapterSession: CoreSession {
   func prepare(_ input: SignInput) throws -> Prepared {
     do {
       let prepared = try session.prepare(
-        request: mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context))
+        request: try mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context))
       return mapPrepared(prepared, context: input.context)
     } catch { throw signFailure(error) }
   }
@@ -141,7 +141,7 @@ private final class AdapterSession: CoreSession {
     }
     do {
       return try session.sign(
-        request: mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context),
+        request: try mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context),
         confirmed: confirmDigest, confirmation: mapped, hardware: HardwareBridge(hardware))
     } catch { throw signFailure(error) }
   }
@@ -285,13 +285,43 @@ private func mapSigner(_ signer: SignerRef) -> CoreFfi.Signer {
   }
 }
 
-private func mapRequest(_ input: SignInput) -> CoreFfi.SignRequest {
+private func mapRequest(_ input: SignInput) throws -> CoreFfi.SignRequest {
   let signer = mapSigner(input.signer)
   switch input.kind {
   case .transaction: return .transaction(signer: signer, chainId: input.chainId, tx: input.payload)
   case .personalMessage: return .personalMessage(signer: signer, chainId: input.chainId, message: input.payload)
   case .typedData: return .typedData(signer: signer, chainId: input.chainId, json: input.payload)
+  case .safeTx:
+    guard case let .safe(tx)? = input.vault else { throw SignFailure(code: .refused) }
+    return .safeTx(signer: signer, tx: mapSafeTx(tx, chainId: input.chainId), ticket: nil)
+  case .vaultCreate:
+    guard case let .create(create)? = input.vault else { throw SignFailure(code: .refused) }
+    return .vaultCreate(
+      signer: signer,
+      params: CoreFfi.VaultParams(
+        chainId: input.chainId, owner: create.owner, guardian: create.guardian, cooldownSecs: create.cooldownSecs,
+        salt: create.salt),
+      nonce: create.nonce, maxFeePerGas: create.maxFeePerGas, maxPriorityFeePerGas: create.maxPriorityFeePerGas)
+  case .replaceGuardian:
+    // Only the core can mint the ticket, and it does so from fresh reads of the vault's owners and modules.
+    guard case let .replaceGuardian(replace)? = input.vault else { throw SignFailure(code: .refused) }
+    let built = try CoreFfi.replaceGuardianRequest(
+      config: mapVaultConfig(replace.config, chainId: input.chainId), owners: replace.owners,
+      modules: replace.modules, newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+    return .safeTx(signer: signer, tx: built.tx, ticket: built.ticket)
   }
+}
+
+private func mapSafeTx(_ tx: SafeTxData, chainId: UInt64) -> CoreFfi.SafeTx {
+  CoreFfi.SafeTx(
+    chainId: chainId, safe: tx.safe, to: tx.to, value: tx.value, data: tx.data,
+    operation: tx.operation == .call ? .call : .delegateCall, nonce: tx.nonce)
+}
+
+private func mapVaultConfig(_ config: VaultConfigData, chainId: UInt64) -> CoreFfi.VaultConfig {
+  CoreFfi.VaultConfig(
+    chainId: chainId, safe: config.safe, delay: config.delay, canceller: config.canceller, owner: config.owner,
+    guardian: config.guardian, cooldownSecs: config.cooldownSecs, expirationSecs: config.expirationSecs)
 }
 
 private func mapVerdicts(_ input: SignInput) -> [CoreFfi.Verdict] {
@@ -425,6 +455,15 @@ private func mapTypedData(_ typed: CoreFfi.TypedDataSummary) -> TypedDataView {
 
 // MARK: Summary
 
+private func mapVaultKind(_ kind: CoreFfi.VaultActionKind) -> VaultKind {
+  switch kind {
+  case .create: return .create
+  case .replaceGuardian: return .replaceGuardian
+  case .transfer: return .transfer
+  case .other: return .other
+  }
+}
+
 private func mapAmount(_ amount: CoreFfi.Amount) -> SheetAmount {
   if let display = amount.display {
     return SheetAmount(text: display, readable: true, verified: amount.metadataVerified)
@@ -445,6 +484,9 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   case let .blocked(reasons):
     outcome = .blocked
     outcomeReasons = reasons
+  case let .guarded(reasons):
+    outcome = .guarded
+    outcomeReasons = reasons
   }
 
   var lines = summary.lines.map { line -> SheetLine in
@@ -460,7 +502,8 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   // added here and the sheet draws their text from its own copy table.
   let present = Set(lines.compactMap(\.code))
   for reason in outcomeReasons where !present.contains(wireName(reason)) {
-    lines.append(SheetLine(severity: outcome == .blocked ? .red : .caution, code: wireName(reason), text: ""))
+    let text = outcome == .guarded ? Copy.guardedReason(wireName(reason)) : ""
+    lines.append(SheetLine(severity: outcome == .blocked ? .red : .caution, code: wireName(reason), text: text))
   }
 
   let simulation: SimulationView
@@ -510,6 +553,7 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
     simulation: simulation, transaction: transaction, message: summary.message,
     verdictExpiresAt: expires)
   model.codes = outcomeReasons.map(wireName)
+  model.vault = summary.vault.map { VaultView(safe: $0.safe, kind: mapVaultKind($0.kind)) }
   model.typedData = summary.typedData.map(mapTypedData)
   model.delegations = summary.delegations.map {
     DelegationView(delegate: $0.delegate, chainId: $0.chainId, nonce: $0.nonce, clears: $0.clears)

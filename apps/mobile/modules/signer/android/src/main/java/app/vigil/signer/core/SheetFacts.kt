@@ -100,6 +100,7 @@ object SheetFacts {
   /** The sections of the scrolling card for typed data, delegations and nested calls. */
   fun sections(model: SheetModel): List<SheetSection> =
     buildList {
+      model.vault?.let { add(vaultSection(it)) }
       model.typedData?.let { addAll(typedSections(it)) }
       model.delegations.forEach { add(delegation(it)) }
       if (model.calls.isNotEmpty()) add(calls(model.calls))
@@ -119,6 +120,18 @@ object SheetFacts {
     val detail = model.lines.firstOrNull { it.code == "intent_mismatch" }?.text?.takeIf { it.isNotEmpty() }
       ?: Copy.reason("intent_mismatch").takeIf { status == IntentStatus.Mismatch }
     return IntentCheck(said, status, detail)
+  }
+
+  private fun vaultSection(vault: VaultView): SheetSection {
+    val title = when (vault.kind) {
+      VaultKind.Create -> Copy.VAULT_CREATE_TITLE
+      VaultKind.ReplaceGuardian -> Copy.VAULT_REPLACE_TITLE
+      VaultKind.Transfer -> Copy.VAULT_TRANSFER_TITLE
+      VaultKind.Other -> Copy.VAULT_OTHER_TITLE
+    }
+    // Skipping the waiting time is the one vault action that removes the protection, so it is drawn in red.
+    val tone = if (vault.kind == VaultKind.Transfer) Tone.Red else Tone.Caution
+    return SheetSection(title, null, listOf(SheetField(Copy.VAULT, vault.safe)), tone)
   }
 
   private fun typedSections(typed: TypedDataView): List<SheetSection> =

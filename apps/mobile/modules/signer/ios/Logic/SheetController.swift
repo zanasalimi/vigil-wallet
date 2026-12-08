@@ -1,7 +1,14 @@
 import Foundation
 
 /// The severity the core assigned, which alone decides how much friction signing gets.
-enum OutcomeKind { case safe, caution, blocked }
+enum OutcomeKind {
+  case safe, caution
+  /// An admin change the core built itself: the PIN confirms it and the hold lasts longer.
+  case guarded
+  case blocked
+
+  var holdMillis: Int64 { self == .guarded ? HoldGesture.guardedHoldMillis : HoldGesture.holdMillis }
+}
 
 enum Gesture { case tap, hold, twoStepSign, twoStepConfirm }
 
@@ -38,6 +45,9 @@ final class SheetController {
     step = initialStep()
   }
 
+  /// Presence alone never confirms a guarded request; the core rejects it, so the sheet asks for the PIN.
+  var requiresPin: Bool { outcome == .guarded }
+
   /// After three cancelled prompts the sheet explains what signing needs.
   var showsPresenceHelp: Bool { cancelsInARow >= SheetController.presenceHelpAfter }
 
@@ -59,7 +69,7 @@ final class SheetController {
   /// until the user has scrolled to the end. VoiceOver reads every element in order, so it needs
   /// no scrolling to meet the rule.
   var reviewPending: Bool {
-    outcome == .caution && overflows && !reachedEnd && !twoStepInsteadOfHold
+    (outcome == .caution || outcome == .guarded) && overflows && !reachedEnd && !twoStepInsteadOfHold
   }
 
   func contentOverflows(_ value: Bool) { overflows = value }

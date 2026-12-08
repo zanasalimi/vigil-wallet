@@ -113,6 +113,14 @@ enum Copy {
   static let delegate = "Delegate"
   static let anyNetwork = "Any network"
   static let callsTitle = "Steps inside this transaction"
+  static let vault = "Vault"
+  static let vaultCreateTitle = "Create a vault"
+  static let vaultReplaceTitle = "Replace the guardian"
+  static let vaultTransferTitle = "Skip the vault's waiting time"
+  static let vaultOtherTitle = "Vault transaction"
+  static let guardedHold = "Hold to confirm"
+  static let guardedPinTitle = "Enter your PIN to confirm"
+  static let badgeGuarded = "Vault change"
   static let unknownToken = "Unknown token"
   static let unverifiedToken = "unverified token"
   static let typedCaption = "Signatures aren't simulated. This is exactly what the data says."
@@ -258,6 +266,22 @@ enum Copy {
     "replaces_pending": "This replaces a transaction that is still pending.",
     "dapp_domain_unconfirmed": "Vigil couldn't confirm which site is asking. Only continue if you started this.",
     "intent_changed": "You changed your answer. Is it what you meant?",
+    "safe_refund_params": "This would pay out of the vault as a refund to someone else. Vigil refuses it.",
+    "vault_request_external": "An app asked for a signature on your vault. Vault changes happen inside Vigil, so Vigil won't sign it.",
+    "safe_not_paired": "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
+    "vault_wrong_chain": "This address has no vault on this network. Money sent here may be lost. Vigil blocks it.",
+    "delay_bypass": "This skips the vault's waiting time. Only continue if you started it and both phones are yours.",
+    "vault_state_unverified": "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",
   ]
   static let genericCaution = "Vigil can't fully check this. Review it carefully."
+
+  // The reasons of a guarded request are about a change the user started, so "Vigil blocks it" would be wrong.
+  private static let guardedReasons: [String: String] = [
+    "safe_admin_call": "This changes who controls your vault. Only confirm if you started it.",
+    "delay_config_change": "This changes the safety delay on your vault. Only confirm if you started it.",
+  ]
+
+  static func guardedReason(_ code: String) -> String {
+    guardedReasons[code] ?? reasonCopy[code] ?? genericCaution
+  }
 }

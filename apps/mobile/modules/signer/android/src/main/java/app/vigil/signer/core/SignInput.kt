@@ -8,9 +8,57 @@ data class SignInput(
   val payload: ByteArray,
   val verdicts: List<VerdictData>,
   val context: ContextData,
+  /** Set exactly for the vault kinds, which carry fields instead of a payload. */
+  val vault: VaultRequest? = null,
 )
 
-enum class RequestKind { Transaction, PersonalMessage, TypedData }
+enum class RequestKind { Transaction, PersonalMessage, TypedData, SafeTx, VaultCreate, ReplaceGuardian }
+
+enum class SafeOperationData { Call, DelegateCall }
+
+data class VaultConfigData(
+  val safe: String,
+  val delay: String,
+  val canceller: String,
+  val owner: String,
+  val guardian: String,
+  val cooldownSecs: UInt,
+  val expirationSecs: UInt,
+)
+
+/**
+ * The three vault requests. Gas, refund and gas token fields do not exist. The admin ticket
+ * is never an input: the native side asks the core for one when it builds a guardian
+ * replacement, so a request from JavaScript cannot name one.
+ */
+sealed interface VaultRequest {
+  class Safe(
+    val safe: String,
+    val to: String,
+    val value: String,
+    val data: ByteArray,
+    val operation: SafeOperationData,
+    val nonce: String,
+  ) : VaultRequest
+
+  class Create(
+    val owner: String,
+    val guardian: String,
+    val cooldownSecs: UInt,
+    val salt: ByteArray,
+    val nonce: ULong,
+    val maxFeePerGas: String,
+    val maxPriorityFeePerGas: String,
+  ) : VaultRequest
+
+  class ReplaceGuardian(
+    val config: VaultConfigData,
+    val owners: List<String>,
+    val modules: List<String>,
+    val newGuardian: String,
+    val safeNonce: String,
+  ) : VaultRequest
+}
 
 sealed interface SignerRef {
   data class Derived(val index: UInt) : SignerRef

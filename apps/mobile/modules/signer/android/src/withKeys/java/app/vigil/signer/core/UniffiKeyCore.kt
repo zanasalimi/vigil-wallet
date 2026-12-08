@@ -19,6 +19,12 @@ import uniffi.vigil_core_ffi.SimulationStatus
 import uniffi.vigil_core_ffi.SlotId
 import uniffi.vigil_core_ffi.SummaryKind
 import uniffi.vigil_core_ffi.Verdict
+import uniffi.vigil_core_ffi.VaultActionKind
+import uniffi.vigil_core_ffi.SafeOperation
+import uniffi.vigil_core_ffi.replaceGuardianRequest
+import uniffi.vigil_core_ffi.SafeTx as FfiSafeTx
+import uniffi.vigil_core_ffi.VaultConfig as FfiVaultConfig
+import uniffi.vigil_core_ffi.VaultParams as FfiVaultParams
 import uniffi.vigil_core_ffi.Amount as FfiAmount
 import uniffi.vigil_core_ffi.Intent as FfiIntent
 import uniffi.vigil_core_ffi.IntentResult as FfiIntentResult
@@ -129,7 +135,12 @@ class UniffiKeyCore : KeyCore {
 
     override fun prepare(input: SignInput): Prepared =
       guardSign {
-        session.prepare(input.request(), input.verdicts(), input.context()).let { toPrepared(it, input.context) }
+        val request = input.request()
+        try {
+          session.prepare(request, input.verdicts(), input.context()).let { toPrepared(it, input.context) }
+        } finally {
+          request.destroy()
+        }
       }
 
     override fun sign(
@@ -143,7 +154,12 @@ class UniffiKeyCore : KeyCore {
           is Confirmation.Presence -> FfiConfirmation.Presence(confirmation.signature)
           is Confirmation.Pin -> FfiConfirmation.Pin(confirmation.pin)
         }
-        session.sign(input.request(), input.verdicts(), input.context(), confirmDigest, ffiConfirmation, Binding(hardware))
+        val request = input.request()
+        try {
+          session.sign(request, input.verdicts(), input.context(), confirmDigest, ffiConfirmation, Binding(hardware))
+        } finally {
+          request.destroy()
+        }
       }
 
     override fun storeOpen(sealed: ByteArray): ByteArray = guardKey { session.storeOpen(sealed) }
@@ -238,7 +254,40 @@ private fun SignInput.request(): SignRequest =
     RequestKind.Transaction -> SignRequest.Transaction(signerRef(), chainId, payload)
     RequestKind.PersonalMessage -> SignRequest.PersonalMessage(signerRef(), chainId, payload)
     RequestKind.TypedData -> SignRequest.TypedData(signerRef(), chainId, payload)
+    RequestKind.SafeTx -> {
+      val tx = vault as? VaultRequest.Safe ?: throw SignFailure(SignFailureCode.Refused)
+      SignRequest.SafeTx(signerRef(), tx.toFfi(chainId), null)
+    }
+    RequestKind.VaultCreate -> {
+      val create = vault as? VaultRequest.Create ?: throw SignFailure(SignFailureCode.Refused)
+      SignRequest.VaultCreate(
+        signerRef(),
+        FfiVaultParams(chainId, create.owner, create.guardian, create.cooldownSecs, create.salt),
+        create.nonce,
+        create.maxFeePerGas,
+        create.maxPriorityFeePerGas,
+      )
+    }
+    // Only the core can mint the ticket, and it does so from fresh reads of the vault's owners and modules.
+    RequestKind.ReplaceGuardian -> {
+      val replace = vault as? VaultRequest.ReplaceGuardian ?: throw SignFailure(SignFailureCode.Refused)
+      val built = replaceGuardianRequest(replace.config.toFfi(chainId), replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
+      SignRequest.SafeTx(signerRef(), built.tx, built.ticket)
+    }
   }
+
+private fun VaultRequest.Safe.toFfi(chainId: ULong): FfiSafeTx =
+  FfiSafeTx(
+    chainId, safe, to, value, data,
+    when (operation) {
+      SafeOperationData.Call -> SafeOperation.CALL
+      SafeOperationData.DelegateCall -> SafeOperation.DELEGATE_CALL
+    },
+    nonce,
+  )
+
+private fun VaultConfigData.toFfi(chainId: ULong): FfiVaultConfig =
+  FfiVaultConfig(chainId, safe, delay, canceller, owner, guardian, cooldownSecs, expirationSecs)
 
 private fun SignInput.verdicts(): List<Verdict> = verdicts.map { Verdict(it.envelope, it.requestHash, it.minBlock) }
 
@@ -323,6 +372,7 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
     PolicyOutcome.Allowed -> OutcomeKind.Safe to emptyList()
     is PolicyOutcome.Caution -> OutcomeKind.Caution to o.reasons.map(::wire)
     is PolicyOutcome.Blocked -> OutcomeKind.Blocked to o.reasons.map(::wire)
+    is PolicyOutcome.Guarded -> OutcomeKind.Guarded to o.reasons.map(::wire)
   }
   val lines = summary.lines.map { line ->
     SheetLine(
@@ -337,7 +387,7 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
   }
   val covered = lines.mapNotNull { it.code }.toSet()
   val reasons = codes.filter { it !in covered }.map {
-    Copy.reason(it) ?: if (outcome == OutcomeKind.Blocked) Copy.GENERIC_BLOCKED else Copy.GENERIC_CAUTION
+    if (outcome == OutcomeKind.Guarded) Copy.guardedReason(it) else Copy.reason(it) ?: if (outcome == OutcomeKind.Blocked) Copy.GENERIC_BLOCKED else Copy.GENERIC_CAUTION
   }
   val simulation = summary.simulation?.let { simulation ->
     when (val status = simulation.status) {
@@ -397,6 +447,17 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
           )
         },
         fields = typed.fields.map(::field),
+      )
+    },
+    vault = summary.vault?.let {
+      VaultView(
+        it.safe,
+        when (it.kind) {
+          VaultActionKind.CREATE -> VaultKind.Create
+          VaultActionKind.REPLACE_GUARDIAN -> VaultKind.ReplaceGuardian
+          VaultActionKind.TRANSFER -> VaultKind.Transfer
+          VaultActionKind.OTHER -> VaultKind.Other
+        },
       )
     },
     delegations = summary.delegations.map { DelegationView(it.delegate, it.chainId, it.nonce, it.clears) },

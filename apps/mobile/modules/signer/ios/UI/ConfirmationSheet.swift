@@ -119,7 +119,7 @@ struct ConfirmationSheetView: View {
     }
     .onAppear {
       switch model.outcome {
-      case .caution: Haptics.warning()
+      case .caution, .guarded: Haptics.warning()
       case .blocked: Haptics.error()
       case .safe: break
       }
@@ -200,6 +200,7 @@ struct ConfirmationSheetView: View {
       switch model.outcome {
       case .safe: return (Copy.badgeSafe, "checkmark.shield", Palette.safe, Palette.safeBackground)
       case .caution: return (Copy.badgeCaution, "exclamationmark.triangle", Palette.warning, Palette.warningBackground)
+      case .guarded: return (Copy.badgeGuarded, "exclamationmark.triangle", Palette.warning, Palette.warningBackground)
       case .blocked: return (Copy.badgeBlocked, "xmark.octagon", Palette.danger, Palette.dangerBackground)
       }
     }()
@@ -459,7 +460,10 @@ struct ConfirmationSheetView: View {
     case .tap:
       Button(Copy.sign) { model.tap() }.buttonStyle(FilledButtonStyle(kind: .confirm))
     case .hold:
-      HoldButton(title: Copy.holdToSign) { model.holdCompleted() }
+      HoldButton(
+        title: model.outcome == .guarded ? Copy.guardedHold : Copy.holdToSign,
+        durationMillis: model.outcome.holdMillis
+      ) { model.holdCompleted() }
     case .twoStepSign:
       Button(Copy.sign) { model.tap() }.buttonStyle(FilledButtonStyle(kind: .secondary))
     case .twoStepConfirm:

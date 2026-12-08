@@ -186,4 +186,31 @@ class SheetControllerTest {
     sheet.signAnyway()
     assertEquals(SheetStep.Acknowledge(false), sheet.step)
   }
+
+  @Test
+  fun `guarded is a hold that needs the PIN and not presence alone`() {
+    val sheet = controller(OutcomeKind.Guarded)
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    assertTrue(sheet.requiresPin)
+    assertFalse(sheet.tap())
+    assertTrue(sheet.holdCompleted())
+    assertEquals(SheetStep.Presence, sheet.step)
+  }
+
+  @Test
+  fun `only guarded needs the PIN and it holds for three seconds`() {
+    assertFalse(controller(OutcomeKind.Safe).requiresPin)
+    assertFalse(controller(OutcomeKind.Caution).requiresPin)
+    assertEquals(3_000L, OutcomeKind.Guarded.holdMillis)
+    assertEquals(1_200L, OutcomeKind.Caution.holdMillis)
+  }
+
+  @Test
+  fun `guarded gives a screen reader two taps like caution does`() {
+    val sheet = controller(OutcomeKind.Guarded, twoStep = true)
+    assertEquals(SheetStep.Control(Gesture.TwoStepSign), sheet.step)
+    assertFalse(sheet.tap())
+    assertEquals(SheetStep.Control(Gesture.TwoStepConfirm), sheet.step)
+    assertTrue(sheet.tap())
+  }
 }

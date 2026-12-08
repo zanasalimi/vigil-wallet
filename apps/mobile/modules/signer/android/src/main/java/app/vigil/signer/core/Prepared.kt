@@ -102,6 +102,11 @@ data class TypedDataView(
   val fields: List<SheetField>,
 )
 
+enum class VaultKind { Create, ReplaceGuardian, Transfer, Other }
+
+/** What a vault request is for, as the core classified it, and the vault it touches. */
+data class VaultView(val safe: String, val kind: VaultKind)
+
 /** One EIP-7702 authorisation of a type-4 transaction. */
 data class DelegationView(val delegate: String, val chainId: String, val nonce: ULong, val clears: Boolean)
 
@@ -133,6 +138,7 @@ data class SheetModel(
   val intent: String? = null,
   /** What the core found when it compared that answer with the request. */
   val intentResult: IntentComparison? = null,
+  val vault: VaultView? = null,
 )
 
 /** The core's own verdict on the stated intent; no screen infers it from other reasons. */

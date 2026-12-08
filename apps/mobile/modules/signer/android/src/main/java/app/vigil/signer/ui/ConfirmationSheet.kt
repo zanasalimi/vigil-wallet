@@ -42,7 +42,8 @@ internal sealed interface SheetEvent {
 /**
  * The confirmation sheet. It draws only what the core put in [SheetModel], pins every warning
  * above the scroll area, and offers the control the outcome allows: a tap for Safe, a 1.2 s
- * hold for Caution (two taps for a screen reader), nothing for Blocked. It never decides an
+ * hold for Caution and a longer one for a guarded change (two taps for a screen reader),
+ * nothing for Blocked. It never decides an
  * outcome itself. A touch that arrives through another app's window takes the control away
  * until a clean touch lands on the header.
  */
@@ -82,7 +83,7 @@ internal class ConfirmationSheet(
   private fun hapticFor(outcome: OutcomeKind): Int =
     when (outcome) {
       OutcomeKind.Safe -> HapticFeedbackConstants.VIRTUAL_KEY
-      OutcomeKind.Caution -> HapticFeedbackConstants.LONG_PRESS
+      OutcomeKind.Caution, OutcomeKind.Guarded -> HapticFeedbackConstants.LONG_PRESS
       OutcomeKind.Blocked -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
     }
 
@@ -181,6 +182,7 @@ internal class ConfirmationSheet(
     val (glyph, label, tint, tintBackground) = when (outcome) {
       OutcomeKind.Safe -> Quad("✓", Copy.BADGE_SAFE, Palette.safe, Palette.safeBackground)
       OutcomeKind.Caution -> Quad("!", Copy.BADGE_CAUTION, Palette.warning, Palette.warningBackground)
+      OutcomeKind.Guarded -> Quad("!", Copy.BADGE_GUARDED, Palette.warning, Palette.warningBackground)
       OutcomeKind.Blocked -> Quad("✕", Copy.BADGE_BLOCKED, Palette.danger, Palette.dangerBackground)
     }
     return context.text("$glyph  $label", 15f, tint, bold = true).apply {
@@ -459,7 +461,7 @@ internal class ConfirmationSheet(
       is SheetStep.Control -> when (step.gesture) {
         Gesture.Tap, Gesture.TwoStepSign -> context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() }
         Gesture.TwoStepConfirm -> context.primaryButton(Copy.CONFIRM_SIGN, Palette.confirm, Palette.onConfirm) { tapped() }
-        Gesture.Hold -> HoldButton(context, Copy.HOLD_TO_SIGN) { if (controller.holdCompleted()) events.trySend(SheetEvent.RequestPresence) }
+        Gesture.Hold -> HoldButton(context, if (controller.requiresPin) Copy.GUARDED_HOLD else Copy.HOLD_TO_SIGN, outcome.holdMillis) { if (controller.holdCompleted()) events.trySend(SheetEvent.RequestPresence) }
       }
       SheetStep.Presence -> null
       SheetStep.Signing -> context.text(Copy.SIGNING, 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply { minHeight = context.dp(Sizes.BUTTON_LG) }

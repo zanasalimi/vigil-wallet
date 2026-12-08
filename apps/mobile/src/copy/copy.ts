@@ -766,6 +766,30 @@ export const copy = {
       title: 'You changed your answer',
       body: "Your first answer didn't match this request. Is this what you meant?",
     },
+    safe_refund_params: {
+      title: 'Refund would pay someone else',
+      body: "A refund would send the vault's money to another address. Vigil refuses it.",
+    },
+    vault_request_external: {
+      title: 'Vault changes stay in Vigil',
+      body: "An app asked for a signature on your vault. Vigil won't sign it.",
+    },
+    safe_not_paired: {
+      title: 'Not your paired vault',
+      body: "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
+    },
+    vault_wrong_chain: {
+      title: 'No vault on this network',
+      body: 'This address has no vault here, so money sent to it may be lost. Vigil blocks it.',
+    },
+    delay_bypass: {
+      title: 'Skips the waiting time',
+      body: "This sends the vault's money now, without the delay. Only continue if you started it.",
+    },
+    vault_state_unverified: {
+      title: 'Vault not checked',
+      body: "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",
+    },
     contract_call: {
       title: 'Contract call',
       body: 'This asks a contract to do something. Vigil shows the predicted result.',

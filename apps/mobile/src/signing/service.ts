@@ -13,7 +13,7 @@ import { readSigningHead } from './head';
 import { implementationChanged, type ProxyImplementation } from './implementation';
 import type { RiskSubject, SubjectRequest } from './riskSubjects';
 import type { IntentAsset } from './intent';
-import type { MessageOutcome, NativeSigning } from './native';
+import type { DappSigning, MessageOutcome } from './native';
 import type { SigningPrompts } from './prompts';
 import type { ClientCaution, SignerRef, SigningAsset, SigningVerdict } from './signer';
 import { readTokenDecimals } from './tokenDecimals';
@@ -28,7 +28,7 @@ import type {
 } from './types';
 
 export interface SigningServiceDeps {
-  signing: NativeSigning;
+  signing: DappSigning;
   access: ChainAccess;
   /** Tokens the app knows on a chain: the core checks what typed data is addressed to against them. */
   knownAssets?: (chainId: number) => readonly SigningAsset[];

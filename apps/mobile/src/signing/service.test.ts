@@ -5,7 +5,7 @@ import { fakeReader } from '../../test/fakes/reader';
 import type { ChainAccess } from '../rpc/access';
 import { broadcastTransaction } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
-import type { NativeSigning } from './native';
+import type { DappSigning } from './native';
 import { implementationChanged } from './implementation';
 import type { LimitQuestion, SigningPrompts } from './prompts';
 import type { RiskSubject } from './riskSubjects';
@@ -41,9 +41,9 @@ const prepared = {
   },
 } as never;
 
-function signing(overrides: Partial<NativeSigning> = {}) {
+function signing(overrides: Partial<DappSigning> = {}) {
   const requests: TransactionRequest[] = [];
-  const native: NativeSigning = {
+  const native: DappSigning = {
     accounts: () => Promise.resolve([{ signer: { kind: 'derived', index: 0 }, address: account }]),
     requestSignature: (request) => {
       requests.push(request);
@@ -246,7 +246,7 @@ describe('signing service, personal messages', () => {
   });
 
   it('maps rejection and refusal', async () => {
-    const run = (outcome: Awaited<ReturnType<NativeSigning['signMessage']>>) =>
+    const run = (outcome: Awaited<ReturnType<DappSigning['signMessage']>>) =>
       createSigningService({
         signing: signing({ signMessage: () => Promise.resolve(outcome) }).native,
         access,

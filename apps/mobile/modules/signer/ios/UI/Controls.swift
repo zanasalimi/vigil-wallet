@@ -40,11 +40,15 @@ struct GhostButtonStyle: ButtonStyle {
 /// throttled, and a reduced-motion setting skips the drain animation.
 final class HoldModel: ObservableObject {
   @Published private(set) var progress: Double = 0
-  private let gesture = HoldGesture()
+  private let gesture: HoldGesture
   private var link: CADisplayLink?
   private var onComplete: (() -> Void)?
   // A finger that stays down after the hold completed must not start another one.
   private var consumed = false
+
+  init(durationMillis: Int64 = HoldGesture.holdMillis) {
+    gesture = HoldGesture(durationMillis: durationMillis)
+  }
 
   private func nowMillis() -> Int64 { Int64(CACurrentMediaTime() * 1000) }
 
@@ -93,8 +97,14 @@ final class HoldModel: ObservableObject {
 struct HoldButton: View {
   let title: String
   let onComplete: () -> Void
-  @StateObject private var model = HoldModel()
+  @StateObject private var model: HoldModel
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  init(title: String, durationMillis: Int64 = HoldGesture.holdMillis, onComplete: @escaping () -> Void) {
+    self.title = title
+    self.onComplete = onComplete
+    _model = StateObject(wrappedValue: HoldModel(durationMillis: durationMillis))
+  }
 
   var body: some View {
     ZStack(alignment: .leading) {

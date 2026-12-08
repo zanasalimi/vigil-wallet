@@ -56,6 +56,14 @@ struct TransactionView: Equatable {
   let dataHex: String
 }
 
+enum VaultKind { case create, replaceGuardian, transfer, other }
+
+/// What a vault request is for, as the core classified it, and the vault it touches.
+struct VaultView: Equatable {
+  let safe: String
+  let kind: VaultKind
+}
+
 struct SheetModel: Equatable {
   let kind: RequestKind
   /// The dapp's host, or nil when the wallet built the request itself.
@@ -80,6 +88,7 @@ struct SheetModel: Equatable {
   var intent: String?
   /// What the core found when it compared that answer with the request.
   var intentResult: IntentComparison?
+  var vault: VaultView?
 }
 
 /// The core's own verdict on the stated intent; no screen infers it from other reasons.

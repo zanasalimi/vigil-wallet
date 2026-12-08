@@ -1,4 +1,10 @@
-import { bytesToHex, parseTransaction, type Address, type Hex } from 'viem';
+import {
+  bytesToHex,
+  parseTransaction,
+  recoverTransactionAddress,
+  type Address,
+  type Hex,
+} from 'viem';
 
 import type {
   IntentInput,
@@ -60,12 +66,80 @@ export type MessageOutcome =
   | { kind: 'locked' }
   | { kind: 'unavailable' };
 
-export interface NativeSigning extends TransactionSigner {
+/** What dapp requests need: transactions, personal messages and typed data. */
+export interface DappSigning extends TransactionSigner {
   signMessage(request: MessageRequest): Promise<MessageOutcome>;
   signTypedData(request: TypedDataRequest): Promise<MessageOutcome>;
 }
 
+export type NativeSigning = DappSigning & VaultSigner;
+
+/**
+ * A Safe transaction as fields. The core hashes it, shows what it decodes from these same
+ * fields and signs the hash, so what is shown is what is signed.
+ */
+export interface SafeTxFields {
+  chainId: number;
+  safe: Address;
+  to: Address;
+  value: bigint;
+  data: Hex;
+  operation: 'call' | 'delegate_call';
+  nonce: bigint;
+}
+
+export interface SafeTxRequest {
+  signer: SignerRef;
+  tx: SafeTxFields;
+}
+
+export interface VaultConfigFields {
+  chainId: number;
+  safe: Address;
+  delay: Address;
+  canceller: Address;
+  owner: Address;
+  guardian: Address;
+  cooldownSecs: number;
+  expirationSecs: number;
+}
+
+export interface ReplaceGuardianRequest {
+  signer: SignerRef;
+  config: VaultConfigFields;
+  /** Fresh `getOwners` and `getModulesPaginated` reads, in the Safe's list order. */
+  owners: readonly Address[];
+  modules: readonly Address[];
+  newGuardian: Address;
+  safeNonce: bigint;
+}
+
+export interface VaultCreateRequest {
+  signer: SignerRef;
+  chainId: number;
+  owner: Address;
+  guardian: Address;
+  cooldownSecs: number;
+  /** 32 random bytes, 0x-prefixed. */
+  salt: Hex;
+  nonce: number;
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+}
+
+/** The vault requests, each confirmed on the native sheet the core's summary fills in. */
+export interface VaultSigner {
+  /** A 65-byte owner signature on a Safe transaction, for the other phone or `safe_exec_call`. */
+  signSafeTx(request: SafeTxRequest): Promise<MessageOutcome>;
+  /** Core-built admin change; needs the PIN and a 3 second hold on the sheet. */
+  signReplaceGuardian(request: ReplaceGuardianRequest): Promise<MessageOutcome>;
+  /** The one transaction that creates a vault, signed and ready to broadcast. */
+  createVault(request: VaultCreateRequest): Promise<SigningOutcome>;
+}
+
 const signatureHexLength = 130;
+const safeSignatureHexLength = 130;
+const recoveryIds = new Set(['1b', '1c']);
 
 function messageOutcome(result: SignResult | 'locked' | 'unavailable'): MessageOutcome {
   if (result === 'locked') return { kind: 'locked' };
@@ -85,6 +159,39 @@ function messageOutcome(result: SignResult | 'locked' | 'unavailable'): MessageO
   }
 }
 const hexBody = /^(?:[0-9a-f]{2})+$/;
+
+function safeSignatureOutcome(result: SignResult | 'locked' | 'unavailable'): MessageOutcome {
+  if (result !== 'locked' && result !== 'unavailable' && result.status === 'signed') {
+    const { signature } = result;
+    const valid =
+      signature.length === safeSignatureHexLength &&
+      hexBody.test(signature) &&
+      recoveryIds.has(signature.slice(-2));
+    return valid ? { kind: 'signed', signature: `0x${signature}` } : { kind: 'unavailable' };
+  }
+  return messageOutcome(result);
+}
+
+/** The signed creation must be the owner's, at the nonce and fees that were asked for. */
+async function isCreationAsked(raw: Hex, request: VaultCreateRequest): Promise<boolean> {
+  try {
+    const parsed = parseTransaction(raw);
+    if (parsed.type !== 'eip1559' || parsed.r === undefined || parsed.s === undefined) return false;
+    const signer = await recoverTransactionAddress({
+      serializedTransaction: raw as `0x02${string}`,
+    });
+    return (
+      signer.toLowerCase() === request.owner.toLowerCase() &&
+      parsed.chainId === request.chainId &&
+      parsed.nonce === request.nonce &&
+      parsed.maxFeePerGas === request.maxFeePerGas &&
+      parsed.maxPriorityFeePerGas === request.maxPriorityFeePerGas &&
+      (parsed.value ?? 0n) === 0n
+    );
+  } catch {
+    return false;
+  }
+}
 
 function sameTransaction(shown: Hex, signed: Hex): boolean {
   try {
@@ -227,6 +334,99 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
         1,
       );
       return messageOutcome(result);
+    },
+
+    async signSafeTx(request): Promise<MessageOutcome> {
+      const { tx } = request;
+      const result = await call(
+        {
+          kind: 'safe_tx',
+          signer: request.signer,
+          chainId: String(tx.chainId),
+          safeTx: {
+            safe: tx.safe,
+            to: tx.to,
+            value: tx.value.toString(),
+            data: tx.data.slice(2).toLowerCase(),
+            operation: tx.operation,
+            nonce: tx.nonce.toString(),
+          },
+        },
+        [],
+        contextOf({ kind: 'wallet' }),
+        1,
+      );
+      return safeSignatureOutcome(result);
+    },
+
+    async signReplaceGuardian(request): Promise<MessageOutcome> {
+      const { config } = request;
+      const result = await call(
+        {
+          kind: 'replace_guardian',
+          signer: request.signer,
+          chainId: String(config.chainId),
+          replaceGuardian: {
+            config: {
+              safe: config.safe,
+              delay: config.delay,
+              canceller: config.canceller,
+              owner: config.owner,
+              guardian: config.guardian,
+              cooldownSecs: config.cooldownSecs,
+              expirationSecs: config.expirationSecs,
+            },
+            owners: [...request.owners],
+            modules: [...request.modules],
+            newGuardian: request.newGuardian,
+            safeNonce: request.safeNonce.toString(),
+          },
+        },
+        [],
+        contextOf({ kind: 'wallet' }),
+        1,
+      );
+      return safeSignatureOutcome(result);
+    },
+
+    async createVault(request): Promise<SigningOutcome> {
+      if (!/^0x[0-9a-fA-F]{64}$/.test(request.salt)) return { kind: 'unavailable' };
+      const result = await call(
+        {
+          kind: 'vault_create',
+          signer: request.signer,
+          chainId: String(request.chainId),
+          vaultCreate: {
+            owner: request.owner,
+            guardian: request.guardian,
+            cooldownSecs: request.cooldownSecs,
+            salt: request.salt.slice(2).toLowerCase(),
+            nonce: String(request.nonce),
+            maxFeePerGas: request.maxFeePerGas.toString(),
+            maxPriorityFeePerGas: request.maxPriorityFeePerGas.toString(),
+          },
+        },
+        [],
+        contextOf({ kind: 'wallet' }),
+        1,
+      );
+      if (result === 'locked') return { kind: 'locked' };
+      if (result === 'unavailable') return { kind: 'unavailable' };
+      switch (result.status) {
+        case 'signed': {
+          const raw: Hex = `0x${result.signature}`;
+          return hexBody.test(result.signature) && (await isCreationAsked(raw, request))
+            ? { kind: 'signed', rawTransaction: raw }
+            : { kind: 'unavailable' };
+        }
+        case 'rejected':
+          return { kind: 'cancelled' };
+        case 'blocked':
+          return { kind: 'blocked', reasons: result.reasons };
+        case 'stale':
+        case 'error':
+          return { kind: 'unavailable' };
+      }
     },
 
     async signTypedData(request): Promise<MessageOutcome> {

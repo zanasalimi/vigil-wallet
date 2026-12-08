@@ -8,9 +8,59 @@ struct SignInput {
   let payload: Data
   let verdicts: [VerdictData]
   let context: ContextData
+  /// Set exactly for the vault kinds, which carry fields instead of a payload.
+  var vault: VaultRequest?
 }
 
-enum RequestKind { case transaction, personalMessage, typedData }
+enum RequestKind { case transaction, personalMessage, typedData, safeTx, vaultCreate, replaceGuardian }
+
+enum SafeOperationData { case call, delegateCall }
+
+struct VaultConfigData: Equatable {
+  let safe: String
+  let delay: String
+  let canceller: String
+  let owner: String
+  let guardian: String
+  let cooldownSecs: UInt32
+  let expirationSecs: UInt32
+}
+
+struct SafeTxData: Equatable {
+  let safe: String
+  let to: String
+  let value: String
+  let data: Data
+  let operation: SafeOperationData
+  let nonce: String
+}
+
+struct VaultCreateData: Equatable {
+  let owner: String
+  let guardian: String
+  let cooldownSecs: UInt32
+  let salt: Data
+  let nonce: UInt64
+  let maxFeePerGas: String
+  let maxPriorityFeePerGas: String
+}
+
+struct ReplaceGuardianData: Equatable {
+  let config: VaultConfigData
+  let owners: [String]
+  let modules: [String]
+  let newGuardian: String
+  let safeNonce: String
+}
+
+/// The three vault requests. Gas, refund and gas token fields do not exist. The admin ticket is
+/// never an input: the native side asks the core for one when it builds a guardian replacement,
+/// so a request from JavaScript cannot name one.
+enum VaultRequest: Equatable {
+  case safe(SafeTxData)
+  case create(VaultCreateData)
+  case replaceGuardian(ReplaceGuardianData)
+}
 
 enum SignerRef: Equatable {
   case derived(index: UInt32)

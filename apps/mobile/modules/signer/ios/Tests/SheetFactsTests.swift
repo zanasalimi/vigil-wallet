@@ -237,4 +237,35 @@ final class IntentTextTests: XCTestCase {
       IntentText.describe(.send(asset: .erc20(token: other), recipient: holder, amount: "7"), assets: assets, nativeSymbol: nil),
       "send 7 units of 0xbbbb…bbbb to 0x12ab…89ef")
   }
+
+  private let vault = "0x" + String(repeating: "44", count: 20)
+
+  func testAVaultActionLeadsTheSectionsWithWhatItDoesAndTheVaultItIsFor() {
+    var create = model(nil)
+    create.vault = VaultView(safe: vault, kind: .create)
+    XCTAssertEqual(SheetFacts.sections(create).first?.title, Copy.vaultCreateTitle)
+    XCTAssertEqual(SheetFacts.sections(create).first?.rows, [SheetField(path: Copy.vault, value: vault)])
+    var replace = model(nil)
+    replace.vault = VaultView(safe: vault, kind: .replaceGuardian)
+    XCTAssertEqual(SheetFacts.sections(replace).first?.title, Copy.vaultReplaceTitle)
+  }
+
+  func testAVaultTransferIsMarkedAsSkippingTheDelay() {
+    var transfer = model(nil)
+    transfer.vault = VaultView(safe: vault, kind: .transfer)
+    let section = SheetFacts.sections(transfer).first
+    XCTAssertEqual(section?.title, Copy.vaultTransferTitle)
+    XCTAssertEqual(section?.tone, .red)
+  }
+
+  func testARequestWithNoVaultAddsNoVaultSection() {
+    XCTAssertTrue(SheetFacts.sections(model(nil)).isEmpty)
+  }
+
+  func testTheAdminReasonsOfAGuardedSheetDescribeAChangeTheUserStarted() {
+    XCTAssertTrue(Copy.reasonCopy["safe_admin_call"]?.contains("blocks") == true)
+    XCTAssertFalse(Copy.guardedReason("safe_admin_call").contains("blocks"))
+    XCTAssertFalse(Copy.guardedReason("delay_config_change").contains("blocks"))
+    XCTAssertEqual(Copy.guardedReason("delay_bypass"), Copy.reasonCopy["delay_bypass"])
+  }
 }

@@ -15,16 +15,17 @@ import androidx.dynamicanimation.animation.SpringForce
 import app.vigil.signer.logic.HoldGesture
 
 /**
- * Hold to confirm. The fill follows a clock, so the 1.2 s is real time; an early release
+ * Hold to confirm. The fill follows a clock, so the hold is real time; an early release
  * drains back on the smooth spring, and with reduced motion the fill just clears. A screen
  * reader cannot hold, so the sheet swaps this for a two-step button instead.
  */
 internal class HoldButton(
   context: Context,
   private val label: String,
+  durationMillis: Long = HoldGesture.HOLD_MILLIS,
   private val onCompleted: () -> Unit,
 ) : View(context) {
-  private val gesture = HoldGesture()
+  private val gesture = HoldGesture(durationMillis)
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val bounds = RectF()
   private var progress = 0f
