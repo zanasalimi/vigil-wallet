@@ -26,6 +26,7 @@ export function alertsController(wallet: WalletServices): AlertsController {
     access: wallet.access,
     chains: () => enabledChains(wallet.settings.get()),
     vaults: () => wallet.alerts.vaultsOf(wallet.persona.get()),
+    match: wallet.alerts.matcher,
     nowMs: wallet.nowMs,
   });
   controllers.set(wallet, created);

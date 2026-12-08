@@ -1,8 +1,9 @@
 import type { Flag } from '../api/flags';
+import { fakeMatcher } from '../../test/fakes/matcher';
 import { emptyPersona, type PersonaData } from '../store/persona';
 import { emptyInstallFlags, mergeFlags } from './cache';
 import { matchPersona, watchViewOf } from './persona';
-import { emptyAlerts } from './types';
+import { emptyAlerts, type FlagMatcher } from './types';
 
 const spender = '0x52908400098527886E0F7030069857D2E4169EE7' as const;
 const token = '0xdAC17F958D2ee523a2206206994597C13D831ec7' as const;
@@ -89,7 +90,14 @@ describe('matchPersona', () => {
   const cache = mergeFlags(emptyInstallFlags, [flag(1), flag(2, { address: me })], '2');
 
   it('matches only what concerns the open persona and moves its watermark', () => {
-    const result = matchPersona({ cache, alerts: emptyAlerts, persona, vaults: [], nowMs: 5 });
+    const result = matchPersona({
+      cache,
+      alerts: emptyAlerts,
+      persona,
+      vaults: [],
+      match: fakeMatcher,
+      nowMs: 5,
+    });
     expect(result.data.items.map((alert) => alert.flagId)).toEqual(['1']);
     expect(result.data.watermark).toBe(2n);
     expect(result.notify).toHaveLength(1);
@@ -101,6 +109,7 @@ describe('matchPersona', () => {
       alerts: emptyAlerts,
       persona: emptyPersona,
       vaults: [],
+      match: fakeMatcher,
       nowMs: 5,
     });
     expect(result.data.items).toEqual([]);
@@ -108,8 +117,22 @@ describe('matchPersona', () => {
   });
 
   it('reads only flags past the watermark', () => {
-    const first = matchPersona({ cache, alerts: emptyAlerts, persona, vaults: [], nowMs: 5 });
-    const again = matchPersona({ cache, alerts: first.data, persona, vaults: [], nowMs: 6 });
+    const first = matchPersona({
+      cache,
+      alerts: emptyAlerts,
+      persona,
+      vaults: [],
+      match: fakeMatcher,
+      nowMs: 5,
+    });
+    const again = matchPersona({
+      cache,
+      alerts: first.data,
+      persona,
+      vaults: [],
+      match: fakeMatcher,
+      nowMs: 6,
+    });
     expect(again.notify).toEqual([]);
     expect(again.data.items[0]?.count).toBe(1);
   });
@@ -118,15 +141,28 @@ describe('matchPersona', () => {
     const lossy = { ...cache, droppedThrough: 10n };
     const seen = { ...emptyAlerts, watermark: 5n };
     expect(
-      matchPersona({ cache: lossy, alerts: seen, persona, vaults: [], nowMs: 1 }).data.missed,
+      matchPersona({
+        cache: lossy,
+        alerts: seen,
+        persona,
+        vaults: [],
+        match: fakeMatcher,
+        nowMs: 1,
+      }).data.missed,
     ).toBe(true);
   });
 
   it('does not call a brand new persona behind', () => {
     const lossy = { ...cache, droppedThrough: 10n };
     expect(
-      matchPersona({ cache: lossy, alerts: emptyAlerts, persona, vaults: [], nowMs: 1 }).data
-        .missed,
+      matchPersona({
+        cache: lossy,
+        alerts: emptyAlerts,
+        persona,
+        vaults: [],
+        match: fakeMatcher,
+        nowMs: 1,
+      }).data.missed,
     ).toBe(false);
   });
 
@@ -137,8 +173,27 @@ describe('matchPersona', () => {
       alerts: seen,
       persona,
       vaults: [],
+      match: fakeMatcher,
       nowMs: 1,
     });
     expect(result.data.watermark).toBe(5n);
+  });
+  it('gives the matcher only the flags past the watermark, and makes alerts of nothing but its drafts', () => {
+    const match = jest.fn<ReturnType<FlagMatcher>, Parameters<FlagMatcher>>(() => []);
+    const seen = { ...emptyAlerts, watermark: 1n };
+    const result = matchPersona({ cache, alerts: seen, persona, vaults: [], match, nowMs: 5 });
+    expect(match.mock.calls[0]?.[0].map((item) => item.id)).toEqual(['2']);
+    expect(match.mock.calls[0]?.[1].spenders).toEqual([{ chainId: 1, address: spender }]);
+    expect(result.data.items).toEqual([]);
+    expect(result.data.watermark).toBe(2n);
+  });
+
+  it('passes on what the matcher cannot decide: a throw leaves the watermark where it was', () => {
+    const match = (): never => {
+      throw new Error('core unavailable');
+    };
+    expect(() =>
+      matchPersona({ cache, alerts: emptyAlerts, persona, vaults: [], match, nowMs: 5 }),
+    ).toThrow('core unavailable');
   });
 });

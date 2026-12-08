@@ -17,7 +17,7 @@ import {
   resolveAlert,
   undoExpected as undoAlertExpected,
 } from './state';
-import type { Alert, WatchedVault } from './types';
+import type { Alert, FlagMatcher, WatchedVault } from './types';
 
 export type RefreshReason = 'start' | 'poll' | 'pull' | 'wake';
 
@@ -49,6 +49,8 @@ export interface AlertsControllerDeps {
   chains: () => readonly SupportedChain[];
   /** The vaults this persona owns, from its own store. */
   vaults: () => readonly WatchedVault[];
+  /** Which flags concern this persona; the core in the app. */
+  match: FlagMatcher;
   nowMs: () => number;
   /** Chain readers for an alert's account; replaceable so tests need no network. */
   exposure?: (chain: SupportedChain, account: Address) => ExposureDeps;
@@ -96,17 +98,24 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     state.set((previous) => ({ ...previous, ...counts(), ...change }));
   }
 
-  function runMatch(): { matched: boolean } {
+  function runMatch(): { matched: boolean; ok: boolean } {
     const before = deps.persona.get();
-    const result = matchPersona({
-      cache: deps.install.get(),
-      alerts: before.alerts,
-      persona: before,
-      vaults: deps.vaults(),
-      nowMs: deps.nowMs(),
-    });
-    deps.persona.set((data) => ({ ...data, alerts: result.data }));
-    return { matched: result.notify.length > 0 };
+    try {
+      const result = matchPersona({
+        cache: deps.install.get(),
+        alerts: before.alerts,
+        persona: before,
+        vaults: deps.vaults(),
+        match: deps.match,
+        nowMs: deps.nowMs(),
+      });
+      deps.persona.set((data) => ({ ...data, alerts: result.data }));
+      return { matched: result.notify.length > 0, ok: true };
+    } catch {
+      // The core could not answer, so nothing is decided: the watermark stays and the next
+      // refresh matches the same flags again.
+      return { matched: false, ok: false };
+    }
   }
 
   async function readWatcher(): Promise<AlertsState['watcher']> {
@@ -159,8 +168,12 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
       return;
     }
     deps.health.succeeded(now);
-    const { matched } = runMatch();
+    const { matched, ok } = runMatch();
     if (reason === 'wake') remember(matched);
+    if (!ok) {
+      publish({ checking: false, feed: 'cant-check' });
+      return;
+    }
     const watcher = await readWatcher();
     publish({
       checking: false,

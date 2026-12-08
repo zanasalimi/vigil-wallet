@@ -1,6 +1,6 @@
 import { isAddressEqual } from 'viem';
 
-import type { Flag } from '../api/flags';
+import type { Flag } from '../../src/api/flags';
 import type {
   AlertDraft,
   AlertKind,
@@ -9,9 +9,9 @@ import type {
   OwnCancel,
   WatchedVault,
   WatchView,
-} from './types';
+} from '../../src/alerts/types';
 
-export function alertKey(kind: AlertKind, chainId: number, address: string, nonce: string): string {
+function alertKey(kind: AlertKind, chainId: number, address: string, nonce: string): string {
   return [kind, String(chainId), address.toLowerCase(), nonce].join('|');
 }
 
@@ -58,6 +58,7 @@ function draftOf(
     flagId: flag.id,
     blockNumber: flag.blockNumber,
     facts: flag.facts,
+    count: 1,
   };
 }
 
@@ -127,10 +128,10 @@ function matchOne(flag: Flag, view: WatchView, own: readonly OwnCancel[]): Alert
 }
 
 /**
- * Pure and deterministic. A flag becomes a draft only when its chain and address are one of
- * this persona's spenders, held tokens or vaults. Nothing about the view leaves the device.
+ * A stand-in for the core's matcher in tests that exercise what the app does with its answer.
+ * Production matching is the core's, covered by the core crate's own tests.
  */
-export function matchFlags(
+export function fakeMatcher(
   flags: readonly Flag[],
   view: WatchView,
   ownCancels: readonly OwnCancel[],

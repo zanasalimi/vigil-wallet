@@ -22,6 +22,7 @@ jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
 jest.mock('../api/nativeProtection', () => ({ nativeProtection: jest.fn() }));
 jest.mock('../approvals/coreRevoke', () => ({ coreRevokeBuilder: jest.fn() }));
 jest.mock('../vaults/core', () => ({ coreVault: jest.fn() }));
+jest.mock('../alerts/coreMatch', () => ({ coreMatcher: jest.fn() }));
 
 const document = encodeDocument({
   persona: { ...emptyPersona, historyNoteSeen: true },

@@ -4,6 +4,7 @@ import {
   nativeInstallStorage,
   type NativeInstall,
 } from '../alerts/installNative';
+import { coreMatcher } from '../alerts/coreMatch';
 import { createAlertServices } from '../alerts/services';
 import { createClipboardGuard } from '../address/clipboard';
 import Constants from 'expo-constants';
@@ -70,6 +71,7 @@ export function createBaseServices(
     backend,
     walletConnect,
     alerts: createAlertServices({
+      matcher: coreMatcher(),
       ...createDeviceNotifications(),
       storage: nativeInstallStorage(install),
       filter: nativeFilterPort(install),

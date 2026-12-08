@@ -23,6 +23,7 @@ function draft(overrides: Partial<AlertDraft> = {}): AlertDraft {
     flagId: '10',
     blockNumber: 100n,
     facts: {},
+    count: 1,
     ...overrides,
   };
 }
@@ -36,6 +37,13 @@ const caution = (overrides: Partial<AlertDraft> = {}) =>
   });
 
 describe('applyDrafts', () => {
+  it('keeps the count the core merged within one batch and adds it to a repeat', () => {
+    const first = applyDrafts(emptyAlerts, [draft({ count: 3 })], 1000);
+    expect(first.data.items[0]?.count).toBe(3);
+    const second = applyDrafts(first.data, [draft({ count: 2 })], 2000);
+    expect(second.data.items[0]?.count).toBe(5);
+  });
+
   it('adds an open alert and says it is worth a notification', () => {
     const result = applyDrafts(emptyAlerts, [draft()], 1000);
     expect(result.data.items).toHaveLength(1);

@@ -57,7 +57,7 @@ export function applyDrafts(
       const created: Alert = {
         ...draft,
         state: until === null ? 'open' : 'expected',
-        count: 1,
+        count: draft.count,
         firstSeenMs: nowMs,
         lastSeenMs: nowMs,
         handledAtMs: null,
@@ -74,7 +74,7 @@ export function applyDrafts(
       flagId: draft.flagId,
       blockNumber: draft.blockNumber,
       facts: draft.facts,
-      count: existing.count + 1,
+      count: existing.count + draft.count,
       lastSeenMs: nowMs,
       ...(worse ? { state: 'open', handledAtMs: null, expectedUntilMs: null } : {}),
     };

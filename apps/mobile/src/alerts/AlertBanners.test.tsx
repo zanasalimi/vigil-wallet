@@ -55,6 +55,7 @@ function withRed(services: WalletServices) {
           flagId: '1',
           blockNumber: 1n,
           facts: {},
+          count: 1,
         },
       ],
       1,

@@ -6,7 +6,7 @@ import { emptyInstallFlags } from './cache';
 import type { NotificationsPort, WakeEvents } from '../push/port';
 import type { FilterPort } from './installNative';
 import type { PushSchedule } from '../push/schedule';
-import type { WatchedVault } from './types';
+import type { FlagMatcher, WatchedVault } from './types';
 
 /**
  * Alert state that belongs to the install, not to a persona. Both personas read the same cache
@@ -17,6 +17,8 @@ export interface AlertServices {
   /** Where the install keeps its cache between launches; null until the native store has it. */
   storage: InstallStorage | null;
   health: FeedHealth;
+  /** Decides which flags concern a persona. The core makes this call, never JavaScript. */
+  matcher: FlagMatcher;
   /** Moves a persona's share of the union filter; null in a build without the native signer. */
   filter: FilterPort | null;
   /** Null in a build without a notification service: the app then only polls. */
@@ -28,19 +30,19 @@ export interface AlertServices {
   vaultsOf: (persona: PersonaData) => readonly WatchedVault[];
 }
 
-export function createAlertServices(
-  options: {
-    storage?: InstallStorage | null;
-    filter?: FilterPort | null;
-    notifications?: NotificationsPort | null;
-    wakes?: WakeEvents | null;
-  } = {},
-): AlertServices {
+export function createAlertServices(options: {
+  matcher: FlagMatcher;
+  storage?: InstallStorage | null;
+  filter?: FilterPort | null;
+  notifications?: NotificationsPort | null;
+  wakes?: WakeEvents | null;
+}): AlertServices {
   return {
     install: createStore<InstallFlags>(emptyInstallFlags),
     storage: options.storage ?? null,
     filter: options.filter ?? null,
     health: createFeedHealth(),
+    matcher: options.matcher,
     notifications: options.notifications ?? null,
     wakes: options.wakes ?? null,
     pushSchedule: createStore<PushSchedule>({ nextAtMs: null }),

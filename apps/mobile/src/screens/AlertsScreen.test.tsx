@@ -25,6 +25,7 @@ const hacked: AlertDraft = {
   flagId: '1',
   blockNumber: 1n,
   facts: {},
+  count: 1,
 };
 const upgraded: AlertDraft = {
   ...hacked,

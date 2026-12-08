@@ -12,6 +12,7 @@ import { createAlertServices } from '../../src/alerts/services';
 import { createBackend } from '../../src/api/backend';
 import { createWalletConnectGateway } from '../../src/walletconnect/gateway';
 import { PhishingList } from '../../src/walletconnect/phishing';
+import { fakeMatcher } from './matcher';
 import { fakeSigner } from './signer';
 import { fakeVault } from './vault';
 
@@ -106,7 +107,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     priceClient: unavailablePrices,
     backend: absentBackend(),
     walletConnect: createWalletConnectGateway(),
-    alerts: createAlertServices(),
+    alerts: createAlertServices({ matcher: fakeMatcher }),
     native: noPendingNative,
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: {

@@ -1,6 +1,7 @@
 import type { Flag, FlagsResult } from '../api/flags';
 import { createStore } from '../store/store';
 import { emptyPersona, type PersonaData } from '../store/persona';
+import { fakeMatcher } from '../../test/fakes/matcher';
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith } from '../../test/fakes/services';
 import { chainById } from '../chains/chains';
@@ -102,6 +103,7 @@ function setup(
     access: accessWith([reader]),
     chains: () => [chainById(11155111)],
     vaults: () => [],
+    match: fakeMatcher,
     nowMs: () => clock.now,
     exposure: () =>
       options.exposure ?? {
@@ -163,6 +165,25 @@ describe('refresh', () => {
     expect(parts.fetch).toHaveBeenCalledTimes(1);
     expect(other.get().alerts.items).toEqual([]);
     expect(other.get().alerts.watermark).toBe(1n);
+  });
+
+  it('decides nothing when the core cannot answer: no watermark move, no all clear, a retry next time', async () => {
+    const parts = setup({ feed: [ok([flag(1)], '1'), ok([], '1')] });
+    let failing = true;
+    const control = createAlertsController({
+      ...parts.deps,
+      match: (flags, view, cancels) => {
+        if (failing) throw new Error('core unavailable');
+        return fakeMatcher(flags, view, cancels);
+      },
+    });
+    await control.refresh('start');
+    expect(parts.persona.get().alerts.watermark).toBe(0n);
+    expect(control.state.get()).toMatchObject({ feed: 'cant-check' });
+    failing = false;
+    await control.refresh('poll');
+    expect(parts.persona.get().alerts.items.map((alert) => alert.flagId)).toEqual(['1']);
+    expect(control.state.get()).toMatchObject({ feed: 'ok', loaded: true });
   });
 
   it('says it cannot check when the feed fails, never all clear', async () => {

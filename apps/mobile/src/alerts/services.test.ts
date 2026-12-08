@@ -1,6 +1,10 @@
 import { emptyPersona, type PersonaData } from '../store/persona';
 import type { VaultRecord } from '../vaults/types';
+import { fakeMatcher } from '../../test/fakes/matcher';
 import { createAlertServices } from './services';
+
+const make = (options: Parameters<typeof createAlertServices>[0] = { matcher: fakeMatcher }) =>
+  createAlertServices(options);
 
 const record: VaultRecord = {
   config: {
@@ -23,12 +27,12 @@ const record: VaultRecord = {
 
 describe('createAlertServices', () => {
   it('has no vaults to watch for a persona that made none', () => {
-    expect(createAlertServices().vaultsOf(emptyPersona)).toEqual([]);
+    expect(make().vaultsOf(emptyPersona)).toEqual([]);
   });
 
   it('watches the vaults the persona owns, by Safe and Delay', () => {
     const persona: PersonaData = { ...emptyPersona, vaults: [record] };
-    expect(createAlertServices().vaultsOf(persona)).toEqual([
+    expect(make().vaultsOf(persona)).toEqual([
       { chainId: 84532, safe: record.config.safe, delay: record.config.delay },
     ]);
   });
@@ -38,16 +42,20 @@ describe('createAlertServices', () => {
       ...emptyPersona,
       pendingVaults: [{ config: record.config, guardianLabel: 'Pixel', txHash: null } as never],
     };
-    expect(createAlertServices().vaultsOf(persona)).toEqual([]);
+    expect(make().vaultsOf(persona)).toEqual([]);
   });
 
   it('takes the native storage and filter it is given and has none otherwise', () => {
-    expect(createAlertServices().storage).toBeNull();
-    expect(createAlertServices().filter).toBeNull();
+    expect(make().storage).toBeNull();
+    expect(make().filter).toBeNull();
     const storage = { load: () => Promise.resolve(null), save: () => Promise.resolve() };
     const filter = { update: () => Promise.resolve('') };
-    const services = createAlertServices({ storage, filter });
+    const services = make({ matcher: fakeMatcher, storage, filter });
     expect(services.storage).toBe(storage);
     expect(services.filter).toBe(filter);
+  });
+
+  it('hands out the matcher it was given, so the core decides in the app', () => {
+    expect(make({ matcher: fakeMatcher }).matcher).toBe(fakeMatcher);
   });
 });

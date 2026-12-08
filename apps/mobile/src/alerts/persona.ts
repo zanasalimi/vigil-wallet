@@ -2,9 +2,8 @@ import { isAddressEqual } from 'viem';
 
 import type { PersonaData } from '../store/persona';
 import type { InstallFlags } from './cache';
-import { matchFlags } from './match';
 import { applyDrafts, expireExpected, type ApplyResult } from './state';
-import type { AlertsData, ChainAddress, WatchedVault, WatchView } from './types';
+import type { AlertsData, ChainAddress, FlagMatcher, WatchedVault, WatchView } from './types';
 
 function pushUnique(list: ChainAddress[], entry: ChainAddress): void {
   if (
@@ -45,6 +44,7 @@ export interface MatchInput {
   alerts: AlertsData;
   persona: PersonaData;
   vaults: readonly WatchedVault[];
+  match: FlagMatcher;
   nowMs: number;
 }
 
@@ -56,7 +56,7 @@ export function matchPersona(input: MatchInput): ApplyResult {
   const { cache, alerts } = input;
   const fresh = cache.flags.filter((item) => BigInt(item.id) > alerts.watermark);
   const view = watchViewOf(input.persona, input.vaults);
-  const drafts = matchFlags(fresh, view, alerts.ownCancels);
+  const drafts = input.match(fresh, view, alerts.ownCancels);
   const base = expireExpected(alerts, input.nowMs);
   const applied = applyDrafts(base, drafts, input.nowMs);
   const newest = cache.flags[cache.flags.length - 1];

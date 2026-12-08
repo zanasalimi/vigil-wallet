@@ -195,6 +195,7 @@ describe('HomeScreen alerts', () => {
             flagId: '1',
             blockNumber: 1n,
             facts: {},
+            count: 1,
           },
         ],
         services.nowMs(),

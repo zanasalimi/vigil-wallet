@@ -33,6 +33,7 @@ const draft = (overrides: Partial<AlertDraft> = {}): AlertDraft => ({
   flagId: '1',
   blockNumber: 1n,
   facts: { victims: 31 },
+  count: 1,
   ...overrides,
 });
 

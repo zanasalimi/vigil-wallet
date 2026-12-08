@@ -1,6 +1,6 @@
 import type { Address } from 'viem';
 
-import type { FlagFacts } from '../api/flags';
+import type { Flag, FlagFacts } from '../api/flags';
 
 export const alertKinds = [
   'contract_hacked',
@@ -119,7 +119,16 @@ export interface AlertDraft {
   flagId: string;
   blockNumber: bigint;
   facts: FlagFacts;
+  /** How many flags of one batch the core merged into this draft. */
+  count: number;
 }
+
+/** Decides which flags concern one persona. The core does it in production. */
+export type FlagMatcher = (
+  flags: readonly Flag[],
+  view: WatchView,
+  ownCancels: readonly OwnCancel[],
+) => AlertDraft[];
 
 export const maxAlerts = 200;
 export const expectedDays = 30;
