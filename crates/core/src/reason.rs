@@ -66,6 +66,7 @@ registry! {
     TypedDataDisabled => "typed_data_disabled", Refused, false;
     DomainChainMismatch => "domain_chain_mismatch", Refused, false;
     DomainIncomplete => "domain_incomplete", Refused, false;
+    DomainUnexpectedField => "domain_unexpected_field", Refused, false;
     ChainIdMismatch => "chain_id_mismatch", Refused, false;
     UnknownChain => "unknown_chain", Refused, false;
     PreEip155 => "pre_eip155", Refused, false;
@@ -80,6 +81,7 @@ registry! {
     ReservedName => "reserved_name", Refused, false;
     SpenderIsEoa => "spender_is_eoa", Red, false;
     HiddenTransfer => "hidden_transfer", Red, false;
+    NearZeroConsideration => "near_zero_consideration", Red, false;
     VerifyingContractLookalike => "verifying_contract_lookalike", Red, false;
     SafeAdminCall => "safe_admin_call", Red, false;
     DelayConfigChange => "delay_config_change", Red, false;
@@ -96,6 +98,7 @@ registry! {
     NoSlippageProtection => "no_slippage_protection", Caution, false;
     RecipientNotSender => "recipient_not_sender", Caution, false;
     OffchainOrder => "offchain_order", Caution, false;
+    ContractSignature => "contract_signature", Caution, false;
     UnverifiedContract => "unverified_contract", Caution, false;
     QrFunctionCall => "qr_function_call", Caution, false;
     UnknownCalldata => "unknown_calldata", Caution, false;

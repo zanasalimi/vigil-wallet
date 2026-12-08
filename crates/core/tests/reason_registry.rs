@@ -10,6 +10,7 @@ const REFUSED: &[&str] = &[
     "unsupported_typed_data",
     "domain_chain_mismatch",
     "domain_incomplete",
+    "domain_unexpected_field",
     "chain_id_mismatch",
     "unknown_chain",
     "pre_eip155",
@@ -27,6 +28,7 @@ const REFUSED: &[&str] = &[
 const RED: &[&str] = &[
     "spender_is_eoa",
     "hidden_transfer",
+    "near_zero_consideration",
     "verifying_contract_lookalike",
     "safe_admin_call",
     "delay_config_change",
@@ -45,6 +47,7 @@ const CAUTION: &[&str] = &[
     "no_slippage_protection",
     "recipient_not_sender",
     "offchain_order",
+    "contract_signature",
     "qr_function_call",
     "unknown_calldata",
     "contract_creation",

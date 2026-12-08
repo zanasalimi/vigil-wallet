@@ -181,6 +181,7 @@ fn permit2_permit_transfer_from_without_witness() {
         {"name": "nonce", "type": "uint256"},
         {"name": "deadline", "type": "uint256"}
     ]);
+    v["message"].as_object_mut().unwrap().remove("witness");
     let summary = run(1, &v).unwrap();
     assert!(!summary.reasons().contains(&ReasonCode::WitnessPayload));
     assert!(texts(&summary).contains("pull up to 250000000"));
@@ -196,6 +197,7 @@ fn permit2_batch_transfer_from() {
         {"name": "nonce", "type": "uint256"},
         {"name": "deadline", "type": "uint256"}
     ]);
+    v["message"].as_object_mut().unwrap().remove("witness");
     v["message"]["permitted"] = json!([
         {"token": USDC.to_string(), "amount": "1"},
         {"token": WETH.to_string(), "amount": "2"}

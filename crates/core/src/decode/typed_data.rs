@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::summary::{ReasonCode, Refusal, Severity, Summary, SummaryKind};
 use super::text::sanitize;
-use super::{DecodeContext, MAX_INPUT_BYTES, typed_known};
+use super::{DecodeContext, MAX_INPUT_BYTES, typed_hash, typed_known};
 
 const MAX_TYPES: usize = 256;
 const MAX_FIELDS_PER_TYPE: usize = 128;
@@ -50,6 +50,18 @@ impl Types {
         Ok(Self(types))
     }
 
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
+    fn declare(&mut self, name: &str, fields: Vec<Field>) {
+        self.0.insert(name.to_owned(), fields);
+    }
+
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
     pub(super) fn fields(&self, name: &str) -> Option<&[Field]> {
         self.0.get(name).map(Vec::as_slice)
     }
@@ -72,50 +84,107 @@ pub(super) fn matches_shape(fields: &[Field], shape: &[(&str, &str)]) -> bool {
 
 pub(super) struct Request<'a> {
     pub ctx: &'a DecodeContext<'a>,
-    pub types: Types,
+    pub types: &'a Types,
     pub primary: &'a str,
     pub message: &'a Value,
     pub verifying_contract: Address,
+}
+
+/// Typed data that passed the structural and domain checks, ready to describe and hash.
+struct Document {
+    root: Value,
+    types: Types,
+    chain_id: U256,
+    verifying_contract: Address,
+}
+
+impl Document {
+    fn parse(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Self, Refusal> {
+        if json.len() > MAX_INPUT_BYTES {
+            return Err(Refusal::new(ReasonCode::InputTooLarge));
+        }
+        let root: Value = serde_json::from_slice(json).map_err(|_| Refusal::malformed())?;
+        let mut types = Types::parse(root.get("types").ok_or_else(Refusal::malformed)?)?;
+        let primary = root
+            .get("primaryType")
+            .and_then(Value::as_str)
+            .ok_or_else(Refusal::malformed)?;
+        root.get("message")
+            .filter(|m| m.is_object())
+            .ok_or_else(Refusal::malformed)?;
+        let domain = root
+            .get("domain")
+            .and_then(Value::as_object)
+            .ok_or_else(Refusal::malformed)?;
+        if primary == "EIP712Domain" || types.fields(primary).is_none() {
+            return Err(Refusal::malformed());
+        }
+        let (chain_id, verifying_contract) = validate_domain(&mut types, domain, ctx.chain_id)?;
+        Ok(Self {
+            root,
+            types,
+            chain_id,
+            verifying_contract,
+        })
+    }
+
+    fn primary(&self) -> &str {
+        self.root
+            .get("primaryType")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    }
+
+    fn message(&self) -> &Value {
+        self.root.get("message").unwrap_or(&Value::Null)
+    }
+
+    fn domain(&self) -> &Value {
+        self.root.get("domain").unwrap_or(&Value::Null)
+    }
+}
+
+/// The EIP-712 signing hash of typed data, `keccak256(0x1901 || domainSeparator ||
+/// hashStruct(message))`. The same strict checks as [`decode_typed_data`] apply, and any
+/// value the schema does not describe exactly is refused, so what is hashed is what is shown.
+pub fn typed_data_digest(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<[u8; 32], Refusal> {
+    let document = Document::parse(ctx, json)?;
+    typed_hash::signing_hash(
+        &document.types,
+        document.primary(),
+        document.message(),
+        document.domain(),
+    )
 }
 
 /// Decodes EIP-712 typed data given as JSON. Domain problems are refusals; a primary type
 /// the decoder has no schema for is decoded field by field and carries
 /// [`ReasonCode::UnsupportedTypedData`], which the policy layer treats as a refusal.
 pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary, Refusal> {
-    if json.len() > MAX_INPUT_BYTES {
-        return Err(Refusal::new(ReasonCode::InputTooLarge));
-    }
-    let root: Value = serde_json::from_slice(json).map_err(|_| Refusal::malformed())?;
-    let types = Types::parse(root.get("types").ok_or_else(Refusal::malformed)?)?;
-    let primary = root
-        .get("primaryType")
-        .and_then(Value::as_str)
-        .ok_or_else(Refusal::malformed)?;
-    let message = root
-        .get("message")
-        .filter(|m| m.is_object())
-        .ok_or_else(Refusal::malformed)?;
-    let domain = root
-        .get("domain")
-        .and_then(Value::as_object)
-        .ok_or_else(Refusal::malformed)?;
-    if primary == "EIP712Domain" || types.fields(primary).is_none() {
-        return Err(Refusal::malformed());
-    }
-
-    let (chain_id, verifying_contract) = validate_domain(&types, domain, ctx.chain_id)?;
+    let document = Document::parse(ctx, json)?;
+    // A request that cannot be hashed cannot be signed, so it is refused before anything is
+    // described.
+    typed_hash::signing_hash(
+        &document.types,
+        document.primary(),
+        document.message(),
+        document.domain(),
+    )?;
+    let primary = document.primary();
     let request = Request {
         ctx,
-        types,
+        types: &document.types,
         primary,
-        message,
-        verifying_contract,
+        message: document.message(),
+        verifying_contract: document.verifying_contract,
     };
 
     let mut summary = Summary::new(SummaryKind::TypedData);
     summary.info(format!(
-        "Signs \"{}\" for contract {verifying_contract} on chain {chain_id}",
-        printable(primary)
+        "Signs \"{}\" for contract {} on chain {}",
+        printable(primary),
+        document.verifying_contract,
+        document.chain_id
     ));
     if !typed_known::describe(&request, &mut summary)? {
         summary.flag(
@@ -124,7 +193,14 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
             "Vigil does not know what this kind of request does. Every field is listed below, exactly as signed",
         );
         let mut lines = Vec::new();
-        flatten(&request.types, primary, message, primary, 0, &mut lines)?;
+        flatten(
+            request.types,
+            primary,
+            request.message,
+            primary,
+            0,
+            &mut lines,
+        )?;
         for line in lines {
             summary.info(line);
         }
@@ -136,20 +212,61 @@ fn printable(text: &str) -> String {
     sanitize(text).map_or_else(|| "(unprintable)".to_owned(), |(s, _)| s)
 }
 
-/// Both `chainId` and `verifyingContract` must be signed over and present, and the chain
-/// must be the one the user is on, otherwise a signature collected here could be replayed
-/// elsewhere or against a lookalike contract.
+/// The five fields EIP-712 defines for a domain, in the order the standard lists them, with
+/// the only type each may have.
+const DOMAIN_FIELDS: &[(&str, &str)] = &[
+    ("name", "string"),
+    ("version", "string"),
+    ("chainId", "uint256"),
+    ("verifyingContract", "address"),
+    ("salt", "bytes32"),
+];
+
+/// The domain must say exactly what it signs over: only the standard fields, each once with
+/// its standard type, every declared field present and no value that is not declared. Both
+/// `chainId` and `verifyingContract` must be signed over, and the chain must be the one the
+/// user is on, otherwise a signature collected here could be replayed elsewhere or against a
+/// lookalike contract. A domain without a declared type gets the one its keys imply.
 fn validate_domain(
-    types: &Types,
+    types: &mut Types,
     domain: &serde_json::Map<String, Value>,
     request_chain: u64,
 ) -> Result<(U256, Address), Refusal> {
     let incomplete = || Refusal::new(ReasonCode::DomainIncomplete);
-    let signed_fields: Vec<&str> = match types.fields("EIP712Domain") {
-        Some(fields) => fields.iter().map(|f| f.name.as_str()).collect(),
-        None => domain.keys().map(String::as_str).collect(),
-    };
-    if !signed_fields.contains(&"chainId") || !signed_fields.contains(&"verifyingContract") {
+    let unexpected = || Refusal::new(ReasonCode::DomainUnexpectedField);
+    if types.fields("EIP712Domain").is_none() {
+        let implied = DOMAIN_FIELDS
+            .iter()
+            .filter(|(name, _)| domain.contains_key(*name))
+            .map(|(name, ty)| Field {
+                name: (*name).to_owned(),
+                ty: (*ty).to_owned(),
+            })
+            .collect();
+        types.declare("EIP712Domain", implied);
+    }
+    let declared = types.fields("EIP712Domain").ok_or_else(incomplete)?;
+    let standard = |f: &Field| DOMAIN_FIELDS.contains(&(f.name.as_str(), f.ty.as_str()));
+    let repeated = declared.iter().enumerate().any(|(i, f)| {
+        declared
+            .iter()
+            .take(i)
+            .any(|earlier| earlier.name == f.name)
+    });
+    if repeated || !declared.iter().all(standard) {
+        return Err(unexpected());
+    }
+    let signed = |name: &str| declared.iter().any(|f| f.name == name);
+    if !signed("chainId") || !signed("verifyingContract") {
+        return Err(incomplete());
+    }
+    if domain
+        .keys()
+        .any(|key| !declared.iter().any(|f| f.name == *key))
+    {
+        return Err(unexpected());
+    }
+    if declared.iter().any(|f| !domain.contains_key(&f.name)) {
         return Err(incomplete());
     }
     let chain_id = domain
@@ -229,7 +346,7 @@ fn render_leaf(ty: &str, value: &Value) -> Result<String, Refusal> {
     Err(bad())
 }
 
-fn is_bits(suffix: &str) -> bool {
+pub(super) fn is_bits(suffix: &str) -> bool {
     suffix
         .parse::<u16>()
         .is_ok_and(|n| n % 8 == 0 && (8..=256).contains(&n))

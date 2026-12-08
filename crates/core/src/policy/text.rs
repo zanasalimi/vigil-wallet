@@ -29,6 +29,9 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::UnsupportedTypedData => "Vigil does not know what this kind of request does",
         R::TypedDataDisabled => "Signing typed data is not available yet",
         R::DomainChainMismatch => "The request names a different network than the one you are on",
+        R::DomainUnexpectedField => {
+            "The request signs over network details it does not declare, or declares unusual ones"
+        }
         R::DomainIncomplete => "The request does not say which network and contract it is for",
         R::ChainIdMismatch => "The transaction is for a different network than the one you are on",
         R::UnknownChain => "Vigil does not support this network",
@@ -46,6 +49,7 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::ReservedName => "The app uses a name reserved for Vigil",
         R::SpenderIsEoa => "The address being given access is a regular wallet, not a contract",
         R::HiddenTransfer => "A step inside this transaction sends your assets to someone else",
+        R::NearZeroConsideration => "This order gives away assets and gets almost nothing back",
         R::VerifyingContractLookalike => {
             "The contract named in the request imitates a well-known one"
         }
@@ -64,6 +68,9 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::NoSlippageProtection => "The swap accepts any price, however bad",
         R::RecipientNotSender => "The output of this swap goes to another address",
         R::OffchainOrder => "This signs a marketplace order that can be filled later",
+        R::ContractSignature => {
+            "This is a signature for a contract wallet to check, not one for an ordinary account"
+        }
         R::UnverifiedContract => "The contract's source code has not been verified",
         R::QrFunctionCall => "The code asks for more than a plain payment",
         R::UnknownCalldata => "Vigil does not recognise what this call does",

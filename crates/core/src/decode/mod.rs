@@ -10,6 +10,7 @@ mod summary;
 mod text;
 mod tx;
 mod typed_data;
+mod typed_hash;
 mod typed_known;
 
 pub use authorization::decode_authorization;
@@ -20,7 +21,7 @@ pub use calldata::{
 pub use personal::{decode_personal_message, readable_message, refuse_eth_sign};
 pub use summary::{Item, ReasonCode, Refusal, Severity, Summary, SummaryKind};
 pub use tx::{TransactionFields, decode_transaction, transaction_fields};
-pub use typed_data::decode_typed_data;
+pub use typed_data::{decode_typed_data, typed_data_digest};
 
 use alloy_primitives::{Address, address};
 
