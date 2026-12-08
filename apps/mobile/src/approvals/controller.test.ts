@@ -334,6 +334,33 @@ describe('approvals controller', () => {
       expect(signer.requests).toHaveLength(1);
     });
 
+    // A hostile server can list an "erc20" grant on an NFT collection. There `approve(spender,
+    // 0)` approves the spender for token #0, so the only safe revoke is one for a grant the
+    // chain itself reports as an allowance.
+    it('never signs an allowance revoke the chain cannot read as an allowance', async () => {
+      const base = receiptReader('success', {});
+      const collection = fakeReader('n', {
+        ...base,
+        call: (_to, data) => {
+          const [calls] = decodeFunctionData({ abi: aggregate, data }).args;
+          return Promise.resolve(
+            encodeFunctionResult({
+              abi: aggregate,
+              functionName: 'aggregate3',
+              result: calls.map(() => ({ success: false, returnData: '0x' as const })),
+            }),
+          );
+        },
+      });
+      const { controller, signer } = build({ reader: collection });
+      await controller.load();
+      const row = view(controller)?.rows[0];
+      if (row === undefined) throw new Error('no row');
+      expect(row.confirmed).toBe(false);
+      await controller.revoke(row);
+      expect(signer.requests).toEqual([]);
+    });
+
     it('names the shortfall when the balance cannot pay for the fee', async () => {
       const reader = receiptReader('success', { [router.toLowerCase()]: 5n });
       const poor = fakeReader('p', { ...reader, balance: () => Promise.resolve(10n) });
