@@ -1,0 +1,159 @@
+import { useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+
+import { AppText } from '../components/AppText';
+import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
+import { Toast } from '../components/Toast';
+import { copy } from '../copy/copy';
+import { theme } from '../theme';
+import type { VaultState } from '../vaults/controller';
+import { noticeText } from '../vaults/notice';
+import { VaultDashboard, type VaultDashboardProps } from './VaultDashboard';
+import { VaultSetupForm, type VaultSetupFormProps } from './VaultSetupForm';
+import { Screen } from './Screen';
+
+export interface VaultViewProps
+  extends
+    Pick<
+      VaultDashboardProps,
+      | 'network'
+      | 'symbol'
+      | 'decimals'
+      | 'lowGuardianWei'
+      | 'topUpWei'
+      | 'onRefresh'
+      | 'onQueue'
+      | 'onExecute'
+      | 'onClearExpired'
+      | 'onTopUp'
+      | 'onMarkTested'
+      | 'onCopyAddress'
+      | 'bottomClearance'
+    >,
+    Pick<VaultSetupFormProps, 'ownAddress' | 'reserveFor' | 'onCreate'> {
+  state: VaultState;
+  /** Vaults only exist on the demo network for now. */
+  supported: boolean;
+  /** The hours a withdrawal waits, shown before there is a vault. */
+  defaultHours: number;
+  onDismissNotice: () => void;
+  onReset: () => void;
+}
+
+export function VaultView(props: VaultViewProps) {
+  const { state, supported, symbol, network, decimals } = props;
+  const [setupOpen, setSetupOpen] = useState(false);
+  const { stage } = state;
+
+  const body = (() => {
+    if (stage.kind === 'ready') return <VaultDashboard {...props} />;
+    if (stage.kind === 'creating' || stage.kind === 'confirming') {
+      return (
+        <EmptyState
+          mood="scan"
+          title={stage.kind === 'creating' ? copy.vault.creating : copy.vault.confirming}
+          body={stage.kind === 'creating' ? copy.vault.creatingBody : copy.vault.confirmingBody}
+          testID="vault-progress"
+        />
+      );
+    }
+    if (stage.kind === 'mismatch') {
+      return (
+        <EmptyState
+          icon="warning"
+          title={copy.vault.mismatchTitle}
+          body={`${copy.vault.mismatchBody} ${copy.vault.mismatchField(
+            copy.vault.mismatchFields[stage.field],
+          )}`}
+          actionLabel={copy.vault.startAgain}
+          onAction={() => {
+            setSetupOpen(false);
+            props.onReset();
+          }}
+          testID="vault-mismatch"
+        />
+      );
+    }
+    if (!supported) {
+      return (
+        <EmptyState
+          icon="lock"
+          title={copy.vault.unsupportedTitle}
+          body={copy.vault.unsupportedBody}
+          testID="vault-unsupported"
+        />
+      );
+    }
+    if (setupOpen) {
+      return (
+        <VaultSetupForm
+          network={network}
+          symbol={symbol}
+          decimals={decimals}
+          ownAddress={props.ownAddress}
+          busy={state.busy}
+          reserveFor={props.reserveFor}
+          onCreate={props.onCreate}
+          {...(props.bottomClearance === undefined
+            ? {}
+            : { bottomClearance: props.bottomClearance })}
+        />
+      );
+    }
+    return (
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: props.bottomClearance ?? 0 }]}
+        testID="vault-explainer"
+      >
+        {copy.vault.explainer.map((card) => (
+          <View key={card.id} style={styles.card} testID={card.id}>
+            <AppText variant="headline">{card.title}</AppText>
+            <AppText variant="body" color="secondary">
+              {card.id === 'VLT-X2'
+                ? card.body(props.defaultHours)
+                : card.id === 'VLT-X3'
+                  ? card.body(symbol)
+                  : card.body}
+            </AppText>
+          </View>
+        ))}
+        <Button
+          label={copy.vault.setUp}
+          width="full"
+          onPress={() => {
+            setSetupOpen(true);
+          }}
+          testID="vault-set-up"
+        />
+      </ScrollView>
+    );
+  })();
+
+  return (
+    <Screen title={copy.vault.title} heading="large">
+      {body}
+      <Toast
+        visible={state.notice !== null}
+        message={
+          state.notice === null ? '' : noticeText(state.notice, { network, symbol, decimals })
+        }
+        onDismiss={props.onDismissNotice}
+      />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    gap: theme.space['4'],
+    paddingHorizontal: theme.space['screen-gutter'],
+    paddingBottom: theme.space['6'],
+  },
+  card: {
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.md,
+    gap: theme.space['1'],
+    padding: theme.space['4'],
+  },
+});
