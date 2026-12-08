@@ -7,13 +7,16 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use alloy_primitives::{Address, B256, Bytes, address, b256};
 use axum::http::StatusCode;
 use common::{Protected, Setup};
 use serde_json::{Value, json};
 use vigil_api::chain::FixtureChain;
-use vigil_api::lookup::FixtureSourcify;
+use vigil_api::chain::BoxFuture;
+use vigil_api::lookup::{FixtureSourcify, Sourcify, SourcifyError};
 use vigil_api::store::SourceMatch;
 use vigil_core::signed_response::Binding;
 
@@ -67,6 +70,27 @@ fn chain(sourcify_down: bool) -> (Setup, u64) {
         },
         now,
     )
+}
+
+/// Counts the questions put to the verification service and can answer slowly.
+struct Counted {
+    inner: FixtureSourcify,
+    calls: Arc<AtomicUsize>,
+    delay: Duration,
+}
+
+impl Sourcify for Counted {
+    fn status(
+        &self,
+        chain_id: u64,
+        address: Address,
+    ) -> BoxFuture<'_, Result<SourceMatch, SourcifyError>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            tokio::time::sleep(self.delay).await;
+            self.inner.status(chain_id, address).await
+        })
+    }
 }
 
 async fn ask(app: &axum::Router, address: Address, query: &str) -> (StatusCode, Value) {
@@ -195,6 +219,77 @@ async fn a_second_lookup_reads_the_cached_age_and_source() {
     assert_eq!(row, 10);
     let (_, second) = ask(&app, OLD, "").await;
     assert_eq!(first["facts"], second["facts"]);
+}
+
+#[tokio::test]
+async fn a_second_risk_check_does_not_ask_the_verification_service_again() {
+    let backend = common::start_migrated().await;
+    let (mut setup, _) = chain(false);
+    let calls = Arc::new(AtomicUsize::new(0));
+    setup.sourcify = Arc::new(Counted {
+        inner: FixtureSourcify::new().with(1, OLD, SourceMatch::Full),
+        calls: Arc::clone(&calls),
+        delay: Duration::ZERO,
+    });
+    let app = common::app_with(&backend, setup).await;
+
+    let (_, first) = ask(&app, OLD, "").await;
+    let (_, second) = ask(&app, OLD, "").await;
+
+    assert_eq!(first["facts"]["source"], "full");
+    assert_eq!(second["facts"], first["facts"]);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn an_unverified_answer_is_cached_too() {
+    let backend = common::start_migrated().await;
+    let (mut setup, _) = chain(false);
+    let calls = Arc::new(AtomicUsize::new(0));
+    setup.sourcify = Arc::new(Counted {
+        inner: FixtureSourcify::new(),
+        calls: Arc::clone(&calls),
+        delay: Duration::ZERO,
+    });
+    let app = common::app_with(&backend, setup).await;
+
+    let (_, first) = ask(&app, SILENT, "").await;
+    let (_, second) = ask(&app, SILENT, "").await;
+
+    assert_eq!(first["facts"]["source"], "none");
+    assert_eq!(second["facts"]["source"], "none");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_slow_verification_service_does_not_hold_the_answer_and_is_cached_when_it_arrives() {
+    let backend = common::start_migrated().await;
+    let (mut setup, _) = chain(false);
+    let calls = Arc::new(AtomicUsize::new(0));
+    setup.sourcify = Arc::new(Counted {
+        inner: FixtureSourcify::new().with(1, OLD, SourceMatch::Full),
+        calls: Arc::clone(&calls),
+        delay: Duration::from_millis(3_200),
+    });
+    let app = common::app_with(&backend, setup).await;
+
+    let started = std::time::Instant::now();
+    let (status, first) = ask(&app, OLD, "").await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert!(started.elapsed() < Duration::from_millis(3_000));
+    assert_eq!(first["facts"]["source"], "unknown");
+    assert!(
+        first["reasons"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("risk_incomplete"))
+    );
+
+    // The fetch the first request began finishes on its own and is stored.
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let (_, second) = ask(&app, OLD, "").await;
+    assert_eq!(second["facts"]["source"], "full");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
