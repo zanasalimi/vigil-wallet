@@ -25,6 +25,7 @@ const sections = [
   'Row',
   'Text field',
   'Banner',
+  'Guardian mark',
   'Skeleton',
   'Toast',
   'Sheet',

@@ -37,3 +37,5 @@ export { haptic, type HapticEvent } from './haptics';
 export { DomainDisplay, type DomainDisplayProps } from './DomainDisplay';
 export { RiskBadge, riskLevels, type RiskBadgeProps, type RiskLevel } from './RiskBadge';
 export { UntrustedText, type UntrustedTextProps } from './UntrustedText';
+export { GuardianMark, type GuardianMarkProps } from './GuardianMark';
+export { guardianMoods, guardianSizes, type GuardianMood, type GuardianSize } from './guardian';

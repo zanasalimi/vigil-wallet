@@ -7,6 +7,7 @@ import {
   AppText,
   Banner,
   Button,
+  GuardianMark,
   HoldButton,
   Row,
   Sheet,
@@ -17,6 +18,8 @@ import {
   buttonSizes,
   buttonStates,
   buttonVariants,
+  guardianMoods,
+  guardianSizes,
   holdButtonSizes,
   holdButtonStates,
   holdButtonVariants,
@@ -183,6 +186,23 @@ function BannerSection() {
   );
 }
 
+function GuardianSection() {
+  return (
+    <Section title="Guardian mark">
+      <View style={styles.guardians}>
+        {guardianMoods.map((mood) => (
+          <GuardianMark key={mood} mood={mood} size="md" testID={`gallery-guardian-${mood}`} />
+        ))}
+      </View>
+      <View style={styles.guardians}>
+        {guardianSizes.map((size) => (
+          <GuardianMark key={size} size={size} decorative />
+        ))}
+      </View>
+    </Section>
+  );
+}
+
 function SkeletonSection() {
   return (
     <Section title="Skeleton">
@@ -273,6 +293,7 @@ export function ComponentGallery() {
         <RowSection />
         <FieldSection />
         <BannerSection />
+        <GuardianSection />
         <SkeletonSection />
         <ToastSection />
         <SheetSection />
@@ -290,5 +311,11 @@ const styles = StyleSheet.create({
   },
   section: { gap: theme.space['3'] },
   swatch: { gap: theme.space['2'] },
+  guardians: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: theme.space['4'],
+  },
   accessory: { color: theme.color.text.secondary },
 });

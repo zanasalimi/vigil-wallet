@@ -2,6 +2,15 @@
 // Functions take the values a sentence needs so wording stays in one place.
 
 export const copy = {
+  guardian: {
+    idle: "Vigil's guardian",
+    happy: "Vigil's guardian, smiling",
+    scan: "Vigil's guardian, checking",
+    warn: "Vigil's guardian, concerned",
+    alarm: "Vigil's guardian, alarmed",
+    sleep: "Vigil's guardian, resting",
+    ok: "Vigil's guardian, all clear",
+  },
   home: {
     delta: (change: string, percent: string) => `${change} (${percent}) today`,
     unpricedHoldings: (count: number) =>
