@@ -1,0 +1,101 @@
+import { chainById, type NetworkMode, type SupportedChain } from '../chains/chains';
+import { EndpointPool } from './pool';
+import type { ChainReader } from './reader';
+
+export type ReaderPair = readonly [ChainReader, ChainReader];
+
+export interface ChainAccess {
+  /** Two readers, at least one built-in, for reads that gate a signature. Null if fewer are live. */
+  signingPair(chain: SupportedChain): ReaderPair | null;
+  /** Up to `count` live readers for display reads, the user's own endpoint first. */
+  display(chain: SupportedChain, count: number): readonly ChainReader[];
+  /** The mainnet or testnet ENS registry chain's readers, two sources. */
+  ensPair(mode: NetworkMode): ReaderPair | null;
+  allDown(chain: SupportedChain): boolean;
+}
+
+export interface AccessOptions {
+  makeReader: (chain: SupportedChain, url: string) => ChainReader;
+  now: () => number;
+  /** Endpoints the user added, per chain id. */
+  userUrls?: Readonly<Record<number, readonly string[]>>;
+}
+
+const registryChain: Readonly<Record<NetworkMode, number>> = { testnet: 11155111, mainnet: 1 };
+
+/** Reports each call's outcome to the pool so a failing endpoint is rested. */
+function monitored(reader: ChainReader, pool: EndpointPool): ChainReader {
+  const url = reader.url;
+  async function track<T>(call: Promise<T>): Promise<T> {
+    try {
+      const value = await call;
+      pool.recordSuccess(url);
+      return value;
+    } catch (error) {
+      pool.recordFailure(url);
+      throw error;
+    }
+  }
+  return {
+    url,
+    chainId: () => track(reader.chainId()),
+    head: () => track(reader.head()),
+    balance: (address, block) => track(reader.balance(address, block)),
+    transactionCount: (address, tag) => track(reader.transactionCount(address, tag)),
+    code: (address) => track(reader.code(address)),
+    priorityFee: () => track(reader.priorityFee()),
+    l1Fee: (tx) => track(reader.l1Fee(tx)),
+    tokenBalances: (owner, tokens, block) => track(reader.tokenBalances(owner, tokens, block)),
+    tokenMetadata: (token) => track(reader.tokenMetadata(token)),
+    ensAddress: (name, coinType) => track(reader.ensAddress(name, coinType)),
+    transferLogs: (account, from, to) => track(reader.transferLogs(account, from, to)),
+    transaction: (hash) => track(reader.transaction(hash)),
+    receipt: (hash) => track(reader.receipt(hash)),
+    // A revert or a rejected broadcast is an answer, not a sign the endpoint is unhealthy.
+    estimateGas: (call) => reader.estimateGas(call),
+    broadcast: (raw) => reader.broadcast(raw),
+  };
+}
+
+export function createChainAccess(options: AccessOptions): ChainAccess {
+  const pools = new Map<number, EndpointPool>();
+  const readers = new Map<string, ChainReader>();
+
+  function poolFor(chain: SupportedChain): EndpointPool {
+    let pool = pools.get(chain.id);
+    if (pool === undefined) {
+      pool = new EndpointPool(chain.rpcUrls, {
+        now: options.now,
+        userUrls: options.userUrls?.[chain.id] ?? [],
+      });
+      pools.set(chain.id, pool);
+    }
+    return pool;
+  }
+
+  function readerFor(chain: SupportedChain, url: string): ChainReader {
+    const key = `${String(chain.id)}|${url}`;
+    let reader = readers.get(key);
+    if (reader === undefined) {
+      reader = monitored(options.makeReader(chain, url), poolFor(chain));
+      readers.set(key, reader);
+    }
+    return reader;
+  }
+
+  function signingPair(chain: SupportedChain): ReaderPair | null {
+    const [first, second] = poolFor(chain).pickForSigning();
+    if (first === undefined || second === undefined) return null;
+    return [readerFor(chain, first), readerFor(chain, second)];
+  }
+
+  return {
+    signingPair,
+    display: (chain, count) =>
+      poolFor(chain)
+        .pick(count)
+        .map((url) => readerFor(chain, url)),
+    ensPair: (mode) => signingPair(chainById(registryChain[mode])),
+    allDown: (chain) => poolFor(chain).allDown(),
+  };
+}
