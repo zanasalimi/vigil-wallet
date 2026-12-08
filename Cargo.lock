@@ -6186,6 +6186,7 @@ dependencies = [
  "url",
  "uuid",
  "vigil-core",
+ "vigil-risk",
  "vigil-simulator",
  "vigil-watcher",
  "zeroize",

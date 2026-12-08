@@ -4,6 +4,8 @@
 //! The digest in the answer is computed here from the bytes that were executed, so a client
 //! cannot be handed a verdict that names one transaction while describing another.
 
+mod risk;
+
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -19,6 +21,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use vigil_core::decode::{MAX_INPUT_BYTES, ReasonCode, transaction_fields};
 use vigil_core::digest::{SigningKind, signing_digest};
+use vigil_risk::intent::Intent;
+use vigil_risk::model::Asset;
 use vigil_simulator::{
     Approval, BlockContext, Config, RevertReason, Simulation, SimulationError, Status,
     TokenStandard, Transaction,
@@ -26,7 +30,7 @@ use vigil_simulator::{
 
 use crate::chain::PinnedState;
 use crate::error::{ApiError, Reason};
-use crate::request::{address, invalid, json_body, required, supported_chain};
+use crate::request::{address, decimal_u256, invalid, json_body, required, supported_chain};
 use crate::respond::{self, Binding};
 use crate::{AppState, RequestHash};
 
@@ -44,6 +48,54 @@ struct Request {
     chain_id: Option<String>,
     from: Option<String>,
     tx: Option<String>,
+    intent: Option<IntentRequest>,
+}
+
+/// What the user set out to do, so the server can say when the simulation shows something
+/// else. Only the kinds that a plain simulation can check on its own.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IntentRequest {
+    kind: Option<String>,
+    /// `send`: `native` or the token's address.
+    asset: Option<String>,
+    amount: Option<String>,
+    /// `send`: the recipient.
+    to: Option<String>,
+    /// `approve`: the token and the spender.
+    token: Option<String>,
+    spender: Option<String>,
+}
+
+impl IntentRequest {
+    fn parse(&self) -> Result<Intent, ApiError> {
+        let amount = decimal_u256(
+            required(self.amount.as_deref(), "intent.amount")?,
+            "intent.amount",
+        )?;
+        match required(self.kind.as_deref(), "intent.kind")? {
+            "send" => {
+                let asset = match required(self.asset.as_deref(), "intent.asset")? {
+                    "native" => Asset::Native,
+                    token => Asset::Token(address(token, "intent.asset")?),
+                };
+                let to = address(required(self.to.as_deref(), "intent.to")?, "intent.to")?;
+                Ok(Intent::Send { asset, amount, to })
+            }
+            "approve" => Ok(Intent::Approve {
+                token: address(
+                    required(self.token.as_deref(), "intent.token")?,
+                    "intent.token",
+                )?,
+                spender: address(
+                    required(self.spender.as_deref(), "intent.spender")?,
+                    "intent.spender",
+                )?,
+                amount,
+            }),
+            _ => Err(invalid("intent.kind", Reason::InvalidValue)),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -58,6 +110,8 @@ struct Body {
     block_gas_limit: String,
     deltas: Vec<Delta>,
     approvals: Vec<ApprovalJson>,
+    /// Wire names of the risk engine's and the intent check's findings, most severe first.
+    risk_reasons: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -104,15 +158,19 @@ pub(crate) async fn simulate(
     if tx.chain_id != chain_id || tx.has_authorizations {
         return Err(invalid("tx", Reason::InvalidValue));
     }
+    let intent = parsed
+        .intent
+        .as_ref()
+        .map(IntentRequest::parse)
+        .transpose()?;
     let digest = signing_digest(SigningKind::Transaction, chain_id, &raw);
 
-    let gas_limit = tx.gas_limit;
     let transaction = Transaction {
         from,
         to: tx.to,
         value: tx.value,
         data: EvmBytes::from(tx.data),
-        gas_limit,
+        gas_limit: tx.gas_limit,
         chain_id,
     };
     let pinned = state
@@ -122,9 +180,7 @@ pub(crate) async fn simulate(
         .await
         .map_err(|_| ApiError::Unavailable)?;
     let block = pinned.block();
-    let outcome = execute(pinned, transaction).await?;
-
-    let body = build_body(digest, from, &block, outcome);
+    let body = execute(pinned, transaction, digest, intent).await?;
     respond::signed(
         &state,
         request,
@@ -149,27 +205,43 @@ fn decode_tx(text: &str) -> Result<Vec<u8>, ApiError> {
         .map_err(|_| invalid("tx", Reason::InvalidFormat))
 }
 
-/// Runs the simulator on a blocking thread, because it is synchronous and its state reads
-/// block. The timeout ends the wait, and the reads' own deadline ends the thread.
+/// Simulates and scores on a blocking thread, because the simulator is synchronous and its
+/// state reads block. The timeout ends the wait, and the reads' own deadline ends the thread.
 async fn execute(
     state: PinnedState,
     transaction: Transaction,
-) -> Result<Result<Simulation, SimulationError>, ApiError> {
+    digest: [u8; 32],
+    intent: Option<Intent>,
+) -> Result<Body, ApiError> {
     let task = tokio::task::spawn_blocking(move || {
-        vigil_simulator::simulate(&*state, &transaction, &Config::default())
+        let block = state.block();
+        let outcome = vigil_simulator::simulate(&*state, &transaction, &Config::default());
+        match outcome {
+            // The node could not answer, which says nothing about the transaction.
+            Err(SimulationError::State(_) | SimulationError::MalformedState) => {
+                return Err(ApiError::Unavailable);
+            }
+            Err(SimulationError::ChainMismatch) => return Err(ApiError::Internal),
+            _ => {}
+        }
+        let mut body = build_body(digest, transaction.from, &block, outcome);
+        body.risk_reasons = risk::reasons(
+            &*state,
+            &risk::Call {
+                chain_id: transaction.chain_id,
+                now: block.timestamp,
+                to: transaction.to,
+                data: &transaction.data,
+                intent: intent.as_ref(),
+            },
+            &body,
+        );
+        Ok(body)
     });
-    let outcome = tokio::time::timeout(RUN_TIMEOUT, task)
+    tokio::time::timeout(RUN_TIMEOUT, task)
         .await
         .map_err(|_| ApiError::Unavailable)?
-        .map_err(|_| ApiError::Unavailable)?;
-    match outcome {
-        // The node could not answer, which says nothing about the transaction.
-        Err(SimulationError::State(_) | SimulationError::MalformedState) => {
-            Err(ApiError::Unavailable)
-        }
-        Err(SimulationError::ChainMismatch) => Err(ApiError::Internal),
-        other => Ok(other),
-    }
+        .map_err(|_| ApiError::Unavailable)?
 }
 
 fn build_body(
@@ -189,6 +261,7 @@ fn build_body(
         block_gas_limit: block.gas_limit.to_string(),
         deltas: Vec::new(),
         approvals: Vec::new(),
+        risk_reasons: Vec::new(),
     };
     // Anything rejected before execution keeps the `error` defaults.
     let Ok(simulation) = outcome else {

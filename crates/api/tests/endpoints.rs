@@ -92,6 +92,67 @@ async fn simulate_runs_the_exact_bytes_and_binds_the_answer_to_the_block() {
     let expected: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(body["digest"], expected);
     assert_eq!(body["gas_used"], "21000");
+    assert_eq!(body["risk_reasons"], json!([]));
+}
+
+#[tokio::test]
+async fn simulate_flags_a_send_that_is_not_the_one_the_user_intended() {
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: chain_with_transfer(),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let raw = eip1559(1, 21_000, RECIPIENT, 1_000_000_000_000_000_000);
+    let intent = |to: &str, amount: &str| {
+        json!({
+            "chain_id": "1",
+            "from": format!("{SENDER:#x}"),
+            "tx": URL_SAFE_NO_PAD.encode(&raw),
+            "intent": {"kind": "send", "asset": "native", "to": to, "amount": amount},
+        })
+        .to_string()
+    };
+    let recipient = format!("{RECIPIENT:#x}");
+    let ask = |body: String| {
+        let app = app.clone();
+        async move {
+            let binding = Binding::Chain {
+                chain_id: 1,
+                min_block: 0x0140_6f40,
+            };
+            common::call_bound(&app, &Protected::post("/v1/simulate", &body), binding).await
+        }
+    };
+
+    let (status, same) = ask(intent(&recipient, "1000000000000000000")).await;
+    assert_eq!(status, StatusCode::OK, "{same}");
+    assert_eq!(same["risk_reasons"], json!([]));
+
+    let (_, other_amount) = ask(intent(&recipient, "1")).await;
+    assert_eq!(other_amount["risk_reasons"], json!(["intent_mismatch"]));
+
+    let (_, other_recipient) = ask(intent(&format!("{SENDER:#x}"), "1000000000000000000")).await;
+    assert_eq!(other_recipient["risk_reasons"], json!(["intent_mismatch"]));
+
+    for bad in [
+        json!({"kind": "swap", "amount": "1"}),
+        json!({"kind": "send", "asset": "native", "to": recipient, "amount": "01"}),
+        json!({"kind": "send", "asset": "native", "amount": "1"}),
+    ] {
+        let body = json!({
+            "chain_id": "1",
+            "from": format!("{SENDER:#x}"),
+            "tx": URL_SAFE_NO_PAD.encode(&raw),
+            "intent": bad,
+        })
+        .to_string();
+        let (status, answer) = ask(body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+    }
 }
 
 #[tokio::test]

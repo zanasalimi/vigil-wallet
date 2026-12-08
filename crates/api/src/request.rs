@@ -3,7 +3,7 @@
 
 use std::str::FromStr;
 
-use alloy_primitives::Address;
+use alloy_primitives::{Address, U256};
 use axum::http::{HeaderMap, header};
 use serde::de::DeserializeOwned;
 
@@ -79,6 +79,17 @@ pub(crate) fn decimal_u64(text: &str, field: &'static str) -> Result<u64, ApiErr
         return Err(invalid(field, Reason::InvalidFormat));
     }
     text.parse().map_err(|_| invalid(field, Reason::OutOfRange))
+}
+
+/// A decimal `U256`: digits only, no sign, no leading zeros.
+pub(crate) fn decimal_u256(text: &str, field: &'static str) -> Result<U256, ApiError> {
+    let canonical = !text.is_empty()
+        && text.bytes().all(|b| b.is_ascii_digit())
+        && (text == "0" || !text.starts_with('0'));
+    if !canonical {
+        return Err(invalid(field, Reason::InvalidFormat));
+    }
+    U256::from_str_radix(text, 10).map_err(|_| invalid(field, Reason::OutOfRange))
 }
 
 pub(crate) fn supported_chain(text: &str, field: &'static str) -> Result<u64, ApiError> {

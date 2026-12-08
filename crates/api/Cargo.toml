@@ -39,6 +39,7 @@ tracing-subscriber.workspace = true
 url = "=2.5.9"
 uuid.workspace = true
 vigil-core.workspace = true
+vigil-risk.workspace = true
 vigil-simulator.workspace = true
 vigil-watcher.workspace = true
 zeroize.workspace = true

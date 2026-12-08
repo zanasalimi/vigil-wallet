@@ -247,6 +247,19 @@ chain and the block simulated, lifetime at most 60 s. Body limit 192 KiB.
 { "chain_id": "11155111", "from": "0x52908400098527886E0F7030069857D2E4169EE7", "tx": "AvhvgwCqNg..." }
 ```
 
+An optional `intent` states what the user set out to do, so the server can say when the
+simulation shows something else:
+
+```json
+{ "kind": "send", "asset": "native", "to": "0x...", "amount": "10000000000000000" }
+{ "kind": "send", "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", "to": "0x...", "amount": "5000000" }
+{ "kind": "approve", "token": "0x...", "spender": "0x...", "amount": "100000000" }
+```
+
+`asset` is `native` or a token address. Amounts are decimal strings without leading zeros.
+Any other `kind`, a missing field or an unknown field is `validation_failed`. The intent is
+part of the request, so the signed answer is bound to it.
+
 `chain_id` is a [supported chain](#supported-chains). `tx` is the unsigned EIP-2718 typed or
 EIP-155 legacy encoding, at most 128 KiB decoded, whose own chain ID equals `chain_id`. The
 transaction runs on the latest block with the nonce and base-fee checks disabled, so a queued
@@ -279,7 +292,8 @@ Signed body:
     "token_id": null,
     "amount": "100000000",
     "granted": true
-  }]
+  }],
+  "risk_reasons": ["spender_unknown", "unlimited_approval"]
 }
 ```
 
@@ -293,6 +307,7 @@ Signed body:
 | `gas_used`, `base_fee_per_gas`, `block_gas_limit` | decimal strings, from the simulated block |
 | `deltas` | net balance changes of `from`, excluding the transaction fee; zero changes are omitted; at most 128 |
 | `approvals` | allowance and operator changes where `from` is the owner; at most 128 |
+| `risk_reasons` | wire names from the [reason code registry](#reason-codes), most severe first, at most 32. Always present: a body without it does not count as a verdict. Raised by the server's risk engine on a `success` simulation, plus `intent_mismatch` when the request's `intent` disagrees with it; empty for any other `status` |
 
 Delta `standard` is `native`, `erc20`, `erc721` or `erc1155`; `token` is `null` for `native`;
 `token_id` is a decimal string for `erc721` and `erc1155`, else `null`. Delta `amount` is the
@@ -301,6 +316,12 @@ without `+` or leading zeros. Approval `standard` takes the values of `/v1/appro
 is set for `erc20` and `permit2`, else `null`; `token_id` is set for `erc721` only; `granted`
 is `false` when the change removes or zeroes an approval. An unknown `status` or `standard`
 makes the whole verdict count as `error`.
+
+The server reads only whether each spender holds code. It does not read contract age, source
+verification or token lists, so a contract spender is reported as `spender_unknown`, never as
+trusted, and it never reports `unknown_token_outflow`, which stays the app's to raise from its
+token lists. The core adds each counted reason to the sheet at its registry level, so a server
+finding can raise the outcome and never lower it, and an unknown wire name blocks.
 
 An undecodable transaction or a chain outside the supported list is `validation_failed`; an
 unreachable RPC is `unavailable`. Like every body that carries an address, the request is
@@ -509,7 +530,7 @@ pub enum SignRequest {
 
 #[derive(uniffi::Record)]
 pub struct Verdict {
-    pub envelope: Vec<u8>,     // signed simulation, risk or intent response
+    pub envelope: Vec<u8>,     // signed simulation response, which carries the risk and intent findings
     pub request_hash: Vec<u8>, // hash of the request that produced it
     pub min_block: u64,        // newest head from the app's RPCs minus 64
 }
@@ -722,7 +743,8 @@ digest = SHA-256("vigil-sign-v1" || kind || chain_id as u64 big-endian || payloa
 installed trust anchor with binding `Chain { chain_id, min_block }`; its body parses strictly
 with `verdict` equal to `simulation`; its `digest` equals this request's digest; its `from`
 equals the signer's address. At most one simulation verdict may count; if more than one
-passes, none counts. Typed data and personal messages are never simulated.
+passes, none counts. Its `risk_reasons` are counted with it: they join the sheet's reasons and
+can only raise the outcome. Typed data and personal messages are never simulated.
 
 **Outcome.** Every reason has a level, listed in the registry below, and the outcome follows
 the most severe one:
@@ -788,8 +810,9 @@ signing policy, not the request, so fixture comparisons leave them out.
 | Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `url_in_text`, `idn_domain`, `token_symbol_mismatch`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message text |
 | Caution | `contract_call`, `personal_message`, `delta_mismatch`, `verdict_unavailable`, `simulation_failed`, `simulation_reverted` | core, policy |
 
-The one rule that combines codes: the risk engine raises the level to Red when
-`unlimited_approval` appears with `spender_unknown`, `spender_young` or `unverified_contract`.
+The one rule that combines codes: the level becomes Red when `unlimited_approval` appears
+with `spender_unknown`, `spender_young` or `unverified_contract`. Only codes cross the wire, so
+the core applies this rule itself to the reasons it counts.
 
 ### Native signer surface (Kotlin and Swift only)
 
