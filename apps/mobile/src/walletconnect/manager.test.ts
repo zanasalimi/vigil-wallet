@@ -322,6 +322,7 @@ describe('verification status', () => {
         return Promise.resolve({ status: 'rejected' });
       },
       signPersonalMessage: () => Promise.resolve({ status: 'rejected' }),
+      signTypedData: () => Promise.resolve({ status: 'rejected' }),
     };
     const { manager, kits, section } = setup({ signing });
     await manager.start(section);

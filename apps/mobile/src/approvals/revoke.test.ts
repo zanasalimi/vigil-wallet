@@ -94,6 +94,7 @@ describe('executeRevoke', () => {
       Promise.resolve({
         ok: true,
         verdict: { envelope: 'AA==', requestHash: '00', minBlock: '36' },
+        implementations: [],
       });
     await executeRevoke(deps, {
       chain,

@@ -83,9 +83,9 @@ export function refusalCopy(
       };
     case 'old_typed_data_refused':
       return {
-        title: "Vigil can't read this signature yet",
+        title: "Vigil can't read this signature",
         message:
-          "Typed-data signatures (EIP-712) are supported in a later version. Vigil won't sign what it can't explain.",
+          "This older kind of typed-data signature can't say what each field means. Ask the app for a current one. Vigil won't sign what it can't explain.",
       };
     case 'chain_unsupported':
       return {

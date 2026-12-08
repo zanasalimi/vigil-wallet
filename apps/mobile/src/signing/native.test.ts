@@ -242,4 +242,94 @@ describe('native signing', () => {
       ).toEqual({ kind: 'blocked', reasons: ['eth_sign_unsupported'] });
     });
   });
+
+  it('forwards the simulation verdicts the caller holds', async () => {
+    const { native, captured } = deps([{ status: 'rejected' }]);
+    await createNativeSigning(native).requestSignature({
+      ...request,
+      verdicts: [{ envelope: 'AAE=', requestHash: 'ab', minBlock: '36' }],
+    });
+    expect(captured[0]?.verdicts).toEqual([
+      { envelope: 'AAE=', requestHash: 'ab', minBlock: '36' },
+    ]);
+  });
+
+  it('passes what the user said they meant, and the cautions the app raised', async () => {
+    const { native, captured } = deps([{ status: 'rejected' }]);
+    await createNativeSigning(native).requestSignature({
+      ...request,
+      intent: { kind: 'not_sure' },
+      cautions: ['intent_changed'],
+    });
+    expect(captured[0]?.context.intent).toEqual({ kind: 'not_sure' });
+    expect(captured[0]?.context.clientCautions).toEqual(['intent_changed']);
+  });
+
+  it('leaves the intent out for a wallet-built request', async () => {
+    const { native, captured } = deps([{ status: 'rejected' }]);
+    await createNativeSigning(native).requestSignature(request);
+    expect(captured[0]?.context).not.toHaveProperty('intent');
+  });
+});
+
+describe('native typed data', () => {
+  const json =
+    '{"types":{"EIP712Domain":[]},"primaryType":"EIP712Domain","domain":{},"message":{}}';
+  const typed = {
+    signer: { kind: 'derived', index: 0 },
+    chainId: 11155111,
+    json,
+    requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
+    assets: [
+      {
+        token: '0x2222222222222222222222222222222222222222',
+        symbol: 'USDC',
+        decimals: 6,
+        listed: true,
+      },
+    ],
+  } as const;
+
+  it('hands over the exact JSON bytes and the asset list, with no head or fee', async () => {
+    const { native, captured } = deps([{ status: 'signed', signature: 'ab'.repeat(65) }]);
+    await createNativeSigning(native).signTypedData(typed);
+    expect(captured[0]?.request).toEqual({
+      kind: 'typed_data',
+      signer: { kind: 'derived', index: 0 },
+      chainId: '11155111',
+      payload: Buffer.from(json, 'utf8').toString('hex'),
+    });
+    expect(captured[0]?.context).toMatchObject({
+      requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
+      assets: [{ symbol: 'USDC', decimals: 6, listed: true }],
+      head: null,
+      l1FeeEstimate: null,
+    });
+  });
+
+  it('returns a 65-byte signature with a 0x prefix', async () => {
+    const { native } = deps([{ status: 'signed', signature: 'ab'.repeat(65) }]);
+    expect(await createNativeSigning(native).signTypedData(typed)).toEqual({
+      kind: 'signed',
+      signature: `0x${'ab'.repeat(65)}`,
+    });
+  });
+
+  it('refuses a signature of the wrong length', async () => {
+    const { native } = deps([{ status: 'signed', signature: 'ab'.repeat(64) }]);
+    expect(await createNativeSigning(native).signTypedData(typed)).toEqual({ kind: 'unavailable' });
+  });
+
+  it('maps rejection and blocking', async () => {
+    const { native } = deps([
+      { status: 'rejected' },
+      { status: 'blocked', reasons: ['order_no_payment'] },
+    ]);
+    const signing = createNativeSigning(native);
+    expect(await signing.signTypedData(typed)).toEqual({ kind: 'cancelled' });
+    expect(await signing.signTypedData(typed)).toEqual({
+      kind: 'blocked',
+      reasons: ['order_no_payment'],
+    });
+  });
 });

@@ -1,15 +1,21 @@
+import { encodeFunctionData, parseAbi, type Hex } from 'viem';
+
 import type { ChainAccess } from '../rpc/access';
 import { broadcastTransaction } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
 import type { NativeSigning } from './native';
+import { implementationChanged } from './implementation';
+import type { SigningPrompts } from './prompts';
 import { createSigningService } from './service';
 import type { TransactionRequest } from './signer';
 
 jest.mock('../send/prepare', () => ({ prepareCall: jest.fn() }));
 jest.mock('../send/broadcast', () => ({ broadcastTransaction: jest.fn() }));
+jest.mock('./implementation', () => ({ implementationChanged: jest.fn() }));
 
 const prepare = jest.mocked(prepareCall);
 const broadcast = jest.mocked(broadcastTransaction);
+const upgraded = jest.mocked(implementationChanged);
 
 const account = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const recipient = '0x1111111111111111111111111111111111111111';
@@ -41,6 +47,7 @@ function signing(overrides: Partial<NativeSigning> = {}) {
       return Promise.resolve({ kind: 'signed', rawTransaction: '0x02ab' });
     },
     signMessage: () => Promise.resolve({ kind: 'signed', signature: `0x${'ab'.repeat(65)}` }),
+    signTypedData: () => Promise.resolve({ kind: 'signed', signature: `0x${'cd'.repeat(65)}` }),
     ...overrides,
   };
   return { native, requests };
@@ -56,6 +63,8 @@ const input = (transaction: Record<string, unknown>, chainId = 11155111) => ({
 beforeEach(() => {
   prepare.mockReset();
   broadcast.mockReset();
+  upgraded.mockReset();
+  upgraded.mockResolvedValue(false);
   prepare.mockResolvedValue({ ok: true, prepared });
   broadcast.mockResolvedValue({ ok: true, hash: '0xhash' });
 });
@@ -208,5 +217,270 @@ describe('signing service, personal messages', () => {
     expect(
       await createSigningService({ signing: native, access }).signPersonalMessage(message),
     ).toEqual({ status: 'refused' });
+  });
+});
+
+const sendIntent = {
+  kind: 'send',
+  asset: { kind: 'native' },
+  recipient,
+  amount: '1',
+} as const;
+
+function prompts(overrides: Partial<SigningPrompts> = {}): SigningPrompts {
+  return {
+    askIntent: () => Promise.resolve(sendIntent),
+    mismatch: () => Promise.resolve('close'),
+    limitApproval: () => Promise.resolve({ kind: 'unlimited' }),
+    implementationChanged: () => Promise.resolve(),
+    ...overrides,
+  };
+}
+
+describe('signing service, intent', () => {
+  it('passes the stated intent to the sheet', async () => {
+    const { native, requests } = signing();
+    await createSigningService({ signing: native, access, prompts: prompts() }).sendTransaction(
+      input({ to: recipient }),
+    );
+    expect(requests[0]?.intent).toEqual(sendIntent);
+  });
+
+  it('rejects when the card is closed without an answer', async () => {
+    const { native, requests } = signing();
+    const service = createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ askIntent: () => Promise.resolve(null) }),
+    });
+    expect(await service.sendTransaction(input({ to: recipient }))).toEqual({ status: 'rejected' });
+    expect(requests).toEqual([]);
+  });
+
+  it('asks again after a mismatch and marks the retry with intent_changed', async () => {
+    const answers = [sendIntent, { kind: 'not_sure' } as const];
+    const requests: TransactionRequest[] = [];
+    const { native } = signing({
+      requestSignature: (request) => {
+        requests.push(request);
+        return Promise.resolve(
+          requests.length === 1
+            ? { kind: 'blocked', reasons: ['intent_mismatch'] }
+            : { kind: 'signed', rawTransaction: '0x02ab' },
+        );
+      },
+    });
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({
+        askIntent: () => Promise.resolve(answers.shift() ?? null),
+        mismatch: () => Promise.resolve('change'),
+      }),
+    }).sendTransaction(input({ to: recipient }));
+    expect(outcome.status).toBe('signed');
+    expect(requests[0]?.cautions).not.toContain('intent_changed');
+    expect(requests[1]?.cautions).toContain('intent_changed');
+    expect(requests[1]?.intent).toEqual({ kind: 'not_sure' });
+  });
+
+  it('rejects when the user gives up after a mismatch', async () => {
+    const { native } = signing({
+      requestSignature: () => Promise.resolve({ kind: 'blocked', reasons: ['intent_mismatch'] }),
+    });
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts(),
+    }).sendTransaction(input({ to: recipient }));
+    expect(outcome).toEqual({ status: 'rejected' });
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe('signing service, exact amount', () => {
+  const token = '0x2222222222222222222222222222222222222222';
+  const unlimited = encodeFunctionData({
+    abi: parseAbi(['function approve(address spender, uint256 amount)']),
+    functionName: 'approve',
+    args: [recipient, 2n ** 256n - 1n],
+  });
+  const known = [{ token, symbol: 'USDC', decimals: 6, listed: true }] as const;
+
+  it('swaps in the limited bytes when the user picks an exact amount', async () => {
+    const { native, requests } = signing();
+    const limit = jest.fn((): Hex => '0x02cc');
+    await createSigningService({
+      signing: native,
+      access,
+      knownAssets: () => known,
+      prompts: prompts({
+        limitApproval: () => Promise.resolve({ kind: 'exact', amount: 5_000_000n }),
+      }),
+      limitApproval: limit,
+    }).sendTransaction(input({ to: token, data: unlimited }));
+    expect(limit).toHaveBeenCalledWith('0x02', 5_000_000n);
+    expect(requests[0]?.unsignedTransaction).toBe('0x02cc');
+  });
+
+  it('keeps the request as it was when the user keeps unlimited', async () => {
+    const { native, requests } = signing();
+    const limit = jest.fn((): Hex => '0x02cc');
+    await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts(),
+      limitApproval: limit,
+    }).sendTransaction(input({ to: token, data: unlimited }));
+    expect(limit).not.toHaveBeenCalled();
+    expect(requests[0]?.unsignedTransaction).toBe('0x02');
+  });
+
+  it('refuses when the core will not limit the call', async () => {
+    const { native, requests } = signing();
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({
+        limitApproval: () => Promise.resolve({ kind: 'exact', amount: 1n }),
+      }),
+      limitApproval: () => null,
+    }).sendTransaction(input({ to: token, data: unlimited }));
+    expect(outcome).toEqual({ status: 'refused' });
+    expect(requests).toEqual([]);
+  });
+
+  it('rejects when the limit card is closed', async () => {
+    const { native, requests } = signing();
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ limitApproval: () => Promise.resolve(null) }),
+      limitApproval: () => '0x02cc',
+    }).sendTransaction(input({ to: token, data: unlimited }));
+    expect(outcome).toEqual({ status: 'rejected' });
+    expect(requests).toEqual([]);
+  });
+});
+
+describe('signing service, verdict and implementation check', () => {
+  const verdict = { envelope: 'AA==', requestHash: '00', minBlock: '1' };
+  const proxy = { proxy: recipient, implementation: account } as const;
+
+  it('hands the verdict to the sheet', async () => {
+    const { native, requests } = signing();
+    await createSigningService({
+      signing: native,
+      access,
+      verdict: () => Promise.resolve({ ok: true, verdict, implementations: [] }),
+    }).sendTransaction(input({ to: recipient }));
+    expect(requests[0]?.verdicts).toEqual([verdict]);
+  });
+
+  it('signs without a verdict when the backend is unavailable', async () => {
+    const { native, requests } = signing();
+    await createSigningService({
+      signing: native,
+      access,
+      verdict: () => Promise.resolve({ ok: false, reason: 'offline' }),
+    }).sendTransaction(input({ to: recipient }));
+    expect(requests[0]?.verdicts).toEqual([]);
+  });
+
+  it('sends nothing and tells the user when a proxy changed after signing', async () => {
+    const { native } = signing();
+    upgraded.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const told = jest.fn(() => Promise.resolve());
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ implementationChanged: told }),
+      verdict: () => Promise.resolve({ ok: true, verdict, implementations: [proxy] }),
+    }).sendTransaction(input({ to: recipient }));
+    expect(outcome).toEqual({ status: 'refused' });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it('raises implementation_changed on the sheet when it changed before signing', async () => {
+    const { native, requests } = signing();
+    upgraded.mockResolvedValue(true);
+    await createSigningService({
+      signing: native,
+      access,
+      verdict: () => Promise.resolve({ ok: true, verdict, implementations: [proxy] }),
+    }).sendTransaction(input({ to: recipient }));
+    expect(requests[0]?.cautions).toContain('implementation_changed');
+  });
+
+  it('does not check proxies when the simulation loaded none', async () => {
+    const { native } = signing();
+    await createSigningService({
+      signing: native,
+      access,
+      verdict: () => Promise.resolve({ ok: true, verdict, implementations: [] }),
+    }).sendTransaction(input({ to: recipient }));
+    expect(upgraded).not.toHaveBeenCalled();
+  });
+});
+
+describe('signing service, typed data', () => {
+  const typed = { requester, account, chainId: 11155111, json: '{"types":{}}' };
+
+  it('signs through the native signer with the known assets', async () => {
+    const calls: unknown[] = [];
+    const { native } = signing({
+      signTypedData: (request) => {
+        calls.push(request);
+        return Promise.resolve({ kind: 'signed', signature: `0x${'cd'.repeat(65)}` });
+      },
+    });
+    const known = [{ token: recipient, symbol: 'T', decimals: 6, listed: true }] as const;
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      knownAssets: () => known,
+    }).signTypedData(typed);
+    expect(outcome).toEqual({ status: 'signed', result: `0x${'cd'.repeat(65)}` });
+    expect(calls[0]).toMatchObject({ json: typed.json, assets: known });
+  });
+
+  it('refuses an account it does not hold, and oversized data', async () => {
+    const { native } = signing({ accounts: () => Promise.resolve([]) });
+    expect(await createSigningService({ signing: native, access }).signTypedData(typed)).toEqual({
+      status: 'refused',
+    });
+    const big = { ...typed, json: 'x'.repeat(70_000) };
+    expect(
+      await createSigningService({ signing: signing().native, access }).signTypedData(big),
+    ).toEqual({ status: 'refused' });
+  });
+
+  it('maps rejection', async () => {
+    const { native } = signing({ signTypedData: () => Promise.resolve({ kind: 'cancelled' }) });
+    expect(await createSigningService({ signing: native, access }).signTypedData(typed)).toEqual({
+      status: 'rejected',
+    });
+  });
+
+  it('asks the intent and retries after a mismatch', async () => {
+    let n = 0;
+    const { native } = signing({
+      signTypedData: () => {
+        n += 1;
+        return Promise.resolve(
+          n === 1
+            ? { kind: 'blocked', reasons: ['intent_mismatch'] }
+            : { kind: 'signed', signature: `0x${'cd'.repeat(65)}` },
+        );
+      },
+    });
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ mismatch: () => Promise.resolve('change') }),
+    }).signTypedData(typed);
+    expect(outcome.status).toBe('signed');
+    expect(n).toBe(2);
   });
 });

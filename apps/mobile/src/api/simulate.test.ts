@@ -70,6 +70,7 @@ describe('requestVerdict', () => {
         requestHash: 'abcd',
         minBlock: String(7_311_925n - 64n),
       },
+      implementations: [],
     });
     expect(fromHex(toHex(envelope))).toEqual(envelope);
   });

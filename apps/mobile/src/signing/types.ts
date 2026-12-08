@@ -38,8 +38,17 @@ export interface SignPersonalMessageInput {
   messageHex: string;
 }
 
+export interface SignTypedDataInput {
+  requester: DappRequester;
+  account: string;
+  chainId: number;
+  /** The EIP-712 JSON exactly as the dapp sent it. Untrusted; the core parses it strictly. */
+  json: string;
+}
+
 export interface SigningService {
   /** Resolves after the user decided and, when approved, after broadcast. */
   sendTransaction(input: SendTransactionInput): Promise<SigningOutcome>;
   signPersonalMessage(input: SignPersonalMessageInput): Promise<SigningOutcome>;
+  signTypedData(input: SignTypedDataInput): Promise<SigningOutcome>;
 }

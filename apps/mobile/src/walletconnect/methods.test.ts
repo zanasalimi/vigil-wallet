@@ -10,7 +10,7 @@ describe('routeMethod', () => {
     ['eth_sign', { kind: 'refuse', code: 'eth_sign_refused' }],
     ['eth_signTypedData', { kind: 'refuse', code: 'old_typed_data_refused' }],
     ['eth_signTypedData_v3', { kind: 'refuse', code: 'old_typed_data_refused' }],
-    ['eth_signTypedData_v4', { kind: 'refuse', code: 'old_typed_data_refused' }],
+    ['eth_signTypedData_v4', { kind: 'sign_typed_data' }],
     ['eth_signTransaction', { kind: 'refuse', code: 'method_unsupported' }],
     ['wallet_sendCalls', { kind: 'refuse', code: 'method_unsupported' }],
   ])('routes %s', (method, route) => {

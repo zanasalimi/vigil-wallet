@@ -1,6 +1,7 @@
 import type {
   SendTransactionInput,
   SignPersonalMessageInput,
+  SignTypedDataInput,
   SigningOutcome,
   SigningService,
 } from '../signing/types';
@@ -32,6 +33,7 @@ class Harness {
   toasts: { code: ToastCode; domain: string; detail?: string | undefined }[] = [];
   txCalls: SendTransactionInput[] = [];
   messageCalls: SignPersonalMessageInput[] = [];
+  typedCalls: SignTypedDataInput[] = [];
   watchPrompts: WatchAssetPrompt[] = [];
   switched: { topic: string; chainId: number }[] = [];
   added: { chainId: number; address: string; hidden: boolean }[] = [];
@@ -49,6 +51,10 @@ class Harness {
     },
     signPersonalMessage: (input) => {
       this.messageCalls.push(input);
+      return this.signingOutcome;
+    },
+    signTypedData: (input) => {
+      this.typedCalls.push(input);
       return this.signingOutcome;
     },
   };
@@ -151,7 +157,6 @@ describe('refused methods', () => {
     ['eth_sign', 'eth_sign_refused'],
     ['eth_signTypedData', 'old_typed_data_refused'],
     ['eth_signTypedData_v3', 'old_typed_data_refused'],
-    ['eth_signTypedData_v4', 'old_typed_data_refused'],
     ['eth_signTransaction', 'method_unsupported'],
     ['wallet_sendCalls', 'method_unsupported'],
     ['wallet_grantPermissions', 'method_unsupported'],
@@ -762,5 +767,50 @@ describe('unexpected failures', () => {
     expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
     await h.send({ method: 'eth_sendTransaction', params: [tx] });
     expect(h.last()).toEqual({ result: '0xhash' });
+  });
+});
+
+describe('eth_signTypedData_v4', () => {
+  const json = '{"types":{},"primaryType":"X","domain":{},"message":{}}';
+
+  it('sends the JSON exactly as the dapp sent it to the signer', async () => {
+    const h = new Harness();
+    await h.send({ method: 'eth_signTypedData_v4', params: [account, json] });
+    expect(h.typedCalls).toEqual([
+      {
+        requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
+        account,
+        chainId: 11155111,
+        json,
+      },
+    ]);
+    expect(h.last()).toEqual({ result: '0xhash' });
+  });
+
+  it('serialises an object payload and answers 4001 when the user rejects', async () => {
+    const h = new Harness();
+    h.signingOutcome = Promise.resolve({ status: 'rejected' });
+    await h.send({ method: 'eth_signTypedData_v4', params: [account, { primaryType: 'X' }] });
+    expect(h.typedCalls[0]?.json).toBe('{"primaryType":"X"}');
+    expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
+  });
+
+  it('rejects a payload over 64 KiB and malformed params without signing', async () => {
+    const h = new Harness();
+    await h.send({ method: 'eth_signTypedData_v4', params: [account, 'x'.repeat(65_537)] });
+    expect(h.last()).toEqual({ error: { code: -32602, message: 'Invalid params' } });
+    await h.send({ method: 'eth_signTypedData_v4', params: [account] });
+    expect(h.last()).toEqual({ error: { code: -32602, message: 'Invalid params' } });
+    expect(h.typedCalls).toHaveLength(0);
+  });
+
+  it('refuses another account', async () => {
+    const h = new Harness();
+    await h.send({
+      method: 'eth_signTypedData_v4',
+      params: ['0x000000000000000000000000000000000000dEaD', json],
+    });
+    expect(h.typedCalls).toHaveLength(0);
+    expect(h.refusals[0]?.code).toBe('account_not_connected');
   });
 });

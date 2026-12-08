@@ -94,7 +94,7 @@ describe('executeSend', () => {
           nowMs: () => 0,
           verdict: (query) => {
             asked.push(query);
-            return Promise.resolve({ ok: true, verdict });
+            return Promise.resolve({ ok: true, verdict, implementations: [] });
           },
         },
         {

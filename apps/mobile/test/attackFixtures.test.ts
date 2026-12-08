@@ -344,6 +344,7 @@ describe('WalletConnect session requests', () => {
         result.signed.push(call);
         return Promise.resolve(signing);
       },
+      signTypedData: () => Promise.resolve(signing),
     };
     const coordinator = new RequestCoordinator({
       nowSeconds: () => nowOf(fixture),
@@ -488,7 +489,7 @@ describe('WalletConnect session requests', () => {
 
   it.each([
     ['eth_sign', 'eth_sign_refused'],
-    ['eth_signTypedData_v4', 'old_typed_data_refused'],
+    ['eth_signTypedData_v3', 'old_typed_data_refused'],
   ])('refuses %s over WalletConnect and never reaches the signer', async (method, code) => {
     const outcome = await run(
       byId('x6-safe-tx-delegatecall-over-walletconnect'),

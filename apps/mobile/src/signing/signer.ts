@@ -1,5 +1,9 @@
 import type { Address, Hex } from 'viem';
 
+import type { IntentInput } from '../../modules/signer';
+
+export type { IntentInput };
+
 /** Which key signs. Mirrors `Signer` in the FFI contract. */
 export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
 
@@ -10,7 +14,10 @@ export type ClientCaution =
   | 'recipient_name_changed'
   | 'recipient_is_contract'
   | 'recipient_delegated'
-  | 'replaces_pending';
+  | 'replaces_pending'
+  | 'clipboard_mismatch'
+  | 'intent_changed'
+  | 'implementation_changed';
 
 export interface SigningAsset {
   token: Address;
@@ -48,6 +55,8 @@ export interface TransactionRequest {
   /** Wei, OP-stack layer-one data fee, shown as an estimate. */
   l1FeeEstimate: bigint | null;
   cautions: readonly ClientCaution[];
+  /** What the user said they meant to do. Absent for requests the wallet built itself. */
+  intent?: IntentInput;
   /** Zero or one simulation verdict. Without one the core marks the transaction as unchecked. */
   verdicts?: readonly SigningVerdict[];
 }

@@ -107,6 +107,8 @@ const maxRequestsPerWindow = 10;
 const maxQueuedPerSession = 5;
 const maxSeenIds = 1_000;
 const maxMessageChars = 100_000;
+// The core refuses larger typed data; saying so here spares it the bytes.
+const maxTypedDataBytes = 65_536;
 const maxSymbolChars = 32;
 
 const failure = (code: number, message: string): RpcResponse => ({ error: { code, message } });
@@ -282,7 +284,13 @@ export class RequestCoordinator {
   }
 
   private async dispatch(
-    kind: 'send_transaction' | 'personal_sign' | 'switch_chain' | 'add_chain' | 'watch_asset',
+    kind:
+      | 'send_transaction'
+      | 'personal_sign'
+      | 'sign_typed_data'
+      | 'switch_chain'
+      | 'add_chain'
+      | 'watch_asset',
     request: SessionRequest,
     session: SessionView,
   ): Promise<void> {
@@ -291,6 +299,8 @@ export class RequestCoordinator {
         return this.sendTransaction(request, session);
       case 'personal_sign':
         return this.personalSign(request, session);
+      case 'sign_typed_data':
+        return this.signTypedData(request, session);
       case 'switch_chain':
       case 'add_chain':
         return this.switchChain(request, session);
@@ -369,6 +379,33 @@ export class RequestCoordinator {
       account: session.account,
       chainId,
       messageHex,
+    });
+    return this.answer(request, outcome);
+  }
+
+  private async signTypedData(request: SessionRequest, session: SessionView): Promise<void> {
+    const params = request.params;
+    if (!Array.isArray(params) || params.length !== 2) return this.reply(request, invalidParams);
+    const [address, data] = params as unknown[];
+    const json = typeof data === 'string' ? data : isRecord(data) ? JSON.stringify(data) : null;
+    if (
+      typeof address !== 'string' ||
+      !isAddress(address, { strict: false }) ||
+      json === null ||
+      new TextEncoder().encode(json).length > maxTypedDataBytes
+    ) {
+      return this.reply(request, invalidParams);
+    }
+    if (!isAddressEqual(address, session.account as `0x${string}`)) {
+      return this.refuse(request, session, accountNotConnected, { code: 'account_not_connected' });
+    }
+    const chainId = this.requestChain(request, session);
+    if (chainId === null) return this.reply(request, chainNotApproved);
+    const outcome = await this.deps.signing.signTypedData({
+      requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
+      account: session.account,
+      chainId,
+      json,
     });
     return this.answer(request, outcome);
   }

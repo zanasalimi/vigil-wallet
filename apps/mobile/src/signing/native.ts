@@ -1,15 +1,19 @@
-import { parseTransaction, type Address, type Hex } from 'viem';
+import { bytesToHex, parseTransaction, type Address, type Hex } from 'viem';
 
 import type {
+  IntentInput,
   SignContextInput,
   SignRequestInput,
   SignResult,
   VerdictInput,
 } from '../../modules/signer';
 import type {
+  ClientCaution,
   Requester,
   SignerAccount,
   SignerRef,
+  SigningAsset,
+  SigningVerdict,
   SigningOutcome,
   TransactionRequest,
   TransactionSigner,
@@ -33,6 +37,19 @@ export interface MessageRequest {
   requester: Requester;
 }
 
+export interface TypedDataRequest {
+  signer: SignerRef;
+  chainId: number;
+  /** The EIP-712 JSON exactly as the dapp sent it. The core hashes these bytes. */
+  json: string;
+  requester: Requester;
+  /** Tokens the app knows, so the core can check the contract the data is addressed to. */
+  assets: readonly SigningAsset[];
+  intent?: IntentInput;
+  cautions?: readonly ClientCaution[];
+  verdicts?: readonly SigningVerdict[];
+}
+
 export type MessageOutcome =
   | { kind: 'signed'; signature: Hex }
   | { kind: 'cancelled' }
@@ -42,9 +59,28 @@ export type MessageOutcome =
 
 export interface NativeSigning extends TransactionSigner {
   signMessage(request: MessageRequest): Promise<MessageOutcome>;
+  signTypedData(request: TypedDataRequest): Promise<MessageOutcome>;
 }
 
 const signatureHexLength = 130;
+
+function messageOutcome(result: SignResult | 'locked' | 'unavailable'): MessageOutcome {
+  if (result === 'locked') return { kind: 'locked' };
+  if (result === 'unavailable') return { kind: 'unavailable' };
+  switch (result.status) {
+    case 'signed':
+      return result.signature.length === signatureHexLength && hexBody.test(result.signature)
+        ? { kind: 'signed', signature: `0x${result.signature}` }
+        : { kind: 'unavailable' };
+    case 'rejected':
+      return { kind: 'cancelled' };
+    case 'blocked':
+      return { kind: 'blocked', reasons: result.reasons };
+    case 'stale':
+    case 'error':
+      return { kind: 'unavailable' };
+  }
+}
 const hexBody = /^(?:[0-9a-f]{2})+$/;
 
 function sameTransaction(shown: Hex, signed: Hex): boolean {
@@ -70,11 +106,14 @@ function sameTransaction(shown: Hex, signed: Hex): boolean {
 
 function contextOf(
   requester: Requester,
-  request?: Pick<TransactionRequest, 'cautions' | 'assets' | 'head' | 'l1FeeEstimate'>,
+  request?: Partial<
+    Pick<TransactionRequest, 'cautions' | 'assets' | 'head' | 'l1FeeEstimate' | 'intent'>
+  >,
 ): SignContextInput {
   return {
     requester,
-    clientCautions: request === undefined ? [] : [...request.cautions],
+    ...(request?.intent === undefined ? {} : { intent: request.intent }),
+    clientCautions: [...(request?.cautions ?? [])],
     assets: (request?.assets ?? []).map((asset) => ({
       token: asset.token,
       symbol: asset.symbol,
@@ -99,12 +138,19 @@ function contextOf(
  * never passed on.
  */
 export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
-  // No simulation verdict reaches the app yet, so every request goes in without one and the
-  // core treats it as unsimulated. A missing verdict only makes signing harder.
-  const verdicts: VerdictInput[] = [];
+  // A request without a verdict is treated by the core as unsimulated, which only makes
+  // signing harder, so callers pass one only when the backend gave one.
+  function verdictsOf(list: readonly SigningVerdict[] | undefined): VerdictInput[] {
+    return (list ?? []).map((verdict) => ({
+      envelope: verdict.envelope,
+      requestHash: verdict.requestHash,
+      minBlock: verdict.minBlock,
+    }));
+  }
 
   async function call(
     request: SignRequestInput,
+    verdicts: VerdictInput[],
     context: SignContextInput,
     retriesLeft: number,
   ): Promise<SignResult | 'locked' | 'unavailable'> {
@@ -117,7 +163,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
     if (result.status === 'stale') {
       // The sheet rebuilds from the same bytes and asks again; once is enough to cover a
       // verdict or fee that moved while it was open.
-      return retriesLeft > 0 ? call(request, context, retriesLeft - 1) : 'unavailable';
+      return retriesLeft > 0 ? call(request, verdicts, context, retriesLeft - 1) : 'unavailable';
     }
     return result;
   }
@@ -141,6 +187,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
           chainId: String(request.chainId),
           payload: request.unsignedTransaction.slice(2).toLowerCase(),
         },
+        verdictsOf(request.verdicts),
         contextOf(request.requester ?? { kind: 'wallet' }, request),
         1,
       );
@@ -171,24 +218,32 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
           chainId: String(request.chainId),
           payload: request.messageHex,
         },
+        [],
         contextOf(request.requester),
         1,
       );
-      if (result === 'locked') return { kind: 'locked' };
-      if (result === 'unavailable') return { kind: 'unavailable' };
-      switch (result.status) {
-        case 'signed':
-          return result.signature.length === signatureHexLength && hexBody.test(result.signature)
-            ? { kind: 'signed', signature: `0x${result.signature}` }
-            : { kind: 'unavailable' };
-        case 'rejected':
-          return { kind: 'cancelled' };
-        case 'blocked':
-          return { kind: 'blocked', reasons: result.reasons };
-        case 'stale':
-        case 'error':
-          return { kind: 'unavailable' };
-      }
+      return messageOutcome(result);
+    },
+
+    async signTypedData(request): Promise<MessageOutcome> {
+      const result = await call(
+        {
+          kind: 'typed_data',
+          signer: request.signer,
+          chainId: String(request.chainId),
+          payload: bytesToHex(new TextEncoder().encode(request.json)).slice(2),
+        },
+        verdictsOf(request.verdicts),
+        contextOf(request.requester, {
+          assets: request.assets,
+          cautions: request.cautions ?? [],
+          head: null,
+          l1FeeEstimate: null,
+          ...(request.intent === undefined ? {} : { intent: request.intent }),
+        }),
+        1,
+      );
+      return messageOutcome(result);
     },
   };
 }

@@ -19,8 +19,8 @@ const cases: [RefusalCode, string, string][] = [
   ],
   [
     'old_typed_data_refused',
-    "Vigil can't read this signature yet",
-    'Typed-data signatures (EIP-712) are supported in a later version.',
+    "Vigil can't read this signature",
+    "This older kind of typed-data signature can't say what each field means. Ask the app for a current one.",
   ],
   [
     'account_not_connected',

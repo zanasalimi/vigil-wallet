@@ -1,6 +1,8 @@
 import { getAddress, isAddress } from 'viem';
 
 import type { SigningVerdict } from '../signing/signer';
+import { parseImplementations } from '../signing/implementationList';
+import type { ProxyImplementation } from '../signing/implementation';
 import { base64, base64Url, fromHex, toHex } from './encoding';
 import type { Send, SignedFailure } from './signedRequest';
 
@@ -22,7 +24,13 @@ export interface VerdictInput {
 }
 
 export type VerdictResult =
-  { ok: true; verdict: SigningVerdict } | { ok: false; reason: SignedFailure };
+  | {
+      ok: true;
+      verdict: SigningVerdict;
+      /** The proxies the simulation loaded, to read again just before broadcast. */
+      implementations: ProxyImplementation[];
+    }
+  | { ok: false; reason: SignedFailure };
 
 /**
  * Asks the backend to simulate one transaction. The reply is verified here against the
@@ -59,5 +67,6 @@ export async function requestVerdict(send: Send, input: VerdictInput): Promise<V
       requestHash: toHex(result.requestHash),
       minBlock: String(minBlock),
     },
+    implementations: parseImplementations(result.body),
   };
 }
