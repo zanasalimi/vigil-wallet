@@ -86,4 +86,36 @@ describe('viemReader', () => {
       decimals: 6,
     });
   });
+
+  it('runs a read-only call and returns its data', async () => {
+    const { reader, calls } = readerFor(() => '0x01');
+    expect(await reader.call(account, '0x1234')).toBe('0x01');
+    expect(calls).toEqual(['eth_call']);
+  });
+
+  it('treats a call with no data as an empty result', async () => {
+    const { reader } = readerFor(() => '0x');
+    expect(await reader.call(account, '0x1234')).toBe('0x');
+  });
+
+  it('reads a storage slot', async () => {
+    const word = `0x${'0'.repeat(24)}${'ab'.repeat(20)}`;
+    const { reader, calls } = readerFor(() => word);
+    expect(await reader.storageAt(account, `0x${'0'.repeat(64)}`)).toBe(word);
+    expect(calls).toEqual(['eth_getStorageAt']);
+  });
+
+  it('reads the tips paid over recent blocks at a percentile', async () => {
+    const { reader } = readerFor((method, params) => {
+      expect(method).toBe('eth_feeHistory');
+      expect(params).toEqual([toHex(3), 'latest', [90]]);
+      return {
+        oldestBlock: toHex(10),
+        baseFeePerGas: [toHex(5), toHex(6), toHex(7), toHex(8)],
+        gasUsedRatio: [0.5, 0.5, 0.5],
+        reward: [[toHex(1)], [toHex(4)], [toHex(2)]],
+      };
+    });
+    expect(await reader.feeHistory(3, 90)).toEqual({ nextBaseFee: 8n, tips: [1n, 4n, 2n] });
+  });
 });

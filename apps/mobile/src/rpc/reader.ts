@@ -44,6 +44,13 @@ export interface CallRequest {
   data?: Hex;
 }
 
+export interface FeeHistory {
+  /** Base fee of the block after the newest one. */
+  nextBaseFee: bigint;
+  /** The tip at the asked percentile for each of the last blocks, oldest first. */
+  tips: bigint[];
+}
+
 /** One JSON-RPC endpoint seen through only what the wallet needs. */
 export interface ChainReader {
   readonly url: string;
@@ -71,4 +78,9 @@ export interface ChainReader {
   transaction(hash: Hex): Promise<TransactionInfo | null>;
   receipt(hash: Hex): Promise<ReceiptInfo | null>;
   broadcast(rawTransaction: Hex): Promise<Hex>;
+  /** A read-only `eth_call` at the latest block. An empty result is `0x`. */
+  call(to: Address, data: Hex): Promise<Hex>;
+  /** One 32-byte storage word at the latest block. */
+  storageAt(address: Address, slot: Hex): Promise<Hex>;
+  feeHistory(blocks: number, percentile: number): Promise<FeeHistory>;
 }

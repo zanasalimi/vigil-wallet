@@ -54,6 +54,9 @@ function monitored(reader: ChainReader, pool: EndpointPool): ChainReader {
     transferLogs: (account, from, to) => track(reader.transferLogs(account, from, to)),
     transaction: (hash) => track(reader.transaction(hash)),
     receipt: (hash) => track(reader.receipt(hash)),
+    call: (to, data) => track(reader.call(to, data)),
+    storageAt: (address, slot) => track(reader.storageAt(address, slot)),
+    feeHistory: (blocks, percentile) => track(reader.feeHistory(blocks, percentile)),
     // A revert or a rejected broadcast is an answer, not a sign the endpoint is unhealthy.
     estimateGas: (call) => reader.estimateGas(call),
     broadcast: (raw) => reader.broadcast(raw),

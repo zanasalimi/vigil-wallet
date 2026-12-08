@@ -22,6 +22,9 @@ export function fakeReader(url: string, overrides: Partial<ChainReader> = {}): C
     transaction: unreachable('transaction'),
     receipt: unreachable('receipt'),
     broadcast: unreachable('broadcast'),
+    call: unreachable('call'),
+    storageAt: unreachable('storageAt'),
+    feeHistory: unreachable('feeHistory'),
     ...overrides,
   };
 }

@@ -170,6 +170,25 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
     },
     broadcast: (rawTransaction) =>
       client.sendRawTransaction({ serializedTransaction: rawTransaction }),
+    async call(to, data) {
+      const result = await client.call({ to, data });
+      return result.data ?? '0x';
+    },
+    async storageAt(address, slot) {
+      return (await client.getStorageAt({ address, slot })) ?? `0x${'0'.repeat(64)}`;
+    },
+    async feeHistory(blocks, percentile) {
+      const history = await client.getFeeHistory({
+        blockCount: blocks,
+        blockTag: 'latest',
+        rewardPercentiles: [percentile],
+      });
+      const next = history.baseFeePerGas[history.baseFeePerGas.length - 1];
+      return {
+        nextBaseFee: next ?? 0n,
+        tips: (history.reward ?? []).map((row) => row[0] ?? 0n),
+      };
+    },
   };
 }
 
