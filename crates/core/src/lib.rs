@@ -9,6 +9,7 @@ pub mod grants;
 pub mod input;
 #[cfg(feature = "signer")]
 pub mod keys;
+pub mod pairing;
 pub mod policy;
 pub mod reason;
 pub mod request;
