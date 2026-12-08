@@ -3,6 +3,8 @@ package app.vigil.signer.flow
 import app.vigil.signer.core.BackupWritten
 import app.vigil.signer.core.CoreSession
 import app.vigil.signer.core.Confirmation
+import app.vigil.signer.core.FilterEntry
+import app.vigil.signer.core.FilterUpdate
 import app.vigil.signer.core.HardwareDevice
 import app.vigil.signer.core.CorePairing
 import app.vigil.signer.core.InstallMode
@@ -95,6 +97,11 @@ private class FakeSession(
   override fun address(index: UInt): String = error("unused")
 
   override fun installMode(): InstallMode = error("unused")
+
+  override fun updateFilter(installSalt: ByteArray, filter: ByteArray, previousInserts: ByteArray, own: List<FilterEntry>): FilterUpdate =
+    error("unused")
+
+  override fun decoyAddress(index: UInt): String = error("unused")
 
   override fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing = error("unused")
 

@@ -178,6 +178,18 @@ class SignerModule : Module() {
       }
     }
 
+    AsyncFunction("installFlagsLoad") { controller.installFlagsLoad() }
+
+    AsyncFunction("installFlagsSave") { text: String -> controller.installFlagsSave(text) }
+
+    AsyncFunction("wakeMatches") { pages: List<Map<String, Any?>> -> controller.wakeMatches(pages) }
+
+    AsyncFunction("updateFilter") { previousInserts: String, entries: List<Map<String, Any?>> ->
+      controller.updateFilter(previousInserts, entries)
+    }
+
+    AsyncFunction("decoyAddress") { index: Int -> controller.decoyAddress(index) }
+
     AsyncFunction("setDuress") Coroutine { -> controller.setDuress() }
 
     AsyncFunction("sealBackup") Coroutine { ->

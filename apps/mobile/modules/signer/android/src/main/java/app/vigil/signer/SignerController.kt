@@ -9,6 +9,7 @@ import app.vigil.signer.core.Confirmation
 import app.vigil.signer.core.CoreBackup
 import app.vigil.signer.core.CoreSeed
 import app.vigil.signer.core.CoreSession
+import app.vigil.signer.core.FilterEntry
 import app.vigil.signer.core.HardwareFailure
 import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.KeyCore
@@ -34,6 +35,7 @@ import app.vigil.signer.core.VaultPin
 import app.vigil.signer.core.VaultRequest
 import app.vigil.signer.core.WordCount
 import app.vigil.signer.flow.Documents
+import app.vigil.signer.flow.InstallAlerts
 import app.vigil.signer.flow.Picked
 import app.vigil.signer.flow.Saved
 import app.vigil.signer.flow.WalletFlows
@@ -697,6 +699,42 @@ class SignerController(
   private fun openOwnStore(open: CoreSession): ByteArray {
     val (storeA, storeB) = vault.stores()
     return open.storeOpen(if (open.slot() == SlotLetter.A) storeA else storeB)
+  }
+
+  // Install alerts ------------------------------------------------------------------------
+
+  private val installAlerts by lazy { InstallAlerts(vault, core) }
+
+  /** The public flag cache, readable with no persona open so the push handler can use it. */
+  fun installFlagsLoad(): String? = installAlerts.loadFlags()
+
+  fun installFlagsSave(text: String) = installAlerts.saveFlags(text)
+
+  fun wakeMatches(pages: List<Map<String, Any?>>): Boolean = installAlerts.wakeMatches(InstallAlerts.pagesFrom(pages))
+
+  /**
+   * Swaps the open persona's share of the union filter and returns its inserts in base64, for
+   * the persona's own store. The same call runs whichever persona is open.
+   */
+  fun updateFilter(previousInserts: String, entries: List<Map<String, Any?>>): String {
+    val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    val previous = Encoding.base64(previousInserts) ?: throw KeyFailure(KeyFailureCode.Internal)
+    val own = entries.mapNotNull { entry ->
+      val chainId = entry["chainId"] as? String
+      val address = entry["address"] as? String
+      if (chainId == null || address == null) null else FilterEntry(chainId, address)
+    }
+    val inserts = installAlerts.updateFilter(open, previous, own)
+    return try {
+      Encoding.toBase64(inserts)
+    } finally {
+      inserts.wipe()
+    }
+  }
+
+  fun decoyAddress(index: Int): String {
+    val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    return open.decoyAddress(index.toUInt())
   }
 
   // Pairing and the vaults this phone recognises ----------------------------------------------

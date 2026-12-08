@@ -6,7 +6,7 @@ package app.vigil.signer.core
  * keeps every rule that is not cryptography testable on a JVM, and keeps the generated types
  * out of the views.
  */
-interface KeyCore {
+interface KeyCore : WakeCore {
   fun bip39Words(): List<String>
 
   fun generateSeed(wordCount: WordCount): CoreSeed
@@ -45,6 +45,36 @@ interface KeyCore {
     presenceKeyB: ByteArray?,
     hardware: HardwareDevice,
   ): Provisioned
+}
+
+/** One page of the signed flag feed exactly as the server sent it, with the hash of the request it answers. */
+class FeedPage(val envelope: ByteArray, val requestHash: ByteArray)
+
+/**
+ * The install-level half of the core: what the push handler needs with no persona open, and
+ * so no PIN. The salt and filter are the install's, identical whichever persona is later opened.
+ */
+interface WakeCore {
+  /**
+   * Whether anything on this page deserves the fixed notification. Throws [KeyFailure] when
+   * the page does not verify against the pinned key or the install state has the wrong size.
+   */
+  fun wakeMatches(page: FeedPage, installSalt: ByteArray, filter: ByteArray): Boolean
+}
+
+/** A contract or token on one chain that a persona wants a wake for. [chainId] is decimal. */
+class FilterEntry(val chainId: String, val address: String)
+
+/** The install's new union filter and the persona's 256 inserts to keep in its own store. */
+class FilterUpdate(val filter: ByteArray, val inserts: ByteArray)
+
+/** What an open persona contributes to the install's union filter. */
+interface FilterSession {
+  /** Throws [KeyFailure]. The filter keeps its size and fill whatever [own] holds. */
+  fun updateFilter(installSalt: ByteArray, filter: ByteArray, previousInserts: ByteArray, own: List<FilterEntry>): FilterUpdate
+
+  /** The account address the core derives from the open slot's own entropy. Throws [KeyFailure]. */
+  fun decoyAddress(index: UInt): String
 }
 
 /** A decrypted backup section. Closing it zeroizes the Rust copy. */
@@ -109,7 +139,7 @@ enum class UnlockFailureCode { WrongPin, Corrupted, UnsupportedVersion, Hardware
 class UnlockFailure(val code: UnlockFailureCode) : Exception(code.name)
 
 /** Decrypted slot contents. Every method throws [KeyFailure] with `Locked` after [lock]. */
-interface CoreSession : AutoCloseable {
+interface CoreSession : AutoCloseable, FilterSession {
   fun slot(): SlotLetter
 
   fun address(index: UInt): String

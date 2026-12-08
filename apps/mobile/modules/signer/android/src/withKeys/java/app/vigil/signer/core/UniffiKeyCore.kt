@@ -50,6 +50,8 @@ import uniffi.vigil_core_ffi.Seed as FfiSeed
 import uniffi.vigil_core_ffi.Session as FfiSession
 import uniffi.vigil_core_ffi.Signer as FfiSigner
 import uniffi.vigil_core_ffi.UnlockException
+import uniffi.vigil_core_ffi.VerifyException
+import uniffi.vigil_core_ffi.FilterEntry as FfiFilterEntry
 import uniffi.vigil_core_ffi.WordCount as FfiWordCount
 
 /**
@@ -84,6 +86,13 @@ class UniffiKeyCore : KeyCore {
         held.seed, if (mode == InstallMode.Guardian) uniffi.vigil_core_ffi.SlotMode.GUARDIAN else uniffi.vigil_core_ffi.SlotMode.WALLET, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
         presenceKeyA, presenceKeyB, Binding(hardware),
       ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
+    }
+
+  override fun wakeMatches(page: FeedPage, installSalt: ByteArray, filter: ByteArray): Boolean =
+    try {
+      uniffi.vigil_core_ffi.wakeMatches(page.envelope, page.requestHash, installSalt, filter)
+    } catch (_: VerifyException) {
+      throw KeyFailure(KeyFailureCode.Internal)
     }
 
   override fun unlock(pin: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession =
@@ -146,6 +155,14 @@ class UniffiKeyCore : KeyCore {
 
     override fun installMode(): InstallMode =
       guardKey { if (session.slotMode() == uniffi.vigil_core_ffi.SlotMode.GUARDIAN) InstallMode.Guardian else InstallMode.Wallet }
+
+    override fun updateFilter(installSalt: ByteArray, filter: ByteArray, previousInserts: ByteArray, own: List<FilterEntry>): FilterUpdate =
+      guardKey {
+        session.updateFilter(installSalt, filter, previousInserts, own.map { FfiFilterEntry(it.chainId, it.address) })
+          .let { FilterUpdate(it.filter, it.inserts) }
+      }
+
+    override fun decoyAddress(index: UInt): String = guardKey { session.decoyAddress(index) }
 
     override fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing =
       guardPair {
