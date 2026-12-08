@@ -12,6 +12,7 @@ import {
   maxTotalFee,
   type FeePair,
 } from './fees';
+import { highPriorityFees } from './priorityFee';
 import { buildUnsignedTransaction, transferCall, type Call } from './transaction';
 
 export type SendAsset =
@@ -98,6 +99,8 @@ export interface CallDraft {
   nativeToPlainAddress: boolean;
   assets: readonly SigningAsset[];
   cautions: readonly ClientCaution[];
+  /** `high` prices the tip from recent blocks, for a revoke that must land quickly. */
+  priority?: 'high';
 }
 
 export function prepareSend(access: ChainAccess, draft: SendDraft): Promise<PrepareResult> {
@@ -131,10 +134,15 @@ export async function prepareCall(access: ChainAccess, draft: CallDraft): Promis
   const cautions = new Set<ClientCaution>(draft.cautions);
   if (nonce.kind === 'disagree' || fees.kind === 'disagree') cautions.add('sources_disagree');
 
-  const feePair: FeePair = {
+  let feePair: FeePair = {
     maxFeePerGas: computeMaxFee(fees.value.baseFee, fees.value.priorityFee),
     maxPriorityFeePerGas: fees.value.priorityFee,
   };
+  if (draft.priority === 'high') {
+    const high = await highPriorityFees(pair, draft.chain);
+    if (high === null) return unreachable;
+    feePair = high;
+  }
   const { call } = draft;
 
   const nativeToPlain = draft.nativeToPlainAddress;

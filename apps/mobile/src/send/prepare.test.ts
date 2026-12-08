@@ -4,7 +4,7 @@ import { fakeReader } from '../../test/fakes/reader';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
-import { prepareSend, revertReason, type SendDraft } from './prepare';
+import { prepareCall, prepareSend, revertReason, type SendDraft } from './prepare';
 
 const from = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const to = '0x1111111111111111111111111111111111111111';
@@ -147,5 +147,41 @@ describe('revertReason', () => {
     const error = new BaseError('r', { cause: Object.assign(new Error('x'), { data }) });
     const reason = revertReason(error);
     expect(reason).toBe(`${'x'.repeat(120)}…`);
+  });
+});
+
+describe('prepareCall with high priority', () => {
+  const call = { to, value: 0n, data: '0x095ea7b3' } as const;
+  const history = { nextBaseFee: 10n * 10n ** 9n, tips: [3n * 10n ** 9n] };
+
+  it('takes the tip from recent blocks instead of the node suggestion', async () => {
+    const reader = (url: string) => node(url, { feeHistory: () => Promise.resolve(history) });
+    const result = await prepareCall(accessOf(reader('a'), reader('b')), {
+      chain: chainById(11155111),
+      from,
+      call,
+      nativeToPlainAddress: false,
+      assets: [],
+      cautions: [],
+      priority: 'high',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.maxPriorityFeePerGas).toBe(3n * 10n ** 9n);
+    expect(result.prepared.maxFeePerGas).toBe(23n * 10n ** 9n);
+    expect(result.prepared.nonce).toBe(41);
+  });
+
+  it('is unreachable when the fee history is not available', async () => {
+    const result = await prepareCall(accessOf(node('a'), node('b')), {
+      chain: chainById(11155111),
+      from,
+      call,
+      nativeToPlainAddress: false,
+      assets: [],
+      cautions: [],
+      priority: 'high',
+    });
+    expect(result).toEqual({ ok: false, reason: { kind: 'unreachable' } });
   });
 });
