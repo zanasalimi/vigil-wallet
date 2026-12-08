@@ -1,0 +1,42 @@
+export const recoveryCopy = {
+  title: 'Check what happened while you were away',
+  skip: 'Skip',
+  next: 'Next',
+  done: 'Done',
+  retry: 'Retry',
+  notChecked: 'Not checked',
+  notCheckedBody: "Retry when you're online.",
+  step: (index: number, total: number) => `Step ${String(index)} of ${String(total)}`,
+  vault: {
+    title: 'Your vault',
+    found: 'Vault found',
+    foundBody: 'It is verified on the chain: this account is an owner and the delay is on.',
+    missingTitle: "Couldn't find your vault",
+    missingBody: 'Ask your guardian phone for the vault code, or paste the vault address.',
+  },
+  approvals: {
+    title: 'Your approvals',
+    clear: 'No risky approvals found',
+    some: (count: number) =>
+      count === 1 ? '1 approval needs a look' : `${String(count)} approvals need a look`,
+    open: 'Review approvals',
+  },
+  queue: {
+    title: 'Withdrawals in the queue',
+    empty: 'Nothing is waiting',
+    emptyBody: 'No withdrawal is queued for this account.',
+    wasntQueuedHere: 'Not queued from this phone',
+    question: 'Was this you?',
+    cancel: 'Cancel with guardian',
+  },
+  protections: {
+    title: 'Your protections',
+    alertsBody: 'Alerts are registered again for this phone.',
+    duressTitle: 'Set your duress PIN again',
+    duressBody: "Your duress PIN isn't part of your backup.",
+    duressNow: 'Set it now',
+    duressLater: 'Later',
+    advice:
+      "If your old phone is in someone else's hands and they know your PIN, they have the same keys. Move what you can to a new wallet.",
+  },
+} as const;

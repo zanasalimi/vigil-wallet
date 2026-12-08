@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+
+import { flaggedRows } from '../approvals/banner';
+import { useApprovals } from '../approvals/useApprovals';
+import { AppText } from '../components/AppText';
+import { Button } from '../components/Button';
+import { recoveryCopy } from '../copy/recovery';
+import { DuressSetup } from '../duress/DuressSetup';
+import { Screen } from '../screens/Screen';
+import { useStore } from '../store/store';
+import { theme } from '../theme';
+import { useWallet } from '../wallet/context';
+import type { VaultCandidate } from '../wallet/native';
+import type { WalletAccount } from '../wallet/services';
+
+export interface RecoveryReviewProps {
+  account: WalletAccount;
+  /** Vaults the backup listed, a guardian code gave or the user pasted; each is verified before it shows. */
+  candidates: readonly VaultCandidate[];
+  onApprovals: () => void;
+  onGuardian: () => void;
+  onFinish: () => void;
+}
+
+const steps = ['vault', 'approvals', 'queue', 'protections'] as const;
+type VaultResult = 'checking' | 'found' | 'missing' | 'not-checked';
+
+/**
+ * Shown once after a restore. It never blocks the wallet: every step can be skipped and
+ * nothing in it needs the backend.
+ */
+export function RecoveryReview({
+  account,
+  candidates,
+  onApprovals,
+  onGuardian,
+  onFinish,
+}: RecoveryReviewProps) {
+  const wallet = useWallet();
+  const [index, setIndex] = useState(0);
+  const vault = useVaultCheck(candidates);
+  const step = steps[index] ?? 'vault';
+  const last = index === steps.length - 1;
+
+  const advance = () => {
+    if (!last) {
+      setIndex(index + 1);
+      return;
+    }
+    wallet.persona.set((data) => ({ ...data, recoveryPending: false }));
+    onFinish();
+  };
+
+  return (
+    <Screen title={recoveryCopy.title}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <AppText variant="footnote" color="secondary">
+          {recoveryCopy.step(index + 1, steps.length)}
+        </AppText>
+        {step === 'vault' ? <VaultStep result={vault.result} retry={vault.retry} /> : null}
+        {step === 'approvals' ? <ApprovalsStep account={account} onOpen={onApprovals} /> : null}
+        {step === 'queue' ? (
+          <QueueStep hasVault={vault.result === 'found'} onGuardian={onGuardian} />
+        ) : null}
+        {step === 'protections' ? <ProtectionsStep /> : null}
+        <View style={styles.actions}>
+          <Button
+            label={last ? recoveryCopy.done : recoveryCopy.next}
+            onPress={advance}
+            testID="recovery-next"
+          />
+          {last ? null : (
+            <Button
+              label={recoveryCopy.skip}
+              variant="secondary"
+              onPress={advance}
+              testID="recovery-skip"
+            />
+          )}
+        </View>
+      </ScrollView>
+    </Screen>
+  );
+}
+
+function useVaultCheck(candidates: readonly VaultCandidate[]) {
+  const { native } = useWallet();
+  const [result, setResult] = useState<VaultResult>('checking');
+
+  const run = useCallback(() => {
+    if (candidates.length === 0) {
+      setResult('missing');
+      return;
+    }
+    if (native.verifyVault === null) {
+      setResult('not-checked');
+      return;
+    }
+    setResult('checking');
+    const verify = native.verifyVault;
+    void Promise.all(candidates.map((candidate) => verify(candidate)))
+      .then((answers) => {
+        if (answers.some((answer) => answer.kind === 'verified')) setResult('found');
+        else if (answers.some((answer) => answer.kind === 'unreadable')) setResult('not-checked');
+        else setResult('missing');
+      })
+      .catch(() => {
+        setResult('not-checked');
+      });
+  }, [candidates, native]);
+
+  useEffect(run, [run]);
+  return { result, retry: run };
+}
+
+function VaultStep({ result, retry }: { result: VaultResult; retry: () => void }) {
+  return (
+    <View style={styles.block}>
+      <AppText variant="headline">{recoveryCopy.vault.title}</AppText>
+      {result === 'found' ? (
+        <>
+          <AppText variant="body">{recoveryCopy.vault.found}</AppText>
+          <AppText variant="body" color="secondary">
+            {recoveryCopy.vault.foundBody}
+          </AppText>
+        </>
+      ) : null}
+      {result === 'missing' ? (
+        <>
+          <AppText variant="body">{recoveryCopy.vault.missingTitle}</AppText>
+          <AppText variant="body" color="secondary">
+            {recoveryCopy.vault.missingBody}
+          </AppText>
+        </>
+      ) : null}
+      {result === 'not-checked' ? <NotChecked retry={retry} /> : null}
+    </View>
+  );
+}
+
+function NotChecked({ retry }: { retry: () => void }) {
+  return (
+    <>
+      <AppText variant="body">{recoveryCopy.notChecked}</AppText>
+      <AppText variant="body" color="secondary">
+        {recoveryCopy.notCheckedBody}
+      </AppText>
+      <Button
+        label={recoveryCopy.retry}
+        variant="secondary"
+        size="md"
+        width="auto"
+        onPress={retry}
+      />
+    </>
+  );
+}
+
+function ApprovalsStep({ account, onOpen }: { account: WalletAccount; onOpen: () => void }) {
+  const { state, controller } = useApprovals(account);
+  const rows = state.chains.flatMap((chain) => chain.rows);
+  const flagged = flaggedRows(rows).length;
+  const unchecked = state.chains.some(
+    (chain) => chain.status === 'offline' || chain.status === 'unavailable',
+  );
+  return (
+    <View style={styles.block}>
+      <AppText variant="headline">{recoveryCopy.approvals.title}</AppText>
+      {unchecked && flagged === 0 ? (
+        <NotChecked
+          retry={() => {
+            void controller.load();
+          }}
+        />
+      ) : (
+        <>
+          <AppText variant="body">
+            {flagged === 0 ? recoveryCopy.approvals.clear : recoveryCopy.approvals.some(flagged)}
+          </AppText>
+          {flagged === 0 ? null : (
+            <Button label={recoveryCopy.approvals.open} variant="secondary" onPress={onOpen} />
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+
+function QueueStep({ hasVault, onGuardian }: { hasVault: boolean; onGuardian: () => void }) {
+  return (
+    <View style={styles.block}>
+      <AppText variant="headline">{recoveryCopy.queue.title}</AppText>
+      {hasVault ? (
+        <>
+          <AppText variant="body">{recoveryCopy.queue.wasntQueuedHere}</AppText>
+          <AppText variant="body" color="secondary">
+            {recoveryCopy.queue.question}
+          </AppText>
+          <Button label={recoveryCopy.queue.cancel} variant="secondary" onPress={onGuardian} />
+        </>
+      ) : (
+        <>
+          <AppText variant="body">{recoveryCopy.queue.empty}</AppText>
+          <AppText variant="body" color="secondary">
+            {recoveryCopy.queue.emptyBody}
+          </AppText>
+        </>
+      )}
+    </View>
+  );
+}
+
+function ProtectionsStep() {
+  const wallet = useWallet();
+  const duressSet = useStore(wallet.persona, (data) => data.duressSet);
+  const [setting, setSetting] = useState(false);
+  const [later, setLater] = useState(false);
+  return (
+    <View style={styles.block}>
+      <AppText variant="headline">{recoveryCopy.protections.title}</AppText>
+      <AppText variant="body" color="secondary">
+        {recoveryCopy.protections.alertsBody}
+      </AppText>
+      {duressSet && !later ? (
+        <View style={styles.block}>
+          <AppText variant="body">{recoveryCopy.protections.duressTitle}</AppText>
+          <AppText variant="body" color="secondary">
+            {recoveryCopy.protections.duressBody}
+          </AppText>
+          <Button
+            label={recoveryCopy.protections.duressNow}
+            size="md"
+            width="auto"
+            onPress={() => {
+              setSetting(true);
+            }}
+          />
+          <Button
+            label={recoveryCopy.protections.duressLater}
+            variant="secondary"
+            size="md"
+            width="auto"
+            onPress={() => {
+              setLater(true);
+            }}
+          />
+        </View>
+      ) : null}
+      <AppText variant="body" color="secondary">
+        {recoveryCopy.protections.advice}
+      </AppText>
+      <DuressSetup
+        visible={setting}
+        onClose={() => {
+          setSetting(false);
+        }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: theme.space['4'], gap: theme.space['4'] },
+  block: { gap: theme.space['2'] },
+  actions: { gap: theme.space['2'] },
+});

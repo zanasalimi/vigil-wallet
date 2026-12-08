@@ -1,0 +1,158 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+
+import { testServices } from '../../test/fakes/services';
+import { fakeVault } from '../../test/fakes/vault';
+import { recoveryCopy } from '../copy/recovery';
+import { duressCopy } from '../copy/duress';
+import { emptyPersona } from '../store/persona';
+import { WalletProvider } from '../wallet/context';
+import type { WalletServices } from '../wallet/services';
+import type { VaultCandidate } from '../wallet/native';
+import { RecoveryReview } from './RecoveryReview';
+
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
+jest.mock('../approvals/useApprovals', () => ({
+  useApprovals: () => ({
+    state: { chains: [], revoking: new Set(), notice: null },
+    controller: {},
+  }),
+}));
+
+const safe = '0x52908400098527886E0F7030069857D2E4169EE7';
+const candidate: VaultCandidate = { chainId: 1, safe };
+const account = {
+  signer: { kind: 'derived', index: 0 },
+  address: '0x1111111111111111111111111111111111111111',
+  name: 'Main',
+} as const;
+
+async function show(services: WalletServices = testServices(), candidates: VaultCandidate[] = []) {
+  services.persona.set(() => ({ ...emptyPersona, recoveryPending: true }));
+  const handlers = { onFinish: jest.fn(), onApprovals: jest.fn(), onGuardian: jest.fn() };
+  await render(
+    <WalletProvider services={services}>
+      <RecoveryReview account={account} candidates={candidates} {...handlers} />
+    </WalletProvider>,
+  );
+  return { services, ...handlers };
+}
+
+async function next() {
+  await fireEvent.press(screen.getByTestId('recovery-next'));
+}
+
+describe('RecoveryReview', () => {
+  it('opens on the vault step with the review title and a step count', async () => {
+    await show();
+    expect(screen.getByText(recoveryCopy.title)).toBeOnTheScreen();
+    expect(screen.getByText(recoveryCopy.step(1, 4))).toBeOnTheScreen();
+  });
+
+  it('says it could not find a vault when there is nothing to verify', async () => {
+    await show();
+    expect(await screen.findByText(recoveryCopy.vault.missingTitle)).toBeOnTheScreen();
+  });
+
+  it('shows a vault only after the native check verified it', async () => {
+    const services = testServices();
+    services.native = {
+      ...services.native,
+      verifyVault: () => Promise.resolve({ kind: 'verified', safe, delay: safe }),
+    };
+    await show(services, [candidate]);
+    expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
+  });
+
+  it('never shows a candidate the check rejected', async () => {
+    const services = testServices();
+    services.native = {
+      ...services.native,
+      verifyVault: () => Promise.resolve({ kind: 'not-a-vault' }),
+    };
+    await show(services, [candidate]);
+    expect(await screen.findByText(recoveryCopy.vault.missingTitle)).toBeOnTheScreen();
+    expect(screen.queryByText(recoveryCopy.vault.found)).toBeNull();
+  });
+
+  it('marks the vault not checked and retries when the check cannot run', async () => {
+    const services = testServices();
+    const verifyVault = jest
+      .fn()
+      .mockResolvedValueOnce({ kind: 'unreadable' })
+      .mockResolvedValue({ kind: 'verified', safe, delay: safe });
+    services.native = { ...services.native, verifyVault };
+    await show(services, [candidate]);
+    expect(await screen.findByText(recoveryCopy.notChecked)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(recoveryCopy.retry));
+    expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
+  });
+
+  it('walks the four steps and clears the pending flag at the end', async () => {
+    const { services, onFinish } = await show();
+    await next();
+    expect(screen.getByText(recoveryCopy.approvals.title)).toBeOnTheScreen();
+    expect(screen.getByText(recoveryCopy.approvals.clear)).toBeOnTheScreen();
+    await next();
+    expect(screen.getByText(recoveryCopy.queue.title)).toBeOnTheScreen();
+    expect(screen.getByText(recoveryCopy.queue.empty)).toBeOnTheScreen();
+    await next();
+    expect(screen.getByText(recoveryCopy.protections.advice)).toBeOnTheScreen();
+    expect(services.persona.get().recoveryPending).toBe(true);
+    await fireEvent.press(screen.getByTestId('recovery-next'));
+    expect(services.persona.get().recoveryPending).toBe(false);
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets every step be skipped', async () => {
+    const { onFinish } = await show();
+    for (let step = 0; step < 3; step += 1) {
+      await fireEvent.press(screen.getByTestId('recovery-skip'));
+    }
+    await fireEvent.press(screen.getByTestId('recovery-next'));
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('points at the guardian for a verified vault and sends the user there', async () => {
+    const services = testServices();
+    services.native = {
+      ...services.native,
+      verifyVault: () => Promise.resolve({ kind: 'verified', safe, delay: safe }),
+    };
+    const { onGuardian } = await show(services, [candidate]);
+    await screen.findByText(recoveryCopy.vault.found);
+    await next();
+    await next();
+    await fireEvent.press(screen.getByText(recoveryCopy.queue.cancel));
+    expect(onGuardian).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the duress PIN again only when one was set', async () => {
+    const services = testServices({ vault: fakeVault() });
+    await show(services);
+    await next();
+    await next();
+    await next();
+    expect(screen.queryByText(recoveryCopy.protections.duressTitle)).toBeNull();
+  });
+
+  it('offers it and runs the setup when one was set', async () => {
+    const vault = fakeVault();
+    const services = testServices({ vault });
+    await show(services);
+    services.persona.set((data) => ({ ...data, duressSet: true }));
+    await next();
+    await next();
+    await next();
+    expect(await screen.findByText(recoveryCopy.protections.duressTitle)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(recoveryCopy.protections.duressNow));
+    await fireEvent.press(await screen.findByText(duressCopy.explainerContinue));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(vault.calls).toContain('setDuress');
+  });
+});
