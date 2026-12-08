@@ -6,6 +6,8 @@ import { accessWith, testAccount } from '../../test/fakes/services';
 import { chainById } from '../chains/chains';
 import type { ChainReader } from '../rpc/reader';
 import type { SigningOutcome } from '../signing/signer';
+import { emptyPersona } from '../store/persona';
+import { createStore } from '../store/store';
 import { executeRevoke, type RevokeDeps } from './revoke';
 import type { ApprovalRecord } from './types';
 
@@ -41,15 +43,55 @@ function build(
   options: { readers?: ChainReader[]; builder?: RevokeDeps['builder'] } = {},
 ) {
   const signer = fakeSigner(outcome, [testAccount]);
+  const persona = createStore(emptyPersona);
   const deps: RevokeDeps = {
     access: accessWith(options.readers ?? [node('a'), node('b')]),
     signer,
     builder: options.builder ?? { build: () => ({ to: token, data: '0x095ea7b3' }) },
+    persona,
+    nowMs: () => 7000,
   };
-  return { deps, signer };
+  return { deps, signer, persona };
 }
 
 describe('executeRevoke', () => {
+  it('records a sent revoke so it shows in history and can be sped up', async () => {
+    const { deps, persona } = build({ kind: 'signed', rawTransaction: '0x02' });
+    const result = await executeRevoke(deps, {
+      chain,
+      from: testAccount.address,
+      signer: testAccount.signer,
+      record,
+      symbol: 'TKN',
+    });
+    expect(result.kind).toBe('sent');
+    expect(persona.get().sent[0]).toMatchObject({
+      kind: 'revoke',
+      from: testAccount.address,
+      to: spender,
+      token,
+      amount: 0n,
+      symbol: 'TKN',
+      nonce: 8,
+      rawTransaction: '0x02',
+      status: 'pending',
+      sentAtMs: 7000,
+      replaces: null,
+    });
+  });
+
+  it('records nothing when nothing was sent', async () => {
+    const { deps, persona } = build({ kind: 'cancelled' });
+    await executeRevoke(deps, {
+      chain,
+      from: testAccount.address,
+      signer: testAccount.signer,
+      record,
+      symbol: 'TKN',
+    });
+    expect(persona.get().sent).toHaveLength(0);
+  });
+
   it('has the core build the call, prices a high priority fee and reads the nonce from the chain', async () => {
     const built: ApprovalRecord[] = [];
     const { deps, signer } = build(
@@ -68,6 +110,7 @@ describe('executeRevoke', () => {
       from: testAccount.address,
       signer: testAccount.signer,
       record,
+      symbol: 'TKN',
     });
     expect(built).toEqual([record]);
     const [request] = signer.requests;
@@ -84,6 +127,7 @@ describe('executeRevoke', () => {
       from: testAccount.address,
       signer: testAccount.signer,
       record,
+      symbol: 'TKN',
     });
     expect(result).toEqual({ kind: 'sent', hash: keccak256('0x02') });
   });
@@ -101,6 +145,7 @@ describe('executeRevoke', () => {
       from: testAccount.address,
       signer: testAccount.signer,
       record,
+      symbol: 'TKN',
     });
     expect(signer.requests[0]?.verdicts).toEqual([
       { envelope: 'AA==', requestHash: '00', minBlock: '36' },
@@ -115,6 +160,7 @@ describe('executeRevoke', () => {
       from: testAccount.address,
       signer: testAccount.signer,
       record,
+      symbol: 'TKN',
     });
     expect(signer.requests[0]?.verdicts).toEqual([]);
   });
@@ -127,6 +173,7 @@ describe('executeRevoke', () => {
       from: testAccount.address,
       signer: testAccount.signer,
       record,
+      symbol: 'TKN',
     });
     expect(result.kind).toBe('short-of-fee');
     if (result.kind === 'short-of-fee') expect(result.shortfall).toBeGreaterThan(0n);
@@ -141,6 +188,7 @@ describe('executeRevoke', () => {
         from: testAccount.address,
         signer: testAccount.signer,
         record,
+        symbol: 'TKN',
       }),
     ).toEqual({ kind: 'unavailable' });
     expect(signer.requests).toEqual([]);
@@ -156,6 +204,7 @@ describe('executeRevoke', () => {
         from: testAccount.address,
         signer: testAccount.signer,
         record,
+        symbol: 'TKN',
       }),
     ).toEqual({ kind: 'unreachable' });
     expect(signer.requests).toEqual([]);
@@ -173,6 +222,7 @@ describe('executeRevoke', () => {
       from: testAccount.address,
       signer: testAccount.signer,
       record,
+      symbol: 'TKN',
     });
     expect(result.kind).toBe(kind);
   });
@@ -189,6 +239,7 @@ describe('executeRevoke', () => {
       from: testAccount.address,
       signer: testAccount.signer,
       record,
+      symbol: 'TKN',
     });
     expect(result.kind).toBe('broadcast-failed');
   });

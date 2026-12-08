@@ -7,6 +7,8 @@ import { readBalance } from '../rpc/crossCheck';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
+import { recordSend, type PersonaData } from '../store/persona';
+import type { Store } from '../store/store';
 import type { RevokeBuilder } from './coreRevoke';
 import type { ApprovalRecord } from './types';
 
@@ -14,6 +16,8 @@ export interface RevokeDeps {
   access: ChainAccess;
   signer: TransactionSigner;
   builder: RevokeBuilder;
+  persona: Store<PersonaData>;
+  nowMs: () => number;
   /** Asks the backend to simulate the revoke. Its absence only means the core holds the sheet. */
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
 }
@@ -23,6 +27,8 @@ export interface RevokeInput {
   from: Address;
   signer: SignerRef;
   record: ApprovalRecord;
+  /** The token's symbol, kept so the history can say what was revoked. */
+  symbol: string;
 }
 
 export type RevokeResult =
@@ -82,7 +88,33 @@ export async function executeRevoke(deps: RevokeDeps, input: RevokeInput): Promi
   if (outcome.kind !== 'signed') return outcome;
 
   const sent = await broadcastTransaction(deps.access, input.chain, outcome.rawTransaction);
-  return sent.ok
-    ? { kind: 'sent', hash: sent.hash }
-    : { kind: 'broadcast-failed', reason: sent.reason };
+  if (!sent.ok) return { kind: 'broadcast-failed', reason: sent.reason };
+
+  // Kept with its signed bytes so Speed up can replace it in the same nonce slot.
+  const fees = prepared.prepared;
+  deps.persona.set((data) =>
+    recordSend(data, {
+      hash: sent.hash,
+      chainId: input.chain.id,
+      from: input.from,
+      to: input.record.spender,
+      recipientName: null,
+      token: input.record.token,
+      amount: 0n,
+      symbol: input.symbol,
+      decimals: 0,
+      nonce: fees.nonce,
+      rawTransaction: outcome.rawTransaction,
+      sentAtMs: deps.nowMs(),
+      kind: 'revoke',
+      replaces: null,
+      status: 'pending',
+      feePaid: null,
+      maxFeePerGas: fees.maxFeePerGas,
+      maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+      gasLimit: fees.gasLimit,
+      l1FeeBuffer: fees.l1FeeBuffer,
+    }),
+  );
+  return { kind: 'sent', hash: sent.hash };
 }

@@ -12,7 +12,7 @@ export interface Contact {
 }
 
 export type SentStatus = 'pending' | 'confirmed' | 'failed' | 'replaced' | 'cancelled' | 'not-sent';
-export type SentKind = 'send' | 'speed-up' | 'cancel';
+export type SentKind = 'send' | 'speed-up' | 'cancel' | 'revoke';
 
 /** A transaction this install broadcast, kept so it can be sped up, cancelled or sent again. */
 export interface SentRecord {

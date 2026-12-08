@@ -260,6 +260,8 @@ export const copy = {
     unknownReason: "Vigil found something it can't explain here. Treat it as unknown.",
   },
   history: {
+    revoked: (symbol: string, spender: string) => `Revoked ${symbol} access for ${spender}`,
+    revokedTitle: (symbol: string) => `Revoked ${symbol} access`,
     emptyTitle: 'Nothing here yet',
     emptyBody: 'Your sends and token transfers show up here.',
     filters: { all: 'All', sent: 'Sent', received: 'Received' },

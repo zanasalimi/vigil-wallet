@@ -439,8 +439,8 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     state.set((previous) => ({ ...previous, notice: null }));
     try {
       const result = await executeRevoke(
-        { access: deps.access, ...deps.revoke },
-        { chain, from: deps.account, signer: deps.signerRef, record },
+        { access: deps.access, persona: deps.persona, nowMs: deps.nowMs, ...deps.revoke },
+        { chain, from: deps.account, signer: deps.signerRef, record, symbol: row.symbol },
       );
       switch (result.kind) {
         case 'sent':

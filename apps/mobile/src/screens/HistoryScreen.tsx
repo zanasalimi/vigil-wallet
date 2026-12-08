@@ -110,7 +110,7 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
         recipientName: null,
         symbol: local.symbol,
         decimals: local.decimals,
-        kind: cancel ? 'cancel' : 'speed-up',
+        kind: cancel ? 'cancel' : local.kind === 'revoke' ? 'revoke' : 'speed-up',
         replaces: local.hash,
       },
     );
@@ -122,7 +122,9 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
       setMessage(
         result.kind === 'unavailable'
           ? copy.send.signerUnavailable
-          : copy.send.broadcastUnreachable,
+          : result.kind === 'implementation-changed'
+            ? copy.send.implementationChanged
+            : copy.send.broadcastUnreachable,
       );
     }
   }
@@ -194,7 +196,9 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
         title={
           selected === null
             ? ''
-            : `${selected.direction === 'sent' ? 'Sent' : 'Received'} ${selected.symbol}`
+            : selected.local?.kind === 'revoke'
+              ? copy.history.revokedTitle(selected.symbol)
+              : `${selected.direction === 'sent' ? 'Sent' : 'Received'} ${selected.symbol}`
         }
         onDismiss={() => {
           setSelected(null);
@@ -227,7 +231,9 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
       >
         {selected === null ? null : (
           <View style={styles.detail}>
-            <AppText>{`${formatTokenDetail(selected.amount, selected.decimals)} ${selected.symbol}`}</AppText>
+            {selected.local?.kind === 'revoke' ? null : (
+              <AppText>{`${formatTokenDetail(selected.amount, selected.decimals)} ${selected.symbol}`}</AppText>
+            )}
             <AppText color="secondary">{`${chainById(selected.chainId).name} \u00b7 ${formatAbsolute(selected.atMs)}`}</AppText>
             <AppText color="secondary" selectable>
               {selected.hash}
