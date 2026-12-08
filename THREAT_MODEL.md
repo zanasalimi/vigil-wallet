@@ -1,0 +1,288 @@
+# Threat model
+
+Version 0, 2026-12-08. This document describes what Vigil defends against, how, and what it
+deliberately does not. It is updated with every change that adds an attack surface or changes
+a mitigation. Design rationale for each mechanism is in the
+[architecture decision records](docs/decisions/README.md).
+
+## 1. Scope and disclaimer
+
+**Vigil has not been audited and is not intended to hold real funds. Use testnets.**
+
+Covered: the iOS and Android app (Expo, native signer module, Rust core through uniffi), the
+Rust backend (API, watcher, simulator, risk engine), the encrypted cloud backup format, and the
+build and release pipeline in this repository.
+
+Every mitigation below is a design commitment. As of this version **none is marked
+Implemented or Tested**; the status column changes only when code and a test that reproduces
+the attack exist.
+
+| Status | Meaning |
+| --- | --- |
+| Planned | Specified in a design decision; no code yet, or code without an attack test |
+| Implemented | Code merged and reviewed |
+| Tested | A test reproduces the attack and proves it is caught (unit, property, fuzz, fork fixture or device E2E) |
+
+## 2. Assets
+
+| Asset | Where it lives | Impact if lost |
+| --- | --- | --- |
+| BIP-39 entropy (real and decoy) and imported private keys | Encrypted slots on the device; encrypted backup in the user's cloud | Theft of all funds |
+| PINs, PIN-derived keys, decrypted slots | Native PIN pad and Rust only, transiently | Opens the slot; reveals which persona exists |
+| Hardware keys (`kek`, `presence`, `wrap`, `bio`) | Secure Enclave, Android Keystore (StrongBox where available) | Removes the on-device limit on PIN guessing; forges user presence |
+| Backup passphrases | User's memory | Opens the cloud backup offline |
+| Server response signing key (Ed25519) | Backend secret file | Forged "safe" verdicts; still cannot move funds |
+| Pinned trust anchor and custom-backend setting | Rust core (bundled) and native protected storage | Redirects trust to an attacker's server |
+| Existence of a duress persona | Must not be observable anywhere | Coercer learns there is a real wallet |
+| Link between a person, an IP and their addresses | Must not be stored anywhere | Deanonymisation, targeting, persona linkage |
+| Integrity of displayed transaction meaning | Rust decoder and native confirmation sheet | User signs something other than what they intended |
+| Timeliness of alerts | Watcher, flag feed, push | Late or missing reaction to a drained approval or a queued vault withdrawal |
+
+## 3. Trust boundaries
+
+| Component | Trusted for | Not trusted for, or assumed hostile when |
+| --- | --- | --- |
+| Device secure hardware (Secure Enclave, Keystore TEE / StrongBox) | Non-extractable keys, user-presence enforcement, binding every PIN guess to this device | Secp256k1 signing (unsupported); behaviour not yet verified on real iOS hardware |
+| Native signer module (Kotlin, Swift) | PIN entry, attempt counter and delays, confirmation sheet, installing the trust anchor, storage wrapping | Nothing above the native boundary may call its secret-handling surface |
+| Rust core | Decoding, policy, signing, slot and backup cryptography, signed-response verification | Every input crossing FFI is validated again; panics are caught and fail closed |
+| JavaScript (React Native bundle and its dependencies) | Drawing non-signing screens, orchestrating requests | Holding keys, PINs, slot data or the trust anchor; deciding whether to sign; setting the backend. Treated as potentially compromised |
+| Backend (API, watcher, simulator, risk) | Advisory verdicts, global flags, broadcast wakes | Anything that moves funds; storing user data. Treated as potentially malicious |
+| RPC endpoints (built-in public, user-added) | Chain data, cross-checked | Any single endpoint's answer on the signing path |
+| Push provider (Expo, FCM, APNs) | Best-effort delivery of a content-free wake | Content, timing guarantees, confidentiality of tokens and wake times |
+| Cloud backup storage (iCloud Drive, Google Drive) | Availability of the backup file | Confidentiality and integrity of its contents; deletion of old revisions |
+| Network | Nothing | Assumed observable and modifiable; TLS is not relied on for the integrity of verdicts |
+
+## 4. Adversaries
+
+| Adversary | Capabilities | Goal | Primary defences |
+| --- | --- | --- | --- |
+| Remote dapp or phisher | Crafts transactions, typed data, messages, WalletConnect requests, deep links, QR codes, token metadata, lookalike addresses and domains | Trick the user into signing a drain, permit or delegation | Rust decoding of exact bytes, refusal policy, simulation and intent check, native confirmation sheet, domain and address checks |
+| Malicious backend operator | Full control of the official or a self-hosted backend: forged or withheld verdicts and flags, logging of IPs and query bodies while serving | Cause a theft; deanonymise users; reveal a duress persona | Backend cannot sign or move funds; server verdicts can only make signing stricter; no stored user data; IP and timing correlation accepted as residual |
+| Network attacker | Intercepts and modifies traffic, mis-issued certificates, hostile proxies | Forge a "safe" verdict, replay an old one, inject push content | Signed responses bound to request, chain, block and expiry against a pinned key; push carries no content |
+| Thief, phone locked | Physical possession, unlimited time, storage extraction | Funds | Hardware-bound PIN derivation, escalating delays, secrets unreadable before first unlock, vault delay |
+| Thief, phone unlocked or PIN observed | Uses the app as the user, or runs code on the unlocked device | Funds, seed | Per-signature user presence, seed display needs PIN plus presence, vault withdrawals delayed and cancellable with the guardian |
+| Coercer | Forces PIN, biometric or backup passphrase; inspects UI, storage, timing, server data and backup file | Reach the real wallet; learn whether one exists | Duress PIN and decoy persona indistinguishable in UI, timing, storage footprint, backup file and server data |
+| Forensic tool after first unlock | Reads storage and data protected "after first unlock", possibly at several points in time | Extract secrets; detect a second persona | Slots sealed under PIN-and-hardware keys; both slots and both persona stores rewritten on every write; fixed sizes; padded alert filter |
+| Supply-chain attacker | Malicious or typosquatted package, compromised maintainer, CI injection, OTA update, tampered artefact, clone app | Exfiltrate keys, alter what is signed | Keys never in JS, signing gated below JS, locked and audited dependencies, build-script allow-list, release-age gate, pinned CI, OTA disabled |
+
+## 5. Security invariants
+
+A change that weakens one of these is rejected.
+
+1. Private keys and seed phrases never leave the device. They are never logged, sent to the
+   backend, written to plain storage, or held in JavaScript.
+2. The backend cannot move funds. A fully compromised server can cause a wrong or missing
+   alert, never a theft.
+3. Server responses that influence signing are signed and verified against a pinned public
+   key. An unverifiable response is treated as unavailable, never as safe.
+4. Fail closed. Uncertainty (failed simulation, intent mismatch, unknown chain, raw
+   `eth_sign`) makes signing harder, never easier, and the reason is shown in plain language.
+5. Money is integers end to end. No floating point on a value path or in displayed amounts.
+6. The nonce is read from the chain, never from app state.
+7. No third-party analytics or tracking. Logs never contain IPs, addresses, keys, seeds, push
+   tokens or request bodies.
+8. Duress mode is indistinguishable from normal mode in UI, timing, storage footprint and
+   server-side data.
+9. What is shown is what is signed. The summary is produced by the Rust core from the exact
+   bytes it signs, rendered in a native sheet, and released only after user presence.
+
+Derived properties the design relies on:
+
+- Every PIN guess requires this device's secure hardware; slot data copied off the device
+  cannot be attacked offline.
+- A server verdict can never lower a local red result, refusal or caution.
+- The backend stores no user address, watch list, persona, device record or per-user alert,
+  and requests carry no client identity.
+- Push notifications are content-free wakes; anything shown comes from a verified, locally
+  matched flag.
+
+## 6. Threats and mitigations
+
+IDs are stable and referenced from specifications and tests. Gaps in numbering are
+intentional.
+
+### S. Signing and transactions
+
+| ID | Threat | Mitigation | Status |
+| --- | --- | --- | --- |
+| S1 | Drainer: `approve(max)`, `setApprovalForAll`, full transfers, hidden in nested multicall | Full calldata decode including nested multicall; simulated outflows shown; red on unknown spender with broad approval | Planned |
+| S2 | Permit and Permit2 phishing (EIP-2612, PermitSingle, PermitBatch, PermitTransferFrom with witness) | Every permit type decoded; spender, amount and expiry in plain language; red for unknown spender or far expiry | Planned |
+| S3 | EIP-712 domain spoofing (wrong `chainId`, lookalike `verifyingContract`, missing fields) | Typed data without `chainId` or `verifyingContract`, or with a chain other than the request's, refused in the Rust core; unsupported primary types refused; domain contract must be known or analysed | Planned |
+| S4 | Off-chain order phishing (Seaport, Blur, limit orders listing assets for near zero) | Known order schemas decoded; what is given and what is received shown | Planned |
+| S5 | Blind signing: `eth_sign`, `personal_sign` of a 32-byte hash or unreadable bytes | No `eth_sign` API exists; `personal_sign` of non-UTF-8, 32-byte or hex-shaped payloads refused with an explanation | Planned |
+| S6 | EIP-7702 authorization phishing | Authorizations to delegates not on the allow-list refused; always red | Planned |
+| S7 | Intent mismatch: hidden recipient, `minOut = 0`, wrong token out | Intent check compares simulated balance deltas to stated intent; mismatch blocks signing | Planned |
+| S8 | Simulation evasion via block environment, `gasleft`, `tx.origin` or simulator detection | Realistic block environment; contracts reading environment opcodes on value paths flagged; unknown and unverified is caution at minimum | Planned |
+| S9 | State or proxy implementation change between simulation and inclusion | Verdicts bound to a block and valid for at most 300 s; implementation slot re-checked at submit; upgradeable targets warned | Planned |
+| S10 | Unlimited approval, approval to an EOA or a fresh unverified contract | Exact amount by default; red for EOA spender; contract age and source verification in the risk score | Planned |
+| S11 | Fee-on-transfer, rebasing, ERC-777 hooks, hidden native value | Deltas taken from simulated balances, not calldata; native value always shown | Planned |
+| S12 | Gas griefing through absurd gas limit or price | Fee caps relative to the network; maximum fee shown; absurd limits blocked | Planned |
+| S13 | Nonce tricks: replacement or cancel abuse, gaps caused by other wallets | Nonce read from chain; replacement only for own pending transactions, showing what is replaced | Planned |
+| S14 | Cross-chain replay, wrong-chain signing | Encoded chain ID must equal the request's chain, which is shown and included in the signed digest; legacy transactions without EIP-155 refused | Planned |
+| S15 | Signature malleability, abused EIP-1271 contract signatures | RFC 6979 nonces and low-s via audited libraries; EIP-1271 shown as a contract signature | Planned |
+| X14 | L2 fee tricks: hidden L1 data fee, deposit or aliased transactions | Total fee including L1 cost shown | Planned |
+| X16 | Panic or crash across the FFI boundary used to skip a check | Every exported function catches panics and returns an error; the operation does not happen | Planned |
+
+The signing gate applies to every row above. JavaScript can request a signature but cannot
+obtain one by itself. The native module calls `prepare` in the Rust core, renders the Rust
+summary in a native sheet with warnings pinned above the scroll area, and requires a
+hardware-backed user-presence signature over the digest; `sign` then repeats decoding and
+policy, verifies that confirmation, and only then signs. A red verdict or intent mismatch
+shows no confirm control. Missing, invalid or expired verdicts give a "could not check"
+caution. The outcome is always the most severe of the local finding and the verdict.
+
+### V. Vault (Safe with Zodiac Delay)
+
+| ID | Threat | Mitigation | Status |
+| --- | --- | --- | --- |
+| V1 | Safe transaction with `DELEGATECALL` (vault takeover) | Refused unless the target is the official MultiSendCallOnly | Planned |
+| V2 | Admin calls: `enableModule`, `setGuard`, `setFallbackHandler`, `changeThreshold`, owner changes | Always red, guardian approval required, plain-language explanation | Planned |
+| V3 | Delay bypass: `setTxCooldown`, `setTxExpiration`, `skipExpired`, extra module | Any Delay configuration change becomes a flag; single-signer configuration changes blocked in the app | Planned |
+| V4 | Queue flooding to hide a malicious withdrawal | Full queue read from chain and shown; flag per queued item; bulk cancel | Planned |
+| V5 | Counterfactual address hijack on a chain where the vault is not deployed | Vault address offered only on its deployed chain; cross-chain sends to it warned | Planned |
+| V6 | Guardian pairing man-in-the-middle | 6-digit short authentication string confirmed on both devices; pairing bound to both public keys | Planned |
+| X6 | SafeTx typed data or Safe-app requests over WalletConnect targeting the vault | Routed through the V1 and V2 checks | Planned |
+| X7 | Malicious Safe or Delay deployment (wrong singleton, factory, initializer, fallback handler, module parameters) | Pinned addresses; deployed configuration verified before use | Planned |
+| X8 | Delay with `txExpiration = 0` (queued transaction executable forever) | Non-zero expiration required; stale queued items flagged | Planned |
+| X9 | Thief holds both devices, or guardian compromised | Guardian has its own PIN and duress PIN; guidance against keeping the devices together | Planned |
+
+### D. Dapps and WalletConnect
+
+| ID | Threat | Mitigation | Status |
+| --- | --- | --- | --- |
+| D1 | Phishing, punycode or homoglyph domains | Phishing lists, IDN shown as punycode, WalletConnect Verify status, lookalike check against known dapps | Planned |
+| D2 | Spoofed dapp metadata ("Vigil Security", fake icon) | Domain is the identity; metadata labelled unverified; reserved names rejected | Planned |
+| D3 | `wallet_addEthereumChain` with a malicious RPC, switch to an unknown chain | Unknown chains refused; RPCs only from the built-in list or entered by the user | Planned |
+| D4 | `wallet_watchAsset` spoofing a known token | Address checked against token lists; mismatched symbol flagged | Planned |
+| D5 | Request flooding, stale or replayed session requests | Per-session rate limit, one prompt at a time, expired sessions rejected | Planned |
+| D6 | Malicious `wc:` or deep-link payloads | Strict URI parsing, allow-listed schemes, no auto-approve | Planned |
+
+### A. Addresses and assets
+
+| ID | Threat | Mitigation | Status |
+| --- | --- | --- | --- |
+| A1 | Address poisoning (lookalike prefix and suffix, zero-value and fake `transferFrom` entries) | Similarity check against history and address book; poisoned entries hidden; full-address confirmation | Planned |
+| A2 | Clipboard hijack | Pasted address compared to the last copied one; checked on paste and again before signing | Planned |
+| A3 | ENS spoofing: homoglyph names, changed resolution | Resolved address always shown; warning if resolution changed since last use | Planned |
+| A4 | Fake tokens: same symbol or logo, Unicode names, URLs in token names | Token-list match; spam hidden by default; names sanitised and length-capped; links never rendered | Planned |
+| A5 | Malicious QR (EIP-681 with value or function call, oversized payload) | Strict EIP-681 parser; calls routed through the full signing flow | Planned |
+| X13 | NFT and remote media attacks (SVG scripts, tracking pixels, phishing metadata) | Remote media proxied or skipped; raster only | Planned |
+
+### U. Interface deception
+
+| ID | Threat | Mitigation | Status |
+| --- | --- | --- | --- |
+| U1 | Unicode tricks (RTL override, zero-width characters, homoglyphs) in dapp text, token names, messages | Normalise and reveal control characters; cap lengths | Planned |
+| U2 | Overlong content pushing warnings off screen | Warnings pinned above scrollable content in the native sheet; confirm control unavailable until scrolled | Planned |
+| U3 | Alert and consent fatigue | Red is rare and always blocking; no repeated dialogs | Planned |
+| U4 | Fake urgency or support impersonation in dapp messages | Messages rendered as untrusted text with a dapp-origin label | Planned |
+
+### M. Device, platform and duress
+
+| ID | Threat | Mitigation | Status |
+| --- | --- | --- | --- |
+| M1 | Stolen phone, PIN brute force | Slot key derived from Argon2id(PIN) (calibrated to at least 500 ms, 64 MiB floor) combined with a per-slot hardware key usable only while the device is unlocked, so every guess needs this device; one attempt counter for both slots, persisted before each attempt; five free attempts, then 30 s rising to 1 h per attempt on a boot-monotonic clock; no auto-wipe; optional alphanumeric passcode | Planned |
+| M2 | Coercion | Duress PIN opens a decoy persona whose seed is one-way derived from the real one. Two slots and two fixed-size persona stores always exist, with or without a duress PIN; unlock runs both derivations concurrently in equal time; no code path branches on persona; no plaintext record of the last opened slot; footprint and unlock timing tested identical | Planned |
+| M3 | Screenshots, screen recording, app-switcher snapshot | `FLAG_SECURE` on Android; capture blocking and snapshot blur on iOS for seed and signing screens | Planned |
+| M4 | Overlay and tapjacking (Android) | `filterTouchesWhenObscured` on critical controls; overlay detection banner | Planned |
+| M5 | Accessibility-service malware, third-party keyboards reading seed entry | Secure text entry, no personalised learning, in-app word picker for seed import | Planned |
+| M6 | Backup extraction (adb backup, iTunes, device transfer) | `allowBackup=false`; keychain items restricted to this device; nothing secret in MMKV or AsyncStorage | Planned |
+| M7 | Secrets in logs, crash reports, JS heap, navigation params | Keys, PINs and slots handled only in native code and Rust; secret-handling FFI items excluded from the TypeScript bindings, enforced by a required CI check; zeroize on drop; no crash reporter or remote logging | Planned |
+| M8 | Rooted or jailbroken device, hooking, repackaged APK | Permanent warning; installed APK signature check; no claim of safety on such devices | Planned |
+| M9 | Deep link and intent hijacking (Android) | Verified App Links; explicit intents; all incoming parameters validated | Planned |
+| M10 | Lock-screen leakage | Notifications show only a fixed string, never amounts or addresses | Planned |
+| M11 | Biometric enrolment change | Biometric key invalidated on enrolment change; the PIN still unlocks | Planned |
+| X1 | Backend URL or pinned key swapped through social engineering or a link | Custom backend set only in a native flow behind the PIN, with fingerprint confirmation; never settable from JS, a deep link, QR or WalletConnect; tamper-evident storage reverts to the bundled backend; persistent "Custom backend" banner | Planned |
+| X12 | Duress leak via WalletConnect sessions, address book, push history, backup file or OS traces | Every such store lives in a per-persona, fixed 1 MiB sealed store; every write rewrites both stores and both slots, so snapshots always show both changing. The backup file is fixed-size with two sections, the unused one random; the section index is chosen at random and recorded only inside the slots; opening always runs both KDFs to completion; earlier cloud revisions are deleted after each write | Planned |
+
+### B. Backups and keys
+
+| ID | Threat | Mitigation | Status |
+| --- | --- | --- | --- |
+| B1 | Offline brute force of the cloud backup | Argon2id with floors of 128 MiB and 4 iterations, calibrated to at least 2 s per guess; passphrase of at least 12 characters with zxcvbn score 3 or more, never equal to a PIN | Planned |
+| B2 | Backup tampering or KDF downgrade | AEAD over header, salt and nonce; parameters outside floors and ceilings rejected as corrupted; wrong passphrase and tampering give the same error | Planned |
+| B3 | Weak randomness, faulty derivation | OS CSPRNG only; BIP-39/32/44 test vectors; cryptography only from a reviewed list of audited libraries | Planned |
+| B4 | AEAD nonce reuse, non-constant-time comparison | XChaCha20-Poly1305 with random 192-bit nonces; constant-time comparison of secrets | Planned |
+| B5 | Seed re-display under duress | Each slot shows only its own seed, behind that slot's PIN plus user presence; slot B never holds a key or path to the real seed | Planned |
+
+### N. Backend and network
+
+| ID | Threat | Mitigation | Status |
+| --- | --- | --- | --- |
+| N1 | Man in the middle or forged "safe" verdict | Ed25519 signed responses verified strictly against a pinned key; trust anchor installed by native code and unreachable from JS | Planned |
+| N2 | Replay of a signed response for another request, chain or block | Signature covers the client-computed request hash, chain ID, block, issue and expiry times (lifetime at most 300 s); verdicts must name the digest being signed | Planned |
+| N3 | Compromised server | Server holds no user keys and no user data; local decoding and refusals work without it; sends work over direct RPC with a "limited protection" banner | Planned |
+| N4 | Malicious or eclipsed RPC | At least two independent built-in endpoints per chain; cross-check of values that affect signing; disagreement beyond tolerance gives caution | Planned |
+| N5 | Request replay, or reuse against another backend | Canonical request binds origin, method, path, query, timestamp (within 120 s), random nonce and body hash; each nonce accepted once within 300 s; no client identity exists to steal or enumerate | Planned |
+| N6 | Denial of service: oversized calldata, expensive simulations, floods | Per-route body limits and timeouts, simulation gas and time caps, per-IP buckets keyed by a daily-rotated HMAC of the IP, global caps, adjustable proof of work | Planned |
+| N7 | SQL, log or header injection | Compile-time checked queries, allow-listed structured log fields, error messages that never interpolate input, strict parsing | Planned |
+| N8 | Watcher poisoning to trigger false red alerts | Burst signal counts distinct real holders with value; thresholds tested | Planned |
+| N9 | Malicious change to the hacked-contracts list | Schema validation, mandatory owner review, signed commits on list changes | Planned |
+| N10 | Push spoofing or push carrying instructions | Push is a content-free wake; the app fetches and verifies signed flags and shows only a fixed string on a local match | Planned |
+| N11 | Price feed manipulation | Prices are display-only and never used in risk decisions; stale prices flagged | Planned |
+| N12 | Linking addresses to IPs or devices | No IP, address, token, query string or body in API, proxy or database logs; Redis without persistence; approval queries carry addresses in the body and are not stored | Planned |
+| X2 | User-entered RPC lying about `eth_chainId` or state | Chain ID checked against the built-in value on add and on every connect; a user RPC is never the only source of signing data | Planned |
+| X3 | Compromised server serving a malicious revoke | Revokes built locally as `approve(spender, 0)` or `setApprovalForAll(false)` only | Planned |
+| X4 | Alert suppression by server compromise or denial of service | "Watcher last seen" per chain shown; stale banner | Planned |
+| X5 | Push-token registration abuse | Anonymous registration under IP buckets and proof of work; tokens expire after 60 days; only the official backend's access token can send to official-app tokens | Planned |
+| X10 | Revoke racing a drainer | High-priority fee for revokes | Planned |
+| X11 | Server-side linkage of decoy and real addresses | Backend stores nothing per user, device or persona; decoy sessions produce the same kinds of anonymous requests for their own addresses; no request mixes both personas' addresses | Planned |
+| X15 | Device clock manipulation defeating response expiry | Verifier uses the later of the system clock and the newest block timestamp from the app's own RPCs; the server's unauthenticated `Date` header is never used for verification | Planned |
+| X17 | SSRF or cache poisoning in the backend | Egress allow-list; cache keys bound to chain and address | Planned |
+
+### C. Supply chain and release
+
+| ID | Threat | Mitigation | Status |
+| --- | --- | --- | --- |
+| C1 | Malicious or typosquatted dependency, install scripts | Committed lockfiles and exact versions, 7-day minimum release age, dependency build scripts blocked unless reviewed, crates.io only, `cargo deny`, `cargo audit`, JS audit, review of every new dependency and its build-time code. A compromised JS dependency still cannot reach keys or bypass the signing gate | Planned |
+| C2 | CI injection (`pull_request_target`, untrusted input in `run`) | Actions pinned by commit SHA, minimal permissions, no `pull_request_target`, no secrets on pull requests | Planned |
+| C3 | Malicious over-the-air JS update | OTA updates disabled in release builds | Planned |
+| C4 | Tampered release artefacts or test code in a release | Signed APK, published checksums, build provenance, verified native dependency hashes. Software stand-ins for hardware keys exist only in the E2E profile: a configuration test asserts their absence from release profiles and release builds refuse to start if they are linked. A release check fails if the development response-signing key is pinned | Planned |
+| X18 | Fake clone app in stores | Official links and signing certificate fingerprint in the README | Planned |
+
+## 7. Accepted residual risks
+
+Known, recorded, and not mitigated further in this version.
+
+| ID | Risk | Why accepted, and what limits it |
+| --- | --- | --- |
+| R1 | An attacker who can run code on the unlocked device and bypass the app's delays can guess PINs on-device at roughly 0.5 s per guess: about 6 days per slot for a 6-digit PIN | Guessing cannot leave the device. Alphanumeric passcodes remove this in practice |
+| R2 | A coerced biometric unlock opens whichever slot is enrolled | Users who set a duress PIN are told this and offered to enrol the decoy instead |
+| R3 | Inside the decoy, PIN and backup settings can act as tests: refusing a new PIN or duress backup passphrase because it opens the other slot or section, or a decoy-only action being unavailable, reveals that another slot exists or that this is the decoy | The duress UI must present these refusals as ordinary errors. Removing them would let one slot overwrite the other |
+| R4 | On iOS, if the notification extension fails or a sender omits `mutable-content`, the sender's text appears on the lock screen. Only the holder of the push access token, such as a compromised official backend, can send | Such text could be used for phishing; it cannot cause a signature |
+| R5 | Without Apple's notification-filtering entitlement, iOS wakes are best-effort background pushes with no one-minute guarantee | Feed polling at app start and background fetch; "watcher last seen" |
+| R6 | Between a Redis restart and the API's reconnect (at most 5 s), request nonces are not remembered | Replaying a request in that window only repeats a read |
+| R7 | A malicious live operator sees each request's client IP and can log it with approval and simulation query bodies, correlate requests by IP and timing, and link a decoy session to earlier real-persona queries from the same IP | An honest server stores none of this. Users facing an adversary who operates the backend should self-host it or use the local-RPC approvals path, which bypasses the backend |
+| R8 | RPC operators see the caller's IP and the queried addresses, and can correlate both personas by timing and shared IP | Requests never mix personas; users who care can point the app at their own node |
+| R9 | Forensic code running after first unlock, combined with knowledge of the open persona's entries, can find a rare spender or token in the shared alert filter that this persona does not use, pointing to another persona | Common addresses are hidden by a bundled padding list; the filter's fill level is constant whatever the configuration |
+| R10 | A filter false positive (about 1 %) shows a notification that leads to no alert | It also makes an alert-less notification inside the decoy unremarkable; every vault flag notifies every install |
+| R11 | Cloud providers may retain deleted backup revisions or server-side copies, so an observer with provider-level access could see which section changed and when, and correlate it with a coerced session | The app deletes every earlier revision it can; provider retention is outside its control |
+| R12 | The backup's section assignment is hidden only from someone holding neither passphrase | By design: a passphrase holder knows which section is theirs |
+| R13 | The server learns which Safes use Vigil (not who) and the IP of each vault registration | Registrations carry no device or token, expire after 30 days and are renewed at random times |
+| R14 | A server can withhold flags | "Watcher last seen" makes it visible but cannot prevent it |
+| R15 | Alert delivery depends on Expo, FCM and APNs, which learn that a token received a wake at a given time | Every token receives the same wakes, so timing reveals nothing per user |
+| R16 | The backend's RPC provider sees which contracts and addresses are simulated, indexed and watched, and when | It does not see user IPs |
+| R17 | An app that is not updated keeps trusting a retired or leaked server key until the key's `not_after` | `not_after` is at most 18 months after the release that adds the key; a compromise triggers immediate rotation |
+| R18 | A compromised JS bundle can draw misleading screens outside the confirmation sheet and withhold verdicts | It cannot obtain a signature without the native Rust summary and user presence, cannot remove a red result, and withheld verdicts produce a visible caution |
+| R19 | A device clock more than 60 s behind makes fresh responses look not yet valid unless a recent block timestamp is available | Fails closed: the backend is treated as unavailable for that decision |
+| R20 | iOS hardware paths (Secure Enclave PIN binding, presence keys, Face ID and Touch ID prompts, enrolment-change invalidation, capture blocking) are untested until a physical iPhone is available | Must be proven on hardware before any release. Android hardware paths are checked manually on a physical device each release |
+| R21 | Simulators and emulators cannot exercise Secure Enclave, StrongBox, Face ID, real biometric sensors, hardware-bound PIN timing, real push delivery or real screen-capture blocking; E2E tests use software key stand-ins | Covered only by manual testing on physical devices |
+
+## 8. Out of scope
+
+- Non-EVM chains, fiat on-ramps, and bugs in third-party contracts such as Safe and the Zodiac
+  Delay module themselves.
+- Devices the user has rooted or jailbroken, and compromise of the operating system or of the
+  secure hardware's firmware. The app warns but makes no claim of safety.
+- Hardware side-channel and fault attacks on the secure element.
+- Attackers who obtain the seed phrase or backup passphrase from the user outside the app.
+- Malware with persistent code execution on an unlocked device while the user signs, beyond
+  what per-signature user presence and the native confirmation sheet provide (see R1 and R18).
+- Availability and logging practices of third-party RPC providers, phishing lists and push
+  providers.
+- Network-level blocking of the backend or push. The app degrades to direct-RPC sends with
+  visible "limited protection" and stale-watcher indicators.
+
+## 9. Reporting a vulnerability
+
+Report privately as described in [SECURITY.md](SECURITY.md). Do not open a public issue.
