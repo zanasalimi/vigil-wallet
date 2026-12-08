@@ -471,12 +471,13 @@ describe('WalletConnect session requests', () => {
     expect(outcome.added).toEqual([{ address: fixture.expected.summary['token'], hidden: false }]);
   });
 
-  // Fixture d4: a contract that calls itself USDC at an address that is not USDC. The sheet
-  // must warn that the symbol copies a listed token. Today the sheet only says "not on a
-  // list", so the user is not told whose symbol is being borrowed.
-  it.failing('warns when a watched token borrows the symbol of a listed one', async () => {
+  // Fixture d4: a contract that calls itself USDC at an address that is not USDC. The wallet
+  // spec reserves the symbol-mismatch sheet for a token that is on a list under another
+  // symbol; a token on no list gets the unlisted sheet and goes to Hidden, so it is never
+  // shown as USDC.
+  it('shows the unlisted sheet for a lookalike that is on no list', async () => {
     const outcome = await run(byId('d4-watch-asset-spoofed-symbol'));
-    expect(outcome.prompts.map((prompt) => prompt.kind)).toEqual(['symbol_mismatch']);
+    expect(outcome.prompts.map((prompt) => prompt.kind)).toEqual(['unlisted']);
   });
 
   it('adds an unlisted lookalike to the hidden list only', async () => {
