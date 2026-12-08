@@ -101,6 +101,59 @@ enum Copy {
   static let youSign = "Sign this message"
   static let unreadable = "Amount can't be shown"
 
+  static let spender = "Spender"
+  static let token = "Token"
+  static let tokens = "tokens"
+  static let validUntil = "Valid until"
+  static let signBefore = "Valid to sign until"
+  static let noExpiry = "No expiry"
+  static let primaryType = "Type"
+  static let domainName = "App name"
+  static let domainVersion = "Version"
+  static let delegate = "Delegate"
+  static let anyNetwork = "Any network"
+  static let callsTitle = "Steps inside this transaction"
+  static let unknownToken = "Unknown token"
+  static let typedCaption = "Signatures aren't simulated. This is exactly what the data says."
+  static let signingWhat = "What you're signing"
+  static let contractSignatureTitle = "Contract signature"
+  static let contractSignatureBody = "A smart contract account will check this signature, not only your address."
+  static let witnessTitle = "Extra data attached"
+  static let transferBody = "This signature is single use."
+  static let youGive = "You give"
+  static let youGet = "You get"
+  static let othersGet = "Others get"
+  static let offerValid = "Offer valid until"
+  static let delegationTitle = "Delegates your account"
+  static let delegationClears = "Removes the delegation"
+  static let intentSaid = "You said"
+  static let intentMatches = "Matches what you asked"
+  static let intentMismatch = "Doesn't match"
+  static let intentUnsure = "You weren't sure what this does"
+  static let intentChanged = "You changed your answer"
+  static let intentUnavailable = "Couldn't compare"
+  static let blockedWord = "Blocked"
+  static let checkWord = "Check"
+  static func permitTitle(_ spender: String, _ symbol: String) -> String { "Let \(spender) spend your \(symbol)" }
+  static func permitBody(_ amount: String, _ date: String) -> String {
+    "Up to \(amount), until \(date). It doesn't move anything yet; the spender can do it later without asking again."
+  }
+  static func permit2Title(_ spender: String, _ amount: String) -> String {
+    "Let \(spender) use \(amount) through Permit2"
+  }
+  static func permit2Body(_ date: String) -> String { "Access lasts until \(date)." }
+  static func transferTitle(_ spender: String, _ amount: String) -> String {
+    "Let \(spender) take up to \(amount) once"
+  }
+  static func unknownTokenBody(_ token: String) -> String { "\(token). Vigil can't show a readable amount." }
+  static func witnessBody(_ fields: String) -> String { "This signature also carries: \(fields). Check each one." }
+  static func restrictedBy(_ zone: String) -> String { "Restricted by \(zone)" }
+  static func anyFromCollection(_ collection: String) -> String { "Any item from \(collection)" }
+  static func delegationBody(_ delegate: String) -> String {
+    "This would hand control of your account to \(delegate). Vigil blocks it."
+  }
+  static func moreChecks(_ count: Int) -> String { count == 1 ? "1 more check" : "\(count) more checks" }
+
   static func presenceReason(_ line: String) -> String { "Sign: \(line)" }
 
   static func lineFor(code: String?) -> String? {
@@ -128,6 +181,67 @@ enum Copy {
     "approval_for_all": "This lets a contract move all of your tokens in a collection.",
     "unknown_token_outflow": "This sends a token Vigil doesn't recognise.",
     "sources_disagree": "Vigil's network sources disagree about the latest state.",
+    "empty_message": "This message is empty, so there is nothing to sign.",
+    "unsupported_typed_data": "Vigil can't read this signature yet.",
+    "domain_chain_mismatch": "Wrong network. The signature is for a different chain than the request said.",
+    "unknown_chain": "Vigil doesn't support this network.",
+    "unsupported_transaction_type": "Vigil can't read this kind of transaction.",
+    "malformed_input": "This request is damaged and can't be read.",
+    "domain_incomplete": "Missing details. The signature doesn't say which network or contract it's for, so it could be reused elsewhere. Vigil won't sign it.",
+    "domain_unexpected_field": "This signature carries a field Vigil doesn't expect in its header. Vigil won't sign what it can't fully explain.",
+    "safe_delegatecall": "This hands your Safe's full authority to another contract. Vigil blocks it.",
+    "input_too_large": "This request is too large to read safely. Vigil won't sign it.",
+    "invalid_uri": "This link isn't a valid request, so nothing was opened.",
+    "scheme_not_allowed": "This link type isn't supported, so nothing was opened.",
+    "request_expired": "This request has already expired. Ask the app for a new one.",
+    "reserved_name": "This name is reserved. Choose another.",
+    "spender_is_eoa": "The spender is a personal account, not a contract. Real apps use contracts, so Vigil blocks this.",
+    "hidden_transfer": "Part of this sends your assets to a personal account you didn't pick. Vigil blocks it.",
+    "order_no_payment": "You'd get nothing. This order gives away your assets and pays you nothing. Vigil blocks it.",
+    "verifying_contract_lookalike": "Look-alike contract. This address imitates a known one but isn't it. Vigil blocks it.",
+    "safe_admin_call": "This changes who controls your Safe. Vigil blocks it.",
+    "delay_config_change": "This changes the safety delay on your vault. Vigil blocks it.",
+    "fee_absurd": "The network fee is far higher than it should be. Vigil blocks it.",
+    "gas_limit_absurd": "The gas limit is far higher than the network allows. Vigil blocks it.",
+    "nested_too_deep": "This hides calls more than three levels deep, so Vigil can't show what they do. Vigil blocks it.",
+    "overlay_detected": "Another app is drawing over Vigil. Close it, or turn off screen overlays for it in Settings, then try again.",
+    "implementation_changed": "This contract changed just now. Its code was swapped after Vigil checked it. Vigil blocks it. Nothing was signed.",
+    "intent_mismatch": "This isn't what you said you wanted to do. Signing is blocked.",
+    "phishing_domain": "This site is on a published scam list. Vigil blocks it.",
+    "phishing_address": "Reported address. This address is on a published scam list. Vigil blocks it.",
+    "hack_flag_red": "This contract has an active security warning. Vigil blocks it.",
+    "far_expiry": "This lasts longer than 30 days. Prefer a shorter one.",
+    "no_slippage_protection": "This swap accepts any price, so you could get far less than you expect.",
+    "recipient_not_sender": "The result goes to an address that isn't yours.",
+    "offchain_order": "This signs an order that anyone can fill later without asking you again.",
+    "contract_signature": "Contract signature. A smart contract account will check this signature, not only your address.",
+    "intent_unsure": "You weren't sure what this does. Vigil shows what the check found. Sign only if you started this.",
+    "qr_function_call": "This code asks for a contract call, not a simple payment. Check what it does.",
+    "unknown_calldata": "Part of this can't be read. Vigil can't explain one of the steps.",
+    "contract_creation": "This deploys a new contract from your account.",
+    "unknown_verifying_contract": "Unfamiliar contract. Vigil doesn't recognise the contract that will use this signature.",
+    "witness_payload": "Extra data attached. This signature also carries more fields. Check each one.",
+    "eip7702_delegation": "This lets another contract act for your account. Only continue if you started this.",
+    "eip7702_any_chain": "This delegation works on every network, not only this one.",
+    "unverified_contract": "Its code isn't published. No one can read what this contract does.",
+    "spender_unknown": "Vigil has no record of who this spender is. Treat it as unknown.",
+    "spender_young": "This spender was created only a few days ago.",
+    "upgradeable_contract": "The owner can change this contract's code.",
+    "env_opcode_on_value_path": "Behaves differently over time. The result changes with the block number or time, so the prediction may not hold. Sign only if you trust it.",
+    "hack_flag_caution": "This contract has a recent security warning. Review it carefully.",
+    "risk_incomplete": "Couldn't fully check this contract. A source Vigil uses didn't answer. Treat it as unknown.",
+    "address_lookalike": "This address looks almost like one you know, but isn't the same. Check every character.",
+    "clipboard_mismatch": "The address changed after you copied it. Pick the one you meant.",
+    "control_characters": "This text contains hidden characters. Vigil shows them so nothing is concealed.",
+    "url_in_text": "This message contains a link. Don't open links from a request you didn't start.",
+    "idn_domain": "This site name uses look-alike letters from another alphabet.",
+    "token_symbol_mismatch": "This token's name matches a well-known token, but it isn't that token.",
+    "recipient_name_changed": "The name for this address changed since you last used it.",
+    "recipient_is_contract": "The recipient is a contract, not a personal account. Check that it can receive funds.",
+    "recipient_delegated": "The recipient has handed control of their account to a contract.",
+    "replaces_pending": "This replaces a transaction that is still pending.",
+    "dapp_domain_unconfirmed": "Vigil couldn't confirm which site is asking. Only continue if you started this.",
+    "intent_changed": "You changed your answer. Is it what you meant?",
   ]
   static let genericCaution = "Vigil can't fully check this. Review it carefully."
 }

@@ -120,6 +120,54 @@ internal object Copy {
   const val RAW_DATA = "Raw data"
   const val MESSAGE = "Message"
   const val CONTRACT_CREATION = "New contract"
+  const val SPENDER = "Spender"
+  const val TOKEN = "Token"
+  const val TOKENS = "tokens"
+  const val VALID_UNTIL = "Valid until"
+  const val SIGN_BEFORE = "Valid to sign until"
+  const val NO_EXPIRY = "No expiry"
+  const val PRIMARY_TYPE = "Type"
+  const val DOMAIN_NAME = "App name"
+  const val DOMAIN_VERSION = "Version"
+  const val DELEGATE = "Delegate"
+  const val ANY_NETWORK = "Any network"
+  const val CALLS_TITLE = "Steps inside this transaction"
+  const val UNKNOWN_TOKEN = "Unknown token"
+  const val TYPED_CAPTION = "Signatures aren't simulated. This is exactly what the data says."
+  const val SIGNING_WHAT = "What you're signing"
+  const val CONTRACT_SIGNATURE_TITLE = "Contract signature"
+  const val CONTRACT_SIGNATURE_BODY = "A smart contract account will check this signature, not only your address."
+  const val WITNESS_TITLE = "Extra data attached"
+  const val TRANSFER_BODY = "This signature is single use."
+  const val YOU_GIVE = "You give"
+  const val YOU_GET = "You get"
+  const val OTHERS_GET = "Others get"
+  const val OFFER_VALID = "Offer valid until"
+  const val DELEGATION_TITLE = "Delegates your account"
+  const val DELEGATION_CLEARS = "Removes the delegation"
+  const val SIGNING_BLOCKED = "Signing is blocked"
+  const val INTENT_SAID = "You said"
+  const val INTENT_MATCHES = "Matches what you asked"
+  const val INTENT_MISMATCH = "Doesn't match"
+  const val INTENT_UNSURE = "You weren't sure what this does"
+  const val INTENT_CHANGED = "You changed your answer"
+  const val INTENT_UNAVAILABLE = "Couldn't compare"
+  const val OVERLAY_TITLE = "Another app is drawing over Vigil"
+  const val SHOW_LESS = "Show fewer checks"
+  const val BLOCKED_WORD = "Blocked"
+  const val CHECK_WORD = "Check"
+  fun permitTitle(spender: String, symbol: String) = "Let $spender spend your $symbol"
+  fun permitBody(amount: String, date: String) =
+    "Up to $amount, until $date. It doesn't move anything yet; the spender can do it later without asking again."
+  fun permit2Title(spender: String, amount: String) = "Let $spender use $amount through Permit2"
+  fun permit2Body(date: String) = "Access lasts until $date."
+  fun transferTitle(spender: String, amount: String) = "Let $spender take up to $amount once"
+  fun unknownTokenBody(token: String) = "$token. Vigil can't show a readable amount."
+  fun witnessBody(fields: String) = "This signature also carries: $fields. Check each one."
+  fun restrictedBy(zone: String) = "Restricted by $zone"
+  fun anyFromCollection(collection: String) = "Any item from $collection"
+  fun delegationBody(delegate: String) = "This would hand control of your account to $delegate. Vigil blocks it."
+  fun moreChecks(count: Int) = if (count == 1) "1 more check" else "$count more checks"
 
   /** One plain sentence per reason code. Unknown codes fall back, so a new code is never shown as nothing. */
   val reasons: Map<String, String> = mapOf(
@@ -146,6 +194,61 @@ internal object Copy {
     "approval_for_all" to "This lets a contract move all of your tokens in a collection.",
     "unknown_token_outflow" to "This sends a token Vigil doesn't recognise.",
     "sources_disagree" to "Vigil's network sources disagree about the latest state.",
+    "domain_incomplete" to "Missing details. The signature doesn't say which network or contract it's for, so it could be reused elsewhere. Vigil won't sign it.",
+    "domain_unexpected_field" to "This signature carries a field Vigil doesn't expect in its header. Vigil won't sign what it can't fully explain.",
+    "safe_delegatecall" to "This hands your Safe's full authority to another contract. Vigil blocks it.",
+    "input_too_large" to "This request is too large to read safely. Vigil won't sign it.",
+    "invalid_uri" to "This link isn't a valid request, so nothing was opened.",
+    "scheme_not_allowed" to "This link type isn't supported, so nothing was opened.",
+    "request_expired" to "This request has already expired. Ask the app for a new one.",
+    "reserved_name" to "This name is reserved. Choose another.",
+    "spender_is_eoa" to "The spender is a personal account, not a contract. Real apps use contracts, so Vigil blocks this.",
+    "hidden_transfer" to "Part of this sends your assets to a personal account you didn't pick. Vigil blocks it.",
+    "order_no_payment" to "You'd get nothing. This order gives away your assets and pays you nothing. Vigil blocks it.",
+    "verifying_contract_lookalike" to "Look-alike contract. This address imitates a known one but isn't it. Vigil blocks it.",
+    "safe_admin_call" to "This changes who controls your Safe. Vigil blocks it.",
+    "delay_config_change" to "This changes the safety delay on your vault. Vigil blocks it.",
+    "fee_absurd" to "The network fee is far higher than it should be. Vigil blocks it.",
+    "gas_limit_absurd" to "The gas limit is far higher than the network allows. Vigil blocks it.",
+    "nested_too_deep" to "This hides calls more than three levels deep, so Vigil can't show what they do. Vigil blocks it.",
+    "overlay_detected" to "Another app is drawing over Vigil. Close it, or turn off screen overlays for it in Settings, then try again.",
+    "implementation_changed" to "This contract changed just now. Its code was swapped after Vigil checked it. Vigil blocks it. Nothing was signed.",
+    "intent_mismatch" to "This isn't what you said you wanted to do. Signing is blocked.",
+    "phishing_domain" to "This site is on a published scam list. Vigil blocks it.",
+    "phishing_address" to "Reported address. This address is on a published scam list. Vigil blocks it.",
+    "hack_flag_red" to "This contract has an active security warning. Vigil blocks it.",
+    "far_expiry" to "This lasts longer than 30 days. Prefer a shorter one.",
+    "no_slippage_protection" to "This swap accepts any price, so you could get far less than you expect.",
+    "recipient_not_sender" to "The result goes to an address that isn't yours.",
+    "offchain_order" to "This signs an order that anyone can fill later without asking you again.",
+    "contract_signature" to "Contract signature. A smart contract account will check this signature, not only your address.",
+    "intent_unsure" to "You weren't sure what this does. Vigil shows what the check found. Sign only if you started this.",
+    "qr_function_call" to "This code asks for a contract call, not a simple payment. Check what it does.",
+    "unknown_calldata" to "Part of this can't be read. Vigil can't explain one of the steps.",
+    "contract_creation" to "This deploys a new contract from your account.",
+    "unknown_verifying_contract" to "Unfamiliar contract. Vigil doesn't recognise the contract that will use this signature.",
+    "witness_payload" to "Extra data attached. This signature also carries more fields. Check each one.",
+    "eip7702_delegation" to "This lets another contract act for your account. Only continue if you started this.",
+    "eip7702_any_chain" to "This delegation works on every network, not only this one.",
+    "unverified_contract" to "Its code isn't published. No one can read what this contract does.",
+    "spender_unknown" to "Vigil has no record of who this spender is. Treat it as unknown.",
+    "spender_young" to "This spender was created only a few days ago.",
+    "upgradeable_contract" to "The owner can change this contract's code.",
+    "env_opcode_on_value_path" to "Behaves differently over time. The result changes with the block number or time, so the prediction may not hold. Sign only if you trust it.",
+    "hack_flag_caution" to "This contract has a recent security warning. Review it carefully.",
+    "risk_incomplete" to "Couldn't fully check this contract. A source Vigil uses didn't answer. Treat it as unknown.",
+    "address_lookalike" to "This address looks almost like one you know, but isn't the same. Check every character.",
+    "clipboard_mismatch" to "The address changed after you copied it. Pick the one you meant.",
+    "control_characters" to "This text contains hidden characters. Vigil shows them so nothing is concealed.",
+    "url_in_text" to "This message contains a link. Don't open links from a request you didn't start.",
+    "idn_domain" to "This site name uses look-alike letters from another alphabet.",
+    "token_symbol_mismatch" to "This token's name matches a well-known token, but it isn't that token.",
+    "recipient_name_changed" to "The name for this address changed since you last used it.",
+    "recipient_is_contract" to "The recipient is a contract, not a personal account. Check that it can receive funds.",
+    "recipient_delegated" to "The recipient has handed control of their account to a contract.",
+    "replaces_pending" to "This replaces a transaction that is still pending.",
+    "dapp_domain_unconfirmed" to "Vigil couldn't confirm which site is asking. Only continue if you started this.",
+    "intent_changed" to "You changed your answer. Is it what you meant?",
   )
   const val GENERIC_CAUTION = "Vigil can't fully check this. Review it carefully."
   const val GENERIC_BLOCKED = "Vigil won't sign this."
