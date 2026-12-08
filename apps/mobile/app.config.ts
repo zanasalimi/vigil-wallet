@@ -1,5 +1,6 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+import { presentValues } from './src/env/presentValues';
 import { loadRootEnv } from './src/env/rootEnv';
 
 loadRootEnv(__dirname);
@@ -18,9 +19,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     extra: {
       ...extra,
-      walletConnectProjectId: fromEnvironment('EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID'),
-      walletConnectMetadataUrl: fromEnvironment('EXPO_PUBLIC_WALLETCONNECT_METADATA_URL'),
-      backendUrl: fromEnvironment('EXPO_PUBLIC_VIGIL_API_URL'),
+      ...presentValues({
+        walletConnectProjectId: fromEnvironment('EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID'),
+        walletConnectMetadataUrl: fromEnvironment('EXPO_PUBLIC_WALLETCONNECT_METADATA_URL'),
+        backendUrl: fromEnvironment('EXPO_PUBLIC_VIGIL_API_URL'),
+      }),
     },
   };
 };

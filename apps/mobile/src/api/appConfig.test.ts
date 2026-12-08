@@ -25,12 +25,11 @@ describe('app.config', () => {
     });
   });
 
-  it('leaves them null when the environment sets none', () => {
+  it('leaves them out when the environment sets none', () => {
     delete process.env['EXPO_PUBLIC_VIGIL_API_URL'];
     delete process.env['EXPO_PUBLIC_WALLETCONNECT_METADATA_URL'];
-    expect(makeConfig(context).extra).toMatchObject({
-      backendUrl: null,
-      walletConnectMetadataUrl: null,
-    });
+    const extra = makeConfig(context).extra ?? {};
+    expect(extra).not.toHaveProperty('backendUrl');
+    expect(extra).not.toHaveProperty('walletConnectMetadataUrl');
   });
 });
