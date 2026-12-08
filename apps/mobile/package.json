@@ -10,7 +10,8 @@
     "generate:theme": "node scripts/generate-theme.mjs",
     "check:theme": "node scripts/generate-theme.mjs --check",
     "test:theme": "node --test \"scripts/*.test.mjs\"",
-    "test": "pnpm run test:theme && jest"
+    "test": "pnpm run test:theme && jest",
+    "mutation": "stryker run"
   },
   "dependencies": {
     "@react-native-community/netinfo": "12.0.1",
@@ -43,6 +44,9 @@
   },
   "devDependencies": {
     "@babel/core": "7.29.16",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/jest-runner": "10.1.1",
+    "@stryker-mutator/typescript-checker": "10.1.1",
     "@testing-library/react-native": "14.1.0",
     "@types/jest": "30.0.0",
     "@types/qrcode": "1.5.6",
@@ -57,7 +61,8 @@
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/modules/core-ffi/",
-      "/scripts/"
+      "/scripts/",
+      "/.stryker-tmp/"
     ],
     "setupFilesAfterEnv": [
       "<rootDir>/test/setup.ts"

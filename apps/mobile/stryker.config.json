@@ -1,0 +1,43 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "jest",
+  "checkers": ["typescript"],
+  "tsconfigFile": "tsconfig.mutation.json",
+  "coverageAnalysis": "perTest",
+  "inPlace": true,
+  "concurrency": 2,
+  "mutate": [
+    "src/money/amount.ts",
+    "src/send/amount.ts",
+    "src/send/recipient.ts",
+    "src/send/scan.ts",
+    "src/address/address.ts",
+    "src/address/eip681.ts",
+    "src/walletconnect/chains.ts",
+    "src/walletconnect/methods.ts",
+    "src/walletconnect/requests.ts",
+    "src/app/platform.ts"
+  ],
+  "jest": {
+    "config": {
+      "testMatch": [
+        "<rootDir>/src/money/*.test.ts",
+        "<rootDir>/src/send/*.test.ts",
+        "<rootDir>/src/address/*.test.ts",
+        "<rootDir>/src/walletconnect/requests.test.ts",
+        "<rootDir>/src/walletconnect/manager.test.ts",
+        "<rootDir>/src/walletconnect/chains.test.ts",
+        "<rootDir>/src/walletconnect/methods.test.ts",
+        "<rootDir>/src/app/platform.test.ts",
+        "<rootDir>/test/attackFixtures.test.ts"
+      ],
+      "setupFilesAfterEnv": ["<rootDir>/test/setup.ts", "<rootDir>/test/resolveExpoGlobals.ts"]
+    }
+  },
+  "reporters": ["clear-text", "progress"],
+  "thresholds": {
+    "high": 90,
+    "low": 80,
+    "break": 80
+  }
+}

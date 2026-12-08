@@ -54,6 +54,15 @@ test: bindings
     node --test fixtures/attacks/validate.test.mjs
     if [ "{{ rust }}" = yes ]; then cargo test --workspace --all-features --locked; else echo "No Rust crates; skipping cargo test."; fi
 
+# Maestro flows against an emulator that is already running with the app installed.
+# See apps/mobile/e2e/README.md for the build, the test dapp and the environment they need.
+e2e *args='apps/mobile/e2e':
+    maestro test {{ args }}
+
+# Stryker on the signing-adjacent and formatting logic of the app. Slow: run it on its own.
+mutation:
+    pnpm --filter @vigil/mobile run mutation
+
 audit:
     pnpm audit --audit-level high
     # crypto-bigint 0.5 comes with k256 0.13 through revm. It must never reach the device

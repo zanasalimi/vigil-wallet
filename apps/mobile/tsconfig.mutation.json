@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/money/amount.ts",
+    "src/send/amount.ts",
+    "src/send/recipient.ts",
+    "src/send/scan.ts",
+    "src/address/address.ts",
+    "src/address/eip681.ts",
+    "src/walletconnect/chains.ts",
+    "src/walletconnect/methods.ts",
+    "src/walletconnect/requests.ts",
+    "src/app/platform.ts"
+  ]
+}
