@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Vigil",
+    "slug": "vigil",
+    "scheme": "vigil",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "ios": {
+      "bundleIdentifier": "app.vigil.wallet",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "app.vigil.wallet"
+    },
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

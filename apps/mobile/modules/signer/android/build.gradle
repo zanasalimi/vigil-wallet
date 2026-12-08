@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.vigil.signer'
+version = '0.1.0'
+
+android {
+  namespace "app.vigil.signer"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // The Rust library and its native Kotlin bindings, built with the signer surface.
+  implementation project(':vigil_core-ffi')
+}

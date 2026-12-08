@@ -1,0 +1,8 @@
+{
+  "extends": ["expo/tsconfig.base", "../../tsconfig.base.json"],
+  "compilerOptions": {
+    "types": ["jest", "node"],
+    "resolveJsonModule": true
+  },
+  "include": ["app", "src", "test", "modules/signer", ".expo/types/**/*.ts", "expo-env.d.ts"]
+}

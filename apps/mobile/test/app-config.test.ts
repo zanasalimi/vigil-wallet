@@ -1,0 +1,37 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// The app ships no over-the-air update channel: every JavaScript change goes through a
+// reviewed store release, so a compromised update server cannot replace signing screens.
+const appRoot = join(__dirname, '..');
+const manifest = JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8')) as {
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+};
+const appJson = JSON.parse(readFileSync(join(appRoot, 'app.json'), 'utf8')) as {
+  expo: Record<string, unknown>;
+};
+
+describe('over-the-air updates', () => {
+  it('expo-updates is not a dependency', () => {
+    expect(Object.keys(manifest.dependencies)).not.toContain('expo-updates');
+    expect(Object.keys(manifest.devDependencies)).not.toContain('expo-updates');
+  });
+
+  it('expo-updates is not installed', () => {
+    expect(existsSync(join(appRoot, 'node_modules', 'expo-updates'))).toBe(false);
+    expect(existsSync(join(appRoot, '..', '..', 'node_modules', 'expo-updates'))).toBe(false);
+  });
+
+  it('the app config has no update settings', () => {
+    expect(appJson.expo).not.toHaveProperty('updates');
+    expect(appJson.expo).not.toHaveProperty('runtimeVersion');
+    expect(JSON.stringify(appJson.expo['plugins'] ?? [])).not.toContain('expo-updates');
+  });
+});
+
+describe('architecture', () => {
+  it('uses the new architecture', () => {
+    expect(appJson.expo['newArchEnabled']).not.toBe(false);
+  });
+});
