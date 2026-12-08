@@ -192,6 +192,14 @@ describe('WalletConnect runtime', () => {
     expect(parts.sealed).toBeGreaterThan(0);
   });
 
+  it('says WalletConnect is not set up when the project id is missing', async () => {
+    const { runtime, gateway } = setup({
+      createKit: () => Promise.reject(new Error('project_id_missing')),
+    });
+    await runtime.start(session());
+    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'chain_unsupported' });
+  });
+
   it('stays detached, and does not throw, when the client cannot start', async () => {
     const { runtime, gateway } = setup({ createKit: () => Promise.reject(new Error('relay')) });
     await expect(runtime.start(session())).resolves.toBeUndefined();

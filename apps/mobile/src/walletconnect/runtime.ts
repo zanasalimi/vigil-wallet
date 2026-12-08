@@ -54,12 +54,14 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
         pairingTimeoutMs: deps.pairingTimeoutMs,
       });
       let usable = false;
+      let notConfigured = false;
       const ready = (async () => {
         try {
           accounts = await deps.accounts();
           await manager.start(createPersonaSection(session.persona, () => session.flush()));
           usable = true;
-        } catch {
+        } catch (error) {
+          notConfigured = error instanceof Error && error.message === 'project_id_missing';
           // Pairing then answers "unreachable"; the wallet itself is unaffected.
         }
       })();
@@ -67,7 +69,8 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
       deps.gateway.attach({
         async pairAndWait(uri) {
           await ready;
-          return usable ? manager.pairAndWait(uri) : { ok: false, code: 'relay_unreachable' };
+          if (usable) return manager.pairAndWait(uri);
+          return { ok: false, code: notConfigured ? 'chain_unsupported' : 'relay_unreachable' };
         },
       });
       current = { manager, ready };

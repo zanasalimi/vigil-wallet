@@ -67,7 +67,8 @@ export interface ManagerUi extends RequestPresenter {
   reviewProposal(assessment: ProposalAssessment, proposal: ProposalInput): Promise<ReviewResult>;
 }
 
-export type PairingFailure = 'invalid_link' | 'dapp_no_response' | 'offline' | 'relay_unreachable';
+export type PairingFailure =
+  'invalid_link' | 'dapp_no_response' | 'offline' | 'relay_unreachable' | 'chain_unsupported';
 export type PairingResult = { ok: true } | { ok: false; code: PairingFailure };
 
 export interface ManagerDeps {
