@@ -223,6 +223,13 @@ export const tokens = {
       letterSpacing: -1.82,
       lineHeight: 56,
     },
+    'display-md': {
+      fontFamily: 'Geist',
+      fontSize: 40,
+      fontWeight: '600',
+      letterSpacing: -1.8,
+      lineHeight: 42,
+    },
     footnote: {
       fontFamily: 'Geist',
       fontSize: 13,
