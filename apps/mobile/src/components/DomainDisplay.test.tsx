@@ -3,6 +3,23 @@ import { render, screen } from '@testing-library/react-native';
 import { DomainDisplay } from './DomainDisplay';
 
 describe('DomainDisplay', () => {
+  it('draws a monogram of the registrable domain instead of fetching the dapp icon', async () => {
+    await render(<DomainDisplay host="app.uniswap.org" />);
+    expect(
+      screen.getByTestId('domain-monogram', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('U', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByTestId('domain-monogram', { includeHiddenElements: true })).toHaveProp(
+      'accessibilityElementsHidden',
+      true,
+    );
+  });
+
+  it('uses the first letter of an IDN as written in punycode', async () => {
+    await render(<DomainDisplay host="xn--uniswp-7nf.org" />);
+    expect(screen.getByText('X', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
   it('shows the registrable domain as the title and the full host below', async () => {
     await render(<DomainDisplay host="app.uniswap.org" />);
     expect(screen.getByText('uniswap.org')).toBeOnTheScreen();

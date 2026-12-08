@@ -21,6 +21,14 @@ export function DomainDisplay({ host }: DomainDisplayProps) {
   const unicode = idn ? sanitizeDappText(unicodeHost(host), 253) : null;
   return (
     <View style={styles.container}>
+      <View
+        testID="domain-monogram"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={styles.monogram}
+      >
+        <AppText variant="headline">{(registrable[0] ?? '?').toUpperCase()}</AppText>
+      </View>
       <AppText variant="title-2" accessibilityRole="header">
         {idn ? host : registrable}
       </AppText>
@@ -40,4 +48,13 @@ export function DomainDisplay({ host }: DomainDisplayProps) {
 
 const styles = StyleSheet.create({
   container: { alignSelf: 'stretch', gap: theme.space['1'] },
+  monogram: {
+    width: theme.size['avatar-token'],
+    height: theme.size['avatar-token'],
+    borderRadius: theme.size['avatar-token'] / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: theme.space['2'],
+    backgroundColor: theme.color.background['surface-3'],
+  },
 });
