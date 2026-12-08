@@ -1,0 +1,372 @@
+//! `ChainSource` over alloy's HTTP provider, with a per-call timeout and bounded retries.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::future::Future;
+use std::time::Duration;
+
+use alloy_json_rpc::ErrorPayload;
+use alloy_json_rpc::RpcError;
+use alloy_primitives::{Address, B256, Bytes, U64};
+use alloy_rpc_client::{ClientBuilder, RpcClient};
+use alloy_rpc_types_eth::{BlockNumberOrTag, Filter, Log, TransactionRequest};
+use alloy_transport::TransportErrorKind;
+use serde::Deserialize;
+use url::Url;
+
+use crate::error::SourceError;
+use crate::source::{ChainSource, LogQuery};
+use crate::types::{ChainId, RawLog};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetryPolicy {
+    /// Total tries per call, including the first.
+    pub attempts: u32,
+    pub base_delay: Duration,
+    pub call_timeout: Duration,
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self {
+            attempts: 3,
+            base_delay: Duration::from_millis(250),
+            call_timeout: Duration::from_secs(15),
+        }
+    }
+}
+
+/// Retries transient failures with doubling delay. Other errors return at once.
+pub async fn with_retry<T, F, Fut>(policy: RetryPolicy, mut call: F) -> Result<T, SourceError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, SourceError>>,
+{
+    let attempts = policy.attempts.max(1);
+    let mut delay = policy.base_delay;
+    let mut last = SourceError::Transport;
+    for attempt in 0..attempts {
+        let outcome = match tokio::time::timeout(policy.call_timeout, call()).await {
+            Ok(result) => result,
+            Err(_) => Err(SourceError::Timeout),
+        };
+        match outcome {
+            Ok(value) => return Ok(value),
+            Err(e) if e.is_transient() => last = e,
+            Err(e) => return Err(e),
+        }
+        if attempt + 1 < attempts {
+            tokio::time::sleep(delay).await;
+            delay = delay.saturating_mul(2);
+        }
+    }
+    Err(last)
+}
+
+/// Maps a JSON-RPC error to a source error without keeping the provider's text, which can
+/// repeat the request URL and with it the API key.
+pub fn classify(error: &RpcError<TransportErrorKind>) -> SourceError {
+    match error {
+        RpcError::ErrorResp(payload) => classify_payload(payload),
+        RpcError::DeserError { .. } | RpcError::NullResp => SourceError::Malformed,
+        RpcError::Transport(_)
+        | RpcError::SerError(_)
+        | RpcError::UnsupportedFeature(_)
+        | RpcError::LocalUsageError(_) => SourceError::Transport,
+    }
+}
+
+fn classify_payload(payload: &ErrorPayload) -> SourceError {
+    let message = payload.message.to_ascii_lowercase();
+    let too_large = [
+        "block range",
+        "range",
+        "more than",
+        "too many",
+        "exceed",
+        "limit",
+    ]
+    .iter()
+    .any(|hint| message.contains(hint));
+    // Provider rate limits arrive as error responses too; those are retryable, not a range problem.
+    let rate_limited = message.contains("rate") && message.contains("limit")
+        || message.contains("too many requests")
+        || payload.code == 429;
+    if rate_limited {
+        SourceError::Transport
+    } else if too_large {
+        SourceError::RangeTooLarge
+    } else {
+        SourceError::Rejected
+    }
+}
+
+/// Alchemy network slug for a chain, or `None` when the chain has no Alchemy endpoint here.
+pub fn alchemy_network(chain_id: ChainId) -> Option<&'static str> {
+    Some(match chain_id {
+        1 => "eth-mainnet",
+        11_155_111 => "eth-sepolia",
+        10 => "opt-mainnet",
+        137 => "polygon-mainnet",
+        8453 => "base-mainnet",
+        84_532 => "base-sepolia",
+        42_161 => "arb-mainnet",
+        _ => return None,
+    })
+}
+
+pub fn alchemy_url(chain_id: ChainId, api_key: &str) -> Option<Url> {
+    let valid_key = !api_key.is_empty()
+        && api_key.len() <= 128
+        && api_key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if !valid_key {
+        return None;
+    }
+    Url::parse(&format!(
+        "https://{}.g.alchemy.com/v2/{api_key}",
+        alchemy_network(chain_id)?
+    ))
+    .ok()
+}
+
+pub struct AlloyChainSource {
+    clients: HashMap<ChainId, RpcClient>,
+    policy: RetryPolicy,
+}
+
+// Clients hold URLs with API keys, so Debug names only the chains.
+impl fmt::Debug for AlloyChainSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AlloyChainSource")
+            .field("chains", &self.clients.keys())
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct HeaderHash {
+    hash: B256,
+}
+
+impl AlloyChainSource {
+    pub fn new(endpoints: impl IntoIterator<Item = (ChainId, Url)>, policy: RetryPolicy) -> Self {
+        let clients = endpoints
+            .into_iter()
+            .map(|(chain_id, url)| (chain_id, ClientBuilder::default().http(url)))
+            .collect();
+        Self { clients, policy }
+    }
+
+    fn client(&self, chain_id: ChainId) -> Result<&RpcClient, SourceError> {
+        self.clients
+            .get(&chain_id)
+            .ok_or(SourceError::UnknownChain(chain_id))
+    }
+}
+
+impl ChainSource for AlloyChainSource {
+    async fn chain_head(&self, chain_id: ChainId) -> Result<u64, SourceError> {
+        let client = self.client(chain_id)?;
+        let head: U64 = with_retry(self.policy, || async {
+            client
+                .request_noparams("eth_blockNumber")
+                .await
+                .map_err(|e| classify(&e))
+        })
+        .await?;
+        Ok(head.to())
+    }
+
+    async fn block_hash(
+        &self,
+        chain_id: ChainId,
+        number: u64,
+    ) -> Result<Option<B256>, SourceError> {
+        let client = self.client(chain_id)?;
+        let header: Option<HeaderHash> = with_retry(self.policy, || async {
+            client
+                .request(
+                    "eth_getBlockByNumber",
+                    (BlockNumberOrTag::Number(number), false),
+                )
+                .await
+                .map_err(|e| classify(&e))
+        })
+        .await?;
+        Ok(header.map(|h| h.hash))
+    }
+
+    async fn logs(&self, chain_id: ChainId, query: &LogQuery) -> Result<Vec<RawLog>, SourceError> {
+        let client = self.client(chain_id)?;
+        let mut filter = Filter::new()
+            .from_block(query.from_block)
+            .to_block(query.to_block)
+            .event_signature(query.topic0.clone());
+        if !query.addresses.is_empty() {
+            filter = filter.address(query.addresses.clone());
+        }
+        let logs: Vec<Log> = with_retry(self.policy, || async {
+            client
+                .request("eth_getLogs", (&filter,))
+                .await
+                .map_err(|e| classify(&e))
+        })
+        .await?;
+        logs.into_iter()
+            .filter(|log| !log.removed)
+            .map(|log| {
+                Ok(RawLog {
+                    address: log.address(),
+                    topics: log.topics().to_vec(),
+                    data: log.data().data.clone(),
+                    block_number: log.block_number.ok_or(SourceError::Malformed)?,
+                    tx_hash: log.transaction_hash.ok_or(SourceError::Malformed)?,
+                    log_index: log.log_index.ok_or(SourceError::Malformed)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn call(
+        &self,
+        chain_id: ChainId,
+        to: Address,
+        data: Bytes,
+    ) -> Result<Bytes, SourceError> {
+        let client = self.client(chain_id)?;
+        let request = TransactionRequest::default().to(to).input(data.into());
+        with_retry(self.policy, || async {
+            client
+                .request("eth_call", (&request, BlockNumberOrTag::Latest))
+                .await
+                .map_err(|e| classify(&e))
+        })
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use super::*;
+
+    fn payload(code: i64, message: &str) -> RpcError<TransportErrorKind> {
+        RpcError::ErrorResp(ErrorPayload {
+            code,
+            message: message.to_owned().into(),
+            data: None,
+        })
+    }
+
+    #[test]
+    fn range_and_result_limits_are_range_errors() {
+        for message in [
+            "query returned more than 10000 results",
+            "Log response size exceeded",
+            "eth_getLogs requests with up to a 10 block range",
+            "block range too large",
+        ] {
+            assert_eq!(
+                classify(&payload(-32005, message)),
+                SourceError::RangeTooLarge,
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn rate_limits_are_retryable_not_range_errors() {
+        assert_eq!(
+            classify(&payload(429, "Too Many Requests")),
+            SourceError::Transport
+        );
+        assert_eq!(
+            classify(&payload(-32005, "daily request rate limit reached")),
+            SourceError::Transport
+        );
+    }
+
+    #[test]
+    fn other_errors_are_rejections() {
+        assert_eq!(
+            classify(&payload(-32601, "method not found")),
+            SourceError::Rejected
+        );
+        assert_eq!(classify(&RpcError::NullResp), SourceError::Malformed);
+    }
+
+    #[test]
+    fn alchemy_urls_use_the_table_and_reject_odd_keys() {
+        let url = alchemy_url(8453, "abc_DEF-123").unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://base-mainnet.g.alchemy.com/v2/abc_DEF-123"
+        );
+        assert!(alchemy_url(999_999, "abc").is_none());
+        assert!(alchemy_url(1, "").is_none());
+        assert!(alchemy_url(1, "a/../b").is_none());
+        assert!(alchemy_url(1, "k@evil.example").is_none());
+    }
+
+    #[test]
+    fn debug_output_names_no_endpoint() {
+        let source = AlloyChainSource::new(
+            [(
+                1,
+                Url::parse("https://eth-mainnet.g.alchemy.com/v2/secretkey").unwrap(),
+            )],
+            RetryPolicy::default(),
+        );
+        let shown = format!("{source:?}");
+        assert!(!shown.contains("secretkey") && !shown.contains("alchemy"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn transient_failures_are_retried_up_to_the_limit() {
+        let calls = AtomicU32::new(0);
+        let result = with_retry(RetryPolicy::default(), || async {
+            if calls.fetch_add(1, Ordering::SeqCst) < 2 {
+                Err(SourceError::Transport)
+            } else {
+                Ok(7u64)
+            }
+        })
+        .await;
+        assert_eq!(result, Ok(7));
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+
+        let calls = AtomicU32::new(0);
+        let result: Result<u64, _> = with_retry(RetryPolicy::default(), || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Err(SourceError::Transport)
+        })
+        .await;
+        assert_eq!(result, Err(SourceError::Transport));
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn permanent_failures_are_not_retried() {
+        let calls = AtomicU32::new(0);
+        let result: Result<u64, _> = with_retry(RetryPolicy::default(), || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Err(SourceError::RangeTooLarge)
+        })
+        .await;
+        assert_eq!(result, Err(SourceError::RangeTooLarge));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hung_call_times_out() {
+        let policy = RetryPolicy {
+            attempts: 2,
+            ..RetryPolicy::default()
+        };
+        let result: Result<u64, _> = with_retry(policy, std::future::pending).await;
+        assert_eq!(result, Err(SourceError::Timeout));
+    }
+}

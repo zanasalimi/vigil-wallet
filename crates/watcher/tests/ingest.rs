@@ -1,0 +1,554 @@
+//! End-to-end scans over recorded log fixtures. No network, no wall clock.
+#![allow(
+    clippy::unwrap_used,
+    reason = "helpers in an integration test; a failure should abort the test"
+)]
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use alloy_primitives::{Address, B256, Bytes, U256, address};
+use alloy_sol_types::{SolEvent, SolValue};
+use vigil_watcher::Watcher;
+use vigil_watcher::config::{BurstSettings, ChainConfig, WatcherConfig};
+use vigil_watcher::error::{SourceError, WakeError};
+use vigil_watcher::events::{
+    DisabledModule, TransactionAdded, TxCooldownSet, TxExpirationSet, Upgraded,
+    expiration_call_data,
+};
+use vigil_watcher::fixture::{FixtureCall, FixtureChain, FixtureSource, derived_block_hash};
+use vigil_watcher::source::{ChainSource, FallbackSource, LogQuery};
+use vigil_watcher::store::{FlagStore, MemoryStore};
+use vigil_watcher::types::{ChainId, Flag, FlagKind, RawLog, Severity, VaultWatch};
+use vigil_watcher::wake::WakeSink;
+
+const GLOBAL: &[u8] = include_bytes!("fixtures/global.json");
+const HACKED_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/hacked.json");
+
+const SAFE: Address = address!("00000000000000000000000000000000000000a1");
+const MODULE: Address = address!("00000000000000000000000000000000000000b1");
+
+#[derive(Clone, Default)]
+struct CountingWake(Arc<AtomicUsize>);
+
+impl WakeSink for CountingWake {
+    async fn wake(&self) -> Result<(), WakeError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+fn config(confirmations: u64, max_log_range: u64) -> WatcherConfig {
+    WatcherConfig {
+        chains: vec![ChainConfig {
+            chain_id: 1,
+            confirmations,
+            max_log_range,
+            max_blocks_per_tick: 10_000,
+            start_block: Some(900),
+            fallback_rpc_url: None,
+        }],
+        burst: BurstSettings {
+            min_distinct_holders: 5,
+            window_blocks: 50,
+            max_tracked_pairs: 1000,
+        },
+        wake_interval_secs: 10,
+        poll_interval_secs: 4,
+        hacked_list_path: None,
+    }
+}
+
+fn watcher(
+    cfg: &WatcherConfig,
+    source: FixtureSource,
+) -> (
+    Watcher<FixtureSource, MemoryStore, CountingWake>,
+    CountingWake,
+) {
+    let wake = CountingWake::default();
+    (
+        Watcher::new(cfg, source, MemoryStore::new(), wake.clone()).unwrap(),
+        wake,
+    )
+}
+
+async fn all_flags(w: &Watcher<FixtureSource, MemoryStore, CountingWake>) -> Vec<Flag> {
+    w.store().flags_since(0, 1000).await.unwrap()
+}
+
+fn rep(byte: u8) -> Address {
+    Address::repeat_byte(byte)
+}
+
+#[tokio::test]
+async fn recorded_chain_yields_exactly_the_expected_flags() {
+    let (mut w, _) = watcher(&config(12, 100), FixtureSource::from_json(GLOBAL).unwrap());
+    let report = w.tick(1, 1_000).await.unwrap();
+    assert_eq!((report.from_block, report.to_block), (900, 988));
+
+    let flags = all_flags(&w).await;
+    let seen: Vec<(Address, FlagKind, Severity)> = flags
+        .iter()
+        .map(|f| (f.flag.address, f.flag.kind, f.severity))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (rep(0xc1), FlagKind::ProxyUpgrade, Severity::Caution),
+            (rep(0xc2), FlagKind::OwnershipChange, Severity::Caution),
+            (rep(0xaa), FlagKind::TransferBurst, Severity::Red),
+            (rep(0xcc), FlagKind::TransferBurst, Severity::Red),
+        ]
+    );
+    assert!(flags.windows(2).all(|p| p[0].id < p[1].id));
+    assert!(
+        flags
+            .iter()
+            .all(|f| f.flag.chain_id == 1 && f.flag.tx_hash.is_some())
+    );
+    assert!(flags.iter().all(|f| f.published_at == 1_000));
+}
+
+#[tokio::test]
+async fn poisoning_style_bursts_never_flag_real_addresses() {
+    let (mut w, _) = watcher(&config(12, 100), FixtureSource::from_json(GLOBAL).unwrap());
+    w.tick(1, 1).await.unwrap();
+    let flagged: Vec<Address> = all_flags(&w).await.iter().map(|f| f.flag.address).collect();
+    // The zero-value token, the recipient and the holders are never subjects.
+    assert!(!flagged.contains(&rep(0xbb)));
+    assert!(!flagged.contains(&rep(0x99)));
+    assert!(!flagged.contains(&rep(0x01)));
+}
+
+#[tokio::test]
+async fn rescanning_adds_nothing_and_blocks_are_confirmed_first() {
+    let source = FixtureSource::from_json(GLOBAL).unwrap();
+    let (mut w, _) = watcher(&config(12, 100), source);
+    w.tick(1, 1).await.unwrap();
+    let before = all_flags(&w).await.len();
+
+    // Nothing new to read: head has not moved.
+    let idle = w.tick(1, 2).await.unwrap();
+    assert_eq!(idle.new_flags, 0);
+    assert_eq!(all_flags(&w).await.len(), before);
+}
+
+#[tokio::test]
+async fn a_block_inside_the_confirmation_depth_is_not_read() {
+    let source = FixtureSource::from_json(GLOBAL).unwrap();
+    let (mut w, _) = watcher(&config(12, 100), source);
+    w.tick(1, 1).await.unwrap();
+    assert!(
+        all_flags(&w)
+            .await
+            .iter()
+            .all(|f| f.flag.block_number <= 988)
+    );
+
+    // The fixture has an Upgraded log at 995; it appears once the head reaches 1007.
+    let (mut w2, _) = watcher(&config(12, 100), FixtureSource::from_json(GLOBAL).unwrap());
+    w2.tick(1, 1).await.unwrap();
+    w2.source().set_head(1, 1_007);
+    let report = w2.tick(1, 2).await.unwrap();
+    assert_eq!(report.new_flags, 1);
+    let last = all_flags(&w2).await.pop().unwrap();
+    assert_eq!(
+        (last.flag.address, last.flag.block_number),
+        (rep(0xc1), 995)
+    );
+}
+
+#[tokio::test]
+async fn range_limits_are_learned_and_respected() {
+    let source = FixtureSource::from_json(GLOBAL).unwrap();
+    // The configured span is ten times what the provider accepts.
+    let (mut w, _) = watcher(&config(12, 1_000), source);
+    w.tick(1, 1).await.unwrap();
+    assert_eq!(all_flags(&w).await.len(), 4);
+
+    let queries = w.source().queries();
+    let accepted: Vec<&LogQuery> = queries
+        .iter()
+        .map(|(_, q)| q)
+        .filter(|q| q.span() <= 100)
+        .collect();
+    // After the first rejections no request is wider than 125 blocks, and the scan covers 900..=988.
+    let last_wide = queries.iter().rposition(|(_, q)| q.span() > 100).unwrap();
+    assert!(
+        queries[last_wide + 1..]
+            .iter()
+            .all(|(_, q)| q.span() <= 100)
+    );
+    assert!(accepted.iter().any(|q| q.to_block == 988));
+}
+
+#[tokio::test]
+async fn blocks_per_tick_bounds_catch_up_and_the_cursor_resumes() {
+    let mut cfg = config(12, 100);
+    cfg.chains[0].max_blocks_per_tick = 30;
+    let (mut w, _) = watcher(&cfg, FixtureSource::from_json(GLOBAL).unwrap());
+    let first = w.tick(1, 1).await.unwrap();
+    assert_eq!((first.from_block, first.to_block), (900, 929));
+    let second = w.tick(1, 2).await.unwrap();
+    assert_eq!((second.from_block, second.to_block), (930, 959));
+    while w.tick(1, 3).await.unwrap().to_block < 988 {}
+    // Same four flags as a single pass, despite the burst straddling tick boundaries.
+    assert_eq!(all_flags(&w).await.len(), 4);
+}
+
+#[tokio::test]
+async fn a_restarted_watcher_resumes_from_the_stored_cursor_without_duplicates() {
+    let mut cfg = config(12, 100);
+    cfg.chains[0].max_blocks_per_tick = 40;
+    let source = FixtureSource::from_json(GLOBAL).unwrap();
+    let (mut first, _) = watcher(&cfg, source);
+    first.tick(1, 1).await.unwrap();
+    let cursor = first.store().cursor(1).await.unwrap().unwrap();
+    assert_eq!(cursor.block_number, 939);
+
+    // New process: fresh detector state, same store.
+    let store = MemoryStore::new();
+    let stored = first.store().flags_since(0, 100).await.unwrap();
+    store
+        .append_flags(stored.iter().map(|f| f.flag.clone()).collect(), 1)
+        .await
+        .unwrap();
+    store.save_cursor(1, cursor).await.unwrap();
+    let mut second = Watcher::new(
+        &cfg,
+        FixtureSource::from_json(GLOBAL).unwrap(),
+        store,
+        CountingWake::default(),
+    )
+    .unwrap();
+    while second.tick(1, 2).await.unwrap().to_block < 988 {}
+
+    let flags = second.store().flags_since(0, 100).await.unwrap();
+    let burst_flags = flags
+        .iter()
+        .filter(|f| f.flag.kind == FlagKind::TransferBurst)
+        .count();
+    assert_eq!(burst_flags, 2);
+    // The warm-up reads back over the burst window, never past it.
+    assert!(
+        second
+            .source()
+            .queries()
+            .iter()
+            .all(|(_, q)| q.from_block >= 940 - 50)
+    );
+}
+
+#[tokio::test]
+async fn a_reorged_cursor_block_triggers_a_rescan_of_the_unsafe_range() {
+    let source = FixtureSource::from_json(GLOBAL).unwrap();
+    let (mut w, _) = watcher(&config(12, 100), source);
+    w.tick(1, 1).await.unwrap();
+    let before = all_flags(&w).await.len();
+
+    // The block we stopped at is replaced, and a log appears in the replaced range.
+    w.source().set_block_hash(1, 988, B256::repeat_byte(0xEE));
+    w.source().push_log(
+        1,
+        RawLog {
+            address: rep(0xc3),
+            topics: vec![Upgraded::SIGNATURE_HASH, rep(0x22).into_word()],
+            data: Bytes::new(),
+            block_number: 980,
+            tx_hash: B256::repeat_byte(0x77),
+            log_index: 0,
+        },
+    );
+    w.source().set_head(1, 1_001);
+    let report = w.tick(1, 2).await.unwrap();
+    assert!(
+        report.from_block <= 980,
+        "rescan started at {}",
+        report.from_block
+    );
+    assert_eq!(all_flags(&w).await.len(), before + 1);
+}
+
+fn vault_source(expiration_ret: Option<U256>) -> FixtureSource {
+    let calls = expiration_ret
+        .map(|v| FixtureCall {
+            to: MODULE,
+            data: expiration_call_data(),
+            returns: Bytes::from(v.abi_encode()),
+        })
+        .into_iter()
+        .collect();
+    FixtureSource::new(vec![FixtureChain {
+        chain_id: 1,
+        head: 1_000,
+        max_log_range: 100,
+        block_hashes: Default::default(),
+        logs: Vec::new(),
+        calls,
+    }])
+}
+
+fn vault_log(emitter: Address, topics: Vec<B256>, data: Vec<u8>, block: u64, index: u64) -> RawLog {
+    RawLog {
+        address: emitter,
+        topics,
+        data: data.into(),
+        block_number: block,
+        tx_hash: B256::repeat_byte(u8::try_from(index).unwrap() + 1),
+        log_index: index,
+    }
+}
+
+fn watch_vault(w: &Watcher<FixtureSource, MemoryStore, CountingWake>) {
+    w.store().watch_vault(VaultWatch {
+        chain_id: 1,
+        safe: SAFE,
+        delay_module: MODULE,
+        expires_at: 10_000,
+    });
+}
+
+#[tokio::test]
+async fn vault_events_become_red_flags_on_the_safe() {
+    let (mut w, _) = watcher(&config(12, 100), vault_source(Some(U256::from(86_400))));
+    watch_vault(&w);
+    let src = w.source();
+    let queued = TransactionAdded {
+        queueNonce: U256::ZERO,
+        txHash: B256::repeat_byte(4),
+        to: rep(5),
+        value: U256::from(1),
+        data: Bytes::new(),
+        operation: 0,
+    };
+    src.push_log(
+        1,
+        vault_log(
+            MODULE,
+            vec![
+                TransactionAdded::SIGNATURE_HASH,
+                B256::ZERO,
+                B256::repeat_byte(4),
+            ],
+            queued.encode_data(),
+            950,
+            0,
+        ),
+    );
+    src.push_log(
+        1,
+        vault_log(
+            MODULE,
+            vec![TxCooldownSet::SIGNATURE_HASH],
+            U256::from(0).abi_encode(),
+            951,
+            1,
+        ),
+    );
+    src.push_log(
+        1,
+        vault_log(
+            SAFE,
+            vec![DisabledModule::SIGNATURE_HASH],
+            rep(9).abi_encode(),
+            952,
+            2,
+        ),
+    );
+    // Same events from an unwatched contract are ignored.
+    src.push_log(
+        1,
+        vault_log(
+            rep(0xEE),
+            vec![TxCooldownSet::SIGNATURE_HASH],
+            U256::from(0).abi_encode(),
+            953,
+            3,
+        ),
+    );
+
+    w.tick(1, 1).await.unwrap();
+    let flags = all_flags(&w).await;
+    let kinds: Vec<_> = flags
+        .iter()
+        .map(|f| (f.flag.address, f.flag.kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (SAFE, FlagKind::VaultTxQueued),
+            (SAFE, FlagKind::VaultConfigChange),
+            (SAFE, FlagKind::VaultConfigChange),
+        ]
+    );
+    assert!(flags.iter().all(|f| f.severity == Severity::Red));
+}
+
+#[tokio::test]
+async fn zero_expiration_is_flagged_from_state_and_from_events() {
+    // Existing state: the module already has txExpiration == 0 when it is first watched.
+    let (mut w, _) = watcher(&config(12, 100), vault_source(Some(U256::ZERO)));
+    watch_vault(&w);
+    w.tick(1, 1).await.unwrap();
+    let kinds: Vec<_> = all_flags(&w).await.iter().map(|f| f.flag.kind).collect();
+    assert_eq!(kinds, vec![FlagKind::VaultNoExpiry]);
+    // The state is read once per vault, not every tick.
+    w.tick(1, 2).await.unwrap();
+    assert_eq!(all_flags(&w).await.len(), 1);
+
+    // Later change to zero.
+    let (mut w, _) = watcher(&config(12, 100), vault_source(Some(U256::from(1))));
+    watch_vault(&w);
+    w.source().push_log(
+        1,
+        vault_log(
+            MODULE,
+            vec![TxExpirationSet::SIGNATURE_HASH],
+            U256::ZERO.abi_encode(),
+            960,
+            0,
+        ),
+    );
+    w.tick(1, 1).await.unwrap();
+    let kinds: Vec<_> = all_flags(&w).await.iter().map(|f| f.flag.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![FlagKind::VaultConfigChange, FlagKind::VaultNoExpiry]
+    );
+}
+
+#[tokio::test]
+async fn expired_watch_entries_are_not_scanned() {
+    let (mut w, _) = watcher(&config(12, 100), vault_source(None));
+    w.store().watch_vault(VaultWatch {
+        chain_id: 1,
+        safe: SAFE,
+        delay_module: MODULE,
+        expires_at: 500,
+    });
+    w.source().push_log(
+        1,
+        vault_log(
+            MODULE,
+            vec![TxCooldownSet::SIGNATURE_HASH],
+            U256::from(5).abi_encode(),
+            950,
+            0,
+        ),
+    );
+    w.tick(1, 1_000).await.unwrap();
+    assert!(all_flags(&w).await.is_empty());
+    assert!(
+        w.source()
+            .queries()
+            .iter()
+            .all(|(_, q)| !q.addresses.contains(&MODULE))
+    );
+}
+
+#[tokio::test]
+async fn hacked_list_flags_once_and_a_bad_list_adds_nothing() {
+    let mut cfg = config(12, 100);
+    cfg.hacked_list_path = Some(HACKED_PATH.into());
+    let (mut w, _) = watcher(&cfg, vault_source(None));
+    assert_eq!(w.sync_hacked_list(5).await.unwrap(), 1);
+    assert_eq!(w.sync_hacked_list(6).await.unwrap(), 0);
+    let flags = all_flags(&w).await;
+    assert_eq!(flags.len(), 1);
+    assert_eq!(flags[0].flag.kind, FlagKind::HackedList);
+    assert_eq!(flags[0].severity, Severity::Red);
+    assert_eq!(flags[0].flag.chain_id, 1);
+
+    cfg.hacked_list_path = Some("tests/fixtures/missing.json".into());
+    let (mut broken, _) = watcher(&cfg, vault_source(None));
+    assert_eq!(broken.sync_hacked_list(5).await.unwrap(), 0);
+    assert!(all_flags(&broken).await.is_empty());
+}
+
+#[tokio::test]
+async fn wakes_are_coalesced_to_one_per_interval() {
+    let (mut w, wake) = watcher(&config(12, 100), FixtureSource::from_json(GLOBAL).unwrap());
+    let base = Instant::now();
+    w.deliver_wake(base).await;
+    assert_eq!(wake.0.load(Ordering::SeqCst), 0);
+
+    w.tick(1, 1).await.unwrap();
+    w.deliver_wake(base).await;
+    assert_eq!(wake.0.load(Ordering::SeqCst), 1);
+
+    // More flags inside the interval wait for its end.
+    w.source().set_head(1, 1_007);
+    w.tick(1, 2).await.unwrap();
+    w.deliver_wake(base + Duration::from_secs(3)).await;
+    assert_eq!(wake.0.load(Ordering::SeqCst), 1);
+    assert_eq!(w.next_wake_deadline(), Some(base + Duration::from_secs(10)));
+    w.deliver_wake(base + Duration::from_secs(10)).await;
+    assert_eq!(wake.0.load(Ordering::SeqCst), 2);
+}
+
+struct Failing(SourceError);
+
+impl ChainSource for Failing {
+    async fn chain_head(&self, _: ChainId) -> Result<u64, SourceError> {
+        Err(self.0.clone())
+    }
+    async fn block_hash(&self, _: ChainId, _: u64) -> Result<Option<B256>, SourceError> {
+        Err(self.0.clone())
+    }
+    async fn logs(&self, _: ChainId, _: &LogQuery) -> Result<Vec<RawLog>, SourceError> {
+        Err(self.0.clone())
+    }
+    async fn call(&self, _: ChainId, _: Address, _: Bytes) -> Result<Bytes, SourceError> {
+        Err(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn fallback_is_used_for_outages_but_not_for_range_rejections() {
+    let down = FallbackSource::new(Failing(SourceError::Transport), vault_source(None));
+    assert_eq!(down.chain_head(1).await, Ok(1_000));
+    assert_eq!(
+        down.block_hash(1, 10).await,
+        Ok(Some(derived_block_hash(1, 10)))
+    );
+
+    let too_wide = FallbackSource::new(Failing(SourceError::RangeTooLarge), vault_source(None));
+    let query = LogQuery {
+        from_block: 1,
+        to_block: 2,
+        addresses: vec![],
+        topic0: vec![],
+    };
+    assert_eq!(
+        too_wide.logs(1, &query).await,
+        Err(SourceError::RangeTooLarge)
+    );
+}
+
+#[test]
+fn recorded_topics_match_the_decoder_signatures() {
+    use vigil_watcher::events::{AdminChanged, OwnershipTransferred, Transfer};
+    let expected = [
+        (
+            Upgraded::SIGNATURE_HASH,
+            "0xbc7cd75a20ee27fd9adebab32041f755214dbc6bffa90cc0225b39da2e5c2d3b",
+        ),
+        (
+            OwnershipTransferred::SIGNATURE_HASH,
+            "0x8be0079c531659141344cd1fd0a4f28419497f9722a3daafe3b4186f6b6457e0",
+        ),
+        (
+            Transfer::SIGNATURE_HASH,
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        ),
+        (
+            AdminChanged::SIGNATURE_HASH,
+            "0x7e644d79422f17c01e4894b5f4f588d331ebfa28653d42ae832dc59e38c9798f",
+        ),
+    ];
+    for (hash, hex) in expected {
+        assert_eq!(format!("{hash:#x}"), hex);
+    }
+}
