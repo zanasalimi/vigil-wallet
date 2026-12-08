@@ -66,7 +66,7 @@ export function createApp(): App {
   const vault: Vault = signerModule;
   const nativeSigning = createNativeSigning(signerModule);
   const gateway = createWalletConnectGateway();
-  const base = createBaseServices(nativeSigning, vault, gateway);
+  const base = createBaseServices(nativeSigning, vault, gateway, signerModule);
   const prompts = createPromptBus();
   const dappPrompts = createDappBus();
   const signing = createSigningService({

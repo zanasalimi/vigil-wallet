@@ -1,4 +1,9 @@
-import { noPendingNative } from '../wallet/native';
+import { nativeCallsFrom } from '../wallet/native';
+import {
+  nativeFilterPort,
+  nativeInstallStorage,
+  type NativeInstall,
+} from '../alerts/installNative';
 import { createAlertServices } from '../alerts/services';
 import { createClipboardGuard } from '../address/clipboard';
 import Constants from 'expo-constants';
@@ -38,6 +43,7 @@ export function createBaseServices(
   signer: NativeSigning,
   vault: Vault,
   walletConnect: WalletConnectGateway,
+  install: NativeInstall,
 ): BaseServices {
   const { priceClient, ...backend } = createBackend({
     config: readBackendConfig(Constants.expoConfig?.extra, __DEV__),
@@ -63,8 +69,12 @@ export function createBaseServices(
     priceClient,
     backend,
     walletConnect,
-    alerts: createAlertServices(createDeviceNotifications()),
-    native: noPendingNative,
+    alerts: createAlertServices({
+      ...createDeviceNotifications(),
+      storage: nativeInstallStorage(install),
+      filter: nativeFilterPort(install),
+    }),
+    native: nativeCallsFrom(install),
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: createPlatform(),
     nowMs: Date.now,

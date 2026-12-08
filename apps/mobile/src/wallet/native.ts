@@ -24,3 +24,13 @@ export interface PendingNativeCalls {
 }
 
 export const noPendingNative: PendingNativeCalls = { decoyAddress: null, verifyVault: null };
+
+/** The calls the signer module provides today; the vault check is still pending. */
+export function nativeCallsFrom(install: {
+  decoyAddress(accountIndex: number): Promise<string>;
+}): PendingNativeCalls {
+  return {
+    decoyAddress: async (accountIndex) => install.decoyAddress(accountIndex),
+    verifyVault: null,
+  };
+}
