@@ -264,3 +264,28 @@ describe('duress parity', () => {
     ).not.toMatch(/slot|duress|decoy/i);
   });
 });
+
+describe('store writes across a lock', () => {
+  it('writes with the token of the open session', async () => {
+    const parts = harness();
+    parts.shell.start();
+    await parts.shell.unlock();
+    const phase = parts.shell.phase.get();
+    if (phase.kind !== 'unlocked') throw new Error('not unlocked');
+    phase.session.persona.set((data) => ({ ...data, historyNoteSeen: false }));
+    await phase.session.flush();
+    expect(parts.vault.sealedTokens).toEqual(['token-1']);
+  });
+
+  it('cannot write into the next persona after a lock and a new unlock', async () => {
+    const parts = harness();
+    parts.shell.start();
+    await parts.shell.unlock();
+    await parts.shell.lock();
+    // A delayed write still holding the first session's token, as a late timer would.
+    await expect(parts.vault.sealStore('token-1', 'x')).rejects.toThrow();
+    await parts.shell.unlock();
+    await expect(parts.vault.sealStore('token-1', 'x')).rejects.toThrow();
+    expect(parts.vault.sealed).toEqual([]);
+  });
+});

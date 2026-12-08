@@ -88,6 +88,12 @@ export type SignResult =
   | { status: 'stale' }
   | { status: 'error' };
 
+export interface OpenedStore {
+  token: string;
+  /** Base64 of the opened persona document. */
+  document: string;
+}
+
 /** Whether a native flow finished, was closed by the user, or failed. */
 export type DuressResult = 'set' | 'cancelled' | 'failed';
 export type BackupSealResult =
@@ -118,8 +124,9 @@ interface SignerModule {
   changePin(): Promise<ChangePinResult>;
   showRecoveryPhrase(): Promise<RecoveryPhraseResult>;
   address(index: number): Promise<string>;
-  openStore(): Promise<string>;
-  sealStore(document: string): Promise<void>;
+  /** `token` names this session; a later `sealStore` must present it or the write is refused. */
+  openStore(): Promise<OpenedStore>;
+  sealStore(token: string, document: string): Promise<void>;
   sign(
     request: SignRequestInput,
     verdicts: VerdictInput[],
@@ -246,12 +253,12 @@ export function address(index: number): Promise<string> {
   return signer().address(index);
 }
 
-export function openStore(): Promise<string> {
+export function openStore(): Promise<OpenedStore> {
   return signer().openStore();
 }
 
-export function sealStore(document: string): Promise<void> {
-  return signer().sealStore(document);
+export function sealStore(token: string, document: string): Promise<void> {
+  return signer().sealStore(token, document);
 }
 
 export function sign(

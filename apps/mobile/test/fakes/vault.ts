@@ -31,6 +31,8 @@ export type FakeVault = Vault & {
   /** Every call, in order, with the name only: nothing a call returned or was given. */
   calls: string[];
   sealed: string[];
+  /** Tokens of the writes that were accepted, in order. */
+  sealedTokens: string[];
   unlocked: boolean;
   exists: boolean;
   lockout: number;
@@ -58,9 +60,12 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
   const stores = options.stores ?? { A: '', B: '' };
   const slot = options.slot ?? 'A';
   const calls: string[] = [];
+  let opens = 0;
+  let token = '';
   const fake: FakeVault = {
     calls,
     sealed: [],
+    sealedTokens: [],
     unlocked: false,
     exists: options.exists ?? true,
     lockout: 0,
@@ -124,6 +129,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     },
     lock: () => {
       calls.push('lock');
+      token = '';
       fake.unlocked = false;
       return Promise.resolve();
     },
@@ -145,11 +151,15 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     },
     openStore: () => {
       calls.push('openStore');
-      return Promise.resolve(stores[slot]);
+      opens += 1;
+      token = `token-${String(opens)}`;
+      return Promise.resolve({ token, document: stores[slot] });
     },
-    sealStore: (document) => {
+    sealStore: (presented, document) => {
       calls.push('sealStore');
+      if (!fake.unlocked || presented !== token) return Promise.reject(new Error('Locked'));
       fake.sealed.push(document);
+      fake.sealedTokens.push(presented);
       return Promise.resolve();
     },
     sealBackup: () => {

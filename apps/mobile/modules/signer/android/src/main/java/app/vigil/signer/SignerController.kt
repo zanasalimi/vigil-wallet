@@ -417,6 +417,7 @@ class SignerController(
   fun lock() {
     session?.close()
     session = null
+    storeToken = null
     aborts.toList().forEach { it() }
   }
 
@@ -596,19 +597,29 @@ class SignerController(
     return open.address(index.toUInt())
   }
 
-  fun openStore(): String {
+  // Names the open session for store writes. A write presenting an older name is refused, so a
+  // delayed write from before a lock cannot land in the persona opened after it.
+  private var storeToken: String? = null
+
+  fun openStore(): Map<String, String> {
     val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    val token = Encoding.toHex(ByteArray(16).also(random::nextBytes))
+    storeToken = token
     val (storeA, storeB) = vault.stores()
     val document = open.storeOpen(if (open.slot() == SlotLetter.A) storeA else storeB)
     return try {
-      Encoding.toBase64(document)
+      mapOf("token" to token, "document" to Encoding.toBase64(document))
     } finally {
       document.wipe()
     }
   }
 
-  fun sealStore(documentBase64: String) {
+  fun sealStore(token: String, documentBase64: String) {
     val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    val current = storeToken
+    if (current == null || !java.security.MessageDigest.isEqual(current.toByteArray(), token.toByteArray())) {
+      throw KeyFailure(KeyFailureCode.Locked)
+    }
     val document = Encoding.base64(documentBase64) ?: throw KeyFailure(KeyFailureCode.Internal)
     try {
       vault.writeStore(open.slot(), open.storeSeal(document))

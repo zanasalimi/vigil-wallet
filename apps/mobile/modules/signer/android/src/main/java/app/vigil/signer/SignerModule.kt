@@ -101,7 +101,7 @@ class SignerModule : Module() {
 
     AsyncFunction("openStore") { controller.openStore() }
 
-    AsyncFunction("sealStore") { document: String -> controller.sealStore(document) }
+    AsyncFunction("sealStore") { token: String, document: String -> controller.sealStore(token, document) }
 
     AsyncFunction("sign") Coroutine { request: Map<String, Any?>, verdicts: List<Map<String, Any?>>, context: Map<String, Any?> ->
       val input = try {

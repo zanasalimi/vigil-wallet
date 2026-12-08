@@ -132,12 +132,12 @@ public class SignerModule: Module {
       try await self.call { try $0.address(index: index) }
     }
 
-    AsyncFunction("openStore") { () -> String in
+    AsyncFunction("openStore") { () -> [String: String] in
       try await self.call { try $0.openStore() }
     }
 
-    AsyncFunction("sealStore") { (document: String) in
-      try await self.call { try $0.sealStore(document: document) }
+    AsyncFunction("sealStore") { (token: String, document: String) in
+      try await self.call { try $0.sealStore(token: token, document: document) }
     }
 
     AsyncFunction("sign") { (request: [String: Any], verdicts: [[String: Any]], context: [String: Any]) -> [String: Any] in

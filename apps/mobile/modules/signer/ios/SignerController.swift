@@ -352,6 +352,7 @@ final class SignerController {
   func lock() {
     session?.lock()
     session = nil
+    storeToken = nil
     presenter.dismissAll()
   }
 
@@ -539,14 +540,21 @@ final class SignerController {
     session?.slot() == .b ? .storeB : .storeA
   }
 
-  func openStore() throws -> String {
+  // Names the open session for store writes. A write presenting an older name is refused, so a
+  // delayed write from before a lock cannot land in the persona opened after it.
+  private var storeToken: String?
+
+  func openStore() throws -> [String: String] {
     let open = try requireSession()
     guard let sealed = try storage.read(storeName) else { throw SignerError.notProvisioned }
-    return try open.storeOpen(sealed).base64EncodedString()
+    let token = UUID().uuidString
+    storeToken = token
+    return ["token": token, "document": try open.storeOpen(sealed).base64EncodedString()]
   }
 
-  func sealStore(document: String) throws {
+  func sealStore(token: String, document: String) throws {
     let open = try requireSession()
+    guard let current = storeToken, current == token else { throw SignerError.locked }
     guard var data = Data(base64Encoded: document) else { throw SignerError.invalid }
     defer { wipe(&data) }
     try storage.update([storeName: try open.storeSeal(data)])

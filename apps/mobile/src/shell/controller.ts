@@ -63,10 +63,11 @@ export function createShell(deps: ShellDeps): Shell {
 
   async function loadSession(): Promise<ShellPhase> {
     try {
-      const document = decodeDocument(await vault.openStore());
+      const opened = await vault.openStore();
+      const document = decodeDocument(opened.document);
       const current = createSessionStores(
         document,
-        (encoded) => vault.sealStore(encoded),
+        (encoded) => vault.sealStore(opened.token, encoded),
         deps.onSaveError,
       );
       stores = current;
