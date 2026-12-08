@@ -22,6 +22,7 @@ supersedes the old one.
 | [0014](0014-backup-format.md) | Encrypted backup format | Accepted |
 | [0015](0015-blind-backend.md) | Blind backend: global flags, local matching | Accepted |
 | [0016](0016-price-data.md) | Price data | Accepted |
+| [0017](0017-vault-architecture.md) | Vault architecture and guardian-only cancel | Accepted |
 
 Format: Status, Context, Decision, Consequences, Alternatives considered. New records take the
 next number and a short kebab-case title.
