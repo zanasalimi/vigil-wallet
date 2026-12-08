@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import { Children, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { AlertSettingsRows } from '../alerts/AlertSettingsRows';
 import { Button } from '../components/Button';
 import { Icon, type IconName } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
@@ -12,7 +13,10 @@ import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { Sheet } from '../components/Sheet';
 import { Toast } from '../components/Toast';
+import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
+import { duressCopy } from '../copy/duress';
+import { DuressSetup } from '../duress/DuressSetup';
 import { theme } from '../theme';
 import { useAccounts, useSettings, useWallet } from '../wallet/context';
 import { autoLockChoices, type AutoLock } from '../wallet/settings';
@@ -40,6 +44,7 @@ export function SettingsScreen({
   const clearance = useTabBarClearance();
   const { mode, autoLock } = useSettings();
   const [picking, setPicking] = useState(false);
+  const [duress, setDuress] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   // Read once per render: the native side is the only place that knows the enrolment.
   const biometrics = vault.capabilities().biometrics;
@@ -147,9 +152,10 @@ export function SettingsScreen({
             surface="card"
             control="chevron"
             leading={glyph('lock')}
-            title={copy.security.secondPin}
+            title={duressCopy.row}
+            subtitle={duressCopy.rowSubtitle}
             onPress={() => {
-              void vault.setDuress();
+              setDuress(true);
             }}
             testID="settings-second-pin"
           />
@@ -171,6 +177,11 @@ export function SettingsScreen({
             onPress={onVault}
             testID="settings-vault"
           />
+        </Group>
+
+        <SectionHeader title={alertsCopy.settingsTitle} />
+        <Group>
+          <AlertSettingsRows />
         </Group>
 
         <SectionHeader title={copy.security.networksTitle} />
@@ -252,6 +263,13 @@ export function SettingsScreen({
           />
         ))}
       </Sheet>
+
+      <DuressSetup
+        visible={duress}
+        onClose={() => {
+          setDuress(false);
+        }}
+      />
 
       <Toast
         visible={toast !== null}

@@ -86,6 +86,7 @@ export const alertsCopy = {
     body: 'Vigil was closed for more than 90 days, so older alerts are gone. Review your approvals now.',
     action: 'Review approvals',
   },
+  settingsTitle: 'Alerts',
   permission: {
     title: 'Alerts are off',
     body: "Vigil can't notify you. It checks for alerts only while the app is open.",
@@ -97,6 +98,8 @@ export const alertsCopy = {
     blocked: 'Notifications are blocked for Vigil. Turn them on in Settings.',
     openSettings: 'Open settings',
     settingsRow: 'Alert notifications',
+    on: 'On',
+    off: 'Off',
   },
   watcher: {
     lateTitle: 'Alerts may be late',
@@ -107,6 +110,7 @@ export const alertsCopy = {
     lastSeen: 'Watcher last seen',
     never: 'Not yet',
     current: 'Up to date',
+    behind: (ago: string) => `${ago} ago`,
   },
   switchNetwork: (network: string) => `Switch to ${network}`,
   notification: { title: 'Vigil', body: 'Vigil has a new alert' },

@@ -408,7 +408,6 @@ export const copy = {
     recoveryPhrase: 'Recovery phrase',
     biometrics: 'Unlock with biometrics',
     biometricsUnavailable: 'Add a biometric in your phone settings to use it here.',
-    secondPin: 'Second PIN',
     backup: 'Backup',
     reset: 'Reset wallet',
     resetBody:
