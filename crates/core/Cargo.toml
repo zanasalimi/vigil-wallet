@@ -9,24 +9,44 @@ publish.workspace = true
 [features]
 # Pins the committed development server key. Never enabled in release builds.
 dev-key = []
+# Key storage, unlock and signing for the native signer module. Server crates and the
+# TypeScript bindings build without it.
+signer = [
+    "dep:argon2",
+    "dep:chacha20poly1305",
+    "dep:ciborium",
+    "dep:k256",
+    "dep:p256",
+    "dep:subtle",
+    "dep:zxcvbn",
+]
 
 [dependencies]
 alloy-primitives.workspace = true
 alloy-rlp.workspace = true
+argon2 = { workspace = true, optional = true }
 base64.workspace = true
 bip32.workspace = true
 bip39.workspace = true
+chacha20poly1305 = { workspace = true, optional = true }
+ciborium = { workspace = true, optional = true }
 ed25519-dalek.workspace = true
 getrandom.workspace = true
 hkdf.workspace = true
+k256 = { workspace = true, optional = true }
+p256 = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+subtle = { workspace = true, optional = true }
 thiserror.workspace = true
 unicode-normalization.workspace = true
 zeroize.workspace = true
+zxcvbn = { workspace = true, optional = true }
 
 [dev-dependencies]
+ciborium.workspace = true
+hmac.workspace = true
 proptest.workspace = true
 
 [lints]
