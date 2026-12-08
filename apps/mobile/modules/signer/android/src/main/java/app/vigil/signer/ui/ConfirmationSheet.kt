@@ -107,6 +107,13 @@ internal class ConfirmationSheet(
     renderControl()
   }
 
+  private fun scrollState(overflows: Boolean, atEnd: Boolean) {
+    val before = controller.reviewPending
+    controller.contentOverflows(overflows)
+    if (atEnd) controller.scrolledToEnd()
+    if (before != controller.reviewPending) renderControl()
+  }
+
   /** The prompt was cancelled or failed. Nothing was signed, and the control is ready again. */
   fun presenceCancelled() {
     controller.presenceCancelled()
@@ -155,7 +162,10 @@ internal class ConfirmationSheet(
       orientation = LinearLayout.VERTICAL
       background = context.roundedBackground(Palette.sheet, 0)
       addView(BoundedScroll(context, PINNED_FRACTION).apply { addView(top) })
-      addView(ScrollView(context).apply { addView(scrolling) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+      addView(
+        EndAwareScroll(context, ::scrollState).apply { addView(scrolling) },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+      )
       addView(bottom)
     }
   }
@@ -227,7 +237,7 @@ internal class ConfirmationSheet(
   private fun addBody(into: LinearLayout) {
     SheetFacts.intentCheck(model)?.let { into.addView(intentBlock(it).spaced(bottom = Space.S2)) }
     SheetFacts.infoLines(model).forEach {
-      into.addView(context.text(SheetFacts.infoText(model, it), 14f, Palette.textSecondary).spaced(bottom = Space.S2))
+      into.addView(context.text(it.text, 14f, Palette.textSecondary).spaced(bottom = Space.S2))
     }
     model.message?.let { into.addView(messageBlock(it)) }
     val sections = SheetFacts.sections(model)
@@ -275,19 +285,19 @@ internal class ConfirmationSheet(
 
   /** The user's own answer and how the request compares with it. A word and a glyph carry the result. */
   private fun intentBlock(check: IntentCheck): View {
-    val (glyph, label, tint) = when (check.status) {
-      IntentStatus.Matches -> Triple("✓", Copy.INTENT_MATCHES, Palette.safe)
-      IntentStatus.Mismatch -> Triple("✕", Copy.INTENT_MISMATCH, Palette.danger)
-      IntentStatus.Unsure -> Triple("!", Copy.INTENT_UNSURE, Palette.warning)
-      IntentStatus.Changed -> Triple("!", Copy.INTENT_CHANGED, Palette.warning)
-      IntentStatus.Unavailable -> Triple("!", Copy.INTENT_UNAVAILABLE, Palette.warning)
+    val label = when (check.status) {
+      IntentStatus.Matches -> Copy.INTENT_MATCHES
+      IntentStatus.Mismatch -> Copy.INTENT_MISMATCH
+      IntentStatus.Unsure -> Copy.INTENT_UNSURE
+      IntentStatus.Changed -> Copy.INTENT_CHANGED
+      IntentStatus.Unavailable -> Copy.INTENT_UNAVAILABLE
     }
-    val rows = mutableListOf<View>(
-      context.text("${Copy.INTENT_SAID}: ${check.said}", 15f),
-      context.text("$glyph  $label", 15f, tint, bold = true),
-    )
-    check.detail?.let { rows += context.text(it, 14f, Palette.textSecondary) }
-    return card(rows)
+    val status = when (check.status) {
+      IntentStatus.Matches -> CheckStatus.Pass
+      IntentStatus.Mismatch -> CheckStatus.Fail
+      else -> CheckStatus.Warn
+    }
+    return card(listOf(context.text("${Copy.INTENT_SAID}: ${check.said}", 15f), context.checkRow(status, label, check.detail)))
   }
 
   private fun sectionCard(section: SheetSection): View {
@@ -410,9 +420,23 @@ internal class ConfirmationSheet(
   private fun renderControl() {
     controlSlot.removeAllViews()
     // While something covers the sheet, no control is offered at all.
-    if (controller.overlayDetected) return
+    if (controller.overlayDetected) {
+      controlSlot.addView(context.banner(BannerKind.Danger, Copy.OVERLAY_TITLE, Copy.OVERLAY_BODY))
+      return
+    }
+    if (controller.reviewPending) {
+      controlSlot.addView(
+        context.text(Copy.SCROLL_TO_REVIEW, 16f, Palette.textTertiary, gravity = Gravity.CENTER).apply {
+          minHeight = context.dp(Sizes.BUTTON_LG)
+          background = context.roundedBackground(Palette.surface1, Radius.MD)
+          alpha = Sizes.DISABLED_ALPHA
+          contentDescription = Copy.SCROLL_TO_REVIEW
+        },
+      )
+      return
+    }
     val view: View? = when (val step = controller.step) {
-      SheetStep.Blocked -> null
+      SheetStep.Blocked -> context.banner(BannerKind.Danger, Copy.SIGNING_BLOCKED, Copy.BLOCKED_BODY)
       SheetStep.RevertGate -> context.text(Copy.SIGN_ANYWAY, 16f, Palette.warning, gravity = Gravity.CENTER).apply {
         minHeight = context.dp(Sizes.BUTTON_LG)
         isClickable = true

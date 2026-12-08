@@ -45,11 +45,6 @@ enum SheetFacts {
     return Units.symbolOf(value.text)
   }
 
-  /// An info line as drawn: raw wei in a transaction's sentences becomes the chain's unit.
-  static func infoText(_ model: SheetModel, _ line: SheetLine) -> String {
-    model.kind == .transaction ? Units.humaniseWei(line.text, nativeSymbol: nativeSymbol(model)) : line.text
-  }
-
   /// Every warning for the pinned area, Red before Caution and each reason once. Reasons the core
   /// raised without a sentence of its own are written from the copy table here.
   static func warnings(_ model: SheetModel) -> [SheetLine] {

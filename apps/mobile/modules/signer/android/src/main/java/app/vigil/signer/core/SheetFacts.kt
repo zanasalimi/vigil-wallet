@@ -34,13 +34,9 @@ object SheetFacts {
 
   fun infoLines(model: SheetModel): List<SheetLine> = model.lines.filter { it.severity == LineSeverity.Info }
 
-  /** The chain's own unit, read from the amount the core formatted, for wording the core leaves in wei. */
+  /** The chain's own unit, read from the amount the core formatted, for amounts native code writes itself. */
   fun nativeSymbol(model: SheetModel): String? =
     model.transaction?.value?.takeIf { it.readable }?.let { Units.symbolOf(it.text) }
-
-  /** An info line as drawn: raw wei in a transaction's sentences becomes the chain's unit. */
-  fun infoText(model: SheetModel, line: SheetLine): String =
-    if (model.kind == RequestKind.Transaction) Units.humaniseWei(line.text, nativeSymbol(model)) else line.text
 
   /**
    * Every warning for the pinned area, Red before Caution and each reason once. The overlay
@@ -68,7 +64,7 @@ object SheetFacts {
       }
       add(DetailField.To to (transaction.to ?: ""))
       add(DetailField.Nonce to transaction.nonce.toString())
-      add(DetailField.NetworkFee to infoText(model, SheetLine(LineSeverity.Info, null, transaction.feeCap.text)))
+      add(DetailField.NetworkFee to transaction.feeCap.text)
       transaction.l1FeeEstimate?.let { add(DetailField.L1Fee to it.text) }
       if (transaction.dataHex.isNotEmpty()) add(DetailField.RawData to transaction.dataHex)
     }

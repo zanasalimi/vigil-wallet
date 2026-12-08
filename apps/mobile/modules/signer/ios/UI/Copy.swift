@@ -126,12 +126,28 @@ enum Copy {
   static let offerValid = "Offer valid until"
   static let delegationTitle = "Delegates your account"
   static let delegationClears = "Removes the delegation"
+  static let signingBlocked = "Signing is blocked"
   static let intentSaid = "You said"
   static let intentMatches = "Matches what you asked"
   static let intentMismatch = "Doesn't match"
   static let intentUnsure = "You weren't sure what this does"
   static let intentChanged = "You changed your answer"
   static let intentUnavailable = "Couldn't compare"
+  static let checkPassed = "Passed"
+  static let checkWarning = "Needs a look"
+  static let checkFailed = "Failed"
+  static let checkRunning = "Checking"
+  static let scrollToReview = "Scroll to review"
+  static let overlayBody = "Close it, or turn off screen overlays for it in Settings, then try again."
+  static let blockedBody = "Vigil won't sign this. Nothing was signed."
+  static let checkingRecipient = "Checking who this goes to"
+  static let unreadableTitle = "This signature can't be read"
+  static let unreadableBody =
+    "The data is malformed, so there's no way to know what you'd agree to. Vigil won't sign it."
+  static let lessThanExpected = "You'll get less than expected"
+  static func lessThanExpectedBody(_ leaves: String, _ arrives: String) -> String {
+    "\(leaves) leaves and \(arrives) arrives. This token takes a fee on transfers."
+  }
   static let blockedWord = "Blocked"
   static let checkWord = "Check"
   static func permitTitle(_ spender: String, _ symbol: String) -> String { "Let \(spender) spend your \(symbol)" }

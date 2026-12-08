@@ -97,4 +97,34 @@ final class SheetControllerTests: XCTestCase {
     XCTAssertEqual(sheet.step, .control(.tap))
     XCTAssertEqual(sheet.cancelsInARow, 0)
   }
+
+  func testALongCautionSheetStaysInactiveUntilTheEndHasBeenReached() {
+    let sheet = controller(.caution)
+    sheet.contentOverflows(true)
+    XCTAssertTrue(sheet.reviewPending)
+    XCTAssertFalse(sheet.holdCompleted())
+    sheet.scrolledToEnd()
+    XCTAssertFalse(sheet.reviewPending)
+    XCTAssertTrue(sheet.holdCompleted())
+  }
+
+  func testAShortCautionSheetAndASafeOneAreNeverHeldBack() {
+    let short = controller(.caution)
+    short.contentOverflows(false)
+    XCTAssertFalse(short.reviewPending)
+    let safe = controller(.safe)
+    safe.contentOverflows(true)
+    XCTAssertFalse(safe.reviewPending)
+    XCTAssertTrue(safe.tap())
+  }
+
+  func testTheRevertGateWaitsForTheEndToo() {
+    let sheet = controller(.caution, reverted: true)
+    sheet.contentOverflows(true)
+    sheet.signAnyway()
+    XCTAssertEqual(sheet.step, .revertGate)
+    sheet.scrolledToEnd()
+    sheet.signAnyway()
+    XCTAssertEqual(sheet.step, .acknowledge(ticked: false))
+  }
 }

@@ -124,18 +124,6 @@ final class SheetFactsTests: XCTestCase {
     for expected in ["Permit", "USD Coin", "2", "1", token, recipient] { XCTAssertTrue(values.contains(expected)) }
   }
 
-  func testTheCoresWeiWordingReadsInTheChainsOwnUnitInTheSheet() {
-    let sheet = model(transaction(to: recipient, value: "0.001 ETH"))
-    let send = SheetLine(
-      severity: .info, code: nil, text: "Sends 1000000000000000 wei of the network's native currency to \(recipient)")
-    XCTAssertEqual(
-      SheetFacts.infoText(sheet, send), "Sends 0.001 ETH of the network's native currency to \(recipient)")
-    let fee = SheetLine(
-      severity: .info, code: nil, text: "Network fee: at most 23784600000 wei (gas limit 1 at up to 23784600000 wei per gas)")
-    XCTAssertEqual(
-      SheetFacts.infoText(sheet, fee), "Network fee: at most 0.0000000237846 ETH (gas limit 1 at up to 23.7846 gwei per gas)")
-  }
-
   func testRedWarningsComeFirstAndAReasonShowsOnce() {
     let lines = [
       SheetLine(severity: .caution, code: "far_expiry", text: "Lasts a year"),

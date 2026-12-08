@@ -215,16 +215,6 @@ class SheetFactsTest {
   }
 
   @Test
-  fun `the core's wei wording reads in the chain's own unit in the sheet`() {
-    val send = transaction(recipient, null).copy(value = SheetAmount("0.001 ETH", true))
-    val line = SheetLine(LineSeverity.Info, null, "Sends 1000000000000000 wei of the network's native currency to $recipient")
-    val sheet = model(send, listOf(line))
-    assertEquals("Sends 0.001 ETH of the network's native currency to $recipient", SheetFacts.infoText(sheet, line))
-    val fee = SheetLine(LineSeverity.Info, null, "Network fee: at most 23784600000 wei (gas limit 1 at up to 23784600000 wei per gas)")
-    assertEquals("Network fee: at most 0.0000000237846 ETH (gas limit 1 at up to 23.7846 gwei per gas)", SheetFacts.infoText(sheet, fee))
-  }
-
-  @Test
   fun `red warnings come first and a reason shows once`() {
     val caution = SheetLine(LineSeverity.Caution, "far_expiry", "Lasts a year")
     val red = SheetLine(LineSeverity.Red, "spender_is_eoa", "Spender is a person")

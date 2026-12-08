@@ -53,6 +53,28 @@ class SheetController(
     overlayDetected = false
   }
 
+  private var overflows = false
+  private var reachedEnd = false
+
+  /**
+   * A Caution sheet whose scrolling area is longer than the screen keeps its control inactive
+   * until the user has scrolled to the end. A screen reader reads every element in order, so
+   * it needs no scrolling to meet the rule.
+   */
+  val reviewPending: Boolean
+    get() = outcome == OutcomeKind.Caution && overflows && !reachedEnd && !twoStepInsteadOfHold
+
+  fun contentOverflows(value: Boolean) {
+    overflows = value
+  }
+
+  fun scrolledToEnd() {
+    reachedEnd = true
+  }
+
+  private val locked: Boolean
+    get() = overlayDetected || reviewPending
+
   /** After three cancelled prompts the sheet explains what signing needs. */
   val showsPresenceHelp: Boolean
     get() = cancelsInARow >= PRESENCE_HELP_AFTER
@@ -72,12 +94,12 @@ class SheetController(
     }
 
   fun signAnyway() {
-    if (overlayDetected) return
+    if (locked) return
     if (step == SheetStep.RevertGate) step = SheetStep.Acknowledge(ticked = false)
   }
 
   fun acknowledge(ticked: Boolean) {
-    if (overlayDetected) return
+    if (locked) return
     if (step is SheetStep.Acknowledge) {
       step = if (ticked) SheetStep.Control(controlGesture()) else SheetStep.Acknowledge(false)
     }
@@ -85,7 +107,7 @@ class SheetController(
 
   /** A tap on the control, or the first screen-reader step. Returns true when presence is due. */
   fun tap(): Boolean =
-    if (overlayDetected) false else when ((step as? SheetStep.Control)?.gesture) {
+    if (locked) false else when ((step as? SheetStep.Control)?.gesture) {
       Gesture.Tap, Gesture.TwoStepConfirm -> requestPresence()
       Gesture.TwoStepSign -> {
         step = SheetStep.Control(Gesture.TwoStepConfirm)
@@ -96,7 +118,7 @@ class SheetController(
 
   /** The hold ring filled. Returns true when presence is due. */
   fun holdCompleted(): Boolean =
-    if (!overlayDetected && (step as? SheetStep.Control)?.gesture == Gesture.Hold) requestPresence() else false
+    if (!locked && (step as? SheetStep.Control)?.gesture == Gesture.Hold) requestPresence() else false
 
   private fun requestPresence(): Boolean {
     step = SheetStep.Presence

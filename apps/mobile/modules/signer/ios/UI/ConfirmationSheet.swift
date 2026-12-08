@@ -16,6 +16,7 @@ final class ConfirmationSheetModel: ObservableObject {
   @Published private(set) var step: SheetStep
   @Published private(set) var showsPresenceHelp = false
   @Published private(set) var errorText: String?
+  @Published private(set) var reviewPending = false
 
   private let controller: SheetController
   private let confirm: () async -> PresenceResult
@@ -39,6 +40,14 @@ final class ConfirmationSheetModel: ObservableObject {
   private func sync() {
     step = controller.step
     showsPresenceHelp = controller.showsPresenceHelp
+    reviewPending = controller.reviewPending
+  }
+
+  /// Fed by the scroll area: a long Caution sheet keeps its control inactive until the end is seen.
+  func scrollMetrics(overflows: Bool, atEnd: Bool) {
+    controller.contentOverflows(overflows)
+    if atEnd { controller.scrolledToEnd() }
+    sync()
   }
 
   func tap() { if controller.tap() { requestPresence() } else { sync() } }
@@ -80,6 +89,13 @@ final class ConfirmationSheetModel: ObservableObject {
   }
 }
 
+private let scrollSpace = "sheetScroll"
+
+private struct ContentFrameKey: PreferenceKey {
+  static var defaultValue = CGRect.zero
+  static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
 /// A fraction of the screen, so the warnings never push the control out of reach at large type.
 private let pinnedMaxHeightFraction: CGFloat = 0.4
 
@@ -116,7 +132,19 @@ struct ConfirmationSheetView: View {
         .frame(maxHeight: UIScreen.main.bounds.height * pinnedMaxHeightFraction)
         .fixedSize(horizontal: false, vertical: true)
       Divider().background(Palette.hairline)
-      ScrollView { scrolling.padding(Space.gutter) }
+      GeometryReader { viewport in
+        ScrollView {
+          scrolling.padding(Space.gutter)
+            .background(
+              GeometryReader { content in
+                Color.clear.preference(key: ContentFrameKey.self, value: content.frame(in: .named(scrollSpace)))
+              })
+        }
+        .coordinateSpace(name: scrollSpace)
+        .onPreferenceChange(ContentFrameKey.self) { frame in
+          model.scrollMetrics(overflows: frame.height > viewport.size.height, atEnd: frame.maxY <= viewport.size.height + 4)
+        }
+      }
       Divider().background(Palette.hairline)
       controls.padding(Space.gutter)
     }
@@ -204,7 +232,7 @@ struct ConfirmationSheetView: View {
     VStack(alignment: .leading, spacing: Space.sectionGap) {
       if let check = SheetFacts.intentCheck(model.sheet) { intentBlock(check) }
       ForEach(Array(SheetFacts.infoLines(model.sheet).enumerated()), id: \.offset) { _, line in
-        Text(SheetFacts.infoText(model.sheet, line)).font(.callout).foregroundColor(Palette.textSecondary)
+        Text(line.text).font(.callout).foregroundColor(Palette.textSecondary)
       }
       if let message = model.sheet.message { messageBlock(message) }
       signingCard
@@ -218,19 +246,18 @@ struct ConfirmationSheetView: View {
 
   /// The user's own answer and how the request compares with it. A word and a glyph carry the result.
   private func intentBlock(_ check: IntentCheck) -> some View {
-    let (icon, label, colour): (String, String, Color) = {
-      switch check.status {
-      case .matches: return ("checkmark.circle", Copy.intentMatches, Palette.safe)
-      case .mismatch: return ("xmark.octagon", Copy.intentMismatch, Palette.danger)
-      case .unsure: return ("exclamationmark.triangle", Copy.intentUnsure, Palette.warning)
-      case .changed: return ("exclamationmark.triangle", Copy.intentChanged, Palette.warning)
-      case .unavailable: return ("exclamationmark.triangle", Copy.intentUnavailable, Palette.warning)
-      }
-    }()
+    let label: String
+    switch check.status {
+    case .matches: label = Copy.intentMatches
+    case .mismatch: label = Copy.intentMismatch
+    case .unsure: label = Copy.intentUnsure
+    case .changed: label = Copy.intentChanged
+    case .unavailable: label = Copy.intentUnavailable
+    }
+    let status: CheckStatus = check.status == .matches ? .pass : (check.status == .mismatch ? .fail : .warn)
     return card {
       Text("\(Copy.intentSaid): \(check.said)").foregroundColor(Palette.textPrimary)
-      Label(label, systemImage: icon).font(.body.weight(.semibold)).foregroundColor(colour)
-      if let detail = check.detail { Text(detail).font(.callout).foregroundColor(Palette.textSecondary) }
+      CheckRow(status: status, title: label, value: check.detail)
     }
   }
 
@@ -307,8 +334,8 @@ struct ConfirmationSheetView: View {
         if deltas.isEmpty && approvals.isEmpty {
           Text(Copy.nothingLeaves).foregroundColor(Palette.textPrimary)
         }
-        ForEach(Array(deltas.enumerated()), X) { _, delta in deltaRow(delta) }
-        ForEach(Array(approvals.enumerated()), X) { _, approval in approvalRow(approval) }
+        ForEach(Array(deltas.enumerated()), id: \.offset) { _, delta in deltaRow(delta) }
+        ForEach(Array(approvals.enumerated()), id: \.offset) { _, approval in approvalRow(approval) }
       }
     case let .reverted(reason):
       card {
@@ -365,7 +392,7 @@ struct ConfirmationSheetView: View {
   private var details: some View {
     DisclosureGroup("Details", isExpanded: $detailsOpen) {
       VStack(alignment: .leading, spacing: Space.s2) {
-        ForEach(Array(SheetFacts.detailRows(model.sheet).enumerated()), X) { _, row in
+        ForEach(Array(SheetFacts.detailRows(model.sheet).enumerated()), id: \.offset) { _, row in
           detail(row.name, row.value)
         }
       }
@@ -395,6 +422,7 @@ struct ConfirmationSheetView: View {
       }
       switch model.step {
       case .blocked:
+        Banner(kind: .danger, title: Copy.signingBlocked, message: Copy.blockedBody)
         Button(Copy.close) { model.reject() }.buttonStyle(FilledButtonStyle(kind: .secondary))
       case .revertGate:
         Button(Copy.signAnyway) { model.signAnyway() }.buttonStyle(GhostButtonStyle())
@@ -407,7 +435,14 @@ struct ConfirmationSheetView: View {
         .font(.callout).foregroundColor(Palette.textPrimary)
         rejectButton
       case let .control(gesture):
-        control(gesture)
+        if model.reviewPending {
+          Text(Copy.scrollToReview).font(.body.weight(.semibold)).foregroundColor(Palette.textTertiary)
+            .frame(maxWidth: .infinity, minHeight: Size.buttonLg).background(Palette.surface1)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .opacity(Size.disabledOpacity).accessibilityLabel(Copy.scrollToReview)
+        } else {
+          control(gesture)
+        }
         rejectButton
       case .presence, .signing:
         ProgressView(Copy.signing).foregroundColor(Palette.textSecondary).frame(minHeight: Size.buttonLg)

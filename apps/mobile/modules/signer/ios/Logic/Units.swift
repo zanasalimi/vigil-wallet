@@ -3,8 +3,6 @@ import Foundation
 /// Display formatting for integer amounts. Everything works on the decimal digits as text, so
 /// no amount ever passes through a floating-point type or a fixed-width integer.
 enum Units {
-  private static let nativeDecimals = 18
-  private static let gweiDecimals = 9
   private static let group = 3
 
   /// "1,234.5 USDC" from base units, or nil when `raw` is not a decimal integer.
@@ -36,31 +34,6 @@ enum Units {
       out.append(char)
     }
     return String(out.reversed())
-  }
-
-  /// Rewrites the raw wei figures in a sentence the core wrote into the chain's own unit, so the
-  /// user never has to count digits. A sentence with no such figure is returned unchanged.
-  static func humaniseWei(_ text: String, nativeSymbol: String?) -> String {
-    guard let nativeSymbol else { return text }
-    let perGas = replace(text, pattern: #"\b(\d+) wei per gas\b"#) { digits in
-      format(digits, decimals: gweiDecimals, symbol: "gwei").map { "\($0) per gas" }
-    }
-    return replace(perGas, pattern: #"\b(\d+) wei\b"#) { digits in
-      format(digits, decimals: nativeDecimals, symbol: nativeSymbol)
-    }
-  }
-
-  private static func replace(_ text: String, pattern: String, with convert: (String) -> String?) -> String {
-    guard let expression = try? NSRegularExpression(pattern: pattern) else { return text }
-    var result = text
-    let whole = NSRange(text.startIndex..., in: text)
-    for match in expression.matches(in: text, range: whole).reversed() {
-      guard let digitsRange = Range(match.range(at: 1), in: result), let fullRange = Range(match.range, in: result),
-        let replacement = convert(String(result[digitsRange]))
-      else { continue }
-      result.replaceSubrange(fullRange, with: replacement)
-    }
-    return result
   }
 
   /// The symbol an already formatted amount ends with, such as "ETH" for "0.001 ETH".

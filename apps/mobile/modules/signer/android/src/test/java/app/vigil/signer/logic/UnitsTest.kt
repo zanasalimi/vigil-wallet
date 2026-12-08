@@ -36,24 +36,6 @@ class UnitsTest {
   }
 
   @Test
-  fun `rewrites the core's wei wording into the native unit and gwei`() {
-    val sends = "Sends 1000000000000000 wei of the network's native currency to 0xAbc"
-    assertEquals("Sends 0.001 ETH of the network's native currency to 0xAbc", Units.humaniseWei(sends, "ETH"))
-    val fee = "Network fee: at most 23784600000 wei (gas limit 1000 at up to 23784600 wei per gas); transaction number 4"
-    assertEquals(
-      "Network fee: at most 0.0000000237846 ETH (gas limit 1000 at up to 0.0237846 gwei per gas); transaction number 4",
-      Units.humaniseWei(fee, "ETH"),
-    )
-  }
-
-  @Test
-  fun `leaves the sentence alone when the unit is unknown or no figure is raw`() {
-    val sends = "Sends 5 wei to 0xAbc"
-    assertEquals(sends, Units.humaniseWei(sends, null))
-    assertEquals("Sends nothing to 0xAbc", Units.humaniseWei("Sends nothing to 0xAbc", "ETH"))
-  }
-
-  @Test
   fun `finds the symbol at the end of a formatted amount`() {
     assertEquals("ETH", Units.symbolOf("0.001 ETH"))
     assertNull(Units.symbolOf("12345"))

@@ -52,11 +52,27 @@ final class SheetController {
     return twoStepInsteadOfHold ? .twoStepSign : .hold
   }
 
+  private var overflows = false
+  private var reachedEnd = false
+
+  /// A Caution sheet whose scrolling area is longer than the screen keeps its control inactive
+  /// until the user has scrolled to the end. VoiceOver reads every element in order, so it needs
+  /// no scrolling to meet the rule.
+  var reviewPending: Bool {
+    outcome == .caution && overflows && !reachedEnd && !twoStepInsteadOfHold
+  }
+
+  func contentOverflows(_ value: Bool) { overflows = value }
+
+  func scrolledToEnd() { reachedEnd = true }
+
   func signAnyway() {
+    if reviewPending { return }
     if step == .revertGate { step = .acknowledge(ticked: false) }
   }
 
   func acknowledge(_ ticked: Bool) {
+    if reviewPending { return }
     if case .acknowledge = step {
       step = ticked ? .control(controlGesture()) : .acknowledge(ticked: false)
     }
@@ -64,6 +80,7 @@ final class SheetController {
 
   /// A tap on the control, or the first screen-reader step. Returns true when presence is due.
   func tap() -> Bool {
+    if reviewPending { return false }
     guard case let .control(gesture) = step else { return false }
     switch gesture {
     case .tap, .twoStepConfirm: return requestPresence()
@@ -76,6 +93,7 @@ final class SheetController {
 
   /// The hold ring filled. Returns true when presence is due.
   func holdCompleted() -> Bool {
+    if reviewPending { return false }
     if case .control(.hold) = step { return requestPresence() }
     return false
   }

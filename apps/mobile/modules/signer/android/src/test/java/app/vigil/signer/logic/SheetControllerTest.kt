@@ -146,4 +146,44 @@ class SheetControllerTest {
     assertFalse(sheet.tap())
     assertEquals(SheetStep.Control(Gesture.Tap), sheet.step)
   }
+
+  @Test
+  fun `a long caution sheet stays inactive until the end has been reached`() {
+    val sheet = controller(OutcomeKind.Caution)
+    sheet.contentOverflows(true)
+    assertTrue(sheet.reviewPending)
+    assertFalse(sheet.holdCompleted())
+    sheet.scrolledToEnd()
+    assertFalse(sheet.reviewPending)
+    assertTrue(sheet.holdCompleted())
+  }
+
+  @Test
+  fun `a short caution sheet and a safe or blocked one are never held back`() {
+    val short = controller(OutcomeKind.Caution)
+    short.contentOverflows(false)
+    assertFalse(short.reviewPending)
+    val safe = controller(OutcomeKind.Safe)
+    safe.contentOverflows(true)
+    assertFalse(safe.reviewPending)
+    assertTrue(safe.tap())
+  }
+
+  @Test
+  fun `a screen reader reaches the end by reading, so it is not held back`() {
+    val sheet = controller(OutcomeKind.Caution, twoStep = true)
+    sheet.contentOverflows(true)
+    assertFalse(sheet.reviewPending)
+  }
+
+  @Test
+  fun `the revert gate waits for the end too`() {
+    val sheet = controller(OutcomeKind.Caution, reverted = true)
+    sheet.contentOverflows(true)
+    sheet.signAnyway()
+    assertEquals(SheetStep.RevertGate, sheet.step)
+    sheet.scrolledToEnd()
+    sheet.signAnyway()
+    assertEquals(SheetStep.Acknowledge(false), sheet.step)
+  }
 }

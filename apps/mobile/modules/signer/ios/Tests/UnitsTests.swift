@@ -28,22 +28,6 @@ final class UnitsTests: XCTestCase {
     XCTAssertNil(Units.format("0x10", decimals: 18, symbol: "ETH"))
   }
 
-  func testRewritesTheCoresWeiWordingIntoTheNativeUnitAndGwei() {
-    let sends = "Sends 1000000000000000 wei of the network's native currency to 0xAbc"
-    XCTAssertEqual(
-      Units.humaniseWei(sends, nativeSymbol: "ETH"), "Sends 0.001 ETH of the network's native currency to 0xAbc")
-    let fee =
-      "Network fee: at most 23784600000 wei (gas limit 1000 at up to 23784600 wei per gas); transaction number 4"
-    XCTAssertEqual(
-      Units.humaniseWei(fee, nativeSymbol: "ETH"),
-      "Network fee: at most 0.0000000237846 ETH (gas limit 1000 at up to 0.0237846 gwei per gas); transaction number 4")
-  }
-
-  func testLeavesTheSentenceAloneWhenTheUnitIsUnknownOrNoFigureIsRaw() {
-    XCTAssertEqual(Units.humaniseWei("Sends 5 wei to 0xAbc", nativeSymbol: nil), "Sends 5 wei to 0xAbc")
-    XCTAssertEqual(Units.humaniseWei("Sends nothing to 0xAbc", nativeSymbol: "ETH"), "Sends nothing to 0xAbc")
-  }
-
   func testFindsTheSymbolAtTheEndOfAFormattedAmount() {
     XCTAssertEqual(Units.symbolOf("0.001 ETH"), "ETH")
     XCTAssertNil(Units.symbolOf("12345"))
