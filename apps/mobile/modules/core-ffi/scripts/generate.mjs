@@ -8,7 +8,7 @@
 // JavaScript and C++ bindings are always generated from a host build without it, so the
 // functions it adds have no path from JavaScript.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
@@ -39,6 +39,24 @@ if (!existsSync(ubrnLock)) {
 }
 const ubrnCli = join(ubrnDir, 'bin', 'cli.cjs');
 const ubrn = (args, cwd = packageDir) => run(process.execPath, [ubrnCli, ...args], cwd);
+
+// The CMake that Android Studio installs by default (3.22) writes object paths that overrun
+// the Windows path limit for this project. 3.31 handles long paths.
+const cmakeVersion = '3.31.6';
+
+function pinCmake() {
+  const gradle = join(packageDir, 'android', 'build.gradle');
+  const source = readFileSync(gradle, 'utf8');
+  const pinned = source.replace(
+    /path "CMakeLists\.txt"(?!\s*version)/,
+    `path "CMakeLists.txt"
+      version "${cmakeVersion}"`,
+  );
+  if (pinned === source && !source.includes(`version "${cmakeVersion}"`)) {
+    throw new Error('Could not pin the CMake version in the generated build.gradle');
+  }
+  writeFileSync(gradle, pinned);
+}
 
 if (platform === 'android') {
   ubrn(['build', 'android', '--config', config, '--native-bindings']);
@@ -73,3 +91,6 @@ ubrn(
   repoRoot,
 );
 ubrn(['generate', 'jsi', 'turbo-module', '--config', config, '--native-bindings', namespace]);
+if (platform === 'android') {
+  pinCmake();
+}
