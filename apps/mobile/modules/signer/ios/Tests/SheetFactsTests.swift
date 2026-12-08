@@ -43,6 +43,18 @@ final class SheetFactsTests: XCTestCase {
     return sheet
   }
 
+  func testAnAmountInATokenTheCoreDidNotVerifyIsMarkedWhereverItIsShown() {
+    let unverified = SheetAmount(text: "5 SCAM", readable: true, verified: false)
+    XCTAssertEqual(SheetFacts.shown(unverified), "5 SCAM (unverified token)")
+    XCTAssertEqual(SheetFacts.shown(amount("25 USDC")), "25 USDC")
+    let transfer = TransactionView(
+      to: token, value: amount("0 ETH"), transfer: SheetTransfer(recipient: recipient, amount: unverified), nonce: 7,
+      gasLimit: 60_000, feeCap: amount("0.0002 ETH"), l1FeeEstimate: nil, dataHex: "a9059cbb")
+    XCTAssertTrue(SheetFacts.detailRows(model(transfer)).contains { $0.name == "Amount" && $0.value == "5 SCAM (unverified token)" })
+    let bare = GrantView(token: token, spender: spender, amount: unverified, unlimited: false, expiresAt: nil, singleUse: false)
+    XCTAssertTrue(SheetFacts.sections(typed(.permit2Single, grants: [bare]))[0].title.contains("(unverified token)"))
+  }
+
   func testAPermitStatesWhoMaySpendWhichTokenHowMuchAndUntilWhen() {
     let section = SheetFacts.sections(typed(.eip2612Permit, grants: [grant()]))[0]
     XCTAssertEqual(section.title, "Let 0x4444…4444 spend your USDC")

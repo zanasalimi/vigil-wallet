@@ -422,7 +422,7 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
 // An amount the core could not format is shown in base units with its asset, never as a guess.
 private fun amount(value: FfiAmount): SheetAmount {
   val display = value.display
-  if (display != null) return SheetAmount(display, readable = true)
+  if (display != null) return SheetAmount(display, readable = true, verified = value.metadataVerified)
   val asset = when (val a = value.asset) {
     Asset.Native -> "native units"
     is Asset.Erc20 -> a.token

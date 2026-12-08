@@ -15,8 +15,11 @@ enum class LineSeverity { Info, Caution, Red }
 /** A finding, pinned above the scroll area. [code] is the registry wire name, if it has one. */
 data class SheetLine(val severity: LineSeverity, val code: String?, val text: String)
 
-/** An amount as the core formatted it. [text] falls back to the raw base units when unreadable. */
-data class SheetAmount(val text: String, val readable: Boolean)
+/**
+ * An amount as the core formatted it. [text] falls back to the raw base units when unreadable.
+ * [verified] is false when the symbol and decimals came from the app, not the core's own list.
+ */
+data class SheetAmount(val text: String, val readable: Boolean, val verified: Boolean = true)
 
 data class SheetApproval(
   val spender: String,

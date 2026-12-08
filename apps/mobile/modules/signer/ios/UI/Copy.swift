@@ -114,6 +114,7 @@ enum Copy {
   static let anyNetwork = "Any network"
   static let callsTitle = "Steps inside this transaction"
   static let unknownToken = "Unknown token"
+  static let unverifiedToken = "unverified token"
   static let typedCaption = "Signatures aren't simulated. This is exactly what the data says."
   static let signingWhat = "What you're signing"
   static let contractSignatureTitle = "Contract signature"

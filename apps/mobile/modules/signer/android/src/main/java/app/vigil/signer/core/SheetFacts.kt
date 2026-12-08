@@ -32,6 +32,10 @@ object SheetFacts {
     return transaction.transfer?.amount ?: transaction.value
   }
 
+  /** The core's text for an amount, with a note when the token's name and decimals are not the core's own. */
+  fun shown(amount: SheetAmount): String =
+    if (amount.verified) amount.text else "${amount.text} (${Copy.UNVERIFIED_TOKEN})"
+
   fun infoLines(model: SheetModel): List<SheetLine> = model.lines.filter { it.severity == LineSeverity.Info }
 
   /** The chain's own unit, read from the amount the core formatted, for amounts native code writes itself. */
@@ -60,7 +64,7 @@ object SheetFacts {
       add(DetailField.From to model.from)
       transaction.transfer?.let {
         add(DetailField.Recipient to it.recipient)
-        add(DetailField.TransferAmount to it.amount.text)
+        add(DetailField.TransferAmount to shown(it.amount))
       }
       add(DetailField.To to (transaction.to ?: ""))
       add(DetailField.Nonce to transaction.nonce.toString())
@@ -145,7 +149,7 @@ object SheetFacts {
     if (grant.unlimited) {
       Units.symbolOf(grant.amount.text)?.let { "${Copy.UNLIMITED} $it" } ?: Copy.UNLIMITED
     } else {
-      grant.amount.text
+      shown(grant.amount)
     }
 
   private fun date(seconds: ULong?): String = seconds?.let(DateText::format) ?: Copy.NO_EXPIRY
@@ -162,7 +166,7 @@ object SheetFacts {
   private fun item(item: OrderItemView): SheetField {
     val what = when {
       item.anyOfCollection -> Copy.anyFromCollection(item.asset)
-      item.amount != null -> if (item.amount.readable) item.amount.text else "${Copy.UNKNOWN_TOKEN}: ${item.amount.text}"
+      item.amount != null -> if (item.amount.readable) shown(item.amount) else "${Copy.UNKNOWN_TOKEN}: ${item.amount.text}"
       else -> item.asset
     }
     return SheetField(what, item.recipient.orEmpty())

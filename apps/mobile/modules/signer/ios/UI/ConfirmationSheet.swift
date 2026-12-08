@@ -351,7 +351,7 @@ struct ConfirmationSheetView: View {
     if let amount = SheetFacts.headline(model.sheet) {
       switch model.sheet.simulation {
       case .failed, .none:
-        card { Text(amount.text).font(.headline).monospacedDigit().foregroundColor(Palette.textPrimary) }
+        card { Text(SheetFacts.shown(amount)).font(.headline).monospacedDigit().foregroundColor(Palette.textPrimary) }
       default:
         EmptyView()
       }
@@ -370,7 +370,7 @@ struct ConfirmationSheetView: View {
     let leaving = delta.text.hasPrefix("−") || delta.text.hasPrefix("-")
     return HStack(spacing: Space.s2) {
       Image(systemName: leaving ? "minus.circle" : "plus.circle")
-      Text(delta.readable ? delta.text : "\(Copy.unreadable): \(delta.text)")
+      Text(delta.readable ? SheetFacts.shown(delta) : "\(Copy.unreadable): \(delta.text)")
         .monospacedDigit()
       Spacer(minLength: 0)
     }
@@ -383,7 +383,7 @@ struct ConfirmationSheetView: View {
       Label(approval.granted ? "Approves a spender" : "Revokes a spender", systemImage: "exclamationmark.triangle")
         .foregroundColor(approval.granted ? Palette.danger : Palette.textPrimary)
       Text(approval.spender).font(.footnote.monospaced()).foregroundColor(Palette.textSecondary)
-      Text(approval.unlimited ? Copy.unlimited : (approval.amount?.text ?? ""))
+      Text(approval.unlimited ? Copy.unlimited : (approval.amount.map(SheetFacts.shown) ?? ""))
         .foregroundColor(approval.unlimited ? Palette.danger : Palette.textPrimary)
     }
     .accessibilityElement(children: .combine)

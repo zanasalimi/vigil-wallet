@@ -18,9 +18,11 @@ struct SheetLine: Equatable {
 }
 
 /// An amount as the core formatted it. `text` falls back to the raw base units when unreadable.
+/// `verified` is false when the symbol and decimals came from the app, not the core's own list.
 struct SheetAmount: Equatable {
   let text: String
   let readable: Bool
+  var verified = true
 }
 
 struct SheetApproval: Equatable {

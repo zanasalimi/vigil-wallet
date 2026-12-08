@@ -260,7 +260,7 @@ internal class ConfirmationSheet(
               listOf(
                 context.text(Copy.APPROVES, 13f, Palette.textTertiary),
                 context.text(approval.spender, 14f),
-                context.text(if (approval.unlimited) Copy.UNLIMITED else approval.amount?.text ?: Copy.UNREADABLE_AMOUNT, 15f, Palette.danger, bold = true),
+                context.text(if (approval.unlimited) Copy.UNLIMITED else approval.amount?.let(SheetFacts::shown) ?: Copy.UNREADABLE_AMOUNT, 15f, Palette.danger, bold = true),
               ),
             ).spaced(top = Space.S2),
           )
@@ -273,7 +273,7 @@ internal class ConfirmationSheet(
       if (model.simulation == SimulationView.None || model.simulation == SimulationView.Failed) {
         // With no verified check the exact amount still comes from the transaction itself.
         val headline = SheetFacts.headline(model) ?: transaction.value
-        into.addView(card(listOf(context.text(headline.text, 17f, bold = true))).spaced(top = Space.S2))
+        into.addView(card(listOf(context.text(SheetFacts.shown(headline), 17f, bold = true))).spaced(top = Space.S2))
       }
       into.addView(details(detailViews(transaction)).spaced(top = Space.S3))
     }
@@ -323,7 +323,7 @@ internal class ConfirmationSheet(
     // A sign and a word accompany the colour, so nothing depends on seeing it.
     val label = if (leaves) Copy.LEAVES else Copy.ARRIVES
     val value = context.text(
-      if (leaves) amount.text else "+" + amount.text.removePrefix("+"),
+      SheetFacts.shown(amount).let { if (leaves) it else "+" + it.removePrefix("+") },
       17f,
       if (leaves) Palette.textPrimary else Palette.safe,
       bold = true,

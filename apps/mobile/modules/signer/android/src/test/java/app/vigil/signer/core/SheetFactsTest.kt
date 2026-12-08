@@ -127,6 +127,17 @@ class SheetFactsTest {
   }
 
   @Test
+  fun `an amount in a token the core did not verify says so wherever it is shown`() {
+    val unverified = SheetAmount("5 SCAM", readable = true, verified = false)
+    assertEquals("5 SCAM (unverified token)", SheetFacts.shown(unverified))
+    assertEquals("25 USDC", SheetFacts.shown(SheetAmount("25 USDC", readable = true)))
+    val rows = SheetFacts.detailRows(model(transaction(token, SheetTransfer(recipient, unverified))))
+    assertTrue(rows.any { it.first == DetailField.TransferAmount && it.second == "5 SCAM (unverified token)" })
+    val section = SheetFacts.sections(typedModel(typed(TypedKind.Permit2Single, listOf(grant(amount = unverified))))).single()
+    assertTrue(section.title.contains("(unverified token)"))
+  }
+
+  @Test
   fun `a batch gets one section per token`() {
     val sections = SheetFacts.sections(typedModel(typed(TypedKind.Permit2Batch, listOf(grant(), grant(SheetAmount("2 DAI", true))))))
     assertEquals(2, sections.size)

@@ -425,7 +425,9 @@ private func mapTypedData(_ typed: CoreFfi.TypedDataSummary) -> TypedDataView {
 // MARK: Summary
 
 private func mapAmount(_ amount: CoreFfi.Amount) -> SheetAmount {
-  if let display = amount.display { return SheetAmount(text: display, readable: true) }
+  if let display = amount.display {
+    return SheetAmount(text: display, readable: true, verified: amount.metadataVerified)
+  }
   // No readable metadata: the raw base units are shown, labelled as unreadable by the sheet.
   return SheetAmount(text: amount.raw, readable: false)
 }

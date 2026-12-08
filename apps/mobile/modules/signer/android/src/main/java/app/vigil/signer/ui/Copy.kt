@@ -133,6 +133,7 @@ internal object Copy {
   const val ANY_NETWORK = "Any network"
   const val CALLS_TITLE = "Steps inside this transaction"
   const val UNKNOWN_TOKEN = "Unknown token"
+  const val UNVERIFIED_TOKEN = "unverified token"
   const val TYPED_CAPTION = "Signatures aren't simulated. This is exactly what the data says."
   const val SIGNING_WHAT = "What you're signing"
   const val CONTRACT_SIGNATURE_TITLE = "Contract signature"

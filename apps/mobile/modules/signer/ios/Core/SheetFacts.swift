@@ -35,6 +35,11 @@ enum SheetFacts {
     return tx.transfer?.amount ?? tx.value
   }
 
+  /// The core's text for an amount, with a note when the token's name and decimals are not the core's own.
+  static func shown(_ amount: SheetAmount) -> String {
+    amount.verified ? amount.text : "\(amount.text) (\(Copy.unverifiedToken))"
+  }
+
   static func infoLines(_ model: SheetModel) -> [SheetLine] {
     model.lines.filter { $0.severity == .info }
   }
@@ -66,11 +71,11 @@ enum SheetFacts {
     ]
     if let transfer = tx.transfer {
       rows.append((name: "Recipient", value: transfer.recipient))
-      rows.append((name: "Amount", value: transfer.amount.text))
+      rows.append((name: "Amount", value: shown(transfer.amount)))
       rows.append((name: "Contract", value: tx.to ?? "New contract"))
     } else {
       rows.append((name: "To", value: tx.to ?? "New contract"))
-      rows.append((name: "Amount", value: tx.value.text))
+      rows.append((name: "Amount", value: shown(tx.value)))
     }
     rows.append((name: "Nonce", value: String(tx.nonce)))
     rows.append((name: "Network fee, up to", value: tx.feeCap.text))
@@ -164,7 +169,7 @@ enum SheetFacts {
 
   /// "Unlimited USDC" for a maximum grant; the core's own digits otherwise.
   private static func amountText(_ grant: GrantView) -> String {
-    guard grant.unlimited else { return grant.amount.text }
+    guard grant.unlimited else { return shown(grant.amount) }
     return Units.symbolOf(grant.amount.text).map { "\(Copy.unlimited) \($0)" } ?? Copy.unlimited
   }
 
@@ -191,7 +196,7 @@ enum SheetFacts {
     if item.anyOfCollection {
       what = Copy.anyFromCollection(item.asset)
     } else if let amount = item.amount {
-      what = amount.readable ? amount.text : "\(Copy.unknownToken): \(amount.text)"
+      what = amount.readable ? shown(amount) : "\(Copy.unknownToken): \(amount.text)"
     } else {
       what = item.asset
     }
