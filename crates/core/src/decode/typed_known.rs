@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::MULTISEND_CALL_ONLY;
 use super::calldata::{decode_calldata, describe_call};
+use super::personal::decode_personal_message;
 use super::summary::{ReasonCode, Refusal, Severity, Summary};
 use super::text::{amount_or_unlimited, is_far_future, is_unlimited, resembles};
 use super::typed_data::{Request, flatten, matches_shape, parse_address, parse_bytes, parse_uint};
@@ -124,6 +125,8 @@ pub(super) fn describe(req: &Request<'_>, out: &mut Summary) -> Result<bool, Ref
         seaport(req, out)?;
     } else if primary == "SafeTx" && is_safe_tx(req) {
         safe_tx(req, out)?;
+    } else if primary == "SafeMessage" && t.has_shape("SafeMessage", &[("message", "bytes")]) {
+        safe_message(req, out)?;
     } else {
         return Ok(false);
     }
@@ -382,10 +385,16 @@ fn is_seaport_order(req: &Request<'_>) -> bool {
         && t.has_shape("ConsiderationItem", CONSIDERATION_ITEM)
 }
 
+/// Fungible consideration at or below these amounts is dust: a thousandth of a cent for a
+/// six-decimal stablecoin, a millionth of a coin for the native asset. An order that asks
+/// for no more than this for what it gives away is a gift in all but name.
+const NEAR_ZERO_NATIVE_WEI: u64 = 1_000_000_000_000;
+const NEAR_ZERO_TOKEN_UNITS: u64 = 1_000;
+
 struct SeaportItem {
     text: String,
-    /// True for items that carry real value even at amount zero (NFTs); false for fungible
-    /// amounts, which are worthless when zero.
+    /// False for fungible amounts that are zero or dust, even at the best price of the
+    /// auction for the filler. NFTs carry value whatever the amount.
     has_value: bool,
 }
 
@@ -400,6 +409,8 @@ fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
     } else {
         format!("{start} to {end}")
     };
+    // A Dutch auction can fall to its end amount, and the filler picks the time.
+    let lowest = start.min(end);
     let (text, nft) = match kind {
         0 => (format!("{qty} wei of native currency"), false),
         1 => (format!("{qty} base units of token {token}"), false),
@@ -415,9 +426,14 @@ fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
         ),
         _ => return malformed(),
     };
+    let dust = match kind {
+        0 => lowest <= U256::from(NEAR_ZERO_NATIVE_WEI),
+        1 => lowest <= U256::from(NEAR_ZERO_TOKEN_UNITS),
+        _ => false,
+    };
     Ok(SeaportItem {
         text,
-        has_value: nft || !(start.is_zero() && end.is_zero()),
+        has_value: nft || !dust,
     })
 }
 
@@ -470,17 +486,38 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     if !given.is_empty() && !received.iter().any(|r| r.has_value) {
         out.flag(
             Severity::Red,
-            ReasonCode::OffchainOrder,
-            "The offerer receives nothing of value for what they give away",
-        );
-    } else {
-        out.flag(
-            Severity::Caution,
-            ReasonCode::OffchainOrder,
-            "This signs an order that anyone can fill later, until it expires",
+            ReasonCode::NearZeroConsideration,
+            "The offerer receives nothing, or next to nothing, for what they give away",
         );
     }
+    out.flag(
+        Severity::Caution,
+        ReasonCode::OffchainOrder,
+        "This signs an order that anyone can fill later, until it expires",
+    );
     expiry(req.ctx.now, out, "The order stays fillable", end_time);
+    Ok(())
+}
+
+/// A Safe asking for a message signature. The Safe checks owners' signatures through
+/// EIP-1271, so this one is only valid for that contract and is not an ordinary account's
+/// signature, which the sheet has to say. The text must be readable for the same reason a
+/// `personal_sign` message must.
+fn safe_message(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
+    let bytes = parse_bytes(field(req.message, "message")?).ok_or_else(Refusal::malformed)?;
+    let summary = decode_personal_message(&bytes)?;
+    out.info(format!(
+        "Signs a message for the Safe at {}, which checks it as a contract signature",
+        req.verifying_contract
+    ));
+    out.flag(
+        Severity::Caution,
+        ReasonCode::ContractSignature,
+        "This signature is valid only for that Safe, which accepts it through EIP-1271",
+    );
+    for item in summary.items {
+        out.items.push(item);
+    }
     Ok(())
 }
 

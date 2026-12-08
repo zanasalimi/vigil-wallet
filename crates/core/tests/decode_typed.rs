@@ -481,3 +481,141 @@ fn deeply_nested_struct_arrays_are_bounded() {
     v["message"] = json!({"root": nested});
     assert_eq!(run(1, &v).unwrap_err(), vec![ReasonCode::InputTooLarge]);
 }
+
+fn seaport_paying(item_type: &str, token: &str, start: &str, end: &str) -> Value {
+    let mut v = fixture("seaport_listing.json");
+    v["message"]["consideration"] = json!([{
+        "itemType": item_type,
+        "token": token,
+        "identifierOrCriteria": "0",
+        "startAmount": start,
+        "endAmount": end,
+        "recipient": VITALIK.to_string()
+    }]);
+    v
+}
+
+fn near_zero(v: &Value) -> bool {
+    run(1, v)
+        .unwrap()
+        .reasons()
+        .contains(&ReasonCode::NearZeroConsideration)
+}
+
+#[test]
+fn seaport_listing_for_one_wei_is_blocked() {
+    let v = seaport_paying("0", &alloy_primitives::Address::ZERO.to_string(), "1", "1");
+    let summary = run(1, &v).unwrap();
+    assert!(
+        summary
+            .reasons()
+            .contains(&ReasonCode::NearZeroConsideration)
+    );
+    assert!(ReasonCode::NearZeroConsideration.level().blocks());
+    assert_eq!(summary.severity(), Severity::Red);
+}
+
+#[test]
+fn seaport_near_zero_is_judged_at_the_lowest_price_of_the_auction() {
+    let zero = alloy_primitives::Address::ZERO.to_string();
+    let decaying = seaport_paying("0", &zero, "1000000000000000000", "1");
+    assert!(near_zero(&decaying));
+}
+
+#[test]
+fn seaport_native_threshold_is_one_microether() {
+    let zero = alloy_primitives::Address::ZERO.to_string();
+    assert!(near_zero(&seaport_paying(
+        "0",
+        &zero,
+        "1000000000000",
+        "1000000000000"
+    )));
+    assert!(!near_zero(&seaport_paying(
+        "0",
+        &zero,
+        "1000000000001",
+        "1000000000001"
+    )));
+}
+
+#[test]
+fn seaport_token_threshold_is_one_thousand_base_units() {
+    let usdc = USDC.to_string();
+    assert!(near_zero(&seaport_paying("1", &usdc, "1000", "1000")));
+    assert!(!near_zero(&seaport_paying("1", &usdc, "1001", "1001")));
+}
+
+#[test]
+fn seaport_nft_for_nft_is_not_near_zero() {
+    let v = seaport_paying("2", &WETH.to_string(), "1", "1");
+    assert!(!near_zero(&v));
+}
+
+#[test]
+fn seaport_payouts_to_others_do_not_count_as_received() {
+    let mut v = fixture("seaport_listing.json");
+    v["message"]["consideration"][0]["recipient"] = json!(BOB_ADDRESS);
+    assert!(near_zero(&v));
+}
+
+const BOB_ADDRESS: &str = "0x0000000000000000000000000000000000000B0b";
+
+fn safe_message(bytes: &[u8]) -> Value {
+    json!({
+        "types": {
+            "EIP712Domain": [
+                {"name": "chainId", "type": "uint256"},
+                {"name": "verifyingContract", "type": "address"}
+            ],
+            "SafeMessage": [{"name": "message", "type": "bytes"}]
+        },
+        "primaryType": "SafeMessage",
+        "domain": {"chainId": 1, "verifyingContract": VITALIK.to_string()},
+        "message": {"message": format!("0x{}", alloy_primitives::hex::encode(bytes))}
+    })
+}
+
+#[test]
+fn a_safe_message_is_shown_as_a_contract_signature() {
+    let summary = run(1, &safe_message(b"Sign in to Example")).unwrap();
+    let text = texts(&summary);
+    assert!(text.contains("Sign in to Example"));
+    assert!(text.contains(&VITALIK.to_string()));
+    assert_eq!(summary.reasons(), vec![ReasonCode::ContractSignature]);
+    assert_eq!(summary.severity(), Severity::Caution);
+}
+
+#[test]
+fn a_safe_message_that_hides_its_content_is_refused() {
+    assert_eq!(
+        run(1, &safe_message(&[7; 32])).unwrap_err(),
+        vec![ReasonCode::HashShapedMessage]
+    );
+    assert_eq!(
+        run(1, &safe_message(&[0xff, 0xfe, 0x00])).unwrap_err(),
+        vec![ReasonCode::BinaryMessage]
+    );
+}
+
+#[test]
+fn a_safe_message_escapes_hidden_characters() {
+    let summary = run(1, &safe_message("pay\u{202e}me".as_bytes())).unwrap();
+    assert!(summary.reasons().contains(&ReasonCode::ControlCharacters));
+}
+
+#[test]
+fn a_look_alike_safe_message_type_is_not_trusted() {
+    let mut v = safe_message(b"hello");
+    v["types"]["SafeMessage"] = json!([
+        {"name": "message", "type": "bytes"},
+        {"name": "extra", "type": "uint256"}
+    ]);
+    v["message"]["extra"] = json!(1);
+    assert!(
+        run(1, &v)
+            .unwrap()
+            .reasons()
+            .contains(&ReasonCode::UnsupportedTypedData)
+    );
+}
