@@ -48,6 +48,17 @@ pub const SUPPORTED_CHAINS: [u64; 10] = [
     11_155_111, 84_532, 421_614, 11_155_420, 80_002, 1, 8_453, 42_161, 10, 137,
 ];
 
+/// Whether the chain is one of the test networks, which are listed first.
+#[must_use]
+pub fn is_testnet(chain_id: u64) -> bool {
+    SUPPORTED_CHAINS
+        .iter()
+        .take(TESTNET_COUNT)
+        .any(|id| *id == chain_id)
+}
+
+const TESTNET_COUNT: usize = 5;
+
 #[must_use]
 pub fn is_supported(chain_id: u64) -> bool {
     SUPPORTED_CHAINS.contains(&chain_id)
@@ -257,6 +268,16 @@ mod tests {
         }
         for id in [0, 5, 56, 43_114, 324] {
             assert!(!is_supported(id));
+        }
+    }
+
+    #[test]
+    fn the_five_test_networks_are_the_testnets() {
+        for id in [11_155_111, 84_532, 421_614, 11_155_420, 80_002] {
+            assert!(is_testnet(id), "{id}");
+        }
+        for id in [1, 8_453, 42_161, 10, 137, 0] {
+            assert!(!is_testnet(id), "{id}");
         }
     }
 }

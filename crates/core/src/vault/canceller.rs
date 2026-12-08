@@ -53,6 +53,22 @@ pub(crate) fn expected_runtime(safe: Address, delay: Address, guardian: Address)
     code
 }
 
+/// The guardian a canceller is bound to, when `code` is the template with exactly this Safe
+/// and Delay filled in and a clean address as the guardian. Anything else, including code that
+/// differs by one byte outside the three words, is `None`.
+pub(crate) fn guardian_of(code: &[u8], safe: Address, delay: Address) -> Option<Address> {
+    if code.len() != RUNTIME_TEMPLATE.len() {
+        return None;
+    }
+    let word = code.get(GUARDIAN_AT..GUARDIAN_AT + 32)?;
+    let (padding, guardian) = word.split_at(12);
+    if padding.iter().any(|b| *b != 0) {
+        return None;
+    }
+    let guardian = Address::from_slice(guardian);
+    (code == expected_runtime(safe, delay, guardian).as_slice()).then_some(guardian)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +95,27 @@ mod tests {
             .filter(|(x, y)| x != y)
             .count();
         assert_eq!(changed, 60);
+    }
+
+    #[test]
+    fn the_guardian_is_read_only_from_code_bound_to_this_safe_and_delay() {
+        let (safe, delay, guardian) = (
+            Address::repeat_byte(0x11),
+            Address::repeat_byte(0x22),
+            Address::repeat_byte(0x33),
+        );
+        let code = expected_runtime(safe, delay, guardian);
+        assert_eq!(guardian_of(&code, safe, delay), Some(guardian));
+        assert_eq!(guardian_of(&code, delay, safe), None);
+        assert_eq!(guardian_of(&code, safe, Address::repeat_byte(0x44)), None);
+
+        let mut altered = code.clone();
+        altered[10] ^= 1;
+        assert_eq!(guardian_of(&altered, safe, delay), None);
+        let mut dirty = code.clone();
+        dirty[GUARDIAN_AT] = 1;
+        assert_eq!(guardian_of(&dirty, safe, delay), None);
+        assert_eq!(guardian_of(&code[1..], safe, delay), None);
+        assert_eq!(guardian_of(&[], safe, delay), None);
     }
 }

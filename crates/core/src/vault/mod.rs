@@ -28,7 +28,10 @@ pub use safe::{
     MultiSendCall, Operation, SafeSignature, SafeTx, batch_tx, multi_send_calldata, safe_exec_call,
     safe_tx_hash,
 };
-pub use verify::{VaultSnapshot, expected_canceller_code, vault_read_calls, vault_verify};
+pub use verify::{
+    VaultSnapshot, canceller_guardian, expected_canceller_code, is_delay_code, vault_read_calls,
+    vault_verify,
+};
 
 use crate::policy::{ReasonCode, SignError};
 

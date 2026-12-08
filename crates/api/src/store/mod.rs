@@ -21,8 +21,11 @@ pub const RETENTION_SECS: u64 = 90 * 24 * 60 * 60;
 pub const PUSH_TOKEN_TTL_SECS: u64 = 60 * 24 * 60 * 60;
 /// How long a vault stays in the watch set unless it is added again.
 pub const VAULT_WATCH_SECS: u64 = 30 * 24 * 60 * 60;
-/// Live watch entries the server accepts. Each one adds a log query per tick.
-pub const VAULT_WATCH_LIMIT: u64 = 10_000;
+/// Live watch entries the server accepts on one mainnet. Each one adds a log query per tick.
+pub const VAULT_WATCH_LIMIT_MAINNET: u64 = 10_000;
+/// The same for one testnet. Testnet contracts cost nothing to deploy, so a testnet fills up
+/// far sooner and must never be able to crowd out the room a mainnet has.
+pub const VAULT_WATCH_LIMIT_TESTNET: u64 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {

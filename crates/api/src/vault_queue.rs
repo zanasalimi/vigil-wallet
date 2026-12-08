@@ -24,10 +24,10 @@ use tokio::task::JoinSet;
 
 use crate::chain::{Chain, ChainError, ChainLog, LogFilter};
 use crate::error::{ApiError, Reason};
-use crate::request::{address, decimal_u64, invalid, json_body, required, supported_chain};
+use crate::request::{address, decimal_u64, invalid, json_body, required};
 use crate::respond::{self, Binding};
 use crate::time::rfc3339;
-use crate::vaults::guards_only;
+use crate::vaults::{vault_chain, verify_vault};
 use crate::{AppState, RequestHash, ScanSettings};
 
 sol! {
@@ -101,10 +101,7 @@ pub(crate) async fn queue(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     let parsed: Request = json_body(&headers, &body)?;
-    let chain_id = supported_chain(
-        required(parsed.chain_id.as_deref(), "chain_id")?,
-        "chain_id",
-    )?;
+    let chain_id = vault_chain(required(parsed.chain_id.as_deref(), "chain_id")?)?;
     let safe = address(required(parsed.safe.as_deref(), "safe")?, "safe")?;
     let module = address(
         required(parsed.delay_module.as_deref(), "delay_module")?,
@@ -117,11 +114,9 @@ pub(crate) async fn queue(
 
     let chain = state.services.chain.as_ref();
     let head = chain.head(chain_id).await.map_err(unavailable)?;
-    // A module that does not act on this Safe alone is not a vault's Delay; refusing it keeps
-    // the endpoint from reading arbitrary contracts for anyone who asks.
-    if !guards_only(chain, chain_id, module, safe, head).await? {
-        return Err(invalid("delay_module", Reason::InvalidValue));
-    }
+    // Anything but a real vault's Delay is refused before it costs a log scan; otherwise a fake
+    // Delay could name any queue nonce and have the server read its logs for it.
+    verify_vault(chain, chain_id, safe, module, head).await?;
     let counters = read_counters(chain, chain_id, module, head).await?;
 
     let mut items = Vec::new();

@@ -1,6 +1,6 @@
 //! `POST /v1/vaults/watch`: adds a Safe and its Delay module to the public watch set.
 
-use alloy_primitives::{Address, Bytes as EvmBytes};
+use alloy_primitives::{Address, B256, U256, address, keccak256};
 use alloy_sol_types::{SolCall, sol};
 use axum::body::Bytes;
 use axum::extract::State;
@@ -8,19 +8,28 @@ use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 
 use crate::AppState;
+use vigil_core::vault::{
+    SAFE_PROXY_RUNTIME_HASH, SAFE_SINGLETON, canceller_guardian, chain_pins, is_delay_code,
+};
+
 use crate::chain::{Chain, ChainError};
 use crate::error::{ApiError, Reason};
-use crate::request::{address, invalid, json_body, required, supported_chain};
+use crate::request::{self, invalid, json_body, required, supported_chain};
 
-/// `isModuleEnabled(address)`.
-const IS_MODULE_ENABLED: [u8; 4] = [0x2d, 0x9a, 0xd5, 0x3d];
-/// Seconds a client waits before asking again when the watch set is full. Entries expire daily
-/// at the earliest, so an hour is a polite floor.
+/// Seconds a client waits before asking again when a chain's watch set is full. Entries
+/// expire daily at the earliest, so an hour is a polite floor.
 const FULL_RETRY_AFTER_SECS: u64 = 3_600;
+/// The Safe's list of modules starts after this address.
+const SENTINEL: Address = address!("0000000000000000000000000000000000000001");
+/// A vault has two modules, so a page this size also shows a third.
+const MODULE_PAGE: u64 = 10;
 
 sol! {
     function avatar() external view returns (address);
     function target() external view returns (address);
+    function getModulesPaginated(address start, uint256 pageSize)
+        external view returns (address[] array, address next);
+    function getOwners() external view returns (address[]);
 }
 
 #[derive(Deserialize)]
@@ -37,34 +46,16 @@ pub(crate) async fn watch(
     body: Bytes,
 ) -> Result<StatusCode, ApiError> {
     let request: Request = json_body(&headers, &body)?;
-    let chain_id = supported_chain(
-        required(request.chain_id.as_deref(), "chain_id")?,
-        "chain_id",
-    )?;
-    let safe = address(required(request.safe.as_deref(), "safe")?, "safe")?;
-    let module = address(
+    let chain_id = vault_chain(required(request.chain_id.as_deref(), "chain_id")?)?;
+    let safe = request::address(required(request.safe.as_deref(), "safe")?, "safe")?;
+    let module = request::address(
         required(request.delay_module.as_deref(), "delay_module")?,
         "delay_module",
     )?;
 
-    // Only a module the Safe really has enabled is worth watching; the check also keeps the
-    // set from filling with arbitrary addresses.
     let chain = state.services.chain.as_ref();
     let head = chain.head(chain_id).await.map_err(unavailable)?;
-    let answer = chain
-        .call(chain_id, safe, enabled_call(module), head)
-        .await
-        .map_err(|error| match error {
-            // A Safe that does not answer the call is not one.
-            ChainError::Rejected => invalid("safe", Reason::InvalidValue),
-            other => unavailable(other),
-        })?;
-    if !is_true(&answer) {
-        return Err(invalid("delay_module", Reason::InvalidValue));
-    }
-    if !guards_only(chain, chain_id, module, safe, head).await? {
-        return Err(invalid("delay_module", Reason::InvalidValue));
-    }
+    verify_vault(chain, chain_id, safe, module, head).await?;
 
     let accepted = state
         .store()
@@ -79,9 +70,92 @@ pub(crate) async fn watch(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A chain a vault can live on: one the core has pins for. The app verifies vaults against
+/// those pins, so the server accepts nothing the app would not.
+pub(crate) fn vault_chain(text: &str) -> Result<u64, ApiError> {
+    let chain_id = supported_chain(text, "chain_id")?;
+    if chain_pins(chain_id).is_some() {
+        Ok(chain_id)
+    } else {
+        Err(invalid("chain_id", Reason::InvalidValue))
+    }
+}
+
+/// Checks what a server can of what the app checks before it calls a vault protected: the
+/// Safe is the pinned proxy over the pinned singleton, the Delay is the pinned clone, the Safe's
+/// two modules are that Delay and a canceller built from the template for this Safe and Delay,
+/// and that canceller's guardian is one of the Safe's two owners. The owner and cooldown are
+/// the app's secret to keep, so they are not checked here.
+///
+/// Without this, anyone could fill the watch set with two small contracts that merely answer
+/// the right questions, and the vaults behind them would get no alerts.
+pub(crate) async fn verify_vault(
+    chain: &dyn Chain,
+    chain_id: u64,
+    safe: Address,
+    delay: Address,
+    block: u64,
+) -> Result<(), ApiError> {
+    let modules_call = getModulesPaginatedCall {
+        start: SENTINEL,
+        pageSize: U256::from(MODULE_PAGE),
+    }
+    .abi_encode();
+    let owners_call = getOwnersCall {}.abi_encode();
+    let (safe_code, delay_code, singleton, modules, owners, guarded) = tokio::try_join!(
+        async { soft(chain.code(chain_id, safe, block).await) },
+        async { soft(chain.code(chain_id, delay, block).await) },
+        async { soft(chain.storage(chain_id, safe, B256::ZERO, block).await) },
+        async { soft(chain.call(chain_id, safe, modules_call.into(), block).await) },
+        async { soft(chain.call(chain_id, safe, owners_call.into(), block).await) },
+        guards_only(chain, chain_id, delay, safe, block),
+    )?;
+
+    let is_safe = safe_code.is_some_and(|code| keccak256(&code) == SAFE_PROXY_RUNTIME_HASH)
+        && singleton.and_then(|word| address_word(word.as_slice())) == Some(SAFE_SINGLETON);
+    if !is_safe {
+        return Err(invalid("safe", Reason::InvalidValue));
+    }
+    if !delay_code.is_some_and(|code| is_delay_code(&code)) || !guarded {
+        return Err(invalid("delay_module", Reason::InvalidValue));
+    }
+
+    let modules = modules
+        .and_then(|data| getModulesPaginatedCall::abi_decode_returns(&data).ok())
+        .filter(|page| page.next == SENTINEL)
+        .map(|page| page.array);
+    let canceller = match modules.as_deref() {
+        Some([a, b]) if *a == delay && *b != delay => *b,
+        Some([a, b]) if *b == delay && *a != delay => *a,
+        _ => return Err(invalid("delay_module", Reason::InvalidValue)),
+    };
+    let canceller_code = soft(chain.code(chain_id, canceller, block).await)?;
+    let guardian = canceller_code.and_then(|code| canceller_guardian(&code, safe, delay));
+    let owners = owners.and_then(|data| getOwnersCall::abi_decode_returns(&data).ok());
+    let bound = match (guardian, owners) {
+        (Some(guardian), Some(owners)) => owners.len() == 2 && owners.contains(&guardian),
+        _ => false,
+    };
+    if bound {
+        Ok(())
+    } else {
+        Err(invalid("delay_module", Reason::InvalidValue))
+    }
+}
+
+/// A chain read where a node's refusal or an unparseable answer means the contract is not what
+/// was asked for, and anything else means the node is unavailable.
+fn soft<T>(result: Result<T, ChainError>) -> Result<Option<T>, ApiError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(ChainError::Rejected | ChainError::Malformed) => Ok(None),
+        Err(other) => Err(unavailable(other)),
+    }
+}
+
 /// True when the module's `avatar` and `target` are both `safe`: it acts on this Safe and
 /// nothing else. A contract that does not answer is not a Delay.
-pub(crate) async fn guards_only(
+async fn guards_only(
     chain: &dyn Chain,
     chain_id: u64,
     module: Address,
@@ -89,11 +163,8 @@ pub(crate) async fn guards_only(
     block: u64,
 ) -> Result<bool, ApiError> {
     let read = |data: Vec<u8>| async move {
-        match chain.call(chain_id, module, data.into(), block).await {
-            Ok(word) => Ok(address_word(&word)),
-            Err(ChainError::Rejected | ChainError::Malformed) => Ok(None),
-            Err(other) => Err(unavailable(other)),
-        }
+        let word = soft(chain.call(chain_id, module, data.into(), block).await)?;
+        Ok::<_, ApiError>(word.and_then(|word| address_word(&word)))
     };
     let (avatar, target) = tokio::try_join!(
         read(avatarCall {}.abi_encode()),
@@ -112,42 +183,9 @@ fn unavailable(_: ChainError) -> ApiError {
     ApiError::Unavailable
 }
 
-fn enabled_call(module: Address) -> EvmBytes {
-    let mut data = IS_MODULE_ENABLED.to_vec();
-    data.extend_from_slice(&[0; 12]);
-    data.extend_from_slice(module.as_slice());
-    data.into()
-}
-
-fn is_true(word: &[u8]) -> bool {
-    word.len() == 32 && word.iter().take(31).all(|b| *b == 0) && word.last() == Some(&1)
-}
-
 #[cfg(test)]
 mod tests {
-    use alloy_primitives::address;
-
     use super::*;
-
-    #[test]
-    fn the_call_is_the_selector_and_a_padded_address() {
-        let data = enabled_call(address!("00000000000000000000000000000000000000aa"));
-        assert_eq!(data.len(), 36);
-        assert_eq!(data[..4], [0x2d, 0x9a, 0xd5, 0x3d]);
-        assert_eq!(data[35], 0xaa);
-    }
-
-    #[test]
-    fn only_the_word_one_counts_as_enabled() {
-        let mut one = [0_u8; 32];
-        one[31] = 1;
-        assert!(is_true(&one));
-        assert!(!is_true(&[0_u8; 32]));
-        one[0] = 1;
-        assert!(!is_true(&one));
-        assert!(!is_true(&[]));
-        assert!(!is_true(&[1]));
-    }
 
     #[test]
     fn an_address_word_needs_clean_padding_and_the_full_length() {

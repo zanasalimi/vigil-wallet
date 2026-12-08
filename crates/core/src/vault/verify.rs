@@ -37,6 +37,20 @@ pub fn expected_canceller_code(safe: Address, delay: Address, guardian: Address)
     canceller::expected_runtime(safe, delay, guardian)
 }
 
+/// The guardian of a canceller at `code` that belongs to this Safe and Delay, or `None` when
+/// the code is anything else. A server that does not know the vault's owners uses this to tell
+/// a vault's canceller from a contract that only claims to be one.
+#[must_use]
+pub fn canceller_guardian(code: &[u8], safe: Address, delay: Address) -> Option<Address> {
+    canceller::guardian_of(code, safe, delay)
+}
+
+/// Whether `code` is the runtime of a Delay proxy for the pinned master copy.
+#[must_use]
+pub fn is_delay_code(code: &[u8]) -> bool {
+    code == delay_runtime()
+}
+
 fn read(to: Address, signature: &str, tokens: &[Token]) -> ChainCall {
     ChainCall {
         to,

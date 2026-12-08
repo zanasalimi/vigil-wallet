@@ -6,6 +6,8 @@
     reason = "each test binary uses a different subset of these helpers"
 )]
 
+pub mod vault;
+
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
