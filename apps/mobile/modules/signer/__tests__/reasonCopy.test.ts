@@ -9,7 +9,7 @@ const read = (path: string): string => readFileSync(join(root, path), 'utf8');
 function registryCodes(): string[] {
   const document = read('docs/api/contracts.md');
   const start = document.indexOf('### Reason codes');
-  const end = document.indexOf('The one rule that combines', start);
+  const end = document.indexOf('The rules that combine codes', start);
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(start);
   const codes = [...document.slice(start, end).matchAll(/`([a-z0-9]+(?:_[a-z0-9]+)*)`/g)].map(

@@ -649,7 +649,7 @@ pub enum SignRequest {
 
 #[derive(uniffi::Record)]
 pub struct Verdict {
-    pub envelope: Vec<u8>,     // signed simulation response, which carries the risk and intent findings
+    pub envelope: Vec<u8>,     // signed simulation or risk response; see Signing policy
     pub request_hash: Vec<u8>, // hash of the request that produced it
     pub min_block: u64,        // newest head from the app's RPCs minus 64
 }
@@ -660,14 +660,14 @@ pub enum Requester {
     Dapp { domain: String },  // WalletConnect peer host: lowercase ASCII, IDNs as A-labels, at most 253 characters
 }
 
-/// Token metadata the app read from its token lists or the chain. Used only to format
-/// amounts and to tell listed tokens from unlisted ones.
+/// Token metadata the app read from its token lists or the chain. Shown only for tokens the
+/// list compiled into the core does not have, and then marked as unverified.
 #[derive(uniffi::Record)]
 pub struct AssetInfo {
     pub token: String,  // EIP-55 address on the request's chain
     pub symbol: String, // sanitised by the core before display
     pub decimals: u8,   // 0..=36; anything else makes the token's amounts unreadable
-    pub listed: bool,   // on a bundled token list
+    pub listed: bool,   // what the app believes; the core ignores it and reads its own list
 }
 
 #[derive(uniffi::Record)]
@@ -685,6 +685,17 @@ pub struct SignContext {
     pub assets: Vec<AssetInfo>,           // at most 64
     pub head: Option<ChainHead>,          // latest block from the app's RPCs
     pub l1_fee_estimate: Option<String>,  // wei; OP-stack L1 data fee, shown as an estimate
+    pub intent: Option<Intent>,           // the answer to "What were you trying to do?"; None for requests the wallet built
+}
+
+/// What the user said they meant to do. Amounts are decimal base units; addresses are EIP-55.
+#[derive(uniffi::Enum)]
+pub enum Intent {
+    Send { asset: Asset, recipient: String, amount: String },
+    Swap { sell: Asset, sell_amount: String, buy: Asset, buy_min: Option<String> },
+    Approve { asset: Asset, amount: Option<String> }, // amount: the most the user meant to allow
+    SignIn,
+    NotSure,
 }
 
 #[derive(uniffi::Enum)]
@@ -703,6 +714,7 @@ pub struct Amount {
     pub asset: Asset,
     pub raw: String,             // base units; signed in deltas
     pub display: Option<String>, // full precision with symbol and true minus, e.g. "−0.05 ETH"; None without readable metadata
+    pub metadata_verified: bool, // symbol and decimals from the native coin or the compiled token list; false when the app supplied them
 }
 
 #[derive(uniffi::Record)]
@@ -777,6 +789,94 @@ pub struct Summary {
     pub message: Option<String>,          // personal message, sanitised, full length
     pub lines: Vec<SummaryLine>,          // decoder findings in display order
     pub simulation: Option<Simulation>,   // only from a verdict that counts for this request
+    pub typed_data: Option<TypedDataSummary>, // set when kind is TypedData
+    pub delegations: Vec<Delegation>,     // the authorisations of a type-4 transaction
+    pub calls: Vec<DecodedCall>,          // decoded calls, nested ones included, depth at most 3
+    pub intent: Option<Intent>,           // echo of SignContext.intent, so the confirmation covers it
+    pub intent_status: Option<IntentResult>, // None without an intent
+}
+
+#[derive(uniffi::Enum)]
+pub enum IntentResult {
+    Matched,
+    Mismatch,
+    Unsure,      // the user answered "not sure", so nothing was compared
+    NotCompared, // the comparison needs a simulation that ran to the end, and there was none
+}
+
+#[derive(uniffi::Enum)]
+pub enum TypedDataKind {
+    Eip2612Permit, Permit2Single, Permit2Batch, Permit2TransferFrom, Permit2BatchTransferFrom,
+    SeaportOrder, ContractAccountMessage,
+}
+
+#[derive(uniffi::Record)]
+pub struct DomainSummary {
+    pub name: Option<String>,                     // sanitised
+    pub version: Option<String>,
+    pub chain_id: Option<String>,
+    pub verifying_contract: Option<String>,       // EIP-55
+    pub verifying_contract_label: Option<String>, // "Permit2" or "Seaport 1.6"; only for contracts compiled into the core
+}
+
+/// One permission a typed-data request hands out.
+#[derive(uniffi::Record)]
+pub struct Grant {
+    pub token: String,
+    pub spender: String,
+    pub amount: Amount,
+    pub unlimited: bool,
+    pub expires_at: Option<u64>, // permit deadline or Permit2 expiration, unix seconds
+    pub single_use: bool,        // Permit2 signature transfers
+}
+
+#[derive(uniffi::Record)]
+pub struct OrderItem {
+    pub asset: Asset,
+    pub amount: Option<Amount>,  // None for ERC-721 items
+    pub any_of_collection: bool, // a criteria item: any token of the collection may be used
+    pub recipient: Option<String>,
+}
+
+#[derive(uniffi::Record)]
+pub struct OrderSummary {
+    pub gives: Vec<OrderItem>,      // the signer's offer
+    pub gets: Vec<OrderItem>,       // consideration paid to the signer
+    pub others_get: Vec<OrderItem>, // consideration paid to anyone else, fees included
+    pub expires_at: u64,
+    pub zone: Option<String>,
+}
+
+#[derive(uniffi::Record)]
+pub struct Delegation {
+    pub delegate: String,
+    pub chain_id: String, // "0" for an authorisation valid on every chain
+    pub nonce: u64,
+    pub clears: bool,     // the delegate is the zero address, which removes a delegation
+}
+
+/// Sanitised; at most 512 per request.
+#[derive(uniffi::Record)]
+pub struct TypedField { pub path: String, pub value: String }
+
+#[derive(uniffi::Record)]
+pub struct DecodedCall {
+    pub depth: u8,
+    pub to: String,           // empty when the decoder has no target for the call
+    pub selector: Vec<u8>,    // four bytes
+    pub name: Option<String>, // "approve", "transferFrom"; None when unknown
+    pub args: Vec<TypedField>,
+}
+
+#[derive(uniffi::Record)]
+pub struct TypedDataSummary {
+    pub kind: TypedDataKind,
+    pub primary_type: String,
+    pub domain: DomainSummary,
+    pub grants: Vec<Grant>,       // at most 64
+    pub order: Option<OrderSummary>,
+    pub witness: Vec<TypedField>, // the Permit2 witness, field by field
+    pub fields: Vec<TypedField>,  // every signed field, for the raw view
 }
 
 /// Extensible. The wire name of each variant is its snake_case form; levels and sources are
@@ -836,12 +936,44 @@ pub fn summarize(
     context: SignContext,
     from: String,
 ) -> Result<Prepared, SignError>;
+
+#[derive(uniffi::Enum)]
+pub enum RevokeTarget {
+    Erc20 { token: String, spender: String },
+    Erc721Token { token: String, token_id: String },
+    OperatorAll { token: String, operator: String },             // ERC-721 and ERC-1155
+    Permit2 { permit2: String, token: String, spender: String }, // permit2: the compiled Permit2 address
+}
+
+#[derive(uniffi::Record)]
+pub struct RevokeCall {
+    pub to: String, // EIP-55
+    pub data: Vec<u8>,
+}
+
+/// The only way the app builds a revoke. The result is exactly one of `approve(spender, 0)`,
+/// `approve(0x0, tokenId)`, `setApprovalForAll(operator, false)` and Permit2's
+/// `approve(token, spender, 0, 0)`.
+#[uniffi::export]
+pub fn revoke_call(target: RevokeTarget) -> Result<RevokeCall, SignError>;
+
+/// Replaces the amount of an unlimited ERC-20 `approve(spender, amount)` transaction that
+/// carries no value. Every other byte stays as it was; the result is simulated and prepared
+/// again like any other request.
+#[uniffi::export]
+pub fn limit_approval(tx: Vec<u8>, amount: String) -> Result<Vec<u8>, SignError>;
 ```
 
 `summarize` and `prepare` return `Ok` with `PolicyOutcome::Blocked` whenever a summary can be
 built, refusals included, so the sheet can show what was refused and why. They return
 `Err(Refused)` only when the bytes cannot be decoded at all or the context is invalid
 (`malformed_input`). `sign` returns `Err(Refused)` or `Err(Blocked)` for every blocked outcome.
+
+The server never shapes the bytes of a revoke or a narrowed approval: a row from
+`/v1/approvals` only names the token and spender. `revoke_call` and `limit_approval` return
+`Err(Refused { malformed_input })` for anything else: an address or amount that does not parse,
+a Permit2 revoke that names another contract, a transaction that is not exactly an unlimited
+`approve` without value, or a new amount that is itself unlimited.
 
 ### Signing digests
 
@@ -859,29 +991,104 @@ digest = SHA-256("vigil-sign-v1" || kind || chain_id as u64 big-endian || payloa
 
 ### Signing policy
 
-**Verdicts.** A verdict counts only if all of these hold: its envelope verifies against the
-installed trust anchor with binding `Chain { chain_id, min_block }`; its body parses strictly
-with `verdict` equal to `simulation`; its `digest` equals this request's digest; its `from`
-equals the signer's address. At most one simulation verdict may count; if more than one
-passes, none counts. Its `risk_reasons` are counted with it: they join the sheet's reasons and
-can only raise the outcome. Typed data and personal messages are never simulated.
+**Verdicts.** The app passes two kinds of signed response in `verdicts`. Each counts only if
+its envelope verifies against the installed trust anchor with binding
+`Chain { chain_id, min_block }` and its body parses strictly; anything else is treated as if
+the server had not answered.
+
+- *Simulation* (`POST /v1/simulate`, `verdict` equal to `simulation`): its `digest` must equal
+  this request's digest and its `from` the signer's address. At most one may count; if more
+  than one passes, none counts. Its `risk_reasons` are counted with it. Only transactions are
+  simulated.
+- *Risk* (`GET /v1/risk/{chain}/{address}`, `verdict` equal to `risk`): its `chain_id` must be
+  the request's chain, its `role` `spender`, `target` or `recipient`, and it may carry at most
+  16 reasons. It describes an address, not a request, so it is not bound to the digest or the
+  signer. Two counted verdicts for the same address and role void each other.
+
+**Risk verdict counting.** The core decides which addresses need a verdict from the bytes it
+decoded, never from what the app chose to look up:
+
+| Address | Role | Without a counted verdict |
+| --- | --- | --- |
+| Every address the request gives a permission to: `approve`, `increaseAllowance`, `setApprovalForAll(…, true)`, ERC-777 `authorizeOperator`, Permit2 `approve` and `permit`, nested calls included, and the spender of every typed-data grant. `approve(x, 0)` counts too, because on an NFT contract it approves `x` for token 0, except as a revoke of a listed ERC-20 | `spender` | `spender_unknown` |
+| The verifying contract of typed data | `target` | `risk_incomplete` |
+| The account a transaction calls | `target` | nothing |
+| The recipient of a native send or an ERC-20 `transfer`, and every `transfer` or `transferFrom` recipient in nested calls | `recipient` | nothing |
+
+A counted verdict adds its reasons; a verdict about another address or role adds nothing. A
+spender without a counted verdict is `spender_unknown`, so withholding a verdict never makes a
+grant look safer than a verdict would. Every counted reason, from either kind of verdict,
+joins the sheet at its registry level and can only raise the outcome; a wire name this build
+does not know blocks as `malformed_input`.
+
+**Token list.** Whether a token is listed, and its symbol and decimals, come from the reviewed
+list compiled into `vigil-core`, the same file the risk engine reads. `AssetInfo` from the app
+only formats amounts of tokens that list does not have, with `metadata_verified` false; it
+never makes a token listed.
 
 **Outcome.** Every reason has a level, listed in the registry below, and the outcome follows
 the most severe one:
 
-- Any *Refused* or *Red* reason gives `Blocked`.
-- Otherwise the outcome is `Allowed` only for a transaction that is a native send (empty
-  calldata, `to` set) or an exact ERC-20 `transfer` of a token listed in `assets`, with one
-  counted verdict whose status is `success`, no approvals and exactly one delta: the sent
-  asset, minus the sent amount. No other reason may be present.
-- Everything else is `Caution` and carries at least one reason.
+- Any *Refused* or *Red* reason, or a combination the rules below make Red, gives `Blocked`.
+- Otherwise the outcome is `Allowed` only for a transaction that is either a native send
+  (empty calldata, `to` set) or an exact ERC-20 `transfer` of a listed token, with one counted
+  verdict whose status is `success`, no approvals and exactly one delta: the sent asset, minus
+  the sent amount; or a revoke the wallet built that meets the conditions under *Revokes*. No
+  other reason may be present.
+- Everything else is `Caution` and carries at least one reason. Typed data and personal
+  messages are never `Allowed`.
 
 On top of the decoder, verdict and app findings, the core adds these *policy* reasons:
-`contract_call` (any calldata other than an exact ERC-20 transfer, or contract creation),
-`personal_message`, `typed_data_disabled` (every typed-data request until typed-data signing
-ships), `verdict_unavailable` (a transaction without a counted verdict), `simulation_failed`
-(`error`), `simulation_reverted` (`reverted`) and `delta_mismatch` (a send whose verified
-deltas are not exactly the sent asset and amount).
+`contract_call` (any calldata other than an exact ERC-20 transfer or a revoke that meets the
+conditions below, or contract creation), `personal_message`, `verdict_unavailable` (a
+transaction without a counted simulation), `simulation_failed` (`error`),
+`simulation_reverted` (`reverted`) and `delta_mismatch` (a send whose verified deltas are not
+exactly the sent asset and amount, or a revoke whose simulation shows anything besides its one
+removal).
+
+Typed data is decoded and signed under these rules. Supported are EIP-2612 permits (the DAI
+form included), Permit2 `PermitSingle`, `PermitBatch` and signature transfers with or without
+a witness, Seaport orders and Safe messages. A primary type the decoder has no schema for is
+refused with `unsupported_typed_data`, every field listed as signed. Strings in typed data that
+contain invisible or reordering characters are shown escaped and raise `control_characters`.
+
+**Revokes.** A transaction is a revoke only if it carries no value and its calldata is exactly,
+with no extra bytes, one of the four calls `revoke_call` builds; Permit2's must be addressed to
+the compiled Permit2 contract. A revoke is `Allowed` only if all of these hold:
+
+- `requester` is `Wallet`. A revoke a dapp asks for is a `contract_call`.
+- The token is listed. For forms other than `approve(spender, 0)`, a counted `target` verdict
+  about the token contract with no reasons also qualifies, since NFT collections are not on a
+  token list. `approve(spender, 0)` always needs the list, because on an NFT contract the same
+  bytes approve the spender for token 0.
+- The gas limit is at most 100,000, or 80,000 for Permit2. A plain revoke needs well under
+  that; a call that asks for more is running something else.
+- The counted simulation succeeded with no deltas and exactly one approval change that is not
+  a grant, of a standard the call can produce, on the same token, spender and token ID.
+- No other reason is present.
+
+A revoke that fails the token or gas condition is a `contract_call` and needs the hold. A
+revoke whose simulation shows anything besides that one removal gets `delta_mismatch` at Red:
+a call that looks like a removal and does more is the shape of a disguised drain.
+
+**Intent.** When `SignContext.intent` is set, the core compares it with the request and the
+counted simulation and reports the result in `Summary.intent_status`. A request of a kind the
+table does not name for the intent is a mismatch.
+
+| Intent | Matches |
+| --- | --- |
+| `Send` | a transaction whose counted simulation shows exactly one outflow, of `asset` and `amount`, and no approvals, and whose decoded recipient is `recipient` |
+| `Swap` | a transaction whose counted simulation shows outflows only of `sell`, each at most `sell_amount`; at least one inflow, all of `buy` and together at least `buy_min`; no approvals; and whose decoded swap recipients, nested ones included, are all the signer |
+| `Approve` | typed data with exactly one grant and no order, of `asset` and at most `amount`; or a transaction whose counted simulation shows exactly one approval change, a grant on `asset` at most `amount`, and no outflow. A change without an amount, such as an operator grant, matches only an intent without one |
+| `SignIn` | a personal message, or typed data with no grant and no order |
+| `NotSure` | nothing: the sheet carries `intent_unsure` and the status is `unsure` |
+
+A difference raises `intent_mismatch` with a line that says what differs, and the status is
+`mismatch`. A comparison that needs a simulation (`Send`, `Swap`, `Approve` on a transaction)
+without a counted one that succeeded is `not_compared`; the sheet already carries the
+simulation's own reason. The intent and its status are part of the summary, so the confirmation
+covers them. An `intent_mismatch` in a simulation's `risk_reasons` still counts as a second
+source.
 
 **Thresholds.**
 
@@ -892,6 +1099,7 @@ deltas are not exactly the sent asset and amount).
 | `no_slippage_protection` | A decoded swap whose minimum output is zero. A non-zero minimum is not judged |
 | `fee_absurd` | `max_fee_per_gas` (gas price for legacy transactions) above 10 × base fee + 2 gwei, checked against each available source of the latest base fee: the counted verdict and `SignContext.head` |
 | `gas_limit_absurd` | Gas limit above the block gas limit of any available source, as for `fee_absurd` |
+| `order_no_payment` | A Seaport order that gives something away while no consideration item paid to the signer has a non-zero start or end amount in native currency, an NFT, or a listed token. Payouts to others do not count. A non-zero payment is shown and not judged |
 | `eip7702_not_allowed` | Delegation to an address outside the allow-list compiled into `vigil-core`: a reviewed list per chain, changed only through a pull request with a security review, never supplied by the server or JavaScript, and currently empty. An authorisation to the zero address clears a delegation and is not a delegation |
 
 **Controls.** `Allowed`: tap "Sign", then user presence. `Caution`: hold to confirm for 1.2 s,
@@ -921,19 +1129,23 @@ signing policy, not the request, so fixture comparisons leave them out.
 | Level | Codes | Raised by |
 | --- | --- | --- |
 | Refused | `eth_sign_unsupported`, `binary_message`, `hash_shaped_message`, `empty_message`, `unsupported_typed_data`, `domain_chain_mismatch`, `domain_incomplete`, `domain_unexpected_field`, `chain_id_mismatch`, `unknown_chain`, `pre_eip155`, `eip7702_not_allowed`, `unsupported_transaction_type`, `safe_delegatecall`, `malformed_input`, `input_too_large` | core |
-| Refused | `typed_data_disabled` | core, policy |
+| Refused | `typed_data_disabled` | retired: no longer raised, kept so the name is never reused |
 | Refused | `invalid_uri`, `scheme_not_allowed`, `request_expired`, `reserved_name` | app input checks; never reach signing |
-| Red | `spender_is_eoa`, `hidden_transfer`, `order_no_payment`, `verifying_contract_lookalike`, `safe_admin_call`, `delay_config_change`, `fee_absurd`, `gas_limit_absurd`, `nested_too_deep` | core |
+| Red | `hidden_transfer`, `order_no_payment`, `verifying_contract_lookalike`, `safe_admin_call`, `delay_config_change`, `fee_absurd`, `gas_limit_absurd`, `nested_too_deep` | core |
 | Red | `overlay_detected`, `implementation_changed` | app, passed in `SignContext.client_cautions`; they can only raise the outcome |
-| Red | `intent_mismatch`, `phishing_domain`, `phishing_address`, `hack_flag_red` | risk and intent verdicts |
+| Red | `spender_is_eoa` | risk verdicts; also the app, from the code it reads through its own RPCs, passed in `SignContext.client_cautions` so a server cannot hide it |
+| Red | `intent_mismatch` | the core's intent check; also simulation verdicts |
+| Red | `phishing_domain`, `phishing_address`, `hack_flag_red` | risk verdicts |
 | Caution | `unlimited_approval`, `far_expiry`, `approval_for_all`, `no_slippage_protection`, `recipient_not_sender`, `offchain_order`, `contract_signature`, `intent_unsure`, `qr_function_call`, `unknown_calldata`, `contract_creation`, `unknown_verifying_contract`, `witness_payload`, `eip7702_delegation`, `eip7702_any_chain` | core |
-| Caution | `unverified_contract`, `unknown_token_outflow`, `spender_unknown`, `spender_young`, `upgradeable_contract`, `env_opcode_on_value_path`, `hack_flag_caution`, `risk_incomplete` | risk verdicts; the core also raises `unknown_token_outflow` for a transfer of an unlisted token |
-| Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `url_in_text`, `idn_domain`, `token_symbol_mismatch`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed`, `intent_changed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message text |
+| Caution | `unverified_contract`, `unknown_token_outflow`, `spender_unknown`, `spender_young`, `upgradeable_contract`, `env_opcode_on_value_path`, `hack_flag_caution`, `risk_incomplete` | risk verdicts; the core also raises `unknown_token_outflow` for a transfer of an unlisted token, and `risk_incomplete` for typed data without a counted verdict about its verifying contract |
+| Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `url_in_text`, `idn_domain`, `token_symbol_mismatch`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed`, `intent_changed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message and typed-data text |
 | Caution | `contract_call`, `personal_message`, `delta_mismatch`, `verdict_unavailable`, `simulation_failed`, `simulation_reverted` | core, policy |
 
-The one rule that combines codes: the level becomes Red when `unlimited_approval` or `far_expiry` appears
-with `spender_unknown`, `spender_young` or `unverified_contract`. Only codes cross the wire, so
-the core applies this rule itself to the reasons it counts.
+The rules that combine codes: the level becomes Red when `unlimited_approval`, `far_expiry` or
+`approval_for_all` appears with `spender_unknown`, `spender_young` or `unverified_contract`, and
+when a typed-data permit of any amount names a spender with one of those three codes. A
+revoke's `delta_mismatch` is Red as described under *Revokes*. Only codes cross the wire, so
+the core applies these rules itself to the reasons it counts.
 
 ### Native signer surface (Kotlin and Swift only)
 
