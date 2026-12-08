@@ -1,0 +1,49 @@
+import { getAddress, isAddress } from 'viem';
+
+import type { Send } from '../api/signedRequest';
+import { parseApprovalsPage } from './parse';
+import type { ApprovalsPage } from './types';
+
+/** The core accepts a reply computed at most this many blocks behind the newest head. */
+const minBlockMargin = 64n;
+const timeoutMs = 12_000;
+
+export interface ApprovalsQuery {
+  chainId: number;
+  owner: string;
+  /** Zero the first time, else the stored `to_block` plus one. */
+  fromBlock: bigint;
+  /** Newest block from the app's own readers. */
+  headBlock: bigint;
+}
+
+export type ApprovalsResult =
+  { ok: true; page: ApprovalsPage } | { ok: false; reason: 'offline' | 'unavailable' };
+
+/**
+ * One page of `POST /v1/approvals`. The owner travels in the body so it never reaches a URL or
+ * an access log. A reply that fails verification, or parses to something other than the
+ * contract shape, counts as the backend being unavailable for this chain.
+ */
+export async function requestApprovals(
+  send: Send,
+  query: ApprovalsQuery,
+): Promise<ApprovalsResult> {
+  if (!isAddress(query.owner, { strict: false })) return { ok: false, reason: 'unavailable' };
+  const minBlock = query.headBlock < minBlockMargin ? 0n : query.headBlock - minBlockMargin;
+  const result = await send({
+    method: 'POST',
+    path: '/v1/approvals',
+    body: JSON.stringify({
+      chain_id: String(query.chainId),
+      owner: getAddress(query.owner),
+      from_block: query.fromBlock.toString(),
+    }),
+    binding: { kind: 'chain', chainId: BigInt(query.chainId), minBlock },
+    timeoutMs,
+  });
+  if (!result.ok)
+    return { ok: false, reason: result.reason === 'offline' ? 'offline' : 'unavailable' };
+  const page = parseApprovalsPage(result.body);
+  return page === null ? { ok: false, reason: 'unavailable' } : { ok: true, page };
+}

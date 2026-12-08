@@ -1,0 +1,350 @@
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionResult,
+  keccak256,
+  parseAbi,
+} from 'viem';
+
+import { fakeReader } from '../../test/fakes/reader';
+import { fakeSigner } from '../../test/fakes/signer';
+import { accessWith, testAccount } from '../../test/fakes/services';
+import { chainById } from '../chains/chains';
+import type { ChainReader } from '../rpc/reader';
+import { createStore } from '../store/store';
+import { emptyPersona, type PersonaData } from '../store/persona';
+import { createApprovalsController, type ApprovalsControllerDeps } from './controller';
+import type { ApprovalsResult } from './request';
+import type { ApprovalsPage, ApprovalRecord } from './types';
+
+const chain = chainById(11155111);
+const usdc = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
+const router = '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E';
+const second = '0x2222222222222222222222222222222222222222';
+const now = 1_800_000_000_000;
+const gwei = 10n ** 9n;
+
+const aggregate = parseAbi([
+  'function aggregate3((address target, bool allowFailure, bytes callData)[] calls) returns ((bool success, bytes returnData)[])',
+]);
+
+function record(overrides: Partial<ApprovalRecord> = {}): ApprovalRecord {
+  return {
+    token: usdc,
+    spender: router,
+    standard: 'erc20',
+    amount: 1n,
+    tokenId: null,
+    blockNumber: 10n,
+    approvedAtMs: now - 86_400_000,
+    ...overrides,
+  };
+}
+
+function page(overrides: Partial<ApprovalsPage> = {}): ApprovalsPage {
+  return {
+    approvals: [record()],
+    risk: [{ spender: router, level: 'caution', kind: 'contract', reasons: ['spender_unknown'] }],
+    toBlock: 100n,
+    headBlock: 100n,
+    hasMore: false,
+    ...overrides,
+  };
+}
+
+/** What the chain says the allowance is, by spender. */
+function chainReader(
+  allowances: Record<string, bigint> | Map<string, bigint>,
+  extra: Partial<ChainReader> = {},
+) {
+  return fakeReader('a', {
+    head: () => Promise.resolve({ number: 150n, timestamp: 1n, baseFeePerGas: gwei }),
+    tokenMetadata: () => Promise.resolve({ symbol: 'USDC', name: 'USD Coin', decimals: 6 }),
+    receipt: () => Promise.resolve(null),
+    call: (_to, data) => {
+      const [calls] = decodeFunctionData({ abi: aggregate, data }).args;
+      return Promise.resolve(
+        encodeFunctionResult({
+          abi: aggregate,
+          functionName: 'aggregate3',
+          result: calls.map((entry) => {
+            // The spender is the last argument of `allowance(owner, spender)`.
+            const spender = `0x${entry.callData.slice(-40)}`.toLowerCase();
+            const amount =
+              (allowances instanceof Map ? allowances.get(spender) : allowances[spender]) ?? 0n;
+            return {
+              success: true,
+              returnData: encodeAbiParameters([{ type: 'uint256' }], [amount]),
+            };
+          }),
+        }),
+      );
+    },
+    ...extra,
+  });
+}
+
+function build(
+  options: {
+    pages?: Promise<ApprovalsResult>[];
+    allowances?: Record<string, bigint>;
+    reader?: ChainReader;
+    persona?: PersonaData;
+  } = {},
+) {
+  const queue = [...(options.pages ?? [Promise.resolve({ ok: true as const, page: page() })])];
+  const queries: { fromBlock: bigint }[] = [];
+  const persona = createStore(options.persona ?? emptyPersona);
+  const reader =
+    options.reader ?? chainReader(options.allowances ?? { [router.toLowerCase()]: 5_000_000n });
+  const signer = fakeSigner({ kind: 'signed', rawTransaction: '0x02' }, [testAccount]);
+  const deps: ApprovalsControllerDeps = {
+    account: testAccount.address,
+    signerRef: testAccount.signer,
+    chains: () => [chain],
+    access: accessWith([reader, reader]),
+    fetchPage: (query) => {
+      queries.push(query);
+      return queue.shift() ?? Promise.resolve({ ok: false, reason: 'unavailable' });
+    },
+    persona,
+    nowMs: () => now,
+    sleep: () => Promise.resolve(),
+    revoke: {
+      builder: { build: () => ({ to: usdc, data: '0x095ea7b3' }) },
+      signer,
+    },
+  };
+  return { controller: createApprovalsController(deps), queries, persona, signer, reader };
+}
+
+const view = (controller: ReturnType<typeof build>['controller']) =>
+  controller.state.get().chains[0];
+
+describe('approvals controller', () => {
+  it('shows the amount from the chain, not the server, with the risk the server gave', async () => {
+    const { controller } = build();
+    await controller.load();
+    const chainView = view(controller);
+    expect(chainView?.status).toBe('ready');
+    expect(chainView?.rows).toHaveLength(1);
+    expect(chainView?.rows[0]).toMatchObject({
+      amount: 5_000_000n,
+      symbol: 'USDC',
+      decimals: 6,
+      confirmed: true,
+      risk: { level: 'caution', badge: 'unverified' },
+    });
+  });
+
+  it('drops a row the chain reads as zero', async () => {
+    const { controller } = build({ allowances: {} });
+    await controller.load();
+    expect(view(controller)?.rows).toEqual([]);
+    expect(view(controller)?.status).toBe('ready');
+  });
+
+  it('keeps a row whose read failed and says so', async () => {
+    const reader = chainReader({}, { call: () => Promise.reject(new Error('down')) });
+    const { controller } = build({ reader });
+    await controller.load();
+    expect(view(controller)?.rows[0]).toMatchObject({ confirmed: false, amount: null });
+  });
+
+  it('pages on has_more from the next block and reports backfilling meanwhile', async () => {
+    const seen: string[] = [];
+    const { controller, queries } = build({
+      pages: [
+        Promise.resolve({
+          ok: true as const,
+          page: page({ toBlock: 40n, hasMore: true, approvals: [record()] }),
+        }),
+        Promise.resolve({
+          ok: true as const,
+          page: page({
+            toBlock: 100n,
+            hasMore: false,
+            approvals: [record({ spender: second })],
+            risk: [],
+          }),
+        }),
+      ],
+      allowances: { [router.toLowerCase()]: 1n, [second.toLowerCase()]: 2n },
+    });
+    const stop = controller.state.subscribe(() => {
+      const status = view(controller)?.status;
+      if (status !== undefined && seen.at(-1) !== status) seen.push(status);
+    });
+    await controller.load();
+    stop();
+    expect(queries.map((query) => query.fromBlock)).toEqual([0n, 41n]);
+    expect(seen).toContain('backfilling');
+    expect(view(controller)?.status).toBe('ready');
+    expect(view(controller)?.rows).toHaveLength(2);
+  });
+
+  it('stops paging when a page makes no progress', async () => {
+    const stuck = () =>
+      Promise.resolve({ ok: true as const, page: page({ toBlock: 0n, hasMore: true }) });
+    const { controller, queries } = build({ pages: [stuck(), stuck(), stuck()] });
+    await controller.load();
+    expect(queries.length).toBeLessThanOrEqual(2);
+  });
+
+  it('keeps the cache and says the backend is unavailable', async () => {
+    const first = build();
+    await first.controller.load();
+    const saved = first.persona.get();
+    const next = build({
+      pages: [Promise.resolve({ ok: false as const, reason: 'unavailable' as const })],
+      persona: saved,
+    });
+    await next.controller.load();
+    expect(view(next.controller)).toMatchObject({ status: 'unavailable', cached: true });
+    expect(view(next.controller)?.rows).toHaveLength(1);
+    expect(next.queries[0]?.fromBlock).toBe(101n);
+  });
+
+  it('with no cache and no backend there is nothing to show but the error', async () => {
+    const { controller } = build({
+      pages: [Promise.resolve({ ok: false as const, reason: 'unavailable' as const })],
+    });
+    await controller.load();
+    expect(view(controller)).toMatchObject({ status: 'unavailable', rows: [] });
+  });
+
+  it('reports offline when the chain cannot be reached', async () => {
+    const reader = fakeReader('a', { head: () => Promise.reject(new Error('offline')) });
+    const { controller } = build({ reader });
+    await controller.load();
+    expect(view(controller)?.status).toBe('offline');
+  });
+
+  it('makes risk older than a week read Not checked', async () => {
+    const first = build();
+    await first.controller.load();
+    const old = first.persona.get();
+    const key = Object.keys(old.approvals)[0] ?? '';
+    const snapshot = old.approvals[key];
+    if (snapshot === undefined) throw new Error('no snapshot');
+    const stale: PersonaData = {
+      ...old,
+      approvals: { [key]: { ...snapshot, atMs: now - 8 * 86_400_000 } },
+    };
+    const next = build({
+      pages: [Promise.resolve({ ok: false as const, reason: 'unavailable' as const })],
+      persona: stale,
+    });
+    await next.controller.load();
+    expect(view(next.controller)?.rows[0]?.risk.badge).toBe('not_checked');
+  });
+
+  it('keeps at most 512 records in the stored slot', async () => {
+    const many = Array.from({ length: 600 }, (_, index) =>
+      record({ spender: `0x${(index + 1).toString(16).padStart(40, '0')}` }),
+    );
+    const allowances = Object.fromEntries(many.map((entry) => [entry.spender.toLowerCase(), 1n]));
+    const { controller, persona } = build({
+      pages: [Promise.resolve({ ok: true as const, page: page({ approvals: many, risk: [] }) })],
+      allowances,
+    });
+    await controller.load();
+    const stored = Object.values(persona.get().approvals)[0];
+    expect(stored?.records).toHaveLength(512);
+  });
+
+  describe('revoke', () => {
+    function receiptReader(
+      status: 'success' | 'reverted' | null,
+      allowances: Record<string, bigint> | Map<string, bigint>,
+    ) {
+      return chainReader(allowances, {
+        receipt: () =>
+          Promise.resolve(status === null ? null : { status, blockNumber: 101n, feePaid: 1n }),
+        balance: () => Promise.resolve(10n ** 18n),
+        transactionCount: () => Promise.resolve(3),
+        priorityFee: () => Promise.resolve(gwei),
+        estimateGas: () => Promise.resolve(40_000n),
+        feeHistory: () => Promise.resolve({ nextBaseFee: gwei, tips: [gwei] }),
+        broadcast: (raw) => Promise.resolve(keccak256(raw)),
+      });
+    }
+
+    it('marks the row Revoking, then removes it once the chain confirms zero', async () => {
+      const live = new Map<string, bigint>([[router.toLowerCase(), 5n]]);
+      const reader = receiptReader('success', live);
+      const { controller } = build({ reader });
+      await controller.load();
+      const row = view(controller)?.rows[0];
+      if (row === undefined) throw new Error('no row');
+      live.delete(router.toLowerCase());
+      const seen: boolean[] = [];
+      const stop = controller.state.subscribe(() => {
+        seen.push(controller.state.get().revoking.has(row.key));
+      });
+      await controller.revoke(row);
+      stop();
+      expect(seen).toContain(true);
+      expect(controller.state.get().revoking.size).toBe(0);
+      expect(view(controller)?.rows).toEqual([]);
+      expect(controller.state.get().notice).toMatchObject({ kind: 'revoked', symbol: 'USDC' });
+    });
+
+    it('restores the row and says it did not go through when the allowance is still there', async () => {
+      const reader = receiptReader('success', { [router.toLowerCase()]: 5n });
+      const { controller } = build({ reader });
+      await controller.load();
+      const row = view(controller)?.rows[0];
+      if (row === undefined) throw new Error('no row');
+      await controller.revoke(row);
+      expect(view(controller)?.rows).toHaveLength(1);
+      expect(controller.state.get().notice).toEqual({ kind: 'revoke-failed' });
+    });
+
+    it('restores the row when the transaction reverted', async () => {
+      const reader = receiptReader('reverted', { [router.toLowerCase()]: 5n });
+      const { controller } = build({ reader });
+      await controller.load();
+      const row = view(controller)?.rows[0];
+      if (row === undefined) throw new Error('no row');
+      await controller.revoke(row);
+      expect(controller.state.get().notice).toEqual({ kind: 'revoke-failed' });
+      expect(controller.state.get().revoking.size).toBe(0);
+    });
+
+    it('gives up on a transaction that never shows up and restores the row', async () => {
+      const reader = receiptReader(null, { [router.toLowerCase()]: 5n });
+      const { controller } = build({ reader });
+      await controller.load();
+      const row = view(controller)?.rows[0];
+      if (row === undefined) throw new Error('no row');
+      await controller.revoke(row);
+      expect(controller.state.get().notice).toEqual({ kind: 'revoke-failed' });
+    });
+
+    it('does nothing for a second revoke of the same grant while one is pending', async () => {
+      const reader = receiptReader('success', { [router.toLowerCase()]: 5n });
+      const { controller, signer } = build({ reader });
+      await controller.load();
+      const row = view(controller)?.rows[0];
+      if (row === undefined) throw new Error('no row');
+      const first = controller.revoke(row);
+      await controller.revoke(row);
+      await first;
+      expect(signer.requests).toHaveLength(1);
+    });
+
+    it('names the shortfall when the balance cannot pay for the fee', async () => {
+      const reader = receiptReader('success', { [router.toLowerCase()]: 5n });
+      const poor = fakeReader('p', { ...reader, balance: () => Promise.resolve(10n) });
+      const { controller, signer } = build({ reader: poor });
+      await controller.load();
+      const row = view(controller)?.rows[0];
+      if (row === undefined) throw new Error('no row');
+      await controller.revoke(row);
+      expect(controller.state.get().notice).toMatchObject({ kind: 'short-of-fee' });
+      expect(signer.requests).toEqual([]);
+      expect(controller.state.get().revoking.size).toBe(0);
+    });
+  });
+});

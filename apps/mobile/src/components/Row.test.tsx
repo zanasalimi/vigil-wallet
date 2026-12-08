@@ -248,3 +248,23 @@ describe('approval swipe to revoke', () => {
     expect(screen.queryByTestId('row-revoke-layer', { includeHiddenElements: true })).toBeNull();
   });
 });
+
+describe('Row badge', () => {
+  it('shows the status word and reads it out with the row', async () => {
+    await render(
+      <Row
+        variant="approval"
+        title="0x7a9F…02cE"
+        subtitle="500 DAI"
+        badge={{ label: 'Not a contract', variant: 'danger' }}
+        onPress={jest.fn()}
+        testID="r"
+      />,
+    );
+    expect(screen.getByText('Not a contract')).toBeOnTheScreen();
+    expect(screen.getByTestId('r')).toHaveProp(
+      'accessibilityLabel',
+      expect.stringContaining('Not a contract'),
+    );
+  });
+});

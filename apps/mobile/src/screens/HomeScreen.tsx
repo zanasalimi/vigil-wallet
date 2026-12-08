@@ -37,6 +37,7 @@ export interface HomeScreenProps {
   account: WalletAccount;
   onSend: () => void;
   onReceive: () => void;
+  onApprovals: () => void;
   onScan: () => void;
   onOpenToken: (row: HomeRow) => void;
   onOpenActivity: (entry: HistoryEntry) => void;
@@ -49,6 +50,7 @@ export function HomeScreen({
   account,
   onSend,
   onReceive,
+  onApprovals,
   onScan,
   onOpenToken,
   onOpenActivity,
@@ -147,9 +149,12 @@ export function HomeScreen({
             onPress={onReceive}
             testID="tile-receive"
           />
-          {/* Swap and Approvals take these two slots when they ship, so the tiles keep their size. */}
-          <View style={styles.emptySlot} />
-          <View style={styles.emptySlot} />
+          <ActionTile
+            label={copy.home.approvals}
+            icon="approvals"
+            onPress={onApprovals}
+            testID="tile-approvals"
+          />
         </View>
 
         {mainnet ? (
@@ -360,7 +365,6 @@ const styles = StyleSheet.create({
   meta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2.5'] },
   delta: { alignItems: 'center', flexDirection: 'row', gap: theme.space['1'] },
   tiles: { flexDirection: 'row', gap: theme.space['2.5'] },
-  emptySlot: { flex: 1 },
   notice: { paddingVertical: theme.space['1'] },
   chips: { gap: theme.space['2'] },
   skeletons: { gap: theme.space['3'] },

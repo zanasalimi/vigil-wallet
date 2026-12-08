@@ -71,6 +71,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     lifecycle: { lock: () => Promise.resolve(), reset: () => Promise.resolve(true) },
     access: accessWith([]),
     signer: fakeSigner({ kind: 'unavailable' }, [testAccount]),
+    revokeBuilder: { build: () => null },
     persona: createStore(emptyPersona),
     settings: createStore(defaultSettings),
     prices: createStore<PriceSnapshot | null>(null),

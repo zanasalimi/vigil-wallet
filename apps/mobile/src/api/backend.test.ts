@@ -109,6 +109,14 @@ describe('createBackend', () => {
         headBlock: null,
       }),
     ).toEqual({ ok: false, reason: 'unavailable' });
+    expect(
+      await backend.approvals({
+        chainId: 1,
+        owner: '0x52908400098527886E0F7030069857D2E4169EE7',
+        fromBlock: 0n,
+        headBlock: 100n,
+      }),
+    ).toEqual({ ok: false, reason: 'unavailable' });
     expect(await backend.flags(undefined)).toEqual({ ok: false, reason: 'unavailable' });
     expect(await backend.health()).toEqual({ kind: 'error' });
     expect(fetch).not.toHaveBeenCalled();

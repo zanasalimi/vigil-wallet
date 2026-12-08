@@ -12,6 +12,7 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 
 import { theme } from '../theme';
 import { AppText } from './AppText';
+import { Badge, type BadgeVariant } from './Badge';
 import { haptic } from './haptics';
 import { swipeArmFraction, swipeSlop } from './metrics';
 import { settle } from './motion';
@@ -41,6 +42,8 @@ export interface RowProps {
   value?: string;
   subValue?: string;
   valueTone?: RowValueTone;
+  /** A status label at the trailing edge, read out with the row. The words carry the meaning. */
+  badge?: { label: string; variant: BadgeVariant };
   /** Trailing control of a setting row. */
   control?: 'chevron' | 'switch';
   checked?: boolean;
@@ -81,6 +84,7 @@ export function Row({
   value,
   subValue,
   valueTone = 'default',
+  badge,
   control,
   checked = false,
   onCheckedChange,
@@ -152,7 +156,7 @@ export function Row({
     if (event.nativeEvent.actionName === 'revoke') onRevoke?.();
   }
 
-  const accessibleLabel = label([title, subtitle, value, subValue]);
+  const accessibleLabel = label([title, subtitle, value, subValue, badge?.label]);
   const rowStyle = [
     styles.row,
     {
@@ -209,6 +213,9 @@ export function Row({
             </AppText>
           )}
         </View>
+      )}
+      {badge === undefined ? null : (
+        <Badge variant={badge.variant} label={badge.label} testID="row-badge" />
       )}
       {asSwitch ? (
         <Switch

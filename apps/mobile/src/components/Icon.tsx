@@ -23,6 +23,7 @@ export const iconNames = [
   'file',
   'key',
   'globe',
+  'approvals',
 ] as const;
 export type IconName = (typeof iconNames)[number];
 
@@ -49,6 +50,7 @@ const paths: Readonly<Record<IconName, string>> = {
   cloud: 'M7 18h10a4 4 0 0 0 .7-7.94A5.5 5.5 0 0 0 7.1 9.2 4.4 4.4 0 0 0 7 18z',
   file: 'M7 3h7l4 4v14H7zM14 3v4h4M10 13h4M10 17h4',
   key: 'M11 12l8-8M16 7l3 3',
+  approvals: 'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6zM9 12l2.2 2.2L15.5 10',
   globe: 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
 };
 

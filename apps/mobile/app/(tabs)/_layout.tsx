@@ -47,6 +47,16 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="approvals"
+        options={{
+          title: 'Approvals',
+          tabBarButtonTestID: 'tab-approvals',
+          tabBarIcon: ({ focused }) => (
+            <Icon name="approvals" size={theme.size['icon-lg']} color={tint(focused)} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="settings"
         options={{
           title: 'Settings',

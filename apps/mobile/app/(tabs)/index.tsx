@@ -16,6 +16,9 @@ export default function HomeRoute() {
           onReceive={() => {
             router.push('/receive');
           }}
+          onApprovals={() => {
+            router.navigate('/approvals');
+          }}
           onScan={() => {
             router.push('/scan');
           }}

@@ -1,0 +1,469 @@
+import type { Address } from 'viem';
+
+import type { VerdictInput, VerdictResult } from '../api/simulate';
+import type { SupportedChain } from '../chains/chains';
+import type { ChainAccess } from '../rpc/access';
+import type { ChainReader } from '../rpc/reader';
+import type { SignerRef, TransactionSigner } from '../signing/signer';
+import { balanceKey, type PersonaData } from '../store/persona';
+import { createStore, type Store } from '../store/store';
+import { findListedToken } from '../tokens/lists';
+import { confirmApprovals, type Confirmation } from './confirm';
+import type { RevokeBuilder } from './coreRevoke';
+import type { ApprovalsQuery, ApprovalsResult } from './request';
+import { executeRevoke } from './revoke';
+import { riskOf, rowFromRecord, type ApprovalRow } from './rows';
+import {
+  maxStoredRecords,
+  recordKey,
+  type ApprovalRecord,
+  type ApprovalsSnapshot,
+  type SpenderRisk,
+} from './types';
+
+export type ChainStatus =
+  /** First scan, nothing cached yet. */
+  | 'loading'
+  /** The server has more history to report; the rows shown are what was found so far. */
+  | 'backfilling'
+  | 'ready'
+  | 'offline'
+  /** The backend did not answer or its reply did not verify. Revoking still works. */
+  | 'unavailable';
+
+export interface ChainView {
+  chainId: number;
+  name: string;
+  status: ChainStatus;
+  rows: ApprovalRow[];
+  /** The rows come from a stored scan, not from this session. */
+  cached: boolean;
+  /** When the backend last answered, or null if it never has. */
+  updatedAtMs: number | null;
+}
+
+export type Notice =
+  | { kind: 'revoked'; spender: Address; symbol: string }
+  | { kind: 'revoke-failed' }
+  | { kind: 'short-of-fee'; chainId: number; shortfall: bigint }
+  | { kind: 'revoke-offline' };
+
+export interface ApprovalsState {
+  chains: ChainView[];
+  /** Keys of rows whose revoke is on its way to confirmation. */
+  revoking: ReadonlySet<string>;
+  notice: Notice | null;
+}
+
+export interface ApprovalsController {
+  state: Store<ApprovalsState>;
+  /** Scans every enabled network, two at a time. Safe to call again: a scan in flight is shared. */
+  load(): Promise<void>;
+  retry(chainId: number): Promise<void>;
+  revoke(row: ApprovalRow): Promise<void>;
+  dismissNotice(): void;
+}
+
+export interface ApprovalsControllerDeps {
+  account: Address;
+  signerRef: SignerRef;
+  chains: () => readonly SupportedChain[];
+  access: ChainAccess;
+  fetchPage: (query: ApprovalsQuery) => Promise<ApprovalsResult>;
+  persona: Store<PersonaData>;
+  nowMs: () => number;
+  sleep: (ms: number) => Promise<void>;
+  revoke: {
+    builder: RevokeBuilder;
+    signer: TransactionSigner;
+    verdict?: (query: VerdictInput) => Promise<VerdictResult>;
+  };
+}
+
+interface ChainData {
+  records: ApprovalRecord[];
+  confirmations: Map<string, Confirmation>;
+  risk: SpenderRisk[];
+  toBlock: bigint | null;
+  headBlock: bigint;
+  atMs: number | null;
+  status: ChainStatus;
+  cached: boolean;
+}
+
+interface TokenInfo {
+  symbol: string;
+  decimals: number | null;
+}
+
+const maxConcurrentChains = 2;
+const maxPages = 200;
+const receiptPollMs = 4000;
+const receiptPolls = 60;
+const nftSymbol = 'NFT';
+const unknownSymbol = 'Unknown token';
+
+export function createApprovalsController(deps: ApprovalsControllerDeps): ApprovalsController {
+  const data = new Map<number, ChainData>();
+  const inflight = new Map<number, Promise<void>>();
+  const infos = new Map<string, TokenInfo>();
+  const state = createStore<ApprovalsState>({ chains: [], revoking: new Set(), notice: null });
+
+  const chainOf = (chainId: number): SupportedChain | undefined =>
+    deps.chains().find((chain) => chain.id === chainId);
+  const snapshotKey = (chainId: number) => balanceKey(chainId, deps.account);
+
+  function dataFor(chainId: number): ChainData {
+    const existing = data.get(chainId);
+    if (existing !== undefined) return existing;
+    const stored = deps.persona.get().approvals[snapshotKey(chainId)];
+    const created: ChainData = {
+      records: stored?.records ?? [],
+      confirmations: new Map(),
+      risk: stored?.risk ?? [],
+      toBlock: stored?.toBlock ?? null,
+      headBlock: stored?.headBlock ?? 0n,
+      atMs: stored?.atMs ?? null,
+      status: 'loading',
+      cached: stored !== undefined,
+    };
+    data.set(chainId, created);
+    return created;
+  }
+
+  function infoOf(chainId: number, record: ApprovalRecord): TokenInfo {
+    const listed = findListedToken(chainId, record.token);
+    if (listed !== undefined) return { symbol: listed.symbol, decimals: listed.decimals };
+    return (
+      infos.get(`${String(chainId)}:${record.token.toLowerCase()}`) ?? {
+        symbol:
+          record.standard === 'erc20' || record.standard === 'permit2' ? unknownSymbol : nftSymbol,
+        decimals: null,
+      }
+    );
+  }
+
+  function rowsOf(chainId: number): ApprovalRow[] {
+    const entry = dataFor(chainId);
+    const now = deps.nowMs();
+    const age = entry.atMs === null ? Number.POSITIVE_INFINITY : now - entry.atMs;
+    return entry.records.flatMap((record) => {
+      const key = `${String(chainId)}|${recordKey(record)}`;
+      const confirmation = entry.confirmations.get(key);
+      if (confirmation?.kind === 'gone') return [];
+      const info = infoOf(chainId, record);
+      const risk = entry.risk.find((item) => item.spender === record.spender);
+      return [
+        rowFromRecord({
+          record,
+          chainId,
+          key,
+          amount: confirmation?.kind === 'active' ? confirmation.amount : null,
+          confirmed: confirmation?.kind === 'active',
+          risk: riskOf(risk, record.approvedAtMs, now, age),
+          symbol: info.symbol,
+          decimals: info.decimals,
+        }),
+      ];
+    });
+  }
+
+  function publish(): void {
+    state.set((previous) => ({
+      ...previous,
+      chains: deps.chains().map((chain) => {
+        const entry = dataFor(chain.id);
+        return {
+          chainId: chain.id,
+          name: chain.name,
+          status: entry.status,
+          rows: rowsOf(chain.id),
+          cached: entry.cached,
+          updatedAtMs: entry.atMs,
+        };
+      }),
+    }));
+  }
+
+  function persist(chainId: number): void {
+    const entry = dataFor(chainId);
+    if (entry.toBlock === null || entry.atMs === null) return;
+    const live = entry.records.filter(
+      (record) =>
+        entry.confirmations.get(`${String(chainId)}|${recordKey(record)}`)?.kind !== 'gone',
+    );
+    const kept = [...live]
+      .sort((a, b) => (a.blockNumber > b.blockNumber ? -1 : a.blockNumber < b.blockNumber ? 1 : 0))
+      .slice(0, maxStoredRecords);
+    const snapshot: ApprovalsSnapshot = {
+      chainId,
+      account: deps.account,
+      records: kept,
+      risk: entry.risk.filter((item) => kept.some((record) => record.spender === item.spender)),
+      toBlock: entry.toBlock,
+      headBlock: entry.headBlock,
+      atMs: entry.atMs,
+    };
+    deps.persona.set((persona) => ({
+      ...persona,
+      approvals: { ...persona.approvals, [snapshotKey(chainId)]: snapshot },
+    }));
+  }
+
+  function readers(chain: SupportedChain): readonly ChainReader[] {
+    return deps.access.display(chain, 2);
+  }
+
+  async function headOf(live: readonly ChainReader[]): Promise<bigint | null> {
+    for (const reader of live) {
+      try {
+        return (await reader.head()).number;
+      } catch {
+        // Try the next endpoint.
+      }
+    }
+    return null;
+  }
+
+  async function resolveTokens(
+    chain: SupportedChain,
+    records: readonly ApprovalRecord[],
+  ): Promise<void> {
+    const live = readers(chain);
+    const wanted = new Set<string>();
+    for (const record of records) {
+      const key = `${String(chain.id)}:${record.token.toLowerCase()}`;
+      if (infos.has(key) || findListedToken(chain.id, record.token) !== undefined) continue;
+      if (wanted.has(key)) continue;
+      wanted.add(key);
+      for (const reader of live) {
+        try {
+          const meta = await reader.tokenMetadata(record.token);
+          if (meta !== null) {
+            infos.set(key, { symbol: meta.symbol, decimals: meta.decimals });
+          }
+          break;
+        } catch {
+          // Metadata is display only: a later pass tries again.
+        }
+      }
+    }
+  }
+
+  async function confirm(chain: SupportedChain, records: readonly ApprovalRecord[]): Promise<void> {
+    const entry = dataFor(chain.id);
+    const results = await confirmApprovals(
+      readers(chain),
+      deps.account,
+      records,
+      Math.floor(deps.nowMs() / 1000),
+    );
+    records.forEach((record, at) => {
+      const result = results[at];
+      if (result !== undefined) {
+        entry.confirmations.set(`${String(chain.id)}|${recordKey(record)}`, result);
+      }
+    });
+  }
+
+  function merge(entry: ApprovalChangeInput): void {
+    const byKey = new Map(entry.target.records.map((record) => [recordKey(record), record]));
+    for (const record of entry.incoming) byKey.set(recordKey(record), record);
+    entry.target.records = [...byKey.values()];
+    const riskBySpender = new Map(entry.target.risk.map((item) => [item.spender, item]));
+    for (const item of entry.risk) riskBySpender.set(item.spender, item);
+    entry.target.risk = [...riskBySpender.values()];
+  }
+
+  async function scan(chain: SupportedChain): Promise<void> {
+    const entry = dataFor(chain.id);
+    entry.status = entry.records.length === 0 && entry.toBlock === null ? 'loading' : entry.status;
+    publish();
+
+    const live = readers(chain);
+    const head = await headOf(live);
+    if (head === null) {
+      entry.status = 'offline';
+      publish();
+      return;
+    }
+    entry.headBlock = head;
+
+    // What the chain says now comes first, so a grant revoked elsewhere never shows.
+    if (entry.records.length > 0) {
+      await resolveTokens(chain, entry.records);
+      await confirm(chain, entry.records);
+      publish();
+    }
+
+    for (let pages = 0; pages < maxPages; pages += 1) {
+      const from = entry.toBlock === null ? 0n : entry.toBlock + 1n;
+      if (entry.toBlock !== null && from > head && pages === 0) {
+        entry.status = 'ready';
+        break;
+      }
+      const result = await deps.fetchPage({
+        chainId: chain.id,
+        owner: deps.account,
+        fromBlock: from,
+        headBlock: head,
+      });
+      if (!result.ok) {
+        entry.status = result.reason === 'offline' ? 'offline' : 'unavailable';
+        break;
+      }
+      const { page } = result;
+      await resolveTokens(chain, page.approvals);
+      await confirm(chain, page.approvals);
+      merge({ target: entry, incoming: page.approvals, risk: page.risk });
+      const progressed = entry.toBlock === null || page.toBlock > entry.toBlock;
+      entry.toBlock = page.toBlock;
+      entry.headBlock = page.headBlock;
+      entry.atMs = deps.nowMs();
+      entry.cached = false;
+      persist(chain.id);
+      entry.status = page.hasMore && progressed ? 'backfilling' : 'ready';
+      publish();
+      if (!page.hasMore || !progressed) break;
+    }
+    publish();
+  }
+
+  function scanOnce(chainId: number): Promise<void> {
+    const running = inflight.get(chainId);
+    if (running !== undefined) return running;
+    const chain = chainOf(chainId);
+    if (chain === undefined) return Promise.resolve();
+    const task = scan(chain)
+      .catch(() => {
+        dataFor(chainId).status = 'unavailable';
+        publish();
+      })
+      .finally(() => {
+        inflight.delete(chainId);
+      });
+    inflight.set(chainId, task);
+    return task;
+  }
+
+  async function load(): Promise<void> {
+    publish();
+    const queue = deps.chains().map((chain) => chain.id);
+    const workers = Array.from(
+      { length: Math.min(maxConcurrentChains, queue.length) },
+      async () => {
+        for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+          await scanOnce(next);
+        }
+      },
+    );
+    await Promise.all(workers);
+  }
+
+  function setRevoking(key: string, on: boolean): void {
+    state.set((previous) => {
+      const next = new Set(previous.revoking);
+      if (on) next.add(key);
+      else next.delete(key);
+      return { ...previous, revoking: next };
+    });
+  }
+
+  function notify(notice: Notice): void {
+    state.set((previous) => ({ ...previous, notice }));
+  }
+
+  async function watchRevoke(
+    chain: SupportedChain,
+    hash: `0x${string}`,
+    record: ApprovalRecord,
+    symbol: string,
+  ): Promise<void> {
+    for (let poll = 0; poll < receiptPolls; poll += 1) {
+      await deps.sleep(receiptPollMs);
+      let receipt = null;
+      for (const reader of readers(chain)) {
+        try {
+          receipt = await reader.receipt(hash);
+          if (receipt !== null) break;
+        } catch {
+          // The next endpoint may have it.
+        }
+      }
+      if (receipt === null) continue;
+      if (receipt.status === 'reverted') {
+        notify({ kind: 'revoke-failed' });
+        return;
+      }
+      const entry = dataFor(chain.id);
+      await confirm(chain, [record]);
+      const result = entry.confirmations.get(`${String(chain.id)}|${recordKey(record)}`);
+      if (result?.kind === 'gone') {
+        persist(chain.id);
+        notify({ kind: 'revoked', spender: record.spender, symbol });
+      } else {
+        notify({ kind: 'revoke-failed' });
+      }
+      return;
+    }
+    // Never seen on chain: dropped from the pool, so the grant is still live.
+    notify({ kind: 'revoke-failed' });
+  }
+
+  async function revoke(row: ApprovalRow): Promise<void> {
+    if (state.get().revoking.has(row.key)) return;
+    const chain = chainOf(row.chainId);
+    const entry = dataFor(row.chainId);
+    const record = entry.records.find(
+      (item) => `${String(row.chainId)}|${recordKey(item)}` === row.key,
+    );
+    if (chain === undefined || record === undefined) return;
+    setRevoking(row.key, true);
+    state.set((previous) => ({ ...previous, notice: null }));
+    try {
+      const result = await executeRevoke(
+        { access: deps.access, ...deps.revoke },
+        { chain, from: deps.account, signer: deps.signerRef, record },
+      );
+      switch (result.kind) {
+        case 'sent':
+          await watchRevoke(chain, result.hash, record, row.symbol);
+          break;
+        case 'short-of-fee':
+          notify({ kind: 'short-of-fee', chainId: chain.id, shortfall: result.shortfall });
+          break;
+        case 'unreachable':
+          notify({ kind: 'revoke-offline' });
+          break;
+        case 'unavailable':
+        case 'broadcast-failed':
+          notify({ kind: 'revoke-failed' });
+          break;
+        case 'cancelled':
+        case 'locked':
+        case 'blocked':
+          // The sheet already told the user what happened.
+          break;
+      }
+    } finally {
+      setRevoking(row.key, false);
+      publish();
+    }
+  }
+
+  return {
+    state,
+    load,
+    retry: (chainId) => scanOnce(chainId),
+    revoke,
+    dismissNotice: () => {
+      state.set((previous) => ({ ...previous, notice: null }));
+    },
+  };
+}
+
+interface ApprovalChangeInput {
+  target: ChainData;
+  incoming: readonly ApprovalRecord[];
+  risk: readonly SpenderRisk[];
+}

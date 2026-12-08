@@ -25,6 +25,7 @@ const noop = () => undefined;
 const handlers = {
   onSend: noop,
   onReceive: noop,
+  onApprovals: noop,
   onScan: noop,
   onOpenToken: noop,
   onOpenActivity: noop,
@@ -74,14 +75,14 @@ describe('HomeScreen', () => {
     expect(screen.getByText('Testnet funds have no real value.')).toBeOnTheScreen();
   });
 
-  it('shows the account pill, the Protected badge and only the actions that exist', async () => {
+  it('shows the account pill, the Protected badge and the actions that exist', async () => {
     await show(testServices({ access: accessWith([funded(1n), funded(1n)]) }));
     expect(screen.getByLabelText('Account 1')).toBeOnTheScreen();
     expect(await screen.findByText(copy.home.protected)).toBeOnTheScreen();
     expect(screen.getByLabelText('Send')).toBeOnTheScreen();
     expect(screen.getByLabelText('Receive')).toBeOnTheScreen();
     expect(screen.queryByLabelText('Swap')).toBeNull();
-    expect(screen.queryByLabelText('Approvals')).toBeNull();
+    expect(screen.getByLabelText('Approvals')).toBeOnTheScreen();
   });
 
   it('switches between Tokens and Activity on the underline tabs', async () => {
@@ -137,5 +138,25 @@ describe('HomeScreen', () => {
   it('tells a new account how to get its first tokens', async () => {
     await show(testServices({ access: accessWith([funded(0n), funded(0n)]) }));
     expect(await screen.findByText('Nothing here yet')).toBeOnTheScreen();
+  });
+});
+
+describe('HomeScreen actions', () => {
+  it('lays Send, Receive and Approvals out across the whole row', async () => {
+    await show(testServices());
+    const labels = ['tile-send', 'tile-receive', 'tile-approvals'].map((id) =>
+      screen.getByTestId(id),
+    );
+    expect(labels).toHaveLength(3);
+    expect(screen.getByText(copy.home.approvals)).toBeOnTheScreen();
+    const row = screen.getByTestId('tile-send').parent?.parent;
+    expect(row?.children).toHaveLength(3);
+  });
+
+  it('opens the approvals screen from its tile', async () => {
+    const onApprovals = jest.fn();
+    await show(testServices(), { onApprovals });
+    await fireEvent.press(screen.getByTestId('tile-approvals'));
+    expect(onApprovals).toHaveBeenCalledTimes(1);
   });
 });

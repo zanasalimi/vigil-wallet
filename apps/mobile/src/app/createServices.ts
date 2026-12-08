@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import { createBackend } from '../api/backend';
 import { readBackendConfig } from '../api/config';
 import { nativeProtection } from '../api/nativeProtection';
+import { coreRevokeBuilder } from '../approvals/coreRevoke';
 import { createChainAccess } from '../rpc/access';
 import { createReader } from '../rpc/viemReader';
 import type { Shell, ShellSession } from '../shell/controller';
@@ -34,6 +35,7 @@ export function createBaseServices(signer: TransactionSigner, vault: Vault): Bas
       now: Date.now,
     }),
     signer,
+    revokeBuilder: coreRevokeBuilder(),
     prices: createStore<PriceSnapshot | null>(null),
     priceClient,
     backend,

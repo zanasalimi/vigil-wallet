@@ -5,6 +5,7 @@ import type { HistoryRange, HistoryResult, PriceResult, PriceSnapshot } from '..
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import type { PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
+import type { RevokeBuilder } from '../approvals/coreRevoke';
 import type { BackendServices } from '../api/backend';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
 import type { Vault } from '../vault/vault';
@@ -50,6 +51,8 @@ export interface WalletServices {
   lifecycle: Lifecycle;
   access: ChainAccess;
   signer: TransactionSigner;
+  /** Builds revoke calls in the core; JavaScript never assembles them. */
+  revokeBuilder: RevokeBuilder;
   persona: Store<PersonaData>;
   settings: Store<WalletSettings>;
   /** Last verified prices, in memory only: they are public, display-only data. */

@@ -1,5 +1,6 @@
 import type { Address, Hex } from 'viem';
 
+import type { ApprovalsSnapshot } from '../approvals/types';
 import type { BalanceSnapshot } from '../balances/types';
 import type { TokenChoice } from '../tokens/classify';
 
@@ -92,6 +93,8 @@ export interface PersonaData {
   tokenChoices: Readonly<Record<string, TokenChoice>>;
   discovered: readonly DiscoveredToken[];
   balances: Readonly<Record<string, BalanceSnapshot>>;
+  /** The last approvals found per network and account, so the list opens at once and offline. */
+  approvals: Readonly<Record<string, ApprovalsSnapshot>>;
   scanned: readonly ScannedRange[];
   historyNoteSeen: boolean;
   receiveBackupSheetSeen: boolean;
@@ -105,6 +108,7 @@ export const emptyPersona: PersonaData = {
   tokenChoices: {},
   discovered: [],
   balances: {},
+  approvals: {},
   scanned: [],
   historyNoteSeen: false,
   receiveBackupSheetSeen: false,
