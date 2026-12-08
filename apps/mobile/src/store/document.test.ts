@@ -84,4 +84,36 @@ describe('session document', () => {
   ])('refuses %s', (_name, input) => {
     expect(() => decodeDocument(input)).toThrow(DocumentError);
   });
+
+  it('keeps a vault record with its block number as a bigint', () => {
+    const vaults: PersonaData['vaults'] = [
+      {
+        config: {
+          chainId: 84532,
+          safe: '0x00000000000000000000000000000000000000a1',
+          delay: '0x00000000000000000000000000000000000000b1',
+          canceller: '0x00000000000000000000000000000000000000c1',
+          owner: '0x00000000000000000000000000000000000000d1',
+          guardian: '0x00000000000000000000000000000000000000e1',
+          cooldownSecs: 86_400,
+          expirationSecs: 604_800,
+        },
+        guardianLabel: 'Sara',
+        createdBlock: 2n ** 60n,
+        createdAtMs: 1,
+        watchedAtMs: null,
+        queuedHere: [],
+        tested: false,
+      },
+    ];
+    const document = { persona: { ...emptyPersona, vaults }, settings: defaultSettings };
+    expect(decodeDocument(encodeDocument(document))).toEqual(document);
+  });
+
+  it('reads a stored document from before vaults existed as having none', () => {
+    const stored = JSON.parse(atob(encodeDocument(fresh))) as { persona: Partial<PersonaData> };
+    delete stored.persona.vaults;
+    const encoded = btoa(JSON.stringify(stored));
+    expect(decodeDocument(encoded).persona.vaults).toEqual([]);
+  });
 });

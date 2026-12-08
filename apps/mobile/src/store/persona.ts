@@ -3,6 +3,7 @@ import type { Address, Hex } from 'viem';
 import type { ApprovalsSnapshot } from '../approvals/types';
 import type { BalanceSnapshot } from '../balances/types';
 import type { TokenChoice } from '../tokens/classify';
+import type { VaultRecord } from '../vaults/types';
 
 export interface Contact {
   name: string;
@@ -101,6 +102,8 @@ export interface PersonaData {
   backup: BackupStatus;
   /** The WalletConnect client's own records, kept per persona so no app link crosses personas. */
   walletConnect: Readonly<Record<string, string>>;
+  /** Vaults this persona created. Public chain data only; the keys stay in the signer. */
+  vaults: readonly VaultRecord[];
 }
 
 export const emptyPersona: PersonaData = {
@@ -116,6 +119,7 @@ export const emptyPersona: PersonaData = {
   receiveBackupSheetSeen: false,
   backup: { phrase: { state: 'none' }, file: null },
   walletConnect: {},
+  vaults: [],
 };
 
 export function tokenKey(chainId: number, address: string): string {
@@ -165,4 +169,25 @@ export function setTokenChoice(
   choice: TokenChoice,
 ): PersonaData {
   return { ...data, tokenChoices: { ...data.tokenChoices, [tokenKey(chainId, address)]: choice } };
+}
+
+/** Adds a vault, or replaces the record of the same Safe on the same chain. */
+export function saveVault(data: PersonaData, record: VaultRecord): PersonaData {
+  const same = (entry: VaultRecord): boolean =>
+    entry.config.chainId === record.config.chainId &&
+    entry.config.safe.toLowerCase() === record.config.safe.toLowerCase();
+  return { ...data, vaults: [...data.vaults.filter((entry) => !same(entry)), record] };
+}
+
+export function updateVault(
+  data: PersonaData,
+  safe: string,
+  change: (record: VaultRecord) => VaultRecord,
+): PersonaData {
+  return {
+    ...data,
+    vaults: data.vaults.map((entry) =>
+      entry.config.safe.toLowerCase() === safe.toLowerCase() ? change(entry) : entry,
+    ),
+  };
 }
