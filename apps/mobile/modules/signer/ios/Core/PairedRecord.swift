@@ -10,6 +10,9 @@ struct VaultPin: Equatable {
   var key: String { "\(chainId):\(safe.lowercased())" }
 }
 
+/// The app handed over a store document that is not a JSON object.
+struct UnreadableDocument: Error, Equatable {}
+
 enum PairedRole: String { case main, guardian }
 
 /// What the code check on both phones agreed on. Public data: addresses, a label and the settings.
@@ -56,13 +59,16 @@ struct PairedRecord: Equatable {
   }
 
   /// The document the app wants to store, with its own claim to the native section replaced by
-  /// what is stored. A document that cannot be read is passed on for the app to reject.
-  static func carryOver(stored: Data?, incoming: Data) -> Data {
-    guard var root = parse(incoming) else { return incoming }
+  /// what is stored. Anything that is not a JSON object is refused: written as it is, it would
+  /// leave the stored document without a native section and the next read would see a phone
+  /// that is paired with nobody.
+  static func carryOver(stored: Data?, incoming: Data) throws -> Data {
+    guard var root = parse(incoming) else { throw UnreadableDocument() }
     let kept = parse(stored)?[section] as? [String: Any]
     root.removeValue(forKey: section)
     if let kept { root[section] = kept }
-    return serialise(root) ?? incoming
+    guard let merged = serialise(root) else { throw UnreadableDocument() }
+    return merged
   }
 
   private static func parse(_ document: Data?) -> [String: Any]? {

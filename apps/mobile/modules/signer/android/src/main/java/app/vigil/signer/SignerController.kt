@@ -20,6 +20,7 @@ import app.vigil.signer.core.PairFailure
 import app.vigil.signer.core.PairFailureCode
 import app.vigil.signer.core.PairedPeer
 import app.vigil.signer.core.PairedRecord
+import app.vigil.signer.core.UnreadableDocument
 import app.vigil.signer.core.PairedRole
 import app.vigil.signer.core.PairedStore
 import app.vigil.signer.core.PairingFlow
@@ -684,7 +685,11 @@ class SignerController(
     val stored = openOwnStore(open)
     try {
       // What the app sends never decides who this phone is paired with or which vaults it recognises.
-      val document = PairedRecord.carryOver(stored, incoming)
+      val document = try {
+        PairedRecord.carryOver(stored, incoming)
+      } catch (unreadable: UnreadableDocument) {
+        throw KeyFailure(KeyFailureCode.Internal)
+      }
       try {
         vault.writeStore(open.slot(), open.storeSeal(document))
       } finally {

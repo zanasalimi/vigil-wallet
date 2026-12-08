@@ -765,7 +765,7 @@ final class SignerController {
     var stored = try openOwnStore(open)
     defer { wipe(&stored) }
     // What the app sends never decides who this phone is paired with or which vaults it recognises.
-    var merged = PairedRecord.carryOver(stored: stored, incoming: incoming)
+    guard var merged = try? PairedRecord.carryOver(stored: stored, incoming: incoming) else { throw SignerError.invalid }
     defer { wipe(&merged) }
     try storage.update([storeName: try open.storeSeal(merged)])
   }

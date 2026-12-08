@@ -61,24 +61,26 @@ final class PairedRecordTests: XCTestCase {
     XCTAssertTrue(PairedRecord.read(Data(#"{"native":{"vaults":[\#(entries)]}}"#.utf8)).vaults.isEmpty)
   }
 
-  func testAWriteFromTheAppCannotReplaceWhatTheNativeSideStored() {
+  func testAWriteFromTheAppCannotReplaceWhatTheNativeSideStored() throws {
     let stored = PairedRecord.write(Data(#"{"v":1}"#.utf8), PairedRecord(peer: peer, vaults: [vault]))
     let forged =
       #"{"v":1,"persona":{"x":2},"native":{"vaults":[\#(entry("1", vault.safe, vault.safe, vault.safe))]}}"#
-    let merged = PairedRecord.carryOver(stored: stored, incoming: Data(forged.utf8))
+    let merged = try PairedRecord.carryOver(stored: stored, incoming: Data(forged.utf8))
     XCTAssertEqual(PairedRecord.read(merged), PairedRecord(peer: peer, vaults: [vault]))
     XCTAssertTrue(text(merged).contains(#""persona":{"x":2}"#))
   }
 
-  func testAForgedRecordIsDroppedWhenNothingWasStored() {
+  func testAForgedRecordIsDroppedWhenNothingWasStored() throws {
     let forged = #"{"v":1,"native":{"vaults":[\#(entry("1", vault.safe, vault.safe, vault.safe))]}}"#
-    let merged = PairedRecord.carryOver(stored: nil, incoming: Data(forged.utf8))
+    let merged = try PairedRecord.carryOver(stored: nil, incoming: Data(forged.utf8))
     XCTAssertEqual(PairedRecord.read(merged), .empty)
   }
 
-  func testAnUnreadableIncomingDocumentIsPassedOnUntouched() {
-    let junk = Data("{{".utf8)
-    XCTAssertEqual(PairedRecord.carryOver(stored: nil, incoming: junk), junk)
+  func testAnIncomingDocumentThatIsNotAJsonObjectIsRefused() {
+    let stored = PairedRecord.write(Data(#"{"v":1}"#.utf8), PairedRecord(peer: peer, vaults: [vault]))
+    for junk in ["{{", "", "[1]", "42", #""text""#].map({ Data($0.utf8) }) + [Data([0xA0])] {
+      XCTAssertThrowsError(try PairedRecord.carryOver(stored: stored, incoming: junk))
+    }
   }
 
   func testTheSameVaultIsNotPinnedTwice() {

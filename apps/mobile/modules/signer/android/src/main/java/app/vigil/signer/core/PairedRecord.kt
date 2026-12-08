@@ -9,6 +9,9 @@ data class VaultPin(val chainId: ULong, val safe: String, val delay: String, val
   val key: String get() = "$chainId:${safe.lowercase()}"
 }
 
+/** The app handed over a store document that is not a JSON object. */
+class UnreadableDocument : Exception("The store document is not a JSON object")
+
 enum class PairedRole(val wire: String) { Main("main"), Guardian("guardian") }
 
 /** What the code check on both phones agreed on. Public data: addresses, a label and the settings. */
@@ -59,9 +62,13 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>) {
       return root.put(KEY, encode(record)).toString().toByteArray(Charsets.UTF_8)
     }
 
-    /** The document the app wants to store, with its own claim to the native section replaced by what is stored. */
+    /**
+     * The document the app wants to store, with its own claim to the native section replaced by what is stored.
+     * Anything that is not a JSON object is refused: written as it is, it would leave the stored document
+     * without a native section and the next read would see a phone that is paired with nobody.
+     */
     fun carryOver(stored: ByteArray?, incoming: ByteArray): ByteArray {
-      val root = parse(incoming) ?: return incoming
+      val root = parse(incoming) ?: throw UnreadableDocument()
       val section = parse(stored)?.optJSONObject(KEY)
       root.remove(KEY)
       if (section != null) root.put(KEY, section)

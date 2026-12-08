@@ -1,6 +1,6 @@
 package app.vigil.signer.core
 
-import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -93,9 +93,11 @@ class PairedRecordTest {
   }
 
   @Test
-  fun `an unreadable incoming document is passed on untouched for the app to reject`() {
-    val junk = "{{".toByteArray()
-    assertArrayEquals(junk, PairedRecord.carryOver(null, junk))
+  fun `an incoming document that is not a json object is refused so the native section survives`() {
+    val stored = PairedRecord.write("""{"v":1}""".toByteArray(), PairedRecord(peer, listOf(vault)))
+    for (junk in listOf("{{", "", "[1]", "42", "\"text\"").map { it.toByteArray() } + byteArrayOf(0xA0.toByte())) {
+      assertThrows(UnreadableDocument::class.java) { PairedRecord.carryOver(stored, junk) }
+    }
   }
 
   @Test
