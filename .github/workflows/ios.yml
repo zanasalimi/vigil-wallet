@@ -2,6 +2,8 @@ name: iOS
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - crates/**
@@ -11,6 +13,8 @@ on:
       - rust-toolchain.toml
       - pnpm-lock.yaml
       - .github/workflows/ios.yml
+      - .github/actions/ios-setup/**
+      - .github/scripts/create-simulator.sh
 
 permissions:
   contents: read
@@ -18,6 +22,13 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Maestro is downloaded from its release page and checked against this digest.
+  MAESTRO_VERSION: 2.13.0
+  MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
+  MAESTRO_CLI_NO_ANALYTICS: '1'
+  MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
 
 jobs:
   simulator-build:
@@ -28,20 +39,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: package.json
-          package-manager-cache: false
-
-      # Installs the toolchain and the iOS targets pinned in rust-toolchain.toml.
-      - run: rustup toolchain install
-
-      - run: pnpm install --frozen-lockfile
-
-      # Rust static libraries for device and simulator, the xcframework, and the bindings.
-      - run: pnpm --filter @vigil/core-ffi bindings:ios
+      - uses: ./.github/actions/ios-setup
 
       - name: Generate the native project
         working-directory: apps/mobile
@@ -57,3 +55,176 @@ jobs:
           -sdk iphonesimulator
           -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO
+
+  swift-tests:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ios-setup
+
+      - name: Generate the native project
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform ios --no-install
+
+      # Autolinking does not pull in a pod's test spec, so it is declared here before the
+      # pods are installed. The path is the same one autolinking uses for the signer module.
+      - name: Enable the signer test spec
+        working-directory: apps/mobile/ios
+        env:
+          SIGNER_POD: "  pod 'VigilSigner', :path => '../modules/signer/ios', :testspecs => ['Tests']"
+        run: |
+          grep -q 'use_expo_modules!' Podfile
+          perl -pi -e '$_ .= "$ENV{SIGNER_POD}\n" if /use_expo_modules!/' Podfile
+          grep -q 'testspecs' Podfile
+          pod install
+
+      - name: Create a simulator
+        run: echo "SIMULATOR_ID=$(.github/scripts/create-simulator.sh)" >> "$GITHUB_ENV"
+
+      - name: Run the signer unit tests
+        working-directory: apps/mobile/ios
+        run: >
+          xcodebuild test
+          -workspace Vigil.xcworkspace
+          -scheme VigilSigner-Unit-Tests
+          -sdk iphonesimulator
+          -destination "id=$SIMULATOR_ID"
+          -resultBundlePath "$RUNNER_TEMP/signer-tests.xcresult"
+          ARCHS=arm64
+          ONLY_ACTIVE_ARCH=YES
+          CODE_SIGNING_ALLOWED=NO
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: signer-test-results
+          path: ${{ runner.temp }}/signer-tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 14
+
+  e2e:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ios-setup
+
+      - name: Generate the native project
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform ios
+
+      # A Release build bundles the JavaScript, so no Metro server is needed. The simulator has
+      # no Secure Enclave; E2E_SIMULATOR lets the signer use software keys there and only there.
+      - name: Build a Release app for the simulator
+        working-directory: apps/mobile/ios
+        run: >
+          xcodebuild build
+          -workspace Vigil.xcworkspace
+          -scheme Vigil
+          -configuration Release
+          -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath build
+          ARCHS=arm64
+          ONLY_ACTIVE_ARCH=YES
+          CODE_SIGNING_ALLOWED=NO
+          'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) E2E_SIMULATOR'
+
+      - name: Boot a simulator and install the app
+        run: |
+          udid=$(.github/scripts/create-simulator.sh boot)
+          echo "SIMULATOR_ID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl install "$udid" apps/mobile/ios/build/Build/Products/Release-iphonesimulator/Vigil.app
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip"
+          echo "${MAESTRO_SHA256}  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/maestro-dist"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/maestro-dist"
+          echo "$RUNNER_TEMP/maestro-dist/maestro/bin" >> "$GITHUB_PATH"
+
+      # These flows need no funded wallet, test dapp or backend.
+      - name: Run the flows
+        working-directory: apps/mobile
+        run: |
+          mkdir -p "$RUNNER_TEMP/maestro"
+          xcrun simctl io "$SIMULATOR_ID" recordVideo --codec h264 "$RUNNER_TEMP/maestro/run.mp4" &
+          recorder=$!
+          status=0
+          maestro --device "$SIMULATOR_ID" test \
+            --format junit \
+            --output "$RUNNER_TEMP/maestro/report.xml" \
+            --test-output-dir "$RUNNER_TEMP/maestro/output" \
+            --debug-output "$RUNNER_TEMP/maestro/debug" \
+            e2e/01-onboarding-create.yaml \
+            e2e/05-lock-unlock-lockout.yaml \
+            e2e/07-receive.yaml || status=$?
+          kill -INT "$recorder" || true
+          wait "$recorder" || true
+          exit "$status"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: maestro-results
+          path: ${{ runner.temp }}/maestro
+          if-no-files-found: ignore
+          retention-days: 14
+
+  unsigned-ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ios-setup
+
+      - name: Generate the native project
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform ios
+
+      - name: Build a Release app for a device
+        working-directory: apps/mobile/ios
+        run: >
+          xcodebuild build
+          -workspace Vigil.xcworkspace
+          -scheme Vigil
+          -configuration Release
+          -sdk iphoneos
+          -destination 'generic/platform=iOS'
+          -derivedDataPath build
+          ARCHS=arm64
+          CODE_SIGNING_ALLOWED=NO
+
+      # Runs before packaging so a build that pins the development server key is never offered.
+      - name: Release gate
+        run: >
+          pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts
+          src/generated cpp/generated ios
+          "$GITHUB_WORKSPACE/apps/mobile/ios/build/Build/Products/Release-iphoneos/Vigil.app"
+
+      # AltStore re-signs the archive with the installer's own Apple ID.
+      - name: Package the unsigned ipa
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R apps/mobile/ios/build/Build/Products/Release-iphoneos/Vigil.app "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry Vigil-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Vigil-unsigned-ipa
+          path: ${{ runner.temp }}/ipa/Vigil-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
