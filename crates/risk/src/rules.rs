@@ -13,6 +13,8 @@ use crate::text;
 
 /// A contract younger than this has no track record.
 pub const YOUNG_CONTRACT_SECS: u64 = 7 * 24 * 60 * 60;
+/// A contract must be at least this old (30 days) to be counted as having a track record.
+pub const ESTABLISHED_CONTRACT_SECS: u64 = 30 * 24 * 60 * 60;
 /// A permit valid for more than this (30 days) is a standing offer to an attacker.
 pub const FAR_EXPIRY_SECS: u64 = 2_592_000;
 const DAY_SECS: u64 = 24 * 60 * 60;
@@ -48,6 +50,7 @@ const RULES: &[Rule] = &[
     spender_young,
     unlimited_approval,
     upgradeable_contract,
+    risk_incomplete,
     hack_flag_caution,
 ];
 
@@ -147,6 +150,7 @@ fn classify(facts: &Facts, address: &Address) -> SpenderClass {
     }
     match f.age_secs {
         Some(age) if age < YOUNG_CONTRACT_SECS => return SpenderClass::Young,
+        Some(age) if age < ESTABLISHED_CONTRACT_SECS => return SpenderClass::Unknown,
         None => return SpenderClass::Unknown,
         Some(_) => {}
     }
@@ -397,6 +401,7 @@ fn opcode_label(op: EnvOpcode) -> &'static str {
         EnvOpcode::Prevrandao => "the block randomness",
         EnvOpcode::BaseFee => "the base fee",
         EnvOpcode::GasLeft => "the remaining gas",
+        EnvOpcode::GasLimit => "the block gas limit",
         EnvOpcode::Origin => "the transaction sender",
         EnvOpcode::SelfBalance => "its own balance",
         EnvOpcode::BlockHash => "an old block hash",
@@ -546,6 +551,23 @@ fn unlimited_approval(ctx: &Context<'_>, out: &mut Vec<Finding>) {
                 ),
             );
         }
+    }
+}
+
+/// A contract whose age or source could not be read is not judged safe on what is left.
+fn risk_incomplete(ctx: &Context<'_>, out: &mut Vec<Finding>) {
+    for (address, _) in ctx.input.facts.iter().filter(|(_, f)| {
+        f.kind == AccountKind::Contract
+            && (f.age_secs.is_none() || f.verification == Verification::Unknown)
+    }) {
+        push(
+            out,
+            ReasonCode::RiskIncomplete,
+            format!(
+                "Vigil could not read everything about {}, so this check is incomplete.",
+                text::address(address)
+            ),
+        );
     }
 }
 
@@ -824,25 +846,44 @@ mod tests {
                 }),
                 ReasonCode::SpenderUnknown,
             ),
-            (
-                Some(ContractFacts {
-                    age_secs: None,
-                    ..trusted_contract()
-                }),
-                ReasonCode::SpenderUnknown,
-            ),
-            (
-                Some(ContractFacts {
-                    verification: Verification::Unknown,
-                    ..trusted_contract()
-                }),
-                ReasonCode::SpenderUnknown,
-            ),
         ];
         for (facts, code) in cases {
             let v = assess(&base(vec![approve(U256::from(10u8))], facts));
             assert_eq!((v.level, codes(&v)), (Level::Caution, vec![code]));
         }
+    }
+
+    #[test]
+    fn a_contract_whose_age_or_source_could_not_be_read_is_incomplete_never_trusted() {
+        for facts in [
+            ContractFacts {
+                age_secs: None,
+                ..trusted_contract()
+            },
+            ContractFacts {
+                verification: Verification::Unknown,
+                ..trusted_contract()
+            },
+        ] {
+            let v = assess(&base(vec![approve(U256::from(10u8))], Some(facts)));
+            assert_eq!(
+                (v.level, codes(&v)),
+                (
+                    Level::Caution,
+                    vec![ReasonCode::SpenderUnknown, ReasonCode::RiskIncomplete]
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_verified_contract_between_a_week_and_a_month_old_is_still_unknown() {
+        let facts = ContractFacts {
+            age_secs: Some(10 * DAY),
+            ..trusted_contract()
+        };
+        let v = assess(&base(vec![approve(U256::from(10u8))], Some(facts)));
+        assert_eq!(codes(&v), vec![ReasonCode::SpenderUnknown]);
     }
 
     #[test]

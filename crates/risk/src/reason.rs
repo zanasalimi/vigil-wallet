@@ -22,6 +22,7 @@ pub enum ReasonCode {
     SpenderYoung,
     UnlimitedApproval,
     UpgradeableContract,
+    RiskIncomplete,
     HackFlagCaution,
 }
 
@@ -45,6 +46,7 @@ impl ReasonCode {
             | Self::SpenderYoung
             | Self::UnlimitedApproval
             | Self::UpgradeableContract
+            | Self::RiskIncomplete
             | Self::HackFlagCaution => Level::Caution,
         }
     }
@@ -69,6 +71,7 @@ impl ReasonCode {
             Self::SpenderYoung => "spender_young",
             Self::UnlimitedApproval => "unlimited_approval",
             Self::UpgradeableContract => "upgradeable_contract",
+            Self::RiskIncomplete => "risk_incomplete",
             Self::HackFlagCaution => "hack_flag_caution",
         }
     }

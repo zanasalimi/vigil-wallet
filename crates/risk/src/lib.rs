@@ -10,6 +10,8 @@ pub mod model;
 pub mod poisoning;
 pub mod reason;
 pub mod rules;
+pub mod spender;
+pub mod tokens;
 
 mod text;
 

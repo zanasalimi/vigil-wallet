@@ -6233,7 +6233,9 @@ dependencies = [
  "alloy-primitives",
  "alloy-rlp",
  "proptest",
+ "serde",
  "serde_json",
+ "thiserror",
  "vigil-core",
 ]
 
