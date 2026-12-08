@@ -35,7 +35,7 @@ sqlx-check:
 release-gate:
     cargo test --locked -p vigil-core-ffi --features signer --test release_build
     cargo test --locked -p vigil-core --test signed_response
-    pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mjs src/generated cpp/generated $(ls -d android/src/main/jniLibs ios 2>/dev/null)
+    pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts src/generated cpp/generated $(ls -d android/src/main/jniLibs ios 2>/dev/null)
 
 fmt:
     {{ files }} | xargs -0 -r -n 50 pnpm exec prettier --write --ignore-unknown

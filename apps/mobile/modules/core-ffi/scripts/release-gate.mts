@@ -1,6 +1,6 @@
 // Fails when a release build could trust the committed development server key.
 //
-//   node scripts/release-gate.mjs [artefact...]
+//   node scripts/release-gate.mts [artefact...]
 //
 // Checks the release build configuration and scans each given file or directory (native
 // libraries, generated bindings) for the development key's id and public key bytes.
@@ -19,12 +19,12 @@ export const DEV_KID = createHash('sha256').update(DEV_PUBLIC_KEY).digest('hex')
 
 const FORBIDDEN_FEATURES = /dev-fixtures|dev-key/;
 
-export function configProblems(name, text) {
+export function configProblems(name: string, text: string): string[] {
   return FORBIDDEN_FEATURES.test(text) ? [`${name} enables a development feature`] : [];
 }
 
-export function artefactProblems(name, bytes) {
-  const problems = [];
+export function artefactProblems(name: string, bytes: Buffer): string[] {
+  const problems: string[] = [];
   if (bytes.includes(DEV_PUBLIC_KEY)) problems.push(`${name} contains the development public key`);
   if (bytes.includes(Buffer.from(DEV_KID, 'utf8'))) {
     problems.push(`${name} contains the development key id`);
@@ -35,7 +35,7 @@ export function artefactProblems(name, bytes) {
   return problems;
 }
 
-function* files(path) {
+function* files(path: string): Generator<string> {
   if (statSync(path).isDirectory()) {
     for (const entry of readdirSync(path)) yield* files(join(path, entry));
   } else {
@@ -45,7 +45,7 @@ function* files(path) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const problems = configProblems(
+  const problems: string[] = configProblems(
     'ubrn.config.yaml',
     readFileSync(join(packageDir, 'ubrn.config.yaml'), 'utf8'),
   );
