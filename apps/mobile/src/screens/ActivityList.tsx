@@ -32,7 +32,7 @@ const statusText: Readonly<Record<HistoryEntry['status'], string>> = {
 
 function who(entry: HistoryEntry): string {
   if (entry.counterpartyName !== null) return entry.counterpartyName;
-  return `${entry.counterparty.slice(0, 6)}�${entry.counterparty.slice(-4)}`;
+  return `${entry.counterparty.slice(0, 6)}…${entry.counterparty.slice(-4)}`;
 }
 
 function describe(entry: HistoryEntry, chainName: string): { title: string; subtitle: string } {

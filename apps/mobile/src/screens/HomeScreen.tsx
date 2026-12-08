@@ -1,20 +1,23 @@
 import { useState } from 'react';
 import { Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import { AppText } from '../components/AppText';
-import { Badge } from '../components/Badge';
+import { AccountPill } from '../components/AccountPill';
+import { BalanceText } from '../components/BalanceText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
+import { GuardPill } from '../components/GuardPill';
 import { EmptyState } from '../components/EmptyState';
 import { IconButton } from '../components/IconButton';
 import { ActionTile } from '../components/ActionTile';
 import { haptic } from '../components/haptics';
 import { Row } from '../components/Row';
-import { SegmentedControl } from '../components/SegmentedControl';
 import { Sheet } from '../components/Sheet';
 import { Skeleton } from '../components/Skeleton';
 import { TokenAvatar } from '../components/TokenAvatar';
+import { UnderlineTabs } from '../components/UnderlineTabs';
 import { copy } from '../copy/copy';
 import { useHomeData } from '../home/useHomeData';
 import type { HomeRow } from '../home/model';
@@ -26,6 +29,7 @@ import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 import { useEnabledChains, useSettings, useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
+import { useTabBarClearance } from '../shell/FloatingTabBar';
 import { ActivityList } from './ActivityList';
 import { Screen } from './Screen';
 
@@ -61,6 +65,9 @@ export function HomeScreen({
   const [showHidden, setShowHidden] = useState(false);
   const [confirming, setConfirming] = useState<HomeRow | null>(null);
   const now = wallet.nowMs();
+  const clearance = useTabBarClearance();
+  // Offline the app cannot vouch for anything, so it says nothing rather than "Protected".
+  const pill = status === 'offline' ? null : <GuardPill label={copy.home.protected} />;
 
   const rows = model.rows.filter((row) => networkFilter === null || row.chainId === networkFilter);
   const empty = model.loaded && model.rows.every((row) => row.balance === 0n);
@@ -68,12 +75,9 @@ export function HomeScreen({
   const unreachable = model.unreachableChains;
 
   return (
-    <Screen
-      title={account.name}
-      trailing={<IconButton icon="scan" label="Scan a code" onPress={onScan} testID="scan" />}
-    >
+    <Screen>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: clearance }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -85,49 +89,33 @@ export function HomeScreen({
           />
         }
       >
-        {backedUp ? null : (
-          <Banner
-            variant="backup"
-            title={copy.backup.bannerTitle}
-            message={copy.backup.bannerBody}
-            actionLabel={copy.backup.bannerAction}
-            onAction={onBackUp}
-            testID="home-banner-backup"
-          />
-        )}
-        {mainnet ? (
-          <Banner
-            variant="warning"
-            title={copy.network.mainnetBannerTitle}
-            message={copy.network.mainnetBannerBody}
-          />
-        ) : null}
+        <View style={styles.header}>
+          <AccountPill name={account.name} />
+          <IconButton icon="scan" label="Scan a code" onPress={onScan} testID="scan" />
+        </View>
 
         <View style={styles.hero} testID="home-balance">
           {!model.loaded ? (
             <Skeleton width={180} height={44} radius="md" />
           ) : model.hero.kind === 'native' ? (
             <>
-              <AppText variant="display" accessibilityRole="header">
-                {model.hero.text}
-              </AppText>
+              <BalanceText text={model.hero.text} />
               <AppText variant="footnote" color="secondary">
                 {copy.home.testnetNote}
               </AppText>
             </>
           ) : (
             <>
-              <AppText variant="display" accessibilityRole="header">
-                {model.hero.total ?? copy.home.priceUnavailable}
-              </AppText>
-              {model.hero.delta !== null && model.hero.percent !== null ? (
-                <AppText
-                  variant="subhead"
-                  color={model.hero.deltaNegative ? 'primary' : 'secondary'}
-                >
-                  {copy.home.delta(model.hero.delta, model.hero.percent)}
-                </AppText>
-              ) : null}
+              <BalanceText text={model.hero.total ?? copy.home.priceUnavailable} />
+              <View style={styles.meta}>
+                {model.hero.delta !== null && model.hero.percent !== null ? (
+                  <Delta
+                    text={copy.home.delta(model.hero.delta, model.hero.percent)}
+                    negative={model.hero.deltaNegative}
+                  />
+                ) : null}
+                {pill}
+              </View>
               {model.hero.unpriced > 0 && model.hero.total !== null ? (
                 <AppText variant="footnote" color="secondary">
                   {copy.home.unpricedHoldings(model.hero.unpriced)}
@@ -135,6 +123,7 @@ export function HomeScreen({
               ) : null}
             </>
           )}
+          {model.hero.kind === 'native' && model.loaded ? pill : null}
           {model.oldestAtMs === null ? null : (
             <AppText variant="footnote" color="secondary">
               {status === 'offline'
@@ -142,14 +131,11 @@ export function HomeScreen({
                 : copy.home.updated(formatUpdated(model.oldestAtMs, now))}
             </AppText>
           )}
-          {status === 'offline' && model.oldestAtMs === null ? (
-            <Badge variant="warning" label={copy.common.offline} />
-          ) : null}
         </View>
 
         <View style={styles.tiles}>
           <ActionTile
-            label="Send"
+            label={copy.home.send}
             icon="send"
             variant="primary"
             onPress={onSend}
@@ -161,7 +147,29 @@ export function HomeScreen({
             onPress={onReceive}
             testID="tile-receive"
           />
+          {/* Swap and Approvals take these two slots when they ship, so the tiles keep their size. */}
+          <View style={styles.emptySlot} />
+          <View style={styles.emptySlot} />
         </View>
+
+        {mainnet ? (
+          <Banner
+            variant="warning"
+            title={copy.network.mainnetBannerTitle}
+            message={copy.network.mainnetBannerBody}
+          />
+        ) : null}
+        {backedUp ? null : (
+          <Banner
+            variant="backup"
+            title={copy.backup.bannerTitle}
+            message={copy.backup.bannerBody}
+            actionLabel={copy.backup.bannerAction}
+            onAction={onBackUp}
+            link
+            testID="home-banner-backup"
+          />
+        )}
 
         {unreachable.map((name) => (
           <AppText key={name} variant="footnote" color="secondary" style={styles.notice}>
@@ -172,11 +180,11 @@ export function HomeScreen({
           </AppText>
         ))}
 
-        <SegmentedControl
+        <UnderlineTabs
           label="Home view"
           value={tab}
           onChange={setTab}
-          options={[
+          tabs={[
             { key: 'tokens', label: copy.home.tabs.tokens },
             { key: 'activity', label: copy.home.tabs.activity, testID: 'home-tab-activity' },
           ]}
@@ -326,14 +334,32 @@ export function HomeScreen({
   );
 }
 
+function Delta({ text, negative }: { text: string; negative: boolean }) {
+  const color = negative ? theme.color.status.danger : theme.color.status.safe;
+  return (
+    <View style={styles.delta}>
+      {/* The arrow says the direction too, so the colour is never the only signal. */}
+      <Svg width={theme.space['2.5']} height={theme.space['2.5']} viewBox="0 0 10 10">
+        <Path d={negative ? 'M0 2h10L5 9z' : 'M5 1l5 7H0z'} fill={color} />
+      </Svg>
+      <AppText variant="callout" style={{ color }}>
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
-    paddingBottom: theme.size['tab-bar'] + theme.space['6'],
     gap: theme.space['4'],
   },
-  hero: { gap: theme.space['1'], paddingTop: theme.space['4'] },
-  tiles: { flexDirection: 'row', gap: theme.space['3'] },
+  header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  hero: { gap: theme.space['2.5'] },
+  meta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2.5'] },
+  delta: { alignItems: 'center', flexDirection: 'row', gap: theme.space['1'] },
+  tiles: { flexDirection: 'row', gap: theme.space['2.5'] },
+  emptySlot: { flex: 1 },
   notice: { paddingVertical: theme.space['1'] },
   chips: { gap: theme.space['2'] },
   skeletons: { gap: theme.space['3'] },

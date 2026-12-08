@@ -45,7 +45,7 @@ describe('HomeScreen backup banner', () => {
     await show(testServices(), { onBackUp });
     expect(screen.getByText(copy.backup.bannerTitle)).toBeOnTheScreen();
     expect(screen.getByText(copy.backup.bannerBody)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText(copy.backup.bannerAction));
+    await fireEvent.press(screen.getByTestId('home-banner-backup'));
     expect(onBackUp).toHaveBeenCalledTimes(1);
   });
 
@@ -72,6 +72,23 @@ describe('HomeScreen', () => {
     );
     expect(await screen.findByText('0.5 ETH')).toBeOnTheScreen();
     expect(screen.getByText('Testnet funds have no real value.')).toBeOnTheScreen();
+  });
+
+  it('shows the account pill, the Protected badge and only the actions that exist', async () => {
+    await show(testServices({ access: accessWith([funded(1n), funded(1n)]) }));
+    expect(screen.getByLabelText('Account 1')).toBeOnTheScreen();
+    expect(await screen.findByText(copy.home.protected)).toBeOnTheScreen();
+    expect(screen.getByLabelText('Send')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Receive')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Swap')).toBeNull();
+    expect(screen.queryByLabelText('Approvals')).toBeNull();
+  });
+
+  it('switches between Tokens and Activity on the underline tabs', async () => {
+    await show(testServices({ access: accessWith([funded(1n), funded(1n)]) }));
+    expect(screen.getByRole('tab', { name: copy.home.tabs.tokens })).toBeSelected();
+    await fireEvent.press(screen.getByTestId('home-tab-activity'));
+    expect(screen.getByRole('tab', { name: copy.home.tabs.activity })).toBeSelected();
   });
 
   it('opens send and receive from the tiles', async () => {
@@ -107,6 +124,8 @@ describe('HomeScreen', () => {
     await show(services);
     expect(await screen.findByText(/Offline/)).toBeOnTheScreen();
     expect(screen.getByText('2 ETH')).toBeOnTheScreen();
+    // Offline the app cannot vouch for anything, so it does not say "Protected".
+    expect(screen.queryByText(copy.home.protected)).toBeNull();
   });
 
   it('shows the mainnet banner only in mainnet mode', async () => {
