@@ -112,9 +112,15 @@ enum SignInputParser {
       requester = .dapp(domain: domain)
     default: throw bad("requester")
     }
-    guard let cautions = map["clientCautions"] as? [String],
+    guard var cautions = map["clientCautions"] as? [String],
       cautions.allSatisfy({ ReasonCode.clientRaised.contains($0) })
     else { throw bad("clientCautions") }
+    // A dapp whose domain WalletConnect Verify did not confirm is a caution the app raises itself.
+    if case .dapp = requester, requesterMap["verified"] as? Bool == false,
+      !cautions.contains("dapp_domain_unconfirmed")
+    {
+      cautions.append("dapp_domain_unconfirmed")
+    }
     guard let assetMaps = map["assets"] as? [[String: Any]], assetMaps.count <= maxAssets else {
       throw bad("assets")
     }

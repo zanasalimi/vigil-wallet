@@ -65,3 +65,41 @@ data class SheetModel(
   /** Unix seconds after which the check needs refreshing, when the core reported one. */
   val verdictExpiresAt: ULong?,
 )
+
+enum class DetailField { Network, From, To, Recipient, TransferAmount, Nonce, NetworkFee, L1Fee, RawData }
+
+/**
+ * What the sheet states for a transaction, chosen in one place so the confirmation digest and
+ * the screen cannot drift apart: everything the user confirms is drawn, and the party that
+ * receives the funds is never behind a toggle.
+ */
+object SheetFacts {
+  /** For a token transfer the recipient is inside the calldata; `to` is only the contract. */
+  fun recipient(model: SheetModel): String? =
+    model.transaction?.let { it.transfer?.recipient ?: it.to }
+
+  /** The amount that leaves the wallet, from the transaction itself when no check backs it. */
+  fun headline(model: SheetModel): SheetAmount? {
+    val transaction = model.transaction ?: return null
+    return transaction.transfer?.amount ?: transaction.value
+  }
+
+  fun infoLines(model: SheetModel): List<SheetLine> = model.lines.filter { it.severity == LineSeverity.Info }
+
+  fun detailRows(model: SheetModel): List<Pair<DetailField, String>> {
+    val transaction = model.transaction ?: return emptyList()
+    return buildList {
+      add(DetailField.Network to "${model.chainName} (${model.chainId})")
+      add(DetailField.From to model.from)
+      transaction.transfer?.let {
+        add(DetailField.Recipient to it.recipient)
+        add(DetailField.TransferAmount to it.amount.text)
+      }
+      add(DetailField.To to (transaction.to ?: ""))
+      add(DetailField.Nonce to transaction.nonce.toString())
+      add(DetailField.NetworkFee to transaction.feeCap.text)
+      transaction.l1FeeEstimate?.let { add(DetailField.L1Fee to it.text) }
+      if (transaction.dataHex.isNotEmpty()) add(DetailField.RawData to transaction.dataHex)
+    }
+  }
+}

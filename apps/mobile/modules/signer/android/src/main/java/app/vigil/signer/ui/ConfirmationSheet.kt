@@ -13,8 +13,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import app.vigil.signer.core.DetailField
 import app.vigil.signer.core.LineSeverity
 import app.vigil.signer.core.SheetAmount
+import app.vigil.signer.core.SheetFacts
 import app.vigil.signer.core.SheetModel
 import app.vigil.signer.core.SimulationView
 import app.vigil.signer.logic.Gesture
@@ -101,6 +103,7 @@ internal class ConfirmationSheet(
       addView(badge().spaced(top = Space.S3))
       model.lines.filter { it.severity != LineSeverity.Info }.forEach { addView(warning(it.severity, it.text).spaced(top = Space.S2)) }
       model.reasons.forEach { addView(warning(if (outcome == OutcomeKind.Blocked) LineSeverity.Red else LineSeverity.Caution, it).spaced(top = Space.S2)) }
+      model.transaction?.let { addView(recipientBlock().spaced(top = Space.S3)) }
       addView(context.text("${model.chainName} · ${model.chainId}", 13f, Palette.textTertiary).spaced(top = Space.S3))
     }
     val scrolling = LinearLayout(context).apply {
@@ -155,7 +158,15 @@ internal class ConfirmationSheet(
     }
   }
 
+  /** Who receives the funds, in full and above the fold; the details toggle must never hide it. */
+  private fun recipientBlock(): View =
+    context.column(
+      context.text(Copy.TO, 13f, Palette.textTertiary),
+      context.text(SheetFacts.recipient(model) ?: Copy.CONTRACT_CREATION, 15f, bold = true),
+    )
+
   private fun addBody(into: LinearLayout) {
+    SheetFacts.infoLines(model).forEach { into.addView(context.text(it.text, 14f, Palette.textSecondary).spaced(bottom = Space.S2)) }
     model.message?.let { into.addView(messageBlock(it)) }
     when (val simulation = model.simulation) {
       is SimulationView.Success -> {
@@ -183,7 +194,8 @@ internal class ConfirmationSheet(
     model.transaction?.let { transaction ->
       if (model.simulation == SimulationView.None || model.simulation == SimulationView.Failed) {
         // With no verified check the exact amount still comes from the transaction itself.
-        into.addView(card(listOf(context.text(transaction.value.text, 17f, bold = true))).spaced(top = Space.S2))
+        val headline = SheetFacts.headline(model) ?: transaction.value
+        into.addView(card(listOf(context.text(headline.text, 17f, bold = true))).spaced(top = Space.S2))
       }
       into.addView(details(transaction).spaced(top = Space.S3))
     }
@@ -237,12 +249,20 @@ internal class ConfirmationSheet(
     val rows = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       visibility = View.GONE
-      addView(detail(Copy.NETWORK, "${model.chainName} (${model.chainId})"))
-      addView(detail(Copy.FROM, model.from))
-      addView(detail(Copy.TO, transaction.to ?: Copy.CONTRACT_CREATION))
-      addView(detail(Copy.NONCE, transaction.nonce.toString()))
-      addView(detail(Copy.NETWORK_FEE, transaction.feeCap.text))
-      if (transaction.dataHex.isNotEmpty()) addView(detail(Copy.RAW_DATA, transaction.dataHex))
+      SheetFacts.detailRows(model).forEach { (field, value) ->
+        val label = when (field) {
+          DetailField.Network -> Copy.NETWORK
+          DetailField.From -> Copy.FROM
+          DetailField.To -> if (transaction.transfer == null) Copy.TO else Copy.CONTRACT
+          DetailField.Recipient -> Copy.TO
+          DetailField.TransferAmount -> Copy.AMOUNT
+          DetailField.Nonce -> Copy.NONCE
+          DetailField.NetworkFee -> Copy.NETWORK_FEE
+          DetailField.L1Fee -> Copy.L1_FEE
+          DetailField.RawData -> Copy.RAW_DATA
+        }
+        addView(detail(label, value.ifEmpty { Copy.CONTRACT_CREATION }))
+      }
     }
     val toggle = context.text(Copy.DETAILS, 15f, Palette.textSecondary).apply {
       minHeight = context.dp(Sizes.TOUCH_MIN)

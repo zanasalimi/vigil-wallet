@@ -34,6 +34,18 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertEqual([UInt8](input.payload), [0x02, 0xf0])
   }
 
+  func testAnUnverifiedDappDomainBecomesTheAppRaisedCaution() throws {
+    func cautions(verified: Bool?, raised: [String] = []) throws -> [String] {
+      var requester: [String: Any] = ["kind": "dapp", "domain": "app.uniswap.org"]
+      if let verified { requester["verified"] = verified }
+      return try parse(request(), context: context(requester: requester, cautions: raised)).context.clientCautions
+    }
+    XCTAssertEqual(try cautions(verified: false), ["dapp_domain_unconfirmed"])
+    XCTAssertEqual(try cautions(verified: false, raised: ["dapp_domain_unconfirmed"]), ["dapp_domain_unconfirmed"])
+    XCTAssertEqual(try cautions(verified: true), [])
+    XCTAssertEqual(try cautions(verified: nil), [])
+  }
+
   func testImportedSignersAndDappRequestersAreParsed() throws {
     let input = try parse(
       request(signer: ["kind": "imported", "slot": 3]),

@@ -603,10 +603,18 @@ final class SignerController {
     return message
   }
 
+  /// The prompt has room for little more than a line; the sheet showed the full address.
+  private static func abbreviated(_ address: String) -> String {
+    address.count > 12 ? "\(address.prefix(6))…\(address.suffix(4))" : address
+  }
+
   private func reason(for prepared: Prepared) -> String {
     let sheet = prepared.sheet
-    if let tx = sheet.transaction {
-      return Copy.presenceReason("send \(tx.value.text) on \(sheet.chainName)")
+    if let amount = SheetFacts.headline(sheet), let to = SheetFacts.recipient(sheet) {
+      return Copy.presenceReason("send \(amount.text) to \(Self.abbreviated(to)) on \(sheet.chainName)")
+    }
+    if sheet.transaction != nil {
+      return Copy.presenceReason("deploy a contract on \(sheet.chainName)")
     }
     return Copy.presenceReason("sign a message on \(sheet.chainName)")
   }

@@ -134,8 +134,19 @@ struct ConfirmationSheetView: View {
         badge
       }
       ForEach(Array(warnings.enumerated()), id: \.offset) { _, line in warning(line) }
+      if model.sheet.transaction != nil { recipientBlock }
     }
     .padding(Space.gutter)
+  }
+
+  /// Who receives the funds, in full and above the fold; the details toggle must never hide it.
+  private var recipientBlock: some View {
+    VStack(alignment: .leading, spacing: Space.s1) {
+      Text("To").font(.caption).foregroundColor(Palette.textTertiary)
+      Text(SheetFacts.recipient(model.sheet) ?? "New contract").font(.callout.monospaced().weight(.semibold))
+        .foregroundColor(Palette.textPrimary).textSelection(.enabled)
+    }
+    .accessibilityElement(children: .combine)
   }
 
   private var warnings: [SheetLine] {
@@ -173,8 +184,12 @@ struct ConfirmationSheetView: View {
 
   private var scrolling: some View {
     VStack(alignment: .leading, spacing: Space.sectionGap) {
+      ForEach(Array(SheetFacts.infoLines(model.sheet).enumerated()), id: \.offset) { _, line in
+        Text(line.text).font(.callout).foregroundColor(Palette.textSecondary)
+      }
       if let message = model.sheet.message { messageBlock(message) }
       simulation
+      headline
       details
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -208,6 +223,18 @@ struct ConfirmationSheetView: View {
       }
     case .failed, .none:
       EmptyView()
+    }
+  }
+
+  /// With no verified check the exact amount still comes from the transaction itself.
+  @ViewBuilder private var headline: some View {
+    if let amount = SheetFacts.headline(model.sheet) {
+      switch model.sheet.simulation {
+      case .failed, .none:
+        card { Text(amount.text).font(.headline).monospacedDigit().foregroundColor(Palette.textPrimary) }
+      default:
+        EmptyView()
+      }
     }
   }
 
@@ -245,15 +272,8 @@ struct ConfirmationSheetView: View {
   private var details: some View {
     DisclosureGroup("Details", isExpanded: $detailsOpen) {
       VStack(alignment: .leading, spacing: Space.s2) {
-        detail("Network", "\(model.sheet.chainName) (\(String(model.sheet.chainId)))")
-        detail("From", model.sheet.from)
-        if let tx = model.sheet.transaction {
-          detail("To", tx.to ?? "New contract")
-          detail("Amount", tx.value.text)
-          detail("Nonce", String(tx.nonce))
-          detail("Network fee, up to", tx.feeCap.text)
-          if let l1 = tx.l1FeeEstimate { detail("Layer 1 fee, estimate", l1.text) }
-          if !tx.dataHex.isEmpty { detail("Data", tx.dataHex) }
+        ForEach(Array(SheetFacts.detailRows(model.sheet).enumerated()), id: \.offset) { _, row in
+          detail(row.name, row.value)
         }
       }
       .padding(.top, Space.s2)

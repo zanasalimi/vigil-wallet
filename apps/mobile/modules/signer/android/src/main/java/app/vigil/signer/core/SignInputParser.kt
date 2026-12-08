@@ -13,6 +13,7 @@ object SignInputParser {
   private const val MAX_ASSETS = 64
   private const val MAX_VERDICTS = 8
   private const val MAX_DOMAIN = 253
+  private const val DOMAIN_UNCONFIRMED = "dapp_domain_unconfirmed"
   private const val MAX_DERIVED_INDEX = 0x7fff_ffff
   private const val MAX_IMPORTED_SLOT = 7
   private const val MAX_DECIMALS = 36
@@ -81,9 +82,12 @@ object SignInputParser {
       }
       else -> throw InvalidSignInput("requester")
     }
-    val cautions = (map["clientCautions"] as? List<*>)?.map { it as? String ?: throw InvalidSignInput("clientCautions") }
+    val raised = (map["clientCautions"] as? List<*>)?.map { it as? String ?: throw InvalidSignInput("clientCautions") }
       ?: throw InvalidSignInput("clientCautions")
-    if (cautions.any { it !in ReasonCode.clientRaised }) throw InvalidSignInput("clientCautions")
+    if (raised.any { it !in ReasonCode.clientRaised }) throw InvalidSignInput("clientCautions")
+    // A dapp whose domain WalletConnect Verify did not confirm is a caution the app raises itself.
+    val unconfirmed = requesterMap["verified"] == false && requester is RequesterData.Dapp
+    val cautions = if (unconfirmed && DOMAIN_UNCONFIRMED !in raised) raised + DOMAIN_UNCONFIRMED else raised
     val assetMaps = map["assets"] as? List<*> ?: throw InvalidSignInput("assets")
     if (assetMaps.size > MAX_ASSETS) throw InvalidSignInput("assets")
     val assets = assetMaps.map { item ->

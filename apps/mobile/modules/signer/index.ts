@@ -71,7 +71,8 @@ export interface AssetInfoInput {
 }
 
 export interface SignContextInput {
-  requester: { kind: 'wallet' } | { kind: 'dapp'; domain: string };
+  /** `verified: false` means WalletConnect Verify did not confirm the dapp's domain. */
+  requester: { kind: 'wallet' } | { kind: 'dapp'; domain: string; verified?: boolean };
   /** Wire names from the reason code registry, only those the app raises. */
   clientCautions: string[];
   assets: AssetInfoInput[];

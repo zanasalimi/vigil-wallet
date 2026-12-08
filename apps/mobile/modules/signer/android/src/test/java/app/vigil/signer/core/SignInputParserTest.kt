@@ -77,6 +77,19 @@ class SignInputParserTest {
   }
 
   @Test
+  fun `an unverified dapp domain becomes the app-raised caution once`() {
+    fun cautionsFor(verified: Boolean?, cautions: List<String> = emptyList()): List<String> {
+      val requester = mutableMapOf<String, Any?>("kind" to "dapp", "domain" to "app.uniswap.org")
+      if (verified != null) requester["verified"] = verified
+      return SignInputParser.parse(request(), listOf(verdict()), context(requester = requester, cautions = cautions)).context.clientCautions
+    }
+    assertEquals(listOf("dapp_domain_unconfirmed"), cautionsFor(false))
+    assertEquals(listOf("dapp_domain_unconfirmed"), cautionsFor(false, listOf("dapp_domain_unconfirmed")))
+    assertEquals(emptyList<String>(), cautionsFor(true))
+    assertEquals(emptyList<String>(), cautionsFor(null))
+  }
+
+  @Test
   fun `requester and assets are bounded`() {
     assertEquals("requester.domain", invalid(context = context(requester = mapOf("kind" to "dapp", "domain" to ""))))
     assertEquals("requester.domain", invalid(context = context(requester = mapOf("kind" to "dapp", "domain" to "a".repeat(254)))))
