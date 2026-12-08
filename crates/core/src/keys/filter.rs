@@ -4,14 +4,18 @@
 //! corrupt the filter. Each hash function takes 14 bits of the entry hash: bytes `2j` and
 //! `2j + 1` as a big-endian integer, masked to 13 bits.
 
-use alloy_primitives::keccak256;
+use alloy_primitives::{Address, keccak256};
+use hkdf::Hkdf;
+use sha2::Sha256;
 
+use super::common::common_entries;
 use super::{KeyError, fill_random};
 
 pub const FILTER_LEN: usize = 4096;
 /// Entries each slot always contributes, whatever it uses.
 pub const INSERTS_PER_SLOT: usize = 256;
 
+const SETUP_PAD_INFO: &[u8] = b"VIGIL-FILTER-SETUP-PAD-V1";
 const COUNTERS: usize = FILTER_LEN * 2;
 const HASHES: usize = 7;
 const SATURATED: u8 = 15;
@@ -81,16 +85,137 @@ pub fn contains(filter: &[u8], entry: &[u8; 32]) -> bool {
         && positions(entry).all(|position| counter(filter, position).is_some_and(|c| c > 0))
 }
 
-/// A fresh filter holding `2 * INSERTS_PER_SLOT` random entries, as at setup: the slots have no
-/// spenders to match yet, but the filter must already look used.
-pub(crate) fn random_filter() -> Result<Vec<u8>, KeyError> {
+/// Derives the entry at `index` of a slot's setup padding from the slot's entropy. The padding
+/// is random to anyone without the entropy, and the slot can regenerate it, so a slot that has
+/// stored no list of its own inserts can still remove exactly what setup put in for it. The
+/// decoy slot is created after setup with fresh keys but the entropy it derives from the real
+/// one, which is why the padding hangs on that and not on a key.
+fn setup_pad(install_salt: &[u8], entropy: &[u8], index: u16) -> Result<[u8; 32], KeyError> {
+    let mut info = Vec::with_capacity(SETUP_PAD_INFO.len() + 2);
+    info.extend_from_slice(SETUP_PAD_INFO);
+    info.extend_from_slice(&index.to_be_bytes());
+    let mut entry = [0u8; 32];
+    Hkdf::<Sha256>::new(Some(install_salt), entropy)
+        .expand(&info, &mut entry)
+        .map_err(|_| KeyError::Internal)?;
+    Ok(entry)
+}
+
+/// The inserts a slot made at setup, as a list in the format `rebuild` takes and returns.
+pub(crate) fn setup_inserts(install_salt: &[u8], entropy: &[u8]) -> Result<Vec<u8>, KeyError> {
+    let mut list = Vec::with_capacity(INSERTS_PER_SLOT * 32);
+    for index in 0..INSERTS_PER_SLOT {
+        let index = u16::try_from(index).map_err(|_| KeyError::Internal)?;
+        list.extend_from_slice(&setup_pad(install_salt, entropy, index)?);
+    }
+    Ok(list)
+}
+
+/// A fresh filter holding both slots' setup padding, `2 * INSERTS_PER_SLOT` entries: neither
+/// slot has spenders to match yet, but the filter must already look used.
+pub(crate) fn setup_filter(
+    install_salt: &[u8],
+    entropy_a: &[u8],
+    entropy_b: &[u8],
+) -> Result<Vec<u8>, KeyError> {
     let mut filter = vec![0u8; FILTER_LEN];
-    for _ in 0..2 * INSERTS_PER_SLOT {
-        let mut entry = [0u8; 32];
-        fill_random(&mut entry)?;
-        insert(&mut filter, &entry)?;
+    for list in [
+        setup_inserts(install_salt, entropy_a)?,
+        setup_inserts(install_salt, entropy_b)?,
+    ] {
+        for entry in list.as_chunks::<32>().0 {
+            insert(&mut filter, entry)?;
+        }
     }
     Ok(filter)
+}
+
+/// What one slot puts in the filter: contracts it approved and tokens it holds or has flagged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FilterEntry {
+    pub chain_id: u64,
+    pub address: Address,
+}
+
+/// A filter and the slot's new list of inserts to keep in its own persona store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterUpdate {
+    pub filter: Vec<u8>,
+    /// `INSERTS_PER_SLOT` entry hashes of 32 bytes, in the order they were inserted.
+    pub inserts: Vec<u8>,
+}
+
+/// Replaces one slot's `INSERTS_PER_SLOT` inserts: removes `previous` (empty means the slot's
+/// setup padding) and inserts a new list, so the filter's fill never changes.
+///
+/// The new list is the compiled-in common contracts of every supported chain, always in full;
+/// then `own`, oldest first, keeping the newest when they do not all fit; then random entries
+/// up to the fixed count. The caller keeps the returned list in its encrypted persona store.
+pub(crate) fn rebuild(
+    install_salt: &[u8],
+    filter: &[u8],
+    previous: &[u8],
+    entropy: &[u8],
+    own: &[FilterEntry],
+) -> Result<FilterUpdate, KeyError> {
+    let salt: &[u8; 32] = install_salt.try_into().map_err(|_| KeyError::Corrupted)?;
+    if filter.len() != FILTER_LEN {
+        return Err(KeyError::Corrupted);
+    }
+    let previous = if previous.is_empty() {
+        setup_inserts(install_salt, entropy)?
+    } else {
+        previous.to_vec()
+    };
+    if previous.len() != INSERTS_PER_SLOT * 32 {
+        return Err(KeyError::Corrupted);
+    }
+
+    let mut next: Vec<[u8; 32]> = common_entries()
+        .map(|(chain_id, address)| entry_hash(salt, chain_id, &address.0.0))
+        .collect();
+    next.sort_unstable();
+    next.dedup();
+    next.truncate(INSERTS_PER_SLOT);
+    let room = INSERTS_PER_SLOT - next.len();
+    let mut chosen: Vec<[u8; 32]> = Vec::new();
+    for entry in own.iter().rev() {
+        let hash = entry_hash(salt, entry.chain_id, &entry.address.0.0);
+        if chosen.len() < room && !next.contains(&hash) && !chosen.contains(&hash) {
+            chosen.push(hash);
+        }
+    }
+    chosen.reverse();
+    next.extend(chosen);
+    while next.len() < INSERTS_PER_SLOT {
+        let mut entry = [0u8; 32];
+        fill_random(&mut entry)?;
+        next.push(entry);
+    }
+
+    let mut updated = filter.to_vec();
+    for entry in previous.as_chunks::<32>().0 {
+        remove(&mut updated, entry)?;
+    }
+    for entry in &next {
+        insert(&mut updated, entry)?;
+    }
+    Ok(FilterUpdate {
+        filter: updated,
+        inserts: next.concat(),
+    })
+}
+
+/// Whether any of `entries` may be in the filter. A hit is not proof: about one in a hundred
+/// unrelated addresses hits too.
+pub(crate) fn contains_any<'a>(
+    install_salt: &[u8; 32],
+    filter: &[u8],
+    entries: impl IntoIterator<Item = (u64, &'a Address)>,
+) -> bool {
+    entries.into_iter().any(|(chain_id, address)| {
+        contains(filter, &entry_hash(install_salt, chain_id, &address.0.0))
+    })
 }
 
 #[cfg(test)]
@@ -164,7 +289,7 @@ mod tests {
 
     #[test]
     fn a_fresh_filter_is_4_kib_and_holds_512_inserts_worth_of_counters() {
-        let filter = random_filter().unwrap();
+        let filter = setup_filter(&[9; 32], &[1; 16], &[2; 16]).unwrap();
         assert_eq!(filter.len(), 4096);
         let total: usize = (0..COUNTERS)
             .map(|position| usize::from(counter(&filter, position).unwrap()))

@@ -3,6 +3,8 @@
 
 mod flags;
 mod matching;
+#[cfg(feature = "signer")]
+mod wake;
 
 pub use flags::{
     Flag, FlagFacts, FlagKind, FlagPage, FlagSeverity, FlagsError, MAX_BODY_LEN, MAX_FLAGS,
@@ -11,3 +13,5 @@ pub use flags::{
 pub use matching::{
     AlertDraft, AlertKind, AlertRole, ChainAddress, OwnCancel, WatchView, WatchedVault, match_flags,
 };
+#[cfg(feature = "signer")]
+pub use wake::{WakeError, wake_matches_page};

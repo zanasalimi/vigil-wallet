@@ -28,7 +28,7 @@ pub use summary::{
 pub(crate) use text::is_unlimited;
 pub use tx::{TransactionFields, decode_call, decode_transaction, transaction_fields};
 pub use typed_data::{decode_typed_data, typed_data_digest};
-pub(crate) use typed_known::{PERMIT2, imitates_known_contract};
+pub(crate) use typed_known::{PERMIT2, SEAPORT, imitates_known_contract};
 
 use alloy_primitives::{Address, address};
 

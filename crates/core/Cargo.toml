@@ -69,6 +69,14 @@ name = "keys_sign"
 required-features = ["signer"]
 
 [[test]]
+name = "keys_filter"
+required-features = ["signer"]
+
+[[test]]
+name = "alerts_wake"
+required-features = ["signer"]
+
+[[test]]
 name = "keys_props"
 required-features = ["signer"]
 

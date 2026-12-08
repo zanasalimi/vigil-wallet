@@ -110,7 +110,7 @@ fn a_hacked_spender_is_red_and_names_the_role() {
     assert_eq!(draft.nonce, None);
     assert_eq!(
         draft.key,
-        format!("contract_hacked|{CHAIN}|{}|", format!("{SPENDER:#x}"))
+        format!("contract_hacked|{CHAIN}|0x1111111111111111111111111111111111111111|")
     );
     assert_eq!(
         (draft.flag_id, draft.block_number, draft.count),

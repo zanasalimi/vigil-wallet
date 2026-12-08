@@ -17,7 +17,7 @@ use crate::policy::Asset;
 use crate::tokens;
 
 pub(crate) const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
-const SEAPORT: [Address; 4] = [
+pub(crate) const SEAPORT: [Address; 4] = [
     address!("00000000006c3852cbEf3e08E8dF289169EdE581"),
     address!("00000000000001ad428e4906aE43D8F9852d0dD6"),
     address!("00000000000000ADc04C56Bf30aC9d3c0aAF14dC"),

@@ -1,5 +1,5 @@
 use super::backup::OpenedBackup;
-use super::filter::random_filter;
+use super::filter::setup_filter;
 use super::kdf::{self, DEVICE_FLOOR, KdfParams, Kek};
 use super::session::{Session, new_contents, parse_presence_key};
 use super::slot::{self, BackupLink, HeaderError, SlotContents, SlotMode};
@@ -136,7 +136,7 @@ fn build(
         )?,
         store_b: store::seal_store(&contents_b.persona_key, SlotId::B, EMPTY_DOCUMENT)?,
         install_salt,
-        filter: random_filter()?,
+        filter: setup_filter(&install_salt, &contents_a.entropy, &contents_b.entropy)?,
     })
 }
 
