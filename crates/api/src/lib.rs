@@ -7,35 +7,74 @@ pub mod db;
 pub mod error;
 mod health;
 mod http;
+pub mod nonce;
 pub mod probe;
+mod protect;
 mod rate_limit;
 pub mod redis_store;
 mod retry;
 pub mod server;
+pub mod signing;
 pub mod store;
 pub mod telemetry;
+mod well_known;
 
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use redis::aio::ConnectionManager;
 use sqlx::PgPool;
 
 pub use http::{HEALTH_LIMIT, MAX_BODY_BYTES, router};
+pub use protect::{CLOCK_WINDOW_SECS, RequestHash};
 pub use rate_limit::Limit;
+
+/// Seconds since the Unix epoch. A function so tests can move time.
+pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+#[must_use]
+pub fn system_clock() -> Clock {
+    Arc::new(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs())
+    })
+}
+
+/// What the routes need besides the database and Redis.
+pub struct Services {
+    /// The public origin every request hash covers.
+    pub origin: String,
+    /// Leading zero bits of proof of work every protected request must carry.
+    pub pow_difficulty: u8,
+    pub signer: signing::Signer,
+    pub clock: Clock,
+    pub nonce_epoch: nonce::NonceEpoch,
+}
 
 #[derive(Clone)]
 pub struct AppState {
     pool: PgPool,
     redis: ConnectionManager,
     ip_hasher: Arc<rate_limit::IpHasher>,
+    services: Arc<Services>,
 }
 
 impl AppState {
-    pub fn new(pool: PgPool, redis: ConnectionManager) -> Self {
+    pub fn new(pool: PgPool, redis: ConnectionManager, services: Services) -> Self {
         Self {
             pool,
             redis,
             ip_hasher: Arc::default(),
+            services: Arc::new(services),
         }
+    }
+
+    pub(crate) fn store(&self) -> store::Store {
+        store::Store::new(self.pool.clone())
+    }
+
+    pub(crate) fn now(&self) -> u64 {
+        (self.services.clock)()
     }
 }

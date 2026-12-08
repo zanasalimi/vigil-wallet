@@ -4,63 +4,104 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::{Body, HttpBody};
 use axum::extract::{MatchedPath, Request};
 use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use http_body_util::Limited;
+use axum::routing::{MethodRouter, get};
 use uuid::Uuid;
 
-use crate::AppState;
 use crate::error::{self, ApiError};
-use crate::health;
+use crate::protect::{self, POW_DIFFICULTY_HEADER, RouteGuard};
 use crate::rate_limit::{self, Limit, RouteLimiter};
+use crate::{AppState, health, well_known};
 
-/// Upper bound for any request body; routes that take a body may set a lower one.
+/// Upper bound for a body on routes that take a small one.
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
+
+const WINDOW: Duration = Duration::from_secs(60);
 
 /// Sized for many users behind one carrier-grade NAT polling health, not for a single client.
 pub const HEALTH_LIMIT: Limit = Limit {
     per_ip: 30,
     global: 600,
-    window: Duration::from_secs(60),
+    window: WINDOW,
+};
+
+// Per-route limits are configuration, not contract. Each per-IP figure leaves room for dozens
+// of users behind one carrier-grade NAT; the global figure is what the server can afford.
+const KEY_LIMIT: Limit = Limit {
+    per_ip: 30,
+    global: 600,
+    window: WINDOW,
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_ID: HeaderName = HeaderName::from_static("vigil-request-id");
 
 pub fn router(state: AppState) -> Router {
-    let health_limiter = RouteLimiter {
-        route: "health",
-        limit: HEALTH_LIMIT,
-        redis: state.redis.clone(),
-        hasher: Arc::clone(&state.ip_hasher),
-    };
-    let routes = Router::new()
-        .route(
-            "/health",
-            get(health::health).route_layer(middleware::from_fn_with_state(
-                health_limiter,
+    let protected =
+        |route: &'static str, limit: Limit, body_limit: usize, method: MethodRouter<AppState>| {
+            method.route_layer(middleware::from_fn_with_state(
+                RouteGuard {
+                    limiter: limiter(&state, route, limit, false),
+                    body_limit,
+                    difficulty: state.services.pow_difficulty,
+                    origin: Arc::from(state.services.origin.as_str()),
+                    epoch: state.services.nonce_epoch.clone(),
+                    clock: Arc::clone(&state.services.clock),
+                },
+                protect::protect,
+            ))
+        };
+    // Routes outside request protection still have a rate limit and a body limit. The rate
+    // limit runs first, so a flood is turned away before any body is read.
+    let open = |route: &'static str, limit: Limit, method: MethodRouter<AppState>| {
+        method
+            .route_layer(middleware::from_fn_with_state(
+                MAX_BODY_BYTES,
+                protect::limit_body,
+            ))
+            .route_layer(middleware::from_fn_with_state(
+                limiter(&state, route, limit, true),
                 rate_limit::enforce,
-            )),
+            ))
+    };
+
+    let routes = Router::new()
+        .route("/health", open("health", HEALTH_LIMIT, get(health::health)))
+        .route(
+            "/.well-known/vigil-key",
+            open("vigil-key", KEY_LIMIT, get(well_known::key)),
         )
         .fallback(|| async { ApiError::NotFound })
         .method_not_allowed_fallback(|| async { ApiError::MethodNotAllowed })
-        .with_state(state);
-    with_common_layers(routes)
+        .with_state(state.clone());
+    with_common_layers(routes, state.services.pow_difficulty)
 }
 
-/// The last layer added runs first: context, then the timeout, then the body limit.
-fn with_common_layers(routes: Router) -> Router {
+fn limiter(state: &AppState, route: &'static str, limit: Limit, fail_open: bool) -> RouteLimiter {
+    RouteLimiter {
+        route,
+        limit,
+        redis: state.redis.clone(),
+        hasher: Arc::clone(&state.ip_hasher),
+        fail_open,
+    }
+}
+
+/// The last layer added runs first: context, then the timeout.
+fn with_common_layers(routes: Router, difficulty: u8) -> Router {
     routes
-        .layer(middleware::from_fn(limit_body))
         .layer(middleware::from_fn(time_limit))
-        .layer(middleware::from_fn(request_context))
+        .layer(middleware::from_fn_with_state(difficulty, request_context))
 }
 
-async fn request_context(request: Request, next: Next) -> Response {
+async fn request_context(
+    axum::extract::State(difficulty): axum::extract::State<u8>,
+    request: Request,
+    next: Next,
+) -> Response {
     let request_id = Uuid::new_v4();
     let started = Instant::now();
     let route = request
@@ -80,6 +121,13 @@ async fn request_context(request: Request, next: Next) -> Response {
         headers.insert(REQUEST_ID, value);
     }
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // Routes behind request protection have already announced theirs.
+    if !headers.contains_key(POW_DIFFICULTY_HEADER) {
+        headers.insert(
+            POW_DIFFICULTY_HEADER,
+            HeaderValue::from(u64::from(difficulty)),
+        );
+    }
 
     let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     tracing::info!(
@@ -116,23 +164,11 @@ async fn time_limit(request: Request, next: Next) -> Response {
         .unwrap_or_else(|_| ApiError::Unavailable.into_response())
 }
 
-async fn limit_body(request: Request, next: Next) -> Response {
-    let (parts, body) = request.into_parts();
-    // The lower bound comes from Content-Length; bodies without one are cut off while read.
-    let too_large =
-        usize::try_from(body.size_hint().lower()).map_or(true, |len| len > MAX_BODY_BYTES);
-    if too_large {
-        return ApiError::PayloadTooLarge.into_response();
-    }
-    let body = Body::new(Limited::new(body, MAX_BODY_BYTES));
-    next.run(Request::from_parts(parts, body)).await
-}
-
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
 
-    use axum::body::Bytes;
+    use axum::body::{Body, Bytes};
     use axum::http::StatusCode;
     use http_body_util::{BodyExt, Channel};
     use tower::ServiceExt;
@@ -140,7 +176,7 @@ mod tests {
     use super::*;
 
     fn app(routes: Router) -> Router {
-        with_common_layers(routes)
+        with_common_layers(routes, 20)
     }
 
     #[tokio::test(start_paused = true)]
@@ -166,12 +202,9 @@ mod tests {
     async fn a_body_without_a_declared_length_is_cut_off_at_the_limit() {
         let routes = Router::new().route(
             "/echo",
-            axum::routing::post(|body: Body| async move {
-                match body.collect().await {
-                    Ok(_) => StatusCode::OK,
-                    Err(_) => StatusCode::PAYLOAD_TOO_LARGE,
-                }
-            }),
+            axum::routing::post(|| async { StatusCode::OK }).route_layer(
+                middleware::from_fn_with_state(MAX_BODY_BYTES, protect::limit_body),
+            ),
         );
         let response = app(routes)
             .oneshot(

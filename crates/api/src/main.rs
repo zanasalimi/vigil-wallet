@@ -2,12 +2,20 @@
 
 use std::process::ExitCode;
 
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
 use tokio::net::TcpListener;
 use tracing::level_filters::LevelFilter;
 use vigil_api::config::{self, ConfigError, MigrateConfig, ServeConfig};
 use vigil_api::db::{self, DbError, SchemaError};
+use vigil_api::nonce::NonceEpoch;
 use vigil_api::redis_store::{self, RedisError};
-use vigil_api::{AppState, probe, server, telemetry};
+use vigil_api::signing::{self, Signer, SignerError};
+use vigil_api::store::{self, Store};
+use vigil_api::{AppState, Services, probe, server, system_clock, telemetry};
 
 #[derive(Debug, thiserror::Error)]
 enum StartupError {
@@ -19,6 +27,10 @@ enum StartupError {
     Schema(#[from] SchemaError),
     #[error(transparent)]
     Redis(#[from] RedisError),
+    #[error(transparent)]
+    Signer(#[from] SignerError),
+    #[error("the nonce store could not be read")]
+    NonceStore,
     #[error("could not listen on VIGIL_LISTEN_ADDR")]
     Bind,
 }
@@ -28,7 +40,8 @@ impl StartupError {
         match self {
             Self::Config(_) => "config",
             Self::Db(_) | Self::Schema(_) => "postgres",
-            Self::Redis(_) => "redis",
+            Self::Redis(_) | Self::NonceStore => "redis",
+            Self::Signer(_) => "signing_key",
             Self::Bind => "listener",
         }
     }
@@ -47,11 +60,12 @@ fn main() -> ExitCode {
         Some("migrate") => runtime.block_on(run_migrate()),
         // Silent: Docker stores healthcheck output, and only the exit code matters.
         Some("healthcheck") => runtime.block_on(run_healthcheck()),
+        Some("key") => run_key(std::env::args().skip(2).collect()),
         _ => {
             init_logging(LevelFilter::INFO);
             tracing::error!(
                 event = "usage",
-                "expected one command: serve, migrate or healthcheck"
+                "expected one command: serve, migrate, healthcheck or key"
             );
             ExitCode::from(2)
         }
@@ -89,13 +103,30 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
     let pool = db::connect_api(&config.database_url).await?;
     db::check_schema(&pool).await?;
     let redis = redis_store::connect(&config.redis_url).await?;
+    let signer = Signer::from_file(&config.signing_key_file)?;
+    let clock = system_clock();
+    let nonce_epoch = NonceEpoch::start(redis.clone(), Arc::clone(&clock))
+        .await
+        .map_err(|_| StartupError::NonceStore)?;
+    let state = AppState::new(
+        pool.clone(),
+        redis,
+        Services {
+            origin: config.public_origin.clone(),
+            pow_difficulty: config.pow_difficulty,
+            signer,
+            clock: Arc::clone(&clock),
+            nonce_epoch,
+        },
+    );
+    tokio::spawn(prune_forever(Store::new(pool.clone()), clock));
     let listener = TcpListener::bind(config.listen_addr)
         .await
         .map_err(|_| StartupError::Bind)?;
     tracing::info!(event = "listening", "serving requests");
     server::serve(
         listener,
-        vigil_api::router(AppState::new(pool.clone(), redis)),
+        vigil_api::router(state),
         server::shutdown_signal(),
     )
     .await;
@@ -122,5 +153,53 @@ async fn run_healthcheck() -> ExitCode {
     match probe::check_health(addr).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
+    }
+}
+
+/// Expired tokens, vaults and old feed rows are dropped hourly. Replicas may all run it.
+async fn prune_forever(store: Store, clock: vigil_api::Clock) {
+    let mut ticker = tokio::time::interval(Duration::from_secs(3_600));
+    loop {
+        ticker.tick().await;
+        if store::prune(&store, clock()).await.is_err() {
+            tracing::warn!(event = "prune_failed", "could not drop expired rows");
+        }
+    }
+}
+
+/// `key generate <file>` creates a signing key file; `key show` reports the public key of the
+/// one `VIGIL_SIGNING_KEY_FILE` names. Neither prints the seed.
+fn run_key(args: Vec<String>) -> ExitCode {
+    let signer = match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["generate", path] => signing::generate_seed_file(&PathBuf::from(path)),
+        ["show"] => match std::env::var_os("VIGIL_SIGNING_KEY_FILE") {
+            Some(path) => Signer::from_file(&PathBuf::from(path)),
+            None => Err(SignerError::Unreadable),
+        },
+        _ => return ExitCode::from(2),
+    };
+    let Ok(signer) = signer else {
+        return ExitCode::FAILURE;
+    };
+    let public_key = signer.verifying_key();
+    let mut out = std::io::stdout().lock();
+    let written = writeln!(out, "kid          {}", signer.kid())
+        .and_then(|()| {
+            writeln!(
+                out,
+                "public key   {}",
+                signing::encoded_public_key(&public_key)
+            )
+        })
+        .and_then(|()| writeln!(out, "fingerprint  {}", signing::fingerprint(&public_key)));
+    if written.is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
 }

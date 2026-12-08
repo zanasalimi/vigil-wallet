@@ -34,6 +34,10 @@ pub(crate) struct RouteLimiter {
     pub(crate) limit: Limit,
     pub(crate) redis: ConnectionManager,
     pub(crate) hasher: Arc<IpHasher>,
+    /// Whether a Redis failure lets requests through. Only health, which has to stay
+    /// reachable to report that Redis is down, and the key endpoint, which is a static read,
+    /// may.
+    pub(crate) fail_open: bool,
 }
 
 pub(crate) async fn enforce(
@@ -47,20 +51,23 @@ pub(crate) async fn enforce(
     else {
         return ApiError::Internal.into_response();
     };
-    let digest = match limiter.hasher.digest(peer.ip(), Instant::now()) {
-        Ok(digest) => digest,
-        Err(error) => return error.into_response(),
-    };
-    match count(&limiter, &digest).await {
-        Ok(Verdict::Allowed) => {}
-        Ok(Verdict::Limited { retry_after_secs }) => {
-            return ApiError::RateLimited { retry_after_secs }.into_response();
-        }
-        // Fails open only because the one limited route is health, which must stay reachable
-        // to report that Redis is down.
-        Err(_) => {}
+    if let Err(error) = admit(&limiter, peer.ip()).await {
+        return error.into_response();
     }
     next.run(Request::from_parts(parts, body)).await
+}
+
+/// Counts one request from `ip` against the route's buckets.
+pub(crate) async fn admit(limiter: &RouteLimiter, ip: IpAddr) -> Result<(), ApiError> {
+    let digest = limiter.hasher.digest(ip, Instant::now())?;
+    match count(limiter, &digest).await {
+        Ok(Verdict::Allowed) => Ok(()),
+        Ok(Verdict::Limited { retry_after_secs }) => {
+            Err(ApiError::RateLimited { retry_after_secs })
+        }
+        Err(_) if limiter.fail_open => Ok(()),
+        Err(_) => Err(ApiError::Unavailable),
+    }
 }
 
 enum Verdict {

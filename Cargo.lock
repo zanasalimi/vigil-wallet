@@ -6159,6 +6159,8 @@ version = "0.1.0"
 dependencies = [
  "alloy-primitives",
  "axum",
+ "base64 0.23.1",
+ "ed25519-dalek",
  "getrandom 0.4.3",
  "hmac 0.13.0",
  "http-body-util",
@@ -6177,6 +6179,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "vigil-core",
  "vigil-watcher",
  "zeroize",
 ]

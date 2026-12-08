@@ -1,9 +1,13 @@
 //! Environment configuration, validated before anything connects or listens.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use secrecy::{ExposeSecret, SecretString};
 use tracing::level_filters::LevelFilter;
+
+/// The contract's default: about a million hashes, a fraction of a second on a phone.
+pub const DEFAULT_POW_DIFFICULTY: u8 = 20;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ConfigError {
@@ -19,6 +23,16 @@ pub struct ServeConfig {
     pub listen_addr: SocketAddr,
     pub database_url: SecretString,
     pub redis_url: SecretString,
+    /// `scheme://host[:port]` clients put in their requests, which every request hash covers.
+    pub public_origin: String,
+    /// File holding the base64url Ed25519 seed that signs responses.
+    pub signing_key_file: PathBuf,
+    /// Without a key the API has no chain access and answers /// chain endpoints as unavailable.
+    pub alchemy_api_key: Option<SecretString>,
+    /// Without a key the API has no price source and answers price endpoints as unavailable.
+    pub coingecko_api_key: Option<SecretString>,
+    /// Leading zero bits every protected request must prove.
+    pub pow_difficulty: u8,
     pub log_level: LevelFilter,
 }
 
@@ -39,6 +53,11 @@ impl ServeConfig {
             listen_addr: listen_addr(&lookup)?,
             database_url: database_url(&lookup)?,
             redis_url: url(&lookup, "REDIS_URL", &["redis://", "rediss://"])?,
+            public_origin: public_origin(&lookup)?,
+            signing_key_file: PathBuf::from(required(&lookup, "VIGIL_SIGNING_KEY_FILE")?),
+            alchemy_api_key: api_key(&lookup, "ALCHEMY_API_KEY")?,
+            coingecko_api_key: api_key(&lookup, "COINGECKO_API_KEY")?,
+            pow_difficulty: pow_difficulty(&lookup)?,
             log_level: log_level(&lookup)?,
         })
     }
@@ -106,6 +125,51 @@ fn url(
     }
 }
 
+fn public_origin(lookup: &impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
+    const NAME: &str = "VIGIL_PUBLIC_ORIGIN";
+    let origin = required(lookup, NAME)?;
+    if vigil_core::request::is_canonical_origin(&origin) {
+        Ok(origin)
+    } else {
+        Err(ConfigError::Invalid(NAME))
+    }
+}
+
+/// An optional provider key. The charset is what both providers issue; anything else could
+/// change the URL or header it is placed in.
+fn api_key(
+    lookup: &impl Fn(&str) -> Option<String>,
+    name: &'static str,
+) -> Result<Option<SecretString>, ConfigError> {
+    match lookup(name) {
+        None => Ok(None),
+        Some(value) if value.trim().is_empty() => Ok(None),
+        Some(value) => {
+            let valid = value.len() <= 128
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+            if valid {
+                Ok(Some(SecretString::from(value)))
+            } else {
+                Err(ConfigError::Invalid(name))
+            }
+        }
+    }
+}
+
+fn pow_difficulty(lookup: &impl Fn(&str) -> Option<String>) -> Result<u8, ConfigError> {
+    const NAME: &str = "VIGIL_POW_DIFFICULTY";
+    match lookup(NAME) {
+        None => Ok(DEFAULT_POW_DIFFICULTY),
+        Some(value) => value
+            .parse::<u8>()
+            .ok()
+            .filter(|difficulty| *difficulty <= vigil_core::request::MAX_DIFFICULTY)
+            .ok_or(ConfigError::Invalid(NAME)),
+    }
+}
+
 fn log_level(lookup: &impl Fn(&str) -> Option<String>) -> Result<LevelFilter, ConfigError> {
     const NAME: &str = "VIGIL_LOG_LEVEL";
     match lookup(NAME).as_deref() {
@@ -142,6 +206,11 @@ mod tests {
                 format!("postgres://vigil_api:{PASSWORD}@postgres:5432/vigil"),
             ),
             ("REDIS_URL", format!("redis://:{PASSWORD}@redis:6379")),
+            ("VIGIL_PUBLIC_ORIGIN", "https://api.example.org".to_owned()),
+            (
+                "VIGIL_SIGNING_KEY_FILE",
+                "/run/secrets/signing_key".to_owned(),
+            ),
         ]
     }
 
@@ -170,7 +239,13 @@ mod tests {
 
     #[test]
     fn names_each_missing_variable() {
-        for name in ["VIGIL_LISTEN_ADDR", "DATABASE_URL", "REDIS_URL"] {
+        for name in [
+            "VIGIL_LISTEN_ADDR",
+            "DATABASE_URL",
+            "REDIS_URL",
+            "VIGIL_PUBLIC_ORIGIN",
+            "VIGIL_SIGNING_KEY_FILE",
+        ] {
             assert_eq!(
                 serve(&without(name)).unwrap_err(),
                 ConfigError::Missing(name)
@@ -190,12 +265,34 @@ mod tests {
             ("DATABASE_URL", "postgres://"),
             ("REDIS_URL", "http://redis:6379"),
             ("VIGIL_LOG_LEVEL", "verbose"),
+            ("VIGIL_PUBLIC_ORIGIN", "https://Api.example.org"),
+            ("VIGIL_PUBLIC_ORIGIN", "https://api.example.org/"),
+            ("VIGIL_POW_DIFFICULTY", "25"),
+            ("VIGIL_POW_DIFFICULTY", "-1"),
+            ("ALCHEMY_API_KEY", "a/b"),
+            ("COINGECKO_API_KEY", "key with space"),
         ] {
             assert_eq!(
                 serve(&with(name, value)).unwrap_err(),
                 ConfigError::Invalid(name)
             );
         }
+    }
+
+    #[test]
+    fn provider_keys_and_difficulty_are_optional_with_defaults() {
+        let config = serve(&complete()).unwrap();
+        assert!(config.alchemy_api_key.is_none() && config.coingecko_api_key.is_none());
+        assert_eq!(config.pow_difficulty, 20);
+
+        let mut vars = complete();
+        vars.push(("ALCHEMY_API_KEY", "ak_1-2".to_owned()));
+        vars.push(("COINGECKO_API_KEY", "  ".to_owned()));
+        vars.push(("VIGIL_POW_DIFFICULTY", "24".to_owned()));
+        let config = serve(&vars).unwrap();
+        assert_eq!(config.alchemy_api_key.unwrap().expose_secret(), "ak_1-2");
+        assert!(config.coingecko_api_key.is_none());
+        assert_eq!(config.pow_difficulty, 24);
     }
 
     #[test]

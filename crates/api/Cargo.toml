@@ -12,6 +12,8 @@ workspace = true
 [dependencies]
 alloy-primitives.workspace = true
 axum.workspace = true
+base64.workspace = true
+ed25519-dalek.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
 http-body-util.workspace = true
@@ -29,6 +31,7 @@ tower.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+vigil-core.workspace = true
 vigil-watcher.workspace = true
 zeroize.workspace = true
 

@@ -29,6 +29,7 @@ apps/mobile/modules/*/android/.cxx/
 *.p12
 *.pem
 *.mobileprovision
+secrets/
 
 # Editors and OS
 .vscode/

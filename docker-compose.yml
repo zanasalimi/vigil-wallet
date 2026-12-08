@@ -84,6 +84,14 @@ services:
       DATABASE_URL: postgres://vigil_api:${VIGIL_API_DB_PASSWORD}@postgres:5432/vigil
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       VIGIL_LOG_LEVEL: ${VIGIL_LOG_LEVEL:-info}
+      VIGIL_PUBLIC_ORIGIN: ${VIGIL_PUBLIC_ORIGIN:?set VIGIL_PUBLIC_ORIGIN in .env}
+      VIGIL_SIGNING_KEY_FILE: /run/secrets/vigil_signing_key
+      VIGIL_POW_DIFFICULTY: ${VIGIL_POW_DIFFICULTY:-20}
+      # Optional: without them simulation, approvals and prices answer `unavailable`.
+      ALCHEMY_API_KEY: ${ALCHEMY_API_KEY:-}
+      COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
+    secrets:
+      - vigil_signing_key
     ports:
       - '127.0.0.1:${VIGIL_API_PORT:-8080}:8080'
     healthcheck:
@@ -100,6 +108,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+secrets:
+  # Made with `vigil-api key generate secrets/signing.key`. Losing it changes the server's
+  # identity, so back it up outside the repository.
+  vigil_signing_key:
+    file: ./secrets/signing.key
 
 volumes:
   postgres-data:
