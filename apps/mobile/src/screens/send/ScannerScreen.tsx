@@ -5,6 +5,7 @@ import { AppText } from '../../components/AppText';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { copy } from '../../copy/copy';
+import { pairingFailureCopy } from '../../walletconnect/copy';
 import { interpretScan, type ScanOutcome } from '../../send/scan';
 import { theme } from '../../theme';
 import { useSettings, useWallet } from '../../wallet/context';
@@ -16,8 +17,8 @@ export interface ScannerScreenProps {
   permission: CameraPermission;
   onRequestPermission: () => void;
   onResult: (outcome: Extract<ScanOutcome, { kind: 'send' }>) => void;
-  /** Where a WalletConnect pairing code goes. Without it the code is refused with a message. */
-  onWalletConnect?: (uri: string) => void;
+  /** The dapp's proposal arrived; its connect sheet takes over from here. */
+  onPaired: () => void;
   onPaste: () => void;
   onBack: () => void;
   /** The live preview; the route supplies the camera so this screen stays testable. */
@@ -28,7 +29,7 @@ export function ScannerScreen({
   permission,
   onRequestPermission,
   onResult,
-  onWalletConnect,
+  onPaired,
   onPaste,
   onBack,
   renderCamera,
@@ -46,12 +47,16 @@ export function ScannerScreen({
       return;
     }
     if (outcome.kind === 'walletconnect') {
-      if (onWalletConnect === undefined) {
-        setError(copy.send.walletConnectUnavailable);
-        return;
-      }
       handled.current = true;
-      onWalletConnect(outcome.uri);
+      void wallet.walletConnect.pair(outcome.uri).then((paired) => {
+        if (paired.ok) {
+          onPaired();
+          return;
+        }
+        // Scanning resumes so the user can refresh the dapp's code and try again.
+        handled.current = false;
+        setError(pairingFailureCopy[paired.code]);
+      });
       return;
     }
     handled.current = true;

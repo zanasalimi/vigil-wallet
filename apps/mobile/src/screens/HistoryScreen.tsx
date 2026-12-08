@@ -101,6 +101,7 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
         signer: wallet.signer,
         persona: wallet.persona,
         nowMs: wallet.nowMs,
+        verdict: wallet.backend.verdict,
       },
       {
         draft,

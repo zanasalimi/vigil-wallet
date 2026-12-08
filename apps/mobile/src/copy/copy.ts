@@ -152,7 +152,6 @@ export const copy = {
     openSettings: 'Open Settings',
     pasteInstead: 'Paste instead',
     cameraAsk: 'Allow camera',
-    walletConnectUnavailable: "WalletConnect isn't available in this build yet.",
     scanNotUsable: "This code isn't an address, payment request or WalletConnect code.",
     discard: 'Discard this send?',
     discardBody: 'What you entered will be lost.',

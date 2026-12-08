@@ -6,6 +6,9 @@ import { defaultSettings } from '../../src/wallet/settings';
 import type { PriceSnapshot } from '../../src/prices/prices';
 import type { ConnectivityState, PriceClient, WalletServices } from '../../src/wallet/services';
 import type { SignerAccount } from '../../src/signing/signer';
+import { createBackend } from '../../src/api/backend';
+import { createWalletConnectGateway } from '../../src/walletconnect/gateway';
+import { PhishingList } from '../../src/walletconnect/phishing';
 import { fakeSigner } from './signer';
 
 export const testAccount: SignerAccount = {
@@ -17,6 +20,26 @@ const unavailablePrices: PriceClient = {
   list: () => Promise.resolve({ ok: false, reason: 'unavailable' }),
   history: () => Promise.resolve({ ok: false, reason: 'unavailable' }),
 };
+
+/** A backend that is not configured: every call reads as unavailable and nothing is sent. */
+export function absentBackend() {
+  return createBackend({
+    config: null,
+    protection: {
+      canonicalRequest: () => {
+        throw new Error('not used');
+      },
+      solvePow: () => Promise.reject(new Error('not used')),
+      verify: () => {
+        throw new Error('not used');
+      },
+    },
+    fetch: () => Promise.reject(new Error('not used')),
+    nowSeconds: () => 0,
+    nowMs: () => 0,
+    bundledPhishing: PhishingList.empty(),
+  });
+}
 
 /** Access that hands the same readers to every chain. */
 export function accessWith(readers: readonly ChainReader[]): ChainAccess {
@@ -49,6 +72,8 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     settings: createStore(defaultSettings),
     prices: createStore<PriceSnapshot | null>(null),
     priceClient: unavailablePrices,
+    backend: absentBackend(),
+    walletConnect: createWalletConnectGateway(),
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: {
       copyText: (text) => {

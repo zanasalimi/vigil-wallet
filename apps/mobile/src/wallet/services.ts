@@ -5,6 +5,8 @@ import type { HistoryRange, HistoryResult, PriceResult, PriceSnapshot } from '..
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import type { PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
+import type { BackendServices } from '../api/backend';
+import type { WalletConnectGateway } from '../walletconnect/gateway';
 import type { WalletSettings } from './settings';
 
 export interface PriceClient {
@@ -43,6 +45,8 @@ export interface WalletServices {
   /** Last verified prices, in memory only: they are public, display-only data. */
   prices: Store<PriceSnapshot | null>;
   priceClient: PriceClient;
+  backend: BackendServices;
+  walletConnect: WalletConnectGateway;
   connectivity: Store<ConnectivityState>;
   platform: PlatformServices;
   nowMs: () => number;

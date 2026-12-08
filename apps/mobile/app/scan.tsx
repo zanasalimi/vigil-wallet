@@ -25,6 +25,9 @@ export default function ScanRoute() {
       onRequestPermission={() => {
         void request();
       }}
+      onPaired={() => {
+        router.dismissTo('/');
+      }}
       onPaste={() => {
         router.dismissTo('/send');
       }}

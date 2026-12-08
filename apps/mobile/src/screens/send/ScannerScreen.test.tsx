@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../../test/fakes/services';
 import { WalletProvider } from '../../wallet/context';
+import type { WalletConnectGateway } from '../../walletconnect/gateway';
 import { ScannerScreen, type CameraPermission } from './ScannerScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -13,14 +14,19 @@ jest.mock('react-native-safe-area-context', () => ({
 
 const to = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 
-async function show(permission: CameraPermission, scanned = to) {
-  const services = testServices();
+async function show(
+  permission: CameraPermission,
+  scanned = to,
+  walletConnect?: WalletConnectGateway,
+) {
+  const services = testServices(walletConnect === undefined ? {} : { walletConnect });
   const opened = jest.fn();
   services.platform.openSystemSettings = opened;
   const props = {
     permission,
     onRequestPermission: jest.fn(),
     onResult: jest.fn(),
+    onPaired: jest.fn(),
     onPaste: jest.fn(),
     onBack: jest.fn(),
     renderCamera: (onCode: (data: string) => void) => (
@@ -71,10 +77,44 @@ describe('ScannerScreen', () => {
     expect(props.onResult).not.toHaveBeenCalled();
   });
 
-  it('refuses a WalletConnect code while pairing is not available', async () => {
-    const { props } = await show('granted', 'wc:abc@2?relay=x');
-    await fireEvent.press(screen.getByTestId('camera'));
-    expect(screen.getByText("WalletConnect isn't available in this build yet.")).toBeOnTheScreen();
-    expect(props.onResult).not.toHaveBeenCalled();
+  describe('WalletConnect codes', () => {
+    const uri = 'wc:abc@2?relay=x';
+
+    it('hands the code to pairing and leaves the scanner once the dapp answers', async () => {
+      const pair = jest.fn(() => Promise.resolve({ ok: true } as const));
+      const { props } = await show('granted', uri, { pair });
+      await fireEvent.press(screen.getByTestId('camera'));
+      expect(pair).toHaveBeenCalledWith(uri);
+      expect(props.onPaired).toHaveBeenCalledTimes(1);
+      expect(props.onResult).not.toHaveBeenCalled();
+    });
+
+    it('shows why pairing failed and keeps scanning', async () => {
+      const pair = jest.fn(() => Promise.resolve({ ok: false, code: 'dapp_no_response' } as const));
+      const { props } = await show('granted', uri, { pair });
+      await fireEvent.press(screen.getByTestId('camera'));
+      expect(
+        screen.getByText("The app didn't respond. Refresh its code and scan again."),
+      ).toBeOnTheScreen();
+      expect(props.onPaired).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByTestId('camera'));
+      expect(pair).toHaveBeenCalledTimes(2);
+    });
+
+    it('pairs once while a pairing is still pending', async () => {
+      const pair = jest.fn(() => new Promise<never>(() => undefined));
+      await show('granted', uri, { pair });
+      await fireEvent.press(screen.getByTestId('camera'));
+      await fireEvent.press(screen.getByTestId('camera'));
+      expect(pair).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports relay_unreachable while no WalletConnect client is running', async () => {
+      await show('granted', uri);
+      await fireEvent.press(screen.getByTestId('camera'));
+      expect(
+        screen.getByText("Can't reach WalletConnect right now. Try again in a minute."),
+      ).toBeOnTheScreen();
+    });
   });
 });

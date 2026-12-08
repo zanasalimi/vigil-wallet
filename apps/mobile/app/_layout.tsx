@@ -2,6 +2,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 
+import { useBackendRefresh } from '../src/api/useBackendRefresh';
 import { createServices } from '../src/app/createServices';
 import { usePrices } from '../src/prices/usePrices';
 import { theme } from '../src/theme';
@@ -9,6 +10,7 @@ import { WalletProvider } from '../src/wallet/context';
 
 function PriceRefresh() {
   usePrices();
+  useBackendRefresh();
   return null;
 }
 

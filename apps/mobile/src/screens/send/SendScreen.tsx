@@ -130,6 +130,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
         signer: wallet.signer,
         persona: wallet.persona,
         nowMs: wallet.nowMs,
+        verdict: wallet.backend.verdict,
       },
       {
         draft,
