@@ -219,7 +219,8 @@ Signed body (item fields extensible):
     "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
     "token_id": null,
     "block_number": "7311000",
-    "approved_at": "2026-10-01T08:00:00Z"
+    "approved_at": "2026-10-01T08:00:00Z",
+    "token_listed": true
   }],
   "risk": [{
     "spender": "0x...",
@@ -242,6 +243,7 @@ where not applicable.
 | Field | Content |
 | --- | --- |
 | `approved_at` | RFC 3339 of the log's block, for sorting and the age shown in a row; `null` when the block's time could not be read in time |
+| `token_listed` | whether the token is on the reviewed token list for the chain, for `erc20` and `permit2` rows; `null` for NFT standards, which the list does not cover. Any contract can emit an `Approval` event naming the owner, so a row is not proof the token is real: the app shows an unlisted token as unverified |
 | `risk` | one entry per distinct spender of this page, role `spender`, with the level, reasons, `source` and `age_days` of [`GET /v1/risk`](#get-v1riskchainaddress); at most 40 (the request's upstream read budget), display only on the Approvals screen and never used for signing. A spender with no entry was not read within the budget or in time |
 | `risk_complete` | `true` when every distinct spender has an entry in `risk`; `false` when some were left out, which the app treats as unchecked and never as safe |
 | `to_block` | the last block whose logs are all in this answer; at most `head_block` |

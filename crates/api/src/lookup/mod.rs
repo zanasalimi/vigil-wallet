@@ -66,6 +66,12 @@ impl Lookup {
         }
     }
 
+    /// The reviewed token list this lookup judges tokens against.
+    #[must_use]
+    pub fn tokens(&self) -> &TokenLists {
+        &self.tokens
+    }
+
     /// Reads `address` as of block `head`, which has timestamp `now`-ish; `now` is the clock
     /// the age is measured against.
     ///

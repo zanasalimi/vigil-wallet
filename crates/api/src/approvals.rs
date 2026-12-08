@@ -14,6 +14,7 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
+use vigil_risk::tokens::TokenLists;
 
 use crate::chain::{Chain, ChainError, ChainLog, LogFilter};
 use crate::error::ApiError;
@@ -91,6 +92,11 @@ struct ApprovalJson {
     block_number: String,
     /// When the allowance was granted; `null` when the block's time could not be read.
     approved_at: Option<String>,
+    /// Whether the token is on the reviewed token list. Any contract can emit an `Approval`
+    /// event with the owner as its topic, so a listed row is not proof the token is real, but
+    /// an unlisted one is where the app warns. `null` for NFT standards, which the list does
+    /// not cover.
+    token_listed: Option<bool>,
 }
 
 /// The risk verdict of one spender, for display on the approvals screen.
@@ -143,6 +149,7 @@ pub(crate) async fn approvals(
         let entries = fold(&logs, state.now());
         approvals = describe(chain, chain_id, head, entries).await?;
         stamp_times(&state, chain_id, &mut approvals).await;
+        mark_listed(state.services.lookup.tokens(), chain_id, &mut approvals);
         (risk, risk_complete) = spender_risk(&state, chain_id, head, &approvals).await;
     }
     let body = Body {
@@ -275,6 +282,17 @@ async fn stamp_times(state: &AppState, chain_id: u64, approvals: &mut [ApprovalJ
             .ok()
             .and_then(|block: u64| times.get(&block))
             .map(|time| rfc3339(*time));
+    }
+}
+
+/// Rows for tokens the reviewed list covers are marked listed or not.
+fn mark_listed(lists: &TokenLists, chain_id: u64, approvals: &mut [ApprovalJson]) {
+    for approval in approvals {
+        if matches!(approval.standard, "erc20" | "permit2")
+            && let Ok(token) = approval.token.parse::<Address>()
+        {
+            approval.token_listed = Some(lists.get(chain_id, token).is_some());
+        }
     }
 }
 
@@ -605,6 +623,7 @@ async fn describe(
                 token_id: token_id.map(|id| id.to_string()),
                 block_number: entry.block_number.to_string(),
                 approved_at: None,
+                token_listed: None,
             }
         })
         .collect())
@@ -663,6 +682,43 @@ mod tests {
             block,
             0,
         )
+    }
+
+    fn row(token: Address, standard: &'static str) -> ApprovalJson {
+        ApprovalJson {
+            token: token.to_checksum(None),
+            spender: SPENDER.to_checksum(None),
+            standard,
+            amount: None,
+            token_id: None,
+            block_number: "1".to_owned(),
+            approved_at: None,
+            token_listed: None,
+        }
+    }
+
+    #[test]
+    fn fungible_tokens_are_marked_listed_or_not_and_nfts_are_left_unmarked() {
+        let lists = TokenLists::from_json(&format!(
+            r#"{{"tokens":[{{"chain_id":1,"address":"{TOKEN}","symbol":"TKN","decimals":18}}]}}"#
+        ))
+        .unwrap();
+        let mut rows = vec![
+            row(TOKEN, "erc20"),
+            row(OTHER, "erc20"),
+            row(TOKEN, "permit2"),
+            row(OTHER, "permit2"),
+            row(OTHER, "erc721"),
+            row(OTHER, "erc1155_all"),
+        ];
+        mark_listed(&lists, 1, &mut rows);
+        let marks: Vec<Option<bool>> = rows.iter().map(|r| r.token_listed).collect();
+        assert_eq!(
+            marks,
+            [Some(true), Some(false), Some(true), Some(false), None, None]
+        );
+        mark_listed(&lists, 10, &mut rows);
+        assert_eq!(rows[0].token_listed, Some(false), "listing is per chain");
     }
 
     #[test]
