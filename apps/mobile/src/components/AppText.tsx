@@ -1,6 +1,7 @@
-import { Text, type TextProps, type TextStyle } from 'react-native';
+import { Text, type TextProps } from 'react-native';
 
 import { theme } from '../theme';
+import { fontFamilyFor, type FontWeight } from '../theme/fonts';
 
 export type TextVariant = keyof typeof theme.typography;
 export type TextColor = keyof typeof theme.color.text;
@@ -8,7 +9,7 @@ export type TextColor = keyof typeof theme.color.text;
 export interface AppTextProps extends TextProps {
   variant?: TextVariant;
   color?: TextColor;
-  weight?: TextStyle['fontWeight'];
+  weight?: FontWeight;
 }
 
 /** Text in a typography token. Scales with the system font size; nothing here caps it. */
@@ -19,13 +20,18 @@ export function AppText({
   style,
   ...rest
 }: AppTextProps) {
+  const token = theme.typography[variant];
   return (
     <Text
       {...rest}
       style={[
-        theme.typography[variant],
-        { color: theme.color.text[color] },
-        weight === undefined ? null : { fontWeight: weight },
+        token,
+        {
+          color: theme.color.text[color],
+          fontFamily: fontFamilyFor(token.fontFamily, weight ?? token.fontWeight),
+          // The weight lives in the family name; a second weight on top would be synthesised.
+          fontWeight: 'normal',
+        },
         style,
       ]}
     />
