@@ -1,4 +1,4 @@
-import type { SeedHandle } from '../../modules/signer';
+import type { InstallMode, SeedHandle } from '../../modules/signer';
 import { createStore, type Store } from '../store/store';
 import type { Vault } from '../vault/vault';
 
@@ -49,7 +49,8 @@ export interface Onboarding {
   provisioned(): boolean;
   begin(entry: 'welcome' | 'restore'): void;
   chooseImport(): void;
-  create(): Promise<void>;
+  /** `guardian` makes this phone watch one vault instead of holding a wallet. */
+  create(mode?: InstallMode): Promise<void>;
   continueWith(choice: 'phrase' | 'file'): Promise<void>;
   skipBackup(): Promise<void>;
   /** Drops the unsaved seed and returns to the welcome screen. */
@@ -78,6 +79,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     duressFailed: false,
   });
   let seed: SeedHandle | null = null;
+  let mode: InstallMode = 'wallet';
   let source: Source = 'created';
   let phrase: BackupOutcome['phrase'] = 'none';
   let fileAtMs: number | null = null;
@@ -104,7 +106,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       return;
     }
     go('working');
-    const result = await vault.provision(seed, 'wallet');
+    const result = await vault.provision(seed, mode);
     if (result.status === 'cancelled') {
       go(source === 'created' ? 'backup-choice' : 'import-choice');
       return;
@@ -200,7 +202,8 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     chooseImport() {
       go('import-choice');
     },
-    async create() {
+    async create(chosen = 'wallet') {
+      mode = chosen;
       go('making');
       try {
         seed = await vault.generateSeed(12);
@@ -225,6 +228,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     async discard() {
       if (seed !== null) await vault.discardSeed(seed);
       seed = null;
+      mode = 'wallet';
       phrase = 'none';
       wantsFile = false;
       wantsPhrase = false;

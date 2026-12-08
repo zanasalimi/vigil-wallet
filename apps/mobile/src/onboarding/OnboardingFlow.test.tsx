@@ -40,6 +40,13 @@ describe('OnboardingFlow', () => {
     expect(screen.getByText(copy.onboarding.welcomeFootnote)).toBeOnTheScreen();
   });
 
+  it('offers to use the phone as a guardian and says it will hold no wallet', async () => {
+    await renderFlow(fakeVault({ exists: false }));
+    const entry = await screen.findByTestId('use-as-guardian');
+    expect(screen.getByText(copy.guardianMode.welcomeEntry)).toBeOnTheScreen();
+    expect(entry).toHaveProp('accessibilityHint', copy.guardianMode.welcomeNote);
+  });
+
   it('puts the guardian above the headline and smiles when tapped', async () => {
     jest.useFakeTimers();
     await renderFlow(fakeVault({ exists: false }));

@@ -217,6 +217,15 @@ function Step({
                   onboarding.chooseImport();
                 }}
               />
+              <Button
+                label={copy.guardianMode.welcomeEntry}
+                variant="ghost"
+                hint={copy.guardianMode.welcomeNote}
+                testID="use-as-guardian"
+                onPress={() => {
+                  void onboarding.create('guardian');
+                }}
+              />
               <View style={styles.footnote}>
                 <Icon name="lock" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
                 <AppText variant="footnote" color="tertiary">

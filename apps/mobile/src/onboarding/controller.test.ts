@@ -40,6 +40,33 @@ describe('onboarding, create', () => {
     expect(state(onboarding).step).toBe('backup-choice');
   });
 
+  it('makes a wallet install by default', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    await onboarding.create();
+    await onboarding.skipBackup();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'wallet');
+  });
+
+  it('makes a guardian install when the guardian entry was chosen, with the same backup step', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    await onboarding.create('guardian');
+    expect(state(onboarding).step).toBe('backup-choice');
+    await onboarding.skipBackup();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'guardian');
+  });
+
+  it('forgets the guardian choice when the seed is discarded', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    await onboarding.create('guardian');
+    await onboarding.discard();
+    await onboarding.create();
+    await onboarding.skipBackup();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'wallet');
+  });
+
   it('reports a key creation failure', async () => {
     const vault = fakeVault({ exists: false });
     vault.generateSeed = () => Promise.reject(new Error('no'));
@@ -403,9 +430,11 @@ describe('onboarding, secrets', () => {
     const { onboarding } = setup(vault);
     await onboarding.create();
     await onboarding.continueWith('phrase');
-    for (const spy of [reveal, check, provision, discard]) {
+    for (const spy of [reveal, check, discard]) {
       expect(spy.mock.calls).toEqual([['seed-1']]);
     }
+    // The install mode is a plain word, not a secret.
+    expect(provision.mock.calls).toEqual([['seed-1', 'wallet']]);
     expect(JSON.stringify(onboarding.state.get())).not.toMatch(/seed-1/);
   });
 });
