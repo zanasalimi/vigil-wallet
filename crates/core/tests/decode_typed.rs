@@ -388,7 +388,7 @@ fn deeply_nested_struct_arrays_are_bounded() {
         nested = json!({"next": [nested]});
     }
     v["message"] = json!({"root": nested});
-    assert_eq!(run(1, &v).unwrap_err(), vec![ReasonCode::InputTooLarge]);
+    assert_eq!(run(1, &v).unwrap_err(), vec![ReasonCode::MalformedInput]);
 }
 
 fn seaport_paying(item_type: &str, token: &str, start: &str, end: &str) -> Value {
@@ -518,5 +518,67 @@ fn a_look_alike_safe_message_type_is_not_trusted() {
             .unwrap()
             .reasons()
             .contains(&ReasonCode::UnsupportedTypedData)
+    );
+}
+
+#[test]
+fn duplicate_keys_are_refused_wherever_they_are() {
+    let permit = json_fixture("eip2612_permit.json");
+    let in_domain = permit.replacen(
+        "\"version\": \"2\",",
+        "\"version\": \"2\", \"version\": \"3\",",
+        1,
+    );
+    let in_message = permit.replacen(
+        "\"nonce\": \"0\",",
+        "\"nonce\": \"0\", \"nonce\": \"1\",",
+        1,
+    );
+    for text in [in_domain, in_message] {
+        assert_ne!(text, permit);
+        assert_eq!(
+            decode(1, &text).unwrap_err(),
+            vec![ReasonCode::MalformedInput]
+        );
+    }
+}
+
+#[test]
+fn json_beyond_the_signing_limits_is_refused() {
+    let mut long_string = fixture("eip2612_permit.json");
+    long_string["domain"]["name"] = json!("a".repeat(1025));
+    assert_eq!(
+        run(1, &long_string).unwrap_err(),
+        vec![ReasonCode::MalformedInput]
+    );
+
+    let mut long_array = fixture("eip2612_permit.json");
+    long_array["extra"] = json!(vec![0; 257]);
+    assert_eq!(
+        run(1, &long_array).unwrap_err(),
+        vec![ReasonCode::MalformedInput]
+    );
+
+    let mut deep = json!(1);
+    for _ in 0..20 {
+        deep = json!([deep]);
+    }
+    let mut nested = fixture("eip2612_permit.json");
+    nested["extra"] = deep;
+    assert_eq!(
+        run(1, &nested).unwrap_err(),
+        vec![ReasonCode::MalformedInput]
+    );
+
+    let boundary = fixture("eip2612_permit.json");
+    assert!(run(1, &boundary).is_ok());
+}
+
+#[test]
+fn a_request_over_64_kib_is_too_large() {
+    let big = format!("{{\"pad\": \"{}\"}}", "a".repeat(70_000));
+    assert_eq!(
+        decode(1, &big).unwrap_err(),
+        vec![ReasonCode::InputTooLarge]
     );
 }

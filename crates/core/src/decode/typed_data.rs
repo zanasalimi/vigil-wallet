@@ -8,8 +8,10 @@ use super::summary::{
     TypedField,
 };
 use super::text::sanitize;
-use super::{DecodeContext, MAX_INPUT_BYTES, typed_hash, typed_known};
+use super::{DecodeContext, strict_json, typed_hash, typed_known};
 
+/// Larger than any real order or permit.
+const MAX_TYPED_DATA_BYTES: usize = 64 * 1024;
 const MAX_TYPES: usize = 256;
 const MAX_FIELDS_PER_TYPE: usize = 128;
 const MAX_DEPTH: usize = 16;
@@ -103,10 +105,10 @@ struct Document {
 
 impl Document {
     fn parse(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Self, Refusal> {
-        if json.len() > MAX_INPUT_BYTES {
+        if json.len() > MAX_TYPED_DATA_BYTES {
             return Err(Refusal::new(ReasonCode::InputTooLarge));
         }
-        let root: Value = serde_json::from_slice(json).map_err(|_| Refusal::malformed())?;
+        let root = strict_json::parse(json).ok_or_else(Refusal::malformed)?;
         let mut types = Types::parse(root.get("types").ok_or_else(Refusal::malformed)?)?;
         let primary = root
             .get("primaryType")

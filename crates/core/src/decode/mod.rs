@@ -6,6 +6,7 @@ mod authorization;
 mod calldata;
 mod personal;
 mod rlp;
+mod strict_json;
 mod summary;
 mod text;
 mod tx;
