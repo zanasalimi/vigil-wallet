@@ -2,10 +2,10 @@
 //! a user's confirmation to exactly that. Pure functions of their inputs; keys, storage and
 //! the clock belong to the caller.
 
-mod chain;
+pub(crate) mod chain;
 mod digest;
 mod evaluate;
-mod format;
+pub(crate) mod format;
 mod revert;
 mod text;
 mod types;

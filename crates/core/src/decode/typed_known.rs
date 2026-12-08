@@ -570,20 +570,27 @@ impl SeaportItem {
 
     /// `incoming` is what the offerer receives. A range is written worst case first for the
     /// offerer: the most of what goes out, the least of what comes in.
-    fn text(&self, incoming: bool) -> String {
+    fn text(&self, chain_id: u64, incoming: bool) -> String {
         let (token, id) = (self.token, self.id);
+        let show = |v: U256| {
+            if self.kind == 0 {
+                super::native_amount(chain_id, v)
+            } else {
+                v.to_string()
+            }
+        };
         let qty = if self.moves() {
             let (first, second) = if incoming {
                 (self.lowest(), self.highest())
             } else {
                 (self.highest(), self.lowest())
             };
-            format!("between {first} and {second}")
+            format!("between {} and {}", show(first), show(second))
         } else {
-            self.start.to_string()
+            show(self.start)
         };
         match self.kind {
-            0 => format!("{qty} wei of native currency"),
+            0 => qty,
             1 => format!("{qty} base units of token {token}"),
             2 => format!("NFT #{id} of {token}"),
             3 => format!("{qty} of token id {id} in {token}"),
@@ -671,7 +678,10 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         if recipient == offerer {
             received.push(item);
         } else {
-            to_others.push(format!("{} to {recipient}", item.text(false)));
+            to_others.push(format!(
+                "{} to {recipient}",
+                item.text(req.ctx.chain_id, false)
+            ));
             others.push((item, recipient));
         }
     }
@@ -681,7 +691,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         } else {
             items
                 .iter()
-                .map(|item| item.text(incoming))
+                .map(|item| item.text(req.ctx.chain_id, incoming))
                 .collect::<Vec<_>>()
                 .join(", ")
         }

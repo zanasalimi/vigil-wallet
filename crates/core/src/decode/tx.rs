@@ -192,8 +192,8 @@ fn describe_body(ctx: &DecodeContext<'_>, tx: &Tx<'_>, out: &mut Summary) -> Res
         Some(to) => {
             if !tx.value.is_zero() {
                 out.info(format!(
-                    "Sends {} wei of the network's native currency to {to}",
-                    tx.value
+                    "Sends {} to {to}",
+                    super::native_amount(ctx.chain_id, tx.value)
                 ));
             }
             let call = decode_calldata(tx.data);
@@ -211,8 +211,11 @@ fn describe_body(ctx: &DecodeContext<'_>, tx: &Tx<'_>, out: &mut Summary) -> Res
         .checked_mul(U256::from(tx.gas_limit))
         .ok_or_else(Refusal::malformed)?;
     out.info(format!(
-        "Network fee: at most {max_fee} wei (gas limit {} at up to {} wei per gas); transaction number {}",
-        tx.gas_limit, tx.max_fee_per_gas, tx.nonce
+        "Network fee: at most {} (gas limit {} at up to {} per gas); transaction number {}",
+        super::native_amount(ctx.chain_id, max_fee),
+        tx.gas_limit,
+        super::gwei(tx.max_fee_per_gas),
+        tx.nonce
     ));
     Ok(())
 }

@@ -689,7 +689,7 @@ fn describe_inner(
             let inner = format!("{prefix}  ");
             for nested in calls {
                 if let Some(value) = nested.value.filter(|v| !v.is_zero()) {
-                    out.info(format!("{inner}Sends {value} wei with the next call"));
+                    out.info(format!("{inner}Sends {} with the next call", super::native_amount(ctx.chain_id, value)));
                 }
                 describe_inner(ctx, &nested.call, nested.target.or(target), out, &inner);
             }
@@ -747,7 +747,7 @@ fn describe_inner(
                     );
                 }
                 if !tx.value.is_zero() {
-                    out.info(format!("{inner}Sends {} wei to {}", tx.value, tx.to));
+                    out.info(format!("{inner}Sends {} to {}", super::native_amount(ctx.chain_id, tx.value), tx.to));
                 }
                 describe_inner(ctx, &tx.call, Some(tx.to), out, &inner);
             }

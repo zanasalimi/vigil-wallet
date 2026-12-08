@@ -70,3 +70,16 @@ pub const MULTISEND_CALL_ONLY: [Address; 2] = [
     address!("40A2aCCbd92BCA938b02010E17A5b8929b49130D"),
     address!("9641d764fc13c8B624c04430C7356C1C7C8102e2"),
 ];
+
+/// A native amount as the sheet shows it: `0.001 ETH`, full precision, no rounding. A chain
+/// without a known symbol keeps the raw wei so no value is hidden.
+pub(crate) fn native_amount(chain_id: u64, wei: alloy_primitives::U256) -> String {
+    crate::policy::chain::lookup(chain_id)
+        .and_then(|chain| crate::policy::format::units(wei, 18, chain.native_symbol))
+        .unwrap_or_else(|| format!("{wei} wei"))
+}
+
+/// A price per gas in gwei, with every digit kept.
+pub(crate) fn gwei(wei: alloy_primitives::U256) -> String {
+    crate::policy::format::units(wei, 9, "gwei").unwrap_or_else(|| format!("{wei} wei"))
+}
