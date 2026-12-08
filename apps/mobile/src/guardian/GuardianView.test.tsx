@@ -1,0 +1,255 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import type { Address } from 'viem';
+
+import { copy } from '../copy/copy';
+import type { QueueItem, QueueLoad } from '../vaults/queue';
+import type { VaultRecord } from '../vaults/types';
+import type { GuardianState } from './controller';
+import { GuardianView, type GuardianViewProps } from './GuardianView';
+
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
+const main: Address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const own: Address = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
+const record: VaultRecord = {
+  config: {
+    chainId: 84532,
+    safe: '0x1111111111111111111111111111111111111111',
+    delay: '0x2222222222222222222222222222222222222222',
+    canceller: '0x3333333333333333333333333333333333333333',
+    owner: main,
+    guardian: own,
+    cooldownSecs: 86_400,
+    expirationSecs: 604_800,
+  },
+  guardianLabel: 'iPhone 15',
+  createdBlock: 1n,
+  createdAtMs: 1,
+  watchedAtMs: 1,
+  queuedHere: [],
+  tested: false,
+};
+
+function item(nonce: bigint, overrides: Partial<QueueItem> = {}): QueueItem {
+  return {
+    nonce,
+    fields: {
+      to: '0x4444444444444444444444444444444444444444',
+      value: 1_500_000_000_000_000_000n,
+      data: '0x',
+      operation: 0,
+    },
+    txHash: '0x01',
+    queuedAt: 1_000n,
+    unlocksAt: 1_000n + 86_400n,
+    expiresAt: null,
+    status: 'cooling',
+    executable: false,
+    foreign: false,
+    ...overrides,
+  };
+}
+
+function queue(items: readonly QueueItem[]): QueueLoad {
+  return {
+    kind: 'ok',
+    state: {
+      txNonce: 5n,
+      queueNonce: 5n + BigInt(items.length),
+      cooldown: 86_400n,
+      expiration: 604_800n,
+      headTimestamp: 4_600n,
+    },
+    items,
+    source: 'chain',
+    serverIgnored: false,
+    truncated: false,
+  };
+}
+
+const delayState = {
+  txNonce: 5n,
+  queueNonce: 5n,
+  cooldown: 86_400n,
+  expiration: 604_800n,
+  headTimestamp: 4_600n,
+};
+
+function watching(overrides: Partial<GuardianState> = {}): GuardianState {
+  return {
+    stage: { kind: 'watching' },
+    peerLabel: 'iPhone 15',
+    pairedAtSecs: 1,
+    record,
+    queue: queue([]),
+    loading: false,
+    busy: false,
+    offline: false,
+    gas: { kind: 'ok' },
+    notice: null,
+    ...overrides,
+  };
+}
+
+function props(
+  state: GuardianState,
+  overrides: Partial<GuardianViewProps> = {},
+): GuardianViewProps {
+  return {
+    state,
+    symbol: 'ETH',
+    decimals: 18,
+    onPair: jest.fn(),
+    onRefresh: jest.fn(),
+    onStop: jest.fn(),
+    onDismissNotice: jest.fn(),
+    onLock: jest.fn(),
+    ...overrides,
+  };
+}
+
+describe('guardian view', () => {
+  it('offers pairing when nothing is paired', async () => {
+    const onPair = jest.fn();
+    await render(
+      <GuardianView {...props(watching({ stage: { kind: 'not-paired' } }), { onPair })} />,
+    );
+    await fireEvent.press(screen.getByText(copy.guardianMode.pair));
+    expect(onPair).toHaveBeenCalled();
+  });
+
+  it('shows a skeleton while the first read runs', async () => {
+    await render(<GuardianView {...props(watching({ queue: null, loading: true }))} />);
+    expect(screen.getByTestId('guardian-loading')).toBeTruthy();
+  });
+
+  it('says the vault is not on the network yet, and retries', async () => {
+    const onRefresh = jest.fn();
+    await render(
+      <GuardianView {...props(watching({ stage: { kind: 'waiting' } }), { onRefresh })} />,
+    );
+    expect(screen.getByText(copy.guardianMode.waitingTitle)).toBeTruthy();
+    await fireEvent.press(screen.getByText(copy.common.retry));
+    expect(onRefresh).toHaveBeenCalled();
+  });
+
+  it('says so in words when offline while waiting', async () => {
+    await render(
+      <GuardianView {...props(watching({ stage: { kind: 'waiting' }, offline: true }))} />,
+    );
+    expect(screen.getByText(copy.guardianMode.waitingOffline)).toBeTruthy();
+  });
+
+  it('refuses to watch a vault that is not set up as agreed', async () => {
+    await render(
+      <GuardianView {...props(watching({ stage: { kind: 'mismatch', field: 'owners' } }))} />,
+    );
+    expect(screen.getByText(copy.guardianMode.mismatchTitle)).toBeTruthy();
+    expect(screen.queryByTestId('guardian-stop-all')).toBeNull();
+  });
+
+  it('shows the empty state when nothing is queued', async () => {
+    await render(<GuardianView {...props(watching())} />);
+    expect(screen.getByText(copy.guardianMode.emptyTitle)).toBeTruthy();
+  });
+
+  it('shows the queue error when the server list did not match the chain', async () => {
+    await render(
+      <GuardianView
+        {...props(
+          watching({
+            queue: { kind: 'items-failed', state: delayState },
+          }),
+        )}
+      />,
+    );
+    expect(screen.getByText(copy.guardianMode.queueFailedTitle)).toBeTruthy();
+  });
+
+  it('shows the offline state when the queue cannot be read', async () => {
+    await render(<GuardianView {...props(watching({ queue: { kind: 'unavailable' } }))} />);
+    expect(screen.getByText(copy.guardianMode.offlineTitle)).toBeTruthy();
+  });
+
+  it('lists each withdrawal with its amount and time left', async () => {
+    await render(<GuardianView {...props(watching({ queue: queue([item(5n)]) }))} />);
+    expect(screen.getByText(copy.guardianMode.requestTitle)).toBeTruthy();
+    expect(screen.getByText(/1\.5 ETH to 0x4444…4444 · 23 h left/)).toBeTruthy();
+  });
+
+  it('opens the detail and stops that one withdrawal', async () => {
+    const onStop = jest.fn();
+    await render(
+      <GuardianView {...props(watching({ queue: queue([item(5n), item(6n)]) }), { onStop })} />,
+    );
+    await fireEvent.press(screen.getByTestId('guardian-item-6'));
+    expect(screen.getByText(copy.guardianMode.earlier(1))).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('guardian-stop-one'));
+    expect(onStop).toHaveBeenCalledWith({ kind: 'item', nonce: 6n });
+  });
+
+  it('offers no stop for an expired withdrawal', async () => {
+    await render(
+      <GuardianView {...props(watching({ queue: queue([item(5n, { status: 'expired' })]) }))} />,
+    );
+    await fireEvent.press(screen.getByTestId('guardian-item-5'));
+    expect(screen.queryByTestId('guardian-stop-one')).toBeNull();
+  });
+
+  it('marks a withdrawal that did not come from the main phone', async () => {
+    await render(
+      <GuardianView {...props(watching({ queue: queue([item(5n, { foreign: true })]) }))} />,
+    );
+    await fireEvent.press(screen.getByTestId('guardian-item-5'));
+    expect(screen.getByText(copy.guardianMode.detailQueuedUnknown)).toBeTruthy();
+  });
+
+  it('stops everything from one button once two or more wait', async () => {
+    const onStop = jest.fn();
+    await render(
+      <GuardianView {...props(watching({ queue: queue([item(5n), item(6n)]) }), { onStop })} />,
+    );
+    await fireEvent.press(screen.getByTestId('guardian-stop-all'));
+    expect(onStop).toHaveBeenCalledWith({ kind: 'all' });
+  });
+
+  it('has no stop-all for a single withdrawal', async () => {
+    await render(<GuardianView {...props(watching({ queue: queue([item(5n)]) }))} />);
+    expect(screen.queryByTestId('guardian-stop-all')).toBeNull();
+  });
+
+  it('disables stopping while one is in flight', async () => {
+    const onStop = jest.fn();
+    await render(
+      <GuardianView
+        {...props(watching({ busy: true, queue: queue([item(5n), item(6n)]) }), { onStop })}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('guardian-stop-all'));
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it('warns when gas is low and when there is none', async () => {
+    const { rerender } = await render(
+      <GuardianView {...props(watching({ gas: { kind: 'low', stops: 2 } }))} />,
+    );
+    expect(screen.getByTestId('guardian-low-gas')).toBeTruthy();
+    await rerender(<GuardianView {...props(watching({ gas: { kind: 'none' } }))} />);
+    expect(screen.getByTestId('guardian-no-gas')).toBeTruthy();
+  });
+
+  it('reports the result of a stop and locks on request', async () => {
+    const onLock = jest.fn();
+    await render(
+      <GuardianView
+        {...props(watching({ notice: { kind: 'stopped-all', count: 2 } }), { onLock })}
+      />,
+    );
+    expect(screen.getByText(copy.guardianMode.stoppedAll(2))).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('guardian-lock'));
+    expect(onLock).toHaveBeenCalled();
+  });
+});

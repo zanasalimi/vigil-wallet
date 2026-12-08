@@ -1,0 +1,39 @@
+import { chainById, nativeInfo } from '../chains/chains';
+import { useSecureScreen } from '../shell/useSecureScreen';
+import { vaultChainId } from '../vaults/useVault';
+import { useWallet } from '../wallet/context';
+import type { WalletAccount } from '../wallet/services';
+import { GuardianView } from './GuardianView';
+import { useGuardian } from './useGuardian';
+
+export interface GuardianScreenProps {
+  account: WalletAccount;
+  /** Opens the pairing screen as the joining phone. */
+  onPair: () => void;
+}
+
+/** Guardian mode's only screen. The request on it is approved on a screen that blocks capture. */
+export function GuardianScreen({ account, onPair }: GuardianScreenProps) {
+  const wallet = useWallet();
+  const { state, controller } = useGuardian(account);
+  useSecureScreen(wallet.vault);
+  const native = nativeInfo(chainById(vaultChainId));
+  return (
+    <GuardianView
+      state={state}
+      symbol={native.symbol}
+      decimals={native.decimals}
+      onPair={onPair}
+      onRefresh={() => {
+        void controller.load();
+      }}
+      onStop={(target) => {
+        void controller.stop(target);
+      }}
+      onDismissNotice={controller.dismissNotice}
+      onLock={() => {
+        void wallet.lifecycle.lock();
+      }}
+    />
+  );
+}
