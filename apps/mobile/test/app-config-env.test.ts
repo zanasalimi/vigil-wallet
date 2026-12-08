@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { loadRootEnv } from './rootEnv';
+import { loadRootEnv, presentValues } from '../app.config';
 
 const name = 'VIGIL_ROOT_ENV_TEST';
 const clear = () => Reflect.deleteProperty(process.env, name);
@@ -41,5 +41,15 @@ describe('loadRootEnv', () => {
     expect(() => {
       loadRootEnv(layout(null, null));
     }).not.toThrow();
+  });
+});
+
+describe('presentValues', () => {
+  it('keeps the values that are set and leaves out the ones that are not', () => {
+    expect(presentValues({ a: 'x', b: null, c: 'y' })).toEqual({ a: 'x', c: 'y' });
+  });
+
+  it('returns nothing when nothing is set', () => {
+    expect(presentValues({ a: null })).toEqual({});
   });
 });
