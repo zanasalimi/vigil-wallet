@@ -21,7 +21,10 @@ export interface SummaryParts {
 /** The contract says a sheet asks about at most this many distinct addresses. */
 export const maxRiskSubjects = 12;
 
+// The core names the address arguments of every call it lists with these paths, so the sheet
+// asks about whatever the core says moves assets or permissions, whatever the function is called.
 const spenderPaths = new Set(['spender', 'operator']);
+const recipientPaths = new Set(['to', 'recipient']);
 
 /**
  * Who the sheet should have a risk answer for. The core decides what the request does; this
@@ -40,9 +43,7 @@ export function subjectsOfSummary(summary: SummaryParts): RiskSubject[] {
   for (const call of summary.calls) {
     for (const arg of call.args) {
       if (spenderPaths.has(arg.path)) add(arg.value, 'spender');
-      if (arg.path === 'to' && call.name?.startsWith('transfer') === true) {
-        add(arg.value, 'recipient');
-      }
+      if (recipientPaths.has(arg.path)) add(arg.value, 'recipient');
     }
   }
   for (const grant of summary.typedData?.grants ?? []) add(grant.spender, 'spender');

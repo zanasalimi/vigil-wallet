@@ -647,7 +647,10 @@ impl<'a> Builder<'a> {
         // A recipient nobody vouched for is not an extra warning: only verdicts that exist
         // and count are added, and they can only raise the outcome.
         let mut counted: Vec<Address> = Vec::new();
-        for recipient in self.transfer_to.iter().chain(&self.nested_recipients) {
+        for recipient in (self.transfer_to.iter())
+            .chain(&self.nested_recipients)
+            .chain(&self.swap_recipients)
+        {
             if counted.contains(recipient) {
                 continue;
             }
@@ -1043,12 +1046,21 @@ impl Send {
     }
 }
 
-/// Gathers every token recipient and swap output the decoder read, however deeply a
-/// multicall nests them. A swap in a batch is as able to pay a stranger as the first one.
+/// Gathers every recipient the decoder read, however deeply a multicall or Safe batch nests
+/// it: token and NFT transfers, collected fees and swap outputs. A swap in a batch is as able
+/// to pay a stranger as the first one.
 fn collect_recipients(call: &Call, transfers: &mut Vec<Address>, swaps: &mut Vec<Address>) {
     for leaf in decode::leaf_calls(call) {
         match leaf {
-            Call::Transfer { to, .. } | Call::TransferFrom { to, .. } => transfers.push(*to),
+            Call::Transfer { to, .. }
+            | Call::TransferFrom { to, .. }
+            | Call::Erc721SafeTransferFrom { to, .. }
+            | Call::Erc1155SafeTransferFrom { to, .. }
+            | Call::Erc1155SafeBatchTransferFrom { to, .. } => transfers.push(*to),
+            Call::CollectFees { recipient, .. } => transfers.push(*recipient),
+            Call::Permit2TransferFrom { transfers: moves } => {
+                transfers.extend(moves.iter().map(|m| m.to));
+            }
             Call::Swap { recipient, .. } => swaps.push(*recipient),
             _ => {}
         }

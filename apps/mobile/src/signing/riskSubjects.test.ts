@@ -55,6 +55,29 @@ describe('subjectsOfSummary', () => {
     expect(subjectsOfSummary(parts)).toContainEqual({ address: friend, role: 'recipient' });
   });
 
+  it.each([['safeTransferFrom'], ['transferFrom'], ['multiSend'], ['whatever']])(
+    'asks about every recipient the core lists, whatever the call is named (%s)',
+    (name) => {
+      const parts: SummaryParts = {
+        calls: [{ name, args: [{ path: 'to', value: friend }] }],
+      };
+      expect(subjectsOfSummary(parts)).toContainEqual({ address: friend, role: 'recipient' });
+    },
+  );
+
+  it('asks about the recipient of a swap and of collected fees', () => {
+    const parts: SummaryParts = {
+      calls: [
+        { name: 'exactInputSingle', args: [{ path: 'recipient', value: friend }] },
+        { name: 'collect', args: [{ path: 'recipient', value: drainer }] },
+      ],
+    };
+    expect(subjectsOfSummary(parts)).toEqual([
+      { address: friend, role: 'recipient' },
+      { address: drainer, role: 'recipient' },
+    ]);
+  });
+
   it('reads the spenders and the verifying contract of typed data', () => {
     const parts: SummaryParts = {
       calls: [],

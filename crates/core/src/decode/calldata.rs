@@ -900,7 +900,7 @@ fn hidden_transfer(ctx: &DecodeContext<'_>, call: &Call, out: &mut Summary, pref
 }
 
 /// The calls the sheet lists: the outer one and everything a multicall wraps, to depth three.
-/// Calls the decoder reads but does not list (Safe administration, swaps) are covered by the
+/// Calls the decoder reads but does not list (Safe administration) are covered by the
 /// summary lines instead.
 pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut Vec<DecodedCall>) {
     const MAX_LISTED_DEPTH: u8 = 3;
@@ -996,10 +996,102 @@ pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut 
             list_calls(inner, to, depth, out);
             None
         }
+        Call::Erc721SafeTransferFrom {
+            from,
+            to: dest,
+            token_id,
+            ..
+        } => Some(entry(
+            s::ERC721_SAFE_TRANSFER_FROM,
+            Some("safeTransferFrom"),
+            vec![
+                field("from", from.to_string()),
+                field("to", dest.to_string()),
+                field("token_id", token_id.to_string()),
+            ],
+        )),
+        Call::Erc1155SafeTransferFrom {
+            from,
+            to: dest,
+            id,
+            amount,
+            ..
+        } => Some(entry(
+            s::ERC1155_SAFE_TRANSFER_FROM,
+            Some("safeTransferFrom"),
+            vec![
+                field("from", from.to_string()),
+                field("to", dest.to_string()),
+                field("id", id.to_string()),
+                field("amount", amount.to_string()),
+            ],
+        )),
+        Call::Erc1155SafeBatchTransferFrom {
+            from,
+            to: dest,
+            ids,
+            ..
+        } => Some(entry(
+            s::ERC1155_SAFE_BATCH_TRANSFER_FROM,
+            Some("safeBatchTransferFrom"),
+            vec![
+                field("from", from.to_string()),
+                field("to", dest.to_string()),
+                field("count", ids.len().to_string()),
+            ],
+        )),
+        Call::Permit2TransferFrom { transfers } => {
+            for t in transfers {
+                let name = Some("transferFrom");
+                out.push(entry(
+                    s::PERMIT2_TRANSFER_FROM,
+                    name,
+                    vec![
+                        field("from", t.from.to_string()),
+                        field("to", t.to.to_string()),
+                        field("token", t.token.to_string()),
+                        field("amount", t.amount.to_string()),
+                    ],
+                ));
+            }
+            None
+        }
+        Call::Swap {
+            token_in,
+            token_out,
+            recipient,
+            ..
+        } => Some(entry(
+            s::SWAP_ROUTER02_EXACT_INPUT_SINGLE,
+            Some("exactInputSingle"),
+            vec![
+                field("token_in", token_in.to_string()),
+                field("token_out", token_out.to_string()),
+                field("recipient", recipient.to_string()),
+            ],
+        )),
+        Call::CollectFees {
+            token_id,
+            recipient,
+        } => Some(entry(
+            s::POSITION_MANAGER_COLLECT,
+            Some("collect"),
+            vec![
+                field("token_id", token_id.to_string()),
+                field("recipient", recipient.to_string()),
+            ],
+        )),
         Call::Multicall { calls } => {
             out.push(entry([0; 4], Some("multicall"), Vec::new()));
             for nested in calls {
                 list_calls(&nested.call, nested.target.or(to), depth + 1, out);
+            }
+            None
+        }
+        Call::MultiSend { txs } => {
+            out.push(entry(s::SAFE_MULTI_SEND, Some("multiSend"), Vec::new()));
+            for tx in txs {
+                list_calls(&tx.call, Some(tx.to), depth + 1, out);
             }
             None
         }
@@ -1015,7 +1107,7 @@ pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut 
 }
 
 /// Every call that does something itself, found by looking through non-canonical markers,
-/// multicalls.
+/// multicalls and Safe batches.
 pub(crate) fn leaf_calls(call: &Call) -> Vec<&Call> {
     let mut out = Vec::new();
     collect_leaves(call, &mut out);
@@ -1028,6 +1120,11 @@ fn collect_leaves<'a>(call: &'a Call, out: &mut Vec<&'a Call>) {
         Call::Multicall { calls } => {
             for nested in calls {
                 collect_leaves(&nested.call, out);
+            }
+        }
+        Call::MultiSend { txs } => {
+            for tx in txs {
+                collect_leaves(&tx.call, out);
             }
         }
         leaf => out.push(leaf),
@@ -1056,6 +1153,11 @@ pub(super) fn spenders_of(call: &Call, out: &mut Vec<Address>) {
         Call::Multicall { calls } => {
             for nested in calls {
                 spenders_of(&nested.call, out);
+            }
+        }
+        Call::MultiSend { txs } => {
+            for tx in txs {
+                spenders_of(&tx.call, out);
             }
         }
         _ => {}
