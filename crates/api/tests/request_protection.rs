@@ -84,9 +84,11 @@ async fn insufficient_proof_of_work_is_refused() {
     let mut refused = 0;
     for _ in 0..8 {
         weak.nonce = common::fresh_nonce();
-        if code(&app, weak.build()).await
-            == (StatusCode::UNAUTHORIZED, "pow_insufficient".to_owned())
-        {
+        let response = common::send(&app, weak.build()).await;
+        // A nonce that happens to meet the difficulty is accepted and has no error body.
+        if response.status() == StatusCode::UNAUTHORIZED {
+            let body = common::json_body(response).await;
+            assert_eq!(body["error"]["code"], "pow_insufficient");
             refused += 1;
         }
     }
