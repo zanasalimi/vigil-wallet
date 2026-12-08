@@ -72,6 +72,7 @@ export function createBaseServices(
     walletConnect,
     alerts: createAlertServices({
       matcher: coreMatcher(),
+      paired: () => vault.paired(),
       ...createDeviceNotifications(),
       storage: nativeInstallStorage(install),
       filter: nativeFilterPort(install),

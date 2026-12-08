@@ -1,3 +1,6 @@
+import { getAddress, isAddress } from 'viem';
+
+import type { PairedState } from '../../modules/signer';
 import { createStore, type Store } from '../store/store';
 import type { PersonaData } from '../store/persona';
 import type { InstallFlags, InstallStorage } from './cache';
@@ -26,12 +29,42 @@ export interface AlertServices {
   /** Null when the build has no notification service; then nothing wakes or routes the app. */
   wakes: WakeEvents | null;
   pushSchedule: Store<PushSchedule>;
-  /** The vaults the open persona owns. */
+  /** The vaults the open persona owns or, on a guardian install, is paired to. */
   vaultsOf: (persona: PersonaData) => readonly WatchedVault[];
+}
+
+/**
+ * The vaults this persona's own store lists, plus the ones its native pairing pinned. A
+ * guardian install keeps no record until its guardian screen first opens, but a flag for the
+ * vault wakes it from the start and has to reach its alerts.
+ */
+function watchedVaults(persona: PersonaData, paired: (() => PairedState) | null): WatchedVault[] {
+  const watched: WatchedVault[] = persona.vaults.map((record) => ({
+    chainId: record.config.chainId,
+    safe: record.config.safe,
+    delay: record.config.delay,
+  }));
+  for (const pinned of paired?.().vaults ?? []) {
+    const chainId = Number(pinned.chainId);
+    if (!Number.isSafeInteger(chainId) || !isAddress(pinned.safe) || !isAddress(pinned.delay)) {
+      continue;
+    }
+    const safe = getAddress(pinned.safe);
+    if (
+      !watched.some(
+        (vault) => vault.chainId === chainId && vault.safe.toLowerCase() === safe.toLowerCase(),
+      )
+    ) {
+      watched.push({ chainId, safe, delay: getAddress(pinned.delay) });
+    }
+  }
+  return watched;
 }
 
 export function createAlertServices(options: {
   matcher: FlagMatcher;
+  /** The signer's pairing record for the open persona; null in a build without it. */
+  paired?: (() => PairedState) | null;
   storage?: InstallStorage | null;
   filter?: FilterPort | null;
   notifications?: NotificationsPort | null;
@@ -46,11 +79,6 @@ export function createAlertServices(options: {
     notifications: options.notifications ?? null,
     wakes: options.wakes ?? null,
     pushSchedule: createStore<PushSchedule>({ nextAtMs: null }),
-    vaultsOf: (persona) =>
-      persona.vaults.map((record) => ({
-        chainId: record.config.chainId,
-        safe: record.config.safe,
-        delay: record.config.delay,
-      })),
+    vaultsOf: (persona) => watchedVaults(persona, options.paired ?? null),
   };
 }
