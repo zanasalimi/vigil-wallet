@@ -1,0 +1,126 @@
+import { useEffect, useState } from 'react';
+import type { Address } from 'viem';
+
+import { parseRecipient } from '../address/address';
+import { readCode } from '../rpc/crossCheck';
+import { useStore } from '../store/store';
+import { useActiveChain, useSettings, useWallet } from '../wallet/context';
+import { analyzeRecipient, type RecipientAnalysis } from './recipient';
+import { resolveName, type NameResult } from './ens';
+
+export type RecipientState =
+  | { kind: 'empty' }
+  | { kind: 'typo' }
+  | { kind: 'invalid' }
+  | { kind: 'looking-up' }
+  | { kind: 'name-problem'; problem: Exclude<NameResult, { kind: 'resolved' }> }
+  | ({
+      kind: 'ready';
+      address: Address;
+      name: string | null;
+      chainRecordMissing: boolean;
+      /** The recipient has no contract code, so a native send needs only the fixed gas. */
+      plain: boolean;
+    } & RecipientAnalysis);
+
+/** Turns what the user typed into a checked recipient: format, name, code and trust status. */
+export function useRecipient(text: string, ownAddresses: readonly Address[]) {
+  const wallet = useWallet();
+  const chain = useActiveChain();
+  const settings = useSettings();
+  const persona = useStore(wallet.persona, (value) => value);
+  const [state, setState] = useState<RecipientState>({ kind: 'empty' });
+  // Callers pass a fresh array every render; the effect keys on its content instead.
+  const ownKey = ownAddresses.join(',');
+
+  useEffect(() => {
+    const parsed = parseRecipient(text);
+    if (text.trim() === '') {
+      setState({ kind: 'empty' });
+      return;
+    }
+    if (parsed.kind === 'bad-checksum') {
+      setState({ kind: 'typo' });
+      return;
+    }
+    if (parsed.kind === 'invalid') {
+      setState({ kind: 'invalid' });
+      return;
+    }
+    let live = true;
+    setState({ kind: 'looking-up' });
+    void (async () => {
+      let address: Address;
+      let name: string | null = null;
+      let chainRecordMissing = false;
+      if (parsed.kind === 'name') {
+        const result = await resolveName(wallet.access, settings.mode, chain, parsed.name);
+        if (!live) return;
+        if (result.kind !== 'resolved') {
+          setState({ kind: 'name-problem', problem: result });
+          return;
+        }
+        address = result.address;
+        name = result.name;
+        chainRecordMissing = result.chainRecordMissing;
+      } else {
+        address = parsed.address;
+      }
+      const pair = wallet.access.signingPair(chain);
+      const code =
+        pair === null ? ({ kind: 'unavailable' } as const) : await readCode(pair, address);
+      if (!live) return;
+      const analysis = analyzeRecipient(address, {
+        contacts: persona.contacts,
+        recents: recentsOf(persona.sent),
+        own: (ownKey === '' ? [] : ownKey.split(',')).map((entry, at) => ({
+          name: `Account ${String(at + 1)}`,
+          address: entry,
+        })),
+        tokenContracts: [],
+        code,
+        ens:
+          name === null
+            ? null
+            : { name, previous: persona.ensLast[name] ?? null, chainRecordMissing },
+        now: wallet.nowMs(),
+      });
+      setState({
+        kind: 'ready',
+        address,
+        name,
+        chainRecordMissing,
+        plain: code.kind !== 'unavailable' && code.value === '0x',
+        ...analysis,
+      });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [
+    text,
+    chain,
+    settings.mode,
+    wallet,
+    persona.contacts,
+    persona.sent,
+    persona.ensLast,
+    ownKey,
+  ]);
+
+  return { state };
+}
+
+function recentsOf(sent: readonly { to: string; sentAtMs: number }[]) {
+  const byAddress = new Map<string, { address: string; lastUsedAt: number; count: number }>();
+  for (const record of sent) {
+    const key = record.to.toLowerCase();
+    const existing = byAddress.get(key);
+    byAddress.set(key, {
+      address: record.to,
+      lastUsedAt: Math.max(existing?.lastUsedAt ?? 0, record.sentAtMs),
+      count: (existing?.count ?? 0) + 1,
+    });
+  }
+  return [...byAddress.values()];
+}
