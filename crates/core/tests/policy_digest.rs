@@ -429,6 +429,98 @@ fn the_confirmation_is_defined_over_a_length_prefixed_encoding() {
     assert_ne!(a, b);
 }
 
+fn line(severity: Severity, reason: Option<R>, text: &str) -> SummaryLine {
+    SummaryLine {
+        severity,
+        reason,
+        text: text.into(),
+    }
+}
+
+#[test]
+fn the_content_of_a_line_changes_the_confirmation_not_just_how_many_there_are() {
+    let mut p = allowed();
+    p.summary.lines = vec![line(Severity::Info, None, "one")];
+    let base = changed(&p, |_| {});
+    let edits: Vec<(&str, SummaryLine)> = vec![
+        ("text", line(Severity::Info, None, "two")),
+        ("severity", line(Severity::Caution, None, "one")),
+        (
+            "reason",
+            line(Severity::Info, Some(R::UnknownCalldata), "one"),
+        ),
+    ];
+    for (name, replacement) in edits {
+        let digest = changed(&p, |p| p.summary.lines = vec![replacement]);
+        assert_ne!(digest, base, "{name}");
+    }
+    let with_reason = changed(&p, |p| {
+        p.summary.lines = vec![line(Severity::Info, Some(R::UnknownCalldata), "one")]
+    });
+    let other_reason = changed(&p, |p| {
+        p.summary.lines = vec![line(Severity::Info, Some(R::HiddenTransfer), "one")]
+    });
+    assert_ne!(with_reason, other_reason);
+}
+
+#[test]
+fn text_that_looks_like_the_next_line_cannot_stand_in_for_it() {
+    // Without lengths, two lines "a" and "b" encode to the same bytes as one line "a  b".
+    let p = allowed();
+    let two = changed(&p, |p| {
+        p.summary.lines = vec![
+            line(Severity::Info, None, "a"),
+            line(Severity::Info, None, "b"),
+        ]
+    });
+    let one = changed(&p, |p| {
+        p.summary.lines = vec![line(Severity::Info, None, "a  b")]
+    });
+    assert_ne!(two, one);
+}
+
+#[test]
+fn a_confirmation_that_differs_in_several_bytes_is_still_refused() {
+    let p = allowed();
+    // Flipping two bytes by the same amount cancels out in a plain xor of the differences.
+    let mut forged = p.confirm_digest;
+    forged[0] ^= 1;
+    forged[1] ^= 1;
+    assert_eq!(p.authorise(&forged), Err(SignError::ConfirmationInvalid));
+    assert_eq!(p.authorise(&p.confirm_digest), Ok(()));
+}
+
+#[test]
+fn the_reasons_and_level_of_the_outcome_change_the_confirmation() {
+    let p = allowed();
+    let outcomes = [
+        PolicyOutcome::Caution {
+            reasons: vec![R::UnknownCalldata],
+        },
+        PolicyOutcome::Caution {
+            reasons: vec![R::HiddenTransfer],
+        },
+        PolicyOutcome::Caution {
+            reasons: vec![R::UnknownCalldata, R::HiddenTransfer],
+        },
+        PolicyOutcome::Caution {
+            reasons: vec![R::HiddenTransfer, R::UnknownCalldata],
+        },
+        PolicyOutcome::Blocked {
+            reasons: vec![R::UnknownCalldata],
+        },
+    ];
+    let digests: Vec<[u8; 32]> = outcomes
+        .iter()
+        .map(|o| changed(&p, |p| p.outcome = o.clone()))
+        .collect();
+    for (i, a) in digests.iter().enumerate() {
+        for b in digests.iter().skip(i + 1) {
+            assert_ne!(a, b);
+        }
+    }
+}
+
 #[test]
 fn the_confirmation_formula_is_domain_separated() {
     let p = allowed();

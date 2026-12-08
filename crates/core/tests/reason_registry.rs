@@ -167,3 +167,10 @@ fn levels_order_by_severity() {
     assert!(Level::Caution < Level::Red && Level::Red < Level::Refused);
     assert!(!Level::Caution.blocks() && Level::Red.blocks() && Level::Refused.blocks());
 }
+
+#[test]
+fn a_code_displays_as_its_wire_name() {
+    for code in ReasonCode::ALL {
+        assert_eq!(code.to_string(), code.as_str());
+    }
+}

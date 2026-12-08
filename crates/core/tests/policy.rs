@@ -15,8 +15,8 @@ use alloy_primitives::U256;
 use policy_support::*;
 use serde_json::{Value, json};
 use vigil_core::policy::{
-    AssetInfo, ChainHead, PolicyOutcome, Prepared, ReasonCode as R, Requester, SignContext,
-    SignError, SignRequest, SimulationStatus, Verdict,
+    ApprovalStandard, Asset, AssetInfo, ChainHead, PolicyOutcome, Prepared, ReasonCode as R,
+    Requester, SignContext, SignError, SignRequest, SimulationStatus, Verdict,
 };
 
 fn prepared(request: &SignRequest, verdicts: &[Verdict]) -> Prepared {
@@ -417,6 +417,132 @@ fn an_unknown_status_or_standard_makes_the_whole_verdict_an_error() {
         let sim = p.summary.simulation.unwrap();
         assert!(sim.deltas.is_empty() && sim.approvals.is_empty());
     }
+}
+
+// ---- What a verdict body may hold ---------------------------------------------------------
+
+fn counted(request: &SignRequest, body: &Value) -> bool {
+    prepared(request, &[verdict(body)])
+        .summary
+        .simulation
+        .is_some()
+}
+
+#[test]
+fn a_body_with_too_many_entries_does_not_count() {
+    let (request, _) = matching_native(5);
+    for (n, ok) in [(128usize, true), (129, false)] {
+        let deltas: Vec<Value> = (0..n).map(|_| native_delta("-1")).collect();
+        assert_eq!(
+            counted(&request, &body_for(&request, json!(deltas))),
+            ok,
+            "deltas {n}"
+        );
+        let mut body = body_for(&request, json!([native_delta("-5")]));
+        body["approvals"] = json!(
+            (0..n)
+                .map(|_| json!({
+                    "standard": "erc20", "token": USDC.to_checksum(None),
+                    "spender": BOB.to_checksum(None), "token_id": null,
+                    "amount": "1", "granted": true
+                }))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(counted(&request, &body), ok, "approvals {n}");
+    }
+}
+
+#[test]
+fn nft_deltas_are_read_and_a_standard_with_the_wrong_fields_is_malformed() {
+    let (request, _) = matching_native(5);
+    let nft = |standard: &str| json!({"standard": standard, "token": USDC.to_checksum(None), "token_id": "7", "amount": "-1"});
+    for standard in ["erc721", "erc1155"] {
+        let body = body_for(&request, json!([nft(standard)]));
+        let p = prepared(&request, &[verdict(&body)]);
+        let sim = p.summary.simulation.unwrap();
+        assert_eq!(sim.status, SimulationStatus::Success, "{standard}");
+        assert!(
+            matches!(
+                sim.deltas[0].asset,
+                Asset::Erc721 { token_id, .. } | Asset::Erc1155 { token_id, .. }
+                    if token_id == U256::from(7u8)
+            ),
+            "{standard}"
+        );
+    }
+    let malformed = [
+        json!({"standard": "erc721", "token": USDC.to_checksum(None), "token_id": null, "amount": "-1"}),
+        json!({"standard": "erc1155", "token": null, "token_id": "7", "amount": "-1"}),
+        json!({"standard": "native", "token": USDC.to_checksum(None), "token_id": null, "amount": "-1"}),
+        json!({"standard": "erc20", "token": USDC.to_checksum(None), "token_id": "7", "amount": "-1"}),
+    ];
+    for delta in malformed {
+        assert!(
+            !counted(&request, &body_for(&request, json!([delta.clone()]))),
+            "{delta}"
+        );
+    }
+}
+
+#[test]
+fn every_approval_standard_is_read() {
+    let (request, _) = matching_native(5);
+    let cases = [
+        ("erc20", ApprovalStandard::Erc20),
+        ("erc721", ApprovalStandard::Erc721),
+        ("erc721_all", ApprovalStandard::Erc721All),
+        ("erc1155_all", ApprovalStandard::Erc1155All),
+        ("permit2", ApprovalStandard::Permit2),
+    ];
+    for (wire, standard) in cases {
+        let body = approval_body(&request, wire, U256::from(1u8));
+        let p = prepared(&request, &[verdict(&body)]);
+        assert_eq!(
+            p.summary.simulation.unwrap().approvals[0].standard,
+            standard,
+            "{wire}"
+        );
+    }
+}
+
+#[test]
+fn revert_data_is_lowercase_hex_of_at_most_1024_bytes() {
+    let (request, _) = matching_native(5);
+    let revert = |data: String| {
+        let mut body = body_for(&request, json!([]));
+        body["status"] = json!("reverted");
+        body["revert_data"] = json!(data);
+        counted(&request, &body)
+    };
+    assert!(revert("ab".repeat(1_024)));
+    assert!(!revert("ab".repeat(1_025)));
+    assert!(!revert("AB".into()));
+    assert!(!revert("zz".into()));
+    assert!(!revert("abc".into()));
+}
+
+#[test]
+fn the_sentences_the_policy_adds_are_fixed_and_say_what_is_wrong() {
+    let request = SignRequest::PersonalMessage {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        message: vec![0xde, 0xad, 0xbe, 0xef, 0x00, 0xff],
+    };
+    let p = prepared(&request, &[]);
+    let line = p
+        .summary
+        .lines
+        .iter()
+        .find(|l| l.reason == Some(R::BinaryMessage))
+        .unwrap();
+    assert_eq!(line.text, "The message is not readable text");
+    let line = p
+        .summary
+        .lines
+        .iter()
+        .find(|l| l.reason == Some(R::PersonalMessage))
+        .unwrap();
+    assert!(!line.text.is_empty() && line.text != "xyzzy");
 }
 
 // ---- Contract calls and tokens -----------------------------------------------------------------
