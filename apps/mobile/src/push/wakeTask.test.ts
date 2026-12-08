@@ -1,6 +1,7 @@
 const mockDefineTask = jest.fn();
 const mockRegisterTaskAsync = jest.fn(() => Promise.resolve(null));
 
+jest.mock('./loadWakeSources', () => ({ loadWakeSources: jest.fn() }));
 jest.mock('expo-task-manager', () => ({ defineTask: mockDefineTask }));
 jest.mock('expo-notifications', () => ({
   registerTaskAsync: mockRegisterTaskAsync,

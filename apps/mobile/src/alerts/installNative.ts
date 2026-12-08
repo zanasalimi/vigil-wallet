@@ -22,7 +22,9 @@ export function nativeInstallStorage(
       const text = await native.installFlagsLoad();
       return text === null || text === '' ? null : text;
     },
-    save: (text) => native.installFlagsSave(text),
+    save: async (text) => {
+      await native.installFlagsSave(text);
+    },
   };
 }
 
@@ -56,7 +58,7 @@ export interface FilterPort {
 
 export function nativeFilterPort(native: Pick<NativeInstall, 'updateFilter'>): FilterPort {
   return {
-    update: (previousInserts, entries) =>
+    update: async (previousInserts, entries) =>
       native.updateFilter(
         previousInserts,
         entries.map((entry) => ({ chainId: String(entry.chainId), address: entry.address })),

@@ -26,6 +26,15 @@ describe('nativeInstallStorage', () => {
     expect(await nativeInstallStorage(stored).load()).toBe('{"v":1}');
   });
 
+  it('reports a build without the native signer as a failure, not a crash', async () => {
+    const missing = native({
+      installFlagsSave: () => {
+        throw new Error('unavailable');
+      },
+    });
+    await expect(nativeInstallStorage(missing).save('x')).rejects.toThrow('unavailable');
+  });
+
   it('saves the text it is given', async () => {
     const save = jest.fn(() => Promise.resolve());
     await nativeInstallStorage(native({ installFlagsSave: save })).save('{"v":1}');

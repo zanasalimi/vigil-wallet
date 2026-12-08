@@ -4,7 +4,7 @@ import { AppState, Platform } from 'react-native';
 
 import { defineWakeTask, wakeTaskName } from './backgroundTask';
 import { createWakeDeps } from './wakeDeps';
-import { loadWakeSources } from './wakeSources';
+import { loadWakeSources } from './loadWakeSources';
 
 // Expo runs the task in a headless launch that loads the bundle without a screen, so the
 // definition has to happen when the entry file requires this module, not inside a component.
