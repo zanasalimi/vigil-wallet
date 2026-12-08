@@ -39,6 +39,8 @@ export interface VaultViewProps
   defaultHours: number;
   onDismissNotice: () => void;
   onReset: () => void;
+  /** Reads an unfinished setup from the chain again. */
+  onRecheck: () => void;
 }
 
 export function VaultView(props: VaultViewProps) {
@@ -73,6 +75,30 @@ export function VaultView(props: VaultViewProps) {
           }}
           testID="vault-mismatch"
         />
+      );
+    }
+    if (stage.kind === 'unfinished') {
+      return (
+        <View style={styles.unfinished}>
+          <EmptyState
+            icon="warning"
+            title={copy.vault.unfinishedTitle}
+            body={copy.vault.unfinishedBody}
+            actionLabel={copy.vault.checkAgain}
+            onAction={props.onRecheck}
+            testID="vault-unfinished"
+          />
+          <Button
+            label={copy.vault.startAgain}
+            variant="secondary"
+            width="full"
+            onPress={() => {
+              setSetupOpen(false);
+              props.onReset();
+            }}
+            testID="vault-start-again"
+          />
+        </View>
       );
     }
     if (!supported) {
@@ -147,6 +173,10 @@ export function VaultView(props: VaultViewProps) {
 }
 
 const styles = StyleSheet.create({
+  unfinished: {
+    gap: theme.space['4'],
+    paddingHorizontal: theme.space['screen-gutter'],
+  },
   content: {
     gap: theme.space['4'],
     paddingHorizontal: theme.space['screen-gutter'],

@@ -6,7 +6,7 @@ import { supportedChains } from '../chains/chains';
 import type { ChainReader } from '../rpc/reader';
 import type { VaultSigner } from '../signing/native';
 import type { VaultCore } from './core';
-import { checkSetup, startSetup, type SetupDeps } from './setup';
+import { checkDeployed, checkSetup, startSetup, type SetupDeps } from './setup';
 import type { VaultConfig } from './types';
 
 const baseSepolia = supportedChains.find((chain) => chain.id === 84532);
@@ -118,6 +118,32 @@ describe('startSetup', () => {
     expect(sent).toEqual([rawTransaction]);
   });
 
+  it('tells the caller the plan is signed before anything is broadcast', async () => {
+    const order: string[] = [];
+    const live = reader({
+      broadcast: () => {
+        order.push('broadcast');
+        return Promise.resolve('0x01');
+      },
+    });
+    const { deps } = harness({ readers: [live, live] });
+    await startSetup(deps, input, {
+      onSigned: (planned) => {
+        order.push(planned.safe);
+      },
+    });
+    expect(order[0]).toBe(config.safe);
+    expect(order).toContain('broadcast');
+    expect(order.indexOf('broadcast')).toBeGreaterThan(0);
+  });
+
+  it('does not report a plan that was never signed', async () => {
+    const onSigned = jest.fn();
+    const { deps } = harness({ outcome: { kind: 'cancelled' } });
+    await startSetup(deps, input, { onSigned });
+    expect(onSigned).not.toHaveBeenCalled();
+  });
+
   it('uses the salt the guardian already joined with instead of making a new one', async () => {
     const agreed: Hex = `0x${'cd'.repeat(32)}`;
     const { deps, created } = harness({});
@@ -227,5 +253,55 @@ describe('checkSetup', () => {
     const waiting = reader({ receipt: () => Promise.resolve(null) });
     const { deps } = harness({ readers: [mined, waiting] });
     expect(await checkSetup(deps, config, hash)).toEqual({ kind: 'pending' });
+  });
+});
+
+describe('checkDeployed', () => {
+  const codeAt = (created: bigint) =>
+    reader({ codeAt: (_address, block) => Promise.resolve(block >= created ? '0x6001' : '0x') });
+
+  it('is pending while the Safe is not on the chain, whatever the hash', async () => {
+    const { deps } = harness({
+      core: core({ verify: () => ({ kind: 'mismatch', field: 'notDeployed' }) }),
+    });
+    expect(await checkDeployed(deps, config)).toEqual({ kind: 'pending' });
+  });
+
+  it('is pending when the chain cannot be read', async () => {
+    const down = fakeReader('https://down.example');
+    const { deps } = harness({
+      readers: [down, down],
+      core: core({ readCalls: () => [{ to: config.safe, data: null }] }),
+    });
+    expect(await checkDeployed(deps, config)).toEqual({ kind: 'pending' });
+  });
+
+  it('is protected only from the core, and records the block the Safe appeared in', async () => {
+    const { deps } = harness({ readers: [codeAt(40n), codeAt(40n)] });
+    expect(await checkDeployed(deps, config)).toEqual({
+      kind: 'verified',
+      check: { kind: 'protected' },
+      createdBlock: 40n,
+    });
+  });
+
+  it('falls back to block 0 when the creation block cannot be found', async () => {
+    const { deps } = harness({});
+    expect(await checkDeployed(deps, config)).toEqual({
+      kind: 'verified',
+      check: { kind: 'protected' },
+      createdBlock: 0n,
+    });
+  });
+
+  it('shows a mismatch other than not deployed instead of waiting', async () => {
+    const { deps } = harness({
+      core: core({ verify: () => ({ kind: 'mismatch', field: 'owners' }) }),
+    });
+    expect(await checkDeployed(deps, config)).toEqual({
+      kind: 'verified',
+      check: { kind: 'mismatch', field: 'owners' },
+      createdBlock: 0n,
+    });
   });
 });

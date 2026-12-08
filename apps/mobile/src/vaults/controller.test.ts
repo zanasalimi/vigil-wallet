@@ -6,11 +6,11 @@ import { accessWith, unavailableVaultCore } from '../../test/fakes/services';
 import { supportedChains, type SupportedChain } from '../chains/chains';
 import type { ChainReader } from '../rpc/reader';
 import type { VaultSigner } from '../signing/native';
-import { emptyPersona, saveVault, type PersonaData } from '../store/persona';
+import { emptyPersona, saveVault, setPendingVault, type PersonaData } from '../store/persona';
 import { createStore } from '../store/store';
 import { createVaultController, type VaultControllerDeps } from './controller';
 import type { VaultCore } from './core';
-import type { VaultRecord } from './types';
+import type { PendingVault, VaultRecord } from './types';
 
 const owner: Address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const guardian: Address = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
@@ -57,17 +57,27 @@ function make(
     persona?: PersonaData;
     outcome?: Awaited<ReturnType<VaultSigner['createVault']>>;
     balanceWei?: bigint;
+    readers?: ChainReader[];
   } = {},
 ) {
   const persona = createStore(options.persona ?? emptyPersona);
   const watched: unknown[] = [];
+  const sent = { signed: 0, broadcast: 0 };
+  const seenAtSigning: PendingVault[][] = [];
   const deps: VaultControllerDeps = {
     chain,
     account: { signer: { kind: 'derived', index: 0 }, address: owner, name: 'Account 1' },
     access: accessWith(
-      [0, 1].map(() =>
-        reader({ balance: () => Promise.resolve(options.balanceWei ?? 10n ** 18n) }),
-      ),
+      options.readers ??
+        [0, 1].map(() =>
+          reader({
+            balance: () => Promise.resolve(options.balanceWei ?? 10n ** 18n),
+            broadcast: () => {
+              sent.broadcast += 1;
+              return Promise.resolve('0x01');
+            },
+          }),
+        ),
     ),
     vaultCore: {
       ...unavailableVaultCore,
@@ -78,8 +88,11 @@ function make(
     vaultSigner: {
       signSafeTx: () => Promise.resolve({ kind: 'unavailable' }),
       signReplaceGuardian: () => Promise.resolve({ kind: 'unavailable' }),
-      createVault: () =>
-        Promise.resolve(options.outcome ?? { kind: 'signed', rawTransaction: '0x02aa' }),
+      createVault: () => {
+        sent.signed += 1;
+        seenAtSigning.push([...persona.get().pendingVaults]);
+        return Promise.resolve(options.outcome ?? { kind: 'signed', rawTransaction: '0x02aa' });
+      },
     },
     signer: fakeSigner({ kind: 'cancelled' }),
     persona,
@@ -90,8 +103,9 @@ function make(
     },
     randomSalt: () => `0x${'01'.repeat(32)}`,
     nowMs: () => 5_000,
+    sleep: () => Promise.resolve(),
   };
-  return { controller: createVaultController(deps), persona, watched };
+  return { controller: createVaultController(deps), persona, watched, sent, seenAtSigning };
 }
 
 describe('vault controller', () => {
@@ -155,5 +169,188 @@ describe('vault controller', () => {
     controller.markTested();
     expect(persona.get().vaults[0]?.tested).toBe(true);
     expect(controller.state.get().record?.tested).toBe(true);
+  });
+});
+
+describe('restart-safe setup', () => {
+  const hash = `0x${'ab'.repeat(32)}` as const;
+  const pending = (overrides: Partial<PendingVault> = {}): PendingVault => ({
+    config,
+    guardianLabel: 'Sara',
+    hash,
+    startedAtMs: 1,
+    ...overrides,
+  });
+  const withPending = (overrides: Partial<PendingVault> = {}) =>
+    setPendingVault(emptyPersona, pending(overrides));
+  const readers = (overrides: Partial<ChainReader> = {}) => [reader(overrides), reader(overrides)];
+
+  it('remembers the vault as soon as it is signed, then the hash once it is sent', async () => {
+    const { controller, persona, sent } = make();
+    const states: PendingVault[][] = [];
+    persona.subscribe(() => {
+      states.push([...persona.get().pendingVaults]);
+    });
+    await controller.setup({ guardian, guardianLabel: 'Sara', cooldownHours: 24 });
+    expect(sent.signed).toBe(1);
+    expect(states[0]).toEqual([{ config, guardianLabel: 'Sara', hash: null, startedAtMs: 5_000 }]);
+    expect(states[1]?.[0]?.hash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(persona.get().pendingVaults).toEqual([]);
+  });
+
+  it('keeps nothing when the sheet was cancelled before signing', async () => {
+    const { controller, persona } = make({ outcome: { kind: 'cancelled' } });
+    await controller.setup({ guardian, guardianLabel: 'Sara', cooldownHours: 24 });
+    expect(persona.get().pendingVaults).toEqual([]);
+  });
+
+  it('keeps the vault when signing worked but no node took the transaction', async () => {
+    const failing = readers({ broadcast: () => Promise.reject(new Error('down')) });
+    const { controller, persona } = make({ readers: failing });
+    await controller.setup({ guardian, guardianLabel: 'Sara', cooldownHours: 24 });
+    expect(controller.state.get().notice).toEqual({ kind: 'failed' });
+    expect(persona.get().pendingVaults).toHaveLength(1);
+    expect(persona.get().pendingVaults[0]?.hash).toBeNull();
+  });
+
+  it('starts in the checking state when a creation was in flight at launch', () => {
+    const { controller } = make({ persona: withPending() });
+    expect(controller.state.get().stage).toEqual({ kind: 'confirming', hash });
+  });
+
+  it('shows the vault as protected only after the chain proves it, without sending anything', async () => {
+    const { controller, persona, watched, sent } = make({
+      persona: withPending(),
+      readers: readers(),
+    });
+    expect(controller.state.get().record).toBeNull();
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'ready' });
+    expect(persona.get().vaults).toHaveLength(1);
+    expect(persona.get().vaults[0]?.createdBlock).toBe(9n);
+    expect(persona.get().vaults[0]?.guardianLabel).toBe('Sara');
+    expect(persona.get().pendingVaults).toEqual([]);
+    expect(watched).toHaveLength(1);
+    expect(sent).toEqual({ signed: 0, broadcast: 0 });
+  });
+
+  it('says the setup did not finish when no receipt shows up, keeps the entry and sends nothing', async () => {
+    const waiting = readers({ receipt: () => Promise.resolve(null) });
+    const { controller, persona, sent } = make({ persona: withPending(), readers: waiting });
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'unfinished' });
+    expect(controller.state.get().record).toBeNull();
+    expect(persona.get().vaults).toEqual([]);
+    expect(persona.get().pendingVaults).toHaveLength(1);
+    expect(sent).toEqual({ signed: 0, broadcast: 0 });
+  });
+
+  it('says it did not finish when the chain cannot be read', async () => {
+    const { controller } = make({
+      persona: withPending(),
+      readers: [fakeReader('https://down.example'), fakeReader('https://down.example')],
+    });
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'unfinished' });
+  });
+
+  it('checks again on request and finishes once the chain has it', async () => {
+    let mined = false;
+    const flaky = readers({
+      receipt: () =>
+        Promise.resolve(mined ? { status: 'success', blockNumber: 9n, feePaid: 1n } : null),
+    });
+    const { controller } = make({ persona: withPending(), readers: flaky });
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'unfinished' });
+    mined = true;
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'ready' });
+  });
+
+  it('reports a reverted creation, forgets it and sends nothing', async () => {
+    const failed = readers({
+      receipt: () => Promise.resolve({ status: 'reverted', blockNumber: 9n, feePaid: 1n }),
+    });
+    const { controller, persona, sent } = make({ persona: withPending(), readers: failed });
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'none' });
+    expect(controller.state.get().notice).toEqual({ kind: 'reverted' });
+    expect(persona.get().pendingVaults).toEqual([]);
+    expect(sent).toEqual({ signed: 0, broadcast: 0 });
+  });
+
+  it('refuses a vault whose chain state differs and does not store it', async () => {
+    const { controller, persona } = make({
+      persona: withPending(),
+      readers: readers(),
+      core: { verify: () => ({ kind: 'mismatch', field: 'owners' }) },
+    });
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'mismatch', field: 'owners' });
+    expect(persona.get().vaults).toEqual([]);
+    expect(persona.get().pendingVaults).toHaveLength(1);
+  });
+
+  describe('when the app died before the hash was known', () => {
+    const deployed = (block: bigint) =>
+      readers({ codeAt: (_address, at) => Promise.resolve(at >= block ? '0x6001' : '0x') });
+
+    it('finds the vault at its predicted address and shows it once verified', async () => {
+      const { controller, persona, sent } = make({
+        persona: withPending({ hash: null }),
+        readers: deployed(40n),
+      });
+      expect(controller.state.get().stage).toEqual({ kind: 'confirming', hash: null });
+      await controller.resume();
+      expect(controller.state.get().stage).toEqual({ kind: 'ready' });
+      expect(persona.get().vaults[0]?.createdBlock).toBe(40n);
+      expect(persona.get().pendingVaults).toEqual([]);
+      expect(sent).toEqual({ signed: 0, broadcast: 0 });
+    });
+
+    it('says it did not finish when nothing is deployed there', async () => {
+      const { controller, sent } = make({
+        persona: withPending({ hash: null }),
+        readers: readers(),
+        core: { verify: () => ({ kind: 'mismatch', field: 'notDeployed' }) },
+      });
+      await controller.resume();
+      expect(controller.state.get().stage).toEqual({ kind: 'unfinished' });
+      expect(sent).toEqual({ signed: 0, broadcast: 0 });
+    });
+  });
+
+  it('does nothing without a pending creation', async () => {
+    const { controller } = make();
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'none' });
+  });
+
+  it('does not look for a pending creation once a vault exists', async () => {
+    const { controller } = make({
+      persona: setPendingVault(saveVault(emptyPersona, record), pending()),
+    });
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'ready' });
+  });
+
+  it('ignores a pending creation that belongs to another account', async () => {
+    const { controller } = make({
+      persona: withPending({ config: { ...config, owner: guardian } }),
+    });
+    expect(controller.state.get().stage).toEqual({ kind: 'none' });
+    await controller.resume();
+    expect(controller.state.get().stage).toEqual({ kind: 'none' });
+  });
+
+  it('forgets the pending creation when the user starts again, and sends nothing', async () => {
+    const waiting = readers({ receipt: () => Promise.resolve(null) });
+    const { controller, persona, sent } = make({ persona: withPending(), readers: waiting });
+    await controller.resume();
+    controller.reset();
+    expect(controller.state.get().stage).toEqual({ kind: 'none' });
+    expect(persona.get().pendingVaults).toEqual([]);
+    expect(sent).toEqual({ signed: 0, broadcast: 0 });
   });
 });

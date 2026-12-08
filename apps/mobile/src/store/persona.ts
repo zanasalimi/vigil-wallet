@@ -4,7 +4,7 @@ import { emptyAlerts, type AlertsData } from '../alerts/types';
 import type { ApprovalsSnapshot } from '../approvals/types';
 import type { BalanceSnapshot } from '../balances/types';
 import type { TokenChoice } from '../tokens/classify';
-import type { VaultRecord } from '../vaults/types';
+import type { PendingVault, VaultRecord } from '../vaults/types';
 
 export interface Contact {
   name: string;
@@ -105,6 +105,8 @@ export interface PersonaData {
   walletConnect: Readonly<Record<string, string>>;
   /** Vaults this persona created. Public chain data only; the keys stay in the signer. */
   vaults: readonly VaultRecord[];
+  /** Creations sent but not yet verified; one at most per vault, so a restart can pick them up. */
+  pendingVaults: readonly PendingVault[];
   /** Alerts matched from the shared flag cache, with this persona's own watermark. */
   alerts: AlertsData;
   /** When each wake was handled; a wake that led to nothing is still a row, so the list tells nothing. */
@@ -139,6 +141,7 @@ export const emptyPersona: PersonaData = {
   backup: { phrase: { state: 'none' }, file: null },
   walletConnect: {},
   vaults: [],
+  pendingVaults: [],
   alerts: emptyAlerts,
   pushHistory: [],
   duressSet: false,
@@ -201,6 +204,24 @@ export function saveVault(data: PersonaData, record: VaultRecord): PersonaData {
     entry.config.chainId === record.config.chainId &&
     entry.config.safe.toLowerCase() === record.config.safe.toLowerCase();
   return { ...data, vaults: [...data.vaults.filter((entry) => !same(entry)), record] };
+}
+
+const sameSafe = (a: PendingVault, safe: string): boolean =>
+  a.config.safe.toLowerCase() === safe.toLowerCase();
+
+/** Remembers a creation in flight, replacing an earlier entry for the same Safe. */
+export function setPendingVault(data: PersonaData, pending: PendingVault): PersonaData {
+  return {
+    ...data,
+    pendingVaults: [
+      ...data.pendingVaults.filter((entry) => !sameSafe(entry, pending.config.safe)),
+      pending,
+    ],
+  };
+}
+
+export function clearPendingVault(data: PersonaData, safe: string): PersonaData {
+  return { ...data, pendingVaults: data.pendingVaults.filter((entry) => !sameSafe(entry, safe)) };
 }
 
 export function updateVault(

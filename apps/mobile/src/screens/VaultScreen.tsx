@@ -72,6 +72,9 @@ export function VaultScreen({ account, onPair }: VaultScreenProps) {
       }}
       onDismissNotice={controller.dismissNotice}
       onReset={controller.reset}
+      onRecheck={() => {
+        void controller.resume();
+      }}
     />
   );
 }

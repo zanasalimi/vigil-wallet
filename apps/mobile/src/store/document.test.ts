@@ -116,4 +116,32 @@ describe('session document', () => {
     const encoded = btoa(JSON.stringify(stored));
     expect(decodeDocument(encoded).persona.vaults).toEqual([]);
   });
+
+  it('keeps a pending vault with its hash through a restart', () => {
+    const pendingVaults: PersonaData['pendingVaults'] = [
+      {
+        config: {
+          chainId: 84532,
+          safe: '0x00000000000000000000000000000000000000a1',
+          delay: '0x00000000000000000000000000000000000000b1',
+          canceller: '0x00000000000000000000000000000000000000c1',
+          owner: '0x00000000000000000000000000000000000000d1',
+          guardian: '0x00000000000000000000000000000000000000e1',
+          cooldownSecs: 86_400,
+          expirationSecs: 604_800,
+        },
+        guardianLabel: 'Sara',
+        hash: `0x${'ab'.repeat(32)}`,
+        startedAtMs: 7,
+      },
+    ];
+    const document = { persona: { ...emptyPersona, pendingVaults }, settings: defaultSettings };
+    expect(decodeDocument(encodeDocument(document))).toEqual(document);
+  });
+
+  it('reads a stored document from before pending vaults existed as having none', () => {
+    const stored = JSON.parse(atob(encodeDocument(fresh))) as { persona: Partial<PersonaData> };
+    delete stored.persona.pendingVaults;
+    expect(decodeDocument(btoa(JSON.stringify(stored))).persona.pendingVaults).toEqual([]);
+  });
 });

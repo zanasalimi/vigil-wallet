@@ -11,6 +11,8 @@ import {
   recordSend,
   rememberResolution,
   saveVault,
+  setPendingVault,
+  clearPendingVault,
   updateVault,
   setSentStatus,
   setTokenChoice,
@@ -147,5 +149,39 @@ describe('vault records', () => {
       tested: true,
     }));
     expect(changed.vaults.map((entry) => entry.tested)).toEqual([false, true]);
+  });
+});
+
+describe('pending vaults', () => {
+  const pending = (safe: string, hash: `0x${string}` | null) => ({
+    config: {
+      chainId: 84532,
+      safe: safe as Address,
+      delay: bob as Address,
+      canceller: bob as Address,
+      owner: alice as Address,
+      guardian: bob as Address,
+      cooldownSecs: 86_400,
+      expirationSecs: 604_800,
+    },
+    guardianLabel: 'Sara',
+    hash,
+    startedAtMs: 1,
+  });
+
+  it('starts empty', () => {
+    expect(emptyPersona.pendingVaults).toEqual([]);
+  });
+
+  it('keeps one entry per Safe and compares addresses without case', () => {
+    const first = setPendingVault(emptyPersona, pending(bob, null));
+    const second = setPendingVault(first, pending(bob.toUpperCase().replace('0X', '0x'), hash(1)));
+    expect(second.pendingVaults.map((entry) => entry.hash)).toEqual([hash(1)]);
+  });
+
+  it('forgets an entry once it is handled', () => {
+    const set = setPendingVault(emptyPersona, pending(bob, hash(1)));
+    expect(clearPendingVault(set, bob.toUpperCase().replace('0X', '0x')).pendingVaults).toEqual([]);
+    expect(clearPendingVault(set, alice).pendingVaults).toHaveLength(1);
   });
 });

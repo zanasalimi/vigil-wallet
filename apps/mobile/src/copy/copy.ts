@@ -493,6 +493,10 @@ export const copy = {
       "Vigil won't use it. No funds were put in it. Create a new vault, or send the details to support.",
     mismatchField: (field: string) => `First difference: ${field}`,
     startAgain: 'Start again',
+    unfinishedTitle: "Your vault setup didn't finish",
+    unfinishedBody:
+      "Vigil can't find your vault on the network yet. It may still be confirming. Check again, or start again if you stopped it. Vigil won't send anything on its own.",
+    checkAgain: 'Check again',
     protectedLabel: (hours: number) => `Protected, ${String(hours)} hour delay`,
     depositTitle: 'Deposit',
     depositNote: (network: string) =>

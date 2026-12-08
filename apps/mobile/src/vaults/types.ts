@@ -32,6 +32,18 @@ export interface VaultRecord {
   tested: boolean;
 }
 
+/**
+ * A creation transaction that was signed but not yet seen confirmed and verified. It outlives
+ * a restart so the vault can be checked again from the chain; it is public chain data only.
+ */
+export interface PendingVault {
+  config: VaultConfig;
+  guardianLabel: string;
+  /** Null until the network accepted the signed transaction. */
+  hash: Hex | null;
+  startedAtMs: number;
+}
+
 /** The guardian phone a pairing agreed on, and the salt it joined the vault with. */
 export interface PairedGuardian {
   guardian: Address;

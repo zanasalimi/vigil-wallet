@@ -104,6 +104,7 @@ function props(state: VaultState, overrides: Partial<VaultViewProps> = {}): Vaul
     onCopyAddress: jest.fn(),
     onDismissNotice: jest.fn(),
     onReset: jest.fn(),
+    onRecheck: jest.fn(),
     ...overrides,
   };
 }
@@ -225,6 +226,25 @@ describe('vault view while creating', () => {
     expect(screen.queryByTestId('vault-dashboard')).toBeNull();
     await fireEvent.press(screen.getByText(copy.vault.startAgain));
     expect(onReset).toHaveBeenCalled();
+  });
+});
+
+describe('vault view when setup did not finish', () => {
+  it('says so, never shows a vault and offers to check again or start again', async () => {
+    const onRecheck = jest.fn();
+    const onReset = jest.fn();
+    await render(
+      <VaultView {...props({ ...none, stage: { kind: 'unfinished' } }, { onRecheck, onReset })} />,
+    );
+    expect(screen.getByText(copy.vault.unfinishedTitle)).toBeTruthy();
+    expect(screen.getByText(copy.vault.unfinishedBody)).toBeTruthy();
+    expect(screen.queryByTestId('vault-dashboard')).toBeNull();
+    expect(screen.queryByText(copy.vault.protectedLabel(48))).toBeNull();
+    await fireEvent.press(screen.getByText(copy.vault.checkAgain));
+    expect(onRecheck).toHaveBeenCalledTimes(1);
+    expect(onReset).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText(copy.vault.startAgain));
+    expect(onReset).toHaveBeenCalledTimes(1);
   });
 });
 

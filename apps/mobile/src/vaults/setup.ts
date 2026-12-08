@@ -8,6 +8,7 @@ import { maxFeePerGas as feeCap } from '../send/fees';
 import type { VaultSigner } from '../signing/native';
 import type { SignerRef } from '../signing/signer';
 import { verifyVault, type VaultVerification } from './chainRead';
+import { findCreationBlock } from './creationBlock';
 import type { PlanFailure, VaultCore } from './core';
 import type { CooldownHours, VaultConfig } from './types';
 
@@ -29,6 +30,14 @@ export interface SetupInput {
   salt?: Hex;
 }
 
+export interface SetupHooks {
+  /**
+   * Called once the sheet has signed and before the transaction is sent, so the caller can
+   * remember the vault if the app is killed from here on.
+   */
+  onSigned?: (config: VaultConfig) => void;
+}
+
 export type SetupStart =
   | { kind: 'sent'; hash: Hex; config: VaultConfig }
   | { kind: 'refused'; reason: PlanFailure }
@@ -46,7 +55,11 @@ export type SetupStart =
  * the one creation transaction through the native sheet. The addresses shown afterwards are
  * the plan's; `checkSetup` proves the chain holds the same thing before the vault is trusted.
  */
-export async function startSetup(deps: SetupDeps, input: SetupInput): Promise<SetupStart> {
+export async function startSetup(
+  deps: SetupDeps,
+  input: SetupInput,
+  hooks: SetupHooks = {},
+): Promise<SetupStart> {
   const salt = input.salt ?? deps.randomSalt();
   const plan = deps.vaultCore.plan({
     chainId: input.chain.id,
@@ -85,6 +98,7 @@ export async function startSetup(deps: SetupDeps, input: SetupInput): Promise<Se
     maxPriorityFeePerGas: fees.value.priorityFee,
   });
   if (outcome.kind !== 'signed') return outcome;
+  hooks.onSigned?.(plan.config);
 
   const sent = await broadcastTransaction(deps.access, input.chain, outcome.rawTransaction);
   return sent.ok
@@ -120,5 +134,24 @@ export async function checkSetup(
     first.value.blockNumber > second.value.blockNumber
       ? first.value.blockNumber
       : second.value.blockNumber;
+  return { kind: 'verified', check, createdBlock };
+}
+
+/**
+ * The same check when the hash is not known, for a creation whose broadcast the app did not
+ * live to see: the Safe's predicted address is read instead. Nothing is deployed there yet or
+ * the chain cannot be read are both "pending", never a failure and never a pass.
+ */
+export async function checkDeployed(
+  deps: Pick<SetupDeps, 'access' | 'vaultCore'>,
+  config: VaultConfig,
+): Promise<SetupCheck> {
+  const pair = deps.access.signingPair(chainById(config.chainId));
+  if (pair === null) return { kind: 'pending' };
+  const check = await verifyVault(pair, deps.vaultCore, config);
+  if (check.kind === 'unavailable') return { kind: 'pending' };
+  if (check.kind === 'mismatch' && check.field === 'notDeployed') return { kind: 'pending' };
+  // A lower start only costs time; zero is always safe for the log scan.
+  const createdBlock = (await findCreationBlock(pair, config.safe)) ?? 0n;
   return { kind: 'verified', check, createdBlock };
 }

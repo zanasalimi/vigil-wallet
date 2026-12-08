@@ -5,7 +5,13 @@ import type { ChainAccess } from '../rpc/access';
 import { readBalance } from '../rpc/crossCheck';
 import type { VaultSigner } from '../signing/native';
 import type { TransactionSigner } from '../signing/signer';
-import { saveVault, updateVault, type PersonaData } from '../store/persona';
+import {
+  clearPendingVault,
+  saveVault,
+  setPendingVault,
+  updateVault,
+  type PersonaData,
+} from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { WalletAccount } from '../wallet/services';
 import type { VaultCore } from './core';
@@ -17,15 +23,20 @@ import {
 } from './operations';
 import { loadQueue, type QueueLoad } from './queue';
 import type { VaultQueueQuery, VaultQueueResult } from './serverQueue';
-import { checkSetup, startSetup, type SetupStart } from './setup';
-import type { CooldownHours, VaultField, VaultRecord } from './types';
+import { checkDeployed, checkSetup, startSetup, type SetupStart } from './setup';
+import type { CooldownHours, PendingVault, VaultField, VaultRecord } from './types';
 
 export type VaultStage =
   | { kind: 'none' }
   /** The creation transaction is being signed or sent. */
   | { kind: 'creating' }
-  /** Sent; waiting for the receipt and the check against the chain. */
-  | { kind: 'confirming'; hash: Hex }
+  /**
+   * Waiting for the receipt and the check against the chain. The hash is null when the app was
+   * closed before it learned one and is looking for the vault at its predicted address.
+   */
+  | { kind: 'confirming'; hash: Hex | null }
+  /** A creation was signed but the chain does not show it. Nothing is resent unless the user starts again. */
+  | { kind: 'unfinished' }
   /** The chain does not hold what was planned. The vault is never used. */
   | { kind: 'mismatch'; field: VaultField }
   | { kind: 'ready' };
@@ -78,6 +89,11 @@ export interface VaultController {
     salt?: Hex;
   }) => Promise<void>;
   refresh: () => Promise<void>;
+  /**
+   * Picks up a creation that was signed before the app closed: reads it from the chain and
+   * verifies it. It only reads, so it never sends a second transaction.
+   */
+  resume: () => Promise<void>;
   queue: (item: Parameters<VaultCore['queueCall']>[1]) => Promise<void>;
   execute: (item: Parameters<VaultCore['executeCall']>[1]) => Promise<void>;
   clearExpired: () => Promise<void>;
@@ -86,15 +102,29 @@ export interface VaultController {
   reserveFor: (guardian: Address, hours: CooldownHours) => bigint | null;
   markTested: () => void;
   dismissNotice: () => void;
-  /** Forgets a mismatched vault attempt and returns to the start. */
+  /** Forgets an unfinished or mismatched vault attempt and returns to the start. */
   reset: () => void;
 }
 
 const confirmPollMs = 3_000;
 const confirmAttempts = 60;
+// After a restart the transaction is either mined by now or most likely lost, so a short wait is enough.
+const resumeAttempts = 10;
 
 function recordOf(deps: VaultControllerDeps): VaultRecord | null {
   return deps.persona.get().vaults.find((entry) => entry.config.chainId === deps.chain.id) ?? null;
+}
+
+function pendingOf(deps: VaultControllerDeps): PendingVault | null {
+  return (
+    deps.persona
+      .get()
+      .pendingVaults.find(
+        (entry) =>
+          entry.config.chainId === deps.chain.id &&
+          entry.config.owner.toLowerCase() === deps.account.address.toLowerCase(),
+      ) ?? null
+  );
 }
 
 function noticeOf(result: SetupStart | OperationResult): VaultNotice | null {
@@ -127,8 +157,14 @@ function noticeOf(result: SetupStart | OperationResult): VaultNotice | null {
  */
 export function createVaultController(deps: VaultControllerDeps): VaultController {
   const initial = recordOf(deps);
+  const interrupted = initial === null ? pendingOf(deps) : null;
   const state = createStore<VaultState>({
-    stage: initial === null ? { kind: 'none' } : { kind: 'ready' },
+    stage:
+      initial !== null
+        ? { kind: 'ready' }
+        : interrupted === null
+          ? { kind: 'none' }
+          : { kind: 'confirming', hash: interrupted.hash },
     record: initial,
     queue: null,
     loading: false,
@@ -144,6 +180,12 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
       }));
   const patch = (change: Partial<VaultState>): void => {
     state.set((previous) => ({ ...previous, ...change }));
+  };
+  // True while a creation is being watched, so a resume never runs alongside a live setup.
+  let watching = false;
+
+  const forgetPending = (safe: string): void => {
+    deps.persona.set((persona) => clearPendingVault(persona, safe));
   };
 
   async function refresh(): Promise<void> {
@@ -167,46 +209,72 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
     });
   }
 
-  async function confirm(config: VaultRecord['config'], hash: Hex, label: string): Promise<void> {
-    for (let attempt = 0; attempt < confirmAttempts; attempt += 1) {
-      const result = await checkSetup(deps, config, hash);
-      if (result.kind === 'reverted') {
-        patch({ stage: { kind: 'none' }, notice: { kind: 'reverted' } });
-        return;
-      }
-      if (result.kind === 'verified') {
-        if (result.check.kind === 'protected') {
-          const watched = await deps.vaultWatch({
-            chainId: config.chainId,
-            safe: config.safe,
-            delay: config.delay,
-          });
-          const record: VaultRecord = {
-            config,
-            guardianLabel: label,
-            createdBlock: result.createdBlock,
-            createdAtMs: deps.nowMs(),
-            watchedAtMs: watched ? deps.nowMs() : null,
-            queuedHere: [],
-            tested: false,
-          };
-          deps.persona.set((persona) => saveVault(persona, record));
-          patch({
-            stage: { kind: 'ready' },
-            record,
-            notice: { kind: 'sent', what: 'setup', hash },
-          });
-          await refresh();
-        } else if (result.check.kind === 'mismatch') {
-          patch({ stage: { kind: 'mismatch', field: result.check.field } });
-        } else {
-          patch({ stage: { kind: 'none' }, notice: { kind: 'offline' } });
+  /**
+   * Watches a creation until the chain shows it. `resumed` is for a creation found after a
+   * restart: running out of attempts then means "did not finish" rather than a failed send.
+   */
+  async function confirm(pending: PendingVault, attempts: number, resumed: boolean): Promise<void> {
+    const { config, hash, guardianLabel: label } = pending;
+    const giveUp = (notice: VaultNotice): void => {
+      patch(resumed ? { stage: { kind: 'unfinished' } } : { stage: { kind: 'none' }, notice });
+    };
+    watching = true;
+    try {
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        const result =
+          hash === null ? await checkDeployed(deps, config) : await checkSetup(deps, config, hash);
+        if (result.kind === 'reverted') {
+          forgetPending(config.safe);
+          patch({ stage: { kind: 'none' }, notice: { kind: 'reverted' } });
+          return;
         }
-        return;
+        if (result.kind === 'verified') {
+          if (result.check.kind === 'protected') {
+            const watched = await deps.vaultWatch({
+              chainId: config.chainId,
+              safe: config.safe,
+              delay: config.delay,
+            });
+            const record: VaultRecord = {
+              config,
+              guardianLabel: label,
+              createdBlock: result.createdBlock,
+              createdAtMs: deps.nowMs(),
+              watchedAtMs: watched ? deps.nowMs() : null,
+              queuedHere: [],
+              tested: false,
+            };
+            // One write, so a restart can never see the vault saved and still pending.
+            deps.persona.set((persona) =>
+              saveVault(clearPendingVault(persona, config.safe), record),
+            );
+            patch({
+              stage: { kind: 'ready' },
+              record,
+              notice: hash === null ? null : { kind: 'sent', what: 'setup', hash },
+            });
+            await refresh();
+          } else if (result.check.kind === 'mismatch') {
+            patch({ stage: { kind: 'mismatch', field: result.check.field } });
+          } else {
+            giveUp({ kind: 'offline' });
+          }
+          return;
+        }
+        await sleep(confirmPollMs);
       }
-      await sleep(confirmPollMs);
+      giveUp({ kind: 'failed' });
+    } finally {
+      watching = false;
     }
-    patch({ stage: { kind: 'none' }, notice: { kind: 'failed' } });
+  }
+
+  async function resume(): Promise<void> {
+    if (watching || state.get().busy || state.get().record !== null) return;
+    const pending = pendingOf(deps);
+    if (pending === null) return;
+    patch({ stage: { kind: 'confirming', hash: pending.hash }, notice: null });
+    await confirm(pending, resumeAttempts, true);
   }
 
   async function setup(input: {
@@ -232,13 +300,34 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
         cooldownHours: input.cooldownHours,
         ...(input.salt === undefined ? {} : { salt: input.salt }),
       },
+      {
+        // From here the transaction may reach the chain whatever happens to the app.
+        onSigned: (planned) => {
+          deps.persona.set((persona) =>
+            setPendingVault(persona, {
+              config: planned,
+              guardianLabel: input.guardianLabel,
+              hash: null,
+              startedAtMs: deps.nowMs(),
+            }),
+          );
+        },
+      },
     );
     if (result.kind !== 'sent') {
+      // A signed transaction whose broadcast failed stays pending: some node may still hold it.
       patch({ busy: false, stage: { kind: 'none' }, notice: noticeOf(result) });
       return;
     }
+    const sent: PendingVault = {
+      config: result.config,
+      guardianLabel: input.guardianLabel,
+      hash: result.hash,
+      startedAtMs: deps.nowMs(),
+    };
+    deps.persona.set((persona) => setPendingVault(persona, sent));
     patch({ busy: false, stage: { kind: 'confirming', hash: result.hash } });
-    await confirm(result.config, result.hash, input.guardianLabel);
+    await confirm(sent, confirmAttempts, false);
   }
 
   async function run(
@@ -275,6 +364,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
     state,
     setup,
     refresh,
+    resume,
     queue: (item) => run({ kind: 'queue', item }, 'queue'),
     execute: (item) => run({ kind: 'execute', item }, 'execute'),
     clearExpired: () => run({ kind: 'clear-expired' }, 'clear-expired'),
@@ -319,6 +409,8 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
       patch({ notice: null });
     },
     reset: () => {
+      const pending = pendingOf(deps);
+      if (pending !== null) forgetPending(pending.config.safe);
       patch({ stage: { kind: 'none' }, notice: null });
     },
   };
