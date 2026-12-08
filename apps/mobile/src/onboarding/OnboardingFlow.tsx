@@ -248,7 +248,7 @@ function Step({
             onSelect={() => {
               setChoice('file');
             }}
-            testID="choice-file"
+            testID="backup-option-cloud"
           />
           <RadioCard
             title={text.backupPhraseTitle}
@@ -257,7 +257,7 @@ function Step({
             onSelect={() => {
               setChoice('phrase');
             }}
-            testID="choice-phrase"
+            testID="backup-option-manual"
           />
         </StepLayout>
       );

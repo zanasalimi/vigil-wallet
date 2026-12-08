@@ -27,7 +27,7 @@ async function show(services: WalletServices, backedUp = true, onBackUp = () => 
 describe('ReceiveScreen', () => {
   it('shows the address, the testnet warning and a testnet badge', async () => {
     await show(testServices());
-    expect(screen.getByTestId('qr-code')).toBeOnTheScreen();
+    expect(screen.getByTestId('receive-qr')).toBeOnTheScreen();
     expect(screen.getByText(/Only send Sepolia test tokens here/)).toBeOnTheScreen();
     expect(screen.getByText('Testnet')).toBeOnTheScreen();
   });

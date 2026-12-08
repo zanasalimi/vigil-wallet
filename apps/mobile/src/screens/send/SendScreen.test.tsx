@@ -73,21 +73,21 @@ async function settle() {
 }
 
 async function toAmountStep() {
-  await fireEvent.changeText(screen.getByTestId('recipient-field'), other);
+  await fireEvent.changeText(screen.getByTestId('send-recipient-input'), other);
   await settle();
-  await fireEvent.press(screen.getByTestId('recipient-continue'));
+  await fireEvent.press(screen.getByTestId('send-continue'));
 }
 
 describe('SendScreen', () => {
   it('cannot continue with an empty recipient', async () => {
     await show(services({ kind: 'unavailable' }));
-    expect(screen.getByTestId('recipient-continue')).toBeDisabled();
+    expect(screen.getByTestId('send-continue')).toBeDisabled();
   });
 
   it('explains a typo in the address', async () => {
     await show(services({ kind: 'unavailable' }));
     await fireEvent.changeText(
-      screen.getByTestId('recipient-field'),
+      screen.getByTestId('send-recipient-input'),
       '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAEd',
     );
     expect(screen.getByText(/typo/)).toBeOnTheScreen();
@@ -96,17 +96,17 @@ describe('SendScreen', () => {
   it('refuses the burn address', async () => {
     await show(services({ kind: 'unavailable' }));
     await fireEvent.changeText(
-      screen.getByTestId('recipient-field'),
+      screen.getByTestId('send-recipient-input'),
       '0x0000000000000000000000000000000000000000',
     );
     await settle();
     expect(screen.getByText(/Nobody controls this address/)).toBeOnTheScreen();
-    expect(screen.getByTestId('recipient-continue')).toBeDisabled();
+    expect(screen.getByTestId('send-continue')).toBeDisabled();
   });
 
   it('warns about an address that has not been used before', async () => {
     await show(services({ kind: 'unavailable' }));
-    await fireEvent.changeText(screen.getByTestId('recipient-field'), other);
+    await fireEvent.changeText(screen.getByTestId('send-recipient-input'), other);
     await settle();
     expect(screen.getByText(/haven't sent to this address before/)).toBeOnTheScreen();
   });
@@ -119,23 +119,23 @@ describe('SendScreen', () => {
     }));
     await show(wallet);
     await fireEvent.changeText(
-      screen.getByTestId('recipient-field'),
+      screen.getByTestId('send-recipient-input'),
       '0x1111222222222222222222222222222222221111',
     );
     await settle();
     expect(screen.getByText(/looks like Sam/)).toBeOnTheScreen();
-    expect(screen.getByTestId('recipient-continue')).toBeDisabled();
+    expect(screen.getByTestId('send-continue')).toBeDisabled();
     await fireEvent.press(screen.getByLabelText(/I checked every character/));
-    expect(screen.getByTestId('recipient-continue')).toBeEnabled();
+    expect(screen.getByTestId('send-continue')).toBeEnabled();
   });
 
   it('keeps Review off for an amount over the balance', async () => {
     await show(services({ kind: 'unavailable' }));
     await toAmountStep();
     await settle();
-    await fireEvent.changeText(screen.getByTestId('amount-field'), '5');
+    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '5');
     expect(screen.getByText(/more than your balance/)).toBeOnTheScreen();
-    expect(screen.getByTestId('review')).toBeDisabled();
+    expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 
   it('sends through the signer and reports the hash', async () => {
@@ -143,8 +143,8 @@ describe('SendScreen', () => {
     const onSent = await show(wallet);
     await toAmountStep();
     await settle();
-    await fireEvent.changeText(screen.getByTestId('amount-field'), '0.5');
-    await fireEvent.press(screen.getByTestId('review'));
+    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
+    await fireEvent.press(screen.getByTestId('send-review'));
     await settle();
     expect(wallet.signer.requests).toHaveLength(1);
     expect(wallet.signer.requests[0]?.chainId).toBe(11155111);
@@ -160,8 +160,8 @@ describe('SendScreen', () => {
     const onSent = await show(wallet);
     await toAmountStep();
     await settle();
-    await fireEvent.changeText(screen.getByTestId('amount-field'), '0.5');
-    await fireEvent.press(screen.getByTestId('review'));
+    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
+    await fireEvent.press(screen.getByTestId('send-review'));
     await settle();
     expect(screen.getByText("Signing isn't available in this build yet.")).toBeOnTheScreen();
     expect(onSent).not.toHaveBeenCalled();
@@ -172,11 +172,11 @@ describe('SendScreen', () => {
     const onSent = await show(wallet);
     await toAmountStep();
     await settle();
-    await fireEvent.changeText(screen.getByTestId('amount-field'), '0.5');
-    await fireEvent.press(screen.getByTestId('review'));
+    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
+    await fireEvent.press(screen.getByTestId('send-review'));
     await settle();
     expect(onSent).not.toHaveBeenCalled();
-    expect(screen.getByTestId('review')).toBeEnabled();
+    expect(screen.getByTestId('send-review')).toBeEnabled();
   });
 
   it('turns Review off while offline', async () => {
@@ -188,8 +188,8 @@ describe('SendScreen', () => {
       wallet.connectivity.set({ offline: true });
       return Promise.resolve();
     });
-    await fireEvent.changeText(screen.getByTestId('amount-field'), '0.5');
+    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
     expect(screen.getByText("You're offline. Connect to send.")).toBeOnTheScreen();
-    expect(screen.getByTestId('review')).toBeDisabled();
+    expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 });

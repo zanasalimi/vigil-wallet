@@ -21,7 +21,7 @@ export function Screen({ title, onBack, trailing, children }: ScreenProps) {
         <View style={styles.header}>
           <View style={styles.side}>
             {onBack === undefined ? null : (
-              <IconButton icon="chevron-left" label="Back" onPress={onBack} testID="back" />
+              <IconButton icon="chevron-left" label="Back" onPress={onBack} testID="nav-back" />
             )}
           </View>
           <AppText

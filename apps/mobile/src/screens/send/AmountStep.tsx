@@ -116,6 +116,7 @@ export function AmountStep({
             variant="ghost"
             size="sm"
             label={copy.send.max}
+            testID="send-max"
             state={max.kind === 'ok' && feeReady ? 'default' : 'disabled'}
             onPress={() => {
               if (max.kind === 'ok')
@@ -123,14 +124,14 @@ export function AmountStep({
             }}
           />
         }
-        testID="amount-field"
+        testID="send-amount-input"
       />
 
       <AppText variant="footnote" color="secondary">
         {copy.send.balance(`${formatTokenDetail(asset.balance, asset.decimals)} ${asset.symbol}`)}
       </AppText>
       {fee.kind === 'ready' ? (
-        <AppText variant="footnote" color="secondary" testID="fee-row">
+        <AppText variant="footnote" color="secondary" testID="send-fee-row">
           {copy.send.fee(`${formatTokenDetail(fee.maxFee, 18)} ${nativeSymbol}`, null)}
         </AppText>
       ) : null}
@@ -161,7 +162,7 @@ export function AmountStep({
         onPress={() => {
           if (state.kind === 'ok') onReview(state.value);
         }}
-        testID="review"
+        testID="send-review"
       />
     </View>
   );

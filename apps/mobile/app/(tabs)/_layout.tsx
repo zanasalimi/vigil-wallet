@@ -22,6 +22,7 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Home',
+          tabBarButtonTestID: 'tab-home',
           tabBarIcon: ({ focused }) => <Icon name="home" color={tint(focused)} />,
         }}
       />
@@ -29,6 +30,7 @@ export default function TabsLayout() {
         name="settings"
         options={{
           title: 'Settings',
+          tabBarButtonTestID: 'tab-settings',
           tabBarIcon: ({ focused }) => <Icon name="settings" color={tint(focused)} />,
         }}
       />

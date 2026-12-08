@@ -92,6 +92,7 @@ export function HomeScreen({
             message={copy.backup.bannerBody}
             actionLabel={copy.backup.bannerAction}
             onAction={onBackUp}
+            testID="home-banner-backup"
           />
         )}
         {mainnet ? (
@@ -102,7 +103,7 @@ export function HomeScreen({
           />
         ) : null}
 
-        <View style={styles.hero} testID="hero">
+        <View style={styles.hero} testID="home-balance">
           {!model.loaded ? (
             <Skeleton width={180} height={44} radius="md" />
           ) : model.hero.kind === 'native' ? (
@@ -177,7 +178,7 @@ export function HomeScreen({
           onChange={setTab}
           options={[
             { key: 'tokens', label: copy.home.tabs.tokens },
-            { key: 'activity', label: copy.home.tabs.activity },
+            { key: 'activity', label: copy.home.tabs.activity, testID: 'home-tab-activity' },
           ]}
         />
 

@@ -42,7 +42,7 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
               setToast(copy.network.backOnTestnets);
             }
           }}
-          testID="mainnet-switch"
+          testID="settings-mainnet-switch"
         />
         {chainsForMode(settings.mode).map((chain) => (
           <Row
@@ -57,7 +57,7 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
               if (result.ok) wallet.settings.set(result.settings);
               else setToast(copy.network.keepOne);
             }}
-            testID={`chain-${String(chain.id)}`}
+            testID={`network-toggle-${String(chain.id)}`}
           />
         ))}
       </ScrollView>
@@ -72,6 +72,7 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
           <>
             <Button
               label={copy.network.turnOn}
+              testID="network-turn-on"
               state={understood ? 'default' : 'disabled'}
               onPress={() => {
                 wallet.settings.set((value) => setMode(value, 'mainnet'));

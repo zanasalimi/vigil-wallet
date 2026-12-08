@@ -63,6 +63,13 @@ describe('Banner action', () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
+  it('takes a test id for end-to-end flows and defaults to banner', async () => {
+    await render(<Banner variant="info" title="T" message="M" testID="home-banner-backup" />);
+    expect(screen.getByTestId('home-banner-backup')).toBeOnTheScreen();
+    await render(<Banner variant="info" title="T" message="M" />);
+    expect(screen.getByTestId('banner')).toBeOnTheScreen();
+  });
+
   it('has no action button without an action', async () => {
     await render(<Banner variant="info" title="Title here" message="Detail." />);
     expect(screen.queryByRole('button')).toBeNull();

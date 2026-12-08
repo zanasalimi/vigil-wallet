@@ -34,6 +34,21 @@ describe('SegmentedControl', () => {
     expect(screen.getByText('Activity')).toHaveStyle({ color: theme.color.text.secondary });
   });
 
+  it('puts an option test id on its tab', async () => {
+    await render(
+      <SegmentedControl
+        label="View"
+        value="a"
+        onChange={() => undefined}
+        options={[
+          { key: 'a', label: 'A' },
+          { key: 'b', label: 'B', testID: 'tab-b' },
+        ]}
+      />,
+    );
+    expect(screen.getByTestId('tab-b')).toBeOnTheScreen();
+  });
+
   it('reports a change with a selection haptic', async () => {
     const onChange = jest.fn();
     await render(

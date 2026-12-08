@@ -29,7 +29,7 @@ describe('NetworkSettingsScreen', () => {
   it('asks for confirmation before turning mainnet on', async () => {
     const services = testServices();
     await show(services);
-    await fireEvent.press(screen.getByTestId('mainnet-switch'));
+    await fireEvent.press(screen.getByTestId('settings-mainnet-switch'));
     expect(screen.getByText('Use real money?')).toBeOnTheScreen();
     expect(services.settings.get().mode).toBe('testnet');
   });
@@ -37,7 +37,7 @@ describe('NetworkSettingsScreen', () => {
   it('keeps the confirm button off until the checkbox is ticked', async () => {
     const services = testServices();
     await show(services);
-    await fireEvent.press(screen.getByTestId('mainnet-switch'));
+    await fireEvent.press(screen.getByTestId('settings-mainnet-switch'));
     await fireEvent.press(screen.getByText('Turn on mainnet'));
     expect(services.settings.get().mode).toBe('testnet');
     await fireEvent.press(screen.getByLabelText('I understand'));
@@ -49,7 +49,7 @@ describe('NetworkSettingsScreen', () => {
     const services = testServices();
     services.settings.set((value) => ({ ...value, mode: 'mainnet' }));
     await show(services);
-    await fireEvent.press(screen.getByTestId('mainnet-switch'));
+    await fireEvent.press(screen.getByTestId('settings-mainnet-switch'));
     expect(services.settings.get().mode).toBe('testnet');
     expect(screen.getByText('Back on testnets')).toBeOnTheScreen();
   });
@@ -61,7 +61,7 @@ describe('NetworkSettingsScreen', () => {
       enabledChainIds: [11155111],
     }));
     await show(services);
-    await fireEvent.press(screen.getByTestId('chain-11155111'));
+    await fireEvent.press(screen.getByTestId('network-toggle-11155111'));
     expect(services.settings.get().enabledChainIds).toContain(11155111);
     expect(screen.getByText('Keep at least one network on.')).toBeOnTheScreen();
   });

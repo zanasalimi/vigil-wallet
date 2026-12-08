@@ -45,7 +45,7 @@ describe('OnboardingFlow', () => {
     const { onFinished } = await renderFlow(vault);
     await press('create');
     expect(await screen.findByTestId('step-backup')).toBeOnTheScreen();
-    await press('choice-phrase');
+    await press('backup-option-manual');
     await press('backup-continue');
     await screen.findByTestId('step-biometrics');
     await press('biometrics-on');
@@ -68,7 +68,7 @@ describe('OnboardingFlow', () => {
     await press('create');
     await screen.findByTestId('step-backup');
     expect(screen.getByTestId('backup-continue')).toBeDisabled();
-    await press('choice-file');
+    await press('backup-option-cloud');
     expect(screen.getByTestId('backup-continue')).toBeEnabled();
   });
 
@@ -76,7 +76,7 @@ describe('OnboardingFlow', () => {
     const vault = fakeVault({ exists: false });
     const { onFinished } = await renderFlow(vault);
     await press('create');
-    await press('choice-file');
+    await press('backup-option-cloud');
     await press('backup-continue');
     await screen.findByTestId('step-biometrics');
     await press('biometrics-skip');

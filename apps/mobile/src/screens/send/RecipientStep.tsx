@@ -124,7 +124,7 @@ export function RecipientStep({
             <Button variant="ghost" size="sm" label={copy.send.scan} onPress={onScan} />
           </View>
         }
-        testID="recipient-field"
+        testID="send-recipient-input"
       />
 
       {state.kind === 'looking-up' ? (
@@ -151,7 +151,12 @@ export function RecipientStep({
             {copy.send.lookalikeBody}
           </AppText>
           <SimilarDiff typed={ready.address} of={similar.of.address} />
-          <Checkbox label={copy.send.lookalikeCheck} checked={checked} onChange={setChecked} />
+          <Checkbox
+            label={copy.send.lookalikeCheck}
+            checked={checked}
+            onChange={setChecked}
+            testID="send-lookalike-check"
+          />
         </>
       ) : null}
 
@@ -182,7 +187,7 @@ export function RecipientStep({
         label={copy.send.continue}
         state={canContinue ? 'default' : 'disabled'}
         onPress={onContinue}
-        testID="recipient-continue"
+        testID="send-continue"
       />
     </View>
   );

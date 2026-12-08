@@ -20,6 +20,7 @@ interface BannerBase {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  testID?: string;
 }
 
 // Danger, backup and limited-protection banners describe a state that persists, so the
@@ -82,11 +83,19 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
 
 const iconSize = theme.size['button-md'] - theme.space['2'];
 
-export function Banner({ variant, title, message, actionLabel, onAction, onDismiss }: BannerProps) {
+export function Banner({
+  variant,
+  title,
+  message,
+  actionLabel,
+  onAction,
+  onDismiss,
+  testID = 'banner',
+}: BannerProps) {
   const look = looks[variant];
   return (
     <View
-      testID="banner"
+      testID={testID}
       accessibilityRole={look.alert ? 'alert' : undefined}
       accessibilityLiveRegion={look.alert ? 'assertive' : 'polite'}
       style={[styles.container, { backgroundColor: look.background }]}

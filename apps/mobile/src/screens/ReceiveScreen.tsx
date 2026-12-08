@@ -41,6 +41,7 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chips}
+            testID="receive-network-picker"
           >
             {chains.map((entry) => (
               <Chip
@@ -56,9 +57,13 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
         ) : null}
 
         <View style={styles.qr}>
-          <QrCode value={account.address} label={`Address QR code for ${account.name}`} />
+          <QrCode
+            value={account.address}
+            label={`Address QR code for ${account.name}`}
+            testID="receive-qr"
+          />
         </View>
-        <AddressText address={account.address} />
+        <AddressText address={account.address} testID="receive-address" />
         {testnet ? <Badge variant="warning" label={copy.receive.testnetBadge} /> : null}
         <AppText variant="footnote" color="secondary" style={styles.note}>
           {testnet ? copy.receive.testnetWarning : copy.receive.sameAddress(chain.name)}
@@ -67,6 +72,7 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
         <View style={styles.actions}>
           <Button
             label={copy.receive.copy}
+            testID="receive-copy"
             onPress={() => {
               void wallet.platform.copyText(account.address).then(() => {
                 setCopied(true);
@@ -76,6 +82,7 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
           <Button
             variant="secondary"
             label={copy.receive.share}
+            testID="receive-share"
             onPress={() => {
               void wallet.platform.shareText(account.address);
             }}

@@ -11,6 +11,7 @@ import { useReducedMotion } from './useReducedMotion';
 export interface SegmentedOption<K extends string> {
   key: K;
   label: string;
+  testID?: string;
 }
 
 export interface SegmentedControlProps<K extends string> {
@@ -61,6 +62,7 @@ export function SegmentedControl<K extends string>({
         return (
           <Pressable
             key={option.key}
+            testID={option.testID}
             accessibilityRole="tab"
             accessibilityLabel={option.label}
             accessibilityState={{ selected }}
