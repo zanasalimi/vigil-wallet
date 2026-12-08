@@ -8,6 +8,7 @@ import type { PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
 import type { RevokeBuilder } from '../approvals/coreRevoke';
 import type { BackendServices } from '../api/backend';
+import type { AlertServices } from '../alerts/services';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
 import type { Vault } from '../vault/vault';
 import type { VaultSigner } from '../signing/native';
@@ -69,6 +70,7 @@ export interface WalletServices {
   priceClient: PriceClient;
   backend: BackendServices;
   walletConnect: WalletConnectGateway;
+  alerts: AlertServices;
   connectivity: Store<ConnectivityState>;
   platform: PlatformServices;
   /** Addresses Vigil copied and pasted, in memory for this unlocked session only. */

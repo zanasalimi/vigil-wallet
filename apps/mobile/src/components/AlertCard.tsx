@@ -1,0 +1,155 @@
+import { Pressable, StyleSheet, View } from 'react-native';
+
+import { alertsCopy } from '../copy/alerts';
+import { theme } from '../theme';
+import { AppText } from './AppText';
+import { Button } from './Button';
+import { Icon } from './Icon';
+import { minTouchTarget } from './metrics';
+
+export const alertCardVariants = ['critical', 'warning', 'acknowledged', 'expected'] as const;
+export type AlertCardVariant = (typeof alertCardVariants)[number];
+
+export interface AlertCardProps {
+  variant: AlertCardVariant;
+  title: string;
+  body: string;
+  /** How long ago, already formatted. */
+  time: string;
+  /** Times the same alert came back; shown from the second. */
+  repeats?: number;
+  /** A line under the body for a handled card, such as when an expected alert is shown again. */
+  note?: string;
+  onOpen?: () => void;
+  /** At most one action, as the design system allows. */
+  action?: { label: string; onPress: () => void; busy?: boolean };
+  testID?: string;
+}
+
+const looks: Readonly<
+  Record<
+    AlertCardVariant,
+    { name: string; background: string; icon: string; iconForeground: string; opacity: number }
+  >
+> = {
+  critical: {
+    name: 'Critical',
+    background: theme.color.status['danger-bg'],
+    icon: theme.color.status.danger,
+    iconForeground: theme.color.action['on-destructive'],
+    opacity: 1,
+  },
+  warning: {
+    name: 'Warning',
+    background: theme.color.background['surface-1'],
+    icon: theme.color.status['warning-bg'],
+    iconForeground: theme.color.status.warning,
+    opacity: 1,
+  },
+  acknowledged: {
+    name: 'Handled',
+    background: theme.color.background['surface-1'],
+    icon: theme.color.background['surface-3'],
+    iconForeground: theme.color.text.secondary,
+    opacity: 0.6,
+  },
+  expected: {
+    name: 'Expected',
+    background: theme.color.background['surface-1'],
+    icon: theme.color.background['surface-3'],
+    iconForeground: theme.color.text.secondary,
+    opacity: 0.6,
+  },
+};
+
+/** One alert in the list. The level is written out, so colour is never the only signal. */
+export function AlertCard({
+  variant,
+  title,
+  body,
+  time,
+  repeats = 1,
+  note,
+  onOpen,
+  action,
+  testID = 'alert-card',
+}: AlertCardProps) {
+  const look = looks[variant];
+  return (
+    <View
+      testID={testID}
+      accessibilityLabel={`${look.name}. ${title}`}
+      style={[styles.card, { backgroundColor: look.background, opacity: look.opacity }]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${look.name}. ${title}. ${body}`}
+        onPress={onOpen}
+        style={styles.header}
+      >
+        <View style={[styles.icon, { backgroundColor: look.icon }]}>
+          <Icon
+            name={variant === 'critical' || variant === 'warning' ? 'warning' : 'check'}
+            size={theme.size['icon-md']}
+            color={look.iconForeground}
+          />
+        </View>
+        <AppText variant="callout" weight="600" style={styles.title}>
+          {title}
+        </AppText>
+        <AppText variant="footnote" color="tertiary">
+          {time}
+        </AppText>
+      </Pressable>
+      <AppText variant="subhead" color="secondary" style={styles.body}>
+        {body}
+      </AppText>
+      {repeats > 1 ? (
+        <AppText variant="footnote" color="tertiary" style={styles.body}>
+          {alertsCopy.count(repeats)}
+        </AppText>
+      ) : null}
+      {note === undefined ? null : (
+        <AppText variant="footnote" color="tertiary" style={styles.body}>
+          {note}
+        </AppText>
+      )}
+      {action === undefined ? null : (
+        <View style={styles.action}>
+          <Button
+            label={action.label}
+            variant={variant === 'critical' ? 'destructive' : 'secondary'}
+            size="md"
+            width="full"
+            state={action.busy === true ? 'loading' : 'default'}
+            onPress={action.onPress}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: theme.radius.lg,
+    padding: theme.space['4'],
+    gap: theme.space['2'],
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.space['3'],
+    minHeight: minTouchTarget(),
+  },
+  icon: {
+    width: theme.size['button-md'] - theme.space['2'],
+    height: theme.size['button-md'] - theme.space['2'],
+    borderRadius: theme.radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: { flex: 1 },
+  body: { marginLeft: theme.size['button-md'] - theme.space['2'] + theme.space['3'] },
+  action: { marginTop: theme.space['2'] },
+});

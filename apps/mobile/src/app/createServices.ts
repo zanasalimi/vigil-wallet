@@ -1,3 +1,4 @@
+import { createAlertServices } from '../alerts/services';
 import { createClipboardGuard } from '../address/clipboard';
 import Constants from 'expo-constants';
 
@@ -56,6 +57,7 @@ export function createBaseServices(
     priceClient,
     backend,
     walletConnect,
+    alerts: createAlertServices(),
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: createPlatform(),
     nowMs: Date.now,

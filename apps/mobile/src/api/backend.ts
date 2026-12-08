@@ -11,6 +11,13 @@ import { createBackendMonitor, type BackendStatus } from './monitor';
 import { createPhishingSource } from './phishingSource';
 import { createPhishingState, type PhishingState } from './phishingState';
 import { requestApprovals, type ApprovalsQuery, type ApprovalsResult } from '../approvals/request';
+import {
+  registerPushToken,
+  watchVault,
+  type VaultWatchInput,
+  type WriteResult,
+} from '../push/registration';
+import type { PushPlatform } from '../push/port';
 import { requestRisk, type RiskQuery, type RiskResult } from './risk';
 import { requestVerdict, type VerdictInput, type VerdictResult } from './simulate';
 import {
@@ -36,6 +43,10 @@ export interface BackendServices {
   vaultQueue: (query: VaultQueueQuery) => Promise<VaultQueueResult>;
   /** Adds a vault to the watch set for 30 days. False when the server did not take it. */
   vaultWatch: (vault: { chainId: number; safe: Address; delay: Address }) => Promise<boolean>;
+  /** Registers this install's push token: provider, token and platform, nothing else. */
+  registerPush: (input: { token: string; platform: PushPlatform }) => Promise<WriteResult>;
+  /** Adds one vault to the public watch set. */
+  watchVault: (input: VaultWatchInput) => Promise<WriteResult>;
   phishing: PhishingState;
   /** The "Test connection" action: `GET /health` with its 3 second timeout. */
   health: () => Promise<HealthResult>;
@@ -89,6 +100,8 @@ export function createBackend(deps: BackendDeps): BackendServices & { priceClien
     flags,
     vaultQueue: (query) => requestVaultQueue(send, query),
     vaultWatch: (vault) => requestVaultWatch(send, vault),
+    registerPush: (input) => registerPushToken(send, input),
+    watchVault: (input) => watchVault(send, input),
     phishing: createPhishingState({
       source: createPhishingSource(send),
       bundled: deps.bundledPhishing,
