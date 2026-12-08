@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM phishing_domains d\n           WHERE d.changed_at < to_timestamp($1::bigint::double precision)\n             AND (NOT d.present\n                  OR EXISTS (SELECT 1 FROM phishing_domains newer\n                             WHERE newer.list = d.list AND newer.domain = d.domain\n                               AND newer.seq > d.seq))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5ddfb33a6e0555157611217b8036f89851ce4f466d51fbfda1cd4c959f0a6e7e"
+}

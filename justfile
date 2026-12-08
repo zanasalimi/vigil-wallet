@@ -10,7 +10,7 @@ files := "git ls-files -z --cached --others --exclude-standard"
 js := "git ls-files -z --cached --others --exclude-standard -- '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts'"
 
 # Everything CI runs.
-check: lint test audit
+check: lint test sqlx-check audit
 
 # JavaScript bindings for the Rust core, generated from a build without the signer surface.
 bindings:
@@ -20,6 +20,14 @@ bindings:
 # Needs a .env made from .env.example.
 dev:
     docker compose up --build --detach --wait
+
+# Rewrites the committed query data in .sqlx from the schema the migrations produce.
+sqlx-prepare:
+    bash docker/sqlx/with-database.sh cargo sqlx prepare --workspace -- --all-targets --all-features
+
+# Fails when .sqlx is out of date, so CI can build the API without a database.
+sqlx-check:
+    bash docker/sqlx/with-database.sh cargo sqlx prepare --workspace --check -- --all-targets --all-features
 
 fmt:
     {{ files }} | xargs -0 -r -n 50 pnpm exec prettier --write --ignore-unknown

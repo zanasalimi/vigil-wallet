@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXTRACT(EPOCH FROM changed_at)::bigint AS \"changed_at!\"\n                   FROM phishing_domains WHERE seq = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "changed_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9108de530f3c3489bf170fbcae442377f88e24d95efbcc600f02103d61c67256"
+}

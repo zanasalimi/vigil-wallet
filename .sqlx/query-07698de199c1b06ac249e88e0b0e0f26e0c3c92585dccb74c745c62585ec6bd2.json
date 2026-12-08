@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO watcher_cursors (chain_id, block_number, block_hash)\n               VALUES ($1, $2, $3)\n               ON CONFLICT (chain_id)\n               DO UPDATE SET block_number = EXCLUDED.block_number,\n                             block_hash = EXCLUDED.block_hash",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "07698de199c1b06ac249e88e0b0e0f26e0c3c92585dccb74c745c62585ec6bd2"
+}

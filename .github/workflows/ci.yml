@@ -37,6 +37,10 @@ jobs:
           # Only checksummed release binaries; never build or fetch from elsewhere.
           fallback: none
 
+      # sqlx-cli publishes no release binaries, so it is built from the crates.io source at a
+      # pinned version. It only checks the committed query data; it never ships.
+      - run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features rustls,postgres
+
       - run: pnpm install --frozen-lockfile
 
       - run: just check

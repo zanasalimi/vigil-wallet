@@ -12,6 +12,7 @@ mod rate_limit;
 pub mod redis_store;
 mod retry;
 pub mod server;
+pub mod store;
 pub mod telemetry;
 
 use std::sync::Arc;

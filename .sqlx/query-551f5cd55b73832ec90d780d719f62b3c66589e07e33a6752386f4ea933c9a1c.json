@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM push_tokens\n           WHERE registered_on < (to_timestamp($1::bigint::double precision) AT TIME ZONE 'UTC')::date",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "551f5cd55b73832ec90d780d719f62b3c66589e07e33a6752386f4ea933c9a1c"
+}

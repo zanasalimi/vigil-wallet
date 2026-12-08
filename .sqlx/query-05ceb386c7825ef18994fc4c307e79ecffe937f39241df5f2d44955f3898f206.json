@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT seq AS \"seq!\", list AS \"list!\", domain AS \"domain!\",\n                              present AS \"present!\"\n                       FROM (SELECT DISTINCT ON (list, domain) seq, list, domain, present\n                             FROM phishing_domains\n                             WHERE seq > $1\n                             ORDER BY list, domain, seq DESC) latest\n                       ORDER BY seq\n                       LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seq!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "phishing_domains",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "list!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "phishing_domains",
+            "name": "list"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "domain!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "phishing_domains",
+            "name": "domain"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "present!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "phishing_domains",
+            "name": "present"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "05ceb386c7825ef18994fc4c307e79ecffe937f39241df5f2d44955f3898f206"
+}

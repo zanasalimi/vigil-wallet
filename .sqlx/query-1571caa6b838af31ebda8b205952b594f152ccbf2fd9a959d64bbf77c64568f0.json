@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM flags WHERE published_at < to_timestamp($1::bigint::double precision)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1571caa6b838af31ebda8b205952b594f152ccbf2fd9a959d64bbf77c64568f0"
+}

@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT safe, delay_module,\n                      EXTRACT(EPOCH FROM expires_at)::bigint AS \"expires_at!\"\n               FROM vault_watch\n               WHERE chain_id = $1 AND expires_at > to_timestamp($2::bigint::double precision)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "safe",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "vault_watch",
+            "name": "safe"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "delay_module",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "vault_watch",
+            "name": "delay_module"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "expires_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "ed03c478ceb5886d7f094a38ba8b28d3c2bd2b2ec2f23e150a7a6109a93d300f"
+}
