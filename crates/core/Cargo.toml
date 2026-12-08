@@ -49,5 +49,21 @@ ciborium.workspace = true
 hmac.workspace = true
 proptest.workspace = true
 
+[[test]]
+name = "keys_lifecycle"
+required-features = ["signer"]
+
+[[test]]
+name = "keys_duress"
+required-features = ["signer"]
+
+[[test]]
+name = "keys_imported"
+required-features = ["signer"]
+
+[[test]]
+name = "keys_props"
+required-features = ["signer"]
+
 [lints]
 workspace = true
