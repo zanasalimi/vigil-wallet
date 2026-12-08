@@ -40,7 +40,7 @@ These are enforced in review. A change that weakens one is rejected regardless o
 7. **No third-party analytics or tracking.** Logs never contain IPs, addresses, keys, seeds,
    push tokens or request bodies.
 8. **Duress mode is indistinguishable** from normal mode in UI, timing, storage footprint
-   and server-side data.
+   and stored server-side data.
 9. **What is shown is what is signed.** The transaction summary is produced by the Rust core
    from the exact bytes it signs. JavaScript never holds key material.
 
@@ -95,7 +95,8 @@ Direct pushes to `main` are blocked. Force-pushes to shared branches are not all
 - Styles use semantic tokens from `design-system/tokens.json`. No raw colours or sizes.
 - Screens work on both platforms and respect each one's conventions: safe areas, back
   behaviour, haptics, system font scaling, dark mode, reduced motion.
-- Secrets live only in `expo-secure-store` backed by Secure Enclave or Keystore.
+- Secrets live only in Keychain / Keystore through the native signer module, wrapped by
+  hardware-backed keys. Never in JS state, MMKV or AsyncStorage.
   Signing screens block screenshots and screen recording.
 - Animations run on the UI thread (Reanimated worklets) and hold 60 fps on mid-range devices.
 - On-chain logic uses `viem`. Addresses are checksummed and compared case-insensitively.
