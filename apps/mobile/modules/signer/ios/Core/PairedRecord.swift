@@ -1,0 +1,133 @@
+import Foundation
+
+/// A vault the core may recognise when it decides what this slot is allowed to sign.
+struct VaultPin: Equatable {
+  let chainId: UInt64
+  let safe: String
+  let delay: String
+  let canceller: String
+
+  var key: String { "\(chainId):\(safe.lowercased())" }
+}
+
+enum PairedRole: String { case main, guardian }
+
+/// What the code check on both phones agreed on. Public data: addresses, a label and the settings.
+struct PairedPeer: Equatable {
+  let role: PairedRole
+  let own: String
+  let peer: String
+  let peerLabel: String
+  let chainId: UInt64
+  let cooldownSecs: UInt32
+  let expirationSecs: UInt32
+  let createdAt: UInt64
+}
+
+/// The part of a persona's sealed document that only native code writes: who this phone is
+/// paired with and which vaults it recognises. The signing context is filled from here, never
+/// from anything JavaScript sends, so a compromised app cannot add a vault the core would then
+/// trust. Anything unreadable reads as nothing paired, which makes the core refuse more.
+struct PairedRecord: Equatable {
+  var peer: PairedPeer?
+  var vaults: [VaultPin]
+
+  static let empty = PairedRecord(peer: nil, vaults: [])
+
+  func withVault(_ pin: VaultPin) -> PairedRecord {
+    if vaults.contains(where: { $0.key == pin.key }) { return self }
+    return PairedRecord(peer: peer, vaults: vaults + [pin])
+  }
+
+  private static let section = "native"
+  private static let maxVaults = 8
+
+  static func read(_ document: Data?) -> PairedRecord {
+    guard let root = parse(document), let native = root[section] as? [String: Any] else { return .empty }
+    return decode(native) ?? .empty
+  }
+
+  static func write(_ document: Data?, _ record: PairedRecord) -> Data {
+    // The store starts as an empty CBOR map; the app's own reader takes the version tag as its
+    // sign of a document it wrote.
+    var root = parse(document) ?? ["v": 1]
+    root[section] = encode(record)
+    return serialise(root) ?? Data()
+  }
+
+  /// The document the app wants to store, with its own claim to the native section replaced by
+  /// what is stored. A document that cannot be read is passed on for the app to reject.
+  static func carryOver(stored: Data?, incoming: Data) -> Data {
+    guard var root = parse(incoming) else { return incoming }
+    let kept = parse(stored)?[section] as? [String: Any]
+    root.removeValue(forKey: section)
+    if let kept { root[section] = kept }
+    return serialise(root) ?? incoming
+  }
+
+  private static func parse(_ document: Data?) -> [String: Any]? {
+    guard let document, !document.isEmpty else { return nil }
+    return (try? JSONSerialization.jsonObject(with: document)) as? [String: Any]
+  }
+
+  private static func serialise(_ root: [String: Any]) -> Data? {
+    try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
+  }
+
+  private static func decode(_ native: [String: Any]) -> PairedRecord? {
+    let list = native["vaults"] as? [[String: Any]] ?? []
+    guard native["vaults"] == nil || native["vaults"] is [Any], list.count <= maxVaults else { return nil }
+    var vaults: [VaultPin] = []
+    for entry in list {
+      guard let chain = number(entry["chainId"]), let safe = address(entry["safe"]),
+        let delay = address(entry["delay"]), let canceller = address(entry["canceller"])
+      else { return nil }
+      vaults.append(VaultPin(chainId: chain, safe: safe, delay: delay, canceller: canceller))
+    }
+    var peer: PairedPeer?
+    if let raw = native["peer"] {
+      guard let entry = raw as? [String: Any], let role = (entry["role"] as? String).flatMap(PairedRole.init(rawValue:)),
+        let own = address(entry["own"]), let other = address(entry["peer"]),
+        let label = entry["peerLabel"] as? String, let chain = number(entry["chainId"]),
+        let cooldown = number(entry["cooldownSecs"]).flatMap({ UInt32(exactly: $0) }),
+        let expiration = number(entry["expirationSecs"]).flatMap({ UInt32(exactly: $0) }),
+        let created = number(entry["createdAt"])
+      else { return nil }
+      peer = PairedPeer(
+        role: role, own: own, peer: other, peerLabel: label, chainId: chain, cooldownSecs: cooldown,
+        expirationSecs: expiration, createdAt: created)
+    }
+    return PairedRecord(peer: peer, vaults: vaults)
+  }
+
+  private static func encode(_ record: PairedRecord) -> [String: Any] {
+    var native: [String: Any] = [
+      "vaults": record.vaults.map {
+        ["chainId": String($0.chainId), "safe": $0.safe, "delay": $0.delay, "canceller": $0.canceller]
+      }
+    ]
+    if let peer = record.peer {
+      native["peer"] = [
+        "role": peer.role.rawValue, "own": peer.own, "peer": peer.peer, "peerLabel": peer.peerLabel,
+        "chainId": String(peer.chainId), "cooldownSecs": String(peer.cooldownSecs),
+        "expirationSecs": String(peer.expirationSecs), "createdAt": String(peer.createdAt),
+      ]
+    }
+    return native
+  }
+
+  // Amounts and ids travel as decimal strings so no value ever passes through a double.
+  private static func number(_ value: Any?) -> UInt64? {
+    guard let text = value as? String, (1...20).contains(text.count),
+      text.allSatisfy({ $0.isASCII && $0.isNumber })
+    else { return nil }
+    return UInt64(text)
+  }
+
+  private static func address(_ value: Any?) -> String? {
+    guard let text = value as? String, text.count == 42, text.hasPrefix("0x"),
+      text.dropFirst(2).allSatisfy({ $0.isASCII && $0.isHexDigit })
+    else { return nil }
+    return text
+  }
+}

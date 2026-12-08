@@ -104,7 +104,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       return;
     }
     go('working');
-    const result = await vault.provision(seed);
+    const result = await vault.provision(seed, 'wallet');
     if (result.status === 'cancelled') {
       go(source === 'created' ? 'backup-choice' : 'import-choice');
       return;

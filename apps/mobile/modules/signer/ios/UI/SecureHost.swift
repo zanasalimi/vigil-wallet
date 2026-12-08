@@ -111,9 +111,26 @@ final class SecureHostingController<Content: View>: UIViewController {
 final class PrivacyCover {
   private var window: UIWindow?
   private var observers: [NSObjectProtocol] = []
+  private var secure = false
+
+  /// While a screen with a pairing code or a request is open, a screen recording or mirroring
+  /// session sees the cover instead. iOS cannot stop a screenshot of ordinary views, so this is
+  /// the strongest protection available to them; the signing sheets use `SecureContainerView`.
+  func setSecure(_ on: Bool) {
+    secure = on
+    if on && UIScreen.main.isCaptured { show() } else if !on && !isBackgrounded { hide() }
+  }
+
+  private var isBackgrounded: Bool { UIApplication.shared.applicationState != .active }
 
   func install() {
     let center = NotificationCenter.default
+    observers.append(
+      center.addObserver(forName: UIScreen.capturedDidChangeNotification, object: nil, queue: .main) {
+        [weak self] _ in
+        guard let self, self.secure else { return }
+        if UIScreen.main.isCaptured { self.show() } else if !self.isBackgrounded { self.hide() }
+      })
     observers.append(
       center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) {
         [weak self] _ in self?.show()

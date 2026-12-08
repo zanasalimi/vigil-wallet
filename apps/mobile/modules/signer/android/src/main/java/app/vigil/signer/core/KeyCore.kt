@@ -18,6 +18,7 @@ interface KeyCore {
 
   fun provision(
     seed: CoreSeed,
+    mode: InstallMode,
     pin: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
@@ -58,6 +59,9 @@ class BackupWritten(val file: ByteArray, val slotBlob: ByteArray)
 
 /** The second persona's slot and its empty store. */
 class SealedPersona(val slot: ByteArray, val store: ByteArray)
+
+/** What the install is for. Both personas of one install share it and it never changes. */
+enum class InstallMode(val wire: String) { Wallet("wallet"), Guardian("guardian") }
 
 enum class WordCount(val words: Int) { Twelve(12), TwentyFour(24) }
 
@@ -109,6 +113,17 @@ interface CoreSession : AutoCloseable {
   fun slot(): SlotLetter
 
   fun address(index: UInt): String
+
+  fun installMode(): InstallMode
+
+  /** Starts the exchange that makes this phone the main phone or the guardian of a vault. Throws [PairFailure]. */
+  fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing
+
+  /** The vault a plan frame describes, with the addresses the core computes for it. Throws [PairFailure]. */
+  fun readPlan(parts: List<String>): PlannedVault
+
+  /** The addresses the core computes for the vault a creation request asks for. Throws [SignFailure]. */
+  fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault
 
   /** Throws [SignFailure] only for requests that cannot be decoded at all. */
   fun prepare(input: SignInput): Prepared

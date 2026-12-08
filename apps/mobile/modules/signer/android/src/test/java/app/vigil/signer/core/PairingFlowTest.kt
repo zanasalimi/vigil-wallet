@@ -1,0 +1,155 @@
+package app.vigil.signer.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val MAIN = "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+private const val GUARDIAN = "0x27b1fdb04752bbc536007a920d24acb045561c26"
+
+private val settings = PairingSettings(84532uL, 86_400u, 604_800u)
+
+private fun peerFor(role: PairedRole) = PairedPeer(
+  role = role,
+  own = if (role == PairedRole.Guardian) GUARDIAN else MAIN,
+  peer = if (role == PairedRole.Guardian) MAIN else GUARDIAN,
+  peerLabel = "iPhone 15",
+  chainId = settings.chainId,
+  cooldownSecs = settings.cooldownSecs,
+  expirationSecs = settings.expirationSecs,
+  createdAt = 1_765_000_000uL,
+)
+
+private fun plan(
+  owner: String = MAIN,
+  guardian: String = GUARDIAN,
+  chainId: ULong = 84532uL,
+  cooldown: UInt = 86_400u,
+) = PlannedVault(chainId, owner, guardian, cooldown, 604_800u, "0x52908400098527886E0F7030069857D2E4169EE7", "0x8617E340B3D01FA5F11F306F4090FD50E238070D", "0xde709f2102306220921060314715629080e2fb77")
+
+private class MemoryStore(var record: PairedRecord = PairedRecord.empty) : PairedStore {
+  override fun read() = record
+
+  override fun write(record: PairedRecord) {
+    this.record = record
+  }
+}
+
+private class FakePairing(private val role: PairedRole, private val fail: PairFailureCode? = null) : CorePairing {
+  var closed = false
+  var accepted: List<String>? = null
+
+  override fun frames() = listOf("vgp1:1/1:abc")
+
+  override fun accept(parts: List<String>) {
+    fail?.let { throw PairFailure(it) }
+    accepted = parts
+  }
+
+  override fun code() = "042917"
+
+  override fun confirm(matches: Boolean) = if (matches) peerFor(role) else null
+
+  override fun close() {
+    closed = true
+  }
+}
+
+class PairingFlowTest {
+  private fun flow(
+    store: MemoryStore,
+    made: MutableList<FakePairing> = mutableListOf(),
+    fail: PairFailureCode? = null,
+    planned: PlannedVault = plan(),
+  ) = PairingFlow(
+    begin = { role, _, _, _ -> FakePairing(role, fail).also(made::add) },
+    store = store,
+    plan = { planned },
+  )
+
+  @Test
+  fun `a confirmed pairing stores the agreement and nothing else`() {
+    val store = MemoryStore()
+    val flow = flow(store)
+    flow.begin(PairedRole.Guardian, 0u, "Pixel 8", null)
+    assertEquals("042917", flow.code())
+    assertEquals(peerFor(PairedRole.Guardian), flow.confirm(true))
+    assertEquals(PairedRecord(peerFor(PairedRole.Guardian), emptyList()), store.record)
+  }
+
+  @Test
+  fun `codes that differ store nothing and end the session`() {
+    val store = MemoryStore()
+    val made = mutableListOf<FakePairing>()
+    val flow = flow(store, made)
+    flow.begin(PairedRole.Guardian, 0u, "Pixel 8", null)
+    assertNull(flow.confirm(false))
+    assertEquals(PairedRecord.empty, store.record)
+    assertTrue(made.single().closed)
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { flow.code() }.code)
+  }
+
+  @Test
+  fun `a failed step ends the session so the frames cannot be retried against it`() {
+    val made = mutableListOf<FakePairing>()
+    val flow = flow(MemoryStore(), made, fail = PairFailureCode.CommitMismatch)
+    flow.begin(PairedRole.Main, 0u, "iPhone 15", settings)
+    assertEquals(PairFailureCode.CommitMismatch, assertThrows(PairFailure::class.java) { flow.accept(listOf("x")) }.code)
+    assertTrue(made.single().closed)
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { flow.frames() }.code)
+  }
+
+  @Test
+  fun `starting again closes the session before it`() {
+    val made = mutableListOf<FakePairing>()
+    val flow = flow(MemoryStore(), made)
+    flow.begin(PairedRole.Main, 0u, "A", settings)
+    flow.begin(PairedRole.Main, 0u, "B", settings)
+    assertTrue(made[0].closed)
+    assertFalse(made[1].closed)
+  }
+
+  @Test
+  fun `a guardian pins the vault its paired main phone described`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), emptyList()))
+    val pin = flow(store).join(listOf("vgp1:1/1:plan"))
+    assertEquals(listOf(pin), store.record.vaults)
+    assertEquals(peerFor(PairedRole.Guardian), store.record.peer)
+  }
+
+  @Test
+  fun `a plan from anyone but the paired owner is refused and pins nothing`() {
+    val stranger = "0x1111111111111111111111111111111111111111"
+    for (bad in listOf(plan(owner = stranger), plan(guardian = stranger), plan(chainId = 1uL), plan(cooldown = 172_800u))) {
+      val store = MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), emptyList()))
+      val failure = assertThrows(PairFailure::class.java) { flow(store, planned = bad).join(listOf("p")) }
+      assertEquals(PairFailureCode.PlanMismatch, failure.code)
+      assertTrue(store.record.vaults.isEmpty())
+    }
+  }
+
+  @Test
+  fun `a plan with no pairing behind it is refused`() {
+    val failure = assertThrows(PairFailure::class.java) { flow(MemoryStore()).join(listOf("p")) }
+    assertEquals(PairFailureCode.NotAvailable, failure.code)
+  }
+
+  @Test
+  fun `the main phone cannot join a vault as a guardian`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), emptyList()))
+    val failure = assertThrows(PairFailure::class.java) { flow(store).join(listOf("p")) }
+    assertEquals(PairFailureCode.NotAvailable, failure.code)
+  }
+
+  @Test
+  fun `a vault created by this phone is pinned once`() {
+    val store = MemoryStore()
+    val flow = flow(store)
+    flow.pinOwn(plan())
+    flow.pinOwn(plan())
+    assertEquals(listOf(plan().pin()), store.record.vaults)
+  }
+}

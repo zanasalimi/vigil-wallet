@@ -211,7 +211,7 @@ final class SignerController {
 
   // MARK: Provisioning
 
-  func provision(handle: String) async throws -> [String: Any] {
+  func provision(handle: String, mode: InstallMode) async throws -> [String: Any] {
     let core = try requireCore()
     let seed = try self.seed(handle)
     // Provisioning replaces the key slots. Over a live wallet it would destroy it, so the
@@ -237,7 +237,7 @@ final class SignerController {
       var pinData = Data(pin)
       defer { wipe(&pinData) }
       let blobs = try core.provision(
-        seed: seed, pin: pinData, params: params, presenceKeyA: presenceA,
+        seed: seed, mode: mode, pin: pinData, params: params, presenceKeyA: presenceA,
         presenceKeyB: presenceB, hardware: hardware)
       try storage.saveProvisioned(blobs)
       try attempts.initialize()
@@ -360,6 +360,8 @@ final class SignerController {
     session?.lock()
     session = nil
     storeToken = nil
+    pairing?.cancel()
+    pairing = nil
     presenter.dismissAll()
   }
 
@@ -758,15 +760,106 @@ final class SignerController {
   func sealStore(token: String, document: String) throws {
     let open = try requireSession()
     guard let current = storeToken, current == token else { throw SignerError.locked }
-    guard var data = Data(base64Encoded: document) else { throw SignerError.invalid }
-    defer { wipe(&data) }
-    try storage.update([storeName: try open.storeSeal(data)])
+    guard var incoming = Data(base64Encoded: document) else { throw SignerError.invalid }
+    defer { wipe(&incoming) }
+    var stored = try openOwnStore(open)
+    defer { wipe(&stored) }
+    // What the app sends never decides who this phone is paired with or which vaults it recognises.
+    var merged = PairedRecord.carryOver(stored: stored, incoming: incoming)
+    defer { wipe(&merged) }
+    try storage.update([storeName: try open.storeSeal(merged)])
+  }
+
+  private func openOwnStore(_ open: CoreSession) throws -> Data {
+    guard let sealed = try storage.read(storeName) else { throw SignerError.notProvisioned }
+    return try open.storeOpen(sealed)
+  }
+
+  // MARK: Pairing and the vaults this phone recognises
+
+  private var pairing: PairingFlow?
+
+  func installMode() throws -> String { try requireSession().installMode().rawValue }
+
+  /// What the sealed store says this phone is paired with. Unreadable reads as nothing, which is the safe side.
+  func paired() -> PairedRecord {
+    guard let open = session else { return .empty }
+    return readPaired(open)
+  }
+
+  private func readPaired(_ open: CoreSession) -> PairedRecord {
+    guard var document = try? openOwnStore(open) else { return .empty }
+    defer { wipe(&document) }
+    return PairedRecord.read(document)
+  }
+
+  private final class SessionPairedStore: PairedStore {
+    private unowned let controller: SignerController
+    private let open: CoreSession
+
+    init(_ controller: SignerController, _ open: CoreSession) {
+      self.controller = controller
+      self.open = open
+    }
+
+    func read() -> PairedRecord { controller.readPaired(open) }
+
+    func write(_ record: PairedRecord) throws {
+      var document = try controller.openOwnStore(open)
+      defer { wipe(&document) }
+      var updated = PairedRecord.write(document, record)
+      defer { wipe(&updated) }
+      try controller.storage.update([controller.storeName: try open.storeSeal(updated)])
+    }
+  }
+
+  private func pairingFlow() throws -> PairingFlow {
+    guard let open = session else { throw PairFailure(code: .locked) }
+    if let pairing { return pairing }
+    let flow = PairingFlow(
+      begin: { role, account, label, settings in
+        try open.beginPairing(role: role, account: account, label: label, settings: settings)
+      },
+      store: SessionPairedStore(self, open), plan: { try open.readPlan($0) })
+    pairing = flow
+    return flow
+  }
+
+  func pairBegin(role: PairedRole, label: String, account: UInt32, settings: PairingSettings?) throws {
+    try pairingFlow().begin(role: role, account: account, label: label, settings: settings)
+  }
+
+  func pairFrames() throws -> [String] { try pairingFlow().frames() }
+
+  func pairAccept(_ parts: [String]) throws { try pairingFlow().accept(parts) }
+
+  func pairCode() throws -> String { try pairingFlow().code() }
+
+  func pairConfirm(_ matches: Bool) throws -> PairedPeer? { try pairingFlow().confirm(matches) }
+
+  func pairJoin(_ parts: [String]) throws -> VaultPin { try pairingFlow().join(parts) }
+
+  func pairCancel() { pairing?.cancel() }
+
+  /// A vault this phone just signed the creation of is one it must recognise from now on, with
+  /// the addresses the core computes from the same request. A failure here is not a failure to
+  /// sign: the pin only adds refusals.
+  private func pinCreatedVault(_ open: CoreSession, _ input: SignInput) {
+    guard case let .create(create)? = input.vault else { return }
+    guard
+      let planned = try? open.planVault(
+        chainId: input.chainId, owner: create.owner, guardian: create.guardian,
+        cooldownSecs: create.cooldownSecs, salt: create.salt)
+    else { return }
+    try? pairingFlow().pinOwn(planned)
   }
 
   // MARK: Signing
 
-  func sign(_ input: SignInput) async -> [String: Any] {
+  func sign(_ request: SignInput) async -> [String: Any] {
     guard let open = session else { return ["status": "error"] }
+    var input = request
+    input.vaults = readPaired(open).vaults
     let prepared: Prepared
     do {
       prepared = try open.prepare(input)
@@ -800,7 +893,10 @@ final class SignerController {
           },
           finish: finish))
     }
-    if signed, let bytes = signature { return ["status": "signed", "signature": hex(bytes)] }
+    if signed, let bytes = signature {
+      pinCreatedVault(open, input)
+      return ["status": "signed", "signature": hex(bytes)]
+    }
     if stale { return ["status": "stale"] }
     return ["status": "rejected"]
   }

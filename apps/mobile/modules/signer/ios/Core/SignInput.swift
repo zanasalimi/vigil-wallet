@@ -10,6 +10,8 @@ struct SignInput {
   let context: ContextData
   /// Set exactly for the vault kinds, which carry fields instead of a payload.
   var vault: VaultRequest?
+  /// Filled by native code from the sealed store. It is never read from what JavaScript sent.
+  var vaults: [VaultPin] = []
 }
 
 enum RequestKind { case transaction, personalMessage, typedData, safeTx, vaultCreate, replaceGuardian }

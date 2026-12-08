@@ -14,6 +14,31 @@ private func exception(_ error: SignerError) -> Exception {
   return Exception(name: "SignerError", description: detail)
 }
 
+private func pairingSettings(_ raw: [String: Any]?) throws -> PairingSettings? {
+  guard let raw else { return nil }
+  guard let chain = (raw["chainId"] as? String).flatMap(UInt64.init),
+    let cooldown = (raw["cooldownSecs"] as? Int).flatMap(UInt32.init(exactly:)), cooldown > 0,
+    let expiration = (raw["expirationSecs"] as? Int).flatMap(UInt32.init(exactly:)), expiration > 0
+  else { throw PairFailure(code: .badParams) }
+  return PairingSettings(chainId: chain, cooldownSecs: cooldown, expirationSecs: expiration)
+}
+
+private func peerMap(_ peer: PairedPeer) -> [String: Any] {
+  [
+    "role": peer.role.rawValue, "own": peer.own, "peer": peer.peer, "peerLabel": peer.peerLabel,
+    "chainId": String(peer.chainId), "cooldownSecs": Int(peer.cooldownSecs),
+    "expirationSecs": Int(peer.expirationSecs), "createdAt": String(peer.createdAt),
+  ]
+}
+
+private func vaultMap(_ pin: VaultPin) -> [String: Any] {
+  ["chainId": String(pin.chainId), "safe": pin.safe, "delay": pin.delay, "canceller": pin.canceller]
+}
+
+private func pairedMap(_ record: PairedRecord) -> [String: Any?] {
+  ["peer": record.peer.map(peerMap), "vaults": record.vaults.map(vaultMap)]
+}
+
 public class SignerModule: Module {
   private let unlocked = UnlockFlag()
   private var built: SignerController?
@@ -62,6 +87,23 @@ public class SignerModule: Module {
       return try await body(try await controller())
     } catch let error as SignerError {
       throw exception(error)
+    }
+  }
+
+  /// Plain status reads are synchronous, but the controller belongs to the main actor.
+  private func onMain<T>(_ body: @MainActor (SignerController?) throws -> T) rethrows -> T {
+    if Thread.isMainThread { return try MainActor.assumeIsolated { try body(self.built) } }
+    return try DispatchQueue.main.sync { try MainActor.assumeIsolated { try body(self.built) } }
+  }
+
+  /// Pairing failures are outcomes for the app to show, not exceptions.
+  private func pairCall(_ body: @MainActor (SignerController) async throws -> [String: Any]) async throws
+    -> [String: Any]
+  {
+    do {
+      return try await call(body)
+    } catch let failure as PairFailure {
+      return ["status": "failed", "reason": failure.code.wire]
     }
   }
 
@@ -132,8 +174,9 @@ public class SignerModule: Module {
       try await self.call { $0.discardSeed(handle: handle) }
     }
 
-    AsyncFunction("provision") { (handle: String) -> [String: Any] in
-      try await self.call { try await $0.provision(handle: handle) }
+    AsyncFunction("provision") { (handle: String, mode: String) -> [String: Any] in
+      guard let installMode = InstallMode(rawValue: mode) else { return ["status": "failed", "reason": "internal"] }
+      return try await self.call { try await $0.provision(handle: handle, mode: installMode) }
     }
 
     AsyncFunction("unlock") { () -> [String: Any] in
@@ -162,6 +205,65 @@ public class SignerModule: Module {
 
     AsyncFunction("address") { (index: Int) -> String in
       try await self.call { try $0.address(index: index) }
+    }
+
+    Function("installMode") { () throws -> String in
+      try self.onMain { controller in
+        guard let controller else { throw exception(.locked) }
+        return try controller.installMode()
+      }
+    }
+
+    Function("paired") { () -> [String: Any?] in
+      self.onMain { controller in pairedMap(controller?.paired() ?? .empty) }
+    }
+
+    // Screens that show a pairing code or a request to approve. The app switcher is covered for
+    // every screen already.
+    Function("setScreenSecure") { (secure: Bool) in
+      DispatchQueue.main.async { self.privacyCover.setSecure(secure) }
+    }
+
+    AsyncFunction("pairBegin") {
+      (role: String, label: String, account: Int, settings: [String: Any]?) -> [String: Any] in
+      try await self.pairCall { controller in
+        guard let pairRole = PairedRole(rawValue: role), account >= 0, account < 0x8000_0000 else {
+          throw PairFailure(code: .notAvailable)
+        }
+        try controller.pairBegin(
+          role: pairRole, label: label, account: UInt32(account), settings: try pairingSettings(settings))
+        return ["status": "ok"]
+      }
+    }
+
+    AsyncFunction("pairFrames") { () -> [String: Any] in
+      try await self.pairCall { ["status": "ok", "parts": try $0.pairFrames()] }
+    }
+
+    AsyncFunction("pairAccept") { (parts: [String]) -> [String: Any] in
+      try await self.pairCall {
+        try $0.pairAccept(parts)
+        return ["status": "ok"]
+      }
+    }
+
+    AsyncFunction("pairCode") { () -> [String: Any] in
+      try await self.pairCall { ["status": "ok", "code": try $0.pairCode()] }
+    }
+
+    AsyncFunction("pairConfirm") { (matches: Bool) -> [String: Any] in
+      try await self.pairCall { controller in
+        guard let peer = try controller.pairConfirm(matches) else { return ["status": "discarded"] }
+        return ["status": "paired", "peer": peerMap(peer)]
+      }
+    }
+
+    AsyncFunction("pairJoin") { (parts: [String]) -> [String: Any] in
+      try await self.pairCall { ["status": "joined", "vault": vaultMap(try $0.pairJoin(parts))] }
+    }
+
+    AsyncFunction("pairCancel") { () in
+      try await self.call { $0.pairCancel() }
     }
 
     AsyncFunction("openStore") { () -> [String: String] in

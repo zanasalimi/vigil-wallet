@@ -1,0 +1,145 @@
+import Foundation
+
+/// Why a pairing step failed. A failure of the exchange itself ends the session. The raw values
+/// are the snake case names JavaScript receives.
+enum PairFailureCode: String {
+  case notAvailable = "not_available", wrongOrder = "wrong_order", expired, failed
+  case badLabel = "bad_label", badParams = "bad_params", sameKey = "same_key", badFrame = "bad_frame"
+  case commitMismatch = "commit_mismatch", badSignature = "bad_signature", randomness, locked
+  case `internal`
+  // Text-frame errors, raised before the exchange sees the frame.
+  case badPart = "bad_part", tooLarge = "too_large", incomplete, inconsistent
+  case unknownVersion = "unknown_version", unknownKind = "unknown_kind", malformed
+  case trailingData = "trailing_data"
+  // The vault the main phone described is not the one these two keys agreed to pair for.
+  case planMismatch = "plan_mismatch"
+
+  var wire: String { rawValue }
+}
+
+struct PairFailure: Error, Equatable { let code: PairFailureCode }
+
+/// What both phones build the vault with. The salt arrives later, in the vault plan frame.
+struct PairingSettings: Equatable {
+  let chainId: UInt64
+  let cooldownSecs: UInt32
+  let expirationSecs: UInt32
+}
+
+/// One exchange in progress, as plain Swift types. Closing it drops the nonces and the session.
+protocol CorePairing: AnyObject {
+  /// The text parts to show next; the same ones again while that step lasts.
+  func frames() throws -> [String]
+  /// Takes every part of the other phone's next frame. Throws `PairFailure`.
+  func accept(_ parts: [String]) throws
+  /// Six digits, once the other phone's frames have checked out.
+  func code() throws -> String
+  /// The user's answer to "do the codes match?". Only `true` yields the agreement.
+  func confirm(_ matches: Bool) throws -> PairedPeer?
+  func close()
+}
+
+/// A vault as the core computed it from the plan frame's parameters, never from a claim of the app.
+struct PlannedVault: Equatable {
+  let chainId: UInt64
+  let owner: String
+  let guardian: String
+  let cooldownSecs: UInt32
+  let expirationSecs: UInt32
+  let safe: String
+  let delay: String
+  let canceller: String
+
+  var pin: VaultPin { VaultPin(chainId: chainId, safe: safe, delay: delay, canceller: canceller) }
+}
+
+enum PairingRules {
+  /// The vault a guardian may join: only the one the two paired keys and the agreed settings
+  /// describe. Without this, a main phone could pair and then name any vault it likes.
+  static func joinable(_ planned: PlannedVault, peer: PairedPeer) throws -> VaultPin {
+    guard peer.role == .guardian else { throw PairFailure(code: .notAvailable) }
+    let same =
+      planned.owner.lowercased() == peer.peer.lowercased()
+      && planned.guardian.lowercased() == peer.own.lowercased()
+      && planned.chainId == peer.chainId && planned.cooldownSecs == peer.cooldownSecs
+      && planned.expirationSecs == peer.expirationSecs
+    guard same else { throw PairFailure(code: .planMismatch) }
+    return planned.pin
+  }
+}
+
+/// Where the agreement and the pins are kept: the open persona's sealed document.
+protocol PairedStore: AnyObject {
+  func read() -> PairedRecord
+  func write(_ record: PairedRecord) throws
+}
+
+/// Drives one pairing at a time and writes what it learns into the persona's store. The
+/// agreement is stored only after both users confirmed the code; the vault pin is stored only
+/// from the core's own computation of a plan that matches that agreement.
+final class PairingFlow {
+  private let start: (PairedRole, UInt32, String, PairingSettings?) throws -> CorePairing
+  private let store: PairedStore
+  private let plan: ([String]) throws -> PlannedVault
+  private var current: CorePairing?
+
+  init(
+    begin: @escaping (PairedRole, UInt32, String, PairingSettings?) throws -> CorePairing,
+    store: PairedStore, plan: @escaping ([String]) throws -> PlannedVault
+  ) {
+    self.start = begin
+    self.store = store
+    self.plan = plan
+  }
+
+  func begin(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws {
+    cancel()
+    current = try start(role, account, label, settings)
+  }
+
+  func frames() throws -> [String] { try step { try $0.frames() } }
+
+  func accept(_ parts: [String]) throws { try step { try $0.accept(parts) } }
+
+  func code() throws -> String { try step { try $0.code() } }
+
+  /// Nil when the user said the codes differ; the exchange is over either way.
+  func confirm(_ matches: Bool) throws -> PairedPeer? {
+    let peer = try step { try $0.confirm(matches) }
+    cancel()
+    if let peer {
+      var record = store.read()
+      record.peer = peer
+      try store.write(record)
+    }
+    return peer
+  }
+
+  /// Guardian side: the plan frame names the vault; it is pinned only if it fits the agreement.
+  func join(_ parts: [String]) throws -> VaultPin {
+    guard let peer = store.read().peer else { throw PairFailure(code: .notAvailable) }
+    let pin = try PairingRules.joinable(try plan(parts), peer: peer)
+    try store.write(store.read().withVault(pin))
+    return pin
+  }
+
+  /// Main side: the vault this phone just asked the core to create is one it must recognise.
+  func pinOwn(_ planned: PlannedVault) throws {
+    try store.write(store.read().withVault(planned.pin))
+  }
+
+  func cancel() {
+    current?.close()
+    current = nil
+  }
+
+  private func step<T>(_ call: (CorePairing) throws -> T) throws -> T {
+    guard let pairing = current else { throw PairFailure(code: .notAvailable) }
+    do {
+      return try call(pairing)
+    } catch let failure as PairFailure {
+      cancel()
+      throw failure
+    }
+  }
+}

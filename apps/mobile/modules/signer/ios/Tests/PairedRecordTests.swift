@@ -1,0 +1,97 @@
+import XCTest
+
+@testable import VigilSigner
+
+private let vault = VaultPin(
+  chainId: 84532, safe: "0x52908400098527886E0F7030069857D2E4169EE7",
+  delay: "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+  canceller: "0xde709f2102306220921060314715629080e2fb77")
+
+private let peer = PairedPeer(
+  role: .guardian, own: "0x27b1fdb04752bbc536007a920d24acb045561c26",
+  peer: "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a", peerLabel: "Pixel 8", chainId: 84532,
+  cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000)
+
+private func text(_ data: Data) -> String { String(decoding: data, as: UTF8.self) }
+
+private func entry(_ chain: String, _ safe: String, _ delay: String, _ canceller: String) -> String {
+  #"{"chainId":"\#(chain)","safe":"\#(safe)","delay":"\#(delay)","canceller":"\#(canceller)"}"#
+}
+
+final class PairedRecordTests: XCTestCase {
+  func testADocumentNobodyWroteToReadsAsNothingPaired() {
+    XCTAssertEqual(PairedRecord.read(nil), .empty)
+    XCTAssertEqual(PairedRecord.read(Data()), .empty)
+    XCTAssertEqual(PairedRecord.read(Data([0xA0])), .empty)
+    XCTAssertEqual(PairedRecord.read(Data(#"{"v":1,"persona":{}}"#.utf8)), .empty)
+  }
+
+  func testARecordSurvivesAWriteAndARead() {
+    let record = PairedRecord(peer: peer, vaults: [vault])
+    let document = PairedRecord.write(Data(#"{"v":1,"persona":{"a":1}}"#.utf8), record)
+    XCTAssertEqual(PairedRecord.read(document), record)
+    XCTAssertTrue(text(document).contains(#""persona":{"a":1}"#))
+  }
+
+  func testWritingIntoAnEmptyStoreProducesADocumentTheAppCanOpen() {
+    for empty in [nil, Data(), Data([0xA0])] {
+      let document = PairedRecord.write(empty, PairedRecord(peer: nil, vaults: [vault]))
+      XCTAssertTrue(text(document).contains(#""v":1"#))
+      XCTAssertEqual(PairedRecord.read(document).vaults, [vault])
+    }
+  }
+
+  func testAMalformedDocumentReadsAsNothingPaired() {
+    XCTAssertEqual(PairedRecord.read(Data("not json".utf8)), .empty)
+    XCTAssertEqual(PairedRecord.read(Data(#"{"native":"x"}"#.utf8)), .empty)
+    let badAddress = #"{"native":{"vaults":[\#(entry("1", "0x12", vault.delay, vault.canceller))]}}"#
+    XCTAssertEqual(PairedRecord.read(Data(badAddress.utf8)), .empty)
+    let badChain = #"{"native":{"vaults":[\#(entry("1.5", vault.safe, vault.delay, vault.canceller))]}}"#
+    XCTAssertEqual(PairedRecord.read(Data(badChain.utf8)), .empty)
+  }
+
+  func testOneBadEntryDiscardsTheWholeList() {
+    let good = entry("84532", vault.safe, vault.delay, vault.canceller)
+    let bad = entry("84532", "nope", vault.delay, vault.canceller)
+    XCTAssertTrue(PairedRecord.read(Data(#"{"native":{"vaults":[\#(good),\#(bad)]}}"#.utf8)).vaults.isEmpty)
+  }
+
+  func testMoreVaultsThanAPersonaCanHaveAreRefused() {
+    let entries = (1...9).map { entry(String($0), vault.safe, vault.delay, vault.canceller) }.joined(separator: ",")
+    XCTAssertTrue(PairedRecord.read(Data(#"{"native":{"vaults":[\#(entries)]}}"#.utf8)).vaults.isEmpty)
+  }
+
+  func testAWriteFromTheAppCannotReplaceWhatTheNativeSideStored() {
+    let stored = PairedRecord.write(Data(#"{"v":1}"#.utf8), PairedRecord(peer: peer, vaults: [vault]))
+    let forged =
+      #"{"v":1,"persona":{"x":2},"native":{"vaults":[\#(entry("1", vault.safe, vault.safe, vault.safe))]}}"#
+    let merged = PairedRecord.carryOver(stored: stored, incoming: Data(forged.utf8))
+    XCTAssertEqual(PairedRecord.read(merged), PairedRecord(peer: peer, vaults: [vault]))
+    XCTAssertTrue(text(merged).contains(#""persona":{"x":2}"#))
+  }
+
+  func testAForgedRecordIsDroppedWhenNothingWasStored() {
+    let forged = #"{"v":1,"native":{"vaults":[\#(entry("1", vault.safe, vault.safe, vault.safe))]}}"#
+    let merged = PairedRecord.carryOver(stored: nil, incoming: Data(forged.utf8))
+    XCTAssertEqual(PairedRecord.read(merged), .empty)
+  }
+
+  func testAnUnreadableIncomingDocumentIsPassedOnUntouched() {
+    let junk = Data("{{".utf8)
+    XCTAssertEqual(PairedRecord.carryOver(stored: nil, incoming: junk), junk)
+  }
+
+  func testTheSameVaultIsNotPinnedTwice() {
+    let once = PairedRecord.empty.withVault(vault)
+    let lower = VaultPin(chainId: vault.chainId, safe: vault.safe.lowercased(), delay: vault.delay, canceller: vault.canceller)
+    XCTAssertEqual(once, once.withVault(lower))
+    XCTAssertEqual(once.vaults.count, 1)
+  }
+
+  func testPinningKeepsThePeerAndASecondChainAddsAnEntry() {
+    let other = VaultPin(chainId: 1, safe: vault.safe, delay: vault.delay, canceller: vault.canceller)
+    let record = PairedRecord(peer: peer, vaults: [vault]).withVault(other)
+    XCTAssertEqual(record.vaults.count, 2)
+    XCTAssertEqual(record.peer, peer)
+  }
+}

@@ -10,6 +10,8 @@ data class SignInput(
   val context: ContextData,
   /** Set exactly for the vault kinds, which carry fields instead of a payload. */
   val vault: VaultRequest? = null,
+  /** Filled by native code from the sealed store. It is never read from what JavaScript sent. */
+  val vaults: List<VaultPin> = emptyList(),
 )
 
 enum class RequestKind { Transaction, PersonalMessage, TypedData, SafeTx, VaultCreate, ReplaceGuardian }

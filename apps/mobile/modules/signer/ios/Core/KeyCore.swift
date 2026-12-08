@@ -11,8 +11,8 @@ protocol KeyCore: AnyObject {
   func seedFromWordIndices(_ packed: Data) throws -> CoreSeed
   func calibrateKdf() throws -> KdfParams
   func provision(
-    seed: CoreSeed, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
-    hardware: HardwareDevice
+    seed: CoreSeed, mode: InstallMode, pin: Data, params: KdfParams, presenceKeyA: Data?,
+    presenceKeyB: Data?, hardware: HardwareDevice
   ) throws -> Provisioned
   func unlock(pin: Data, slotA: Data, slotB: Data, hardware: HardwareDevice) throws -> CoreSession
   func unlockWithKeys(keyA: Data, keyB: Data, slotA: Data, slotB: Data) throws -> CoreSession
@@ -47,6 +47,9 @@ struct SealedPersona {
   let slot: Data
   let store: Data
 }
+
+/// What the install is for. Both personas of one install share it and it never changes.
+enum InstallMode: String { case wallet, guardian }
 
 enum WordCount: Int {
   case twelve = 12
@@ -118,6 +121,15 @@ struct SignFailure: Error, Equatable {
 protocol CoreSession: AnyObject {
   func slot() -> SlotLetter
   func address(_ index: UInt32) throws -> String
+  func installMode() throws -> InstallMode
+  /// Starts the exchange that makes this phone the main phone or the guardian of a vault.
+  func beginPairing(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws
+    -> CorePairing
+  /// The vault a plan frame describes, with the addresses the core computes for it.
+  func readPlan(_ parts: [String]) throws -> PlannedVault
+  /// The addresses the core computes for the vault a creation request asks for.
+  func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
+    -> PlannedVault
   /// Throws `SignFailure` only for requests that cannot be decoded at all.
   func prepare(_ input: SignInput) throws -> Prepared
   /// Throws `SignFailure`. Returns the signed transaction or the signature.

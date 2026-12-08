@@ -1,0 +1,143 @@
+import XCTest
+
+@testable import VigilSigner
+
+private let mainAddress = "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+private let guardianAddress = "0x27b1fdb04752bbc536007a920d24acb045561c26"
+
+private func peerFor(_ role: PairedRole) -> PairedPeer {
+  PairedPeer(
+    role: role, own: role == .guardian ? guardianAddress : mainAddress,
+    peer: role == .guardian ? mainAddress : guardianAddress, peerLabel: "iPhone 15", chainId: 84532,
+    cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000)
+}
+
+private func plan(
+  owner: String = mainAddress, guardian: String = guardianAddress, chainId: UInt64 = 84532,
+  cooldown: UInt32 = 86_400
+) -> PlannedVault {
+  PlannedVault(
+    chainId: chainId, owner: owner, guardian: guardian, cooldownSecs: cooldown, expirationSecs: 604_800,
+    safe: "0x52908400098527886E0F7030069857D2E4169EE7",
+    delay: "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+    canceller: "0xde709f2102306220921060314715629080e2fb77")
+}
+
+private final class MemoryStore: PairedStore {
+  var record: PairedRecord
+  init(_ record: PairedRecord = .empty) { self.record = record }
+  func read() -> PairedRecord { record }
+  func write(_ record: PairedRecord) throws { self.record = record }
+}
+
+private final class FakePairing: CorePairing {
+  let role: PairedRole
+  let fail: PairFailureCode?
+  var closed = false
+
+  init(_ role: PairedRole, fail: PairFailureCode? = nil) {
+    self.role = role
+    self.fail = fail
+  }
+
+  func frames() throws -> [String] { ["vgp1:1/1:abc"] }
+  func accept(_ parts: [String]) throws { if let fail { throw PairFailure(code: fail) } }
+  func code() throws -> String { "042917" }
+  func confirm(_ matches: Bool) throws -> PairedPeer? { matches ? peerFor(role) : nil }
+  func close() { closed = true }
+}
+
+private final class Made { var all: [FakePairing] = [] }
+
+final class PairingFlowTests: XCTestCase {
+  private let settings = PairingSettings(chainId: 84532, cooldownSecs: 86_400, expirationSecs: 604_800)
+
+  private func flow(
+    _ store: MemoryStore, made: Made = Made(), fail: PairFailureCode? = nil, planned: PlannedVault = plan()
+  ) -> PairingFlow {
+    PairingFlow(
+      begin: { role, _, _, _ in
+        let pairing = FakePairing(role, fail: fail)
+        made.all.append(pairing)
+        return pairing
+      }, store: store, plan: { _ in planned })
+  }
+
+  private func code(_ body: () throws -> Void) -> PairFailureCode? {
+    do {
+      try body()
+      return nil
+    } catch let failure as PairFailure { return failure.code } catch { return nil }
+  }
+
+  func testAConfirmedPairingStoresTheAgreementAndNothingElse() throws {
+    let store = MemoryStore()
+    let flow = flow(store)
+    try flow.begin(role: .guardian, account: 0, label: "Pixel 8", settings: nil)
+    XCTAssertEqual(try flow.code(), "042917")
+    XCTAssertEqual(try flow.confirm(true), peerFor(.guardian))
+    XCTAssertEqual(store.record, PairedRecord(peer: peerFor(.guardian), vaults: []))
+  }
+
+  func testCodesThatDifferStoreNothingAndEndTheSession() throws {
+    let store = MemoryStore()
+    let made = Made()
+    let flow = flow(store, made: made)
+    try flow.begin(role: .guardian, account: 0, label: "Pixel 8", settings: nil)
+    XCTAssertNil(try flow.confirm(false))
+    XCTAssertEqual(store.record, .empty)
+    XCTAssertTrue(made.all[0].closed)
+    XCTAssertEqual(code { _ = try flow.code() }, .notAvailable)
+  }
+
+  func testAFailedStepEndsTheSession() throws {
+    let made = Made()
+    let flow = flow(MemoryStore(), made: made, fail: .commitMismatch)
+    try flow.begin(role: .main, account: 0, label: "iPhone 15", settings: settings)
+    XCTAssertEqual(code { try flow.accept(["x"]) }, .commitMismatch)
+    XCTAssertTrue(made.all[0].closed)
+    XCTAssertEqual(code { _ = try flow.frames() }, .notAvailable)
+  }
+
+  func testStartingAgainClosesTheSessionBeforeIt() throws {
+    let made = Made()
+    let flow = flow(MemoryStore(), made: made)
+    try flow.begin(role: .main, account: 0, label: "A", settings: settings)
+    try flow.begin(role: .main, account: 0, label: "B", settings: settings)
+    XCTAssertTrue(made.all[0].closed)
+    XCTAssertFalse(made.all[1].closed)
+  }
+
+  func testAGuardianPinsTheVaultItsPairedMainPhoneDescribed() throws {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: []))
+    let pin = try flow(store).join(["vgp1:1/1:plan"])
+    XCTAssertEqual(store.record.vaults, [pin])
+    XCTAssertEqual(store.record.peer, peerFor(.guardian))
+  }
+
+  func testAPlanFromAnyoneButThePairedOwnerIsRefusedAndPinsNothing() {
+    let stranger = "0x1111111111111111111111111111111111111111"
+    for bad in [plan(owner: stranger), plan(guardian: stranger), plan(chainId: 1), plan(cooldown: 172_800)] {
+      let store = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: []))
+      XCTAssertEqual(code { _ = try flow(store, planned: bad).join(["p"]) }, .planMismatch)
+      XCTAssertTrue(store.record.vaults.isEmpty)
+    }
+  }
+
+  func testAPlanWithNoPairingBehindItIsRefused() {
+    XCTAssertEqual(code { _ = try flow(MemoryStore()).join(["p"]) }, .notAvailable)
+  }
+
+  func testTheMainPhoneCannotJoinAVaultAsAGuardian() {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: []))
+    XCTAssertEqual(code { _ = try flow(store).join(["p"]) }, .notAvailable)
+  }
+
+  func testAVaultCreatedByThisPhoneIsPinnedOnce() throws {
+    let store = MemoryStore()
+    let flow = flow(store)
+    try flow.pinOwn(plan())
+    try flow.pinOwn(plan())
+    XCTAssertEqual(store.record.vaults, [plan().pin])
+  }
+}

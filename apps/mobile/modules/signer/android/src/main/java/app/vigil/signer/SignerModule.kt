@@ -3,7 +3,18 @@ package app.vigil.signer
 import android.app.Activity
 import android.os.Build
 import android.view.WindowManager
+import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.InvalidSignInput
+import app.vigil.signer.core.KeyFailure
+import app.vigil.signer.core.KeyFailureCode
+import app.vigil.signer.core.PairFailure
+import app.vigil.signer.core.PairFailureCode
+import app.vigil.signer.core.PairedPeer
+import app.vigil.signer.core.PairedRecord
+import app.vigil.signer.core.PairedRole
+import app.vigil.signer.core.PairingSettings
+import app.vigil.signer.core.VaultPin
+import app.vigil.signer.core.wire
 import app.vigil.signer.core.SignInputParser
 import app.vigil.signer.flow.SafDocuments
 import app.vigil.signer.logic.Encoding
@@ -84,8 +95,9 @@ class SignerModule : Module() {
 
     AsyncFunction("discardSeed") { handle: String -> controller.discardSeed(handle) }
 
-    AsyncFunction("provision") Coroutine { handle: String ->
-      when (val outcome = controller.provision(handle)) {
+    AsyncFunction("provision") Coroutine { handle: String, mode: String ->
+      val installMode = InstallMode.entries.firstOrNull { it.wire == mode } ?: return@Coroutine mapOf("status" to "failed", "reason" to "internal")
+      when (val outcome = controller.provision(handle, installMode)) {
         is ProvisionOutcome.Provisioned -> mapOf("status" to "provisioned", "presenceKeys" to outcome.presenceKeys)
         ProvisionOutcome.Cancelled -> mapOf("status" to "cancelled")
         is ProvisionOutcome.Failed -> mapOf("status" to "failed", "reason" to outcome.reason)
@@ -107,6 +119,45 @@ class SignerModule : Module() {
     AsyncFunction("showRecoveryPhrase") Coroutine { -> controller.showRecoveryPhrase() }
 
     AsyncFunction("address") { index: Int -> controller.address(index) }
+
+    Function("installMode") { controller.installMode() }
+
+    Function("paired") { pairedMap(controller.paired()) }
+
+    // Screens that show a pairing code or a request to approve. Recordings and screenshots are
+    // blocked while one is open; the app switcher is covered for every screen already.
+    Function("setScreenSecure") { secure: Boolean -> setSecure(secure) }
+
+    AsyncFunction("pairBegin") { role: String, label: String, account: Int, settings: Map<String, Any?>? ->
+      pairOutcome {
+        val pairRole = PairedRole.entries.firstOrNull { it.wire == role } ?: throw PairFailure(PairFailureCode.NotAvailable)
+        controller.pairBegin(pairRole, account.toUInt(), label, settings?.let(::pairingSettings))
+        mapOf("status" to "ok")
+      }
+    }
+
+    AsyncFunction("pairFrames") { pairOutcome { mapOf("status" to "ok", "parts" to controller.pairFrames()) } }
+
+    AsyncFunction("pairAccept") { parts: List<String> ->
+      pairOutcome {
+        controller.pairAccept(parts)
+        mapOf("status" to "ok")
+      }
+    }
+
+    AsyncFunction("pairCode") { pairOutcome { mapOf("status" to "ok", "code" to controller.pairCode()) } }
+
+    AsyncFunction("pairConfirm") { matches: Boolean ->
+      pairOutcome {
+        controller.pairConfirm(matches)?.let { mapOf("status" to "paired", "peer" to peerMap(it)) } ?: mapOf("status" to "discarded")
+      }
+    }
+
+    AsyncFunction("pairJoin") { parts: List<String> ->
+      pairOutcome { mapOf("status" to "joined", "vault" to vaultMap(controller.pairJoin(parts))) }
+    }
+
+    AsyncFunction("pairCancel") { controller.pairCancel() }
 
     AsyncFunction("openStore") { controller.openStore() }
 
@@ -149,6 +200,57 @@ class SignerModule : Module() {
 
     AsyncFunction("erase") Coroutine { auth: String ->
       if (controller.erase(authWithPin = auth == "pin")) "erased" else "cancelled"
+    }
+  }
+
+  private fun pairOutcome(block: () -> Map<String, Any?>): Map<String, Any?> =
+    try {
+      block()
+    } catch (failure: PairFailure) {
+      mapOf("status" to "failed", "reason" to failure.code.wire)
+    } catch (failure: KeyFailure) {
+      mapOf("status" to "failed", "reason" to if (failure.code == KeyFailureCode.Locked) "locked" else "internal")
+    }
+
+  private fun pairingSettings(raw: Map<String, Any?>): PairingSettings {
+    val chain = (raw["chainId"] as? String)?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
+    val cooldown = (raw["cooldownSecs"] as? Number)?.toInt()?.takeIf { it > 0 } ?: throw PairFailure(PairFailureCode.BadParams)
+    val expiration = (raw["expirationSecs"] as? Number)?.toInt()?.takeIf { it > 0 } ?: throw PairFailure(PairFailureCode.BadParams)
+    return PairingSettings(chain, cooldown.toUInt(), expiration.toUInt())
+  }
+
+  private fun peerMap(peer: PairedPeer) = mapOf(
+    "role" to peer.role.wire,
+    "own" to peer.own,
+    "peer" to peer.peer,
+    "peerLabel" to peer.peerLabel,
+    "chainId" to peer.chainId.toString(),
+    "cooldownSecs" to peer.cooldownSecs.toInt(),
+    "expirationSecs" to peer.expirationSecs.toInt(),
+    "createdAt" to peer.createdAt.toString(),
+  )
+
+  private fun vaultMap(pin: VaultPin) = mapOf(
+    "chainId" to pin.chainId.toString(),
+    "safe" to pin.safe,
+    "delay" to pin.delay,
+    "canceller" to pin.canceller,
+  )
+
+  private fun pairedMap(record: PairedRecord) = mapOf(
+    "peer" to record.peer?.let(::peerMap),
+    "vaults" to record.vaults.map(::vaultMap),
+  )
+
+  private fun setSecure(secure: Boolean) {
+    val activity = appContext.currentActivity ?: return
+    activity.runOnUiThread {
+      if (secure) {
+        activity.window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        // Before API 33 the whole window stays secure, because that is how the app switcher is covered.
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      }
     }
   }
 

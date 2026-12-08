@@ -35,12 +35,86 @@ export type ProvisionResult =
   | { status: 'cancelled' }
   | { status: 'failed'; reason: 'hardware' | 'memory' | 'internal' | 'already_provisioned' };
 
+/** What an install is for. Both personas share it and it never changes. */
+export type InstallMode = 'wallet' | 'guardian';
+
 export type UnlockResult = { status: 'unlocked' } | { status: 'cancelled' };
 export type BiometricEnrolResult = 'enrolled' | 'cancelled' | 'unavailable' | 'pin_rejected';
 export type ChangePinResult = 'changed' | 'cancelled' | 'failed';
 export type RecoveryPhraseResult = 'done' | 'cancelled' | 'failed';
 export type EraseAuth = 'pin' | 'device';
 export type EraseResult = 'erased' | 'cancelled';
+
+export type PairRole = 'main' | 'guardian';
+
+export type PairFailureReason =
+  | 'not_available'
+  | 'wrong_order'
+  | 'expired'
+  | 'failed'
+  | 'bad_label'
+  | 'bad_params'
+  | 'same_key'
+  | 'bad_frame'
+  | 'commit_mismatch'
+  | 'bad_signature'
+  | 'randomness'
+  | 'locked'
+  | 'internal'
+  | 'bad_part'
+  | 'too_large'
+  | 'incomplete'
+  | 'inconsistent'
+  | 'unknown_version'
+  | 'unknown_kind'
+  | 'malformed'
+  | 'trailing_data'
+  | 'plan_mismatch';
+
+export interface PairFailed {
+  status: 'failed';
+  reason: PairFailureReason;
+}
+
+/** The settings both phones build the vault with; the main phone proposes them. */
+export interface PairSettings {
+  /** Decimal u64. */
+  chainId: string;
+  cooldownSecs: number;
+  expirationSecs: number;
+}
+
+/** Who this phone agreed on after both users confirmed the six digits. Public data. */
+export interface PairedPeer {
+  role: PairRole;
+  own: string;
+  peer: string;
+  peerLabel: string;
+  chainId: string;
+  cooldownSecs: number;
+  expirationSecs: number;
+  /** Unix seconds, decimal. */
+  createdAt: string;
+}
+
+/** A vault the native side recognises. Written by the signer alone, so the app only reads it. */
+export interface PairedVault {
+  chainId: string;
+  safe: string;
+  delay: string;
+  canceller: string;
+}
+
+export interface PairedState {
+  peer: PairedPeer | null;
+  vaults: PairedVault[];
+}
+
+export type PairStepResult = { status: 'ok' } | PairFailed;
+export type PairFramesResult = { status: 'ok'; parts: string[] } | PairFailed;
+export type PairCodeResult = { status: 'ok'; code: string } | PairFailed;
+export type PairConfirmResult = { status: 'paired'; peer: PairedPeer } | { status: 'discarded' } | PairFailed;
+export type PairJoinResult = { status: 'joined'; vault: PairedVault } | PairFailed;
 
 /** Which key signs. Mirrors the contract's `Signer`. */
 export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
@@ -198,7 +272,7 @@ interface SignerModule {
   checkSeed(handle: SeedHandle): Promise<SeedCheckResult>;
   pickSeed(): Promise<PickSeedResult>;
   discardSeed(handle: SeedHandle): Promise<void>;
-  provision(handle: SeedHandle): Promise<ProvisionResult>;
+  provision(handle: SeedHandle, mode: InstallMode): Promise<ProvisionResult>;
   unlock(): Promise<UnlockResult>;
   lock(): Promise<void>;
   enrolBiometrics(): Promise<BiometricEnrolResult>;
@@ -206,6 +280,25 @@ interface SignerModule {
   changePin(): Promise<ChangePinResult>;
   showRecoveryPhrase(): Promise<RecoveryPhraseResult>;
   address(index: number): Promise<string>;
+  /** Throws while locked. Known only once a persona is open. */
+  installMode(): InstallMode;
+  paired(): PairedState;
+  /** Blocks screenshots and recording while a screen that shows a pairing code or a request is open. */
+  setScreenSecure(secure: boolean): void;
+  pairBegin(
+    role: PairRole,
+    label: string,
+    account: number,
+    settings: PairSettings | null,
+  ): Promise<PairStepResult>;
+  /** The text parts of the frame to show next, as the core encoded them. */
+  pairFrames(): Promise<PairFramesResult>;
+  pairAccept(parts: string[]): Promise<PairStepResult>;
+  pairCode(): Promise<PairCodeResult>;
+  pairConfirm(matches: boolean): Promise<PairConfirmResult>;
+  /** The guardian takes the vault plan frame; the signer pins the vault only if it fits the pairing. */
+  pairJoin(parts: string[]): Promise<PairJoinResult>;
+  pairCancel(): Promise<void>;
   /** `token` names this session; a later `sealStore` must present it or the write is refused. */
   openStore(): Promise<OpenedStore>;
   sealStore(token: string, document: string): Promise<void>;
@@ -303,8 +396,8 @@ export function discardSeed(handle: SeedHandle): Promise<void> {
   return signer().discardSeed(handle);
 }
 
-export function provision(handle: SeedHandle): Promise<ProvisionResult> {
-  return signer().provision(handle);
+export function provision(handle: SeedHandle, mode: InstallMode): Promise<ProvisionResult> {
+  return signer().provision(handle, mode);
 }
 
 export function unlock(): Promise<UnlockResult> {
@@ -333,6 +426,51 @@ export function showRecoveryPhrase(): Promise<RecoveryPhraseResult> {
 
 export function address(index: number): Promise<string> {
   return signer().address(index);
+}
+
+export function installMode(): InstallMode {
+  return signer().installMode();
+}
+
+export function paired(): PairedState {
+  return signer().paired();
+}
+
+export function setScreenSecure(secure: boolean): void {
+  signer().setScreenSecure(secure);
+}
+
+export function pairBegin(
+  role: PairRole,
+  label: string,
+  account: number,
+  settings: PairSettings | null,
+): Promise<PairStepResult> {
+  return signer().pairBegin(role, label, account, settings);
+}
+
+export function pairFrames(): Promise<PairFramesResult> {
+  return signer().pairFrames();
+}
+
+export function pairAccept(parts: string[]): Promise<PairStepResult> {
+  return signer().pairAccept(parts);
+}
+
+export function pairCode(): Promise<PairCodeResult> {
+  return signer().pairCode();
+}
+
+export function pairConfirm(matches: boolean): Promise<PairConfirmResult> {
+  return signer().pairConfirm(matches);
+}
+
+export function pairJoin(parts: string[]): Promise<PairJoinResult> {
+  return signer().pairJoin(parts);
+}
+
+export function pairCancel(): Promise<void> {
+  return signer().pairCancel();
 }
 
 export function openStore(): Promise<OpenedStore> {
