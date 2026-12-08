@@ -1,5 +1,9 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+import { loadRootEnv } from './src/env/rootEnv';
+
+loadRootEnv(__dirname);
+
 function fromEnvironment(name: string): string | null {
   const value: unknown = process.env[name];
   return typeof value === 'string' && value !== '' ? value : null;
