@@ -392,3 +392,12 @@ fn a_session_discarded_by_one_error_stays_discarded() {
         Some(PairError::Failed)
     );
 }
+
+#[test]
+fn a_frame_is_signed_only_by_the_account_that_began_the_pairing() {
+    let mut pair = phones(1, 2);
+    assert_eq!(
+        pair.main.frame(&Key::new(3), NOW).err(),
+        Some(PairError::NotAvailable)
+    );
+}

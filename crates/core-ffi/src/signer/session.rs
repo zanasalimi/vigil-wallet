@@ -143,6 +143,9 @@ fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -> SignError
         GatedSignError::Failed(failure) => match failure {
             SignFailure::Denied(denied) => denied.into(),
             SignFailure::ConfirmationInvalid => SignError::ConfirmationInvalid,
+            // A guardian install refuses what it never signs the way it refuses a Safe that is
+            // not its own, so its decoy and a request for a stranger look alike.
+            SignFailure::NotPaired => refused(policy::ReasonCode::SafeNotPaired),
             SignFailure::Key(core::KeyError::IndexOutOfRange) => {
                 refused(policy::ReasonCode::MalformedInput)
             }

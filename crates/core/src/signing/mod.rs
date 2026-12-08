@@ -7,9 +7,11 @@
 
 mod eth;
 mod gate;
+mod guardian;
 
 pub use eth::{SignatureError, address_of, sign_digest, sign_personal_message, sign_transaction};
 pub use gate::PolicyGate;
+pub use guardian::SessionPairSigner;
 
 use alloy_primitives::Address;
 use p256::ecdsa::{
@@ -44,6 +46,9 @@ pub trait ConfirmGate {
 pub enum SignFailure<D> {
     /// The gate refused or blocked the request.
     Denied(D),
+    /// A guardian install was asked to sign something a guardian never signs, or its decoy
+    /// was asked to sign anything. Refused before the gate runs.
+    NotPaired,
     /// The rebuilt confirmation digest differs from the confirmed one, or the confirmation
     /// does not verify. A wrong PIN lands here too.
     ConfirmationInvalid,
@@ -120,6 +125,9 @@ impl Session {
         confirmation: &Confirmation,
         hardware: &dyn Hardware,
     ) -> Result<Vec<u8>, SignFailure<G::Denied>> {
+        if !self.may_sign(request) {
+            return Err(SignFailure::NotPaired);
+        }
         let key = self
             .signer_key(request.signer())
             .map_err(SignFailure::Key)?;

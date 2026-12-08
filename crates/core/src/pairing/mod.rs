@@ -403,6 +403,11 @@ impl Pairing {
     /// `WrongOrder` when there is nothing to show at this step, `Expired` or `Failed`.
     pub fn frame(&mut self, signer: &dyn PairSigner, now: u64) -> Result<Frame, PairError> {
         self.alive(now)?;
+        // Another account's signature would make the other phone refuse this one for no reason
+        // it could show; say so here instead.
+        if !same_bytes(&signer.public_key()?, &self.own_pubkey) {
+            return self.fail(PairError::NotAvailable);
+        }
         match (self.role, self.step) {
             (PairRole::Main, Step::Start | Step::Committed) => {
                 // The commit stays on screen until the guardian's answer arrives.

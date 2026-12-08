@@ -77,6 +77,10 @@ name = "keys_mode"
 required-features = ["signer"]
 
 [[test]]
+name = "keys_guardian"
+required-features = ["signer"]
+
+[[test]]
 name = "vault_sign"
 required-features = ["signer"]
 

@@ -211,10 +211,10 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
             signature,
         } => {
             out.u8(kind::GUARDIAN);
-            out.bytes(pubkey);
+            out.public_key(pubkey)?;
             out.bytes(nonce);
             out.label(label)?;
-            out.bytes(signature);
+            out.signature(signature)?;
         }
         Frame::PairReveal {
             pubkey,
@@ -224,11 +224,11 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
             signature,
         } => {
             out.u8(kind::REVEAL);
-            out.bytes(pubkey);
+            out.public_key(pubkey)?;
             out.bytes(nonce);
             out.label(label)?;
             out.bytes(&params.to_bytes());
-            out.bytes(signature);
+            out.signature(signature)?;
         }
         Frame::VaultPlan { params } => {
             out.u8(kind::PLAN);
@@ -269,7 +269,7 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
             out.u8(kind::SIGNATURE);
             out.bytes(safe_tx_hash);
             out.bytes(signer.as_slice());
-            out.bytes(signature);
+            out.signature(signature)?;
         }
         Frame::VaultDescriptor { config } => {
             out.u8(kind::DESCRIPTOR);
@@ -398,6 +398,20 @@ impl Writer {
 
     fn bytes(&mut self, value: &[u8]) {
         self.0.extend_from_slice(value);
+    }
+
+    fn public_key(&mut self, key: &[u8; 33]) -> Result<(), FrameError> {
+        VerifyingKey::from_sec1_bytes(key).map_err(|_| FrameError::Malformed)?;
+        self.bytes(key);
+        Ok(())
+    }
+
+    fn signature(&mut self, signature: &[u8; 65]) -> Result<(), FrameError> {
+        if !matches!(signature.last(), Some(27 | 28)) {
+            return Err(FrameError::Malformed);
+        }
+        self.bytes(signature);
+        Ok(())
     }
 
     fn label(&mut self, label: &str) -> Result<(), FrameError> {
