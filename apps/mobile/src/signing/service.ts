@@ -1,6 +1,7 @@
 import { isAddress, isAddressEqual, isHex, type Hex } from 'viem';
 
 import type { IntentInput } from '../../modules/signer';
+import type { RiskQuery, RiskResult } from '../api/risk';
 import type { VerdictInput, VerdictResult } from '../api/simulate';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
@@ -9,6 +10,7 @@ import { prepareCall } from '../send/prepare';
 import type { Call } from '../send/transaction';
 import { unlimitedApprove } from './approveCall';
 import { implementationChanged, type ProxyImplementation } from './implementation';
+import type { RiskSubject, SubjectRequest } from './riskSubjects';
 import type { IntentAsset } from './intent';
 import type { NativeSigning } from './native';
 import type { SigningPrompts } from './prompts';
@@ -35,6 +37,10 @@ export interface SigningServiceDeps {
   limitApproval?: (unsignedTransaction: Hex, amount: bigint) => Hex | null;
   /** The backend simulation, whose verdict the core counts and whose proxies are read again. */
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
+  /** What the backend knows about one address; the core counts the signed answer. */
+  risk?: (query: RiskQuery) => Promise<RiskResult>;
+  /** Whom to ask `risk` about, read by the core from the exact bytes to sign. Null if unreadable. */
+  riskSubjects?: (request: SubjectRequest) => RiskSubject[] | null;
   /** The user's balance of a token, to cap the exact amount offered. Null when unknown. */
   balanceOf?: (chainId: number, token: string, holder: string) => Promise<bigint | null>;
 }
@@ -123,6 +129,34 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
     return implementationChanged(access, chain, implementations);
   }
 
+  /** The newest block the app's own readers see, to bound how old an answer may be. */
+  async function headOf(chainId: number): Promise<bigint | null> {
+    try {
+      return (await access.display(chainById(chainId), 1)[0]?.head())?.number ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Signed risk answers for the addresses the request touches. A missing answer is left out
+   * on purpose: the core then treats that address as unknown, which only makes signing harder.
+   */
+  async function riskVerdicts(
+    request: SubjectRequest,
+    headBlock: bigint | null,
+  ): Promise<SigningVerdict[]> {
+    if (deps.risk === undefined || deps.riskSubjects === undefined) return [];
+    const subjects = deps.riskSubjects(request);
+    if (subjects === null || subjects.length === 0) return [];
+    const { risk } = deps;
+    const head = headBlock ?? (await headOf(request.chainId));
+    const answers = await Promise.all(
+      subjects.map((subject) => risk({ chainId: request.chainId, ...subject, headBlock: head })),
+    );
+    return answers.flatMap((answer) => (answer.ok ? [answer.verdict] : []));
+  }
+
   return {
     async sendTransaction(input: SendTransactionInput): Promise<SigningOutcome> {
       const call = callOf(input.transaction);
@@ -190,6 +224,18 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         }
       }
       if (await upgraded(chain.id, implementations)) cautions.add('implementation_changed');
+      verdicts = [
+        ...verdicts,
+        ...(await riskVerdicts(
+          {
+            kind: 'transaction',
+            chainId: chain.id,
+            from: input.account,
+            unsignedTransaction: unsigned,
+          },
+          prepared.prepared.headBlock ?? null,
+        )),
+      ];
 
       let outcome;
       for (;;) {
@@ -243,6 +289,10 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       let intent = await askIntent(input.requester, 'typed_data', input.chainId, null);
       if (intent === null) return rejected;
       const cautions = new Set<ClientCaution>();
+      const verdicts = await riskVerdicts(
+        { kind: 'typed_data', chainId: input.chainId, from: input.account, json: input.json },
+        null,
+      );
 
       let outcome;
       for (;;) {
@@ -253,6 +303,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           requester: input.requester,
           assets: assetsOn(input.chainId),
           cautions: [...cautions],
+          verdicts,
           ...(intent === undefined ? {} : { intent }),
         });
         const mismatch = outcome.kind === 'blocked' && outcome.reasons.includes(intentMismatch);

@@ -484,3 +484,118 @@ describe('signing service, typed data', () => {
     expect(n).toBe(2);
   });
 });
+
+describe('signing service, risk verdicts', () => {
+  const simulation = { envelope: 'AA==', requestHash: '00', minBlock: '1' };
+  const spenderRisk = { envelope: 'BB==', requestHash: '11', minBlock: '1' };
+  const targetRisk = { envelope: 'CC==', requestHash: '22', minBlock: '1' };
+  const spender = '0x617D30A3D84ea24ff81E27B59545Ef7245dB77D7';
+
+  function wired(overrides: Partial<Parameters<typeof createSigningService>[0]> = {}) {
+    const asked: { chainId: number; address: string; role: string; headBlock: bigint | null }[] =
+      [];
+    const { native, requests } = signing();
+    const service = createSigningService({
+      signing: native,
+      access,
+      verdict: () => Promise.resolve({ ok: true, verdict: simulation, implementations: [] }),
+      riskSubjects: () => [
+        { address: spender, role: 'spender' },
+        { address: recipient, role: 'target' },
+      ],
+      risk: (query) => {
+        asked.push(query);
+        return Promise.resolve({
+          ok: true,
+          verdict: query.role === 'spender' ? spenderRisk : targetRisk,
+        });
+      },
+      ...overrides,
+    });
+    return { service, asked, requests, native };
+  }
+
+  it('asks about each address the core found and passes every signed answer on', async () => {
+    prepare.mockResolvedValue({
+      ok: true,
+      prepared: { request: { ...(prepared as { request: object }).request }, headBlock: 500n },
+    } as never);
+    const { service, asked, requests } = wired();
+    await service.sendTransaction(input({ to: recipient }));
+    expect(asked).toEqual([
+      { chainId: 11155111, address: spender, role: 'spender', headBlock: 500n },
+      { chainId: 11155111, address: recipient, role: 'target', headBlock: 500n },
+    ]);
+    expect(requests[0]?.verdicts).toEqual([simulation, spenderRisk, targetRisk]);
+  });
+
+  it('derives the addresses from the exact bytes that will be signed', async () => {
+    const subjects = jest.fn(() => []);
+    const { service } = wired({ riskSubjects: subjects });
+    await service.sendTransaction(input({ to: recipient }));
+    expect(subjects).toHaveBeenCalledWith({
+      kind: 'transaction',
+      chainId: 11155111,
+      from: account,
+      unsignedTransaction: '0x02',
+    });
+  });
+
+  it('signs with what it has when some answers are missing, leaving the core to treat them as unknown', async () => {
+    const { service, requests } = wired({
+      risk: (query) =>
+        Promise.resolve(
+          query.role === 'spender'
+            ? { ok: false, reason: 'timeout' }
+            : { ok: true, verdict: targetRisk },
+        ),
+    });
+    await service.sendTransaction(input({ to: recipient }));
+    expect(requests[0]?.verdicts).toEqual([simulation, targetRisk]);
+  });
+
+  it('asks nothing when the core could not read the request', async () => {
+    const risk = jest.fn();
+    const { service, requests } = wired({ riskSubjects: () => null, risk });
+    await service.sendTransaction(input({ to: recipient }));
+    expect(risk).not.toHaveBeenCalled();
+    expect(requests[0]?.verdicts).toEqual([simulation]);
+  });
+
+  it('asks about the spender of typed data too', async () => {
+    const seen: unknown[] = [];
+    const { service, asked } = wired({
+      riskSubjects: (request) => {
+        seen.push(request);
+        return [{ address: spender, role: 'spender' }];
+      },
+    });
+    await service.signTypedData({
+      requester,
+      account,
+      chainId: 11155111,
+      json: '{"types":{}}',
+    });
+    expect(seen).toEqual([
+      { kind: 'typed_data', chainId: 11155111, from: account, json: '{"types":{}}' },
+    ]);
+    expect(asked.map((query) => query.address)).toEqual([spender]);
+  });
+
+  it('passes the typed-data answers to the native signer', async () => {
+    const requests: { verdicts?: readonly unknown[] }[] = [];
+    const { native } = signing({
+      signTypedData: (request) => {
+        requests.push(request);
+        return Promise.resolve({ kind: 'signed', signature: `0x${'cd'.repeat(65)}` });
+      },
+    });
+    await createSigningService({
+      signing: native,
+      access,
+      riskSubjects: () => [{ address: spender, role: 'spender' }],
+      risk: () => Promise.resolve({ ok: true, verdict: spenderRisk }),
+    }).signTypedData({ requester, account, chainId: 11155111, json: '{"types":{}}' });
+    expect(requests[0]?.verdicts).toEqual([spenderRisk]);
+  });
+});

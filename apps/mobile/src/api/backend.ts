@@ -10,6 +10,7 @@ import { createBackendMonitor, type BackendStatus } from './monitor';
 import { createPhishingSource } from './phishingSource';
 import { createPhishingState, type PhishingState } from './phishingState';
 import { requestApprovals, type ApprovalsQuery, type ApprovalsResult } from '../approvals/request';
+import { requestRisk, type RiskQuery, type RiskResult } from './risk';
 import { requestVerdict, type VerdictInput, type VerdictResult } from './simulate';
 import { createSender, type FetchResponse, type Protection } from './signedRequest';
 
@@ -19,6 +20,8 @@ export interface BackendServices {
   /** Host of the backend in use, for the settings row; null when the build has none. */
   host: string | null;
   verdict: (query: VerdictInput) => Promise<VerdictResult>;
+  /** What the server knows about one address, for the core to count. */
+  risk: (query: RiskQuery) => Promise<RiskResult>;
   /** One page of the owner's approvals on one chain, signed and verified. */
   approvals: (query: ApprovalsQuery) => Promise<ApprovalsResult>;
   flags: (since: string | undefined) => Promise<FlagsResult>;
@@ -70,6 +73,7 @@ export function createBackend(deps: BackendDeps): BackendServices & { priceClien
     status,
     host: config === null ? null : config.origin.replace(/^https?:\/\//, ''),
     verdict: (query) => requestVerdict(send, query),
+    risk: (query) => requestRisk(send, query),
     approvals: (query) => requestApprovals(send, query),
     flags,
     phishing: createPhishingState({
