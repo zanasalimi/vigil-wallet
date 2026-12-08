@@ -31,4 +31,10 @@ describe('links other apps open', () => {
       expect([null, '/']).toContain(target);
     }
   });
+
+  it('sends every non-pairing link to home, including a bare scheme and a web link', () => {
+    for (const path of ['vigil://', '/', 'https://example.com/send?amount=1', 'vigil://wc']) {
+      expect(redirectSystemPath({ path, initial: true })).toBe('/');
+    }
+  });
 });
