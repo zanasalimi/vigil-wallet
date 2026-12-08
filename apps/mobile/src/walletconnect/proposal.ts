@@ -196,14 +196,16 @@ export function assessProposal(input: ProposalInput, context: ProposalContext): 
   };
 }
 
-export interface ApprovedNamespaces {
+// A type alias, not an interface, so it fits the client's string-keyed namespace map.
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type ApprovedNamespaces = {
   eip155: {
     chains: string[];
     accounts: string[];
     methods: string[];
     events: string[];
   };
-}
+};
 
 /**
  * The namespaces to send with an approval. Typed-data and `eth_sign` stay in the list

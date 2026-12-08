@@ -1,0 +1,154 @@
+import { EventEmitter } from 'node:events';
+
+import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
+import type { SessionRequest } from './requests';
+import { createWalletKitPort } from './walletKitAdapter';
+
+jest.mock('@walletconnect/react-native-compat', () => ({}));
+
+const mockRespond = jest.fn();
+const mockKitEvents = new EventEmitter();
+const mockSignEvents = new EventEmitter();
+const account = '0x52908400098527886E0F7030069857D2E4169EE7';
+
+jest.mock('@reown/walletkit', () => ({
+  WalletKit: {
+    init: () =>
+      Promise.resolve({
+        on: (event: string, listener: (...args: unknown[]) => void) =>
+          mockKitEvents.on(event, listener),
+        off: (event: string, listener: (...args: unknown[]) => void) =>
+          mockKitEvents.off(event, listener),
+        engine: { signClient: { events: mockSignEvents } },
+        respondSessionRequest: mockRespond,
+        getActiveSessions: () => ({
+          t1: {
+            topic: 't1',
+            expiry: 99,
+            namespaces: {
+              eip155: { accounts: [`eip155:11155111:${account}`, `eip155:84532:${account}`] },
+            },
+            peer: { metadata: { url: 'https://app.example.org' } },
+          },
+          t2: {
+            topic: 't2',
+            expiry: 99,
+            namespaces: {},
+            peer: { metadata: { url: 'https://x.example' } },
+          },
+        }),
+      }),
+  },
+}));
+
+const scheduler: Scheduler = { nowMs: () => 0, after: () => () => undefined };
+const section: PersonaSection = { read: () => ({}), write: () => Promise.resolve() };
+const deps = {
+  projectId: '0123456789abcdef0123456789abcdef',
+  metadata: { name: 'Vigil', description: 'd', url: 'https://example.org', icons: [] },
+};
+
+async function port() {
+  return createWalletKitPort(new PersonaStorage(section, scheduler, () => 1), deps);
+}
+
+describe('the port over the client', () => {
+  it('maps a proposal and its Verify result', async () => {
+    const received = jest.fn();
+    (await port()).on('proposal', received);
+    mockKitEvents.emit('session_proposal', {
+      id: 7,
+      params: {
+        proposer: { metadata: { name: 'Example', url: 'https://app.example.org' } },
+        requiredNamespaces: {},
+        optionalNamespaces: {},
+      },
+      verifyContext: {
+        verified: { origin: 'https://app.example.org', validation: 'VALID', verifyUrl: '' },
+      },
+    });
+    expect(received).toHaveBeenCalledWith({
+      id: 7,
+      proposal: {
+        proposer: { name: 'Example', url: 'https://app.example.org' },
+        verify: { validation: 'VALID', origin: 'https://app.example.org', isScam: false },
+        requiredNamespaces: {},
+        optionalNamespaces: {},
+      },
+    });
+  });
+
+  it('maps a request, keeping the expiry only when the dapp sent one', async () => {
+    const received = jest.fn<undefined, [SessionRequest]>();
+    (await port()).on('request', received);
+    mockKitEvents.emit('session_request', {
+      id: 3,
+      topic: 't1',
+      params: {
+        chainId: 'eip155:1',
+        request: { method: 'personal_sign', params: ['a'], expiryTimestamp: 50 },
+      },
+    });
+    mockKitEvents.emit('session_request', {
+      id: 4,
+      topic: 't1',
+      params: { chainId: 'eip155:1', request: { method: 'personal_sign', params: [] } },
+    });
+    expect(received).toHaveBeenNthCalledWith(1, {
+      topic: 't1',
+      id: 3,
+      chainId: 'eip155:1',
+      method: 'personal_sign',
+      params: ['a'],
+      expiryTimestamp: 50,
+    });
+    expect(received.mock.calls[1]?.[0]).toBeDefined();
+    expect(received.mock.calls[1]?.[0] && 'expiryTimestamp' in received.mock.calls[1][0]).toBe(
+      false,
+    );
+  });
+
+  it('reports deleted and expired sessions through one event', async () => {
+    const ended = jest.fn();
+    const off = (await port()).on('ended', ended);
+    mockKitEvents.emit('session_delete', { id: 1, topic: 'a' });
+    mockSignEvents.emit('session_expire', { topic: 'b' });
+    expect(ended.mock.calls).toEqual([
+      [{ topic: 'a', reason: 'deleted' }],
+      [{ topic: 'b', reason: 'expired' }],
+    ]);
+    off();
+    mockKitEvents.emit('session_delete', { id: 1, topic: 'c' });
+    expect(ended).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers requests as JSON-RPC results and errors', async () => {
+    const p = await port();
+    await p.respond('t1', 3, { result: '0xhash' });
+    await p.respond('t1', 4, { error: { code: 4001, message: 'User rejected the request' } });
+    expect(mockRespond).toHaveBeenNthCalledWith(1, {
+      topic: 't1',
+      response: { id: 3, jsonrpc: '2.0', result: '0xhash' },
+    });
+    expect(mockRespond).toHaveBeenNthCalledWith(2, {
+      topic: 't1',
+      response: {
+        id: 4,
+        jsonrpc: '2.0',
+        error: { code: 4001, message: 'User rejected the request' },
+      },
+    });
+  });
+
+  it('lists sessions with an eip155 account and skips the rest', async () => {
+    expect((await port()).activeSessions()).toEqual([
+      {
+        topic: 't1',
+        expiry: 99,
+        chains: [11155111, 84532],
+        account,
+        peerUrl: 'https://app.example.org',
+      },
+    ]);
+  });
+});

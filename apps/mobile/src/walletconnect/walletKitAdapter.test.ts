@@ -1,0 +1,79 @@
+import { Core } from '@walletconnect/core';
+
+import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
+import { createWalletKitPort, isolateCore, type WalletKitFactoryDeps } from './walletKitAdapter';
+
+jest.mock('@walletconnect/react-native-compat', () => ({}));
+
+const scheduler: Scheduler = { nowMs: () => 0, after: () => () => undefined };
+const section: PersonaSection = { read: () => ({}), write: () => Promise.resolve() };
+
+function newCore(own: PersonaStorage): InstanceType<typeof Core> {
+  // The client types its storage as an abstract class; PersonaStorage matches its shape.
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
+  return new Core({ projectId, storage: own });
+}
+
+function storage(): PersonaStorage {
+  return new PersonaStorage(section, scheduler, () => 1_000);
+}
+
+const projectId = '0123456789abcdef0123456789abcdef';
+const metadata = {
+  name: 'Vigil',
+  description: 'Self-custody wallet',
+  url: 'https://example.org',
+  icons: [],
+};
+
+describe('against the real WalletConnect core', () => {
+  beforeAll(() => {
+    isolateCore();
+  });
+
+  it('uses exactly the storage it is given', () => {
+    const own = storage();
+    const core = newCore(own);
+    expect(core.storage).toBe(own);
+  });
+
+  it('writes the keys the pruning rules look for', () => {
+    const core = newCore(storage());
+    // storageKey exists at runtime but is not in the published types.
+    expect(Reflect.get(core.relayer.messages, 'storageKey')).toBe('wc@2:core:0.3//messages');
+    expect(Reflect.get(core.history, 'storageKey')).toBe('wc@2:core:0.3//history');
+  });
+});
+
+describe('persona isolation inside one process', () => {
+  it('gives two cores their own storage instead of sharing the first', () => {
+    isolateCore();
+    const first = storage();
+    const second = storage();
+    const coreA = newCore(first);
+    const coreB = newCore(second);
+    expect(coreA.storage).toBe(first);
+    expect(coreB.storage).toBe(second);
+    expect(coreB.relayer).not.toBe(coreA.relayer);
+  });
+
+  it('fails closed when the isolation flag cannot be set', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'process');
+    Object.defineProperty(globalThis, 'process', { value: undefined, configurable: true });
+    try {
+      expect(() => {
+        isolateCore();
+      }).toThrow('core_isolation_unavailable');
+    } finally {
+      if (original !== undefined) Object.defineProperty(globalThis, 'process', original);
+    }
+  });
+});
+
+describe('createWalletKitPort', () => {
+  it('refuses to build a client without a valid project id and never echoes the value', async () => {
+    const deps: WalletKitFactoryDeps = { projectId: 'not-valid-id', metadata };
+    await expect(createWalletKitPort(storage(), deps)).rejects.toThrow('project_id_missing');
+    await expect(createWalletKitPort(storage(), deps)).rejects.not.toThrow('not-valid-id');
+  });
+});
