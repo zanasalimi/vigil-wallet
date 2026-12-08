@@ -66,3 +66,15 @@ pub enum UnlockError {
     #[error("Internal error.")]
     Internal,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum BackupError {
+    /// A wrong passphrase, tampering, an unknown version and out-of-range parameters all look
+    /// alike, so the error says nothing an attacker can use.
+    #[error("The backup cannot be opened.")]
+    Unreadable,
+    #[error("The device cannot provide the memory the key derivation needs.")]
+    InsufficientMemory,
+    #[error("Internal error.")]
+    Internal,
+}

@@ -1,3 +1,4 @@
+use super::backup::OpenedBackup;
 use super::filter::random_filter;
 use super::kdf::{self, DEVICE_FLOOR, KdfParams, Kek};
 use super::session::{Session, new_contents, parse_presence_key};
@@ -42,6 +43,29 @@ pub fn provision(
     build(
         contents,
         None,
+        pin,
+        params,
+        presence_key_a,
+        presence_key_b,
+        hardware,
+    )
+}
+
+/// Like [`provision`], with the entropy, imported keys, lists and backup link from a backup.
+pub fn restore(
+    backup: &OpenedBackup,
+    pin: &[u8],
+    params: &KdfParams,
+    presence_key_a: Option<&[u8]>,
+    presence_key_b: Option<&[u8]>,
+    hardware: &dyn Hardware,
+) -> Result<Provisioned, KeyError> {
+    let mut contents = new_contents(&backup.entropy, None)?;
+    contents.imported = backup.imported_keys();
+    contents.backup = Some(backup.link());
+    build(
+        contents,
+        Some(&backup.lists),
         pin,
         params,
         presence_key_a,

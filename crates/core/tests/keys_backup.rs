@@ -1,0 +1,359 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "tests assert by panicking"
+)]
+
+//! The encrypted backup: two fixed-size sections, one per persona, never cross-readable.
+
+mod keys_support;
+
+use ciborium::Value;
+use keys_support::*;
+use vigil_core::keys::{
+    BACKUP_FILE_LEN, BACKUP_FLOOR, BackupError, DEVICE_FLOOR, KeyError, STORE_BLOB_LEN, Session,
+    open_backup, restore, unlock,
+};
+
+const PASSPHRASE: &[u8] = b"k9#Lm2$vQx7!pR4z";
+const DURESS_PASSPHRASE: &[u8] = b"Tq5&zW1^nB8*cD3y";
+
+struct World {
+    hardware: TestHardware,
+    session: Session,
+    slot_a: Vec<u8>,
+    slot_b: Vec<u8>,
+    store: Vec<u8>,
+}
+
+fn world() -> World {
+    let hardware = TestHardware::android();
+    let provisioned = provisioned(&hardware);
+    let session = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
+    World {
+        hardware,
+        session,
+        slot_a: provisioned.slot_a,
+        slot_b: provisioned.slot_b,
+        store: provisioned.store_a,
+    }
+}
+
+fn cbor(value: &Value) -> Vec<u8> {
+    let mut out = Vec::new();
+    ciborium::into_writer(value, &mut out).unwrap();
+    out
+}
+
+fn text(value: &str) -> Value {
+    Value::Text(value.to_owned())
+}
+
+fn store_with_lists(world: &World) -> Vec<u8> {
+    world
+        .session
+        .store_seal(&cbor(&Value::Map(vec![
+            (
+                text("watch_only"),
+                Value::Array(vec![text("0x1111111111111111111111111111111111111111")]),
+            ),
+            (text("walletconnect"), text("never backed up")),
+            (text("accounts"), Value::Array(vec![text("main")])),
+        ])))
+        .unwrap()
+}
+
+#[test]
+fn a_new_backup_is_the_documented_size_and_opens_with_its_passphrase() {
+    let mut world = world();
+    let store = store_with_lists(&world);
+    let written = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+    assert_eq!(BACKUP_FILE_LEN, 65_663);
+    assert_eq!(written.file.len(), 65_663);
+    assert_eq!(&written.file[..6], b"VGBK\x01\x01");
+
+    let opened = open_backup(&written.file, PASSPHRASE).unwrap();
+    // The file never says which section holds what; the slot remembers.
+    let reopened = unlock(PIN, &written.slot_blob, &world.slot_b, &world.hardware).unwrap();
+    assert_eq!(reopened.address(0).unwrap(), TEST_JUNK_ADDRESS_0);
+    drop(opened);
+}
+
+#[test]
+fn restoring_rebuilds_both_personas_and_only_the_named_lists() {
+    let mut world = world();
+    world.session.import_key(&[0x31; 32]).unwrap();
+    let store = store_with_lists(&world);
+    let written = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+
+    let new_hardware = TestHardware::android();
+    let backup = open_backup(&written.file, PASSPHRASE).unwrap();
+    let restored = restore(&backup, b"482913", &DEVICE_FLOOR, None, None, &new_hardware).unwrap();
+    let session = unlock(b"482913", &restored.slot_a, &restored.slot_b, &new_hardware).unwrap();
+    assert_eq!(session.address(0).unwrap(), TEST_JUNK_ADDRESS_0);
+    assert_eq!(session.imported_keys().unwrap().len(), 1);
+
+    let document = session.store_open(&restored.store_a).unwrap();
+    let Value::Map(entries) = ciborium::from_reader::<Value, _>(document.as_slice()).unwrap()
+    else {
+        panic!("not a map");
+    };
+    let names: Vec<_> = entries
+        .iter()
+        .map(|(key, _)| key.as_text().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["watch_only", "accounts"]);
+
+    // The decoy is rebuilt from the same entropy, with empty lists.
+    assert_eq!(restored.store_b.len(), STORE_BLOB_LEN);
+    let decoy_pin = session.seal_decoy(DURESS_PIN, None, &new_hardware).unwrap();
+    let decoy = unlock(DURESS_PIN, &restored.slot_a, &decoy_pin.slot, &new_hardware).unwrap();
+    assert_ne!(decoy.address(0).unwrap(), TEST_JUNK_ADDRESS_0);
+}
+
+#[test]
+fn the_restored_slot_keeps_the_section_link_so_later_writes_update_the_same_file() {
+    let mut world = world();
+    let store = store_with_lists(&world);
+    let written = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+
+    let hardware = TestHardware::android();
+    let backup = open_backup(&written.file, PASSPHRASE).unwrap();
+    let restored = restore(&backup, PIN, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let mut session = unlock(PIN, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
+    session.import_key(&[0x44; 32]).unwrap();
+    let updated = session
+        .backup_update(&written.file, &restored.store_a)
+        .unwrap();
+    assert_eq!(updated.len(), BACKUP_FILE_LEN);
+    assert_ne!(updated, written.file);
+    // Same passphrase, same salt: the section opens and now holds the imported key.
+    let reopened = open_backup(&updated, PASSPHRASE).unwrap();
+    let again = restore(&reopened, PIN, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let session = unlock(PIN, &again.slot_a, &again.slot_b, &hardware).unwrap();
+    assert_eq!(session.imported_keys().unwrap().len(), 1);
+}
+
+#[test]
+fn updating_rewrites_only_this_slots_section() {
+    let mut world = world();
+    let store = world.store.clone();
+    let written = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+    let updated = world.session.backup_update(&written.file, &store).unwrap();
+    let changed: Vec<usize> = (0..2)
+        .filter(|section| {
+            let range = 15 + section * 32_824..15 + (section + 1) * 32_824;
+            written.file[range.clone()] != updated[range]
+        })
+        .collect();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(written.file[..15], updated[..15]);
+}
+
+#[test]
+fn a_wrong_passphrase_a_flipped_byte_and_weakened_parameters_all_look_alike() {
+    let mut world = world();
+    let store = world.store.clone();
+    let written = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+    assert_eq!(
+        open_backup(&written.file, b"wrong passphrase").err(),
+        Some(BackupError::Unreadable)
+    );
+    assert_eq!(
+        open_backup(&written.file, &[0xff, 0xfe]).err(),
+        Some(BackupError::Unreadable)
+    );
+    // Only one section holds the persona; the other is random and survives any change. So a
+    // flip at the same offset in each section breaks exactly one of the two files.
+    for offset in [0usize, 20, 39, 100, 32_823] {
+        let broken = [0usize, 1]
+            .into_iter()
+            .filter(|section| {
+                let mut tampered = written.file.clone();
+                tampered[15 + section * 32_824 + offset] ^= 1;
+                open_backup(&tampered, PASSPHRASE).err() == Some(BackupError::Unreadable)
+            })
+            .count();
+        assert_eq!(broken, 1, "offset {offset}");
+    }
+    let mut header_flipped = written.file.clone();
+    header_flipped[10] ^= 1;
+    assert_eq!(
+        open_backup(&header_flipped, PASSPHRASE).err(),
+        Some(BackupError::Unreadable)
+    );
+    let mut weakened = written.file.clone();
+    weakened[6..10].copy_from_slice(&65_536u32.to_be_bytes());
+    assert_eq!(
+        open_backup(&weakened, PASSPHRASE).err(),
+        Some(BackupError::Unreadable)
+    );
+    let mut downgraded = written.file.clone();
+    downgraded[4] = 2;
+    assert_eq!(
+        open_backup(&downgraded, PASSPHRASE).err(),
+        Some(BackupError::Unreadable)
+    );
+    assert_eq!(
+        open_backup(&written.file[1..], PASSPHRASE).err(),
+        Some(BackupError::Unreadable)
+    );
+}
+
+#[test]
+fn weak_passphrases_are_refused_before_any_work() {
+    let mut world = world();
+    let store = world.store.clone();
+    for weak in [&b"short"[..], b"password1234", &[0xff; 20]] {
+        world.hardware.reset();
+        assert_eq!(
+            world
+                .session
+                .backup_seal(weak, &BACKUP_FLOOR, None, &store, &world.hardware)
+                .err(),
+            Some(KeyError::WeakPassphrase)
+        );
+        assert!(world.hardware.calls().is_empty());
+    }
+}
+
+#[test]
+fn the_pin_cannot_be_the_backup_passphrase() {
+    let hardware = TestHardware::android();
+    let strong_pin = b"k9#Lm2$vQx7!pR4z";
+    let provisioned =
+        vigil_core::keys::provision(&entropy(), strong_pin, &DEVICE_FLOOR, None, None, &hardware)
+            .unwrap();
+    let mut session = unlock(
+        strong_pin,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
+    assert_eq!(
+        session
+            .backup_seal(
+                strong_pin,
+                &BACKUP_FLOOR,
+                None,
+                &provisioned.store_a,
+                &hardware
+            )
+            .err(),
+        Some(KeyError::PassphraseInUse)
+    );
+}
+
+#[test]
+fn parameters_below_the_backup_floor_are_refused_for_a_new_file() {
+    let mut world = world();
+    let store = world.store.clone();
+    assert_eq!(
+        world
+            .session
+            .backup_seal(PASSPHRASE, &DEVICE_FLOOR, None, &store, &world.hardware)
+            .err(),
+        Some(KeyError::InvalidParams)
+    );
+}
+
+#[test]
+fn the_two_personas_keep_separate_sections_and_cannot_share_a_passphrase() {
+    let mut world = world();
+    let store = world.store.clone();
+    let real = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+
+    let sealed = world
+        .session
+        .seal_decoy(DURESS_PIN, None, &world.hardware)
+        .unwrap();
+    let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+    // The decoy has no section yet.
+    assert_eq!(
+        decoy.backup_update(&real.file, &sealed.store).err(),
+        Some(KeyError::NotAvailable)
+    );
+    assert_eq!(
+        decoy
+            .backup_seal(
+                PASSPHRASE,
+                &BACKUP_FLOOR,
+                Some(&real.file),
+                &sealed.store,
+                &world.hardware
+            )
+            .err(),
+        Some(KeyError::NotAvailable)
+    );
+    // A decoy that makes a new file replaces the real one; the app only offers this where the
+    // persona has none of its own to keep. Here we check the file it writes is the same size.
+    let decoy_file = decoy
+        .backup_seal(
+            DURESS_PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &sealed.store,
+            &world.hardware,
+        )
+        .unwrap();
+    assert_eq!(decoy_file.file.len(), real.file.len());
+    assert_eq!(
+        open_backup(&decoy_file.file, PASSPHRASE).err(),
+        Some(BackupError::Unreadable)
+    );
+    assert!(open_backup(&decoy_file.file, DURESS_PASSPHRASE).is_ok());
+}
+
+#[test]
+fn a_document_that_does_not_fit_fails_instead_of_truncating() {
+    let mut world = world();
+    let big = world
+        .session
+        .store_seal(&cbor(&Value::Map(vec![(
+            text("address_book"),
+            Value::Bytes(vec![7; 40_000]),
+        )])))
+        .unwrap();
+    assert_eq!(
+        world
+            .session
+            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &big, &world.hardware)
+            .err(),
+        Some(KeyError::BackupTooLarge)
+    );
+}
+
+#[test]
+fn a_store_that_is_not_a_map_cannot_be_backed_up() {
+    let mut world = world();
+    let not_a_map = world
+        .session
+        .store_seal(&cbor(&Value::Array(vec![])))
+        .unwrap();
+    assert_eq!(
+        world
+            .session
+            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &not_a_map, &world.hardware)
+            .err(),
+        Some(KeyError::Corrupted)
+    );
+}

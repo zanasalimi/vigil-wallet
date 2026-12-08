@@ -7,6 +7,7 @@
 //! `Clone`.
 
 mod aead;
+pub mod backup;
 mod error;
 pub mod filter;
 mod hardware;
@@ -17,11 +18,14 @@ mod session;
 mod slot;
 mod store;
 
-pub use error::{KeyError, UnlockError};
+pub use backup::{
+    BACKUP_FILE_LEN, OpenedBackup, PassphraseStrength, open_backup, passphrase_strength,
+};
+pub use error::{BackupError, KeyError, UnlockError};
 pub use hardware::{Hardware, HardwareError, HardwareKind, SlotId};
 pub use kdf::{BACKUP_FLOOR, DEVICE_FLOOR, KdfParams, calibrate_backup_kdf, calibrate_kdf};
 pub use pin::validate_pin;
-pub use provision::{Provisioned, provision, unlock, unlock_with_keys};
+pub use provision::{Provisioned, provision, restore, unlock, unlock_with_keys};
 pub use session::{BackupWritten, Confirmation, ImportedKey, KeyImported, SealedPersona, Session};
 pub use slot::{MAX_IMPORTED_KEYS, SLOT_BLOB_LEN};
 pub use store::{STORE_BLOB_LEN, STORE_PLAINTEXT_LEN};

@@ -65,5 +65,9 @@ required-features = ["signer"]
 name = "keys_props"
 required-features = ["signer"]
 
+[[test]]
+name = "keys_backup"
+required-features = ["signer"]
+
 [lints]
 workspace = true
