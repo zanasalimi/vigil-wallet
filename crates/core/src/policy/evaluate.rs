@@ -159,6 +159,8 @@ struct Builder<'a> {
     typed_data: Option<TypedDataSummary>,
     /// The grants as decoded, so the intent check compares integers and not display text.
     typed_grants: Vec<decode::TypedGrant>,
+    /// Set for a wallet-built revoke, whose token and gas still have to look ordinary.
+    revoke: Option<RevokeFacts>,
     delegations: Vec<Delegation>,
     calls: Vec<DecodedCall>,
     /// Addresses the request gives a permission to, each of which needs a counted verdict.
@@ -192,6 +194,7 @@ impl<'a> Builder<'a> {
             verified_send: false,
             typed_data: None,
             typed_grants: Vec::new(),
+            revoke: None,
             delegations: Vec::new(),
             calls: Vec::new(),
             spenders: Vec::new(),
@@ -295,11 +298,31 @@ impl<'a> Builder<'a> {
             Send::Contract => {
                 self.reasons.add(ReasonCode::ContractCall);
             }
-            Send::Revoke { .. } => {
+            Send::Revoke {
+                standards,
+                token,
+                spender,
+                ..
+            } => {
                 // Only the wallet's own revoke flow is trusted to mean what its bytes say.
                 if self.inputs.context.requester != Requester::Wallet {
                     self.reasons.add(ReasonCode::ContractCall);
                 }
+                let erc20_form = standards == [ApprovalStandard::Erc20];
+                if erc20_form
+                    && self.is_listed(token)
+                    && let Some(spender) = spender
+                {
+                    // A listed ERC-20 takes the call as the removal it looks like, so the
+                    // spender is not being given anything.
+                    self.spenders.retain(|s| *s != spender);
+                }
+                self.revoke = Some(RevokeFacts {
+                    token,
+                    erc20_form,
+                    gas_limit: fields.gas_limit,
+                    permit2: standards == [ApprovalStandard::Permit2],
+                });
             }
             Send::Token { token, .. } if !self.is_listed(token) => {
                 self.reasons.add(ReasonCode::UnknownTokenOutflow);
@@ -552,6 +575,7 @@ impl<'a> Builder<'a> {
                 None => self.reasons.add(ReasonCode::SpenderUnknown),
             }
         }
+        self.check_revoke(&found);
         let target = self
             .verifying_contract
             .or_else(|| self.transaction.as_ref().and_then(|t| t.to));
@@ -573,6 +597,27 @@ impl<'a> Builder<'a> {
                     self.reasons.add(*reason);
                 }
             }
+        }
+    }
+
+    /// A revoke is allowed on its own only when it looks like what the wallet builds: cheap,
+    /// and on a token the core has reason to know. `approve(x, 0)` is a removal only on an
+    /// ERC-20, so it needs the token list; other forms may instead rest on a clean verdict
+    /// about the contract, since NFT collections are not in a token list.
+    fn check_revoke<'v>(&mut self, found: &impl Fn(Address, RiskRole) -> Option<&'v RiskVerdict>) {
+        let Some(revoke) = self.revoke.take() else {
+            return;
+        };
+        let ceiling = if revoke.permit2 {
+            PERMIT2_REVOKE_GAS_CEILING
+        } else {
+            REVOKE_GAS_CEILING
+        };
+        let listed = self.is_listed(revoke.token);
+        let vouched = !revoke.erc20_form
+            && found(revoke.token, RiskRole::Target).is_some_and(|v| v.reasons.is_empty());
+        if revoke.gas_limit > ceiling || !(listed || vouched) {
+            self.reasons.add(ReasonCode::ContractCall);
         }
     }
 
@@ -804,6 +849,19 @@ impl<'a> Builder<'a> {
         };
         (summary, outcome)
     }
+}
+
+/// Gas a plain `approve` or `setApprovalForAll` to zero or false needs is well under this;
+/// a revoke asking for more is running something else.
+const REVOKE_GAS_CEILING: u64 = 100_000;
+/// Permit2 keeps its allowance in a packed slot and costs a little less to clear.
+const PERMIT2_REVOKE_GAS_CEILING: u64 = 80_000;
+
+struct RevokeFacts {
+    token: Address,
+    erc20_form: bool,
+    permit2: bool,
+    gas_limit: u64,
 }
 
 /// What a transaction does, as far as the policy distinguishes.

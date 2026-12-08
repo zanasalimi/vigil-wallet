@@ -749,7 +749,11 @@ fn approval(
     out: &mut Summary,
 ) {
     if value.is_zero() {
-        out.info(format!("{prefix}Removes the allowance of {spender}{tok}"));
+        // The same bytes mean "approve for token 0" on an NFT contract, and the decoder cannot
+        // tell which kind of contract it is looking at.
+        out.info(format!(
+            "{prefix}Sets the approval of {spender} to 0{tok}. On an NFT contract this approves {spender} for token #0"
+        ));
         return;
     }
     out.info(format!(
@@ -944,11 +948,11 @@ pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut 
     }
 }
 
-/// Spenders a call gives a new permission to. A zero amount takes a permission away, so it
-/// names no one to look up.
+/// Spenders a call gives a new permission to. `approve(spender, 0)` counts too: on an NFT
+/// contract it approves the spender for token 0. The policy drops it again for a listed token.
 pub(super) fn spenders_of(call: &Call, out: &mut Vec<Address>) {
     match call {
-        Call::Approve { spender, value } if !value.is_zero() && !spender.is_zero() => {
+        Call::Approve { spender, .. } if !spender.is_zero() => {
             out.push(*spender);
         }
         Call::IncreaseAllowance { spender, .. } | Call::Permit2Permit { spender, .. } => {

@@ -157,7 +157,7 @@ fn approve_zero_is_a_revoke() {
     let data = call(s::APPROVE, &[word_addr(ROUTER), word_u(0u64)]);
     let summary = describe(&data, None);
     assert_eq!(summary.severity(), Severity::Info);
-    assert!(texts(&summary).contains("Removes the allowance"));
+    assert!(texts(&summary).contains("Sets the approval of"));
 }
 
 #[test]

@@ -10,7 +10,7 @@
 mod common;
 mod policy_support;
 
-use alloy_primitives::{Address, U256};
+use alloy_primitives::{Address, U256, address};
 use policy_support::*;
 use serde_json::{Value, json};
 use vigil_core::decode::selectors;
@@ -164,6 +164,75 @@ fn an_operator_revoke_is_allowed_for_either_standard() {
             "{standard}"
         );
     }
+}
+
+const COLLECTION: Address = address!("000000000000000000000000000000000000c011");
+
+fn revoke_with(token: Address, gas: u64, selector: &str, second_word: u64) -> SignRequest {
+    let data = common::call(
+        common::selector(selector),
+        &[common::word_addr(BOB), common::word_u(second_word)],
+    );
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(token), 0u64, &data, gas, 3_000_000_000u64),
+    }
+}
+
+fn erc20_removal_of(token: Address) -> Value {
+    json!([{
+        "standard": "erc20", "token": token.to_checksum(None), "spender": BOB.to_checksum(None),
+        "token_id": null, "amount": "0", "granted": false
+    }])
+}
+
+fn clean_target_verdict(address: Address) -> Verdict {
+    verdict(&json!({
+        "verdict": "risk", "chain_id": CHAIN.to_string(), "address": address.to_checksum(None),
+        "role": "target", "level": "ok", "kind": "contract", "reasons": [],
+        "facts": {}, "checked_at": "2026-12-08T10:00:00Z"
+    }))
+}
+
+#[test]
+fn approve_zero_on_an_unlisted_token_is_never_trusted_as_an_erc20_revoke() {
+    // On an NFT collection this call approves BOB for token 0, whatever a simulation says.
+    let request = revoke_with(COLLECTION, 60_000, "approve(address,uint256)", 0);
+    let v = revoke_verdict(&request, json!([]), erc20_removal_of(COLLECTION));
+    let p = run(&request, &[v], &context()).unwrap();
+    assert_ne!(p.outcome, PolicyOutcome::Allowed);
+    assert!(reasons(&p).contains(&R::SpenderUnknown));
+}
+
+#[test]
+fn a_clean_target_verdict_does_not_make_approve_zero_an_erc20_revoke() {
+    let request = revoke_with(COLLECTION, 60_000, "approve(address,uint256)", 0);
+    let v = revoke_verdict(&request, json!([]), erc20_removal_of(COLLECTION));
+    let p = run(&request, &[v, clean_target_verdict(COLLECTION)], &context()).unwrap();
+    assert_ne!(p.outcome, PolicyOutcome::Allowed);
+}
+
+#[test]
+fn a_revoke_that_burns_more_gas_than_any_revoke_needs_is_not_allowed() {
+    let request = revoke_with(USDC, 200_000, "approve(address,uint256)", 0);
+    let v = revoke_verdict(&request, json!([]), erc20_removal_of(USDC));
+    let p = run(&request, &[v], &context()).unwrap();
+    assert_ne!(p.outcome, PolicyOutcome::Allowed);
+}
+
+#[test]
+fn an_operator_revoke_on_an_unlisted_contract_needs_a_clean_target_verdict() {
+    let request = revoke_with(COLLECTION, 60_000, "setApprovalForAll(address,bool)", 0);
+    let approvals = json!([{
+        "standard": "erc721_all", "token": COLLECTION.to_checksum(None),
+        "spender": BOB.to_checksum(None), "token_id": null, "amount": null, "granted": false
+    }]);
+    let v = revoke_verdict(&request, json!([]), approvals);
+    let alone = run(&request, std::slice::from_ref(&v), &context()).unwrap();
+    assert_ne!(alone.outcome, PolicyOutcome::Allowed);
+    let vouched = run(&request, &[v, clean_target_verdict(COLLECTION)], &context()).unwrap();
+    assert_eq!(vouched.outcome, PolicyOutcome::Allowed);
 }
 
 // ---- Structured summaries ----------------------------------------------------------------
