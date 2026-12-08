@@ -12,7 +12,7 @@ import {
   maxTotalFee,
   type FeePair,
 } from './fees';
-import { buildUnsignedTransaction, transferCall } from './transaction';
+import { buildUnsignedTransaction, transferCall, type Call } from './transaction';
 
 export type SendAsset =
   | { kind: 'native' }
@@ -89,11 +89,37 @@ function assetOf(asset: SendAsset): SigningAsset[] {
     : [];
 }
 
+/** A call to prepare, whoever asked for it: a send from the wallet or a request from a dapp. */
+export interface CallDraft {
+  chain: SupportedChain;
+  from: Address;
+  call: Call;
+  /** A native send to an address with no code, which needs only the fixed 21,000 gas. */
+  nativeToPlainAddress: boolean;
+  assets: readonly SigningAsset[];
+  cautions: readonly ClientCaution[];
+}
+
+export function prepareSend(access: ChainAccess, draft: SendDraft): Promise<PrepareResult> {
+  return prepareCall(access, {
+    chain: draft.chain,
+    from: draft.from,
+    call: transferCall({
+      recipient: draft.recipient,
+      amount: draft.amount,
+      token: draft.asset.kind === 'token' ? draft.asset.address : null,
+    }),
+    nativeToPlainAddress: draft.asset.kind === 'native' && draft.recipientIsPlainAddress,
+    assets: assetOf(draft.asset),
+    cautions: draft.cautions,
+  });
+}
+
 /**
  * Everything a transaction needs from the chain, read fresh from two sources: nonce
  * (pending), fees and gas. Vigil sets the fees itself and the user never edits them.
  */
-export async function prepareSend(access: ChainAccess, draft: SendDraft): Promise<PrepareResult> {
+export async function prepareCall(access: ChainAccess, draft: CallDraft): Promise<PrepareResult> {
   const unreachable: PrepareResult = { ok: false, reason: { kind: 'unreachable' } };
   const pair = access.signingPair(draft.chain);
   if (pair === null) return unreachable;
@@ -109,13 +135,9 @@ export async function prepareSend(access: ChainAccess, draft: SendDraft): Promis
     maxFeePerGas: computeMaxFee(fees.value.baseFee, fees.value.priorityFee),
     maxPriorityFeePerGas: fees.value.priorityFee,
   };
-  const call = transferCall({
-    recipient: draft.recipient,
-    amount: draft.amount,
-    token: draft.asset.kind === 'token' ? draft.asset.address : null,
-  });
+  const { call } = draft;
 
-  const nativeToPlain = draft.asset.kind === 'native' && draft.recipientIsPlainAddress;
+  const nativeToPlain = draft.nativeToPlainAddress;
   let estimate = 0n;
   if (!nativeToPlain) {
     try {
@@ -158,7 +180,7 @@ export async function prepareSend(access: ChainAccess, draft: SendDraft): Promis
       request: {
         chainId: draft.chain.id,
         unsignedTransaction: unsigned,
-        assets: assetOf(draft.asset),
+        assets: draft.assets,
         head: { baseFeePerGas: fees.value.baseFee, gasLimit: blockGasLimitFallback },
         l1FeeEstimate: l1Fee,
         cautions: [...cautions],

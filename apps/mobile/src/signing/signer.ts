@@ -30,7 +30,15 @@ export interface SigningVerdict {
   minBlock: string;
 }
 
+/** Who asked for the signature. The native sheet shows a dapp's domain with its request. */
+export type Requester =
+  | { kind: 'wallet' }
+  /** `verified: false` means WalletConnect Verify did not confirm the dapp's domain. */
+  | { kind: 'dapp'; domain: string; verified?: boolean };
+
 export interface TransactionRequest {
+  /** Defaults to the wallet itself. */
+  requester?: Requester;
   signer: SignerRef;
   chainId: number;
   /** The unsigned EIP-1559 transaction as EIP-2718 bytes. The sheet is drawn from these bytes. */
