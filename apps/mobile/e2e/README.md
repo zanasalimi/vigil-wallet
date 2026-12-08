@@ -47,6 +47,32 @@ The same flows run on a simulator on macOS CI with `maestro test` unchanged. Two
 the cloud backup path needs an Apple developer account (iCloud), and `back` is replaced by the
 `nav-back` button everywhere except the two Android-only back checks, which are guarded.
 
+The iOS workflow runs flows 01, 05 and 07 on a simulator build. The simulator has no Secure
+Enclave, so that build is compiled with the `E2E_SIMULATOR` flag, which lets the signer use
+software keys on the simulator only. The flag has no effect in a build for a physical device.
+
+## iOS on a real iPhone (AltStore)
+
+Every run of the iOS workflow that reaches the `unsigned-ipa` job uploads `Vigil-unsigned-ipa`
+with `Vigil-unsigned.ipa`, kept for 14 days. Download it from the run's Artifacts section on
+GitHub and unzip it once, because GitHub wraps the artifact in a zip.
+
+1. Install [AltServer](https://altstore.io) on Windows, with iTunes and iCloud from apple.com
+   (not the Microsoft Store), and connect the iPhone with a cable.
+2. From the AltServer tray icon choose Install AltStore, then sign in with your own Apple ID.
+   A free account is enough.
+3. On the phone, trust the developer profile under Settings, General, VPN & Device Management.
+4. Open AltStore, go to My Apps, tap +, and pick `Vigil-unsigned.ipa`. AltStore signs it with
+   your Apple ID and installs it.
+
+Limits of a free Apple ID:
+
+- The signature lasts 7 days. AltStore refreshes it in the background while AltServer runs on
+  the same network; otherwise open AltStore and refresh by hand before it expires.
+- No push notifications, because the app has no Apple push entitlement. Alerts only arrive
+  while the app is open.
+- At most 3 active apps per Apple ID, and AltStore itself counts as one of them.
+
 ## Test hooks the app must provide
 
 Maestro finds elements by `testID` (`id:`) or by their visible text. Buttons and messages are
