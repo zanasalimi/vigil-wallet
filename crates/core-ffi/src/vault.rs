@@ -395,6 +395,14 @@ pub fn vault_plan(params: VaultParams) -> Result<VaultPlan, VaultError> {
     })
 }
 
+/// Wei below which the guardian account may not pay for a burst of cancels, at `max_fee_per_gas`
+/// (decimal text). `None` for a chain without vaults or a fee that is not a plain number.
+#[uniffi::export]
+pub fn guardian_gas_floor(chain_id: u64, max_fee_per_gas: String) -> Option<String> {
+    let fee = parse_amount(&max_fee_per_gas).ok()?;
+    core::guardian_gas_floor(chain_id, fee).map(|floor| floor.to_string())
+}
+
 /// The reads that fetch everything `vault_verify` checks, in order. Empty `data` is
 /// `eth_getCode`.
 #[uniffi::export]

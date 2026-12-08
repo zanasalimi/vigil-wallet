@@ -65,6 +65,7 @@ describe('RecoveryReview', () => {
     };
     await show(services, [candidate]);
     expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
+    expect(screen.getByText(recoveryCopy.vault.gasNote)).toBeOnTheScreen();
   });
 
   it('checks each candidate against the account that was restored', async () => {

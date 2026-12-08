@@ -60,6 +60,7 @@ function core(overrides: Partial<VaultCore> = {}): VaultCore {
     skipExpiredCall: () => built,
     itemHash: () => ('0x' + 'ab'.repeat(32)) as Hex,
     cancelCall: () => built,
+    guardianGasFloor: () => null,
     ...overrides,
   };
 }

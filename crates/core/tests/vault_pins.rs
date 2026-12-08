@@ -9,11 +9,11 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use alloy_primitives::{Address, keccak256};
+use alloy_primitives::{Address, U256, keccak256};
 use vigil_core::vault::{
     BASE, BASE_SEPOLIA, DELAY_MASTER_COPY, FALLBACK_HANDLER, MODULE_PROXY_FACTORY, MULTICALL3,
     MULTISEND_CALL_ONLY, SAFE_PROXY_FACTORY, SAFE_SINGLETON, SINGLETON_FACTORY, chain_pins,
-    expected_canceller_code,
+    expected_canceller_code, guardian_gas_floor,
 };
 
 fn workspace_root() -> PathBuf {
@@ -64,6 +64,24 @@ fn the_pinned_chains_are_the_two_base_networks() {
     for chain in [0, 1, 10, 11_155_111, 42_161] {
         assert!(chain_pins(chain).is_none());
     }
+}
+
+#[test]
+fn the_guardian_floor_is_three_cancels_at_the_given_fee() {
+    let fee = U256::from(2_000_000_000_u64);
+    let pins = chain_pins(BASE_SEPOLIA).unwrap();
+    let floor = guardian_gas_floor(BASE_SEPOLIA, fee).unwrap();
+    assert_eq!(floor, U256::from(3 * pins.cancel_gas_limit) * fee);
+    assert_eq!(guardian_gas_floor(BASE, fee), Some(floor));
+    assert!(guardian_gas_floor(1, fee).is_none());
+    assert_eq!(guardian_gas_floor(BASE, U256::ZERO), Some(U256::ZERO));
+}
+
+#[test]
+fn the_setup_reserve_covers_the_floor_at_an_ordinary_fee() {
+    // One gwei is well above what Base charges, so a fresh guardian never starts below the floor.
+    let floor = guardian_gas_floor(BASE, U256::from(1_000_000_000_u64)).unwrap();
+    assert!(chain_pins(BASE).unwrap().gas_reserve > floor);
 }
 
 #[test]

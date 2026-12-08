@@ -11,8 +11,8 @@
 use vigil_core_ffi::{
     ChainCall, DelayItem, DelayState, SafeOperation, SafeSignature, SafeTx, SignError, VaultConfig,
     VaultError, VaultParams, VaultSnapshot, delay_execute_call, delay_item_hash, delay_queue_call,
-    delay_release_request, delay_skip_expired_call, guardian_cancel_call, safe_exec_call,
-    safe_tx_hash, vault_plan, vault_read_calls, vault_verify,
+    delay_release_request, delay_skip_expired_call, guardian_cancel_call, guardian_gas_floor,
+    safe_exec_call, safe_tx_hash, vault_plan, vault_read_calls, vault_verify,
 };
 
 const OWNER: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
@@ -227,4 +227,15 @@ fn an_early_release_needs_something_queued() {
         delay_skip_expired_call(config.clone()).unwrap().to,
         config.delay
     );
+}
+
+#[test]
+fn the_guardian_floor_is_decimal_text_and_none_when_it_cannot_be_priced() {
+    assert_eq!(
+        guardian_gas_floor(84_532, "2000000000".into()).as_deref(),
+        Some("900000000000000")
+    );
+    assert!(guardian_gas_floor(1, "2000000000".into()).is_none());
+    assert!(guardian_gas_floor(84_532, "-1".into()).is_none());
+    assert!(guardian_gas_floor(84_532, "0x10".into()).is_none());
 }

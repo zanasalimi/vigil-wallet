@@ -11,6 +11,8 @@ export const recoveryCopy = {
     title: 'Your vault',
     found: 'Vault found',
     foundBody: 'It is verified on the chain: this account is an owner and the delay is on.',
+    gasNote:
+      'Your guardian phone pays the network fee when it stops a withdrawal, so keep a little ETH on it.',
     missingTitle: "Couldn't find your vault",
     missingBody: 'Ask your guardian phone for the vault code, or paste the vault address.',
   },

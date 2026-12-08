@@ -159,7 +159,8 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     const wei = balance.kind === 'unavailable' ? null : balance.value;
     const fee =
       fees.kind === 'unavailable' ? null : feeCap(fees.value.baseFee, fees.value.priorityFee);
-    return gasStatus(wei, fee);
+    const floor = fee === null ? null : deps.vaultCore.guardianGasFloor(deps.chain.id, fee);
+    return gasStatus(wei, floor);
   }
 
   async function load(): Promise<void> {

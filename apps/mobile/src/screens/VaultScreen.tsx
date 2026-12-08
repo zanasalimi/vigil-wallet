@@ -15,10 +15,6 @@ export interface VaultScreenProps {
   onPair: (hours: CooldownHours) => void;
 }
 
-// A fifth of the reserve the setup sends: enough for the guardian to stop a few withdrawals
-// even when fees spike, and low enough not to nag after one or two cancels.
-const lowGuardianWei = 100_000_000_000_000n;
-
 /** The Vault tab. Everything a vault does goes through one controller shared across visits. */
 export function VaultScreen({ account, onPair }: VaultScreenProps) {
   const wallet = useWallet();
@@ -32,6 +28,9 @@ export function VaultScreen({ account, onPair }: VaultScreenProps) {
     if (created) wallet.pairedGuardian.set(null);
   }, [created, wallet.pairedGuardian]);
   const chain = chainById(vaultChainId);
+  // A top-up is one more setup reserve, the amount the core already pins for a guardian.
+  const topUpWei =
+    state.record === null ? 0n : (controller.reserveFor(state.record.config.guardian, 24) ?? 0n);
   const native = nativeInfo(chain);
   return (
     <VaultView
@@ -41,8 +40,7 @@ export function VaultScreen({ account, onPair }: VaultScreenProps) {
       network={chain.name}
       symbol={native.symbol}
       decimals={native.decimals}
-      lowGuardianWei={lowGuardianWei}
-      topUpWei={lowGuardianWei * 5n}
+      topUpWei={topUpWei}
       ownAddress={account.address}
       bottomClearance={clearance}
       reserveFor={controller.reserveFor}

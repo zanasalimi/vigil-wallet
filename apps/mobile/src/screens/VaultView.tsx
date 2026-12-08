@@ -20,7 +20,6 @@ export interface VaultViewProps
       | 'network'
       | 'symbol'
       | 'decimals'
-      | 'lowGuardianWei'
       | 'topUpWei'
       | 'onRefresh'
       | 'onQueue'

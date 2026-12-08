@@ -29,6 +29,7 @@ export const unavailableVaultCore: VaultCore = {
   skipExpiredCall: () => null,
   itemHash: () => null,
   cancelCall: () => null,
+  guardianGasFloor: () => null,
 };
 
 export const unavailableVaultSigner: VaultSigner = {

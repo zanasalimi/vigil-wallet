@@ -168,6 +168,30 @@ describe('vault controller', () => {
     expect(controller.reserveFor(owner, 24)).toBeNull();
   });
 
+  it('reads the guardian balance and the core floor for it at the next fee cap', async () => {
+    const seen: bigint[] = [];
+    const { controller } = make({
+      persona: saveVault(emptyPersona, record),
+      core: {
+        guardianGasFloor: (_chainId, fee) => {
+          seen.push(fee);
+          return 7n;
+        },
+      },
+    });
+    await controller.refresh();
+    // Twice the base fee (1_000) plus the tip (10).
+    expect(seen).toEqual([2_010n]);
+    expect(controller.state.get().guardianBalance).toBe(10n ** 18n);
+    expect(controller.state.get().guardianGasFloor).toBe(7n);
+  });
+
+  it('has no floor when the core cannot price it, so no warning is claimed', async () => {
+    const { controller } = make({ persona: saveVault(emptyPersona, record) });
+    await controller.refresh();
+    expect(controller.state.get().guardianGasFloor).toBeNull();
+  });
+
   it('marks the vault tested', () => {
     const { controller, persona } = make({ persona: saveVault(emptyPersona, record) });
     controller.markTested();

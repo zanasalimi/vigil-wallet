@@ -125,6 +125,7 @@ function make(
     vaultCore: {
       ...unavailableVaultCore,
       verify: () => ({ kind: 'protected' }),
+      guardianGasFloor: (_chainId, fee) => fee * 1_000n,
       cancelCall: (_config, state, newTxNonce) => {
         cancelled.push({ state, newTxNonce });
         return { to: canceller, data: '0xc0de', value: 0n };
@@ -274,6 +275,32 @@ describe('guardian controller', () => {
     });
     await controller.load();
     expect(controller.state.get().gas).toEqual({ kind: 'none' });
+  });
+
+  it('judges the balance against the core floor at the fee cap the next stop would use', async () => {
+    const seen: bigint[] = [];
+    const { controller } = make({
+      core: {
+        guardianGasFloor: (_chainId, fee) => {
+          seen.push(fee);
+          return 3_000n;
+        },
+      },
+      readers: [
+        reader({ balance: () => Promise.resolve(2_000n) }),
+        reader({ balance: () => Promise.resolve(2_000n) }),
+      ],
+    });
+    await controller.load();
+    // Base fee 1_000 and tip 10 under the reader above: twice the base plus the tip.
+    expect(seen).toEqual([2_010n]);
+    expect(controller.state.get().gas).toEqual({ kind: 'low', stops: 2 });
+  });
+
+  it('claims nothing when the core cannot price the chain', async () => {
+    const { controller } = make({ core: { guardianGasFloor: () => null } });
+    await controller.load();
+    expect(controller.state.get().gas).toEqual({ kind: 'unknown' });
   });
 });
 

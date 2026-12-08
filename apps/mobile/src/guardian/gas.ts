@@ -1,26 +1,21 @@
-/**
- * A generous gas figure for the canceller's one storage write plus the call around it. The
- * guardian only needs a rough count of how many stops it can still pay for, so it is a round
- * ceiling rather than an estimate.
- */
-export const cancelGas = 80_000n;
-
-/** Below this many stops the guardian asks for a top-up. */
-export const lowStops = 3n;
-
 export type GasStatus =
   | { kind: 'ok' }
   | { kind: 'low'; stops: number }
   /** Not enough for even one stop. */
   | { kind: 'none' }
-  /** The balance or the fee could not be read, so nothing is claimed either way. */
+  /** The balance or the price could not be read, so nothing is claimed either way. */
   | { kind: 'unknown' };
 
-/** How many stops the balance covers at the fee cap the next one would use. */
-export function gasStatus(balance: bigint | null, maxFeePerGas: bigint | null): GasStatus {
-  if (balance === null || maxFeePerGas === null || maxFeePerGas <= 0n) return { kind: 'unknown' };
-  const stops = balance / (cancelGas * maxFeePerGas);
-  if (stops < 1n) return { kind: 'none' };
-  if (stops < lowStops) return { kind: 'low', stops: Number(stops) };
-  return { kind: 'ok' };
+/** The core prices three stops as `floor`, so one stop costs a third of it. */
+const stopsInFloor = 3n;
+
+/**
+ * How many stops the balance covers, judged against the core's floor for three of them at the
+ * fee cap the next stop would use. The gas figure for a stop lives in the core, not here.
+ */
+export function gasStatus(balance: bigint | null, floor: bigint | null): GasStatus {
+  if (balance === null || floor === null || floor <= 0n) return { kind: 'unknown' };
+  if (balance >= floor) return { kind: 'ok' };
+  const stops = (balance * stopsInFloor) / floor;
+  return stops < 1n ? { kind: 'none' } : { kind: 'low', stops: Number(stops) };
 }

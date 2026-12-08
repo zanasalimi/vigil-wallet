@@ -7,6 +7,7 @@ jest.mock('@vigil/core-ffi', () => ({
   delaySkipExpiredCall: jest.fn(),
   delayItemHash: jest.fn(),
   guardianCancelCall: jest.fn(),
+  guardianGasFloor: jest.fn(),
   VaultField: { Singleton: 0, Owners: 3, CancellerCode: 15, NotDeployed: 16 },
   SafeOperation: { Call: 0, DelegateCall: 1 },
 }));
@@ -47,6 +48,7 @@ const mockFfi = {
   delaySkipExpiredCall: jest.mocked(ffi.delaySkipExpiredCall),
   delayItemHash: jest.mocked(ffi.delayItemHash),
   guardianCancelCall: jest.mocked(ffi.guardianCancelCall),
+  guardianGasFloor: jest.mocked(ffi.guardianGasFloor),
 };
 
 beforeEach(() => {
@@ -152,6 +154,17 @@ describe('coreVault', () => {
       throw ffiError('Refused', { reasons: [] });
     });
     expect(coreVault().queueCall(config, item)).toBeNull();
+  });
+
+  it('asks the core what three cancels cost at a fee, as wei', () => {
+    mockFfi.guardianGasFloor.mockReturnValue('900000000000000');
+    expect(coreVault().guardianGasFloor(84532, 2_000_000_000n)).toBe(900_000_000_000_000n);
+    expect(mockFfi.guardianGasFloor).toHaveBeenCalledWith(84532n, '2000000000');
+  });
+
+  it('has no floor when the core cannot price the chain', () => {
+    mockFfi.guardianGasFloor.mockReturnValue(undefined);
+    expect(coreVault().guardianGasFloor(1, 1n)).toBeNull();
   });
 
   it('builds the call that clears expired items', () => {

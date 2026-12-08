@@ -49,6 +49,7 @@ function core(overrides: Partial<VaultCore> = {}): VaultCore {
     skipExpiredCall: () => null,
     itemHash: () => null,
     cancelCall: () => null,
+    guardianGasFloor: () => null,
     ...overrides,
   };
 }

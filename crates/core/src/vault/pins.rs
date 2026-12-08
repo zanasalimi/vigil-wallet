@@ -38,6 +38,8 @@ pub struct ChainPins {
     pub gas_reserve: U256,
     /// Gas limit of the one setup transaction.
     pub gas_limit: u64,
+    /// Gas a `cancel` is allowed to use, with room over what it measures at.
+    pub cancel_gas_limit: u64,
 }
 
 pub const BASE_SEPOLIA: u64 = 84_532;
@@ -45,17 +47,24 @@ pub const BASE: u64 = 8_453;
 
 const GAS_RESERVE: U256 = U256::from_limbs([500_000_000_000_000, 0, 0, 0]);
 const SETUP_GAS_LIMIT: u64 = 1_500_000;
+const CANCEL_GAS_LIMIT: u64 = 150_000;
+/// The guardian is warned when its balance pays for fewer cancels than this. One cancel stops one
+/// withdrawal and an attacker can queue several, so one is not enough margin. The setup reserve
+/// pays for three even at one gwei, far above what Base charges, so a new guardian starts clear.
+const LOW_GAS_CANCELS: u64 = 3;
 
 const CHAINS: [ChainPins; 2] = [
     ChainPins {
         chain_id: BASE_SEPOLIA,
         gas_reserve: GAS_RESERVE,
         gas_limit: SETUP_GAS_LIMIT,
+        cancel_gas_limit: CANCEL_GAS_LIMIT,
     },
     ChainPins {
         chain_id: BASE,
         gas_reserve: GAS_RESERVE,
         gas_limit: SETUP_GAS_LIMIT,
+        cancel_gas_limit: CANCEL_GAS_LIMIT,
     },
 ];
 
@@ -63,4 +72,13 @@ const CHAINS: [ChainPins; 2] = [
 #[must_use]
 pub fn chain_pins(chain_id: u64) -> Option<ChainPins> {
     CHAINS.iter().copied().find(|c| c.chain_id == chain_id)
+}
+
+/// The balance below which the guardian cannot be sure to stop a burst of withdrawals: the cost of
+/// [`LOW_GAS_CANCELS`] cancels at `max_fee_per_gas`. `None` for a chain without vault support.
+#[must_use]
+pub fn guardian_gas_floor(chain_id: u64, max_fee_per_gas: U256) -> Option<U256> {
+    let pins = chain_pins(chain_id)?;
+    let gas = U256::from(pins.cancel_gas_limit.saturating_mul(LOW_GAS_CANCELS));
+    Some(gas.saturating_mul(max_fee_per_gas))
 }

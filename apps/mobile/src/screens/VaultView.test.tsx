@@ -76,6 +76,7 @@ function ready(overrides: Partial<VaultState> = {}): VaultState {
     loading: false,
     busy: false,
     guardianBalance: 10n ** 18n,
+    guardianGasFloor: 3n,
     notice: null,
     ...overrides,
   };
@@ -89,7 +90,6 @@ function props(state: VaultState, overrides: Partial<VaultViewProps> = {}): Vaul
     network: 'Base Sepolia',
     symbol: 'ETH',
     decimals: 18,
-    lowGuardianWei: 3n,
     topUpWei: 500_000_000_000_000n,
     ownAddress: own,
     reserveFor: () => 500_000_000_000_000n,
@@ -116,6 +116,7 @@ const none: VaultState = {
   loading: false,
   busy: false,
   guardianBalance: null,
+  guardianGasFloor: null,
   notice: null,
 };
 
@@ -408,6 +409,11 @@ describe('vault dashboard', () => {
     expect(screen.getByText(copy.vault.guardianLowTitle)).toBeTruthy();
     await fireEvent.press(screen.getByText(copy.vault.topUp));
     expect(onTopUp).toHaveBeenCalledWith(500_000_000_000_000n);
+  });
+
+  it('stays quiet about gas when the core could not price the floor', async () => {
+    await render(<VaultView {...props(ready({ guardianBalance: 2n, guardianGasFloor: null }))} />);
+    expect(screen.queryByText(copy.vault.guardianLowTitle)).toBeNull();
   });
 
   it('stays quiet about gas when the guardian balance is unknown', async () => {

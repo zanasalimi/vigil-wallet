@@ -125,6 +125,9 @@ function VaultStep({ result, retry }: { result: VaultResult; retry: () => void }
           <AppText variant="body" color="secondary">
             {recoveryCopy.vault.foundBody}
           </AppText>
+          <AppText variant="body" color="secondary">
+            {recoveryCopy.vault.gasNote}
+          </AppText>
         </>
       ) : null}
       {result === 'missing' ? (

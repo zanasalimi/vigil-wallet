@@ -59,6 +59,11 @@ export interface VaultCore {
    * Delay state allows, so a stale screen cannot ask for a cancel the chain would refuse.
    */
   cancelCall(config: VaultConfig, state: DelayState, newTxNonce: bigint): BuiltCall | null;
+  /**
+   * Wei the guardian account needs to pay for the cancels the core wants it to be able to make,
+   * at `maxFeePerGas`. Null when the core cannot price the chain.
+   */
+  guardianGasFloor(chainId: number, maxFeePerGas: bigint): bigint | null;
 }
 
 const planFailures: Readonly<Record<string, PlanFailure>> = {
@@ -223,6 +228,11 @@ export function coreVault(): VaultCore {
       } catch {
         return null;
       }
+    },
+
+    guardianGasFloor(chainId, maxFeePerGas) {
+      const floor = core.guardianGasFloor(BigInt(chainId), maxFeePerGas.toString());
+      return floor === undefined ? null : BigInt(floor);
     },
 
     itemHash(item) {

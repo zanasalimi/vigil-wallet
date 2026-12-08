@@ -28,8 +28,6 @@ export interface VaultDashboardProps {
   network: string;
   symbol: string;
   decimals: number;
-  /** Wei at which the guardian can no longer be trusted to afford three cancels. */
-  lowGuardianWei: bigint;
   topUpWei: bigint;
   onRefresh: () => void;
   onQueue: (item: ItemFields) => void;
@@ -50,7 +48,6 @@ export function VaultDashboard({
   network,
   symbol,
   decimals,
-  lowGuardianWei,
   topUpWei,
   onRefresh,
   onQueue,
@@ -70,7 +67,9 @@ export function VaultDashboard({
   const hours = record.config.cooldownSecs / 3600;
   const items = queue?.kind === 'ok' ? queue.items : [];
   const expired = items.filter((item) => item.status === 'expired');
-  const guardianLow = guardianBalance !== null && guardianBalance < lowGuardianWei;
+  const { guardianGasFloor } = state;
+  const guardianLow =
+    guardianBalance !== null && guardianGasFloor !== null && guardianBalance < guardianGasFloor;
 
   const recipient = parseRecipient(to);
   const parsedAmount = parseUnits(amount, decimals);

@@ -2,7 +2,8 @@ import type { Address, Hex } from 'viem';
 
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
-import { readBalance } from '../rpc/crossCheck';
+import { readBalance, readFees } from '../rpc/crossCheck';
+import { maxFeePerGas as feeCap } from '../send/fees';
 import type { VaultSigner } from '../signing/native';
 import type { TransactionSigner } from '../signing/signer';
 import {
@@ -61,6 +62,8 @@ export interface VaultState {
   busy: boolean;
   /** Wei the guardian account holds, or null when it could not be read. */
   guardianBalance: bigint | null;
+  /** Wei the guardian needs for a few cancels at today's fee; null when it could not be priced. */
+  guardianGasFloor: bigint | null;
   notice: VaultNotice | null;
 }
 
@@ -176,6 +179,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
     loading: false,
     busy: false,
     guardianBalance: null,
+    guardianGasFloor: null,
     notice: null,
   });
   const sleep =
@@ -203,15 +207,19 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
       return;
     }
     patch({ loading: true });
-    const [queue, balance] = await Promise.all([
+    const [queue, balance, fees] = await Promise.all([
       loadQueue({ pair, core: deps.vaultCore, vaultQueue: deps.vaultQueue }, record),
       readBalance(pair, record.config.guardian),
+      readFees(pair),
     ]);
+    const fee =
+      fees.kind === 'unavailable' ? null : feeCap(fees.value.baseFee, fees.value.priorityFee);
     patch({
       loading: false,
       queue,
       guardianBalance:
         balance.kind === 'agree' || balance.kind === 'disagree' ? balance.value : null,
+      guardianGasFloor: fee === null ? null : deps.vaultCore.guardianGasFloor(deps.chain.id, fee),
     });
   }
 
