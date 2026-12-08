@@ -235,7 +235,8 @@ fn timestamp_read_on_the_executed_path_is_flagged_and_dead_code_is_not() {
         sim.env_reads,
         vec![EnvRead {
             opcode: EnvOpcode::Timestamp,
-            contract: CLOCK
+            contract: CLOCK,
+            value_path: false,
         }]
     );
 }
@@ -423,4 +424,69 @@ fn state_read_budget_is_enforced() {
         run(&fixture, &config),
         Err(SimulationError::StateReadLimit)
     ));
+}
+
+const COINBASE: &str = "0000000000000000000000000000000000c0ffee";
+const TRANSFER_TOPIC: &str = "ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+fn read_of(opcode: EnvOpcode, value_path: bool) -> EnvRead {
+    EnvRead {
+        opcode,
+        contract: CLOCK,
+        value_path,
+    }
+}
+
+fn with_value(doc: &mut Value, wei: &str) {
+    doc["transaction"]["value"] = Value::from(wei);
+}
+
+#[test]
+fn gasleft_is_flagged_but_the_gas_a_call_forwards_is_not() {
+    // GAS POP STOP: the contract looks at the gas it has left.
+    let reads_gas = edited(READS_TIMESTAMP, |doc| set_code(doc, CLOCK, "0x5a5000"));
+    let sim = run(&reads_gas, &Config::default()).unwrap();
+    assert_eq!(sim.env_reads, vec![read_of(EnvOpcode::GasLeft, false)]);
+
+    // Five zero arguments, the callee, then GAS CALL: what every compiled call does.
+    let code = format!("0x5f5f5f5f5f73{COINBASE:0>40}5af15000");
+    let forwards = edited(READS_TIMESTAMP, |doc| set_code(doc, CLOCK, &code));
+    let sim = run(&forwards, &Config::default()).unwrap();
+    assert_eq!(sim.status, Status::Success);
+    assert!(sim.env_reads.is_empty());
+}
+
+#[test]
+fn a_read_in_a_frame_that_moves_native_value_is_on_a_value_path() {
+    let sent = edited(READS_TIMESTAMP, |doc| with_value(doc, "0x1"));
+    let sim = run(&sent, &Config::default()).unwrap();
+    assert_eq!(sim.env_reads, vec![read_of(EnvOpcode::Timestamp, true)]);
+
+    let idle = run_default(READS_TIMESTAMP);
+    assert_eq!(idle.env_reads, vec![read_of(EnvOpcode::Timestamp, false)]);
+}
+
+#[test]
+fn a_read_beside_a_token_event_is_on_a_value_path_whatever_the_order() {
+    // TIMESTAMP POP, then LOG1 with the ERC-20 `Transfer` topic.
+    let code = format!("0x42507f{TRANSFER_TOPIC}5f5fa100");
+    let logged = edited(READS_TIMESTAMP, |doc| set_code(doc, CLOCK, &code));
+    let sim = run(&logged, &Config::default()).unwrap();
+    assert_eq!(sim.env_reads, vec![read_of(EnvOpcode::Timestamp, true)]);
+}
+
+#[test]
+fn a_callers_read_counts_when_a_callee_moves_value() {
+    // The clock reads TIMESTAMP and calls the coinbase account with 1 wei; the coinbase is
+    // an empty account, so the transfer happens inside the child frame.
+    let code = format!("0x4250 5f5f5f5f 6001 73{COINBASE:0>40} 5a f1 50 00").replace(' ', "");
+    let nested = edited(READS_TIMESTAMP, |doc| {
+        set_code(doc, CLOCK, &code);
+        doc["accounts"][CLOCK.to_string().to_lowercase()]["balance"] = Value::from("0x1");
+        // Paying an empty account costs more gas than the fixture allows by default.
+        doc["transaction"]["gas_limit"] = Value::from("0x30d40");
+    });
+    let sim = run(&nested, &Config::default()).unwrap();
+    assert_eq!(sim.status, Status::Success);
+    assert_eq!(sim.env_reads, vec![read_of(EnvOpcode::Timestamp, true)]);
 }

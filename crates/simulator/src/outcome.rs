@@ -133,6 +133,9 @@ pub enum EnvOpcode {
     Prevrandao,
     GasLimit,
     Origin,
+    /// `GAS` used as `gasleft()`. The gas a call forwards is read the same way and is not
+    /// reported.
+    GasLeft,
 }
 
 impl EnvOpcode {
@@ -145,6 +148,7 @@ impl EnvOpcode {
             opcode::DIFFICULTY => Some(Self::Prevrandao),
             opcode::GASLIMIT => Some(Self::GasLimit),
             opcode::ORIGIN => Some(Self::Origin),
+            opcode::GAS => Some(Self::GasLeft),
             _ => None,
         }
     }
@@ -156,6 +160,10 @@ pub struct EnvRead {
     /// Address of the code that executed the opcode, which differs from the storage context
     /// under DELEGATECALL.
     pub contract: Address,
+    /// The code ran in a call that, or whose callees, moved native value or emitted a token
+    /// event. Order does not matter: a contract can read the clock first and pay afterwards,
+    /// or branch on it and pay on the other branch.
+    pub value_path: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
