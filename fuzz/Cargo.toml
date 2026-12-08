@@ -1,0 +1,37 @@
+[package]
+name = "vigil-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+vigil-core = { path = "../crates/core" }
+alloy-primitives = { version = "=1.7.3", default-features = false }
+
+# Keeps the fuzz crate out of the main workspace and its lockfile.
+[workspace]
+
+[[bin]]
+name = "typed_data"
+path = "fuzz_targets/typed_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "calldata"
+path = "fuzz_targets/calldata.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "authorization"
+path = "fuzz_targets/authorization.rs"
+test = false
+doc = false
+bench = false
