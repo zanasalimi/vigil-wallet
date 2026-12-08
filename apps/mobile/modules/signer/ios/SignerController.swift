@@ -775,6 +775,45 @@ final class SignerController {
     return try open.storeOpen(sealed)
   }
 
+  // MARK: Install alerts
+
+  private lazy var installAlerts: InstallAlerts? = core.map { InstallAlerts(storage: storage, core: $0) }
+
+  private func requireAlerts() throws -> InstallAlerts {
+    guard let installAlerts else { throw SignerError.keysUnavailable }
+    return installAlerts
+  }
+
+  /// The public flag cache, readable with no persona open so the push handler can use it.
+  func installFlagsLoad() throws -> String? { try requireAlerts().loadFlags() }
+
+  func installFlagsSave(_ text: String) throws { try requireAlerts().saveFlags(text) }
+
+  func wakeMatches(_ pages: [[String: Any]]) throws -> Bool {
+    try requireAlerts().wakeMatches(InstallAlerts.pages(from: pages))
+  }
+
+  /// Swaps the open persona's share of the union filter and returns its inserts in base64, for
+  /// the persona's own store. The same call runs whichever persona is open.
+  func updateFilter(previousInserts: String, entries: [[String: Any]]) throws -> String {
+    let open = try requireSession()
+    guard var previous = Data(base64Encoded: previousInserts) else { throw SignerError.invalid }
+    defer { wipe(&previous) }
+    let own = entries.compactMap { entry -> FilterEntry? in
+      guard let chainId = entry["chainId"] as? String, let address = entry["address"] as? String
+      else { return nil }
+      return FilterEntry(chainId: chainId, address: address)
+    }
+    var inserts = try requireAlerts().updateFilter(session: open, previousInserts: previous, own: own)
+    defer { wipe(&inserts) }
+    return inserts.base64EncodedString()
+  }
+
+  func decoyAddress(index: Int) throws -> String {
+    guard index >= 0 && index < 0x8000_0000 else { throw SignerError.invalid }
+    return try requireSession().decoyAddress(UInt32(index))
+  }
+
   // MARK: Pairing and the vaults this phone recognises
 
   private var pairing: PairingFlow?

@@ -11,6 +11,8 @@ final class VaultStorage {
     case storeB = "persona-b.store"
     case salt = "install.salt"
     case filter = "install.filter"
+    /// The public flag cache and feed cursor, padded to one size.
+    case flags = "install.flags"
     case bio = "bio.blob"
     /// The sealed backup file, shared by both personas.
     case backup = "backup.file"
@@ -47,6 +49,35 @@ final class VaultStorage {
     try crypto.seal(data, with: .wrap).write(to: url(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
+  /// Room for 500 flags with their facts; one size for every install, so the file says nothing.
+  static let flagsCapacity = 512 * 1024
+  private static let lengthBytes = 4
+
+  /// The flag cache as the app serialised it. Nil on an install that predates the cache; empty
+  /// until the first fetch. Needs no persona, so the push handler can read it.
+  func readFlags() throws -> Data? {
+    guard let padded = try read(.flags) else { return nil }
+    guard padded.count == Self.flagsCapacity else { throw EnclaveError.failed }
+    let length = padded.prefix(Self.lengthBytes).reduce(0) { ($0 << 8) | Int($1) }
+    guard length <= Self.flagsCapacity - Self.lengthBytes else { throw EnclaveError.failed }
+    return padded.subdata(in: Self.lengthBytes..<(Self.lengthBytes + length))
+  }
+
+  /// Stored padded, so the file looks the same whatever the feed holds. Throws when it does not
+  /// fit and leaves the old cache in place.
+  func writeFlags(_ payload: Data) throws {
+    try write(.flags, Self.padFlags(payload))
+  }
+
+  static func padFlags(_ payload: Data) throws -> Data {
+    guard payload.count <= flagsCapacity - lengthBytes else { throw EnclaveError.failed }
+    var padded = Data(capacity: flagsCapacity)
+    withUnsafeBytes(of: UInt32(payload.count).bigEndian) { padded.append(contentsOf: $0) }
+    padded.append(payload)
+    padded.append(Data(count: flagsCapacity - padded.count))
+    return padded
+  }
+
   /// Writes the changed members and rewraps their partners, as one logical update.
   func update(_ changes: [Name: Data]) throws {
     var all = changes
@@ -63,7 +94,7 @@ final class VaultStorage {
   func saveProvisioned(_ blobs: Provisioned, backupFile: Data? = nil) throws {
     var all: [Name: Data] = [
       .slotA: blobs.slotA, .slotB: blobs.slotB, .storeA: blobs.storeA, .storeB: blobs.storeB,
-      .salt: blobs.installSalt, .filter: blobs.filter,
+      .salt: blobs.installSalt, .filter: blobs.filter, .flags: try Self.padFlags(Data()),
     ]
     if let backupFile { all[.backup] = backupFile }
     try update(all)

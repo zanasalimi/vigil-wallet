@@ -4,7 +4,40 @@ import Foundation
 /// against this protocol; one small adapter maps it onto the generated uniffi bindings. That
 /// keeps every rule that is not cryptography testable without the Rust library, and keeps the
 /// generated types out of the views.
-protocol KeyCore: AnyObject {
+/// One page of the signed flag feed exactly as the server sent it, with the hash of its request.
+struct FeedPage: Equatable {
+  let envelope: Data
+  let requestHash: Data
+}
+
+/// A contract or token on one chain that a persona wants a wake for. `chainId` is decimal.
+struct FilterEntry: Equatable {
+  let chainId: String
+  let address: String
+}
+
+/// The install's new union filter and the persona's 256 inserts to keep in its own store.
+struct FilterUpdate: Equatable {
+  let filter: Data
+  let inserts: Data
+}
+
+/// The install-level half of the core: what the push handler needs with no persona open.
+protocol WakeCore: AnyObject {
+  /// Whether anything on the page deserves the fixed notification. Throws `KeyFailure` when the
+  /// page does not verify against the pinned key or the install state has the wrong size.
+  func wakeMatches(_ page: FeedPage, installSalt: Data, filter: Data) throws -> Bool
+}
+
+/// What an open persona contributes to the install's union filter.
+protocol FilterSession: AnyObject {
+  func updateFilter(installSalt: Data, filter: Data, previousInserts: Data, own: [FilterEntry]) throws
+    -> FilterUpdate
+  /// The account address the core derives from the open slot's own entropy.
+  func decoyAddress(_ index: UInt32) throws -> String
+}
+
+protocol KeyCore: WakeCore {
   func bip39Words() -> [String]
   func generateSeed(_ wordCount: WordCount) throws -> CoreSeed
   /// Throws `KeyFailure` with `.invalidChecksum` for a phrase that is not valid.
@@ -118,7 +151,7 @@ struct SignFailure: Error, Equatable {
 }
 
 /// Decrypted slot contents. Every method throws `KeyFailure(.locked)` after `lock()`.
-protocol CoreSession: AnyObject {
+protocol CoreSession: FilterSession {
   func slot() -> SlotLetter
   func address(_ index: UInt32) throws -> String
   func installMode() throws -> InstallMode

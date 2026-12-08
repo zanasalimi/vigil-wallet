@@ -47,6 +47,13 @@ final class CoreKeysAdapter: KeyCore {
     } catch { throw keyFailure(error) }
   }
 
+  func wakeMatches(_ page: FeedPage, installSalt: Data, filter: Data) throws -> Bool {
+    do {
+      return try CoreFfi.wakeMatches(
+        envelope: page.envelope, requestHash: page.requestHash, installSalt: installSalt, filter: filter)
+    } catch { throw KeyFailure(code: .internal) }
+  }
+
   func unlock(pin: Data, slotA: Data, slotB: Data, hardware: HardwareDevice) throws -> CoreSession {
     do {
       return AdapterSession(
@@ -125,6 +132,21 @@ private final class AdapterSession: CoreSession {
 
   func installMode() throws -> InstallMode {
     do { return try session.slotMode() == .guardian ? .guardian : .wallet } catch { throw keyFailure(error) }
+  }
+
+  func updateFilter(installSalt: Data, filter: Data, previousInserts: Data, own: [FilterEntry]) throws
+    -> FilterUpdate
+  {
+    do {
+      let updated = try session.updateFilter(
+        installSalt: installSalt, filter: filter, previousInserts: previousInserts,
+        own: own.map { CoreFfi.FilterEntry(chainId: $0.chainId, address: $0.address) })
+      return FilterUpdate(filter: updated.filter, inserts: updated.inserts)
+    } catch { throw keyFailure(error) }
+  }
+
+  func decoyAddress(_ index: UInt32) throws -> String {
+    do { return try session.decoyAddress(accountIndex: index) } catch { throw keyFailure(error) }
   }
 
   func beginPairing(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws

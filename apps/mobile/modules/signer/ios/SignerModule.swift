@@ -281,6 +281,26 @@ public class SignerModule: Module {
       return try await self.call { await $0.sign(input) }
     }
 
+    AsyncFunction("installFlagsLoad") { () -> String? in
+      try await self.call { try $0.installFlagsLoad() }
+    }
+
+    AsyncFunction("installFlagsSave") { (text: String) in
+      try await self.call { try $0.installFlagsSave(text) }
+    }
+
+    AsyncFunction("wakeMatches") { (pages: [[String: Any]]) -> Bool in
+      try await self.call { try $0.wakeMatches(pages) }
+    }
+
+    AsyncFunction("updateFilter") { (previousInserts: String, entries: [[String: Any]]) -> String in
+      try await self.call { try $0.updateFilter(previousInserts: previousInserts, entries: entries) }
+    }
+
+    AsyncFunction("decoyAddress") { (index: Int) -> String in
+      try await self.call { try $0.decoyAddress(index: index) }
+    }
+
     AsyncFunction("setDuress") { () -> String in
       try await self.call { try await $0.setDuress() }
     }
