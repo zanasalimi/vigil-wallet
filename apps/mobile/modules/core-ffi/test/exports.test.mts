@@ -38,6 +38,22 @@ const signerOnly = [
   'SealedPersona',
   'dev_fixtures',
   'DevFixture',
+  'bip39_words',
+  'calibrate_backup_kdf',
+  'passphrase_strength',
+  'open_backup',
+  'OpenedBackup',
+  'PassphraseStrength',
+  'BackupWritten',
+  'ImportedKey',
+  'KeyImported',
+  'KeyError',
+  'UnlockError',
+  'BackupError',
+  'HardwareKind',
+  'HardwareError',
+  'SlotId',
+  'WordCount',
 ];
 
 function camel(name: string): string {

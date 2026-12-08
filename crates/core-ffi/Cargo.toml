@@ -12,7 +12,7 @@ crate-type = ["lib", "cdylib", "staticlib"]
 [features]
 # Functions for the native signer module only. The TypeScript bindings are generated from a
 # build without this feature, so JavaScript has no way to call them.
-signer = []
+signer = ["vigil-core/signer", "dep:zeroize"]
 dev-key = ["vigil-core/dev-key"]
 # Freshly signed development responses for the verification screen in development builds.
 dev-fixtures = ["signer", "dev-key", "dep:ed25519-dalek"]
@@ -22,12 +22,20 @@ ed25519-dalek = { workspace = true, optional = true }
 thiserror.workspace = true
 uniffi.workspace = true
 vigil-core.workspace = true
+zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
+alloy-primitives.workspace = true
 ed25519-dalek.workspace = true
+hmac.workspace = true
+sha2.workspace = true
 
 [[test]]
 name = "verify"
+required-features = ["signer"]
+
+[[test]]
+name = "signer"
 required-features = ["signer"]
 
 [[test]]

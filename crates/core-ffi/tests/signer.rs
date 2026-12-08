@@ -1,0 +1,352 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "tests assert by panicking"
+)]
+
+//! The native signer surface as Kotlin and Swift will call it, with a Rust stand-in for the
+//! hardware.
+
+use std::sync::Arc;
+
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::{Digest, Sha256};
+use vigil_core::signing::{ConfirmGate, SignFailure};
+use vigil_core_ffi::{
+    BackupError, Confirmation, GatedSignError, HardwareBinding, HardwareError, HardwareKind,
+    KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, UnlockError, WordCount, bip39_words,
+    open_backup, passphrase_strength, provision, restore, unlock, unlock_with_keys,
+};
+
+const PIN: &[u8] = b"123456";
+const FLOOR: KdfParams = KdfParams {
+    memory_kib: 65_536,
+    iterations: 3,
+    parallelism: 1,
+};
+const BACKUP_FLOOR: KdfParams = KdfParams {
+    memory_kib: 131_072,
+    iterations: 4,
+    parallelism: 1,
+};
+
+struct Android {
+    panics: bool,
+}
+
+impl HardwareBinding for Android {
+    fn kind(&self) -> HardwareKind {
+        HardwareKind::Hmac
+    }
+
+    fn derive(&self, slot: SlotId, input: Vec<u8>) -> Result<Vec<u8>, HardwareError> {
+        if self.panics {
+            panic!("native side blew up");
+        }
+        let letter = match slot {
+            SlotId::A => b'A',
+            SlotId::B => b'B',
+        };
+        let mut mac = Hmac::<Sha256>::new_from_slice(&[letter; 32]).unwrap();
+        mac.update(&input);
+        Ok(mac.finalize().into_bytes().to_vec())
+    }
+}
+
+fn hardware() -> Arc<dyn HardwareBinding> {
+    Arc::new(Android { panics: false })
+}
+
+fn seed() -> Arc<Seed> {
+    // Fixed entropy, so a failure reproduces.
+    Seed::from_entropy(vec![0x7f; 16]).unwrap()
+}
+
+struct Gate;
+
+impl ConfirmGate for Gate {
+    type Denied = ();
+
+    fn confirm_digest(
+        &self,
+        request: &vigil_core::signing::SignRequest<'_>,
+        signer: alloy_primitives::Address,
+    ) -> Result<[u8; 32], ()> {
+        let mut hasher = Sha256::new();
+        hasher.update(request.digest());
+        hasher.update(signer.as_slice());
+        Ok(hasher.finalize().into())
+    }
+}
+
+#[test]
+fn words_are_the_bip39_list_and_seeds_round_trip_through_indices() {
+    let words = bip39_words();
+    assert_eq!(
+        (words.len(), words[0].as_str(), words[2047].as_str()),
+        (2048, "abandon", "zoo")
+    );
+    for count in [WordCount::Twelve, WordCount::TwentyFour] {
+        let seed = Seed::generate(count).unwrap();
+        let indices = seed.word_indices();
+        assert_eq!(
+            indices.len(),
+            if count == WordCount::Twelve { 24 } else { 48 }
+        );
+        assert_eq!(
+            Seed::from_word_indices(indices.clone())
+                .unwrap()
+                .word_indices(),
+            indices
+        );
+    }
+    assert_eq!(
+        Seed::from_entropy(vec![0; 17]).err(),
+        Some(KeyError::InvalidEntropy)
+    );
+    assert_eq!(
+        Seed::from_word_indices(vec![0; 10]).err(),
+        Some(KeyError::InvalidWordCount)
+    );
+    let mut bad_checksum = vec![0u8; 24];
+    bad_checksum[23] = 4;
+    assert_eq!(
+        Seed::from_word_indices(bad_checksum).err(),
+        Some(KeyError::InvalidChecksum)
+    );
+    let mut out_of_list = vec![0u8; 24];
+    out_of_list[0] = 0x08;
+    assert_eq!(
+        Seed::from_word_indices(out_of_list).err(),
+        Some(KeyError::InvalidEntropy)
+    );
+}
+
+#[test]
+fn provision_unlock_and_lock() {
+    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    assert_eq!(provisioned.slot_a.len(), 582);
+    assert_eq!(provisioned.install_salt.len(), 32);
+    let session = unlock(
+        PIN.to_vec(),
+        provisioned.slot_a.clone(),
+        provisioned.slot_b.clone(),
+        hardware(),
+    )
+    .unwrap();
+    assert_eq!(session.slot().unwrap(), SlotId::A);
+    let address = session.address(0).unwrap();
+    assert!(address.starts_with("0x") && address.len() == 42);
+
+    session.lock();
+    assert_eq!(session.address(0).err(), Some(KeyError::Locked));
+    assert_eq!(session.imported_keys().err(), Some(KeyError::Locked));
+    assert_eq!(session.store_seal(vec![0xa0]).err(), Some(KeyError::Locked));
+    session.lock();
+
+    assert_eq!(
+        unlock(
+            b"000000".to_vec(),
+            provisioned.slot_a.clone(),
+            provisioned.slot_b.clone(),
+            hardware()
+        )
+        .err(),
+        Some(UnlockError::WrongPin)
+    );
+    let key_a = unlock(
+        PIN.to_vec(),
+        provisioned.slot_a.clone(),
+        provisioned.slot_b.clone(),
+        hardware(),
+    )
+    .unwrap()
+    .biometric_key()
+    .unwrap();
+    let by_key =
+        unlock_with_keys(key_a, vec![9; 32], provisioned.slot_a, provisioned.slot_b).unwrap();
+    assert_eq!(by_key.address(0).unwrap(), address);
+}
+
+#[test]
+fn core_failures_that_the_app_cannot_act_on_become_internal() {
+    let too_weak = KdfParams {
+        memory_kib: 8,
+        ..FLOOR
+    };
+    assert_eq!(
+        provision(seed(), PIN.to_vec(), too_weak, None, None, hardware()).err(),
+        Some(KeyError::Internal)
+    );
+    assert_eq!(
+        provision(seed(), b"12".to_vec(), FLOOR, None, None, hardware()).err(),
+        Some(KeyError::InvalidPin)
+    );
+}
+
+#[test]
+fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
+    let angry: Arc<dyn HardwareBinding> = Arc::new(Android { panics: true });
+    assert_eq!(
+        provision(seed(), PIN.to_vec(), FLOOR, None, None, angry.clone()).err(),
+        Some(KeyError::Internal)
+    );
+    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    assert_eq!(
+        unlock(
+            PIN.to_vec(),
+            provisioned.slot_a.clone(),
+            provisioned.slot_b.clone(),
+            angry.clone()
+        )
+        .err(),
+        Some(UnlockError::Internal)
+    );
+    let session = unlock(
+        PIN.to_vec(),
+        provisioned.slot_a,
+        provisioned.slot_b,
+        hardware(),
+    )
+    .unwrap();
+    assert_eq!(
+        session.reveal_seed(PIN.to_vec(), angry).err(),
+        Some(KeyError::Internal)
+    );
+    // The session survives the failed call.
+    assert!(session.address(0).is_ok());
+}
+
+#[test]
+fn imports_and_the_decoy_work_through_the_object() {
+    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let session = unlock(
+        PIN.to_vec(),
+        provisioned.slot_a.clone(),
+        provisioned.slot_b.clone(),
+        hardware(),
+    )
+    .unwrap();
+    let imported = session.import_key(vec![0x11; 32]).unwrap();
+    assert_eq!(imported.key.slot, 0);
+    assert_eq!(session.imported_keys().unwrap(), vec![imported.key.clone()]);
+    assert_eq!(
+        session.import_key(vec![0x11; 32]).err(),
+        Some(KeyError::DuplicateKey)
+    );
+    session
+        .remove_imported_key(0, PIN.to_vec(), hardware())
+        .unwrap();
+
+    let other = Seed::from_entropy(vec![1; 32]).unwrap();
+    assert_eq!(session.import_key_from_seed(other).unwrap().key.slot, 0);
+
+    let sealed = session
+        .seal_decoy(b"654321".to_vec(), None, hardware())
+        .unwrap();
+    let decoy = unlock(
+        b"654321".to_vec(),
+        provisioned.slot_a,
+        sealed.slot,
+        hardware(),
+    )
+    .unwrap();
+    assert_eq!(decoy.slot().unwrap(), SlotId::B);
+    assert_eq!(
+        decoy.seal_decoy(b"111111".to_vec(), None, hardware()).err(),
+        Some(KeyError::NotAvailable)
+    );
+}
+
+#[test]
+fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
+    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let session = unlock(
+        PIN.to_vec(),
+        provisioned.slot_a,
+        provisioned.slot_b,
+        hardware(),
+    )
+    .unwrap();
+    let request = SignRequest::PersonalMessage {
+        signer: Signer::Derived { index: 0 },
+        chain_id: 1,
+        message: b"hello".to_vec(),
+    };
+    let signer: alloy_primitives::Address = session.address(0).unwrap().parse().unwrap();
+    let same_request = vigil_core::signing::SignRequest::PersonalMessage {
+        signer: vigil_core::signing::Signer::Derived { index: 0 },
+        chain_id: 1,
+        message: b"hello",
+    };
+    let confirmed = Gate.confirm_digest(&same_request, signer).unwrap();
+    let pin = Confirmation::Pin { pin: PIN.to_vec() };
+
+    let signature = session
+        .sign_confirmed(&request, &Gate, &confirmed, pin.clone(), hardware())
+        .unwrap();
+    assert_eq!(signature.len(), 65);
+    assert_eq!(
+        session.sign_confirmed(&request, &Gate, &[0; 32], pin.clone(), hardware()),
+        Err(GatedSignError::Failed(SignFailure::ConfirmationInvalid))
+    );
+    assert_eq!(
+        session.sign_confirmed(
+            &request,
+            &Gate,
+            &confirmed,
+            Confirmation::Pin {
+                pin: b"000000".to_vec()
+            },
+            hardware()
+        ),
+        Err(GatedSignError::Failed(SignFailure::ConfirmationInvalid))
+    );
+    session.lock();
+    assert_eq!(
+        session.sign_confirmed(&request, &Gate, &confirmed, pin, hardware()),
+        Err(GatedSignError::Locked)
+    );
+}
+
+#[test]
+fn backups_round_trip_through_the_object_surface() {
+    let passphrase = b"k9#Lm2$vQx7!pR4z".to_vec();
+    assert!(passphrase_strength(passphrase.clone()).acceptable);
+    assert!(!passphrase_strength(b"short".to_vec()).acceptable);
+
+    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let session = unlock(
+        PIN.to_vec(),
+        provisioned.slot_a.clone(),
+        provisioned.slot_b.clone(),
+        hardware(),
+    )
+    .unwrap();
+    assert_eq!(
+        session
+            .backup_update(vec![0; 65_663], provisioned.store_a.clone())
+            .err(),
+        Some(KeyError::NotAvailable)
+    );
+    let written = session
+        .backup_seal(
+            passphrase.clone(),
+            BACKUP_FLOOR,
+            None,
+            provisioned.store_a.clone(),
+            hardware(),
+        )
+        .unwrap();
+    assert_eq!(written.file.len(), 65_663);
+    assert_eq!(
+        open_backup(written.file.clone(), b"wrong passphrase".to_vec()).err(),
+        Some(BackupError::Unreadable)
+    );
+
+    let opened = open_backup(written.file, passphrase).unwrap();
+    let restored = restore(opened, PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let again = unlock(PIN.to_vec(), restored.slot_a, restored.slot_b, hardware()).unwrap();
+    assert_eq!(again.address(0).unwrap(), session.address(0).unwrap());
+}

@@ -6212,10 +6212,14 @@ dependencies = [
 name = "vigil-core-ffi"
 version = "0.1.0"
 dependencies = [
+ "alloy-primitives",
  "ed25519-dalek",
+ "hmac 0.13.0",
+ "sha2 0.11.0",
  "thiserror",
  "uniffi",
  "vigil-core",
+ "zeroize",
 ]
 
 [[package]]
