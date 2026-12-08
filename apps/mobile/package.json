@@ -2,7 +2,7 @@
   "name": "@vigil/mobile",
   "version": "0.1.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "scripts": {
     "start": "expo start --dev-client",
     "android": "pnpm --filter @vigil/core-ffi bindings:android && expo run:android",
@@ -32,6 +32,7 @@
     "expo-notifications": "58.1.10",
     "expo-router": "58.0.33",
     "expo-status-bar": "58.0.5",
+    "expo-task-manager": "58.0.14",
     "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-native": "0.88.1",
