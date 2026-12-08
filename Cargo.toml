@@ -8,6 +8,17 @@ rust-version = "1.100"
 license = "MIT"
 publish = false
 
+[workspace.dependencies]
+vigil-core = { path = "crates/core" }
+base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
+ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std", "zeroize"] }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+sha2 = { version = "=0.10.9", default-features = false }
+thiserror = "=2.0.21"
+uniffi = { version = "=0.31.2", default-features = false }
+
 [workspace.lints.rust]
 # Deny rather than forbid: core-ffi needs a scoped allow around the generated uniffi
 # scaffolding, which forbid would reject. Every other crate adds #![forbid(unsafe_code)].
