@@ -9,6 +9,7 @@
 
 mod common;
 
+use alloy_primitives::U256;
 use common::*;
 use serde_json::{Value, json};
 use vigil_core::decode::{ReasonCode, Severity, Summary, decode_typed_data};
@@ -436,6 +437,53 @@ fn seaport_listing_for_one_wei_is_shown_not_judged() {
 }
 
 #[test]
+fn seaport_price_that_falls_to_zero_pays_nothing() {
+    let zero = alloy_primitives::Address::ZERO.to_string();
+    assert!(pays_nothing(&seaport_paying("0", &zero, "1000", "0")));
+    assert!(pays_nothing(&seaport_paying("0", &zero, "0", "1000")));
+    assert!(!pays_nothing(&seaport_paying("0", &zero, "1000", "1")));
+}
+
+#[test]
+fn seaport_amounts_that_move_are_shown_as_a_range_with_the_worst_case_first() {
+    let zero = alloy_primitives::Address::ZERO.to_string();
+    let mut v = seaport_paying("0", &zero, "1000", "7");
+    v["message"]["offer"][0]["startAmount"] = json!("2");
+    v["message"]["offer"][0]["endAmount"] = json!("9");
+    v["message"]["startTime"] = json!("100");
+    v["message"]["endTime"] = json!("4000000000");
+    let summary = run(1, &v).unwrap();
+    let text = texts(&summary);
+    assert!(
+        text.contains("between 7 and 1000 wei of native currency"),
+        "{text}"
+    );
+    assert!(
+        text.contains("change in a straight line from unix 100 to unix 4000000000"),
+        "{text}"
+    );
+    let order = summary.typed_data.unwrap().order.unwrap();
+    assert_eq!(order.gets[0].amount, Some(U256::from(7u64)));
+    assert_eq!(order.gives[0].amount, None);
+}
+
+#[test]
+fn seaport_offer_that_grows_is_shown_at_its_largest() {
+    let zero = alloy_primitives::Address::ZERO.to_string();
+    let usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+    let mut v = seaport_paying("0", &zero, "1", "1");
+    v["message"]["offer"] = json!([{
+        "itemType": "1",
+        "token": usdc,
+        "identifierOrCriteria": "0",
+        "startAmount": "1",
+        "endAmount": "5000"
+    }]);
+    let order = run(1, &v).unwrap().typed_data.unwrap().order.unwrap();
+    assert_eq!(order.gives[0].amount, Some(U256::from(5000u64)));
+}
+
+#[test]
 fn seaport_nft_for_nft_is_a_payment() {
     assert!(!pays_nothing(&seaport_paying(
         "2",
@@ -638,9 +686,10 @@ fn seaport_listing_paid_in_zero_of_a_token_id_is_blocked() {
 }
 
 #[test]
-fn seaport_listing_paid_by_an_amount_that_starts_at_zero_counts_as_payment() {
+fn seaport_listing_paid_by_an_amount_that_starts_at_zero_pays_nothing() {
+    // A filler who comes at the start time pays the start amount, which is nothing.
     let v = seaport_paying("1", &USDC.to_string(), "0", "5");
-    assert!(!pays_nothing(&v));
+    assert!(pays_nothing(&v));
     let v = seaport_paying("3", &WETH.to_string(), "1", "1");
     assert!(!pays_nothing(&v));
 }

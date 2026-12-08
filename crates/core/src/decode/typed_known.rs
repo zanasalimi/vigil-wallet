@@ -503,22 +503,70 @@ fn is_seaport_order(req: &Request<'_>) -> bool {
         && t.has_shape("ConsiderationItem", CONSIDERATION_ITEM)
 }
 
+/// One offer or consideration item. Seaport moves each amount in a straight line from
+/// `start` at the order's start time to `end` at its end time, and a filler picks the moment,
+/// so both ends have to be read and the one that is worse for the offerer is the one that counts.
 struct SeaportItem {
-    text: String,
-    /// True when either end of the amount is non-zero. An NFT item at amount zero pays
-    /// nothing either, so the kind does not matter.
-    has_value: bool,
+    kind: u64,
+    token: Address,
+    id: U256,
+    start: U256,
+    end: U256,
     asset: Asset,
-    amount: Option<U256>,
-    any_of_collection: bool,
 }
 
 impl SeaportItem {
+    fn lowest(&self) -> U256 {
+        self.start.min(self.end)
+    }
+
+    fn highest(&self) -> U256 {
+        self.start.max(self.end)
+    }
+
+    fn moves(&self) -> bool {
+        self.start != self.end
+    }
+
+    fn has_amount(&self) -> bool {
+        self.kind != 2 && self.kind != 4
+    }
+
+    /// What the offerer is paid or pays at worst: the least of what comes in, the most of what
+    /// goes out. `None` for a single NFT, which has no amount.
+    fn amount(&self, incoming: bool) -> Option<U256> {
+        self.has_amount().then(|| {
+            if incoming {
+                self.lowest()
+            } else {
+                self.highest()
+            }
+        })
+    }
+
+    fn text(&self) -> String {
+        let (token, id) = (self.token, self.id);
+        let qty = if self.moves() {
+            format!("between {} and {}", self.lowest(), self.highest())
+        } else {
+            self.start.to_string()
+        };
+        match self.kind {
+            0 => format!("{qty} wei of native currency"),
+            1 => format!("{qty} base units of token {token}"),
+            2 => format!("NFT #{id} of {token}"),
+            3 => format!("{qty} of token id {id} in {token}"),
+            4 => format!("any NFT of collection {token} matching criteria {id}"),
+            _ => format!("{qty} of any token id of {token} matching criteria {id}"),
+        }
+    }
+
     /// An ERC-20 counts only when the core's own list knows it: an order priced in a token
-    /// the offerer deployed pays nothing that can be sold.
+    /// the offerer deployed pays nothing that can be sold. An amount that can reach zero is no payment either, whatever it starts at.
     fn is_payment(&self, chain_id: u64) -> bool {
-        self.has_value
+        !self.lowest().is_zero()
             && match &self.asset {
+                Asset::Native => true,
                 Asset::Erc20 { token } => tokens::lookup(chain_id, *token).is_some(),
                 _ => true,
             }
@@ -531,20 +579,6 @@ fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
     let id = uint(item, "identifierOrCriteria", 256)?;
     let start = uint(item, "startAmount", 256)?;
     let end = uint(item, "endAmount", 256)?;
-    let qty = if start == end {
-        start.to_string()
-    } else {
-        format!("{start} to {end}")
-    };
-    let text = match kind {
-        0 => format!("{qty} wei of native currency"),
-        1 => format!("{qty} base units of token {token}"),
-        2 => format!("NFT #{id} of {token}"),
-        3 => format!("{qty} of token id {id} in {token}"),
-        4 => format!("any NFT of collection {token} matching criteria {id}"),
-        5 => format!("{qty} of any token id of {token} matching criteria {id}"),
-        _ => return malformed(),
-    };
     let asset = match kind {
         0 => Asset::Native,
         1 => Asset::Erc20 { token },
@@ -552,17 +586,19 @@ fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
             token,
             token_id: id,
         },
-        _ => Asset::Erc1155 {
+        3 | 5 => Asset::Erc1155 {
             token,
             token_id: id,
         },
+        _ => return malformed(),
     };
     Ok(SeaportItem {
-        text,
-        has_value: !(start.is_zero() && end.is_zero()),
+        kind,
+        token,
+        id,
+        start,
+        end,
         asset,
-        amount: (kind != 2 && kind != 4).then_some(start),
-        any_of_collection: kind == 4 || kind == 5,
     })
 }
 
@@ -571,6 +607,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     check_verifying_contract(req.verifying_contract, &SEAPORT, "Seaport", out);
     let offerer = addr(m, "offerer")?;
     must_be_signer(req, offerer)?;
+    let start_time = uint(m, "startTime", 256)?;
     let end_time = uint(m, "endTime", 256)?;
     let give = field(m, "offer")?
         .as_array()
@@ -592,7 +629,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         if recipient == offerer {
             received.push(item);
         } else {
-            to_others.push(format!("{} to {recipient}", item.text));
+            to_others.push(format!("{} to {recipient}", item.text()));
             others.push((item, recipient));
         }
     }
@@ -602,7 +639,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         } else {
             items
                 .iter()
-                .map(|i| i.text.as_str())
+                .map(SeaportItem::text)
                 .collect::<Vec<_>>()
                 .join(", ")
         }
@@ -614,6 +651,16 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     ));
     for line in to_others {
         out.info(format!("Also pays out: {line}"));
+    }
+    if given
+        .iter()
+        .chain(&received)
+        .chain(others.iter().map(|(i, _)| i))
+        .any(SeaportItem::moves)
+    {
+        out.info(format!(
+            "Some amounts in this order change in a straight line from unix {start_time} to unix {end_time}, and whoever fills it picks the moment; the amount worse for the offerer is the one that counts"
+        ));
     }
     if !given.is_empty() && !received.iter().any(|r| r.is_payment(req.ctx.chain_id)) {
         out.flag(
@@ -632,22 +679,23 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     if !zone.is_zero() {
         out.info(format!("Restricted by {zone}"));
     }
-    let order_item = |item: &SeaportItem, recipient: Option<Address>| TypedOrderItem {
-        asset: item.asset.clone(),
-        amount: item.amount,
-        any_of_collection: item.any_of_collection,
-        recipient,
-    };
+    let order_item =
+        |item: &SeaportItem, incoming: bool, recipient: Option<Address>| TypedOrderItem {
+            asset: item.asset.clone(),
+            amount: item.amount(incoming),
+            any_of_collection: item.kind == 4 || item.kind == 5,
+            recipient,
+        };
     if let Some(typed) = out.typed_data.as_mut() {
         typed.order = Some(TypedOrder {
-            gives: given.iter().map(|i| order_item(i, None)).collect(),
+            gives: given.iter().map(|i| order_item(i, false, None)).collect(),
             gets: received
                 .iter()
-                .map(|i| order_item(i, Some(offerer)))
+                .map(|i| order_item(i, true, Some(offerer)))
                 .collect(),
             others_get: others
                 .iter()
-                .map(|(i, to)| order_item(i, Some(*to)))
+                .map(|(i, to)| order_item(i, false, Some(*to)))
                 .collect(),
             expires_at: saturate(end_time),
             zone: (!zone.is_zero()).then_some(zone),
