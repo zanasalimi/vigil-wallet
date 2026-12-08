@@ -1,0 +1,39 @@
+# Welcome to Home through "I already have a wallet" with a recovery phrase.
+# Pass MNEMONIC, WORD_COUNT (12 or 24) and PIN.
+appId: app.vigil.wallet
+---
+- runFlow: launch.yaml
+- tapOn: I already have a wallet
+- tapOn: Recovery phrase
+- extendedWaitUntil:
+    visible: Enter your recovery phrase
+- runFlow:
+    file: enter-phrase.yaml
+    env:
+      MNEMONIC: ${MNEMONIC}
+      WORD_COUNT: ${WORD_COUNT}
+- tapOn: Import
+- extendedWaitUntil:
+    visible: Create a PIN
+    timeout: 30000
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Enter it again
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- runFlow:
+    when:
+      visible: Not now
+    commands:
+      - tapOn: Not now
+- extendedWaitUntil:
+    visible: Add a cloud backup?
+- tapOn: Skip
+- extendedWaitUntil:
+    visible:
+      id: home-balance

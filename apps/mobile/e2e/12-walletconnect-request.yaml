@@ -1,0 +1,110 @@
+# Requests from a connected dapp, one prompt at a time, each answered the way the
+# protocol expects.
+# UNLISTED_TOKEN is a real ERC-20 on Sepolia that is on no token list, deployed for the test.
+appId: app.vigil.wallet
+tags:
+  - walletconnect
+env:
+  PIN: '482615'
+  LISTED_TOKEN: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'
+  UNLISTED_TOKEN: ''
+---
+- assertTrue:
+    condition: ${UNLISTED_TOKEN != ''}
+    label: Pass a token on no list with -e UNLISTED_TOKEN=0x...
+- runFlow:
+    file: subflows/connect-dapp.yaml
+    env:
+      PIN: ${PIN}
+
+# A chain switch to a built-in chain answers null and says so.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"wallet_switchEthereumChain","params":[{"chainId":"0x14a34"}]}'
+- extendedWaitUntil:
+    visible: Switched to Base Sepolia for app.example.org
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.result === null}
+
+# A token on the list: the sheet says so and "Add" answers true.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"wallet_watchAsset","chainId":"eip155:11155111","params":{"type":"ERC20","options":{"address":"${LISTED_TOKEN}","symbol":"USDC","decimals":6}}}'
+- extendedWaitUntil:
+    visible:
+      id: watch-asset-sheet
+    timeout: 20000
+- assertVisible: Add USDC to your list?
+- tapOn: Add
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.result === true}
+
+# A token on no list goes to Hidden and the sheet says that before anything is added.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"wallet_watchAsset","chainId":"eip155:11155111","params":{"type":"ERC20","options":{"address":"${UNLISTED_TOKEN}","symbol":"MINE","decimals":18}}}'
+- extendedWaitUntil:
+    visible:
+      id: watch-asset-sheet
+    timeout: 20000
+- assertVisible: This token isn't on a known list. Vigil will keep it in Hidden.
+- assertNotVisible: Add MINE to your list.*
+- tapOn: Add to Hidden
+- tapOn:
+    id: tab-home
+- assertVisible: Hidden · 1
+
+# A request that expired before the wallet saw it is answered 5000 and never shown.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"personal_sign","params":["Too late"],"expiryTimestamp":1}'
+- extendedWaitUntil:
+    visible: A request from app.example.org expired before you saw it.
+- assertNotVisible:
+    id: sign-sheet
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.error.code == 5000}
+
+# Requests queue behind each other: one prompt at a time, answered in order.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"personal_sign","params":["First"]}'
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"personal_sign","params":["Second"]}'
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 20000
+- assertVisible: First
+- assertNotVisible: Second
+- tapOn:
+    id: sign-reject
+- extendedWaitUntil:
+    visible: Second
+- tapOn:
+    id: sign-reject
+- extendedWaitUntil:
+    notVisible:
+      id: sign-sheet
+
+# More than ten requests in a minute: the rest are declined with -32005 and the user is told once.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"personal_sign","params":["Flood"],"repeat":12}'
+- extendedWaitUntil:
+    visible: app.example.org is sending too many requests. Some were declined.
+    timeout: 30000
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.error.code == -32005}

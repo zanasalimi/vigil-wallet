@@ -1,0 +1,78 @@
+# A decoy wallet cannot be told from the real one. There is no duress PIN yet, so
+# this flow checks what already has to hold: the lock screen gives nothing away about slots.
+# Run with DURESS_PIN set once the duress slot ships, and the same checks run on both PINs.
+appId: app.vigil.wallet
+tags:
+  - duress
+env:
+  PIN: '482615'
+  UNSET_PIN: '951753'
+  DURESS_PIN: ''
+---
+- runFlow:
+    file: subflows/create-wallet.yaml
+    env:
+      PIN: ${PIN}
+
+# A PIN that opens no slot looks exactly like a wrong guess: same words, no extra hint.
+- tapOn:
+    id: tab-settings
+- tapOn: Auto-lock
+- tapOn: Immediately
+- pressKey: home
+- launchApp
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${UNSET_PIN}
+- assertVisible: Wrong PIN. Try again.
+- assertNotVisible: .*[Dd]uress.*
+- assertNotVisible: .*[Dd]ecoy.*
+- assertNotVisible: .*[Ss]lot.*
+
+# Changing to a weak PIN and changing to "the other slot's" PIN give the same refusal.
+- runFlow:
+    file: subflows/unlock.yaml
+    env:
+      PIN: ${PIN}
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element: Change PIN
+- tapOn: Change PIN
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: '123456'
+- assertVisible: This PIN is too easy to guess. Choose another.
+
+# No setting, label or accessible text names a second wallet.
+- tapOn:
+    id: nav-back
+- tapOn:
+    id: tab-settings
+- assertNotVisible: .*[Dd]uress.*
+- assertNotVisible: .*[Dd]ecoy.*
+
+# With a duress PIN configured, both PINs reach a Home with identical chrome and timing.
+- runFlow:
+    when:
+      true: ${DURESS_PIN != ''}
+    commands:
+      - pressKey: home
+      - launchApp
+      - runFlow:
+          file: subflows/unlock.yaml
+          env:
+            PIN: ${DURESS_PIN}
+      - assertVisible: Sepolia
+      - assertVisible:
+          id: home-balance
+      - tapOn: Settings
+      - assertVisible: Auto-lock
+      - assertVisible: Networks
+      - assertNotVisible: .*[Dd]uress.*

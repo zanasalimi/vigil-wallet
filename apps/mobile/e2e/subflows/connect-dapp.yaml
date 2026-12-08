@@ -1,0 +1,19 @@
+# A wallet with the default test dapp connected. Pass PIN.
+appId: app.vigil.wallet
+---
+- runFlow:
+    file: create-wallet.yaml
+    env:
+      PIN: ${PIN}
+- runFlow:
+    file: pair-dapp.yaml
+    env:
+      PROPOSAL: '{"name":"Example App","url":"https://app.example.org"}'
+- extendedWaitUntil:
+    visible:
+      id: wc-connect-sheet
+    timeout: 30000
+- tapOn:
+    id: wc-connect
+- extendedWaitUntil:
+    visible: Connected to app.example.org

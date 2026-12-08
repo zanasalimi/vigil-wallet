@@ -1,0 +1,74 @@
+# Settings keep everything in one place, and mainnet opens only after a deliberate,
+# explained step.
+appId: app.vigil.wallet
+tags:
+  - settings
+env:
+  PIN: '482615'
+---
+- runFlow:
+    file: subflows/create-wallet.yaml
+    env:
+      PIN: ${PIN}
+- tapOn:
+    id: tab-settings
+- assertVisible: Settings
+- assertVisible: Networks
+- assertVisible: Testnet
+- assertVisible: Auto-lock
+- assertVisible: Connected apps
+- assertNotVisible: .*[Dd]uress.*
+
+# Testnet is the default and shows no mainnet warning.
+- tapOn: Networks
+- assertVisible: Sepolia
+- assertNotVisible: Mainnet · not audited
+
+# Turning mainnet on asks first and explains why; "Stay on testnets" changes nothing.
+- tapOn:
+    id: settings-mainnet-switch
+- assertVisible: Use real money?
+- assertVisible: Vigil hasn't been audited. Mainnet means real funds that can be lost for good. Only use amounts you can afford to lose.
+- assertVisible:
+    id: network-turn-on
+    enabled: false
+- tapOn: Stay on testnets
+- assertVisible: Testnet
+- assertNotVisible: Mainnet · not audited
+
+# Only after ticking "I understand" can the switch go on, and then every screen says so.
+- tapOn:
+    id: settings-mainnet-switch
+- tapOn: I understand
+- assertVisible:
+    id: network-turn-on
+    enabled: true
+- tapOn: Turn on mainnet
+- assertVisible: Mainnet · not audited
+- assertVisible: Only use amounts you can afford to lose.
+- tapOn:
+    id: nav-back
+- tapOn:
+    id: tab-home
+- assertVisible: Mainnet · not audited
+- assertVisible: Ethereum
+
+# Back to testnets in one step, with no balance of the other mode left on screen.
+- tapOn:
+    id: tab-settings
+- tapOn: Networks
+- tapOn:
+    id: settings-mainnet-switch
+- assertVisible: Testnet
+- assertNotVisible: Mainnet · not audited
+- tapOn:
+    id: tab-home
+- assertVisible: Sepolia
+
+# At least one network must stay on.
+- tapOn:
+    id: tab-settings
+- tapOn: Networks
+- tapOn:
+    id: network-toggle-11155111
+- assertVisible: Keep at least one network on.

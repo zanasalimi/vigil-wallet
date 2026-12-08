@@ -1,0 +1,51 @@
+# Share the address for a network, copy it, and know it is a test network.
+appId: app.vigil.wallet
+tags:
+  - receive
+env:
+  PIN: '482615'
+  MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+---
+- runFlow:
+    file: subflows/import-wallet.yaml
+    env:
+      MNEMONIC: ${MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+- tapOn: Receive
+- assertVisible:
+    id: receive-qr
+- assertVisible: Testnet
+- assertVisible: Test network. Only send Sepolia test tokens here; real funds sent here are lost.
+- assertVisible: Same address on every network. Ask the sender to choose Sepolia.
+
+# The address is shown whole, in groups, and checksummed.
+- assertVisible:
+    id: receive-address
+    text: 0x9858 EfFD 232B 4033 E47d 9000 3D41 EC34 EcaE da94
+- assertVisible:
+    id: receive-network-picker
+
+# Copy puts exactly the address on the clipboard and says so. Pasting it back into Send shows
+# the wallet recognises it as its own account.
+- tapOn:
+    id: receive-copy
+- assertVisible: Address copied
+- tapOn:
+    id: nav-back
+- tapOn: Send
+- tapOn:
+    id: send-recipient-input
+- tapOn: Paste
+- assertVisible: This is your account, .*
+- tapOn:
+    id: nav-back
+
+# Share hands the system sheet the address text and nothing else.
+- tapOn: Receive
+- tapOn:
+    id: receive-share
+- extendedWaitUntil:
+    visible: Share
+- assertVisible: 0x9858EfFD232B4033E47d90003D41EC34EcaEda94
+- assertNotVisible: .*https?://.*

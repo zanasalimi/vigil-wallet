@@ -1,0 +1,32 @@
+# Welcome to Home on Sepolia through "Create a new wallet", skipping the backup. Pass PIN.
+appId: app.vigil.wallet
+---
+- runFlow: launch.yaml
+- tapOn: Create a new wallet
+- extendedWaitUntil:
+    visible: Create a PIN
+    timeout: 20000
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Enter it again
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- runFlow:
+    when:
+      visible: Not now
+    commands:
+      - tapOn: Not now
+- extendedWaitUntil:
+    visible: Back up your wallet
+- tapOn: Do it later
+- extendedWaitUntil:
+    visible: You're set up
+- tapOn: Open wallet
+- extendedWaitUntil:
+    visible:
+      id: home-balance

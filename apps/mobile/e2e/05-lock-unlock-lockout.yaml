@@ -1,0 +1,81 @@
+# The wallet locks on its own, shows nothing while locked, and slows guessing down
+# without ever wiping.
+appId: app.vigil.wallet
+tags:
+  - lock
+env:
+  PIN: '482615'
+  WRONG_PIN: '951753'
+---
+- runFlow:
+    file: subflows/create-wallet.yaml
+    env:
+      PIN: ${PIN}
+
+# "Immediately" locks as soon as the app leaves the foreground, and a locked screen shows no
+# account, balance, address or network.
+- tapOn:
+    id: tab-settings
+- tapOn: Auto-lock
+- tapOn: Immediately
+- pressKey: home
+- launchApp
+- assertVisible: Welcome back
+- assertVisible: Enter your PIN
+- assertNotVisible:
+    id: home-balance
+- assertNotVisible: Sepolia
+- assertNotVisible: 0x.*
+
+# Wrong PINs one to four, then the warning on the fifth.
+- repeat:
+    times: 4
+    commands:
+      - runFlow:
+          file: subflows/enter-pin.yaml
+          env:
+            PIN: ${WRONG_PIN}
+      - assertVisible: Wrong PIN. Try again.
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${WRONG_PIN}
+- assertVisible: Wrong PIN. One more wrong try adds a 30-second wait.
+
+# The sixth wrong PIN locks the pad: a countdown shows and no key responds.
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${WRONG_PIN}
+- assertVisible: Too many tries
+- assertVisible: Try again in 0:.*Your wallet stays safe and is never erased.
+- assertVisible:
+    id: pin-key-1
+    enabled: false
+
+# The wait survives killing the app, and even the right PIN does nothing during it.
+- stopApp
+- launchApp
+- assertVisible: Too many tries
+- assertVisible:
+    id: pin-key-1
+    enabled: false
+
+# When the countdown ends the right PIN opens the wallet: nothing was erased.
+- extendedWaitUntil:
+    notVisible: Too many tries
+    timeout: 45000
+- runFlow:
+    file: subflows/unlock.yaml
+    env:
+      PIN: ${PIN}
+- assertVisible: Sepolia
+
+# A correct PIN reset the counter, so the next wrong one is the first again.
+- pressKey: home
+- launchApp
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${WRONG_PIN}
+- assertVisible: Wrong PIN. Try again.

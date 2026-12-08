@@ -1,0 +1,7 @@
+# Reads the dapp's most recent answer from the wallet into output.dapp.
+appId: app.vigil.wallet
+---
+- runScript:
+    file: ../scripts/dapp.js
+    env:
+      DAPP_PATH: /last-response

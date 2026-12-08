@@ -1,0 +1,89 @@
+# A new user creates a wallet, sets a PIN and reaches Home on Sepolia.
+appId: app.vigil.wallet
+tags:
+  - onboarding
+env:
+  PIN: '482615'
+---
+- runFlow: subflows/launch.yaml
+- assertVisible: Hi, I'm Vigil.
+- assertVisible: Your keys never leave this phone.
+- tapOn: Create a new wallet
+- extendedWaitUntil:
+    visible: Create a PIN
+    timeout: 20000
+
+# A weak PIN is refused with the generic copy, and nothing is stored.
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: '123456'
+- assertVisible: This PIN is too easy to guess. Choose another.
+
+# A mismatch wipes both entries and returns to the first screen.
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Enter it again
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: '482616'
+- assertVisible: Those PINs don't match. Try again.
+- assertVisible: Create a PIN
+
+# Going back from the first PIN screen asks before discarding the new wallet (Android).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - assertVisible: Start over?
+      - tapOn: Keep going
+      - assertVisible: Create a PIN
+
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Enter it again
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+
+# The biometric offer only appears when something is enrolled.
+- runFlow:
+    when:
+      visible: Not now
+    commands:
+      - tapOn: Not now
+
+# Backup choice: Continue stays off until a card is picked.
+- extendedWaitUntil:
+    visible: Back up your wallet
+- assertVisible: Cloud backup
+- assertVisible: Write down 12 words
+- assertVisible:
+    id: backup-continue
+    enabled: false
+- tapOn: Do it later
+- extendedWaitUntil:
+    visible: You're set up
+- assertVisible: Your wallet is ready on Sepolia, a test network.
+- tapOn: Open wallet
+- extendedWaitUntil:
+    visible:
+      id: home-balance
+- assertVisible: Sepolia
+- assertVisible:
+    id: home-banner-backup
+
+# A killed app comes back to the lock screen, not to Welcome: the wallet exists now.
+- stopApp
+- launchApp
+- assertVisible: Welcome back
+- assertNotVisible: Create a new wallet

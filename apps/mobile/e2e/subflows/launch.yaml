@@ -1,0 +1,11 @@
+# A cold start with no stored state. Development builds also need the Metro address once.
+appId: app.vigil.wallet
+---
+- launchApp:
+    clearState: true
+    stopApp: true
+- runFlow:
+    when:
+      true: ${METRO_URL != undefined && METRO_URL != ''}
+    commands:
+      - openLink: exp+vigil://expo-development-client/?url=${encodeURIComponent(METRO_URL)}

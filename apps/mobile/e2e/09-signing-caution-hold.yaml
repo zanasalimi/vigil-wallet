@@ -1,0 +1,109 @@
+# Anything Vigil cannot fully vouch for is Caution, and Caution takes a deliberate
+# 1.2 second hold. A dapp message and a dapp contract call are always Caution.
+appId: app.vigil.wallet
+tags:
+  - signing
+env:
+  PIN: '482615'
+  MESSAGE: Sign in to app.example.org today.
+---
+- runFlow:
+    file: subflows/connect-dapp.yaml
+    env:
+      PIN: ${PIN}
+
+# A message: shown as untrusted text under the dapp's own domain.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"personal_sign","params":["${MESSAGE}"]}'
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 20000
+- assertVisible:
+    id: sign-requester
+    text: app.example.org
+- assertVisible:
+    id: sign-origin-label
+    text: From app.example.org · not written by Vigil
+- assertVisible:
+    id: sign-badge
+    text: Check this
+- assertVisible: Signing a message
+- assertVisible: ${MESSAGE}
+- assertNotVisible:
+    id: sign-confirm
+
+# A tap is not a hold: the sheet stays and nothing is signed.
+- tapOn:
+    id: sign-hold
+- assertVisible:
+    id: sign-sheet
+- runScript:
+    file: scripts/dapp.js
+    env:
+      DAPP_PATH: /last-response
+- assertTrue:
+    condition: ${output.dapp.result == undefined}
+    label: A tap on Hold to sign must not answer the dapp
+
+# Cancelling the presence prompt leaves the sheet open with the control reset.
+- longPressOn:
+    id: sign-hold
+- extendedWaitUntil:
+    visible: Enter your PIN
+- tapOn: Cancel
+- assertVisible:
+    id: sign-sheet
+- assertVisible:
+    id: sign-hold
+
+# A full hold and the PIN sign it. The dapp gets a 65-byte signature.
+- longPressOn:
+    id: sign-hold
+- extendedWaitUntil:
+    visible: Enter your PIN
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    notVisible:
+      id: sign-sheet
+    timeout: 20000
+- runScript:
+    file: scripts/dapp.js
+    env:
+      DAPP_PATH: /last-response
+- assertTrue:
+    condition: ${/^0x[0-9a-f]{130}$/.test(output.dapp.result)}
+    label: The dapp should hold a 65-byte signature
+
+# A contract call is Caution too, and Reject answers the dapp with 4001.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238","data":"0x095ea7b30000000000000000000000000000000000000000000000000000000000000b0b0000000000000000000000000000000000000000000000000000000000000001"}]}'
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 20000
+- assertVisible:
+    id: sign-badge
+    text: Check this
+- assertVisible: Contract call Vigil can't read yet
+- assertVisible:
+    id: sign-hold
+- tapOn:
+    id: sign-reject
+- extendedWaitUntil:
+    notVisible:
+      id: sign-sheet
+- runScript:
+    file: scripts/dapp.js
+    env:
+      DAPP_PATH: /last-response
+- assertTrue:
+    condition: ${output.dapp.error.code == 4001}
+    label: Reject must answer the dapp with 4001

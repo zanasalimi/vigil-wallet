@@ -1,0 +1,12 @@
+# From the lock screen to Home. Pass PIN.
+appId: app.vigil.wallet
+---
+- extendedWaitUntil:
+    visible: Welcome back
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: home-balance

@@ -1,0 +1,82 @@
+# Write the phrase down and prove it with the 3-word check, get warned
+# before receiving without a backup, and come back on a new install from the phrase.
+# Needs a debug build: the words are readable on screen only through seed-reveal-latch, because
+# a Maestro long press ends before the words could be read.
+appId: app.vigil.wallet
+tags:
+  - backup
+env:
+  PIN: '482615'
+---
+- runFlow:
+    file: subflows/create-wallet.yaml
+    env:
+      PIN: ${PIN}
+
+# Without a backup the banner shows and the first Receive warns once.
+- assertVisible:
+    id: home-banner-backup
+- tapOn: Receive
+- assertVisible: Back up before you receive
+- assertVisible: If this phone is lost before you back up, anything you receive is gone for good.
+- tapOn: Show my address anyway
+- assertVisible:
+    id: receive-address
+- tapOn:
+    id: nav-back
+- tapOn: Receive
+- assertNotVisible: Back up before you receive
+- tapOn:
+    id: nav-back
+
+# Manual backup from the banner.
+- tapOn:
+    id: home-banner-backup
+- tapOn:
+    id: backup-option-manual
+- tapOn:
+    id: backup-continue
+- assertVisible: Your 12 words
+- assertVisible: Hidden · screenshots blocked
+- assertNotVisible:
+    id: seed-word-1
+- tapOn:
+    id: seed-reveal-latch
+- evalScript: ${output.words = []; output.at = 1}
+- repeat:
+    times: 12
+    commands:
+      - copyTextFrom:
+          id: seed-word-${output.at}
+      - evalScript: ${output.words.push(maestro.copiedText); output.at = output.at + 1}
+- tapOn: I wrote them down
+
+# The check names three positions in ascending order, different on every attempt. The flow
+# reads them from the prompt and taps the matching words from what it saw.
+- assertVisible: Quick check
+- copyTextFrom:
+    id: check-prompt
+- evalScript: >-
+    ${output.positions = maestro.copiedText.match(/#([0-9]+)/g).map(function (p) { return Number(p.slice(1)); })}
+- tapOn:
+    id: check-chip-${output.words[output.positions[0] - 1]}
+- tapOn:
+    id: check-chip-${output.words[output.positions[1] - 1]}
+- tapOn:
+    id: check-chip-${output.words[output.positions[2] - 1]}
+- extendedWaitUntil:
+    visible: You're set up
+- tapOn: Open wallet
+- assertNotVisible:
+    id: home-banner-backup
+
+# Restore: a new install and the same phrase give the same wallet back.
+- runFlow:
+    file: subflows/import-wallet.yaml
+    env:
+      MNEMONIC: ${output.words.join(' ')}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+- tapOn: Receive
+- assertVisible:
+    id: receive-address

@@ -1,0 +1,11 @@
+# Asks the test dapp for a pairing link and opens it in Vigil as a deep link, which is how a
+# phone-to-phone connection starts. Pass PROPOSAL as JSON: the metadata and Verify result the
+# dapp should present, for example {"name":"Example App","url":"https://app.example.org"}.
+appId: app.vigil.wallet
+---
+- runScript:
+    file: ../scripts/dapp.js
+    env:
+      DAPP_PATH: /pair
+      DAPP_BODY: ${PROPOSAL}
+- openLink: vigil://wc?uri=${encodeURIComponent(output.dapp.uri)}

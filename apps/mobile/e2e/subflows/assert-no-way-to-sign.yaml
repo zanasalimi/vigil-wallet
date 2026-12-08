@@ -1,0 +1,11 @@
+# What a Blocked or refused request must look like: no control that could sign anything.
+appId: app.vigil.wallet
+---
+- assertNotVisible:
+    id: sign-confirm
+- assertNotVisible:
+    id: sign-hold
+- assertNotVisible:
+    id: sign-anyway
+- assertNotVisible: Sign
+- assertNotVisible: Hold to sign

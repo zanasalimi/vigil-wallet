@@ -1,0 +1,43 @@
+# The same import with 24 words. The phrase is the public 24-word BIP-39 test vector.
+appId: app.vigil.wallet
+tags:
+  - onboarding
+env:
+  PIN: '482615'
+  MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art
+  EXPECTED_ADDRESS_START: 0xF278
+  EXPECTED_ADDRESS_END: C1cdb
+---
+- runFlow: subflows/launch.yaml
+- tapOn: I already have a wallet
+- tapOn: Recovery phrase
+- assertVisible: 12 words
+- assertVisible: 24 words
+- tapOn:
+    id: word-count-24
+- assertVisible:
+    id: word-slot-24
+- assertNotVisible:
+    id: word-slot-25
+
+# Twenty-four times "zoo" is refused by the checksum, the same as any other bad phrase.
+- runFlow:
+    file: subflows/enter-phrase.yaml
+    env:
+      MNEMONIC: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo
+      WORD_COUNT: '24'
+- tapOn: Import
+- assertVisible: These words aren't a valid recovery phrase. Check each word and its order.
+
+- runFlow:
+    file: subflows/import-wallet.yaml
+    env:
+      MNEMONIC: ${MNEMONIC}
+      WORD_COUNT: '24'
+      PIN: ${PIN}
+- assertNotVisible:
+    id: home-banner-backup
+- tapOn: Receive
+- assertVisible:
+    id: receive-address
+    text: ${EXPECTED_ADDRESS_START}.*${EXPECTED_ADDRESS_END}

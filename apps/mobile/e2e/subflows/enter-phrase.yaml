@@ -1,0 +1,16 @@
+# Fills the native word picker one word at a time from the prefix and its suggestion, so the
+# system keyboard and the clipboard are never involved. Pass MNEMONIC and WORD_COUNT.
+appId: app.vigil.wallet
+---
+- evalScript: ${output.words = MNEMONIC.split(' '); output.at = 0}
+- tapOn:
+    id: word-count-${WORD_COUNT}
+- repeat:
+    times: ${WORD_COUNT}
+    commands:
+      - tapOn:
+          id: word-slot-${output.at + 1}
+      - inputText: ${output.words[output.at].substring(0, 4)}
+      - tapOn:
+          id: word-suggestion-${output.words[output.at]}
+      - evalScript: ${output.at = output.at + 1}

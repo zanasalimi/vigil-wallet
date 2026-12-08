@@ -1,0 +1,101 @@
+# What Vigil will not do over WalletConnect. Each refusal is an
+# informational sheet with no confirm control, and the dapp gets the code the protocol expects.
+appId: app.vigil.wallet
+tags:
+  - walletconnect
+env:
+  PIN: '482615'
+---
+- runFlow:
+    file: subflows/connect-dapp.yaml
+    env:
+      PIN: ${PIN}
+
+# eth_sign can approve anything without showing what.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"eth_sign","params":["0xce0db9f4b418d03ddd5ac3bbab6581293c2f87a0a1e56bbd293a0a34e05d5460"],"addressFirst":true}'
+- extendedWaitUntil:
+    visible:
+      id: wc-refusal-sheet
+    timeout: 20000
+- assertVisible: Vigil never signs eth_sign
+- assertVisible: This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.
+- runFlow: subflows/assert-no-way-to-sign.yaml
+- tapOn:
+    id: wc-close
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.error.code == 4200}
+
+# Typed data in every version, including the Safe transaction that delegatecalls from a vault.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"eth_signTypedData_v4","fixture":"x6-safe-tx-delegatecall-over-walletconnect"}'
+- extendedWaitUntil:
+    visible:
+      id: wc-refusal-sheet
+    timeout: 20000
+- assertVisible: Vigil can't read this signature yet
+- assertVisible: Typed-data signatures (EIP-712) are supported in a later version. Vigil won't sign what it can't explain.
+- runFlow: subflows/assert-no-way-to-sign.yaml
+- tapOn:
+    id: wc-close
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.error.code == 4200}
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"eth_signTypedData","params":[]}'
+- extendedWaitUntil:
+    visible: Vigil can't read this signature yet
+- tapOn:
+    id: wc-close
+
+# Methods Vigil does not know are refused by name.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"wallet_sendCalls","params":[]}'
+- extendedWaitUntil:
+    visible: app.example.org asked for something Vigil doesn't support (wallet_sendCalls). Nothing was signed.
+- tapOn:
+    id: wc-close
+
+# A chain Vigil does not support, with the dapp's own RPC, is refused and never added.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"fixture":"d3-add-unknown-chain"}'
+- extendedWaitUntil:
+    visible: This app needs a network Vigil doesn't support (chain 174065).
+- tapOn:
+    id: wc-close
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.error.code == 4902}
+
+# A request for an account that is not the connected one signs nothing.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"from":"0x00000000000000000000000000000000BaD0C0DE","to":"0x0000000000000000000000000000000000000B0b","value":"0x1"}]}'
+- extendedWaitUntil:
+    visible: The app asked to use an account that isn't connected. Nothing was signed.
+- tapOn:
+    id: wc-close
+
+# Vigil does not deploy contracts.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"data":"0x6080","omitTo":true}]}'
+- extendedWaitUntil:
+    visible: Vigil doesn't deploy contracts. Nothing was signed.
+- tapOn:
+    id: wc-close
+- assertNotVisible:
+    id: sign-sheet

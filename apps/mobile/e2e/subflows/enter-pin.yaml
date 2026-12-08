@@ -1,0 +1,15 @@
+# Types a 6-digit PIN on the native pad. Pass PIN.
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: pin-key-${PIN.charAt(0)}
+- tapOn:
+    id: pin-key-${PIN.charAt(1)}
+- tapOn:
+    id: pin-key-${PIN.charAt(2)}
+- tapOn:
+    id: pin-key-${PIN.charAt(3)}
+- tapOn:
+    id: pin-key-${PIN.charAt(4)}
+- tapOn:
+    id: pin-key-${PIN.charAt(5)}

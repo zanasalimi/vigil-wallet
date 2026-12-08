@@ -1,0 +1,50 @@
+# Import a 12-word recovery phrase through the native picker. The phrase is the public
+# BIP-39 test vector, so the first address is known.
+appId: app.vigil.wallet
+tags:
+  - onboarding
+env:
+  PIN: '482615'
+  MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+  EXPECTED_ADDRESS_START: 0x9858
+  EXPECTED_ADDRESS_END: Eda94
+---
+- runFlow: subflows/launch.yaml
+- tapOn: I already have a wallet
+- tapOn: Recovery phrase
+- assertVisible: Enter your recovery phrase
+- assertVisible: Pick each word from the list. Your keyboard never sees it.
+
+# Twelve times "zoo" is not a valid phrase: refused, and no slot is singled out.
+- runFlow:
+    file: subflows/enter-phrase.yaml
+    env:
+      MNEMONIC: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo
+      WORD_COUNT: '12'
+- tapOn: Import
+- assertVisible: These words aren't a valid recovery phrase. Check each word and its order.
+
+# Going back with words in the slots asks before clearing them (Android).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - assertVisible: Clear these words?
+      - tapOn: Keep editing
+      - assertVisible: Enter your recovery phrase
+
+- runFlow:
+    file: subflows/import-wallet.yaml
+    env:
+      MNEMONIC: ${MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+
+# Imported means the words are already safe: no backup banner, and the account is the known one.
+- assertNotVisible:
+    id: home-banner-backup
+- tapOn: Receive
+- assertVisible:
+    id: receive-address
+    text: ${EXPECTED_ADDRESS_START}.*${EXPECTED_ADDRESS_END}

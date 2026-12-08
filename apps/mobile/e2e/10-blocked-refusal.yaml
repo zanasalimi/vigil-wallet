@@ -1,0 +1,95 @@
+# When something is certainly wrong the wallet refuses, says why in plain words, and
+# offers only "Close". Closing answers the dapp as a rejection.
+appId: app.vigil.wallet
+tags:
+  - signing
+env:
+  PIN: '482615'
+---
+- runFlow:
+    file: subflows/connect-dapp.yaml
+    env:
+      PIN: ${PIN}
+
+# Raw data that is not text: a 32-byte digest could be a transaction hash in disguise.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"personal_sign","params":["0xce0db9f4b418d03ddd5ac3bbab6581293c2f87a0a1e56bbd293a0a34e05d5460"]}'
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 20000
+- assertVisible:
+    id: sign-badge
+    text: Blocked
+- assertVisible: This message can't be read
+- assertVisible: It's raw data, not text, so there's no way to know what you'd agree to. Vigil won't sign it.
+- runFlow: subflows/assert-no-way-to-sign.yaml
+- assertVisible:
+    id: sign-close
+- tapOn:
+    id: sign-close
+- extendedWaitUntil:
+    notVisible:
+      id: sign-sheet
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.error.code == 4001}
+    label: Closing a blocked sheet must answer the dapp with a rejection
+
+# A transaction whose own chain differs from the chain the request named.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x0000000000000000000000000000000000000B0b","value":"0x1","chainId":"0x14a34"}]}'
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 20000
+- assertVisible:
+    id: sign-badge
+    text: Blocked
+- assertVisible: Wrong network
+- assertVisible: This transaction is for chain 84532, but the request said 11155111. Vigil won't sign it.
+- runFlow: subflows/assert-no-way-to-sign.yaml
+- tapOn:
+    id: sign-close
+- extendedWaitUntil:
+    notVisible:
+      id: sign-sheet
+
+# A legacy transaction without a chain ID could be replayed on other networks.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x0000000000000000000000000000000000000B0b","value":"0x1","gasPrice":"0x3b9aca00","omitChainId":true}]}'
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 20000
+- assertVisible: Old transaction format
+- assertVisible: This transaction can be replayed on other networks. Ask the app to use a current format.
+- runFlow: subflows/assert-no-way-to-sign.yaml
+- tapOn:
+    id: sign-close
+
+# Android back closes a blocked sheet exactly like Close and reports a rejection.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runFlow:
+          file: subflows/dapp-request.yaml
+          env:
+            REQUEST_BODY: '{"method":"personal_sign","params":["0xce0db9f4b418d03ddd5ac3bbab6581293c2f87a0a1e56bbd293a0a34e05d5460"]}'
+      - extendedWaitUntil:
+          visible:
+            id: sign-sheet
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            id: sign-sheet
+      - runFlow: subflows/last-dapp-answer.yaml
+      - assertTrue:
+          condition: ${output.dapp.error.code == 4001}

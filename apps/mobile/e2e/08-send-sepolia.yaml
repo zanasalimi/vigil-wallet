@@ -1,0 +1,142 @@
+# Send on Sepolia. Every recipient check, the amount rules, the native
+# signing sheet and the result.
+# Needs FUNDED_MNEMONIC (a phrase whose first account holds Sepolia ETH, passed with -e, never
+# committed) and the local backend from `just dev` so the check can come back "Looks safe".
+appId: app.vigil.wallet
+tags:
+  - send
+env:
+  PIN: '482615'
+  FUNDED_MNEMONIC: ''
+  FRIEND: '0x0000000000000000000000000000000000000B0b'
+  FRIEND_TYPO: '0x0000000000000000000000000000000000000B0B'
+  FRIEND_LOOKALIKE: '0x00000000000000000000000000000000bAD00B0B'
+  BURN: '0x0000000000000000000000000000000000000000'
+---
+- assertTrue:
+    condition: ${FUNDED_MNEMONIC != ''}
+    label: Pass a funded Sepolia phrase with -e FUNDED_MNEMONIC=...
+- runFlow:
+    file: subflows/import-wallet.yaml
+    env:
+      MNEMONIC: ${FUNDED_MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+- tapOn: Send
+- assertVisible: Address or ENS name
+- assertVisible: Address book
+- assertVisible: Recent
+
+# Recipient checks, strongest first.
+- tapOn:
+    id: send-recipient-input
+- inputText: hello world
+- hideKeyboard
+- assertVisible: That's not an address or a name.
+- clearText:
+    id: send-recipient-input
+- inputText: ${FRIEND_TYPO}
+- assertVisible: This address has a typo. Check it and try again.
+- assertVisible:
+    id: send-continue
+    enabled: false
+- clearText:
+    id: send-recipient-input
+- inputText: ${BURN}
+- assertVisible: Nobody controls this address. Anything sent here is gone for good.
+- assertVisible:
+    id: send-continue
+    enabled: false
+- clearText:
+    id: send-recipient-input
+- inputText: ${FRIEND}
+- assertVisible: You haven't sent to this address before. Check it with the person you're paying.
+- assertVisible:
+    id: send-continue
+    enabled: true
+
+# Amount rules.
+- tapOn:
+    id: send-continue
+- tapOn:
+    id: send-amount-input
+- inputText: '0.1234567890123456789'
+- assertVisible: ETH allows up to 18 decimal places.
+- clearText:
+    id: send-amount-input
+- inputText: '0'
+- assertVisible:
+    id: send-review
+    enabled: false
+- clearText:
+    id: send-amount-input
+- inputText: '99999999'
+- assertVisible: That's more than your balance of .*
+- clearText:
+    id: send-amount-input
+- tapOn:
+    id: send-max
+- assertVisible:
+    id: send-fee-row
+- clearText:
+    id: send-amount-input
+- inputText: '0.0001'
+- assertVisible: Network fee · up to .*
+- tapOn:
+    id: send-review
+
+# The native sheet: what leaves, to whom, and one clear way forward. It is the only place that
+# can sign, so everything is read from it and nothing from the JavaScript screen.
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 15000
+- assertVisible: Sending from .*
+- assertVisible:
+    id: sign-badge
+    text: Looks safe
+- assertVisible: 0x0000.*0B0b
+- assertVisible:
+    id: sign-confirm
+    text: Sign
+- tapOn:
+    id: sign-confirm
+
+# Presence: on a phone with no screen lock the native PIN pad stands in for the prompt.
+- extendedWaitUntil:
+    visible: Enter your PIN
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Sent .* to 0x0000.*0B0b
+    timeout: 60000
+- assertVisible: Save this address?
+- tapOn: Save
+- tapOn:
+    id: contact-name-input
+- inputText: Friend
+- tapOn:
+    id: contact-save
+- tapOn:
+    id: home-tab-activity
+- assertVisible: Pending
+
+# The first send makes the friend a known address. A lookalike of it now needs a deliberate tick.
+- tapOn:
+    id: tab-home
+- tapOn: Send
+- tapOn:
+    id: send-recipient-input
+- inputText: ${FRIEND_LOOKALIKE}
+- assertVisible: This looks like .*, but it isn't
+- assertVisible: The start and end match an address you've used, the middle doesn't.*
+- assertVisible:
+    id: send-continue
+    enabled: false
+- tapOn:
+    id: send-lookalike-check
+- assertVisible:
+    id: send-continue
+    enabled: true

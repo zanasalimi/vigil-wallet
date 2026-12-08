@@ -1,0 +1,125 @@
+# Connect to a dapp and see what Vigil knows about it first.
+# Safe is one tap, Caution needs "Connect anyway", Blocked has only "Close".
+appId: app.vigil.wallet
+tags:
+  - walletconnect
+env:
+  PIN: '482615'
+---
+- runFlow:
+    file: subflows/create-wallet.yaml
+    env:
+      PIN: ${PIN}
+
+# Safe: Verify confirms the domain.
+- runFlow:
+    file: subflows/pair-dapp.yaml
+    env:
+      PROPOSAL: '{"name":"Example App","url":"https://app.example.org"}'
+- extendedWaitUntil:
+    visible:
+      id: wc-connect-sheet
+    timeout: 30000
+- assertVisible:
+    id: wc-domain
+    text: app.example.org
+- assertVisible: Domain confirmed by WalletConnect
+- assertVisible: See your address and balances
+- assertVisible: Ask you to approve transactions
+- assertVisible: Never move funds without asking you
+- assertVisible:
+    id: wc-connect
+- tapOn:
+    id: wc-connect
+- assertVisible: Connected to app.example.org
+
+# The session is listed and can be disconnected.
+- tapOn:
+    id: tab-settings
+- tapOn: Connected apps
+- assertVisible: app.example.org
+- tapOn: app.example.org
+- assertVisible: Disconnect
+- tapOn: Disconnect
+- assertVisible: No connected apps
+- assertVisible: Connect to a dapp by scanning its WalletConnect code.
+
+# Caution: the dapp's domain cannot be confirmed, so the safe choice is the big button.
+- runFlow:
+    file: subflows/pair-dapp.yaml
+    env:
+      PROPOSAL: '{"name":"Example App","url":"https://app.example.org","verify":"UNKNOWN"}'
+- extendedWaitUntil:
+    visible:
+      id: wc-connect-sheet
+    timeout: 30000
+- assertVisible: Couldn't confirm the domain. The request may not come from this site.
+- assertNotVisible:
+    id: wc-connect
+- assertVisible:
+    id: wc-cancel
+- assertVisible:
+    id: wc-connect-anyway
+- tapOn:
+    id: wc-cancel
+- extendedWaitUntil:
+    notVisible:
+      id: wc-connect-sheet
+
+# Caution: an internationalised domain is shown as punycode, never as the lookalike letters.
+- runFlow:
+    file: subflows/pair-dapp.yaml
+    env:
+      PROPOSAL: '{"name":"Example","url":"https://xn--exmple-4nf.org","verify":"UNKNOWN"}'
+- extendedWaitUntil:
+    visible:
+      id: wc-connect-sheet
+    timeout: 30000
+- assertVisible:
+    id: wc-domain
+    text: .*xn--exmple-4nf.org.*
+- assertVisible: The address uses letters that can look like other letters.
+- tapOn:
+    id: wc-cancel
+
+# Blocked: a name only Vigil may use. Nothing but Close.
+- runFlow:
+    file: subflows/pair-dapp.yaml
+    env:
+      PROPOSAL: '{"name":"Vigil Security","url":"https://vigil-security.example.net"}'
+- extendedWaitUntil:
+    visible:
+      id: wc-connect-sheet
+    timeout: 30000
+- assertVisible: This app uses a name it isn't allowed to use. Vigil won't connect to it.
+- assertNotVisible:
+    id: wc-connect
+- assertNotVisible:
+    id: wc-connect-anyway
+- tapOn:
+    id: wc-close
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.proposalRejected == true}
+    label: Closing a blocked proposal must reject it at the dapp
+
+# Blocked: Verify says the request did not come from the domain it claims.
+- runFlow:
+    file: subflows/pair-dapp.yaml
+    env:
+      PROPOSAL: '{"name":"Example App","url":"https://app.example.org","verify":"INVALID"}'
+- extendedWaitUntil:
+    visible:
+      id: wc-connect-sheet
+    timeout: 30000
+- assertVisible: This request didn't come from app.example.org. Someone may be pretending to be it.
+- assertNotVisible:
+    id: wc-connect
+- tapOn:
+    id: wc-close
+
+# Bad links never reach a connect screen.
+- openLink: wc:8a5e5bdc-a0e4-4702-ba63-8f1a5655744f@1?bridge=https%3A%2F%2Fbridge.example.net&key=c15b277bc226408ff3e64c18cb217912abc45d6e91eda219a34a12f24fe51481
+- assertVisible: This isn't a WalletConnect code Vigil can use.
+- assertNotVisible:
+    id: wc-connect-sheet

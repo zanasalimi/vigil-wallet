@@ -1,0 +1,8 @@
+# Makes the paired test dapp send one JSON-RPC request. Pass REQUEST_BODY as JSON text.
+appId: app.vigil.wallet
+---
+- runScript:
+    file: ../scripts/dapp.js
+    env:
+      DAPP_PATH: /request
+      DAPP_BODY: ${REQUEST_BODY}

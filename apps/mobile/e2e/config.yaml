@@ -1,0 +1,3 @@
+# Top-level flows only: everything under subflows/ is called by them and never runs alone.
+flows:
+  - '*.yaml'
