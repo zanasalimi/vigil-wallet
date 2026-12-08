@@ -240,6 +240,20 @@ describe('SendScreen', () => {
     expect(onSent).not.toHaveBeenCalled();
   });
 
+  it('explains the most severe reason when the core blocks the send', async () => {
+    const wallet = services({
+      kind: 'blocked',
+      reasons: ['intent_unsure', 'implementation_changed'],
+    });
+    await show(wallet);
+    await toAmountStep();
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
+    await fireEvent.press(screen.getByTestId('send-review'));
+    await settle();
+    expect(screen.getByText(/Its code was swapped after Vigil checked it/)).toBeOnTheScreen();
+  });
+
   it('keeps the user on the amount screen when they cancel in the sheet', async () => {
     const wallet = services({ kind: 'cancelled' });
     const onSent = await show(wallet);

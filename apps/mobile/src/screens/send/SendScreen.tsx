@@ -1,3 +1,4 @@
+import { reasonSummary } from '../../signing/reasons';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import type { Hex } from 'viem';
@@ -44,7 +45,7 @@ function prepareMessage(reason: PrepareFailure): string {
 function resultMessage(result: Exclude<ExecuteResult, { kind: 'sent' | 'cancelled' }>): string {
   switch (result.kind) {
     case 'blocked':
-      return copy.send.blocked;
+      return reasonSummary(result.reasons) ?? copy.send.blocked;
     case 'locked':
       return copy.send.locked;
     case 'unavailable':

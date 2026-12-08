@@ -491,4 +491,303 @@ export const copy = {
       'A contract in this request was upgraded after Vigil checked it. Nothing was sent. Try again to get a fresh check.',
     changedClose: 'Got it',
   },
+  reasons: {
+    eth_sign_unsupported: {
+      title: 'Vigil never signs eth_sign',
+      body: 'This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.',
+    },
+    binary_message: {
+      title: "This message can't be read",
+      body: "It's raw data, not text, so there's no way to know what you'd agree to. Vigil won't sign it.",
+    },
+    hash_shaped_message: {
+      title: "This message can't be read",
+      body: "It looks like a hash, so there's no way to know what it stands for. Vigil won't sign it.",
+    },
+    empty_message: {
+      title: 'This message is empty',
+      body: "There is nothing to read, so Vigil won't sign it.",
+    },
+    unsupported_typed_data: {
+      title: "Vigil can't read this signature",
+      body: "It's a type Vigil doesn't explain yet. Vigil won't sign what it can't explain.",
+    },
+    domain_chain_mismatch: {
+      title: 'Wrong network',
+      body: "This signature is for a different network than the one you're on. Vigil won't sign it.",
+    },
+    domain_incomplete: {
+      title: 'Missing details',
+      body: "The signature doesn't say which network or contract it's for, so it could be reused elsewhere. Vigil won't sign it.",
+    },
+    domain_unexpected_field: {
+      title: 'Unexpected details',
+      body: "The signature carries extra fields that don't belong to its type, so it can't be read reliably. Vigil won't sign it.",
+    },
+    chain_id_mismatch: {
+      title: 'Wrong network',
+      body: "This transaction is for a different network than the request said. Vigil won't sign it.",
+    },
+    unknown_chain: {
+      title: 'Network not supported',
+      body: "Vigil doesn't know this network, so it can't check the request.",
+    },
+    pre_eip155: {
+      title: 'Old transaction format',
+      body: 'This transaction can be replayed on other networks. Ask the app to use a current format.',
+    },
+    eip7702_not_allowed: {
+      title: "Account delegation isn't allowed",
+      body: 'This would hand control of your account to another contract. Vigil blocks it.',
+    },
+    unsupported_transaction_type: {
+      title: 'Transaction type not supported',
+      body: "Vigil can't read this kind of transaction, so it won't sign it.",
+    },
+    safe_delegatecall: {
+      title: 'Unsafe call',
+      body: "This would let another contract run with your account's authority. Vigil blocks it.",
+    },
+    malformed_input: {
+      title: "This can't be read",
+      body: "The data is malformed, so there's no way to know what you'd agree to. Vigil won't sign it.",
+    },
+    input_too_large: {
+      title: 'This is too large to check',
+      body: "Vigil can't read something this big, so it won't sign it.",
+    },
+    typed_data_disabled: {
+      title: 'Typed-data signing is off',
+      body: 'This kind of signature is turned off in this version of Vigil.',
+    },
+    invalid_uri: { title: "This link isn't valid", body: "Vigil can't use it." },
+    scheme_not_allowed: {
+      title: "This link type isn't allowed",
+      body: 'Vigil only opens links it knows how to check.',
+    },
+    request_expired: { title: 'This request has expired', body: 'Ask the app for a new one.' },
+    reserved_name: { title: 'This name is reserved', body: 'Choose a different name.' },
+    spender_is_eoa: {
+      title: 'This is a regular wallet, not an app',
+      body: 'Approving it would let a person spend your tokens. Vigil blocks it.',
+    },
+    hidden_transfer: {
+      title: 'Extra transfer hidden inside',
+      body: "This also moves funds that aren't shown in the request. Vigil blocks it.",
+    },
+    order_no_payment: {
+      title: "You'd get nothing",
+      body: 'This order gives away your assets and pays you nothing. Vigil blocks it.',
+    },
+    verifying_contract_lookalike: {
+      title: 'Look-alike contract',
+      body: "This address imitates a well-known contract but isn't it. Vigil blocks it.",
+    },
+    safe_admin_call: {
+      title: 'This changes who controls a Safe',
+      body: "Vigil blocks changes to a Safe's owners or settings from a request like this.",
+    },
+    delay_config_change: {
+      title: 'This weakens a safeguard',
+      body: 'It changes the delay or limits that protect an account. Vigil blocks it.',
+    },
+    fee_absurd: {
+      title: 'The fee is far too high',
+      body: 'This would cost much more than the network needs. Vigil blocks it.',
+    },
+    gas_limit_absurd: {
+      title: 'The gas limit is far too high',
+      body: 'This could cost much more than it should. Vigil blocks it.',
+    },
+    nested_too_deep: {
+      title: 'Too many steps inside',
+      body: "Vigil can't check requests nested this deeply, so it blocks it.",
+    },
+    overlay_detected: {
+      title: 'Another app is drawing over Vigil',
+      body: 'Close it, or turn off screen overlays for it in Settings, then try again.',
+    },
+    implementation_changed: {
+      title: 'This contract changed just now',
+      body: 'Its code was swapped after Vigil checked it. Vigil blocks it. Nothing was signed.',
+    },
+    intent_mismatch: {
+      title: "This isn't what you said",
+      body: 'The request does something different from your answer. Signing is blocked.',
+    },
+    phishing_domain: {
+      title: 'Reported website',
+      body: 'This site is on a published scam list. Vigil blocks it.',
+    },
+    phishing_address: {
+      title: 'Reported address',
+      body: 'This address is on a published scam list. Vigil blocks it.',
+    },
+    hack_flag_red: {
+      title: 'Reported as hacked',
+      body: 'This contract has been reported as hacked. Vigil blocks it.',
+    },
+    unlimited_approval: {
+      title: 'Unlimited access',
+      body: 'This lets the spender use all of this token, now and later, without asking again.',
+    },
+    far_expiry: {
+      title: 'This lasts a long time',
+      body: 'It stays valid for longer than 30 days. Prefer a shorter one.',
+    },
+    approval_for_all: {
+      title: 'Access to every item',
+      body: 'This lets the spender move every token you hold in this collection.',
+    },
+    no_slippage_protection: {
+      title: 'No price protection',
+      body: 'You could get much less than expected if the price moves.',
+    },
+    recipient_not_sender: {
+      title: 'Goes to someone else',
+      body: 'The result of this request goes to an address other than yours.',
+    },
+    offchain_order: {
+      title: 'Order that is filled later',
+      body: 'Someone can complete this order at any time before it ends.',
+    },
+    contract_signature: {
+      title: 'Contract signature',
+      body: 'A smart contract account will check this signature, not only your address.',
+    },
+    intent_unsure: {
+      title: "You weren't sure what this does",
+      body: 'Vigil shows what the check found. Sign only if you started this.',
+    },
+    qr_function_call: {
+      title: 'A contract call from a QR code',
+      body: 'The code asks a contract to do something. Check the details before you go on.',
+    },
+    unknown_calldata: {
+      title: "Part of this can't be read",
+      body: "Vigil can't explain one of the steps. The result shown is what the check predicts.",
+    },
+    contract_creation: {
+      title: 'This creates a contract',
+      body: 'It deploys new code from your account. Only continue if you meant to.',
+    },
+    unknown_verifying_contract: {
+      title: 'Unfamiliar contract',
+      body: "Vigil doesn't recognise the contract that will use this signature.",
+    },
+    witness_payload: {
+      title: 'Extra data attached',
+      body: 'This signature also carries more fields. Check each one.',
+    },
+    eip7702_delegation: {
+      title: 'Account delegation',
+      body: 'This lets a contract act for your account.',
+    },
+    eip7702_any_chain: {
+      title: 'Delegation on every network',
+      body: 'This delegation works on all networks, not only this one.',
+    },
+    unverified_contract: {
+      title: "Its code isn't published",
+      body: 'No one can read what this contract does.',
+    },
+    unknown_token_outflow: {
+      title: "A token you didn't expect leaves",
+      body: "This also sends a token that isn't on a list Vigil knows.",
+    },
+    spender_unknown: { title: "Vigil doesn't know this contract", body: 'Treat it as unknown.' },
+    spender_young: { title: 'This contract is new', body: 'It was created less than 7 days ago.' },
+    upgradeable_contract: {
+      title: 'The owner can change its code',
+      body: 'What it does today may not be what it does tomorrow.',
+    },
+    env_opcode_on_value_path: {
+      title: 'Behaves differently over time',
+      body: 'The result changes with the block number or time, so the prediction may not hold. Sign only if you trust it.',
+    },
+    hack_flag_caution: {
+      title: 'Flagged contract',
+      body: 'This contract has been flagged. Check before you rely on it.',
+    },
+    risk_incomplete: {
+      title: "Couldn't fully check this contract",
+      body: "A source Vigil uses didn't answer. Treat it as unknown.",
+    },
+    address_lookalike: {
+      title: 'Looks like another address',
+      body: "It starts and ends like one you know, but it isn't the same.",
+    },
+    clipboard_mismatch: {
+      title: 'The address changed after you copied it',
+      body: 'The address you pasted is not the one you copied in Vigil. Pick the one you meant.',
+    },
+    control_characters: {
+      title: 'Hidden characters',
+      body: "The text contains characters that can't be seen. They are shown as codes.",
+    },
+    url_in_text: {
+      title: 'Contains a link',
+      body: 'Links in a message are never opened by Vigil.',
+    },
+    idn_domain: {
+      title: 'Unusual website name',
+      body: 'It uses letters that can look like others. Check the address carefully.',
+    },
+    token_symbol_mismatch: {
+      title: 'Not the real token',
+      body: 'Its symbol matches a well-known token, but the contract is different.',
+    },
+    recipient_name_changed: {
+      title: 'The name now points elsewhere',
+      body: 'Last time, this name led to a different address.',
+    },
+    recipient_is_contract: {
+      title: 'This is a contract',
+      body: 'Sending to it may not work like sending to a person.',
+    },
+    recipient_delegated: {
+      title: 'This account is delegated',
+      body: 'Its owner handed control to a contract.',
+    },
+    sources_disagree: {
+      title: 'Sources disagree',
+      body: "Vigil's data sources gave different answers. Take extra care.",
+    },
+    replaces_pending: {
+      title: 'Replaces a pending send',
+      body: "This takes the place of a send that hasn't confirmed yet.",
+    },
+    dapp_domain_unconfirmed: {
+      title: 'Website not confirmed',
+      body: "Vigil couldn't confirm who this website is. The name shown is only what it claimed.",
+    },
+    intent_changed: {
+      title: 'You changed your answer',
+      body: "Your first answer didn't match this request. Is this what you meant?",
+    },
+    contract_call: {
+      title: 'Contract call',
+      body: 'This asks a contract to do something. Vigil shows the predicted result.',
+    },
+    personal_message: {
+      title: 'Signing a message',
+      body: 'Signatures can log you in, and some sites use them to take action for you. Only sign if you started this.',
+    },
+    delta_mismatch: {
+      title: "You'll lose more than you're sending",
+      body: 'The check shows more leaving than arriving.',
+    },
+    verdict_unavailable: {
+      title: "Couldn't check this",
+      body: "Vigil's server didn't answer, so the request can't be compared with what you expected.",
+    },
+    simulation_failed: {
+      title: "Couldn't simulate this",
+      body: "Vigil couldn't predict what this does.",
+    },
+    simulation_reverted: {
+      title: 'This will probably fail',
+      body: "If you sign, you'll still pay the network fee.",
+    },
+  },
 } as const;
