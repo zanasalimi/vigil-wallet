@@ -1,0 +1,232 @@
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionData,
+  type Address,
+  type Hex,
+} from 'viem';
+
+import { fakeReader } from '../../test/fakes/reader';
+import type { ChainReader, QueueLog } from '../rpc/reader';
+import { delayAbi } from './delayAbi';
+import { loadQueue } from './queue';
+import type { ServerQueue, ServerQueueItem } from './serverQueue';
+import type { VaultRecord } from './types';
+
+const owner = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const guardian = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
+const safe = '0x1111111111111111111111111111111111111111';
+const delay = '0x2222222222222222222222222222222222222222';
+const other = '0x4444444444444444444444444444444444444444';
+const hashOf = (nonce: bigint): Hex => `0x${nonce.toString(16).padStart(64, '0')}`;
+const word = (value: bigint): Hex => encodeAbiParameters([{ type: 'uint256' }], [value]);
+
+const record: VaultRecord = {
+  config: {
+    chainId: 84532,
+    safe,
+    delay,
+    canceller: '0x3333333333333333333333333333333333333333',
+    owner,
+    guardian,
+    cooldownSecs: 172_800,
+    expirationSecs: 604_800,
+  },
+  guardianLabel: 'Pixel 8',
+  createdBlock: 100n,
+  createdAtMs: 0,
+  watchedAtMs: null,
+  queuedHere: [hashOf(5n)],
+  tested: false,
+};
+
+/** A chain with items 5 and 6 queued, each one second later than the one before. */
+function chain(overrides: Partial<ChainReader> = {}, head = 1_300_000n): ChainReader {
+  return fakeReader('https://a.example', {
+    head: () => Promise.resolve({ number: 500n, timestamp: head, baseFeePerGas: 1n }),
+    call: (_to, data) => {
+      const decoded = decodeFunctionData({ abi: delayAbi, data });
+      // no-arg calls decode without args
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      const nonce = decoded.args?.[0] ?? 0n;
+      switch (decoded.functionName) {
+        case 'txNonce':
+          return Promise.resolve(word(5n));
+        case 'queueNonce':
+          return Promise.resolve(word(7n));
+        case 'txCooldown':
+          return Promise.resolve(word(172_800n));
+        case 'txExpiration':
+          return Promise.resolve(word(604_800n));
+        case 'txHash':
+          return Promise.resolve(hashOf(nonce));
+        case 'txCreatedAt':
+          return Promise.resolve(word(1_000_000n + nonce * 1000n));
+      }
+    },
+    queueLogs: () => Promise.resolve([]),
+    ...overrides,
+  });
+}
+
+const serverItem = (nonce: bigint, overrides: Partial<ServerQueueItem> = {}): ServerQueueItem => ({
+  nonce,
+  txHash: hashOf(nonce),
+  to: owner,
+  value: nonce,
+  data: '0x',
+  operation: 0,
+  txFrom: owner,
+  ...overrides,
+});
+const page = (items: ServerQueueItem[], overrides: Partial<ServerQueue> = {}): ServerQueue => ({
+  queueNonce: 7n,
+  txNonce: 5n,
+  cooldown: 172_800n,
+  expiration: 604_800n,
+  items,
+  toNonce: 7n,
+  hasMore: false,
+  ...overrides,
+});
+const logOf = (nonce: bigint, overrides: Partial<QueueLog> = {}): QueueLog => ({
+  nonce,
+  txHash: hashOf(nonce),
+  to: owner,
+  value: nonce,
+  data: '0x',
+  operation: 0,
+  blockNumber: 200n,
+  ...overrides,
+});
+
+// The fake core hashes an item to the hash its value encodes, so a tampered field changes the hash.
+const core = {
+  itemHash: (item: { value: bigint; to: Address }): Hex | null =>
+    item.to === other ? null : hashOf(item.value),
+};
+
+function deps(reader: ChainReader, vaultQueue: (query: unknown) => Promise<unknown>) {
+  return {
+    pair: [reader, reader] as const,
+    core,
+    vaultQueue: vaultQueue as never,
+  };
+}
+const ok = (queue: ServerQueue) => () => Promise.resolve({ ok: true, page: queue });
+const down = () => Promise.resolve({ ok: false, reason: 'unavailable' });
+
+describe('loadQueue', () => {
+  it('shows the server items once each matches the chain, with statuses from the chain clock', async () => {
+    const result = await loadQueue(
+      deps(chain({}, 1_100_000n), ok(page([serverItem(5n), serverItem(6n)]))),
+      record,
+    );
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') return;
+    expect(result.source).toBe('server');
+    expect(result.serverIgnored).toBe(false);
+    expect(result.items.map((item) => [item.nonce, item.status, item.executable])).toEqual([
+      [5n, 'cooling', false],
+      [6n, 'cooling', false],
+    ]);
+    expect(result.items.map((item) => item.foreign)).toEqual([false, true]);
+    expect(result.items[0]).toMatchObject({ queuedAt: 1_005_000n, unlocksAt: 1_177_800n });
+  });
+
+  it('lets only the ready head run, and marks a later ready item as waiting', async () => {
+    const result = await loadQueue(
+      deps(chain({}, 1_200_000n), ok(page([serverItem(5n), serverItem(6n)]))),
+      record,
+    );
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.items.map((item) => [item.status, item.executable])).toEqual([
+      ['ready', true],
+      ['ready', false],
+    ]);
+  });
+
+  it('is an empty queue when nothing is waiting, without asking the server', async () => {
+    const reader = chain({
+      call: (_to, data) => {
+        const { functionName } = decodeFunctionData({ abi: delayAbi, data });
+        return Promise.resolve(functionName === 'txCooldown' ? word(172_800n) : word(5n));
+      },
+    });
+    const server = jest.fn(down);
+    const result = await loadQueue(deps(reader, server), record);
+    expect(result).toMatchObject({ kind: 'ok', items: [] });
+    expect(server).not.toHaveBeenCalled();
+  });
+
+  it('ignores a server list whose hash does not match the chain and reads the logs instead', async () => {
+    const forged = page([serverItem(5n), serverItem(6n, { value: 99n })]);
+    const reader = chain({ queueLogs: () => Promise.resolve([logOf(5n), logOf(6n)]) });
+    const result = await loadQueue(deps(reader, ok(forged)), record);
+    expect(result).toMatchObject({ kind: 'ok', source: 'chain', serverIgnored: true });
+  });
+
+  it('ignores a server list with the wrong number of items', async () => {
+    const short = page([serverItem(5n)]);
+    const reader = chain({ queueLogs: () => Promise.resolve([logOf(5n), logOf(6n)]) });
+    const result = await loadQueue(deps(reader, ok(short)), record);
+    expect(result).toMatchObject({ kind: 'ok', source: 'chain', serverIgnored: true });
+  });
+
+  it('reads the logs without a notice when the server is simply unavailable', async () => {
+    const reader = chain({ queueLogs: () => Promise.resolve([logOf(5n), logOf(6n)]) });
+    const result = await loadQueue(deps(reader, down), record);
+    expect(result).toMatchObject({ kind: 'ok', source: 'chain', serverIgnored: false });
+  });
+
+  it('reads the logs for an item whose data the server left out', async () => {
+    const reader = chain({ queueLogs: () => Promise.resolve([logOf(5n), logOf(6n)]) });
+    const result = await loadQueue(
+      deps(reader, ok(page([serverItem(5n), serverItem(6n, { data: null })]))),
+      record,
+    );
+    expect(result).toMatchObject({ kind: 'ok', source: 'chain' });
+  });
+
+  it('keeps the state but shows no items when the chain cannot vouch for one', async () => {
+    const reader = chain({ queueLogs: () => Promise.resolve([logOf(5n)]) });
+    const result = await loadQueue(deps(reader, down), record);
+    expect(result.kind).toBe('items-failed');
+  });
+
+  it('refuses an item the core will not hash, such as one aimed at the vault itself', async () => {
+    const reader = chain({
+      queueLogs: () => Promise.resolve([logOf(5n), logOf(6n, { to: other })]),
+    });
+    expect((await loadQueue(deps(reader, down), record)).kind).toBe('items-failed');
+  });
+
+  it('is unavailable when the chain state cannot be read', async () => {
+    const broken = fakeReader('https://b.example');
+    expect((await loadQueue(deps(broken, down), record)).kind).toBe('unavailable');
+  });
+
+  it('shows at most 500 items from the head of the queue', async () => {
+    const reader = chain({
+      call: (_to, data) => {
+        const decoded = decodeFunctionData({ abi: delayAbi, data });
+        // no-arg calls decode without args
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        const nonce = decoded.args?.[0] ?? 0n;
+        if (decoded.functionName === 'queueNonce') return Promise.resolve(word(1_000n));
+        if (decoded.functionName === 'txNonce') return Promise.resolve(word(0n));
+        if (decoded.functionName === 'txHash') return Promise.resolve(hashOf(nonce));
+        return Promise.resolve(
+          word(decoded.functionName === 'txCreatedAt' ? 1_000_000n : 172_800n),
+        );
+      },
+      queueLogs: () =>
+        Promise.resolve(Array.from({ length: 1000 }, (_, index) => logOf(BigInt(index)))),
+    });
+    const result = await loadQueue(deps(reader, down), { ...record, queuedHere: [] });
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.items).toHaveLength(500);
+    expect(result.truncated).toBe(true);
+    expect(encodeFunctionData({ abi: delayAbi, functionName: 'txNonce' })).toMatch(/^0x/);
+  });
+});

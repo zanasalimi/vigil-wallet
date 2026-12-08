@@ -19,6 +19,7 @@ export function fakeReader(url: string, overrides: Partial<ChainReader> = {}): C
     tokenMetadata: unreachable('tokenMetadata'),
     ensAddress: unreachable('ensAddress'),
     transferLogs: unreachable('transferLogs'),
+    queueLogs: unreachable('queueLogs'),
     transaction: unreachable('transaction'),
     receipt: unreachable('receipt'),
     broadcast: unreachable('broadcast'),

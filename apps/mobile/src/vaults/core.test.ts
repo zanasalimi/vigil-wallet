@@ -1,0 +1,168 @@
+jest.mock('@vigil/core-ffi', () => ({
+  vaultPlan: jest.fn(),
+  vaultReadCalls: jest.fn(),
+  vaultVerify: jest.fn(),
+  delayQueueCall: jest.fn(),
+  delayExecuteCall: jest.fn(),
+  delaySkipExpiredCall: jest.fn(),
+  delayItemHash: jest.fn(),
+  VaultField: { Singleton: 0, Owners: 3, CancellerCode: 15, NotDeployed: 16 },
+  SafeOperation: { Call: 0, DelegateCall: 1 },
+}));
+
+import * as ffi from '@vigil/core-ffi';
+
+import { coreVault } from './core';
+import type { VaultConfig } from './types';
+
+const owner = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const guardian = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
+const safe = '0x1111111111111111111111111111111111111111';
+const delay = '0x2222222222222222222222222222222222222222';
+const canceller = '0x3333333333333333333333333333333333333333';
+const config: VaultConfig = {
+  chainId: 84532,
+  safe,
+  delay,
+  canceller,
+  owner,
+  guardian,
+  cooldownSecs: 172_800,
+  expirationSecs: 604_800,
+};
+const ffiConfig = { ...config, chainId: 84532n };
+const buffer = (...bytes: number[]) => new Uint8Array(bytes).buffer;
+
+function ffiError(tag: string, inner?: unknown) {
+  return Object.assign(new Error(tag), { tag, ...(inner === undefined ? {} : { inner }) });
+}
+
+const mockFfi = {
+  vaultPlan: jest.mocked(ffi.vaultPlan),
+  vaultReadCalls: jest.mocked(ffi.vaultReadCalls),
+  vaultVerify: jest.mocked(ffi.vaultVerify),
+  delayQueueCall: jest.mocked(ffi.delayQueueCall),
+  delayExecuteCall: jest.mocked(ffi.delayExecuteCall),
+  delaySkipExpiredCall: jest.mocked(ffi.delaySkipExpiredCall),
+  delayItemHash: jest.mocked(ffi.delayItemHash),
+};
+
+beforeEach(() => {
+  for (const mock of Object.values(mockFfi)) mock.mockReset();
+});
+
+describe('coreVault', () => {
+  it('plans from the two accounts, the delay and a 32-byte salt', () => {
+    mockFfi.vaultPlan.mockReturnValue({
+      config: ffiConfig,
+      gasReserve: '500000000000000',
+      gasLimit: 3_000_000n,
+    });
+    const result = coreVault().plan({
+      chainId: 84532,
+      owner,
+      guardian,
+      cooldownHours: 48,
+      salt: `0x${'cd'.repeat(32)}`,
+    });
+    expect(mockFfi.vaultPlan).toHaveBeenCalledWith({
+      chainId: 84532n,
+      owner,
+      guardian,
+      cooldownSecs: 172_800,
+      salt: new Uint8Array(32).fill(0xcd).buffer,
+    });
+    expect(result).toEqual({
+      ok: true,
+      config,
+      gasReserve: 500_000_000_000_000n,
+      gasLimit: 3_000_000n,
+    });
+  });
+
+  it.each([
+    ['UnsupportedChain', 'unsupported-chain'],
+    ['CooldownNotAllowed', 'cooldown'],
+    ['SameOwner', 'same-owner'],
+    ['BadAddress', 'bad-address'],
+    ['BadSalt', 'bad-salt'],
+    ['Internal', 'internal'],
+  ] as const)('reports a %s refusal as %s', (tag, reason) => {
+    mockFfi.vaultPlan.mockImplementation(() => {
+      throw ffiError(tag);
+    });
+    expect(
+      coreVault().plan({
+        chainId: 84532,
+        owner,
+        guardian,
+        cooldownHours: 24,
+        salt: `0x${'00'.repeat(32)}`,
+      }),
+    ).toEqual({ ok: false, reason });
+  });
+
+  it('turns the core read calls into plain targets, an empty payload meaning the code', () => {
+    mockFfi.vaultReadCalls.mockReturnValue([
+      { to: safe, data: buffer(), value: '0' },
+      { to: safe, data: buffer(0xa0, 0xf4), value: '0' },
+    ]);
+    expect(coreVault().readCalls(config)).toEqual([
+      { to: safe, data: null },
+      { to: safe, data: '0xa0f4' },
+    ]);
+  });
+
+  it('verifies a snapshot and names the first field that differs', () => {
+    mockFfi.vaultVerify.mockReturnValueOnce(undefined);
+    expect(coreVault().verify(config, [new Uint8Array([1])])).toEqual({ kind: 'protected' });
+    expect(mockFfi.vaultVerify).toHaveBeenCalledWith(ffiConfig, {
+      results: [new Uint8Array([1]).buffer],
+    });
+    mockFfi.vaultVerify.mockImplementationOnce(() => {
+      throw ffiError('Mismatch', { field: 3 });
+    });
+    expect(coreVault().verify(config, [])).toEqual({ kind: 'mismatch', field: 'owners' });
+    mockFfi.vaultVerify.mockImplementationOnce(() => {
+      throw ffiError('Internal');
+    });
+    expect(coreVault().verify(config, [])).toEqual({ kind: 'error' });
+  });
+
+  const item = { to: owner, value: 7n, data: '0xa9059cbb', operation: 0 } as const;
+
+  it('builds the queue and execute calls from the typed item', () => {
+    const built = { to: delay, data: buffer(1, 2), value: '0' };
+    mockFfi.delayQueueCall.mockReturnValue(built);
+    mockFfi.delayExecuteCall.mockReturnValue(built);
+    expect(coreVault().queueCall(config, item)).toEqual({ to: delay, data: '0x0102', value: 0n });
+    expect(coreVault().executeCall(config, item)).toEqual({ to: delay, data: '0x0102', value: 0n });
+    expect(mockFfi.delayQueueCall).toHaveBeenCalledWith(ffiConfig, {
+      to: owner,
+      value: '7',
+      data: new Uint8Array([0xa9, 0x05, 0x9c, 0xbb]).buffer,
+      operation: 0,
+    });
+  });
+
+  it('returns null when the core refuses an item', () => {
+    mockFfi.delayQueueCall.mockImplementation(() => {
+      throw ffiError('Refused', { reasons: [] });
+    });
+    expect(coreVault().queueCall(config, item)).toBeNull();
+  });
+
+  it('builds the call that clears expired items', () => {
+    mockFfi.delaySkipExpiredCall.mockReturnValue({ to: delay, data: buffer(9), value: '0' });
+    expect(coreVault().skipExpiredCall(config)).toEqual({ to: delay, data: '0x09', value: 0n });
+  });
+
+  it('hashes an item the way the Delay does, or null when the core refuses', () => {
+    mockFfi.delayItemHash.mockReturnValueOnce(new Uint8Array(32).fill(0xab).buffer);
+    expect(coreVault().itemHash(item)).toBe(`0x${'ab'.repeat(32)}`);
+    mockFfi.delayItemHash.mockImplementationOnce(() => {
+      throw ffiError('Refused', { reasons: [] });
+    });
+    expect(coreVault().itemHash(item)).toBeNull();
+  });
+});

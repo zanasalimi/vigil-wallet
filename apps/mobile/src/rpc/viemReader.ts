@@ -13,7 +13,7 @@ import {
 } from 'viem';
 
 import type { SupportedChain } from '../chains/chains';
-import type { ChainReader, TransferLog } from './reader';
+import type { ChainReader, QueueLog, TransferLog } from './reader';
 
 /** A call that takes longer than this counts as a failure of the endpoint. */
 export const requestTimeoutMs = 5000;
@@ -25,6 +25,10 @@ const gasPriceOracle: Address = '0x420000000000000000000000000000000000000F';
 const oracleAbi = parseAbi(['function getL1Fee(bytes data) view returns (uint256)']);
 const transferEvent = parseAbiItem(
   'event Transfer(address indexed from, address indexed to, uint256 value)',
+);
+
+const transactionAddedEvent = parseAbiItem(
+  'event TransactionAdded(uint256 indexed queueNonce, bytes32 indexed txHash, address to, uint256 value, bytes data, uint8 operation)',
 );
 
 async function limitedCall(
@@ -145,6 +149,24 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
         });
       }
       return out;
+    },
+    async queueLogs(delay, fromBlock, toBlock): Promise<QueueLog[]> {
+      const logs = await client.getLogs({
+        address: delay,
+        event: transactionAddedEvent,
+        fromBlock,
+        toBlock,
+        strict: true,
+      });
+      return logs.map((log) => ({
+        nonce: log.args.queueNonce,
+        txHash: log.args.txHash,
+        to: getAddress(log.args.to),
+        value: log.args.value,
+        data: log.args.data,
+        operation: log.args.operation,
+        blockNumber: log.blockNumber,
+      }));
     },
     async transaction(hash) {
       try {

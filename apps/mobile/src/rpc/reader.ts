@@ -23,6 +23,18 @@ export interface TransferLog {
   logIndex: number;
 }
 
+/** One item added to a Delay module's queue, as its `TransactionAdded` log recorded it. */
+export interface QueueLog {
+  nonce: bigint;
+  txHash: Hex;
+  to: Address;
+  value: bigint;
+  data: Hex;
+  /** 0 is a call, 1 a delegate call. */
+  operation: number;
+  blockNumber: bigint;
+}
+
 export interface TransactionInfo {
   hash: Hex;
   from: Address;
@@ -75,6 +87,8 @@ export interface ChainReader {
   /** The address a name points to, using the chain-specific record when `coinType` is set. */
   ensAddress(name: string, coinType: bigint | null): Promise<Address | null>;
   transferLogs(account: Address, fromBlock: bigint, toBlock: bigint): Promise<TransferLog[]>;
+  /** Every item queued on a Delay module in the range, for reading the queue without the server. */
+  queueLogs(delay: Address, fromBlock: bigint, toBlock: bigint): Promise<QueueLog[]>;
   transaction(hash: Hex): Promise<TransactionInfo | null>;
   receipt(hash: Hex): Promise<ReceiptInfo | null>;
   broadcast(rawTransaction: Hex): Promise<Hex>;

@@ -1,0 +1,125 @@
+import { decodeFunctionResult, encodeFunctionData, hexToBytes, type Address, type Hex } from 'viem';
+
+import type { ReaderPair } from '../rpc/access';
+import type { VaultCore, VaultCheck } from './core';
+import { delayAbi } from './delayAbi';
+import type { DelayState, VaultConfig } from './types';
+
+/** Runs one read on both sources and keeps the answer only when they agree exactly. */
+async function agreed<T>(
+  pair: ReaderPair,
+  read: (reader: ReaderPair[number]) => Promise<T>,
+  same: (a: T, b: T) => boolean,
+): Promise<T | null> {
+  try {
+    const [first, second] = await Promise.all([read(pair[0]), read(pair[1])]);
+    return same(first, second) ? first : null;
+  } catch {
+    return null;
+  }
+}
+
+const sameText = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** The Delay's nonces, timing and the chain clock, from two sources that must agree. */
+export async function readDelayState(pair: ReaderPair, delay: Address): Promise<DelayState | null> {
+  const read = async (reader: ReaderPair[number]): Promise<string> => {
+    const call = async (functionName: 'txNonce' | 'queueNonce' | 'txCooldown' | 'txExpiration') => {
+      const data = await reader.call(delay, encodeFunctionData({ abi: delayAbi, functionName }));
+      return decodeFunctionResult({ abi: delayAbi, functionName, data }).toString();
+    };
+    const [head, txNonce, queueNonce, cooldown, expiration] = await Promise.all([
+      reader.head(),
+      call('txNonce'),
+      call('queueNonce'),
+      call('txCooldown'),
+      call('txExpiration'),
+    ]);
+    return [txNonce, queueNonce, cooldown, expiration, head.timestamp.toString()].join(',');
+  };
+  const answer = await agreed(pair, read, (a, b) => a === b);
+  if (answer === null) return null;
+  const [txNonce, queueNonce, cooldown, expiration, headTimestamp] = answer.split(',').map(BigInt);
+  if (
+    txNonce === undefined ||
+    queueNonce === undefined ||
+    cooldown === undefined ||
+    expiration === undefined ||
+    headTimestamp === undefined ||
+    queueNonce < txNonce
+  ) {
+    return null;
+  }
+  return { txNonce, queueNonce, cooldown, expiration, headTimestamp };
+}
+
+export interface ItemMeta {
+  /** The hash the Delay stores for this queue slot. */
+  txHash: Hex;
+  /** Chain seconds at which the item was queued. */
+  queuedAt: bigint;
+}
+
+export async function readItemMeta(
+  pair: ReaderPair,
+  delay: Address,
+  nonce: bigint,
+): Promise<ItemMeta | null> {
+  const read = async (reader: ReaderPair[number]): Promise<string> => {
+    const [hashData, createdData] = await Promise.all([
+      reader.call(
+        delay,
+        encodeFunctionData({ abi: delayAbi, functionName: 'txHash', args: [nonce] }),
+      ),
+      reader.call(
+        delay,
+        encodeFunctionData({ abi: delayAbi, functionName: 'txCreatedAt', args: [nonce] }),
+      ),
+    ]);
+    const txHash = decodeFunctionResult({ abi: delayAbi, functionName: 'txHash', data: hashData });
+    const queuedAt = decodeFunctionResult({
+      abi: delayAbi,
+      functionName: 'txCreatedAt',
+      data: createdData,
+    });
+    return `${txHash},${queuedAt.toString()}`;
+  };
+  const answer = await agreed(pair, read, sameText);
+  if (answer === null) return null;
+  const [txHash, queuedAt] = answer.split(',');
+  return txHash === undefined || queuedAt === undefined
+    ? null
+    : { txHash: txHash as Hex, queuedAt: BigInt(queuedAt) };
+}
+
+export type VaultVerification = VaultCheck | { kind: 'unavailable' };
+
+/**
+ * Reads everything the core wants to see, from two sources, and lets the core compare it
+ * with the plan. "Protected" is only ever the core's answer to identical reads: a failed
+ * read, a disagreement or a core error is "unavailable", never a pass.
+ */
+export async function verifyVault(
+  pair: ReaderPair,
+  vault: Pick<VaultCore, 'readCalls' | 'verify'>,
+  config: VaultConfig,
+): Promise<VaultVerification> {
+  const calls = vault.readCalls(config);
+  const read = async (reader: ReaderPair[number]): Promise<Hex[]> =>
+    Promise.all(
+      calls.map((call) =>
+        call.data === null ? reader.code(call.to) : reader.call(call.to, call.data),
+      ),
+    );
+  const results = await agreed(
+    pair,
+    read,
+    (a, b) => a.length === b.length && a.every((value, index) => sameText(value, b[index] ?? '')),
+  );
+  if (results === null) return { kind: 'unavailable' };
+  const check = vault.verify(
+    config,
+    results.map((hex) => hexToBytes(hex)),
+  );
+  return check.kind === 'error' ? { kind: 'unavailable' } : check;
+}

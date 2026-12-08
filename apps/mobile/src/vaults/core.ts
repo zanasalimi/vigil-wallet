@@ -1,0 +1,210 @@
+import * as core from '@vigil/core-ffi';
+import { getAddress, hexToBytes, toHex, type Address, type Hex } from 'viem';
+
+import {
+  secondsPerHour,
+  type BuiltCall,
+  type CooldownHours,
+  type ItemFields,
+  type VaultConfig,
+  type VaultField,
+} from './types';
+
+export interface PlanInput {
+  chainId: number;
+  owner: Address;
+  guardian: Address;
+  cooldownHours: CooldownHours;
+  /** 32 random bytes, 0x-prefixed. */
+  salt: Hex;
+}
+
+export type PlanFailure =
+  'unsupported-chain' | 'cooldown' | 'same-owner' | 'bad-address' | 'bad-salt' | 'internal';
+
+export type PlanResult =
+  | { ok: true; config: VaultConfig; gasReserve: bigint; gasLimit: bigint }
+  | { ok: false; reason: PlanFailure };
+
+/** One read the core wants: an `eth_call`, or the contract's code when `data` is null. */
+export interface ReadCall {
+  to: Address;
+  data: Hex | null;
+}
+
+export type VaultCheck =
+  | { kind: 'protected' }
+  /** The vault on chain differs from the plan; `field` is the first difference the core found. */
+  | { kind: 'mismatch'; field: VaultField }
+  | { kind: 'error' };
+
+/**
+ * Everything the vault screens ask of the Rust core. Calldata, addresses of the pinned
+ * contracts and every comparison of what is on chain live in the core; JavaScript only
+ * carries the bytes to the chain and back.
+ */
+export interface VaultCore {
+  plan(input: PlanInput): PlanResult;
+  readCalls(config: VaultConfig): readonly ReadCall[];
+  verify(config: VaultConfig, results: readonly Uint8Array[]): VaultCheck;
+  /** Null when the core refuses the item, for example one aimed at the vault itself. */
+  queueCall(config: VaultConfig, item: ItemFields): BuiltCall | null;
+  executeCall(config: VaultConfig, item: ItemFields): BuiltCall | null;
+  skipExpiredCall(config: VaultConfig): BuiltCall | null;
+  /** The hash the Delay stores for an item, or null when the core refuses it. */
+  itemHash(item: ItemFields): Hex | null;
+}
+
+const planFailures: Readonly<Record<string, PlanFailure>> = {
+  UnsupportedChain: 'unsupported-chain',
+  CooldownNotAllowed: 'cooldown',
+  SameOwner: 'same-owner',
+  BadAddress: 'bad-address',
+  BadSalt: 'bad-salt',
+};
+
+function fieldName(): ReadonlyMap<number, VaultField> {
+  const f = core.VaultField;
+  return new Map<number, VaultField>([
+    [f.Singleton, 'singleton'],
+    [f.ProxyCode, 'proxyCode'],
+    [f.FallbackHandler, 'fallbackHandler'],
+    [f.Owners, 'owners'],
+    [f.Threshold, 'threshold'],
+    [f.Guard, 'guard'],
+    [f.Modules, 'modules'],
+    [f.DelayCode, 'delayCode'],
+    [f.DelayOwner, 'delayOwner'],
+    [f.DelayAvatar, 'delayAvatar'],
+    [f.DelayTarget, 'delayTarget'],
+    [f.DelayGuard, 'delayGuard'],
+    [f.DelayCooldown, 'delayCooldown'],
+    [f.DelayExpiration, 'delayExpiration'],
+    [f.DelayModules, 'delayModules'],
+    [f.CancellerCode, 'cancellerCode'],
+    [f.NotDeployed, 'notDeployed'],
+  ]);
+}
+
+interface Tagged {
+  tag?: unknown;
+  inner?: { field?: unknown };
+}
+
+function tagOf(error: unknown): string {
+  const { tag } = (typeof error === 'object' && error !== null ? error : {}) as Tagged;
+  return typeof tag === 'string' ? tag : 'Internal';
+}
+
+function buffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.slice().buffer;
+}
+
+function toFfiConfig(config: VaultConfig): core.VaultConfig {
+  return { ...config, chainId: BigInt(config.chainId) };
+}
+
+function fromFfiConfig(config: core.VaultConfig): VaultConfig {
+  return {
+    chainId: Number(config.chainId),
+    safe: getAddress(config.safe),
+    delay: getAddress(config.delay),
+    canceller: getAddress(config.canceller),
+    owner: getAddress(config.owner),
+    guardian: getAddress(config.guardian),
+    cooldownSecs: config.cooldownSecs,
+    expirationSecs: config.expirationSecs,
+  };
+}
+
+function toFfiItem(item: ItemFields): core.DelayItem {
+  return {
+    to: item.to,
+    value: item.value.toString(),
+    data: buffer(hexToBytes(item.data)),
+    operation: item.operation === 0 ? core.SafeOperation.Call : core.SafeOperation.DelegateCall,
+  };
+}
+
+function builtCall(call: core.ChainCall): BuiltCall {
+  return {
+    to: getAddress(call.to),
+    data: toHex(new Uint8Array(call.data)),
+    value: BigInt(call.value),
+  };
+}
+
+export function coreVault(): VaultCore {
+  return {
+    plan(input) {
+      try {
+        const plan = core.vaultPlan({
+          chainId: BigInt(input.chainId),
+          owner: input.owner,
+          guardian: input.guardian,
+          cooldownSecs: input.cooldownHours * secondsPerHour,
+          salt: buffer(hexToBytes(input.salt)),
+        });
+        return {
+          ok: true,
+          config: fromFfiConfig(plan.config),
+          gasReserve: BigInt(plan.gasReserve),
+          gasLimit: plan.gasLimit,
+        };
+      } catch (error) {
+        return { ok: false, reason: planFailures[tagOf(error)] ?? 'internal' };
+      }
+    },
+
+    readCalls(config) {
+      return core.vaultReadCalls(toFfiConfig(config)).map((call) => {
+        const data = new Uint8Array(call.data);
+        return { to: getAddress(call.to), data: data.length === 0 ? null : toHex(data) };
+      });
+    },
+
+    verify(config, results) {
+      try {
+        core.vaultVerify(toFfiConfig(config), { results: results.map(buffer) });
+        return { kind: 'protected' };
+      } catch (error) {
+        if (tagOf(error) !== 'Mismatch') return { kind: 'error' };
+        const field = (error as Tagged).inner?.field;
+        const name = typeof field === 'number' ? fieldName().get(field) : undefined;
+        return name === undefined ? { kind: 'error' } : { kind: 'mismatch', field: name };
+      }
+    },
+
+    queueCall(config, item) {
+      try {
+        return builtCall(core.delayQueueCall(toFfiConfig(config), toFfiItem(item)));
+      } catch {
+        return null;
+      }
+    },
+
+    executeCall(config, item) {
+      try {
+        return builtCall(core.delayExecuteCall(toFfiConfig(config), toFfiItem(item)));
+      } catch {
+        return null;
+      }
+    },
+
+    skipExpiredCall(config) {
+      try {
+        return builtCall(core.delaySkipExpiredCall(toFfiConfig(config)));
+      } catch {
+        return null;
+      }
+    },
+
+    itemHash(item) {
+      try {
+        return toHex(new Uint8Array(core.delayItemHash(toFfiItem(item))));
+      } catch {
+        return null;
+      }
+    },
+  };
+}
