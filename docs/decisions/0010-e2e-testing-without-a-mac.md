@@ -15,9 +15,11 @@ Windows and on Linux CI runners; the iOS simulator needs macOS.
   against release-like builds without instrumenting app code.
 - **Android:** locally on the Windows emulator, and in CI on GitHub Actions Linux runners with
   a KVM-accelerated emulator, on every PR.
-- **iOS:** EAS builds an iOS simulator app (no signing, no paid Apple account). A GitHub
-  Actions macOS runner, free for public repositories, downloads the build, boots a simulator
-  and runs the same flows on `main` and nightly.
+- **iOS:** a GitHub Actions macOS runner, free for public repositories, builds the Rust
+  xcframework, runs `expo prebuild` and `xcodebuild` for the simulator (no signing, no paid
+  Apple account), boots a simulator and runs the same flows on `main` and nightly. EAS
+  simulator builds need a paid plan, so they are not used. Before the repository is public,
+  the Rust side is type-checked for the iOS targets on every change.
 - **Test-only key paths:** the simulator has no Secure Enclave, and emulator images have no
   StrongBox. The E2E build profile alone enables software stand-ins for the `kek`, `presence`,
   `wrap` and `bio` keys; a config test asserts the flag is absent from release
