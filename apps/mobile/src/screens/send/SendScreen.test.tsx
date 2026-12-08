@@ -111,6 +111,20 @@ describe('SendScreen', () => {
     expect(screen.getByText(/haven't sent to this address before/)).toBeOnTheScreen();
   });
 
+  it('says why Continue is off when the recipient cannot be checked on two sources', async () => {
+    const down = (url: string) =>
+      fakeReader(url, { code: () => Promise.reject(new Error('endpoint down')) });
+    const wallet = {
+      ...services({ kind: 'unavailable' }),
+      access: accessWith([down('a'), down('b')]),
+    };
+    await show(wallet);
+    await fireEvent.changeText(screen.getByTestId('send-recipient-input'), other);
+    await settle();
+    expect(screen.getByTestId('recipient-unverified')).toBeOnTheScreen();
+    expect(screen.getByTestId('send-continue')).toBeDisabled();
+  });
+
   it('asks the user to confirm a lookalike before continuing', async () => {
     const wallet = services({ kind: 'unavailable' });
     wallet.persona.set((data) => ({

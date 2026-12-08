@@ -101,6 +101,7 @@ export const copy = {
       `This is the ${symbol} contract itself. Tokens sent here are lost. Use the recipient's wallet address.`,
     typo: 'This address has a typo. Check it and try again.',
     notAddress: "That's not an address or a name.",
+    unverified: "Couldn't check this address on two sources right now. Try again in a moment.",
     unusualName: "This name uses unusual characters and can't be used safely.",
     nameUnconfirmed: "Couldn't confirm this name right now. Try again, or use the address.",
     nameHasNoAddress: (name: string) => `${name} doesn't point to an address.`,

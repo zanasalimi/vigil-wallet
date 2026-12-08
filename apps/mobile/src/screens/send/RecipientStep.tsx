@@ -104,6 +104,8 @@ export function RecipientStep({
       : undefined;
   const similar = ready?.status.kind === 'similar' ? ready.status : null;
   const canContinue = ready !== null && ready.canContinue && (!ready.acknowledgement || checked);
+  // Only a failed two-source code check turns Continue off for an address that is not blocked.
+  const unverified = ready !== null && !ready.canContinue && ready.status.kind !== 'blocked';
 
   return (
     <View style={styles.step}>
@@ -143,6 +145,12 @@ export function RecipientStep({
             {line.text}
           </AppText>
         </View>
+      ) : null}
+
+      {unverified ? (
+        <AppText variant="footnote" color="secondary" testID="recipient-unverified">
+          {copy.send.unverified}
+        </AppText>
       ) : null}
 
       {ready !== null && similar !== null ? (
