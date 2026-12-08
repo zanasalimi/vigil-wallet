@@ -57,6 +57,11 @@ export const tokens = {
       'scale-min': 0.94,
     },
     spring: {
+      blink: {
+        damping: 42,
+        mass: 1,
+        stiffness: 1100,
+      },
       bouncy: {
         damping: 20,
         mass: 1,
@@ -66,6 +71,11 @@ export const tokens = {
         damping: 24,
         mass: 1,
         stiffness: 170,
+      },
+      shake: {
+        damping: 7,
+        mass: 1,
+        stiffness: 700,
       },
       smooth: {
         damping: 32,
@@ -114,6 +124,7 @@ export const tokens = {
       hairline: '#FFFFFF12',
     },
     status: {
+      asleep: '#8A8A90',
       danger: '#FF4D4D',
       'danger-bg': '#FF4D4D24',
       info: '#4C8DFF',
@@ -140,6 +151,13 @@ export const tokens = {
     'chart-height': 200,
     checkbox: 26,
     'field-min': 52,
+    'guard-pill': 30,
+    'guardian-badge': 26,
+    'guardian-hero': 240,
+    'guardian-lg': 168,
+    'guardian-md': 96,
+    'guardian-sm': 56,
+    'guardian-xl': 200,
     'icon-lg': 26,
     'icon-md': 22,
     'icon-sm': 18,
@@ -147,7 +165,7 @@ export const tokens = {
     'row-min': 60,
     'sheet-handle-height': 5,
     'sheet-handle-width': 38,
-    'tab-bar': 56,
+    'tab-bar': 64,
     'touch-min-android': 48,
     'touch-min-ios': 44,
   },
