@@ -129,6 +129,7 @@ fn amount(raw: &str) -> Amount {
         asset: Asset::Native,
         raw: raw.into(),
         display: None,
+        metadata_verified: true,
     }
 }
 
@@ -279,6 +280,13 @@ fn every_field_of_the_sheet_changes_the_confirmation() {
             }),
         ),
         (
+            "sim delta metadata check",
+            Box::new(|p| {
+                let delta = &mut p.summary.simulation.as_mut().unwrap().deltas[0];
+                delta.metadata_verified = !delta.metadata_verified;
+            }),
+        ),
+        (
             "sim delta display",
             Box::new(|p| p.summary.simulation.as_mut().unwrap().deltas[0].display = None),
         ),
@@ -383,6 +391,7 @@ fn asset_kinds_are_distinguished_in_the_encoding() {
                 asset,
                 raw: "5".into(),
                 display: None,
+                metadata_verified: true,
             }
         })
     };

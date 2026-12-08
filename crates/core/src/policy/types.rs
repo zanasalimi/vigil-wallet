@@ -74,7 +74,8 @@ pub enum Requester {
     Dapp { domain: String },
 }
 
-/// Token metadata the app read from its token lists or the chain.
+/// Token metadata the app read from its token lists or the chain. It is shown only for tokens
+/// the core's own list does not have, and then marked as unchecked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetInfo {
     pub token: Address,
@@ -82,7 +83,7 @@ pub struct AssetInfo {
     pub symbol: String,
     /// `0..=36`; anything else makes the token's amounts unreadable.
     pub decimals: u8,
-    /// On a bundled token list.
+    /// What the app believes. The core decides from its own list and ignores this.
     pub listed: bool,
 }
 
@@ -149,6 +150,9 @@ pub struct Amount {
     /// Full precision with symbol and a true minus, such as "−0.05 ETH". `None` without
     /// readable metadata.
     pub display: Option<String>,
+    /// True when the symbol and decimals come from the native coin or the core's own token
+    /// list. False when the app supplied them, so they may be shown but not relied on.
+    pub metadata_verified: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

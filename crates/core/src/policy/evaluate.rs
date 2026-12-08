@@ -19,6 +19,7 @@ use crate::decode::{
 };
 use crate::input::display::sanitize;
 use crate::reason::Level;
+use crate::tokens;
 
 /// Amounts of at least 2^255 in a `uint256` field are unlimited.
 const UNLIMITED_BITS: usize = 256;
@@ -356,8 +357,9 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    /// Only the list compiled into the core can vouch for a token.
     fn is_listed(&self, token: Address) -> bool {
-        self.asset_info(token).is_some_and(|a| a.listed)
+        tokens::lookup(self.inputs.request.chain_id(), token).is_some()
     }
 
     fn asset_info(&self, token: Address) -> Option<&'a AssetInfo> {
@@ -369,26 +371,42 @@ impl<'a> Builder<'a> {
     }
 
     fn amount(&self, asset: Asset, negative: bool, magnitude: U256) -> Amount {
-        let display = match &asset {
-            Asset::Native => self.native_symbol().and_then(|symbol| {
-                format::signed_units(negative, magnitude, NATIVE_DECIMALS, symbol)
-            }),
-            Asset::Erc20 { token } => self.asset_info(*token).and_then(|info| {
-                let symbol = sanitize(&info.symbol, MAX_SYMBOL_CHARS);
-                // A symbol with hidden characters could pass for another token's.
-                if symbol.flags.is_suspicious() || symbol.text.is_empty() {
-                    return None;
+        let (display, metadata_verified) = match &asset {
+            Asset::Native => (
+                self.native_symbol().and_then(|symbol| {
+                    format::signed_units(negative, magnitude, NATIVE_DECIMALS, symbol)
+                }),
+                true,
+            ),
+            Asset::Erc20 { token } => {
+                match tokens::lookup(self.inputs.request.chain_id(), *token) {
+                    Some(listed) => (
+                        format::signed_units(negative, magnitude, listed.decimals, &listed.symbol),
+                        true,
+                    ),
+                    None => (self.app_described(*token, negative, magnitude), false),
                 }
-                format::signed_units(negative, magnitude, info.decimals, &symbol.text)
-            }),
-            Asset::Erc721 { .. } | Asset::Erc1155 { .. } => None,
+            }
+            Asset::Erc721 { .. } | Asset::Erc1155 { .. } => (None, false),
         };
         let sign = if negative { "-" } else { "" };
         Amount {
             asset,
             raw: format!("{sign}{magnitude}"),
             display,
+            metadata_verified,
         }
+    }
+
+    /// An amount of a token the core's list does not have, in the words the app gave it.
+    fn app_described(&self, token: Address, negative: bool, magnitude: U256) -> Option<String> {
+        let info = self.asset_info(token)?;
+        let symbol = sanitize(&info.symbol, MAX_SYMBOL_CHARS);
+        // A symbol with hidden characters could pass for another token's.
+        if symbol.flags.is_suspicious() || symbol.text.is_empty() {
+            return None;
+        }
+        format::signed_units(negative, magnitude, info.decimals, &symbol.text)
     }
 
     fn transaction_summary(&self, f: &TransactionFields, send: &Send) -> TransactionSummary {

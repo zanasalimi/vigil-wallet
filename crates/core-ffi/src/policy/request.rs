@@ -139,8 +139,8 @@ impl From<core::Requester> for Requester {
     }
 }
 
-/// Token metadata the app read from its token lists or the chain. Used only to format
-/// amounts and to tell listed tokens from unlisted ones.
+/// Token metadata the app read from its token lists or the chain. Shown only for tokens the
+/// core's own list does not have, and then marked as unchecked.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AssetInfo {
     /// EIP-55 address on the request's chain.
@@ -149,7 +149,7 @@ pub struct AssetInfo {
     pub symbol: String,
     /// `0..=36`; anything else makes the token's amounts unreadable.
     pub decimals: u8,
-    /// On a bundled token list.
+    /// What the app believes. The core decides from its own list and ignores this.
     pub listed: bool,
 }
 

@@ -155,6 +155,7 @@ impl Encoder {
         self.asset(&amount.asset);
         self.text(&amount.raw);
         self.option(amount.display.as_ref(), |e, d| e.text(d));
+        self.u8(u8::from(amount.metadata_verified));
     }
 
     fn line(&mut self, line: &SummaryLine) {

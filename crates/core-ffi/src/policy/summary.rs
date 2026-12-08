@@ -59,6 +59,9 @@ pub struct Amount {
     /// Full precision with symbol and a true minus, such as "−0.05 ETH". `None` without
     /// readable metadata.
     pub display: Option<String>,
+    /// True when the symbol and decimals come from the native coin or the core's own token
+    /// list; false when the app supplied them, so they are shown but not relied on.
+    pub metadata_verified: bool,
 }
 
 impl From<core::Amount> for Amount {
@@ -67,6 +70,7 @@ impl From<core::Amount> for Amount {
             asset: amount.asset.into(),
             raw: amount.raw,
             display: amount.display,
+            metadata_verified: amount.metadata_verified,
         }
     }
 }

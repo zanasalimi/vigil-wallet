@@ -624,12 +624,12 @@ fn token_amounts_without_readable_metadata_show_only_raw_units() {
     for (name, symbol, decimals) in cases {
         let mut ctx = context();
         ctx.assets = vec![AssetInfo {
-            token: USDC,
+            token: BOB,
             symbol: symbol.into(),
             decimals,
             listed: true,
         }];
-        let p = run(&token_send(USDC, 1_500_000), &[], &ctx).unwrap();
+        let p = run(&token_send(BOB, 1_500_000), &[], &ctx).unwrap();
         let amount = p.summary.transaction.unwrap().transfer.unwrap().amount;
         assert_eq!(
             (amount.display, amount.raw.as_str()),
@@ -638,8 +638,13 @@ fn token_amounts_without_readable_metadata_show_only_raw_units() {
         );
     }
     let mut ctx = context();
-    ctx.assets[0].decimals = 36;
-    let p = run(&token_send(USDC, 1), &[], &ctx).unwrap();
+    ctx.assets = vec![AssetInfo {
+        token: BOB,
+        symbol: "USDC".into(),
+        decimals: 36,
+        listed: true,
+    }];
+    let p = run(&token_send(BOB, 1), &[], &ctx).unwrap();
     let shown = p
         .summary
         .transaction
