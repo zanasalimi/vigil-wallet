@@ -163,6 +163,27 @@ fn approve_zero_is_a_revoke() {
 }
 
 #[test]
+fn approve_zero_on_a_listed_token_reads_as_plain_removal() {
+    let data = call(s::APPROVE, &[word_addr(ROUTER), word_u(0u64)]);
+    let listed = address!("A0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+    let text = texts(&describe(&data, Some(listed)));
+    assert!(text.contains(&format!("Removes the allowance of {ROUTER}")));
+    assert!(!text.contains("NFT"));
+}
+
+#[test]
+fn approve_zero_keeps_the_nft_warning_when_the_contract_is_not_listed() {
+    let data = call(s::APPROVE, &[word_addr(ROUTER), word_u(0u64)]);
+    for target in [None, Some(ROUTER)] {
+        let text = texts(&describe(&data, target));
+        assert!(
+            text.contains("On an NFT contract this approves"),
+            "{target:?}"
+        );
+    }
+}
+
+#[test]
 fn increase_allowance_and_transfer_from() {
     let data = call(s::INCREASE_ALLOWANCE, &[word_addr(ROUTER), word_u(7u64)]);
     assert_eq!(

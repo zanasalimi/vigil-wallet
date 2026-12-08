@@ -4,6 +4,7 @@ use super::abi::Args;
 use super::summary::{DecodedCall, ReasonCode, Severity, Summary, TypedField};
 use super::text::{amount_or_unlimited, is_far_future, is_unlimited, raw_preview};
 use super::{DecodeContext, MAX_CALL_DEPTH};
+use crate::tokens;
 
 /// Function selectors recognised by the decoder. A test recomputes each one from its
 /// signature so a typo cannot ship.
@@ -607,9 +608,12 @@ fn describe_inner(
                 amount_or_unlimited(*value, 256)
             ));
         }
-        Call::Approve { spender, value } => approval(prefix, "Allows", spender, *value, &tok, out),
+        Call::Approve { spender, value } => {
+            let listed = target.is_some_and(|t| tokens::lookup(ctx.chain_id, t).is_some());
+            approval(prefix, "Allows", spender, *value, (&tok, listed), out);
+        }
         Call::IncreaseAllowance { spender, added } => {
-            approval(prefix, "Raises the allowance of", spender, *added, &tok, out);
+            approval(prefix, "Raises the allowance of", spender, *added, (&tok, false), out);
         }
         Call::SetApprovalForAll { operator, approved: true } => out.flag(
             Severity::Caution,
@@ -768,9 +772,14 @@ fn approval(
     verb: &str,
     spender: &Address,
     value: U256,
-    tok: &str,
+    (tok, listed): (&str, bool),
     out: &mut Summary,
 ) {
+    if value.is_zero() && listed {
+        // A token on the compiled list is an ERC-20, where this can only be a removal.
+        out.info(format!("{prefix}Removes the allowance of {spender}{tok}"));
+        return;
+    }
     if value.is_zero() {
         // The same bytes mean "approve for token 0" on an NFT contract, and the decoder cannot
         // tell which kind of contract it is looking at.
