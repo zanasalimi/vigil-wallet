@@ -1,0 +1,96 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+
+import { theme } from '../theme';
+import { Banner, bannerVariants, type BannerVariant } from './Banner';
+
+const background: Record<BannerVariant, string> = {
+  info: theme.color.background['surface-1'],
+  warning: theme.color.status['warning-bg'],
+  danger: theme.color.status['danger-bg'],
+  backup: theme.color.status['warning-bg'],
+  'limited-protection': theme.color.status['warning-bg'],
+};
+
+const names: Record<BannerVariant, string> = {
+  info: 'Information',
+  warning: 'Warning',
+  danger: 'Danger',
+  backup: 'Backup needed',
+  'limited-protection': 'Limited protection',
+};
+
+describe('Banner variants', () => {
+  it.each(bannerVariants)('%s shows icon, title and one line of text', async (variant) => {
+    await render(<Banner variant={variant} title="Title here" message="One line of detail." />);
+    expect(screen.getByText('Title here')).toBeOnTheScreen();
+    expect(screen.getByText('One line of detail.')).toBeOnTheScreen();
+    expect(screen.getByTestId('banner')).toHaveStyle({ backgroundColor: background[variant] });
+  });
+
+  it.each(bannerVariants)('%s names its kind in words, not colour alone', async (variant) => {
+    await render(<Banner variant={variant} title="Title here" message="Detail." />);
+    expect(screen.getByLabelText(names[variant])).toBeOnTheScreen();
+  });
+
+  it.each(['danger', 'limited-protection'] as const)(
+    '%s is announced as an alert',
+    async (variant) => {
+      await render(<Banner variant={variant} title="Title here" message="Detail." />);
+      expect(screen.getByTestId('banner')).toHaveProp('accessibilityRole', 'alert');
+      expect(screen.getByTestId('banner')).toHaveProp('accessibilityLiveRegion', 'assertive');
+    },
+  );
+
+  it.each(['info', 'warning', 'backup'] as const)('%s is announced politely', async (variant) => {
+    await render(<Banner variant={variant} title="Title here" message="Detail." />);
+    expect(screen.getByTestId('banner')).toHaveProp('accessibilityLiveRegion', 'polite');
+  });
+});
+
+describe('Banner action', () => {
+  it.each(bannerVariants)('%s runs its optional action', async (variant) => {
+    const onAction = jest.fn();
+    await render(
+      <Banner
+        variant={variant}
+        title="Title here"
+        message="Detail."
+        actionLabel="Fix it"
+        onAction={onAction}
+      />,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Fix it' }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no action button without an action', async () => {
+    await render(<Banner variant="info" title="Title here" message="Detail." />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('gives the action a platform-sized touch target', async () => {
+    await render(
+      <Banner variant="info" title="T" message="M" actionLabel="Fix it" onAction={jest.fn()} />,
+    );
+    expect(screen.getByRole('button', { name: 'Fix it' })).toHaveStyle({
+      minHeight: theme.size['touch-min-ios'],
+    });
+  });
+});
+
+describe('Banner dismissal', () => {
+  it.each(['info', 'warning'] as const)('%s can be dismissed', async (variant) => {
+    const onDismiss = jest.fn();
+    await render(<Banner variant={variant} title="T" message="M" onDismiss={onDismiss} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['danger', 'backup', 'limited-protection'] as const)(
+    '%s stays until its cause is resolved',
+    async (variant) => {
+      await render(<Banner variant={variant} title="T" message="M" />);
+      expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    },
+  );
+});
