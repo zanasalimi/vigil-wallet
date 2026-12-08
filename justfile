@@ -22,12 +22,12 @@ dev:
     docker compose up --build --detach --wait
 
 fmt:
-    {{ files }} | xargs -0 -r pnpm exec prettier --write --ignore-unknown
+    {{ files }} | xargs -0 -r -n 200 pnpm exec prettier --write --ignore-unknown
     if [ "{{ rust }}" = yes ]; then cargo fmt --all; fi
 
 lint: bindings
-    {{ files }} | xargs -0 -r pnpm exec prettier --check --ignore-unknown
-    {{ js }} | xargs -0 -r pnpm exec eslint
+    {{ files }} | xargs -0 -r -n 200 pnpm exec prettier --check --ignore-unknown
+    {{ js }} | xargs -0 -r -n 200 pnpm exec eslint
     pnpm -r --if-present run typecheck
     pnpm --filter @vigil/mobile run check:theme
     if [ "{{ rust }}" = yes ]; then cargo fmt --all --check; else echo "No Rust crates; skipping rustfmt."; fi
