@@ -1,4 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
+import { Linking, Share } from 'react-native';
 
 import { clipboardClearMs, createPlatform } from './platform';
 
@@ -38,5 +39,21 @@ describe('createPlatform', () => {
   it('reads pasted text', async () => {
     getString.mockResolvedValue('hello');
     await expect(createPlatform().readText()).resolves.toBe('hello');
+  });
+});
+
+describe('createPlatform system hooks', () => {
+  it('shares the text as a message', async () => {
+    const share = jest
+      .spyOn(Share, 'share')
+      .mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+    await createPlatform().shareText('0xabc');
+    expect(share).toHaveBeenCalledWith({ message: '0xabc' });
+  });
+
+  it('opens the system settings', () => {
+    const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+    createPlatform().openSystemSettings();
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });

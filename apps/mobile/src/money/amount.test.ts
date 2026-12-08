@@ -160,3 +160,32 @@ describe('fiat', () => {
     );
   });
 });
+
+describe('formatPrice small and rounding cases', () => {
+  const e18 = 10n ** 18n;
+
+  it.each([
+    [e18, '$1.00'],
+    [e18 - 1n, '$1.00'],
+    [99_995n * 10n ** 12n, '$0.1'],
+    [5n * 10n ** 15n, '$0.005'],
+    [5n, '$0.000000000000000005'],
+    [10n, '$0.00000000000000001'],
+    [0n, '$0.00'],
+    [-1n, '$0.00'],
+  ])('shows %s as %s', (price, expected) => {
+    expect(formatPrice(price)).toBe(expected);
+  });
+});
+
+describe('formatPercent without a base price', () => {
+  it.each([0n, -1n])('shows no change against a base of %s', (before) => {
+    expect(formatPercent(5n, before)).toBe('0.00%');
+  });
+});
+
+describe('parseUnits decimals guard', () => {
+  it.each([-1, 1.5, 78, Number.NaN])('rejects the unreadable decimals %s', (decimals) => {
+    expect(parseUnits('1', decimals)).toEqual({ ok: false, reason: 'invalid' });
+  });
+});

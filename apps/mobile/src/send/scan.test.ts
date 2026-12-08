@@ -69,3 +69,26 @@ describe('interpretScan', () => {
     expect(result).not.toHaveProperty('prefill.amountText');
   });
 });
+
+describe('interpretScan amounts', () => {
+  it('fills a native amount without thousands separators', () => {
+    expect(interpretScan(`ethereum:${to}?value=1e21`, 'testnet')).toMatchObject({
+      kind: 'send',
+      prefill: { recipient: to, amountText: '1000' },
+    });
+  });
+
+  it('fills a listed token and its amount at the token decimals', () => {
+    const usdc = '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238';
+    const result = interpretScan(
+      `ethereum:${usdc}@11155111/transfer?address=${to}&uint256=1500000000000`,
+      'testnet',
+    );
+    expect(result).toMatchObject({
+      kind: 'send',
+      chainId: 11155111,
+      prefill: { recipient: to, amountText: '1500000' },
+    });
+    expect(result.kind === 'send' && result.prefill.token?.toLowerCase()).toBe(usdc);
+  });
+});

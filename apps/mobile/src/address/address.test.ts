@@ -143,3 +143,61 @@ describe('diffAddresses', () => {
     expect(diffAddresses(checksummed, lower).some(Boolean)).toBe(false);
   });
 });
+
+describe('parseRecipient input shape', () => {
+  it('does not read an address out of the end of longer text', () => {
+    expect(parseRecipient(`zz${lower}`)).toEqual({ kind: 'invalid' });
+  });
+
+  it('reads an address with upper-case digits as an address', () => {
+    expect(parseRecipient(upper)).toEqual({ kind: 'address', address: checksummed });
+  });
+
+  it('does not take a hex-looking string with a dot for an ENS name', () => {
+    expect(parseRecipient('0xabc.eth')).toEqual({ kind: 'invalid' });
+  });
+});
+
+describe('blockedReason against a token list', () => {
+  const other = '0x2222222222222222222222222222222222222222';
+
+  it('lets an address through when it is not one of the listed token contracts', () => {
+    expect(blockedReason(checksummed, [other])).toBeNull();
+  });
+
+  it('blocks a listed token contract in any casing', () => {
+    expect(blockedReason(checksummed, [other, lower])).toBe('token-contract');
+  });
+});
+
+describe('findLookalike boundaries', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = 1_800_000_000_000;
+  const address = (head: string, middle: string, tail: string): string =>
+    `0x${head}${middle.repeat(40 - head.length - tail.length)}${tail}`;
+  const knownAt = (lastUsedAt: number | null) => [
+    { address: address('abcd', '0', 'ef12'), label: 'Sara', lastUsedAt },
+  ];
+
+  it('does not flag an address that only shares its last characters', () => {
+    expect(findLookalike(address('0000', '1', 'ef12'), knownAt(null), now)).toBeNull();
+  });
+
+  it('does not flag an address that only shares its first characters', () => {
+    expect(findLookalike(address('abcd', '1', '0000'), knownAt(null), now)).toBeNull();
+  });
+
+  it('flags an address sharing four and four characters', () => {
+    expect(findLookalike(address('abcd', '1', 'ef12'), knownAt(null), now)).toEqual({
+      address: address('abcd', '0', 'ef12'),
+      label: 'Sara',
+    });
+  });
+
+  it('flags three and three characters only for an address used in the last 30 days', () => {
+    const threeAndThree = address('abc9', '1', 'af12');
+    expect(findLookalike(threeAndThree, knownAt(null), now)).toBeNull();
+    expect(findLookalike(threeAndThree, knownAt(now - 30 * day), now)).not.toBeNull();
+    expect(findLookalike(threeAndThree, knownAt(now - 30 * day - 1), now)).toBeNull();
+  });
+});

@@ -152,3 +152,52 @@ describe('analyzeRecipient', () => {
     );
   });
 });
+
+describe('analyzeRecipient details', () => {
+  it('gives a blocked recipient no acknowledgement and no cautions', () => {
+    expect(analyzeRecipient('0x000000000000000000000000000000000000dEaD', context())).toEqual({
+      status: { kind: 'blocked', reason: 'burn' },
+      cautions: [],
+      acknowledgement: false,
+      canContinue: false,
+    });
+  });
+
+  it('does not call an address a contract when the code could not be read', () => {
+    expect(analyzeRecipient(target, context({ code: { kind: 'unavailable' } }))).toEqual({
+      status: { kind: 'new' },
+      cautions: [],
+      acknowledgement: false,
+      canContinue: false,
+    });
+  });
+
+  it('knows a contact that was never sent to', () => {
+    expect(
+      analyzeRecipient(target, context({ contacts: [{ name: 'Sara', address: target }] })).status,
+    ).toEqual({ kind: 'known', name: 'Sara', times: 0 });
+  });
+
+  it('knows a recipient that was sent to but never saved', () => {
+    expect(
+      analyzeRecipient(
+        target,
+        context({ recents: [{ address: target, lastUsedAt: now - 1000, count: 2 }] }),
+      ).status,
+    ).toEqual({ kind: 'known', name: 'Sent before', times: 2 });
+  });
+
+  it('names a recently used contact in the lookalike warning', () => {
+    const saved = '0xabc1111111111111111111111111111111111def';
+    const copycat = '0xabc2222222222222222222222222222222222def';
+    expect(
+      analyzeRecipient(
+        copycat as typeof target,
+        context({
+          contacts: [{ name: 'Sara', address: saved }],
+          recents: [{ address: saved, lastUsedAt: now - 1000, count: 1 }],
+        }),
+      ).status,
+    ).toEqual({ kind: 'similar', of: { address: saved, label: 'Sara' } });
+  });
+});

@@ -85,3 +85,19 @@ describe('maxSendable', () => {
     });
   });
 });
+
+describe('validateAmount boundaries', () => {
+  it('treats whitespace only as empty', () => {
+    expect(validateAmount({ ...base, text: '  \t' })).toEqual({ kind: 'empty' });
+  });
+
+  it('accepts a native amount that leaves exactly the fee', () => {
+    const exact = { ...base, balance: 10n ** 18n, nativeBalance: 10n ** 18n + base.maxFee };
+    expect(validateAmount({ ...exact, text: '1' })).toEqual({ kind: 'ok', value: 10n ** 18n });
+  });
+
+  it('reports a shortfall of one wei when the fee cannot be covered', () => {
+    const short = { ...base, balance: 10n ** 18n, nativeBalance: 10n ** 18n + base.maxFee - 1n };
+    expect(validateAmount({ ...short, text: '1' })).toEqual({ kind: 'fee-shortfall', missing: 1n });
+  });
+});

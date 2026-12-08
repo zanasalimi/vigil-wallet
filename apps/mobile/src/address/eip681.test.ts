@@ -122,3 +122,91 @@ describe('parsePaymentCode', () => {
     );
   });
 });
+
+describe('parsePaymentCode number and shape boundaries', () => {
+  const paymentValue = (value: string): bigint | undefined => {
+    const code = parsePaymentCode(`ethereum:${to}?value=${value}`);
+    return code.kind === 'payment' ? code.value : undefined;
+  };
+
+  it.each([
+    ['1.5e1', 15n],
+    ['1.55e2', 155n],
+    ['2.0e0', 2n],
+    ['1.00e0', 1n],
+    ['1e0', 1n],
+    ['1e78', 10n ** 78n],
+    ['25e18', 25n * 10n ** 18n],
+  ])('reads %s as the exact integer %s', (text, expected) => {
+    expect(paymentValue(text)).toBe(expected);
+  });
+
+  it.each(['1.5', '1.0', '2.5e0', '1.50e0', '1.05e0', '1e79', '1e100', 'e5', '1e', '.5e1', '-1'])(
+    'rejects the inexact or malformed value %s',
+    (text) => {
+      expect(parsePaymentCode(`ethereum:${to}?value=${text}`)).toEqual(rejected);
+    },
+  );
+
+  it.each(['0', '00', '-1', '1e3', '0x10', '12345678901', 'abc', ''])(
+    'rejects the chain id %j',
+    (chain) => {
+      expect(parsePaymentCode(`ethereum:${to}@${chain}`)).toEqual(rejected);
+    },
+  );
+
+  it('keeps the largest ten-digit chain id', () => {
+    expect(parsePaymentCode(`ethereum:${to}@9999999999`)).toMatchObject({ chainId: 9_999_999_999 });
+  });
+
+  it('rejects a name with a colon in it', () => {
+    expect(parsePaymentCode('ethereum:a:b.eth')).toEqual(rejected);
+  });
+
+  it('reads a plain ENS name', () => {
+    expect(parsePaymentCode('ethereum:sara.eth')).toMatchObject({ recipient: 'sara.eth' });
+  });
+
+  it('trims the whitespace around a pasted code', () => {
+    expect(parsePaymentCode(`  \n${to}\t`)).toMatchObject({ kind: 'payment', recipient: to });
+    expect(parsePaymentCode(` ethereum:${to} `)).toMatchObject({ kind: 'payment' });
+  });
+
+  it('accepts exactly 2048 bytes and rejects one more', () => {
+    expect(parsePaymentCode(`wc:${'a'.repeat(2045)}`)).toMatchObject({ kind: 'walletconnect' });
+    expect(parsePaymentCode(`wc:${'a'.repeat(2046)}`)).toEqual(rejected);
+  });
+
+  it('counts bytes, not characters', () => {
+    expect(parsePaymentCode(`wc:${'é'.repeat(1023)}`)).toEqual(rejected);
+  });
+
+  describe('ERC-20 transfer', () => {
+    const transfer = (query: string): PaymentCode =>
+      parsePaymentCode(`ethereum:${token}/transfer?${query}`);
+
+    it('accepts a transfer with no amount and leaves the amount unset', () => {
+      const code = transfer(`address=${to}`);
+      expect(code).toMatchObject({ kind: 'payment', recipient: to, token });
+      expect(code).not.toHaveProperty('value');
+    });
+
+    it.each(['abc', '1.5', '-1', ''])('rejects the amount %j', (amount) => {
+      expect(transfer(`address=${to}&uint256=${amount}`)).toEqual(rejected);
+    });
+
+    it('reports gas fields it dropped', () => {
+      expect(transfer(`address=${to}&uint256=5&gasLimit=21000`)).toMatchObject({
+        ignoredFees: true,
+      });
+    });
+
+    it('reports no dropped fees when there were none', () => {
+      expect(transfer(`address=${to}&uint256=5`)).toMatchObject({ ignoredFees: false });
+    });
+
+    it('rejects a parameter with no equals sign even when it ends like a known key', () => {
+      expect(transfer('address.&uint256=1')).toEqual(rejected);
+    });
+  });
+});

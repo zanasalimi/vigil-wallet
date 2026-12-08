@@ -543,3 +543,224 @@ describe('request hygiene', () => {
     expect(h.responses).toHaveLength(0);
   });
 });
+
+describe('input validation boundaries', () => {
+  const invalid = { error: { code: -32602, message: 'Invalid params' } };
+  // The same account with one letter's case flipped: not EIP-55, but still the same address.
+  const miscased = '0x52908400098527886e0F7030069857D2E4169EE7';
+
+  it('accepts a sender whose checksum casing is wrong, as the dapp may send any casing', async () => {
+    const h = new Harness();
+    await h.send({ method: 'eth_sendTransaction', params: [{ ...tx, from: miscased }] });
+    expect(h.txCalls).toHaveLength(1);
+  });
+
+  it('accepts a personal_sign address with wrong checksum casing', async () => {
+    const h = new Harness();
+    await h.send({ method: 'personal_sign', params: ['0x41', miscased] });
+    expect(h.messageCalls).toHaveLength(1);
+  });
+
+  it('accepts a watched token address with wrong checksum casing and shows it checksummed', async () => {
+    const h = new Harness();
+    await h.send({
+      method: 'wallet_watchAsset',
+      params: {
+        type: 'ERC20',
+        options: {
+          address: '0xa0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+          symbol: 'USDC',
+          decimals: 6,
+        },
+      },
+    });
+    expect(h.watchPrompts[0]?.address).toBe('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48');
+  });
+
+  it.each([null, '', undefined])(
+    'refuses a transaction with to = %j as contract creation',
+    async (to) => {
+      const h = new Harness();
+      await h.send({ method: 'eth_sendTransaction', params: [{ from: account, to }] });
+      expect(h.refusals.map((r) => r.code)).toEqual(['contract_creation_refused']);
+      expect(h.txCalls).toHaveLength(0);
+    },
+  );
+
+  it('shows no chain on a refusal that is not about a chain', async () => {
+    const h = new Harness();
+    await h.send({
+      method: 'eth_sendTransaction',
+      params: [{ ...tx, from: '0x0000000000000000000000000000000000000001' }],
+    });
+    expect(h.refusals[0]).toStrictEqual({
+      code: 'account_not_connected',
+      method: 'eth_sendTransaction',
+      domain: 'app.example.org',
+    });
+  });
+
+  it.each(['eth_sendTransaction', 'wallet_switchEthereumChain', 'wallet_watchAsset'])(
+    'answers invalid params when %s carries null params',
+    async (method) => {
+      const h = new Harness();
+      await h.send({ method, params: null });
+      expect(h.last()).toEqual(invalid);
+    },
+  );
+
+  it.each([
+    ['an array in place of the transaction', [[tx]]],
+    ['two transactions', [tx, tx]],
+    ['no transaction', []],
+  ])('answers invalid params for %s', async (_name, params) => {
+    const h = new Harness();
+    await h.send({ method: 'eth_sendTransaction', params });
+    expect(h.last()).toEqual(invalid);
+    expect(h.txCalls).toHaveLength(0);
+  });
+
+  describe('personal_sign message', () => {
+    const signed = async (message: string): Promise<string | undefined> => {
+      const h = new Harness();
+      await h.send({ method: 'personal_sign', params: [message, account] });
+      return h.messageCalls[0]?.messageHex;
+    };
+
+    it('answers invalid params for an object in place of the params list', async () => {
+      const h = new Harness();
+      await h.send({ method: 'personal_sign', params: { message: '0x41', address: account } });
+      expect(h.last()).toEqual(invalid);
+    });
+
+    it('accepts a message of exactly the size limit and rejects one more', async () => {
+      const limit = 'a'.repeat(100_000);
+      expect(await signed(limit)).toHaveLength(200_000);
+      expect(await signed(`${limit}a`)).toBeUndefined();
+    });
+
+    it('lowercases hex bytes', async () => {
+      expect(await signed('0xABcd')).toBe('abcd');
+    });
+
+    it('signs an empty hex message as zero bytes', async () => {
+      expect(await signed('0x')).toBe('');
+    });
+
+    it.each(['0xabc', 'zz0x41', '0x41zz', '0x4 1'])(
+      'treats %j as text, not as hex bytes',
+      async (message) => {
+        const expected = Buffer.from(message, 'utf8').toString('hex');
+        expect(await signed(message)).toBe(expected);
+      },
+    );
+  });
+
+  describe('watched token symbol and decimals', () => {
+    const watch = (symbol: unknown, decimals: unknown = 6) => ({
+      type: 'ERC20',
+      options: { address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', symbol, decimals },
+    });
+
+    it('rejects an empty symbol', async () => {
+      const h = new Harness();
+      await h.send({ method: 'wallet_watchAsset', params: watch('') });
+      expect(h.last()).toEqual(invalid);
+      expect(h.watchPrompts).toHaveLength(0);
+    });
+
+    it('accepts a symbol of exactly 32 characters and rejects 33', async () => {
+      const h = new Harness();
+      await h.send({ method: 'wallet_watchAsset', params: watch('X'.repeat(32)) });
+      expect(h.watchPrompts).toHaveLength(1);
+      await h.send({ method: 'wallet_watchAsset', params: watch('X'.repeat(33)) });
+      expect(h.last()).toEqual(invalid);
+      expect(h.watchPrompts).toHaveLength(1);
+    });
+
+    it.each(['6', 6.5, null])('rejects decimals %j', async (decimals) => {
+      const h = new Harness();
+      await h.send({ method: 'wallet_watchAsset', params: watch('USDC', decimals) });
+      expect(h.last()).toEqual(invalid);
+    });
+  });
+});
+
+describe('request timing boundaries', () => {
+  const switchTo = { method: 'wallet_switchEthereumChain', params: [{ chainId: '0x14a34' }] };
+
+  it('treats a request that expires this very second as expired', async () => {
+    const h = new Harness();
+    await h.send({ method: 'eth_sendTransaction', params: [tx], expiryTimestamp: 1_000 });
+    expect(h.last()).toEqual({ error: { code: 5000, message: 'Request expired' } });
+    await h.send({ method: 'eth_sendTransaction', params: [tx], expiryTimestamp: 1_001 });
+    expect(h.txCalls).toHaveLength(1);
+  });
+
+  it('opens the window again exactly one minute after the first request', async () => {
+    const h = new Harness();
+    for (let index = 0; index < 10; index += 1) await h.send(switchTo);
+    await h.send(switchTo);
+    expect(h.last()).toEqual({ error: { code: -32005, message: 'Too many requests' } });
+    h.now = 1_059;
+    await h.send(switchTo);
+    expect(h.last()).toEqual({ error: { code: -32005, message: 'Too many requests' } });
+    h.now = 1_060;
+    await h.send(switchTo);
+    expect(h.last()).toEqual({ result: null });
+  });
+
+  it('answers a request that lands on a full window one second before it frees up', async () => {
+    const h = new Harness();
+    for (let index = 0; index < 10; index += 1) await h.send(switchTo);
+    h.now = 1_059;
+    await h.send(switchTo);
+    expect(h.last()).toEqual({ error: { code: -32005, message: 'Too many requests' } });
+  });
+
+  describe('replay memory', () => {
+    const replayAfter = async (count: number): Promise<{ first: number; second: number }> => {
+      const h = new Harness();
+      const call = (id: number): SessionRequest => ({
+        topic,
+        id,
+        chainId: 'eip155:11155111',
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: '0x14a34' }],
+      });
+      for (let id = 1; id <= count; id += 1) {
+        h.now += 61;
+        h.coordinator.handle(call(id));
+        await settle();
+      }
+      const before = h.responses.length;
+      h.now += 61;
+      h.coordinator.handle(call(2));
+      await settle();
+      const afterSecond = h.responses.length;
+      h.now += 61;
+      h.coordinator.handle(call(1));
+      await settle();
+      return { first: h.responses.length - afterSecond, second: afterSecond - before };
+    };
+
+    it('still remembers the oldest id after exactly 1000 requests', async () => {
+      expect(await replayAfter(1_000)).toEqual({ first: 0, second: 0 });
+    });
+
+    it('forgets only the oldest id once 1001 have been seen', async () => {
+      expect(await replayAfter(1_001)).toEqual({ first: 1, second: 0 });
+    });
+  });
+});
+
+describe('unexpected failures', () => {
+  it('answers a rejection when the signing interface throws, and keeps serving', async () => {
+    const h = new Harness();
+    jest.spyOn(h.signing, 'sendTransaction').mockRejectedValueOnce(new Error('native module gone'));
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.last()).toEqual({ result: '0xhash' });
+  });
+});
