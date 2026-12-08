@@ -15,6 +15,9 @@ export default function SettingsRoute() {
       onVault={() => {
         router.navigate('/vault');
       }}
+      onSecondWallet={() => {
+        router.push('/decoy');
+      }}
       onReset={() => {
         router.push('/reset');
       }}

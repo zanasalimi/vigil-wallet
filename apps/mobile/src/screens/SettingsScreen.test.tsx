@@ -17,6 +17,7 @@ const handlers = (): SettingsScreenProps => ({
   onNetworks: jest.fn(),
   onBackup: jest.fn(),
   onVault: jest.fn(),
+  onSecondWallet: jest.fn(),
   onReset: jest.fn(),
 });
 
@@ -131,6 +132,12 @@ describe('SettingsScreen', () => {
       const { vault } = await mount();
       await fireEvent.press(screen.getByTestId('settings-phrase'));
       expect(vault.calls).toEqual(['showRecoveryPhrase']);
+    });
+
+    it('opens the second wallet screen', async () => {
+      const { onSecondWallet } = await mount();
+      await fireEvent.press(screen.getByTestId('settings-second-wallet'));
+      expect(onSecondWallet).toHaveBeenCalledTimes(1);
     });
 
     it('shows the duress row with a constant subtitle and no state', async () => {

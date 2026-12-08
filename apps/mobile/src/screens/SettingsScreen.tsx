@@ -27,6 +27,7 @@ export interface SettingsScreenProps {
   onNetworks: () => void;
   onBackup: () => void;
   onVault: () => void;
+  onSecondWallet: () => void;
   onReset: () => void;
   /** Only passed in development builds. */
   onVerification?: () => void;
@@ -36,6 +37,7 @@ export function SettingsScreen({
   onNetworks,
   onBackup,
   onVault,
+  onSecondWallet,
   onReset,
   onVerification,
 }: SettingsScreenProps) {
@@ -158,6 +160,16 @@ export function SettingsScreen({
               setDuress(true);
             }}
             testID="settings-second-pin"
+          />
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('receive')}
+            title={duressCopy.screenRow}
+            subtitle={duressCopy.screenRowSubtitle}
+            onPress={onSecondWallet}
+            testID="settings-second-wallet"
           />
           <Row
             variant="setting"

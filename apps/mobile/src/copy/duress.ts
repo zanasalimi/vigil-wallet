@@ -1,4 +1,4 @@
-/** Duress and decoy wallet text. Constant in both wallets: nothing here may reveal which one is open. */
+/** Duress setup and second wallet text. The second wallet screens read the same in both wallets, so they never name the decoy. */
 export const duressCopy = {
   row: 'Duress PIN',
   rowSubtitle: 'A second PIN that opens a different wallet',
@@ -16,7 +16,13 @@ export const duressCopy = {
   biometricsHow: 'How to use it for the decoy',
   biometricsHowBody:
     'Unlock with the duress PIN, open Settings and turn on biometrics there. It then opens that wallet.',
-  receiveTitle: 'Receive on the decoy',
+  screenTitle: 'Second wallet',
+  screenRow: 'Second wallet',
+  screenRowSubtitle: 'Fund it and check it looks lived in',
+  unavailable: "Can't show this address",
+  unavailableBody: 'Try again in a moment.',
+  retry: 'Try again',
+  receiveTitle: 'Receive on this wallet',
   receiveBody:
     'Fund it from an exchange or another wallet. Sending from your main wallet shows on the blockchain that the two are connected.',
   sendFromWallet: 'Send from this wallet',
