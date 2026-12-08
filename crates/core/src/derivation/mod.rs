@@ -38,6 +38,11 @@ pub enum DerivationError {
     KeyDerivation,
 }
 
+/// The BIP-39 English word list, in index order.
+pub fn word_list() -> &'static [&'static str; 2048] {
+    Language::English.word_list()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WordCount {
     Twelve,
@@ -109,6 +114,35 @@ impl Entropy {
         })
     }
 
+    /// Parses packed BIP-39 English word indices: one big-endian `u16` per word, 12 or 24
+    /// words. The checksum is verified, so a mistyped word is rejected.
+    pub fn from_word_indices(packed: &[u8]) -> Result<Self, DerivationError> {
+        if packed.len() != 24 && packed.len() != 48 {
+            return Err(DerivationError::InvalidWordCount);
+        }
+        let list = Language::English.word_list();
+        let mut phrase = Zeroizing::new(String::with_capacity(MAX_PHRASE_LEN));
+        for (position, [high, low]) in packed.as_chunks::<2>().0.iter().enumerate() {
+            let index = usize::from(u16::from_be_bytes([*high, *low]));
+            let word = list.get(index).ok_or(DerivationError::UnknownWord)?;
+            if position > 0 {
+                phrase.push(' ');
+            }
+            phrase.push_str(word);
+        }
+        Self::from_mnemonic(&phrase)
+    }
+
+    /// The mnemonic's words as packed big-endian `u16` indices into [`word_list`].
+    pub fn word_indices(&self) -> Zeroizing<Vec<u8>> {
+        let mut packed = Zeroizing::new(Vec::with_capacity(48));
+        for index in self.mnemonic.word_indices() {
+            // The list has 2048 words, so an index always fits.
+            packed.extend_from_slice(&u16::try_from(index).unwrap_or(0).to_be_bytes());
+        }
+        packed
+    }
+
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -164,6 +198,13 @@ impl Wallet {
             .and_then(|tail| tail.try_into().ok())
             .ok_or(DerivationError::KeyDerivation)?;
         Ok(Address::from_word(keccak256(coordinates)))
+    }
+
+    /// The 32-byte private key of the account at `m/44'/60'/0'/0/index`, for the signer.
+    pub fn private_key(&self, index: u32) -> Result<Zeroizing<[u8; 32]>, DerivationError> {
+        let key = self.account_key(index)?;
+        let bytes: [u8; 32] = key.private_key().to_bytes().into();
+        Ok(Zeroizing::new(bytes))
     }
 
     fn account_key(&self, index: u32) -> Result<XPrv, DerivationError> {

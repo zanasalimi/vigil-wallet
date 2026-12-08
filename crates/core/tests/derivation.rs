@@ -249,3 +249,77 @@ fn address_index_must_be_non_hardened() {
         Some(DerivationError::IndexOutOfRange)
     );
 }
+
+#[test]
+fn word_indices_of_the_all_zero_entropy_are_the_published_ones() {
+    // Entropy of zeros is "abandon" eleven times and "about": indices 0 and 3.
+    let entropy = Entropy::from_bytes(&[0u8; 16]).unwrap();
+    let mut expected = vec![0u8; 22];
+    expected.extend_from_slice(&[0, 3]);
+    assert_eq!(entropy.word_indices().as_slice(), expected);
+    assert_eq!(
+        Entropy::from_word_indices(&expected)
+            .unwrap()
+            .mnemonic()
+            .as_str(),
+        ABANDON_ABOUT
+    );
+}
+
+#[test]
+fn the_word_list_is_the_bip39_english_list() {
+    let words = vigil_core::derivation::word_list();
+    assert_eq!(words.len(), 2048);
+    assert_eq!(
+        (words[0], words[3], words[2047]),
+        ("abandon", "about", "zoo")
+    );
+}
+
+#[test]
+fn malformed_word_indices_are_refused() {
+    let valid = Entropy::from_bytes(&[0u8; 16])
+        .unwrap()
+        .word_indices()
+        .to_vec();
+    assert_eq!(
+        Entropy::from_word_indices(&[]).err(),
+        Some(DerivationError::InvalidWordCount)
+    );
+    for length in [22usize, 23, 25, 26, 47, 49] {
+        assert_eq!(
+            Entropy::from_word_indices(&vec![0u8; length]).err(),
+            Some(DerivationError::InvalidWordCount),
+            "{length} bytes"
+        );
+    }
+    let mut out_of_range = valid.clone();
+    out_of_range[0..2].copy_from_slice(&2048u16.to_be_bytes());
+    assert_eq!(
+        Entropy::from_word_indices(&out_of_range).err(),
+        Some(DerivationError::UnknownWord)
+    );
+    let mut bad_checksum = valid;
+    bad_checksum[22..].copy_from_slice(&4u16.to_be_bytes());
+    assert_eq!(
+        Entropy::from_word_indices(&bad_checksum).err(),
+        Some(DerivationError::InvalidChecksum)
+    );
+}
+
+#[test]
+fn private_keys_match_the_known_development_keys() {
+    let wallet = Entropy::from_mnemonic(TEST_JUNK).unwrap().wallet();
+    assert_eq!(
+        wallet.private_key(0).unwrap().as_slice(),
+        alloy_primitives::hex!("ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80")
+    );
+    assert_eq!(
+        wallet.private_key(1).unwrap().as_slice(),
+        alloy_primitives::hex!("59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d")
+    );
+    assert_eq!(
+        wallet.private_key(1 << 31).err(),
+        Some(DerivationError::IndexOutOfRange)
+    );
+}
