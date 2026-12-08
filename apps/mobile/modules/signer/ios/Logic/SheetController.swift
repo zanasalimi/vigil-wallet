@@ -1,0 +1,100 @@
+import Foundation
+
+/// The severity the core assigned, which alone decides how much friction signing gets.
+enum OutcomeKind { case safe, caution, blocked }
+
+enum Gesture { case tap, hold, twoStepSign, twoStepConfirm }
+
+enum SheetStep: Equatable {
+  /// No control at all, only Close.
+  case blocked
+  /// A predicted revert: the sign control stays hidden until the user chooses "Sign anyway".
+  case revertGate
+  /// The user must tick that it will probably fail and still cost a fee.
+  case acknowledge(ticked: Bool)
+  case control(Gesture)
+  /// The system prompt, or the PIN pad on a device with no screen lock, is open.
+  case presence
+  case signing
+}
+
+/// The friction rules for one confirmation sheet, kept out of the views so every outcome and
+/// path is tested. Screen-reader users get two taps instead of a hold, which cannot be
+/// performed with a touch-exploration gesture.
+final class SheetController {
+  static let presenceHelpAfter = 3
+
+  private let outcome: OutcomeKind
+  private let reverted: Bool
+  private let twoStepInsteadOfHold: Bool
+
+  private(set) var step: SheetStep = .blocked
+  private(set) var cancelsInARow = 0
+
+  init(outcome: OutcomeKind, reverted: Bool, twoStepInsteadOfHold: Bool) {
+    self.outcome = outcome
+    self.reverted = reverted
+    self.twoStepInsteadOfHold = twoStepInsteadOfHold
+    step = initialStep()
+  }
+
+  /// After three cancelled prompts the sheet explains what signing needs.
+  var showsPresenceHelp: Bool { cancelsInARow >= SheetController.presenceHelpAfter }
+
+  private func initialStep() -> SheetStep {
+    if outcome == .blocked { return .blocked }
+    if reverted { return .revertGate }
+    return .control(controlGesture())
+  }
+
+  private func controlGesture() -> Gesture {
+    if outcome == .safe { return .tap }
+    return twoStepInsteadOfHold ? .twoStepSign : .hold
+  }
+
+  func signAnyway() {
+    if step == .revertGate { step = .acknowledge(ticked: false) }
+  }
+
+  func acknowledge(_ ticked: Bool) {
+    if case .acknowledge = step {
+      step = ticked ? .control(controlGesture()) : .acknowledge(ticked: false)
+    }
+  }
+
+  /// A tap on the control, or the first screen-reader step. Returns true when presence is due.
+  func tap() -> Bool {
+    guard case let .control(gesture) = step else { return false }
+    switch gesture {
+    case .tap, .twoStepConfirm: return requestPresence()
+    case .twoStepSign:
+      step = .control(.twoStepConfirm)
+      return false
+    case .hold: return false
+    }
+  }
+
+  /// The hold ring filled. Returns true when presence is due.
+  func holdCompleted() -> Bool {
+    if case .control(.hold) = step { return requestPresence() }
+    return false
+  }
+
+  private func requestPresence() -> Bool {
+    step = .presence
+    return true
+  }
+
+  func presenceCancelled() {
+    if step != .presence { return }
+    cancelsInARow += 1
+    step = reverted ? .revertGate : .control(controlGesture())
+  }
+
+  func presenceConfirmed() {
+    if step == .presence {
+      cancelsInARow = 0
+      step = .signing
+    }
+  }
+}

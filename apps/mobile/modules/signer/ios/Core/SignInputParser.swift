@@ -1,0 +1,138 @@
+import Foundation
+
+/// The trust boundary for what JavaScript passes to `sign`. Anything malformed is refused
+/// before it reaches the core, and only reason codes the app may raise are accepted.
+enum SignInputError: Error, Equatable {
+  case invalid(String)
+}
+
+enum SignInputParser {
+  static let maxAssets = 64
+  static let maxVerdicts = 8
+
+  static func parse(
+    request: [String: Any], verdicts: [[String: Any]], context: [String: Any]
+  ) throws -> SignInput {
+    guard let kindName = request["kind"] as? String else { throw bad("kind") }
+    let kind: RequestKind
+    switch kindName {
+    case "transaction": kind = .transaction
+    case "personal_message": kind = .personalMessage
+    case "typed_data": kind = .typedData
+    default: throw bad("kind")
+    }
+    guard verdicts.count <= maxVerdicts else { throw bad("verdicts") }
+    return SignInput(
+      kind: kind,
+      signer: try signer(request["signer"]),
+      chainId: try decimal(request["chainId"], "chainId"),
+      payload: try hex(request["payload"], "payload"),
+      verdicts: try verdicts.map(verdict),
+      context: try parseContext(context))
+  }
+
+  private static func bad(_ field: String) -> SignInputError { .invalid(field) }
+
+  static func decimal(_ value: Any?, _ field: String) throws -> UInt64 {
+    guard let text = value as? String, !text.isEmpty, text.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
+      let number = UInt64(text)
+    else { throw bad(field) }
+    return number
+  }
+
+  static func integer(_ value: Any?, _ field: String, max: Int) throws -> Int {
+    // Expo delivers JavaScript numbers as Int or Double depending on the value.
+    let number: Int
+    if let int = value as? Int {
+      number = int
+    } else if let double = value as? Double, double == double.rounded(), abs(double) < 1e15 {
+      number = Int(double)
+    } else {
+      throw bad(field)
+    }
+    guard number >= 0 && number <= max else { throw bad(field) }
+    return number
+  }
+
+  /// Lowercase hex without prefix, even length.
+  static func hex(_ value: Any?, _ field: String) throws -> Data {
+    guard let text = value as? String, text.utf8.count % 2 == 0 else { throw bad(field) }
+    var bytes = [UInt8]()
+    bytes.reserveCapacity(text.utf8.count / 2)
+    var high: UInt8?
+    for char in text.utf8 {
+      let nibble: UInt8
+      switch char {
+      case 48...57: nibble = char - 48
+      case 97...102: nibble = char - 87
+      default: throw bad(field)
+      }
+      if let first = high {
+        bytes.append(first << 4 | nibble)
+        high = nil
+      } else {
+        high = nibble
+      }
+    }
+    return Data(bytes)
+  }
+
+  private static func signer(_ value: Any?) throws -> SignerRef {
+    guard let map = value as? [String: Any], let kind = map["kind"] as? String else {
+      throw bad("signer")
+    }
+    switch kind {
+    case "derived":
+      // Derivation indices stay below 2^31 so none of them is hardened.
+      return .derived(index: UInt32(try integer(map["index"], "signer.index", max: 0x7fff_ffff)))
+    case "imported":
+      return .imported(slot: UInt8(try integer(map["slot"], "signer.slot", max: 7)))
+    default: throw bad("signer")
+    }
+  }
+
+  private static func verdict(_ map: [String: Any]) throws -> VerdictData {
+    guard let envelope = map["envelope"] as? String, let data = Data(base64Encoded: envelope) else {
+      throw bad("verdict.envelope")
+    }
+    let hash = try hex(map["requestHash"], "verdict.requestHash")
+    guard hash.count == 32 else { throw bad("verdict.requestHash") }
+    return VerdictData(envelope: data, requestHash: hash, minBlock: try decimal(map["minBlock"], "verdict.minBlock"))
+  }
+
+  private static func parseContext(_ map: [String: Any]) throws -> ContextData {
+    let requester: RequesterData
+    guard let requesterMap = map["requester"] as? [String: Any], let kind = requesterMap["kind"] as? String
+    else { throw bad("requester") }
+    switch kind {
+    case "wallet": requester = .wallet
+    case "dapp":
+      guard let domain = requesterMap["domain"] as? String, !domain.isEmpty, domain.utf8.count <= 253
+      else { throw bad("requester.domain") }
+      requester = .dapp(domain: domain)
+    default: throw bad("requester")
+    }
+    guard let cautions = map["clientCautions"] as? [String],
+      cautions.allSatisfy({ ReasonCode.clientRaised.contains($0) })
+    else { throw bad("clientCautions") }
+    guard let assetMaps = map["assets"] as? [[String: Any]], assetMaps.count <= maxAssets else {
+      throw bad("assets")
+    }
+    let assets = try assetMaps.map { asset -> AssetData in
+      guard let token = asset["token"] as? String, let symbol = asset["symbol"] as? String,
+        let listed = asset["listed"] as? Bool
+      else { throw bad("assets") }
+      return AssetData(
+        token: token, symbol: symbol,
+        decimals: UInt8(try integer(asset["decimals"], "assets.decimals", max: 36)), listed: listed)
+    }
+    var head: HeadData?
+    if let headMap = map["head"] as? [String: Any] {
+      guard let fee = headMap["baseFeePerGas"] as? String else { throw bad("head") }
+      head = HeadData(baseFeePerGas: fee, gasLimit: try decimal(headMap["gasLimit"], "head.gasLimit"))
+    }
+    return ContextData(
+      requester: requester, clientCautions: cautions, assets: assets, head: head,
+      l1FeeEstimate: map["l1FeeEstimate"] as? String)
+  }
+}

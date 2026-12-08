@@ -17,5 +17,24 @@ Pod::Spec.new do |s|
     'SWIFT_COMPILATION_MODE' => 'wholemodule'
   }
 
-  s.source_files = '**/*.swift'
+  # The adapter that calls the key functions only compiles once the generated Swift bindings
+  # contain them; until then the module builds without key support and reports it.
+  core_ffi_ios = File.expand_path('../../core-ffi/ios', __dir__)
+  keys_bound = Dir.glob(File.join(core_ffi_ios, '**', '*.swift')).any? do |file|
+    File.read(file).include?('func provision(')
+  end
+
+  s.source_files = [
+    '*.swift',
+    'Logic/**/*.swift',
+    'Core/**/*.swift',
+    'Hardware/**/*.swift',
+    'UI/**/*.swift',
+    keys_bound ? 'WithKeys/**/*.swift' : 'WithoutKeys/**/*.swift'
+  ]
+
+  s.test_spec 'Tests' do |test|
+    test.source_files = 'Tests/**/*.swift'
+    test.frameworks = 'XCTest'
+  end
 end
