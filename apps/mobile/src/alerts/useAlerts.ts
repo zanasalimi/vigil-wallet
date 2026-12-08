@@ -5,6 +5,7 @@ import { renewVaultWatches, createPushRegistrar, type PushRegistrar } from '../p
 import { useWallet } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { enabledChains } from '../wallet/settings';
+import { syncFilter } from './filterSync';
 import { createAlertsController, type AlertsController, type AlertsState } from './controller';
 import type { AlertsData } from './types';
 
@@ -19,6 +20,7 @@ export function alertsController(wallet: WalletServices): AlertsController {
     persona: wallet.persona,
     install: wallet.alerts.install,
     storage: wallet.alerts.storage,
+    syncFilter: () => syncFilter({ persona: wallet.persona, port: wallet.alerts.filter }),
     health: wallet.alerts.health,
     fetch: wallet.backend.flags,
     access: wallet.access,

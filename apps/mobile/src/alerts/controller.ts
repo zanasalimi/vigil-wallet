@@ -6,7 +6,7 @@ import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { maxPushHistory, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
-import { syncFlags, type InstallFlags, type InstallStorage } from './cache';
+import { hydrateInstallFlags, syncFlags, type InstallFlags, type InstallStorage } from './cache';
 import { chainExposureDeps, readExposure, type ExposureDeps } from './exposure';
 import { watcherLag, watcherStatus, type FeedHealth, type WatcherStatus } from './freshness';
 import { matchPersona } from './persona';
@@ -41,6 +41,8 @@ export interface AlertsControllerDeps {
   persona: Store<PersonaData>;
   install: Store<InstallFlags>;
   storage: InstallStorage | null;
+  /** Moves this persona's share of the union filter if its watched set changed. Never throws. */
+  syncFilter: () => Promise<void>;
   health: FeedHealth;
   fetch: (since: string | undefined) => Promise<FlagsResult>;
   access: ChainAccess;
@@ -139,6 +141,8 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
 
   async function run(reason: RefreshReason): Promise<void> {
     publish({ checking: true });
+    await hydrateInstallFlags(deps.install, deps.storage);
+    await deps.syncFilter();
     const outcome = await syncFlags({
       fetch: deps.fetch,
       state: deps.install,

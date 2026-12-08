@@ -4,7 +4,13 @@ import { emptyPersona, type PersonaData } from '../store/persona';
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith } from '../../test/fakes/services';
 import { chainById } from '../chains/chains';
-import { emptyInstallFlags, type InstallFlags } from './cache';
+import {
+  emptyInstallFlags,
+  encodeInstallFlags,
+  mergeFlags,
+  type InstallFlags,
+  type InstallStorage,
+} from './cache';
 import { createAlertsController, type AlertsControllerDeps } from './controller';
 import { createFeedHealth } from './freshness';
 import type { ExposureDeps } from './exposure';
@@ -69,12 +75,14 @@ function setup(
     feed?: FlagsResult[];
     chainHead?: bigint | null;
     exposure?: ExposureDeps;
+    storage?: InstallStorage;
   } = {},
 ) {
   const clock = { now: 1_000_000 };
   const persona = createStore(options.persona ?? withApproval);
   const install = createStore<InstallFlags>(emptyInstallFlags);
   const queue = [...(options.feed ?? [])];
+  const syncFilter = jest.fn(() => Promise.resolve());
   const down: FlagsResult = { ok: false, reason: 'unavailable' };
   const fetch = jest.fn(() => Promise.resolve(queue.shift() ?? down));
   const head = options.chainHead === undefined ? 100n : options.chainHead;
@@ -87,7 +95,8 @@ function setup(
   const deps: AlertsControllerDeps = {
     persona,
     install,
-    storage: null,
+    storage: options.storage ?? null,
+    syncFilter,
     health: createFeedHealth(),
     fetch,
     access: accessWith([reader]),
@@ -100,10 +109,36 @@ function setup(
         balanceOf: () => Promise.resolve(null),
       },
   };
-  return { controller: createAlertsController(deps), deps, persona, install, fetch, clock };
+  return {
+    controller: createAlertsController(deps),
+    deps,
+    persona,
+    install,
+    fetch,
+    clock,
+    syncFilter,
+  };
 }
 
 describe('refresh', () => {
+  it('continues from the cache the install saved, as a background wake would have left it', async () => {
+    const saved = mergeFlags(emptyInstallFlags, [flag(1), flag(2, { address: me })], '2');
+    const storage: InstallStorage = {
+      load: () => Promise.resolve(encodeInstallFlags(saved)),
+      save: () => Promise.resolve(),
+    };
+    const parts = setup({ feed: [ok([], '2')], storage });
+    await parts.controller.refresh('start');
+    expect(parts.fetch).toHaveBeenCalledWith('2');
+    expect(parts.persona.get().alerts.items.map((alert) => alert.flagId)).toEqual(['1']);
+  });
+
+  it('moves the filter share on every refresh, also when the feed cannot be read', async () => {
+    const parts = setup({ feed: [{ ok: false, reason: 'offline' }] });
+    await parts.controller.refresh('start');
+    expect(parts.syncFilter).toHaveBeenCalledTimes(1);
+  });
+
   it('fetches, matches this persona and counts what needs attention', async () => {
     const parts = setup({ feed: [ok([flag(1), flag(2, { address: me })], '2')] });
     await parts.controller.refresh('start');

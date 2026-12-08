@@ -4,6 +4,7 @@ import type { InstallFlags, InstallStorage } from './cache';
 import { createFeedHealth, type FeedHealth } from './freshness';
 import { emptyInstallFlags } from './cache';
 import type { NotificationsPort, WakeEvents } from '../push/port';
+import type { FilterPort } from './installNative';
 import type { PushSchedule } from '../push/schedule';
 import type { WatchedVault } from './types';
 
@@ -16,6 +17,8 @@ export interface AlertServices {
   /** Where the install keeps its cache between launches; null until the native store has it. */
   storage: InstallStorage | null;
   health: FeedHealth;
+  /** Moves a persona's share of the union filter; null in a build without the native signer. */
+  filter: FilterPort | null;
   /** Null in a build without a notification service: the app then only polls. */
   notifications: NotificationsPort | null;
   /** Null when the build has no notification service; then nothing wakes or routes the app. */
@@ -28,6 +31,7 @@ export interface AlertServices {
 export function createAlertServices(
   options: {
     storage?: InstallStorage | null;
+    filter?: FilterPort | null;
     notifications?: NotificationsPort | null;
     wakes?: WakeEvents | null;
   } = {},
@@ -35,10 +39,16 @@ export function createAlertServices(
   return {
     install: createStore<InstallFlags>(emptyInstallFlags),
     storage: options.storage ?? null,
+    filter: options.filter ?? null,
     health: createFeedHealth(),
     notifications: options.notifications ?? null,
     wakes: options.wakes ?? null,
     pushSchedule: createStore<PushSchedule>({ nextAtMs: null }),
-    vaultsOf: () => [],
+    vaultsOf: (persona) =>
+      persona.vaults.map((record) => ({
+        chainId: record.config.chainId,
+        safe: record.config.safe,
+        delay: record.config.delay,
+      })),
   };
 }

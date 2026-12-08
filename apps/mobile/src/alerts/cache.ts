@@ -154,6 +154,30 @@ export function decodeInstallFlags(text: string): InstallFlags {
   }
 }
 
+const hydrations = new WeakMap<Store<InstallFlags>, Promise<void>>();
+
+/**
+ * Brings the cache the install saved, possibly from a background wake, into memory, once per
+ * store. Without it the foreground would start from an empty cursor and fetch the whole feed
+ * again, so the two paths would not share one cursor.
+ */
+export function hydrateInstallFlags(
+  state: Store<InstallFlags>,
+  storage: InstallStorage | null,
+): Promise<void> {
+  const existing = hydrations.get(state);
+  if (existing !== undefined) return existing;
+  const task = (async () => {
+    if (storage === null) return;
+    const text = await storage.load().catch(() => null);
+    // A fetch that finished first holds newer flags than the file.
+    if (text === null || state.get().cursor !== null) return;
+    state.set(decodeInstallFlags(text));
+  })();
+  hydrations.set(state, task);
+  return task;
+}
+
 export type SyncOutcome =
   { kind: 'ok'; added: number; restarted: boolean } | { kind: 'failed'; reason: SignedFailure };
 

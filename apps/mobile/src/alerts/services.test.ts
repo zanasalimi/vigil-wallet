@@ -1,0 +1,53 @@
+import { emptyPersona, type PersonaData } from '../store/persona';
+import type { VaultRecord } from '../vaults/types';
+import { createAlertServices } from './services';
+
+const record: VaultRecord = {
+  config: {
+    chainId: 84532,
+    safe: '0x52908400098527886E0F7030069857D2E4169EE7',
+    delay: '0x8617E340B3D01FA5F11F306F4090FD50E238070D',
+    canceller: '0xde709f2102306220921060314715629080e2fb77',
+    owner: '0x27b1fdb04752bbc536007a920d24acb045561c26',
+    guardian: '0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a',
+    cooldownSecs: 86_400,
+    expirationSecs: 604_800,
+  },
+  guardianLabel: 'Pixel',
+  createdBlock: 1n,
+  createdAtMs: 1,
+  watchedAtMs: null,
+  queuedHere: [],
+  tested: false,
+};
+
+describe('createAlertServices', () => {
+  it('has no vaults to watch for a persona that made none', () => {
+    expect(createAlertServices().vaultsOf(emptyPersona)).toEqual([]);
+  });
+
+  it('watches the vaults the persona owns, by Safe and Delay', () => {
+    const persona: PersonaData = { ...emptyPersona, vaults: [record] };
+    expect(createAlertServices().vaultsOf(persona)).toEqual([
+      { chainId: 84532, safe: record.config.safe, delay: record.config.delay },
+    ]);
+  });
+
+  it('keeps no vault for a creation that is not yet verified', () => {
+    const persona: PersonaData = {
+      ...emptyPersona,
+      pendingVaults: [{ config: record.config, guardianLabel: 'Pixel', txHash: null } as never],
+    };
+    expect(createAlertServices().vaultsOf(persona)).toEqual([]);
+  });
+
+  it('takes the native storage and filter it is given and has none otherwise', () => {
+    expect(createAlertServices().storage).toBeNull();
+    expect(createAlertServices().filter).toBeNull();
+    const storage = { load: () => Promise.resolve(null), save: () => Promise.resolve() };
+    const filter = { update: () => Promise.resolve('') };
+    const services = createAlertServices({ storage, filter });
+    expect(services.storage).toBe(storage);
+    expect(services.filter).toBe(filter);
+  });
+});

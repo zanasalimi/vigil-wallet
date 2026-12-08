@@ -4,6 +4,7 @@ import {
   decodeInstallFlags,
   emptyInstallFlags,
   encodeInstallFlags,
+  hydrateInstallFlags,
   maxCachedFlags,
   mergeFlags,
   syncFlags,
@@ -132,5 +133,47 @@ describe('syncFlags', () => {
     ]);
     const result = await syncFlags({ fetch: parts.fetch, state: parts.state, storage: null });
     expect(result.kind).toBe('ok');
+  });
+});
+
+describe('hydrateInstallFlags', () => {
+  const stored = encodeInstallFlags(mergeFlags(emptyInstallFlags, [flag(1), flag(2)], '2'));
+  const storageOf = (text: string | null): InstallStorage => ({
+    load: () => Promise.resolve(text),
+    save: () => Promise.resolve(),
+  });
+
+  it('loads what the install saved, so the foreground continues from the wake cursor', async () => {
+    const state = createStore<InstallFlags>(emptyInstallFlags);
+    await hydrateInstallFlags(state, storageOf(stored));
+    expect(state.get().cursor).toBe('2');
+    expect(state.get().flags.map((item) => item.id)).toEqual(['1', '2']);
+  });
+
+  it('reads the storage once per store', async () => {
+    const state = createStore<InstallFlags>(emptyInstallFlags);
+    const load = jest.fn(() => Promise.resolve(stored));
+    await hydrateInstallFlags(state, { load, save: () => Promise.resolve() });
+    await hydrateInstallFlags(state, { load, save: () => Promise.resolve() });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an empty cache when nothing was saved, the saved text is unreadable or storage fails', async () => {
+    for (const storage of [
+      storageOf(null),
+      storageOf('not json'),
+      { load: () => Promise.reject(new Error('locked')), save: () => Promise.resolve() },
+      null,
+    ]) {
+      const state = createStore<InstallFlags>(emptyInstallFlags);
+      await hydrateInstallFlags(state, storage);
+      expect(state.get()).toEqual(emptyInstallFlags);
+    }
+  });
+
+  it('does not replace a cache that a fetch has already filled', async () => {
+    const state = createStore<InstallFlags>(mergeFlags(emptyInstallFlags, [flag(9)], '9'));
+    await hydrateInstallFlags(state, storageOf(stored));
+    expect(state.get().cursor).toBe('9');
   });
 });
