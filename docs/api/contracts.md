@@ -156,11 +156,14 @@ Values of `checks.*` are `ok` or `fail`. No version, host or timing information.
 Registers or refreshes a push token for broadcast wakes. Unsigned. Body limit 1 KiB.
 
 ```json
-{ "provider": "expo", "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]" }
+{ "provider": "expo", "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]", "platform": "android" }
 ```
 
-`provider` is `expo`, `fcm` or `apns`; `token` is 1 to 512 bytes of printable ASCII. Response
-`204`. Tokens not refreshed for 60 days are deleted.
+`provider` is `expo`, `fcm` or `apns`; `token` is 1 to 512 bytes of printable ASCII. `platform` is
+optional, `android` or `ios`: Android gets a data-only wake, iOS and a token with no platform get the
+fixed placeholder text with `mutableContent`. Registering a token again without `platform` keeps the one
+it has. The wake carries `{"v":1}` and that fixed text, never anything about a flag. Response `204`.
+Tokens not refreshed for 60 days are deleted, and so is a token the push service reports as gone.
 
 ### `POST /v1/push-tokens/remove`
 
@@ -186,7 +189,8 @@ Signed body:
     "kind": "transfer_burst",
     "severity": "red",
     "block_number": "7311920",
-    "published_at": "2026-12-08T10:00:00Z"
+    "published_at": "2026-12-08T10:00:00Z",
+    "facts": { "victims": 31, "window_seconds": 240, "recipients": 2 }
   }],
   "next": "1042",
   "has_more": false,
@@ -195,9 +199,39 @@ Signed body:
 ```
 
 `kind` is one of `proxy_upgrade`, `ownership_change`, `transfer_burst`, `hacked_list`,
-`vault_tx_queued`, `vault_config_change`; `severity` is `caution` or `red`. At most 500 flags
+`vault_tx_queued`, `vault_config_change`, `vault_no_expiry`; `severity` is `caution` or `red`. At most 500 flags
 per response; `has_more` means request again with `next`. A `since` older than the 90-day
 retention returns `gone`; the client then requests without `since`.
+
+`facts` depends on `kind`. Addresses are EIP-55, 256-bit and 64-bit values are decimal strings, counts are
+JSON numbers, and the app treats every field as advisory: it reads the chain before it shows a number
+or a vault state, and it never displays free text from the feed. `watcher_head` is the block the watcher
+has read to on each chain, which is how the app shows "watcher last seen".
+
+| `kind` | `facts` |
+| --- | --- |
+| `hacked_list` | `reference`: id of the reviewed list entry, at most 64 characters of `[a-z0-9-]` |
+| `transfer_burst` | `victims`, `window_seconds`, `recipients` |
+| `proxy_upgrade` | `previous_implementation`, `new_implementation`: addresses, or `null` |
+| `ownership_change` | `previous_owner`, `new_owner` |
+| `vault_tx_queued` | `delay_module`, `queue_nonce`, `queued_at` (unix seconds), `tx_hash` (the Delay's stored hash, lowercase hex without `0x`), `to`, `value`, `operation` (`0` or `1`) |
+| `vault_config_change` | `delay_module`, `change`, `value` (string or `null`) |
+| `vault_no_expiry` | `delay_module`: a watched Delay whose `txExpiration` is zero |
+
+`change` is one of `delay_cooldown_set`, `delay_expiration_set`, `delay_nonce_set`,
+`delay_module_enabled`, `delay_module_disabled`, `delay_owner_changed`, `safe_owner_added`,
+`safe_owner_removed`, `safe_threshold_changed`, `safe_module_enabled`, `safe_module_disabled`,
+`safe_guard_changed`, `safe_fallback_changed`. For vault kinds `address` is the Safe. A guardian
+who cancels a queued item by moving the Delay's `txNonce` produces a `delay_nonce_set` flag of
+their own.
+
+One flag per chain, address and kind per hour, except `vault_tx_queued` (one per queue item) and
+`transfer_burst` (published again only when `victims` has doubled).
+
+A `transfer_burst` flag means at least 20 distinct owners, each holding at least one whole token
+unit a day earlier and neither a recipient nor the sender of the transaction, were drained within
+ten minutes through one caller to at most three recipients. The caller is the top-level
+transaction target. The thresholds are in the watcher's configuration.
 
 ### `POST /v1/approvals`
 
@@ -337,8 +371,44 @@ Adds a vault to the public watch set for 30 days. Unsigned. Body limit 1 KiB.
 { "chain_id": "8453", "safe": "0x...", "delay_module": "0x..." }
 ```
 
-Response `204`. The backend checks that `delay_module` is enabled on `safe` before watching.
+Response `204`. The backend checks that `delay_module` is enabled on `safe` and that the module's
+`avatar` and `target` are both `safe`; otherwise `validation_failed` on `delay_module`. The proof of
+work costs two bits more than other routes. The watch set holds at most 10,000 live entries and
+answers `rate_limited` with `Retry-After` beyond that. Registering again extends the entry to 30 days.
 Events on watched vaults appear in the flag feed.
+
+### `POST /v1/vaults/queue`
+
+The queued items of one Delay module, read from its logs and state at one block and forgotten.
+*Signed*, bound to the chain and the head block it was read at, lifetime 60 s. Body limit 1 KiB.
+An accelerator: the app checks every item against the chain and has a path that uses RPC alone.
+
+```json
+{ "chain_id": "84532", "safe": "0x...", "delay_module": "0x...", "from_nonce": "0" }
+```
+
+Signed body:
+
+```json
+{
+  "queue_nonce": "7", "tx_nonce": "5", "cooldown": "172800", "expiration": "604800",
+  "items": [{
+    "nonce": "5", "tx_hash": "9c1d...e2", "to": "0x...", "value": "2000000000000000000",
+    "data": "Kz...", "operation": 0, "queued_at": "2026-12-08T10:00:00Z",
+    "block_number": "7311920", "tx_from": "0x..."
+  }],
+  "to_nonce": "7", "has_more": false
+}
+```
+
+`queue_nonce`, `tx_nonce`, `cooldown` and `expiration` are the Delay's values at the envelope's block.
+`tx_hash` is the Delay's stored hash for the nonce, lowercase hex without `0x`. `data` is base64url
+without padding, `null` above 4 KiB; the app reads that log through RPC. `tx_from` is the sender of the
+queueing transaction, `null` when it could not be read in time. Items are the nonces from
+`from_nonce` up to `queue_nonce`, at most 200 per answer and 256 KiB; while `has_more` is true, ask
+again from `to_nonce`. The server never reports an item as executed or cancelled. A module that is
+not a Delay acting on `safe` alone is `validation_failed` on `delay_module`; an unreachable node is
+`unavailable`, never an empty list.
 
 ### `POST /v1/simulate`
 

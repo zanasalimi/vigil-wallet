@@ -54,3 +54,17 @@ vigil-api phishing snapshot crates/api/data/phishing-domains.txt > apps/mobile/s
 Names that trip the repository's content checks are removed from `phishing-domains.txt` by
 hand after regenerating it. They are still in the full list, so the server and, through sync,
 the app have them.
+
+# Hacked contracts
+
+`hacked-contracts.json` is the reviewed list of contracts known to be malicious. The watcher
+publishes a red `hacked_list` flag for each entry.
+Format and rules are in `crates/watcher/src/hacked.rs`: a version, and entries with a chain,
+an address and an `id` of at most 64 characters of `[a-z0-9-]` that the flag carries as its
+`reference`. A test validates the committed file on every run, and a file that fails validation
+adds nothing at start, so the flags already published stay.
+
+The watcher reads the file named by `hacked_list_path` in its configuration,
+`crates/watcher/config/watcher.json` by default, which also holds the burst thresholds and the
+confirmations and block time of each chain. Point `VIGIL_WATCHER_CONFIG` at it. Set
+`EXPO_ACCESS_TOKEN` when the push project requires an access token.
