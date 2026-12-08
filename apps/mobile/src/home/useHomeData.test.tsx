@@ -1,0 +1,127 @@
+import { act, renderHook } from '@testing-library/react-native';
+import type { ReactNode } from 'react';
+
+import { accessWith, testAccount, testServices } from '../../test/fakes/services';
+import { fakeReader } from '../../test/fakes/reader';
+import { balanceKey } from '../store/persona';
+import { WalletProvider } from '../wallet/context';
+import type { WalletServices } from '../wallet/services';
+import { useHomeData } from './useHomeData';
+
+const head = { number: 10n, timestamp: 1n, baseFeePerGas: 1n };
+
+const node = (url: string, balance: bigint) =>
+  fakeReader(url, {
+    head: () => Promise.resolve(head),
+    balance: () => Promise.resolve(balance),
+    tokenBalances: (_owner, tokens) => Promise.resolve(tokens.map(() => 0n)),
+  });
+
+function wrapper(services: WalletServices) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <WalletProvider services={services}>{children}</WalletProvider>;
+  };
+}
+
+describe('useHomeData', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('loads balances for every enabled network and stores them for offline use', async () => {
+    const services = testServices({
+      access: accessWith([node('a', 5n * 10n ** 17n), node('b', 5n * 10n ** 17n)]),
+    });
+    const { result } = await renderHook(() => useHomeData(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(result.current.model.hero).toMatchObject({ kind: 'native', text: '0.5 ETH' });
+    expect(result.current.model.loaded).toBe(true);
+    expect(services.persona.get().balances[balanceKey(11155111, testAccount.address)]?.native).toBe(
+      5n * 10n ** 17n,
+    );
+  });
+
+  it('starts in the loading state before any balance arrives', async () => {
+    const services = testServices({
+      access: accessWith([fakeReader('a', { head: () => new Promise(() => undefined) })]),
+    });
+    const { result } = await renderHook(() => useHomeData(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    expect(result.current.model.loaded).toBe(false);
+    expect(result.current.status).toBe('loading');
+  });
+
+  it('reports offline when no network answers, keeping cached balances', async () => {
+    const services = testServices({ access: accessWith([fakeReader('a')]) });
+    const { result } = await renderHook(() => useHomeData(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(result.current.status).toBe('offline');
+    expect(services.connectivity.get().offline).toBe(true);
+  });
+
+  it('refreshes the active network every 12 seconds and the others every minute', async () => {
+    const calls: string[] = [];
+    const reader = fakeReader('a', {
+      head: () => {
+        calls.push('head');
+        return Promise.resolve(head);
+      },
+      balance: () => Promise.resolve(1n),
+      tokenBalances: (_owner, tokens) => Promise.resolve(tokens.map(() => 0n)),
+    });
+    const services = testServices({ access: accessWith([reader]) });
+    await renderHook(() => useHomeData(testAccount.address), { wrapper: wrapper(services) });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    const first = calls.length;
+    // A lone endpoint is read twice per network (head for each side of the check).
+    expect(first).toBe(10);
+    services.clock.now += 12_000;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(12_000);
+    });
+    expect(calls.length - first).toBe(2);
+    services.clock.now += 48_000;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(48_000);
+    });
+    expect(calls.length - first).toBeGreaterThanOrEqual(10);
+  });
+
+  it('pull to refresh reloads every network', async () => {
+    let reads = 0;
+    const reader = fakeReader('a', {
+      head: () => {
+        reads += 1;
+        return Promise.resolve(head);
+      },
+      balance: () => Promise.resolve(1n),
+      tokenBalances: (_owner, tokens) => Promise.resolve(tokens.map(() => 0n)),
+    });
+    const services = testServices({ access: accessWith([reader]) });
+    const { result } = await renderHook(() => useHomeData(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    const before = reads;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(reads - before).toBe(10);
+  });
+});

@@ -1,0 +1,70 @@
+import type { ChainAccess } from '../../src/rpc/access';
+import type { ChainReader } from '../../src/rpc/reader';
+import { createStore } from '../../src/store/store';
+import { emptyPersona } from '../../src/store/persona';
+import { defaultSettings } from '../../src/wallet/settings';
+import type { PriceSnapshot } from '../../src/prices/prices';
+import type { ConnectivityState, PriceClient, WalletServices } from '../../src/wallet/services';
+import type { SignerAccount } from '../../src/signing/signer';
+import { fakeSigner } from './signer';
+
+export const testAccount: SignerAccount = {
+  signer: { kind: 'derived', index: 0 },
+  address: '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed',
+};
+
+const unavailablePrices: PriceClient = {
+  list: () => Promise.resolve({ ok: false, reason: 'unavailable' }),
+  history: () => Promise.resolve({ ok: false, reason: 'unavailable' }),
+};
+
+/** Access that hands the same readers to every chain. */
+export function accessWith(readers: readonly ChainReader[]): ChainAccess {
+  return {
+    signingPair: () => {
+      const [first, second] = readers;
+      return first === undefined || second === undefined ? null : [first, second];
+    },
+    display: (_chain, count) => readers.slice(0, count),
+    ensPair: () => {
+      const [first, second] = readers;
+      return first === undefined || second === undefined ? null : [first, second];
+    },
+    allDown: () => readers.length === 0,
+  };
+}
+
+export function testServices(overrides: Partial<WalletServices> = {}): WalletServices & {
+  clock: { now: number };
+  copied: string[];
+  shared: string[];
+} {
+  const clock = { now: 1_800_000_000_000 };
+  const copied: string[] = [];
+  const shared: string[] = [];
+  return {
+    access: accessWith([]),
+    signer: fakeSigner({ kind: 'unavailable' }, [testAccount]),
+    persona: createStore(emptyPersona),
+    settings: createStore(defaultSettings),
+    prices: createStore<PriceSnapshot | null>(null),
+    priceClient: unavailablePrices,
+    connectivity: createStore<ConnectivityState>({ offline: false }),
+    platform: {
+      copyText: (text) => {
+        copied.push(text);
+        return Promise.resolve();
+      },
+      shareText: (text) => {
+        shared.push(text);
+        return Promise.resolve();
+      },
+      openSystemSettings: () => undefined,
+    },
+    nowMs: () => clock.now,
+    clock,
+    copied,
+    shared,
+    ...overrides,
+  };
+}
