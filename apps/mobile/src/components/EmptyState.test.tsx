@@ -21,4 +21,10 @@ describe('EmptyState', () => {
     await render(<EmptyState title="Nothing here yet" body="b" mood="sleep" />);
     expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
+
+  it('centres its action under the text', async () => {
+    await render(<EmptyState title="t" body="b" actionLabel="Receive" onAction={jest.fn()} />);
+    const slot = screen.getByRole('button', { name: 'Receive' }).parent;
+    expect(slot).toHaveStyle({ alignItems: 'center' });
+  });
 });

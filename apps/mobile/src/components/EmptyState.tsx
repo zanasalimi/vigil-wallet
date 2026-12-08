@@ -46,7 +46,15 @@ export function EmptyState({
         {body}
       </AppText>
       {actionLabel !== undefined && onAction !== undefined ? (
-        <Button label={actionLabel} onPress={onAction} variant="secondary" size="md" width="auto" />
+        <View style={styles.action}>
+          <Button
+            label={actionLabel}
+            onPress={onAction}
+            variant="secondary"
+            size="md"
+            width="auto"
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -68,5 +76,7 @@ const styles = StyleSheet.create({
     width: theme.size['button-lg'],
   },
   guardian: { marginBottom: theme.space['2'] },
+  // An auto-width button aligns itself to the start, so it needs its own centred slot.
+  action: { alignItems: 'center', alignSelf: 'stretch' },
   center: { textAlign: 'center' },
 });
