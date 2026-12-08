@@ -12,6 +12,11 @@ describe('session document', () => {
     expect(decodeDocument('')).toEqual(fresh);
   });
 
+  it('reads the empty map the native core seals into a fresh store as a new wallet', () => {
+    const emptyCborMap = 'oA==';
+    expect(decodeDocument(emptyCborMap)).toEqual(fresh);
+  });
+
   it('round-trips amounts above 2^53 without loss', () => {
     fc.assert(
       fc.property(fc.bigInt({ min: 0n, max: 2n ** 256n - 1n }), (amount) => {

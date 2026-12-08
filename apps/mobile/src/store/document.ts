@@ -77,8 +77,14 @@ function overlay<T extends object>(defaults: T, stored: unknown): T {
   return result as T;
 }
 
+// The core seals a CBOR empty map (0xa0) into the stores it creates; no JSON document exists
+// until the app first saves one.
+const nativeEmptyStore = 'oA==';
+
 export function decodeDocument(encoded: string): SessionDocument {
-  if (encoded === '') return { persona: emptyPersona, settings: defaultSettings };
+  if (encoded === '' || encoded === nativeEmptyStore) {
+    return { persona: emptyPersona, settings: defaultSettings };
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(base64ToUtf8(encoded), reviver);
