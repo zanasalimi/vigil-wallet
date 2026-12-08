@@ -7,18 +7,25 @@ import { haptic } from './haptics';
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
 
 describe('ActionTile', () => {
-  it('primary is white with dark text', async () => {
+  it('primary is a white box with a dark glyph', async () => {
     await render(<ActionTile label="Send" icon="send" variant="primary" />);
-    expect(screen.getByRole('button', { name: 'Send' })).toHaveStyle({
+    expect(screen.getByTestId('action-tile-surface')).toHaveStyle({
       backgroundColor: theme.color.action.primary,
     });
-    expect(screen.getByText('Send')).toHaveStyle({ color: theme.color.action['on-primary'] });
   });
 
-  it('default sits on the secondary surface', async () => {
+  it('default sits on the first surface, with the label underneath in secondary text', async () => {
     await render(<ActionTile label="Receive" icon="receive" />);
-    expect(screen.getByRole('button')).toHaveStyle({
-      backgroundColor: theme.color.action.secondary,
+    expect(screen.getByTestId('action-tile-surface')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-1'],
+    });
+    expect(screen.getByText('Receive')).toHaveStyle({ color: theme.color.text.secondary });
+  });
+
+  it('pressed lifts the box to surface-2', async () => {
+    await render(<ActionTile label="Receive" icon="receive" state="pressed" />);
+    expect(screen.getByTestId('action-tile-surface')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-2'],
     });
   });
 
@@ -28,7 +35,9 @@ describe('ActionTile', () => {
     ),
   )('%s %s renders at the tile size', async (variant, state) => {
     await render(<ActionTile label="Send" icon="send" variant={variant} state={state} />);
-    expect(screen.getByRole('button')).toHaveStyle({ minHeight: theme.size['action-tile'] });
+    expect(screen.getByTestId('action-tile-surface')).toHaveStyle({
+      minHeight: theme.size['action-tile'],
+    });
   });
 
   it('disabled dims and ignores presses', async () => {

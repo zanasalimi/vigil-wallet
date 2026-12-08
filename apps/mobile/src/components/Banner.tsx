@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { theme } from '../theme';
 import { AppText } from './AppText';
+import { Icon, type IconName } from './Icon';
 import { minTouchTarget } from './metrics';
 
 export const bannerVariants = [
@@ -20,6 +21,8 @@ interface BannerBase {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** Makes the whole banner the button, with a chevron instead of the action text. */
+  link?: boolean;
   testID?: string;
 }
 
@@ -31,7 +34,7 @@ export type BannerProps =
 
 interface Look {
   name: string;
-  glyph: string;
+  icon: IconName;
   background: string;
   iconBackground: string;
   iconForeground: string;
@@ -41,7 +44,7 @@ interface Look {
 const looks: Readonly<Record<BannerVariant, Look>> = {
   info: {
     name: 'Information',
-    glyph: 'i',
+    icon: 'info',
     background: theme.color.background['surface-1'],
     iconBackground: theme.color.background['surface-3'],
     iconForeground: theme.color.text.primary,
@@ -49,7 +52,7 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
   },
   warning: {
     name: 'Warning',
-    glyph: '!',
+    icon: 'warning',
     background: theme.color.status['warning-bg'],
     iconBackground: theme.color.status.warning,
     iconForeground: theme.color.text.inverse,
@@ -57,7 +60,7 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
   },
   danger: {
     name: 'Danger',
-    glyph: '!',
+    icon: 'warning',
     background: theme.color.status['danger-bg'],
     iconBackground: theme.color.status.danger,
     iconForeground: theme.color.action['on-destructive'],
@@ -65,7 +68,7 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
   },
   backup: {
     name: 'Backup needed',
-    glyph: '\u2191',
+    icon: 'cloud',
     background: theme.color.status['warning-bg'],
     iconBackground: theme.color.status.warning,
     iconForeground: theme.color.text.inverse,
@@ -73,7 +76,7 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
   },
   'limited-protection': {
     name: 'Limited protection',
-    glyph: '\u2297',
+    icon: 'warning',
     background: theme.color.status['warning-bg'],
     iconBackground: theme.color.status.warning,
     iconForeground: theme.color.text.inverse,
@@ -90,24 +93,18 @@ export function Banner({
   actionLabel,
   onAction,
   onDismiss,
+  link = false,
   testID = 'banner',
 }: BannerProps) {
   const look = looks[variant];
-  return (
-    <View
-      testID={testID}
-      accessibilityRole={look.alert ? 'alert' : undefined}
-      accessibilityLiveRegion={look.alert ? 'assertive' : 'polite'}
-      style={[styles.container, { backgroundColor: look.background }]}
-    >
+  const content = (
+    <>
       <View
         accessible
         accessibilityLabel={look.name}
         style={[styles.icon, { backgroundColor: look.iconBackground }]}
       >
-        <AppText variant="headline" style={{ color: look.iconForeground }}>
-          {look.glyph}
-        </AppText>
+        <Icon name={look.icon} size={theme.size['icon-md']} color={look.iconForeground} />
       </View>
       <View style={styles.text}>
         <AppText variant="callout" weight="600">
@@ -117,6 +114,34 @@ export function Banner({
           {message}
         </AppText>
       </View>
+    </>
+  );
+  const container = [styles.container, { backgroundColor: look.background }];
+  const live = {
+    accessibilityRole: look.alert ? ('alert' as const) : undefined,
+    accessibilityLiveRegion: look.alert ? ('assertive' as const) : ('polite' as const),
+  };
+
+  // A link banner is one button, as in the design system; the chevron only hints at it.
+  if (link && actionLabel !== undefined && onAction !== undefined) {
+    return (
+      <Pressable
+        testID={testID}
+        accessibilityLiveRegion={live.accessibilityLiveRegion}
+        accessibilityRole="button"
+        accessibilityLabel={`${actionLabel}. ${title}. ${message}`}
+        onPress={onAction}
+        style={[container, styles.pressable]}
+      >
+        {content}
+        <Icon name="chevron-right" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
+      </Pressable>
+    );
+  }
+
+  return (
+    <View testID={testID} {...live} style={container}>
+      {content}
       {actionLabel !== undefined && onAction !== undefined ? (
         <Pressable
           accessibilityRole="button"
@@ -137,7 +162,7 @@ export function Banner({
           style={styles.action}
         >
           <AppText variant="headline" color="secondary" importantForAccessibility="no">
-            {'\u00d7'}
+            {'×'}
           </AppText>
         </Pressable>
       )}
@@ -154,8 +179,9 @@ const styles = StyleSheet.create({
     paddingVertical: theme.space['3'],
     paddingLeft: theme.space['3.5'],
     paddingRight: theme.space['3'],
-    borderRadius: theme.radius.xl,
+    borderRadius: theme.radius.lg,
   },
+  pressable: { minHeight: minTouchTarget() },
   icon: {
     width: iconSize,
     height: iconSize,

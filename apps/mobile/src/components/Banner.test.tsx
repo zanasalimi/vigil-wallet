@@ -70,6 +70,25 @@ describe('Banner action', () => {
     expect(screen.getByTestId('banner')).toBeOnTheScreen();
   });
 
+  it('makes the whole banner the button and reads its action, title and text', async () => {
+    await render(
+      <Banner
+        variant="backup"
+        title="Title here"
+        message="Detail."
+        actionLabel="Fix it"
+        onAction={jest.fn()}
+        link
+        testID="banner-action"
+      />,
+    );
+    expect(screen.getByTestId('banner-action')).toHaveProp(
+      'accessibilityLabel',
+      'Fix it. Title here. Detail.',
+    );
+    expect(screen.getByText('Title here')).toBeOnTheScreen();
+  });
+
   it('has no action button without an action', async () => {
     await render(<Banner variant="info" title="Title here" message="Detail." />);
     expect(screen.queryByRole('button')).toBeNull();
