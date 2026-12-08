@@ -7,6 +7,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use alloy_primitives::{Address, B256, Bytes, U256, address};
 use alloy_sol_types::{SolCall, sol};
@@ -16,7 +17,10 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::vault::{self, CANCELLER, CHAIN, DELAY, GUARDIAN, OWNER, SAFE};
 use common::{Protected, Setup};
 use serde_json::json;
-use vigil_api::chain::{ChainLog, FixtureChain};
+use vigil_api::ScanSettings;
+use vigil_api::chain::{
+    BoxFuture, Chain, ChainError, ChainLog, FixtureChain, LogFilter, PinnedState,
+};
 use vigil_core::signed_response::Binding;
 
 const RECIPIENT: Address = address!("0000000000000000000000000000000000000b0b");
@@ -237,6 +241,13 @@ async fn the_queue_without_a_node_is_unavailable_rather_than_empty() {
 
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(error["error"]["code"], "unavailable");
+}
+
+fn bound() -> Binding {
+    Binding::Chain {
+        chain_id: CHAIN,
+        min_block: 60,
+    }
 }
 
 fn watch_body(chain_id: u64) -> String {
@@ -502,4 +513,173 @@ async fn extending_a_watch_still_works_when_the_chain_is_full() {
     let (status, _) = common::send_protected(&app, &watch_request(CHAIN)).await;
 
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+/// Counts the log requests that reach the node and leaves every other read to the fixture.
+struct CountingChain {
+    inner: FixtureChain,
+    log_requests: Arc<AtomicU32>,
+}
+
+impl Chain for CountingChain {
+    fn head(&self, chain_id: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
+        self.inner.head(chain_id)
+    }
+
+    fn logs(
+        &self,
+        chain_id: u64,
+        filter: LogFilter,
+    ) -> BoxFuture<'_, Result<Vec<ChainLog>, ChainError>> {
+        self.log_requests.fetch_add(1, Ordering::SeqCst);
+        self.inner.logs(chain_id, filter)
+    }
+
+    fn call(
+        &self,
+        chain_id: u64,
+        to: Address,
+        data: Bytes,
+        block: u64,
+    ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+        self.inner.call(chain_id, to, data, block)
+    }
+
+    fn code(
+        &self,
+        chain_id: u64,
+        address: Address,
+        block: u64,
+    ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+        self.inner.code(chain_id, address, block)
+    }
+
+    fn storage(
+        &self,
+        chain_id: u64,
+        address: Address,
+        slot: B256,
+        block: u64,
+    ) -> BoxFuture<'_, Result<B256, ChainError>> {
+        self.inner.storage(chain_id, address, slot, block)
+    }
+
+    fn block_time(&self, chain_id: u64, block: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
+        self.inner.block_time(chain_id, block)
+    }
+
+    fn transaction_sender(
+        &self,
+        chain_id: u64,
+        hash: B256,
+    ) -> BoxFuture<'_, Result<Option<Address>, ChainError>> {
+        self.inner.transaction_sender(chain_id, hash)
+    }
+
+    fn pin(&self, chain_id: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>> {
+        self.inner.pin(chain_id)
+    }
+}
+
+#[tokio::test]
+async fn one_queue_read_makes_at_most_sixteen_log_requests() {
+    let log_requests = Arc::new(AtomicU32::new(0));
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(CountingChain {
+                inner: queue_chain(),
+                log_requests: Arc::clone(&log_requests),
+            }),
+            // One block per request, so the range from block 39 to the head would take 22.
+            scan: ScanSettings {
+                chunk_blocks: 1,
+                ..ScanSettings::default()
+            },
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let (status, answer) = common::call_bound(
+        &app,
+        &Protected::post("/v1/vaults/queue", &queue_body("0")),
+        bound(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["has_more"], true);
+    assert_eq!(log_requests.load(Ordering::SeqCst), 16);
+}
+
+#[tokio::test]
+async fn a_fake_delay_gets_no_log_scan() {
+    let log_requests = Arc::new(AtomicU32::new(0));
+    // Answers every counter, so only the code checks can stop it.
+    let fake = vault::Parts {
+        delay_code: vec![0x60, 0x00],
+        ..vault::Parts::default()
+    };
+    let mut inner = fake.chain_on(CHAIN, 60);
+    for (call, value) in [
+        (queueNonceCall {}.abi_encode(), 9_000_000),
+        (txNonceCall {}.abi_encode(), 0),
+        (txCooldownCall {}.abi_encode(), 1),
+        (txExpirationCall {}.abi_encode(), 0),
+    ] {
+        inner = inner.with_call(CHAIN, DELAY, call.into(), number_word(value));
+    }
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(CountingChain {
+                inner,
+                log_requests: Arc::clone(&log_requests),
+            }),
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let (status, error) =
+        common::call(&app, &Protected::post("/v1/vaults/queue", &queue_body("0"))).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["error"]["details"][0]["field"], "delay_module");
+    assert_eq!(log_requests.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_network_that_keeps_asking_for_scans_runs_out_of_log_requests() {
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(queue_chain()),
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    // Each scan is charged sixteen requests against sixty-four a minute.
+    for _ in 0..4 {
+        let (status, _) = common::call_bound(
+            &app,
+            &Protected::post("/v1/vaults/queue", &queue_body("0")),
+            bound(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let response = common::send(
+        &app,
+        Protected::post("/v1/vaults/queue", &queue_body("0")).build(),
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(response.headers().contains_key("retry-after"));
 }

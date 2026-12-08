@@ -3,12 +3,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::Router;
 use axum::extract::{MatchedPath, Request};
 use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, get, post};
+use axum::{Extension, Router};
 use uuid::Uuid;
 
 use crate::busy;
@@ -239,7 +239,12 @@ pub fn router(state: AppState) -> Router {
                 "vaults-queue",
                 QUEUE_LIMIT,
                 QUEUE_BODY_BYTES,
-                post(vault_queue::queue),
+                post(vault_queue::queue).layer(Extension(vault_queue::LogBudget(limiter(
+                    &state,
+                    "vaults-queue-logs",
+                    vault_queue::LOG_BUDGET,
+                    false,
+                )))),
             ),
         )
         .fallback(|| async { ApiError::NotFound })

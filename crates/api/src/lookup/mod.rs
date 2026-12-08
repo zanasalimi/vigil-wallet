@@ -658,6 +658,13 @@ mod tests {
         fn block_time(&self, _: u64, block: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
             Box::pin(async move { Ok(block * 12) })
         }
+        fn transaction_sender(
+            &self,
+            _: u64,
+            _: B256,
+        ) -> BoxFuture<'_, Result<Option<Address>, ChainError>> {
+            Box::pin(async { Err(ChainError::Rejected) })
+        }
         fn pin(&self, _: u64) -> BoxFuture<'_, Result<crate::chain::PinnedState, ChainError>> {
             Box::pin(async { Err(ChainError::Rejected) })
         }

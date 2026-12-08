@@ -7,6 +7,7 @@
 //! counters at one block and the items, and leaves the arithmetic to the app.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +15,7 @@ use alloy_primitives::{Address, B256, U256};
 use alloy_sol_types::{SolCall, SolEvent, sol};
 use axum::Extension;
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use base64::Engine as _;
@@ -24,6 +25,7 @@ use tokio::task::JoinSet;
 
 use crate::chain::{Chain, ChainError, ChainLog, LogFilter};
 use crate::error::{ApiError, Reason};
+use crate::rate_limit::{Limit, RouteLimiter, charge};
 use crate::request::{address, decimal_u64, invalid, json_body, required};
 use crate::respond::{self, Binding};
 use crate::time::rfc3339;
@@ -53,8 +55,20 @@ const MAX_ITEMS: usize = 200;
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 /// Call data longer than this is left out; the app reads that log itself.
 const MAX_DATA_BYTES: usize = 4 * 1024;
-/// Requests one answer may make for logs, counting every split of an over-large range.
-const MAX_LOG_REQUESTS: u32 = 128;
+/// Requests one answer may make for logs, counting every split of an over-large range. A
+/// vault's queue is a few items, so a long scan means a Delay that is lying about its nonces.
+const MAX_LOG_REQUESTS: u32 = 16;
+/// The route's own allowance of log requests, charged before a scan starts. Kept apart from
+/// simulation so a burst of queue reads cannot use up the provider quota simulations need.
+pub(crate) const LOG_BUDGET: Limit = Limit {
+    per_ip: 64,
+    global: 2_000,
+    window: Duration::from_secs(60),
+};
+
+/// Charged for every scan the route makes.
+#[derive(Clone)]
+pub(crate) struct LogBudget(pub(crate) RouteLimiter);
 /// Block times and sender lookups together, after the scan; the request has ten seconds.
 const AUX_BUDGET: Duration = Duration::from_secs(3);
 
@@ -97,6 +111,8 @@ struct ItemJson {
 pub(crate) async fn queue(
     State(state): State<AppState>,
     Extension(request): Extension<RequestHash>,
+    Extension(budget): Extension<LogBudget>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
@@ -123,6 +139,7 @@ pub(crate) async fn queue(
     let mut to_nonce = counters.queue_nonce.max(from_nonce);
     let mut has_more = false;
     if from_nonce < counters.queue_nonce {
+        charge(&budget.0, peer.ip(), u64::from(MAX_LOG_REQUESTS)).await?;
         let found = find_items(
             chain,
             chain_id,
