@@ -220,7 +220,6 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       if (buffer.length < PinRules.DIGITS) {
         buffer.append(digit[0].code.toByte())
         dots.filled = buffer.length
-        dots.contentDescription = Copy.ENTERED_FORMAT.format(buffer.length, PinRules.DIGITS)
         if (buffer.length == PinRules.DIGITS) submit()
       }
     }
@@ -256,7 +255,6 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
   private fun backspace() {
     buffer.backspace()
     dots.filled = buffer.length
-    dots.contentDescription = Copy.ENTERED_FORMAT.format(buffer.length, PinRules.DIGITS)
   }
 
   private fun submit() {
@@ -358,6 +356,8 @@ private class DotsView(context: Context, private val count: Int) : View(context)
   var filled: Int = 0
     set(value) {
       field = value
+      // Announced from the value that is drawn, so a reset can never leave a stale count.
+      contentDescription = Copy.ENTERED_FORMAT.format(value, count)
       invalidate()
     }
   var error: Boolean = false
