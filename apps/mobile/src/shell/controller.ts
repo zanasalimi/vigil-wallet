@@ -31,6 +31,8 @@ export type AppActivity = 'active' | 'inactive' | 'background';
 
 /** The slice of the WalletConnect manager the lock flow needs. */
 export interface WalletConnectHooks {
+  /** Starts the client for the persona that just unlocked. Never blocks the unlock. */
+  start(session: ShellSession): Promise<void>;
   flush(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -80,14 +82,14 @@ export function createShell(deps: ShellDeps): Shell {
         current.persona.set(pendingSetup);
         pendingSetup = null;
       }
-      return {
-        kind: 'unlocked',
-        session: {
-          persona: current.persona,
-          settings: current.settings,
-          flush: () => current.flush(),
-        },
+      const session: ShellSession = {
+        persona: current.persona,
+        settings: current.settings,
+        flush: () => current.flush(),
       };
+      // The wallet opens whether or not the relay is reachable; pairing reports it when used.
+      void deps.walletConnect?.start(session).catch(() => undefined);
+      return { kind: 'unlocked', session };
     } catch (error) {
       // An open native session with nothing readable in it is closed again, not left open.
       await vault.lock();
@@ -99,11 +101,12 @@ export function createShell(deps: ShellDeps): Shell {
     const current = stores;
     stores = null;
     leftAt = null;
+    // The client saves its own records while it stops, so the store is flushed after it.
+    await deps.walletConnect?.stop();
     if (current !== null) {
       if (flush) await current.flush();
       current.dispose();
     }
-    await deps.walletConnect?.stop();
   }
 
   async function lock(): Promise<void> {

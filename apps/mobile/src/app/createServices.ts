@@ -13,14 +13,18 @@ import { createStore } from '../store/store';
 import type { PriceSnapshot } from '../prices/prices';
 import type { TransactionSigner } from '../signing/signer';
 import type { ConnectivityState, WalletServices } from '../wallet/services';
-import { createWalletConnectGateway } from '../walletconnect/gateway';
+import type { WalletConnectGateway } from '../walletconnect/gateway';
 import { bundledPhishingList } from '../walletconnect/bundledPhishing';
 import { createPlatform } from './platform';
 
 /** Everything a wallet screen needs that does not belong to one persona. */
 export type BaseServices = Omit<WalletServices, 'persona' | 'settings' | 'lifecycle' | 'clipboard'>;
 
-export function createBaseServices(signer: TransactionSigner, vault: Vault): BaseServices {
+export function createBaseServices(
+  signer: TransactionSigner,
+  vault: Vault,
+  walletConnect: WalletConnectGateway,
+): BaseServices {
   const { priceClient, ...backend } = createBackend({
     config: readBackendConfig(Constants.expoConfig?.extra, __DEV__),
     protection: nativeProtection(),
@@ -40,7 +44,7 @@ export function createBaseServices(signer: TransactionSigner, vault: Vault): Bas
     prices: createStore<PriceSnapshot | null>(null),
     priceClient,
     backend,
-    walletConnect: createWalletConnectGateway(),
+    walletConnect,
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: createPlatform(),
     nowMs: Date.now,

@@ -1,0 +1,80 @@
+import type { SigningService } from '../signing/types';
+import type { ShellSession, WalletConnectHooks } from '../shell/controller';
+import type { AttachableGateway } from './gateway';
+import { WalletConnectManager, type ManagerUi, type WalletKitPort } from './manager';
+import type { PhishingList } from './phishing';
+import { createPersonaSection } from './personaSection';
+import type { PersonaStorage, Scheduler } from './personaStorage';
+import type { TokenGateway } from './requests';
+
+export interface WalletConnectRuntimeDeps {
+  gateway: AttachableGateway;
+  createKit(storage: PersonaStorage): Promise<WalletKitPort>;
+  checkPairingUri(uri: string): { ok: boolean };
+  isOnline(): boolean;
+  nowSeconds(): number;
+  scheduler: Scheduler;
+  phishing(): PhishingList;
+  knownDomains: readonly string[];
+  /** The addresses of the unlocked persona that can sign. */
+  accounts(): Promise<readonly string[]>;
+  signing: SigningService;
+  tokens(session: ShellSession): TokenGateway;
+  ui: ManagerUi;
+  pairingTimeoutMs: number;
+}
+
+/**
+ * Builds the WalletConnect manager for each unlocked persona, hands it to the gateway the
+ * scanner uses, and takes it away again on lock. Nothing of one persona stays for the next.
+ */
+export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): WalletConnectHooks {
+  let current: { manager: WalletConnectManager; ready: Promise<void> } | null = null;
+
+  return {
+    start(session) {
+      let accounts: readonly string[] = [];
+      const manager = new WalletConnectManager({
+        createKit: (storage) => deps.createKit(storage),
+        checkPairingUri: (uri) => deps.checkPairingUri(uri),
+        isOnline: () => deps.isOnline(),
+        nowSeconds: () => deps.nowSeconds(),
+        scheduler: deps.scheduler,
+        storageClock: () => deps.scheduler.nowMs(),
+        network: () => {
+          const { mode, enabledChainIds } = session.settings.get();
+          return { mode, enabledChainIds: new Set(enabledChainIds) };
+        },
+        phishing: () => deps.phishing(),
+        knownDomains: deps.knownDomains,
+        signingAccounts: () => accounts,
+        signing: deps.signing,
+        tokens: deps.tokens(session),
+        ui: deps.ui,
+        pairingTimeoutMs: deps.pairingTimeoutMs,
+      });
+      const ready = (async () => {
+        try {
+          accounts = await deps.accounts();
+          await manager.start(createPersonaSection(session.persona, () => session.flush()));
+          deps.gateway.attach(manager);
+        } catch {
+          // Pairing then answers "unreachable"; the wallet itself is unaffected.
+        }
+      })();
+      current = { manager, ready };
+      return ready;
+    },
+    async flush() {
+      await current?.manager.flush();
+    },
+    async stop() {
+      const running = current;
+      current = null;
+      deps.gateway.attach(null);
+      if (running === null) return;
+      await running.ready;
+      await running.manager.stop();
+    },
+  };
+}

@@ -9,6 +9,7 @@ import { usePrices } from '../src/prices/usePrices';
 import { AppRoot } from '../src/shell/AppRoot';
 import { SigningPromptHost } from '../src/signing/ui/SigningPromptHost';
 import { theme } from '../src/theme';
+import { DappPromptHost } from '../src/walletconnect/ui/DappPromptHost';
 
 function PriceRefresh() {
   usePrices();
@@ -29,6 +30,7 @@ export default function RootLayout() {
     >
       <PriceRefresh />
       <SigningPromptHost bus={app.prompts} />
+      <DappPromptHost bus={app.dappPrompts} />
       <StatusBar style="light" />
       <Stack
         screenOptions={{

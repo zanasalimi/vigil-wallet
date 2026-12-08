@@ -52,7 +52,11 @@ function Wallet() {
 
 async function mount(vault: FakeVault) {
   const stop = jest.fn(() => Promise.resolve());
-  const walletConnect = { flush: jest.fn(() => Promise.resolve()), stop };
+  const walletConnect = {
+    start: jest.fn(() => Promise.resolve()),
+    flush: jest.fn(() => Promise.resolve()),
+    stop,
+  };
   let now = 1_000_000;
   const shell = createShell({
     vault,

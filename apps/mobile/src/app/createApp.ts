@@ -1,15 +1,27 @@
+import Constants from 'expo-constants';
+
 import * as signerModule from '../../modules/signer';
+import { readBackendConfig } from '../api/config';
 import { createShell, type Shell } from '../shell/controller';
 import { listedTokensFor } from '../tokens/lists';
 import { chainById, nativeInfo } from '../chains/chains';
 import { coreLimitApproval } from '../signing/coreLimit';
 import { createNativeSigning } from '../signing/native';
 import { createPromptBus, type PromptBus } from '../signing/ui/promptBus';
+import { coreRiskSubjects } from '../signing/riskSubjects';
 import { createSigningService } from '../signing/service';
 import type { IntentAsset } from '../signing/intent';
 import type { SigningAsset } from '../signing/signer';
 import type { SigningService } from '../signing/types';
 import type { Vault } from '../vault/vault';
+import { createWalletConnectGateway } from '../walletconnect/gateway';
+import { knownDappDomains } from '../walletconnect/knownDomains';
+import { walletConnectMetadata } from '../walletconnect/metadata';
+import { checkPairing } from '../walletconnect/pairing';
+import { readProjectId } from '../walletconnect/projectId';
+import { createWalletConnectRuntime } from '../walletconnect/runtime';
+import { createTokenGateway } from '../walletconnect/tokenGateway';
+import { createDappBus, type DappBus } from '../walletconnect/ui/dappBus';
 import { createBaseServices, type BaseServices } from './createServices';
 
 export interface App {
@@ -20,6 +32,8 @@ export interface App {
   signing: SigningService;
   /** The questions signing asks before the native sheet; the root layout shows them. */
   prompts: PromptBus;
+  /** What WalletConnect asks the user: connect sheets, refusals and toasts. */
+  dappPrompts: DappBus;
 }
 
 const monotonicMs = (): number => performance.now();
@@ -51,8 +65,57 @@ function intentAssets(chainId: number): readonly IntentAsset[] {
 export function createApp(): App {
   const vault: Vault = signerModule;
   const nativeSigning = createNativeSigning(signerModule);
-  const base = createBaseServices(nativeSigning, vault);
+  const gateway = createWalletConnectGateway();
+  const base = createBaseServices(nativeSigning, vault, gateway);
   const prompts = createPromptBus();
+  const dappPrompts = createDappBus();
+  const signing = createSigningService({
+    signing: nativeSigning,
+    access: base.access,
+    prompts: prompts.prompts,
+    knownAssets,
+    intentAssets,
+    limitApproval: coreLimitApproval,
+    verdict: base.backend.verdict,
+    risk: base.backend.risk,
+    riskSubjects: coreRiskSubjects,
+  });
+
+  const extra = Constants.expoConfig?.extra;
+  const metadata = walletConnectMetadata(
+    readBackendConfig(extra, __DEV__)?.walletConnectMetadataUrl ?? null,
+  );
+  const runtime = createWalletConnectRuntime({
+    gateway,
+    // Loaded on unlock, so no WalletConnect code runs while the wallet is locked.
+    createKit: async (storage) => {
+      if (metadata === null) throw new Error('metadata_url_missing');
+      const { createWalletKitPort } = await import('../walletconnect/walletKitAdapter');
+      const projectId = readProjectId(extra);
+      return createWalletKitPort(storage, { projectId, metadata });
+    },
+    checkPairingUri: checkPairing,
+    // The relay's own failure is reported at pairing; there is no separate reachability probe.
+    isOnline: () => true,
+    nowSeconds: () => Math.floor(Date.now() / 1000),
+    scheduler: {
+      nowMs: Date.now,
+      after(ms, run) {
+        const timer = setTimeout(run, ms);
+        return () => {
+          clearTimeout(timer);
+        };
+      },
+    },
+    phishing: () => base.backend.phishing.store.get(),
+    knownDomains: knownDappDomains,
+    accounts: async () => (await nativeSigning.accounts()).map((account) => account.address),
+    signing,
+    tokens: (session) => createTokenGateway({ access: base.access, persona: session.persona }),
+    ui: dappPrompts.ui,
+    pairingTimeoutMs: 15_000,
+  });
+
   const shell = createShell({
     vault,
     clock: () => ({ wallMs: Date.now(), monotonicMs: monotonicMs() }),
@@ -60,24 +123,16 @@ export function createApp(): App {
       new Promise<void>((resolve) => {
         setTimeout(resolve, ms);
       }),
-    // The WalletConnect client is not started by the app yet; when it is, its manager goes here.
-    walletConnect: null,
+    walletConnect: {
+      ...runtime,
+      async stop() {
+        // Nothing may stay open on screen once the wallet locks.
+        dappPrompts.cancelAll();
+        await runtime.stop();
+      },
+    },
     // A failed write stays pending and is retried by the next write and by the flush on lock.
     onSaveError: () => undefined,
   });
-  return {
-    shell,
-    vault,
-    base,
-    prompts,
-    signing: createSigningService({
-      signing: nativeSigning,
-      access: base.access,
-      prompts: prompts.prompts,
-      knownAssets,
-      intentAssets,
-      limitApproval: coreLimitApproval,
-      verdict: base.backend.verdict,
-    }),
-  };
+  return { shell, vault, base, prompts, dappPrompts, signing };
 }

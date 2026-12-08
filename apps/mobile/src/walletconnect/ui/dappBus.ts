@@ -1,0 +1,103 @@
+import type { ManagerUi, ReviewResult } from '../manager';
+import { toastCopy } from '../copy';
+import type { ProposalAssessment, ProposalInput } from '../proposal';
+import type { RefusalInfo, WatchAssetPrompt } from '../requests';
+
+export type DappPrompt =
+  | {
+      kind: 'proposal';
+      assessment: ProposalAssessment;
+      proposal: ProposalInput;
+      answer: (result: ReviewResult) => void;
+    }
+  | { kind: 'refusal'; info: RefusalInfo; answer: () => void }
+  | { kind: 'watch'; prompt: WatchAssetPrompt; answer: (choice: 'add' | 'cancel') => void };
+
+export interface DappBus {
+  ui: ManagerUi;
+  /** The card on screen, or null. Later ones wait their turn. */
+  current(): DappPrompt | null;
+  /** The toast text on screen, or null. */
+  toast(): string | null;
+  clearToast(): void;
+  /** Declines everything waiting: the wallet locked and nothing may stay open. */
+  cancelAll(): void;
+  subscribe(listener: () => void): () => void;
+}
+
+/**
+ * Turns what the WalletConnect manager asks into one on-screen card at a time. Each card
+ * resolves exactly once, so a double tap cannot answer it twice.
+ */
+export function createDappBus(): DappBus {
+  const queue: { prompt: DappPrompt; cancel: () => void }[] = [];
+  const listeners = new Set<() => void>();
+  let toastText: string | null = null;
+  const changed = () => {
+    listeners.forEach((listener) => {
+      listener();
+    });
+  };
+
+  function enqueue<T>(cancelled: T, make: (answer: (value: T) => void) => DappPrompt): Promise<T> {
+    return new Promise<T>((resolve) => {
+      let used = false;
+      const answer = (value: T) => {
+        if (used) return;
+        used = true;
+        queue.splice(queue.indexOf(entry), 1);
+        resolve(value);
+        changed();
+      };
+      const entry = {
+        prompt: make(answer),
+        cancel: () => {
+          answer(cancelled);
+        },
+      };
+      queue.push(entry);
+      changed();
+    });
+  }
+
+  return {
+    ui: {
+      reviewProposal: (assessment, proposal) =>
+        enqueue<ReviewResult>({ decision: 'cancel' }, (answer) => ({
+          kind: 'proposal',
+          assessment,
+          proposal,
+          answer,
+        })),
+      showRefusal: (info) =>
+        enqueue<undefined>(undefined, (answer) => ({
+          kind: 'refusal',
+          info,
+          answer: () => {
+            answer(undefined);
+          },
+        })),
+      confirmWatchAsset: (prompt) =>
+        enqueue<'add' | 'cancel'>('cancel', (answer) => ({ kind: 'watch', prompt, answer })),
+      toast(code, domain, detail) {
+        toastText = toastCopy(code, domain, detail);
+        changed();
+      },
+    },
+    current: () => queue[0]?.prompt ?? null,
+    toast: () => toastText,
+    clearToast() {
+      toastText = null;
+      changed();
+    },
+    cancelAll() {
+      [...queue].forEach((entry) => {
+        entry.cancel();
+      });
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}

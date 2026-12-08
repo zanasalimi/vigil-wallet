@@ -14,6 +14,10 @@ function harness(vault: FakeVault = fakeVault({ stores: { A: document, B: docume
   const time = { wall: 1_000_000, mono: 5_000 };
   const log: string[] = [];
   const walletConnect = {
+    start: jest.fn<Promise<void>, [unknown]>(() => {
+      log.push('wc.start');
+      return Promise.resolve();
+    }),
     flush: jest.fn(() => {
       log.push('wc.flush');
       return Promise.resolve();
@@ -168,6 +172,30 @@ describe('app shell', () => {
       phase.session.persona.set((data) => ({ ...data, historyNoteSeen: false }));
       await Promise.resolve();
       expect(parts.vault.sealed).toHaveLength(1);
+    });
+
+    it('starts WalletConnect for each unlocked session and stops it before the store is dropped', async () => {
+      const parts = harness();
+      parts.shell.start();
+      await parts.shell.unlock();
+      const phase = parts.shell.phase.get();
+      if (phase.kind !== 'unlocked') throw new Error('not unlocked');
+      expect(parts.walletConnect.start).toHaveBeenCalledWith(phase.session);
+      // The client writes its records while it stops, so the store must still be writable.
+      parts.walletConnect.stop.mockImplementationOnce(() => {
+        phase.session.persona.set((data) => ({ ...data, walletConnect: { k: 'v' } }));
+        return Promise.resolve();
+      });
+      await parts.shell.lock();
+      expect(parts.vault.sealed).toHaveLength(1);
+    });
+
+    it('opens the wallet even if WalletConnect cannot start', async () => {
+      const parts = harness();
+      parts.walletConnect.start.mockRejectedValueOnce(new Error('relay'));
+      parts.shell.start();
+      await parts.shell.unlock();
+      expect(kind(parts.shell)).toBe('unlocked');
     });
 
     it('locks on every background when auto-lock is immediate', async () => {
