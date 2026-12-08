@@ -59,6 +59,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
         shared.push(text);
         return Promise.resolve();
       },
+      readText: () => Promise.resolve(''),
       openSystemSettings: () => undefined,
     },
     nowMs: () => clock.now,

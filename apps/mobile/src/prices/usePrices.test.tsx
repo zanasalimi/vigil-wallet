@@ -29,7 +29,12 @@ describe('usePrices', () => {
   it('never asks for prices on testnets', async () => {
     const list = jest.fn();
     const { wrapper } = setup('testnet', list);
-    await renderHook(() => { usePrices(); }, { wrapper });
+    await renderHook(
+      () => {
+        usePrices();
+      },
+      { wrapper },
+    );
     await act(async () => {
       await jest.advanceTimersByTimeAsync(priceRefreshMs * 2);
     });
@@ -39,7 +44,12 @@ describe('usePrices', () => {
   it('loads prices on mainnet and again every five minutes', async () => {
     const list = jest.fn(() => Promise.resolve({ ok: true as const, snapshot }));
     const { services, wrapper } = setup('mainnet', list);
-    await renderHook(() => { usePrices(); }, { wrapper });
+    await renderHook(
+      () => {
+        usePrices();
+      },
+      { wrapper },
+    );
     await act(async () => {
       await jest.advanceTimersByTimeAsync(1);
     });
@@ -56,7 +66,12 @@ describe('usePrices', () => {
       .mockResolvedValueOnce({ ok: true, snapshot })
       .mockResolvedValue({ ok: false, reason: 'unverified' });
     const { services, wrapper } = setup('mainnet', list);
-    await renderHook(() => { usePrices(); }, { wrapper });
+    await renderHook(
+      () => {
+        usePrices();
+      },
+      { wrapper },
+    );
     await act(async () => {
       await jest.advanceTimersByTimeAsync(priceRefreshMs + 1);
     });

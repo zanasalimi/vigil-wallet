@@ -101,6 +101,7 @@ export const copy = {
     amountFromCode: 'Amount from QR code',
     balance: (amount: string) => `Balance ${amount}`,
     max: 'Max',
+    invalidAmount: 'Enter an amount like 0.5.',
     fee: (amount: string, fiat: string | null) =>
       `Network fee \u00b7 up to ${amount}${fiat === null ? '' : ` (${fiat})`}`,
     feeIncludesData: (network: string) => `Includes ${network} data fee`,

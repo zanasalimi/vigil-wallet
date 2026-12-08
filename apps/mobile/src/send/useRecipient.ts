@@ -47,7 +47,7 @@ export function useRecipient(text: string, ownAddresses: readonly Address[]) {
       setState({ kind: 'invalid' });
       return;
     }
-    let live = true;
+    const ticket = { live: true };
     setState({ kind: 'looking-up' });
     void (async () => {
       let address: Address;
@@ -55,7 +55,7 @@ export function useRecipient(text: string, ownAddresses: readonly Address[]) {
       let chainRecordMissing = false;
       if (parsed.kind === 'name') {
         const result = await resolveName(wallet.access, settings.mode, chain, parsed.name);
-        if (!live) return;
+        if (!ticket.live) return;
         if (result.kind !== 'resolved') {
           setState({ kind: 'name-problem', problem: result });
           return;
@@ -69,7 +69,7 @@ export function useRecipient(text: string, ownAddresses: readonly Address[]) {
       const pair = wallet.access.signingPair(chain);
       const code =
         pair === null ? ({ kind: 'unavailable' } as const) : await readCode(pair, address);
-      if (!live) return;
+      if (!ticket.live) return;
       const analysis = analyzeRecipient(address, {
         contacts: persona.contacts,
         recents: recentsOf(persona.sent),
@@ -95,18 +95,9 @@ export function useRecipient(text: string, ownAddresses: readonly Address[]) {
       });
     })();
     return () => {
-      live = false;
+      ticket.live = false;
     };
-  }, [
-    text,
-    chain,
-    settings.mode,
-    wallet,
-    persona.contacts,
-    persona.sent,
-    persona.ensLast,
-    ownKey,
-  ]);
+  }, [text, chain, settings.mode, wallet, persona.contacts, persona.sent, persona.ensLast, ownKey]);
 
   return { state };
 }

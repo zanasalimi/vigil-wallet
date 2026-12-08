@@ -20,6 +20,7 @@ export interface PlatformServices {
   /** Puts text on the clipboard and clears it again after the timeout. */
   copyText: (text: string) => Promise<void>;
   shareText: (text: string) => Promise<void>;
+  readText: () => Promise<string>;
   openSystemSettings: () => void;
 }
 

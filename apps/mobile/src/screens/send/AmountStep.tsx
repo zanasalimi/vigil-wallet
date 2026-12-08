@@ -1,0 +1,173 @@
+import { StyleSheet, View } from 'react-native';
+
+import { AppText } from '../../components/AppText';
+import { Button } from '../../components/Button';
+import { Chip } from '../../components/Chip';
+import { TextField } from '../../components/TextField';
+import { copy } from '../../copy/copy';
+import type { HomeRow } from '../../home/model';
+import { formatTokenDetail } from '../../money/amount';
+import { maxSendable, validateAmount } from '../../send/amount';
+import type { FeeEstimate } from '../../send/useFeeEstimate';
+import { theme } from '../../theme';
+
+export type ReviewProblem = string | null;
+
+export interface AmountStepProps {
+  assets: readonly HomeRow[];
+  asset: HomeRow;
+  onAsset: (row: HomeRow) => void;
+  nativeBalance: bigint;
+  text: string;
+  onChangeText: (text: string) => void;
+  fee: FeeEstimate;
+  chainName: string;
+  nativeSymbol: string;
+  offline: boolean;
+  reviewing: boolean;
+  /** The last review or send failure, in plain language. */
+  problem: ReviewProblem;
+  onReview: (value: bigint) => void;
+}
+
+export function amountMessage(
+  state: ReturnType<typeof validateAmount>,
+  asset: HomeRow,
+  chainName: string,
+  nativeSymbol: string,
+): string | null {
+  switch (state.kind) {
+    case 'invalid':
+      return copy.send.invalidAmount;
+    case 'too-many-decimals':
+      return copy.send.tooManyDecimals(asset.symbol, state.places);
+    case 'over-balance':
+      return copy.send.overBalance(
+        `${formatTokenDetail(asset.balance, asset.decimals)} ${asset.symbol}`,
+      );
+    case 'fee-shortfall':
+      return copy.send.missingForFee(
+        `${formatTokenDetail(state.missing, 18)} ${nativeSymbol}`,
+        chainName,
+      );
+    case 'empty':
+    case 'zero':
+    case 'ok':
+      return null;
+  }
+}
+
+export function AmountStep({
+  assets,
+  asset,
+  onAsset,
+  nativeBalance,
+  text,
+  onChangeText,
+  fee,
+  chainName,
+  nativeSymbol,
+  offline,
+  reviewing,
+  problem,
+  onReview,
+}: AmountStepProps) {
+  const maxFee = fee.kind === 'ready' ? fee.maxFee : 0n;
+  const state = validateAmount({
+    text,
+    decimals: asset.decimals,
+    balance: asset.balance,
+    nativeBalance,
+    maxFee,
+    isNative: asset.token === null,
+  });
+  const message = amountMessage(state, asset, chainName, nativeSymbol);
+  const feeReady = fee.kind === 'ready';
+  const down = fee.kind === 'down';
+  const canReview = state.kind === 'ok' && feeReady && !offline && !reviewing;
+  const max = maxSendable({ isNative: asset.token === null, balance: asset.balance, maxFee });
+
+  return (
+    <View style={styles.step}>
+      {assets.length > 1 ? (
+        <View style={styles.chips}>
+          {assets.map((row) => (
+            <Chip
+              key={row.key}
+              label={row.symbol}
+              selected={row.key === asset.key}
+              onPress={() => {
+                onAsset(row);
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      <TextField
+        label={copy.send.amount}
+        value={text}
+        onChangeText={onChangeText}
+        keyboardType="decimal-pad"
+        placeholder="0"
+        {...(message === null ? {} : { error: message })}
+        trailing={
+          <Button
+            variant="ghost"
+            size="sm"
+            label={copy.send.max}
+            state={max.kind === 'ok' && feeReady ? 'default' : 'disabled'}
+            onPress={() => {
+              if (max.kind === 'ok')
+                onChangeText(formatTokenDetail(max.value, asset.decimals).replace(/,/gu, ''));
+            }}
+          />
+        }
+        testID="amount-field"
+      />
+
+      <AppText variant="footnote" color="secondary">
+        {copy.send.balance(`${formatTokenDetail(asset.balance, asset.decimals)} ${asset.symbol}`)}
+      </AppText>
+      {fee.kind === 'ready' ? (
+        <AppText variant="footnote" color="secondary" testID="fee-row">
+          {copy.send.fee(`${formatTokenDetail(fee.maxFee, 18)} ${nativeSymbol}`, null)}
+        </AppText>
+      ) : null}
+      {max.kind === 'no-fee-cover' && asset.token === null ? (
+        <AppText variant="footnote" color="secondary">
+          {copy.send.feeNotCovered}
+        </AppText>
+      ) : null}
+      {down ? (
+        <AppText variant="footnote" testID="network-down">
+          {copy.send.networkDown}
+        </AppText>
+      ) : null}
+      {offline ? (
+        <AppText variant="footnote" testID="offline-note">
+          {copy.send.offline}
+        </AppText>
+      ) : null}
+      {problem === null ? null : (
+        <AppText variant="footnote" accessibilityLiveRegion="polite" testID="send-problem">
+          {problem}
+        </AppText>
+      )}
+
+      <Button
+        label={copy.send.review}
+        state={reviewing ? 'loading' : canReview ? 'default' : 'disabled'}
+        onPress={() => {
+          if (state.kind === 'ok') onReview(state.value);
+        }}
+        testID="review"
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  step: { gap: theme.space['4'] },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
+});
