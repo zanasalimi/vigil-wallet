@@ -1,0 +1,17 @@
+[package]
+name = "vigil-risk"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Risk rules, address-poisoning check and intent check for Vigil"
+
+[lints]
+workspace = true
+
+[dependencies]
+alloy-primitives = { version = "1", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+proptest = "1"
