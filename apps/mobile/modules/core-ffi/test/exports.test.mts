@@ -57,6 +57,10 @@ const signerOnly = [
   // The signer-only `ReplaceGuardian` record shares its name with a public enum variant, so
   // the function that returns it stands in for both.
   'replace_guardian_request',
+  'SlotMode',
+  'Pairing',
+  'PairedRecord',
+  'PairError',
 ];
 
 function camel(name: string): string {
@@ -86,6 +90,8 @@ void test('exported functions are exactly the TypeScript surface built so far', 
     'delayQueueCall',
     'delayReleaseRequest',
     'delaySkipExpiredCall',
+    'frameDecode',
+    'frameEncode',
     'guardianCancelCall',
     'isBroadGrant',
     'limitApproval',

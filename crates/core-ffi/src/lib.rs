@@ -10,9 +10,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use vigil_core::input::walletconnect::{self as pairing, PairingError};
 use vigil_core::signed_response::{self as core, Binding};
 
+mod frame;
 mod policy;
 mod request;
 mod vault;
+pub use frame::*;
 pub use policy::*;
 pub use request::{CanonicalRequest, RequestError, RequestParts, canonical_request, solve_pow};
 pub use vault::*;

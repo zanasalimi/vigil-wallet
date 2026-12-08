@@ -119,6 +119,18 @@ pub struct VaultParams {
     pub salt: Vec<u8>,
 }
 
+impl From<&core::VaultParams> for VaultParams {
+    fn from(params: &core::VaultParams) -> Self {
+        Self {
+            chain_id: params.chain_id,
+            owner: params.owner.to_string(),
+            guardian: params.guardian.to_string(),
+            cooldown_secs: params.cooldown_secs,
+            salt: params.salt.clone(),
+        }
+    }
+}
+
 impl TryFrom<&VaultParams> for core::VaultParams {
     type Error = SignError;
 
@@ -161,7 +173,7 @@ impl From<&core::VaultConfig> for VaultConfig {
 }
 
 impl VaultConfig {
-    fn parse(&self) -> Result<core::VaultConfig, VaultError> {
+    pub(crate) fn parse(&self) -> Result<core::VaultConfig, VaultError> {
         let address = |text: &str| parse_address(text).map_err(|_| VaultError::BadAddress);
         Ok(core::VaultConfig {
             chain_id: self.chain_id,

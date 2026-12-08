@@ -8,6 +8,7 @@ use zeroize::Zeroizing;
 
 use super::errors::KeyError;
 use super::hardware::{HardwareBinding, Native, SlotId};
+use super::pairing::PairError;
 use super::{KdfParams, Seed, SlotMode};
 use crate::policy::{self, Inputs, Prepared, SignContext, SignError, SignRequest, Verdict};
 
@@ -84,6 +85,25 @@ impl Session {
         Self {
             inner: Mutex::new(Some(session)),
         }
+    }
+
+    /// Runs `call` with the pairing signer this session offers for `role`, failing closed on a
+    /// panic or a locked session. The signer never leaves the call.
+    pub(super) fn with_pair_signer<T>(
+        &self,
+        role: vigil_core::pairing::PairRole,
+        account: u32,
+        call: impl FnOnce(&dyn vigil_core::pairing::PairSigner) -> Result<T, PairError>,
+    ) -> Result<T, PairError> {
+        catch_unwind(AssertUnwindSafe(|| {
+            let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            let session = guard.as_ref().ok_or(PairError::Locked)?;
+            let signer = session
+                .pairing_signer(role, account)
+                .map_err(PairError::from)?;
+            call(&signer)
+        }))
+        .unwrap_or(Err(PairError::Internal))
     }
 
     /// Runs `call` on the open session, failing closed on a panic or a locked session.
