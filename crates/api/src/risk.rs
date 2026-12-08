@@ -3,6 +3,8 @@
 //! The address is a contract the user is about to deal with, so it appears in the path. Only
 //! the route template is logged, never the path.
 
+use std::time::Duration;
+
 use alloy_primitives::Address;
 use axum::Extension;
 use axum::body::Bytes;
@@ -16,7 +18,7 @@ use vigil_risk::spender::assess_spender;
 
 use crate::chain::Chain;
 use crate::error::{ApiError, Reason};
-use crate::lookup::{Lookup, Read};
+use crate::lookup::{Lookup, READ_BUDGET, Read};
 use crate::request::{invalid, no_body, supported_chain};
 use crate::respond::{self, Binding};
 use crate::store::{SourceMatch, Store};
@@ -24,6 +26,7 @@ use crate::time::rfc3339;
 use crate::{AppState, RequestHash};
 
 const LIFETIME_SECS: u64 = 300;
+const RESPONSE_BUDGET: Duration = Duration::from_millis(3_700);
 const MAX_REASONS: usize = 16;
 const DAY_SECS: u64 = 24 * 60 * 60;
 
@@ -123,7 +126,7 @@ pub(crate) async fn assess_with(
     now: u64,
 ) -> Result<Assessed, ApiError> {
     let read = lookup
-        .read(chain, store, chain_id, address, head, now)
+        .read(chain, store, chain_id, address, head, now, READ_BUDGET)
         .await
         .map_err(|_| ApiError::Unavailable)?;
     let facts = contract_facts(read.observed.clone(), now);
@@ -207,11 +210,18 @@ pub(crate) async fn risk(
     let role = role(uri.query())?;
 
     let node = state.services.chain.as_ref();
-    let head = node
-        .head(chain_id)
-        .await
-        .map_err(|_| ApiError::Unavailable)?;
-    let Assessed { read, verdict } = assess(&state, node, chain_id, address, role, head).await?;
+    // The lookup keeps to its own budget; this is for a head read that stalls, so the app gets
+    // an answer inside its four seconds rather than waiting out the server's ten.
+    let (head, Assessed { read, verdict }) = tokio::time::timeout(RESPONSE_BUDGET, async {
+        let head = node
+            .head(chain_id)
+            .await
+            .map_err(|_| ApiError::Unavailable)?;
+        let assessed = assess(&state, node, chain_id, address, role, head).await?;
+        Ok::<_, ApiError>((head, assessed))
+    })
+    .await
+    .map_err(|_| ApiError::Unavailable)??;
     let now = state.now();
     let body = Body {
         verdict: "risk",

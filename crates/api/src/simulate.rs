@@ -7,7 +7,7 @@
 mod risk;
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alloy_primitives::{Address, B256, Bytes as EvmBytes, U256};
 use alloy_sol_types::{Panic, Revert, SolError};
@@ -36,7 +36,24 @@ use crate::{AppState, RequestHash};
 
 const LIFETIME_SECS: u64 = 60;
 /// Longer than the node reads' own deadline, so a stuck read ends the simulation first.
-const RUN_TIMEOUT: Duration = Duration::from_secs(8);
+const RUN_TIMEOUT: Duration = Duration::from_secs(4);
+/// What the simulation should be done by, counted from the pin: the app gives it six seconds
+/// and the response still has to be signed and sent.
+const RESPONSE_BUDGET: Duration = Duration::from_millis(4_300);
+/// The most the lookups of one simulation wait, and the least they are given when the
+/// simulation itself took most of the budget.
+const LOOKUP_BUDGET: Duration = Duration::from_millis(2_400);
+const MIN_LOOKUP_BUDGET: Duration = Duration::from_millis(600);
+
+/// Stops the task it holds when dropped, so a request that fails early leaves no lookups
+/// running behind it.
+struct Abort<T>(tokio::task::JoinHandle<T>);
+
+impl<T> Drop for Abort<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 const MAX_ITEMS: usize = 128;
 const MAX_REVERT_BYTES: usize = 1_024;
 /// Length of `MAX_INPUT_BYTES` bytes in unpadded base64url.
@@ -244,10 +261,11 @@ pub(crate) async fn simulate(
         gas_limit: tx.gas_limit,
         chain_id,
     };
+    let started = Instant::now();
     let pinned = state
         .services
         .chain
-        .pin(chain_id)
+        .pin_for(chain_id, &transaction)
         .await
         .map_err(|_| ApiError::Unavailable)?;
     let block = pinned.block();
@@ -256,8 +274,36 @@ pub(crate) async fn simulate(
         transaction.to,
         block.timestamp.saturating_add(block_time_secs(chain_id)),
     );
+    // The account called is judged whatever the run shows, so its lookup runs during the
+    // simulation instead of after it.
+    let early = to.map(|to| {
+        let state = state.clone();
+        Abort(tokio::spawn(async move {
+            risk::read_all(&state, chain_id, block.number, vec![to], LOOKUP_BUDGET).await
+        }))
+    });
     let mut run = execute(pinned, transaction, digest).await?;
-    let reads = risk::read_all(&state, chain_id, block.number, run.candidates.addresses()).await;
+    let mut reads = match early {
+        Some(mut early) => (&mut early.0).await.unwrap_or_default(),
+        None => BTreeMap::new(),
+    };
+    let later: Vec<Address> = run
+        .candidates
+        .addresses()
+        .into_iter()
+        .filter(|address| !reads.contains_key(address))
+        .collect();
+    let left = RESPONSE_BUDGET.saturating_sub(started.elapsed());
+    reads.extend(
+        risk::read_all(
+            &state,
+            chain_id,
+            block.number,
+            later,
+            left.clamp(MIN_LOOKUP_BUDGET, LOOKUP_BUDGET),
+        )
+        .await,
+    );
     run.body.risk_reasons = risk::reasons(
         &risk::Call {
             chain_id,

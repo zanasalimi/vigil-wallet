@@ -7,8 +7,9 @@
 
 mod sourcify;
 
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use alloy_primitives::{Address, B256, b256};
@@ -31,13 +32,14 @@ const EIP1967_IMPLEMENTATION_SLOT: B256 =
 const VERIFIED_TTL_SECS: u64 = 24 * 60 * 60;
 /// An unverified contract may be verified at any time, so that answer expires sooner.
 const UNVERIFIED_TTL_SECS: u64 = 60 * 60;
-/// Everything one lookup waits for after it has started. The app gives a risk check four
-/// seconds in all, and the head read before the lookup and the signing after it come out of
-/// that.
-const READ_BUDGET: Duration = Duration::from_millis(2_400);
-/// The share of the budget the age search may use; the rest is for reading the timestamp of
-/// the block it found.
-const SEARCH_BUDGET: Duration = Duration::from_millis(1_900);
+/// Everything one lookup waits for after it has started, for a risk check. The app gives that
+/// four seconds in all, and the head read before the lookup and the signing after it come out
+/// of that.
+pub const READ_BUDGET: Duration = Duration::from_millis(2_400);
+/// What the age search leaves of a budget for reading the timestamp of the block it found.
+const TIMESTAMP_RESERVE: Duration = Duration::from_millis(500);
+/// Age searches kept between lookups, so that one cut short is finished by the next.
+const KEPT_WINDOWS: usize = 4_096;
 /// Blocks probed at once in a round of the age search after the first. Each round divides the
 /// range by one more than this.
 const SEARCH_FAN_OUT: u64 = 16;
@@ -80,6 +82,10 @@ pub struct Lookup {
     /// Unix seconds before which Sourcify is not asked, after a failed answer.
     source_down_until: Arc<AtomicU64>,
     source_fetches: Arc<Semaphore>,
+    /// Where each unfinished age search stopped. What it holds is history, which does not
+    /// change: no code before `low`, code at `high`. It is lost on restart, which only costs a
+    /// search.
+    windows: Arc<Mutex<HashMap<(u64, Address), Window>>>,
 }
 
 /// A source answer being fetched, and when it was read.
@@ -130,6 +136,7 @@ impl Lookup {
             tokens: Arc::new(tokens),
             source_down_until: Arc::new(AtomicU64::new(0)),
             source_fetches: Arc::new(Semaphore::new(SOURCE_FETCHES)),
+            windows: Arc::default(),
         }
     }
 
@@ -142,12 +149,17 @@ impl Lookup {
     /// Reads `address` as of block `head`, which has timestamp `now`-ish; `now` is the clock
     /// the age is measured against.
     ///
-    /// The slow reads run side by side. A source answer that is not in before the budget ends
-    /// keeps being fetched and is stored for the next lookup, which then has it at once.
+    /// The slow reads run side by side and give up when `budget` is spent, leaving that fact
+    /// unknown. A source answer that is not in by then keeps being fetched and is stored for
+    /// the next lookup, which then has it at once.
     ///
     /// # Errors
     ///
     /// `Unavailable` when the code, the implementation slot or the flags cannot be read.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is a distinct input of one read"
+    )]
     pub async fn read(
         &self,
         chain: &dyn Chain,
@@ -156,6 +168,7 @@ impl Lookup {
         address: Address,
         head: u64,
         now: u64,
+        budget: Duration,
     ) -> Result<Read, LookupError> {
         let started = Instant::now();
         let cached = store.contract_risk(chain_id, address).await.ok().flatten();
@@ -184,12 +197,10 @@ impl Lookup {
             self.implementation(chain, chain_id, address, head),
             async {
                 match cached_block {
-                    Some(block) => {
-                        tokio::time::timeout(READ_BUDGET, chain.block_time(chain_id, block))
-                            .await
-                            .ok()
-                            .and_then(Result::ok)
-                    }
+                    Some(block) => tokio::time::timeout(budget, chain.block_time(chain_id, block))
+                        .await
+                        .ok()
+                        .and_then(Result::ok),
                     None => None,
                 }
             },
@@ -228,7 +239,7 @@ impl Lookup {
         let (first_seen, new_block) = match cached_block {
             Some(_) => (stored_time, None),
             None => {
-                self.search_first_seen(chain, chain_id, address, head, started)
+                self.search_first_seen(chain, chain_id, address, head, started, budget)
                     .await
             }
         };
@@ -237,7 +248,7 @@ impl Lookup {
         let (source, checked_at) = match (fresh_source, fetch) {
             (Some((source, at)), _) => (Some(source), at),
             (None, Some(mut fetch)) => {
-                let wait = READ_BUDGET.saturating_sub(started.elapsed());
+                let wait = budget.saturating_sub(started.elapsed());
                 match tokio::time::timeout(wait, &mut fetch).await {
                     Ok(Ok(Some((source, at)))) => (Some(source), at),
                     // Still running, it finishes and stores its answer on its own.
@@ -306,18 +317,32 @@ impl Lookup {
         address: Address,
         head: u64,
         started: Instant,
+        budget: Duration,
     ) -> (Option<u64>, Option<u64>) {
-        let mut window = Window {
-            low: 0,
-            high: head,
-            gap: false,
-        };
+        let key = (chain_id, address);
+        let mut window = self
+            .windows
+            .lock()
+            .ok()
+            .and_then(|kept| kept.get(&key).copied())
+            .filter(|kept| kept.high <= head)
+            .unwrap_or(Window {
+                low: 0,
+                high: head,
+                gap: false,
+            });
         // Out of time leaves the window where the last finished round put it.
         let _ = tokio::time::timeout_at(
-            started + SEARCH_BUDGET,
-            narrow(chain, chain_id, address, &mut window),
+            started + budget.saturating_sub(TIMESTAMP_RESERVE),
+            narrow(chain, chain_id, address, head, &mut window),
         )
         .await;
+        if let Ok(mut kept) = self.windows.lock() {
+            if kept.len() >= KEPT_WINDOWS {
+                kept.clear();
+            }
+            kept.insert(key, window);
+        }
         let (Found::Exact(block) | Found::Latest(block)) = window.found(head) else {
             return (None, None);
         };
@@ -412,9 +437,9 @@ async fn narrow(
     chain: &dyn Chain,
     chain_id: u64,
     address: Address,
+    head: u64,
     window: &mut Window,
 ) -> Result<(), ChainError> {
-    let head = window.high;
     while window.high - window.low > 1 {
         let blocks = probes(window, head);
         let reads = blocks
@@ -530,7 +555,10 @@ mod tests {
             high: head,
             gap: false,
         };
-        assert_eq!(narrow(chain, 1, Address::ZERO, &mut window).await, Ok(()));
+        assert_eq!(
+            narrow(chain, 1, Address::ZERO, head, &mut window).await,
+            Ok(())
+        );
         window.found(head)
     }
 
@@ -619,7 +647,7 @@ mod tests {
         chain.delay = Duration::from_millis(1_200);
         let started = Instant::now();
         let (time, stored) = lookup()
-            .search_first_seen(&chain, 1, Address::ZERO, head, started)
+            .search_first_seen(&chain, 1, Address::ZERO, head, started, READ_BUDGET)
             .await;
         let seen = time.unwrap() / 12;
         // Code was there by `seen`, and the contract may be older, never younger.
@@ -634,7 +662,7 @@ mod tests {
         chain.delay = Duration::from_secs(5);
         let started = Instant::now();
         let first = lookup()
-            .search_first_seen(&chain, 1, Address::ZERO, 9_600_000, started)
+            .search_first_seen(&chain, 1, Address::ZERO, 9_600_000, started, READ_BUDGET)
             .await;
         assert_eq!(first, (None, None));
     }
@@ -670,5 +698,31 @@ mod tests {
             }
         });
         assert_eq!(search(&chain, 50).await, Found::Exact(30));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_search_cut_short_is_carried_on_by_the_next_lookup() {
+        let head = 9_600_000;
+        let mut chain = code_at(|block| {
+            if block >= 4_848_135 {
+                contract()
+            } else {
+                Bytes::new()
+            }
+        });
+        chain.delay = Duration::from_millis(1_200);
+        let lookup = lookup();
+        let mut stored = None;
+        for _ in 0..8 {
+            let started = Instant::now();
+            let (_, exact) = lookup
+                .search_first_seen(&chain, 1, Address::ZERO, head, started, READ_BUDGET)
+                .await;
+            if exact.is_some() {
+                stored = exact;
+                break;
+            }
+        }
+        assert_eq!(stored, Some(4_848_135));
     }
 }

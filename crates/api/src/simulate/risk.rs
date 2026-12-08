@@ -32,9 +32,8 @@ const INTENT_MISMATCH: &str = "intent_mismatch";
 /// Addresses looked up per simulation. Beyond this the rest are judged on the simulated state
 /// alone, which makes them incomplete.
 const MAX_LOOKUPS: usize = 16;
-/// All lookups of one simulation together. The simulation itself has run by then, and the
-/// request has ten seconds in all.
-const LOOKUP_BUDGET: Duration = Duration::from_secs(4);
+/// What a lookup may run past its own budget, which it spends on giving up cleanly.
+const GRACE: Duration = Duration::from_millis(150);
 
 /// What the transaction itself says, which the simulation does not repeat.
 pub(super) struct Call<'a> {
@@ -126,6 +125,7 @@ pub(super) async fn read_all(
     chain_id: u64,
     head: u64,
     addresses: Vec<Address>,
+    budget: Duration,
 ) -> BTreeMap<Address, Read> {
     let now = state.now();
     let mut tasks = JoinSet::new();
@@ -135,13 +135,13 @@ pub(super) async fn read_all(
         let store = state.store();
         tasks.spawn(async move {
             let read = lookup
-                .read(chain.as_ref(), &store, chain_id, address, head, now)
+                .read(chain.as_ref(), &store, chain_id, address, head, now, budget)
                 .await;
             (address, read)
         });
     }
     let mut reads = BTreeMap::new();
-    let _ = tokio::time::timeout(LOOKUP_BUDGET, async {
+    let _ = tokio::time::timeout(budget + GRACE, async {
         while let Some(done) = tasks.join_next().await {
             if let Ok((address, Ok(read))) = done {
                 reads.insert(address, read);
