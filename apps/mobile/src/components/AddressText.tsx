@@ -43,7 +43,7 @@ export function AddressText({ address, marks, testID = 'address-text' }: Address
               key={index}
               variant="callout"
               testID={entry.marked ? 'address-mark' : undefined}
-              weight={entry.marked ? '800' : undefined}
+              {...(entry.marked ? { weight: '600' as const } : {})}
               style={[styles.mono, entry.marked ? styles.marked : null]}
             >
               {entry.char}

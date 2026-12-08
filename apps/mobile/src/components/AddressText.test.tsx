@@ -20,7 +20,10 @@ describe('AddressText', () => {
     await render(<AddressDiff known={{ label: 'Sara', address: a }} candidate={b} />);
     const marks = screen.getAllByTestId('address-mark');
     expect(marks).toHaveLength(2);
-    expect(marks[0]).toHaveStyle({ textDecorationLine: 'underline', fontWeight: '800' });
+    expect(marks[0]).toHaveStyle({
+      textDecorationLine: 'underline',
+      fontFamily: 'Geist-SemiBold',
+    });
   });
 
   it('labels both addresses', async () => {

@@ -37,7 +37,7 @@ export function TokenAvatar({ symbol, logo, network, testID = 'token-avatar' }: 
       </View>
       {network === undefined ? null : (
         <View testID={`${testID}-network`} style={styles.badge}>
-          <AppText variant="caption" weight="700" style={styles.badgeText}>
+          <AppText variant="caption" weight="600" style={styles.badgeText}>
             {monogram(network)}
           </AppText>
         </View>
