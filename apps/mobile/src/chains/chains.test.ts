@@ -57,3 +57,9 @@ describe('classifyChain', () => {
     expect(classifyChain(0, 'mainnet')).toEqual({ kind: 'unknown' });
   });
 });
+
+describe('block cadence', () => {
+  it('has a positive block count per day for every chain', () => {
+    for (const chain of supportedChains) expect(chain.blocksPerDay).toBeGreaterThan(0);
+  });
+});

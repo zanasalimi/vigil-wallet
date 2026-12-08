@@ -23,6 +23,8 @@ export interface SupportedChain {
   mode: NetworkMode;
   viem: ViemChain;
   feeModel: FeeModel;
+  /** Blocks produced per day, used to turn "the last 30 days" into a block range. */
+  blocksPerDay: number;
   /** Built-in public endpoints from at least two independent operators. */
   rpcUrls: readonly [string, string, ...string[]];
 }
@@ -40,6 +42,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'testnet',
     viem: sepolia,
     feeModel: 'standard',
+    blocksPerDay: 7200,
     rpcUrls: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.drpc.org'],
   },
   {
@@ -48,6 +51,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'testnet',
     viem: baseSepolia,
     feeModel: 'op-stack',
+    blocksPerDay: 43200,
     rpcUrls: ['https://sepolia.base.org', 'https://base-sepolia-rpc.publicnode.com'],
   },
   {
@@ -56,6 +60,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'testnet',
     viem: arbitrumSepolia,
     feeModel: 'arbitrum',
+    blocksPerDay: 345600,
     rpcUrls: [
       'https://sepolia-rollup.arbitrum.io/rpc',
       'https://arbitrum-sepolia-rpc.publicnode.com',
@@ -67,6 +72,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'testnet',
     viem: optimismSepolia,
     feeModel: 'op-stack',
+    blocksPerDay: 43200,
     rpcUrls: ['https://sepolia.optimism.io', 'https://optimism-sepolia-rpc.publicnode.com'],
   },
   {
@@ -75,6 +81,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'testnet',
     viem: polygonAmoy,
     feeModel: 'standard',
+    blocksPerDay: 43200,
     rpcUrls: ['https://rpc-amoy.polygon.technology', 'https://polygon-amoy-bor-rpc.publicnode.com'],
   },
   {
@@ -83,6 +90,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'mainnet',
     viem: mainnet,
     feeModel: 'standard',
+    blocksPerDay: 7200,
     rpcUrls: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org'],
   },
   {
@@ -91,6 +99,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'mainnet',
     viem: base,
     feeModel: 'op-stack',
+    blocksPerDay: 43200,
     rpcUrls: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
   },
   {
@@ -99,6 +108,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'mainnet',
     viem: arbitrum,
     feeModel: 'arbitrum',
+    blocksPerDay: 345600,
     rpcUrls: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
   },
   {
@@ -107,6 +117,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'mainnet',
     viem: optimism,
     feeModel: 'op-stack',
+    blocksPerDay: 43200,
     rpcUrls: ['https://mainnet.optimism.io', 'https://optimism-rpc.publicnode.com'],
   },
   {
@@ -115,6 +126,7 @@ export const supportedChains: readonly SupportedChain[] = [
     mode: 'mainnet',
     viem: polygon,
     feeModel: 'standard',
+    blocksPerDay: 43200,
     rpcUrls: ['https://polygon-rpc.com', 'https://polygon-bor-rpc.publicnode.com'],
   },
 ];
