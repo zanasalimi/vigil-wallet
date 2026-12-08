@@ -27,6 +27,8 @@ pub enum RequestError {
     InvalidNonce,
     #[error("the difficulty is above the maximum")]
     DifficultyTooHigh,
+    #[error("the system could not provide random bytes")]
+    Randomness,
 }
 
 /// What the canonical request is built from. The nonce is the header value as sent.
@@ -82,6 +84,18 @@ pub fn canonical_request(parts: &RequestParts<'_>) -> Result<Vec<u8>, RequestErr
 /// As [`canonical_request`].
 pub fn request_hash(parts: &RequestParts<'_>) -> Result<[u8; 32], RequestError> {
     Ok(Sha256::digest(canonical_request(parts)?).into())
+}
+
+/// A fresh `Vigil-Nonce` from the operating system's random source.
+///
+/// # Errors
+///
+/// `Randomness` when the system cannot provide random bytes.
+pub fn new_nonce() -> Result<String, RequestError> {
+    use base64::Engine as _;
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| RequestError::Randomness)?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
 }
 
 /// Whether `nonce` decodes to exactly 16 bytes, in the canonical unpadded form.
@@ -280,6 +294,13 @@ mod tests {
             nonce: NONCE,
             body: b"{}",
         }
+    }
+
+    #[test]
+    fn a_new_nonce_is_canonical_and_different_each_time() {
+        let first = new_nonce().unwrap();
+        assert!(is_valid_nonce(&first));
+        assert_ne!(first, new_nonce().unwrap());
     }
 
     #[test]

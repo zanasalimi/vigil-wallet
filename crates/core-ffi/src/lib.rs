@@ -11,7 +11,9 @@ use vigil_core::input::walletconnect::{self as pairing, PairingError};
 use vigil_core::signed_response::{self as core, Binding};
 
 mod policy;
+mod request;
 pub use policy::*;
+pub use request::{CanonicalRequest, RequestError, RequestParts, canonical_request, solve_pow};
 
 #[cfg(feature = "signer")]
 mod signer;

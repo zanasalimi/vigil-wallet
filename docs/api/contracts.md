@@ -467,9 +467,10 @@ pub enum RequestError { InvalidOrigin, InvalidMethod, InvalidPath, InvalidQuery,
 pub fn canonical_request(parts: RequestParts) -> Result<CanonicalRequest, RequestError>;
 
 /// Proof of work: returns the 8-byte `Vigil-Pow` value.
-/// Difficulty above 24 is refused.
+/// Difficulty above 24 is refused. Async: the search runs on its own thread, so the JS thread
+/// stays free; difficulty 24 takes seconds.
 #[uniffi::export]
-pub fn solve_pow(request_hash: Vec<u8>, difficulty: u8) -> Result<Vec<u8>, RequestError>;
+pub async fn solve_pow(request_hash: Vec<u8>, difficulty: u8) -> Result<Vec<u8>, RequestError>;
 
 #[derive(uniffi::Enum)]
 pub enum ResponseBinding {
