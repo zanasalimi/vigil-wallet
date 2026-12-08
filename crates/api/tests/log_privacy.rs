@@ -108,7 +108,17 @@ async fn no_marker_reaches_any_log() {
     let app = common::app_with(
         &backend,
         common::Setup {
-            chain: std::sync::Arc::new(vigil_api::chain::FixtureChain::new().with_head(1, 10)),
+            chain: std::sync::Arc::new(
+                vigil_api::chain::FixtureChain::new()
+                    .with_head(1, 10)
+                    .with_clock(1, common::now() - 120, 12)
+                    .with_code(
+                        1,
+                        OWNER_ADDRESS.parse().unwrap(),
+                        5,
+                        vec![0x60, 0x00].into(),
+                    ),
+            ),
             ..common::Setup::default()
         },
     )
@@ -138,6 +148,9 @@ async fn no_marker_reaches_any_log() {
         common::Protected::post("/v1/push-tokens", push),
         common::Protected::post("/v1/push-tokens/remove", push),
         common::Protected::post("/v1/vaults/watch", &vault),
+        common::Protected::get(&format!(
+            "/v1/risk/1/{OWNER_ADDRESS}?q=mk-query-a90e&role=target"
+        )),
         common::Protected::get("/v1/flags?since=mk-since-77aa"),
         common::Protected::get("/v1/phishing-domains?since=mk-since-77aa"),
     ] {
@@ -162,8 +175,13 @@ async fn no_marker_reaches_any_log() {
         .filter(|line| line.contains(r#""route""#) || line.contains(r#""status""#))
         .count();
     assert!(
-        request_events >= 13,
+        request_events >= 14,
         "request events were not logged:\n{api_logs}"
+    );
+    assert!(
+        api_logs.contains("/v1/risk/{chain}/{address}"),
+        "the risk route was not logged by its template:
+{api_logs}"
     );
     for line in api_logs.lines() {
         let event: serde_json::Value = serde_json::from_str(line).unwrap();
