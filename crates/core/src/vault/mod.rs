@@ -21,8 +21,8 @@ pub use delay::{
 };
 pub use pins::*;
 pub use plan::{
-    VaultConfig, VaultError, VaultField, VaultParams, VaultPlan, setup_batch, setup_safe_tx,
-    setup_transaction, vault_plan,
+    SetupStep, VaultConfig, VaultError, VaultField, VaultParams, VaultPlan, setup_batch,
+    setup_preview, setup_safe_tx, setup_steps, setup_transaction, vault_plan,
 };
 pub use safe::{
     MultiSendCall, Operation, SafeSignature, SafeTx, batch_tx, multi_send_calldata, safe_exec_call,

@@ -9,9 +9,10 @@ use super::types::{
     Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, Intent, IntentResult,
     OrderItem, PolicyOutcome, ReasonCode, Requester, Severity, SignRequest, Signer, Simulation,
     SimulationStatus, Summary, SummaryKind, SummaryLine, TransactionSummary, TypedDataKind,
-    TypedDataSummary, TypedField,
+    TypedDataSummary, TypedField, VaultActionKind,
 };
 use crate::digest::{self, SigningKind};
+use crate::vault::{safe_tx_hash, setup_preview};
 
 const CONFIRM_DOMAIN: &[u8] = b"vigil-confirm-v1";
 
@@ -20,11 +21,27 @@ const CONFIRM_DOMAIN: &[u8] = b"vigil-confirm-v1";
 /// from the bytes it simulated.
 pub fn signing_digest(request: &SignRequest) -> [u8; 32] {
     let (kind, payload) = match request {
-        SignRequest::Transaction { tx, .. } => (SigningKind::Transaction, tx),
-        SignRequest::PersonalMessage { message, .. } => (SigningKind::PersonalMessage, message),
-        SignRequest::TypedData { json, .. } => (SigningKind::TypedData, json),
+        SignRequest::Transaction { tx, .. } => (SigningKind::Transaction, tx.clone()),
+        SignRequest::PersonalMessage { message, .. } => {
+            (SigningKind::PersonalMessage, message.clone())
+        }
+        SignRequest::TypedData { json, .. } => (SigningKind::TypedData, json.clone()),
+        SignRequest::SafeTx { tx, .. } => (SigningKind::SafeTx, safe_tx_hash(tx).to_vec()),
+        SignRequest::VaultCreate {
+            params,
+            nonce,
+            max_fee_per_gas,
+            max_priority_fee_per_gas,
+            ..
+        } => (
+            SigningKind::VaultCreate,
+            // An unusable plan is refused by the policy; the digest only has to differ.
+            setup_preview(params, *nonce, *max_fee_per_gas, *max_priority_fee_per_gas)
+                .map(|(_, raw)| raw)
+                .unwrap_or_default(),
+        ),
     };
-    digest::signing_digest(kind, request.chain_id(), payload)
+    digest::signing_digest(kind, request.chain_id(), &payload)
 }
 
 /// `SHA-256("vigil-confirm-v1" || digest || SHA-256(encoding of summary and outcome))`.
@@ -342,6 +359,15 @@ impl Encoder {
         self.list(&summary.calls, Self::call);
         self.option(summary.intent.as_ref(), Self::intent);
         self.option(summary.intent_status.as_ref(), Self::intent_status);
+        self.option(summary.vault.as_ref(), |e, v| {
+            e.address(v.safe);
+            e.u8(match v.kind {
+                VaultActionKind::Create => 0,
+                VaultActionKind::ReplaceGuardian => 1,
+                VaultActionKind::Transfer => 2,
+                VaultActionKind::Other => 3,
+            });
+        });
     }
 
     fn outcome(&mut self, outcome: &PolicyOutcome) {
@@ -353,6 +379,10 @@ impl Encoder {
             }
             PolicyOutcome::Blocked { reasons } => {
                 self.u8(2);
+                self.reasons(reasons);
+            }
+            PolicyOutcome::Guarded { reasons } => {
+                self.u8(3);
                 self.reasons(reasons);
             }
         }

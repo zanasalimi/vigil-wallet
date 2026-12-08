@@ -24,6 +24,9 @@ const REFUSED: &[&str] = &[
     "scheme_not_allowed",
     "request_expired",
     "reserved_name",
+    "safe_refund_params",
+    "vault_request_external",
+    "safe_not_paired",
 ];
 const RED: &[&str] = &[
     "spender_is_eoa",
@@ -36,6 +39,7 @@ const RED: &[&str] = &[
     "delay_config_change",
     "fee_absurd",
     "gas_limit_absurd",
+    "vault_wrong_chain",
     "nested_too_deep",
     "non_canonical_calldata",
     "intent_mismatch",
@@ -86,6 +90,8 @@ const CAUTION: &[&str] = &[
     "verdict_unavailable",
     "simulation_failed",
     "simulation_reverted",
+    "delay_bypass",
+    "vault_state_unverified",
 ];
 const APP: &[&str] = &[
     "address_lookalike",

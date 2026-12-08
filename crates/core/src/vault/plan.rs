@@ -232,17 +232,25 @@ pub fn setup_safe_tx(plan: &VaultPlan) -> SafeTx {
     batch_tx(c.chain_id, c.safe, U256::ZERO, &calls)
 }
 
-/// The Multicall3 call that creates the Safe, the Delay and the canceller, runs the owner's
-/// pre-signed setup and funds the guardian, all or nothing.
+/// One call of the setup batch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupStep {
+    pub to: Address,
+    pub value: U256,
+    pub data: Vec<u8>,
+}
+
+/// The five calls of the setup batch in the order they run: create the Safe, create the Delay,
+/// deploy the canceller, run the owner's pre-signed setup, fund the guardian.
 ///
 /// # Errors
 ///
 /// `Refused` when `salt` is not 32 bytes.
-pub fn setup_batch(
+pub fn setup_steps(
     plan: &VaultPlan,
     salt: &[u8],
     owner_signature: &[u8; 65],
-) -> Result<ChainCall, SignError> {
+) -> Result<Vec<SetupStep>, SignError> {
     let salt = B256::try_from(salt).map_err(|_| refused(ReasonCode::MalformedInput))?;
     let c = &plan.config;
     let setup = setup_safe_tx(plan);
@@ -287,27 +295,44 @@ pub fn setup_batch(
         &canceller::init_code(c.safe, c.delay, c.guardian),
     ]
     .concat();
-    let entry = |target: Address, value: U256, data: Vec<u8>| {
-        Token::Tuple(vec![
-            Token::Address(target),
-            Token::Bool(false),
-            Token::Uint(value),
-            Token::Bytes(data),
-        ])
-    };
-    let data = abi::call(
-        "aggregate3Value((address,bool,uint256,bytes)[])",
-        &[Token::Array(vec![
-            entry(SAFE_PROXY_FACTORY, U256::ZERO, create_safe),
-            entry(MODULE_PROXY_FACTORY, U256::ZERO, create_delay),
-            entry(SINGLETON_FACTORY, U256::ZERO, create_canceller),
-            entry(c.safe, U256::ZERO, exec),
-            entry(c.guardian, plan.gas_reserve, Vec::new()),
-        ])],
-    );
+    let step = |to: Address, value: U256, data: Vec<u8>| SetupStep { to, value, data };
+    Ok(vec![
+        step(SAFE_PROXY_FACTORY, U256::ZERO, create_safe),
+        step(MODULE_PROXY_FACTORY, U256::ZERO, create_delay),
+        step(SINGLETON_FACTORY, U256::ZERO, create_canceller),
+        step(c.safe, U256::ZERO, exec),
+        step(c.guardian, plan.gas_reserve, Vec::new()),
+    ])
+}
+
+/// The Multicall3 call that creates the Safe, the Delay and the canceller, runs the owner's
+/// pre-signed setup and funds the guardian, all or nothing.
+///
+/// # Errors
+///
+/// `Refused` when `salt` is not 32 bytes.
+pub fn setup_batch(
+    plan: &VaultPlan,
+    salt: &[u8],
+    owner_signature: &[u8; 65],
+) -> Result<ChainCall, SignError> {
+    let entries = setup_steps(plan, salt, owner_signature)?
+        .into_iter()
+        .map(|step| {
+            Token::Tuple(vec![
+                Token::Address(step.to),
+                Token::Bool(false),
+                Token::Uint(step.value),
+                Token::Bytes(step.data),
+            ])
+        })
+        .collect();
     Ok(ChainCall {
         to: MULTICALL3,
-        data,
+        data: abi::call(
+            "aggregate3Value((address,bool,uint256,bytes)[])",
+            &[Token::Array(entries)],
+        ),
         value: plan.gas_reserve,
     })
 }
@@ -336,6 +361,32 @@ pub fn setup_transaction(
         value: call.value,
         data: &call.data,
     }))
+}
+
+/// The plan and the setup transaction with an all-zero owner signature. Its length and every
+/// other byte but those 65 are what the user is shown and confirms; the real signature is
+/// deterministic from the same inputs and is only added at signing time.
+///
+/// # Errors
+///
+/// The first thing wrong with `params`.
+pub fn setup_preview(
+    params: &VaultParams,
+    nonce: u64,
+    max_fee_per_gas: U256,
+    max_priority_fee_per_gas: U256,
+) -> Result<(VaultPlan, Vec<u8>), VaultError> {
+    let plan = vault_plan(params)?;
+    let raw = setup_transaction(
+        &plan,
+        &params.salt,
+        &[0; 65],
+        nonce,
+        max_fee_per_gas,
+        max_priority_fee_per_gas,
+    )
+    .map_err(|_| VaultError::BadSalt)?;
+    Ok((plan, raw))
 }
 
 struct Eip1559<'a> {

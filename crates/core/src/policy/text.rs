@@ -47,6 +47,12 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::SchemeNotAllowed => "The link type is not one Vigil opens",
         R::RequestExpired => "The request has expired",
         R::ReservedName => "The app uses a name reserved for Vigil",
+        R::SafeRefundParams => "This Safe transaction would pay a relayer out of the vault",
+        R::VaultRequestExternal => "A site cannot ask to sign for your vault",
+        R::SafeNotPaired => "This Safe is not paired with this phone",
+        R::VaultWrongChain => {
+            "The vault does not exist on this network, so funds sent there could be lost"
+        }
         R::SpenderIsEoa => "The address being given access is a regular wallet, not a contract",
         R::HiddenTransfer => "A step inside this transaction sends your assets to someone else",
         R::OrderNoPayment => "This order gives away assets and pays you nothing",
@@ -113,5 +119,7 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::VerdictUnavailable => "Vigil could not check this request",
         R::SimulationFailed => "The simulation could not be run",
         R::SimulationReverted => "The simulation says this transaction would fail",
+        R::DelayBypass => "This moves vault funds without the waiting period",
+        R::VaultStateUnverified => "The vault could not be checked against the chain",
     }
 }

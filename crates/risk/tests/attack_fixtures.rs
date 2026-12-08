@@ -517,7 +517,9 @@ fn spender_verdicts(
 fn outcome_reasons(outcome: &PolicyOutcome) -> Vec<ReasonCode> {
     match outcome {
         PolicyOutcome::Allowed => Vec::new(),
-        PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => reasons.clone(),
+        PolicyOutcome::Caution { reasons }
+        | PolicyOutcome::Blocked { reasons }
+        | PolicyOutcome::Guarded { reasons } => reasons.clone(),
     }
 }
 

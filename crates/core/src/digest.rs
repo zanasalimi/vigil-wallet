@@ -11,6 +11,10 @@ pub enum SigningKind {
     Transaction = 0x01,
     PersonalMessage = 0x02,
     TypedData = 0x03,
+    /// Over the Safe transaction hash.
+    SafeTx = 0x04,
+    /// Over the vault setup transaction with a zeroed owner signature.
+    VaultCreate = 0x05,
 }
 
 /// `SHA-256("vigil-sign-v1" || kind || chain_id as u64 big-endian || payload)`.

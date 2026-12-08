@@ -22,7 +22,9 @@ use vigil_core::policy::{
 fn reasons(p: &Prepared) -> Vec<R> {
     match &p.outcome {
         PolicyOutcome::Allowed => vec![],
-        PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => reasons.clone(),
+        PolicyOutcome::Caution { reasons }
+        | PolicyOutcome::Blocked { reasons }
+        | PolicyOutcome::Guarded { reasons } => reasons.clone(),
     }
 }
 

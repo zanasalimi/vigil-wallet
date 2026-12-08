@@ -64,8 +64,12 @@ pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
         SignRequest::Transaction { chain_id, .. } => {
             count_simulation(inputs.verdicts, &expected(*chain_id))
         }
-        // Messages and typed data are never simulated.
-        SignRequest::PersonalMessage { .. } | SignRequest::TypedData { .. } => None,
+        // Messages, typed data and Safe transactions are never simulated, and the vault setup
+        // is built by the core itself.
+        SignRequest::PersonalMessage { .. }
+        | SignRequest::TypedData { .. }
+        | SignRequest::SafeTx { .. }
+        | SignRequest::VaultCreate { .. } => None,
     };
     let risk_verdicts = count_risk(
         inputs.verdicts,

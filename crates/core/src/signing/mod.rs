@@ -21,6 +21,7 @@ use zeroize::Zeroizing;
 use crate::decode::{DecodeContext, typed_data_digest};
 use crate::keys::{Confirmation, Hardware, KeyError, Session};
 use crate::policy::{SignRequest, Signer};
+use crate::vault::{safe_tx_hash, setup_safe_tx, setup_transaction, vault_plan};
 
 /// Rebuilds the confirmation digest for a request, as the policy layer sees it now. Refusals
 /// and blocked outcomes come back as `Denied` and stop signing.
@@ -32,6 +33,11 @@ pub trait ConfirmGate {
         request: &SignRequest,
         signer: Address,
     ) -> Result<[u8; 32], Self::Denied>;
+
+    /// Whether the request may only be confirmed with the PIN, never with presence alone.
+    fn requires_pin(&self, _request: &SignRequest, _signer: Address) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,6 +52,9 @@ pub enum SignFailure<D> {
     /// The typed data cannot be hashed. The gate has already passed it, so this only happens
     /// when the two disagree, and then nothing is signed.
     TypedDataUnreadable,
+    /// The vault plan cannot be rebuilt. The gate has already passed it, so this only happens
+    /// when the two disagree, and then nothing is signed.
+    VaultUnreadable,
 }
 
 const CONFIRM_PREFIX: &[u8] = b"VIGIL-CONFIRM-V1\n";
@@ -121,6 +130,10 @@ impl Session {
         if !bool::from(rebuilt.as_slice().ct_eq(confirmed)) {
             return Err(SignFailure::ConfirmationInvalid);
         }
+        if gate.requires_pin(request, address) && !matches!(confirmation, Confirmation::Pin { .. })
+        {
+            return Err(SignFailure::ConfirmationInvalid);
+        }
         if !self.confirmation_valid(&rebuilt, confirmation, hardware) {
             return Err(SignFailure::ConfirmationInvalid);
         }
@@ -131,6 +144,32 @@ impl Session {
             SignRequest::PersonalMessage { message, .. } => sign_personal_message(&key, message)
                 .map(|signature| signature.to_vec())
                 .map_err(SignFailure::Signature),
+            SignRequest::SafeTx { tx, .. } => sign_digest(&key, &safe_tx_hash(tx).0)
+                .map(|signature| signature.to_vec())
+                .map_err(SignFailure::Signature),
+            SignRequest::VaultCreate {
+                params,
+                nonce,
+                max_fee_per_gas,
+                max_priority_fee_per_gas,
+                ..
+            } => {
+                let plan = vault_plan(params).map_err(|_| SignFailure::VaultUnreadable)?;
+                // The owner signs the Safe's first transaction in advance, so the one
+                // transaction that creates the vault also configures it.
+                let owner_signature = sign_digest(&key, &safe_tx_hash(&setup_safe_tx(&plan)).0)
+                    .map_err(SignFailure::Signature)?;
+                let unsigned = setup_transaction(
+                    &plan,
+                    &params.salt,
+                    &owner_signature,
+                    *nonce,
+                    *max_fee_per_gas,
+                    *max_priority_fee_per_gas,
+                )
+                .map_err(|_| SignFailure::VaultUnreadable)?;
+                sign_transaction(&key, params.chain_id, &unsigned).map_err(SignFailure::Signature)
+            }
             SignRequest::TypedData { chain_id, json, .. } => {
                 let context = DecodeContext::new(*chain_id, 0, address);
                 let digest = typed_data_digest(&context, json)

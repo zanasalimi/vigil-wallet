@@ -3,6 +3,8 @@
 
 use alloy_primitives::{Address, U256};
 
+use crate::vault::{AdminTicket, SafeTx, VaultParams};
+
 pub use crate::decode::{
     DecodedCall, Delegation, Item as SummaryLine, Severity, TypedDataKind, TypedField,
 };
@@ -36,6 +38,22 @@ pub enum SignRequest {
         chain_id: u64,
         json: Vec<u8>,
     },
+    /// A Safe transaction the signer approves as one of the Safe's owners. The ticket is how
+    /// an admin call the core built itself reaches the policy; nothing else carries one.
+    SafeTx {
+        signer: Signer,
+        tx: SafeTx,
+        ticket: Option<AdminTicket>,
+    },
+    /// The one transaction that creates a vault. The core builds it, including the owner's
+    /// signature over the Safe's first transaction, from `params` alone.
+    VaultCreate {
+        signer: Signer,
+        params: VaultParams,
+        nonce: u64,
+        max_fee_per_gas: U256,
+        max_priority_fee_per_gas: U256,
+    },
 }
 
 impl SignRequest {
@@ -43,7 +61,9 @@ impl SignRequest {
         match self {
             Self::Transaction { signer, .. }
             | Self::PersonalMessage { signer, .. }
-            | Self::TypedData { signer, .. } => *signer,
+            | Self::TypedData { signer, .. }
+            | Self::SafeTx { signer, .. }
+            | Self::VaultCreate { signer, .. } => *signer,
         }
     }
 
@@ -52,6 +72,8 @@ impl SignRequest {
             Self::Transaction { chain_id, .. }
             | Self::PersonalMessage { chain_id, .. }
             | Self::TypedData { chain_id, .. } => *chain_id,
+            Self::SafeTx { tx, .. } => tx.chain_id,
+            Self::VaultCreate { params, .. } => params.chain_id,
         }
     }
 }
@@ -304,6 +326,8 @@ pub struct Summary {
     pub intent: Option<Intent>,
     /// What the comparison of that answer with the request found; `None` without an answer.
     pub intent_status: Option<IntentResult>,
+    /// Set for requests that act on a vault.
+    pub vault: Option<VaultSummary>,
 }
 
 /// How the stated intent compares with the request, decided by the core so no screen has to
@@ -318,11 +342,35 @@ pub enum IntentResult {
     NotCompared,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultActionKind {
+    Create,
+    ReplaceGuardian,
+    /// A Safe transaction that moves funds out of the vault without the waiting period.
+    Transfer,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultSummary {
+    pub safe: Address,
+    pub kind: VaultActionKind,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PolicyOutcome {
     Allowed,
-    Caution { reasons: Vec<ReasonCode> },
-    Blocked { reasons: Vec<ReasonCode> },
+    Caution {
+        reasons: Vec<ReasonCode>,
+    },
+    Blocked {
+        reasons: Vec<ReasonCode>,
+    },
+    /// An admin call the core built itself. It needs the PIN, never presence alone, and the
+    /// reasons are shown so the user knows what is being changed.
+    Guarded {
+        reasons: Vec<ReasonCode>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

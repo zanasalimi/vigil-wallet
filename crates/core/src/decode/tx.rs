@@ -189,22 +189,7 @@ fn describe_body(ctx: &DecodeContext<'_>, tx: &Tx<'_>, out: &mut Summary) -> Res
                 tx.data.len()
             ),
         ),
-        Some(to) => {
-            if !tx.value.is_zero() {
-                out.info(format!(
-                    "Sends {} to {to}",
-                    super::native_amount(ctx.chain_id, tx.value)
-                ));
-            }
-            let call = decode_calldata(tx.data);
-            if tx.value.is_zero() && tx.data.is_empty() {
-                out.info(format!("Sends nothing to {to}"));
-            } else if !tx.data.is_empty() {
-                describe_call(ctx, &call, Some(to), out);
-                list_calls(&call, Some(to), 0, &mut out.calls);
-                spenders_of(&call, &mut out.spenders);
-            }
-        }
+        Some(to) => describe_call_to(ctx, to, tx.value, tx.data, out),
     }
     let max_fee = tx
         .max_fee_per_gas
@@ -218,6 +203,38 @@ fn describe_body(ctx: &DecodeContext<'_>, tx: &Tx<'_>, out: &mut Summary) -> Res
         tx.nonce
     ));
     Ok(())
+}
+
+/// What a call to `to` with `value` and `data` does, described the way a transaction's
+/// body is. Used for calls a Safe makes, which have no fee or nonce of their own.
+#[must_use]
+pub fn decode_call(ctx: &DecodeContext<'_>, to: Address, value: U256, data: &[u8]) -> Summary {
+    let mut out = Summary::new(SummaryKind::Transaction);
+    describe_call_to(ctx, to, value, data, &mut out);
+    out
+}
+
+fn describe_call_to(
+    ctx: &DecodeContext<'_>,
+    to: Address,
+    value: U256,
+    data: &[u8],
+    out: &mut Summary,
+) {
+    if !value.is_zero() {
+        out.info(format!(
+            "Sends {} to {to}",
+            super::native_amount(ctx.chain_id, value)
+        ));
+    }
+    let call = decode_calldata(data);
+    if value.is_zero() && data.is_empty() {
+        out.info(format!("Sends nothing to {to}"));
+    } else if !data.is_empty() {
+        describe_call(ctx, &call, Some(to), out);
+        list_calls(&call, Some(to), 0, &mut out.calls);
+        spenders_of(&call, &mut out.spenders);
+    }
 }
 
 #[cfg(test)]

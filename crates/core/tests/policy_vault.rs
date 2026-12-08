@@ -1,0 +1,538 @@
+//! The signing policy for vault requests: creating a vault, and Safe transactions.
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "tests assert by panicking"
+)]
+
+mod common;
+mod policy_support;
+
+use alloy_primitives::{Address, U256, address, keccak256};
+use policy_support::{anchor, context};
+use vigil_core::policy::{
+    ChainHead, PolicyOutcome, PrepareInputs, Prepared, ReasonCode, SignError, SignRequest, Signer,
+    VaultActionKind, prepare,
+};
+use vigil_core::vault::{
+    AdminTicket, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall, Operation, SafeTx, VaultConfig,
+    VaultParams, batch_tx, replace_guardian_request, vault_plan,
+};
+
+const OWNER: Address = address!("f39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const GUARDIAN: Address = address!("70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const NEW_GUARDIAN: Address = address!("3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
+const FRIEND: Address = address!("90F79bf6EB2c4f870365E785982E1f101E93b906");
+const SIGNER: Signer = Signer::Derived { index: 0 };
+const NOW: u64 = 1_796_688_000;
+
+fn params() -> VaultParams {
+    VaultParams {
+        chain_id: 84_532,
+        owner: OWNER,
+        guardian: GUARDIAN,
+        cooldown_secs: 86_400,
+        salt: vec![1; 32],
+    }
+}
+
+fn config() -> VaultConfig {
+    vault_plan(&params()).unwrap().config
+}
+
+fn create(params: VaultParams) -> SignRequest {
+    SignRequest::VaultCreate {
+        signer: SIGNER,
+        params,
+        nonce: 4,
+        max_fee_per_gas: U256::from(2_000_000_000_u64),
+        max_priority_fee_per_gas: U256::from(1_000_000_u64),
+    }
+}
+
+fn safe_tx(tx: SafeTx, ticket: Option<AdminTicket>) -> SignRequest {
+    SignRequest::SafeTx {
+        signer: SIGNER,
+        tx,
+        ticket,
+    }
+}
+
+fn run(request: &SignRequest, from: Address) -> Result<Prepared, SignError> {
+    prepare(&PrepareInputs {
+        request,
+        verdicts: &[],
+        context: &context(),
+        from,
+        anchor: &anchor(),
+        now: NOW,
+    })
+}
+
+fn plain(to: Address, value: u64, data: Vec<u8>, operation: Operation) -> SafeTx {
+    SafeTx {
+        chain_id: 84_532,
+        safe: config().safe,
+        to,
+        value: U256::from(value),
+        data,
+        operation,
+        nonce: U256::from(3),
+    }
+}
+
+fn reasons(outcome: &PolicyOutcome) -> Vec<ReasonCode> {
+    match outcome {
+        PolicyOutcome::Allowed => Vec::new(),
+        PolicyOutcome::Caution { reasons }
+        | PolicyOutcome::Blocked { reasons }
+        | PolicyOutcome::Guarded { reasons } => reasons.clone(),
+    }
+}
+
+fn sel(signature: &str) -> Vec<u8> {
+    keccak256(signature)[..4].to_vec()
+}
+
+fn word(a: Address) -> Vec<u8> {
+    a.into_word().to_vec()
+}
+
+#[test]
+fn creating_a_vault_is_allowed_for_its_owner_and_says_what_it_does() {
+    let request = create(params());
+    let prepared = run(&request, OWNER).unwrap();
+    assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
+    let plan = vault_plan(&params()).unwrap();
+    let vault = prepared.summary.vault.as_ref().unwrap();
+    assert_eq!(vault.kind, VaultActionKind::Create);
+    assert_eq!(vault.safe, plan.config.safe);
+    let tx = prepared.summary.transaction.as_ref().unwrap();
+    assert_eq!(tx.to, Some(MULTICALL3));
+    assert_eq!(tx.nonce, 4);
+    assert_eq!(tx.gas_limit, plan.gas_limit);
+    assert_eq!(tx.value.raw, plan.gas_reserve.to_string());
+    assert_eq!(prepared.summary.chain_name, "Base Sepolia");
+    // One line per thing the batch does, in plain words.
+    let text: String = prepared
+        .summary
+        .lines
+        .iter()
+        .map(|l| l.text.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains(&plan.config.safe.to_string()), "{text}");
+    assert!(text.contains(&GUARDIAN.to_string()), "{text}");
+    assert!(text.contains("24 hours"), "{text}");
+    prepared.authorise(&prepared.confirm_digest).unwrap();
+}
+
+#[test]
+fn the_confirmation_covers_every_input_of_the_vault() {
+    let base = run(&create(params()), OWNER).unwrap().confirm_digest;
+    let variants = [
+        VaultParams {
+            guardian: NEW_GUARDIAN,
+            ..params()
+        },
+        VaultParams {
+            cooldown_secs: 172_800,
+            ..params()
+        },
+        VaultParams {
+            salt: vec![2; 32],
+            ..params()
+        },
+        VaultParams {
+            chain_id: 8_453,
+            ..params()
+        },
+    ];
+    for variant in variants {
+        assert_ne!(run(&create(variant), OWNER).unwrap().confirm_digest, base);
+    }
+    let later = SignRequest::VaultCreate {
+        signer: SIGNER,
+        params: params(),
+        nonce: 5,
+        max_fee_per_gas: U256::from(2_000_000_000_u64),
+        max_priority_fee_per_gas: U256::from(1_000_000_u64),
+    };
+    assert_ne!(run(&later, OWNER).unwrap().confirm_digest, base);
+}
+
+#[test]
+fn only_the_owner_can_sign_the_creation_and_only_for_a_valid_plan() {
+    let request = create(params());
+    assert!(matches!(
+        run(&request, GUARDIAN),
+        Err(SignError::Refused { .. })
+    ));
+    let bad = [
+        VaultParams {
+            chain_id: 1,
+            ..params()
+        },
+        VaultParams {
+            cooldown_secs: 5,
+            ..params()
+        },
+        VaultParams {
+            guardian: OWNER,
+            ..params()
+        },
+        VaultParams {
+            salt: vec![0; 5],
+            ..params()
+        },
+    ];
+    for params in bad {
+        assert!(matches!(
+            run(&create(params), OWNER),
+            Err(SignError::Refused { .. })
+        ));
+    }
+}
+
+#[test]
+fn an_absurd_fee_blocks_the_creation() {
+    let mut ctx = context();
+    ctx.head = Some(ChainHead {
+        base_fee_per_gas: U256::from(1_000_000_u64),
+        gas_limit: 30_000_000,
+        timestamp: NOW,
+    });
+    let request = SignRequest::VaultCreate {
+        signer: SIGNER,
+        params: params(),
+        nonce: 0,
+        max_fee_per_gas: U256::from(10).pow(U256::from(12)),
+        max_priority_fee_per_gas: U256::ONE,
+    };
+    let prepared = prepare(&PrepareInputs {
+        request: &request,
+        verdicts: &[],
+        context: &ctx,
+        from: OWNER,
+        anchor: &anchor(),
+        now: NOW,
+    })
+    .unwrap();
+    assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::FeeAbsurd));
+}
+
+#[test]
+fn a_transfer_out_of_the_vault_is_a_caution_that_skips_the_delay() {
+    let request = safe_tx(plain(FRIEND, 1_000, Vec::new(), Operation::Call), None);
+    let prepared = run(&request, OWNER).unwrap();
+    assert!(matches!(prepared.outcome, PolicyOutcome::Caution { .. }));
+    assert_eq!(reasons(&prepared.outcome), vec![ReasonCode::DelayBypass]);
+    let vault = prepared.summary.vault.as_ref().unwrap();
+    assert_eq!(vault.kind, VaultActionKind::Transfer);
+    assert_eq!(vault.safe, config().safe);
+    assert!(
+        prepared
+            .summary
+            .lines
+            .iter()
+            .any(|l| l.text.contains(&FRIEND.to_string()))
+    );
+    prepared.authorise(&prepared.confirm_digest).unwrap();
+}
+
+#[test]
+fn a_delegate_call_to_anything_but_multisend_is_refused() {
+    for target in [
+        FRIEND,
+        config().delay,
+        address!("40A2aCCbd92BCA938b02010E17A5b8929b49130D"),
+    ] {
+        let request = safe_tx(
+            plain(target, 0, vec![1, 2, 3, 4], Operation::DelegateCall),
+            None,
+        );
+        let prepared = run(&request, OWNER).unwrap();
+        assert!(
+            reasons(&prepared.outcome).contains(&ReasonCode::SafeDelegatecall),
+            "{target}"
+        );
+        let error = prepared.authorise(&prepared.confirm_digest).unwrap_err();
+        assert!(matches!(error, SignError::Refused { .. }), "{target}");
+    }
+}
+
+#[test]
+fn a_batch_is_read_call_by_call_and_may_not_delegate_inside() {
+    let call = |to, data| MultiSendCall {
+        to,
+        value: U256::ZERO,
+        data,
+    };
+    let transfer = call(FRIEND, Vec::new());
+    let tx = batch_tx(
+        84_532,
+        config().safe,
+        U256::ONE,
+        &[MultiSendCall {
+            value: U256::from(5),
+            ..transfer
+        }],
+    );
+    let prepared = run(&safe_tx(tx, None), OWNER).unwrap();
+    assert!(matches!(prepared.outcome, PolicyOutcome::Caution { .. }));
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::DelayBypass));
+
+    // A packed batch whose single entry has operation 1 (delegate call).
+    let mut packed = vec![1u8];
+    packed.extend_from_slice(FRIEND.as_slice());
+    packed.extend_from_slice(&[0u8; 32]);
+    packed.extend_from_slice(&[0u8; 32]);
+    let data = [
+        sel("multiSend(bytes)"),
+        U256::from(32).to_be_bytes::<32>().to_vec(),
+        U256::from(packed.len()).to_be_bytes::<32>().to_vec(),
+        packed.clone(),
+        vec![0; 32 - packed.len() % 32],
+    ]
+    .concat();
+    let evil = SafeTx {
+        data,
+        ..plain(MULTISEND_CALL_ONLY, 0, Vec::new(), Operation::DelegateCall)
+    };
+    let prepared = run(&safe_tx(evil, None), OWNER).unwrap();
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::SafeDelegatecall));
+    assert!(matches!(
+        prepared.authorise(&prepared.confirm_digest),
+        Err(SignError::Refused { .. })
+    ));
+}
+
+fn admin_calls() -> Vec<(&'static str, SafeTx)> {
+    let c = config();
+    let to_safe = |data: Vec<u8>| SafeTx {
+        to: c.safe,
+        ..plain(c.safe, 0, data, Operation::Call)
+    };
+    vec![
+        (
+            "setGuard",
+            to_safe([sel("setGuard(address)"), word(FRIEND)].concat()),
+        ),
+        (
+            "enableModule",
+            to_safe([sel("enableModule(address)"), word(FRIEND)].concat()),
+        ),
+        (
+            "changeThreshold",
+            to_safe(
+                [
+                    sel("changeThreshold(uint256)"),
+                    U256::ONE.to_be_bytes::<32>().to_vec(),
+                ]
+                .concat(),
+            ),
+        ),
+        (
+            "swapOwner",
+            to_safe(
+                [
+                    sel("swapOwner(address,address,address)"),
+                    word(Address::ZERO),
+                    word(GUARDIAN),
+                    word(FRIEND),
+                ]
+                .concat(),
+            ),
+        ),
+        // Any other call the Safe makes to itself changes the Safe.
+        ("unknown self call", to_safe(vec![0xde, 0xad, 0xbe, 0xef])),
+        ("self call with no data", to_safe(Vec::new())),
+        (
+            "delay cooldown",
+            plain(
+                c.delay,
+                0,
+                [
+                    sel("setTxCooldown(uint256)"),
+                    U256::ZERO.to_be_bytes::<32>().to_vec(),
+                ]
+                .concat(),
+                Operation::Call,
+            ),
+        ),
+        (
+            "admin call inside a batch",
+            batch_tx(
+                84_532,
+                c.safe,
+                U256::ONE,
+                &[MultiSendCall {
+                    to: c.safe,
+                    value: U256::ZERO,
+                    data: [sel("setGuard(address)"), word(FRIEND)].concat(),
+                }],
+            ),
+        ),
+    ]
+}
+
+#[test]
+fn admin_calls_are_blocked_without_a_ticket() {
+    for (name, tx) in admin_calls() {
+        let prepared = run(&safe_tx(tx, None), OWNER).unwrap();
+        let found = reasons(&prepared.outcome);
+        assert!(
+            matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
+            "{name}"
+        );
+        assert!(
+            found.contains(&ReasonCode::SafeAdminCall)
+                || found.contains(&ReasonCode::DelayConfigChange),
+            "{name}: {found:?}"
+        );
+        assert!(
+            matches!(
+                prepared.authorise(&prepared.confirm_digest),
+                Err(SignError::Blocked { .. })
+            ),
+            "{name}"
+        );
+    }
+}
+
+fn replacement() -> (SafeTx, AdminTicket) {
+    let c = config();
+    let result = replace_guardian_request(
+        &c,
+        &[GUARDIAN, OWNER],
+        &[c.canceller, c.delay],
+        NEW_GUARDIAN,
+        U256::from(3),
+    )
+    .unwrap();
+    (result.tx, result.ticket)
+}
+
+#[test]
+fn the_core_built_guardian_replacement_is_guarded_and_confirmed_like_any_other() {
+    let (tx, ticket) = replacement();
+    let prepared = run(&safe_tx(tx, Some(ticket)), OWNER).unwrap();
+    let PolicyOutcome::Guarded { reasons } = &prepared.outcome else {
+        panic!("expected guarded, got {:?}", prepared.outcome);
+    };
+    assert!(reasons.contains(&ReasonCode::SafeAdminCall));
+    assert!(!reasons.iter().any(|r| r.is_refusal()));
+    assert_eq!(
+        prepared.summary.vault.as_ref().unwrap().kind,
+        VaultActionKind::ReplaceGuardian
+    );
+    prepared.authorise(&prepared.confirm_digest).unwrap();
+}
+
+#[test]
+fn a_ticket_does_not_cover_any_other_transaction() {
+    let (tx, ticket) = replacement();
+    // The same ticket on a changed transaction, and on an unrelated admin call.
+    let changed = SafeTx {
+        nonce: U256::from(4),
+        ..tx.clone()
+    };
+    let swapped = SafeTx {
+        data: [tx.data.clone(), vec![0]].concat(),
+        ..tx
+    };
+    for tx in [changed, swapped] {
+        let prepared = run(&safe_tx(tx, Some(ticket.clone())), OWNER).unwrap();
+        assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+    }
+    for (name, tx) in admin_calls() {
+        let prepared = run(&safe_tx(tx, Some(ticket.clone())), OWNER).unwrap();
+        assert!(
+            matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_ticket_never_unlocks_a_refusal() {
+    // Even a ticketed transaction stays refused if it delegates outside MultiSendCallOnly.
+    let (_, ticket) = replacement();
+    let evil = plain(FRIEND, 0, vec![1, 2, 3, 4], Operation::DelegateCall);
+    let prepared = run(&safe_tx(evil, Some(ticket)), OWNER).unwrap();
+    assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+    assert!(matches!(
+        prepared.authorise(&prepared.confirm_digest),
+        Err(SignError::Refused { .. })
+    ));
+}
+
+#[test]
+fn the_sheet_binds_the_safe_transaction_and_its_chain() {
+    let tx = plain(FRIEND, 1_000, Vec::new(), Operation::Call);
+    let base = run(&safe_tx(tx.clone(), None), OWNER).unwrap();
+    for changed in [
+        SafeTx {
+            value: U256::from(1_001),
+            ..tx.clone()
+        },
+        SafeTx {
+            to: GUARDIAN,
+            ..tx.clone()
+        },
+        SafeTx {
+            nonce: U256::from(4),
+            ..tx.clone()
+        },
+        SafeTx {
+            safe: FRIEND,
+            ..tx.clone()
+        },
+        SafeTx {
+            chain_id: 8_453,
+            ..tx.clone()
+        },
+    ] {
+        let other = run(&safe_tx(changed, None), OWNER).unwrap();
+        assert_ne!(other.confirm_digest, base.confirm_digest);
+        assert_ne!(other.digest, base.digest);
+    }
+    // A unknown chain is refused like any other request.
+    let unknown = SafeTx {
+        chain_id: 1_234,
+        ..tx
+    };
+    let prepared = run(&safe_tx(unknown, None), OWNER).unwrap();
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::UnknownChain));
+}
+
+#[test]
+fn the_new_reason_codes_carry_their_levels() {
+    use vigil_core::reason::Level;
+    for (code, wire, level) in [
+        (
+            ReasonCode::SafeRefundParams,
+            "safe_refund_params",
+            Level::Refused,
+        ),
+        (
+            ReasonCode::VaultRequestExternal,
+            "vault_request_external",
+            Level::Refused,
+        ),
+        (ReasonCode::SafeNotPaired, "safe_not_paired", Level::Refused),
+        (ReasonCode::VaultWrongChain, "vault_wrong_chain", Level::Red),
+        (ReasonCode::DelayBypass, "delay_bypass", Level::Caution),
+        (
+            ReasonCode::VaultStateUnverified,
+            "vault_state_unverified",
+            Level::Caution,
+        ),
+    ] {
+        assert_eq!(code.as_str(), wire);
+        assert_eq!(code.level(), level);
+        assert!(!code.raised_by_app());
+    }
+}

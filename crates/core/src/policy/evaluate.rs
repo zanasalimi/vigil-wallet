@@ -11,6 +11,7 @@ use super::types::{
     DomainSummary, Grant, Intent, IntentResult, MAX_ASSETS, OrderItem, OrderSummary, PolicyOutcome,
     ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation, SimulationStatus,
     Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataSummary,
+    VaultActionKind, VaultSummary,
 };
 use super::verdict::{Approval, CountedSimulation, Delta, Outcome, RiskRole, RiskVerdict};
 use super::{format, revert, text};
@@ -25,6 +26,9 @@ use crate::tokens;
 /// reads this value, so a request that names more is blocked here instead of being shown with
 /// the addresses past the limit never checked.
 pub const MAX_RISK_SUBJECTS: usize = 12;
+use crate::vault::{
+    AdminTicket, MULTISEND_CALL_ONLY, Operation, SafeTx, VaultParams, setup_preview, setup_steps,
+};
 
 /// A fee cap above ten times the base fee plus this many wei is absurd.
 const FEE_HEADROOM_WEI: u64 = 2_000_000_000;
@@ -66,6 +70,14 @@ pub fn evaluate(inputs: &Inputs<'_>) -> Result<(Summary, PolicyOutcome), SignErr
         SignRequest::Transaction { tx, .. } => builder.transaction(tx)?,
         SignRequest::PersonalMessage { message, .. } => builder.personal_message(message)?,
         SignRequest::TypedData { json, .. } => builder.typed_data(json)?,
+        SignRequest::SafeTx { tx, ticket, .. } => builder.safe_tx(tx, ticket.as_ref())?,
+        SignRequest::VaultCreate {
+            params,
+            nonce,
+            max_fee_per_gas,
+            max_priority_fee_per_gas,
+            ..
+        } => builder.vault_create(params, *nonce, *max_fee_per_gas, *max_priority_fee_per_gas)?,
     }
     builder.cautions_and_risk();
     Ok(builder.finish())
@@ -201,6 +213,9 @@ struct Builder<'a> {
     /// The NFT collections a bid or purchase pays for. A signature cannot be simulated, so the
     /// collection is all there is to check the payment against.
     bid_collections: Vec<Address>,
+    vault: Option<VaultSummary>,
+    /// A core-minted ticket covers this exact Safe transaction.
+    ticketed: bool,
 }
 
 impl<'a> Builder<'a> {
@@ -235,6 +250,8 @@ impl<'a> Builder<'a> {
             nested_recipients: Vec::new(),
             swap_recipients: Vec::new(),
             bid_collections: Vec::new(),
+            vault: None,
+            ticketed: false,
         }
     }
 
@@ -387,6 +404,150 @@ impl<'a> Builder<'a> {
         self.fee_checks(&fields);
         self.apply_simulation(&send);
         Ok(())
+    }
+
+    fn info(&mut self, text: String) {
+        self.lines.push(SummaryLine {
+            severity: Severity::Info,
+            reason: None,
+            text,
+        });
+    }
+
+    /// The one transaction that creates a vault. The core built every byte of it, so no
+    /// simulation is asked for and a clean plan from the owner's own key is allowed.
+    fn vault_create(
+        &mut self,
+        params: &VaultParams,
+        nonce: u64,
+        max_fee_per_gas: U256,
+        max_priority_fee_per_gas: U256,
+    ) -> Result<(), SignError> {
+        let (plan, raw) = setup_preview(params, nonce, max_fee_per_gas, max_priority_fee_per_gas)
+            .map_err(|_| invalid_context())?;
+        // The vault's owner is the key that signs; anyone else's plan is not this phone's to sign.
+        if plan.config.owner != self.inputs.from {
+            return Err(invalid_context());
+        }
+        let fields = decode::transaction_fields(&raw).map_err(|_| invalid_context())?;
+        let c = &plan.config;
+        let hours = c.cooldown_secs / 3600;
+        self.info(format!(
+            "Creates a vault: a Safe wallet at {} owned by your account {} and your guardian {}",
+            c.safe, c.owner, c.guardian
+        ));
+        self.info(format!(
+            "Withdrawals from the vault wait {hours} hours and can be cancelled from the guardian phone"
+        ));
+        self.info(format!(
+            "Sends {} to the guardian {} to pay for cancelling",
+            decode::native_amount(c.chain_id, plan.gas_reserve),
+            c.guardian
+        ));
+        let steps = setup_steps(&plan, &params.salt, &[0; 65]).map_err(|_| invalid_context())?;
+        self.calls = steps
+            .iter()
+            .zip([
+                "createProxyWithNonce",
+                "deployModule",
+                "deployCanceller",
+                "execTransaction",
+                "fundGuardian",
+            ])
+            .map(|(step, name)| DecodedCall {
+                depth: 0,
+                to: Some(step.to),
+                selector: step
+                    .data
+                    .get(..4)
+                    .and_then(|s| s.try_into().ok())
+                    .unwrap_or_default(),
+                name: Some(name),
+                args: Vec::new(),
+            })
+            .collect();
+        self.transaction = Some(self.transaction_summary(&fields, &Send::Contract));
+        self.info(format!(
+            "Network fee: at most {} (gas limit {} at up to {} per gas); transaction number {}",
+            decode::native_amount(
+                c.chain_id,
+                fields
+                    .max_fee_per_gas
+                    .saturating_mul(U256::from(fields.gas_limit))
+            ),
+            fields.gas_limit,
+            decode::gwei(fields.max_fee_per_gas),
+            fields.nonce
+        ));
+        self.fee_checks(&fields);
+        self.verified_send = true;
+        self.vault = Some(VaultSummary {
+            safe: c.safe,
+            kind: VaultActionKind::Create,
+        });
+        Ok(())
+    }
+
+    /// A Safe transaction of a vault. Delegate calls run foreign code as the Safe, so only the
+    /// pinned batch contract is allowed one; calls the Safe makes to itself change who controls
+    /// it, so they need a ticket the core minted for exactly these bytes.
+    fn safe_tx(&mut self, tx: &SafeTx, ticket: Option<&AdminTicket>) -> Result<(), SignError> {
+        self.kind = SummaryKind::Transaction;
+        self.ticketed = ticket.is_some_and(|t| t.authorises(tx));
+        self.info(format!(
+            "Safe transaction number {} of the vault at {}",
+            tx.nonce, tx.safe
+        ));
+        let batch = tx.operation == Operation::DelegateCall && tx.to == MULTISEND_CALL_ONLY;
+        if tx.operation == Operation::DelegateCall && !batch {
+            self.reasons.add(ReasonCode::SafeDelegatecall);
+            self.info(format!(
+                "Runs the code at {} with the full authority of the vault",
+                tx.to
+            ));
+        } else {
+            let summary = decode::decode_call(&self.decode_ctx, tx.to, tx.value, &tx.data);
+            self.absorb(Ok(summary))?;
+            self.check_vault_calls(tx, batch);
+        }
+        self.vault = Some(VaultSummary {
+            safe: tx.safe,
+            kind: if self.ticketed {
+                VaultActionKind::ReplaceGuardian
+            } else if self.reasons.found.contains(&ReasonCode::DelayBypass) {
+                VaultActionKind::Transfer
+            } else {
+                VaultActionKind::Other
+            },
+        });
+        Ok(())
+    }
+
+    /// The calls a Safe transaction makes: any to the Safe itself that the decoder does not
+    /// know as an admin call is one anyway, and anything that sends value or data elsewhere
+    /// moves funds without the Delay.
+    fn check_vault_calls(&mut self, tx: &SafeTx, batch: bool) {
+        let calls: Vec<(Address, U256, Call)> = match decode_calldata(&tx.data) {
+            Call::MultiSend { txs } if batch => {
+                txs.into_iter().map(|t| (t.to, t.value, t.call)).collect()
+            }
+            call => vec![(tx.to, tx.value, call)],
+        };
+        let mut moves = false;
+        for (to, value, call) in &calls {
+            if *to == tx.safe {
+                if !matches!(call, Call::SafeAdmin { .. }) {
+                    self.reasons.add(ReasonCode::SafeAdminCall);
+                }
+            } else if !value.is_zero()
+                || !matches!(call, Call::Unknown { data, selector: None } if data.is_empty())
+            {
+                moves = true;
+            }
+        }
+        if moves && !self.ticketed {
+            self.reasons.add(ReasonCode::DelayBypass);
+        }
     }
 
     /// Only the list compiled into the core can vouch for a token.
@@ -955,6 +1116,16 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// A core-built admin change is the one thing that unlocks a red outcome, and only when
+    /// every reason is an admin one: a refusal or any other red finding stays blocked.
+    fn guardable(&self, reasons: &[ReasonCode]) -> bool {
+        self.ticketed
+            && reasons.iter().all(|r| {
+                matches!(r.level(), Level::Caution)
+                    || matches!(r, ReasonCode::SafeAdminCall | ReasonCode::DelayConfigChange)
+            })
+    }
+
     fn finish(mut self) -> (Summary, PolicyOutcome) {
         let sorted = self.reasons.sorted();
         for reason in &sorted {
@@ -978,6 +1149,9 @@ impl<'a> Builder<'a> {
             }
         }
         let outcome = match self.reasons.level() {
+            Some(level) if level.blocks() && self.guardable(&sorted) => {
+                PolicyOutcome::Guarded { reasons: sorted }
+            }
             Some(level) if level.blocks() => PolicyOutcome::Blocked { reasons: sorted },
             _ if self.verified_send && sorted.is_empty() => PolicyOutcome::Allowed,
             _ => PolicyOutcome::Caution {
@@ -1008,6 +1182,7 @@ impl<'a> Builder<'a> {
             calls: self.calls,
             intent: self.inputs.context.intent.clone(),
             intent_status: self.intent_status,
+            vault: self.vault,
         };
         (summary, outcome)
     }

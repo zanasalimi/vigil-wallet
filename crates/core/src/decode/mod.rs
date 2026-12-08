@@ -26,7 +26,7 @@ pub use summary::{
     TypedDataKind, TypedDomain, TypedField, TypedGrant, TypedOrder, TypedOrderItem,
 };
 pub(crate) use text::is_unlimited;
-pub use tx::{TransactionFields, decode_transaction, transaction_fields};
+pub use tx::{TransactionFields, decode_call, decode_transaction, transaction_fields};
 pub use typed_data::{decode_typed_data, typed_data_digest};
 pub(crate) use typed_known::{PERMIT2, imitates_known_contract};
 

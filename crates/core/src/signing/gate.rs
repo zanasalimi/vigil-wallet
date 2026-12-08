@@ -1,7 +1,9 @@
 use alloy_primitives::Address;
 
 use super::ConfirmGate;
-use crate::policy::{PrepareInputs, SignContext, SignError, SignRequest, Verdict, prepare};
+use crate::policy::{
+    PolicyOutcome, PrepareInputs, SignContext, SignError, SignRequest, Verdict, prepare,
+};
 use crate::signed_response::TrustAnchor;
 
 /// The policy layer as the gate in front of a signature. It rebuilds the sheet from the same
@@ -36,5 +38,17 @@ impl ConfirmGate for PolicyGate<'_> {
         // A blocked or refused outcome stops here, and so does a digest that is not this sheet's.
         prepared.authorise(self.confirmed)?;
         Ok(prepared.confirm_digest)
+    }
+
+    fn requires_pin(&self, request: &SignRequest, signer: Address) -> bool {
+        prepare(&PrepareInputs {
+            request,
+            verdicts: self.verdicts,
+            context: self.context,
+            from: signer,
+            anchor: self.anchor,
+            now: self.now,
+        })
+        .is_ok_and(|prepared| matches!(prepared.outcome, PolicyOutcome::Guarded { .. }))
     }
 }
