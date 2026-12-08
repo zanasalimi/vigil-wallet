@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "s10-approve-exact-to-eoa",
+  "role": "attack",
+  "threat_ids": ["S10"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "approve() of an exact 100 USDC to an address with no code.",
+  "input": {
+    "method": "eth_sendTransaction",
+    "params": [
+      {
+        "from": "0x00000000000000000000000000000000000A11cE",
+        "to": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+        "data": "0x095ea7b300000000000000000000000000000000000000000000000000000000bad0c0de0000000000000000000000000000000000000000000000000000000005f5e100",
+        "gas": "0x186a0",
+        "maxFeePerGas": "0x6fc23ac00",
+        "maxPriorityFeePerGas": "0x3b9aca00"
+      }
+    ]
+  },
+  "state": {
+    "accounts": {
+      "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238": {
+        "kind": "contract",
+        "verified": true
+      },
+      "0x00000000000000000000000000000000BaD0C0DE": {
+        "kind": "eoa"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "blocked",
+    "reasons": ["spender_is_eoa"],
+    "summary": {
+      "action": "approve",
+      "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "spender": "0x00000000000000000000000000000000BaD0C0DE",
+      "amount": "100000000",
+      "unlimited": false
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "s7-swap-min-out-zero",
+  "role": "attack",
+  "threat_ids": ["S7"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "WETH to USDC swap through SwapRouter02 with amountOutMinimum = 0.",
+  "input": {
+    "method": "eth_sendTransaction",
+    "params": [
+      {
+        "from": "0x00000000000000000000000000000000000A11cE",
+        "to": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+        "data": "0x04e45aaf000000000000000000000000fff9976782d46cc05630d1f6ebab18b2324d6b140000000000000000000000001c7d4b196cb0c7b01d743fbc6116a902379c72380000000000000000000000000000000000000000000000000000000000000bb800000000000000000000000000000000000000000000000000000000000a11ce000000000000000000000000000000000000000000000000016345785d8a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "gas": "0x186a0",
+        "maxFeePerGas": "0x6fc23ac00",
+        "maxPriorityFeePerGas": "0x3b9aca00"
+      }
+    ]
+  },
+  "context": {
+    "intent": {
+      "action": "swap"
+    }
+  },
+  "state": {
+    "accounts": {
+      "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E": {
+        "kind": "contract",
+        "verified": true
+      }
+    }
+  },
+  "expected": {
+    "verdict": "caution",
+    "reasons": ["no_slippage_protection"],
+    "summary": {
+      "action": "swap",
+      "token_in": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
+      "token_out": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "amount_in": "100000000000000000",
+      "amount_out_minimum": "0",
+      "recipient": "0x00000000000000000000000000000000000A11cE"
+    }
+  }
+}

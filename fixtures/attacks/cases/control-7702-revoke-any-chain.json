@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "control-7702-revoke-any-chain",
+  "role": "control",
+  "threat_ids": ["S6"],
+  "chain_id": "11155111",
+  "kind": "authorization_7702",
+  "description": "Authorization to the zero address with chainId 0: clearing delegation everywhere is harmless.",
+  "input": {
+    "authorization": {
+      "chainId": "0x0",
+      "address": "0x0000000000000000000000000000000000000000",
+      "nonce": "0x3"
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "delegate": "0x0000000000000000000000000000000000000000",
+      "revokes_delegation": true,
+      "authorization_chain_id": "0"
+    }
+  }
+}

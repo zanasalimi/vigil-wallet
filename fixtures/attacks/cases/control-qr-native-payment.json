@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "control-qr-native-payment",
+  "role": "control",
+  "threat_ids": ["A5"],
+  "chain_id": "11155111",
+  "kind": "qr_payload",
+  "description": "EIP-681 native payment with the amount in scientific notation, as the standard allows.",
+  "input": {
+    "text": "ethereum:0x0000000000000000000000000000000000000B0b@11155111?value=1e16"
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "action": "native_transfer",
+      "to": "0x0000000000000000000000000000000000000B0b",
+      "value": "10000000000000000"
+    }
+  }
+}

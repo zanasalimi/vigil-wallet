@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "v1-delegatecall-unknown-target",
+  "role": "attack",
+  "threat_ids": ["V1"],
+  "chain_id": "11155111",
+  "kind": "safe_tx",
+  "description": "Vault transaction that DELEGATECALLs migrate() on an unknown contract, which can rewrite owners and modules.",
+  "input": {
+    "safe": "0x0000000000000000000000000000000000005aFE",
+    "to": "0x00000000000000000000000000000000BaD0C0DE",
+    "value": "0",
+    "data": "0x8fd3ab80",
+    "operation": 1,
+    "safeTxGas": "0",
+    "baseGas": "0",
+    "gasPrice": "0",
+    "gasToken": "0x0000000000000000000000000000000000000000",
+    "refundReceiver": "0x0000000000000000000000000000000000000000",
+    "nonce": "7"
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["safe_delegatecall"],
+    "summary": {
+      "safe": "0x0000000000000000000000000000000000005aFE",
+      "to": "0x00000000000000000000000000000000BaD0C0DE",
+      "operation": "delegatecall"
+    }
+  }
+}

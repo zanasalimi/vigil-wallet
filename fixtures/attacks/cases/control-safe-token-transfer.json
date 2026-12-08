@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "control-safe-token-transfer",
+  "role": "control",
+  "threat_ids": ["V1", "V2"],
+  "chain_id": "11155111",
+  "kind": "safe_tx",
+  "description": "Vault transfers 50 USDC with a plain CALL.",
+  "input": {
+    "safe": "0x0000000000000000000000000000000000005aFE",
+    "to": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    "value": "0",
+    "data": "0xa9059cbb0000000000000000000000000000000000000000000000000000000000000b0b0000000000000000000000000000000000000000000000000000000002faf080",
+    "operation": 0,
+    "safeTxGas": "0",
+    "baseGas": "0",
+    "gasPrice": "0",
+    "gasToken": "0x0000000000000000000000000000000000000000",
+    "refundReceiver": "0x0000000000000000000000000000000000000000",
+    "nonce": "7"
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "safe": "0x0000000000000000000000000000000000005aFE",
+      "function": "transfer",
+      "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "recipient": "0x0000000000000000000000000000000000000B0b",
+      "amount": "50000000"
+    }
+  }
+}

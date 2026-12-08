@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "control-qr-token-transfer",
+  "role": "control",
+  "threat_ids": ["A5"],
+  "chain_id": "11155111",
+  "kind": "qr_payload",
+  "description": "EIP-681 ERC-20 transfer, the standard form of a token payment request.",
+  "input": {
+    "text": "ethereum:0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238@11155111/transfer?address=0x0000000000000000000000000000000000000B0b&uint256=1000000"
+  },
+  "state": {
+    "accounts": {
+      "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238": {
+        "kind": "contract",
+        "verified": true
+      }
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "action": "transfer",
+      "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "recipient": "0x0000000000000000000000000000000000000B0b",
+      "amount": "1000000"
+    }
+  }
+}

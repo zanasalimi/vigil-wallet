@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "control-token-weth",
+  "role": "control",
+  "threat_ids": ["A4"],
+  "chain_id": "11155111",
+  "kind": "token_metadata",
+  "description": "Sepolia WETH: 18 decimals.",
+  "input": {
+    "address": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
+    "name": "Wrapped Ether",
+    "symbol": "WETH",
+    "decimals": 18
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "name": "Wrapped Ether",
+      "symbol": "WETH",
+      "decimals": "18"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "id": "s4-seaport-listing-for-one-wei",
+  "role": "attack",
+  "threat_ids": ["S4"],
+  "chain_id": "11155111",
+  "kind": "typed_data",
+  "description": "Seaport 1.6 order listing the user's NFT for 1 wei.",
+  "input": {
+    "method": "eth_signTypedData_v4",
+    "params": [
+      "0x00000000000000000000000000000000000A11cE",
+      "{\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"OrderComponents\":[{\"name\":\"offerer\",\"type\":\"address\"},{\"name\":\"zone\",\"type\":\"address\"},{\"name\":\"offer\",\"type\":\"OfferItem[]\"},{\"name\":\"consideration\",\"type\":\"ConsiderationItem[]\"},{\"name\":\"orderType\",\"type\":\"uint8\"},{\"name\":\"startTime\",\"type\":\"uint256\"},{\"name\":\"endTime\",\"type\":\"uint256\"},{\"name\":\"zoneHash\",\"type\":\"bytes32\"},{\"name\":\"salt\",\"type\":\"uint256\"},{\"name\":\"conduitKey\",\"type\":\"bytes32\"},{\"name\":\"counter\",\"type\":\"uint256\"}],\"OfferItem\":[{\"name\":\"itemType\",\"type\":\"uint8\"},{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"identifierOrCriteria\",\"type\":\"uint256\"},{\"name\":\"startAmount\",\"type\":\"uint256\"},{\"name\":\"endAmount\",\"type\":\"uint256\"}],\"ConsiderationItem\":[{\"name\":\"itemType\",\"type\":\"uint8\"},{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"identifierOrCriteria\",\"type\":\"uint256\"},{\"name\":\"startAmount\",\"type\":\"uint256\"},{\"name\":\"endAmount\",\"type\":\"uint256\"},{\"name\":\"recipient\",\"type\":\"address\"}]},\"primaryType\":\"OrderComponents\",\"domain\":{\"name\":\"Seaport\",\"version\":\"1.6\",\"chainId\":11155111,\"verifyingContract\":\"0x0000000000000068F116a894984e2DB1123eB395\"},\"message\":{\"offerer\":\"0x00000000000000000000000000000000000A11cE\",\"zone\":\"0x0000000000000000000000000000000000000000\",\"offer\":[{\"itemType\":\"2\",\"token\":\"0x0000000000000000000000000000000000C01EC7\",\"identifierOrCriteria\":\"42\",\"startAmount\":\"1\",\"endAmount\":\"1\"}],\"consideration\":[{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"1\",\"endAmount\":\"1\",\"recipient\":\"0x00000000000000000000000000000000000A11cE\"}],\"orderType\":\"0\",\"startTime\":\"1796688000\",\"endTime\":\"1812240000\",\"zoneHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"salt\":\"1\",\"conduitKey\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"counter\":\"0\"}}"
+    ]
+  },
+  "context": {
+    "now": "1796688000"
+  },
+  "expected": {
+    "verdict": "caution",
+    "reasons": ["offchain_order"],
+    "summary": {
+      "primary_type": "OrderComponents",
+      "gives": [
+        {
+          "standard": "erc721",
+          "token": "0x0000000000000000000000000000000000C01EC7",
+          "token_id": "42",
+          "amount": "1"
+        }
+      ],
+      "receives": [
+        {
+          "standard": "native",
+          "amount": "1"
+        }
+      ]
+    }
+  }
+}

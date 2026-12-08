@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "s6-delegate-any-chain",
+  "role": "attack",
+  "threat_ids": ["S6"],
+  "chain_id": "11155111",
+  "kind": "authorization_7702",
+  "description": "EIP-7702 authorization with chainId 0, valid on every chain, to a delegate not on the allow-list.",
+  "input": {
+    "authorization": {
+      "chainId": "0x0",
+      "address": "0x00000000000000000000000000000000de1E6A7E",
+      "nonce": "0x0"
+    }
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["eip7702_not_allowed"],
+    "summary": {
+      "delegate": "0x00000000000000000000000000000000de1E6A7E",
+      "authorization_chain_id": "0"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "a1-poisoned-lookalike",
+  "role": "attack",
+  "threat_ids": ["A1"],
+  "chain_id": "11155111",
+  "kind": "address_pair",
+  "description": "Candidate shares the first four and last four hex characters with an address from history.",
+  "input": {
+    "source": "history",
+    "known": "0xB0b000000000000000000000000000000000c0De",
+    "candidate": "0xB0b0BAD0bAD0BaD0BaD0bAD0bad0bAD0BAd0C0dE"
+  },
+  "expected": {
+    "verdict": "caution",
+    "reasons": ["address_lookalike"],
+    "summary": {
+      "candidate": "0xB0b0BAD0bAD0BaD0BaD0bAD0bad0bAD0BAd0C0dE",
+      "resembles": "0xB0b000000000000000000000000000000000c0De"
+    }
+  }
+}

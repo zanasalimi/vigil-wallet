@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "control-wc-switch-known-chain",
+  "role": "control",
+  "threat_ids": ["D3"],
+  "chain_id": "11155111",
+  "kind": "walletconnect_request",
+  "description": "wallet_switchEthereumChain to Sepolia, a built-in chain.",
+  "input": {
+    "event": "session_request",
+    "id": 1765152000103,
+    "topic": "aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9",
+    "params": {
+      "request": {
+        "method": "wallet_switchEthereumChain",
+        "params": [
+          {
+            "chainId": "0xaa36a7"
+          }
+        ]
+      },
+      "chainId": "eip155:11155111"
+    },
+    "verifyContext": {
+      "verified": {
+        "origin": "https://app.example.org",
+        "validation": "VALID",
+        "verifyUrl": "https://verify.walletconnect.org"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "requested_chain_id": "11155111"
+    }
+  }
+}

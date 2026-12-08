@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "id": "control-wc-native-transfer",
+  "role": "control",
+  "threat_ids": ["D5"],
+  "chain_id": "11155111",
+  "kind": "walletconnect_request",
+  "description": "Verified dapp asks for a plain 0.01 ETH transfer.",
+  "input": {
+    "event": "session_request",
+    "id": 1765152000102,
+    "topic": "aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9",
+    "params": {
+      "request": {
+        "method": "eth_sendTransaction",
+        "params": [
+          {
+            "from": "0x00000000000000000000000000000000000A11cE",
+            "to": "0x0000000000000000000000000000000000000B0b",
+            "value": "0x2386f26fc10000",
+            "gas": "0x5208",
+            "maxFeePerGas": "0x6fc23ac00",
+            "maxPriorityFeePerGas": "0x3b9aca00"
+          }
+        ]
+      },
+      "chainId": "eip155:11155111"
+    },
+    "verifyContext": {
+      "verified": {
+        "origin": "https://app.example.org",
+        "validation": "VALID",
+        "verifyUrl": "https://verify.walletconnect.org"
+      }
+    }
+  },
+  "state": {
+    "block": {
+      "base_fee_per_gas": "1000000000",
+      "gas_limit": "60000000"
+    },
+    "accounts": {
+      "0x0000000000000000000000000000000000000B0b": {
+        "kind": "eoa"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "action": "native_transfer",
+      "to": "0x0000000000000000000000000000000000000B0b",
+      "value": "10000000000000000"
+    }
+  }
+}

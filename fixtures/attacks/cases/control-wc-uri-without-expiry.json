@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "control-wc-uri-without-expiry",
+  "role": "control",
+  "threat_ids": ["D6"],
+  "chain_id": "11155111",
+  "kind": "deep_link",
+  "description": "WalletConnect v2 pairing URI without the optional expiryTimestamp.",
+  "input": {
+    "url": "wc:aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9@2?relay-protocol=irn&symKey=c15b277bc226408ff3e64c18cb217912abc45d6e91eda219a34a12f24fe51481"
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "protocol": "wc",
+      "version": "2",
+      "topic": "aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9"
+    }
+  }
+}

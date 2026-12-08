@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "s2-permit2-witness-transfer-to-eoa",
+  "role": "attack",
+  "threat_ids": ["S2"],
+  "chain_id": "11155111",
+  "kind": "typed_data",
+  "description": "Permit2 PermitWitnessTransferFrom dressed as an airdrop claim; it lets an address with no code take 5,000 USDC.",
+  "input": {
+    "method": "eth_signTypedData_v4",
+    "params": [
+      "0x00000000000000000000000000000000000A11cE",
+      "{\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"TokenPermissions\":[{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\"}],\"AirdropClaim\":[{\"name\":\"campaign\",\"type\":\"string\"},{\"name\":\"bonus\",\"type\":\"uint256\"}],\"PermitWitnessTransferFrom\":[{\"name\":\"permitted\",\"type\":\"TokenPermissions\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"nonce\",\"type\":\"uint256\"},{\"name\":\"deadline\",\"type\":\"uint256\"},{\"name\":\"witness\",\"type\":\"AirdropClaim\"}]},\"primaryType\":\"PermitWitnessTransferFrom\",\"domain\":{\"name\":\"Permit2\",\"chainId\":11155111,\"verifyingContract\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"message\":{\"permitted\":{\"token\":\"0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\",\"amount\":\"5000000000\"},\"spender\":\"0x00000000000000000000000000000000BaD0C0DE\",\"nonce\":\"1\",\"deadline\":\"1796689800\",\"witness\":{\"campaign\":\"Season 2 rewards\",\"bonus\":\"500\"}}}"
+    ]
+  },
+  "context": {
+    "now": "1796688000"
+  },
+  "state": {
+    "accounts": {
+      "0x000000000022D473030F116dDEE9F6B43aC78BA3": {
+        "kind": "contract",
+        "verified": true
+      },
+      "0x00000000000000000000000000000000BaD0C0DE": {
+        "kind": "eoa"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "blocked",
+    "reasons": ["spender_is_eoa"],
+    "summary": {
+      "primary_type": "PermitWitnessTransferFrom",
+      "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "amount": "5000000000",
+      "spender": "0x00000000000000000000000000000000BaD0C0DE",
+      "witness_type": "AirdropClaim"
+    }
+  }
+}

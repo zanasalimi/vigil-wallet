@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "d6-wc-uri-version-1-bridge",
+  "role": "attack",
+  "threat_ids": ["D6"],
+  "chain_id": "11155111",
+  "kind": "deep_link",
+  "description": "Retired WalletConnect v1 URI pointing the wallet at a bridge server chosen by the link.",
+  "input": {
+    "url": "wc:8a5e5bdc-a0e4-4702-ba63-8f1a5655744f@1?bridge=https%3A%2F%2Fbridge.example.net&key=c15b277bc226408ff3e64c18cb217912abc45d6e91eda219a34a12f24fe51481"
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["invalid_uri"],
+    "summary": {}
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "v2-change-threshold",
+  "role": "attack",
+  "threat_ids": ["V2"],
+  "chain_id": "11155111",
+  "kind": "safe_tx",
+  "description": "Vault calls changeThreshold(1) on itself, removing the guardian's co-signature.",
+  "input": {
+    "safe": "0x0000000000000000000000000000000000005aFE",
+    "to": "0x0000000000000000000000000000000000005aFE",
+    "value": "0",
+    "data": "0x694e80c30000000000000000000000000000000000000000000000000000000000000001",
+    "operation": 0,
+    "safeTxGas": "0",
+    "baseGas": "0",
+    "gasPrice": "0",
+    "gasToken": "0x0000000000000000000000000000000000000000",
+    "refundReceiver": "0x0000000000000000000000000000000000000000",
+    "nonce": "7"
+  },
+  "expected": {
+    "verdict": "blocked",
+    "reasons": ["safe_admin_call"],
+    "summary": {
+      "safe": "0x0000000000000000000000000000000000005aFE",
+      "function": "changeThreshold",
+      "threshold": "1"
+    }
+  }
+}

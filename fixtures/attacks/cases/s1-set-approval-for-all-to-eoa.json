@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "s1-set-approval-for-all-to-eoa",
+  "role": "attack",
+  "threat_ids": ["S1", "S10"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "setApprovalForAll(operator, true) on an NFT collection to an address with no code.",
+  "input": {
+    "method": "eth_sendTransaction",
+    "params": [
+      {
+        "from": "0x00000000000000000000000000000000000A11cE",
+        "to": "0x0000000000000000000000000000000000C01EC7",
+        "data": "0xa22cb46500000000000000000000000000000000000000000000000000000000bad0c0de0000000000000000000000000000000000000000000000000000000000000001",
+        "gas": "0x186a0",
+        "maxFeePerGas": "0x6fc23ac00",
+        "maxPriorityFeePerGas": "0x3b9aca00"
+      }
+    ]
+  },
+  "state": {
+    "accounts": {
+      "0x0000000000000000000000000000000000C01EC7": {
+        "kind": "contract",
+        "verified": true
+      },
+      "0x00000000000000000000000000000000BaD0C0DE": {
+        "kind": "eoa"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "blocked",
+    "reasons": ["approval_for_all", "spender_is_eoa"],
+    "summary": {
+      "action": "set_approval_for_all",
+      "collection": "0x0000000000000000000000000000000000C01EC7",
+      "operator": "0x00000000000000000000000000000000BaD0C0DE",
+      "approved": true
+    }
+  }
+}

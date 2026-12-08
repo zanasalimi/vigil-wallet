@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "d1-homoglyph-domain-proposal",
+  "role": "attack",
+  "threat_ids": ["D1"],
+  "chain_id": "11155111",
+  "kind": "walletconnect_request",
+  "description": "Session proposal from \"ex\u0430mple.org\" written with a Cyrillic a, which must be shown as punycode.",
+  "input": {
+    "event": "session_proposal",
+    "id": 1765152000005,
+    "params": {
+      "id": 1765152000005,
+      "expiryTimestamp": 1796688300,
+      "relays": [
+        {
+          "protocol": "irn"
+        }
+      ],
+      "proposer": {
+        "publicKey": "51703deaaf01c9dda1aa94348f44e00c408f13ca62b2bc9a9a3f040cdc6bda4d",
+        "metadata": {
+          "name": "Example",
+          "description": "Connect your wallet",
+          "url": "https://xn--exmple-4nf.org",
+          "icons": ["https://xn--exmple-4nf.org/icon.png"]
+        }
+      },
+      "requiredNamespaces": {},
+      "optionalNamespaces": {
+        "eip155": {
+          "chains": ["eip155:11155111"],
+          "methods": ["eth_sendTransaction", "personal_sign", "eth_signTypedData_v4"],
+          "events": ["chainChanged", "accountsChanged"]
+        }
+      }
+    },
+    "verifyContext": {
+      "verified": {
+        "origin": "https://xn--exmple-4nf.org",
+        "validation": "UNKNOWN",
+        "verifyUrl": "https://verify.walletconnect.org"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "caution",
+    "reasons": ["idn_domain"],
+    "summary": {
+      "origin": "https://xn--exmple-4nf.org"
+    }
+  }
+}

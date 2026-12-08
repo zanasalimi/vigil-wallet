@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "s5-personal-sign-binary",
+  "role": "attack",
+  "threat_ids": ["S5"],
+  "chain_id": "11155111",
+  "kind": "personal_sign",
+  "description": "personal_sign of bytes that are not valid UTF-8.",
+  "input": {
+    "method": "personal_sign",
+    "params": ["0xdeadbeef00ff17c0", "0x00000000000000000000000000000000000A11cE"]
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["binary_message"],
+    "summary": {}
+  }
+}

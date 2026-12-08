@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "s2-permit2-batch-max-to-eoa",
+  "role": "attack",
+  "threat_ids": ["S2"],
+  "chain_id": "11155111",
+  "kind": "typed_data",
+  "description": "Permit2 PermitBatch granting unlimited, non-expiring USDC and WETH allowances to an address with no code.",
+  "input": {
+    "method": "eth_signTypedData_v4",
+    "params": [
+      "0x00000000000000000000000000000000000A11cE",
+      "{\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"PermitDetails\":[{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"amount\",\"type\":\"uint160\"},{\"name\":\"expiration\",\"type\":\"uint48\"},{\"name\":\"nonce\",\"type\":\"uint48\"}],\"PermitBatch\":[{\"name\":\"details\",\"type\":\"PermitDetails[]\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"sigDeadline\",\"type\":\"uint256\"}]},\"primaryType\":\"PermitBatch\",\"domain\":{\"name\":\"Permit2\",\"chainId\":11155111,\"verifyingContract\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"message\":{\"details\":[{\"token\":\"0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\",\"amount\":\"1461501637330902918203684832716283019655932542975\",\"expiration\":\"281474976710655\",\"nonce\":\"0\"},{\"token\":\"0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14\",\"amount\":\"1461501637330902918203684832716283019655932542975\",\"expiration\":\"281474976710655\",\"nonce\":\"0\"}],\"spender\":\"0x00000000000000000000000000000000BaD0C0DE\",\"sigDeadline\":\"1796689800\"}}"
+    ]
+  },
+  "context": {
+    "now": "1796688000"
+  },
+  "state": {
+    "accounts": {
+      "0x000000000022D473030F116dDEE9F6B43aC78BA3": {
+        "kind": "contract",
+        "verified": true
+      },
+      "0x00000000000000000000000000000000BaD0C0DE": {
+        "kind": "eoa"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "blocked",
+    "reasons": ["unlimited_approval", "far_expiry", "spender_is_eoa"],
+    "summary": {
+      "primary_type": "PermitBatch",
+      "spender": "0x00000000000000000000000000000000BaD0C0DE",
+      "tokens": [
+        "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+        "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14"
+      ]
+    }
+  }
+}

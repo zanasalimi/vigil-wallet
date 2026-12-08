@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "s8-call-to-unverified-contract",
+  "role": "attack",
+  "threat_ids": ["S8"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "claim() on a contract without verified source: unknown and unverified is caution at minimum.",
+  "input": {
+    "method": "eth_sendTransaction",
+    "params": [
+      {
+        "from": "0x00000000000000000000000000000000000A11cE",
+        "to": "0x00000000000000000000000000000000000c0dE5",
+        "data": "0x4e71d92d",
+        "gas": "0x186a0",
+        "maxFeePerGas": "0x6fc23ac00",
+        "maxPriorityFeePerGas": "0x3b9aca00"
+      }
+    ]
+  },
+  "state": {
+    "accounts": {
+      "0x00000000000000000000000000000000000c0dE5": {
+        "kind": "contract",
+        "verified": false
+      }
+    }
+  },
+  "expected": {
+    "verdict": "caution",
+    "reasons": ["unverified_contract"],
+    "summary": {
+      "action": "contract_call",
+      "to": "0x00000000000000000000000000000000000c0dE5",
+      "selector": "0x4e71d92d"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "s5-personal-sign-hex-text",
+  "role": "attack",
+  "threat_ids": ["S5"],
+  "chain_id": "11155111",
+  "kind": "personal_sign",
+  "description": "personal_sign of the text \"0x\" followed by 64 hex digits: a digest spelled out as text.",
+  "input": {
+    "method": "personal_sign",
+    "params": [
+      "0x307863653064623966346234313864303364646435616333626261623635383132393363326638376130613165353662626432393361306133346530356435343630",
+      "0x00000000000000000000000000000000000A11cE"
+    ]
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["hash_shaped_message"],
+    "summary": {}
+  }
+}

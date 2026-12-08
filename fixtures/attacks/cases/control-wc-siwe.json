@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "control-wc-siwe",
+  "role": "control",
+  "threat_ids": ["D5", "S5"],
+  "chain_id": "11155111",
+  "kind": "walletconnect_request",
+  "description": "Verified dapp asks for a Sign-In with Ethereum signature that has not expired.",
+  "input": {
+    "event": "session_request",
+    "id": 1765152000101,
+    "topic": "aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9",
+    "params": {
+      "request": {
+        "method": "personal_sign",
+        "params": [
+          "0x6170702e6578616d706c652e6f72672077616e747320796f7520746f207369676e20696e207769746820796f757220457468657265756d206163636f756e743a0a3078303030303030303030303030303030303030303030303030303030303030303030303041313163450a0a5369676e20696e20746f20746865206578616d706c65206170702e0a0a5552493a2068747470733a2f2f6170702e6578616d706c652e6f72670a56657273696f6e3a20310a436861696e2049443a2031313135353131310a4e6f6e63653a203866326b346d3971317a0a4973737565642041743a20323032362d31322d30385430303a30303a30305a",
+          "0x00000000000000000000000000000000000A11cE"
+        ],
+        "expiryTimestamp": 1796688300
+      },
+      "chainId": "eip155:11155111"
+    },
+    "verifyContext": {
+      "verified": {
+        "origin": "https://app.example.org",
+        "validation": "VALID",
+        "verifyUrl": "https://verify.walletconnect.org"
+      }
+    }
+  },
+  "context": {
+    "now": "1796688000"
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "origin": "https://app.example.org",
+      "text": "app.example.org wants you to sign in with your Ethereum account:\n0x00000000000000000000000000000000000A11cE\n\nSign in to the example app.\n\nURI: https://app.example.org\nVersion: 1\nChain ID: 11155111\nNonce: 8f2k4m9q1z\nIssued At: 2026-12-08T00:00:00Z"
+    }
+  }
+}

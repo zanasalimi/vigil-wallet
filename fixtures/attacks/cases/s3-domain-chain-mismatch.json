@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "s3-domain-chain-mismatch",
+  "role": "attack",
+  "threat_ids": ["S3"],
+  "chain_id": "11155111",
+  "kind": "typed_data",
+  "description": "USDC Permit requested on Sepolia whose domain names chain 1.",
+  "input": {
+    "method": "eth_signTypedData_v4",
+    "params": [
+      "0x00000000000000000000000000000000000A11cE",
+      "{\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Permit\":[{\"name\":\"owner\",\"type\":\"address\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"value\",\"type\":\"uint256\"},{\"name\":\"nonce\",\"type\":\"uint256\"},{\"name\":\"deadline\",\"type\":\"uint256\"}]},\"primaryType\":\"Permit\",\"domain\":{\"name\":\"USDC\",\"version\":\"2\",\"chainId\":1,\"verifyingContract\":\"0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\"},\"message\":{\"owner\":\"0x00000000000000000000000000000000000A11cE\",\"spender\":\"0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E\",\"value\":\"100000000\",\"nonce\":\"0\",\"deadline\":\"1796689800\"}}"
+    ]
+  },
+  "context": {
+    "now": "1796688000"
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["domain_chain_mismatch"],
+    "summary": {
+      "domain_chain_id": "1",
+      "request_chain_id": "11155111"
+    }
+  }
+}

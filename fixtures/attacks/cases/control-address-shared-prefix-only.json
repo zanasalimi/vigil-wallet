@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "control-address-shared-prefix-only",
+  "role": "control",
+  "threat_ids": ["A1"],
+  "chain_id": "11155111",
+  "kind": "address_pair",
+  "description": "Different addresses that share a prefix but not a suffix.",
+  "input": {
+    "source": "history",
+    "known": "0x00000000000000000000000000000000000A11cE",
+    "candidate": "0x0000000000000000000000000000000000000B0b"
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "candidate": "0x0000000000000000000000000000000000000B0b"
+    }
+  }
+}

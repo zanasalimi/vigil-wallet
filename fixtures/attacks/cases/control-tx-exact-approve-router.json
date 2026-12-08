@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "control-tx-exact-approve-router",
+  "role": "control",
+  "threat_ids": ["S1", "S8", "S10"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "approve() of exactly 100 USDC to the verified Uniswap SwapRouter02.",
+  "input": {
+    "method": "eth_sendTransaction",
+    "params": [
+      {
+        "from": "0x00000000000000000000000000000000000A11cE",
+        "to": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+        "data": "0x095ea7b30000000000000000000000003bfa4769fb09eefc5a80d6e87c3b9c650f7ae48e0000000000000000000000000000000000000000000000000000000005f5e100",
+        "gas": "0x186a0",
+        "maxFeePerGas": "0x6fc23ac00",
+        "maxPriorityFeePerGas": "0x3b9aca00"
+      }
+    ]
+  },
+  "state": {
+    "accounts": {
+      "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238": {
+        "kind": "contract",
+        "verified": true
+      },
+      "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E": {
+        "kind": "contract",
+        "verified": true
+      }
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "action": "approve",
+      "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "spender": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+      "amount": "100000000",
+      "unlimited": false
+    }
+  }
+}

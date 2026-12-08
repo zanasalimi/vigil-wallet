@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "control-wc-proposal-verified",
+  "role": "control",
+  "threat_ids": ["D1", "D2"],
+  "chain_id": "11155111",
+  "kind": "walletconnect_request",
+  "description": "Session proposal from an ASCII domain that WalletConnect Verify validated.",
+  "input": {
+    "event": "session_proposal",
+    "id": 1765152000104,
+    "params": {
+      "id": 1765152000104,
+      "expiryTimestamp": 1796688300,
+      "relays": [
+        {
+          "protocol": "irn"
+        }
+      ],
+      "proposer": {
+        "publicKey": "51703deaaf01c9dda1aa94348f44e00c408f13ca62b2bc9a9a3f040cdc6bda4d",
+        "metadata": {
+          "name": "Example App",
+          "description": "Connect your wallet",
+          "url": "https://app.example.org",
+          "icons": ["https://app.example.org/icon.png"]
+        }
+      },
+      "requiredNamespaces": {},
+      "optionalNamespaces": {
+        "eip155": {
+          "chains": ["eip155:11155111"],
+          "methods": ["eth_sendTransaction", "personal_sign", "eth_signTypedData_v4"],
+          "events": ["chainChanged", "accountsChanged"]
+        }
+      }
+    },
+    "verifyContext": {
+      "verified": {
+        "origin": "https://app.example.org",
+        "validation": "VALID",
+        "verifyUrl": "https://verify.walletconnect.org"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "origin": "https://app.example.org"
+    }
+  }
+}

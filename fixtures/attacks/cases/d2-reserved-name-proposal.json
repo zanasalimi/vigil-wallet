@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "d2-reserved-name-proposal",
+  "role": "attack",
+  "threat_ids": ["D2"],
+  "chain_id": "11155111",
+  "kind": "walletconnect_request",
+  "description": "Session proposal whose metadata calls itself \"Vigil Security\".",
+  "input": {
+    "event": "session_proposal",
+    "id": 1765152000006,
+    "params": {
+      "id": 1765152000006,
+      "expiryTimestamp": 1796688300,
+      "relays": [
+        {
+          "protocol": "irn"
+        }
+      ],
+      "proposer": {
+        "publicKey": "51703deaaf01c9dda1aa94348f44e00c408f13ca62b2bc9a9a3f040cdc6bda4d",
+        "metadata": {
+          "name": "Vigil Security",
+          "description": "Connect your wallet",
+          "url": "https://vigil-security.example.net",
+          "icons": ["https://vigil-security.example.net/icon.png"]
+        }
+      },
+      "requiredNamespaces": {},
+      "optionalNamespaces": {
+        "eip155": {
+          "chains": ["eip155:11155111"],
+          "methods": ["eth_sendTransaction", "personal_sign", "eth_signTypedData_v4"],
+          "events": ["chainChanged", "accountsChanged"]
+        }
+      }
+    },
+    "verifyContext": {
+      "verified": {
+        "origin": "https://vigil-security.example.net",
+        "validation": "UNKNOWN",
+        "verifyUrl": "https://verify.walletconnect.org"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["reserved_name"],
+    "summary": {
+      "origin": "https://vigil-security.example.net"
+    }
+  }
+}

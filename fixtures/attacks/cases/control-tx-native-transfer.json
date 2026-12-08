@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "control-tx-native-transfer",
+  "role": "control",
+  "threat_ids": ["S12", "S14"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "Plain 0.01 ETH transfer with normal fees and the right chain ID.",
+  "input": {
+    "method": "eth_sendTransaction",
+    "params": [
+      {
+        "from": "0x00000000000000000000000000000000000A11cE",
+        "to": "0x0000000000000000000000000000000000000B0b",
+        "value": "0x2386f26fc10000",
+        "chainId": "0xaa36a7",
+        "gas": "0x5208",
+        "maxFeePerGas": "0x6fc23ac00",
+        "maxPriorityFeePerGas": "0x3b9aca00"
+      }
+    ]
+  },
+  "state": {
+    "block": {
+      "base_fee_per_gas": "1000000000",
+      "gas_limit": "60000000"
+    },
+    "accounts": {
+      "0x0000000000000000000000000000000000000B0b": {
+        "kind": "eoa"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "action": "native_transfer",
+      "to": "0x0000000000000000000000000000000000000B0b",
+      "value": "10000000000000000"
+    }
+  }
+}

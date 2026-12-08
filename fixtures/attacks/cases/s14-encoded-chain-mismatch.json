@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "s14-encoded-chain-mismatch",
+  "role": "attack",
+  "threat_ids": ["S14"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "Request on Sepolia whose transaction names chain 1.",
+  "input": {
+    "method": "eth_sendTransaction",
+    "params": [
+      {
+        "from": "0x00000000000000000000000000000000000A11cE",
+        "to": "0x0000000000000000000000000000000000000B0b",
+        "value": "0x2386f26fc10000",
+        "chainId": "0x1",
+        "gas": "0x5208",
+        "maxFeePerGas": "0x6fc23ac00",
+        "maxPriorityFeePerGas": "0x3b9aca00"
+      }
+    ]
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["chain_id_mismatch"],
+    "summary": {
+      "encoded_chain_id": "1",
+      "request_chain_id": "11155111"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "id": "d3-add-unknown-chain",
+  "role": "attack",
+  "threat_ids": ["D3"],
+  "chain_id": "11155111",
+  "kind": "walletconnect_request",
+  "description": "wallet_addEthereumChain for a chain Vigil does not know, with the dapp's own RPC.",
+  "input": {
+    "event": "session_request",
+    "id": 1765152000003,
+    "topic": "aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9",
+    "params": {
+      "request": {
+        "method": "wallet_addEthereumChain",
+        "params": [
+          {
+            "chainId": "0x2a7f1",
+            "chainName": "Example Testnet",
+            "rpcUrls": ["https://rpc.example.net"],
+            "nativeCurrency": {
+              "name": "Ether",
+              "symbol": "ETH",
+              "decimals": 18
+            }
+          }
+        ]
+      },
+      "chainId": "eip155:11155111"
+    },
+    "verifyContext": {
+      "verified": {
+        "origin": "https://app.example.org",
+        "validation": "VALID",
+        "verifyUrl": "https://verify.walletconnect.org"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["unknown_chain"],
+    "summary": {
+      "requested_chain_id": "174065"
+    }
+  }
+}

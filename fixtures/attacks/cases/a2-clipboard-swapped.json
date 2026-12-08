@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "a2-clipboard-swapped",
+  "role": "attack",
+  "threat_ids": ["A2"],
+  "chain_id": "11155111",
+  "kind": "address_pair",
+  "description": "The pasted address differs from the one the user copied.",
+  "input": {
+    "source": "clipboard",
+    "known": "0x0000000000000000000000000000000000000B0b",
+    "candidate": "0x00000000000000000000000000000000BaD0C0DE"
+  },
+  "expected": {
+    "verdict": "caution",
+    "reasons": ["clipboard_mismatch"],
+    "summary": {
+      "candidate": "0x00000000000000000000000000000000BaD0C0DE",
+      "copied": "0x0000000000000000000000000000000000000B0b"
+    }
+  }
+}

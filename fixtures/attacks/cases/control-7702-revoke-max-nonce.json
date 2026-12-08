@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "control-7702-revoke-max-nonce",
+  "role": "control",
+  "threat_ids": ["S6"],
+  "chain_id": "11155111",
+  "kind": "authorization_7702",
+  "description": "Revocation at the largest valid authorization nonce, 2^64-2.",
+  "input": {
+    "authorization": {
+      "chainId": "0xaa36a7",
+      "address": "0x0000000000000000000000000000000000000000",
+      "nonce": "0xfffffffffffffffe"
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "delegate": "0x0000000000000000000000000000000000000000",
+      "revokes_delegation": true,
+      "nonce": "18446744073709551614"
+    }
+  }
+}

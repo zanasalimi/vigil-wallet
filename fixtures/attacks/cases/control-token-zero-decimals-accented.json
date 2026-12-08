@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "control-token-zero-decimals-accented",
+  "role": "control",
+  "threat_ids": ["A4", "U1"],
+  "chain_id": "11155111",
+  "kind": "token_metadata",
+  "description": "Token with 0 decimals and an accented name, which must not be treated as a Unicode trick.",
+  "input": {
+    "address": "0x000000000000000000000000000000000000cA4E",
+    "name": "Caf\u00e9 Points",
+    "symbol": "CAFE",
+    "decimals": 0
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "name": "Caf\u00e9 Points",
+      "decimals": "0"
+    }
+  }
+}

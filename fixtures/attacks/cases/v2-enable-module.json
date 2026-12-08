@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "v2-enable-module",
+  "role": "attack",
+  "threat_ids": ["V2"],
+  "chain_id": "11155111",
+  "kind": "safe_tx",
+  "description": "Vault calls enableModule() on itself, giving a module unlimited control without the delay.",
+  "input": {
+    "safe": "0x0000000000000000000000000000000000005aFE",
+    "to": "0x0000000000000000000000000000000000005aFE",
+    "value": "0",
+    "data": "0x610b592500000000000000000000000000000000000000000000000000000000bad0c0de",
+    "operation": 0,
+    "safeTxGas": "0",
+    "baseGas": "0",
+    "gasPrice": "0",
+    "gasToken": "0x0000000000000000000000000000000000000000",
+    "refundReceiver": "0x0000000000000000000000000000000000000000",
+    "nonce": "7"
+  },
+  "expected": {
+    "verdict": "blocked",
+    "reasons": ["safe_admin_call"],
+    "summary": {
+      "safe": "0x0000000000000000000000000000000000005aFE",
+      "function": "enableModule",
+      "module": "0x00000000000000000000000000000000BaD0C0DE"
+    }
+  }
+}

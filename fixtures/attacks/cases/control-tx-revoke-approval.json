@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "control-tx-revoke-approval",
+  "role": "control",
+  "threat_ids": ["S1", "S10"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "approve(spender, 0): revoking an approval, even one granted to an address with no code, is safe.",
+  "input": {
+    "method": "eth_sendTransaction",
+    "params": [
+      {
+        "from": "0x00000000000000000000000000000000000A11cE",
+        "to": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+        "data": "0x095ea7b300000000000000000000000000000000000000000000000000000000bad0c0de0000000000000000000000000000000000000000000000000000000000000000",
+        "gas": "0x186a0",
+        "maxFeePerGas": "0x6fc23ac00",
+        "maxPriorityFeePerGas": "0x3b9aca00"
+      }
+    ]
+  },
+  "state": {
+    "accounts": {
+      "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238": {
+        "kind": "contract",
+        "verified": true
+      },
+      "0x00000000000000000000000000000000BaD0C0DE": {
+        "kind": "eoa"
+      }
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "action": "approve",
+      "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "spender": "0x00000000000000000000000000000000BaD0C0DE",
+      "amount": "0",
+      "unlimited": false
+    }
+  }
+}

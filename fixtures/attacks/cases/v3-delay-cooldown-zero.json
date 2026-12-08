@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "v3-delay-cooldown-zero",
+  "role": "attack",
+  "threat_ids": ["V3"],
+  "chain_id": "11155111",
+  "kind": "safe_tx",
+  "description": "Vault sets the Delay module cooldown to 0, so queued withdrawals execute at once.",
+  "input": {
+    "safe": "0x0000000000000000000000000000000000005aFE",
+    "to": "0x000000000000000000000000000000000000dE1a",
+    "value": "0",
+    "data": "0xebb2b4a20000000000000000000000000000000000000000000000000000000000000000",
+    "operation": 0,
+    "safeTxGas": "0",
+    "baseGas": "0",
+    "gasPrice": "0",
+    "gasToken": "0x0000000000000000000000000000000000000000",
+    "refundReceiver": "0x0000000000000000000000000000000000000000",
+    "nonce": "7"
+  },
+  "expected": {
+    "verdict": "blocked",
+    "reasons": ["delay_config_change"],
+    "summary": {
+      "safe": "0x0000000000000000000000000000000000005aFE",
+      "to": "0x000000000000000000000000000000000000dE1a",
+      "function": "setTxCooldown",
+      "cooldown": "0"
+    }
+  }
+}

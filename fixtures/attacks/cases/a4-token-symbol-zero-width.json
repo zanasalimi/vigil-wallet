@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "a4-token-symbol-zero-width",
+  "role": "attack",
+  "threat_ids": ["A4", "U1"],
+  "chain_id": "11155111",
+  "kind": "token_metadata",
+  "description": "Token symbol with a zero-width space so it looks like USDC but is not equal to it.",
+  "input": {
+    "address": "0x00000000000000000000000000000000Fa4e05dc",
+    "name": "USD Coin",
+    "symbol": "US\u200bDC",
+    "decimals": 6
+  },
+  "expected": {
+    "verdict": "caution",
+    "reasons": ["control_characters"],
+    "summary": {
+      "symbol": "US[U+200B]DC"
+    }
+  }
+}

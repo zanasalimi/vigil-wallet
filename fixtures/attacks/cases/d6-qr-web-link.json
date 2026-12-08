@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "d6-qr-web-link",
+  "role": "attack",
+  "threat_ids": ["D6"],
+  "chain_id": "11155111",
+  "kind": "qr_payload",
+  "description": "QR holding an https link: not an address, EIP-681 or WalletConnect URI, so it is not opened.",
+  "input": {
+    "text": "https://claim.example.net/airdrop?wallet=connect"
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["scheme_not_allowed"],
+    "summary": {}
+  }
+}

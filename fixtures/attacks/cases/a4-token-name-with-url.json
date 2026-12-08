@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "a4-token-name-with-url",
+  "role": "attack",
+  "threat_ids": ["A4"],
+  "chain_id": "11155111",
+  "kind": "token_metadata",
+  "description": "Spam token whose name is a call to visit a claim site.",
+  "input": {
+    "address": "0x00000000000000000000000000000000Fa4e05dc",
+    "name": "Visit https://claim.example.net to claim",
+    "symbol": "CLAIM",
+    "decimals": 18
+  },
+  "expected": {
+    "verdict": "caution",
+    "reasons": ["url_in_text"],
+    "summary": {
+      "links_rendered": false
+    }
+  }
+}

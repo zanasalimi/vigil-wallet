@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "control-address-identical",
+  "role": "control",
+  "threat_ids": ["A1"],
+  "chain_id": "11155111",
+  "kind": "address_pair",
+  "description": "The candidate is exactly the address from history.",
+  "input": {
+    "source": "history",
+    "known": "0xB0b000000000000000000000000000000000c0De",
+    "candidate": "0xB0b000000000000000000000000000000000c0De"
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "candidate": "0xB0b000000000000000000000000000000000c0De"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "d6-wc-uri-short-sym-key",
+  "role": "attack",
+  "threat_ids": ["D6"],
+  "chain_id": "11155111",
+  "kind": "deep_link",
+  "description": "WalletConnect v2 URI whose symKey is 31 bytes instead of 32.",
+  "input": {
+    "url": "wc:aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9@2?relay-protocol=irn&symKey=c15b277bc226408ff3e64c18cb217912abc45d6e91eda219a34a12f24fe514"
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["invalid_uri"],
+    "summary": {}
+  }
+}

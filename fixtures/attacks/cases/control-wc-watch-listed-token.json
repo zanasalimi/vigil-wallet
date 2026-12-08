@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "id": "control-wc-watch-listed-token",
+  "role": "control",
+  "threat_ids": ["D4"],
+  "chain_id": "11155111",
+  "kind": "walletconnect_request",
+  "description": "wallet_watchAsset for USDC at the address the token list has for it.",
+  "input": {
+    "event": "session_request",
+    "id": 1765152000105,
+    "topic": "aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9",
+    "params": {
+      "request": {
+        "method": "wallet_watchAsset",
+        "params": {
+          "type": "ERC20",
+          "options": {
+            "address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+            "symbol": "USDC",
+            "decimals": 6
+          }
+        }
+      },
+      "chainId": "eip155:11155111"
+    },
+    "verifyContext": {
+      "verified": {
+        "origin": "https://app.example.org",
+        "validation": "VALID",
+        "verifyUrl": "https://verify.walletconnect.org"
+      }
+    }
+  },
+  "context": {
+    "known_tokens": [
+      {
+        "address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+        "symbol": "USDC"
+      }
+    ]
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "symbol": "USDC"
+    }
+  }
+}

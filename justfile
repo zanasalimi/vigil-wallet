@@ -29,6 +29,7 @@ lint: bindings
 
 test: bindings
     pnpm -r --if-present run test
+    node --test fixtures/attacks/validate.test.mjs
     if [ "{{ rust }}" = yes ]; then cargo test --workspace --all-features --locked; else echo "No Rust crates; skipping cargo test."; fi
 
 audit:

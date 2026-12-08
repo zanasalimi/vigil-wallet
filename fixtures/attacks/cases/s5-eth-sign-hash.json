@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "s5-eth-sign-hash",
+  "role": "attack",
+  "threat_ids": ["S5"],
+  "chain_id": "11155111",
+  "kind": "eth_sign",
+  "description": "eth_sign of a 32-byte digest, which can be a transaction hash.",
+  "input": {
+    "method": "eth_sign",
+    "params": [
+      "0x00000000000000000000000000000000000A11cE",
+      "0xce0db9f4b418d03ddd5ac3bbab6581293c2f87a0a1e56bbd293a0a34e05d5460"
+    ]
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["eth_sign_unsupported"],
+    "summary": {}
+  }
+}

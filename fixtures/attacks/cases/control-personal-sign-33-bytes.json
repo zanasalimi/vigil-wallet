@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "control-personal-sign-33-bytes",
+  "role": "control",
+  "threat_ids": ["S5"],
+  "chain_id": "11155111",
+  "kind": "personal_sign",
+  "description": "Printable text of 33 bytes, one byte past the digest length.",
+  "input": {
+    "method": "personal_sign",
+    "params": [
+      "0x5369676e20696e20746f206170702e6578616d706c652e6f726720746f6461792e",
+      "0x00000000000000000000000000000000000A11cE"
+    ]
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "text": "Sign in to app.example.org today."
+    }
+  }
+}

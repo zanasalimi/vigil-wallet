@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "control-qr-lowercase-address",
+  "role": "control",
+  "threat_ids": ["A5", "D6"],
+  "chain_id": "11155111",
+  "kind": "qr_payload",
+  "description": "EIP-681 link with only a lowercase address; the summary shows it checksummed.",
+  "input": {
+    "text": "ethereum:0x0000000000000000000000000000000000000b0b"
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "to": "0x0000000000000000000000000000000000000B0b"
+    }
+  }
+}

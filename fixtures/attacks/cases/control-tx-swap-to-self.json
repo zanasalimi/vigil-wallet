@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "control-tx-swap-to-self",
+  "role": "control",
+  "threat_ids": ["S7"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "WETH to USDC swap to the sender with a non-zero minimum output.",
+  "input": {
+    "method": "eth_sendTransaction",
+    "params": [
+      {
+        "from": "0x00000000000000000000000000000000000A11cE",
+        "to": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+        "data": "0x04e45aaf000000000000000000000000fff9976782d46cc05630d1f6ebab18b2324d6b140000000000000000000000001c7d4b196cb0c7b01d743fbc6116a902379c72380000000000000000000000000000000000000000000000000000000000000bb800000000000000000000000000000000000000000000000000000000000a11ce000000000000000000000000000000000000000000000000016345785d8a0000000000000000000000000000000000000000000000000000000000000ee6b2800000000000000000000000000000000000000000000000000000000000000000",
+        "gas": "0x186a0",
+        "maxFeePerGas": "0x6fc23ac00",
+        "maxPriorityFeePerGas": "0x3b9aca00"
+      }
+    ]
+  },
+  "context": {
+    "intent": {
+      "action": "swap"
+    }
+  },
+  "state": {
+    "accounts": {
+      "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E": {
+        "kind": "contract",
+        "verified": true
+      }
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "action": "swap",
+      "recipient": "0x00000000000000000000000000000000000A11cE",
+      "amount_out_minimum": "250000000"
+    }
+  }
+}

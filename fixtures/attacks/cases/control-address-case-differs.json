@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "control-address-case-differs",
+  "role": "control",
+  "threat_ids": ["A1", "A2"],
+  "chain_id": "11155111",
+  "kind": "address_pair",
+  "description": "Same address, checksummed in the address book and lowercase as pasted.",
+  "input": {
+    "source": "address_book",
+    "known": "0xB0b000000000000000000000000000000000c0De",
+    "candidate": "0xb0b000000000000000000000000000000000c0de"
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "candidate": "0xB0b000000000000000000000000000000000c0De"
+    }
+  }
+}

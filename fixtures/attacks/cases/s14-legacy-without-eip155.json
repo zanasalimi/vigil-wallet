@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "s14-legacy-without-eip155",
+  "role": "attack",
+  "threat_ids": ["S14"],
+  "chain_id": "11155111",
+  "kind": "transaction",
+  "description": "Unsigned legacy transaction with six fields and no chain ID: replayable on every chain.",
+  "input": {
+    "encoded": "0xe780843b9aca00825208940000000000000000000000000000000000000b0b872386f26fc1000080"
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["pre_eip155"],
+    "summary": {
+      "to": "0x0000000000000000000000000000000000000B0b",
+      "value": "10000000000000000"
+    }
+  }
+}

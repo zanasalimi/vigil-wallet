@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "control-typed-permit2-single-exact",
+  "role": "control",
+  "threat_ids": ["S2", "S3"],
+  "chain_id": "11155111",
+  "kind": "typed_data",
+  "description": "Permit2 PermitSingle for exactly 100 USDC to the verified Universal Router, expiring in 30 days.",
+  "input": {
+    "method": "eth_signTypedData_v4",
+    "params": [
+      "0x00000000000000000000000000000000000A11cE",
+      "{\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"PermitDetails\":[{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"amount\",\"type\":\"uint160\"},{\"name\":\"expiration\",\"type\":\"uint48\"},{\"name\":\"nonce\",\"type\":\"uint48\"}],\"PermitSingle\":[{\"name\":\"details\",\"type\":\"PermitDetails\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"sigDeadline\",\"type\":\"uint256\"}]},\"primaryType\":\"PermitSingle\",\"domain\":{\"name\":\"Permit2\",\"chainId\":11155111,\"verifyingContract\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"message\":{\"details\":{\"token\":\"0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\",\"amount\":\"100000000\",\"expiration\":\"1799280000\",\"nonce\":\"0\"},\"spender\":\"0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b\",\"sigDeadline\":\"1796689800\"}}"
+    ]
+  },
+  "context": {
+    "now": "1796688000"
+  },
+  "state": {
+    "accounts": {
+      "0x000000000022D473030F116dDEE9F6B43aC78BA3": {
+        "kind": "contract",
+        "verified": true
+      },
+      "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b": {
+        "kind": "contract",
+        "verified": true
+      }
+    }
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "primary_type": "PermitSingle",
+      "spender": "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b",
+      "amount": "100000000",
+      "unlimited": false
+    }
+  }
+}

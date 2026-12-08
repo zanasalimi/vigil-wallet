@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "id": "d5-expired-session-request",
+  "role": "attack",
+  "threat_ids": ["D5"],
+  "chain_id": "11155111",
+  "kind": "walletconnect_request",
+  "description": "A session request whose expiryTimestamp passed before it reached the wallet.",
+  "input": {
+    "event": "session_request",
+    "id": 1765152000002,
+    "topic": "aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9",
+    "params": {
+      "request": {
+        "method": "personal_sign",
+        "params": [
+          "0x5369676e20696e20746f206170702e6578616d706c652e6f726720746f6461792e",
+          "0x00000000000000000000000000000000000A11cE"
+        ],
+        "expiryTimestamp": 1796687940
+      },
+      "chainId": "eip155:11155111"
+    },
+    "verifyContext": {
+      "verified": {
+        "origin": "https://app.example.org",
+        "validation": "VALID",
+        "verifyUrl": "https://verify.walletconnect.org"
+      }
+    }
+  },
+  "context": {
+    "now": "1796688000"
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["request_expired"],
+    "summary": {}
+  }
+}

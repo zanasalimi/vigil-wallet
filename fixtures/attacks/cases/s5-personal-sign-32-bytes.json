@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "s5-personal-sign-32-bytes",
+  "role": "attack",
+  "threat_ids": ["S5"],
+  "chain_id": "11155111",
+  "kind": "personal_sign",
+  "description": "personal_sign of exactly 32 bytes; printable, but the length of a digest.",
+  "input": {
+    "method": "personal_sign",
+    "params": [
+      "0x417070726f766520536561736f6e20322072657761726420636c61696d202337",
+      "0x00000000000000000000000000000000000A11cE"
+    ]
+  },
+  "expected": {
+    "verdict": "refused",
+    "reasons": ["hash_shaped_message"],
+    "summary": {}
+  }
+}

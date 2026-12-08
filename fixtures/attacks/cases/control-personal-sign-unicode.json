@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "control-personal-sign-unicode",
+  "role": "control",
+  "threat_ids": ["S5", "U1"],
+  "chain_id": "11155111",
+  "kind": "personal_sign",
+  "description": "Multi-byte UTF-8 text with accents and symbols but no control characters.",
+  "input": {
+    "method": "personal_sign",
+    "params": [
+      "0x4369616f2120436f6e6665726d61206ce280996163636573736f20612063616666c3a82e6578616d706c652e6f726720e29c93",
+      "0x00000000000000000000000000000000000A11cE"
+    ]
+  },
+  "expected": {
+    "verdict": "safe",
+    "reasons": [],
+    "summary": {
+      "text": "Ciao! Conferma l\u2019accesso a caff\u00e8.example.org \u2713"
+    }
+  }
+}
