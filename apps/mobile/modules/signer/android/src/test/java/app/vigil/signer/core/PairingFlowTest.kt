@@ -23,6 +23,9 @@ private fun peerFor(role: PairedRole) = PairedPeer(
   cooldownSecs = settings.cooldownSecs,
   expirationSecs = settings.expirationSecs,
   createdAt = 1_765_000_000uL,
+  account = 0u,
+  peerPubkey = "02" + "11".repeat(32),
+  transcript = "ab".repeat(32),
 )
 
 private fun plan(
@@ -69,7 +72,8 @@ class PairingFlowTest {
   ) = PairingFlow(
     begin = { role, _, _, _ -> FakePairing(role, fail).also(made::add) },
     store = store,
-    plan = { planned },
+    plan = { _, _ -> planned },
+    signPlan = { _, salt -> listOf("vgp1:1/1:SIGNED" + salt.size) },
   )
 
   @Test
@@ -83,7 +87,7 @@ class PairingFlowTest {
         writes++
       }
     }
-    val flow = PairingFlow(begin = { role, _, _, _ -> FakePairing(role) }, store = store, plan = { plan() })
+    val flow = PairingFlow(begin = { role, _, _, _ -> FakePairing(role) }, store = store, plan = { _, _ -> plan() }, signPlan = { _, _ -> emptyList() })
     flow.begin(PairedRole.Guardian, 0u, "Pixel 8", null)
     assertThrows(PairFailure::class.java) { runBlocking { flow.compare { true } } }
     assertEquals(0, store.writes)
@@ -173,6 +177,54 @@ class PairingFlowTest {
     val pin = flow(store).join(listOf("vgp1:1/1:plan"))
     assertEquals(listOf(pin), store.record.vaults)
     assertEquals(peerFor(PairedRole.Guardian), store.record.peer)
+  }
+
+  @Test
+  fun `a plan that does not verify against the pairing pins nothing`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), emptyList()))
+    val flow = PairingFlow(
+      begin = { role, _, _, _ -> FakePairing(role) },
+      store = store,
+      plan = { _, _ -> throw PairFailure(PairFailureCode.BadSignature) },
+      signPlan = { _, _ -> emptyList() },
+    )
+    assertEquals(PairFailureCode.BadSignature, assertThrows(PairFailure::class.java) { flow.join(listOf("p")) }.code)
+    assertTrue(store.record.vaults.isEmpty())
+  }
+
+  @Test
+  fun `the plan is read against the stored peer, which carries the key and transcript to check it with`() {
+    val seen = mutableListOf<PairedPeer>()
+    val stored = peerFor(PairedRole.Guardian)
+    val flow = PairingFlow(
+      begin = { role, _, _, _ -> FakePairing(role) },
+      store = MemoryStore(PairedRecord(stored, emptyList())),
+      plan = { peer, _ -> seen += peer; plan() },
+      signPlan = { _, _ -> emptyList() },
+    )
+    flow.join(listOf("p"))
+    assertEquals(listOf(stored), seen)
+  }
+
+  @Test
+  fun `the main phone signs a plan for its stored pairing and only the salt comes from the app`() {
+    val signed = mutableListOf<Pair<PairedPeer, Int>>()
+    val stored = peerFor(PairedRole.Main)
+    val flow = PairingFlow(
+      begin = { role, _, _, _ -> FakePairing(role) },
+      store = MemoryStore(PairedRecord(stored, emptyList())),
+      plan = { _, _ -> plan() },
+      signPlan = { peer, salt -> signed += peer to salt.size; listOf("vgp1:1/1:SIGNED") },
+    )
+    assertEquals(listOf("vgp1:1/1:SIGNED"), flow.plan(ByteArray(32)))
+    assertEquals(listOf(stored to 32), signed)
+  }
+
+  @Test
+  fun `a plan is signed only on the main phone and only after a pairing`() {
+    val guardian = MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), emptyList()))
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { flow(guardian).plan(ByteArray(32)) }.code)
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { flow(MemoryStore()).plan(ByteArray(32)) }.code)
   }
 
   @Test

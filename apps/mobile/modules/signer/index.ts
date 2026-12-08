@@ -302,6 +302,11 @@ interface SignerModule {
    */
   pairCompare(): Promise<PairCompareResult>;
   /** The guardian takes the vault plan frame; the signer pins the vault only if it fits the pairing. */
+  /**
+   * The signed vault plan frame for the stored pairing, to show the guardian. Only the salt, 32
+   * bytes in hex, comes from the app; the guardian, owner, network and delay come from the pairing.
+   */
+  pairPlan(salt: string): Promise<PairFramesResult>;
   pairJoin(parts: string[]): Promise<PairJoinResult>;
   pairCancel(): Promise<void>;
   /** `token` names this session; a later `sealStore` must present it or the write is refused. */
@@ -516,6 +521,10 @@ export function pairCompare(): Promise<PairCompareResult> {
 
 export function pairJoin(parts: string[]): Promise<PairJoinResult> {
   return signer().pairJoin(parts);
+}
+
+export function pairPlan(salt: string): Promise<PairFramesResult> {
+  return signer().pairPlan(salt);
 }
 
 export function pairCancel(): Promise<void> {

@@ -15,7 +15,6 @@ jest.mock('../components/useReducedMotion', () => ({
   useReducedMotion: () => true,
   useScreenReaderEnabled: () => false,
 }));
-jest.mock('./frames', () => ({ encodePlan: () => ['vgp1:1/1:PLAN'] }));
 
 const peer = {
   role: 'main' as const,
@@ -42,6 +41,9 @@ function scripted() {
   );
   vault.pairAccept = jest.fn(() => Promise.resolve({ status: 'ok' as const }));
   vault.pairCompare = jest.fn(() => Promise.resolve({ status: 'paired' as const, peer }));
+  vault.pairPlan = jest.fn(() =>
+    Promise.resolve({ status: 'ok' as const, parts: ['vgp1:1/1:PLAN'] }),
+  );
   vault.pairCancel = jest.fn(() => Promise.resolve());
   vault.pairJoin = jest.fn(() =>
     Promise.resolve({ status: 'failed' as const, reason: 'plan_mismatch' as const }),

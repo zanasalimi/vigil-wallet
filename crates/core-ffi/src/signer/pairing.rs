@@ -81,6 +81,8 @@ pub struct PairedRecord {
     pub params: PairParams,
     /// Unix seconds.
     pub created_at: u64,
+    /// 32 bytes both phones hold alike; a vault plan is signed over it.
+    pub transcript: Vec<u8>,
 }
 
 impl From<core::PairedRecord> for PairedRecord {
@@ -93,8 +95,69 @@ impl From<core::PairedRecord> for PairedRecord {
             peer_label: record.peer_label,
             params: record.params.into(),
             created_at: record.created_at,
+            transcript: record.transcript.to_vec(),
         }
     }
+}
+
+impl TryFrom<PairedRecord> for core::PairedRecord {
+    type Error = PairError;
+
+    /// A record as native code stored it. A field of the wrong shape fails closed.
+    fn try_from(record: PairedRecord) -> Result<Self, PairError> {
+        Ok(Self {
+            role: record.role.into(),
+            own: record.own.parse().map_err(|_| PairError::BadFrame)?,
+            peer: record.peer.parse().map_err(|_| PairError::BadFrame)?,
+            peer_pubkey: record
+                .peer_pubkey
+                .try_into()
+                .map_err(|_| PairError::BadFrame)?,
+            peer_label: record.peer_label,
+            params: record.params.into(),
+            created_at: record.created_at,
+            transcript: record
+                .transcript
+                .try_into()
+                .map_err(|_| PairError::BadFrame)?,
+        })
+    }
+}
+
+/// The vault plan frame for the main phone's stored pairing, signed by `account`, which must be
+/// the account that made the pairing. Only the salt is chosen by the caller; owner, guardian,
+/// network and delay come from the record.
+#[uniffi::export]
+pub fn pair_sign_plan(
+    session: Arc<Session>,
+    account: u32,
+    record: PairedRecord,
+    salt: Vec<u8>,
+) -> Result<Frame, PairError> {
+    super::guard::guarded(|| {
+        let record = core::PairedRecord::try_from(record)?;
+        session
+            .with_pair_signer(core::PairRole::Main, account, |signer| {
+                core::plan_frame(signer, &record, &salt).map_err(PairError::from)
+            })
+            .map(Into::into)
+    })
+}
+
+/// The vault parameters of a plan frame, if the main phone this guardian paired with signed
+/// them over this pairing.
+#[uniffi::export]
+pub fn pair_verify_plan(
+    record: PairedRecord,
+    frame: Frame,
+) -> Result<crate::vault::VaultParams, PairError> {
+    super::guard::guarded(|| {
+        let record = core::PairedRecord::try_from(record)?;
+        let frame = core::Frame::try_from(&frame).map_err(|_| PairError::BadFrame)?;
+        core::verify_plan(&record, &frame)
+            .map(|params| (&params).into())
+            .map_err(PairError::from)
+    })
 }
 
 fn now() -> Result<u64, PairError> {

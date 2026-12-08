@@ -33,6 +33,7 @@ export type Vault = Pick<
   | 'pairFrames'
   | 'pairAccept'
   | 'pairCompare'
+  | 'pairPlan'
   | 'pairJoin'
   | 'pairCancel'
   | 'sealStore'

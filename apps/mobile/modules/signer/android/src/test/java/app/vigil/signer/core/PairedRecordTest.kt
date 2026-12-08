@@ -22,6 +22,9 @@ class PairedRecordTest {
     cooldownSecs = 86_400u,
     expirationSecs = 604_800u,
     createdAt = 1_765_000_000uL,
+    account = 0u,
+    peerPubkey = "02" + "11".repeat(32),
+    transcript = "ab".repeat(32),
   )
 
   private fun text(bytes: ByteArray) = bytes.toString(Charsets.UTF_8)
@@ -170,5 +173,23 @@ class PairedRecordTest {
     assertEquals("", PairedRecord.previousInserts("""{"v":1,"persona":{"filterInserts":""}}""".toByteArray()))
     assertEquals("", PairedRecord.previousInserts(null))
     assertEquals("", PairedRecord.previousInserts("""{"v":1,"persona":{"filterInserts":"not base64!"}}""".toByteArray()))
+  }
+
+  @Test
+  fun `a peer with a key or transcript of the wrong shape makes the section unreadable`() {
+    val written = text(PairedRecord.write(null, PairedRecord(peer, emptyList())))
+    for (broken in listOf(
+      written.replace(peer.peerPubkey, "02zz"),
+      written.replace(peer.transcript, "ab"),
+      written.replace(""""account":"0"""", """"account":"2147483648""""),
+    )) {
+      assertThrows(PairedRecordUnreadable::class.java) { PairedRecord.readStrict(broken.toByteArray()) }
+    }
+  }
+
+  @Test
+  fun `the account, key and transcript survive a write and a read`() {
+    val record = PairedRecord(peer.copy(account = 3u), emptyList())
+    assertEquals(record, PairedRecord.read(PairedRecord.write(null, record)))
   }
 }

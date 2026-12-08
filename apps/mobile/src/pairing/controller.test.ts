@@ -30,6 +30,7 @@ interface Script {
   frames?: PairFramesResult[];
   accept?: PairStepResult[];
   compare?: PairCompareResult;
+  plan?: PairFramesResult;
   join?: PairJoinResult;
 }
 
@@ -54,6 +55,10 @@ function harness(role: 'main' | 'guardian', script: Script = {}) {
       calls.push('compare');
       return Promise.resolve(script.compare ?? { status: 'paired', peer });
     },
+    plan: (salt) => {
+      calls.push(`plan:${salt}`);
+      return Promise.resolve(script.plan ?? { status: 'ok', parts: [`plan:${salt}`] });
+    },
     join: (parts) => {
       calls.push(`join:${parts.join('|')}`);
       return Promise.resolve(script.join ?? { status: 'joined', vault });
@@ -69,7 +74,6 @@ function harness(role: 'main' | 'guardian', script: Script = {}) {
     label: role === 'main' ? 'iPhone 15' : 'Pixel 8',
     account: 0,
     settings: { chainId: '84532', cooldownSecs: 172_800, expirationSecs: 604_800 },
-    encodePlan: (params) => [`plan:${params.salt}`],
     randomSalt: () => `0x${'ab'.repeat(32)}`,
   });
   return { controller, calls, state: () => controller.state.get() };
@@ -134,6 +138,27 @@ describe('pairing, owner side', () => {
     await controller.next();
     expect(state()).toEqual({ kind: 'mismatch' });
     expect(calls).toContain('compare');
+  });
+
+  it('asks the signer for the plan with only the salt, and keeps nothing else to say', async () => {
+    const { controller, calls, state } = harness('main');
+    await controller.start();
+    await controller.next();
+    await controller.feed('vgp1:1/1:G');
+    await controller.next();
+    expect(calls).toContain(`plan:0x${'ab'.repeat(32)}`);
+    expect(state()).toMatchObject({ kind: 'plan', parts: [`plan:0x${'ab'.repeat(32)}`] });
+  });
+
+  it('fails when the signer will not sign the plan', async () => {
+    const { controller, state } = harness('main', {
+      plan: { status: 'failed', reason: 'bad_params' },
+    });
+    await controller.start();
+    await controller.next();
+    await controller.feed('vgp1:1/1:G');
+    await controller.next();
+    expect(state()).toEqual({ kind: 'failed', reason: 'bad_params' });
   });
 
   it('never asks the signer for the digits or says for the user that they match', async () => {

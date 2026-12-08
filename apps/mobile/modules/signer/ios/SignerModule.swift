@@ -255,6 +255,17 @@ public class SignerModule: Module {
       }
     }
 
+    // Only the salt comes from the app; owner, guardian, network and delay come from the stored pairing.
+    AsyncFunction("pairPlan") { (salt: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        let hex = salt.hasPrefix("0x") ? String(salt.dropFirst(2)) : salt
+        guard let bytes = try? SignInputParser.hex(hex, "salt"), bytes.count == 32 else {
+          throw PairFailure(code: .badParams)
+        }
+        return ["status": "ok", "parts": try controller.pairPlan(salt: bytes)]
+      }
+    }
+
     AsyncFunction("pairJoin") { (parts: [String]) -> [String: Any] in
       try await self.pairCall { ["status": "joined", "vault": vaultMap(try $0.pairJoin(parts))] }
     }

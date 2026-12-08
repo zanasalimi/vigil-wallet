@@ -152,6 +152,14 @@ class SignerModule : Module() {
       }
     }
 
+    // Only the salt comes from the app; owner, guardian, network and delay come from the stored pairing.
+    AsyncFunction("pairPlan") { salt: String ->
+      pairOutcome {
+        val bytes = Encoding.hex(salt.removePrefix("0x"))?.takeIf { it.size == PLAN_SALT_BYTES } ?: throw PairFailure(PairFailureCode.BadParams)
+        mapOf("status" to "ok", "parts" to controller.pairPlan(bytes))
+      }
+    }
+
     AsyncFunction("pairJoin") { parts: List<String> ->
       pairOutcome { mapOf("status" to "joined", "vault" to vaultMap(controller.pairJoin(parts))) }
     }
@@ -210,6 +218,10 @@ class SignerModule : Module() {
     AsyncFunction("erase") Coroutine { auth: String ->
       if (controller.erase(authWithPin = auth == "pin")) "erased" else "cancelled"
     }
+  }
+
+  private companion object {
+    const val PLAN_SALT_BYTES = 32
   }
 
   private inline fun pairOutcome(block: () -> Map<String, Any?>): Map<String, Any?> =

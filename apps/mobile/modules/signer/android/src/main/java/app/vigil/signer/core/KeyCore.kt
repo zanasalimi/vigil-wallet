@@ -149,8 +149,14 @@ interface CoreSession : AutoCloseable, FilterSession {
   /** Starts the exchange that makes this phone the main phone or the guardian of a vault. Throws [PairFailure]. */
   fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing
 
-  /** The vault a plan frame describes, with the addresses the core computes for it. Throws [PairFailure]. */
-  fun readPlan(parts: List<String>): PlannedVault
+  /**
+   * The vault a plan frame describes, with the addresses the core computes for it, once the frame's
+   * signature checks out against [peer]'s key and the pairing's transcript. Throws [PairFailure].
+   */
+  fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault
+
+  /** The text parts of the signed plan frame for [peer]'s pairing and a 32-byte [salt]. Throws [PairFailure]. */
+  fun signPlan(peer: PairedPeer, salt: ByteArray): List<String>
 
   /** The addresses the core computes for the vault a creation request asks for. Throws [SignFailure]. */
   fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault

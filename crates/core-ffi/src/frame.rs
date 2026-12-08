@@ -126,8 +126,11 @@ pub enum Frame {
         params: PairParams,
         signature: Vec<u8>,
     },
+    /// The vault the main phone built and the 65-byte signature it made over this pairing and
+    /// those parameters.
     VaultPlan {
         params: VaultParams,
+        signature: Vec<u8>,
     },
     /// The raw fields of a Safe transaction, never a hash.
     SafeTxRequest {
@@ -186,8 +189,9 @@ impl TryFrom<&Frame> for core::Frame {
                 params: (*params).into(),
                 signature: fixed(signature)?,
             },
-            Frame::VaultPlan { params } => Self::VaultPlan {
+            Frame::VaultPlan { params, signature } => Self::VaultPlan {
                 params: params.try_into().map_err(malformed)?,
+                signature: fixed(signature)?,
             },
             Frame::SafeTxRequest {
                 tx,
@@ -244,8 +248,9 @@ impl From<core::Frame> for Frame {
                 params: params.into(),
                 signature: signature.to_vec(),
             },
-            core::Frame::VaultPlan { params } => Self::VaultPlan {
+            core::Frame::VaultPlan { params, signature } => Self::VaultPlan {
                 params: (&params).into(),
+                signature: signature.to_vec(),
             },
             core::Frame::SafeTxRequest {
                 tx,

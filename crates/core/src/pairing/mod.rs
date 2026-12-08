@@ -31,7 +31,7 @@ pub use frame::{
     frame_decode, frame_decode_at, frame_encode,
 };
 
-use crate::vault::{COOLDOWNS_SECS, DELAY_EXPIRATION_SECS, chain_pins};
+use crate::vault::{COOLDOWNS_SECS, DELAY_EXPIRATION_SECS, VaultParams, chain_pins};
 
 /// How long a pairing may take from the moment it begins.
 pub const PAIRING_TIMEOUT_SECS: u64 = 300;
@@ -41,6 +41,8 @@ pub const MAX_LABEL_BYTES: usize = 24;
 const COMMIT_DOMAIN: &[u8] = b"VIGIL-PAIR-COMMIT-V1";
 const CODE_DOMAIN: &[u8] = b"VIGIL-PAIR-SAS-V1";
 const STATEMENT_DOMAIN: &[u8] = b"VIGIL-PAIR-STATEMENT-V1";
+const PLAN_DOMAIN: &[u8] = b"VIGIL-PAIR-PLAN-V1";
+const SALT_LEN: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PairRole {
@@ -143,6 +145,9 @@ pub struct PairedRecord {
     pub peer_label: String,
     pub params: PairParams,
     pub created_at: u64,
+    /// A hash of everything both phones contributed. Both ends hold the same value, and a vault
+    /// plan is signed over it, so a plan belongs to this pairing and no other.
+    pub transcript: [u8; 32],
 }
 
 /// The account key of this phone, as far as a pairing needs it. Signing here covers only the
@@ -253,6 +258,77 @@ fn main_statement(commit: &[u8; 32], main: &Peer, params: PairParams, guardian: 
     data.extend_from_slice(&params.to_bytes());
     data.extend_from_slice(&guardian_statement(commit, guardian));
     keccak256(data).0
+}
+
+/// What the main phone signs for a vault plan: the pairing it belongs to and every field the
+/// guardian will build the vault from.
+fn plan_statement(transcript: &[u8; 32], params: &VaultParams) -> [u8; 32] {
+    let mut data = PLAN_DOMAIN.to_vec();
+    data.extend_from_slice(transcript);
+    data.extend_from_slice(&params.chain_id.to_be_bytes());
+    data.extend_from_slice(params.owner.as_slice());
+    data.extend_from_slice(params.guardian.as_slice());
+    data.extend_from_slice(&params.cooldown_secs.to_be_bytes());
+    data.extend_from_slice(&params.salt);
+    keccak256(data).0
+}
+
+/// The vault plan the main phone shows the guardian. Everything but the salt comes from the
+/// pairing record, so the caller cannot name a guardian, owner, network or delay of its own.
+///
+/// # Errors
+///
+/// `NotAvailable` on the guardian's record or when `signer` is not the account this record was
+/// made for, `BadParams` for a salt that is not 32 bytes.
+pub fn plan_frame(
+    signer: &dyn PairSigner,
+    record: &PairedRecord,
+    salt: &[u8],
+) -> Result<Frame, PairError> {
+    if record.role != PairRole::Main {
+        return Err(PairError::NotAvailable);
+    }
+    if salt.len() != SALT_LEN {
+        return Err(PairError::BadParams);
+    }
+    let own = address_of(&signer.public_key()?).ok_or(PairError::BadFrame)?;
+    if own != record.own {
+        return Err(PairError::NotAvailable);
+    }
+    let params = VaultParams {
+        chain_id: record.params.chain_id,
+        owner: record.own,
+        guardian: record.peer,
+        cooldown_secs: record.params.cooldown_secs,
+        salt: salt.to_vec(),
+    };
+    let signature = signer.sign(&plan_statement(&record.transcript, &params))?;
+    Ok(Frame::VaultPlan { params, signature })
+}
+
+/// The vault parameters of a plan frame, if the main phone this guardian paired with signed
+/// them over this pairing. A plan from an earlier pairing, with a changed field or signed by
+/// another key does not verify.
+///
+/// # Errors
+///
+/// `NotAvailable` on the main phone's record, `BadFrame` for any other kind of frame,
+/// `BadSignature` when the signature does not match.
+pub fn verify_plan(record: &PairedRecord, frame: &Frame) -> Result<VaultParams, PairError> {
+    if record.role != PairRole::Guardian {
+        return Err(PairError::NotAvailable);
+    }
+    let Frame::VaultPlan { params, signature } = frame else {
+        return Err(PairError::BadFrame);
+    };
+    if !signed_by(
+        &record.peer_pubkey,
+        &plan_statement(&record.transcript, params),
+        signature,
+    ) {
+        return Err(PairError::BadSignature);
+    }
+    Ok(params.clone())
 }
 
 /// The six digits both users compare, from the whole transcript.
@@ -589,6 +665,11 @@ impl Pairing {
         );
         let own = address_of(&self.own_pubkey).ok_or(PairError::Failed)?;
         let peer_address = address_of(&peer.pubkey).ok_or(PairError::Failed)?;
+        let commit = self.commit.ok_or(PairError::Failed)?;
+        let transcript = match self.role {
+            PairRole::Main => main_statement(&commit, &self.own(), params, &peer),
+            PairRole::Guardian => main_statement(&commit, &peer, params, &self.own()),
+        };
         self.step = Step::Done;
         Ok(Some(PairedRecord {
             role: self.role,
@@ -598,6 +679,7 @@ impl Pairing {
             peer_label: peer.label,
             params,
             created_at: now,
+            transcript,
         }))
     }
 }

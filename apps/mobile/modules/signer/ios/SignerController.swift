@@ -869,7 +869,8 @@ final class SignerController {
       begin: { role, account, label, settings in
         try open.beginPairing(role: role, account: account, label: label, settings: settings)
       },
-      store: SessionPairedStore(self, open), plan: { try open.readPlan($0) })
+      store: SessionPairedStore(self, open), plan: { peer, parts in try open.readPlan(peer: peer, parts) },
+      signPlan: { peer, salt in try open.signPlan(peer: peer, salt: salt) })
     pairing = flow
     return flow
   }
@@ -895,6 +896,8 @@ final class SignerController {
   }
 
   func pairJoin(_ parts: [String]) throws -> VaultPin { try pairingFlow().join(parts) }
+
+  func pairPlan(salt: Data) throws -> [String] { try pairingFlow().plan(salt: salt) }
 
   func pairCancel() { pairing?.cancel() }
 

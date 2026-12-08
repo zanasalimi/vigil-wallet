@@ -28,6 +28,27 @@ struct PairedPeer: Equatable {
   let cooldownSecs: UInt32
   let expirationSecs: UInt32
   let createdAt: UInt64
+  /// The derived account that made the pairing on a main phone; 0 on a guardian.
+  let account: UInt32
+  /// The other phone's compressed key in hex, which a vault plan's signature is checked against.
+  let peerPubkey: String
+  /// What both phones hashed of the exchange, in hex; a vault plan is signed over it.
+  let transcript: String
+
+  var peerPubkeyBytes: Data { Self.bytes(peerPubkey) }
+  var transcriptBytes: Data { Self.bytes(transcript) }
+
+  // Both strings were checked as hex of a fixed length when they were read or made.
+  private static func bytes(_ hex: String) -> Data {
+    var out = Data(capacity: hex.count / 2)
+    var index = hex.startIndex
+    while index < hex.endIndex {
+      let next = hex.index(index, offsetBy: 2)
+      if let byte = UInt8(hex[index..<next], radix: 16) { out.append(byte) }
+      index = next
+    }
+    return out
+  }
 }
 
 /// The part of a persona's sealed document that only native code writes: who this phone is
@@ -139,11 +160,15 @@ struct PairedRecord: Equatable {
         let label = entry["peerLabel"] as? String, let chain = number(entry["chainId"]),
         let cooldown = number(entry["cooldownSecs"]).flatMap({ UInt32(exactly: $0) }),
         let expiration = number(entry["expirationSecs"]).flatMap({ UInt32(exactly: $0) }),
-        let created = number(entry["createdAt"])
+        let created = number(entry["createdAt"]),
+        let account = number(entry["account"]).flatMap({ UInt32(exactly: $0) }), account < 0x8000_0000,
+        let pubkey = (entry["peerPubkey"] as? String).flatMap({ matches($0, publicKeyPattern) }),
+        let transcript = (entry["transcript"] as? String).flatMap({ matches($0, hashPattern) })
       else { return nil }
       peer = PairedPeer(
         role: role, own: own, peer: other, peerLabel: label, chainId: chain, cooldownSecs: cooldown,
-        expirationSecs: expiration, createdAt: created)
+        expirationSecs: expiration, createdAt: created, account: account, peerPubkey: pubkey,
+        transcript: transcript)
     }
     let inserts = native["filterInserts"] as? String ?? ""
     guard native["filterInserts"] == nil || native["filterInserts"] is String, isBase64(inserts) else { return nil }
@@ -161,10 +186,18 @@ struct PairedRecord: Equatable {
         "role": peer.role.rawValue, "own": peer.own, "peer": peer.peer, "peerLabel": peer.peerLabel,
         "chainId": String(peer.chainId), "cooldownSecs": String(peer.cooldownSecs),
         "expirationSecs": String(peer.expirationSecs), "createdAt": String(peer.createdAt),
+        "account": String(peer.account), "peerPubkey": peer.peerPubkey, "transcript": peer.transcript,
       ]
     }
     if !record.filterInserts.isEmpty { native["filterInserts"] = record.filterInserts }
     return native
+  }
+
+  private static let publicKeyPattern = "^0[23][0-9a-f]{64}$"
+  private static let hashPattern = "^[0-9a-f]{64}$"
+
+  private static func matches(_ text: String, _ pattern: String) -> String? {
+    text.range(of: pattern, options: .regularExpression) != nil ? text : nil
   }
 
   // Amounts and ids travel as decimal strings so no value ever passes through a double.

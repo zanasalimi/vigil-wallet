@@ -27,6 +27,12 @@ data class PairedPeer(
   val cooldownSecs: UInt,
   val expirationSecs: UInt,
   val createdAt: ULong,
+  /** The derived account that made the pairing on a main phone; 0 on a guardian. */
+  val account: UInt,
+  /** The other phone's compressed key in hex, which a vault plan's signature is checked against. */
+  val peerPubkey: String,
+  /** What both phones hashed of the exchange, in hex; a vault plan is signed over it. */
+  val transcript: String,
 )
 
 /**
@@ -62,6 +68,9 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val f
     private val base64 = Regex("^[A-Za-z0-9+/]*={0,2}$")
     private val address = Regex("^0x[0-9a-fA-F]{40}$")
     private val digits = Regex("^[0-9]{1,20}$")
+    private val publicKey = Regex("^0[23][0-9a-f]{64}$")
+    private val hash = Regex("^[0-9a-f]{64}$")
+    private const val MAX_ACCOUNT = 0x7fff_ffffL
 
     /** For deciding what to sign: anything unreadable reads as nothing paired, so the core refuses more. */
     fun read(document: ByteArray?): PairedRecord =
@@ -151,6 +160,9 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val f
           cooldownSecs = number(entry.getString("cooldownSecs")).toUInt(),
           expirationSecs = number(entry.getString("expirationSecs")).toUInt(),
           createdAt = number(entry.getString("createdAt")),
+          account = number(entry.getString("account")).also { require(it <= MAX_ACCOUNT.toULong()) }.toUInt(),
+          peerPubkey = entry.getString("peerPubkey").also { require(publicKey.matches(it)) },
+          transcript = entry.getString("transcript").also { require(hash.matches(it)) },
         )
       }
       val inserts = section.optString("filterInserts", "")
@@ -182,7 +194,10 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val f
             .put("chainId", it.chainId.toString())
             .put("cooldownSecs", it.cooldownSecs.toString())
             .put("expirationSecs", it.expirationSecs.toString())
-            .put("createdAt", it.createdAt.toString()),
+            .put("createdAt", it.createdAt.toString())
+            .put("account", it.account.toString())
+            .put("peerPubkey", it.peerPubkey)
+            .put("transcript", it.transcript),
         )
       }
       return section

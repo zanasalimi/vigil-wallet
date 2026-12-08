@@ -96,16 +96,21 @@ protocol PairedStore: AnyObject {
 final class PairingFlow {
   private let start: (PairedRole, UInt32, String, PairingSettings?) throws -> CorePairing
   private let store: PairedStore
-  private let plan: ([String]) throws -> PlannedVault
+  /// The vault a plan frame describes, once its signature checks out against the stored pairing.
+  private let plan: (PairedPeer, [String]) throws -> PlannedVault
+  /// The plan frame for the stored pairing, signed by the account that made it.
+  private let signPlan: (PairedPeer, Data) throws -> [String]
   private var current: CorePairing?
 
   init(
     begin: @escaping (PairedRole, UInt32, String, PairingSettings?) throws -> CorePairing,
-    store: PairedStore, plan: @escaping ([String]) throws -> PlannedVault
+    store: PairedStore, plan: @escaping (PairedPeer, [String]) throws -> PlannedVault,
+    signPlan: @escaping (PairedPeer, Data) throws -> [String]
   ) {
     self.start = begin
     self.store = store
     self.plan = plan
+    self.signPlan = signPlan
   }
 
   func begin(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws {
@@ -141,9 +146,17 @@ final class PairingFlow {
   /// Guardian side: the plan frame names the vault; it is pinned only if it fits the agreement.
   func join(_ parts: [String]) throws -> VaultPin {
     guard let peer = try store.read().peer else { throw PairFailure(code: .notAvailable) }
-    let pin = try PairingRules.joinable(try plan(parts), peer: peer)
+    let pin = try PairingRules.joinable(try plan(peer, parts), peer: peer)
     try store.write(try store.read().withVault(pin))
     return pin
+  }
+
+  /// Main side: the frame that tells the guardian which vault to join. Everything in it except the
+  /// salt comes from the pairing this phone stored, and it is signed over that pairing, so neither
+  /// the app nor anyone who copies the frame can put a different vault in front of the guardian.
+  func plan(salt: Data) throws -> [String] {
+    guard let peer = try store.read().peer, peer.role == .main else { throw PairFailure(code: .notAvailable) }
+    return try signPlan(peer, salt)
   }
 
   /// Main side: the vault this phone just asked the core to create is one it must recognise.

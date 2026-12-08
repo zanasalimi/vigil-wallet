@@ -162,19 +162,37 @@ private final class AdapterSession: CoreSession {
             params: CoreFfi.PairParams(
               chainId: settings.chainId, cooldownSecs: settings.cooldownSecs,
               expirationSecs: settings.expirationSecs)),
-          session: session)
+          session: session, account: account)
       case .guardian:
-        return AdapterExchange(try CoreFfi.Pairing.beginGuardian(session: session, label: label), session: session)
+        return AdapterExchange(
+          try CoreFfi.Pairing.beginGuardian(session: session, label: label), session: session, account: 0)
       }
     } catch { throw pairFailure(error) }
   }
 
-  func readPlan(_ parts: [String]) throws -> PlannedVault {
+  func readPlan(peer: PairedPeer, _ parts: [String]) throws -> PlannedVault {
     do {
       let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
-      guard case let .vaultPlan(params) = frame else { throw PairFailure(code: .badFrame) }
-      return try plannedVault(params)
+      return try plannedVault(try CoreFfi.pairVerifyPlan(record: ffiRecord(peer), frame: frame))
     } catch { throw pairFailure(error) }
+  }
+
+  func signPlan(peer: PairedPeer, salt: Data) throws -> [String] {
+    do {
+      let frame = try CoreFfi.pairSignPlan(
+        session: session, account: peer.account, record: ffiRecord(peer), salt: salt)
+      return try CoreFfi.frameEncode(frame: frame)
+    } catch { throw pairFailure(error) }
+  }
+
+  /// What the core needs of a stored pairing to check or sign a plan: the key and transcript native code kept.
+  private func ffiRecord(_ peer: PairedPeer) -> CoreFfi.PairedRecord {
+    CoreFfi.PairedRecord(
+      role: peer.role == .main ? .main : .guardian, own: peer.own, peer: peer.peer,
+      peerPubkey: peer.peerPubkeyBytes, peerLabel: peer.peerLabel,
+      params: CoreFfi.PairParams(
+        chainId: peer.chainId, cooldownSecs: peer.cooldownSecs, expirationSecs: peer.expirationSecs),
+      createdAt: peer.createdAt, transcript: peer.transcriptBytes)
   }
 
   func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
@@ -303,10 +321,12 @@ private func plannedVault(_ params: CoreFfi.VaultParams) throws -> PlannedVault 
 private final class AdapterExchange: CorePairing {
   private var pairing: CoreFfi.Pairing?
   private let session: CoreFfi.Session
+  private let account: UInt32
 
-  init(_ pairing: CoreFfi.Pairing, session: CoreFfi.Session) {
+  init(_ pairing: CoreFfi.Pairing, session: CoreFfi.Session, account: UInt32) {
     self.pairing = pairing
     self.session = session
+    self.account = account
   }
 
   private func open() throws -> CoreFfi.Pairing {
@@ -336,7 +356,9 @@ private final class AdapterExchange: CorePairing {
         role: record.role == .main ? .main : .guardian, own: record.own, peer: record.peer,
         peerLabel: record.peerLabel, chainId: record.params.chainId,
         cooldownSecs: record.params.cooldownSecs, expirationSecs: record.params.expirationSecs,
-        createdAt: record.createdAt)
+        createdAt: record.createdAt, account: account,
+        peerPubkey: record.peerPubkey.map { String(format: "%02x", $0) }.joined(),
+        transcript: record.transcript.map { String(format: "%02x", $0) }.joined())
     } catch { throw pairFailure(error) }
   }
 

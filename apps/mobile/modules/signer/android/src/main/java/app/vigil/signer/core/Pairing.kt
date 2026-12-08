@@ -94,7 +94,10 @@ interface PairedStore {
 class PairingFlow(
   private val begin: (PairedRole, UInt, String, PairingSettings?) -> CorePairing,
   private val store: PairedStore,
-  private val plan: (List<String>) -> PlannedVault,
+  /** The vault a plan frame describes, once its signature checks out against the stored pairing. */
+  private val plan: (PairedPeer, List<String>) -> PlannedVault,
+  /** The plan frame for the stored pairing, signed by the account that made it. */
+  private val signPlan: (PairedPeer, ByteArray) -> List<String>,
 ) {
   private var current: CorePairing? = null
 
@@ -133,9 +136,20 @@ class PairingFlow(
   /** Guardian side: the plan frame names the vault; it is pinned only if it fits the agreement. */
   fun join(parts: List<String>): VaultPin {
     val peer = store.read().peer ?: throw PairFailure(PairFailureCode.NotAvailable)
-    val pin = PairingRules.joinable(plan(parts), peer)
+    val pin = PairingRules.joinable(plan(peer, parts), peer)
     store.write(store.read().withVault(pin))
     return pin
+  }
+
+  /**
+   * Main side: the frame that tells the guardian which vault to join. Everything in it except the
+   * salt comes from the pairing this phone stored, and it is signed over that pairing, so neither
+   * the app nor anyone who copies the frame can put a different vault in front of the guardian.
+   */
+  fun plan(salt: ByteArray): List<String> {
+    val peer = store.read().peer ?: throw PairFailure(PairFailureCode.NotAvailable)
+    if (peer.role != PairedRole.Main) throw PairFailure(PairFailureCode.NotAvailable)
+    return signPlan(peer, salt)
   }
 
   /** Main side: the vault this phone just asked the core to create is one it must recognise. */

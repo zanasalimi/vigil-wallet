@@ -61,6 +61,7 @@ fn samples() -> Vec<Frame> {
                 cooldown_secs: 172_800,
                 salt: vec![8; 32],
             },
+            signature,
         },
         Frame::SafeTxRequest {
             tx: safe_tx(vec![0xab; 100]),
@@ -382,7 +383,10 @@ fn a_vault_plan_needs_a_full_salt() {
         salt: vec![1; 31],
     };
     assert_eq!(
-        frame_encode(&Frame::VaultPlan { params }),
+        frame_encode(&Frame::VaultPlan {
+            params,
+            signature: [0; 65]
+        }),
         Err(FrameError::Malformed)
     );
 }

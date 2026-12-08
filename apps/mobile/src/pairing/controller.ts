@@ -27,17 +27,10 @@ export interface PairingPort {
    * digits and the answer never pass through the app.
    */
   compare: () => Promise<PairCompareResult>;
+  /** The vault plan for the stored pairing, signed in the signer. Only the salt is chosen here. */
+  plan: (salt: string) => Promise<PairFramesResult>;
   join: (parts: string[]) => Promise<PairJoinResult>;
   cancel: () => Promise<void>;
-}
-
-export interface PlanFrameInput {
-  chainId: string;
-  owner: string;
-  guardian: string;
-  cooldownSecs: number;
-  /** 32 random bytes, 0x-prefixed. */
-  salt: string;
 }
 
 export type ScanStep = 'reply' | 'commit' | 'reveal' | 'plan';
@@ -77,8 +70,6 @@ export interface PairingDeps {
   account: number;
   /** What the owner proposes; null for a guardian, which learns it from the owner. */
   settings: PairSettings | null;
-  /** The plan frame the core encodes from the vault's parameters. Null when it refuses. */
-  encodePlan: (params: PlanFrameInput) => string[] | null;
   randomSalt: () => string;
 }
 
@@ -135,15 +126,9 @@ export function createPairingController(deps: PairingDeps): PairingController {
       return;
     }
     const salt = deps.randomSalt();
-    const parts = deps.encodePlan({
-      chainId: result.peer.chainId,
-      owner: result.peer.own,
-      guardian: result.peer.peer,
-      cooldownSecs: result.peer.cooldownSecs,
-      salt,
-    });
-    if (parts === null) return fail('bad_params');
-    state.set({ kind: 'plan', parts, peer: result.peer, salt });
+    const plan = await deps.port.plan(salt);
+    if (plan.status === 'failed') return fail(plan.reason);
+    state.set({ kind: 'plan', parts: plan.parts, peer: result.peer, salt });
   }
 
   async function accepted(parts: string[]): Promise<void> {

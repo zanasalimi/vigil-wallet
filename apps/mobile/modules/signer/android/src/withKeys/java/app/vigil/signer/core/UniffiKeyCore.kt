@@ -1,5 +1,6 @@
 package app.vigil.signer.core
 
+import app.vigil.signer.logic.Encoding
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.ui.Copy
 import uniffi.vigil_core_ffi.Asset
@@ -11,6 +12,9 @@ import uniffi.vigil_core_ffi.Pairing
 import uniffi.vigil_core_ffi.VaultException
 import uniffi.vigil_core_ffi.frameDecode
 import uniffi.vigil_core_ffi.frameEncode
+import uniffi.vigil_core_ffi.PairedRecord as FfiPairedRecord
+import uniffi.vigil_core_ffi.pairSignPlan
+import uniffi.vigil_core_ffi.pairVerifyPlan
 import uniffi.vigil_core_ffi.vaultPlan
 import uniffi.vigil_core_ffi.AssetInfo
 import uniffi.vigil_core_ffi.ChainHead
@@ -173,15 +177,17 @@ class UniffiKeyCore : KeyCore {
           }
           PairedRole.Guardian -> Pairing.beginGuardian(session, label)
         }
-        Exchange(pairing, session)
+        Exchange(pairing, session, account)
       }
 
-    override fun readPlan(parts: List<String>): PlannedVault =
+    override fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault =
       guardPair {
         val frame = frameDecode(parts, System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong())
-        val params = (frame as? Frame.VaultPlan)?.params ?: throw PairFailure(PairFailureCode.BadFrame)
-        planned(params)
+        planned(pairVerifyPlan(peer.record(), frame))
       }
+
+    override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> =
+      guardPair { frameEncode(pairSignPlan(session, peer.account, peer.record(), salt)) }
 
     override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault =
       try {
@@ -290,8 +296,20 @@ private fun planned(params: FfiVaultParams): PlannedVault =
     throw PairFailure(PairFailureCode.BadParams)
   }
 
+/** What the core needs of a stored pairing to check or sign a plan: the key and transcript native code kept. */
+private fun PairedPeer.record() = FfiPairedRecord(
+  role = if (role == PairedRole.Main) uniffi.vigil_core_ffi.PairRole.MAIN else uniffi.vigil_core_ffi.PairRole.GUARDIAN,
+  own = own,
+  peer = peer,
+  peerPubkey = Encoding.hex(peerPubkey) ?: ByteArray(0),
+  peerLabel = peerLabel,
+  params = PairParams(chainId, cooldownSecs, expirationSecs),
+  createdAt = createdAt,
+  transcript = Encoding.hex(transcript) ?: ByteArray(0),
+)
+
 /** The core's exchange object and the session whose key signs its statements, behind plain types. */
-private class Exchange(private val pairing: Pairing, private val session: FfiSession) : CorePairing {
+private class Exchange(private val pairing: Pairing, private val session: FfiSession, private val account: UInt) : CorePairing {
   override fun frames(): List<String> = guardPair { frameEncode(pairing.frame(session)) }
 
   override fun accept(parts: List<String>) = guardPair {
@@ -312,6 +330,9 @@ private class Exchange(private val pairing: Pairing, private val session: FfiSes
           cooldownSecs = it.params.cooldownSecs,
           expirationSecs = it.params.expirationSecs,
           createdAt = it.createdAt,
+          account = account,
+          peerPubkey = Encoding.toHex(it.peerPubkey),
+          transcript = Encoding.toHex(it.transcript),
         )
       }
     }

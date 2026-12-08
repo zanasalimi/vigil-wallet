@@ -9,6 +9,7 @@ import app.vigil.signer.core.HardwareDevice
 import app.vigil.signer.core.CorePairing
 import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.KdfParams
+import app.vigil.signer.core.PairedPeer
 import app.vigil.signer.core.PairedRole
 import app.vigil.signer.core.PairingSettings
 import app.vigil.signer.core.PlannedVault
@@ -105,7 +106,9 @@ private class FakeSession(
 
   override fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing = error("unused")
 
-  override fun readPlan(parts: List<String>): PlannedVault = error("unused")
+  override fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault = error("unused")
+
+  override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> = error("unused")
 
   override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault = error("unused")
 

@@ -820,6 +820,7 @@ class SignerController(
       begin = { role, account, label, settings -> open.beginPairing(role, account, label, settings) },
       store = pairedStore(open),
       plan = open::readPlan,
+      signPlan = open::signPlan,
     ).also { pairing = it }
   }
 
@@ -848,6 +849,8 @@ class SignerController(
     }
 
   fun pairJoin(parts: List<String>): VaultPin = pairingFlow().join(parts)
+
+  fun pairPlan(salt: ByteArray): List<String> = pairingFlow().plan(salt)
 
   fun pairCancel() {
     pairing?.cancel()

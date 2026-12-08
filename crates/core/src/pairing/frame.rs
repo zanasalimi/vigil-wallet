@@ -72,8 +72,10 @@ pub enum Frame {
         params: PairParams,
         signature: [u8; 65],
     },
+    /// The vault the main phone built, signed over the pairing it belongs to.
     VaultPlan {
         params: VaultParams,
+        signature: [u8; 65],
     },
     /// The raw fields of a Safe transaction, never a hash, so the signing phone decodes and
     /// hashes them itself.
@@ -268,7 +270,7 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
             out.bytes(&params.to_bytes());
             out.signature(signature)?;
         }
-        Frame::VaultPlan { params } => {
+        Frame::VaultPlan { params, signature } => {
             out.u8(kind::PLAN);
             out.u64(params.chain_id);
             out.bytes(params.owner.as_slice());
@@ -278,6 +280,7 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
                 return Err(FrameError::Malformed);
             }
             out.bytes(&params.salt);
+            out.signature(signature)?;
         }
         Frame::SafeTxRequest {
             tx,
@@ -358,6 +361,7 @@ fn from_bytes(payload: &[u8]) -> Result<Frame, FrameError> {
                 cooldown_secs: input.u32()?,
                 salt: input.array::<SALT_LEN>()?.to_vec(),
             },
+            signature: input.signature()?,
         },
         kind::REQUEST => {
             let chain_id = input.u64()?;

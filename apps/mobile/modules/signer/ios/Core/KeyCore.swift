@@ -158,8 +158,11 @@ protocol CoreSession: FilterSession {
   /// Starts the exchange that makes this phone the main phone or the guardian of a vault.
   func beginPairing(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws
     -> CorePairing
-  /// The vault a plan frame describes, with the addresses the core computes for it.
-  func readPlan(_ parts: [String]) throws -> PlannedVault
+  /// The vault a plan frame describes, with the addresses the core computes for it, once the frame's
+  /// signature checks out against the peer's key and the pairing's transcript.
+  func readPlan(peer: PairedPeer, _ parts: [String]) throws -> PlannedVault
+  /// The text parts of the signed plan frame for the peer's pairing and a 32-byte salt.
+  func signPlan(peer: PairedPeer, salt: Data) throws -> [String]
   /// The addresses the core computes for the vault a creation request asks for.
   func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
     -> PlannedVault

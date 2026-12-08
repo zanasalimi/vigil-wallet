@@ -10,7 +10,8 @@ private let vault = VaultPin(
 private let peer = PairedPeer(
   role: .guardian, own: "0x27b1fdb04752bbc536007a920d24acb045561c26",
   peer: "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a", peerLabel: "Pixel 8", chainId: 84532,
-  cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000)
+  cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000, account: 0,
+  peerPubkey: "02" + String(repeating: "11", count: 32), transcript: String(repeating: "ab", count: 32))
 
 private func text(_ data: Data) -> String { String(decoding: data, as: UTF8.self) }
 
@@ -149,5 +150,25 @@ final class PairedRecordTests: XCTestCase {
     XCTAssertEqual(PairedRecord.previousInserts(Data(#"{"v":1,"persona":{"filterInserts":""}}"#.utf8)), "")
     XCTAssertEqual(PairedRecord.previousInserts(nil), "")
     XCTAssertEqual(PairedRecord.previousInserts(Data(#"{"v":1,"persona":{"filterInserts":"not base64!"}}"#.utf8)), "")
+  }
+
+  func testAPeerWithAKeyOrTranscriptOfTheWrongShapeMakesTheSectionUnreadable() throws {
+    let written = String(decoding: PairedRecord.write(nil, PairedRecord(peer: peer, vaults: [])), as: UTF8.self)
+    for broken in [
+      written.replacingOccurrences(of: peer.peerPubkey, with: "02zz"),
+      written.replacingOccurrences(of: peer.transcript, with: "ab"),
+      written.replacingOccurrences(of: #""account":"0""#, with: #""account":"2147483648""#),
+    ] {
+      XCTAssertThrowsError(try PairedRecord.readStrict(Data(broken.utf8)))
+    }
+  }
+
+  func testTheAccountKeyAndTranscriptSurviveAWriteAndARead() {
+    let other = PairedPeer(
+      role: peer.role, own: peer.own, peer: peer.peer, peerLabel: peer.peerLabel, chainId: peer.chainId,
+      cooldownSecs: peer.cooldownSecs, expirationSecs: peer.expirationSecs, createdAt: peer.createdAt, account: 3,
+      peerPubkey: peer.peerPubkey, transcript: peer.transcript)
+    let record = PairedRecord(peer: other, vaults: [])
+    XCTAssertEqual(PairedRecord.read(PairedRecord.write(nil, record)), record)
   }
 }

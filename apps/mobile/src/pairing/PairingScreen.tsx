@@ -9,7 +9,6 @@ import { secondsPerHour, type CooldownHours } from '../vaults/types';
 import { vaultChainId } from '../vaults/useVault';
 import { useWallet } from '../wallet/context';
 import { createPairingController, type PairingResult } from './controller';
-import { encodePlan } from './frames';
 import { deviceLabel } from './label';
 import { PairingView, type CameraPermission } from './PairingView';
 
@@ -56,10 +55,10 @@ export function PairingScreen(props: PairingScreenProps) {
           frames: vault.pairFrames,
           accept: vault.pairAccept,
           compare: vault.pairCompare,
+          plan: vault.pairPlan,
           join: vault.pairJoin,
           cancel: vault.pairCancel,
         },
-        encodePlan,
         randomSalt: wallet.randomSalt,
       }),
     [props.role, props.account, props.hours, vault, wallet.randomSalt],

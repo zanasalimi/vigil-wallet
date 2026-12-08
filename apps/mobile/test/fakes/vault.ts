@@ -162,6 +162,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     pairFrames: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairAccept: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairCompare: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairPlan: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairJoin: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairCancel: () => Promise.resolve(),
     openStore: () => {

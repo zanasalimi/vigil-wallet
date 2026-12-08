@@ -9,7 +9,8 @@ private func peerFor(_ role: PairedRole) -> PairedPeer {
   PairedPeer(
     role: role, own: role == .guardian ? guardianAddress : mainAddress,
     peer: role == .guardian ? mainAddress : guardianAddress, peerLabel: "iPhone 15", chainId: 84532,
-    cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000)
+    cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000, account: 0,
+    peerPubkey: "02" + String(repeating: "11", count: 32), transcript: String(repeating: "ab", count: 32))
 }
 
 private func plan(
@@ -66,7 +67,8 @@ final class PairingFlowTests: XCTestCase {
         let pairing = FakePairing(role, fail: fail)
         made.all.append(pairing)
         return pairing
-      }, store: store, plan: { _ in planned })
+      }, store: store, plan: { _, _ in planned },
+      signPlan: { _, salt in ["vgp1:1/1:SIGNED\(salt.count)"] })
   }
 
   private func code(_ body: () throws -> Void) -> PairFailureCode? {
@@ -135,6 +137,50 @@ final class PairingFlowTests: XCTestCase {
     XCTAssertEqual(store.record.peer, peerFor(.guardian))
   }
 
+  func testAPlanThatDoesNotVerifyAgainstThePairingPinsNothing() {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: []))
+    let flow = PairingFlow(
+      begin: { role, _, _, _ in FakePairing(role) }, store: store,
+      plan: { _, _ in throw PairFailure(code: .badSignature) }, signPlan: { _, _ in [] })
+    XCTAssertEqual(code { _ = try flow.join(["p"]) }, .badSignature)
+    XCTAssertTrue(store.record.vaults.isEmpty)
+  }
+
+  func testThePlanIsReadAgainstTheStoredPeerWhichCarriesTheKeyAndTranscriptToCheckItWith() throws {
+    var seen: [PairedPeer] = []
+    let stored = peerFor(.guardian)
+    let flow = PairingFlow(
+      begin: { role, _, _, _ in FakePairing(role) }, store: MemoryStore(PairedRecord(peer: stored, vaults: [])),
+      plan: { peer, _ in
+        seen.append(peer)
+        return plan()
+      }, signPlan: { _, _ in [] })
+    _ = try flow.join(["p"])
+    XCTAssertEqual(seen, [stored])
+  }
+
+  func testTheMainPhoneSignsAPlanForItsStoredPairingAndOnlyTheSaltComesFromTheApp() throws {
+    var signed: [(PairedPeer, Int)] = []
+    let stored = peerFor(.main)
+    let flow = PairingFlow(
+      begin: { role, _, _, _ in FakePairing(role) }, store: MemoryStore(PairedRecord(peer: stored, vaults: [])),
+      plan: { _, _ in plan() },
+      signPlan: { peer, salt in
+        signed.append((peer, salt.count))
+        return ["vgp1:1/1:SIGNED"]
+      })
+    XCTAssertEqual(try flow.plan(salt: Data(count: 32)), ["vgp1:1/1:SIGNED"])
+    XCTAssertEqual(signed.count, 1)
+    XCTAssertEqual(signed.first?.0, stored)
+    XCTAssertEqual(signed.first?.1, 32)
+  }
+
+  func testAPlanIsSignedOnlyOnTheMainPhoneAndOnlyAfterAPairing() {
+    let guardianStore = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: []))
+    XCTAssertEqual(code { _ = try flow(guardianStore).plan(salt: Data(count: 32)) }, .notAvailable)
+    XCTAssertEqual(code { _ = try flow(MemoryStore()).plan(salt: Data(count: 32)) }, .notAvailable)
+  }
+
   func testAPlanFromAnyoneButThePairedOwnerIsRefusedAndPinsNothing() {
     let stranger = "0x1111111111111111111111111111111111111111"
     for bad in [plan(owner: stranger), plan(guardian: stranger), plan(chainId: 1), plan(cooldown: 172_800)] {
@@ -163,7 +209,8 @@ final class PairingFlowTests: XCTestCase {
 
   func testAnUnreadableRecordIsNeverWrittenOver() async throws {
     let store = UnreadableStore()
-    let flow = PairingFlow(begin: { role, _, _, _ in FakePairing(role) }, store: store, plan: { _ in plan() })
+    let flow = PairingFlow(
+      begin: { role, _, _, _ in FakePairing(role) }, store: store, plan: { _, _ in plan() }, signPlan: { _, _ in [] })
     try flow.begin(role: .guardian, account: 0, label: "Pixel 8", settings: nil)
     let failure = await codeAsync { _ = try await flow.compare { _ in true } }
     XCTAssertEqual(failure, .internal)
