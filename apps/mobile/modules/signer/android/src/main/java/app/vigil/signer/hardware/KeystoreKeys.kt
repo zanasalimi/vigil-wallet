@@ -184,7 +184,10 @@ class KeystoreKeys(private val context: Context) : HardwareDevice {
 
   fun hasBioKey(): Boolean = keystore.containsAlias(BIO_ALIAS)
 
-  /** One key for both slots; one prompt then covers both unwraps for [BIO_VALIDITY_SECONDS]. */
+  /**
+   * One key for both slots. It needs a fresh biometric check for every use, and only a cipher
+   * handed to the biometric prompt is released, so no earlier unlock or a stray caller can use it.
+   */
   fun createBioKey() {
     delete(BIO_ALIAS)
     val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
@@ -195,9 +198,10 @@ class KeystoreKeys(private val context: Context) : HardwareDevice {
       .setUserAuthenticationRequired(true)
       .setInvalidatedByBiometricEnrollment(true)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-      spec.setUserAuthenticationParameters(BIO_VALIDITY_SECONDS, KeyProperties.AUTH_BIOMETRIC_STRONG)
+      spec.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
     } else {
-      @Suppress("DEPRECATION") spec.setUserAuthenticationValidityDurationSeconds(BIO_VALIDITY_SECONDS)
+      // -1 is "every use", which the platform only honours through a CryptoObject.
+      @Suppress("DEPRECATION") spec.setUserAuthenticationValidityDurationSeconds(-1)
     }
     generator.init(spec.build())
     generator.generateKey()
@@ -227,7 +231,6 @@ class KeystoreKeys(private val context: Context) : HardwareDevice {
     private const val AES_GCM = "AES/GCM/NoPadding"
     private const val AES_BITS = 256
     private const val GCM_TAG_BITS = 128
-    const val BIO_VALIDITY_SECONDS = 5
     private const val WRAP_ALIAS = "wrap"
     private const val BIO_ALIAS = "bio"
 

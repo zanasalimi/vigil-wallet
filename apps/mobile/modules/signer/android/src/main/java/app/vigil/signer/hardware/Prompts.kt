@@ -7,6 +7,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.security.Signature
+import javax.crypto.Cipher
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -87,11 +88,29 @@ class Prompts(private val activity: FragmentActivity) {
     }
   }
 
+  /** A strong biometric check that releases [cipher], which belongs to a key that needs one per use. */
+  suspend fun biometricCipher(title: String, subtitle: String, cancel: String, cipher: Cipher): PromptResult<Cipher> {
+    val info = BiometricPrompt.PromptInfo.Builder()
+      .setTitle(title)
+      .setSubtitle(subtitle)
+      .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG)
+      .setNegativeButtonText(cancel)
+      .setConfirmationRequired(false)
+      .build()
+    return when (val result = authenticate(info, BiometricPrompt.CryptoObject(cipher))) {
+      is PromptResult.Success -> result.value?.cipher?.let { PromptResult.Success(it) } ?: PromptResult.Unavailable
+      PromptResult.Cancelled -> PromptResult.Cancelled
+      PromptResult.UsePin -> PromptResult.UsePin
+      PromptResult.LockedOut -> PromptResult.LockedOut
+      PromptResult.Unavailable -> PromptResult.Unavailable
+    }
+  }
+
   /** The device credential alone, for erasing a wallet whose PIN is forgotten. */
   suspend fun deviceCredential(title: String): PromptResult<Unit> {
     val info = BiometricPrompt.PromptInfo.Builder()
       .setTitle(title)
-      .setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL)
+      .setAllowedAuthenticators(eraseAuthenticators())
       .build()
     return when (val result = authenticate(info, null)) {
       is PromptResult.Success -> PromptResult.Success(Unit)
@@ -101,6 +120,15 @@ class Prompts(private val activity: FragmentActivity) {
       PromptResult.Unavailable -> PromptResult.Unavailable
     }
   }
+
+  // Strong biometrics or the screen lock. Android 9 and 10 reject that combination, so there only
+  // the screen lock is offered, which is still never the weak class.
+  private fun eraseAuthenticators(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL
+    } else {
+      Authenticators.DEVICE_CREDENTIAL
+    }
 
   private suspend fun authenticate(
     info: BiometricPrompt.PromptInfo,

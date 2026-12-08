@@ -365,46 +365,48 @@ class SignerController(
     return withContext(Dispatchers.Default) { core.unlock(pin, slotA, slotB, keys) }
   }
 
-  /** One biometric prompt covers both unwraps; the slot that is not enrolled gets random bytes. */
+  /** One biometric prompt, bound to the cipher that opens both slots' keys. */
   private suspend fun tryBiometricUnlock(pad: PinPad): Boolean {
     val prompts = prompts() ?: return false
+    val (slotA, slotB) = vault.slots()
+    val blob = vault.bioBlob()
+    val cipher = try {
+      keys.bioCipher(Cipher.DECRYPT_MODE, BioBlob.nonce(blob)) ?: return false
+    } catch (failure: HardwareFailure) {
+      return biometricChanged(pad)
+    }
     val result = onMain {
-      prompts.biometric(Copy.UNLOCK_TITLE, "", Copy.USE_DEVICE_PIN)
+      prompts.biometricCipher(Copy.UNLOCK_TITLE, "", Copy.USE_DEVICE_PIN, cipher)
     }
     if (result !is PromptResult.Success) {
       if (result == PromptResult.LockedOut) onMain { pad.render(PadState.Wrong(Copy.BIOMETRIC_LOCKED)) }
       return false
     }
-    val (slotA, slotB) = vault.slots()
+    val plaintext = try {
+      result.value.doFinal(BioBlob.ciphertext(blob))
+    } catch (failure: GeneralSecurityException) {
+      return false
+    }
+    val keyA = BioBlob.key(plaintext, SlotLetter.A)
+    val keyB = BioBlob.key(plaintext, SlotLetter.B)
+    plaintext.wipe()
     return try {
-      val blob = vault.bioBlob()
-      val keyA = unwrapBioEntry(BioBlob.entry(blob, SlotLetter.A))
-      val keyB = unwrapBioEntry(BioBlob.entry(blob, SlotLetter.B))
-      try {
-        session = withContext(Dispatchers.Default) { core.unlockWithKeys(keyA, keyB, slotA, slotB) }
-        counter.succeeded()
-        true
-      } finally {
-        keyA.wipe()
-        keyB.wipe()
-      }
+      session = withContext(Dispatchers.Default) { core.unlockWithKeys(keyA, keyB, slotA, slotB) }
+      counter.succeeded()
+      true
     } catch (failure: UnlockFailure) {
       false
-    } catch (failure: HardwareFailure) {
-      // The fingerprints changed: biometric unlock is off until the PIN is used and it is offered again.
-      keys.deleteBioKey()
-      onMain { pad.render(PadState.Wrong(Copy.BIOMETRIC_CHANGED_BODY)) }
-      false
+    } finally {
+      keyA.wipe()
+      keyB.wipe()
     }
   }
 
-  private fun unwrapBioEntry(entry: ByteArray): ByteArray {
-    val cipher = keys.bioCipher(Cipher.DECRYPT_MODE, BioBlob.nonce(entry))
-    return try {
-      cipher?.doFinal(BioBlob.sealed(entry)) ?: ByteArray(BioBlob.KEY_BYTES).also(random::nextBytes)
-    } catch (failure: GeneralSecurityException) {
-      ByteArray(BioBlob.KEY_BYTES).also(random::nextBytes)
-    }
+  // The fingerprints changed: biometric unlock is off until the PIN is used and it is offered again.
+  private suspend fun biometricChanged(pad: PinPad): Boolean {
+    keys.deleteBioKey()
+    onMain { pad.render(PadState.Wrong(Copy.BIOMETRIC_CHANGED_BODY)) }
+    return false
   }
 
   /** Words hide the moment the app leaves the foreground. */
@@ -427,58 +429,58 @@ class SignerController(
     val prompts = prompts() ?: return "unavailable"
     if (!prompts.biometricsEnrolled) return "unavailable"
     if (!confirmCurrentPin(open.slot(), Copy.CURRENT_PIN_TITLE)) return "cancelled"
-    if (!keys.hasBioKey()) keys.createBioKey()
-    val prompt = onMain { prompts.biometric(Copy.BIOMETRIC_ENROL_TITLE, "", Copy.CANCEL) }
-    if (prompt !is PromptResult.Success) return "cancelled"
-    val kek = open.biometricKey()
-    return try {
-      val blob = vault.bioBlob()
-      val own = open.slot()
-      val other = if (own == SlotLetter.A) SlotLetter.B else SlotLetter.A
-      val ownEntry = sealBioEntry(kek)
-      // The other slot's entry is re-sealed under a fresh nonce if it opens, and kept as is if it is random.
-      val otherEntry = unwrapBioEntryOrNull(BioBlob.entry(blob, other))?.let { plain ->
-        try {
-          sealBioEntry(plain)
-        } finally {
+    val blob = vault.bioBlob()
+    // The other slot's key lives in the same ciphertext, so it is read out first to be sealed again.
+    var other: ByteArray? = null
+    if (keys.hasBioKey() && vault.flags().biometricEnrolled) {
+      val existing = try {
+        keys.bioCipher(Cipher.DECRYPT_MODE, BioBlob.nonce(blob))
+      } catch (failure: HardwareFailure) {
+        null
+      }
+      if (existing != null) {
+        val opened = onMain { prompts.biometricCipher(Copy.BIOMETRIC_ENROL_TITLE, "", Copy.CANCEL, existing) }
+        if (opened !is PromptResult.Success) return "cancelled"
+        val plain = try {
+          opened.value.doFinal(BioBlob.ciphertext(blob))
+        } catch (failure: GeneralSecurityException) {
+          null
+        }
+        if (plain != null) {
+          other = BioBlob.key(plain, if (open.slot() == SlotLetter.A) SlotLetter.B else SlotLetter.A)
           plain.wipe()
         }
-      } ?: BioBlob.entry(blob, other)
-      vault.writeBioBlob(
-        if (own == SlotLetter.A) BioBlob.compose(ownEntry, otherEntry) else BioBlob.compose(otherEntry, ownEntry),
-      )
+      }
+    }
+    keys.createBioKey()
+    val kek = open.biometricKey()
+    val otherKey = other ?: ByteArray(BioBlob.KEY_BYTES).also(random::nextBytes)
+    val plaintext = if (open.slot() == SlotLetter.A) BioBlob.plaintext(kek, otherKey) else BioBlob.plaintext(otherKey, kek)
+    return try {
+      val cipher = keys.bioCipher(Cipher.ENCRYPT_MODE, null) ?: throw HardwareFailure(app.vigil.signer.core.HardwareFailureCode.Unavailable)
+      val sealedPrompt = onMain { prompts.biometricCipher(Copy.BIOMETRIC_ENROL_TITLE, "", Copy.CANCEL, cipher) }
+      if (sealedPrompt !is PromptResult.Success) return "cancelled"
+      val sealed = sealedPrompt.value.let { it.iv + it.doFinal(plaintext) }
+      vault.writeBioBlob(BioBlob.compose(sealed, ByteArray(BioBlob.SIZE - BioBlob.SEALED_BYTES).also(random::nextBytes)))
       vault.writeFlags(vault.flags().copy(biometricEnrolled = true))
       "enrolled"
     } finally {
       kek.wipe()
+      otherKey.wipe()
+      plaintext.wipe()
     }
   }
 
-  private fun unwrapBioEntryOrNull(entry: ByteArray): ByteArray? {
-    val cipher = keys.bioCipher(Cipher.DECRYPT_MODE, BioBlob.nonce(entry)) ?: return null
-    return try {
-      cipher.doFinal(BioBlob.sealed(entry))
-    } catch (failure: GeneralSecurityException) {
-      null
-    }
-  }
-
-  private fun sealBioEntry(key: ByteArray): ByteArray {
-    val cipher = keys.bioCipher(Cipher.ENCRYPT_MODE, null) ?: throw HardwareFailure(app.vigil.signer.core.HardwareFailureCode.Unavailable)
-    return cipher.iv + cipher.doFinal(key)
-  }
-
+  /**
+   * One ciphertext holds both slots' keys, so turning biometrics off drops the key and the file
+   * for both personas without a prompt; the other persona simply falls back to its PIN. Which
+   * persona was enrolled is never revealed, so the shared flag stays on.
+   */
   suspend fun disableBiometrics() {
     flow.withLock {
-      val open = session ?: return
-      val blob = vault.bioBlob()
-      val random = ByteArray(BioBlob.ENTRY_BYTES).also(random::nextBytes)
-      val kept = BioBlob.entry(blob, if (open.slot() == SlotLetter.A) SlotLetter.B else SlotLetter.A)
-      vault.writeBioBlob(
-        if (open.slot() == SlotLetter.A) BioBlob.compose(random, kept) else BioBlob.compose(kept, random),
-      )
-      // Whether the other slot is still enrolled is unknowable without a prompt, so the shared flag stays on
-      // and the lock screen simply fails over to the PIN for a slot with no biometric entry.
+      session ?: return
+      keys.deleteBioKey()
+      vault.writeBioBlob(ByteArray(BioBlob.SIZE).also(random::nextBytes))
     }
   }
 

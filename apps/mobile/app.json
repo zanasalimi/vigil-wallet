@@ -11,7 +11,8 @@
     },
     "android": {
       "package": "app.vigil.wallet",
-      "predictiveBackGestureEnabled": true
+      "predictiveBackGestureEnabled": true,
+      "allowBackup": false
     },
     "plugins": [
       ["expo-router", { "root": "app" }],

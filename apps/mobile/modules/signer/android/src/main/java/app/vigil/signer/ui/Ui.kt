@@ -3,6 +3,7 @@ package app.vigil.signer.ui
 import android.app.Activity
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Build
 import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
 import android.util.TypedValue
@@ -97,6 +98,10 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
   init {
     window?.let { window ->
       window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+      // Another app's overlay must not be able to sit over a button and collect the tap, so touches
+      // are dropped while anything covers the window, and from Android 12 overlays are hidden.
+      window.decorView.filterTouchesWhenObscured = true
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
       window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Palette.canvas))
       WindowCompat.setDecorFitsSystemWindows(window, false)
       WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -114,6 +119,7 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
   }
 
   fun setScreen(content: View) {
+    content.filterTouchesWhenObscured = true
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)

@@ -33,13 +33,20 @@ class Sec1Test {
 
   @Test
   fun `bio entries split and join without mixing slots`() {
-    val a = ByteArray(BioBlob.ENTRY_BYTES) { 1 }
-    val b = ByteArray(BioBlob.ENTRY_BYTES) { 2 }
-    val blob = BioBlob.compose(a, b)
+    val a = ByteArray(BioBlob.KEY_BYTES) { 1 }
+    val b = ByteArray(BioBlob.KEY_BYTES) { 2 }
+    val plaintext = BioBlob.plaintext(a, b)
+    assertArrayEquals(a, BioBlob.key(plaintext, SlotLetter.A))
+    assertArrayEquals(b, BioBlob.key(plaintext, SlotLetter.B))
+  }
+
+  @Test
+  fun `the bio file is one sealed ciphertext padded to a fixed size`() {
+    val sealed = ByteArray(BioBlob.SEALED_BYTES) { it.toByte() }
+    val blob = BioBlob.compose(sealed, ByteArray(BioBlob.SIZE - BioBlob.SEALED_BYTES))
     assertEquals(BioBlob.SIZE, blob.size)
-    assertArrayEquals(a, BioBlob.entry(blob, SlotLetter.A))
-    assertArrayEquals(b, BioBlob.entry(blob, SlotLetter.B))
-    assertEquals(12, BioBlob.nonce(a).size)
-    assertEquals(48, BioBlob.sealed(a).size)
+    assertArrayEquals(sealed.copyOfRange(0, 12), BioBlob.nonce(blob))
+    assertEquals(BioBlob.PLAINTEXT_BYTES + BioBlob.TAG_BYTES, BioBlob.ciphertext(blob).size)
+    assertThrows(IllegalArgumentException::class.java) { BioBlob.compose(sealed, ByteArray(3)) }
   }
 }
