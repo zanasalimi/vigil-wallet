@@ -74,6 +74,11 @@ describe('readBackendConfig', () => {
     expect(readBackendConfig({ backendUrl: 42 }, true)).toBeNull();
   });
 
+  it('reads the empty object the Expo manifest serves for an unset value as not set', () => {
+    expect(readBackendConfig({ backendUrl: {} }, true)?.origin).toBe('http://localhost:8080');
+    expect(readBackendConfig({ backendUrl: {} }, false)).toBeNull();
+  });
+
   it('keeps the metadata URL to https and null otherwise', () => {
     const base = { backendUrl: 'https://api.vigil.example' };
     expect(

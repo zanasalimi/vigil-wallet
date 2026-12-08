@@ -43,7 +43,12 @@ export function readBackendConfig(
   development: boolean,
 ): BackendConfig | null {
   const configured = extra?.['backendUrl'];
-  const url = configured ?? devBackendUrl;
+  // Expo's manifest serves a value that is not set as `{}`.
+  const unset =
+    configured === undefined ||
+    configured === null ||
+    (typeof configured === 'object' && Object.keys(configured).length === 0);
+  const url = unset ? devBackendUrl : configured;
   if (typeof url !== 'string') return null;
   const origin = normalizeOrigin(url, development);
   if (origin === null) return null;
