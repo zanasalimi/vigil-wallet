@@ -9,7 +9,7 @@ mod risk;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use alloy_primitives::{Address, Bytes as EvmBytes, U256};
+use alloy_primitives::{Address, B256, Bytes as EvmBytes, U256};
 use alloy_sol_types::{Panic, Revert, SolError};
 use axum::Extension;
 use axum::body::Bytes;
@@ -24,11 +24,11 @@ use vigil_core::digest::{SigningKind, signing_digest};
 use vigil_risk::intent::Intent;
 use vigil_risk::model::Asset;
 use vigil_simulator::{
-    Approval, BlockContext, Config, RevertReason, Simulation, SimulationError, Status,
-    TokenStandard, Transaction,
+    AccountState, Approval, BlockContext, Config, ProxyImplementation, RevertReason, Simulation,
+    SimulationError, StateError, StateSource, Status, TokenStandard, Transaction,
 };
 
-use crate::chain::PinnedState;
+use crate::chain::{PinnedState, block_time_secs};
 use crate::error::{ApiError, Reason};
 use crate::request::{address, decimal_u256, invalid, json_body, required, supported_chain};
 use crate::respond::{self, Binding};
@@ -65,34 +65,96 @@ struct IntentRequest {
     /// `approve`: the token and the spender.
     token: Option<String>,
     spender: Option<String>,
+    /// `swap`: what is sold and bought, each `native` or a token address, and the least the
+    /// user accepts of the bought asset.
+    sell: Option<String>,
+    sell_amount: Option<String>,
+    buy: Option<String>,
+    buy_min: Option<String>,
+}
+
+/// `native` or a token address.
+fn asset(text: &str, field: &'static str) -> Result<Asset, ApiError> {
+    match text {
+        "native" => Ok(Asset::Native),
+        token => Ok(Asset::Token(address(token, field)?)),
+    }
 }
 
 impl IntentRequest {
+    /// A field that does not belong to the kind is refused, so a request cannot say two things.
+    fn only(&self, used: &[&str]) -> Result<(), ApiError> {
+        let given = [
+            ("asset", self.asset.is_some()),
+            ("amount", self.amount.is_some()),
+            ("to", self.to.is_some()),
+            ("token", self.token.is_some()),
+            ("spender", self.spender.is_some()),
+            ("sell", self.sell.is_some()),
+            ("sell_amount", self.sell_amount.is_some()),
+            ("buy", self.buy.is_some()),
+            ("buy_min", self.buy_min.is_some()),
+        ];
+        for (name, present) in given {
+            if present && !used.contains(&name) {
+                return Err(invalid("intent", Reason::InvalidValue));
+            }
+        }
+        Ok(())
+    }
+
     fn parse(&self) -> Result<Intent, ApiError> {
-        let amount = decimal_u256(
-            required(self.amount.as_deref(), "intent.amount")?,
-            "intent.amount",
-        )?;
         match required(self.kind.as_deref(), "intent.kind")? {
             "send" => {
-                let asset = match required(self.asset.as_deref(), "intent.asset")? {
-                    "native" => Asset::Native,
-                    token => Asset::Token(address(token, "intent.asset")?),
-                };
-                let to = address(required(self.to.as_deref(), "intent.to")?, "intent.to")?;
-                Ok(Intent::Send { asset, amount, to })
+                self.only(&["asset", "amount", "to"])?;
+                Ok(Intent::Send {
+                    asset: asset(
+                        required(self.asset.as_deref(), "intent.asset")?,
+                        "intent.asset",
+                    )?,
+                    amount: decimal_u256(
+                        required(self.amount.as_deref(), "intent.amount")?,
+                        "intent.amount",
+                    )?,
+                    to: address(required(self.to.as_deref(), "intent.to")?, "intent.to")?,
+                })
             }
-            "approve" => Ok(Intent::Approve {
-                token: address(
-                    required(self.token.as_deref(), "intent.token")?,
-                    "intent.token",
-                )?,
-                spender: address(
-                    required(self.spender.as_deref(), "intent.spender")?,
-                    "intent.spender",
-                )?,
-                amount,
-            }),
+            "approve" => {
+                self.only(&["token", "spender", "amount"])?;
+                Ok(Intent::Approve {
+                    token: address(
+                        required(self.token.as_deref(), "intent.token")?,
+                        "intent.token",
+                    )?,
+                    spender: address(
+                        required(self.spender.as_deref(), "intent.spender")?,
+                        "intent.spender",
+                    )?,
+                    amount: decimal_u256(
+                        required(self.amount.as_deref(), "intent.amount")?,
+                        "intent.amount",
+                    )?,
+                })
+            }
+            "swap" => {
+                self.only(&["sell", "sell_amount", "buy", "buy_min"])?;
+                Ok(Intent::Swap {
+                    asset_in: asset(
+                        required(self.sell.as_deref(), "intent.sell")?,
+                        "intent.sell",
+                    )?,
+                    amount_in: decimal_u256(
+                        required(self.sell_amount.as_deref(), "intent.sell_amount")?,
+                        "intent.sell_amount",
+                    )?,
+                    asset_out: asset(required(self.buy.as_deref(), "intent.buy")?, "intent.buy")?,
+                    min_out: self
+                        .buy_min
+                        .as_deref()
+                        .map(|min| decimal_u256(min, "intent.buy_min"))
+                        .transpose()?,
+                })
+            }
             _ => Err(invalid("intent.kind", Reason::InvalidValue)),
         }
     }
@@ -112,9 +174,18 @@ struct Body {
     approvals: Vec<ApprovalJson>,
     /// Wire names of the risk engine's and the intent check's findings, most severe first.
     risk_reasons: Vec<&'static str>,
+    /// The EIP-1967 implementation slot of each proxy the transaction loaded, so the app can read
+    /// the same slots again before it submits and notice an upgrade in between.
+    implementations: Vec<ImplementationJson>,
 }
 
 #[derive(Serialize)]
+struct ImplementationJson {
+    proxy: String,
+    implementation: String,
+}
+
+#[derive(Serialize, PartialEq, Eq)]
 struct Delta {
     standard: &'static str,
     token: Option<String>,
@@ -122,7 +193,7 @@ struct Delta {
     amount: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq, Eq)]
 struct ApprovalJson {
     standard: &'static str,
     token: String,
@@ -180,7 +251,27 @@ pub(crate) async fn simulate(
         .await
         .map_err(|_| ApiError::Unavailable)?;
     let block = pinned.block();
-    let body = execute(pinned, transaction, digest, intent).await?;
+    let data = transaction.data.clone();
+    let (to, now) = (
+        transaction.to,
+        block.timestamp.saturating_add(block_time_secs(chain_id)),
+    );
+    let mut run = execute(pinned, transaction, digest).await?;
+    let reads = risk::read_all(&state, chain_id, block.number, run.candidates.addresses()).await;
+    run.body.risk_reasons = risk::reasons(
+        &risk::Call {
+            chain_id,
+            now,
+            to,
+            data: &data,
+            intent: intent.as_ref(),
+        },
+        &run.body,
+        &run.candidates,
+        &reads,
+        run.env_differs,
+    );
+    let body = run.body;
     respond::signed(
         &state,
         request,
@@ -205,17 +296,68 @@ fn decode_tx(text: &str) -> Result<Vec<u8>, ApiError> {
         .map_err(|_| invalid("tx", Reason::InvalidFormat))
 }
 
-/// Simulates and scores on a blocking thread, because the simulator is synchronous and its
-/// state reads block. The timeout ends the wait, and the reads' own deadline ends the thread.
+struct Run {
+    body: Body,
+    candidates: risk::Candidates,
+    /// The same transaction did something else fifty blocks later.
+    env_differs: bool,
+}
+
+/// The state of the head with the block moved forward, so contracts that read the block
+/// number or time see what they would when the transaction is included.
+struct AtBlock<'a> {
+    inner: &'a dyn StateSource,
+    block: BlockContext,
+}
+
+impl<'a> AtBlock<'a> {
+    fn new(inner: &'a dyn StateSource, blocks_ahead: u64, block_time: u64) -> Self {
+        let mut block = inner.block();
+        block.number = block.number.saturating_add(blocks_ahead);
+        block.timestamp = block
+            .timestamp
+            .saturating_add(blocks_ahead.saturating_mul(block_time));
+        Self { inner, block }
+    }
+}
+
+impl StateSource for AtBlock<'_> {
+    fn chain_id(&self) -> u64 {
+        self.inner.chain_id()
+    }
+    fn block(&self) -> BlockContext {
+        self.block.clone()
+    }
+    fn account(&self, address: Address) -> Result<Option<AccountState>, StateError> {
+        self.inner.account(address)
+    }
+    fn storage(&self, address: Address, slot: U256) -> Result<U256, StateError> {
+        self.inner.storage(address, slot)
+    }
+    fn block_hash(&self, number: u64) -> Result<B256, StateError> {
+        self.inner.block_hash(number)
+    }
+}
+
+/// How far ahead the second run is placed.
+const LATER_BLOCKS: u64 = 50;
+
+/// Simulates on a blocking thread, because the simulator is synchronous and its state reads
+/// block. The timeout ends the wait, and the reads' own deadline ends the thread.
+///
+/// The first run is the block after the head, which is where the transaction would land. The
+/// second is fifty blocks later: a contract that pays out only after some block or time, or
+/// that keys on the gas or the origin, shows a different result there.
 async fn execute(
     state: PinnedState,
     transaction: Transaction,
     digest: [u8; 32],
-    intent: Option<Intent>,
-) -> Result<Body, ApiError> {
+) -> Result<Run, ApiError> {
     let task = tokio::task::spawn_blocking(move || {
-        let block = state.block();
-        let outcome = vigil_simulator::simulate(&*state, &transaction, &Config::default());
+        let head = state.block();
+        let step = block_time_secs(transaction.chain_id);
+        let next = AtBlock::new(&*state, 1, step);
+        let outcome = vigil_simulator::simulate(&next, &transaction, &Config::default());
         match outcome {
             // The node could not answer, which says nothing about the transaction.
             Err(SimulationError::State(_) | SimulationError::MalformedState) => {
@@ -224,24 +366,64 @@ async fn execute(
             Err(SimulationError::ChainMismatch) => return Err(ApiError::Internal),
             _ => {}
         }
-        let mut body = build_body(digest, transaction.from, &block, outcome);
-        body.risk_reasons = risk::reasons(
-            &*state,
-            &risk::Call {
-                chain_id: transaction.chain_id,
-                now: block.timestamp,
-                to: transaction.to,
-                data: &transaction.data,
-                intent: intent.as_ref(),
-            },
-            &body,
-        );
-        Ok(body)
+        let (env_reads, proxies) = outcome
+            .as_ref()
+            .map(|sim| (sim.env_reads.clone(), sim.proxies.clone()))
+            .unwrap_or_default();
+        let mut body = build_body(digest, transaction.from, &head, outcome);
+        body.implementations = implementations(&proxies);
+        let env_differs =
+            body.status == "success" && differs_later(&*state, &transaction, step, &body, digest);
+        let candidates = risk::candidates(&next, transaction.to, &body, &env_reads);
+        Ok(Run {
+            body,
+            candidates,
+            env_differs,
+        })
     });
     tokio::time::timeout(RUN_TIMEOUT, task)
         .await
         .map_err(|_| ApiError::Unavailable)?
         .map_err(|_| ApiError::Unavailable)?
+}
+
+/// Whether the transaction, run again `LATER_BLOCKS` on, changes what it does. A run that
+/// cannot finish counts as different: what cannot be shown to match is not shown safe.
+fn differs_later(
+    state: &(dyn StateSource + Send + Sync),
+    transaction: &Transaction,
+    step: u64,
+    first: &Body,
+    digest: [u8; 32],
+) -> bool {
+    let later = AtBlock::new(state, LATER_BLOCKS, step);
+    let outcome = vigil_simulator::simulate(&later, transaction, &Config::default());
+    if outcome.is_err() {
+        return true;
+    }
+    let second = build_body(digest, transaction.from, &state.block(), outcome);
+    second.status != first.status
+        || second.deltas != first.deltas
+        || second.approvals != first.approvals
+}
+
+/// The EIP-1967 implementation of every proxy the transaction loaded, for the app to compare
+/// with the chain right before it submits. A slot word that is not an address is left out.
+fn implementations(proxies: &[ProxyImplementation]) -> Vec<ImplementationJson> {
+    proxies
+        .iter()
+        .filter_map(|proxy| {
+            let (padding, tail) = proxy.implementation.0.split_at(12);
+            padding
+                .iter()
+                .all(|byte| *byte == 0)
+                .then(|| ImplementationJson {
+                    proxy: proxy.proxy.to_checksum(None),
+                    implementation: Address::from_slice(tail).to_checksum(None),
+                })
+        })
+        .take(MAX_ITEMS)
+        .collect()
 }
 
 fn build_body(
@@ -262,6 +444,7 @@ fn build_body(
         deltas: Vec::new(),
         approvals: Vec::new(),
         risk_reasons: Vec::new(),
+        implementations: Vec::new(),
     };
     // Anything rejected before execution keeps the `error` defaults.
     let Ok(simulation) = outcome else {

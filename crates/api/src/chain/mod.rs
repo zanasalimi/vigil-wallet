@@ -16,6 +16,17 @@ pub use rpc::{RpcChain, RpcSettings};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// Seconds between blocks, rounded up to whole seconds. A simulation runs one block after the
+/// head and again fifty blocks on, so contracts that branch on the clock see a later time.
+#[must_use]
+pub const fn block_time_secs(chain_id: u64) -> u64 {
+    match chain_id {
+        1 | 11_155_111 => 12,
+        42_161 | 421_614 => 1,
+        _ => 2,
+    }
+}
+
 /// Testnets first, then mainnets, in the order of the contract's table.
 pub const SUPPORTED_CHAINS: [u64; 10] = [
     11_155_111, 84_532, 421_614, 11_155_420, 80_002, 1, 8_453, 42_161, 10, 137,

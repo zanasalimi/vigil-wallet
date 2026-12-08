@@ -1,0 +1,266 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "helpers outside #[test] functions should fail the test on any setup error"
+)]
+
+mod common;
+
+use std::sync::Arc;
+
+use alloy_primitives::{Address, B256, Bytes, address, b256};
+use axum::http::StatusCode;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use common::{Protected, Setup};
+use serde_json::{Value, json};
+use vigil_api::chain::FixtureChain;
+use vigil_api::lookup::FixtureSourcify;
+use vigil_api::store::SourceMatch;
+use vigil_core::signed_response::Binding;
+use vigil_simulator::Fixture;
+
+const APPROVE_MAX: &str =
+    include_str!("../../simulator/tests/fixtures/erc20_approve_max_via_proxy.json");
+const READS_TIMESTAMP: &str = include_str!("../../simulator/tests/fixtures/reads_timestamp.json");
+const ETH_TRANSFER: &str = include_str!("../../simulator/tests/fixtures/eth_transfer.json");
+
+const SENDER: Address = address!("00000000000000000000000000000000000a11ce");
+const PROXY: Address = address!("0000000000000000000000000000000000009090");
+const IMPLEMENTATION: Address = address!("000000000000000000000000000000000000beef");
+const SPENDER: Address = address!("000000000000000000000000000000000000c0de");
+const CLOCK: Address = address!("000000000000000000000000000000000000c10c");
+const SLOT: B256 = b256!("360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc");
+/// Block number of every fixture here.
+const HEAD: u64 = 0x0140_6f40;
+
+fn eip1559(chain_id: u64, gas_limit: u64, to: Address, value: u128, data: &[u8]) -> Vec<u8> {
+    use alloy_rlp::{Encodable, Header};
+    let mut payload = Vec::new();
+    chain_id.encode(&mut payload);
+    7_u64.encode(&mut payload);
+    1_u64.encode(&mut payload);
+    10_u64.encode(&mut payload);
+    gas_limit.encode(&mut payload);
+    to.as_slice().encode(&mut payload);
+    value.encode(&mut payload);
+    data.encode(&mut payload);
+    payload.push(0xc0);
+    let mut raw = vec![0x02];
+    Header {
+        list: true,
+        payload_length: payload.len(),
+    }
+    .encode(&mut raw);
+    raw.extend(payload);
+    raw
+}
+
+fn request(raw: &[u8], intent: Option<Value>) -> Protected {
+    let mut body = json!({
+        "chain_id": "1",
+        "from": format!("{SENDER:#x}"),
+        "tx": URL_SAFE_NO_PAD.encode(raw),
+    });
+    if let Some(intent) = intent {
+        body["intent"] = intent;
+    }
+    Protected::post("/v1/simulate", &body.to_string())
+}
+
+async fn simulate(app: &axum::Router, request: &Protected) -> (StatusCode, Value) {
+    common::call_bound(
+        app,
+        request,
+        Binding::Chain {
+            chain_id: 1,
+            min_block: HEAD,
+        },
+    )
+    .await
+}
+
+/// Contracts old enough to be established: block N is 12 seconds after block N-1 and the
+/// fixture's head is the present.
+fn old_chain(state: Fixture) -> FixtureChain {
+    let genesis = common::now() - HEAD * 12;
+    FixtureChain::new()
+        .with_head(1, HEAD)
+        .with_clock(1, genesis, 12)
+        .with_state(1, state)
+}
+
+#[tokio::test]
+async fn an_unlimited_approval_names_the_proxy_to_recheck_and_judges_the_parties() {
+    let state = Fixture::from_json(APPROVE_MAX).unwrap();
+    let chain = old_chain(state)
+        .with_code(1, PROXY, 10, Bytes::from_static(&[0x60]))
+        .with_code(1, SPENDER, 10, Bytes::from_static(&[0x60]))
+        .with_storage(1, PROXY, SLOT, IMPLEMENTATION.into_word());
+    let sourcify = FixtureSourcify::new()
+        .with(1, PROXY, SourceMatch::Full)
+        .with(1, SPENDER, SourceMatch::Full);
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(chain),
+            sourcify: Arc::new(sourcify),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let data = alloy_primitives::hex::decode(
+        "095ea7b3000000000000000000000000000000000000000000000000000000000000c0deffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    )
+    .unwrap();
+    let raw = eip1559(1, 100_000, PROXY, 0, &data);
+
+    let (status, body) = simulate(&app, &request(&raw, None)).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "success");
+    assert_eq!(
+        body["implementations"],
+        json!([{
+            "proxy": PROXY.to_checksum(None),
+            "implementation": IMPLEMENTATION.to_checksum(None),
+        }])
+    );
+    // The spender is verified and old, so the amount is the only thing wrong with the
+    // approval; the called token is an upgradeable proxy.
+    assert_eq!(
+        body["risk_reasons"],
+        json!(["unlimited_approval", "upgradeable_contract"])
+    );
+}
+
+#[tokio::test]
+async fn a_spender_that_is_a_wallet_or_unread_is_never_called_trusted() {
+    let state = Fixture::from_json(APPROVE_MAX).unwrap();
+    let data = alloy_primitives::hex::decode(
+        "095ea7b3000000000000000000000000000000000000000000000000000000000000c0de0000000000000000000000000000000000000000000000000000000000000005",
+    )
+    .unwrap();
+    let raw = eip1559(1, 100_000, PROXY, 0, &data);
+    let backend = common::start_migrated().await;
+    let chain = old_chain(state)
+        .with_code(1, PROXY, 10, Bytes::from_static(&[0x60]))
+        .with_code(1, SPENDER, 10, Bytes::from_static(&[0x60]));
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(chain),
+            sourcify: Arc::new(FixtureSourcify::new().down()),
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let (_, body) = simulate(&app, &request(&raw, None)).await;
+
+    let reasons = body["risk_reasons"].as_array().unwrap();
+    assert!(reasons.contains(&json!("spender_unknown")), "{body}");
+    assert!(reasons.contains(&json!("risk_incomplete")), "{body}");
+}
+
+/// `if (block.number > threshold) revert; else stop`, which behaves well in any simulation at
+/// or before the threshold.
+fn gated_on_block_number(threshold: u64) -> Vec<u8> {
+    let mut code = vec![0x43, 0x63];
+    code.extend(u32::try_from(threshold).unwrap().to_be_bytes());
+    code.extend([0x10, 0x60, 0x0b, 0x57, 0x00, 0x5b, 0x5f, 0x5f, 0xfd]);
+    code
+}
+
+fn clock_with(code: &[u8]) -> Fixture {
+    let mut doc: Value = serde_json::from_str(READS_TIMESTAMP).unwrap();
+    doc["accounts"][CLOCK.to_string().to_lowercase()]["code"] =
+        Value::from(format!("0x{}", alloy_primitives::hex::encode(code)));
+    Fixture::from_json(&doc.to_string()).unwrap()
+}
+
+async fn gated(threshold: u64) -> Value {
+    let chain = old_chain(clock_with(&gated_on_block_number(threshold))).with_code(
+        1,
+        CLOCK,
+        10,
+        Bytes::from_static(&[0x60]),
+    );
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(chain),
+            sourcify: Arc::new(FixtureSourcify::new().with(1, CLOCK, SourceMatch::Full)),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let raw = eip1559(1, 50_000, CLOCK, 0, &[]);
+    let (status, body) = simulate(&app, &request(&raw, None)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+#[tokio::test]
+async fn a_contract_that_behaves_differently_later_is_flagged() {
+    // Fine at the next block, reverts fifty blocks on.
+    let body = gated(HEAD + 10).await;
+    assert_eq!(body["status"], "success");
+    assert_eq!(body["risk_reasons"], json!(["env_opcode_on_value_path"]));
+}
+
+#[tokio::test]
+async fn the_transaction_runs_one_block_after_the_head_and_a_stable_contract_is_not_flagged() {
+    // Reverts for any block above the head's number, so the first run being at head + 1 is
+    // what makes it revert.
+    let at_next = gated(HEAD).await;
+    assert_eq!(at_next["status"], "reverted");
+    let stable = gated(HEAD + 1_000).await;
+    assert_eq!(stable["status"], "success");
+    assert_eq!(stable["risk_reasons"], json!([]));
+}
+
+#[tokio::test]
+async fn the_swap_intent_is_compared_with_the_simulation_and_checked_for_shape() {
+    let chain = old_chain(Fixture::from_json(ETH_TRANSFER).unwrap());
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(chain),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let recipient = address!("0000000000000000000000000000000000000b0b");
+    let raw = eip1559(1, 21_000, recipient, 1_000_000_000_000_000_000, &[]);
+    let token = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
+
+    // The simulation sends one ether away and gets nothing back, which is no swap.
+    let swap = json!({
+        "kind": "swap", "sell": "native", "sell_amount": "1000000000000000000",
+        "buy": token, "buy_min": "5",
+    });
+    let (status, body) = simulate(&app, &request(&raw, Some(swap))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["risk_reasons"], json!(["intent_mismatch"]));
+
+    let without_min = json!({
+        "kind": "swap", "sell": "native", "sell_amount": "1000000000000000000", "buy": token,
+    });
+    let (status, _) = simulate(&app, &request(&raw, Some(without_min))).await;
+    assert_eq!(status, StatusCode::OK);
+
+    for bad in [
+        json!({"kind": "swap", "sell": "native", "buy": token}),
+        json!({"kind": "swap", "sell": "native", "sell_amount": "1", "buy": token, "to": token}),
+        json!({"kind": "swap", "sell": "eth", "sell_amount": "1", "buy": token}),
+        json!({"kind": "swap", "sell": "native", "sell_amount": "01", "buy": token}),
+        json!({"kind": "send", "asset": "native", "to": token, "amount": "1", "sell": "native"}),
+    ] {
+        let (status, body) = simulate(&app, &request(&raw, Some(bad.clone()))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad} {body}");
+    }
+}

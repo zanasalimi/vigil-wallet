@@ -1,26 +1,40 @@
 //! What the risk engine and the intent check make of a finished simulation, as the registry's
 //! wire names.
 //!
-//! The server knows only what the chain tells it here: whether a spender is a contract.
-//! Contract age, source verification and token lists are not read, so every contract spender
-//! is "unknown", never "trusted", and the findings only ever add caution.
+//! The facts about each party come from the address lookup: age, source verification, proxy
+//! slot, shared lists. A party the lookup could not read is judged on what the simulated state
+//! says, which is whether it holds code, so it is "unknown" and "incomplete", never "trusted".
+//! The findings only ever add caution.
+
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+use std::time::Duration;
 
 use alloy_primitives::{Address, U256};
-use vigil_risk::facts::{AccountKind, ContractFacts, Facts};
+use tokio::task::JoinSet;
+use vigil_risk::facts::{AccountKind, ContractFacts, EnvOpcode, Facts, Observed, contract_facts};
 use vigil_risk::intent::{self, Intent, IntentPolicy, IntentResult};
 use vigil_risk::model::{
-    Asset, Delta, Direction, Effects, Grant, GrantKind, RiskInput, Simulation,
+    Action, Asset, Delta, Direction, Effects, Grant, GrantKind, RiskInput, Simulation,
 };
-use vigil_risk::reason::ReasonCode;
+use vigil_risk::reason::{Level, ReasonCode};
 use vigil_risk::rules::assess;
-use vigil_simulator::StateSource;
+use vigil_simulator::{EnvRead, StateSource};
 
 use super::{ApprovalJson, Body, Delta as DeltaJson};
+use crate::AppState;
+use crate::lookup::Read;
 
 /// `transfer(address,uint256)`.
 const ERC20_TRANSFER: [u8; 4] = [0xa9, 0x05, 0x9c, 0xbb];
 const ERC20_TRANSFER_LEN: usize = 4 + 32 + 32;
 const INTENT_MISMATCH: &str = "intent_mismatch";
+/// Addresses looked up per simulation. Beyond this the rest are judged on the simulated state
+/// alone, which makes them incomplete.
+const MAX_LOOKUPS: usize = 16;
+/// All lookups of one simulation together. The simulation itself has run by then, and the
+/// request has ten seconds in all.
+const LOOKUP_BUDGET: Duration = Duration::from_secs(4);
 
 /// What the transaction itself says, which the simulation does not repeat.
 pub(super) struct Call<'a> {
@@ -32,9 +46,136 @@ pub(super) struct Call<'a> {
     pub intent: Option<&'a Intent>,
 }
 
+struct Local {
+    kind: AccountKind,
+    /// Environment opcodes this account executed on a path that moves value.
+    env: Vec<EnvOpcode>,
+}
+
+/// The accounts a verdict is judged on: spenders of granted allowances, the account called,
+/// and contracts that read the environment where value moved.
+pub(super) struct Candidates {
+    entries: BTreeMap<Address, Local>,
+}
+
+impl Candidates {
+    pub(super) fn addresses(&self) -> Vec<Address> {
+        self.entries.keys().copied().take(MAX_LOOKUPS).collect()
+    }
+}
+
+fn kind_in(state: &dyn StateSource, address: Address) -> AccountKind {
+    match state.account(address) {
+        Ok(Some(account)) if !account.code.is_empty() => AccountKind::Contract,
+        // An account that does not exist holds no code either.
+        Ok(_) => AccountKind::Eoa,
+        Err(_) => AccountKind::Unknown,
+    }
+}
+
+fn opcode(read: vigil_simulator::EnvOpcode) -> EnvOpcode {
+    use vigil_simulator::EnvOpcode as Sim;
+    match read {
+        Sim::Timestamp => EnvOpcode::Timestamp,
+        Sim::Number => EnvOpcode::Number,
+        Sim::Coinbase => EnvOpcode::Coinbase,
+        Sim::Prevrandao => EnvOpcode::Prevrandao,
+        Sim::GasLimit => EnvOpcode::GasLimit,
+        Sim::Origin => EnvOpcode::Origin,
+        Sim::GasLeft => EnvOpcode::GasLeft,
+    }
+}
+
+pub(super) fn candidates(
+    state: &dyn StateSource,
+    to: Option<Address>,
+    body: &Body,
+    env_reads: &[EnvRead],
+) -> Candidates {
+    let mut entries: BTreeMap<Address, Local> = BTreeMap::new();
+    if body.status != "success" {
+        return Candidates { entries };
+    }
+    let mut add = |address: Address| {
+        entries.entry(address).or_insert_with(|| Local {
+            kind: kind_in(state, address),
+            env: Vec::new(),
+        });
+    };
+    for grant in body.approvals.iter().filter_map(grant) {
+        add(grant.spender);
+    }
+    if let Some(to) = to {
+        add(to);
+    }
+    for read in env_reads.iter().filter(|read| read.value_path) {
+        add(read.contract);
+    }
+    for read in env_reads.iter().filter(|read| read.value_path) {
+        if let Some(local) = entries.get_mut(&read.contract) {
+            local.env.push(opcode(read.opcode));
+        }
+    }
+    Candidates { entries }
+}
+
+/// Reads every candidate at once. A lookup that fails or is still running when the budget ends
+/// is left out, and the verdict then treats that account as incomplete.
+pub(super) async fn read_all(
+    state: &AppState,
+    chain_id: u64,
+    head: u64,
+    addresses: Vec<Address>,
+) -> BTreeMap<Address, Read> {
+    let now = state.now();
+    let mut tasks = JoinSet::new();
+    for address in addresses {
+        let chain = std::sync::Arc::clone(&state.services.chain);
+        let lookup = state.services.lookup.clone();
+        let store = state.store();
+        tasks.spawn(async move {
+            let read = lookup
+                .read(chain.as_ref(), &store, chain_id, address, head, now)
+                .await;
+            (address, read)
+        });
+    }
+    let mut reads = BTreeMap::new();
+    let _ = tokio::time::timeout(LOOKUP_BUDGET, async {
+        while let Some(done) = tasks.join_next().await {
+            if let Ok((address, Ok(read))) = done {
+                reads.insert(address, read);
+            }
+        }
+    })
+    .await;
+    reads
+}
+
+fn facts_for(local: &Local, read: Option<&Read>, now: u64) -> ContractFacts {
+    let mut observed = read.map_or_else(
+        || Observed {
+            kind: local.kind,
+            ..Observed::nothing()
+        },
+        |read| read.observed.clone(),
+    );
+    observed.env_on_value_path.clone_from(&local.env);
+    contract_facts(observed, now)
+}
+
 /// Wire names, most severe first, without duplicates. Empty unless the simulation succeeded:
 /// a failed or reverted run already carries its own reason in the signing policy.
-pub(super) fn reasons(state: &dyn StateSource, call: &Call<'_>, body: &Body) -> Vec<&'static str> {
+///
+/// `env_differs` says the same transaction did something else fifty blocks later, which is
+/// what a contract that reads the clock to hide from simulation looks like.
+pub(super) fn reasons(
+    call: &Call<'_>,
+    body: &Body,
+    candidates: &Candidates,
+    reads: &BTreeMap<Address, Read>,
+    env_differs: bool,
+) -> Vec<&'static str> {
     if body.status != "success" {
         return Vec::new();
     }
@@ -44,18 +185,27 @@ pub(super) fn reasons(state: &dyn StateSource, call: &Call<'_>, body: &Body) -> 
         swap_min_out: None,
     };
     let mut facts = Facts::default();
-    for grant in &effects.approvals {
-        facts.insert(grant.spender, spender_facts(state, grant.spender));
+    for (address, local) in &candidates.entries {
+        facts.insert(*address, facts_for(local, reads.get(address), call.now));
+    }
+    let mut actions = Vec::new();
+    if let Some(target) = call.to.filter(|to| {
+        candidates
+            .entries
+            .get(to)
+            .is_some_and(|local| local.kind != AccountKind::Eoa)
+    }) {
+        actions.push(Action::Call { target });
     }
     let verdict = assess(&RiskInput {
         chain_id: call.chain_id,
         now: call.now,
-        actions: Vec::new(),
+        actions,
         simulation: Simulation::Succeeded(effects.clone()),
         origin: None,
         facts,
     });
-    let mut found: Vec<&'static str> = Vec::new();
+    let mut found: Vec<(Level, ReasonCode)> = Vec::new();
     for reason in verdict.reasons {
         // Token lists belong to the app, which knows its own; the server would call every
         // token unlisted, and the signing policy already judges transfers of unlisted tokens.
@@ -69,8 +219,22 @@ pub(super) fn reasons(state: &dyn StateSource, call: &Call<'_>, body: &Body) -> 
         ) {
             continue;
         }
-        push_unique(&mut found, reason.code.as_str());
+        if !found.iter().any(|(_, code)| *code == reason.code) {
+            found.push((reason.level, reason.code));
+        }
     }
+    if env_differs
+        && !found
+            .iter()
+            .any(|(_, code)| *code == ReasonCode::EnvOpcodeOnValuePath)
+    {
+        found.push((
+            ReasonCode::EnvOpcodeOnValuePath.level(),
+            ReasonCode::EnvOpcodeOnValuePath,
+        ));
+    }
+    found.sort_by_key(|(level, code)| (Reverse(*level), *code));
+    let mut names: Vec<&'static str> = found.into_iter().map(|(_, code)| code.as_str()).collect();
     if let Some(stated) = call.intent
         && matches!(
             intent::check(stated, &effects, None, IntentPolicy::default()),
@@ -78,28 +242,9 @@ pub(super) fn reasons(state: &dyn StateSource, call: &Call<'_>, body: &Body) -> 
         )
     {
         // Red, so it leads, as the engine's own ordering would put it.
-        found.insert(0, INTENT_MISMATCH);
+        names.insert(0, INTENT_MISMATCH);
     }
-    found
-}
-
-fn push_unique(found: &mut Vec<&'static str>, code: &'static str) {
-    if !found.contains(&code) {
-        found.push(code);
-    }
-}
-
-fn spender_facts(state: &dyn StateSource, spender: Address) -> ContractFacts {
-    let kind = match state.account(spender) {
-        Ok(Some(account)) if !account.code.is_empty() => AccountKind::Contract,
-        // An account that does not exist holds no code either.
-        Ok(_) => AccountKind::Eoa,
-        Err(_) => AccountKind::Unknown,
-    };
-    ContractFacts {
-        kind,
-        ..ContractFacts::unknown()
-    }
+    names
 }
 
 /// A change of the sender's balance, as the body reported it. `None` for a value this code
@@ -171,6 +316,7 @@ mod tests {
     use std::collections::HashMap;
 
     use alloy_primitives::{B256, Bytes, address};
+    use vigil_risk::facts::Verification;
     use vigil_simulator::{AccountState, BlockContext, StateError};
 
     use super::*;
@@ -255,6 +401,11 @@ mod tests {
         }
     }
 
+    fn found(state: &Accounts, call: &Call<'_>, body: &Body) -> Vec<&'static str> {
+        let candidates = candidates(state, call.to, body, &[]);
+        reasons(call, body, &candidates, &BTreeMap::new(), false)
+    }
+
     fn body(deltas: Vec<DeltaJson>, approvals: Vec<ApprovalJson>) -> Body {
         Body {
             verdict: "simulation",
@@ -268,6 +419,7 @@ mod tests {
             deltas,
             approvals,
             risk_reasons: Vec::new(),
+            implementations: Vec::new(),
         }
     }
 
@@ -292,20 +444,20 @@ mod tests {
     #[test]
     fn a_plain_send_has_nothing_to_report() {
         let body = body(vec![native_out("5")], vec![]);
-        assert!(reasons(&state(), &call(Some(BOB), &[], None), &body).is_empty());
+        assert!(found(&state(), &call(Some(BOB), &[], None), &body).is_empty());
     }
 
     #[test]
     fn a_token_transfer_does_not_claim_the_token_is_unlisted() {
         let data = transfer_data(BOB, 5);
         let body = body(vec![token_out("5")], vec![]);
-        assert!(reasons(&state(), &call(Some(TOKEN), &data, None), &body).is_empty());
+        assert!(found(&state(), &call(Some(TOKEN), &data, None), &body).is_empty());
     }
 
     #[test]
     fn an_approval_to_a_wallet_address_is_red() {
         let body = body(vec![], vec![allowance(WALLET, U256::from(5), true)]);
-        let found = reasons(&state(), &call(Some(TOKEN), &[], None), &body);
+        let found = found(&state(), &call(Some(TOKEN), &[], None), &body);
         assert_eq!(found, ["spender_is_eoa"]);
     }
 
@@ -313,25 +465,25 @@ mod tests {
     fn an_approval_to_a_contract_is_unknown_and_unlimited_adds_its_own_code() {
         let limited = body(vec![], vec![allowance(DAPP, U256::from(5), true)]);
         assert_eq!(
-            reasons(&state(), &call(Some(TOKEN), &[], None), &limited),
-            ["spender_unknown"]
+            found(&state(), &call(Some(TOKEN), &[], None), &limited),
+            ["spender_unknown", "risk_incomplete"]
         );
         let unlimited = body(vec![], vec![allowance(DAPP, U256::MAX, true)]);
-        let found = reasons(&state(), &call(Some(TOKEN), &[], None), &unlimited);
+        let found = found(&state(), &call(Some(TOKEN), &[], None), &unlimited);
         assert!(found.contains(&"unlimited_approval") && found.contains(&"spender_unknown"));
     }
 
     #[test]
     fn a_spender_whose_code_cannot_be_read_is_unknown_not_a_wallet() {
         let body = body(vec![], vec![allowance(BOB, U256::from(5), true)]);
-        let found = reasons(&state(), &call(Some(TOKEN), &[], None), &body);
+        let found = found(&state(), &call(Some(TOKEN), &[], None), &body);
         assert_eq!(found, ["spender_unknown"]);
     }
 
     #[test]
     fn a_revoke_is_not_a_grant() {
         let body = body(vec![], vec![allowance(WALLET, U256::ZERO, false)]);
-        assert!(reasons(&state(), &call(Some(TOKEN), &[], None), &body).is_empty());
+        assert!(found(&state(), &call(Some(TOKEN), &[], None), &body).is_empty());
     }
 
     #[test]
@@ -344,7 +496,7 @@ mod tests {
             amount: None,
             granted: true,
         };
-        let found = reasons(
+        let found = found(
             &state(),
             &call(Some(TOKEN), &[], None),
             &body(vec![], vec![all]),
@@ -356,7 +508,7 @@ mod tests {
     fn a_failed_simulation_reports_nothing_of_its_own() {
         let mut failed = body(vec![], vec![allowance(WALLET, U256::from(5), true)]);
         failed.status = "reverted";
-        assert!(reasons(&state(), &call(Some(TOKEN), &[], None), &failed).is_empty());
+        assert!(found(&state(), &call(Some(TOKEN), &[], None), &failed).is_empty());
     }
 
     fn send_intent(to: Address, amount: u64) -> Intent {
@@ -371,7 +523,7 @@ mod tests {
     fn an_intent_that_matches_the_simulation_adds_nothing() {
         let intent = send_intent(BOB, 5);
         let body = body(vec![native_out("5")], vec![]);
-        assert!(reasons(&state(), &call(Some(BOB), &[], Some(&intent)), &body).is_empty());
+        assert!(found(&state(), &call(Some(BOB), &[], Some(&intent)), &body).is_empty());
     }
 
     #[test]
@@ -381,7 +533,7 @@ mod tests {
             vec![allowance(DAPP, U256::MAX, true)],
         );
         for intent in [send_intent(WALLET, 5), send_intent(BOB, 6)] {
-            let found = reasons(&state(), &call(Some(BOB), &[], Some(&intent)), &body);
+            let found = found(&state(), &call(Some(BOB), &[], Some(&intent)), &body);
             assert_eq!(found.first(), Some(&INTENT_MISMATCH));
         }
     }
@@ -400,9 +552,9 @@ mod tests {
             amount: U256::from(5),
             to: WALLET,
         };
-        assert!(reasons(&state(), &call(Some(TOKEN), &data, Some(&right)), &body).is_empty());
+        assert!(found(&state(), &call(Some(TOKEN), &data, Some(&right)), &body).is_empty());
         assert_eq!(
-            reasons(&state(), &call(Some(TOKEN), &data, Some(&wrong)), &body),
+            found(&state(), &call(Some(TOKEN), &data, Some(&wrong)), &body),
             [INTENT_MISMATCH]
         );
     }
@@ -420,5 +572,126 @@ mod tests {
             transfer_recipient(&call(Some(BOB), &good, None), TOKEN),
             None
         );
+    }
+
+    const DAY: u64 = 86_400;
+
+    fn read(observed: Observed) -> Read {
+        Read {
+            observed,
+            source: None,
+            implementation: None,
+            checked_at: 0,
+        }
+    }
+
+    fn contract(first_seen_days_ago: u64, verification: Verification) -> Observed {
+        Observed {
+            kind: AccountKind::Contract,
+            first_seen_at: Some(call(None, &[], None).now - first_seen_days_ago * DAY),
+            verification,
+            ..Observed::nothing()
+        }
+    }
+
+    fn judged(
+        reads: &[(Address, Observed)],
+        body: &Body,
+        call: &Call<'_>,
+        differs: bool,
+    ) -> Vec<&'static str> {
+        let reads: BTreeMap<Address, Read> = reads
+            .iter()
+            .map(|(address, observed)| (*address, read(observed.clone())))
+            .collect();
+        let candidates = candidates(&state(), call.to, body, &[]);
+        reasons(call, body, &candidates, &reads, differs)
+    }
+
+    #[test]
+    fn a_spender_the_lookup_read_is_judged_on_its_age_and_source() {
+        let body = body(vec![], vec![allowance(DAPP, U256::from(5), true)]);
+        let call = call(Some(TOKEN), &[], None);
+        let cases = [
+            (contract(400, Verification::Verified), vec![]),
+            (contract(2, Verification::Verified), vec!["spender_young"]),
+            (
+                contract(400, Verification::Unverified),
+                vec!["unverified_contract"],
+            ),
+            (
+                contract(400, Verification::Unknown),
+                vec!["spender_unknown", "risk_incomplete"],
+            ),
+        ];
+        for (observed, expected) in cases {
+            assert_eq!(judged(&[(DAPP, observed)], &body, &call, false), expected);
+        }
+    }
+
+    #[test]
+    fn the_account_called_is_judged_even_when_nothing_is_approved() {
+        let body = body(vec![native_out("5")], vec![]);
+        let call = call(Some(DAPP), &[], None);
+        let found = judged(
+            &[(DAPP, contract(400, Verification::Unverified))],
+            &body,
+            &call,
+            false,
+        );
+        assert_eq!(found, ["unverified_contract"]);
+        let proxy = Observed {
+            upgradeable: true,
+            ..contract(400, Verification::Verified)
+        };
+        assert_eq!(
+            judged(&[(DAPP, proxy)], &body, &call, false),
+            ["upgradeable_contract"]
+        );
+    }
+
+    #[test]
+    fn a_clock_read_where_value_moved_matters_unless_the_contract_is_established() {
+        let body = body(vec![native_out("5")], vec![]);
+        let call = call(Some(DAPP), &[], None);
+        let reads = [EnvRead {
+            opcode: vigil_simulator::EnvOpcode::Timestamp,
+            contract: DAPP,
+            value_path: true,
+        }];
+        let judge = |observed: Observed| {
+            let candidates = candidates(&state(), call.to, &body, &reads);
+            let found: BTreeMap<Address, Read> = BTreeMap::from([(DAPP, read(observed))]);
+            reasons(&call, &body, &candidates, &found, false)
+        };
+        assert_eq!(
+            judge(contract(2, Verification::Verified)),
+            ["env_opcode_on_value_path"]
+        );
+        assert!(judge(contract(400, Verification::Verified)).is_empty());
+        // A read that moved no value is not on a value path.
+        let quiet = [EnvRead {
+            value_path: false,
+            ..reads[0]
+        }];
+        assert!(
+            candidates(&state(), call.to, &body, &quiet).entries[&DAPP]
+                .env
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_transaction_that_changes_with_the_block_is_flagged_and_ordered_by_severity() {
+        let body = body(
+            vec![native_out("5")],
+            vec![allowance(WALLET, U256::from(5), true)],
+        );
+        let call = call(Some(DAPP), &[], None);
+        let found = judged(&[], &body, &call, true);
+        assert_eq!(found.first(), Some(&"spender_is_eoa"));
+        assert!(found.contains(&"env_opcode_on_value_path"));
+        let quiet = judged(&[], &self::body(vec![], vec![]), &call, true);
+        assert!(quiet.contains(&"env_opcode_on_value_path"));
     }
 }

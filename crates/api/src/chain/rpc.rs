@@ -407,6 +407,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_simulated_block_takes_the_heads_coinbase_time_fee_and_randomness() {
+        let header: Header = serde_json::from_value(serde_json::json!({
+            "number": "0x1406f40",
+            "hash": format!("0x{}", "11".repeat(32)),
+            "timestamp": "0x671db480",
+            "gasLimit": "0x2255100",
+            "baseFeePerGas": "0x2540be400",
+            "miner": "0x00000000000000000000000000000000c0ffee00",
+            "mixHash": format!("0x{}", "22".repeat(32)),
+            "excessBlobGas": "0x0",
+        }))
+        .unwrap();
+        let block = block_context(&header).unwrap();
+        assert_eq!(block.number, 0x0140_6f40);
+        assert_eq!(block.timestamp, 0x671d_b480);
+        assert_eq!(block.basefee, 10_000_000_000);
+        assert_eq!(block.gas_limit, 0x0225_5100);
+        assert_eq!(
+            block.coinbase,
+            alloy_primitives::address!("00000000000000000000000000000000c0ffee00")
+        );
+        assert_eq!(block.prevrandao, B256::repeat_byte(0x22));
+    }
+
+    #[test]
     fn debug_output_names_no_endpoint_or_key() {
         let key = SecretString::from("secretkey123".to_owned());
         let chain = RpcChain::alchemy(&key, RpcSettings::default()).unwrap();
