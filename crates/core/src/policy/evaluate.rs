@@ -108,6 +108,8 @@ const GENEROUS_GRANTS: [ReasonCode; 3] = [
 #[derive(Default)]
 struct Reasons {
     found: Vec<ReasonCode>,
+    /// Set when the findings alone are Caution but their combination is not signable.
+    blocking: bool,
 }
 
 impl Reasons {
@@ -129,7 +131,7 @@ impl Reasons {
 
     fn level(&self) -> Option<Level> {
         let highest = self.found.iter().map(|r| r.level()).max();
-        if self.generous_grant_to_unvouched_spender() {
+        if self.blocking || self.generous_grant_to_unvouched_spender() {
             highest.max(Some(Level::Red))
         } else {
             highest
@@ -472,7 +474,10 @@ impl<'a> Builder<'a> {
                     if removed_only_this {
                         self.verified_send = true;
                     } else {
+                        // A call that looks like a removal but does anything else is the
+                        // shape of a disguised drain, not a risky choice for the user.
                         self.reasons.add(ReasonCode::DeltaMismatch);
+                        self.reasons.blocking = true;
                     }
                 } else if let Some(expected) = self.expected_delta(send) {
                     if sim.approvals.is_empty() && sim.deltas.as_slice() == [expected] {
@@ -838,6 +843,13 @@ impl<'a> Builder<'a> {
         if self.reasons.generous_grant_to_unvouched_spender() {
             for line in &mut self.lines {
                 if line.reason.is_some_and(|r| GENEROUS_GRANTS.contains(&r)) {
+                    line.severity = Severity::Red;
+                }
+            }
+        }
+        if self.reasons.blocking {
+            for line in &mut self.lines {
+                if line.reason == Some(ReasonCode::DeltaMismatch) {
                     line.severity = Severity::Red;
                 }
             }

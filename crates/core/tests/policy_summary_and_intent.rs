@@ -82,8 +82,8 @@ fn a_revoke_that_also_moves_value_is_not_allowed() {
     let request = revoke_request();
     let v = revoke_verdict(&request, json!([native_delta("-1")]), removal());
     let p = run(&request, &[v], &context()).unwrap();
-    assert_ne!(p.outcome, PolicyOutcome::Allowed);
     assert!(reasons(&p).contains(&R::DeltaMismatch));
+    assert!(blocked(&p), "{:?}", p.outcome);
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn a_revoke_that_changes_another_approval_is_not_allowed() {
     }]);
     let v = revoke_verdict(&request, json!([]), other);
     let p = run(&request, &[v], &context()).unwrap();
-    assert_ne!(p.outcome, PolicyOutcome::Allowed);
+    assert!(blocked(&p), "{:?}", p.outcome);
 }
 
 #[test]
@@ -106,10 +106,8 @@ fn a_revoke_that_grants_is_not_allowed() {
         "token_id": null, "amount": "5", "granted": true
     }]);
     let v = revoke_verdict(&request, json!([]), granted);
-    assert_ne!(
-        run(&request, &[v], &context()).unwrap().outcome,
-        PolicyOutcome::Allowed
-    );
+    let p = run(&request, &[v], &context()).unwrap();
+    assert!(blocked(&p), "{:?}", p.outcome);
 }
 
 #[test]
