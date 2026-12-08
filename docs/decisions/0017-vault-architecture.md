@@ -70,7 +70,10 @@ known in advance:
 The transaction is atomic, so the one-owner state never outlives it. The user confirms once;
 the core produces both signatures from the same inputs and JavaScript never supplies the Safe
 transaction. If someone front-runs a step by deploying the same contracts, they get exactly the
-same vault or make ours revert; the app then retries with a new salt.
+same vault or make ours revert. The salt decides every address, so the app drops the salt the
+guardian joined with after a revert or a failed check and asks for a new pairing plan. Nothing
+is deposited before the check passes, so a half-configured Safe that someone else deployed is
+detected and never used.
 
 **Verification before use.** Both phones read the chain and the core compares, before the vault
 is shown as protected or accepts a deposit: Safe proxy code hash and singleton slot; owners

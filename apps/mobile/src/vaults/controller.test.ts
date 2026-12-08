@@ -60,6 +60,7 @@ function make(
     readers?: ChainReader[];
   } = {},
 ) {
+  const spent: string[] = [];
   const persona = createStore(options.persona ?? emptyPersona);
   const watched: unknown[] = [];
   const sent = { signed: 0, broadcast: 0 };
@@ -104,8 +105,11 @@ function make(
     randomSalt: () => `0x${'01'.repeat(32)}`,
     nowMs: () => 5_000,
     sleep: () => Promise.resolve(),
+    onSetupFailed: () => {
+      spent.push('failed');
+    },
   };
-  return { controller: createVaultController(deps), persona, watched, sent, seenAtSigning };
+  return { controller: createVaultController(deps), persona, watched, sent, seenAtSigning, spent };
 }
 
 describe('vault controller', () => {
@@ -278,6 +282,33 @@ describe('restart-safe setup', () => {
     expect(controller.state.get().notice).toEqual({ kind: 'reverted' });
     expect(persona.get().pendingVaults).toEqual([]);
     expect(sent).toEqual({ signed: 0, broadcast: 0 });
+  });
+
+  // A front-runner who deploys the same Safe first makes the creation revert, and the salt the
+  // guardian joined with would revert again for ever. The caller must drop that salt.
+  it('tells the caller a reverted creation has spent its salt', async () => {
+    const failed = readers({
+      receipt: () => Promise.resolve({ status: 'reverted', blockNumber: 9n, feePaid: 1n }),
+    });
+    const { controller, spent } = make({ persona: withPending(), readers: failed });
+    await controller.resume();
+    expect(spent).toEqual(['failed']);
+  });
+
+  it('tells the caller a mismatched vault has spent its salt', async () => {
+    const { controller, spent } = make({
+      persona: withPending(),
+      readers: readers(),
+      core: { verify: () => ({ kind: 'mismatch', field: 'owners' }) },
+    });
+    await controller.resume();
+    expect(spent).toEqual(['failed']);
+  });
+
+  it('does not report a creation that is still being checked', async () => {
+    const { controller, spent } = make({ persona: withPending(), readers: readers() });
+    await controller.resume();
+    expect(spent).toEqual([]);
   });
 
   it('refuses a vault whose chain state differs and does not store it', async () => {

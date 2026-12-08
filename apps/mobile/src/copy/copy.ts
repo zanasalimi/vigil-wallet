@@ -490,7 +490,7 @@ export const copy = {
       'Vigil only calls it protected once the network shows exactly what was planned.',
     mismatchTitle: "This vault isn't set up as expected",
     mismatchBody:
-      "Vigil won't use it. No funds were put in it. Create a new vault, or send the details to support.",
+      "Vigil won't use it. No funds were put in it. Pair your guardian phone again to create a new vault, or send the details to support.",
     mismatchField: (field: string) => `First difference: ${field}`,
     startAgain: 'Start again',
     unfinishedTitle: "Your vault setup didn't finish",
@@ -549,7 +549,8 @@ export const copy = {
       locked: 'Unlock Vigil to continue.',
       offline: "Couldn't reach the network. Nothing was sent.",
       failed: "That didn't go through. Nothing was lost; try again.",
-      reverted: 'The network undid that step. Nothing was lost. Check the vault and try again.',
+      reverted:
+        'The network undid the setup. Nothing was lost. Pair your guardian phone again to try with new details.',
       wouldFail: 'The network would refuse this right now. Nothing was sent.',
       wouldFailWhy: (reason: string) => `The network would refuse this: ${reason}`,
       blocked: 'Vigil stopped this. The sheet said why. Nothing was sent.',

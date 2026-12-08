@@ -33,6 +33,9 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): VaultCon
     vaultWatch: wallet.backend.vaultWatch,
     randomSalt: wallet.randomSalt,
     nowMs: wallet.nowMs,
+    onSetupFailed: () => {
+      wallet.pairedGuardian.set(null);
+    },
   });
   perAccount.set(key, created);
   return created;

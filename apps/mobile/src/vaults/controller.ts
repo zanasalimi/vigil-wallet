@@ -78,6 +78,12 @@ export interface VaultControllerDeps {
   nowMs: () => number;
   /** Delay between receipt checks; defaults to a real timer. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * The creation reverted or the chain holds something else than planned. The vault's addresses
+   * come from its salt, so a salt the guardian already joined with would end the same way each
+   * time, for instance when someone deployed the same Safe first. The caller drops it.
+   */
+  onSetupFailed?: () => void;
 }
 
 export interface VaultController {
@@ -226,6 +232,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
         if (result.kind === 'reverted') {
           forgetPending(config.safe);
           patch({ stage: { kind: 'none' }, notice: { kind: 'reverted' } });
+          deps.onSetupFailed?.();
           return;
         }
         if (result.kind === 'verified') {
@@ -256,6 +263,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
             await refresh();
           } else if (result.check.kind === 'mismatch') {
             patch({ stage: { kind: 'mismatch', field: result.check.field } });
+            deps.onSetupFailed?.();
           } else {
             giveUp({ kind: 'offline' });
           }
