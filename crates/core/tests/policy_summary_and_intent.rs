@@ -13,6 +13,7 @@ mod policy_support;
 use alloy_primitives::{Address, U256};
 use policy_support::*;
 use serde_json::{Value, json};
+use vigil_core::decode::selectors;
 use vigil_core::policy::{
     Asset, Intent, PolicyOutcome, Prepared, ReasonCode as R, Requester, SignContext, SignRequest,
     SummaryKind, TypedDataKind, Verdict,
@@ -349,6 +350,62 @@ fn a_swap_matches_only_the_stated_assets_and_minimum() {
     for bad in [swap(99, None), swap(100, Some(31))] {
         let p = run(&request, std::slice::from_ref(&v), &with_intent(bad)).unwrap();
         assert!(reasons(&p).contains(&R::IntentMismatch));
+    }
+}
+
+fn swap_to(recipient: Address) -> Vec<u8> {
+    common::call(
+        selectors::SWAP_ROUTER02_EXACT_INPUT_SINGLE,
+        &[
+            common::word_addr(USDC),
+            common::word_addr(BOB),
+            common::word_u(3000u64),
+            common::word_addr(recipient),
+            common::word_u(100u64),
+            common::word_u(1u64),
+            common::word_u(0u64),
+        ],
+    )
+}
+
+fn multicall_swap_request(recipients: &[Address]) -> SignRequest {
+    let swaps: Vec<Vec<u8>> = recipients.iter().map(|r| swap_to(*r)).collect();
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(
+            CHAIN,
+            Some(USDC),
+            0u64,
+            &common::uniswap_multicall(&swaps),
+            200_000,
+            3_000_000_000u64,
+        ),
+    }
+}
+
+#[test]
+fn every_swap_in_a_multicall_must_pay_the_signer() {
+    let intent = Intent::Swap {
+        sell: Asset::Erc20 { token: USDC },
+        sell_amount: U256::from(100u64),
+        buy: Asset::Native,
+        buy_min: None,
+    };
+    let deltas = json!([erc20_delta(USDC, "-100"), native_delta("30")]);
+    for (recipients, mismatch) in [
+        (vec![ALICE, ALICE], false),
+        (vec![ALICE, BOB], true),
+        (vec![BOB, ALICE], true),
+    ] {
+        let request = multicall_swap_request(&recipients);
+        let v = verdict(&body_for(&request, deltas.clone()));
+        let p = run(&request, &[v], &with_intent(intent.clone())).unwrap();
+        assert_eq!(
+            reasons(&p).contains(&R::IntentMismatch),
+            mismatch,
+            "{recipients:?}"
+        );
     }
 }
 

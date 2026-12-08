@@ -166,7 +166,7 @@ struct Builder<'a> {
     transfer_to: Option<Address>,
     /// Where tokens in the calldata, nested calls included, are sent.
     nested_recipients: Vec<Address>,
-    swap_recipient: Option<Address>,
+    swap_recipients: Vec<Address>,
 }
 
 impl<'a> Builder<'a> {
@@ -195,7 +195,7 @@ impl<'a> Builder<'a> {
             verifying_contract: None,
             transfer_to: None,
             nested_recipients: Vec::new(),
-            swap_recipient: None,
+            swap_recipients: Vec::new(),
         }
     }
 
@@ -308,8 +308,11 @@ impl<'a> Builder<'a> {
             _ => None,
         };
         let call = decode_calldata(&fields.data);
-        collect_recipients(&call, &mut self.nested_recipients);
-        self.swap_recipient = swap_recipient(&call);
+        collect_recipients(
+            &call,
+            &mut self.nested_recipients,
+            &mut self.swap_recipients,
+        );
         self.fee_checks(&fields);
         self.apply_simulation(&send);
         Ok(())
@@ -695,7 +698,7 @@ impl<'a> Builder<'a> {
         let inflows_ok = !inflows.is_empty()
             && inflows.iter().all(|d| d.asset == *buy)
             && buy_min.is_none_or(|min| received >= min);
-        let to_signer = self.swap_recipient.is_none_or(|r| r == self.inputs.from);
+        let to_signer = self.swap_recipients.iter().all(|r| *r == self.inputs.from);
         (!(outflows_ok && inflows_ok && to_signer && sim.approvals.is_empty())).then_some(MISMATCH)
     }
 
@@ -900,24 +903,17 @@ impl Send {
     }
 }
 
-/// Gathers every token recipient the decoder read, however deeply a multicall nests them.
-fn collect_recipients(call: &Call, transfers: &mut Vec<Address>) {
+/// Gathers every token recipient and swap output the decoder read, however deeply a
+/// multicall nests them. A swap in a batch is as able to pay a stranger as the first one.
+fn collect_recipients(call: &Call, transfers: &mut Vec<Address>, swaps: &mut Vec<Address>) {
     match call {
         Call::Transfer { to, .. } | Call::TransferFrom { to, .. } => transfers.push(*to),
+        Call::Swap { recipient, .. } => swaps.push(*recipient),
         Call::Multicall { calls } => {
             for nested in calls {
-                collect_recipients(&nested.call, transfers);
+                collect_recipients(&nested.call, transfers, swaps);
             }
         }
         _ => {}
-    }
-}
-
-/// Where a swap in the calldata sends its output, if the decoder read one.
-fn swap_recipient(call: &Call) -> Option<Address> {
-    match call {
-        Call::Swap { recipient, .. } => Some(*recipient),
-        Call::Multicall { calls } => calls.iter().find_map(|n| swap_recipient(&n.call)),
-        _ => None,
     }
 }
