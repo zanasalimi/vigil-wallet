@@ -5,13 +5,15 @@
 use alloy_primitives::{Address, U256, hex};
 use serde::Deserialize;
 
-use super::types::{ApprovalStandard, Asset, Verdict};
+use super::types::{ApprovalStandard, Asset, ReasonCode, Verdict};
 use crate::signed_response::{self, Binding, TrustAnchor};
 
 /// The longest list of deltas or approvals the server may send.
 const MAX_ENTRIES: usize = 128;
 /// The longest revert data the server may send.
 const MAX_REVERT_BYTES: usize = 1_024;
+/// The most reasons the server may attach.
+const MAX_RISK_REASONS: usize = 32;
 /// The `verdict` tag of a simulation body, so a signed body from another endpoint is never
 /// read as a simulation.
 const SIMULATION_TAG: &str = "simulation";
@@ -54,6 +56,9 @@ pub struct CountedSimulation {
     pub block_gas_limit: u64,
     pub deltas: Vec<Delta>,
     pub approvals: Vec<Approval>,
+    /// What the server's risk engine found, in the registry's wire names. They can only
+    /// raise the outcome, and they count only because the envelope around them verified.
+    pub risk: Vec<ReasonCode>,
     pub block_number: u64,
     pub expires_at: u64,
 }
@@ -118,6 +123,7 @@ struct RawBody {
     block_gas_limit: String,
     deltas: Vec<RawDelta>,
     approvals: Vec<RawApproval>,
+    risk_reasons: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -155,6 +161,7 @@ impl RawBody {
             block_gas_limit: u64::try_from(decimal(&self.block_gas_limit)?).ok()?,
             deltas: Vec::new(),
             approvals: Vec::new(),
+            risk: risk_reasons(&self.risk_reasons)?,
             block_number,
             expires_at,
         };
@@ -242,6 +249,19 @@ impl RawApproval {
             granted: self.granted,
         }))
     }
+}
+
+/// A code this build does not know could be anything, so it blocks like any other refusal
+/// instead of being dropped.
+fn risk_reasons(wire: &[String]) -> Option<Vec<ReasonCode>> {
+    if wire.len() > MAX_RISK_REASONS {
+        return None;
+    }
+    Some(
+        wire.iter()
+            .map(|name| ReasonCode::from_wire(name).unwrap_or(ReasonCode::MalformedInput))
+            .collect(),
+    )
 }
 
 /// A decimal `U256` with one spelling: digits only, no sign, no leading zeros.

@@ -13,6 +13,7 @@ mod policy_support;
 
 use alloy_primitives::{U256, hex};
 use policy_support::*;
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use vigil_core::policy::{
     Amount, Asset, PolicyOutcome, Prepared, ReasonCode as R, Requester, Severity, SignError,
@@ -84,7 +85,7 @@ fn signing_digest_binds_kind_chain_and_bytes_but_not_the_signer() {
 
 fn allowed() -> Prepared {
     let (request, verdict) = matching_native(10_000_000_000_000_000);
-    run(&request, &[verdict], &context(), &[]).unwrap()
+    run(&request, &[verdict], &context()).unwrap()
 }
 
 #[test]
@@ -550,7 +551,7 @@ fn sign_accepts_only_the_exact_confirmation() {
 #[test]
 fn a_confirmation_for_an_expired_verdict_is_no_longer_valid() {
     let (request, verdict) = matching_native(5);
-    let before = run(&request, std::slice::from_ref(&verdict), &context(), &[]).unwrap();
+    let before = run(&request, std::slice::from_ref(&verdict), &context()).unwrap();
     // The same inputs a minute later: the verdict has expired, so the sheet differs.
     let later = vigil_core::policy::prepare(&vigil_core::policy::PrepareInputs {
         request: &request,
@@ -559,7 +560,6 @@ fn a_confirmation_for_an_expired_verdict_is_no_longer_valid() {
         from: ALICE,
         anchor: &anchor(),
         now: NOW + 60,
-        risk: &[],
     })
     .unwrap();
     assert_eq!(before.outcome, PolicyOutcome::Allowed);
@@ -573,11 +573,15 @@ fn a_confirmation_for_an_expired_verdict_is_no_longer_valid() {
 #[test]
 fn a_changed_fee_or_context_needs_a_new_confirmation() {
     let (request, verdict) = matching_native(5);
-    let first = run(&request, std::slice::from_ref(&verdict), &context(), &[]).unwrap();
+    let first = run(&request, std::slice::from_ref(&verdict), &context()).unwrap();
     let mut ctx = context();
     ctx.l1_fee_estimate = Some(U256::from(1u8));
-    let second = run(&request, std::slice::from_ref(&verdict), &ctx, &[]).unwrap();
+    let second = run(&request, std::slice::from_ref(&verdict), &ctx).unwrap();
     assert_ne!(first.confirm_digest, second.confirm_digest);
-    let third = run(&request, &[verdict], &context(), &[R::SpenderYoung]).unwrap();
+    let risky = with_risk(
+        body_for(&request, json!([native_delta("-5")])),
+        &["spender_young"],
+    );
+    let third = run(&request, &[self::verdict(&risky)], &context()).unwrap();
     assert_ne!(first.confirm_digest, third.confirm_digest);
 }

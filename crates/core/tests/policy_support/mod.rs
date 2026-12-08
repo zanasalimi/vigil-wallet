@@ -11,8 +11,8 @@ use alloy_primitives::{Address, address};
 use ed25519_dalek::SigningKey;
 use serde_json::{Value, json};
 use vigil_core::policy::{
-    AssetInfo, PrepareInputs, Prepared, ReasonCode, Requester, SignContext, SignError, SignRequest,
-    Signer, Verdict, prepare,
+    AssetInfo, PrepareInputs, Prepared, Requester, SignContext, SignError, SignRequest, Signer,
+    Verdict, prepare,
 };
 use vigil_core::signed_response::{PinnedKey, ResponseHeader, TrustAnchor, sign_response};
 
@@ -108,8 +108,15 @@ pub fn body_for(request: &SignRequest, deltas: Value) -> Value {
         "base_fee_per_gas": BASE_FEE.to_string(),
         "block_gas_limit": BLOCK_GAS.to_string(),
         "deltas": deltas,
-        "approvals": []
+        "approvals": [],
+        "risk_reasons": []
     })
+}
+
+/// `body` with the reasons the server's risk engine found.
+pub fn with_risk(mut body: Value, reasons: &[&str]) -> Value {
+    body["risk_reasons"] = json!(reasons);
+    body
 }
 
 pub fn native_delta(amount: &str) -> Value {
@@ -150,7 +157,6 @@ pub fn run(
     request: &SignRequest,
     verdicts: &[Verdict],
     context: &SignContext,
-    risk: &[ReasonCode],
 ) -> Result<Prepared, SignError> {
     prepare(&PrepareInputs {
         request,
@@ -159,7 +165,6 @@ pub fn run(
         from: ALICE,
         anchor: &anchor(),
         now: NOW,
-        risk,
     })
 }
 

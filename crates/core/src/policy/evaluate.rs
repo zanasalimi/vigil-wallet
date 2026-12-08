@@ -13,7 +13,9 @@ use super::types::{
 };
 use super::verdict::{Approval, CountedSimulation, Delta, Outcome};
 use super::{format, revert, text};
-use crate::decode::{self, Call, DecodeContext, Refusal, TransactionFields, decode_calldata};
+use crate::decode::{
+    self, Call, DecodeContext, Refusal, Severity, TransactionFields, decode_calldata,
+};
 use crate::input::display::sanitize;
 use crate::reason::Level;
 
@@ -31,7 +33,8 @@ const MAX_DOMAIN_LEN: usize = 253;
 const MAX_SYMBOL_CHARS: usize = 32;
 
 /// Everything the policy reads. `risk` holds the reasons of risk and intent verdicts the
-/// caller has already verified; the policy cannot tell where they came from.
+/// caller has already verified; the policy cannot tell where they came from. `prepare` fills
+/// it from the simulation that counts, so nothing unverified can reach it.
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs<'a> {
     pub request: &'a SignRequest,
@@ -113,7 +116,25 @@ impl Reasons {
     }
 
     fn level(&self) -> Option<Level> {
-        self.0.iter().map(|r| r.level()).max()
+        let highest = self.0.iter().map(|r| r.level()).max();
+        if self.unlimited_to_risky_spender() {
+            highest.max(Some(Level::Red))
+        } else {
+            highest
+        }
+    }
+
+    /// The one rule that combines codes: an unlimited approval is only a caution for a
+    /// spender Vigil can vouch for. The server's risk engine applies the same rule, but only
+    /// the codes cross the wire, so the level has to be rebuilt here.
+    fn unlimited_to_risky_spender(&self) -> bool {
+        let has = |wanted: &[ReasonCode]| self.0.iter().any(|r| wanted.contains(r));
+        has(&[ReasonCode::UnlimitedApproval])
+            && has(&[
+                ReasonCode::SpenderUnknown,
+                ReasonCode::SpenderYoung,
+                ReasonCode::UnverifiedContract,
+            ])
     }
 }
 
@@ -415,6 +436,13 @@ impl<'a> Builder<'a> {
         for reason in &sorted {
             if !self.lines.iter().any(|l| l.reason == Some(*reason)) {
                 self.lines.push(text::line(*reason));
+            }
+        }
+        if self.reasons.unlimited_to_risky_spender() {
+            for line in &mut self.lines {
+                if line.reason == Some(ReasonCode::UnlimitedApproval) {
+                    line.severity = Severity::Red;
+                }
             }
         }
         let outcome = match self.reasons.level() {

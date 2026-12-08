@@ -1,9 +1,7 @@
 use alloy_primitives::Address;
 
 use super::ConfirmGate;
-use crate::policy::{
-    PrepareInputs, ReasonCode, SignContext, SignError, SignRequest, Verdict, prepare,
-};
+use crate::policy::{PrepareInputs, SignContext, SignError, SignRequest, Verdict, prepare};
 use crate::signed_response::TrustAnchor;
 
 /// The policy layer as the gate in front of a signature. It rebuilds the sheet from the same
@@ -15,8 +13,6 @@ pub struct PolicyGate<'a> {
     pub anchor: &'a TrustAnchor,
     /// The later of the system clock and the newest block timestamp.
     pub now: u64,
-    /// Reasons of risk and intent verdicts the caller has already verified.
-    pub risk: &'a [ReasonCode],
     /// The confirmation digest the user was shown and confirmed.
     pub confirmed: &'a [u8],
 }
@@ -36,7 +32,6 @@ impl ConfirmGate for PolicyGate<'_> {
             from: signer,
             anchor: self.anchor,
             now: self.now,
-            risk: self.risk,
         })?;
         // A blocked or refused outcome stops here, and so does a digest that is not this sheet's.
         prepared.authorise(self.confirmed)?;

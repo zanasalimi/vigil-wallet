@@ -221,8 +221,6 @@ impl Session {
                     context: &inputs.context,
                     anchor,
                     now,
-                    // See `Inputs::prepare`.
-                    risk: &[],
                     confirmed: &confirmed,
                 };
                 self.sign_confirmed(&request, &gate, &confirmed, confirmation, hardware)

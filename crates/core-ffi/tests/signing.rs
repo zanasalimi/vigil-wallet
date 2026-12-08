@@ -189,6 +189,10 @@ fn context() -> SignContext {
 
 /// A verdict the server would sign for a plain native send from `from`.
 fn simulation_verdict(request: &SignRequest, from: Address, value: u64) -> Verdict {
+    verdict_with_risk(request, from, value, &[])
+}
+
+fn verdict_with_risk(request: &SignRequest, from: Address, value: u64, risk: &[&str]) -> Verdict {
     let digest = signing_digest(SigningKind::Transaction, SEPOLIA, tx_of(request));
     let body: Value = json!({
         "verdict": "simulation",
@@ -200,7 +204,8 @@ fn simulation_verdict(request: &SignRequest, from: Address, value: u64) -> Verdi
         "base_fee_per_gas": "1000000000",
         "block_gas_limit": "60000000",
         "deltas": [{"standard": "native", "token": null, "token_id": null, "amount": format!("-{value}")}],
-        "approvals": []
+        "approvals": [],
+        "risk_reasons": risk
     });
     let header = ResponseHeader {
         chain_id: SEPOLIA,
@@ -524,6 +529,42 @@ fn a_red_request_is_blocked_whatever_is_confirmed() {
             other => panic!("expected a block, got {other:?}"),
         }
     }
+}
+
+#[test]
+fn the_servers_risk_reasons_reach_the_sheet_and_the_gate() {
+    trust_server();
+    let w = wallet();
+    let from = address_of(&w.session);
+    let request = send(7);
+    let confirm = |reasons: &[&str]| {
+        let verdict = verdict_with_risk(&request, from, 7, reasons);
+        let prepared = w
+            .session
+            .prepare(request.clone(), vec![verdict.clone()], context())
+            .unwrap();
+        let signed = sign_with_pin(
+            &w.session,
+            &request,
+            &[verdict],
+            &prepared.confirm_digest,
+            PIN,
+        );
+        (prepared, signed)
+    };
+    let (clean, signed) = confirm(&[]);
+    assert!(matches!(clean.outcome, PolicyOutcome::Allowed));
+    assert!(signed.is_ok());
+
+    let (young, signed) = confirm(&["spender_young"]);
+    assert!(matches!(young.outcome, PolicyOutcome::Caution { .. }));
+    assert_eq!(reasons(&young.outcome), [ReasonCode::SpenderYoung]);
+    assert!(signed.is_ok());
+
+    let (red, signed) = confirm(&["phishing_address"]);
+    assert!(matches!(red.outcome, PolicyOutcome::Blocked { .. }));
+    assert_eq!(reasons(&red.outcome), [ReasonCode::PhishingAddress]);
+    assert!(matches!(signed, Err(SignError::Blocked { .. })));
 }
 
 #[test]

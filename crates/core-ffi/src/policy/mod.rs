@@ -103,9 +103,6 @@ impl Inputs {
                 from,
                 anchor,
                 now,
-                // Risk and intent verdicts are not part of the FFI contract yet, so none is
-                // counted, which can only leave a sheet less severe than the server saw.
-                risk: &[],
             })
             .map(Into::into)
             .map_err(Into::into)

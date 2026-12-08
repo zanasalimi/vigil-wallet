@@ -20,7 +20,7 @@ use vigil_core::policy::{
 };
 
 fn prepared(request: &SignRequest, verdicts: &[Verdict]) -> Prepared {
-    run(request, verdicts, &context(), &[]).unwrap()
+    run(request, verdicts, &context()).unwrap()
 }
 
 fn reasons(p: &Prepared) -> Vec<R> {
@@ -75,7 +75,7 @@ fn a_dapp_may_ask_for_a_plain_send() {
     ctx.requester = Requester::Dapp {
         domain: "app.example.org".into(),
     };
-    let p = run(&request, &[verdict], &ctx, &[]).unwrap();
+    let p = run(&request, &[verdict], &ctx).unwrap();
     assert_eq!(p.outcome, PolicyOutcome::Allowed);
     assert_eq!(p.summary.requester, ctx.requester);
 }
@@ -558,7 +558,7 @@ fn every_contract_call_is_caution_even_with_a_clean_verdict() {
     ctx.requester = Requester::Dapp {
         domain: "app.example.org".into(),
     };
-    let p = run(&request, &[verdict(&body)], &ctx, &[]).unwrap();
+    let p = run(&request, &[verdict(&body)], &ctx).unwrap();
     assert_eq!(p.outcome, caution(&[R::ContractCall]));
 }
 
@@ -610,7 +610,7 @@ fn a_transfer_of_an_unlisted_token_raises_unknown_token_outflow() {
         decimals: 0,
         listed: false,
     });
-    let p = run(&request, &[verdict(&body)], &ctx, &[]).unwrap();
+    let p = run(&request, &[verdict(&body)], &ctx).unwrap();
     assert_eq!(p.outcome, caution(&[R::UnknownTokenOutflow]));
 }
 
@@ -629,7 +629,7 @@ fn token_amounts_without_readable_metadata_show_only_raw_units() {
             decimals,
             listed: true,
         }];
-        let p = run(&token_send(USDC, 1_500_000), &[], &ctx, &[]).unwrap();
+        let p = run(&token_send(USDC, 1_500_000), &[], &ctx).unwrap();
         let amount = p.summary.transaction.unwrap().transfer.unwrap().amount;
         assert_eq!(
             (amount.display, amount.raw.as_str()),
@@ -639,7 +639,7 @@ fn token_amounts_without_readable_metadata_show_only_raw_units() {
     }
     let mut ctx = context();
     ctx.assets[0].decimals = 36;
-    let p = run(&token_send(USDC, 1), &[], &ctx, &[]).unwrap();
+    let p = run(&token_send(USDC, 1), &[], &ctx).unwrap();
     let shown = p
         .summary
         .transaction
@@ -704,7 +704,7 @@ fn the_fee_cap_boundary_is_ten_times_base_fee_plus_two_gwei() {
     let limit = BASE_FEE * 10 + 2_000_000_000;
     for (fee, absurd) in [(limit, false), (limit + 1, true)] {
         let ctx = with_head(BASE_FEE, BLOCK_GAS);
-        let p = run(&send_with(fee, 21_000), &[], &ctx, &[]).unwrap();
+        let p = run(&send_with(fee, 21_000), &[], &ctx).unwrap();
         assert_eq!(reasons(&p).contains(&R::FeeAbsurd), absurd, "{fee}");
         assert_eq!(matches!(p.outcome, PolicyOutcome::Blocked { .. }), absurd);
     }
@@ -714,7 +714,7 @@ fn the_fee_cap_boundary_is_ten_times_base_fee_plus_two_gwei() {
 fn the_gas_limit_boundary_is_the_block_gas_limit() {
     for (gas, absurd) in [(BLOCK_GAS, false), (BLOCK_GAS + 1, true)] {
         let ctx = with_head(BASE_FEE, BLOCK_GAS);
-        let p = run(&send_with(3_000_000_000, gas), &[], &ctx, &[]).unwrap();
+        let p = run(&send_with(3_000_000_000, gas), &[], &ctx).unwrap();
         assert_eq!(reasons(&p).contains(&R::GasLimitAbsurd), absurd, "{gas}");
     }
 }
@@ -725,7 +725,7 @@ fn fee_and_gas_are_judged_against_every_source() {
     // The head is generous; the counted verdict has the real base fee and block limit.
     let body = body_for(&request, json!([native_delta("-5")]));
     let generous_head = with_head(100_000_000_000, 100_000_000);
-    let p = run(&request, &[verdict(&body)], &generous_head, &[]).unwrap();
+    let p = run(&request, &[verdict(&body)], &generous_head).unwrap();
     assert!(reasons(&p).contains(&R::FeeAbsurd));
     assert!(reasons(&p).contains(&R::GasLimitAbsurd));
     // And the other way round: the verdict is generous and the head is strict.
@@ -733,7 +733,7 @@ fn fee_and_gas_are_judged_against_every_source() {
     generous["base_fee_per_gas"] = json!("100000000000");
     generous["block_gas_limit"] = json!("100000000");
     let strict_head = with_head(BASE_FEE, BLOCK_GAS);
-    let p = run(&request, &[verdict(&generous)], &strict_head, &[]).unwrap();
+    let p = run(&request, &[verdict(&generous)], &strict_head).unwrap();
     assert!(reasons(&p).contains(&R::FeeAbsurd));
     assert!(reasons(&p).contains(&R::GasLimitAbsurd));
 }
@@ -745,7 +745,7 @@ fn a_huge_base_fee_cannot_overflow_the_check() {
         base_fee_per_gas: U256::MAX,
         gas_limit: u64::MAX,
     });
-    let p = run(&send_with(1, 21_000), &[], &ctx, &[]).unwrap();
+    let p = run(&send_with(1, 21_000), &[], &ctx).unwrap();
     assert!(!reasons(&p).contains(&R::FeeAbsurd));
 }
 
@@ -760,7 +760,7 @@ fn without_a_source_fee_and_gas_are_not_judged() {
 fn fee_cap_and_l1_estimate_are_summarised() {
     let mut ctx = context();
     ctx.l1_fee_estimate = Some(U256::from(1_234u64));
-    let p = run(&send_with(3_000_000_000, 21_000), &[], &ctx, &[]).unwrap();
+    let p = run(&send_with(3_000_000_000, 21_000), &[], &ctx).unwrap();
     let tx = p.summary.transaction.unwrap();
     assert_eq!(tx.fee_cap.raw, "63000000000000");
     assert_eq!(tx.fee_cap.display.as_deref(), Some("0.000063 ETH"));
@@ -782,7 +782,7 @@ fn client_cautions_can_only_raise_the_outcome() {
     let (request, v) = matching_native(5);
     let mut ctx = context();
     ctx.client_cautions = vec![R::AddressLookalike, R::AddressLookalike, R::UrlInText];
-    let p = run(&request, &[v], &ctx, &[]).unwrap();
+    let p = run(&request, &[v], &ctx).unwrap();
     assert_eq!(p.outcome, caution(&[R::AddressLookalike, R::UrlInText]));
 }
 
@@ -790,7 +790,7 @@ fn client_cautions_can_only_raise_the_outcome() {
 fn client_cautions_do_not_clear_a_blocked_outcome() {
     let mut ctx = with_head(BASE_FEE, BLOCK_GAS);
     ctx.client_cautions = vec![R::ClipboardMismatch];
-    let p = run(&send_with(u64::MAX, 21_000), &[], &ctx, &[]).unwrap();
+    let p = run(&send_with(u64::MAX, 21_000), &[], &ctx).unwrap();
     assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
     assert!(reasons(&p).contains(&R::FeeAbsurd));
     assert!(reasons(&p).contains(&R::ClipboardMismatch));
@@ -807,7 +807,7 @@ fn a_client_caution_the_app_may_not_raise_is_an_invalid_context() {
         let mut ctx = context();
         ctx.client_cautions = vec![code];
         assert_eq!(
-            run(&native_send(5), &[], &ctx, &[]).unwrap_err(),
+            run(&native_send(5), &[], &ctx).unwrap_err(),
             SignError::Refused {
                 reasons: vec![R::MalformedInput]
             },
@@ -816,30 +816,46 @@ fn a_client_caution_the_app_may_not_raise_is_an_invalid_context() {
     }
 }
 
+/// A verdict for a plain send of 5 wei that carries the server's risk findings.
+fn risky(reasons: &[&str]) -> (SignRequest, Verdict) {
+    let request = native_send(5);
+    let body = with_risk(body_for(&request, json!([native_delta("-5")])), reasons);
+    let v = verdict(&body);
+    (request, v)
+}
+
 #[test]
-fn a_red_risk_verdict_blocks_and_a_caution_one_does_not() {
-    let (request, v) = matching_native(5);
-    let p = run(
-        &request,
-        std::slice::from_ref(&v),
-        &context(),
-        &[R::SpenderIsEoa],
-    )
-    .unwrap();
+fn a_red_risk_reason_blocks_and_a_caution_one_does_not() {
+    let (request, v) = risky(&["spender_is_eoa"]);
+    let p = prepared(&request, &[v]);
     assert_eq!(
         p.outcome,
         PolicyOutcome::Blocked {
             reasons: vec![R::SpenderIsEoa]
         }
     );
-    let p = run(&request, &[v], &context(), &[R::SpenderYoung]).unwrap();
+    let (request, v) = risky(&["spender_young"]);
+    let p = prepared(&request, &[v]);
     assert_eq!(p.outcome, caution(&[R::SpenderYoung]));
 }
 
 #[test]
+fn every_risk_reason_lands_at_its_registry_level() {
+    for code in R::ALL {
+        let (request, v) = risky(&[code.as_str()]);
+        let p = prepared(&request, &[v]);
+        match (code.level().blocks(), &p.outcome) {
+            (true, PolicyOutcome::Blocked { reasons }) => assert!(reasons.contains(code)),
+            (false, PolicyOutcome::Caution { reasons }) => assert!(reasons.contains(code)),
+            (_, outcome) => panic!("{code}: {outcome:?}"),
+        }
+    }
+}
+
+#[test]
 fn an_intent_mismatch_blocks_and_never_signs() {
-    let (request, v) = matching_native(5);
-    let p = run(&request, &[v], &context(), &[R::IntentMismatch]).unwrap();
+    let (request, v) = risky(&["intent_mismatch"]);
+    let p = prepared(&request, &[v]);
     assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
     assert_eq!(
         p.authorise(&p.confirm_digest).unwrap_err(),
@@ -850,12 +866,112 @@ fn an_intent_mismatch_blocks_and_never_signs() {
 }
 
 #[test]
+fn risk_reasons_never_lower_the_outcome() {
+    // The decoder's own red finding stays, whatever the server says or leaves out.
+    let ctx = with_head(BASE_FEE, BLOCK_GAS);
+    let request = send_with(u64::MAX, 21_000);
+    for reasons in [&[][..], &["spender_young"], &["unknown_token_outflow"]] {
+        let body = with_risk(body_for(&request, json!([])), reasons);
+        let p = run(&request, &[verdict(&body)], &ctx).unwrap();
+        assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+        assert!(self::reasons(&p).contains(&R::FeeAbsurd));
+    }
+    // Reasons from the server on a transaction that was fine only add reasons.
+    let (request, clean) = matching_native(5);
+    let (_, noisy) = risky(&["upgradeable_contract"]);
+    assert_eq!(prepared(&request, &[clean]).outcome, PolicyOutcome::Allowed);
+    assert_eq!(
+        prepared(&request, &[noisy]).outcome,
+        caution(&[R::UpgradeableContract])
+    );
+}
+
+#[test]
+fn an_unlimited_approval_beside_a_risky_spender_blocks() {
+    for spender in ["spender_unknown", "spender_young", "unverified_contract"] {
+        let (request, v) = risky(&["unlimited_approval", spender]);
+        let p = prepared(&request, &[v]);
+        assert!(
+            matches!(p.outcome, PolicyOutcome::Blocked { .. }),
+            "{spender}"
+        );
+        assert!(
+            p.summary
+                .lines
+                .iter()
+                .any(|l| l.reason == Some(R::UnlimitedApproval)
+                    && l.severity == vigil_core::policy::Severity::Red)
+        );
+    }
+    let (request, v) = risky(&["unlimited_approval"]);
+    assert!(matches!(
+        prepared(&request, &[v]).outcome,
+        PolicyOutcome::Caution { .. }
+    ));
+}
+
+#[test]
+fn a_risk_reason_this_build_does_not_know_blocks() {
+    let (request, v) = risky(&["a_code_from_the_future"]);
+    let p = prepared(&request, &[v]);
+    assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+}
+
+#[test]
+fn a_forged_or_unsigned_verdict_with_risk_reasons_is_unavailable() {
+    let request = native_send(5);
+    let body = with_risk(
+        body_for(&request, json!([native_delta("-5")])),
+        &["hack_flag_red"],
+    );
+    let genuine = verdict(&body);
+    // Signed by a key the anchor does not pin.
+    let forged = Verdict {
+        envelope: vigil_core::signed_response::sign_response(
+            &ed25519_dalek::SigningKey::from_bytes(&[8u8; 32]),
+            &REQUEST_HASH,
+            &header(CHAIN),
+            body.to_string().as_bytes(),
+        ),
+        ..genuine.clone()
+    };
+    // The body without any signature around it.
+    let unsigned = Verdict {
+        envelope: body.to_string().into_bytes(),
+        ..genuine.clone()
+    };
+    // A genuine envelope whose body was edited afterwards.
+    let mut tampered = genuine.clone();
+    if let Some(last) = tampered.envelope.last_mut() {
+        *last ^= 1;
+    }
+    for bad in [forged, unsigned, tampered] {
+        assert!(unavailable(&request, &[bad]));
+    }
+    assert!(matches!(
+        prepared(&request, &[genuine]).outcome,
+        PolicyOutcome::Blocked { .. }
+    ));
+}
+
+#[test]
+fn a_body_without_risk_reasons_or_with_too_many_does_not_count() {
+    let request = native_send(5);
+    let mut body = body_for(&request, json!([native_delta("-5")]));
+    body.as_object_mut().unwrap().remove("risk_reasons");
+    assert!(unavailable(&request, &[verdict(&body)]));
+    let many = vec!["spender_young"; 33];
+    let body = with_risk(body_for(&request, json!([native_delta("-5")])), &many);
+    assert!(unavailable(&request, &[verdict(&body)]));
+}
+
+#[test]
 fn the_context_is_validated() {
     let mut ctx = context();
     ctx.assets = vec![ctx.assets[0].clone(); 65];
-    assert!(run(&native_send(5), &[], &ctx, &[]).is_err());
+    assert!(run(&native_send(5), &[], &ctx).is_err());
     ctx.assets.truncate(64);
-    assert!(run(&native_send(5), &[], &ctx, &[]).is_ok());
+    assert!(run(&native_send(5), &[], &ctx).is_ok());
 
     let long = "a".repeat(254);
     let bad = [
@@ -874,7 +990,7 @@ fn the_context_is_validated() {
         ctx.requester = Requester::Dapp {
             domain: domain.into(),
         };
-        assert!(run(&native_send(5), &[], &ctx, &[]).is_err(), "{domain:?}");
+        assert!(run(&native_send(5), &[], &ctx).is_err(), "{domain:?}");
     }
     let longest = "a".repeat(253);
     for domain in [
@@ -887,7 +1003,7 @@ fn the_context_is_validated() {
         ctx.requester = Requester::Dapp {
             domain: domain.into(),
         };
-        assert!(run(&native_send(5), &[], &ctx, &[]).is_ok(), "{domain:?}");
+        assert!(run(&native_send(5), &[], &ctx).is_ok(), "{domain:?}");
     }
 }
 
@@ -901,8 +1017,7 @@ fn unreadable_transactions_are_refused_outright() {
             chain_id: CHAIN,
             tx,
         };
-        let SignError::Refused { reasons } = run(&request, &[], &context(), &[]).unwrap_err()
-        else {
+        let SignError::Refused { reasons } = run(&request, &[], &context()).unwrap_err() else {
             panic!("not refused")
         };
         assert!(reasons.contains(&R::MalformedInput) || reasons.contains(&R::InputTooLarge));
@@ -1101,7 +1216,7 @@ fn typed_data_the_decoder_refuses_still_gets_a_sheet() {
         json: b"{\"types\":".to_vec(),
     };
     assert!(matches!(
-        run(&garbage, &[], &context(), &[]).unwrap_err(),
+        run(&garbage, &[], &context()).unwrap_err(),
         SignError::Refused { .. }
     ));
     // The fixture is for chain 1 while the request is for Sepolia.
@@ -1130,7 +1245,9 @@ fn far_expiry_in_typed_data_is_judged_against_the_callers_now() {
 fn every_reason_in_the_outcome_has_a_line() {
     let mut ctx = with_head(BASE_FEE, BLOCK_GAS);
     ctx.client_cautions = vec![R::SourcesDisagree];
-    let p = run(&send_with(u64::MAX, 21_000), &[], &ctx, &[R::HackFlagRed]).unwrap();
+    let request = send_with(u64::MAX, 21_000);
+    let body = with_risk(body_for(&request, json!([])), &["hack_flag_red"]);
+    let p = run(&request, &[verdict(&body)], &ctx).unwrap();
     let PolicyOutcome::Blocked { reasons } = &p.outcome else {
         panic!("not blocked")
     };

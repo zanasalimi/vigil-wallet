@@ -29,8 +29,6 @@ pub struct PrepareInputs<'a> {
     pub anchor: &'a TrustAnchor,
     /// The later of the system clock and the newest block timestamp.
     pub now: u64,
-    /// Reasons of risk and intent verdicts the caller has already verified.
-    pub risk: &'a [ReasonCode],
 }
 
 /// Decodes the request, picks the verdict that counts, applies the policy and computes both
@@ -63,7 +61,7 @@ pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
         from: inputs.from,
         now: inputs.now,
         simulation: simulation.as_ref(),
-        risk: inputs.risk,
+        risk: simulation.as_ref().map_or(&[], |s| s.risk.as_slice()),
     })?;
     let confirm_digest = confirm_digest(&digest, &summary, &outcome);
     Ok(Prepared {
