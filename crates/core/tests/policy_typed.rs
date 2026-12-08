@@ -341,3 +341,30 @@ fn a_verifying_contract_without_a_counted_verdict_leaves_the_check_incomplete() 
     let with = prepare_with(&v, &[spender_verdict(&[]), verdict(&target)]);
     assert!(!reasons(&with).contains(&R::RiskIncomplete));
 }
+
+#[test]
+fn a_site_cannot_ask_to_sign_for_this_installs_own_vault() {
+    use vigil_core::policy::VaultRef;
+    let safe = Address::from([0x5a; 20]);
+    let mut v = permit("1000000", near());
+    v["domain"]["verifyingContract"] = json!(safe.to_checksum(None));
+    let mut context = context();
+    let unpaired = run(&request(&v), &[], &context).unwrap();
+    assert!(!reasons(&unpaired).contains(&R::VaultRequestExternal));
+    context.vaults = vec![VaultRef {
+        chain_id: CHAIN,
+        safe,
+        delay: Address::from([0x5b; 20]),
+        canceller: Address::from([0x5c; 20]),
+    }];
+    let paired = run(&request(&v), &[], &context);
+    let refused = match paired {
+        Err(SignError::Refused { reasons }) => reasons,
+        Ok(prepared) => {
+            assert!(prepared.authorise(&prepared.confirm_digest).is_err());
+            reasons(&prepared)
+        }
+        Err(other) => panic!("{other:?}"),
+    };
+    assert!(refused.contains(&R::VaultRequestExternal));
+}

@@ -88,6 +88,7 @@ fn context() -> SignContext {
         head: None,
         l1_fee_estimate: None,
         intent: None,
+        vaults: vec![],
     }
 }
 

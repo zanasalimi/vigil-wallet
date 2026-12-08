@@ -15,17 +15,37 @@ use keys_support::*;
 use sha2::{Digest, Sha256};
 use vigil_core::keys::{Confirmation, DEVICE_FLOOR, Session, SlotMode, provision, unlock};
 use vigil_core::pairing::{PairError, PairParams, PairRole, Pairing};
-use vigil_core::policy::{SignRequest, Signer, signing_digest};
+use vigil_core::policy::{SignRequest, Signer, VaultRef, signing_digest};
 use vigil_core::signing::{ConfirmGate, SignFailure};
 use vigil_core::vault::{Operation, SafeTx, VaultParams};
 use zeroize::Zeroizing;
 
 const CANCELLER: [u8; 20] = [0xca; 20];
 
-struct Gate;
+/// The policy layer's stand-in, holding the vaults this install is paired for.
+struct Gate(Vec<VaultRef>);
+
+fn paired() -> VaultRef {
+    VaultRef {
+        chain_id: 84_532,
+        safe: Address::from([1; 20]),
+        delay: Address::from([3; 20]),
+        canceller: Address::from(CANCELLER),
+    }
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self(vec![paired()])
+    }
+}
 
 impl ConfirmGate for Gate {
     type Denied = &'static str;
+
+    fn vaults(&self) -> &[VaultRef] {
+        &self.0
+    }
 
     fn confirm_digest(
         &self,
@@ -59,8 +79,12 @@ fn open(mode: SlotMode, decoy: bool) -> Phone {
 }
 
 fn transaction(to: Option<[u8; 20]>, value: u64, data: &[u8]) -> Vec<u8> {
+    transaction_on(84_532, to, value, data)
+}
+
+fn transaction_on(chain_id: u64, to: Option<[u8; 20]>, value: u64, data: &[u8]) -> Vec<u8> {
     let mut fields = Vec::new();
-    84_532u64.encode(&mut fields);
+    chain_id.encode(&mut fields);
     3u64.encode(&mut fields);
     1_000_000_000u64.encode(&mut fields);
     30_000_000_000u64.encode(&mut fields);
@@ -117,12 +141,20 @@ fn safe_request_for(signer: Signer) -> SignRequest {
 }
 
 fn try_sign(phone: &Phone, request: &SignRequest) -> Result<Vec<u8>, SignFailure<&'static str>> {
+    try_sign_with(phone, request, &Gate::default())
+}
+
+fn try_sign_with(
+    phone: &Phone,
+    request: &SignRequest,
+    gate: &Gate,
+) -> Result<Vec<u8>, SignFailure<&'static str>> {
     let signer = phone.session.signer_address(request.signer());
     let signer = signer.unwrap_or(Address::ZERO);
-    let confirmed = Gate.confirm_digest(request, signer).unwrap();
+    let confirmed = gate.confirm_digest(request, signer).unwrap();
     phone.session.sign(
         request,
-        &Gate,
+        gate,
         &confirmed,
         &Confirmation::Pin {
             pin: Zeroizing::new(PIN.to_vec()),
@@ -328,4 +360,75 @@ fn two_real_sessions_with_different_phrases_pair() {
         wallet.session.address(0).unwrap()
     );
     assert_eq!(record.peer.to_checksum(None), guardian.address(0).unwrap());
+}
+
+fn cancel_to(to: [u8; 20], chain_id: u64) -> SignRequest {
+    SignRequest::Transaction {
+        signer: Signer::Derived { index: 0 },
+        chain_id,
+        tx: transaction_on(chain_id, Some(to), 0, &cancel_data(4)),
+    }
+}
+
+#[test]
+fn a_cancel_to_a_stranger_is_refused() {
+    let guardian = open(SlotMode::Guardian, false);
+    assert!(refused(&guardian, &cancel_to([0xdd; 20], 84_532)));
+    assert!(try_sign(&guardian, &cancel_to(CANCELLER, 84_532)).is_ok());
+}
+
+#[test]
+fn the_right_selector_on_the_wrong_chain_is_refused() {
+    let guardian = open(SlotMode::Guardian, false);
+    assert!(refused(&guardian, &cancel_to(CANCELLER, 8_453)));
+}
+
+#[test]
+fn a_safe_transaction_for_an_unpaired_safe_is_refused() {
+    let guardian = open(SlotMode::Guardian, false);
+    let SignRequest::SafeTx {
+        signer,
+        mut tx,
+        ticket,
+    } = safe_request()
+    else {
+        return;
+    };
+    tx.safe = Address::from([9; 20]);
+    assert!(refused(
+        &guardian,
+        &SignRequest::SafeTx {
+            signer,
+            tx: tx.clone(),
+            ticket: ticket.clone()
+        }
+    ));
+    tx.safe = Address::from([1; 20]);
+    tx.chain_id = 8_453;
+    assert!(refused(
+        &guardian,
+        &SignRequest::SafeTx { signer, tx, ticket }
+    ));
+}
+
+#[test]
+fn a_guardian_with_no_paired_vault_signs_nothing() {
+    let guardian = open(SlotMode::Guardian, false);
+    let unpaired = Gate(Vec::new());
+    for request in [cancel_to(CANCELLER, 84_532), safe_request()] {
+        assert!(matches!(
+            try_sign_with(&guardian, &request, &unpaired),
+            Err(SignFailure::NotPaired)
+        ));
+    }
+}
+
+#[test]
+fn a_wallet_never_signs_a_call_to_a_canceller() {
+    let wallet = open(SlotMode::Wallet, false);
+    assert!(refused(&wallet, &cancel_to(CANCELLER, 84_532)));
+    // The same address on a chain where it is not a canceller of this install's vaults.
+    assert!(try_sign(&wallet, &cancel_to(CANCELLER, 8_453)).is_ok());
+    assert!(try_sign(&wallet, &cancel_to([0xdd; 20], 84_532)).is_ok());
+    assert!(try_sign_with(&wallet, &cancel_to(CANCELLER, 84_532), &Gate(Vec::new())).is_ok());
 }

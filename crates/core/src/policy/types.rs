@@ -118,6 +118,16 @@ pub struct ChainHead {
     pub timestamp: u64,
 }
 
+/// A vault this install is paired for, as the native code reads it from the sealed store.
+/// Only the addresses the core needs to recognise the vault's own transactions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VaultRef {
+    pub chain_id: u64,
+    pub safe: Address,
+    pub delay: Address,
+    pub canceller: Address,
+}
+
 /// What the app knows besides the bytes. Every field can only add reasons or display data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignContext {
@@ -131,6 +141,9 @@ pub struct SignContext {
     pub l1_fee_estimate: Option<U256>,
     /// What the user said they meant to do. `None` for requests the wallet built itself.
     pub intent: Option<Intent>,
+    /// This install's paired vaults; empty when it has none. A guardian signs only for these,
+    /// and a wallet never signs a call to one of their cancellers.
+    pub vaults: Vec<VaultRef>,
 }
 
 /// The user's own answer to "What were you trying to do?". The core compares it with what

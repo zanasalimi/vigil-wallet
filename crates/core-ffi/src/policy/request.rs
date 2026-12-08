@@ -218,6 +218,18 @@ pub struct SignContext {
     /// The user's answer to "What were you trying to do?". `None` for requests the wallet
     /// built itself, which carry their own intent.
     pub intent: Option<Intent>,
+    /// The vaults this install is paired for, from its sealed store; empty when it has none.
+    /// A guardian signs only for these, and a wallet never signs a call to their cancellers.
+    pub vaults: Vec<VaultRef>,
+}
+
+/// A paired vault. Addresses are EIP-55.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct VaultRef {
+    pub chain_id: u64,
+    pub safe: String,
+    pub delay: String,
+    pub canceller: String,
 }
 
 /// What the user said they meant to do. The core compares it with what the request does.
@@ -397,6 +409,18 @@ impl TryFrom<&SignContext> for core::SignContext {
                 .map(parse_amount)
                 .transpose()?,
             intent: context.intent.as_ref().map(TryInto::try_into).transpose()?,
+            vaults: context
+                .vaults
+                .iter()
+                .map(|vault| {
+                    Ok(core::VaultRef {
+                        chain_id: vault.chain_id,
+                        safe: parse_address(&vault.safe)?,
+                        delay: parse_address(&vault.delay)?,
+                        canceller: parse_address(&vault.canceller)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, SignError>>()?,
         })
     }
 }

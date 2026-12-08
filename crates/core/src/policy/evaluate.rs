@@ -294,6 +294,17 @@ impl<'a> Builder<'a> {
                         .as_ref()
                         .map(|order| bid_collections(order, chain_id))
                         .unwrap_or_default();
+                    // A site cannot ask to sign for this install's own vault; the vault screens
+                    // build those requests themselves.
+                    if self
+                        .inputs
+                        .context
+                        .vaults
+                        .iter()
+                        .any(|vault| vault.safe == typed.domain.verifying_contract)
+                    {
+                        self.reasons.add(ReasonCode::VaultRequestExternal);
+                    }
                 }
                 self.delegations.extend(summary.delegations);
                 self.calls.extend(summary.calls);

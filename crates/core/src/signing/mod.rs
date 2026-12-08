@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 
 use crate::decode::{DecodeContext, typed_data_digest};
 use crate::keys::{Confirmation, Hardware, KeyError, Session};
-use crate::policy::{SignRequest, Signer};
+use crate::policy::{SignRequest, Signer, VaultRef};
 use crate::vault::{safe_tx_hash, setup_safe_tx, setup_transaction, vault_plan};
 
 /// Rebuilds the confirmation digest for a request, as the policy layer sees it now. Refusals
@@ -35,6 +35,12 @@ pub trait ConfirmGate {
         request: &SignRequest,
         signer: Address,
     ) -> Result<[u8; 32], Self::Denied>;
+
+    /// The vaults this install is paired for, which decide what a guardian may sign and what a
+    /// wallet must not. Empty unless the gate knows better, so an unknown vault is refused.
+    fn vaults(&self) -> &[VaultRef] {
+        &[]
+    }
 
     /// Whether the request may only be confirmed with the PIN, never with presence alone.
     fn requires_pin(&self, _request: &SignRequest, _signer: Address) -> bool {
@@ -125,7 +131,7 @@ impl Session {
         confirmation: &Confirmation,
         hardware: &dyn Hardware,
     ) -> Result<Vec<u8>, SignFailure<G::Denied>> {
-        if !self.may_sign(request) {
+        if !self.may_sign(request, gate.vaults()) {
             return Err(SignFailure::NotPaired);
         }
         let key = self

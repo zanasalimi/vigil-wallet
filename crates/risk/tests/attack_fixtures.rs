@@ -463,6 +463,7 @@ fn context(case: &Value, origin: Option<String>) -> SignContext {
         head,
         l1_fee_estimate: None,
         intent: None,
+        vaults: vec![],
     }
 }
 

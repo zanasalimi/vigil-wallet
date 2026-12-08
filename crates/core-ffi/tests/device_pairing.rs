@@ -18,6 +18,7 @@ use vigil_core_ffi::{
 };
 
 const PIN: &[u8] = b"123456";
+const NOW: u64 = 1_800_000_000;
 const DURESS_PIN: &[u8] = b"654321";
 const FLOOR: KdfParams = KdfParams {
     memory_kib: 65_536,
@@ -104,7 +105,7 @@ fn decoy_of_a_guardian() -> Arc<Session> {
 
 /// What goes over the air: encoded to text and decoded again.
 fn across(frame: Frame) -> Frame {
-    frame_decode(frame_encode(frame).unwrap()).unwrap()
+    frame_decode(frame_encode(frame).unwrap(), NOW).unwrap()
 }
 
 #[test]
@@ -234,6 +235,7 @@ fn refusal(session: &Session, request: SignRequest) -> Option<SignError> {
                 head: None,
                 l1_fee_estimate: None,
                 intent: None,
+                vaults: vec![],
             },
             vec![0; 32],
             Confirmation::Pin { pin: PIN.to_vec() },

@@ -402,6 +402,7 @@ async fn a_served_risk_verdict_is_counted_by_the_core_for_its_own_address_only()
         head: None,
         l1_fee_estimate: None,
         intent: None,
+        vaults: vec![],
     };
     let verdicts = [Verdict {
         envelope,

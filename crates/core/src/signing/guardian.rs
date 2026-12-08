@@ -1,7 +1,8 @@
 //! What a guardian install may sign, and the pairing signer of an install.
 //!
-//! A guardian phone exists to approve Safe transactions and to send `cancel` through its
-//! vault's canceller. Anything else it is asked to sign is refused here, before the policy
+//! A guardian phone exists to approve Safe transactions of its paired vaults and to send
+//! `cancel` through their cancellers.
+//! Anything else it is asked to sign is refused here, before the policy
 //! layer is consulted, so no sheet, verdict or caller can widen it. Its decoy persona refuses
 //! everything: it has no vault, so it has nothing it could legitimately sign.
 
@@ -12,42 +13,60 @@ use super::sign_digest;
 use crate::decode::transaction_fields;
 use crate::keys::{KeyError, Session, SlotId, SlotMode};
 use crate::pairing::{PairError, PairRole, PairSigner};
-use crate::policy::{SignRequest, Signer};
+use crate::policy::{SignRequest, Signer, VaultRef};
 
 /// `cancel(uint256)` with its one argument.
 const CANCEL_CALL_LEN: usize = 4 + 32;
 
-fn is_cancel_call(raw: &[u8]) -> bool {
-    let Ok(fields) = transaction_fields(raw) else {
-        return false;
-    };
+/// The fields of a call to a canceller of one of `vaults`, on the chain the transaction is
+/// for, if that is what `raw` is.
+fn cancel_call_to_paired(raw: &[u8], vaults: &[VaultRef]) -> Option<bool> {
+    let fields = transaction_fields(raw).ok()?;
+    let to = fields.to?;
+    if !vaults
+        .iter()
+        .any(|vault| vault.chain_id == fields.chain_id && vault.canceller == to)
+    {
+        return None;
+    }
     let selector = keccak256("cancel(uint256)");
-    fields.to.is_some()
-        && fields.value == U256::ZERO
-        && !fields.has_authorizations
-        && fields.data.len() == CANCEL_CALL_LEN
-        && fields.data.get(..4) == selector.get(..4)
+    Some(
+        fields.value == U256::ZERO
+            && !fields.has_authorizations
+            && fields.data.len() == CANCEL_CALL_LEN
+            && fields.data.get(..4) == selector.get(..4),
+    )
 }
 
-fn guardian_allows(request: &SignRequest) -> bool {
+fn guardian_allows(request: &SignRequest, vaults: &[VaultRef]) -> bool {
     if request.signer() != (Signer::Derived { index: 0 }) {
         return false;
     }
     match request {
-        // Whether the Safe is one this phone is paired with is for the policy to judge.
-        SignRequest::SafeTx { .. } => true,
-        SignRequest::Transaction { tx, .. } => is_cancel_call(tx),
+        SignRequest::SafeTx { tx, .. } => vaults
+            .iter()
+            .any(|vault| vault.chain_id == tx.chain_id && vault.safe == tx.safe),
+        SignRequest::Transaction { tx, .. } => cancel_call_to_paired(tx, vaults) == Some(true),
         SignRequest::PersonalMessage { .. }
         | SignRequest::TypedData { .. }
         | SignRequest::VaultCreate { .. } => false,
     }
 }
 
+/// Only a guardian calls a canceller, so a wallet that is asked to is being used against its
+/// own vault.
+fn wallet_allows(request: &SignRequest, vaults: &[VaultRef]) -> bool {
+    match request {
+        SignRequest::Transaction { tx, .. } => cancel_call_to_paired(tx, vaults).is_none(),
+        _ => true,
+    }
+}
+
 impl Session {
-    pub(super) fn may_sign(&self, request: &SignRequest) -> bool {
+    pub(super) fn may_sign(&self, request: &SignRequest, vaults: &[VaultRef]) -> bool {
         match self.mode() {
-            SlotMode::Wallet => true,
-            SlotMode::Guardian => self.slot() == SlotId::A && guardian_allows(request),
+            SlotMode::Wallet => wallet_allows(request, vaults),
+            SlotMode::Guardian => self.slot() == SlotId::A && guardian_allows(request, vaults),
         }
     }
 

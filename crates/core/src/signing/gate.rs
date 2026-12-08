@@ -2,7 +2,7 @@ use alloy_primitives::Address;
 
 use super::ConfirmGate;
 use crate::policy::{
-    PolicyOutcome, PrepareInputs, SignContext, SignError, SignRequest, Verdict, prepare,
+    PolicyOutcome, PrepareInputs, SignContext, SignError, SignRequest, VaultRef, Verdict, prepare,
 };
 use crate::signed_response::TrustAnchor;
 
@@ -38,6 +38,10 @@ impl ConfirmGate for PolicyGate<'_> {
         // A blocked or refused outcome stops here, and so does a digest that is not this sheet's.
         prepared.authorise(self.confirmed)?;
         Ok(prepared.confirm_digest)
+    }
+
+    fn vaults(&self) -> &[VaultRef] {
+        &self.context.vaults
     }
 
     fn requires_pin(&self, request: &SignRequest, signer: Address) -> bool {

@@ -19,7 +19,7 @@ use vigil_core::signed_response::TrustAnchor;
 pub use approvals::{RevokeCall, RevokeTarget, is_broad_grant, limit_approval, revoke_call};
 pub use reason::ReasonCode;
 pub use request::{
-    AssetInfo, ChainHead, Intent, Requester, SignContext, SignRequest, Signer, Verdict,
+    AssetInfo, ChainHead, Intent, Requester, SignContext, SignRequest, Signer, VaultRef, Verdict,
 };
 pub(crate) use request::{parse_address, parse_amount};
 pub use summary::{
