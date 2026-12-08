@@ -9,13 +9,212 @@ export interface DevFixture {
   minBlock: string | null;
 }
 
+// Everything below is the whole surface JavaScript has to the signer. It deals in opaque
+// handles, display data and outcomes. No PIN, passphrase, recovery word, seed byte or key
+// crosses it in either direction: PINs and words are typed and shown in native views, and a
+// seed lives in native memory behind a handle until it is provisioned or discarded.
+
+/** Names a seed held in native memory. Meaningless to JavaScript and valid once. */
+export type SeedHandle = string & { readonly __seed: unique symbol };
+
+export type HardwareLevel = 'strongbox' | 'tee' | 'enclave' | 'software';
+
+export interface SignerCapabilities {
+  /** Whether the device has a screen lock, which presence keys need. */
+  screenLock: boolean;
+  biometrics: 'none' | 'available' | 'enrolled';
+  hardware: HardwareLevel;
+}
+
+export type RevealResult = 'done' | 'dismissed';
+export type SeedCheckResult = 'passed' | 'failed' | 'dismissed';
+export type PickSeedResult = { status: 'imported'; handle: SeedHandle } | { status: 'cancelled' };
+
+export type ProvisionResult =
+  | { status: 'provisioned'; presenceKeys: boolean }
+  | { status: 'cancelled' }
+  | { status: 'failed'; reason: 'hardware' | 'memory' | 'internal' };
+
+export type UnlockResult = { status: 'unlocked' } | { status: 'cancelled' };
+export type BiometricEnrolResult = 'enrolled' | 'cancelled' | 'unavailable' | 'pin_rejected';
+export type ChangePinResult = 'changed' | 'cancelled' | 'failed';
+export type RecoveryPhraseResult = 'done' | 'cancelled' | 'failed';
+export type EraseAuth = 'pin' | 'device';
+export type EraseResult = 'erased' | 'cancelled';
+
+/** Which key signs. Mirrors the contract's `Signer`. */
+export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
+
+export interface SignRequestInput {
+  kind: 'transaction' | 'personal_message' | 'typed_data';
+  signer: SignerRef;
+  /** Decimal u64. */
+  chainId: string;
+  /** Lowercase hex without prefix: unsigned transaction, message bytes or EIP-712 JSON. */
+  payload: string;
+}
+
+export interface VerdictInput {
+  /** Base64 of the signed envelope exactly as the server returned it. */
+  envelope: string;
+  /** Lowercase hex of the request hash. */
+  requestHash: string;
+  /** Decimal u64. */
+  minBlock: string;
+}
+
+export interface AssetInfoInput {
+  token: string;
+  symbol: string;
+  decimals: number;
+  listed: boolean;
+}
+
+export interface SignContextInput {
+  requester: { kind: 'wallet' } | { kind: 'dapp'; domain: string };
+  /** Wire names from the reason code registry, only those the app raises. */
+  clientCautions: string[];
+  assets: AssetInfoInput[];
+  head: { baseFeePerGas: string; gasLimit: string } | null;
+  l1FeeEstimate: string | null;
+}
+
+export type SignResult =
+  | { status: 'signed'; signature: string }
+  | { status: 'rejected' }
+  | { status: 'blocked'; reasons: string[] }
+  // The confirmation no longer matches what the core rebuilt: ask for a fresh verdict.
+  | { status: 'stale' }
+  | { status: 'error' };
+
 interface SignerModule {
   devFixtures(): DevFixture[];
+  capabilities(): SignerCapabilities;
+  isUnlocked(): boolean;
+  biometricsEnrolled(): boolean;
+  generateSeed(wordCount: 12 | 24): Promise<SeedHandle>;
+  revealSeed(handle: SeedHandle): Promise<RevealResult>;
+  checkSeed(handle: SeedHandle): Promise<SeedCheckResult>;
+  pickSeed(): Promise<PickSeedResult>;
+  discardSeed(handle: SeedHandle): Promise<void>;
+  provision(handle: SeedHandle): Promise<ProvisionResult>;
+  unlock(): Promise<UnlockResult>;
+  lock(): Promise<void>;
+  enrolBiometrics(): Promise<BiometricEnrolResult>;
+  disableBiometrics(): Promise<void>;
+  changePin(): Promise<ChangePinResult>;
+  showRecoveryPhrase(): Promise<RecoveryPhraseResult>;
+  address(index: number): Promise<string>;
+  openStore(): Promise<string>;
+  sealStore(document: string): Promise<void>;
+  sign(
+    request: SignRequestInput,
+    verdicts: VerdictInput[],
+    context: SignContextInput,
+  ): Promise<SignResult>;
+  erase(auth: EraseAuth): Promise<EraseResult>;
 }
 
 const native = requireOptionalNativeModule<SignerModule>('VigilSigner');
 
+/** Raised when a build has no native signer. Callers treat it as "cannot sign". */
+export class SignerUnavailableError extends Error {
+  constructor() {
+    super('The native signer is not available in this build.');
+    this.name = 'SignerUnavailableError';
+  }
+}
+
+function signer(): SignerModule {
+  if (native === null) throw new SignerUnavailableError();
+  return native;
+}
+
 /** Development fixtures, or null when this build has no signer module. */
 export function devFixtures(): DevFixture[] | null {
   return native === null ? null : native.devFixtures();
+}
+
+export function capabilities(): SignerCapabilities {
+  return signer().capabilities();
+}
+
+export function isUnlocked(): boolean {
+  return signer().isUnlocked();
+}
+
+export function biometricsEnrolled(): boolean {
+  return signer().biometricsEnrolled();
+}
+
+export function generateSeed(wordCount: 12 | 24): Promise<SeedHandle> {
+  return signer().generateSeed(wordCount);
+}
+
+export function revealSeed(handle: SeedHandle): Promise<RevealResult> {
+  return signer().revealSeed(handle);
+}
+
+export function checkSeed(handle: SeedHandle): Promise<SeedCheckResult> {
+  return signer().checkSeed(handle);
+}
+
+export function pickSeed(): Promise<PickSeedResult> {
+  return signer().pickSeed();
+}
+
+export function discardSeed(handle: SeedHandle): Promise<void> {
+  return signer().discardSeed(handle);
+}
+
+export function provision(handle: SeedHandle): Promise<ProvisionResult> {
+  return signer().provision(handle);
+}
+
+export function unlock(): Promise<UnlockResult> {
+  return signer().unlock();
+}
+
+export function lock(): Promise<void> {
+  return signer().lock();
+}
+
+export function enrolBiometrics(): Promise<BiometricEnrolResult> {
+  return signer().enrolBiometrics();
+}
+
+export function disableBiometrics(): Promise<void> {
+  return signer().disableBiometrics();
+}
+
+export function changePin(): Promise<ChangePinResult> {
+  return signer().changePin();
+}
+
+export function showRecoveryPhrase(): Promise<RecoveryPhraseResult> {
+  return signer().showRecoveryPhrase();
+}
+
+export function address(index: number): Promise<string> {
+  return signer().address(index);
+}
+
+export function openStore(): Promise<string> {
+  return signer().openStore();
+}
+
+export function sealStore(document: string): Promise<void> {
+  return signer().sealStore(document);
+}
+
+export function sign(
+  request: SignRequestInput,
+  verdicts: VerdictInput[],
+  context: SignContextInput,
+): Promise<SignResult> {
+  return signer().sign(request, verdicts, context);
+}
+
+export function erase(auth: EraseAuth): Promise<EraseResult> {
+  return signer().erase(auth);
 }
