@@ -22,7 +22,9 @@ import uniffi.vigil_core_ffi.Verdict
 import uniffi.vigil_core_ffi.Amount as FfiAmount
 import uniffi.vigil_core_ffi.Confirmation as FfiConfirmation
 import uniffi.vigil_core_ffi.KdfParams as FfiKdfParams
+import uniffi.vigil_core_ffi.BackupException
 import uniffi.vigil_core_ffi.KeyException
+import uniffi.vigil_core_ffi.OpenedBackup as FfiBackup
 import uniffi.vigil_core_ffi.Prepared as FfiPrepared
 import uniffi.vigil_core_ffi.Seed as FfiSeed
 import uniffi.vigil_core_ffi.Session as FfiSession
@@ -68,6 +70,32 @@ class UniffiKeyCore : KeyCore {
 
   override fun unlockWithKeys(keyA: ByteArray, keyB: ByteArray, slotA: ByteArray, slotB: ByteArray): CoreSession =
     guardUnlock { Opened(uniffi.vigil_core_ffi.unlockWithKeys(keyA, keyB, slotA, slotB)) }
+
+  override fun passphraseAcceptable(passphrase: ByteArray): Boolean =
+    uniffi.vigil_core_ffi.passphraseStrength(passphrase).acceptable
+
+  override fun openBackup(file: ByteArray, passphrase: ByteArray): CoreBackup =
+    guardBackup { OpenedFile(uniffi.vigil_core_ffi.openBackup(file, passphrase)) }
+
+  override fun restore(
+    backup: CoreBackup,
+    pin: ByteArray,
+    params: KdfParams,
+    presenceKeyA: ByteArray?,
+    presenceKeyB: ByteArray?,
+    hardware: HardwareDevice,
+  ): Provisioned =
+    guardKey {
+      val opened = backup as OpenedFile
+      uniffi.vigil_core_ffi.restore(
+        opened.backup, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
+        presenceKeyA, presenceKeyB, Binding(hardware),
+      ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
+    }
+
+  private class OpenedFile(val backup: FfiBackup) : CoreBackup {
+    override fun close() = backup.close()
+  }
 
   private class Held(val seed: FfiSeed) : CoreSeed {
     override fun wordIndices(): ByteArray = seed.wordIndices()
@@ -131,6 +159,22 @@ class UniffiKeyCore : KeyCore {
     override fun revealSeed(pin: ByteArray, hardware: HardwareDevice): ByteArray =
       guardKey { session.revealSeed(pin, Binding(hardware)) }
 
+    override fun backupSeal(
+      passphrase: ByteArray,
+      params: KdfParams,
+      file: ByteArray?,
+      store: ByteArray,
+      hardware: HardwareDevice,
+    ): BackupWritten =
+      guardKey {
+        session.backupSeal(
+          passphrase, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism), file, store, Binding(hardware),
+        ).let { BackupWritten(it.file, it.slotBlob) }
+      }
+
+    override fun sealDecoy(duressPin: ByteArray, presenceKeyB: ByteArray?, hardware: HardwareDevice): SealedPersona =
+      guardKey { session.sealDecoy(duressPin, presenceKeyB, Binding(hardware)).let { SealedPersona(it.slot, it.store) } }
+
     override fun lock() = session.lock()
 
     override fun close() {
@@ -145,6 +189,13 @@ private inline fun <T> guardKey(block: () -> T): T =
     block()
   } catch (error: KeyException) {
     throw KeyFailure(codeOf(error, KeyFailureCode.entries, KeyFailureCode.Internal))
+  }
+
+private inline fun <T> guardBackup(block: () -> T): T =
+  try {
+    block()
+  } catch (error: BackupException) {
+    throw BackupFailure(codeOf(error, BackupFailureCode.entries, BackupFailureCode.Internal))
   }
 
 private inline fun <T> guardUnlock(block: () -> T): T =

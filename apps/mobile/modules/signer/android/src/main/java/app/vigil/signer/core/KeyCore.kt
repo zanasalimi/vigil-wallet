@@ -28,7 +28,36 @@ interface KeyCore {
   fun unlock(pin: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession
 
   fun unlockWithKeys(keyA: ByteArray, keyB: ByteArray, slotA: ByteArray, slotB: ByteArray): CoreSession
+
+  /** Whether the core accepts [passphrase] for a backup: long enough and not easy to guess. */
+  fun passphraseAcceptable(passphrase: ByteArray): Boolean
+
+  /** Throws [BackupFailure] for a wrong passphrase and for a file that is not a backup alike. */
+  fun openBackup(file: ByteArray, passphrase: ByteArray): CoreBackup
+
+  /** Like [provision], from an opened backup instead of a fresh seed. */
+  fun restore(
+    backup: CoreBackup,
+    pin: ByteArray,
+    params: KdfParams,
+    presenceKeyA: ByteArray?,
+    presenceKeyB: ByteArray?,
+    hardware: HardwareDevice,
+  ): Provisioned
 }
+
+/** A decrypted backup section. Closing it zeroizes the Rust copy. */
+interface CoreBackup : AutoCloseable
+
+enum class BackupFailureCode { Unreadable, InsufficientMemory, Internal }
+
+class BackupFailure(val code: BackupFailureCode) : Exception(code.name)
+
+/** The updated backup file and this slot's re-sealed blob, which must be stored together. */
+class BackupWritten(val file: ByteArray, val slotBlob: ByteArray)
+
+/** The second persona's slot and its empty store. */
+class SealedPersona(val slot: ByteArray, val store: ByteArray)
 
 enum class WordCount(val words: Int) { Twelve(12), TwentyFour(24) }
 
@@ -105,6 +134,21 @@ interface CoreSession : AutoCloseable {
   fun replacePresenceKey(pin: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray
 
   fun revealSeed(pin: ByteArray, hardware: HardwareDevice): ByteArray
+
+  /**
+   * Seals this slot's backup section. [file] is the existing backup file whenever there is one,
+   * because the core refuses to start a new file for a slot that has already written to it.
+   */
+  fun backupSeal(
+    passphrase: ByteArray,
+    params: KdfParams,
+    file: ByteArray?,
+    store: ByteArray,
+    hardware: HardwareDevice,
+  ): BackupWritten
+
+  /** Slot A only: seals the decoy persona under [duressPin]. */
+  fun sealDecoy(duressPin: ByteArray, presenceKeyB: ByteArray?, hardware: HardwareDevice): SealedPersona
 
   fun lock()
 }

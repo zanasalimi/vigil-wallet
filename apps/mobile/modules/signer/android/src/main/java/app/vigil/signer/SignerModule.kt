@@ -5,6 +5,7 @@ import android.os.Build
 import android.view.WindowManager
 import app.vigil.signer.core.InvalidSignInput
 import app.vigil.signer.core.SignInputParser
+import app.vigil.signer.flow.SafDocuments
 import app.vigil.signer.logic.Encoding
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -25,8 +26,10 @@ class SignerModule : Module() {
       context = requireNotNull(appContext.reactContext) { "React context is not ready" },
       currentActivity = { appContext.currentActivity },
       keyCore = CoreKeysProvider.create(),
+      documents = documents,
     )
   }
+  private val documents = SafDocuments { appContext.currentActivity }
 
   override fun definition() = ModuleDefinition {
     Name("VigilSigner")
@@ -43,6 +46,12 @@ class SignerModule : Module() {
     OnActivityEntersForeground { appContext.currentActivity?.let(::coverRecents) }
 
     OnActivityEntersBackground { controller.onBackground() }
+
+    OnActivityResult { _, result -> documents.onActivityResult(result.requestCode, result.resultCode, result.data) }
+
+    Function("walletExists") { controller.walletExists() }
+
+    Function("lockoutRemainingMs") { controller.lockoutRemainingMs() }
 
     Function("devFixtures") {
       devFixtures().map { fixture ->
@@ -115,6 +124,26 @@ class SignerModule : Module() {
         is SignOutcome.Blocked -> mapOf("status" to "blocked", "reasons" to outcome.reasons)
         SignOutcome.Stale -> mapOf("status" to "stale")
         SignOutcome.Failed -> mapOf("status" to "error")
+      }
+    }
+
+    AsyncFunction("setDuress") Coroutine { -> controller.setDuress() }
+
+    AsyncFunction("sealBackup") Coroutine { ->
+      when (val outcome = controller.sealBackup()) {
+        BackupSealOutcome.Sealed -> mapOf("status" to "sealed")
+        BackupSealOutcome.Cancelled -> mapOf("status" to "cancelled")
+        is BackupSealOutcome.Failed -> mapOf("status" to "failed", "reason" to outcome.reason)
+      }
+    }
+
+    AsyncFunction("exportBackup") Coroutine { -> controller.exportBackup() }
+
+    AsyncFunction("restoreBackup") Coroutine { ->
+      when (val outcome = controller.restoreBackup()) {
+        RestoreOutcome.Restored -> mapOf("status" to "restored")
+        RestoreOutcome.Cancelled -> mapOf("status" to "cancelled")
+        is RestoreOutcome.Failed -> mapOf("status" to "failed", "reason" to outcome.reason)
       }
     }
 

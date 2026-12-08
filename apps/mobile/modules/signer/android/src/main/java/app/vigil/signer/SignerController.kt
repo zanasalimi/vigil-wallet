@@ -3,13 +3,18 @@ package app.vigil.signer
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
+import app.vigil.signer.core.BackupFailure
+import app.vigil.signer.core.BackupFailureCode
 import app.vigil.signer.core.Confirmation
+import app.vigil.signer.core.CoreBackup
 import app.vigil.signer.core.CoreSeed
 import app.vigil.signer.core.CoreSession
 import app.vigil.signer.core.HardwareFailure
 import app.vigil.signer.core.KeyCore
 import app.vigil.signer.core.KeyFailure
+import app.vigil.signer.core.KdfParams
 import app.vigil.signer.core.KeyFailureCode
+import app.vigil.signer.core.Provisioned
 import app.vigil.signer.core.SignFailure
 import app.vigil.signer.core.SignFailureCode
 import app.vigil.signer.core.SignInput
@@ -17,6 +22,10 @@ import app.vigil.signer.core.SlotLetter
 import app.vigil.signer.core.UnlockFailure
 import app.vigil.signer.core.UnlockFailureCode
 import app.vigil.signer.core.WordCount
+import app.vigil.signer.flow.Documents
+import app.vigil.signer.flow.Picked
+import app.vigil.signer.flow.Saved
+import app.vigil.signer.flow.WalletFlows
 import app.vigil.signer.hardware.BioBlob
 import app.vigil.signer.hardware.DeviceBootClock
 import app.vigil.signer.hardware.FileBlobs
@@ -66,6 +75,22 @@ sealed interface ProvisionOutcome {
   data class Failed(val reason: String) : ProvisionOutcome
 }
 
+sealed interface BackupSealOutcome {
+  data object Sealed : BackupSealOutcome
+
+  data object Cancelled : BackupSealOutcome
+
+  data class Failed(val reason: String) : BackupSealOutcome
+}
+
+sealed interface RestoreOutcome {
+  data object Restored : RestoreOutcome
+
+  data object Cancelled : RestoreOutcome
+
+  data class Failed(val reason: String) : RestoreOutcome
+}
+
 sealed interface SignOutcome {
   data class Signed(val signature: ByteArray) : SignOutcome
 
@@ -89,12 +114,14 @@ class SignerController(
   private val context: Context,
   private val currentActivity: () -> Activity?,
   private val keyCore: KeyCore?,
+  private val documents: Documents,
 ) {
   private val keys = KeystoreKeys(context)
   private val files = FileBlobs(File(context.noBackupFilesDir, "vigil"))
   private val wrapper by lazy { keys.wrapper() }
   private val vault by lazy { Vault(files, wrapper) }
   private val counter by lazy { AttemptCounter(SealedAttemptStore(files, wrapper), DeviceBootClock(context)) }
+  private val flows by lazy { WalletFlows(vault, counter) }
   private val seeds = HashMap<String, CoreSeed>()
   private val flow = Mutex()
   private val aborts = LinkedHashSet<() -> Unit>()
@@ -111,6 +138,10 @@ class SignerController(
 
   val biometricsEnrolled: Boolean
     get() = runCatching { vault.flags().biometricEnrolled }.getOrDefault(false)
+
+  fun walletExists(): Boolean = flows.walletExists()
+
+  fun lockoutRemainingMs(): Long = flows.lockoutRemainingMs()
 
   /** A run killed before it finished leaves nothing behind: its keys and files are removed on start. */
   fun discardIncompleteProvisioning() {
@@ -235,7 +266,25 @@ class SignerController(
     if (!keys.supported) return ProvisionOutcome.Failed("hardware")
     var pin: ByteArray? = null
     return try {
-      pin = askNewPin() ?: return ProvisionOutcome.Cancelled
+      val entered = askNewPin() ?: return ProvisionOutcome.Cancelled
+      pin = entered
+      // The seed stays open: onboarding shows and checks the words after the PIN is set, and
+      // JavaScript drops it with discardSeed once it is done.
+      installKeys(entered, backupFile = null) { params, presenceA, presenceB ->
+        core.provision(seed, entered, params, presenceA, presenceB, keys)
+      }
+    } finally {
+      pin?.wipe()
+    }
+  }
+
+  /** Creates the slot keys, lets [derive] build the sealed blobs, stores them and opens the session. */
+  private suspend fun installKeys(
+    pin: ByteArray,
+    backupFile: ByteArray?,
+    derive: (KdfParams, ByteArray?, ByteArray?) -> Provisioned,
+  ): ProvisionOutcome {
+    return try {
       val params = withContext(Dispatchers.Default) { core.calibrateKdf() }
       val level = keys.createSlotKeys()
       if (level == HardwareLevel.Software && !keys.allowsSoftwareKeys) {
@@ -248,14 +297,11 @@ class SignerController(
       } else {
         null
       }
-      val provisioned = withContext(Dispatchers.Default) {
-        core.provision(seed, pin, params, presence?.get(0), presence?.get(1), keys)
-      }
-      vault.writeProvisioned(provisioned, ByteArray(BioBlob.SIZE).also(random::nextBytes))
+      val provisioned = withContext(Dispatchers.Default) { derive(params, presence?.get(0), presence?.get(1)) }
+      vault.writeProvisioned(provisioned, ByteArray(BioBlob.SIZE).also(random::nextBytes), backupFile)
       vault.writeFlags(Vault.Flags(passcode = pin.size != PinRules.DIGITS))
       counter.initialize()
       session = openSession(pin)
-      seeds.remove(handle)?.close()
       ProvisionOutcome.Provisioned(presenceKeys = presence != null)
     } catch (failure: KeyFailure) {
       cleanUpProvisioning()
@@ -272,8 +318,6 @@ class SignerController(
     } catch (failure: GeneralSecurityException) {
       cleanUpProvisioning()
       ProvisionOutcome.Failed("hardware")
-    } finally {
-      pin?.wipe()
     }
   }
 
@@ -628,6 +672,129 @@ class SignerController(
     }
   }
 
+  // Second PIN, backup file and restore ------------------------------------------------------
+
+  suspend fun setDuress(): String = flow.withLock { setDuressLocked() }
+
+  private suspend fun setDuressLocked(): String {
+    val open = session ?: return "failed"
+    var pin: ByteArray? = null
+    try {
+      while (true) {
+        val entered = askNewPin(Copy.DURESS_TITLE) ?: return "cancelled"
+        pin = entered
+        // The second persona has its own presence key; its public half is sealed into the slot.
+        val presence = if (keys.hasScreenLock) keys.createPresenceKey(SlotLetter.B) else null
+        try {
+          counter.begin()
+          withContext(Dispatchers.Default) { flows.sealDecoy(open, entered, presence, keys) }
+          counter.succeeded()
+          return "set"
+        } catch (failure: KeyFailure) {
+          // A PIN equal to the real one is refused with the same wording as a weak PIN.
+          if (failure.code != KeyFailureCode.PinsEqual) return "failed"
+          entered.wipe()
+          pin = null
+        }
+      }
+    } catch (failure: KeyFailure) {
+      return "failed"
+    } catch (failure: GeneralSecurityException) {
+      return "failed"
+    } catch (locked: LockedOutException) {
+      return "failed"
+    } finally {
+      pin?.wipe()
+    }
+  }
+
+  suspend fun sealBackup(): BackupSealOutcome = flow.withLock { sealBackupLocked() }
+
+  private suspend fun sealBackupLocked(): BackupSealOutcome {
+    val open = session ?: return BackupSealOutcome.Failed("internal")
+    var passphrase: ByteArray? = null
+    var notice: String? = null
+    try {
+      while (true) {
+        val chosen = askNewPassphrase(notice) ?: return BackupSealOutcome.Cancelled
+        passphrase = chosen
+        val params = withContext(Dispatchers.Default) { core.calibrateKdf() }
+        try {
+          counter.begin()
+          withContext(Dispatchers.Default) { flows.sealBackup(open, chosen, params, keys) }
+          counter.succeeded()
+          return BackupSealOutcome.Sealed
+        } catch (failure: KeyFailure) {
+          notice = when (failure.code) {
+            KeyFailureCode.WeakPassphrase -> Copy.BACKUP_WEAK
+            KeyFailureCode.PassphraseInUse -> Copy.BACKUP_IN_USE
+            KeyFailureCode.InsufficientMemory -> return BackupSealOutcome.Failed("memory")
+            else -> return BackupSealOutcome.Failed("internal")
+          }
+          chosen.wipe()
+          passphrase = null
+        }
+      }
+    } catch (locked: LockedOutException) {
+      return BackupSealOutcome.Failed("internal")
+    } catch (failure: GeneralSecurityException) {
+      return BackupSealOutcome.Failed("internal")
+    } finally {
+      passphrase?.wipe()
+    }
+  }
+
+  /** Hands the sealed file to the system's save screen. */
+  suspend fun exportBackup(): String = flow.withLock {
+    val file = runCatching { vault.backupFile() }.getOrNull() ?: return@withLock "failed"
+    when (documents.save(BACKUP_FILE_NAME, file)) {
+      Saved.Done -> "exported"
+      Saved.Cancelled -> "cancelled"
+      Saved.Failed -> "failed"
+    }
+  }
+
+  suspend fun restoreBackup(): RestoreOutcome = flow.withLock { restoreBackupLocked() }
+
+  private suspend fun restoreBackupLocked(): RestoreOutcome {
+    if (runCatching { vault.isProvisioned() }.getOrDefault(true) || !keys.supported) return RestoreOutcome.Failed("internal")
+    val file = when (val picked = documents.pick()) {
+      Picked.Cancelled -> return RestoreOutcome.Cancelled
+      Picked.Unreadable -> return RestoreOutcome.Failed("unreadable")
+      is Picked.Bytes -> picked.bytes
+    }
+    var backup: CoreBackup? = null
+    var pin: ByteArray? = null
+    try {
+      val opened = askExistingPassphrase { passphrase ->
+        try {
+          backup = withContext(Dispatchers.Default) { core.openBackup(file, passphrase) }
+          true
+        } catch (failure: BackupFailure) {
+          // A wrong password, a damaged file and a file that is no backup look alike by design.
+          if (failure.code == BackupFailureCode.Unreadable) false else throw failure
+        }
+      } ?: return RestoreOutcome.Cancelled
+      opened.wipe()
+      val restoring = backup ?: return RestoreOutcome.Failed("internal")
+      val entered = askNewPin() ?: return RestoreOutcome.Cancelled
+      pin = entered
+      return when (val outcome = installKeys(entered, backupFile = file) { params, presenceA, presenceB ->
+        core.restore(restoring, entered, params, presenceA, presenceB, keys)
+      }) {
+        is ProvisionOutcome.Provisioned -> RestoreOutcome.Restored
+        ProvisionOutcome.Cancelled -> RestoreOutcome.Cancelled
+        is ProvisionOutcome.Failed -> RestoreOutcome.Failed(if (outcome.reason == "memory") "memory" else "internal")
+      }
+    } catch (failure: BackupFailure) {
+      return RestoreOutcome.Failed(if (failure.code == BackupFailureCode.InsufficientMemory) "memory" else "internal")
+    } finally {
+      backup?.close()
+      pin?.wipe()
+      file.fill(0)
+    }
+  }
+
   // Signing --------------------------------------------------------------------------------
 
   suspend fun sign(input: SignInput): SignOutcome = flow.withLock { signLocked(input) }
@@ -895,6 +1062,81 @@ class SignerController(
     }
   }
 
+  /** Create and confirm a backup password. [notice] explains why the previous one was refused. */
+  private suspend fun askNewPassphrase(notice: String? = null): ByteArray? {
+    val pad = openPad(PinPadSpec(Copy.BACKUP_TITLE, Copy.BACKUP_BODY, PinKind.Passcode))
+    val unregister = register { pad.events.trySend(PinEvent.Cancel) }
+    try {
+      if (notice != null) onMain { pad.render(PadState.Wrong(notice)) }
+      var first: ByteArray? = null
+      while (true) {
+        when (val event = pad.events.receive()) {
+          PinEvent.Cancel -> {
+            first?.wipe()
+            return null
+          }
+          PinEvent.Biometric, is PinEvent.SwitchKind -> Unit
+          is PinEvent.Submit -> {
+            val entered = event.pin
+            val held = first
+            if (held == null) {
+              // Empty means the field held characters outside 7-bit ASCII.
+              val problem = when {
+                entered.isEmpty() -> Copy.PASSCODE_CHARS
+                !withContext(Dispatchers.Default) { core.passphraseAcceptable(entered) } -> Copy.BACKUP_WEAK
+                else -> null
+              }
+              if (problem == null) {
+                first = entered
+                onMain { pad.setPrompt(Copy.BACKUP_CONFIRM_TITLE, Copy.BACKUP_CONFIRM_BODY) }
+              } else {
+                entered.wipe()
+                onMain { pad.render(PadState.Wrong(problem)) }
+              }
+            } else if (held.contentEquals(entered)) {
+              entered.wipe()
+              return held
+            } else {
+              entered.wipe()
+              held.wipe()
+              first = null
+              onMain {
+                pad.render(PadState.Wrong(Copy.BACKUP_MISMATCH))
+                pad.setPrompt(Copy.BACKUP_TITLE, Copy.BACKUP_BODY)
+              }
+            }
+          }
+        }
+      }
+    } finally {
+      unregister()
+      onMain { pad.dismiss() }
+    }
+  }
+
+  /** Asks for the backup password until [check] accepts it; the accepted one comes back to be wiped. */
+  private suspend fun askExistingPassphrase(check: suspend (ByteArray) -> Boolean): ByteArray? {
+    val pad = openPad(PinPadSpec(Copy.RESTORE_TITLE, Copy.RESTORE_BODY, PinKind.Passcode))
+    val unregister = register { pad.events.trySend(PinEvent.Cancel) }
+    try {
+      while (true) {
+        when (val event = pad.events.receive()) {
+          PinEvent.Cancel -> return null
+          PinEvent.Biometric, is PinEvent.SwitchKind -> Unit
+          is PinEvent.Submit -> {
+            onMain { pad.render(PadState.Unlocking) }
+            if (event.pin.isNotEmpty() && check(event.pin)) return event.pin
+            event.pin.wipe()
+            onMain { pad.render(PadState.Wrong(Copy.RESTORE_WRONG)) }
+          }
+        }
+      }
+    } finally {
+      unregister()
+      onMain { pad.dismiss() }
+    }
+  }
+
   private fun createSpec(title: String, kind: PinKind) =
     PinPadSpec(
       title = if (kind == PinKind.Passcode && title == Copy.CREATE_PIN_TITLE) Copy.CREATE_PASSCODE_TITLE else title,
@@ -908,6 +1150,7 @@ class SignerController(
   private companion object {
     const val HANDLE_BYTES = 16
     const val AUTO_HIDE_MILLIS = 60_000L
+    const val BACKUP_FILE_NAME = "vigil-backup.vigil"
     val CONFIRM_PREFIX = "VIGIL-CONFIRM-V1\n".toByteArray(Charsets.UTF_8)
     // After this many wrong tries the pad warns that the next one starts a wait.
     const val AttemptScheduleLimit = app.vigil.signer.logic.AttemptSchedule.FREE_ATTEMPTS

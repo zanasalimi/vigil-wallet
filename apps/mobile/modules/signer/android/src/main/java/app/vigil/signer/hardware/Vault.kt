@@ -40,9 +40,11 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
     return true
   }
 
-  fun writeProvisioned(provisioned: Provisioned, bioBlob: ByteArray) {
+  /** [backupFile] is set when the wallet was restored from a file, which stays the one to update. */
+  fun writeProvisioned(provisioned: Provisioned, bioBlob: ByteArray, backupFile: ByteArray? = null) {
     files.writeAll(
-      mapOf(
+      listOfNotNull(
+        backupFile?.let { BACKUP to wrapper.wrap(it) },
         slotName(SlotLetter.A) to wrapper.wrap(provisioned.slotA),
         slotName(SlotLetter.B) to wrapper.wrap(provisioned.slotB),
         storeName(SlotLetter.A) to wrapper.wrap(provisioned.storeA),
@@ -50,7 +52,7 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
         SALT to wrapper.wrap(provisioned.installSalt),
         FILTER to wrapper.wrap(provisioned.filter),
         BIO to wrapper.wrap(bioBlob),
-      ),
+      ).toMap(),
     )
     files.writeAll(mapOf(MARKER to wrapper.wrap(byteArrayOf(0))))
   }
@@ -79,6 +81,37 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
   fun bioBlob(): ByteArray = open(BIO)
 
   fun writeSlot(letter: SlotLetter, blob: ByteArray) = writePair(::slotName, letter, blob)
+
+  /** The sealed backup file, shared by both personas. Null until a backup has been made. */
+  fun backupFile(): ByteArray? = files.read(BACKUP)?.let(wrapper::unwrap)
+
+  /** A slot and the backup file it was sealed against change together or not at all. */
+  fun writeSlotAndBackup(letter: SlotLetter, slotBlob: ByteArray, backupFile: ByteArray) {
+    val (a, b) = slots()
+    val (first, second) = if (letter == SlotLetter.A) slotBlob to b else a to slotBlob
+    files.writeAll(
+      mapOf(
+        slotName(SlotLetter.A) to wrapper.wrap(first),
+        slotName(SlotLetter.B) to wrapper.wrap(second),
+        BACKUP to wrapper.wrap(backupFile),
+      ),
+    )
+  }
+
+  /** A persona's slot and its store, written in one step as for a new second PIN. */
+  fun writePersona(letter: SlotLetter, slotBlob: ByteArray, store: ByteArray) {
+    val (slotA, slotB) = slots()
+    val (storeA, storeB) = stores()
+    val a = letter == SlotLetter.A
+    files.writeAll(
+      mapOf(
+        slotName(SlotLetter.A) to wrapper.wrap(if (a) slotBlob else slotA),
+        slotName(SlotLetter.B) to wrapper.wrap(if (a) slotB else slotBlob),
+        storeName(SlotLetter.A) to wrapper.wrap(if (a) store else storeA),
+        storeName(SlotLetter.B) to wrapper.wrap(if (a) storeB else store),
+      ),
+    )
+  }
 
   fun writeStore(letter: SlotLetter, sealed: ByteArray) = writePair(::storeName, letter, sealed)
 
@@ -114,6 +147,7 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
     const val SALT = "install.salt"
     const val FILTER = "install.filter"
     const val BIO = "bio.blob"
+    const val BACKUP = "backup.file"
     private const val BIOMETRIC_BIT = 1
     private const val PASSCODE_BIT = 2
 

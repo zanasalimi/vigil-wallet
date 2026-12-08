@@ -151,4 +151,51 @@ class VaultTest {
     assertEquals(emptyList<String>(), files.names())
     assertFalse(vault.isProvisioned())
   }
+
+  @Test
+  fun `a wallet with no marker does not exist`() {
+    assertFalse(vault.isProvisioned())
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    assertTrue(vault.isProvisioned())
+  }
+
+  @Test
+  fun `there is no backup file until one is written`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    assertEquals(null, vault.backupFile())
+  }
+
+  @Test
+  fun `a slot and its backup file are written in one call`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    vault.writeSlotAndBackup(SlotLetter.A, ByteArray(582) { 9 }, ByteArray(40) { 8 })
+    assertEquals(
+      setOf(Vault.slotName(SlotLetter.A), Vault.slotName(SlotLetter.B), Vault.BACKUP),
+      files.writes.last(),
+    )
+    assertArrayEquals(ByteArray(582) { 9 }, vault.slots().first)
+    assertArrayEquals(ByteArray(582) { 2 }, vault.slots().second)
+    assertArrayEquals(ByteArray(40) { 8 }, vault.backupFile())
+  }
+
+  @Test
+  fun `a restored wallet keeps the file it came from`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE), backupFile = ByteArray(40) { 5 })
+    assertArrayEquals(ByteArray(40) { 5 }, vault.backupFile())
+    assertEquals(setOf(Vault.MARKER), files.writes.last())
+  }
+
+  @Test
+  fun `a persona's slot and store change together`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    vault.writePersona(SlotLetter.B, ByteArray(582) { 9 }, ByteArray(64) { 8 })
+    assertEquals(
+      setOf(Vault.slotName(SlotLetter.A), Vault.slotName(SlotLetter.B), Vault.storeName(SlotLetter.A), Vault.storeName(SlotLetter.B)),
+      files.writes.last(),
+    )
+    assertArrayEquals(ByteArray(582) { 1 }, vault.slots().first)
+    assertArrayEquals(ByteArray(582) { 9 }, vault.slots().second)
+    assertArrayEquals(ByteArray(64) { 3 }, vault.stores().first)
+    assertArrayEquals(ByteArray(64) { 8 }, vault.stores().second)
+  }
 }
