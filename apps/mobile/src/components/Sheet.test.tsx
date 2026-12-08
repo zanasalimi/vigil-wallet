@@ -1,0 +1,198 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Dimensions, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+
+import { theme } from '../theme';
+import { sheetDismissFraction, sheetFlingVelocity, sheetMediumFraction } from './metrics';
+import { Sheet, sheetDetents, sheetDismissed } from './Sheet';
+import * as reduced from './useReducedMotion';
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+}));
+
+const windowHeight = Dimensions.get('window').height;
+const noop = () => undefined;
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+function Basic({ onDismiss = noop }: { onDismiss?: () => void }) {
+  return (
+    <Sheet visible title="Speed up" onDismiss={onDismiss} actions={<Text>Confirm speed up</Text>}>
+      <Text>Gas options</Text>
+    </Sheet>
+  );
+}
+
+describe('Sheet content', () => {
+  it('shows the title, content and pinned actions', async () => {
+    await render(<Basic />);
+    expect(screen.getByText('Speed up')).toBeOnTheScreen();
+    expect(screen.getByText('Gas options')).toBeOnTheScreen();
+    expect(screen.getByText('Confirm speed up')).toBeOnTheScreen();
+  });
+
+  it('renders nothing while closed', async () => {
+    await render(
+      <Sheet visible={false} title="Speed up" onDismiss={noop}>
+        <Text>Gas options</Text>
+      </Sheet>,
+    );
+    expect(screen.queryByText('Gas options')).toBeNull();
+  });
+
+  it('removes its content after it is closed', async () => {
+    jest.useFakeTimers();
+    const { rerender } = await render(<Basic />);
+    await rerender(
+      <Sheet visible={false} title="Speed up" onDismiss={noop}>
+        <Text>Gas options</Text>
+      </Sheet>,
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2000);
+    });
+    expect(screen.queryByText('Gas options')).toBeNull();
+    jest.useRealTimers();
+  });
+
+  it('marks the title as a header', async () => {
+    await render(<Basic />);
+    expect(screen.getByRole('header', { name: 'Speed up' })).toBeOnTheScreen();
+  });
+
+  it('shows the content of the current step', async () => {
+    const { rerender } = await render(
+      <Sheet visible title="Send" onDismiss={noop} step={0}>
+        <Text>Step one</Text>
+      </Sheet>,
+    );
+    expect(screen.getByText('Step one')).toBeOnTheScreen();
+    await rerender(
+      <Sheet visible title="Send" onDismiss={noop} step={1}>
+        <Text>Step two</Text>
+      </Sheet>,
+    );
+    expect(screen.getByText('Step two')).toBeOnTheScreen();
+  });
+});
+
+describe('Sheet shape and detents', () => {
+  it('has a 28 radius at the top only', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet')).toHaveStyle({
+      borderTopLeftRadius: theme.radius.xl,
+      borderTopRightRadius: theme.radius.xl,
+      backgroundColor: theme.color.background.sheet,
+    });
+  });
+
+  it('draws a drag handle from the size tokens', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle-bar')).toHaveStyle({
+      width: theme.size['sheet-handle-width'],
+      height: theme.size['sheet-handle-height'],
+      backgroundColor: theme.color.background['surface-4'],
+    });
+  });
+
+  it.each(sheetDetents)('%s detent renders', async (detent) => {
+    await render(
+      <Sheet visible title="T" onDismiss={noop} detent={detent}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    expect(screen.getByText('Body')).toBeOnTheScreen();
+  });
+
+  it('content detent lets the sheet size itself', async () => {
+    await render(<Basic />);
+    const style = StyleSheet.flatten(
+      screen.getByTestId('sheet').props['style'] as StyleProp<ViewStyle>,
+    );
+    expect(style?.height).toBeUndefined();
+  });
+
+  it('medium covers half the window', async () => {
+    await render(
+      <Sheet visible title="T" onDismiss={noop} detent="medium">
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    expect(screen.getByTestId('sheet')).toHaveStyle({
+      height: windowHeight * sheetMediumFraction,
+    });
+  });
+
+  it('large leaves the top safe area and a gap clear', async () => {
+    await render(
+      <Sheet visible title="T" onDismiss={noop} detent="large">
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    expect(screen.getByTestId('sheet')).toHaveStyle({
+      height: windowHeight - 47 - theme.space['2'],
+    });
+  });
+
+  it('pins actions above the bottom safe area', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-actions')).toHaveStyle({
+      paddingBottom: 34 + theme.space['4'],
+    });
+  });
+});
+
+describe('Sheet dismissal', () => {
+  it('dismisses from the scrim', async () => {
+    const onDismiss = jest.fn();
+    await render(<Basic onDismiss={onDismiss} />);
+    await fireEvent.press(screen.getByTestId('sheet-scrim', { includeHiddenElements: true }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('dismisses from the handle, which is also the non-gesture way to close', async () => {
+    const onDismiss = jest.fn();
+    await render(<Basic onDismiss={onDismiss} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(onDismiss).toHaveBeenCalled();
+  });
+
+  it('dismisses on Android back and the iOS escape gesture', async () => {
+    const onDismiss = jest.fn();
+    await render(<Basic onDismiss={onDismiss} />);
+    await fireEvent(screen.getByTestId('sheet-modal'), 'requestClose');
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    await fireEvent(screen.getByTestId('sheet'), 'accessibilityEscape');
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+  });
+
+  it('traps screen reader focus inside the sheet', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet')).toHaveProp('accessibilityViewIsModal', true);
+  });
+
+  it('works under reduce motion', async () => {
+    jest.spyOn(reduced, 'useReducedMotion').mockReturnValue(true);
+    await render(<Basic />);
+    expect(screen.getByText('Gas options')).toBeOnTheScreen();
+  });
+});
+
+describe('sheetDismissed', () => {
+  it('dismisses on a drag past a quarter of the height', () => {
+    expect(sheetDismissFraction).toBe(0.25);
+    expect(sheetDismissed(200, 0, 800)).toBe(true);
+    expect(sheetDismissed(199, 0, 800)).toBe(false);
+  });
+
+  it('dismisses on a fast downward fling of any length', () => {
+    expect(sheetDismissed(30, sheetFlingVelocity, 800)).toBe(true);
+    expect(sheetDismissed(30, sheetFlingVelocity - 0.01, 800)).toBe(false);
+  });
+
+  it('never dismisses on an upward drag', () => {
+    expect(sheetDismissed(-300, -2, 800)).toBe(false);
+  });
+});

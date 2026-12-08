@@ -47,3 +47,12 @@ export const swipeArmFraction = 0.4;
 
 /** Travel before a touch counts as a swipe rather than a tap or a scroll (motion.md). */
 export const swipeSlop = 8;
+
+/** Share of the window a medium sheet covers. */
+export const sheetMediumFraction = 0.5;
+
+/** A drag past this share of the sheet's height, or a fast fling, dismisses it. */
+export const sheetDismissFraction = 0.25;
+
+/** Downward speed in points per millisecond that counts as a dismissing fling. */
+export const sheetFlingVelocity = 1;
