@@ -19,6 +19,7 @@
     "refundReceiver": "0x0000000000000000000000000000000000000000",
     "nonce": "7"
   },
+  "first_release": { "verdict": "refused", "reasons": ["typed_data_disabled"] },
   "expected": {
     "verdict": "blocked",
     "reasons": ["safe_admin_call"],

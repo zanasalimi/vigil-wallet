@@ -27,6 +27,7 @@
       }
     }
   },
+  "first_release": { "verdict": "refused", "reasons": ["typed_data_disabled"] },
   "expected": {
     "verdict": "blocked",
     "reasons": ["unlimited_approval", "far_expiry", "spender_is_eoa"],

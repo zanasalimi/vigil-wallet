@@ -28,6 +28,7 @@
       }
     }
   },
+  "first_release": { "verdict": "refused", "reasons": ["typed_data_disabled"] },
   "expected": {
     "verdict": "safe",
     "reasons": [],

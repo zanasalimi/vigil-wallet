@@ -32,7 +32,7 @@
   },
   "expected": {
     "verdict": "blocked",
-    "reasons": ["approval_for_all", "spender_is_eoa"],
+    "reasons": ["approval_for_all", "unlimited_approval", "spender_is_eoa"],
     "summary": {
       "action": "set_approval_for_all",
       "collection": "0x0000000000000000000000000000000000C01EC7",

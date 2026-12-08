@@ -52,6 +52,7 @@
     "input": { "type": "object" },
     "context": { "$ref": "#/$defs/context" },
     "state": { "$ref": "#/$defs/state" },
+    "first_release": { "$ref": "#/$defs/first_release" },
     "expected": { "$ref": "#/$defs/expected" }
   },
   "allOf": [
@@ -124,6 +125,21 @@
     }
   ],
   "$defs": {
+    "first_release": {
+      "description": "What the signing pipeline does with this request today when that differs from expected. Typed-data signing is switched off in the first release, so every typed-data request is refused whatever it says. The fields below it describe the outcome once typed-data signing ships. Delete the field then.",
+      "type": "object",
+      "required": ["verdict", "reasons"],
+      "additionalProperties": false,
+      "properties": {
+        "verdict": { "const": "refused" },
+        "reasons": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": { "const": "typed_data_disabled" }
+        }
+      }
+    },
     "decimal": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
     "quantity": {
       "description": "JSON-RPC quantity: lowercase hex, no leading zeros.",
@@ -523,12 +539,14 @@
         "scheme_not_allowed",
         "spender_is_eoa",
         "token_symbol_mismatch",
+        "unknown_calldata",
         "unknown_chain",
         "unlimited_approval",
         "unsupported_typed_data",
         "unverified_contract",
         "url_in_text",
-        "verifying_contract_lookalike"
+        "verifying_contract_lookalike",
+        "witness_payload"
       ]
     }
   }

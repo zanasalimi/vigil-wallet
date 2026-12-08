@@ -196,6 +196,12 @@ function rpcRequests(fixture) {
   return 'method' in fixture.input ? [fixture.input] : [];
 }
 
+/** Typed data is signed from these requests, so the first release refused them all. */
+function signsTypedData(fixture) {
+  if (fixture.kind === 'typed_data' || fixture.kind === 'safe_tx') return true;
+  return rpcRequests(fixture).some((request) => request.method.startsWith('eth_signTypedData'));
+}
+
 function containsNumber(value) {
   if (typeof value === 'number') return true;
   if (Array.isArray(value)) return value.some(containsNumber);
@@ -268,6 +274,10 @@ describe('fixtures', () => {
           assert.ok(doc.primaryType in doc.types, 'primaryType is defined in types');
           assert.ok(isObject(doc.domain) && isObject(doc.message), 'domain and message');
         }
+      });
+
+      test('carries the first-release marker exactly when it asks for a typed-data signature', () => {
+        assert.equal('first_release' in fixture, signsTypedData(fixture));
       });
 
       test('WalletConnect chain matches chain_id', () => {

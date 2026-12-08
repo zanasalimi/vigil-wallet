@@ -27,6 +27,7 @@
       }
     }
   },
+  "first_release": { "verdict": "refused", "reasons": ["typed_data_disabled"] },
   "expected": {
     "verdict": "blocked",
     "reasons": ["verifying_contract_lookalike"],

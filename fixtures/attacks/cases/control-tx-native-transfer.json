@@ -15,7 +15,7 @@
         "value": "0x2386f26fc10000",
         "chainId": "0xaa36a7",
         "gas": "0x5208",
-        "maxFeePerGas": "0x6fc23ac00",
+        "maxFeePerGas": "0x2540be400",
         "maxPriorityFeePerGas": "0x3b9aca00"
       }
     ]

@@ -19,7 +19,7 @@
             "to": "0x0000000000000000000000000000000000000B0b",
             "value": "0x2386f26fc10000",
             "gas": "0x5208",
-            "maxFeePerGas": "0x6fc23ac00",
+            "maxFeePerGas": "0x2540be400",
             "maxPriorityFeePerGas": "0x3b9aca00"
           }
         ]

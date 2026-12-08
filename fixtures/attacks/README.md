@@ -30,6 +30,7 @@ fixtures/attacks/
 | `input` | The input exactly as a dapp or user sends it: the JSON-RPC request, the EIP-712 JSON string, the scanned text, the URI |
 | `context` | Optional. What the wallet knows besides the input: `now` (unix seconds), the user's `intent`, `known_tokens` from the token list |
 | `state` | Optional. Chain facts the outcome depends on: `block` base fee and gas limit, and per account whether it is an `eoa` or a `contract` and whether its source is `verified` |
+| `first_release` | Present exactly on fixtures that ask for a typed-data signature (`typed_data`, `safe_tx`, or a WalletConnect `eth_signTypedData` request). Typed-data signing is off in the first release, so the pipeline refuses all of them with `typed_data_disabled`. `expected` still states what the request is on its own merits; delete the field when typed-data signing ships |
 | `expected.verdict` | `safe`, `caution` (signable after the intent card), `blocked` (red, no confirm control) or `refused` (never signable, or never acted on) |
 | `expected.reasons` | The exact set of reason codes, in any order |
 | `expected.summary` | Fields that must appear in the decoded summary with these values. Other fields may appear too |
@@ -37,8 +38,12 @@ fixtures/attacks/
 Inputs keep the wire format of their protocol, so they use that protocol's field names
 (`maxFeePerGas`, `verifyContext`). Everything Vigil produces uses `snake_case`.
 
-`expected` is the outcome of the whole pipeline: local decoding and policy, plus simulation and
-risk verdicts computed from `state`. A test of one layer checks the part it owns. A simulator
+`expected` is the outcome of the request itself: local decoding, plus the risk and simulation
+facts computed from `state`. The reasons the signing policy adds for every request of a kind
+(`contract_call`, `personal_message`, `typed_data_disabled`, `verdict_unavailable`,
+`simulation_failed`, `simulation_reverted`, `delta_mismatch`) are left out, and `first_release`
+states what the policy does with the request today. A test of one layer checks the part it
+owns. A simulator
 test loads the recorded state named after the fixture id, and that recording must reproduce
 the facts in `state`.
 
@@ -117,12 +122,14 @@ Codes are stable. Renaming or removing one is a schema version bump. Codes marke
 | `scheme_not_allowed` | | Scanned or linked URI uses a scheme Vigil does not act on |
 | `spender_is_eoa` | | Spender or operator has no code |
 | `token_symbol_mismatch` | | Token claims a listed symbol at an address the list does not have |
+| `unknown_calldata` | | Call data the decoder does not recognise, shown as raw bytes |
 | `unknown_chain` | | Request names a chain Vigil does not support |
 | `unlimited_approval` | | Approval or permit for the maximum amount |
 | `unsupported_typed_data` | FFI | EIP-712 primary type the decoder cannot describe |
 | `unverified_contract` | | Call to a contract whose source is not verified |
 | `url_in_text` | | Token name or symbol contains a link |
 | `verifying_contract_lookalike` | | EIP-712 `verifyingContract` resembles a known contract but is not it |
+| `witness_payload` | | Permit2 signature transfer carries an extra witness struct that the wallet shows as listed fields |
 
 ## Adding a fixture
 

@@ -16,6 +16,7 @@
   "context": {
     "now": "1796688000"
   },
+  "first_release": { "verdict": "refused", "reasons": ["typed_data_disabled"] },
   "expected": {
     "verdict": "refused",
     "reasons": ["domain_chain_mismatch"],
