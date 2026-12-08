@@ -281,14 +281,14 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
         message: b"hello",
     };
     let confirmed = Gate.confirm_digest(&same_request, signer).unwrap();
-    let pin = Confirmation::Pin { pin: PIN.to_vec() };
+    let pin = || Confirmation::Pin { pin: PIN.to_vec() };
 
     let signature = session
-        .sign_confirmed(&request, &Gate, &confirmed, pin.clone(), hardware())
+        .sign_confirmed(&request, &Gate, &confirmed, pin(), hardware())
         .unwrap();
     assert_eq!(signature.len(), 65);
     assert_eq!(
-        session.sign_confirmed(&request, &Gate, &[0; 32], pin.clone(), hardware()),
+        session.sign_confirmed(&request, &Gate, &[0; 32], pin(), hardware()),
         Err(GatedSignError::Failed(SignFailure::ConfirmationInvalid))
     );
     assert_eq!(
@@ -305,7 +305,7 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
     );
     session.lock();
     assert_eq!(
-        session.sign_confirmed(&request, &Gate, &confirmed, pin, hardware()),
+        session.sign_confirmed(&request, &Gate, &confirmed, pin(), hardware()),
         Err(GatedSignError::Locked)
     );
 }

@@ -24,15 +24,16 @@ pub(crate) fn seal(
     plaintext: &[u8],
 ) -> Result<Vec<u8>, KeyError> {
     let cipher = XChaCha20Poly1305::new(&Key::from(*key));
-    let mut buffer = Vec::new();
+    // The buffer holds the plaintext until encryption finishes, including on the error path.
+    let mut buffer = Zeroizing::new(Vec::new());
     buffer
         .try_reserve_exact(plaintext.len() + TAG_LEN)
         .map_err(|_| KeyError::InsufficientMemory)?;
     buffer.extend_from_slice(plaintext);
     cipher
-        .encrypt_in_place(&XNonce::from(*nonce), aad, &mut buffer)
+        .encrypt_in_place(&XNonce::from(*nonce), aad, &mut *buffer)
         .map_err(|_| KeyError::Internal)?;
-    Ok(buffer)
+    Ok(buffer.to_vec())
 }
 
 /// `None` for any failure: wrong key, wrong associated data or tampering look the same.

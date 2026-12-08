@@ -10,7 +10,8 @@ use super::hardware::{HardwareBinding, Native, SlotId};
 use super::request::SignRequest;
 use super::{KdfParams, Seed};
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+/// Carries a PIN, so it has neither `Debug` nor `Clone`.
+#[derive(uniffi::Enum)]
 pub enum Confirmation {
     /// DER P-256 signature by the slot's presence key over `"VIGIL-CONFIRM-V1\n" ||
     /// confirm_digest`.
