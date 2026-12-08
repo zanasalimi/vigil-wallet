@@ -62,11 +62,15 @@ name = "keys_imported"
 required-features = ["signer"]
 
 [[test]]
-name = "keys_props"
+name = "keys_backup"
 required-features = ["signer"]
 
 [[test]]
-name = "keys_backup"
+name = "keys_sign"
+required-features = ["signer"]
+
+[[test]]
+name = "keys_props"
 required-features = ["signer"]
 
 [lints]
