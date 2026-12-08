@@ -108,4 +108,12 @@ describe('scanTransfers', () => {
       await scanTransfers({ reader, account, headBlock: 5000n, stopAtBlock: 1n, chunkSize: 2000n }),
     ).toEqual({ ok: false });
   });
+
+  it('reports an endpoint that cannot serve address-less log reads as unsupported', async () => {
+    const reader = fakeReader('a', {
+      transferLogs: () => Promise.reject(new Error('Please specify an address in your request')),
+    });
+    const result = await scanTransfers({ reader, account, headBlock: 100n, stopAtBlock: 1n });
+    expect(result).toEqual({ ok: false, unsupported: true });
+  });
 });

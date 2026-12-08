@@ -3,6 +3,7 @@ import { fakeReader } from '../../test/fakes/reader';
 import { createChainAccess } from './access';
 
 const sepolia = chainById(11155111);
+const account = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 
 function setup() {
   const made: string[] = [];
@@ -47,6 +48,33 @@ describe('createChainAccess', () => {
     expect(access.signingPair(sepolia)).toBeNull();
     expect(access.display(sepolia, 2)).toHaveLength(1);
     expect(access.allDown(sepolia)).toBe(false);
+  });
+
+  it('does not rest an endpoint that only refuses a method it does not serve', async () => {
+    const refusing = createChainAccess({
+      now: () => 0,
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          transferLogs: () =>
+            Promise.reject(new Error('Please specify an address in your request')),
+        }),
+    });
+    const reader = refusing.display(sepolia, 1)[0];
+    for (let i = 0; i < 5; i += 1)
+      await reader?.transferLogs(account, 1n, 2n).catch(() => undefined);
+    expect(refusing.signingPair(sepolia)).not.toBeNull();
+  });
+
+  it('still rests an endpoint whose log reads really fail', async () => {
+    const broken = createChainAccess({
+      now: () => 0,
+      makeReader: (_chain, url) =>
+        fakeReader(url, { transferLogs: () => Promise.reject(new Error('HTTP request failed')) }),
+    });
+    const reader = broken.display(sepolia, 1)[0];
+    for (let i = 0; i < 3; i += 1)
+      await reader?.transferLogs(account, 1n, 2n).catch(() => undefined);
+    expect(broken.display(sepolia, 2)).toHaveLength(1);
   });
 
   it('uses the registry chain of the mode for names', () => {

@@ -1,5 +1,6 @@
 import type { Address } from 'viem';
 
+import { isCapabilityError } from '../rpc/capability';
 import type { ChainReader, TransferLog } from '../rpc/reader';
 
 export const defaultChunkBlocks = 2000n;
@@ -19,7 +20,9 @@ export interface ScanInput {
 }
 
 export type ScanResult =
-  { ok: true; logs: TransferLog[]; lowestBlock: bigint; complete: boolean } | { ok: false };
+  | { ok: true; logs: TransferLog[]; lowestBlock: bigint; complete: boolean }
+  /** `unsupported` means this endpoint cannot serve the query at all, so another may. */
+  | { ok: false; unsupported?: true };
 
 function rangeTooLarge(error: unknown): boolean {
   const message = error instanceof Error ? error.message.toLowerCase() : '';
@@ -46,6 +49,7 @@ export async function scanTransfers(input: ScanInput): Promise<ScanResult> {
         size /= 2n;
         continue;
       }
+      if (isCapabilityError(error)) return { ok: false, unsupported: true };
       return { ok: false };
     }
     chunks += 1;

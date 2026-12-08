@@ -140,4 +140,18 @@ describe('loadActivity', () => {
       }),
     ).toEqual({ ok: false });
   });
+
+  it('asks the next endpoint when the first cannot serve address-less log reads', async () => {
+    const refusing = reader([], {
+      transferLogs: () => Promise.reject(new Error('Please specify an address in your request')),
+    });
+    const result = await loadActivity({
+      access: accessWith([refusing, reader([log({})])]),
+      chain: sepolia,
+      account: me,
+      known: [],
+      discovered: [],
+    });
+    expect(result.ok && result.observations).toHaveLength(1);
+  });
 });

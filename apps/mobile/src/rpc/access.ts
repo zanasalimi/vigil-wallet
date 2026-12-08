@@ -1,4 +1,5 @@
 import { chainById, type NetworkMode, type SupportedChain } from '../chains/chains';
+import { isCapabilityError } from './capability';
 import { EndpointPool } from './pool';
 import type { ChainReader } from './reader';
 
@@ -32,7 +33,8 @@ function monitored(reader: ChainReader, pool: EndpointPool): ChainReader {
       pool.recordSuccess(url);
       return value;
     } catch (error) {
-      pool.recordFailure(url);
+      // An endpoint that does not serve this method is healthy; resting it would starve the pair.
+      if (!isCapabilityError(error)) pool.recordFailure(url);
       throw error;
     }
   }

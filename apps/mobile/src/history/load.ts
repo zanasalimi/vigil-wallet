@@ -7,7 +7,8 @@ import { sameAddress } from '../address/address';
 import type { DiscoveredToken } from '../store/persona';
 import { findListedToken } from '../tokens/lists';
 import type { LogObservation } from './build';
-import { scanTransfers } from './scan';
+import type { ChainReader } from '../rpc/reader';
+import { scanTransfers, type ScanResult } from './scan';
 
 const firstPassDays = 30;
 const dayMs = 86_400_000;
@@ -38,20 +39,32 @@ export type LoadResult =
  * who sent the suspicious ones, and metadata of tokens not seen before.
  */
 export async function loadActivity(input: LoadInput): Promise<LoadResult> {
-  const reader = input.access.display(input.chain, 1)[0];
-  if (reader === undefined) return { ok: false };
-
-  let headBlock: bigint;
-  try {
-    headBlock =
-      input.resumeBelow === undefined ? (await reader.head()).number : input.resumeBelow - 1n;
-  } catch {
-    return { ok: false };
-  }
   const span = BigInt(firstPassDays * input.chain.blocksPerDay);
-  const stopAtBlock = headBlock > span ? headBlock - span + 1n : 0n;
-  const scan = await scanTransfers({ reader, account: input.account, headBlock, stopAtBlock });
-  if (!scan.ok) return { ok: false };
+  // Some public nodes refuse address-less log reads, so a second endpoint is tried before giving up.
+  let reader: ChainReader | undefined;
+  let scan: ScanResult = { ok: false };
+  for (const candidate of input.access.display(input.chain, 2)) {
+    let headBlock: bigint;
+    try {
+      headBlock =
+        input.resumeBelow === undefined ? (await candidate.head()).number : input.resumeBelow - 1n;
+    } catch {
+      continue;
+    }
+    const stopAtBlock = headBlock > span ? headBlock - span + 1n : 0n;
+    scan = await scanTransfers({
+      reader: candidate,
+      account: input.account,
+      headBlock,
+      stopAtBlock,
+    });
+    if (scan.ok) {
+      reader = candidate;
+      break;
+    }
+    if (scan.unsupported !== true) break;
+  }
+  if (reader === undefined || !scan.ok) return { ok: false };
 
   const times = new Map<bigint, number>();
   for (const block of new Set(scan.logs.map((entry) => entry.blockNumber))) {
