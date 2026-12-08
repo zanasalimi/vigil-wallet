@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 import { haptic } from './haptics';
+import { Icon, type IconName } from './Icon';
 
 export const radioCardStates = ['default', 'disabled'] as const;
 export type RadioCardState = (typeof radioCardStates)[number];
@@ -12,6 +13,9 @@ export interface RadioCardProps {
   subtitle?: string;
   /** Right-aligned detail such as the exact cost. */
   value?: string;
+  /** A short green label beside the title, such as "Recommended". */
+  tag?: string;
+  icon?: IconName;
   selected: boolean;
   onSelect: () => void;
   state?: RadioCardState;
@@ -23,6 +27,8 @@ export function RadioCard({
   title,
   subtitle,
   value,
+  tag,
+  icon,
   selected,
   onSelect,
   state = 'default',
@@ -33,7 +39,9 @@ export function RadioCard({
     <Pressable
       testID={testID}
       accessibilityRole="radio"
-      accessibilityLabel={[title, subtitle, value].filter((part) => part !== undefined).join(', ')}
+      accessibilityLabel={[title, subtitle, tag, value]
+        .filter((part) => part !== undefined)
+        .join(', ')}
       accessibilityState={{ selected, checked: selected, disabled }}
       disabled={disabled}
       onPress={() => {
@@ -51,8 +59,22 @@ export function RadioCard({
         },
       ]}
     >
+      {icon === undefined ? null : (
+        <View testID={`${testID}-icon`} style={styles.icon}>
+          <Icon name={icon} size={theme.size['icon-md']} color={theme.color.text.primary} />
+        </View>
+      )}
       <View style={styles.text}>
-        <AppText variant="headline">{title}</AppText>
+        <View style={styles.heading}>
+          <AppText variant="headline">{title}</AppText>
+          {tag === undefined ? null : (
+            <View style={styles.tag}>
+              <AppText variant="caption" weight="600" style={styles.tagText}>
+                {tag}
+              </AppText>
+            </View>
+          )}
+        </View>
         {subtitle === undefined ? null : (
           <AppText variant="footnote" color="secondary">
             {subtitle}
@@ -64,6 +86,14 @@ export function RadioCard({
           {value}
         </AppText>
       )}
+      <View
+        style={[
+          styles.radio,
+          { backgroundColor: selected ? theme.color.action.primary : 'transparent' },
+        ]}
+      >
+        {selected ? <View testID={`${testID}-dot`} style={styles.dot} /> : null}
+      </View>
     </Pressable>
   );
 }
@@ -78,5 +108,36 @@ const styles = StyleSheet.create({
     minHeight: theme.size['row-min'],
     padding: theme.space['4'],
   },
+  icon: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-3'],
+    borderRadius: theme.radius.sm,
+    height: theme.size['touch-min-ios'],
+    justifyContent: 'center',
+    width: theme.size['touch-min-ios'],
+  },
   text: { flex: 1, gap: theme.space['0.5'] },
+  heading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
+  tag: {
+    backgroundColor: theme.color.status['safe-bg'],
+    borderRadius: theme.radius.xs,
+    paddingHorizontal: theme.space['2'],
+    paddingVertical: theme.space['0.5'],
+  },
+  tagText: { color: theme.color.status.safe },
+  radio: {
+    alignItems: 'center',
+    borderColor: theme.color.background['surface-4'],
+    borderRadius: theme.radius.full,
+    borderWidth: 2,
+    height: theme.size['icon-md'],
+    justifyContent: 'center',
+    width: theme.size['icon-md'],
+  },
+  dot: {
+    backgroundColor: theme.color.action['on-primary'],
+    borderRadius: theme.radius.full,
+    height: theme.space['2.5'],
+    width: theme.space['2.5'],
+  },
 });

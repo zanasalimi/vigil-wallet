@@ -18,6 +18,10 @@ export const iconNames = [
   'camera',
   'wifi-off',
   'warning',
+  'lock',
+  'file',
+  'key',
+  'globe',
 ] as const;
 export type IconName = (typeof iconNames)[number];
 
@@ -40,6 +44,10 @@ const paths: Readonly<Record<IconName, string>> = {
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z',
   'wifi-off': 'M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 3.2-2M12 20h.01',
   warning: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+  lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
+  file: 'M7 3h7l4 4v14H7zM14 3v4h4M10 13h4M10 17h4',
+  key: 'M11 12l8-8M16 7l3 3',
+  globe: 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
 };
 
 // Glyphs that need a circle drawn under the strokes.
@@ -48,6 +56,8 @@ const circles: Readonly<Partial<Record<IconName, readonly [number, number, numbe
   info: [12, 12, 9],
   camera: [12, 13, 3],
   settings: [15, 8, 2],
+  key: [8, 15, 4],
+  globe: [12, 12, 9],
 };
 
 export interface IconProps {

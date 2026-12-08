@@ -54,4 +54,26 @@ describe('RadioCard', () => {
     await fireEvent.press(screen.getByRole('radio'));
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
+
+  it('shows a recommendation tag beside the title and reads it with the card', async () => {
+    await render(
+      <RadioCard title="Backup file" tag="Recommended" selected={false} onSelect={jest.fn()} />,
+    );
+    expect(screen.getByText('Recommended')).toBeOnTheScreen();
+    expect(screen.getByRole('radio', { name: 'Backup file, Recommended' })).toBeOnTheScreen();
+  });
+
+  it('draws an icon tile when given an icon', async () => {
+    await render(<RadioCard title="Words" icon="key" selected={false} onSelect={jest.fn()} />);
+    expect(screen.getByTestId('radio-card-icon')).toBeOnTheScreen();
+  });
+
+  it('marks the choice with a filled dot, not by colour alone', async () => {
+    const { rerender } = await render(
+      <RadioCard title="Fast" selected={false} onSelect={jest.fn()} />,
+    );
+    expect(screen.queryByTestId('radio-card-dot')).toBeNull();
+    await rerender(<RadioCard title="Fast" selected onSelect={jest.fn()} />);
+    expect(screen.getByTestId('radio-card-dot')).toBeOnTheScreen();
+  });
 });
