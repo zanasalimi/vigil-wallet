@@ -1,4 +1,4 @@
-import type { Flag, FlagsResult } from '../api/flags';
+import type { FeedEnvelope, Flag, FlagsResult } from '../api/flags';
 import { encodeInstallFlags, emptyInstallFlags, type InstallFlags } from '../alerts/cache';
 import { createWakeDeps, type WakeSources } from './wakeDeps';
 
@@ -18,7 +18,7 @@ function flag(id: string): Flag {
 function sources(stored: InstallFlags | null, feed: FlagsResult) {
   const saved: string[] = [];
   const since: (string | undefined)[] = [];
-  const matched: (readonly Flag[])[] = [];
+  const matched: (readonly FeedEnvelope[])[] = [];
   const shown: number[] = [];
   const value: WakeSources = {
     fetch: (cursor) => {
@@ -32,8 +32,8 @@ function sources(stored: InstallFlags | null, feed: FlagsResult) {
         return Promise.resolve();
       },
     },
-    matcher: (flags) => {
-      matched.push(flags);
+    matcher: (pages) => {
+      matched.push(pages);
       return Promise.resolve(true);
     },
     notifications: {
@@ -46,9 +46,12 @@ function sources(stored: InstallFlags | null, feed: FlagsResult) {
   return { value, saved, since, matched, shown };
 }
 
+const envelope: FeedEnvelope = { envelope: new Uint8Array([1]), requestHash: new Uint8Array([2]) };
+
 const page = (flags: Flag[]): FlagsResult => ({
   ok: true,
   flags,
+  pages: [envelope],
   next: '9',
   watcherHead: [],
   restarted: false,
@@ -63,8 +66,19 @@ describe('createWakeDeps', () => {
     expect(since).toEqual(['1']);
     expect(saved).toHaveLength(1);
     expect(deps.fresh().map((item) => item.id)).toEqual(['2']);
-    await deps.matches(deps.fresh());
-    expect(matched[0]?.map((item) => item.id)).toEqual(['2']);
+    await deps.matches();
+    expect(matched).toEqual([[envelope]]);
+  });
+
+  it('checks the pages of the last good fetch, not those of an earlier one', async () => {
+    const { value, matched } = sources(
+      { ...emptyInstallFlags, cursor: '1' },
+      { ok: false, reason: 'offline' },
+    );
+    const deps = await createWakeDeps(value);
+    await deps.sync();
+    await deps.matches();
+    expect(matched).toEqual([[]]);
   });
 
   it('caches the first feed but offers nothing before the app has ever synced', async () => {

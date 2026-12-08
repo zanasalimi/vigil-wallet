@@ -15,7 +15,7 @@ const flag: Flag = {
 
 function setup(
   outcomes: SyncOutcome[],
-  matches: (flags: readonly Flag[]) => Promise<boolean> = () => Promise.resolve(true),
+  matches: () => Promise<boolean> = () => Promise.resolve(true),
 ) {
   const queue = [...outcomes];
   const sleeps: number[] = [];

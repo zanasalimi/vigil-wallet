@@ -42,10 +42,18 @@ export interface FlagPage {
   watcherHead: readonly WatcherHead[];
 }
 
+/** A page exactly as the server sent it and the hash of its request, which the core checks again. */
+export interface FeedEnvelope {
+  envelope: Uint8Array;
+  requestHash: Uint8Array;
+}
+
 export type FlagsResult =
   | {
       ok: true;
       flags: readonly Flag[];
+      /** The verified pages behind `flags`, in order. The native wake check reads these, not `flags`. */
+      pages: readonly FeedEnvelope[];
       next: string;
       /** From the last page, which is the newest answer. */
       watcherHead: readonly WatcherHead[];
@@ -169,6 +177,7 @@ export function parseFlags(text: string): FlagPage | null {
 
 async function collect(send: Send, since: string | undefined): Promise<FlagsResult> {
   const flags: Flag[] = [];
+  const pages: FeedEnvelope[] = [];
   let cursor = since;
   for (let page = 0; page < maxPages; page += 1) {
     const result = await send({
@@ -180,10 +189,12 @@ async function collect(send: Send, since: string | undefined): Promise<FlagsResu
     const parsed = parseFlags(new TextDecoder().decode(result.body));
     if (parsed === null) return { ok: false, reason: 'unverified' };
     flags.push(...parsed.flags);
+    pages.push({ envelope: result.envelope, requestHash: result.requestHash });
     if (!parsed.hasMore) {
       return {
         ok: true,
         flags,
+        pages,
         next: parsed.next,
         watcherHead: parsed.watcherHead,
         restarted: false,

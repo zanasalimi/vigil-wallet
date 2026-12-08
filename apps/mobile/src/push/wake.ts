@@ -9,10 +9,10 @@ export interface WakeDeps {
   /** The flags the last sync added, read from the shared cache. */
   fresh(): readonly Flag[];
   /**
-   * Whether anything in these flags concerns this install: the union filter, or any vault flag.
-   * Runs in the core, so it needs no persona to be open.
+   * Whether anything the last sync fetched concerns this install: the union filter, or any vault
+   * flag. Runs in the core on the verified pages, so it needs no persona to be open.
    */
-  matches(flags: readonly Flag[]): Promise<boolean>;
+  matches(): Promise<boolean>;
   /** Posts the fixed notification. It takes no arguments, so nothing can leak into it. */
   notify(): Promise<void>;
   sleep(ms: number): Promise<void>;
@@ -32,5 +32,5 @@ export async function handleWake(deps: WakeDeps): Promise<void> {
   if (outcome.kind === 'failed') return;
   const fresh = deps.fresh();
   if (fresh.length === 0) return;
-  if (await deps.matches(fresh)) await deps.notify();
+  if (await deps.matches()) await deps.notify();
 }

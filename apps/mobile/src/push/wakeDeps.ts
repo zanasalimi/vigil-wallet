@@ -4,7 +4,7 @@ import {
   syncFlags,
   type InstallStorage,
 } from '../alerts/cache';
-import type { Flag, FlagsResult } from '../api/flags';
+import type { FeedEnvelope, FlagsResult } from '../api/flags';
 import { createStore } from '../store/store';
 import type { NotificationsPort } from './port';
 import type { WakeDeps } from './wake';
@@ -13,8 +13,8 @@ import type { WakeDeps } from './wake';
 export interface WakeSources {
   fetch: (since: string | undefined) => Promise<FlagsResult>;
   storage: InstallStorage;
-  /** Whether anything in these flags concerns this install; runs in the core. */
-  matcher: (flags: readonly Flag[]) => Promise<boolean>;
+  /** Whether anything in these fetched pages concerns this install; runs in the core. */
+  matcher: (pages: readonly FeedEnvelope[]) => Promise<boolean>;
   notifications: Pick<NotificationsPort, 'showAlertNotification'>;
 }
 
@@ -28,11 +28,18 @@ export async function createWakeDeps(sources: WakeSources): Promise<WakeDeps> {
   const state = createStore(stored === null ? emptyInstallFlags : decodeInstallFlags(stored));
   const before = state.get();
   const known = new Set(before.flags.map((item) => item.id));
+  // The core checks the pages as the server sent them, so the last good fetch's are kept here.
+  let pages: readonly FeedEnvelope[] = [];
+  const fetch = async (since: string | undefined): Promise<FlagsResult> => {
+    const result = await sources.fetch(since);
+    pages = result.ok ? result.pages : [];
+    return result;
+  };
   return {
-    sync: () => syncFlags({ fetch: sources.fetch, state, storage: sources.storage }),
+    sync: () => syncFlags({ fetch, state, storage: sources.storage }),
     fresh: () =>
       before.cursor === null ? [] : state.get().flags.filter((item) => !known.has(item.id)),
-    matches: (flags) => sources.matcher(flags),
+    matches: () => sources.matcher(pages),
     notify: () => sources.notifications.showAlertNotification(),
     sleep: () => Promise.resolve(),
   };

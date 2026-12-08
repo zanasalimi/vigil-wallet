@@ -117,6 +117,23 @@ describe('fetchFlags', () => {
     expect(result.ok && result.flags.map((item) => item.id)).toEqual(['1042', '6']);
   });
 
+  it('keeps every page exactly as the core verified it, for the native wake check', async () => {
+    const first = verifiedBody(body({ has_more: true, next: '5' }));
+    const second = verifiedBody(body({ flags: [{ ...flag, id: '6' }], next: '6' }));
+    const result = await fetchFlags(sender([first, second]).send, undefined);
+    expect(result.ok && result.pages).toEqual(
+      [first, second].map((reply) =>
+        reply.ok ? { envelope: reply.envelope, requestHash: reply.requestHash } : null,
+      ),
+    );
+  });
+
+  it('keeps only the pages of the restarted feed when the cursor was too old', async () => {
+    const fresh = verifiedBody(body());
+    const result = await fetchFlags(sender([{ ok: false, reason: 'gone' }, fresh]).send, '1');
+    expect(result.ok && result.pages).toHaveLength(1);
+  });
+
   it('starts from the given cursor', async () => {
     const { send, requests } = sender([verifiedBody(body())]);
     await fetchFlags(send, '900');
