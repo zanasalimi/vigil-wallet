@@ -17,6 +17,8 @@ const token = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
 const spender = '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E';
 const other = '0x2222222222222222222222222222222222222222';
 const now = 1_800_000_000;
+const erc165Selector = '0x01ffc9a7';
+const erc721Id = '80ac58cd';
 
 const aggregate = parseAbi([
   'function aggregate3((address target, bool allowFailure, bytes callData)[] calls) returns ((bool success, bytes returnData)[])',
@@ -41,12 +43,23 @@ interface Answer {
 function multicallReader(
   answers: Answer[],
   seen: { calls: { target: Address; data: Hex }[] } = { calls: [] },
+  /** How the token answers the ERC-165 probe; a plain ERC-20 has no such function and reverts. */
+  probe: Answer = { success: false, data: '0x' },
 ) {
   return fakeReader('a', {
     call: (to, data) => {
       expect(to).toBe(multicall3);
       const decoded = decodeFunctionData({ abi: aggregate, data });
       const [calls] = decoded.args;
+      if (calls.every((entry) => entry.callData.startsWith(erc165Selector))) {
+        return Promise.resolve(
+          encodeFunctionResult({
+            abi: aggregate,
+            functionName: 'aggregate3',
+            result: calls.map(() => ({ success: probe.success, returnData: probe.data })),
+          }),
+        );
+      }
       seen.calls = calls.map((entry) => ({ target: entry.target, data: entry.callData }));
       return Promise.resolve(
         encodeFunctionResult({
@@ -76,6 +89,74 @@ describe('confirmApprovals', () => {
         args: [owner, spender],
       }),
     );
+  });
+
+  it('asks the token whether it is an ERC-721 before an allowance revoke is allowed', async () => {
+    const probes: { target: Address; data: Hex }[] = [];
+    const reader = fakeReader('a', {
+      call: (_to, data) => {
+        const [calls] = decodeFunctionData({ abi: aggregate, data }).args;
+        const isProbe = calls.every((entry) => entry.callData.startsWith(erc165Selector));
+        if (isProbe) {
+          probes.push(...calls.map((entry) => ({ target: entry.target, data: entry.callData })));
+        }
+        return Promise.resolve(
+          encodeFunctionResult({
+            abi: aggregate,
+            functionName: 'aggregate3',
+            result: calls.map(() => ({
+              success: !isProbe,
+              returnData: isProbe ? ('0x' as const) : word(7n),
+            })),
+          }),
+        );
+      },
+    });
+    await confirmApprovals([reader], owner, [base], now);
+    expect(probes).toHaveLength(1);
+    expect(probes[0]?.target).toBe(token);
+    expect(probes[0]?.data.startsWith(`${erc165Selector}${erc721Id}`)).toBe(true);
+  });
+
+  it('marks a token that answers yes to the ERC-721 interface as not revocable here', async () => {
+    const reader = multicallReader([{ success: true, data: word(7n) }], undefined, {
+      success: true,
+      data: encodeAbiParameters([{ type: 'bool' }], [true]),
+    });
+    expect(await confirmApprovals([reader], owner, [base], now)).toEqual([
+      { kind: 'nft-collection' },
+    ]);
+  });
+
+  it('keeps an allowance revocable when the ERC-165 answer is no or garbage', async () => {
+    for (const probe of [
+      { success: true, data: encodeAbiParameters([{ type: 'bool' }], [false]) },
+      { success: true, data: word(7n) },
+    ]) {
+      const reader = multicallReader([{ success: true, data: word(7n) }], undefined, probe);
+      expect(await confirmApprovals([reader], owner, [base], now)).toEqual([
+        { kind: 'active', amount: 7n },
+      ]);
+    }
+  });
+
+  it('leaves the row unconfirmed when the probe cannot be read at all', async () => {
+    const reader = fakeReader('a', {
+      call: (_to, data) => {
+        const [calls] = decodeFunctionData({ abi: aggregate, data }).args;
+        if (calls.every((entry) => entry.callData.startsWith(erc165Selector))) {
+          return Promise.reject(new Error('down'));
+        }
+        return Promise.resolve(
+          encodeFunctionResult({
+            abi: aggregate,
+            functionName: 'aggregate3',
+            result: calls.map(() => ({ success: true, returnData: word(7n) })),
+          }),
+        );
+      },
+    });
+    expect(await confirmApprovals([reader], owner, [base], now)).toEqual([{ kind: 'unconfirmed' }]);
   });
 
   it('drops an allowance that reads zero', async () => {
@@ -155,13 +236,14 @@ describe('confirmApprovals', () => {
     let calls = 0;
     const reader = fakeReader('a', {
       call: (_to, data) => {
-        calls += 1;
         const [list] = decodeFunctionData({ abi: aggregate, data }).args;
+        const isProbe = list.every((entry) => entry.callData.startsWith(erc165Selector));
+        if (!isProbe) calls += 1;
         return Promise.resolve(
           encodeFunctionResult({
             abi: aggregate,
             functionName: 'aggregate3',
-            result: list.map(() => ({ success: true, returnData: word(1n) })),
+            result: list.map(() => ({ success: !isProbe, returnData: isProbe ? '0x' : word(1n) })),
           }),
         );
       },

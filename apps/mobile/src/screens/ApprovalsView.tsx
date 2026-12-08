@@ -58,6 +58,8 @@ function noticeText(notice: Notice): string {
       return copy.approvals.revokedToast(shortAddress(notice.spender), notice.symbol);
     case 'revoke-failed':
       return copy.approvals.revokeFailed;
+    case 'not-revocable':
+      return copy.approvals.notRevocable;
     case 'revoke-offline':
       return copy.approvals.offline;
     case 'short-of-fee': {
@@ -305,7 +307,7 @@ export function ApprovalsView({
             <Button
               label={copy.approvals.revoke}
               variant={open.risk.level === 'red' ? 'destructive' : 'secondary'}
-              state={canRevoke ? 'default' : 'disabled'}
+              state={canRevoke && open.revocable ? 'default' : 'disabled'}
               onPress={() => {
                 setSelected(null);
                 onRevoke(open);
@@ -401,9 +403,7 @@ function Detail({
           value={`${formatAbsolute(row.approvedAtMs)} · ${ageText(row.approvedAtMs, nowMs)}`}
         />
       )}
-      {row.confirmed ? null : (
-        <AppText variant="subhead">{copy.approvals.amountUnconfirmed}</AppText>
-      )}
+      {row.revocable ? null : <AppText variant="subhead">{copy.approvals.notRevocable}</AppText>}
 
       {row.risk.reasons.length === 0 ? null : (
         <View style={styles.reasons}>

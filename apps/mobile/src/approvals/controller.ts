@@ -45,6 +45,7 @@ export interface ChainView {
 export type Notice =
   | { kind: 'revoked'; spender: Address; symbol: string }
   | { kind: 'revoke-failed' }
+  | { kind: 'not-revocable' }
   | { kind: 'short-of-fee'; chainId: number; shortfall: bigint }
   | { kind: 'revoke-offline' };
 
@@ -160,6 +161,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
           key,
           amount: confirmation?.kind === 'active' ? confirmation.amount : null,
           confirmed: confirmation?.kind === 'active',
+          revocable: confirmation?.kind === 'active',
           risk: riskOf(risk, record.approvedAtMs, now, age),
           symbol: info.symbol,
           decimals: info.decimals,
@@ -418,6 +420,11 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       (item) => `${String(row.chainId)}|${recordKey(item)}` === row.key,
     );
     if (chain === undefined || record === undefined) return;
+    // The row object comes from the caller; the chain read held here is what decides.
+    if (entry.confirmations.get(row.key)?.kind !== 'active') {
+      notify({ kind: 'not-revocable' });
+      return;
+    }
     setRevoking(row.key, true);
     state.set((previous) => ({ ...previous, notice: null }));
     try {

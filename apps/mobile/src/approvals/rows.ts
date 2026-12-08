@@ -35,6 +35,11 @@ export interface ApprovalRow {
   amount: bigint | null;
   /** False when the chain read failed: the row stays and says so. */
   confirmed: boolean;
+  /**
+   * True only when the chain itself reports a live grant this build knows how to clear. A row
+   * that could not be read, or whose token calls itself an ERC-721, is shown but never revoked.
+   */
+  revocable: boolean;
   approvedAtMs: number | null;
   risk: RowRisk;
   symbol: string;
@@ -212,6 +217,7 @@ export function rowFromRecord(input: {
   key: string;
   amount: bigint | null;
   confirmed: boolean;
+  revocable: boolean;
   risk: RowRisk;
   symbol: string;
   decimals: number | null;
@@ -226,6 +232,7 @@ export function rowFromRecord(input: {
     tokenId: record.tokenId,
     amount: input.amount,
     confirmed: input.confirmed,
+    revocable: input.revocable,
     approvedAtMs: record.approvedAtMs,
     risk: input.risk,
     symbol: input.symbol,

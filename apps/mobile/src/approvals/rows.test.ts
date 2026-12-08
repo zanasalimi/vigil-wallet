@@ -89,6 +89,7 @@ function row(overrides: Partial<ApprovalRow>): ApprovalRow {
     tokenId: null,
     amount: 5n,
     confirmed: true,
+    revocable: true,
     approvedAtMs: now - day,
     risk: { level: 'safe', badge: 'verified', reasons: [] },
     symbol: 'USDC',

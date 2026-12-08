@@ -357,8 +357,51 @@ describe('approvals controller', () => {
       const row = view(controller)?.rows[0];
       if (row === undefined) throw new Error('no row');
       expect(row.confirmed).toBe(false);
+      expect(row.revocable).toBe(false);
       await controller.revoke(row);
       expect(signer.requests).toEqual([]);
+      expect(controller.state.get().notice).toEqual({ kind: 'not-revocable' });
+    });
+
+    it('never signs an allowance revoke for a token that says it is an ERC-721', async () => {
+      const base = receiptReader('success', { [router.toLowerCase()]: 5n });
+      const collection = fakeReader('n', {
+        ...base,
+        call: (to, data) => {
+          const [calls] = decodeFunctionData({ abi: aggregate, data }).args;
+          const probe = calls.every((entry) => entry.callData.startsWith('0x01ffc9a7'));
+          if (!probe) return base.call(to, data);
+          return Promise.resolve(
+            encodeFunctionResult({
+              abi: aggregate,
+              functionName: 'aggregate3',
+              result: calls.map(() => ({
+                success: true,
+                returnData: encodeAbiParameters([{ type: 'bool' }], [true]),
+              })),
+            }),
+          );
+        },
+      });
+      const { controller, signer } = build({ reader: collection });
+      await controller.load();
+      const row = view(controller)?.rows[0];
+      if (row === undefined) throw new Error('no row');
+      expect(row.revocable).toBe(false);
+      await controller.revoke(row);
+      expect(signer.requests).toEqual([]);
+    });
+
+    it('signs a revoke for a row the chain confirmed as a live allowance', async () => {
+      const { controller, signer } = build({
+        reader: receiptReader('success', { [router.toLowerCase()]: 5n }),
+      });
+      await controller.load();
+      const row = view(controller)?.rows[0];
+      if (row === undefined) throw new Error('no row');
+      expect(row.revocable).toBe(true);
+      await controller.revoke(row);
+      expect(signer.requests).toHaveLength(1);
     });
 
     it('names the shortfall when the balance cannot pay for the fee', async () => {

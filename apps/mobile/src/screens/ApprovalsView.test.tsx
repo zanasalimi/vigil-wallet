@@ -22,6 +22,7 @@ function row(overrides: Partial<ApprovalRow> = {}): ApprovalRow {
     tokenId: null,
     amount: 5_000_000n,
     confirmed: true,
+    revocable: true,
     approvedAtMs: now - 3 * day,
     risk: { level: 'safe', badge: 'verified', reasons: [] },
     symbol: 'USDC',
@@ -204,15 +205,19 @@ describe('ApprovalsView', () => {
     expect(screen.getAllByText(/doesn't mean it's safe/).length).toBeGreaterThan(0);
   });
 
-  it('says the amount could not be confirmed and still allows revoke', async () => {
+  it('says the approval could not be confirmed and does not offer a revoke', async () => {
     await render(
-      <ApprovalsView {...props([chain({ rows: [row({ confirmed: false, amount: null })] })])} />,
+      <ApprovalsView
+        {...props([chain({ rows: [row({ confirmed: false, revocable: false, amount: null })] })])}
+      />,
     );
     await fireEvent.press(screen.getByTestId('approval-' + row().key));
     expect(
-      screen.getByText("Couldn't confirm the amount. Revoking is still safe."),
+      screen.getByText(
+        "Vigil couldn't confirm this approval on the network, so it can't be revoked here yet. Try again in a moment.",
+      ),
     ).toBeOnTheScreen();
-    expect(screen.getByTestId('approval-revoke')).toBeEnabled();
+    expect(screen.getByTestId('approval-revoke')).toBeDisabled();
   });
 
   it('shows a row that is being revoked as busy, without a second revoke', async () => {

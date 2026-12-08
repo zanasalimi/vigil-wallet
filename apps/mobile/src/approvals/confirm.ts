@@ -22,6 +22,11 @@ export type Confirmation =
   /** The chain still holds the grant. `amount` is the chain's figure, null where none applies. */
   | { kind: 'active'; amount: bigint | null }
   | { kind: 'gone' }
+  /**
+   * The token answers yes to ERC-165 for ERC-721. On a collection `approve(spender, 0)` approves
+   * the spender for token 0 instead of clearing an allowance, so no allowance revoke is built.
+   */
+  | { kind: 'nft-collection' }
   /** The read failed. The row stays, because hiding a grant is worse than not knowing its size. */
   | { kind: 'unconfirmed' };
 
@@ -30,7 +35,9 @@ const abi = parseAbi([
   'function allowance(address owner, address spender) view returns (uint256)',
   'function isApprovedForAll(address owner, address operator) view returns (bool)',
   'function getApproved(uint256 tokenId) view returns (address)',
+  'function supportsInterface(bytes4 interfaceId) view returns (bool)',
 ]);
+const erc721InterfaceId: Hex = '0x80ac58cd';
 const permit2Abi = parseAbi([
   'function allowance(address owner, address token, address spender) view returns (uint160 amount, uint48 expiration, uint48 nonce)',
 ]);
@@ -120,12 +127,59 @@ async function readBatch(
   const data = encodeFunctionData({ abi, functionName: 'aggregate3', args: [calls] });
   const returned = await reader.call(multicall3, data);
   const results = decodeFunctionResult({ abi, functionName: 'aggregate3', data: returned });
-  return batch.map((record, at) => {
+  const confirmations = batch.map((record, at): Confirmation => {
     const result = results[at];
     return result?.success === true
       ? interpret(record, result.returnData, nowSeconds)
       : { kind: 'unconfirmed' };
   });
+  return flagCollections(reader, batch, confirmations);
+}
+
+/**
+ * A live ERC-20 allowance is only revocable if the token is not an ERC-721 collection. A token
+ * without ERC-165 reverts, which is the normal ERC-20 answer; only an explicit yes marks it.
+ * A reader that cannot answer at all throws, so the batch moves to the next endpoint.
+ */
+async function flagCollections(
+  reader: ChainReader,
+  batch: readonly ApprovalRecord[],
+  confirmations: Confirmation[],
+): Promise<Confirmation[]> {
+  const live = batch.flatMap((record, index) =>
+    record.standard === 'erc20' && confirmations[index]?.kind === 'active'
+      ? [{ index, token: record.token }]
+      : [],
+  );
+  if (live.length === 0) return confirmations;
+  const calls = live.map(({ token }) => ({
+    target: token,
+    allowFailure: true,
+    callData: encodeFunctionData({
+      abi,
+      functionName: 'supportsInterface',
+      args: [erc721InterfaceId],
+    }),
+  }));
+  const data = encodeFunctionData({ abi, functionName: 'aggregate3', args: [calls] });
+  const returned = await reader.call(multicall3, data);
+  const results = decodeFunctionResult({ abi, functionName: 'aggregate3', data: returned });
+  const out = [...confirmations];
+  live.forEach(({ index }, position) => {
+    const result = results[position];
+    if (result?.success === true && isYes(result.returnData)) {
+      out[index] = { kind: 'nft-collection' };
+    }
+  });
+  return out;
+}
+
+function isYes(data: Hex): boolean {
+  try {
+    return decodeFunctionResult({ abi, functionName: 'supportsInterface', data });
+  } catch {
+    return false;
+  }
 }
 
 /**
