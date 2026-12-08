@@ -83,6 +83,24 @@ fn an_operator_grant_to_a_young_unverified_operator_is_red() {
 }
 
 #[test]
+fn an_operator_grant_to_a_vouched_for_operator_stays_a_caution() {
+    let clean = verdict(&json!({
+        "verdict": "risk",
+        "chain_id": CHAIN.to_string(),
+        "address": BOB.to_checksum(None),
+        "role": "spender",
+        "level": "green",
+        "kind": "contract",
+        "reasons": [],
+        "facts": {},
+        "checked_at": "2026-12-08T10:00:00Z"
+    }));
+    let p = run(&set_approval_for_all(BOB), &[clean], &context()).unwrap();
+    assert!(!blocked(&p), "{:?}", p.outcome);
+    assert!(reasons(&p).contains(&R::ApprovalForAll));
+}
+
+#[test]
 fn an_erc777_operator_grant_is_read_as_a_grant_and_red_for_an_unknown_operator() {
     let data = common::call(
         common::selector("authorizeOperator(address)"),

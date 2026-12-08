@@ -97,6 +97,13 @@ fn is_domain(domain: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
 }
 
+/// Grants that hand over more than one exact amount for a short time.
+const GENEROUS_GRANTS: [ReasonCode; 3] = [
+    ReasonCode::UnlimitedApproval,
+    ReasonCode::FarExpiry,
+    ReasonCode::ApprovalForAll,
+];
+
 /// Distinct reasons in the order they were found.
 #[derive(Default)]
 struct Reasons {
@@ -129,12 +136,12 @@ impl Reasons {
         }
     }
 
-    /// The one rule that combines codes: an unlimited or long-lived grant is only a caution
-    /// for a spender Vigil can vouch for. The server's risk engine applies the same rule,
-    /// but only the codes cross the wire, so the level has to be rebuilt here.
+    /// The one rule that combines codes: an unlimited, long-lived or collection-wide grant
+    /// is only a caution for a spender Vigil can vouch for. The server's risk engine applies
+    /// the same rule, but only the codes cross the wire, so the level has to be rebuilt here.
     fn generous_grant_to_unvouched_spender(&self) -> bool {
         let has = |wanted: &[ReasonCode]| self.found.iter().any(|r| wanted.contains(r));
-        has(&[ReasonCode::UnlimitedApproval, ReasonCode::FarExpiry])
+        has(&GENEROUS_GRANTS)
             && has(&[
                 ReasonCode::SpenderUnknown,
                 ReasonCode::SpenderYoung,
@@ -830,10 +837,7 @@ impl<'a> Builder<'a> {
         }
         if self.reasons.generous_grant_to_unvouched_spender() {
             for line in &mut self.lines {
-                if matches!(
-                    line.reason,
-                    Some(ReasonCode::UnlimitedApproval | ReasonCode::FarExpiry)
-                ) {
+                if line.reason.is_some_and(|r| GENEROUS_GRANTS.contains(&r)) {
                     line.severity = Severity::Red;
                 }
             }
