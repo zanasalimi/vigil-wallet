@@ -102,10 +102,13 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertThrowsError(try parse(request(), context: context(assets: [bad])))
   }
 
-  func testAHeadNeedsADecimalGasLimit() throws {
-    let head: [String: Any] = ["baseFeePerGas": "1000", "gasLimit": "30000000"]
-    XCTAssertEqual(try parse(request(), context: context(head: head)).context.head?.gasLimit, 30_000_000)
-    XCTAssertThrowsError(try parse(request(), context: context(head: ["baseFeePerGas": "1", "gasLimit": 3])))
+  func testAHeadNeedsADecimalGasLimitAndBlockTime() throws {
+    let head: [String: Any] = ["baseFeePerGas": "1000", "gasLimit": "30000000", "timestamp": "1700000000"]
+    let parsed = try parse(request(), context: context(head: head)).context.head
+    XCTAssertEqual(parsed?.gasLimit, 30_000_000)
+    XCTAssertEqual(parsed?.timestamp, 1_700_000_000)
+    XCTAssertThrowsError(try parse(request(), context: context(head: ["baseFeePerGas": "1", "gasLimit": 3, "timestamp": "1"])))
+    XCTAssertThrowsError(try parse(request(), context: context(head: ["baseFeePerGas": "1", "gasLimit": "3"])))
   }
 
   private let holder = "0x" + String(repeating: "11", count: 20)

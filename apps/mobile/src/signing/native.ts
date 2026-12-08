@@ -126,6 +126,7 @@ function contextOf(
         : {
             baseFeePerGas: request.head.baseFeePerGas.toString(),
             gasLimit: request.head.gasLimit.toString(),
+            timestamp: request.head.timestamp.toString(),
           },
     l1FeeEstimate: request?.l1FeeEstimate?.toString() ?? null,
   };

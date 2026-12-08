@@ -51,7 +51,7 @@ export interface TransactionRequest {
   /** The unsigned EIP-1559 transaction as EIP-2718 bytes. The sheet is drawn from these bytes. */
   unsignedTransaction: Hex;
   assets: readonly SigningAsset[];
-  head: { baseFeePerGas: bigint; gasLimit: bigint } | null;
+  head: { baseFeePerGas: bigint; gasLimit: bigint; timestamp: bigint } | null;
   /** Wei, OP-stack layer-one data fee, shown as an estimate. */
   l1FeeEstimate: bigint | null;
   cautions: readonly ClientCaution[];

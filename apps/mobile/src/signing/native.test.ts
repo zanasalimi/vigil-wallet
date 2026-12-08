@@ -34,7 +34,7 @@ const request: TransactionRequest = {
       listed: true,
     },
   ],
-  head: { baseFeePerGas: 15n, gasLimit: 30_000_000n },
+  head: { baseFeePerGas: 15n, gasLimit: 30_000_000n, timestamp: 1_700_000_000n },
   l1FeeEstimate: 123n,
   cautions: ['recipient_is_contract', 'sources_disagree'],
 };
@@ -96,7 +96,7 @@ describe('native signing', () => {
               listed: true,
             },
           ],
-          head: { baseFeePerGas: '15', gasLimit: '30000000' },
+          head: { baseFeePerGas: '15', gasLimit: '30000000', timestamp: '1700000000' },
           l1FeeEstimate: '123',
         },
       },

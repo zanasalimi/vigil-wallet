@@ -28,7 +28,7 @@ sealed interface RequesterData {
 
 data class AssetData(val token: String, val symbol: String, val decimals: UByte, val listed: Boolean)
 
-data class HeadData(val baseFeePerGas: String, val gasLimit: ULong)
+data class HeadData(val baseFeePerGas: String, val gasLimit: ULong, val timestamp: ULong)
 
 data class ContextData(
   val requester: RequesterData,

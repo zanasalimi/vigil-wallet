@@ -120,7 +120,7 @@ describe('readFees', () => {
     ]);
     expect(result).toEqual({
       kind: 'agree',
-      value: { baseFee: 9n, priorityFee: 4n },
+      value: { baseFee: 9n, priorityFee: 4n, headTimestamp: 1001n },
       blockNumber: 11n,
     });
   });

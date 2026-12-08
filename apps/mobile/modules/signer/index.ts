@@ -99,7 +99,7 @@ export interface SignContextInput {
   /** Wire names from the reason code registry, only those the app raises. */
   clientCautions: string[];
   assets: AssetInfoInput[];
-  head: { baseFeePerGas: string; gasLimit: string } | null;
+  head: { baseFeePerGas: string; gasLimit: string; timestamp: string } | null;
   l1FeeEstimate: string | null;
   /** Absent for requests the wallet built itself, which carry their own intent. */
   intent?: IntentInput | null;

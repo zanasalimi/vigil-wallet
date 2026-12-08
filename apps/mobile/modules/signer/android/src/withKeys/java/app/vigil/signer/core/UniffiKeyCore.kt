@@ -250,7 +250,7 @@ private fun SignInput.context(): SignContext =
     },
     clientCautions = context.clientCautions.map { ReasonCode.valueOf(it.uppercase()) },
     assets = context.assets.map { AssetInfo(it.token, it.symbol, it.decimals, it.listed) },
-    head = context.head?.let { ChainHead(it.baseFeePerGas, it.gasLimit) },
+    head = context.head?.let { ChainHead(it.baseFeePerGas, it.gasLimit, it.timestamp) },
     l1FeeEstimate = context.l1FeeEstimate,
     intent = context.intent?.let(::ffiIntent),
   )

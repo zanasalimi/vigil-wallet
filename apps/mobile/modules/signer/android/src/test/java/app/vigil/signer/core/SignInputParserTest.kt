@@ -43,7 +43,7 @@ class SignInputParserTest {
         requester = mapOf("kind" to "dapp", "domain" to "app.uniswap.org"),
         cautions = listOf("sources_disagree"),
         assets = listOf(mapOf("token" to "0xabc", "symbol" to "USDC", "decimals" to 6, "listed" to true)),
-        head = mapOf("baseFeePerGas" to "7", "gasLimit" to "30000000"),
+        head = mapOf("baseFeePerGas" to "7", "gasLimit" to "30000000", "timestamp" to "1700000000"),
       ),
     )
     assertEquals(RequestKind.Transaction, parsed.kind)
@@ -52,7 +52,13 @@ class SignInputParserTest {
     assertEquals(2, parsed.payload.size)
     assertEquals(100uL, parsed.verdicts.single().minBlock)
     assertEquals(RequesterData.Dapp("app.uniswap.org"), parsed.context.requester)
-    assertEquals(HeadData("7", 30_000_000uL), parsed.context.head)
+    assertEquals(HeadData("7", 30_000_000uL, 1_700_000_000uL), parsed.context.head)
+  }
+
+  @Test
+  fun `a head without a block time is refused`() {
+    val head = mapOf("baseFeePerGas" to "7", "gasLimit" to "30000000")
+    assertEquals("head.timestamp", invalid(context = context(head = head)))
   }
 
   @Test

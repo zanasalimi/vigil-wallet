@@ -189,7 +189,11 @@ export async function prepareCall(access: ChainAccess, draft: CallDraft): Promis
         chainId: draft.chain.id,
         unsignedTransaction: unsigned,
         assets: draft.assets,
-        head: { baseFeePerGas: fees.value.baseFee, gasLimit: blockGasLimitFallback },
+        head: {
+          baseFeePerGas: fees.value.baseFee,
+          gasLimit: blockGasLimitFallback,
+          timestamp: fees.value.headTimestamp,
+        },
         l1FeeEstimate: l1Fee,
         cautions: [...cautions],
       },

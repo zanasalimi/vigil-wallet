@@ -38,6 +38,7 @@ struct AssetData: Equatable {
 struct HeadData: Equatable {
   let baseFeePerGas: String
   let gasLimit: UInt64
+  let timestamp: UInt64
 }
 
 struct ContextData {

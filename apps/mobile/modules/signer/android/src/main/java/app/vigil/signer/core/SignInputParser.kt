@@ -102,7 +102,11 @@ object SignInputParser {
       )
     }
     val head = map["head"].asMap()?.let {
-      HeadData(it["baseFeePerGas"] as? String ?: throw InvalidSignInput("head"), u64(it["gasLimit"], "head.gasLimit"))
+      HeadData(
+        it["baseFeePerGas"] as? String ?: throw InvalidSignInput("head"),
+        u64(it["gasLimit"], "head.gasLimit"),
+        u64(it["timestamp"], "head.timestamp"),
+      )
     }
     return ContextData(requester, cautions, assets, head, map["l1FeeEstimate"] as? String, intent(map["intent"]))
   }

@@ -136,7 +136,9 @@ enum SignInputParser {
     var head: HeadData?
     if let headMap = map["head"] as? [String: Any] {
       guard let fee = headMap["baseFeePerGas"] as? String else { throw bad("head") }
-      head = HeadData(baseFeePerGas: fee, gasLimit: try decimal(headMap["gasLimit"], "head.gasLimit"))
+      head = HeadData(
+        baseFeePerGas: fee, gasLimit: try decimal(headMap["gasLimit"], "head.gasLimit"),
+        timestamp: try decimal(headMap["timestamp"], "head.timestamp"))
     }
     return ContextData(
       requester: requester, clientCautions: cautions, assets: assets, head: head,

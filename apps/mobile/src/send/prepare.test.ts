@@ -77,6 +77,11 @@ describe('prepareSend', () => {
     expect(result.ok && result.prepared.gasLimit).toBe(60_000n);
   });
 
+  it('hands the core the time of the newest block it read', async () => {
+    const result = await prepareSend(accessOf(node('a'), node('b')), draft());
+    expect(result.ok && result.prepared.request.head).toMatchObject({ timestamp: 1000n });
+  });
+
   it('adds the buffered layer-one fee on an OP-stack chain', async () => {
     const result = await prepareSend(
       accessOf(node('a'), node('b')),

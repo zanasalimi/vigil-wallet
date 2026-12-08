@@ -64,6 +64,8 @@ export async function readCode(pair: Pair, address: Address): Promise<Reading<He
 export interface FeeInputs {
   baseFee: bigint;
   priorityFee: bigint;
+  /** Unix seconds of the newest block read, for the core to hold against the system clock. */
+  headTimestamp: bigint;
 }
 
 function newer(a: BlockHead, b: BlockHead): BlockHead {
@@ -91,6 +93,10 @@ export async function readFees(pair: Pair): Promise<Reading<FeeInputs>> {
   const apart = (gap < 0n ? -gap : gap) > BigInt(headTolerance);
   const base = best.baseFeePerGas;
   if (base === null) return { kind: 'unavailable' };
-  const value = { baseFee: base, priorityFee: (tipA.value + tipB.value + 1n) / 2n };
+  const value = {
+    baseFee: base,
+    priorityFee: (tipA.value + tipB.value + 1n) / 2n,
+    headTimestamp: best.timestamp,
+  };
   return { kind: apart ? 'disagree' : 'agree', value, blockNumber: best.number };
 }
