@@ -1,0 +1,57 @@
+import type { Address, Hex } from 'viem';
+
+/** Which key signs. Mirrors `Signer` in the FFI contract. */
+export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
+
+/** Reasons the app itself can raise; the core adds the rest and can only make an outcome stricter. */
+export type ClientCaution =
+  | 'sources_disagree'
+  | 'address_lookalike'
+  | 'recipient_name_changed'
+  | 'recipient_is_contract'
+  | 'recipient_delegated'
+  | 'replaces_pending';
+
+export interface SigningAsset {
+  token: Address;
+  symbol: string;
+  decimals: number;
+  /** On a bundled token list. */
+  listed: boolean;
+}
+
+export interface TransactionRequest {
+  signer: SignerRef;
+  chainId: number;
+  /** The unsigned EIP-1559 transaction as EIP-2718 bytes. The sheet is drawn from these bytes. */
+  unsignedTransaction: Hex;
+  assets: readonly SigningAsset[];
+  head: { baseFeePerGas: bigint; gasLimit: bigint } | null;
+  /** Wei, OP-stack layer-one data fee, shown as an estimate. */
+  l1FeeEstimate: bigint | null;
+  cautions: readonly ClientCaution[];
+}
+
+export type SigningOutcome =
+  | { kind: 'signed'; rawTransaction: Hex }
+  | { kind: 'cancelled' }
+  /** The core refused or blocked it; the sheet has already told the user why. */
+  | { kind: 'blocked'; reasons: readonly string[] }
+  | { kind: 'locked' }
+  /** No signer module in this build or the module failed before the sheet opened. */
+  | { kind: 'unavailable' };
+
+export interface SignerAccount {
+  signer: SignerRef;
+  address: Address;
+}
+
+/**
+ * The whole surface the wallet screens use to reach the native signer. Keys, the confirmation
+ * sheet and the simulation request live behind it; nothing here ever holds key material.
+ */
+export interface TransactionSigner {
+  accounts(): Promise<readonly SignerAccount[]>;
+  /** Opens the native confirmation sheet and resolves when the user has decided. */
+  requestSignature(request: TransactionRequest): Promise<SigningOutcome>;
+}
