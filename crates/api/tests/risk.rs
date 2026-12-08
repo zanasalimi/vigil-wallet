@@ -234,3 +234,111 @@ async fn without_a_node_the_verdict_is_unavailable() {
     let (status, body) = common::call(&app, &Protected::get(&uri)).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
 }
+
+fn rlp_uint(value: u64) -> Vec<u8> {
+    let be = value.to_be_bytes();
+    let start = be.iter().position(|b| *b != 0).unwrap_or(be.len());
+    alloy_rlp::encode(&be[start..])
+}
+
+/// An EIP-1559 `approve(spender, 5)` on chain 1.
+fn approve_request(spender: Address) -> vigil_core::policy::SignRequest {
+    let mut data = vec![0x09, 0x5e, 0xa7, 0xb3];
+    data.extend([0u8; 12]);
+    data.extend(spender.as_slice());
+    data.extend([0u8; 31]);
+    data.push(5);
+    let fields = [
+        rlp_uint(1),
+        rlp_uint(7),
+        rlp_uint(1_000_000_000),
+        rlp_uint(3_000_000_000),
+        rlp_uint(90_000),
+        alloy_rlp::encode(USDC.as_slice()),
+        rlp_uint(0),
+        alloy_rlp::encode(data.as_slice()),
+        vec![0xc0],
+    ];
+    let payload: Vec<u8> = fields.concat();
+    let mut tx = vec![0x02];
+    alloy_rlp::Header {
+        list: true,
+        payload_length: payload.len(),
+    }
+    .encode(&mut tx);
+    tx.extend(payload);
+    vigil_core::policy::SignRequest::Transaction {
+        signer: vigil_core::policy::Signer::Derived { index: 0 },
+        chain_id: 1,
+        tx,
+    }
+}
+
+#[tokio::test]
+async fn a_served_risk_verdict_is_counted_by_the_core_for_its_own_address_only() {
+    use vigil_core::policy::{PolicyOutcome, PrepareInputs, Requester, SignContext, Verdict};
+    use vigil_core::reason::ReasonCode;
+    use vigil_core::signed_response::TrustAnchor;
+
+    let backend = common::start_migrated().await;
+    let (setup, _) = chain(false);
+    let app = common::app_with(&backend, setup).await;
+
+    let uri = format!("/v1/risk/1/{}?role=spender", WALLET.to_checksum(None));
+    let request = Protected::get(&uri);
+    let response = common::send(&app, request.build()).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let envelope = http_body_util::BodyExt::collect(response.into_body())
+        .await
+        .unwrap()
+        .to_bytes()
+        .to_vec();
+
+    let anchor = TrustAnchor::custom(
+        vigil_api::signing::Signer::from_seed(&common::SIGNER_SEED)
+            .verifying_key()
+            .as_bytes(),
+    )
+    .unwrap();
+    let context = SignContext {
+        requester: Requester::Wallet,
+        client_cautions: vec![],
+        assets: vec![],
+        head: None,
+        l1_fee_estimate: None,
+        intent: None,
+    };
+    let verdicts = [Verdict {
+        envelope,
+        request_hash: request.hash().to_vec(),
+        min_block: HEAD,
+    }];
+    let reasons_for = |spender: Address| {
+        let sign = approve_request(spender);
+        let prepared = vigil_core::policy::prepare(&PrepareInputs {
+            request: &sign,
+            verdicts: &verdicts,
+            context: &context,
+            from: OLD,
+            anchor: &anchor,
+            now: common::now(),
+        })
+        .unwrap();
+        match prepared.outcome {
+            PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => reasons,
+            PolicyOutcome::Allowed => vec![],
+        }
+    };
+
+    let counted = reasons_for(WALLET);
+    assert!(counted.contains(&ReasonCode::SpenderIsEoa), "{counted:?}");
+    assert!(
+        !counted.contains(&ReasonCode::SpenderUnknown),
+        "{counted:?}"
+    );
+
+    // The same signed answer says nothing about another spender.
+    let other = reasons_for(YOUNG);
+    assert!(other.contains(&ReasonCode::SpenderUnknown), "{other:?}");
+    assert!(!other.contains(&ReasonCode::SpenderIsEoa), "{other:?}");
+}
