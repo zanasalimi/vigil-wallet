@@ -1,4 +1,5 @@
 import { decodeDocument, DocumentError } from '../store/document';
+import type { PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import { autoLockDelayMs } from '../wallet/settings';
 import type { EraseAuth } from '../../modules/signer';
@@ -48,7 +49,7 @@ export interface Shell {
   /** Opens the native PIN screen and, once the wallet is open, loads the persona store. */
   unlock(): Promise<void>;
   /** Called when onboarding or a restore has provisioned the wallet. */
-  finishSetup(): Promise<void>;
+  finishSetup(initial?: (persona: PersonaData) => PersonaData): Promise<void>;
   appState(next: AppActivity): Promise<void>;
   lock(): Promise<void>;
   erase(auth: EraseAuth, then: 'welcome' | 'restore'): Promise<void>;
@@ -143,10 +144,12 @@ export function createShell(deps: ShellDeps): Shell {
         busy = false;
       }
     },
-    async finishSetup() {
+    async finishSetup(initial) {
       if (vault.isUnlocked()) {
         phase.set({ kind: 'unlocking' });
-        phase.set(await loadSession());
+        const next = await loadSession();
+        if (next.kind === 'unlocked' && initial !== undefined) next.session.persona.set(initial);
+        phase.set(next);
       } else {
         phase.set({ kind: 'locked' });
       }

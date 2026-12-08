@@ -1,0 +1,356 @@
+import { fakeVault, type FakeVault } from '../../test/fakes/vault';
+import {
+  createOnboarding,
+  makingKeysMinMs,
+  type Onboarding,
+  type OnboardingState,
+} from './controller';
+
+function setup(vault: FakeVault = fakeVault({ exists: false })) {
+  const sleeps: number[] = [];
+  const onboarding = createOnboarding({
+    vault,
+    sleep: (ms) => {
+      sleeps.push(ms);
+      return Promise.resolve();
+    },
+    nowMs: () => 1234,
+  });
+  return { onboarding, vault, sleeps };
+}
+
+const state = (onboarding: Onboarding): OnboardingState => onboarding.state.get();
+
+describe('onboarding, create', () => {
+  it('starts on welcome, or on the restore choice after "Forgot PIN?"', () => {
+    const a = setup().onboarding;
+    a.begin('welcome');
+    expect(state(a).step).toBe('welcome');
+    const b = setup().onboarding;
+    b.begin('restore');
+    expect(state(b).step).toBe('import-choice');
+  });
+
+  it('makes the keys for at least the minimum time, then offers a backup', async () => {
+    const { onboarding, vault, sleeps } = setup();
+    onboarding.begin('welcome');
+    await onboarding.create();
+    expect(vault.calls).toEqual(['generateSeed']);
+    expect(sleeps).toEqual([makingKeysMinMs]);
+    expect(state(onboarding).step).toBe('backup-choice');
+  });
+
+  it('reports a key creation failure', async () => {
+    const vault = fakeVault({ exists: false });
+    vault.generateSeed = () => Promise.reject(new Error('no'));
+    const { onboarding } = setup(vault);
+    await onboarding.create();
+    expect(state(onboarding)).toMatchObject({ step: 'failed', failure: 'keys' });
+  });
+
+  it('writing the words down reveals, checks, then sets the PIN', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    await onboarding.continueWith('phrase');
+    expect(vault.calls).toEqual(['generateSeed', 'revealSeed', 'checkSeed', 'provision']);
+    expect(state(onboarding).step).toBe('biometrics');
+  });
+
+  it('goes back to the choice when the reveal is closed', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    vault.results.reveal = 'dismissed';
+    await onboarding.continueWith('phrase');
+    expect(vault.calls).not.toContain('provision');
+    expect(state(onboarding).step).toBe('backup-choice');
+  });
+
+  it('shows the words again after a failed check', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    const checks: ('failed' | 'passed')[] = ['failed', 'passed'];
+    vault.checkSeed = () => {
+      vault.calls.push('checkSeed');
+      return Promise.resolve(checks.shift() ?? 'passed');
+    };
+    await onboarding.continueWith('phrase');
+    expect(vault.calls.filter((call) => call === 'revealSeed')).toHaveLength(2);
+    expect(vault.calls).toContain('provision');
+  });
+
+  it('goes back to the choice when the check is closed', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    vault.results.check = 'dismissed';
+    await onboarding.continueWith('phrase');
+    expect(state(onboarding).step).toBe('backup-choice');
+    expect(vault.calls).not.toContain('provision');
+  });
+
+  it('"Do it later" goes straight to the PIN', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    await onboarding.skipBackup();
+    expect(vault.calls).toEqual(['generateSeed', 'provision']);
+  });
+
+  it('returns to the choice when the PIN screen is closed', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    vault.results.provision = { status: 'cancelled' };
+    await onboarding.skipBackup();
+    expect(state(onboarding).step).toBe('backup-choice');
+  });
+
+  it.each([
+    ['memory', 'memory'],
+    ['hardware', 'keys'],
+    ['internal', 'keys'],
+  ] as const)('maps a %s provisioning failure to %s', async (reason, failure) => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    vault.results.provision = { status: 'failed', reason };
+    await onboarding.skipBackup();
+    expect(state(onboarding)).toMatchObject({ step: 'failed', failure });
+  });
+
+  it('can retry provisioning with the same seed after a failure', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    vault.results.provision = { status: 'failed', reason: 'internal' };
+    await onboarding.skipBackup();
+    vault.results.provision = { status: 'provisioned', presenceKeys: true };
+    await onboarding.retry();
+    expect(vault.calls.filter((call) => call === 'provision')).toHaveLength(2);
+    expect(vault.calls.filter((call) => call === 'generateSeed')).toHaveLength(1);
+  });
+
+  it('discards the seed when the user abandons the new wallet', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    await onboarding.discard();
+    expect(vault.calls).toContain('discardSeed');
+    expect(state(onboarding).step).toBe('welcome');
+  });
+
+  it('notes a missing screen lock before anything else, without blocking', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    vault.results.provision = { status: 'provisioned', presenceKeys: false };
+    await onboarding.skipBackup();
+    expect(state(onboarding).step).toBe('no-lock');
+    onboarding.acknowledgeNoLock();
+    expect(state(onboarding).step).toBe('biometrics');
+  });
+
+  it('skips the biometric step when none is enrolled', async () => {
+    const { onboarding } = setup(
+      fakeVault({
+        exists: false,
+        capabilities: { screenLock: true, biometrics: 'available', hardware: 'tee' },
+      }),
+    );
+    await onboarding.create();
+    await onboarding.skipBackup();
+    expect(state(onboarding).step).toBe('duress');
+  });
+
+  it('turns biometrics on and moves on whatever the result', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    await onboarding.skipBackup();
+    vault.results.enrol = 'cancelled';
+    await onboarding.turnOnBiometrics();
+    expect(vault.calls).toContain('enrolBiometrics');
+    expect(state(onboarding).step).toBe('duress');
+  });
+
+  it('"Not now" skips biometrics without asking the system', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    await onboarding.skipBackup();
+    await onboarding.skipBiometrics();
+    expect(vault.calls).not.toContain('enrolBiometrics');
+    expect(state(onboarding).step).toBe('duress');
+  });
+});
+
+describe('onboarding, file backup', () => {
+  async function toFileBackup(vault?: FakeVault) {
+    const parts = setup(vault);
+    await parts.onboarding.create();
+    await parts.onboarding.continueWith('file');
+    await parts.onboarding.skipBiometrics();
+    return parts;
+  }
+
+  it('seals and exports after the wallet exists', async () => {
+    const { onboarding, vault } = await toFileBackup();
+    expect(vault.calls.slice(-2)).toEqual(['sealBackup', 'exportBackup']);
+    expect(state(onboarding).step).toBe('duress');
+    expect(onboarding.outcome()).toEqual({ phrase: 'none', fileAtMs: 1234 });
+  });
+
+  it('shows a failed export with a retry and a skip, and marks nothing', async () => {
+    const vault = fakeVault({ exists: false });
+    vault.results.exportBackup = 'failed';
+    const { onboarding } = await toFileBackup(vault);
+    expect(state(onboarding)).toMatchObject({ step: 'failed', failure: 'upload' });
+    expect(onboarding.outcome().fileAtMs).toBeNull();
+    vault.results.exportBackup = 'exported';
+    await onboarding.retry();
+    expect(onboarding.outcome().fileAtMs).toBe(1234);
+    expect(vault.calls.filter((call) => call === 'sealBackup')).toHaveLength(2);
+  });
+
+  it('can skip the backup after a failure and carry on', async () => {
+    const vault = fakeVault({ exists: false });
+    vault.results.sealBackup = { status: 'failed', reason: 'memory' };
+    const { onboarding } = await toFileBackup(vault);
+    expect(state(onboarding)).toMatchObject({ step: 'failed', failure: 'memory' });
+    onboarding.skipFailure();
+    expect(state(onboarding).step).toBe('duress');
+  });
+
+  it('returns to the file offer when the password screen is closed', async () => {
+    const vault = fakeVault({ exists: false });
+    vault.results.sealBackup = { status: 'cancelled' };
+    const { onboarding } = await toFileBackup(vault);
+    expect(state(onboarding).step).toBe('file-offer');
+    expect(onboarding.outcome().fileAtMs).toBeNull();
+  });
+});
+
+describe('onboarding, import', () => {
+  it('picks the words, sets the PIN, then offers a file backup', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.begin('welcome');
+    onboarding.chooseImport();
+    expect(state(onboarding).step).toBe('import-choice');
+    await onboarding.importPhrase();
+    expect(vault.calls).toEqual(['pickSeed', 'provision']);
+    await onboarding.skipBiometrics();
+    expect(state(onboarding).step).toBe('file-offer');
+    expect(onboarding.outcome().phrase).toBe('imported');
+  });
+
+  it('stays on the choice when the picker is closed', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.chooseImport();
+    vault.results.pick = { status: 'cancelled' };
+    await onboarding.importPhrase();
+    expect(state(onboarding).step).toBe('import-choice');
+    expect(vault.calls).toEqual(['pickSeed']);
+  });
+
+  it('accepts or skips the file offer', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.importPhrase();
+    await onboarding.skipBiometrics();
+    await onboarding.acceptFileOffer();
+    expect(vault.calls.slice(-2)).toEqual(['sealBackup', 'exportBackup']);
+    expect(state(onboarding).step).toBe('duress');
+
+    const other = setup();
+    await other.onboarding.importPhrase();
+    await other.onboarding.skipBiometrics();
+    other.onboarding.declineFileOffer();
+    expect(state(other.onboarding).step).toBe('duress');
+    expect(other.vault.calls).not.toContain('sealBackup');
+  });
+});
+
+describe('onboarding, restore from a file', () => {
+  it('restores, then continues like any new wallet', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.begin('restore');
+    await onboarding.restoreFile();
+    expect(vault.calls).toEqual(['restoreBackup']);
+    expect(state(onboarding).step).toBe('biometrics');
+    await onboarding.skipBiometrics();
+    expect(state(onboarding).step).toBe('duress');
+    expect(onboarding.outcome()).toEqual({ phrase: 'none', fileAtMs: 1234 });
+  });
+
+  it.each([
+    ['no_file', 'no-file'],
+    ['unreadable', 'unreadable'],
+    ['memory', 'memory'],
+    ['internal', 'keys'],
+  ] as const)('maps %s to %s', async (reason, failure) => {
+    const { onboarding, vault } = setup();
+    onboarding.begin('restore');
+    vault.results.restore = { status: 'failed', reason };
+    await onboarding.restoreFile();
+    expect(state(onboarding)).toMatchObject({ step: 'failed', failure });
+  });
+
+  it('stays on the choice when the picker is closed', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.begin('restore');
+    vault.results.restore = { status: 'cancelled' };
+    await onboarding.restoreFile();
+    expect(state(onboarding).step).toBe('import-choice');
+  });
+});
+
+describe('onboarding, second PIN and finish', () => {
+  async function toDuress() {
+    const parts = setup();
+    await parts.onboarding.create();
+    await parts.onboarding.skipBackup();
+    await parts.onboarding.skipBiometrics();
+    return parts;
+  }
+
+  it('offers a second PIN that can be skipped', async () => {
+    const { onboarding, vault } = await toDuress();
+    onboarding.skipDuress();
+    expect(state(onboarding).step).toBe('done');
+    expect(vault.calls).not.toContain('setDuress');
+  });
+
+  it('opens the native entry and moves on once it is set', async () => {
+    const { onboarding, vault } = await toDuress();
+    await onboarding.setDuress();
+    expect(vault.calls).toContain('setDuress');
+    expect(state(onboarding).step).toBe('done');
+  });
+
+  it('stays on the offer when the entry is closed', async () => {
+    const { onboarding, vault } = await toDuress();
+    vault.results.duress = 'cancelled';
+    await onboarding.setDuress();
+    expect(state(onboarding).step).toBe('duress');
+  });
+
+  it('shows the same offer on both outcomes of a failure, with a way to skip', async () => {
+    const { onboarding, vault } = await toDuress();
+    vault.results.duress = 'failed';
+    await onboarding.setDuress();
+    expect(state(onboarding)).toMatchObject({ step: 'duress', duressFailed: true });
+  });
+
+  it('records a checked phrase for the persona', async () => {
+    const parts = setup();
+    await parts.onboarding.create();
+    await parts.onboarding.continueWith('phrase');
+    expect(parts.onboarding.outcome()).toEqual({ phrase: 'checked', fileAtMs: null });
+  });
+});
+
+describe('onboarding, secrets', () => {
+  it('only ever passes opaque handles to the native module', async () => {
+    const vault = fakeVault({ exists: false });
+    const reveal = jest.spyOn(vault, 'revealSeed');
+    const check = jest.spyOn(vault, 'checkSeed');
+    const provision = jest.spyOn(vault, 'provision');
+    const { onboarding } = setup(vault);
+    await onboarding.create();
+    await onboarding.continueWith('phrase');
+    for (const spy of [reveal, check, provision]) {
+      expect(spy.mock.calls).toEqual([['seed-1']]);
+    }
+    expect(JSON.stringify(onboarding.state.get())).not.toMatch(/seed-1/);
+  });
+});

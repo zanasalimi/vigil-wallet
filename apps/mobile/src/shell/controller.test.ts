@@ -110,6 +110,18 @@ describe('app shell', () => {
     expect(kind(shell)).toBe('unlocked');
   });
 
+  it('applies what setup learned to the new persona before showing it', async () => {
+    const vault = fakeVault({ exists: false });
+    const { shell } = harness(vault);
+    shell.start();
+    await vault.provision('seed-1' as never);
+    await shell.finishSetup((data) => ({ ...data, receiveBackupSheetSeen: true }));
+    const phase = shell.phase.get();
+    expect(phase.kind === 'unlocked' && phase.session.persona.get().receiveBackupSheetSeen).toBe(
+      true,
+    );
+  });
+
   it('asks for the PIN when setup finished but no session is open', async () => {
     const vault = fakeVault();
     const { shell } = harness(vault);

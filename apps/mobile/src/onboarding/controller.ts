@@ -1,0 +1,285 @@
+import type { SeedHandle } from '../../modules/signer';
+import { createStore, type Store } from '../store/store';
+import type { Vault } from '../vault/vault';
+
+/** The animation reads as work being done, so it never flashes by. */
+export const makingKeysMinMs = 600;
+
+export type OnboardingStep =
+  | 'welcome'
+  | 'import-choice'
+  | 'making'
+  | 'backup-choice'
+  | 'working'
+  | 'no-lock'
+  | 'biometrics'
+  | 'file-offer'
+  | 'duress'
+  | 'done'
+  | 'failed';
+
+export type FailureCode = 'keys' | 'memory' | 'upload' | 'no-file' | 'unreadable';
+
+export interface OnboardingState {
+  step: OnboardingStep;
+  failure: FailureCode | null;
+  duressFailed: boolean;
+}
+
+/** What the persona records once the wallet is open: the data is not available before. */
+export interface BackupOutcome {
+  phrase: 'none' | 'checked' | 'imported';
+  fileAtMs: number | null;
+}
+
+export interface OnboardingDeps {
+  vault: Vault;
+  sleep: (ms: number) => Promise<void>;
+  nowMs: () => number;
+}
+
+export interface Onboarding {
+  state: Store<OnboardingState>;
+  outcome(): BackupOutcome;
+  begin(entry: 'welcome' | 'restore'): void;
+  chooseImport(): void;
+  create(): Promise<void>;
+  continueWith(choice: 'phrase' | 'file'): Promise<void>;
+  skipBackup(): Promise<void>;
+  /** Drops the unsaved seed and returns to the welcome screen. */
+  discard(): Promise<void>;
+  importPhrase(): Promise<void>;
+  restoreFile(): Promise<void>;
+  /** Repeats whichever step failed. */
+  retry(): Promise<void>;
+  skipFailure(): void;
+  acknowledgeNoLock(): void;
+  turnOnBiometrics(): Promise<void>;
+  skipBiometrics(): Promise<void>;
+  acceptFileOffer(): Promise<void>;
+  declineFileOffer(): void;
+  setDuress(): Promise<void>;
+  skipDuress(): void;
+}
+
+type Source = 'created' | 'imported' | 'restored';
+type Retry = 'provision' | 'file' | 'restore';
+
+export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboarding {
+  const state = createStore<OnboardingState>({
+    step: 'welcome',
+    failure: null,
+    duressFailed: false,
+  });
+  let seed: SeedHandle | null = null;
+  let source: Source = 'created';
+  let phrase: BackupOutcome['phrase'] = 'none';
+  let fileAtMs: number | null = null;
+  let wantsFile = false;
+  let retrying: Retry | null = null;
+  let afterFailure: OnboardingStep = 'duress';
+
+  const go = (step: OnboardingStep): void => {
+    state.set((current) => ({ ...current, step, failure: null }));
+  };
+  const fail = (failure: FailureCode, again: Retry | null, skipTo: OnboardingStep): void => {
+    retrying = again;
+    afterFailure = skipTo;
+    state.set((current) => ({ ...current, step: 'failed', failure }));
+  };
+
+  async function provision(): Promise<void> {
+    if (seed === null) {
+      fail('keys', null, 'welcome');
+      return;
+    }
+    go('working');
+    const result = await vault.provision(seed);
+    if (result.status === 'cancelled') {
+      go(source === 'created' ? 'backup-choice' : 'import-choice');
+      return;
+    }
+    if (result.status === 'failed') {
+      fail(result.reason === 'memory' ? 'memory' : 'keys', 'provision', 'welcome');
+      return;
+    }
+    // The handle was consumed by provisioning; nothing may use it again.
+    seed = null;
+    go(result.presenceKeys ? nextAfterLock() : 'no-lock');
+  }
+
+  function nextAfterLock(): OnboardingStep {
+    return vault.capabilities().biometrics === 'enrolled' ? 'biometrics' : afterBiometrics();
+  }
+
+  // Where the flow goes once biometrics are settled. A backup chosen earlier is made now,
+  // because a sealed backup needs the open wallet.
+  function afterBiometrics(): OnboardingStep {
+    if (wantsFile) return 'working';
+    return source === 'imported' ? 'file-offer' : 'duress';
+  }
+
+  async function advanceAfterBiometrics(): Promise<void> {
+    const next = afterBiometrics();
+    if (next === 'working') {
+      wantsFile = false;
+      await makeFileBackup();
+    } else {
+      go(next);
+    }
+  }
+
+  async function makeFileBackup(): Promise<void> {
+    go('working');
+    const sealed = await vault.sealBackup();
+    if (sealed.status === 'cancelled') {
+      go('file-offer');
+      return;
+    }
+    if (sealed.status === 'failed') {
+      fail(sealed.reason === 'memory' ? 'memory' : 'upload', 'file', 'duress');
+      return;
+    }
+    const exported = await vault.exportBackup();
+    if (exported === 'cancelled') {
+      go('file-offer');
+      return;
+    }
+    if (exported === 'failed') {
+      fail('upload', 'file', 'duress');
+      return;
+    }
+    fileAtMs = nowMs();
+    go('duress');
+  }
+
+  async function revealAndCheck(): Promise<boolean> {
+    if (seed === null) return false;
+    for (;;) {
+      if ((await vault.revealSeed(seed)) !== 'done') return false;
+      const checked = await vault.checkSeed(seed);
+      if (checked === 'passed') return true;
+      if (checked === 'dismissed') return false;
+      // Too many wrong taps: the words are shown again, as on the check screen's own rule.
+    }
+  }
+
+  return {
+    state,
+    outcome: () => ({ phrase, fileAtMs }),
+    begin(entry) {
+      go(entry === 'restore' ? 'import-choice' : 'welcome');
+    },
+    chooseImport() {
+      go('import-choice');
+    },
+    async create() {
+      go('making');
+      try {
+        seed = await vault.generateSeed(12);
+        await sleep(makingKeysMinMs);
+      } catch {
+        fail('keys', null, 'welcome');
+        return;
+      }
+      source = 'created';
+      go('backup-choice');
+    },
+    async continueWith(choice) {
+      if (choice === 'phrase') {
+        if (!(await revealAndCheck())) {
+          go('backup-choice');
+          return;
+        }
+        phrase = 'checked';
+      } else {
+        wantsFile = true;
+      }
+      await provision();
+    },
+    skipBackup() {
+      return provision();
+    },
+    async discard() {
+      if (seed !== null) await vault.discardSeed(seed);
+      seed = null;
+      phrase = 'none';
+      wantsFile = false;
+      go('welcome');
+    },
+    async importPhrase() {
+      const picked = await vault.pickSeed();
+      if (picked.status === 'cancelled') {
+        go('import-choice');
+        return;
+      }
+      seed = picked.handle;
+      source = 'imported';
+      phrase = 'imported';
+      await provision();
+    },
+    async restoreFile() {
+      retrying = 'restore';
+      const result = await vault.restoreBackup();
+      if (result.status === 'cancelled') {
+        go('import-choice');
+        return;
+      }
+      if (result.status === 'failed') {
+        const failure: FailureCode =
+          result.reason === 'no_file'
+            ? 'no-file'
+            : result.reason === 'unreadable'
+              ? 'unreadable'
+              : result.reason === 'memory'
+                ? 'memory'
+                : 'keys';
+        fail(failure, 'restore', 'import-choice');
+        return;
+      }
+      source = 'restored';
+      fileAtMs = nowMs();
+      go(vault.capabilities().biometrics === 'enrolled' ? 'biometrics' : 'duress');
+    },
+    retry() {
+      switch (retrying) {
+        case 'provision':
+          return provision();
+        case 'file':
+          return makeFileBackup();
+        case 'restore':
+          return this.restoreFile();
+        case null:
+          return Promise.resolve();
+      }
+    },
+    skipFailure() {
+      go(afterFailure);
+    },
+    acknowledgeNoLock() {
+      go(nextAfterLock());
+    },
+    async turnOnBiometrics() {
+      // A refusal or a closed prompt is not an error here: the PIN always works.
+      await vault.enrolBiometrics();
+      await advanceAfterBiometrics();
+    },
+    skipBiometrics() {
+      return advanceAfterBiometrics();
+    },
+    acceptFileOffer() {
+      return makeFileBackup();
+    },
+    declineFileOffer() {
+      go('duress');
+    },
+    async setDuress() {
+      const result = await vault.setDuress();
+      state.set((current) => ({ ...current, duressFailed: result === 'failed' }));
+      if (result === 'set') go('done');
+    },
+    skipDuress() {
+      go('done');
+    },
+  };
+}
