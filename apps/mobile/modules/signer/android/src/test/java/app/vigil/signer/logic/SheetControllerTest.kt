@@ -1,0 +1,116 @@
+package app.vigil.signer.logic
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SheetControllerTest {
+  private fun controller(outcome: OutcomeKind, reverted: Boolean = false, twoStep: Boolean = false) =
+    SheetController(outcome, reverted, twoStep)
+
+  @Test
+  fun `safe is a tap and then presence`() {
+    val sheet = controller(OutcomeKind.Safe)
+    assertEquals(SheetStep.Control(Gesture.Tap), sheet.step)
+    assertFalse("a hold cannot stand in for a tap", sheet.holdCompleted())
+    assertTrue(sheet.tap())
+    assertEquals(SheetStep.Presence, sheet.step)
+  }
+
+  @Test
+  fun `caution is a hold and a tap does nothing`() {
+    val sheet = controller(OutcomeKind.Caution)
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    assertFalse(sheet.tap())
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    assertTrue(sheet.holdCompleted())
+    assertEquals(SheetStep.Presence, sheet.step)
+  }
+
+  @Test
+  fun `blocked has no control and ignores every action`() {
+    val sheet = controller(OutcomeKind.Blocked)
+    assertEquals(SheetStep.Blocked, sheet.step)
+    assertFalse(sheet.tap())
+    assertFalse(sheet.holdCompleted())
+    sheet.signAnyway()
+    sheet.acknowledge(true)
+    assertEquals(SheetStep.Blocked, sheet.step)
+  }
+
+  @Test
+  fun `a predicted revert hides the control until sign anyway and the tick`() {
+    val sheet = controller(OutcomeKind.Caution, reverted = true)
+    assertEquals(SheetStep.RevertGate, sheet.step)
+    assertFalse(sheet.holdCompleted())
+    sheet.signAnyway()
+    assertEquals(SheetStep.Acknowledge(false), sheet.step)
+    sheet.acknowledge(true)
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    assertTrue(sheet.holdCompleted())
+  }
+
+  @Test
+  fun `unticking hides the hold again`() {
+    val sheet = controller(OutcomeKind.Caution, reverted = true)
+    sheet.signAnyway()
+    sheet.acknowledge(true)
+    sheet.presenceCancelledFrom(sheet)
+    assertEquals(SheetStep.RevertGate, sheet.step)
+  }
+
+  @Test
+  fun `screen reader users confirm in two steps instead of holding`() {
+    val sheet = controller(OutcomeKind.Caution, twoStep = true)
+    assertEquals(SheetStep.Control(Gesture.TwoStepSign), sheet.step)
+    assertFalse(sheet.holdCompleted())
+    assertFalse(sheet.tap())
+    assertEquals(SheetStep.Control(Gesture.TwoStepConfirm), sheet.step)
+    assertTrue(sheet.tap())
+  }
+
+  @Test
+  fun `a safe outcome stays a single tap for screen readers`() {
+    assertEquals(SheetStep.Control(Gesture.Tap), controller(OutcomeKind.Safe, twoStep = true).step)
+  }
+
+  @Test
+  fun `a cancelled prompt resets the control and three in a row show the help`() {
+    val sheet = controller(OutcomeKind.Safe)
+    repeat(2) {
+      sheet.tap()
+      sheet.presenceCancelled()
+      assertFalse(sheet.showsPresenceHelp)
+    }
+    sheet.tap()
+    sheet.presenceCancelled()
+    assertTrue(sheet.showsPresenceHelp)
+    assertEquals(SheetStep.Control(Gesture.Tap), sheet.step)
+  }
+
+  @Test
+  fun `a confirmed prompt moves to signing and clears the count`() {
+    val sheet = controller(OutcomeKind.Safe)
+    sheet.tap()
+    sheet.presenceCancelled()
+    sheet.tap()
+    sheet.presenceConfirmed()
+    assertEquals(SheetStep.Signing, sheet.step)
+    assertEquals(0, sheet.cancelsInARow)
+  }
+
+  @Test
+  fun `presence results outside a prompt are ignored`() {
+    val sheet = controller(OutcomeKind.Safe)
+    sheet.presenceConfirmed()
+    sheet.presenceCancelled()
+    assertEquals(SheetStep.Control(Gesture.Tap), sheet.step)
+    assertEquals(0, sheet.cancelsInARow)
+  }
+
+  private fun SheetController.presenceCancelledFrom(sheet: SheetController) {
+    sheet.holdCompleted()
+    sheet.presenceCancelled()
+  }
+}

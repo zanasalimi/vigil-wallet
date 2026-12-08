@@ -1,0 +1,106 @@
+package app.vigil.signer.logic
+
+/** The severity the core assigned, which alone decides how much friction signing gets. */
+enum class OutcomeKind { Safe, Caution, Blocked }
+
+enum class Gesture { Tap, Hold, TwoStepSign, TwoStepConfirm }
+
+sealed interface SheetStep {
+  /** No control at all, only Close. */
+  data object Blocked : SheetStep
+
+  /** A predicted revert: the sign control stays hidden until the user chooses "Sign anyway". */
+  data object RevertGate : SheetStep
+
+  /** The user must tick that it will probably fail and still cost a fee. */
+  data class Acknowledge(val ticked: Boolean) : SheetStep
+
+  data class Control(val gesture: Gesture) : SheetStep
+
+  /** The system prompt, or the PIN pad on a device with no screen lock, is open. */
+  data object Presence : SheetStep
+
+  data object Signing : SheetStep
+}
+
+/**
+ * The friction rules for one confirmation sheet, kept out of the views so every outcome and
+ * path is tested. Screen-reader users get two taps instead of a hold, which cannot be
+ * performed with a touch-exploration gesture.
+ */
+class SheetController(
+  private val outcome: OutcomeKind,
+  private val reverted: Boolean,
+  private val twoStepInsteadOfHold: Boolean,
+) {
+  var step: SheetStep = initialStep()
+    private set
+
+  var cancelsInARow: Int = 0
+    private set
+
+  /** After three cancelled prompts the sheet explains what signing needs. */
+  val showsPresenceHelp: Boolean
+    get() = cancelsInARow >= PRESENCE_HELP_AFTER
+
+  private fun initialStep(): SheetStep =
+    when {
+      outcome == OutcomeKind.Blocked -> SheetStep.Blocked
+      reverted -> SheetStep.RevertGate
+      else -> SheetStep.Control(controlGesture())
+    }
+
+  private fun controlGesture(): Gesture =
+    when {
+      outcome == OutcomeKind.Safe -> Gesture.Tap
+      twoStepInsteadOfHold -> Gesture.TwoStepSign
+      else -> Gesture.Hold
+    }
+
+  fun signAnyway() {
+    if (step == SheetStep.RevertGate) step = SheetStep.Acknowledge(ticked = false)
+  }
+
+  fun acknowledge(ticked: Boolean) {
+    if (step is SheetStep.Acknowledge) {
+      step = if (ticked) SheetStep.Control(controlGesture()) else SheetStep.Acknowledge(false)
+    }
+  }
+
+  /** A tap on the control, or the first screen-reader step. Returns true when presence is due. */
+  fun tap(): Boolean =
+    when ((step as? SheetStep.Control)?.gesture) {
+      Gesture.Tap, Gesture.TwoStepConfirm -> requestPresence()
+      Gesture.TwoStepSign -> {
+        step = SheetStep.Control(Gesture.TwoStepConfirm)
+        false
+      }
+      else -> false
+    }
+
+  /** The hold ring filled. Returns true when presence is due. */
+  fun holdCompleted(): Boolean =
+    if ((step as? SheetStep.Control)?.gesture == Gesture.Hold) requestPresence() else false
+
+  private fun requestPresence(): Boolean {
+    step = SheetStep.Presence
+    return true
+  }
+
+  fun presenceCancelled() {
+    if (step != SheetStep.Presence) return
+    cancelsInARow += 1
+    step = if (reverted) SheetStep.RevertGate else SheetStep.Control(controlGesture())
+  }
+
+  fun presenceConfirmed() {
+    if (step == SheetStep.Presence) {
+      cancelsInARow = 0
+      step = SheetStep.Signing
+    }
+  }
+
+  companion object {
+    const val PRESENCE_HELP_AFTER = 3
+  }
+}

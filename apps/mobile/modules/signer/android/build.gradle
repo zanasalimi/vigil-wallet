@@ -6,15 +6,36 @@ plugins {
 group = 'app.vigil.signer'
 version = '0.1.0'
 
+// The key functions arrive in the generated Kotlin bindings with the key-handling part of the
+// core. Until a build has them, the module compiles without the code that calls them and
+// reports no key support, so a build never fails halfway through a feature.
+def generatedBindings = file('../../core-ffi/android/src/main/java/uniffi/vigil_core_ffi/vigil_core_ffi.kt')
+def coreHasKeys = generatedBindings.exists() && generatedBindings.text.contains('fun provision(')
+
 android {
   namespace "app.vigil.signer"
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
   }
+  sourceSets {
+    main.java.srcDir coreHasKeys ? 'src/withKeys/java' : 'src/withoutKeys/java'
+  }
+  testOptions {
+    unitTests.returnDefaultValues = true
+  }
 }
 
 dependencies {
   // The Rust library and its native Kotlin bindings, built with the signer surface.
   implementation project(':vigil_core-ffi')
+  // BiometricPrompt with a CryptoObject, which is how a signature is tied to the user's
+  // presence. Nothing else in the app needs it.
+  implementation 'androidx.biometric:biometric:1.1.0'
+  // Spring animations from the motion tokens for the native views.
+  implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0'
+  // ComponentDialog, so the native windows take the system back gesture, predictive or not.
+  implementation 'androidx.activity:activity:1.10.1'
+
+  testImplementation 'junit:junit:4.13.2'
 }
