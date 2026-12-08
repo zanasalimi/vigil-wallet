@@ -60,6 +60,9 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::FeeAbsurd => "The fee is far higher than the network currently charges",
         R::GasLimitAbsurd => "The gas limit is higher than a block can hold",
         R::NestedTooDeep => "Calls are nested too deeply to show what they do",
+        R::NonCanonicalCalldata => {
+            "The request is encoded in a way only some older contracts accept"
+        }
         R::IntentMismatch => "What this would do is not what you set out to do",
         R::PhishingDomain => "The site asking for this is on a list of phishing sites",
         R::PhishingAddress => "An address involved is on a list of scam addresses",

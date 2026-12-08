@@ -36,6 +36,7 @@ const red = [
   'fee_absurd',
   'gas_limit_absurd',
   'nested_too_deep',
+  'non_canonical_calldata',
   'overlay_detected',
   'implementation_changed',
   'intent_mismatch',

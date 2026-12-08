@@ -225,6 +225,7 @@ internal object Copy {
     "fee_absurd" to "The network fee is far higher than it should be. Vigil blocks it.",
     "gas_limit_absurd" to "The gas limit is far higher than the network allows. Vigil blocks it.",
     "nested_too_deep" to "This hides calls more than three levels deep, so Vigil can't show what they do. Vigil blocks it.",
+    "non_canonical_calldata" to "This request is written in an unusual way that only some older contracts accept, and it can do more than it looks like. Vigil blocks it.",
     "overlay_detected" to "Another app is drawing over Vigil. Close it, or turn off screen overlays for it in Settings, then try again.",
     "implementation_changed" to "This contract changed just now. Its code was swapped after Vigil checked it. Vigil blocks it. Nothing was signed.",
     "intent_mismatch" to "This isn't what you said you wanted to do. Signing is blocked.",

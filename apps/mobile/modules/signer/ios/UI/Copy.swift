@@ -221,6 +221,7 @@ enum Copy {
     "fee_absurd": "The network fee is far higher than it should be. Vigil blocks it.",
     "gas_limit_absurd": "The gas limit is far higher than the network allows. Vigil blocks it.",
     "nested_too_deep": "This hides calls more than three levels deep, so Vigil can't show what they do. Vigil blocks it.",
+    "non_canonical_calldata": "This request is written in an unusual way that only some older contracts accept, and it can do more than it looks like. Vigil blocks it.",
     "overlay_detected": "Another app is drawing over Vigil. Close it, or turn off screen overlays for it in Settings, then try again.",
     "implementation_changed": "This contract changed just now. Its code was swapped after Vigil checked it. Vigil blocks it. Nothing was signed.",
     "intent_mismatch": "This isn't what you said you wanted to do. Signing is blocked.",

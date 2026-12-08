@@ -242,18 +242,63 @@ fn erc777_operator_calls_are_a_grant_and_a_revoke() {
     assert_eq!(describe(&revoke, Some(WETH)).severity(), Severity::Info);
 }
 
-#[test]
-fn non_boolean_flag_is_not_decoded_as_a_known_call() {
-    let data = call(s::SET_APPROVAL_FOR_ALL, &[word_addr(ROUTER), word_u(2u64)]);
-    assert!(matches!(decode_calldata(&data), Call::Unknown { .. }));
+// Contracts built before Solidity 0.8 read these words the way the original ABI decoder does:
+// padding is ignored and any non-zero bool is true. The sheet must show what such a contract
+// would do, and mark the encoding as one a modern contract would reject.
+fn assert_non_canonical(data: &[u8], inner: &Call) {
+    assert_eq!(
+        decode_calldata(data),
+        Call::NonCanonical(Box::new(inner.clone()))
+    );
+    let summary = describe(data, Some(USDC));
+    assert!(
+        summary
+            .reasons()
+            .contains(&ReasonCode::NonCanonicalCalldata)
+    );
+    assert_eq!(summary.severity(), Severity::Red);
 }
 
 #[test]
-fn address_word_with_dirty_high_bytes_is_unknown() {
+fn non_boolean_flag_is_read_as_true_and_marked_non_canonical() {
+    let data = call(s::SET_APPROVAL_FOR_ALL, &[word_addr(ROUTER), word_u(2u64)]);
+    assert_non_canonical(
+        &data,
+        &Call::SetApprovalForAll {
+            operator: ROUTER,
+            approved: true,
+        },
+    );
+    let text = texts(&describe(&data, Some(USDC)));
+    assert!(text.contains(&ROUTER.to_string()), "{text}");
+}
+
+#[test]
+fn address_word_with_dirty_high_bytes_is_read_by_its_low_bytes_and_marked_non_canonical() {
     let mut dirty = word_addr(VITALIK);
     dirty[0] = 1;
     let data = call(s::TRANSFER, &[dirty, word_u(1u64)]);
-    assert!(matches!(decode_calldata(&data), Call::Unknown { .. }));
+    assert_non_canonical(
+        &data,
+        &Call::Transfer {
+            to: VITALIK,
+            amount: U256::from(1u64),
+        },
+    );
+}
+
+#[test]
+fn a_non_canonical_call_inside_a_multicall_is_still_marked() {
+    let mut dirty = word_addr(ROUTER);
+    dirty[11] = 0x80;
+    let data = uniswap_multicall(&[call(s::APPROVE, &[dirty, word_u(U256::MAX)])]);
+    let summary = describe(&data, Some(USDC));
+    assert!(
+        summary
+            .reasons()
+            .contains(&ReasonCode::NonCanonicalCalldata)
+    );
+    assert!(texts(&summary).contains(&ROUTER.to_string()));
 }
 
 #[test]
@@ -553,7 +598,7 @@ fn permit2_approve_flags_unlimited_and_far_expiry() {
 }
 
 #[test]
-fn permit2_approve_rejects_values_wider_than_their_type() {
+fn permit2_approve_with_values_wider_than_their_type_is_non_canonical() {
     let data = call(
         s::PERMIT2_APPROVE,
         &[
@@ -563,7 +608,7 @@ fn permit2_approve_rejects_values_wider_than_their_type() {
             word_u(1u64),
         ],
     );
-    assert!(matches!(decode_calldata(&data), Call::Unknown { .. }));
+    assert!(matches!(decode_calldata(&data), Call::NonCanonical(_)));
 }
 
 #[test]

@@ -37,6 +37,7 @@ const RED: &[&str] = &[
     "fee_absurd",
     "gas_limit_absurd",
     "nested_too_deep",
+    "non_canonical_calldata",
     "intent_mismatch",
     "phishing_domain",
     "phishing_address",

@@ -68,6 +68,7 @@ mirror! {
     FeeAbsurd,
     GasLimitAbsurd,
     NestedTooDeep,
+    NonCanonicalCalldata,
     IntentMismatch,
     PhishingDomain,
     PhishingAddress,

@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use alloy_primitives::{Address, U256};
 
 use super::abi::Args;
@@ -253,6 +255,9 @@ pub enum Call {
         token_id: U256,
         recipient: Address,
     },
+    /// A recognised call whose arguments are not canonically encoded. The inner call is what
+    /// a contract built with the original ABI decoder would do with the same bytes.
+    NonCanonical(Box<Call>),
     /// Nesting beyond [`MAX_CALL_DEPTH`]; the contents are not decoded.
     TooDeep,
     /// Selector not recognised, or arguments that do not match the known signature.
@@ -278,7 +283,12 @@ fn decode_at(data: &[u8], depth: usize) -> Call {
     ) else {
         return unknown(data);
     };
-    decode_known(selector, Args::new(body), depth).unwrap_or_else(|| unknown(data))
+    let non_canonical = Cell::new(false);
+    match decode_known(selector, Args::lenient(body, &non_canonical), depth) {
+        Some(call) if non_canonical.get() => Call::NonCanonical(Box::new(call)),
+        Some(call) => call,
+        None => unknown(data),
+    }
 }
 
 fn unknown(data: &[u8]) -> Call {
@@ -750,6 +760,16 @@ fn describe_inner(
         } => out.info(format!(
             "{prefix}Collects the fees of liquidity position {token_id}, paid to {recipient}"
         )),
+        Call::NonCanonical(inner) => {
+            out.flag(
+                Severity::Red,
+                ReasonCode::NonCanonicalCalldata,
+                format!(
+                    "{prefix}The call's arguments are encoded in a way modern contracts reject but older ones accept; shown here as an older contract would read them"
+                ),
+            );
+            describe_inner(ctx, inner, target, out, prefix);
+        }
         Call::TooDeep => out.flag(
             Severity::Red,
             ReasonCode::NestedTooDeep,
@@ -972,6 +992,10 @@ pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut 
                 field("expiration", expiration.to_string()),
             ],
         )),
+        Call::NonCanonical(inner) => {
+            list_calls(inner, to, depth, out);
+            None
+        }
         Call::Multicall { calls } => {
             out.push(entry([0; 4], Some("multicall"), Vec::new()));
             for nested in calls {
@@ -987,6 +1011,26 @@ pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut 
     };
     if let Some(listed) = listed {
         out.push(listed);
+    }
+}
+
+/// Every call that does something itself, found by looking through non-canonical markers,
+/// multicalls.
+pub(crate) fn leaf_calls(call: &Call) -> Vec<&Call> {
+    let mut out = Vec::new();
+    collect_leaves(call, &mut out);
+    out
+}
+
+fn collect_leaves<'a>(call: &'a Call, out: &mut Vec<&'a Call>) {
+    match call {
+        Call::NonCanonical(inner) => collect_leaves(inner, out),
+        Call::Multicall { calls } => {
+            for nested in calls {
+                collect_leaves(&nested.call, out);
+            }
+        }
+        leaf => out.push(leaf),
     }
 }
 
@@ -1008,6 +1052,7 @@ pub(super) fn spenders_of(call: &Call, out: &mut Vec<Address>) {
         Call::Permit2Approve {
             spender, amount, ..
         } if !amount.is_zero() => out.push(*spender),
+        Call::NonCanonical(inner) => spenders_of(inner, out),
         Call::Multicall { calls } => {
             for nested in calls {
                 spenders_of(&nested.call, out);

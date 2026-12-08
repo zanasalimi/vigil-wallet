@@ -594,6 +594,10 @@ export const copy = {
       title: 'Too many steps inside',
       body: "Vigil can't check requests nested this deeply, so it blocks it.",
     },
+    non_canonical_calldata: {
+      title: 'Unusually written request',
+      body: 'This is written in a way only some older contracts accept, and it can do more than it looks like. Vigil blocks it.',
+    },
     overlay_detected: {
       title: 'Another app is drawing over Vigil',
       body: 'Close it, or turn off screen overlays for it in Settings, then try again.',

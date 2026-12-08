@@ -1046,14 +1046,11 @@ impl Send {
 /// Gathers every token recipient and swap output the decoder read, however deeply a
 /// multicall nests them. A swap in a batch is as able to pay a stranger as the first one.
 fn collect_recipients(call: &Call, transfers: &mut Vec<Address>, swaps: &mut Vec<Address>) {
-    match call {
-        Call::Transfer { to, .. } | Call::TransferFrom { to, .. } => transfers.push(*to),
-        Call::Swap { recipient, .. } => swaps.push(*recipient),
-        Call::Multicall { calls } => {
-            for nested in calls {
-                collect_recipients(&nested.call, transfers, swaps);
-            }
+    for leaf in decode::leaf_calls(call) {
+        match leaf {
+            Call::Transfer { to, .. } | Call::TransferFrom { to, .. } => transfers.push(*to),
+            Call::Swap { recipient, .. } => swaps.push(*recipient),
+            _ => {}
         }
-        _ => {}
     }
 }

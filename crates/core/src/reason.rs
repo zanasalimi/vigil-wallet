@@ -90,6 +90,7 @@ registry! {
     FeeAbsurd => "fee_absurd", Red, false;
     GasLimitAbsurd => "gas_limit_absurd", Red, false;
     NestedTooDeep => "nested_too_deep", Red, false;
+    NonCanonicalCalldata => "non_canonical_calldata", Red, false;
     IntentMismatch => "intent_mismatch", Red, false;
     PhishingDomain => "phishing_domain", Red, false;
     PhishingAddress => "phishing_address", Red, false;
