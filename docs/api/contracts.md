@@ -671,7 +671,8 @@ pub enum ReasonCode {
     InputTooLarge, InvalidUri, SchemeNotAllowed, RequestExpired, ReservedName,
     SpenderIsEoa, HiddenTransfer, VerifyingContractLookalike, SafeAdminCall, DelayConfigChange,
     FeeAbsurd, GasLimitAbsurd, NestedTooDeep, IntentMismatch, PhishingDomain, PhishingAddress,
-    HackFlagRed,
+    HackFlagRed, DomainUnexpectedField, OrderNoPayment, OverlayDetected, ImplementationChanged,
+    ContractSignature, IntentUnsure, IntentChanged, RiskIncomplete,
     UnlimitedApproval, FarExpiry, ApprovalForAll, NoSlippageProtection, RecipientNotSender,
     OffchainOrder, UnverifiedContract, QrFunctionCall, UnknownCalldata, ContractCreation,
     UnknownVerifyingContract, WitnessPayload, Eip7702Delegation, Eip7702AnyChain,
@@ -801,17 +802,18 @@ signing policy, not the request, so fixture comparisons leave them out.
 
 | Level | Codes | Raised by |
 | --- | --- | --- |
-| Refused | `eth_sign_unsupported`, `binary_message`, `hash_shaped_message`, `empty_message`, `unsupported_typed_data`, `domain_chain_mismatch`, `domain_incomplete`, `chain_id_mismatch`, `unknown_chain`, `pre_eip155`, `eip7702_not_allowed`, `unsupported_transaction_type`, `safe_delegatecall`, `malformed_input`, `input_too_large` | core |
+| Refused | `eth_sign_unsupported`, `binary_message`, `hash_shaped_message`, `empty_message`, `unsupported_typed_data`, `domain_chain_mismatch`, `domain_incomplete`, `domain_unexpected_field`, `chain_id_mismatch`, `unknown_chain`, `pre_eip155`, `eip7702_not_allowed`, `unsupported_transaction_type`, `safe_delegatecall`, `malformed_input`, `input_too_large` | core |
 | Refused | `typed_data_disabled` | core, policy |
 | Refused | `invalid_uri`, `scheme_not_allowed`, `request_expired`, `reserved_name` | app input checks; never reach signing |
-| Red | `spender_is_eoa`, `hidden_transfer`, `verifying_contract_lookalike`, `safe_admin_call`, `delay_config_change`, `fee_absurd`, `gas_limit_absurd`, `nested_too_deep` | core |
+| Red | `spender_is_eoa`, `hidden_transfer`, `order_no_payment`, `verifying_contract_lookalike`, `safe_admin_call`, `delay_config_change`, `fee_absurd`, `gas_limit_absurd`, `nested_too_deep` | core |
+| Red | `overlay_detected`, `implementation_changed` | app, passed in `SignContext.client_cautions`; they can only raise the outcome |
 | Red | `intent_mismatch`, `phishing_domain`, `phishing_address`, `hack_flag_red` | risk and intent verdicts |
-| Caution | `unlimited_approval`, `far_expiry`, `approval_for_all`, `no_slippage_protection`, `recipient_not_sender`, `offchain_order`, `qr_function_call`, `unknown_calldata`, `contract_creation`, `unknown_verifying_contract`, `witness_payload`, `eip7702_delegation`, `eip7702_any_chain` | core |
-| Caution | `unverified_contract`, `unknown_token_outflow`, `spender_unknown`, `spender_young`, `upgradeable_contract`, `env_opcode_on_value_path`, `hack_flag_caution` | risk verdicts; the core also raises `unknown_token_outflow` for a transfer of an unlisted token |
-| Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `url_in_text`, `idn_domain`, `token_symbol_mismatch`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message text |
+| Caution | `unlimited_approval`, `far_expiry`, `approval_for_all`, `no_slippage_protection`, `recipient_not_sender`, `offchain_order`, `contract_signature`, `intent_unsure`, `qr_function_call`, `unknown_calldata`, `contract_creation`, `unknown_verifying_contract`, `witness_payload`, `eip7702_delegation`, `eip7702_any_chain` | core |
+| Caution | `unverified_contract`, `unknown_token_outflow`, `spender_unknown`, `spender_young`, `upgradeable_contract`, `env_opcode_on_value_path`, `hack_flag_caution`, `risk_incomplete` | risk verdicts; the core also raises `unknown_token_outflow` for a transfer of an unlisted token |
+| Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `url_in_text`, `idn_domain`, `token_symbol_mismatch`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed`, `intent_changed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message text |
 | Caution | `contract_call`, `personal_message`, `delta_mismatch`, `verdict_unavailable`, `simulation_failed`, `simulation_reverted` | core, policy |
 
-The one rule that combines codes: the level becomes Red when `unlimited_approval` appears
+The one rule that combines codes: the level becomes Red when `unlimited_approval` or `far_expiry` appears
 with `spender_unknown`, `spender_young` or `unverified_contract`. Only codes cross the wire, so
 the core applies this rule itself to the reasons it counts.
 
