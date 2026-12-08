@@ -1,0 +1,125 @@
+import { verifiedBody } from '../../test/fakes/signed';
+import { fetchFlags, parseFlags } from './flags';
+import type { Send, SignedRequest, SignedResult } from './signedRequest';
+
+const flag = {
+  id: '1042',
+  chain_id: '11155111',
+  address: '0x52908400098527886E0F7030069857D2E4169EE7',
+  kind: 'transfer_burst',
+  severity: 'red',
+  block_number: '7311920',
+  published_at: '2026-12-08T10:00:00Z',
+};
+
+const body = (overrides: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    flags: [flag],
+    next: '1042',
+    has_more: false,
+    watcher_head: [{ chain_id: '11155111', block_number: '7311925' }],
+    ...overrides,
+  });
+
+describe('parseFlags', () => {
+  it('reads a feed page as the contract defines it', () => {
+    expect(parseFlags(body())).toEqual({
+      flags: [
+        {
+          id: '1042',
+          chainId: 11155111,
+          address: '0x52908400098527886E0F7030069857D2E4169EE7',
+          kind: 'transfer_burst',
+          severity: 'red',
+          blockNumber: 7311920n,
+          publishedAtMs: Date.parse('2026-12-08T10:00:00Z'),
+        },
+      ],
+      next: '1042',
+      hasMore: false,
+    });
+  });
+
+  it('reads an unknown severity as red and an unknown kind as unknown', () => {
+    const parsed = parseFlags(body({ flags: [{ ...flag, severity: 'purple', kind: 'new_kind' }] }));
+    expect(parsed?.flags[0]).toMatchObject({ severity: 'red', kind: 'unknown' });
+  });
+
+  it('keeps the caution severity', () => {
+    expect(
+      parseFlags(body({ flags: [{ ...flag, severity: 'caution' }] }))?.flags[0]?.severity,
+    ).toBe('caution');
+  });
+
+  it.each([
+    ['not json', 'x'],
+    ['no flags list', body({ flags: undefined })],
+    ['a flag with a bad address', body({ flags: [{ ...flag, address: '0x12' }] })],
+    ['a flag with a signed id', body({ flags: [{ ...flag, id: '-1' }] })],
+    ['a flag with a leading zero block', body({ flags: [{ ...flag, block_number: '07' }] })],
+    ['a flag with a bad time', body({ flags: [{ ...flag, published_at: 'soon' }] })],
+    ['a flag that is not an object', body({ flags: [5] })],
+    ['a cursor that is not a string', body({ next: 1 })],
+    ['has_more that is not a boolean', body({ has_more: 1 })],
+    ['more than 500 flags', body({ flags: Array.from({ length: 501 }, () => flag) })],
+  ])('rejects %s', (_name, text) => {
+    expect(parseFlags(text)).toBeNull();
+  });
+});
+
+function sender(results: SignedResult[]) {
+  const requests: SignedRequest[] = [];
+  const queue = [...results];
+  const send: Send = (request) => {
+    requests.push(request);
+    return Promise.resolve(queue.shift() ?? { ok: false, reason: 'unavailable' });
+  };
+  return { send, requests };
+}
+
+describe('fetchFlags', () => {
+  it('follows has_more until the feed is complete', async () => {
+    const { send, requests } = sender([
+      verifiedBody(body({ has_more: true, next: '5' })),
+      verifiedBody(body({ flags: [{ ...flag, id: '6' }], next: '6' })),
+    ]);
+    const result = await fetchFlags(send, undefined);
+    expect(requests.map((request) => request.query)).toEqual([undefined, 'since=5']);
+    expect(result).toMatchObject({ ok: true, next: '6' });
+    expect(result.ok && result.flags.map((item) => item.id)).toEqual(['1042', '6']);
+  });
+
+  it('starts from the given cursor', async () => {
+    const { send, requests } = sender([verifiedBody(body())]);
+    await fetchFlags(send, '900');
+    expect(requests[0]).toMatchObject({ method: 'GET', path: '/v1/flags', query: 'since=900' });
+  });
+
+  it('starts again without a cursor when it is past the retention', async () => {
+    const { send, requests } = sender([{ ok: false, reason: 'gone' }, verifiedBody(body())]);
+    const result = await fetchFlags(send, '1');
+    expect(result.ok).toBe(true);
+    expect(requests.map((request) => request.query)).toEqual(['since=1', undefined]);
+  });
+
+  it('stops after a bounded number of pages', async () => {
+    const endless = Array.from({ length: 30 }, () => verifiedBody(body({ has_more: true })));
+    const { send, requests } = sender(endless);
+    const result = await fetchFlags(send, undefined);
+    expect(result).toEqual({ ok: false, reason: 'unavailable' });
+    expect(requests.length).toBeLessThanOrEqual(20);
+  });
+
+  it('fails as a whole when any page fails, so no partial feed is returned', async () => {
+    const { send } = sender([
+      verifiedBody(body({ has_more: true })),
+      { ok: false, reason: 'unverified' },
+    ]);
+    expect(await fetchFlags(send, undefined)).toEqual({ ok: false, reason: 'unverified' });
+  });
+
+  it('reports a verified body that does not parse as unverified', async () => {
+    const { send } = sender([verifiedBody('{}')]);
+    expect(await fetchFlags(send, undefined)).toEqual({ ok: false, reason: 'unverified' });
+  });
+});
