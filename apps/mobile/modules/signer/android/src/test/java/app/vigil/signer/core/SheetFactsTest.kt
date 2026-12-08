@@ -138,6 +138,20 @@ class SheetFactsTest {
   }
 
   @Test
+  fun `an unlimited grant and a permit title keep the marker on a symbol the core did not verify`() {
+    val unverified = SheetAmount("5 SCAM", readable = true, verified = false)
+    assertEquals("Unlimited SCAM (unverified token)", SheetFacts.unlimitedShown(unverified))
+    assertEquals("Unlimited USDC", SheetFacts.unlimitedShown(SheetAmount("1 USDC", readable = true)))
+    assertEquals("Unlimited", SheetFacts.unlimitedShown(null))
+    val permit = SheetFacts.sections(typedModel(typed(TypedKind.Eip2612Permit, listOf(grant(amount = unverified))))).single()
+    assertEquals("Let 0x4444…4444 spend your SCAM (unverified token)", permit.title)
+    val unlimited = SheetFacts.sections(
+      typedModel(typed(TypedKind.Permit2Single, listOf(grant(amount = unverified, unlimited = true)))),
+    ).single()
+    assertTrue(unlimited.rows.any { it.value == "Unlimited SCAM (unverified token)" })
+  }
+
+  @Test
   fun `a batch gets one section per token`() {
     val sections = SheetFacts.sections(typedModel(typed(TypedKind.Permit2Batch, listOf(grant(), grant(SheetAmount("2 DAI", true))))))
     assertEquals(2, sections.size)

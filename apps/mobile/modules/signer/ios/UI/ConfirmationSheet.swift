@@ -383,7 +383,7 @@ struct ConfirmationSheetView: View {
       Label(approval.granted ? "Approves a spender" : "Revokes a spender", systemImage: "exclamationmark.triangle")
         .foregroundColor(approval.granted ? Palette.danger : Palette.textPrimary)
       Text(approval.spender).font(.footnote.monospaced()).foregroundColor(Palette.textSecondary)
-      Text(approval.unlimited ? Copy.unlimited : (approval.amount.map(SheetFacts.shown) ?? ""))
+      Text(approval.unlimited ? SheetFacts.unlimitedShown(approval.amount) : (approval.amount.map(SheetFacts.shown) ?? ""))
         .foregroundColor(approval.unlimited ? Palette.danger : Palette.textPrimary)
     }
     .accessibilityElement(children: .combine)

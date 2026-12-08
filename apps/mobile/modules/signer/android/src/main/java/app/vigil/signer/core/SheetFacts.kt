@@ -36,6 +36,15 @@ object SheetFacts {
   fun shown(amount: SheetAmount): String =
     if (amount.verified) amount.text else "${amount.text} (${Copy.UNVERIFIED_TOKEN})"
 
+  /** "Unlimited USDC" for a maximum approval, keeping the note when the symbol is not the core's own. */
+  fun unlimitedShown(amount: SheetAmount?): String {
+    val symbol = amount?.let { shownSymbol(it) } ?: return Copy.UNLIMITED
+    return "${Copy.UNLIMITED} $symbol"
+  }
+
+  private fun shownSymbol(amount: SheetAmount): String? =
+    Units.symbolOf(amount.text)?.let { if (amount.verified) it else "$it (${Copy.UNVERIFIED_TOKEN})" }
+
   fun infoLines(model: SheetModel): List<SheetLine> = model.lines.filter { it.severity == LineSeverity.Info }
 
   /** The chain's own unit, read from the amount the core formatted, for amounts native code writes itself. */
@@ -133,7 +142,7 @@ object SheetFacts {
       return SheetSection(Copy.UNKNOWN_TOKEN, Copy.unknownTokenBody(grant.token), rows)
     }
     val amount = amountText(grant)
-    val symbol = Units.symbolOf(grant.amount.text) ?: Copy.TOKENS
+    val symbol = shownSymbol(grant.amount) ?: Copy.TOKENS
     val spender = IntentText.short(grant.spender)
     return when (kind) {
       TypedKind.Eip2612Permit ->
@@ -147,7 +156,7 @@ object SheetFacts {
   /** "Unlimited USDC" for a maximum grant; the core's own digits otherwise. */
   private fun amountText(grant: GrantView): String =
     if (grant.unlimited) {
-      Units.symbolOf(grant.amount.text)?.let { "${Copy.UNLIMITED} $it" } ?: Copy.UNLIMITED
+      unlimitedShown(grant.amount)
     } else {
       shown(grant.amount)
     }

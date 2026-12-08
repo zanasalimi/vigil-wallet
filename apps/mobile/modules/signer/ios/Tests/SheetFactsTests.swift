@@ -53,6 +53,11 @@ final class SheetFactsTests: XCTestCase {
     XCTAssertTrue(SheetFacts.detailRows(model(transfer)).contains { $0.name == "Amount" && $0.value == "5 SCAM (unverified token)" })
     let bare = GrantView(token: token, spender: spender, amount: unverified, unlimited: false, expiresAt: nil, singleUse: false)
     XCTAssertTrue(SheetFacts.sections(typed(.permit2Single, grants: [bare]))[0].title.contains("(unverified token)"))
+    XCTAssertEqual(SheetFacts.unlimitedShown(unverified), "Unlimited SCAM (unverified token)")
+    XCTAssertEqual(SheetFacts.unlimitedShown(amount("1 USDC")), "Unlimited USDC")
+    XCTAssertEqual(SheetFacts.unlimitedShown(nil), "Unlimited")
+    let permit = GrantView(token: token, spender: spender, amount: unverified, unlimited: false, expiresAt: nil, singleUse: false)
+    XCTAssertEqual(SheetFacts.sections(typed(.eip2612Permit, grants: [permit]))[0].title, "Let 0x4444…4444 spend your SCAM (unverified token)")
   }
 
   func testAPermitStatesWhoMaySpendWhichTokenHowMuchAndUntilWhen() {

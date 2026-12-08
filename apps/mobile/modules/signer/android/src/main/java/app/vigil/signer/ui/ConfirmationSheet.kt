@@ -260,7 +260,7 @@ internal class ConfirmationSheet(
               listOf(
                 context.text(Copy.APPROVES, 13f, Palette.textTertiary),
                 context.text(approval.spender, 14f),
-                context.text(if (approval.unlimited) Copy.UNLIMITED else approval.amount?.let(SheetFacts::shown) ?: Copy.UNREADABLE_AMOUNT, 15f, Palette.danger, bold = true),
+                context.text(if (approval.unlimited) SheetFacts.unlimitedShown(approval.amount) else approval.amount?.let(SheetFacts::shown) ?: Copy.UNREADABLE_AMOUNT, 15f, Palette.danger, bold = true),
               ),
             ).spaced(top = Space.S2),
           )

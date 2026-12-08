@@ -40,6 +40,16 @@ enum SheetFacts {
     amount.verified ? amount.text : "\(amount.text) (\(Copy.unverifiedToken))"
   }
 
+  /// "Unlimited USDC" for a maximum approval, keeping the note when the symbol is not the core's own.
+  static func unlimitedShown(_ amount: SheetAmount?) -> String {
+    guard let amount, let symbol = shownSymbol(amount) else { return Copy.unlimited }
+    return "\(Copy.unlimited) \(symbol)"
+  }
+
+  private static func shownSymbol(_ amount: SheetAmount) -> String? {
+    Units.symbolOf(amount.text).map { amount.verified ? $0 : "\($0) (\(Copy.unverifiedToken))" }
+  }
+
   static func infoLines(_ model: SheetModel) -> [SheetLine] {
     model.lines.filter { $0.severity == .info }
   }
@@ -153,7 +163,7 @@ enum SheetFacts {
     guard grant.amount.readable else {
       return SheetSection(title: Copy.unknownToken, body: Copy.unknownTokenBody(grant.token), rows: rows)
     }
-    let symbol = Units.symbolOf(grant.amount.text) ?? Copy.tokens
+    let symbol = shownSymbol(grant.amount) ?? Copy.tokens
     let spender = IntentText.short(grant.spender)
     switch kind {
     case .eip2612Permit:
@@ -169,8 +179,7 @@ enum SheetFacts {
 
   /// "Unlimited USDC" for a maximum grant; the core's own digits otherwise.
   private static func amountText(_ grant: GrantView) -> String {
-    guard grant.unlimited else { return shown(grant.amount) }
-    return Units.symbolOf(grant.amount.text).map { "\(Copy.unlimited) \($0)" } ?? Copy.unlimited
+    grant.unlimited ? unlimitedShown(grant.amount) : shown(grant.amount)
   }
 
   private static func date(_ seconds: UInt64?) -> String {
