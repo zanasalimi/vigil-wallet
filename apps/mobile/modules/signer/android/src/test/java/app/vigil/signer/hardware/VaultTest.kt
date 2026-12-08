@@ -1,0 +1,154 @@
+package app.vigil.signer.hardware
+
+import app.vigil.signer.core.Provisioned
+import app.vigil.signer.core.SlotLetter
+import java.security.SecureRandom
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class MemoryFiles : BlobFiles {
+  val files = linkedMapOf<String, ByteArray>()
+  val writes = mutableListOf<Set<String>>()
+
+  override fun read(name: String) = files[name]
+
+  override fun writeAll(blobs: Map<String, ByteArray>) {
+    writes += blobs.keys
+    files.putAll(blobs)
+  }
+
+  override fun delete(name: String) {
+    files.remove(name)
+  }
+
+  override fun names() = files.keys.sorted()
+}
+
+// A stand-in for AES-GCM with the properties the vault relies on: a fresh nonce on every call
+// and a failure on bytes it did not produce.
+private class MaskWrapper : Wrapper {
+  private val random = SecureRandom()
+
+  override fun wrap(plain: ByteArray): ByteArray {
+    val nonce = ByteArray(12).also(random::nextBytes)
+    return nonce + ByteArray(plain.size) { (plain[it].toInt() xor nonce[it % 12].toInt()).toByte() } + ByteArray(16)
+  }
+
+  override fun unwrap(wrapped: ByteArray): ByteArray {
+    if (wrapped.size < 28 || wrapped.takeLast(16).any { it != 0.toByte() }) throw VaultCorrupted()
+    val nonce = wrapped.copyOfRange(0, 12)
+    val body = wrapped.copyOfRange(12, wrapped.size - 16)
+    return ByteArray(body.size) { (body[it].toInt() xor nonce[it % 12].toInt()).toByte() }
+  }
+}
+
+class VaultTest {
+  private val files = MemoryFiles()
+  private val vault = Vault(files, MaskWrapper())
+
+  private fun provisioned() = Provisioned(
+    slotA = ByteArray(582) { 1 },
+    slotB = ByteArray(582) { 2 },
+    storeA = ByteArray(64) { 3 },
+    storeB = ByteArray(64) { 4 },
+    installSalt = ByteArray(32) { 5 },
+    filter = ByteArray(128) { 6 },
+  )
+
+  @Test
+  fun `provisioning stores everything wrapped and writes the marker last`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE) { 7 })
+    assertEquals(setOf(Vault.MARKER), files.writes.last())
+    assertTrue(vault.isProvisioned())
+    assertArrayEquals(ByteArray(582) { 1 }, vault.slots().first)
+    assertArrayEquals(ByteArray(582) { 2 }, vault.slots().second)
+    assertArrayEquals(ByteArray(64) { 4 }, vault.stores().second)
+    assertArrayEquals(ByteArray(32) { 5 }, vault.installSalt())
+    // A wrapped slot is a constant 28 bytes bigger than the blob and shows nothing else.
+    assertEquals(582 + 28, files.files.getValue(Vault.slotName(SlotLetter.A)).size)
+  }
+
+  @Test
+  fun `a killed provisioning is recognised and discarded`() {
+    files.files[Vault.slotName(SlotLetter.A)] = ByteArray(10)
+    assertFalse(vault.isProvisioned())
+    assertTrue(vault.discardIncomplete())
+    assertEquals(emptyList<String>(), files.names())
+    assertFalse(vault.discardIncomplete())
+  }
+
+  @Test
+  fun `a completed install is never discarded`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    assertFalse(vault.discardIncomplete())
+    assertTrue(vault.isProvisioned())
+  }
+
+  @Test
+  fun `writing one slot changes both slot files and no other`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    val before = files.files.mapValues { it.value.copyOf() }
+    vault.writeSlot(SlotLetter.B, ByteArray(582) { 9 })
+    val changed = files.files.filter { !it.value.contentEquals(before.getValue(it.key)) }.keys
+    assertEquals(setOf(Vault.slotName(SlotLetter.A), Vault.slotName(SlotLetter.B)), changed)
+    assertArrayEquals(ByteArray(582) { 1 }, vault.slots().first)
+    assertArrayEquals(ByteArray(582) { 9 }, vault.slots().second)
+  }
+
+  @Test
+  fun `writing one persona store changes both store files`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    val before = files.files.mapValues { it.value.copyOf() }
+    vault.writeStore(SlotLetter.A, ByteArray(64) { 8 })
+    listOf(SlotLetter.A, SlotLetter.B).forEach {
+      assertNotEquals(before.getValue(Vault.storeName(it)).toList(), files.files.getValue(Vault.storeName(it)).toList())
+    }
+    assertArrayEquals(ByteArray(64) { 4 }, vault.stores().second)
+  }
+
+  @Test
+  fun `a pair is written in one call so a kill leaves both old or both new`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    vault.writeSlot(SlotLetter.A, ByteArray(582))
+    assertEquals(setOf(Vault.slotName(SlotLetter.A), Vault.slotName(SlotLetter.B)), files.writes.last())
+  }
+
+  @Test
+  fun `file names do not say which persona is real`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    assertEquals(
+      listOf("bio.blob", "install.filter", "install.ok", "install.salt", "persona-a.store", "persona-b.store", "slot-a.blob", "slot-b.blob"),
+      files.names(),
+    )
+  }
+
+  @Test
+  fun `unwrapping bytes that were not wrapped here fails`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    files.files[Vault.slotName(SlotLetter.A)] = ByteArray(610) { 1 }
+    assertThrows(VaultCorrupted::class.java) { vault.slots() }
+  }
+
+  @Test
+  fun `shared settings live in the marker and survive each other`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    assertEquals(Vault.Flags(), vault.flags())
+    vault.writeFlags(Vault.Flags(biometricEnrolled = true))
+    vault.writeFlags(vault.flags().copy(passcode = true))
+    assertEquals(Vault.Flags(biometricEnrolled = true, passcode = true), vault.flags())
+    assertTrue(vault.isProvisioned())
+  }
+
+  @Test
+  fun `erase removes every file`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    vault.erase()
+    assertEquals(emptyList<String>(), files.names())
+    assertFalse(vault.isProvisioned())
+  }
+}

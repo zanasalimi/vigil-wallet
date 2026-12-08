@@ -1,0 +1,129 @@
+package app.vigil.signer.hardware
+
+import android.os.Build
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import java.security.Signature
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+sealed interface PromptResult<out T> {
+  data class Success<T>(val value: T) : PromptResult<T>
+
+  /** The user dismissed the prompt or chose the PIN instead. Not an attempt, not an error. */
+  data object Cancelled : PromptResult<Nothing>
+
+  /** The user chose the PIN instead, on a version that cannot combine the prompt with the device credential. */
+  data object UsePin : PromptResult<Nothing>
+
+  /** The biometric hardware is locked after too many wrong scans. */
+  data object LockedOut : PromptResult<Nothing>
+
+  /** The system cannot show this prompt on this device right now. */
+  data object Unavailable : PromptResult<Nothing>
+}
+
+/** The system prompts the signer uses. All run on the main thread and resume exactly once. */
+class Prompts(private val activity: FragmentActivity) {
+  /** Whether a signature can be released by a prompt, rather than only by the PIN pad. */
+  val presenceAvailable: Boolean
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ||
+      BiometricManager.from(activity).canAuthenticate(Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+
+  val biometricsEnrolled: Boolean
+    get() = BiometricManager.from(activity).canAuthenticate(Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+
+  val biometricsPresent: Boolean
+    get() = BiometricManager.from(activity).canAuthenticate(Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
+
+  /** Signs [message] with a key that releases only after this prompt, which is the user's presence. */
+  suspend fun signPresence(
+    signature: Signature,
+    message: ByteArray,
+    title: String,
+    subtitle: String,
+    usePin: String,
+  ): PromptResult<ByteArray> {
+    val combined = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val info = BiometricPrompt.PromptInfo.Builder().setTitle(title).setSubtitle(subtitle).apply {
+      if (combined) {
+        setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL)
+      } else {
+        setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG)
+        setNegativeButtonText(usePin)
+      }
+    }.build()
+    return when (val result = authenticate(info, BiometricPrompt.CryptoObject(signature))) {
+      is PromptResult.Success -> {
+        val signed = result.value?.signature ?: return PromptResult.Unavailable
+        signed.update(message)
+        PromptResult.Success(signed.sign())
+      }
+      PromptResult.Cancelled -> PromptResult.Cancelled
+      PromptResult.UsePin -> PromptResult.UsePin
+      PromptResult.LockedOut -> PromptResult.LockedOut
+      PromptResult.Unavailable -> PromptResult.Unavailable
+    }
+  }
+
+  /** A strong biometric check with no key attached; keys with a validity window open afterwards. */
+  suspend fun biometric(title: String, subtitle: String, cancel: String): PromptResult<Unit> {
+    val info = BiometricPrompt.PromptInfo.Builder()
+      .setTitle(title)
+      .setSubtitle(subtitle)
+      .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG)
+      .setNegativeButtonText(cancel)
+      .setConfirmationRequired(false)
+      .build()
+    return when (val result = authenticate(info, null)) {
+      is PromptResult.Success -> PromptResult.Success(Unit)
+      PromptResult.Cancelled -> PromptResult.Cancelled
+      PromptResult.UsePin -> PromptResult.UsePin
+      PromptResult.LockedOut -> PromptResult.LockedOut
+      PromptResult.Unavailable -> PromptResult.Unavailable
+    }
+  }
+
+  /** The device credential alone, for erasing a wallet whose PIN is forgotten. */
+  suspend fun deviceCredential(title: String): PromptResult<Unit> {
+    val info = BiometricPrompt.PromptInfo.Builder()
+      .setTitle(title)
+      .setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL)
+      .build()
+    return when (val result = authenticate(info, null)) {
+      is PromptResult.Success -> PromptResult.Success(Unit)
+      PromptResult.Cancelled -> PromptResult.Cancelled
+      PromptResult.UsePin -> PromptResult.UsePin
+      PromptResult.LockedOut -> PromptResult.LockedOut
+      PromptResult.Unavailable -> PromptResult.Unavailable
+    }
+  }
+
+  private suspend fun authenticate(
+    info: BiometricPrompt.PromptInfo,
+    crypto: BiometricPrompt.CryptoObject?,
+  ): PromptResult<BiometricPrompt.CryptoObject?> =
+    suspendCancellableCoroutine { continuation ->
+      val callback = object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+          if (continuation.isActive) continuation.resume(PromptResult.Success(result.cryptoObject))
+        }
+
+        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+          val outcome = when (errorCode) {
+            BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> PromptResult.LockedOut
+            BiometricPrompt.ERROR_NEGATIVE_BUTTON -> PromptResult.UsePin
+            BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_CANCELED -> PromptResult.Cancelled
+            else -> PromptResult.Unavailable
+          }
+          if (continuation.isActive) continuation.resume(outcome)
+        }
+      }
+      val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
+      continuation.invokeOnCancellation { prompt.cancelAuthentication() }
+      if (crypto == null) prompt.authenticate(info) else prompt.authenticate(info, crypto)
+    }
+}
