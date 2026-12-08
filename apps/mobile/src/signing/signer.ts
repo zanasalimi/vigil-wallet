@@ -23,7 +23,7 @@ export interface SigningAsset {
   token: Address;
   symbol: string;
   decimals: number;
-  /** On a bundled token list. */
+  /** Only passed along: the core decides from its own token list and ignores this. */
   listed: boolean;
 }
 

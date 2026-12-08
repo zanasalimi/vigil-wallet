@@ -67,6 +67,7 @@ export interface AssetInfoInput {
   token: string;
   symbol: string;
   decimals: number;
+  /** The core ignores this and decides from its own token list. */
   listed: boolean;
 }
 
