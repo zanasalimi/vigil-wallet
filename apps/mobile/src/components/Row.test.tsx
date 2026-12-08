@@ -1,0 +1,241 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
+
+import { theme } from '../theme';
+import { haptic } from './haptics';
+import { Row, rowStates, rowVariants, swipeArmed, type RowVariant } from './Row';
+
+jest.mock('./haptics', () => ({ haptic: jest.fn() }));
+
+beforeEach(() => {
+  jest.mocked(haptic).mockClear();
+});
+
+const leading = <Text>L</Text>;
+
+describe('Row content by variant', () => {
+  it.each(['token', 'transaction'] as const)(
+    '%s shows title, subtitle, value and sub-value',
+    async (variant: RowVariant) => {
+      await render(
+        <Row
+          variant={variant}
+          leading={leading}
+          title="Ether"
+          subtitle="Ethereum"
+          value="1.25 ETH"
+          subValue="$4,250.00"
+        />,
+      );
+      expect(screen.getByText('Ether')).toBeOnTheScreen();
+      expect(screen.getByText('Ethereum')).toBeOnTheScreen();
+      expect(screen.getByText('1.25 ETH')).toBeOnTheScreen();
+      expect(screen.getByText('$4,250.00')).toBeOnTheScreen();
+      expect(screen.getByText('L', { includeHiddenElements: true })).toBeOnTheScreen();
+    },
+  );
+
+  it('transaction tints a sent amount with text as well as colour', async () => {
+    await render(<Row variant="transaction" title="Sent" value="-0.5 ETH" valueTone="negative" />);
+    expect(screen.getByText('-0.5 ETH')).toHaveStyle({ color: theme.color.text.primary });
+  });
+
+  it('transaction tints a received amount green with its plus sign', async () => {
+    await render(
+      <Row variant="transaction" title="Received" value="+0.5 ETH" valueTone="positive" />,
+    );
+    expect(screen.getByText('+0.5 ETH')).toHaveStyle({ color: theme.color.status.safe });
+  });
+
+  it('approval shows an unlimited amount in danger colour with the word', async () => {
+    await render(
+      <Row
+        variant="approval"
+        title="USDC"
+        subtitle="Uniswap Router"
+        value="Unlimited"
+        valueTone="danger"
+        onRevoke={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('Unlimited')).toHaveStyle({ color: theme.color.status.danger });
+  });
+
+  it('contact shows a name and an address and no value column', async () => {
+    await render(<Row variant="contact" leading={leading} title="Mum" subtitle="0x1234…abcd" />);
+    expect(screen.getByText('Mum')).toBeOnTheScreen();
+    expect(screen.getByText('0x1234…abcd')).toBeOnTheScreen();
+  });
+
+  it('navigation shows a chevron and is pressable', async () => {
+    const onPress = jest.fn();
+    await render(<Row variant="navigation" title="Security" onPress={onPress} />);
+    expect(screen.getByTestId('row-chevron', { includeHiddenElements: true })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Security' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('setting with a chevron navigates', async () => {
+    const onPress = jest.fn();
+    await render(<Row variant="setting" title="Currency" control="chevron" onPress={onPress} />);
+    expect(screen.getByTestId('row-chevron', { includeHiddenElements: true })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Currency' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('setting with a switch exposes it as one switch and toggles from the whole row', async () => {
+    const onChange = jest.fn();
+    await render(
+      <Row
+        variant="setting"
+        title="Alerts"
+        control="switch"
+        checked={false}
+        onCheckedChange={onChange}
+      />,
+    );
+    const row = screen.getByRole('switch', { name: 'Alerts' });
+    expect(row).not.toBeChecked();
+    await fireEvent.press(row);
+    expect(onChange).toHaveBeenCalledWith(true);
+    expect(haptic).toHaveBeenCalledWith('selection');
+  });
+
+  it('reports a switch that is on', async () => {
+    await render(
+      <Row variant="setting" title="Alerts" control="switch" checked onCheckedChange={jest.fn()} />,
+    );
+    expect(screen.getByRole('switch')).toBeChecked();
+  });
+
+  it.each(rowVariants)('%s is at least 60 high', async (variant) => {
+    await render(<Row variant={variant} title="Title" control="chevron" onRevoke={jest.fn()} />);
+    expect(screen.getByTestId('row')).toHaveStyle({ minHeight: theme.size['row-min'] });
+  });
+
+  it.each(rowVariants)('%s is not pressable without a handler', async (variant) => {
+    await render(<Row variant={variant} title="Title" />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('Row states', () => {
+  it.each(rowVariants)('%s default is transparent', async (variant) => {
+    await render(<Row variant={variant} title="Title" onPress={jest.fn()} />);
+    expect(screen.getByTestId('row')).toHaveStyle({ backgroundColor: 'transparent' });
+  });
+
+  it.each(rowVariants)('%s pressed steps to a lighter surface', async (variant) => {
+    await render(<Row variant={variant} title="Title" state="pressed" onPress={jest.fn()} />);
+    expect(screen.getByTestId('row')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-1'],
+    });
+  });
+
+  it('follows a live press', async () => {
+    await render(<Row variant="navigation" title="Title" onPress={jest.fn()} />);
+    const row = screen.getByRole('button');
+    await fireEvent(row, 'pressIn');
+    expect(screen.getByTestId('row')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-1'],
+    });
+    await fireEvent(row, 'pressOut');
+    expect(screen.getByTestId('row')).toHaveStyle({ backgroundColor: 'transparent' });
+  });
+
+  it.each(rowVariants)('%s disabled is dimmed, announced and inert', async (variant) => {
+    const onPress = jest.fn();
+    await render(
+      <Row variant={variant} title="Title" state="disabled" onPress={onPress} control="chevron" />,
+    );
+    const row = screen.getByTestId('row');
+    expect(row).toHaveStyle({ opacity: theme.opacity.disabled });
+    expect(row).toBeDisabled();
+    await fireEvent.press(row);
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it.each(rowVariants)('%s loading shows skeletons at the same minimum height', async (variant) => {
+    await render(<Row variant={variant} title="Title" subtitle="Sub" value="V" state="loading" />);
+    expect(
+      screen.getAllByTestId('skeleton', { includeHiddenElements: true }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByTestId('row')).toHaveStyle({ minHeight: theme.size['row-min'] });
+    expect(screen.queryByText('Title')).toBeNull();
+    expect(screen.getByTestId('row')).toBeBusy();
+  });
+
+  it('loading rows ignore presses', async () => {
+    const onPress = jest.fn();
+    await render(<Row variant="navigation" title="T" state="loading" onPress={onPress} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it.each(rowStates)('%s state renders', async (state) => {
+    await render(<Row variant="token" title="Ether" state={state} />);
+    expect(screen.getByTestId('row')).toBeOnTheScreen();
+  });
+});
+
+describe('Row accessibility', () => {
+  it('reads title, subtitle, value and sub-value as one label', async () => {
+    await render(
+      <Row
+        variant="token"
+        title="Ether"
+        subtitle="Ethereum"
+        value="1.25 ETH"
+        subValue="$4,250.00"
+        onPress={jest.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Ether, Ethereum, 1.25 ETH, $4,250.00' }),
+    ).toBeOnTheScreen();
+  });
+
+  it('hides decorative leading content from screen readers', async () => {
+    await render(<Row variant="token" title="Ether" leading={leading} onPress={jest.fn()} />);
+    expect(screen.getByTestId('row-leading', { includeHiddenElements: true })).toHaveProp(
+      'importantForAccessibility',
+      'no-hide-descendants',
+    );
+  });
+});
+
+describe('approval swipe to revoke', () => {
+  it('arms past 40 percent of the row width, leftwards only', () => {
+    expect(swipeArmed(-160, 400)).toBe(true);
+    expect(swipeArmed(-159, 400)).toBe(false);
+    expect(swipeArmed(0, 400)).toBe(false);
+    expect(swipeArmed(300, 400)).toBe(false);
+  });
+
+  it('offers revoke as an accessibility action instead of a swipe', async () => {
+    const onRevoke = jest.fn();
+    await render(
+      <Row
+        variant="approval"
+        title="USDC"
+        subtitle="Uniswap"
+        onRevoke={onRevoke}
+        onPress={jest.fn()}
+      />,
+    );
+    const row = screen.getByRole('button');
+    expect(row).toHaveProp('accessibilityActions', [{ name: 'revoke', label: 'Revoke approval' }]);
+    await fireEvent(row, 'accessibilityAction', { nativeEvent: { actionName: 'revoke' } });
+    expect(onRevoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a revoke layer behind the row', async () => {
+    await render(<Row variant="approval" title="USDC" onRevoke={jest.fn()} />);
+    expect(screen.getByTestId('row-revoke-layer', { includeHiddenElements: true })).toBeTruthy();
+  });
+
+  it('other variants have no revoke layer', async () => {
+    await render(<Row variant="token" title="ETH" />);
+    expect(screen.queryByTestId('row-revoke-layer', { includeHiddenElements: true })).toBeNull();
+  });
+});
