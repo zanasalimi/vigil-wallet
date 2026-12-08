@@ -13,6 +13,7 @@ import type { WalletConnectGateway } from '../walletconnect/gateway';
 import type { Vault } from '../vault/vault';
 import type { VaultSigner } from '../signing/native';
 import type { VaultCore } from '../vaults/core';
+import type { PendingNativeCalls } from './native';
 import type { WalletSettings } from './settings';
 
 export interface PriceClient {
@@ -71,6 +72,7 @@ export interface WalletServices {
   backend: BackendServices;
   walletConnect: WalletConnectGateway;
   alerts: AlertServices;
+  native: PendingNativeCalls;
   connectivity: Store<ConnectivityState>;
   platform: PlatformServices;
   /** Addresses Vigil copied and pasted, in memory for this unlocked session only. */

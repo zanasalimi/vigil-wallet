@@ -7,6 +7,7 @@ import type { PriceSnapshot } from '../../src/prices/prices';
 import type { ConnectivityState, PriceClient, WalletServices } from '../../src/wallet/services';
 import type { SignerAccount } from '../../src/signing/signer';
 import { createClipboardGuard } from '../../src/address/clipboard';
+import { noPendingNative } from '../../src/wallet/native';
 import { createAlertServices } from '../../src/alerts/services';
 import { createBackend } from '../../src/api/backend';
 import { createWalletConnectGateway } from '../../src/walletconnect/gateway';
@@ -103,6 +104,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     backend: absentBackend(),
     walletConnect: createWalletConnectGateway(),
     alerts: createAlertServices(),
+    native: noPendingNative,
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: {
       copyText: (text) => {

@@ -87,7 +87,12 @@ describe('OnboardingFlow', () => {
     await screen.findByTestId('step-duress');
     await press('duress-skip');
     await press('open-wallet');
-    expect(onFinished).toHaveBeenCalledWith({ phrase: 'checked', fileAtMs: null });
+    expect(onFinished).toHaveBeenCalledWith({
+      phrase: 'checked',
+      fileAtMs: null,
+      duressSet: false,
+      restored: false,
+    });
     expect(vault.calls).toEqual([
       'generateSeed',
       'provision',
@@ -117,7 +122,12 @@ describe('OnboardingFlow', () => {
     await press('biometrics-skip');
     await press('duress-skip');
     await press('open-wallet');
-    expect(onFinished).toHaveBeenCalledWith({ phrase: 'none', fileAtMs: 42 });
+    expect(onFinished).toHaveBeenCalledWith({
+      phrase: 'none',
+      fileAtMs: 42,
+      duressSet: false,
+      restored: false,
+    });
     expect(vault.calls.slice(-2)).toEqual(['sealBackup', 'exportBackup']);
   });
 
@@ -129,7 +139,12 @@ describe('OnboardingFlow', () => {
     await press('biometrics-skip');
     await press('duress-skip');
     await press('open-wallet');
-    expect(onFinished).toHaveBeenCalledWith({ phrase: 'none', fileAtMs: null });
+    expect(onFinished).toHaveBeenCalledWith({
+      phrase: 'none',
+      fileAtMs: null,
+      duressSet: false,
+      restored: false,
+    });
   });
 
   it('says so when the phone has no screen lock, and carries on', async () => {

@@ -1,0 +1,26 @@
+import type { Address } from 'viem';
+
+/** A vault candidate the recovery review found and has not yet shown as a vault. */
+export interface VaultCandidate {
+  chainId: number;
+  safe: Address;
+}
+
+/** What the core's vault check says about a candidate on chain. */
+export type VaultVerification =
+  | { kind: 'verified'; safe: Address; delay: Address }
+  | { kind: 'not-a-vault' }
+  | { kind: 'unreadable' };
+
+/**
+ * Native calls the app uses that the signer module does not expose yet. Each is null in a build
+ * that lacks it, and the screens that need one say so instead of guessing.
+ */
+export interface PendingNativeCalls {
+  /** The open slot's decoy account address, derived in the core from its own entropy. */
+  decoyAddress: ((accountIndex: number) => Promise<string>) | null;
+  /** The core's `vault_verify` against the chain: this account is an owner and the Delay is enabled. */
+  verifyVault: ((candidate: VaultCandidate) => Promise<VaultVerification>) | null;
+}
+
+export const noPendingNative: PendingNativeCalls = { decoyAddress: null, verifyVault: null };

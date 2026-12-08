@@ -213,7 +213,12 @@ describe('onboarding, file backup', () => {
     const { onboarding, vault } = await toFileBackup();
     expect(vault.calls.slice(-2)).toEqual(['sealBackup', 'exportBackup']);
     expect(state(onboarding).step).toBe('duress');
-    expect(onboarding.outcome()).toEqual({ phrase: 'none', fileAtMs: 1234 });
+    expect(onboarding.outcome()).toEqual({
+      phrase: 'none',
+      fileAtMs: 1234,
+      duressSet: false,
+      restored: false,
+    });
   });
 
   it('shows a failed export with a retry and a skip, and marks nothing', async () => {
@@ -294,7 +299,12 @@ describe('onboarding, restore from a file', () => {
     expect(state(onboarding).step).toBe('biometrics');
     await onboarding.skipBiometrics();
     expect(state(onboarding).step).toBe('duress');
-    expect(onboarding.outcome()).toEqual({ phrase: 'none', fileAtMs: 1234 });
+    expect(onboarding.outcome()).toEqual({
+      phrase: 'none',
+      fileAtMs: 1234,
+      duressSet: false,
+      restored: true,
+    });
   });
 
   it.each([
@@ -360,7 +370,26 @@ describe('onboarding, second PIN and finish', () => {
     const parts = setup();
     await parts.onboarding.create();
     await parts.onboarding.continueWith('phrase');
-    expect(parts.onboarding.outcome()).toEqual({ phrase: 'checked', fileAtMs: null });
+    expect(parts.onboarding.outcome()).toEqual({
+      phrase: 'checked',
+      fileAtMs: null,
+      duressSet: false,
+      restored: false,
+    });
+  });
+
+  it('records that a duress PIN was set, so a restore can offer it again', async () => {
+    const { onboarding } = await toDuress();
+    await onboarding.setDuress();
+    expect(onboarding.outcome().duressSet).toBe(true);
+  });
+
+  it('does not record a duress PIN that was refused or skipped', async () => {
+    const { onboarding, vault } = await toDuress();
+    vault.results.duress = 'failed';
+    await onboarding.setDuress();
+    onboarding.skipDuress();
+    expect(onboarding.outcome().duressSet).toBe(false);
   });
 });
 

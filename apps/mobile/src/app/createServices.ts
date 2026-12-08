@@ -1,3 +1,4 @@
+import { noPendingNative } from '../wallet/native';
 import { createAlertServices } from '../alerts/services';
 import { createClipboardGuard } from '../address/clipboard';
 import Constants from 'expo-constants';
@@ -58,6 +59,7 @@ export function createBaseServices(
     backend,
     walletConnect,
     alerts: createAlertServices(),
+    native: noPendingNative,
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: createPlatform(),
     nowMs: Date.now,

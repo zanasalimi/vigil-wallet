@@ -111,8 +111,8 @@ export interface PersonaData {
   pushHistory: readonly PushEvent[];
   /** Whether a duress PIN was set, so a restore can offer to set it again. Never shown as a state. */
   duressSet: boolean;
-  /** Set once the lost-phone review has been shown after a restore. */
-  recoveryReviewed: boolean;
+  /** Set after a restore until the lost-phone review has been shown or skipped. */
+  recoveryPending: boolean;
   /** The flagged set whose Home warning the user dismissed; it returns when the set changes. */
   approvalBannerDismissed: string;
 }
@@ -142,7 +142,7 @@ export const emptyPersona: PersonaData = {
   alerts: emptyAlerts,
   pushHistory: [],
   duressSet: false,
-  recoveryReviewed: false,
+  recoveryPending: false,
   approvalBannerDismissed: '',
 };
 

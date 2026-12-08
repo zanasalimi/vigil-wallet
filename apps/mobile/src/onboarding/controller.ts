@@ -30,6 +30,10 @@ export interface OnboardingState {
 export interface BackupOutcome {
   phrase: 'none' | 'checked' | 'imported';
   fileAtMs: number | null;
+  /** A second PIN was set during setup, so the persona can remember to offer it after a restore. */
+  duressSet: boolean;
+  /** The wallet came from a backup file, so the recovery review is due. */
+  restored: boolean;
 }
 
 export interface OnboardingDeps {
@@ -77,6 +81,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
   let source: Source = 'created';
   let phrase: BackupOutcome['phrase'] = 'none';
   let fileAtMs: number | null = null;
+  let duressSet = false;
   let wantsFile = false;
   let wantsPhrase = false;
   let isProvisioned = false;
@@ -187,7 +192,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
 
   return {
     state,
-    outcome: () => ({ phrase, fileAtMs }),
+    outcome: () => ({ phrase, fileAtMs, duressSet, restored: source === 'restored' }),
     provisioned: () => isProvisioned,
     begin(entry) {
       go(entry === 'restore' ? 'import-choice' : 'welcome');
@@ -295,7 +300,10 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     async setDuress() {
       const result = await vault.setDuress();
       state.set((current) => ({ ...current, duressFailed: result === 'failed' }));
-      if (result === 'set') go('done');
+      if (result === 'set') {
+        duressSet = true;
+        go('done');
+      }
     },
     skipDuress() {
       go('done');

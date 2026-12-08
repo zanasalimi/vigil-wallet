@@ -95,7 +95,12 @@ function Content({ phase, shell, vault, services, openSystemSettings, children }
               if (outcome.phrase === 'checked') backup = markPhraseChecked(backup, Date.now());
               if (outcome.phrase === 'imported') backup = markPhraseImported(backup);
               if (outcome.fileAtMs !== null) backup = markFileExported(backup, outcome.fileAtMs);
-              return { ...persona, backup };
+              return {
+                ...persona,
+                backup,
+                duressSet: outcome.duressSet,
+                recoveryPending: outcome.restored,
+              };
             });
           }}
         />
