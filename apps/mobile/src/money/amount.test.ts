@@ -1,0 +1,162 @@
+import fc from 'fast-check';
+
+import {
+  formatFiat,
+  formatPercent,
+  formatPrice,
+  formatTokenDetail,
+  formatTokenList,
+  fiatValueE18,
+  groupDigits,
+  isReadableDecimals,
+  parseUnits,
+} from './amount';
+
+const decimalsArb = fc.integer({ min: 0, max: 36 });
+const amountArb = fc.bigInt({ min: 0n, max: 10n ** 45n });
+
+describe('parseUnits', () => {
+  it('parses whole and fractional input into base units', () => {
+    expect(parseUnits('1', 18)).toEqual({ ok: true, value: 10n ** 18n });
+    expect(parseUnits('0.050000000000000001', 18)).toEqual({ ok: true, value: 50000000000000001n });
+    expect(parseUnits('2950', 6)).toEqual({ ok: true, value: 2950000000n });
+    expect(parseUnits('.5', 6)).toEqual({ ok: true, value: 500000n });
+    expect(parseUnits('5.', 6)).toEqual({ ok: true, value: 5000000n });
+  });
+
+  it('rejects more decimals than the token has', () => {
+    expect(parseUnits('1.0000001', 6)).toEqual({ ok: false, reason: 'too-many-decimals' });
+    expect(parseUnits('0.5', 0)).toEqual({ ok: false, reason: 'too-many-decimals' });
+  });
+
+  it('allows trailing zeros beyond the token precision only when they are zeros', () => {
+    expect(parseUnits('1.500000', 6)).toEqual({ ok: true, value: 1500000n });
+    expect(parseUnits('1.5000000', 6)).toEqual({ ok: false, reason: 'too-many-decimals' });
+  });
+
+  it('rejects text that is not a plain decimal number', () => {
+    for (const text of ['', ' ', '.', 'abc', '1e3', '-1', '+1', '1,5', '1.2.3', '0x10', '١٢']) {
+      expect(parseUnits(text, 18).ok).toBe(false);
+    }
+  });
+
+  it('round-trips every non-negative amount through the full-precision text', () => {
+    fc.assert(
+      fc.property(amountArb, decimalsArb, (value, decimals) => {
+        const text = formatTokenDetail(value, decimals).replaceAll(',', '');
+        expect(parseUnits(text, decimals)).toEqual({ ok: true, value });
+      }),
+    );
+  });
+});
+
+describe('groupDigits', () => {
+  it('inserts a separator every three digits', () => {
+    expect(groupDigits('0')).toBe('0');
+    expect(groupDigits('999')).toBe('999');
+    expect(groupDigits('1000')).toBe('1,000');
+    expect(groupDigits('1234567')).toBe('1,234,567');
+  });
+});
+
+describe('formatTokenList', () => {
+  it('rounds down to four decimals and strips trailing zeros', () => {
+    expect(formatTokenList(2418000000000000000n, 18)).toBe('2.418');
+    expect(formatTokenList(1104600000000000000000n, 18)).toBe('1,104.6');
+    expect(formatTokenList(0n, 18)).toBe('0');
+    expect(formatTokenList(1999999999999999999n, 18)).toBe('1.9999');
+  });
+
+  it('shows a marker below the display precision', () => {
+    expect(formatTokenList(99999999999999n, 18)).toBe('< 0.0001');
+    expect(formatTokenList(1n, 18)).toBe('< 0.0001');
+    expect(formatTokenList(100000000000000n, 18)).toBe('0.0001');
+  });
+
+  it('handles tokens with zero decimals', () => {
+    expect(formatTokenList(12345n, 0)).toBe('12,345');
+  });
+
+  it('uses a true minus for negative values', () => {
+    expect(formatTokenList(-50000000000000000n, 18)).toBe('\u22120.05');
+  });
+
+  it('never rounds a non-zero balance to zero or above its true value', () => {
+    fc.assert(
+      fc.property(amountArb, decimalsArb, (value, decimals) => {
+        const text = formatTokenList(value, decimals);
+        if (value === 0n) {
+          expect(text).toBe('0');
+          return;
+        }
+        if (text.startsWith('<')) {
+          expect(value * 10n ** 4n < 10n ** BigInt(decimals)).toBe(true);
+          return;
+        }
+        expect(text).not.toBe('0');
+        const plain = text.replaceAll(',', '');
+        const parsed = parseUnits(plain, Math.max(decimals, 4));
+        if (!parsed.ok) throw new Error('unparseable output');
+        const shifted = value * 10n ** BigInt(Math.max(decimals, 4) - decimals);
+        expect(parsed.value <= shifted).toBe(true);
+      }),
+    );
+  });
+});
+
+describe('formatTokenDetail', () => {
+  it('keeps full precision', () => {
+    expect(formatTokenDetail(50000000000000001n, 18)).toBe('0.050000000000000001');
+    expect(formatTokenDetail(2950000000n, 6)).toBe('2,950');
+    expect(formatTokenDetail(0n, 6)).toBe('0');
+  });
+});
+
+describe('isReadableDecimals', () => {
+  it('accepts 0 to 36 only', () => {
+    expect(isReadableDecimals(0)).toBe(true);
+    expect(isReadableDecimals(36)).toBe(true);
+    expect(isReadableDecimals(37)).toBe(false);
+    expect(isReadableDecimals(-1)).toBe(false);
+    expect(isReadableDecimals(1.5)).toBe(false);
+  });
+});
+
+describe('fiat', () => {
+  const e18 = 10n ** 18n;
+
+  it('computes a value in USD e18 from a balance and a price', () => {
+    expect(fiatValueE18(2n * 10n ** 18n, 18, 3686n * e18)).toBe(7372n * e18);
+    expect(fiatValueE18(5_000_000n, 6, 999870000000000000n)).toBe(4999350000000000000n);
+  });
+
+  it('formats cents with half-up rounding and separators', () => {
+    expect(formatFiat(12480520000000000000000n)).toBe('$12,480.52');
+    expect(formatFiat(5000000000000000n)).toBe('$0.01');
+    expect(formatFiat(4999999999999999n)).toBe('< $0.01');
+    expect(formatFiat(0n)).toBe('$0.00');
+    expect(formatFiat(1005000000000000000n)).toBe('$1.01');
+  });
+
+  it('formats prices by magnitude', () => {
+    expect(formatPrice(3686100000000000000000n)).toBe('$3,686.10');
+    expect(formatPrice(999870000000000000n)).toBe('$0.9999');
+    expect(formatPrice(431200000000000n)).toBe('$0.0004312');
+    expect(formatPrice(1000000000000000000n)).toBe('$1.00');
+    expect(formatPrice(431250000000000n)).toBe('$0.0004313');
+  });
+
+  it('formats percent change from two prices with a true minus', () => {
+    expect(formatPercent(1015n, 1000n)).toBe('+1.50%');
+    expect(formatPercent(98580n, 100000n)).toBe('\u22121.42%');
+    expect(formatPercent(1000n, 1000n)).toBe('0.00%');
+  });
+
+  it('never formats a price with exponent notation', () => {
+    fc.assert(
+      fc.property(fc.bigInt({ min: 1n, max: 10n ** 30n }), (price) => {
+        expect(formatPrice(price)).toMatch(/^\$[\d,]+\.\d+$/);
+      }),
+    );
+  });
+});
