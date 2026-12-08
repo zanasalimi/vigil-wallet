@@ -1,0 +1,44 @@
+[package]
+name = "vigil-core-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+vigil-core = { path = ".." }
+
+# Kept out of the main workspace: it needs nightly and libFuzzer.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "eip681"
+path = "fuzz_targets/eip681.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "walletconnect"
+path = "fuzz_targets/walletconnect.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "deep_link"
+path = "fuzz_targets/deep_link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "display"
+path = "fuzz_targets/display.rs"
+test = false
+doc = false
+bench = false
