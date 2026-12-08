@@ -1,6 +1,6 @@
 # 0004. Key storage, persona partitioning and duress
 
-- Status: Accepted
+- Status: Accepted, amended by [0018](0018-shared-flag-cache-and-install-mode.md)
 - Date: 2026-12-08
 
 ## Context

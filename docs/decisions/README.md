@@ -9,7 +9,7 @@ supersedes the old one.
 | [0001](0001-stack-and-monorepo.md) | Stack and monorepo | Accepted |
 | [0002](0002-crate-split-and-ffi-unsafe-policy.md) | Crate split and FFI unsafe policy | Accepted |
 | [0003](0003-signing-boundary.md) | Signing boundary | Accepted |
-| [0004](0004-key-storage-and-persona-partitioning.md) | Key storage, persona partitioning and duress | Accepted |
+| [0004](0004-key-storage-and-persona-partitioning.md) | Key storage, persona partitioning and duress | Accepted, amended by 0018 |
 | [0005](0005-anonymous-request-protection.md) | Anonymous request protection | Accepted |
 | [0006](0006-signed-responses-and-server-key-trust.md) | Signed responses, key pinning, rotation and self-host trust | Accepted |
 | [0007](0007-database-migrations.md) | Database migration ownership | Accepted |
@@ -23,6 +23,7 @@ supersedes the old one.
 | [0015](0015-blind-backend.md) | Blind backend: global flags, local matching | Accepted |
 | [0016](0016-price-data.md) | Price data | Accepted |
 | [0017](0017-vault-architecture.md) | Vault architecture and guardian-only cancel | Accepted |
+| [0018](0018-shared-flag-cache-and-install-mode.md) | Shared flag cache and install mode | Accepted |
 
 Format: Status, Context, Decision, Consequences, Alternatives considered. New records take the
 next number and a short kebab-case title.
