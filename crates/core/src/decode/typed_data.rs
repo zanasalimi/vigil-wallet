@@ -185,6 +185,7 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
     };
 
     let mut fields = Vec::new();
+    let mut escaped = false;
     flatten(
         request.types,
         primary,
@@ -192,8 +193,12 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
         primary,
         0,
         &mut fields,
+        &mut escaped,
     )?;
     let mut summary = Summary::new(SummaryKind::TypedData);
+    if escaped {
+        flag_hidden_characters(&mut summary);
+    }
     summary.info(format!(
         "Signs \"{}\" for contract {} on chain {}",
         printable(primary),
@@ -227,6 +232,15 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
         }
     }
     Ok(summary)
+}
+
+/// Shared with the known decoders, which flatten a witness of their own.
+pub(super) fn flag_hidden_characters(summary: &mut Summary) {
+    summary.flag(
+        Severity::Caution,
+        ReasonCode::ControlCharacters,
+        "A signed text contains invisible or text-reordering characters, shown here as \\u{...} escapes",
+    );
 }
 
 fn domain_text(document: &Document, key: &str) -> Option<String> {
@@ -340,7 +354,7 @@ pub(super) fn parse_bytes(value: &Value) -> Option<Vec<u8>> {
 }
 
 /// Renders one atomic value of EIP-712 type `ty`.
-fn render_leaf(ty: &str, value: &Value) -> Result<String, Refusal> {
+fn render_leaf(ty: &str, value: &Value, escaped: &mut bool) -> Result<String, Refusal> {
     let bad = Refusal::malformed;
     if ty == "address" {
         return parse_address(value).map(|a| a.to_string()).ok_or_else(bad);
@@ -350,7 +364,8 @@ fn render_leaf(ty: &str, value: &Value) -> Result<String, Refusal> {
     }
     if ty == "string" {
         let text = value.as_str().ok_or_else(bad)?;
-        let (shown, _) = sanitize(text).ok_or_else(bad)?;
+        let (shown, hidden) = sanitize(text).ok_or_else(bad)?;
+        *escaped |= hidden;
         return Ok(format!("\"{shown}\""));
     }
     if ty == "bytes" {
@@ -409,6 +424,7 @@ pub(super) fn flatten(
     path: &str,
     depth: usize,
     out: &mut Vec<TypedField>,
+    escaped: &mut bool,
 ) -> Result<(), Refusal> {
     if depth > MAX_DEPTH || out.len() > MAX_LEAVES {
         return Err(Refusal::new(ReasonCode::InputTooLarge));
@@ -416,7 +432,15 @@ pub(super) fn flatten(
     if let Some(elem) = array_element(ty) {
         let items = value.as_array().ok_or_else(Refusal::malformed)?;
         for (i, item) in items.iter().enumerate() {
-            flatten(types, elem, item, &format!("{path}[{i}]"), depth + 1, out)?;
+            flatten(
+                types,
+                elem,
+                item,
+                &format!("{path}[{i}]"),
+                depth + 1,
+                out,
+                escaped,
+            )?;
         }
         return Ok(());
     }
@@ -430,13 +454,14 @@ pub(super) fn flatten(
                 &format!("{path}.{}", printable(&field.name)),
                 depth + 1,
                 out,
+                escaped,
             )?;
         }
         return Ok(());
     }
     out.push(TypedField {
         path: path.to_owned(),
-        value: render_leaf(ty, value)?,
+        value: render_leaf(ty, value, escaped)?,
     });
     Ok(())
 }

@@ -321,8 +321,10 @@ fn unknown_types_are_decoded_generically_and_marked_unsupported() {
 fn generic_decoding_escapes_hidden_characters_in_strings() {
     let mut v = fixture("unknown_type.json");
     v["message"]["contents"] = json!("pay\u{202E}1");
-    let text = texts(&run(1, &v).unwrap());
+    let summary = run(1, &v).unwrap();
+    let text = texts(&summary);
     assert!(text.contains("\\u{202E}") && !text.contains('\u{202E}'));
+    assert!(summary.reasons().contains(&ReasonCode::ControlCharacters));
 }
 
 #[test]

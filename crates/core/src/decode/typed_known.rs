@@ -9,7 +9,9 @@ use super::summary::{
     ReasonCode, Refusal, Severity, Summary, TypedDataKind, TypedGrant, TypedOrder, TypedOrderItem,
 };
 use super::text::{amount_or_unlimited, is_far_future, is_unlimited, resembles};
-use super::typed_data::{Request, flatten, matches_shape, parse_address, parse_bytes, parse_uint};
+use super::typed_data::{
+    Request, flag_hidden_characters, flatten, matches_shape, parse_address, parse_bytes, parse_uint,
+};
 use crate::policy::Asset;
 
 pub(crate) const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
@@ -456,6 +458,7 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
             .map(|f| f.ty.as_str())
             .ok_or_else(Refusal::malformed)?;
         let mut lines = Vec::new();
+        let mut escaped = false;
         flatten(
             req.types,
             witness_ty,
@@ -463,7 +466,11 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
             "witness",
             0,
             &mut lines,
+            &mut escaped,
         )?;
+        if escaped {
+            flag_hidden_characters(out);
+        }
         for field in lines {
             out.info(format!("{}: {}", field.path, field.value));
             if let Some(typed) = out.typed_data.as_mut() {
