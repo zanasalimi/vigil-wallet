@@ -1,0 +1,47 @@
+//! Vaults: a Safe holding the funds, a Zodiac Delay that makes withdrawals wait, and a
+//! canceller through which the guardian phone alone can stop a queued withdrawal. This module
+//! knows the pinned contracts and builds and checks every call the app makes to them. It is
+//! pure: reading the chain and sending transactions belong to the app.
+
+mod abi;
+mod admin;
+mod canceller;
+mod delay;
+mod pins;
+mod plan;
+mod safe;
+mod verify;
+
+use alloy_primitives::{Address, U256};
+
+pub use admin::{AdminIntent, AdminTicket, ReplaceGuardian, replace_guardian_request};
+pub use delay::{
+    DelayItem, DelayState, delay_execute_call, delay_item_hash, delay_queue_call,
+    delay_release_request, delay_skip_expired_call, guardian_cancel_call,
+};
+pub use pins::*;
+pub use plan::{
+    VaultConfig, VaultError, VaultField, VaultParams, VaultPlan, setup_batch, setup_safe_tx,
+    setup_transaction, vault_plan,
+};
+pub use safe::{
+    MultiSendCall, Operation, SafeSignature, SafeTx, batch_tx, multi_send_calldata, safe_exec_call,
+    safe_tx_hash,
+};
+pub use verify::{VaultSnapshot, expected_canceller_code, vault_read_calls, vault_verify};
+
+use crate::policy::{ReasonCode, SignError};
+
+/// A call for the app to send or read. Empty `data` on a read means `eth_getCode` of `to`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainCall {
+    pub to: Address,
+    pub data: Vec<u8>,
+    pub value: U256,
+}
+
+pub(crate) fn refused(reason: ReasonCode) -> SignError {
+    SignError::Refused {
+        reasons: vec![reason],
+    }
+}

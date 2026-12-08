@@ -1,13 +1,12 @@
-// Rebuilds the canceller and compares it with canceller.lock.json, the copy the Rust core
-// embeds and checks chain code against. `--write` replaces the lock file after a deliberate
-// change to the contract or the compiler settings.
+// Rebuilds the canceller and compares the result with the lock files the Rust core embeds
+// and checks chain code against. `--write` replaces them after a deliberate change to the
+// contract or the compiler settings.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const lockPath = join(root, 'canceller.lock.json');
 
 execFileSync('forge', ['build', '--force', '--root', root], { stdio: 'inherit' });
 const artifact = JSON.parse(readFileSync(join(root, 'out/Canceller.sol/Canceller.json'), 'utf8'));
@@ -24,51 +23,66 @@ const names = new Map();
   }
 })(artifact.ast);
 
-const runtime = strip(artifact.deployedBytecode.object);
 const immutables = {};
 for (const [id, spots] of Object.entries(artifact.deployedBytecode.immutableReferences)) {
-  const name = names.get(id);
-  immutables[name] = spots.map((spot) => {
-    if (spot.length !== 32) throw new Error(`immutable ${name} is not one word`);
+  immutables[names.get(id)] = spots.map((spot) => {
+    if (spot.length !== 32) throw new Error(`immutable ${names.get(id)} is not one word`);
     return spot.start;
   });
 }
 
-function keccak256(hex) {
-  // Node ships no keccak; forge does.
-  return execFileSync('cast', ['keccak', `0x${hex}`])
+// Node ships no keccak; Foundry does.
+const keccak256 = (hex) =>
+  execFileSync('cast', ['keccak', `0x${hex}`])
     .toString()
     .trim();
-}
 
-let template = runtime;
+let template = strip(artifact.deployedBytecode.object);
 for (const spots of Object.values(immutables)) {
   for (const start of spots) {
     template = template.slice(0, start * 2) + '00'.repeat(32) + template.slice((start + 32) * 2);
   }
 }
+const creation = strip(artifact.bytecode.object);
 
-const lock = {
-  solc: /solc = "([^"]+)"/.exec(config)[1],
-  evm_version: /evm_version = "([^"]+)"/.exec(config)[1],
-  optimizer_runs: Number(/optimizer_runs = (\d+)/.exec(config)[1]),
-  // Constructor arguments (safe, delay, guardian as three words) are appended to this.
-  creation_code: strip(artifact.bytecode.object),
-  // Runtime code with the three immutable words zeroed.
-  runtime_template: template,
-  immutables,
-  runtime_template_keccak256: keccak256(template),
+// Two plain hex files so the core can embed them at compile time. The creation code takes the
+// three constructor arguments (safe, delay, guardian) as words after it. The runtime template
+// has the three immutable words zeroed.
+const files = {
+  'canceller.creation.hex': creation,
+  'canceller.runtime.hex': template,
+  'canceller.lock.json': `${JSON.stringify(
+    {
+      solc: /solc = "([^"]+)"/.exec(config)[1],
+      evm_version: /evm_version = "([^"]+)"/.exec(config)[1],
+      optimizer_runs: Number(/optimizer_runs = (\d+)/.exec(config)[1]),
+      immutables,
+      creation_code_keccak256: keccak256(creation),
+      runtime_template_keccak256: keccak256(template),
+    },
+    null,
+    2,
+  )}\n`,
 };
-const text = `${JSON.stringify(lock, null, 2)}\n`;
 
 if (process.argv.includes('--write')) {
-  writeFileSync(lockPath, text);
-  console.log(`wrote ${lockPath}`);
-} else if (JSON.stringify(JSON.parse(readFileSync(lockPath, 'utf8'))) !== JSON.stringify(lock)) {
-  console.error(
-    'canceller.lock.json differs from a fresh build; run `node scripts/lock.mjs --write` if the change is intended',
-  );
-  process.exit(1);
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(join(root, name), content);
+  }
+  console.log('wrote the canceller lock files');
 } else {
-  console.log('canceller.lock.json matches a fresh build');
+  const stale = Object.entries(files).filter(([name, content]) => {
+    const current = readFileSync(join(root, name), 'utf8');
+    return name.endsWith('.json')
+      ? JSON.stringify(JSON.parse(current)) !== JSON.stringify(JSON.parse(content))
+      : current !== content;
+  });
+  if (stale.length > 0) {
+    const list = stale.map(([name]) => name).join(', ');
+    console.error(
+      `${list} differ from a fresh build; run \`node scripts/lock.mjs --write\` if the change is intended`,
+    );
+    process.exit(1);
+  }
+  console.log('the canceller lock files match a fresh build');
 }

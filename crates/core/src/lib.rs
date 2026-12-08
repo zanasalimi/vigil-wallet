@@ -17,3 +17,4 @@ pub mod signed_response;
 pub mod signing;
 pub(crate) mod tokens;
 pub(crate) mod unicode;
+pub mod vault;
