@@ -102,7 +102,7 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::ContractCall => "This calls a contract, so the check cannot vouch for what it does",
         R::PersonalMessage => "Signing a message can be used to prove it was you",
         R::DeltaMismatch => "The simulated changes are not exactly the amount being sent",
-        R::VerdictUnavailable => "Vigil could not check this transaction",
+        R::VerdictUnavailable => "Vigil could not check this request",
         R::SimulationFailed => "The simulation could not be run",
         R::SimulationReverted => "The simulation says this transaction would fail",
     }

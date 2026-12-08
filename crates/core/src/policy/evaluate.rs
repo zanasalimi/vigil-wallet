@@ -96,18 +96,23 @@ fn is_domain(domain: &str) -> bool {
 
 /// Distinct reasons in the order they were found.
 #[derive(Default)]
-struct Reasons(Vec<ReasonCode>);
+struct Reasons {
+    found: Vec<ReasonCode>,
+    /// Typed data has no simulation to fall back on, so a grant whose spender could not be
+    /// checked is judged like one to a spender known to be unknown.
+    strict_grants: bool,
+}
 
 impl Reasons {
     fn add(&mut self, reason: ReasonCode) {
-        if !self.0.contains(&reason) {
-            self.0.push(reason);
+        if !self.found.contains(&reason) {
+            self.found.push(reason);
         }
     }
 
     /// Most severe first, then registry order, so the same findings always read the same.
     fn sorted(&self) -> Vec<ReasonCode> {
-        let mut sorted = self.0.clone();
+        let mut sorted = self.found.clone();
         sorted.sort_by_key(|r| {
             let position = ReasonCode::ALL.iter().position(|c| c == r);
             (std::cmp::Reverse(r.level()), position)
@@ -116,25 +121,34 @@ impl Reasons {
     }
 
     fn level(&self) -> Option<Level> {
-        let highest = self.0.iter().map(|r| r.level()).max();
-        if self.unlimited_to_risky_spender() {
+        let highest = self.found.iter().map(|r| r.level()).max();
+        if self.generous_grant_to_unvouched_spender() {
             highest.max(Some(Level::Red))
         } else {
             highest
         }
     }
 
-    /// The one rule that combines codes: an unlimited approval is only a caution for a
-    /// spender Vigil can vouch for. The server's risk engine applies the same rule, but only
-    /// the codes cross the wire, so the level has to be rebuilt here.
-    fn unlimited_to_risky_spender(&self) -> bool {
-        let has = |wanted: &[ReasonCode]| self.0.iter().any(|r| wanted.contains(r));
-        has(&[ReasonCode::UnlimitedApproval])
-            && has(&[
+    /// The one rule that combines codes: an unlimited or long-lived grant is only a caution
+    /// for a spender Vigil can vouch for. The server's risk engine applies the same rule,
+    /// but only the codes cross the wire, so the level has to be rebuilt here.
+    fn generous_grant_to_unvouched_spender(&self) -> bool {
+        let has = |wanted: &[ReasonCode]| self.found.iter().any(|r| wanted.contains(r));
+        let unvouched: &[ReasonCode] = if self.strict_grants {
+            &[
                 ReasonCode::SpenderUnknown,
                 ReasonCode::SpenderYoung,
                 ReasonCode::UnverifiedContract,
-            ])
+                ReasonCode::VerdictUnavailable,
+            ]
+        } else {
+            &[
+                ReasonCode::SpenderUnknown,
+                ReasonCode::SpenderYoung,
+                ReasonCode::UnverifiedContract,
+            ]
+        };
+        has(&[ReasonCode::UnlimitedApproval, ReasonCode::FarExpiry]) && has(unvouched)
     }
 }
 
@@ -219,7 +233,10 @@ impl<'a> Builder<'a> {
 
     fn typed_data(&mut self, json: &[u8]) -> Result<(), SignError> {
         self.kind = SummaryKind::TypedData;
-        self.reasons.add(ReasonCode::TypedDataDisabled);
+        self.reasons.strict_grants = true;
+        if self.inputs.simulation.is_none() {
+            self.reasons.add(ReasonCode::VerdictUnavailable);
+        }
         self.absorb(decode::decode_typed_data(&self.decode_ctx, json))
     }
 
@@ -438,9 +455,12 @@ impl<'a> Builder<'a> {
                 self.lines.push(text::line(*reason));
             }
         }
-        if self.reasons.unlimited_to_risky_spender() {
+        if self.reasons.generous_grant_to_unvouched_spender() {
             for line in &mut self.lines {
-                if line.reason == Some(ReasonCode::UnlimitedApproval) {
+                if matches!(
+                    line.reason,
+                    Some(ReasonCode::UnlimitedApproval | ReasonCode::FarExpiry)
+                ) {
                     line.severity = Severity::Red;
                 }
             }

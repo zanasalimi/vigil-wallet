@@ -1188,27 +1188,6 @@ fn permit_json(chain: u64) -> Vec<u8> {
 }
 
 #[test]
-fn every_typed_data_request_is_blocked_until_it_ships() {
-    let request = SignRequest::TypedData {
-        signer: SIGNER,
-        chain_id: CHAIN,
-        json: permit_json(CHAIN),
-    };
-    let p = prepared(&request, &[]);
-    let PolicyOutcome::Blocked { reasons } = &p.outcome else {
-        panic!("not blocked")
-    };
-    assert!(reasons.contains(&R::TypedDataDisabled));
-    assert!(!p.summary.lines.is_empty());
-    assert_eq!(
-        p.authorise(&p.confirm_digest).unwrap_err(),
-        SignError::Refused {
-            reasons: reasons.iter().copied().filter(|r| r.is_refusal()).collect()
-        }
-    );
-}
-
-#[test]
 fn typed_data_the_decoder_refuses_still_gets_a_sheet() {
     let garbage = SignRequest::TypedData {
         signer: SIGNER,
@@ -1227,7 +1206,7 @@ fn typed_data_the_decoder_refuses_still_gets_a_sheet() {
     };
     let p = prepared(&request, &[]);
     assert!(reasons(&p).contains(&R::DomainChainMismatch));
-    assert!(reasons(&p).contains(&R::TypedDataDisabled));
+    assert!(!p.summary.lines.is_empty());
 }
 
 #[test]

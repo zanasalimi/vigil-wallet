@@ -41,19 +41,23 @@ pub struct PrepareInputs<'a> {
 /// `Refused` when the bytes cannot be read or the context is invalid.
 pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
     let digest = signing_digest(inputs.request);
+    let expected = |chain_id| Expected {
+        anchor: inputs.anchor,
+        now: inputs.now,
+        chain_id,
+        digest: &digest,
+        from: inputs.from,
+    };
     let simulation = match inputs.request {
-        SignRequest::Transaction { chain_id, .. } => count_simulation(
-            inputs.verdicts,
-            &Expected {
-                anchor: inputs.anchor,
-                now: inputs.now,
-                chain_id: *chain_id,
-                digest: &digest,
-                from: inputs.from,
-            },
-        ),
-        // Messages and typed data are never simulated.
-        SignRequest::PersonalMessage { .. } | SignRequest::TypedData { .. } => None,
+        SignRequest::Transaction { chain_id, .. } => {
+            count_simulation(inputs.verdicts, &expected(*chain_id))
+        }
+        // Typed data is never simulated, but the server's risk verdict about the spender is
+        // bound to its digest and counts the same way, so a grant is judged by who gets it.
+        SignRequest::TypedData { chain_id, .. } => {
+            count_simulation(inputs.verdicts, &expected(*chain_id))
+        }
+        SignRequest::PersonalMessage { .. } => None,
     };
     let (summary, outcome) = evaluate(&Inputs {
         request: inputs.request,
