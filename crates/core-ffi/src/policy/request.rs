@@ -158,6 +158,9 @@ pub struct ChainHead {
     /// Wei, decimal.
     pub base_fee_per_gas: String,
     pub gas_limit: u64,
+    /// Unix seconds of the newest block the app saw. Held against the system clock, which
+    /// can be set wrong.
+    pub timestamp: u64,
 }
 
 /// What the app knows besides the bytes. Every field can only add reasons or display data:
@@ -336,6 +339,7 @@ impl TryFrom<&SignContext> for core::SignContext {
                 Ok::<_, SignError>(core::ChainHead {
                     base_fee_per_gas: parse_amount(&head.base_fee_per_gas)?,
                     gas_limit: head.gas_limit,
+                    timestamp: head.timestamp,
                 })
             })
             .transpose()?;

@@ -82,7 +82,8 @@ impl Inputs {
         })
     }
 
-    /// Runs `call` with the trust anchor and the clock the policy judges verdicts by. Without
+    /// Runs `call` with the trust anchor and the system clock; the core holds the clock
+    /// against the head's block time in the context. Without
     /// an installed anchor no verdict can be verified, so none is passed on and the sheet
     /// reports the check as unavailable.
     pub(crate) fn with_environment<T>(

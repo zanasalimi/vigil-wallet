@@ -700,6 +700,7 @@ fn with_head(base_fee: u64, gas_limit: u64) -> SignContext {
     ctx.head = Some(ChainHead {
         base_fee_per_gas: U256::from(base_fee),
         gas_limit,
+        timestamp: NOW,
     });
     ctx
 }
@@ -749,6 +750,7 @@ fn a_huge_base_fee_cannot_overflow_the_check() {
     ctx.head = Some(ChainHead {
         base_fee_per_gas: U256::MAX,
         gas_limit: u64::MAX,
+        timestamp: NOW,
     });
     let p = run(&send_with(1, 21_000), &[], &ctx).unwrap();
     assert!(!reasons(&p).contains(&R::FeeAbsurd));

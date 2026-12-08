@@ -533,6 +533,7 @@ fn a_red_request_is_blocked_whatever_is_confirmed() {
     context.head = Some(vigil_core_ffi::ChainHead {
         base_fee_per_gas: "1000000000".to_owned(),
         gas_limit: 30_000_000,
+        timestamp: now(),
     });
     let prepared = w
         .session

@@ -19,7 +19,7 @@ pub use verdict::{
     count_risk, count_simulation,
 };
 
-use crate::signed_response::TrustAnchor;
+use crate::signed_response::{TrustAnchor, effective_now};
 
 /// What `Session::prepare` hands to the policy.
 #[derive(Debug, Clone, Copy)]
@@ -30,7 +30,8 @@ pub struct PrepareInputs<'a> {
     /// The signer's address, derived from the session's key.
     pub from: alloy_primitives::Address,
     pub anchor: &'a TrustAnchor,
-    /// The later of the system clock and the newest block timestamp.
+    /// The system clock. The head in the context, when there is one, is held against it; see
+    /// [`prepare`].
     pub now: u64,
 }
 
@@ -39,14 +40,22 @@ pub struct PrepareInputs<'a> {
 /// anything that changed since the sheet was shown, an expired verdict included, needs a new
 /// confirmation.
 ///
+/// The system clock and the newest block time can each be wrong, so every check takes the
+/// reading that is worse for the request. A response expires at the later of the two, so a
+/// clock set back cannot revive one. A far expiry is measured from the earlier of the two,
+/// so a clock set forward cannot make a long grant look short.
+///
 /// # Errors
 ///
 /// `Refused` when the bytes cannot be read or the context is invalid.
 pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
+    let block_time = inputs.context.head.as_ref().map(|head| head.timestamp);
+    let latest = effective_now(inputs.now, block_time);
+    let earliest = block_time.map_or(inputs.now, |block| block.min(inputs.now));
     let digest = signing_digest(inputs.request);
     let expected = |chain_id| Expected {
         anchor: inputs.anchor,
-        now: inputs.now,
+        now: latest,
         chain_id,
         digest: &digest,
         from: inputs.from,
@@ -62,7 +71,7 @@ pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
         inputs.verdicts,
         &RiskExpected {
             anchor: inputs.anchor,
-            now: inputs.now,
+            now: latest,
             chain_id: inputs.request.chain_id(),
         },
     );
@@ -70,7 +79,7 @@ pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
         request: inputs.request,
         context: inputs.context,
         from: inputs.from,
-        now: inputs.now,
+        now: earliest,
         simulation: simulation.as_ref(),
         risk: simulation.as_ref().map_or(&[], |s| s.risk.as_slice()),
         risk_verdicts: &risk_verdicts,

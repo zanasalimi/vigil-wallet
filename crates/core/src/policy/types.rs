@@ -91,6 +91,9 @@ pub struct AssetInfo {
 pub struct ChainHead {
     pub base_fee_per_gas: U256,
     pub gas_limit: u64,
+    /// Unix seconds of the newest block the app saw. Held against the system clock, which
+    /// can be set wrong.
+    pub timestamp: u64,
 }
 
 /// What the app knows besides the bytes. Every field can only add reasons or display data.

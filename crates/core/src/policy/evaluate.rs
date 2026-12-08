@@ -43,7 +43,8 @@ pub struct Inputs<'a> {
     pub context: &'a SignContext,
     /// The signer's address.
     pub from: Address,
-    /// The later of the system clock and the newest block timestamp.
+    /// The earlier of the system clock and the newest block timestamp: the clock a far expiry
+    /// is measured from. `prepare` judges response expiry by the later one.
     pub now: u64,
     pub simulation: Option<&'a CountedSimulation>,
     pub risk: &'a [ReasonCode],

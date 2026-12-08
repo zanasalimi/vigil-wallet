@@ -40,8 +40,8 @@ pub const MAX_INPUT_BYTES: usize = 128 * 1024;
 pub struct DecodeContext<'a> {
     /// Chain the user is asked to sign for.
     pub chain_id: u64,
-    /// Unix seconds: the later of the system clock and the newest block timestamp, so a
-    /// device clock set back cannot make an expiry look near.
+    /// Unix seconds: the earlier of the system clock and the newest block timestamp, so a
+    /// device clock set forward cannot make a long expiry look near.
     pub now: u64,
     /// The account that signs. Transfers out of it to someone else, and swap outputs that
     /// do not come back to it, are judged against this address.

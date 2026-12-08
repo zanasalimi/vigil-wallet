@@ -453,6 +453,8 @@ fn context(case: &Value, origin: Option<String>) -> SignContext {
         .map(|b| vigil_core::policy::ChainHead {
             base_fee_per_gas: number(text(b, "base_fee_per_gas")),
             gas_limit: number(text(b, "gas_limit")).to::<u64>(),
+            // `evaluate` takes its clock directly, so the block time is never read here.
+            timestamp: 0,
         });
     SignContext {
         requester: origin.map_or(Requester::Wallet, |domain| Requester::Dapp { domain }),
