@@ -55,9 +55,10 @@ test: bindings
     if [ "{{ rust }}" = yes ]; then cargo test --workspace --all-features --locked; else echo "No Rust crates; skipping cargo test."; fi
 
 # Builds and tests the canceller contract and checks the build against the bytecode lock the
-# core embeds. Skipped when Foundry is not installed.
+# core embeds. Skipped on a machine without Foundry; in CI a missing Foundry is a failure, so
+# the check can never pass without building the contract.
 contracts:
-    if command -v forge >/dev/null 2>&1; then cd contracts && forge build && forge test && node scripts/lock.mjs; else echo "Foundry not found; skipping contracts."; fi
+    if command -v forge >/dev/null 2>&1; then cd contracts && forge build && forge test && node scripts/lock.mjs; elif [ -n "${CI:-}" ]; then echo "Foundry is required in CI to build the canceller." >&2; exit 1; else echo "Foundry not found; skipping contracts."; fi
 
 # Maestro flows against an emulator that is already running with the app installed.
 # See apps/mobile/e2e/README.md for the build, the test dapp and the environment they need.
