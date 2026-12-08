@@ -15,6 +15,7 @@ import type { IntentAsset } from './intent';
 import type { NativeSigning } from './native';
 import type { SigningPrompts } from './prompts';
 import type { ClientCaution, SignerRef, SigningAsset, SigningVerdict } from './signer';
+import { readTokenDecimals } from './tokenDecimals';
 import type {
   DappRequester,
   SendTransactionInput,
@@ -195,7 +196,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           token: unlimited.token,
           spender: unlimited.spender,
           symbol: known?.symbol ?? 'this token',
-          decimals: known?.decimals ?? null,
+          decimals: known?.decimals ?? (await readTokenDecimals(access, chain, unlimited.token)),
           stated:
             intent?.kind === 'approve' && intent.amount !== null ? BigInt(intent.amount) : null,
           balance: (await deps.balanceOf?.(chain.id, unlimited.token, input.account)) ?? null,

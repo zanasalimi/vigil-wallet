@@ -1,4 +1,6 @@
-import { encodeFunctionData, parseAbi, type Hex } from 'viem';
+import { encodeAbiParameters, encodeFunctionData, parseAbi, type Hex } from 'viem';
+
+import { fakeReader } from '../../test/fakes/reader';
 
 import type { ChainAccess } from '../rpc/access';
 import { broadcastTransaction } from '../send/broadcast';
@@ -321,6 +323,35 @@ describe('signing service, exact amount', () => {
     }).sendTransaction(input({ to: token, data: unlimited }));
     expect(limit).toHaveBeenCalledWith('0x02', 5_000_000n);
     expect(requests[0]?.unsignedTransaction).toBe('0x02cc');
+  });
+
+  // A token the app has no list entry for still has decimals on chain; without them the card
+  // told the user it could not limit the amount at all.
+  it('reads the decimals from the chain for a token that is not in the known set', async () => {
+    const { native } = signing();
+    const reader = fakeReader('r', {
+      call: () => Promise.resolve(encodeAbiParameters([{ type: 'uint256' }], [18n])),
+    });
+    const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));
+    await createSigningService({
+      signing: native,
+      access: { ...access, signingPair: () => [reader, reader] },
+      prompts: prompts({ limitApproval }),
+      limitApproval: () => '0x02cc',
+    }).sendTransaction(input({ to: token, data: unlimited }));
+    expect(limitApproval).toHaveBeenCalledWith(expect.objectContaining({ decimals: 18 }));
+  });
+
+  it('still says the decimals are unknown when the chain cannot confirm them', async () => {
+    const { native } = signing();
+    const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));
+    await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ limitApproval }),
+      limitApproval: () => '0x02cc',
+    }).sendTransaction(input({ to: token, data: unlimited }));
+    expect(limitApproval).toHaveBeenCalledWith(expect.objectContaining({ decimals: null }));
   });
 
   it('keeps the request as it was when the user keeps unlimited', async () => {
