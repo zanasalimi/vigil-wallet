@@ -12,18 +12,22 @@ js := "git ls-files -z --cached --others --exclude-standard -- '*.js' '*.mjs' '*
 # Everything CI runs.
 check: lint test audit
 
+# JavaScript bindings for the Rust core, generated from a build without the signer surface.
+bindings:
+    pnpm --filter @vigil/core-ffi run bindings
+
 fmt:
     {{ files }} | xargs -0 -r pnpm exec prettier --write --ignore-unknown
     if [ "{{ rust }}" = yes ]; then cargo fmt --all; fi
 
-lint:
+lint: bindings
     {{ files }} | xargs -0 -r pnpm exec prettier --check --ignore-unknown
     {{ js }} | xargs -0 -r pnpm exec eslint
     pnpm -r --if-present run typecheck
     if [ "{{ rust }}" = yes ]; then cargo fmt --all --check; else echo "No Rust crates; skipping rustfmt."; fi
     if [ "{{ rust }}" = yes ]; then cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; else echo "No Rust crates; skipping clippy."; fi
 
-test:
+test: bindings
     pnpm -r --if-present run test
     if [ "{{ rust }}" = yes ]; then cargo test --workspace --all-features --locked; else echo "No Rust crates; skipping cargo test."; fi
 

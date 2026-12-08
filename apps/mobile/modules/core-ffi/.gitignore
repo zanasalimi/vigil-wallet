@@ -1,0 +1,7 @@
+# Produced by scripts/generate.mjs from crates/core-ffi on every build.
+/android/
+/ios/
+/cpp/
+/src/
+/*.podspec
+/build/

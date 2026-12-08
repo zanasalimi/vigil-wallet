@@ -1,5 +1,6 @@
 packages:
   - apps/*
+  - apps/mobile/modules/core-ffi
 
 # Metro and React Native autolinking expect a flat node_modules.
 nodeLinker: hoisted
@@ -13,3 +14,8 @@ trustPolicy: no-downgrade
 # Dependency lifecycle scripts never run unless the package is reviewed and listed under
 # allowBuilds; an unreviewed build script fails the install instead of being skipped quietly.
 strictDepBuilds: true
+
+allowBuilds:
+  # Reviewed: its install script compiles only when building from source is requested, and
+  # the platform binary comes from an optional dependency instead.
+  '@parcel/watcher': false

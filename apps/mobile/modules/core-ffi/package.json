@@ -1,0 +1,36 @@
+{
+  "name": "@vigil/core-ffi",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+file:../../../..",
+    "directory": "apps/mobile/modules/core-ffi"
+  },
+  "main": "src/index.tsx",
+  "types": "src/index.tsx",
+  "react-native": "src/index.tsx",
+  "scripts": {
+    "bindings": "node scripts/generate.mjs typescript",
+    "bindings:android": "node scripts/generate.mjs android",
+    "bindings:ios": "node scripts/generate.mjs ios",
+    "test": "node --test test/*.test.mts",
+    "typecheck": "tsc --noEmit"
+  },
+  "codegenConfig": {
+    "name": "NativeVigilCoreFfi",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "app.vigil.coreffi"
+    }
+  },
+  "peerDependencies": {
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "uniffi-bindgen-react-native": "0.31.0-8"
+  }
+}

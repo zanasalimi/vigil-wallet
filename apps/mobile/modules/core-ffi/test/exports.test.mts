@@ -1,0 +1,61 @@
+// JavaScript must never be able to reach functions that take or return secrets, or that set
+// the server trust anchor. Those live on the native signer surface only. This test reads the
+// generated bindings, so it fails if a build ever generates them from the signer surface.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+const root = new URL('../', import.meta.url);
+
+function generated(path: string): string {
+  try {
+    return readFileSync(new URL(path, root), 'utf8');
+  } catch {
+    assert.fail(`${path} is missing; run "pnpm --filter @vigil/core-ffi bindings" first`);
+  }
+}
+
+const typescript = generated('src/generated/vigil_core_ffi.ts');
+const ffiTypescript = generated('src/generated/vigil_core_ffi-ffi.ts');
+const cpp = generated('cpp/generated/vigil_core_ffi.cpp');
+
+// Names from the native signer surface, in both the Rust spelling used by the C++ layer and
+// the camel case used by the TypeScript layer.
+const signerOnly = [
+  'Seed',
+  'provision',
+  'unlock',
+  'unlock_with_keys',
+  'Session',
+  'calibrate_kdf',
+  'wake_matches',
+  'install_trust_anchor',
+  'TrustAnchor',
+  'HardwareBinding',
+  'KdfParams',
+  'Provisioned',
+  'Confirmation',
+  'SealedPersona',
+  'dev_fixtures',
+  'DevFixture',
+];
+
+function camel(name: string): string {
+  return name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+}
+
+function words(source: string): Set<string> {
+  return new Set(source.match(/[A-Za-z_][A-Za-z0-9_]*/g));
+}
+
+void test('no signer-surface name appears in the generated TypeScript or C++', () => {
+  const identifiers = new Set([...words(typescript), ...words(ffiTypescript), ...words(cpp)]);
+  const candidates = new Set(signerOnly.flatMap((name) => [name, camel(name)]));
+  const found = [...candidates].filter((name) => identifiers.has(name) || cpp.includes(`_${name}`));
+  assert.deepEqual(found, []);
+});
+
+void test('exported functions are exactly the TypeScript surface built so far', () => {
+  const functions = [...typescript.matchAll(/^export function (\w+)/gm)].map((match) => match[1]);
+  assert.deepEqual(functions, ['verifySignedResponse']);
+});

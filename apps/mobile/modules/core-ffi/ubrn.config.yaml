@@ -1,0 +1,25 @@
+rust:
+  directory: ../../../..
+  manifestPath: crates/core-ffi/Cargo.toml
+bindings:
+  cpp: cpp/generated
+  ts: src/generated
+android:
+  # Physical devices and the x86_64 emulator; 32-bit ABIs are not shipped.
+  targets:
+    - arm64-v8a
+    - x86_64
+  apiLevel: 24
+  useSharedLibrary: true
+  # The native library carries the signer surface; JavaScript bindings are generated
+  # separately from a build without it.
+  cargoExtras:
+    - --features
+    - dev-fixtures
+ios:
+  targets:
+    - aarch64-apple-ios
+    - aarch64-apple-ios-sim
+  cargoExtras:
+    - --features
+    - dev-fixtures
