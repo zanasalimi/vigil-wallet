@@ -229,6 +229,38 @@ fn verdict_with_risk(request: &SignRequest, from: Address, value: u64, risk: &[&
     }
 }
 
+/// What the server's risk engine returns for a spender it has nothing against.
+fn clean_spender_verdict(spender: &str) -> Verdict {
+    let body: Value = json!({
+        "verdict": "risk",
+        "chain_id": SEPOLIA.to_string(),
+        "address": spender,
+        "role": "spender",
+        "level": "ok",
+        "kind": "contract",
+        "reasons": [],
+        "facts": {},
+        "checked_at": "2026-12-08T10:00:00Z"
+    });
+    let header = ResponseHeader {
+        chain_id: SEPOLIA,
+        block_number: 100,
+        issued_at: now() - 10,
+        expires_at: now() + 50,
+    };
+    let request_hash = [9u8; 32];
+    Verdict {
+        envelope: sign_response(
+            &server_key(),
+            &request_hash,
+            &header,
+            body.to_string().as_bytes(),
+        ),
+        request_hash: request_hash.to_vec(),
+        min_block: 90,
+    }
+}
+
 fn sign_with_pin(
     session: &Session,
     request: &SignRequest,
@@ -590,15 +622,22 @@ fn a_permit_is_signed_after_confirmation_over_its_eip712_digest() {
     let w = wallet();
     let signer = address_of(&w.session);
     let request = permit_for(signer, "100000000");
+    let spender = clean_spender_verdict("0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E");
     let prepared = w
         .session
-        .prepare(request.clone(), vec![], context())
+        .prepare(request.clone(), vec![spender.clone()], context())
         .unwrap();
     assert!(matches!(prepared.outcome, PolicyOutcome::Caution { .. }));
     assert_eq!(prepared.summary.kind, SummaryKind::TypedData);
     assert!(prepared.summary.typed_data.is_some());
-    let signature =
-        sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN).unwrap();
+    let signature = sign_with_pin(
+        &w.session,
+        &request,
+        &[spender],
+        &prepared.confirm_digest,
+        PIN,
+    )
+    .unwrap();
     assert_eq!(signature.len(), 65);
     assert!(matches!(signature[64], 27 | 28));
 }

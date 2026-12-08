@@ -105,18 +105,34 @@ const GENEROUS_GRANTS: [ReasonCode; 3] = [
     ReasonCode::ApprovalForAll,
 ];
 
+/// What the risk engine says about a spender it cannot vouch for.
+const UNESTABLISHED_SPENDER: [ReasonCode; 3] = [
+    ReasonCode::SpenderUnknown,
+    ReasonCode::SpenderYoung,
+    ReasonCode::UnverifiedContract,
+];
+
 /// Distinct reasons in the order they were found.
 #[derive(Default)]
 struct Reasons {
     found: Vec<ReasonCode>,
-    /// Set when the findings alone are Caution but their combination is not signable.
-    blocking: bool,
+    /// Reasons that block in this request although the code alone is only a caution.
+    blocked_by: Vec<ReasonCode>,
 }
 
 impl Reasons {
     fn add(&mut self, reason: ReasonCode) {
         if !self.found.contains(&reason) {
             self.found.push(reason);
+        }
+    }
+
+    /// Adds a reason and makes it block, for a finding that is only a caution in general but
+    /// not in the request at hand.
+    fn block(&mut self, reason: ReasonCode) {
+        self.add(reason);
+        if !self.blocked_by.contains(&reason) {
+            self.blocked_by.push(reason);
         }
     }
 
@@ -132,7 +148,7 @@ impl Reasons {
 
     fn level(&self) -> Option<Level> {
         let highest = self.found.iter().map(|r| r.level()).max();
-        if self.blocking || self.generous_grant_to_unvouched_spender() {
+        if !self.blocked_by.is_empty() || self.generous_grant_to_unvouched_spender() {
             highest.max(Some(Level::Red))
         } else {
             highest
@@ -144,12 +160,7 @@ impl Reasons {
     /// the same rule, but only the codes cross the wire, so the level has to be rebuilt here.
     fn generous_grant_to_unvouched_spender(&self) -> bool {
         let has = |wanted: &[ReasonCode]| self.found.iter().any(|r| wanted.contains(r));
-        has(&GENEROUS_GRANTS)
-            && has(&[
-                ReasonCode::SpenderUnknown,
-                ReasonCode::SpenderYoung,
-                ReasonCode::UnverifiedContract,
-            ])
+        has(&GENEROUS_GRANTS) && has(&UNESTABLISHED_SPENDER)
     }
 }
 
@@ -494,8 +505,7 @@ impl<'a> Builder<'a> {
                     } else {
                         // A call that looks like a removal but does anything else is the
                         // shape of a disguised drain, not a risky choice for the user.
-                        self.reasons.add(ReasonCode::DeltaMismatch);
-                        self.reasons.blocking = true;
+                        self.reasons.block(ReasonCode::DeltaMismatch);
                     }
                 } else if let Some(expected) = self.expected_delta(send) {
                     if sim.approvals.is_empty() && sim.deltas.as_slice() == [expected] {
@@ -598,13 +608,23 @@ impl<'a> Builder<'a> {
                 continue;
             }
             seen.push(spender);
+            // A permit is a signature, not a transaction: nothing can be simulated first,
+            // so the spender has to be established before it is signed.
+            let signed_grant = self.typed_grants.iter().any(|g| g.spender == spender);
+            let raise = |reasons: &mut Reasons, reason: ReasonCode| {
+                if signed_grant && UNESTABLISHED_SPENDER.contains(&reason) {
+                    reasons.block(reason);
+                } else {
+                    reasons.add(reason);
+                }
+            };
             match found(spender, RiskRole::Spender) {
                 Some(verdict) => {
                     for reason in &verdict.reasons {
-                        self.reasons.add(*reason);
+                        raise(&mut self.reasons, *reason);
                     }
                 }
-                None => self.reasons.add(ReasonCode::SpenderUnknown),
+                None => raise(&mut self.reasons, ReasonCode::SpenderUnknown),
             }
         }
         self.check_revoke(&found);
@@ -865,11 +885,12 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        if self.reasons.blocking {
-            for line in &mut self.lines {
-                if line.reason == Some(ReasonCode::DeltaMismatch) {
-                    line.severity = Severity::Red;
-                }
+        for line in &mut self.lines {
+            if line
+                .reason
+                .is_some_and(|r| self.reasons.blocked_by.contains(&r))
+            {
+                line.severity = Severity::Red;
             }
         }
         let outcome = match self.reasons.level() {

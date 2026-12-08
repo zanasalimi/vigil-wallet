@@ -93,9 +93,31 @@ fn an_exact_short_permit_with_a_clean_verdict_is_signable_after_confirmation() {
 fn without_a_verdict_the_spender_counts_as_unknown() {
     let v = permit("1000000", near());
     let p = prepare_with(&v, &[]);
-    assert!(matches!(p.outcome, PolicyOutcome::Caution { .. }));
     assert!(reasons(&p).contains(&R::SpenderUnknown));
-    p.authorise(&p.confirm_digest).unwrap();
+    assert!(
+        matches!(p.outcome, PolicyOutcome::Blocked { .. }),
+        "{:?}",
+        p.outcome
+    );
+    let line = p
+        .summary
+        .lines
+        .iter()
+        .find(|l| l.reason == Some(R::SpenderUnknown))
+        .unwrap();
+    assert_eq!(line.severity, vigil_core::policy::Severity::Red);
+}
+
+#[test]
+fn an_exact_permit_to_a_spender_the_server_could_not_establish_is_red() {
+    for reason in ["spender_unknown", "spender_young", "unverified_contract"] {
+        let p = prepare_with(&permit("1000000", near()), &[spender_verdict(&[reason])]);
+        assert!(
+            matches!(p.outcome, PolicyOutcome::Blocked { .. }),
+            "{reason}: {:?}",
+            p.outcome
+        );
+    }
 }
 
 #[test]
