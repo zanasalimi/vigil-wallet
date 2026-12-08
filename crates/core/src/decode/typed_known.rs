@@ -528,6 +528,10 @@ impl SeaportItem {
         self.start != self.end
     }
 
+    fn is_fungible(&self) -> bool {
+        matches!(self.asset, Asset::Native | Asset::Erc20 { .. })
+    }
+
     fn has_amount(&self) -> bool {
         self.kind != 2 && self.kind != 4
     }
@@ -561,14 +565,15 @@ impl SeaportItem {
         }
     }
 
-    /// An ERC-20 counts only when the core's own list knows it: an order priced in a token
-    /// the offerer deployed pays nothing that can be sold. An amount that can reach zero is no payment either, whatever it starts at.
+    /// Only native currency and an ERC-20 the core's own list knows count as payment. An
+    /// ERC-20 the offerer's counterparty deployed, or an NFT they minted, pays nothing that can
+    /// be sold. An amount that can reach zero is no payment either, whatever it starts at.
     fn is_payment(&self, chain_id: u64) -> bool {
         !self.lowest().is_zero()
             && match &self.asset {
                 Asset::Native => true,
                 Asset::Erc20 { token } => tokens::lookup(chain_id, *token).is_some(),
-                _ => true,
+                _ => false,
             }
     }
 }
@@ -662,7 +667,14 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             "Some amounts in this order change in a straight line from unix {start_time} to unix {end_time}, and whoever fills it picks the moment; the amount worse for the offerer is the one that counts"
         ));
     }
-    if !given.is_empty() && !received.iter().any(|r| r.is_payment(req.ctx.chain_id)) {
+    // Paying only in coin or listed tokens for a specific NFT is a purchase, which is what the
+    // user means to do; it is not an order that gives value away for nothing.
+    let is_purchase = given.iter().all(SeaportItem::is_fungible)
+        && received
+            .iter()
+            .any(|r| !r.is_fungible() && !r.highest().is_zero());
+    if !given.is_empty() && !is_purchase && !received.iter().any(|r| r.is_payment(req.ctx.chain_id))
+    {
         out.flag(
             Severity::Red,
             ReasonCode::OrderNoPayment,

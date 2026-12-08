@@ -436,6 +436,18 @@ fn seaport_listing_for_one_wei_is_shown_not_judged() {
     assert!(texts(&run(1, &v).unwrap()).contains("1 wei of native currency"));
 }
 
+// Neither an NFT nor a semi-fungible token is something an offerer can count on selling:
+// the attacker can mint a collection of their own and pay with one unit of it.
+#[test]
+fn seaport_listing_paid_only_in_nfts_pays_nothing() {
+    for item_type in ["2", "3", "4", "5"] {
+        assert!(
+            pays_nothing(&seaport_paying(item_type, &WETH.to_string(), "1", "1")),
+            "item type {item_type}"
+        );
+    }
+}
+
 #[test]
 fn seaport_price_that_falls_to_zero_pays_nothing() {
     let zero = alloy_primitives::Address::ZERO.to_string();
@@ -481,16 +493,6 @@ fn seaport_offer_that_grows_is_shown_at_its_largest() {
     }]);
     let order = run(1, &v).unwrap().typed_data.unwrap().order.unwrap();
     assert_eq!(order.gives[0].amount, Some(U256::from(5000u64)));
-}
-
-#[test]
-fn seaport_nft_for_nft_is_a_payment() {
-    assert!(!pays_nothing(&seaport_paying(
-        "2",
-        &WETH.to_string(),
-        "1",
-        "1"
-    )));
 }
 
 #[test]
@@ -690,6 +692,4 @@ fn seaport_listing_paid_by_an_amount_that_starts_at_zero_pays_nothing() {
     // A filler who comes at the start time pays the start amount, which is nothing.
     let v = seaport_paying("1", &USDC.to_string(), "0", "5");
     assert!(pays_nothing(&v));
-    let v = seaport_paying("3", &WETH.to_string(), "1", "1");
-    assert!(!pays_nothing(&v));
 }
