@@ -3,7 +3,9 @@
 
 use alloy_primitives::{Address, U256};
 
-pub use crate::decode::{Item as SummaryLine, Severity};
+pub use crate::decode::{
+    DecodedCall, Delegation, Item as SummaryLine, Severity, TypedDataKind, TypedField,
+};
 pub use crate::reason::ReasonCode;
 
 /// Which key signs. A verdict counts only if it names this signer's address.
@@ -101,6 +103,31 @@ pub struct SignContext {
     pub head: Option<ChainHead>,
     /// Wei; the OP-stack L1 data fee, shown as an estimate.
     pub l1_fee_estimate: Option<U256>,
+    /// What the user said they meant to do. `None` for requests the wallet built itself.
+    pub intent: Option<Intent>,
+}
+
+/// The user's own answer to "What were you trying to do?". The core compares it with what
+/// the request does, so a dapp cannot choose both the question and the answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Intent {
+    Send {
+        asset: Asset,
+        recipient: Address,
+        amount: U256,
+    },
+    Swap {
+        sell: Asset,
+        sell_amount: U256,
+        buy: Asset,
+        buy_min: Option<U256>,
+    },
+    Approve {
+        asset: Asset,
+        amount: Option<U256>,
+    },
+    SignIn,
+    NotSure,
 }
 
 /// Longest token metadata list the policy accepts.
@@ -189,6 +216,54 @@ pub struct Simulation {
     pub expires_at: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DomainSummary {
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub chain_id: String,
+    pub verifying_contract: String,
+    /// Set only for contracts compiled into the core.
+    pub verifying_contract_label: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    pub token: Address,
+    pub spender: Address,
+    pub amount: Amount,
+    pub unlimited: bool,
+    pub expires_at: Option<u64>,
+    pub single_use: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderItem {
+    pub asset: Asset,
+    pub amount: Option<Amount>,
+    pub any_of_collection: bool,
+    pub recipient: Option<Address>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderSummary {
+    pub gives: Vec<OrderItem>,
+    pub gets: Vec<OrderItem>,
+    pub others_get: Vec<OrderItem>,
+    pub expires_at: u64,
+    pub zone: Option<Address>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedDataSummary {
+    pub kind: TypedDataKind,
+    pub primary_type: String,
+    pub domain: DomainSummary,
+    pub grants: Vec<Grant>,
+    pub order: Option<OrderSummary>,
+    pub witness: Vec<TypedField>,
+    pub fields: Vec<TypedField>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SummaryKind {
     Transaction,
@@ -213,6 +288,14 @@ pub struct Summary {
     pub lines: Vec<SummaryLine>,
     /// Only from a verdict that counts for this request.
     pub simulation: Option<Simulation>,
+    /// Set when `kind` is `TypedData`.
+    pub typed_data: Option<TypedDataSummary>,
+    /// The authorisations of a type-4 transaction.
+    pub delegations: Vec<Delegation>,
+    /// Decoded and nested calls, depth at most three.
+    pub calls: Vec<DecodedCall>,
+    /// The answer the user gave, echoed so the confirmation covers it.
+    pub intent: Option<Intent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

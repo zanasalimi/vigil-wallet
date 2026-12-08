@@ -1,0 +1,89 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code asserts by panicking"
+)]
+
+use vigil_core_ffi::{ReasonCode, RevokeTarget, SignError, limit_approval, revoke_call};
+
+const TOKEN: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+const SPENDER: &str = "0x00000000000000000000000000000000000b0b00";
+const PERMIT2: &str = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+
+#[test]
+fn an_erc20_revoke_is_built_from_strings() {
+    let call = revoke_call(RevokeTarget::Erc20 {
+        token: TOKEN.into(),
+        spender: SPENDER.into(),
+    })
+    .unwrap();
+    assert_eq!(call.to, TOKEN);
+    assert_eq!(&call.data[..4], &[0x09, 0x5e, 0xa7, 0xb3]);
+    assert_eq!(call.data.len(), 68);
+}
+
+#[test]
+fn the_other_three_forms_are_built() {
+    let token = revoke_call(RevokeTarget::Erc721Token {
+        token: TOKEN.into(),
+        token_id: "42".into(),
+    })
+    .unwrap();
+    assert_eq!(token.data.len(), 68);
+    let all = revoke_call(RevokeTarget::OperatorAll {
+        token: TOKEN.into(),
+        operator: SPENDER.into(),
+    })
+    .unwrap();
+    assert_eq!(&all.data[..4], &[0xa2, 0x2c, 0xb4, 0x65]);
+    let permit2 = revoke_call(RevokeTarget::Permit2 {
+        permit2: PERMIT2.into(),
+        token: TOKEN.into(),
+        spender: SPENDER.into(),
+    })
+    .unwrap();
+    assert_eq!(permit2.to, PERMIT2);
+    assert_eq!(permit2.data.len(), 132);
+}
+
+#[test]
+fn bad_input_is_refused_as_malformed() {
+    for target in [
+        RevokeTarget::Erc20 {
+            token: "0x1234".into(),
+            spender: SPENDER.into(),
+        },
+        RevokeTarget::Erc721Token {
+            token: TOKEN.into(),
+            token_id: "-1".into(),
+        },
+        RevokeTarget::Permit2 {
+            permit2: SPENDER.into(),
+            token: TOKEN.into(),
+            spender: SPENDER.into(),
+        },
+    ] {
+        assert_eq!(
+            revoke_call(target).unwrap_err(),
+            SignError::Refused {
+                reasons: vec![ReasonCode::MalformedInput]
+            }
+        );
+    }
+}
+
+#[test]
+fn limit_approval_refuses_what_is_not_an_unlimited_approve() {
+    for (tx, amount) in [
+        (vec![], "5"),
+        (vec![0x02, 0xc0], "5"),
+        (vec![0x02, 0xc0], "x"),
+    ] {
+        assert_eq!(
+            limit_approval(tx, amount.into()).unwrap_err(),
+            SignError::Refused {
+                reasons: vec![ReasonCode::MalformedInput]
+            }
+        );
+    }
+}

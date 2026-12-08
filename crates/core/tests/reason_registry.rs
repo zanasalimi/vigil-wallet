@@ -28,7 +28,9 @@ const REFUSED: &[&str] = &[
 const RED: &[&str] = &[
     "spender_is_eoa",
     "hidden_transfer",
-    "near_zero_consideration",
+    "order_no_payment",
+    "overlay_detected",
+    "implementation_changed",
     "verifying_contract_lookalike",
     "safe_admin_call",
     "delay_config_change",
@@ -48,6 +50,9 @@ const CAUTION: &[&str] = &[
     "recipient_not_sender",
     "offchain_order",
     "contract_signature",
+    "intent_unsure",
+    "intent_changed",
+    "risk_incomplete",
     "qr_function_call",
     "unknown_calldata",
     "contract_creation",
@@ -94,6 +99,9 @@ const APP: &[&str] = &[
     "sources_disagree",
     "replaces_pending",
     "dapp_domain_unconfirmed",
+    "overlay_detected",
+    "implementation_changed",
+    "intent_changed",
 ];
 const POLICY: &[&str] = &[
     "contract_call",

@@ -93,10 +93,7 @@ fn permit2_expiration_boundary_in_typed_data() {
 }
 
 fn describe_at(now: u64, data: &[u8]) -> Summary {
-    let mut summary = Summary {
-        kind: SummaryKind::Transaction,
-        items: vec![],
-    };
+    let mut summary = Summary::new(SummaryKind::Transaction);
     describe_call(&ctx_at(now), &decode_calldata(data), None, &mut summary);
     summary
 }

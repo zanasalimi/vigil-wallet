@@ -24,7 +24,8 @@ use vigil_core::decode::{
     self, Call, DecodeContext, Nested, decode_authorization, decode_calldata, transaction_fields,
 };
 use vigil_core::policy::{
-    Inputs, PolicyOutcome, ReasonCode, Requester, SignContext, SignRequest, Signer, evaluate,
+    AssetInfo, Inputs, PolicyOutcome, ReasonCode, Requester, SignContext, SignRequest, Signer,
+    evaluate,
 };
 use vigil_core::reason::Level;
 use vigil_risk::facts::{AccountKind, ContractFacts, Facts, Verification};
@@ -32,10 +33,14 @@ use vigil_risk::model::{Action, Grant, GrantKind, RiskInput, Simulation};
 use vigil_risk::rules::assess;
 
 /// Reasons the policy adds for a kind of request whatever its content.
+///
+/// `spender_unknown` is one of them: a fixture carries no signed answer from the risk server,
+/// and the core fails closed on a decoded spender without one. Its presence is asserted
+/// separately.
 const POLICY_REASONS: [&str; 7] = [
     "contract_call",
     "personal_message",
-    "typed_data_disabled",
+    "spender_unknown",
     "verdict_unavailable",
     "simulation_failed",
     "simulation_reverted",
@@ -415,6 +420,31 @@ fn risk_reasons(case: &Value, chain_id: u64, ask: &Ask, now: u64) -> Vec<ReasonC
         .collect()
 }
 
+/// A fixture says which token a permit is for in prose only, so the token it is addressed to
+/// counts as listed. Whether an unlisted one is caught is tested in the core.
+fn listed_permit_tokens(case: &Value) -> Vec<AssetInfo> {
+    let Some(Ask::Typed(json)) = ask(case, 11_155_111) else {
+        return Vec::new();
+    };
+    let Ok(typed) = serde_json::from_slice::<Value>(&json) else {
+        return Vec::new();
+    };
+    if typed["primaryType"] != "Permit" {
+        return Vec::new();
+    }
+    typed["domain"]["verifyingContract"]
+        .as_str()
+        .and_then(|a| a.parse().ok())
+        .map(|token| AssetInfo {
+            token,
+            symbol: "TOKEN".to_owned(),
+            decimals: 6,
+            listed: true,
+        })
+        .into_iter()
+        .collect()
+}
+
 fn context(case: &Value, origin: Option<String>) -> SignContext {
     let head = case["state"]
         .get("block")
@@ -425,9 +455,10 @@ fn context(case: &Value, origin: Option<String>) -> SignContext {
     SignContext {
         requester: origin.map_or(Requester::Wallet, |domain| Requester::Dapp { domain }),
         client_cautions: Vec::new(),
-        assets: Vec::new(),
+        assets: listed_permit_tokens(case),
         head,
         l1_fee_estimate: None,
+        intent: None,
     }
 }
 
@@ -522,6 +553,7 @@ fn run(case: &Value) -> Run {
                 now,
                 simulation: None,
                 risk: &risk,
+                risk_verdicts: &[],
             }) {
                 Ok((_, outcome)) => outcome,
                 // A refusal before a summary exists is a blocked outcome with its reasons.
@@ -539,6 +571,17 @@ fn run(case: &Value) -> Run {
             .filter(|r| !POLICY_REASONS.contains(&r.as_str()))
             .collect(),
         outcome,
+    }
+}
+
+/// A Safe transaction signed as typed data is refused until the vault checks ship, so its
+/// outcome is the same whatever the fixture says about the payload.
+fn is_safe_tx(case: &Value) -> bool {
+    match ask(case, 11_155_111) {
+        Some(Ask::Typed(json)) => {
+            serde_json::from_slice::<Value>(&json).is_ok_and(|v| v["primaryType"] == "SafeTx")
+        }
+        _ => false,
     }
 }
 
@@ -565,13 +608,22 @@ fn every_signing_fixture_has_the_expected_verdict_and_reasons() {
             skipped.push(id);
             continue;
         }
-        let mut expected: BTreeSet<&str> = case["expected"]["reasons"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| r.as_str().unwrap())
-            .collect();
-        let want = text(&case["expected"], "verdict");
+        let safe_tx = is_safe_tx(&case);
+        let mut expected: BTreeSet<&str> = if safe_tx {
+            BTreeSet::from(["unsupported_typed_data"])
+        } else {
+            case["expected"]["reasons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r.as_str().unwrap())
+                .collect()
+        };
+        let want = if safe_tx {
+            "refused"
+        } else {
+            text(&case["expected"], "verdict")
+        };
         if NEEDS_SIMULATION.contains(&id.as_str()) {
             assert!(expected.remove("intent_mismatch"), "{id}");
         }
@@ -603,12 +655,7 @@ fn every_signing_fixture_has_the_expected_verdict_and_reasons() {
             if want != "caution" && !unsignable && !NEEDS_SIMULATION.contains(&id.as_str()) {
                 failures.push(format!("{id}: an attack is signable: {:?}", result.outcome));
             }
-        } else if case.get("first_release").is_some() {
-            // Typed data is off in the first release, so even a benign request is refused.
-            if !unsignable {
-                failures.push(format!("{id}: typed data is signable"));
-            }
-        } else if unsignable {
+        } else if unsignable && !safe_tx {
             failures.push(format!("{id}: a control is not signable"));
         }
         checked += 1;
@@ -643,30 +690,39 @@ fn every_signing_fixture_has_the_expected_verdict_and_reasons() {
 }
 
 #[test]
-fn typed_data_is_refused_today_whatever_it_says() {
+fn a_safe_transaction_as_typed_data_is_refused_for_now() {
     let mut seen = 0;
     for (id, case) in cases() {
-        if !is_signing_case(&case) || !matches!(ask(&case, 11_155_111), Some(Ask::Typed(_))) {
+        if !is_signing_case(&case) || !is_safe_tx(&case) {
             continue;
         }
-        let phase = &case["first_release"];
-        assert_eq!(phase["verdict"], "refused", "{id}");
         let result = run(&case);
         assert!(
             matches!(&result.outcome, PolicyOutcome::Blocked { reasons }
-                if reasons.contains(&ReasonCode::TypedDataDisabled)),
-            "{id}: typed data must be refused, got {:?}",
+                if reasons.contains(&ReasonCode::UnsupportedTypedData)),
+            "{id}: got {:?}",
             result.outcome
         );
         seen += 1;
     }
-    assert!(seen >= 10, "only {seen} typed-data fixtures ran");
+    assert!(seen >= 3, "only {seen} Safe typed-data fixtures ran");
 }
 
 #[test]
-fn a_fixture_that_asks_for_typed_data_carries_the_phase_marker() {
-    for (id, case) in cases() {
-        let typed = is_signing_case(&case) && matches!(ask(&case, 11_155_111), Some(Ask::Typed(_)));
-        assert_eq!(case.get("first_release").is_some(), typed, "{id}");
+fn a_decoded_spender_without_a_risk_answer_is_unknown() {
+    for id in [
+        "control-typed-permit2-single-exact",
+        "control-typed-eip2612-exact-short",
+    ] {
+        let case = cases()
+            .into_iter()
+            .find(|(found, _)| found == id)
+            .map(|(_, case)| case)
+            .unwrap();
+        let result = run(&case);
+        let PolicyOutcome::Caution { reasons, .. } = &result.outcome else {
+            panic!("{id}: expected a caution, got {:?}", result.outcome);
+        };
+        assert!(reasons.contains(&ReasonCode::SpenderUnknown), "{id}");
     }
 }

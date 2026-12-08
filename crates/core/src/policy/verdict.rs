@@ -17,6 +17,10 @@ const MAX_RISK_REASONS: usize = 32;
 /// The `verdict` tag of a simulation body, so a signed body from another endpoint is never
 /// read as a simulation.
 const SIMULATION_TAG: &str = "simulation";
+/// The `verdict` tag of a risk body.
+const RISK_TAG: &str = "risk";
+/// The most reasons a risk body may carry.
+const MAX_ADDRESS_REASONS: usize = 16;
 
 /// What the simulation of the transaction ended in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,4 +296,101 @@ fn hex_bytes(text: &str) -> Option<Vec<u8>> {
         return None;
     }
     hex::decode(text).ok()
+}
+
+/// Why the server was asked about an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RiskRole {
+    Spender,
+    Target,
+    Recipient,
+}
+
+/// What the server's risk engine found about one address, counted only because its envelope
+/// verified for this chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RiskVerdict {
+    pub address: Address,
+    pub role: RiskRole,
+    pub reasons: Vec<ReasonCode>,
+}
+
+/// What a risk verdict has to be bound to.
+#[derive(Debug, Clone, Copy)]
+pub struct RiskExpected<'a> {
+    pub anchor: &'a TrustAnchor,
+    pub now: u64,
+    pub chain_id: u64,
+}
+
+/// The risk verdicts that count: envelope verified for this chain, body strictly a risk body
+/// for this chain, and no other verdict for the same address and role. Two for one key could
+/// disagree, so both are dropped.
+pub fn count_risk(verdicts: &[Verdict], expected: &RiskExpected<'_>) -> Vec<RiskVerdict> {
+    let valid: Vec<RiskVerdict> = verdicts
+        .iter()
+        .filter_map(|verdict| accept_risk(verdict, expected))
+        .collect();
+    valid
+        .iter()
+        .filter(|v| {
+            valid
+                .iter()
+                .filter(|w| w.address == v.address && w.role == v.role)
+                .count()
+                == 1
+        })
+        .cloned()
+        .collect()
+}
+
+fn accept_risk(verdict: &Verdict, expected: &RiskExpected<'_>) -> Option<RiskVerdict> {
+    let response = signed_response::verify(
+        &verdict.envelope,
+        &verdict.request_hash,
+        &Binding::Chain {
+            chain_id: expected.chain_id,
+            min_block: verdict.min_block,
+        },
+        expected.anchor,
+        expected.now,
+    )
+    .ok()?;
+    let body: RawRisk = serde_json::from_slice(&response.body).ok()?;
+    if body.verdict != RISK_TAG
+        || decimal(&body.chain_id)? != U256::from(expected.chain_id)
+        || body.reasons.len() > MAX_ADDRESS_REASONS
+    {
+        return None;
+    }
+    let role = match body.role.as_str() {
+        "spender" => RiskRole::Spender,
+        "target" => RiskRole::Target,
+        "recipient" => RiskRole::Recipient,
+        _ => return None,
+    };
+    Some(RiskVerdict {
+        address: body.address.parse().ok()?,
+        role,
+        reasons: risk_reasons(&body.reasons)?,
+    })
+}
+
+/// The fields the core reads are typed; the rest of the body is display data for the app and
+/// has to be present but is not interpreted here.
+#[derive(Deserialize)]
+#[allow(
+    dead_code,
+    reason = "parsed to require the full shape, read by the app"
+)]
+struct RawRisk {
+    verdict: String,
+    chain_id: String,
+    address: String,
+    role: String,
+    level: String,
+    kind: String,
+    reasons: Vec<String>,
+    facts: serde_json::Value,
+    checked_at: String,
 }

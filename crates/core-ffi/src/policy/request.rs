@@ -7,6 +7,7 @@ use std::str::FromStr;
 use alloy_primitives::{Address, U256};
 use vigil_core::policy as core;
 
+use super::summary::Asset;
 use super::{ReasonCode, SignError};
 
 /// Which key signs. A verdict counts only if it names this signer's address.
@@ -172,6 +173,117 @@ pub struct SignContext {
     pub head: Option<ChainHead>,
     /// Wei, decimal; the OP-stack L1 data fee, shown as an estimate.
     pub l1_fee_estimate: Option<String>,
+    /// The user's answer to "What were you trying to do?". `None` for requests the wallet
+    /// built itself, which carry their own intent.
+    pub intent: Option<Intent>,
+}
+
+/// What the user said they meant to do. The core compares it with what the request does.
+/// Amounts are decimal strings; addresses are EIP-55.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Intent {
+    Send {
+        asset: Asset,
+        recipient: String,
+        amount: String,
+    },
+    Swap {
+        sell: Asset,
+        sell_amount: String,
+        buy: Asset,
+        buy_min: Option<String>,
+    },
+    Approve {
+        asset: Asset,
+        amount: Option<String>,
+    },
+    SignIn,
+    NotSure,
+}
+
+fn asset_to_core(asset: &Asset) -> Result<core::Asset, SignError> {
+    Ok(match asset {
+        Asset::Native => core::Asset::Native,
+        Asset::Erc20 { token } => core::Asset::Erc20 {
+            token: parse_address(token)?,
+        },
+        Asset::Erc721 { token, token_id } => core::Asset::Erc721 {
+            token: parse_address(token)?,
+            token_id: parse_amount(token_id)?,
+        },
+        Asset::Erc1155 { token, token_id } => core::Asset::Erc1155 {
+            token: parse_address(token)?,
+            token_id: parse_amount(token_id)?,
+        },
+    })
+}
+
+impl TryFrom<&Intent> for core::Intent {
+    type Error = SignError;
+
+    fn try_from(intent: &Intent) -> Result<Self, SignError> {
+        Ok(match intent {
+            Intent::Send {
+                asset,
+                recipient,
+                amount,
+            } => Self::Send {
+                asset: asset_to_core(asset)?,
+                recipient: parse_address(recipient)?,
+                amount: parse_amount(amount)?,
+            },
+            Intent::Swap {
+                sell,
+                sell_amount,
+                buy,
+                buy_min,
+            } => Self::Swap {
+                sell: asset_to_core(sell)?,
+                sell_amount: parse_amount(sell_amount)?,
+                buy: asset_to_core(buy)?,
+                buy_min: buy_min.as_deref().map(parse_amount).transpose()?,
+            },
+            Intent::Approve { asset, amount } => Self::Approve {
+                asset: asset_to_core(asset)?,
+                amount: amount.as_deref().map(parse_amount).transpose()?,
+            },
+            Intent::SignIn => Self::SignIn,
+            Intent::NotSure => Self::NotSure,
+        })
+    }
+}
+
+impl From<core::Intent> for Intent {
+    fn from(intent: core::Intent) -> Self {
+        match intent {
+            core::Intent::Send {
+                asset,
+                recipient,
+                amount,
+            } => Self::Send {
+                asset: asset.into(),
+                recipient: recipient.to_string(),
+                amount: amount.to_string(),
+            },
+            core::Intent::Swap {
+                sell,
+                sell_amount,
+                buy,
+                buy_min,
+            } => Self::Swap {
+                sell: sell.into(),
+                sell_amount: sell_amount.to_string(),
+                buy: buy.into(),
+                buy_min: buy_min.map(|m| m.to_string()),
+            },
+            core::Intent::Approve { asset, amount } => Self::Approve {
+                asset: asset.into(),
+                amount: amount.map(|a| a.to_string()),
+            },
+            core::Intent::SignIn => Self::SignIn,
+            core::Intent::NotSure => Self::NotSure,
+        }
+    }
 }
 
 fn malformed() -> SignError {
@@ -241,6 +353,7 @@ impl TryFrom<&SignContext> for core::SignContext {
                 .as_deref()
                 .map(parse_amount)
                 .transpose()?,
+            intent: context.intent.as_ref().map(TryInto::try_into).transpose()?,
         })
     }
 }

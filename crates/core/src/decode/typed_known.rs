@@ -4,14 +4,15 @@
 use alloy_primitives::{Address, U256, address};
 use serde_json::Value;
 
-use super::MULTISEND_CALL_ONLY;
-use super::calldata::{decode_calldata, describe_call};
 use super::personal::decode_personal_message;
-use super::summary::{ReasonCode, Refusal, Severity, Summary};
+use super::summary::{
+    ReasonCode, Refusal, Severity, Summary, TypedDataKind, TypedGrant, TypedOrder, TypedOrderItem,
+};
 use super::text::{amount_or_unlimited, is_far_future, is_unlimited, resembles};
 use super::typed_data::{Request, flatten, matches_shape, parse_address, parse_bytes, parse_uint};
+use crate::policy::Asset;
 
-const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
+pub(crate) const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
 const SEAPORT: [Address; 4] = [
     address!("00000000006c3852cbEf3e08E8dF289169EdE581"),
     address!("00000000000001ad428e4906aE43D8F9852d0dD6"),
@@ -81,6 +82,7 @@ pub(super) fn describe(req: &Request<'_>, out: &mut Summary) -> Result<bool, Ref
             ],
         )
     {
+        set_kind(out, TypedDataKind::Eip2612Permit);
         eip2612(req, out)?;
     } else if primary == "Permit"
         && t.has_shape(
@@ -94,6 +96,7 @@ pub(super) fn describe(req: &Request<'_>, out: &mut Summary) -> Result<bool, Ref
             ],
         )
     {
+        set_kind(out, TypedDataKind::Eip2612Permit);
         dai_permit(req, out)?;
     } else if primary == "PermitSingle"
         && t.has_shape(
@@ -106,6 +109,7 @@ pub(super) fn describe(req: &Request<'_>, out: &mut Summary) -> Result<bool, Ref
         )
         && t.has_shape("PermitDetails", PERMIT_DETAILS)
     {
+        set_kind(out, TypedDataKind::Permit2Single);
         permit2_allowance(req, out, false)?;
     } else if primary == "PermitBatch"
         && t.has_shape(
@@ -118,20 +122,59 @@ pub(super) fn describe(req: &Request<'_>, out: &mut Summary) -> Result<bool, Ref
         )
         && t.has_shape("PermitDetails", PERMIT_DETAILS)
     {
+        set_kind(out, TypedDataKind::Permit2Batch);
         permit2_allowance(req, out, true)?;
     } else if let Some(batch) = permit2_transfer_kind(req) {
+        set_kind(
+            out,
+            if batch {
+                TypedDataKind::Permit2BatchTransferFrom
+            } else {
+                TypedDataKind::Permit2TransferFrom
+            },
+        );
         permit2_transfer(req, out, batch)?;
     } else if primary == "OrderComponents" && is_seaport_order(req) {
+        set_kind(out, TypedDataKind::SeaportOrder);
         seaport(req, out)?;
-    } else if primary == "SafeTx" && is_safe_tx(req) {
-        safe_tx(req, out)?;
     } else if primary == "SafeMessage" && t.has_shape("SafeMessage", &[("message", "bytes")]) {
+        set_kind(out, TypedDataKind::ContractAccountMessage);
         safe_message(req, out)?;
     } else {
         return Ok(false);
     }
     Ok(true)
 }
+
+fn set_kind(out: &mut Summary, kind: TypedDataKind) {
+    if let Some(typed) = out.typed_data.as_mut() {
+        typed.kind = kind;
+    }
+}
+
+fn push_grant(out: &mut Summary, grant: TypedGrant) {
+    out.spenders.push(grant.spender);
+    if let Some(typed) = out.typed_data.as_mut() {
+        typed.grants.push(grant);
+    }
+}
+
+fn saturate(ts: U256) -> u64 {
+    u64::try_from(ts).unwrap_or(u64::MAX)
+}
+
+/// Compiled-in contracts the sheet names, so a reader sees "Permit2" rather than hex.
+pub(super) fn label(contract: Address) -> Option<&'static str> {
+    if contract == PERMIT2 {
+        return Some("Permit2");
+    }
+    SEAPORT
+        .iter()
+        .zip(SEAPORT_NAMES)
+        .find_map(|(known, name)| (*known == contract).then_some(name))
+}
+
+const SEAPORT_NAMES: [&str; 4] = ["Seaport 1.1", "Seaport 1.4", "Seaport 1.5", "Seaport 1.6"];
 
 fn expiry(now: u64, out: &mut Summary, label: &str, ts: U256) {
     out.info(format!("{label} until unix time {ts}"));
@@ -155,9 +198,20 @@ fn amount_item(out: &mut Summary, text: String, amount: U256, bits: usize) {
     }
 }
 
+/// A signature that grants or offers someone else's assets is not one this wallet can give,
+/// so a request naming another account as the owner is not read at all.
+fn must_be_signer(req: &Request<'_>, owner: Address) -> Result<(), Refusal> {
+    if owner == req.ctx.signer {
+        Ok(())
+    } else {
+        malformed()
+    }
+}
+
 fn eip2612(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     let m = req.message;
     let (owner, spender) = (addr(m, "owner")?, addr(m, "spender")?);
+    must_be_signer(req, owner)?;
     let value = uint(m, "value", 256)?;
     uint(m, "nonce", 256)?;
     let deadline = uint(m, "deadline", 256)?;
@@ -172,12 +226,24 @@ fn eip2612(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         256,
     );
     expiry(req.ctx.now, out, "This signature is valid", deadline);
+    push_grant(
+        out,
+        TypedGrant {
+            token: req.verifying_contract,
+            spender,
+            amount: value,
+            unlimited: is_unlimited(value, 256),
+            expires_at: Some(saturate(deadline)),
+            single_use: false,
+        },
+    );
     Ok(())
 }
 
 fn dai_permit(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     let m = req.message;
     let (holder, spender) = (addr(m, "holder")?, addr(m, "spender")?);
+    must_be_signer(req, holder)?;
     uint(m, "nonce", 256)?;
     let expiry_ts = uint(m, "expiry", 256)?;
     let allowed = field(m, "allowed")?
@@ -200,6 +266,17 @@ fn dai_permit(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         ));
     }
     expiry(req.ctx.now, out, "This signature is valid", expiry_ts);
+    push_grant(
+        out,
+        TypedGrant {
+            token: req.verifying_contract,
+            spender,
+            amount: if allowed { U256::MAX } else { U256::ZERO },
+            unlimited: allowed,
+            expires_at: Some(saturate(expiry_ts)),
+            single_use: false,
+        },
+    );
     Ok(())
 }
 
@@ -249,6 +326,17 @@ fn permit_details_item(
         160,
     );
     expiry(now, out, "The allowance lasts", expiration);
+    push_grant(
+        out,
+        TypedGrant {
+            token,
+            spender,
+            amount,
+            unlimited: is_unlimited(amount, 160),
+            expires_at: Some(saturate(expiration)),
+            single_use: false,
+        },
+    );
     Ok(())
 }
 
@@ -334,6 +422,17 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
             amount,
             256,
         );
+        push_grant(
+            out,
+            TypedGrant {
+                token,
+                spender,
+                amount,
+                unlimited: is_unlimited(amount, 256),
+                expires_at: Some(saturate(deadline)),
+                single_use: true,
+            },
+        );
     }
     expiry(req.ctx.now, out, "This signature is valid", deadline);
     if req.primary.contains("Witness") {
@@ -350,15 +449,18 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
             .ok_or_else(Refusal::malformed)?;
         let mut lines = Vec::new();
         flatten(
-            &req.types,
+            req.types,
             witness_ty,
             field(m, "witness")?,
             "witness",
             0,
             &mut lines,
         )?;
-        for line in lines {
-            out.info(line);
+        for field in lines {
+            out.info(format!("{}: {}", field.path, field.value));
+            if let Some(typed) = out.typed_data.as_mut() {
+                typed.witness.push(field);
+            }
         }
     }
     Ok(())
@@ -385,17 +487,14 @@ fn is_seaport_order(req: &Request<'_>) -> bool {
         && t.has_shape("ConsiderationItem", CONSIDERATION_ITEM)
 }
 
-/// Fungible consideration at or below these amounts is dust: a thousandth of a cent for a
-/// six-decimal stablecoin, a millionth of a coin for the native asset. An order that asks
-/// for no more than this for what it gives away is a gift in all but name.
-const NEAR_ZERO_NATIVE_WEI: u64 = 1_000_000_000_000;
-const NEAR_ZERO_TOKEN_UNITS: u64 = 1_000;
-
 struct SeaportItem {
     text: String,
-    /// False for fungible amounts that are zero or dust, even at the best price of the
-    /// auction for the filler. NFTs carry value whatever the amount.
+    /// True for items that carry real value even at amount zero (NFTs); false for fungible
+    /// amounts, which are worthless when zero.
     has_value: bool,
+    asset: Asset,
+    amount: Option<U256>,
+    any_of_collection: bool,
 }
 
 fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
@@ -409,8 +508,6 @@ fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
     } else {
         format!("{start} to {end}")
     };
-    // A Dutch auction can fall to its end amount, and the filler picks the time.
-    let lowest = start.min(end);
     let (text, nft) = match kind {
         0 => (format!("{qty} wei of native currency"), false),
         1 => (format!("{qty} base units of token {token}"), false),
@@ -426,14 +523,24 @@ fn seaport_item(item: &Value) -> Result<SeaportItem, Refusal> {
         ),
         _ => return malformed(),
     };
-    let dust = match kind {
-        0 => lowest <= U256::from(NEAR_ZERO_NATIVE_WEI),
-        1 => lowest <= U256::from(NEAR_ZERO_TOKEN_UNITS),
-        _ => false,
+    let asset = match kind {
+        0 => Asset::Native,
+        1 => Asset::Erc20 { token },
+        2 | 4 => Asset::Erc721 {
+            token,
+            token_id: id,
+        },
+        _ => Asset::Erc1155 {
+            token,
+            token_id: id,
+        },
     };
     Ok(SeaportItem {
         text,
-        has_value: nft || !dust,
+        has_value: nft || !(start.is_zero() && end.is_zero()),
+        asset,
+        amount: (kind != 2 && kind != 4).then_some(start),
+        any_of_collection: kind == 4 || kind == 5,
     })
 }
 
@@ -441,6 +548,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     let m = req.message;
     check_verifying_contract(req.verifying_contract, &SEAPORT, "Seaport", out);
     let offerer = addr(m, "offerer")?;
+    must_be_signer(req, offerer)?;
     let end_time = uint(m, "endTime", 256)?;
     let give = field(m, "offer")?
         .as_array()
@@ -455,6 +563,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         .collect::<Result<Vec<_>, _>>()?;
     let mut received = Vec::new();
     let mut to_others = Vec::new();
+    let mut others = Vec::new();
     for c in consideration {
         let item = seaport_item(c)?;
         let recipient = addr(c, "recipient")?;
@@ -462,6 +571,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             received.push(item);
         } else {
             to_others.push(format!("{} to {recipient}", item.text));
+            others.push((item, recipient));
         }
     }
     let list = |items: &[SeaportItem]| {
@@ -486,8 +596,8 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     if !given.is_empty() && !received.iter().any(|r| r.has_value) {
         out.flag(
             Severity::Red,
-            ReasonCode::NearZeroConsideration,
-            "The offerer receives nothing, or next to nothing, for what they give away",
+            ReasonCode::OrderNoPayment,
+            "This order pays the offerer nothing for what it gives away",
         );
     }
     out.flag(
@@ -496,6 +606,31 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         "This signs an order that anyone can fill later, until it expires",
     );
     expiry(req.ctx.now, out, "The order stays fillable", end_time);
+    let zone = addr(m, "zone")?;
+    if !zone.is_zero() {
+        out.info(format!("Restricted by {zone}"));
+    }
+    let order_item = |item: &SeaportItem, recipient: Option<Address>| TypedOrderItem {
+        asset: item.asset.clone(),
+        amount: item.amount,
+        any_of_collection: item.any_of_collection,
+        recipient,
+    };
+    if let Some(typed) = out.typed_data.as_mut() {
+        typed.order = Some(TypedOrder {
+            gives: given.iter().map(|i| order_item(i, None)).collect(),
+            gets: received
+                .iter()
+                .map(|i| order_item(i, Some(offerer)))
+                .collect(),
+            others_get: others
+                .iter()
+                .map(|(i, to)| order_item(i, Some(*to)))
+                .collect(),
+            expires_at: saturate(end_time),
+            zone: (!zone.is_zero()).then_some(zone),
+        });
+    }
     Ok(())
 }
 
@@ -518,57 +653,5 @@ fn safe_message(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     for item in summary.items {
         out.items.push(item);
     }
-    Ok(())
-}
-
-const SAFE_TX: &[(&str, &str)] = &[
-    ("to", "address"),
-    ("value", "uint256"),
-    ("data", "bytes"),
-    ("operation", "uint8"),
-    ("safeTxGas", "uint256"),
-    ("baseGas", "uint256"),
-    ("gasPrice", "uint256"),
-    ("gasToken", "address"),
-    ("refundReceiver", "address"),
-    ("nonce", "uint256"),
-];
-
-fn is_safe_tx(req: &Request<'_>) -> bool {
-    req.types.has_shape("SafeTx", SAFE_TX)
-}
-
-fn safe_tx(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
-    let m = req.message;
-    let (to, value) = (addr(m, "to")?, uint(m, "value", 256)?);
-    let data = parse_bytes(field(m, "data")?).ok_or_else(Refusal::malformed)?;
-    let operation = small(m, "operation", 8)?;
-    let nonce = uint(m, "nonce", 256)?;
-    for gas in ["safeTxGas", "baseGas", "gasPrice"] {
-        uint(m, gas, 256)?;
-    }
-    addr(m, "gasToken")?;
-    addr(m, "refundReceiver")?;
-
-    out.info(format!(
-        "Safe {} transaction number {nonce}",
-        req.verifying_contract
-    ));
-    if !value.is_zero() {
-        out.info(format!("Sends {value} wei to {to}"));
-    }
-    match operation {
-        0 => {}
-        1 if MULTISEND_CALL_ONLY.contains(&to) => {
-            out.info("Batch through the official MultiSendCallOnly contract; each step is listed below");
-        }
-        1 => out.flag(
-            Severity::Red,
-            ReasonCode::SafeDelegatecall,
-            format!("Delegate call to {to}: that code runs inside your Safe with full authority over it and can take everything"),
-        ),
-        _ => return malformed(),
-    }
-    describe_call(req.ctx, &decode_calldata(&data), Some(to), out);
     Ok(())
 }

@@ -287,96 +287,12 @@ fn seaport_look_alike_verifying_contract_is_red() {
 }
 
 #[test]
-fn safe_call_decodes_inner_calldata() {
+fn a_safe_transaction_is_not_read_until_the_vault_checks_ship() {
     let summary = decode(1, &json_fixture("safe_tx_call.json")).unwrap();
-    let text = texts(&summary);
-    assert!(text.contains("1000000 base units") && text.contains(&VITALIK.to_string()));
-    assert_eq!(summary.severity(), Severity::Info);
-}
-
-#[test]
-fn safe_delegatecall_is_red_unless_multisend_call_only() {
-    let mut v = fixture("safe_tx_call.json");
-    v["message"]["operation"] = json!(1);
-    let summary = run(1, &v).unwrap();
-    assert_eq!(summary.severity(), Severity::Red);
-    assert!(summary.reasons().contains(&ReasonCode::SafeDelegatecall));
     assert_eq!(
         summary.refusal_reasons(),
-        vec![ReasonCode::SafeDelegatecall]
+        vec![ReasonCode::UnsupportedTypedData]
     );
-
-    for official in [
-        "0x40A2aCCbd92BCA938b02010E17A5b8929b49130D",
-        "0x9641d764fc13c8B624c04430C7356C1C7C8102e2",
-    ] {
-        let mut ok = fixture("safe_tx_call.json");
-        ok["message"]["operation"] = json!(1);
-        ok["message"]["to"] = json!(official);
-        let multisend = {
-            let mut entry = vec![0u8];
-            entry.extend_from_slice(USDC.as_slice());
-            entry.extend(word_u(0u64));
-            let inner = transfer_data(VITALIK, 1);
-            entry.extend(word_u(inner.len()));
-            entry.extend(inner);
-            let mut out = call(selector("multiSend(bytes)"), &[word_u(32u64)]);
-            out.extend(abi_bytes(&entry));
-            out
-        };
-        ok["message"]["data"] = json!(format!("0x{}", alloy_primitives::hex::encode(multisend)));
-        let summary = run(1, &ok).unwrap();
-        assert!(
-            !summary.reasons().contains(&ReasonCode::SafeDelegatecall),
-            "{official}"
-        );
-        assert_eq!(summary.severity(), Severity::Info);
-    }
-}
-
-#[test]
-fn safe_delegatecall_to_a_lookalike_multisend_is_red() {
-    let mut v = fixture("safe_tx_call.json");
-    v["message"]["operation"] = json!(1);
-    v["message"]["to"] = json!("0x40A2aCCbd92BCA938b02010E17A5b8929b49130E");
-    assert_eq!(run(1, &v).unwrap().severity(), Severity::Red);
-}
-
-#[test]
-fn safe_multisend_call_only_with_inner_delegatecall_is_still_red() {
-    let mut v = fixture("safe_tx_call.json");
-    v["message"]["operation"] = json!(1);
-    v["message"]["to"] = json!("0x40A2aCCbd92BCA938b02010E17A5b8929b49130D");
-    let mut entry = vec![1u8];
-    entry.extend_from_slice(ROUTER.as_slice());
-    entry.extend(word_u(0u64));
-    entry.extend(word_u(0u64));
-    let mut data = call(selector("multiSend(bytes)"), &[word_u(32u64)]);
-    data.extend(abi_bytes(&entry));
-    v["message"]["data"] = json!(format!("0x{}", alloy_primitives::hex::encode(data)));
-    assert!(
-        run(1, &v)
-            .unwrap()
-            .reasons()
-            .contains(&ReasonCode::SafeDelegatecall)
-    );
-}
-
-#[test]
-fn safe_admin_calls_are_red() {
-    for (signature, words) in [
-        ("enableModule(address)", vec![word_addr(ROUTER)]),
-        ("setGuard(address)", vec![word_addr(ROUTER)]),
-        ("changeThreshold(uint256)", vec![word_u(1u64)]),
-    ] {
-        let mut v = fixture("safe_tx_call.json");
-        v["message"]["to"] = v["domain"]["verifyingContract"].clone();
-        let data = call(selector(signature), &words);
-        v["message"]["data"] = json!(format!("0x{}", alloy_primitives::hex::encode(data)));
-        let summary = run(1, &v).unwrap();
-        assert_eq!(summary.severity(), Severity::Red, "{signature}");
-        assert!(summary.reasons().contains(&ReasonCode::SafeAdminCall));
-    }
 }
 
 #[test]
@@ -385,13 +301,6 @@ fn safe_without_chain_id_in_domain_is_refused() {
     v["types"]["EIP712Domain"] = json!([{"name": "verifyingContract", "type": "address"}]);
     v["domain"].as_object_mut().unwrap().remove("chainId");
     assert_eq!(run(1, &v).unwrap_err(), vec![ReasonCode::DomainIncomplete]);
-}
-
-#[test]
-fn safe_operation_out_of_range_is_malformed() {
-    let mut v = fixture("safe_tx_call.json");
-    v["message"]["operation"] = json!(2);
-    assert_eq!(run(1, &v).unwrap_err(), vec![ReasonCode::MalformedInput]);
 }
 
 #[test]
@@ -495,68 +404,60 @@ fn seaport_paying(item_type: &str, token: &str, start: &str, end: &str) -> Value
     v
 }
 
-fn near_zero(v: &Value) -> bool {
+fn pays_nothing(v: &Value) -> bool {
     run(1, v)
         .unwrap()
         .reasons()
-        .contains(&ReasonCode::NearZeroConsideration)
+        .contains(&ReasonCode::OrderNoPayment)
 }
 
 #[test]
-fn seaport_listing_for_one_wei_is_blocked() {
-    let v = seaport_paying("0", &alloy_primitives::Address::ZERO.to_string(), "1", "1");
+fn seaport_listing_that_pays_the_offerer_zero_is_blocked() {
+    let zero = alloy_primitives::Address::ZERO.to_string();
+    let v = seaport_paying("0", &zero, "0", "0");
     let summary = run(1, &v).unwrap();
-    assert!(
-        summary
-            .reasons()
-            .contains(&ReasonCode::NearZeroConsideration)
-    );
-    assert!(ReasonCode::NearZeroConsideration.level().blocks());
+    assert!(summary.reasons().contains(&ReasonCode::OrderNoPayment));
+    assert!(ReasonCode::OrderNoPayment.level().blocks());
     assert_eq!(summary.severity(), Severity::Red);
 }
 
 #[test]
-fn seaport_near_zero_is_judged_at_the_lowest_price_of_the_auction() {
+fn seaport_listing_for_one_wei_is_shown_not_judged() {
     let zero = alloy_primitives::Address::ZERO.to_string();
-    let decaying = seaport_paying("0", &zero, "1000000000000000000", "1");
-    assert!(near_zero(&decaying));
+    let v = seaport_paying("0", &zero, "1", "1");
+    assert!(!pays_nothing(&v));
+    assert!(texts(&run(1, &v).unwrap()).contains("1 wei of native currency"));
 }
 
 #[test]
-fn seaport_native_threshold_is_one_microether() {
-    let zero = alloy_primitives::Address::ZERO.to_string();
-    assert!(near_zero(&seaport_paying(
-        "0",
-        &zero,
-        "1000000000000",
-        "1000000000000"
-    )));
-    assert!(!near_zero(&seaport_paying(
-        "0",
-        &zero,
-        "1000000000001",
-        "1000000000001"
+fn seaport_nft_for_nft_is_a_payment() {
+    assert!(!pays_nothing(&seaport_paying(
+        "2",
+        &WETH.to_string(),
+        "1",
+        "1"
     )));
 }
 
 #[test]
-fn seaport_token_threshold_is_one_thousand_base_units() {
-    let usdc = USDC.to_string();
-    assert!(near_zero(&seaport_paying("1", &usdc, "1000", "1000")));
-    assert!(!near_zero(&seaport_paying("1", &usdc, "1001", "1001")));
-}
-
-#[test]
-fn seaport_nft_for_nft_is_not_near_zero() {
-    let v = seaport_paying("2", &WETH.to_string(), "1", "1");
-    assert!(!near_zero(&v));
-}
-
-#[test]
-fn seaport_payouts_to_others_do_not_count_as_received() {
+fn seaport_payouts_to_others_are_not_a_payment() {
     let mut v = fixture("seaport_listing.json");
     v["message"]["consideration"][0]["recipient"] = json!(BOB_ADDRESS);
-    assert!(near_zero(&v));
+    assert!(pays_nothing(&v));
+}
+
+#[test]
+fn seaport_order_must_be_the_signers_own() {
+    let mut v = fixture("seaport_listing.json");
+    v["message"]["offerer"] = json!(BOB_ADDRESS);
+    assert_eq!(run(1, &v).unwrap_err(), vec![ReasonCode::MalformedInput]);
+}
+
+#[test]
+fn eip2612_owner_must_be_the_signer() {
+    let mut v = fixture("eip2612_permit.json");
+    v["message"]["owner"] = json!(BOB_ADDRESS);
+    assert_eq!(run(1, &v).unwrap_err(), vec![ReasonCode::MalformedInput]);
 }
 
 const BOB_ADDRESS: &str = "0x0000000000000000000000000000000000000B0b";

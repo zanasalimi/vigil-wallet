@@ -1,7 +1,7 @@
 use alloy_primitives::{Address, U256};
 
 use super::rlp::{self, Node};
-use super::summary::{ReasonCode, Refusal, Severity, Summary, SummaryKind};
+use super::summary::{Delegation, ReasonCode, Refusal, Severity, Summary, SummaryKind};
 use super::{DecodeContext, MAX_INPUT_BYTES};
 use crate::eip7702;
 
@@ -60,6 +60,12 @@ fn describe(
     if !eip7702::permits(ctx.eip7702_allow_list, &delegate) {
         return Err(Refusal::new(ReasonCode::Eip7702NotAllowed));
     }
+    out.delegations.push(Delegation {
+        delegate,
+        chain_id,
+        nonce,
+        clears: delegate.is_zero(),
+    });
     if delegate.is_zero() {
         out.info(format!(
             "Removes the code delegation from your account (authorisation nonce {nonce})"

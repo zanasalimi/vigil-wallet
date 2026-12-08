@@ -29,10 +29,7 @@ fn ctx_for_alice() -> DecodeContext<'static> {
 }
 
 fn describe(data: &[u8], target: Option<Address>) -> Summary {
-    let mut summary = Summary {
-        kind: SummaryKind::Transaction,
-        items: vec![],
-    };
+    let mut summary = Summary::new(SummaryKind::Transaction);
     describe_call(
         &ctx_for_alice(),
         &decode_calldata(data),

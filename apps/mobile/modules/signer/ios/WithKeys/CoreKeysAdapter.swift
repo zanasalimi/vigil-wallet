@@ -326,7 +326,7 @@ private func mapContext(_ context: ContextData) throws -> CoreFfi.SignContext {
       CoreFfi.AssetInfo(token: $0.token, symbol: $0.symbol, decimals: $0.decimals, listed: $0.listed)
     },
     head: context.head.map { CoreFfi.ChainHead(baseFeePerGas: $0.baseFeePerGas, gasLimit: $0.gasLimit) },
-    l1FeeEstimate: context.l1FeeEstimate)
+    l1FeeEstimate: context.l1FeeEstimate, intent: nil)
 }
 
 // MARK: Summary

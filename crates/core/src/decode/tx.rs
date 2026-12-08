@@ -1,6 +1,6 @@
 use alloy_primitives::{Address, U256};
 
-use super::calldata::{decode_calldata, describe_call};
+use super::calldata::{decode_calldata, describe_call, list_calls, spenders_of};
 use super::rlp::{self, Node};
 use super::summary::{ReasonCode, Refusal, Severity, Summary, SummaryKind};
 use super::{DecodeContext, MAX_INPUT_BYTES, authorization};
@@ -191,6 +191,8 @@ fn describe_body(ctx: &DecodeContext<'_>, tx: &Tx<'_>, out: &mut Summary) -> Res
                 out.info(format!("Sends nothing to {to}"));
             } else if !tx.data.is_empty() {
                 describe_call(ctx, &call, Some(to), out);
+                list_calls(&call, Some(to), 0, &mut out.calls);
+                spenders_of(&call, &mut out.spenders);
             }
         }
     }

@@ -7,14 +7,15 @@ use alloy_primitives::{Address, U256};
 
 use super::chain::{self, Chain};
 use super::types::{
-    Amount, ApprovalChange, ApprovalStandard, Asset, AssetInfo, MAX_ASSETS, PolicyOutcome,
-    ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation, SimulationStatus,
-    Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary,
+    Amount, ApprovalChange, ApprovalStandard, Asset, AssetInfo, DecodedCall, Delegation,
+    DomainSummary, Grant, Intent, MAX_ASSETS, OrderItem, OrderSummary, PolicyOutcome, ReasonCode,
+    Requester, SignContext, SignError, SignRequest, Simulation, SimulationStatus, Summary,
+    SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataSummary,
 };
-use super::verdict::{Approval, CountedSimulation, Delta, Outcome};
+use super::verdict::{Approval, CountedSimulation, Delta, Outcome, RiskRole, RiskVerdict};
 use super::{format, revert, text};
 use crate::decode::{
-    self, Call, DecodeContext, Refusal, Severity, TransactionFields, decode_calldata,
+    self, Call, DecodeContext, Refusal, Severity, TransactionFields, TypedData, decode_calldata,
 };
 use crate::input::display::sanitize;
 use crate::reason::Level;
@@ -45,6 +46,8 @@ pub struct Inputs<'a> {
     pub now: u64,
     pub simulation: Option<&'a CountedSimulation>,
     pub risk: &'a [ReasonCode],
+    /// Verdicts about single addresses that counted; see [`super::count_risk`].
+    pub risk_verdicts: &'a [RiskVerdict],
 }
 
 /// Builds the summary and the outcome.
@@ -98,9 +101,6 @@ fn is_domain(domain: &str) -> bool {
 #[derive(Default)]
 struct Reasons {
     found: Vec<ReasonCode>,
-    /// Typed data has no simulation to fall back on, so a grant whose spender could not be
-    /// checked is judged like one to a spender known to be unknown.
-    strict_grants: bool,
 }
 
 impl Reasons {
@@ -134,21 +134,12 @@ impl Reasons {
     /// but only the codes cross the wire, so the level has to be rebuilt here.
     fn generous_grant_to_unvouched_spender(&self) -> bool {
         let has = |wanted: &[ReasonCode]| self.found.iter().any(|r| wanted.contains(r));
-        let unvouched: &[ReasonCode] = if self.strict_grants {
-            &[
+        has(&[ReasonCode::UnlimitedApproval, ReasonCode::FarExpiry])
+            && has(&[
                 ReasonCode::SpenderUnknown,
                 ReasonCode::SpenderYoung,
                 ReasonCode::UnverifiedContract,
-                ReasonCode::VerdictUnavailable,
-            ]
-        } else {
-            &[
-                ReasonCode::SpenderUnknown,
-                ReasonCode::SpenderYoung,
-                ReasonCode::UnverifiedContract,
-            ]
-        };
-        has(&[ReasonCode::UnlimitedApproval, ReasonCode::FarExpiry]) && has(unvouched)
+            ])
     }
 }
 
@@ -162,8 +153,18 @@ struct Builder<'a> {
     transaction: Option<TransactionSummary>,
     message: Option<String>,
     simulation: Option<Simulation>,
-    /// Set for a plain native or exact ERC-20 send whose result matched its simulation.
+    /// Set for a plain native or exact ERC-20 send, or an exact revoke, whose result matched
+    /// its simulation.
     verified_send: bool,
+    typed_data: Option<TypedDataSummary>,
+    delegations: Vec<Delegation>,
+    calls: Vec<DecodedCall>,
+    /// Addresses the request gives a permission to, each of which needs a counted verdict.
+    spenders: Vec<Address>,
+    verifying_contract: Option<Address>,
+    /// What the request does, as far as the intent check can tell, for transactions.
+    transfer_to: Option<Address>,
+    swap_recipient: Option<Address>,
 }
 
 impl<'a> Builder<'a> {
@@ -185,6 +186,13 @@ impl<'a> Builder<'a> {
             message: None,
             simulation: None,
             verified_send: false,
+            typed_data: None,
+            delegations: Vec::new(),
+            calls: Vec::new(),
+            spenders: Vec::new(),
+            verifying_contract: None,
+            transfer_to: None,
+            swap_recipient: None,
         }
     }
 
@@ -193,6 +201,17 @@ impl<'a> Builder<'a> {
     fn absorb(&mut self, decoded: Result<decode::Summary, Refusal>) -> Result<(), SignError> {
         match decoded {
             Ok(summary) => {
+                self.typed_data = summary
+                    .typed_data
+                    .as_ref()
+                    .map(|typed| self.typed_summary(typed));
+                self.verifying_contract = summary
+                    .typed_data
+                    .as_ref()
+                    .map(|typed| typed.domain.verifying_contract);
+                self.delegations.extend(summary.delegations);
+                self.calls.extend(summary.calls);
+                self.spenders.extend(summary.spenders);
                 for item in summary.items {
                     if let Some(reason) = item.reason {
                         self.reasons.add(reason);
@@ -233,10 +252,6 @@ impl<'a> Builder<'a> {
 
     fn typed_data(&mut self, json: &[u8]) -> Result<(), SignError> {
         self.kind = SummaryKind::TypedData;
-        self.reasons.strict_grants = true;
-        if self.inputs.simulation.is_none() {
-            self.reasons.add(ReasonCode::VerdictUnavailable);
-        }
         self.absorb(decode::decode_typed_data(&self.decode_ctx, json))
     }
 
@@ -253,11 +268,23 @@ impl<'a> Builder<'a> {
             Send::Contract => {
                 self.reasons.add(ReasonCode::ContractCall);
             }
+            Send::Revoke { .. } => {
+                // Only the wallet's own revoke flow is trusted to mean what its bytes say.
+                if self.inputs.context.requester != Requester::Wallet {
+                    self.reasons.add(ReasonCode::ContractCall);
+                }
+            }
             Send::Token { token, .. } if !self.is_listed(token) => {
                 self.reasons.add(ReasonCode::UnknownTokenOutflow);
             }
             Send::Native { .. } | Send::Token { .. } => {}
         }
+        self.transfer_to = match send {
+            Send::Native { .. } => fields.to,
+            Send::Token { recipient, .. } => Some(recipient),
+            _ => None,
+        };
+        self.swap_recipient = swap_recipient(&decode_calldata(&fields.data));
         self.fee_checks(&fields);
         self.apply_simulation(&send);
         Ok(())
@@ -364,7 +391,26 @@ impl<'a> Builder<'a> {
             Outcome::Failed => self.reasons.add(ReasonCode::SimulationFailed),
             Outcome::Reverted(_) => self.reasons.add(ReasonCode::SimulationReverted),
             Outcome::Success => {
-                if let Some(expected) = self.expected_delta(send) {
+                if let Send::Revoke {
+                    standards,
+                    token,
+                    spender,
+                    token_id,
+                } = *send
+                {
+                    let removed_only_this = sim.deltas.is_empty()
+                        && matches!(sim.approvals.as_slice(), [a]
+                            if !a.granted
+                                && standards.contains(&a.standard)
+                                && a.token == token
+                                && spender.is_none_or(|s| a.spender == s)
+                                && token_id.is_none_or(|id| a.token_id == Some(id)));
+                    if removed_only_this {
+                        self.verified_send = true;
+                    } else {
+                        self.reasons.add(ReasonCode::DeltaMismatch);
+                    }
+                } else if let Some(expected) = self.expected_delta(send) {
                     if sim.approvals.is_empty() && sim.deltas.as_slice() == [expected] {
                         self.verified_send = true;
                     } else {
@@ -389,7 +435,7 @@ impl<'a> Builder<'a> {
                 negative: true,
                 magnitude: amount,
             }),
-            Send::Contract => None,
+            Send::Contract | Send::Revoke { .. } => None,
         }
     }
 
@@ -446,6 +492,221 @@ impl<'a> Builder<'a> {
         for reason in self.inputs.risk {
             self.reasons.add(*reason);
         }
+        self.address_risk();
+        self.compare_intent();
+    }
+
+    /// Every address given a permission needs a risk verdict that counted; without one it is
+    /// treated as unknown. A verdict only adds reasons, so a missing one is the worse case.
+    fn address_risk(&mut self) {
+        let verdicts = self.inputs.risk_verdicts;
+        let found = |address: Address, role: RiskRole| {
+            verdicts
+                .iter()
+                .find(|v| v.address == address && v.role == role)
+        };
+        let mut seen: Vec<Address> = Vec::new();
+        for spender in self.spenders.clone() {
+            if seen.contains(&spender) {
+                continue;
+            }
+            seen.push(spender);
+            match found(spender, RiskRole::Spender) {
+                Some(verdict) => {
+                    for reason in &verdict.reasons {
+                        self.reasons.add(*reason);
+                    }
+                }
+                None => self.reasons.add(ReasonCode::SpenderUnknown),
+            }
+        }
+        let target = self
+            .verifying_contract
+            .or_else(|| self.transaction.as_ref().and_then(|t| t.to));
+        if let Some(verdict) = target.and_then(|t| found(t, RiskRole::Target)) {
+            for reason in &verdict.reasons {
+                self.reasons.add(*reason);
+            }
+        }
+    }
+
+    /// Compares what the user said they meant with what the request does. Nothing to compare
+    /// against, such as a missing simulation, is left to `verdict_unavailable`.
+    fn compare_intent(&mut self) {
+        let Some(intent) = self.inputs.context.intent.clone() else {
+            return;
+        };
+        let difference = match &intent {
+            Intent::NotSure => {
+                self.reasons.add(ReasonCode::IntentUnsure);
+                return;
+            }
+            Intent::SignIn => self.sign_in_difference(),
+            Intent::Approve { asset, amount } => self.approve_difference(asset, *amount),
+            Intent::Send {
+                asset,
+                recipient,
+                amount,
+            } => self.send_difference(asset, *recipient, *amount),
+            Intent::Swap {
+                sell,
+                sell_amount,
+                buy,
+                buy_min,
+            } => self.swap_difference(sell, *sell_amount, buy, *buy_min),
+        };
+        if let Some(text) = difference {
+            self.reasons.add(ReasonCode::IntentMismatch);
+            self.lines.push(SummaryLine {
+                severity: Severity::Red,
+                reason: Some(ReasonCode::IntentMismatch),
+                text: text.to_owned(),
+            });
+        }
+    }
+
+    fn sign_in_difference(&self) -> Option<&'static str> {
+        match self.kind {
+            SummaryKind::PersonalMessage => None,
+            SummaryKind::TypedData
+                if self
+                    .typed_data
+                    .as_ref()
+                    .is_some_and(|t| t.grants.is_empty() && t.order.is_none()) =>
+            {
+                None
+            }
+            _ => Some("You said you were signing in, but this grants or moves something"),
+        }
+    }
+
+    fn approve_difference(&self, asset: &Asset, limit: Option<U256>) -> Option<&'static str> {
+        const MISMATCH: &str = "You said you were approving a token, but this does something else";
+        if self.kind == SummaryKind::TypedData {
+            let Some(typed) = &self.typed_data else {
+                return Some(MISMATCH);
+            };
+            let [grant] = typed.grants.as_slice() else {
+                return Some(MISMATCH);
+            };
+            let amount = U256::from_str_radix(&grant.amount.raw, 10).ok()?;
+            let within = limit.is_none_or(|max| amount <= max);
+            return (typed.order.is_some()
+                || *asset != (Asset::Erc20 { token: grant.token })
+                || !within)
+                .then_some(MISMATCH);
+        }
+        let sim = self.counted_success()?;
+        let outflow = sim.deltas.iter().any(|d| d.negative);
+        let [change] = sim.approvals.as_slice() else {
+            return Some(MISMATCH);
+        };
+        let same_asset = match asset {
+            Asset::Erc20 { token } => change.token == *token,
+            Asset::Erc721 { token, .. } | Asset::Erc1155 { token, .. } => change.token == *token,
+            Asset::Native => false,
+        };
+        let within = match (limit, change.amount) {
+            (Some(max), Some(amount)) => amount <= max,
+            (Some(_), None) => false,
+            (None, _) => true,
+        };
+        (outflow || !change.granted || !same_asset || !within).then_some(MISMATCH)
+    }
+
+    fn send_difference(
+        &self,
+        asset: &Asset,
+        recipient: Address,
+        amount: U256,
+    ) -> Option<&'static str> {
+        const MISMATCH: &str = "You said you were sending, but this does something else";
+        if self.kind != SummaryKind::Transaction {
+            return Some(MISMATCH);
+        }
+        let sim = self.counted_success()?;
+        let outflows: Vec<&Delta> = sim.deltas.iter().filter(|d| d.negative).collect();
+        let exact =
+            matches!(outflows.as_slice(), [d] if d.asset == *asset && d.magnitude == amount);
+        (!exact || !sim.approvals.is_empty() || self.transfer_to != Some(recipient))
+            .then_some(MISMATCH)
+    }
+
+    fn swap_difference(
+        &self,
+        sell: &Asset,
+        sell_amount: U256,
+        buy: &Asset,
+        buy_min: Option<U256>,
+    ) -> Option<&'static str> {
+        const MISMATCH: &str = "You said you were swapping, but this does something else";
+        if self.kind != SummaryKind::Transaction {
+            return Some(MISMATCH);
+        }
+        let sim = self.counted_success()?;
+        let outflows_ok = sim
+            .deltas
+            .iter()
+            .filter(|d| d.negative)
+            .all(|d| d.asset == *sell && d.magnitude <= sell_amount);
+        let inflows: Vec<&Delta> = sim.deltas.iter().filter(|d| !d.negative).collect();
+        let received = inflows
+            .iter()
+            .fold(U256::ZERO, |total, d| total.saturating_add(d.magnitude));
+        let inflows_ok = !inflows.is_empty()
+            && inflows.iter().all(|d| d.asset == *buy)
+            && buy_min.is_none_or(|min| received >= min);
+        let to_signer = self.swap_recipient.is_none_or(|r| r == self.inputs.from);
+        (!(outflows_ok && inflows_ok && to_signer && sim.approvals.is_empty())).then_some(MISMATCH)
+    }
+
+    /// The counted simulation, only when it ran to the end.
+    fn counted_success(&self) -> Option<&'a CountedSimulation> {
+        self.inputs
+            .simulation
+            .filter(|sim| matches!(sim.outcome, Outcome::Success))
+    }
+
+    fn typed_summary(&self, typed: &TypedData) -> TypedDataSummary {
+        let amount = |asset: Asset, raw: U256| self.amount(asset, false, raw);
+        let item = |i: &decode::TypedOrderItem| OrderItem {
+            asset: i.asset.clone(),
+            amount: i.amount.map(|a| amount(i.asset.clone(), a)),
+            any_of_collection: i.any_of_collection,
+            recipient: i.recipient,
+        };
+        TypedDataSummary {
+            kind: typed.kind,
+            primary_type: typed.primary_type.clone(),
+            domain: DomainSummary {
+                name: typed.domain.name.clone(),
+                version: typed.domain.version.clone(),
+                chain_id: typed.domain.chain_id.to_string(),
+                verifying_contract: typed.domain.verifying_contract.to_string(),
+                verifying_contract_label: typed.domain.label.map(str::to_owned),
+            },
+            grants: typed
+                .grants
+                .iter()
+                .map(|g| Grant {
+                    token: g.token,
+                    spender: g.spender,
+                    amount: amount(Asset::Erc20 { token: g.token }, g.amount),
+                    unlimited: g.unlimited,
+                    expires_at: g.expires_at,
+                    single_use: g.single_use,
+                })
+                .collect(),
+            order: typed.order.as_ref().map(|o| OrderSummary {
+                gives: o.gives.iter().map(item).collect(),
+                gets: o.gets.iter().map(item).collect(),
+                others_get: o.others_get.iter().map(item).collect(),
+                expires_at: o.expires_at,
+                zone: o.zone,
+            }),
+            witness: typed.witness.clone(),
+            fields: typed.fields.clone(),
+        }
     }
 
     fn finish(mut self) -> (Summary, PolicyOutcome) {
@@ -491,6 +752,10 @@ impl<'a> Builder<'a> {
             message: self.message,
             lines: self.lines,
             simulation: self.simulation,
+            typed_data: self.typed_data,
+            delegations: self.delegations,
+            calls: self.calls,
+            intent: self.inputs.context.intent.clone(),
         };
         (summary, outcome)
     }
@@ -506,11 +771,68 @@ enum Send {
         recipient: Address,
         amount: U256,
     },
+    /// Exactly one of the four calls that take a permission away.
+    Revoke {
+        /// Which standards a simulation may report this as; an operator revoke cannot tell
+        /// ERC-721 from ERC-1155.
+        standards: &'static [ApprovalStandard],
+        token: Address,
+        spender: Option<Address>,
+        token_id: Option<U256>,
+    },
     /// Anything else, including contract creation.
     Contract,
 }
 
 impl Send {
+    /// The four forms of revoke, and nothing that merely resembles one: the length rules out
+    /// extra calldata that a contract could read.
+    fn revoke(to: Address, call: &Call, len: usize) -> Option<Self> {
+        const TWO_WORDS: usize = 4 + 64;
+        const FOUR_WORDS: usize = 4 + 128;
+        match *call {
+            Call::Approve { spender, value } if len == TWO_WORDS && spender.is_zero() => {
+                Some(Self::Revoke {
+                    standards: &[ApprovalStandard::Erc721],
+                    token: to,
+                    spender: None,
+                    token_id: Some(value),
+                })
+            }
+            Call::Approve { spender, value } if len == TWO_WORDS && value.is_zero() => {
+                Some(Self::Revoke {
+                    standards: &[ApprovalStandard::Erc20],
+                    token: to,
+                    spender: Some(spender),
+                    token_id: None,
+                })
+            }
+            Call::SetApprovalForAll {
+                operator,
+                approved: false,
+            } if len == TWO_WORDS => Some(Self::Revoke {
+                standards: &[ApprovalStandard::Erc721All, ApprovalStandard::Erc1155All],
+                token: to,
+                spender: Some(operator),
+                token_id: None,
+            }),
+            Call::Permit2Approve {
+                token,
+                spender,
+                amount,
+                expiration: 0,
+            } if len == FOUR_WORDS && amount.is_zero() && to == decode::PERMIT2 => {
+                Some(Self::Revoke {
+                    standards: &[ApprovalStandard::Permit2],
+                    token,
+                    spender: Some(spender),
+                    token_id: None,
+                })
+            }
+            _ => None,
+        }
+    }
+
     fn of(f: &TransactionFields) -> Self {
         let Some(to) = f.to else {
             return Self::Contract;
@@ -519,7 +841,13 @@ impl Send {
             return Self::Native { value: f.value };
         }
         let exact = f.data.len() == ERC20_TRANSFER_LEN && f.value.is_zero();
-        match decode_calldata(&f.data) {
+        let call = decode_calldata(&f.data);
+        if f.value.is_zero()
+            && let Some(revoke) = Self::revoke(to, &call, f.data.len())
+        {
+            return revoke;
+        }
+        match call {
             Call::Transfer {
                 to: recipient,
                 amount,
@@ -530,5 +858,14 @@ impl Send {
             },
             _ => Self::Contract,
         }
+    }
+}
+
+/// Where a swap in the calldata sends its output, if the decoder read one.
+fn swap_recipient(call: &Call) -> Option<Address> {
+    match call {
+        Call::Swap { recipient, .. } => Some(*recipient),
+        Call::Multicall { calls } => calls.iter().find_map(|n| swap_recipient(&n.call)),
+        _ => None,
     }
 }

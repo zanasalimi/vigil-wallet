@@ -14,7 +14,10 @@ mod verdict;
 pub use digest::{confirm_digest, signing_digest};
 pub use evaluate::{Inputs, evaluate};
 pub use types::*;
-pub use verdict::{Approval, CountedSimulation, Delta, Expected, Outcome, count_simulation};
+pub use verdict::{
+    Approval, CountedSimulation, Delta, Expected, Outcome, RiskExpected, RiskRole, RiskVerdict,
+    count_risk, count_simulation,
+};
 
 use crate::signed_response::TrustAnchor;
 
@@ -52,13 +55,17 @@ pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
         SignRequest::Transaction { chain_id, .. } => {
             count_simulation(inputs.verdicts, &expected(*chain_id))
         }
-        // Typed data is never simulated, but the server's risk verdict about the spender is
-        // bound to its digest and counts the same way, so a grant is judged by who gets it.
-        SignRequest::TypedData { chain_id, .. } => {
-            count_simulation(inputs.verdicts, &expected(*chain_id))
-        }
-        SignRequest::PersonalMessage { .. } => None,
+        // Messages and typed data are never simulated.
+        SignRequest::PersonalMessage { .. } | SignRequest::TypedData { .. } => None,
     };
+    let risk_verdicts = count_risk(
+        inputs.verdicts,
+        &RiskExpected {
+            anchor: inputs.anchor,
+            now: inputs.now,
+            chain_id: inputs.request.chain_id(),
+        },
+    );
     let (summary, outcome) = evaluate(&Inputs {
         request: inputs.request,
         context: inputs.context,
@@ -66,6 +73,7 @@ pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
         now: inputs.now,
         simulation: simulation.as_ref(),
         risk: simulation.as_ref().map_or(&[], |s| s.risk.as_slice()),
+        risk_verdicts: &risk_verdicts,
     })?;
     let confirm_digest = confirm_digest(&digest, &summary, &outcome);
     Ok(Prepared {

@@ -552,14 +552,14 @@ fn every_contract_call_is_caution_even_with_a_clean_verdict() {
     let request = contract_call();
     let body = body_for(&request, json!([]));
     let p = prepared(&request, &[verdict(&body)]);
-    assert_eq!(p.outcome, caution(&[R::ContractCall]));
+    assert_eq!(p.outcome, caution(&[R::SpenderUnknown, R::ContractCall]));
 
     let mut ctx = context();
     ctx.requester = Requester::Dapp {
         domain: "app.example.org".into(),
     };
     let p = run(&request, &[verdict(&body)], &ctx).unwrap();
-    assert_eq!(p.outcome, caution(&[R::ContractCall]));
+    assert_eq!(p.outcome, caution(&[R::SpenderUnknown, R::ContractCall]));
 }
 
 #[test]
@@ -1184,6 +1184,7 @@ fn refused_messages_are_blocked_without_text() {
 fn permit_json(chain: u64) -> Vec<u8> {
     common::json_fixture("eip2612_permit.json")
         .replace("\"chainId\": 1,", &format!("\"chainId\": {chain},"))
+        .replace(&common::VITALIK.to_string(), &ALICE.to_string())
         .into_bytes()
 }
 

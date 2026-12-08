@@ -248,6 +248,7 @@ private fun SignInput.context(): SignContext =
     assets = context.assets.map { AssetInfo(it.token, it.symbol, it.decimals, it.listed) },
     head = context.head?.let { ChainHead(it.baseFeePerGas, it.gasLimit) },
     l1FeeEstimate = context.l1FeeEstimate,
+    intent = null,
   )
 
 private fun toPrepared(prepared: FfiPrepared): Prepared {

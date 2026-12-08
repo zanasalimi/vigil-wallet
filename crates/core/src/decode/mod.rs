@@ -19,9 +19,13 @@ pub use calldata::{
     describe_call, selectors,
 };
 pub use personal::{decode_personal_message, readable_message, refuse_eth_sign};
-pub use summary::{Item, ReasonCode, Refusal, Severity, Summary, SummaryKind};
+pub use summary::{
+    DecodedCall, Delegation, Item, ReasonCode, Refusal, Severity, Summary, SummaryKind, TypedData,
+    TypedDataKind, TypedDomain, TypedField, TypedGrant, TypedOrder, TypedOrderItem,
+};
 pub use tx::{TransactionFields, decode_transaction, transaction_fields};
 pub use typed_data::{decode_typed_data, typed_data_digest};
+pub(crate) use typed_known::PERMIT2;
 
 use alloy_primitives::{Address, address};
 

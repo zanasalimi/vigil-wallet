@@ -5,7 +5,7 @@ use vigil_core::decode::Item;
 use vigil_core::policy as core;
 
 use super::ReasonCode;
-use super::request::{Requester, Signer};
+use super::request::{Intent, Requester, Signer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Severity {
@@ -260,6 +260,201 @@ pub struct Summary {
     pub lines: Vec<SummaryLine>,
     /// Only from a verdict that counts for this request.
     pub simulation: Option<Simulation>,
+    /// Set when `kind` is `TypedData`.
+    pub typed_data: Option<TypedDataSummary>,
+    /// The authorisations of a type-4 transaction.
+    pub delegations: Vec<Delegation>,
+    /// Decoded and nested calls, depth at most three.
+    pub calls: Vec<DecodedCall>,
+    /// The answer from the context, echoed so the confirmation covers it.
+    pub intent: Option<Intent>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TypedDataKind {
+    Eip2612Permit,
+    Permit2Single,
+    Permit2Batch,
+    Permit2TransferFrom,
+    Permit2BatchTransferFrom,
+    SeaportOrder,
+    ContractAccountMessage,
+}
+
+impl From<core::TypedDataKind> for TypedDataKind {
+    fn from(kind: core::TypedDataKind) -> Self {
+        match kind {
+            core::TypedDataKind::Eip2612Permit => Self::Eip2612Permit,
+            core::TypedDataKind::Permit2Single => Self::Permit2Single,
+            core::TypedDataKind::Permit2Batch => Self::Permit2Batch,
+            core::TypedDataKind::Permit2TransferFrom => Self::Permit2TransferFrom,
+            core::TypedDataKind::Permit2BatchTransferFrom => Self::Permit2BatchTransferFrom,
+            core::TypedDataKind::SeaportOrder => Self::SeaportOrder,
+            core::TypedDataKind::ContractAccountMessage => Self::ContractAccountMessage,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DomainSummary {
+    /// Sanitised.
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub chain_id: Option<String>,
+    /// EIP-55.
+    pub verifying_contract: Option<String>,
+    /// "Permit2" or "Seaport 1.6"; `None` unless the contract is compiled into the core.
+    pub verifying_contract_label: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Grant {
+    pub token: String,
+    pub spender: String,
+    pub amount: Amount,
+    pub unlimited: bool,
+    /// Permit deadline or Permit2 expiration, unix seconds.
+    pub expires_at: Option<u64>,
+    /// Permit2 signature-transfer variants.
+    pub single_use: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OrderItem {
+    pub asset: Asset,
+    pub amount: Option<Amount>,
+    pub any_of_collection: bool,
+    pub recipient: Option<String>,
+}
+
+impl From<core::OrderItem> for OrderItem {
+    fn from(item: core::OrderItem) -> Self {
+        Self {
+            asset: item.asset.into(),
+            amount: item.amount.map(Into::into),
+            any_of_collection: item.any_of_collection,
+            recipient: item.recipient.map(|r| r.to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OrderSummary {
+    pub gives: Vec<OrderItem>,
+    /// Consideration paid to the signer.
+    pub gets: Vec<OrderItem>,
+    pub others_get: Vec<OrderItem>,
+    pub expires_at: u64,
+    pub zone: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Delegation {
+    pub delegate: String,
+    pub chain_id: String,
+    pub nonce: u64,
+    /// The zero address, which removes a delegation.
+    pub clears: bool,
+}
+
+impl From<core::Delegation> for Delegation {
+    fn from(d: core::Delegation) -> Self {
+        Self {
+            delegate: d.delegate.to_string(),
+            chain_id: d.chain_id.to_string(),
+            nonce: d.nonce,
+            clears: d.clears,
+        }
+    }
+}
+
+/// Sanitised, at most 512 entries.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TypedField {
+    pub path: String,
+    pub value: String,
+}
+
+impl From<core::TypedField> for TypedField {
+    fn from(f: core::TypedField) -> Self {
+        Self {
+            path: f.path,
+            value: f.value,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DecodedCall {
+    pub depth: u8,
+    pub to: String,
+    /// Four bytes.
+    pub selector: Vec<u8>,
+    /// "approve", "transferFrom"; `None` when unknown.
+    pub name: Option<String>,
+    pub args: Vec<TypedField>,
+}
+
+impl From<core::DecodedCall> for DecodedCall {
+    fn from(c: core::DecodedCall) -> Self {
+        Self {
+            depth: c.depth,
+            to: c.to.map(|a| a.to_string()).unwrap_or_default(),
+            selector: c.selector.to_vec(),
+            name: c.name.map(str::to_owned),
+            args: c.args.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TypedDataSummary {
+    pub kind: TypedDataKind,
+    pub primary_type: String,
+    pub domain: DomainSummary,
+    /// At most 64.
+    pub grants: Vec<Grant>,
+    pub order: Option<OrderSummary>,
+    pub witness: Vec<TypedField>,
+    /// The raw view.
+    pub fields: Vec<TypedField>,
+}
+
+impl From<core::TypedDataSummary> for TypedDataSummary {
+    fn from(t: core::TypedDataSummary) -> Self {
+        Self {
+            kind: t.kind.into(),
+            primary_type: t.primary_type,
+            domain: DomainSummary {
+                name: t.domain.name,
+                version: t.domain.version,
+                chain_id: Some(t.domain.chain_id),
+                verifying_contract: Some(t.domain.verifying_contract),
+                verifying_contract_label: t.domain.verifying_contract_label,
+            },
+            grants: t
+                .grants
+                .into_iter()
+                .map(|g| Grant {
+                    token: g.token.to_string(),
+                    spender: g.spender.to_string(),
+                    amount: g.amount.into(),
+                    unlimited: g.unlimited,
+                    expires_at: g.expires_at,
+                    single_use: g.single_use,
+                })
+                .collect(),
+            order: t.order.map(|o| OrderSummary {
+                gives: o.gives.into_iter().map(Into::into).collect(),
+                gets: o.gets.into_iter().map(Into::into).collect(),
+                others_get: o.others_get.into_iter().map(Into::into).collect(),
+                expires_at: o.expires_at,
+                zone: o.zone.map(|z| z.to_string()),
+            }),
+            witness: t.witness.into_iter().map(Into::into).collect(),
+            fields: t.fields.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 impl From<core::Summary> for Summary {
@@ -275,6 +470,10 @@ impl From<core::Summary> for Summary {
             message: summary.message,
             lines: summary.lines.into_iter().map(Into::into).collect(),
             simulation: summary.simulation.map(Into::into),
+            typed_data: summary.typed_data.map(Into::into),
+            delegations: summary.delegations.into_iter().map(Into::into).collect(),
+            calls: summary.calls.into_iter().map(Into::into).collect(),
+            intent: summary.intent.map(Into::into),
         }
     }
 }

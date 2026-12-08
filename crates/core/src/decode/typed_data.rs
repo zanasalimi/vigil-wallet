@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 use alloy_primitives::{Address, U256, hex};
 use serde_json::Value;
 
-use super::summary::{ReasonCode, Refusal, Severity, Summary, SummaryKind};
+use super::summary::{
+    ReasonCode, Refusal, Severity, Summary, SummaryKind, TypedData, TypedDataKind, TypedDomain,
+    TypedField,
+};
 use super::text::sanitize;
 use super::{DecodeContext, MAX_INPUT_BYTES, typed_hash, typed_known};
 
@@ -179,6 +182,15 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
         verifying_contract: document.verifying_contract,
     };
 
+    let mut fields = Vec::new();
+    flatten(
+        request.types,
+        primary,
+        request.message,
+        primary,
+        0,
+        &mut fields,
+    )?;
     let mut summary = Summary::new(SummaryKind::TypedData);
     summary.info(format!(
         "Signs \"{}\" for contract {} on chain {}",
@@ -186,26 +198,42 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
         document.verifying_contract,
         document.chain_id
     ));
+    summary.typed_data = Some(TypedData {
+        kind: TypedDataKind::Eip2612Permit,
+        primary_type: printable(primary),
+        domain: TypedDomain {
+            name: domain_text(&document, "name"),
+            version: domain_text(&document, "version"),
+            chain_id: document.chain_id,
+            verifying_contract: document.verifying_contract,
+            label: typed_known::label(document.verifying_contract),
+        },
+        grants: Vec::new(),
+        order: None,
+        witness: Vec::new(),
+        fields: fields.clone(),
+    });
     if !typed_known::describe(&request, &mut summary)? {
+        summary.typed_data = None;
         summary.flag(
             Severity::Red,
             ReasonCode::UnsupportedTypedData,
             "Vigil does not know what this kind of request does. Every field is listed below, exactly as signed",
         );
-        let mut lines = Vec::new();
-        flatten(
-            request.types,
-            primary,
-            request.message,
-            primary,
-            0,
-            &mut lines,
-        )?;
-        for line in lines {
-            summary.info(line);
+        for field in fields {
+            summary.info(format!("{}: {}", field.path, field.value));
         }
     }
     Ok(summary)
+}
+
+fn domain_text(document: &Document, key: &str) -> Option<String> {
+    document
+        .root
+        .get("domain")?
+        .get(key)?
+        .as_str()
+        .map(printable)
 }
 
 fn printable(text: &str) -> String {
@@ -378,7 +406,7 @@ pub(super) fn flatten(
     value: &Value,
     path: &str,
     depth: usize,
-    out: &mut Vec<String>,
+    out: &mut Vec<TypedField>,
 ) -> Result<(), Refusal> {
     if depth > MAX_DEPTH || out.len() > MAX_LEAVES {
         return Err(Refusal::new(ReasonCode::InputTooLarge));
@@ -404,6 +432,9 @@ pub(super) fn flatten(
         }
         return Ok(());
     }
-    out.push(format!("{path}: {}", render_leaf(ty, value)?));
+    out.push(TypedField {
+        path: path.to_owned(),
+        value: render_leaf(ty, value)?,
+    });
     Ok(())
 }

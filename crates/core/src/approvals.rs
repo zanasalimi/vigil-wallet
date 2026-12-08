@@ -1,0 +1,132 @@
+//! The only code that builds a revoke or narrows an approval. A server row names a token and a
+//! spender; the bytes come from here, so a hostile row cannot choose what the user signs.
+
+use alloy_primitives::{Address, U256};
+
+use crate::decode::{
+    Call, PERMIT2, ReasonCode, Refusal, decode_calldata, selectors, transaction_fields,
+};
+
+/// What to take away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevokeTarget {
+    Erc20 {
+        token: Address,
+        spender: Address,
+    },
+    Erc721Token {
+        token: Address,
+        token_id: U256,
+    },
+    /// ERC-721 and ERC-1155 operator approval for the whole collection.
+    OperatorAll {
+        token: Address,
+        operator: Address,
+    },
+    Permit2 {
+        permit2: Address,
+        token: Address,
+        spender: Address,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevokeCall {
+    pub to: Address,
+    pub data: Vec<u8>,
+}
+
+fn words(selector: [u8; 4], args: &[[u8; 32]]) -> Vec<u8> {
+    let mut data = selector.to_vec();
+    for arg in args {
+        data.extend_from_slice(arg);
+    }
+    data
+}
+
+fn address_word(address: Address) -> [u8; 32] {
+    address.into_word().0
+}
+
+/// The calldata of exactly one of four calls: `approve(spender, 0)`, `approve(0x0, tokenId)`,
+/// `setApprovalForAll(operator, false)` and Permit2's `approve(token, spender, 0, 0)`.
+///
+/// # Errors
+///
+/// `malformed_input` when a Permit2 revoke names a contract other than the compiled Permit2.
+pub fn revoke_call(target: &RevokeTarget) -> Result<RevokeCall, Refusal> {
+    Ok(match *target {
+        RevokeTarget::Erc20 { token, spender } => RevokeCall {
+            to: token,
+            data: words(selectors::APPROVE, &[address_word(spender), [0; 32]]),
+        },
+        RevokeTarget::Erc721Token { token, token_id } => RevokeCall {
+            to: token,
+            data: words(selectors::APPROVE, &[[0; 32], token_id.to_be_bytes::<32>()]),
+        },
+        RevokeTarget::OperatorAll { token, operator } => RevokeCall {
+            to: token,
+            data: words(
+                selectors::SET_APPROVAL_FOR_ALL,
+                &[address_word(operator), [0; 32]],
+            ),
+        },
+        RevokeTarget::Permit2 {
+            permit2,
+            token,
+            spender,
+        } => {
+            if permit2 != PERMIT2 {
+                return Err(Refusal::malformed());
+            }
+            RevokeCall {
+                to: permit2,
+                data: words(
+                    selectors::PERMIT2_APPROVE,
+                    &[address_word(token), address_word(spender), [0; 32], [0; 32]],
+                ),
+            }
+        }
+    })
+}
+
+/// Replaces the amount of an exact ERC-20 `approve(spender, amount)` transaction that carries
+/// no value and asks for an unlimited amount. The amount is a whole word at a fixed place in
+/// the transaction, so the rest stays byte for byte as it was. The caller has to simulate and
+/// prepare the result again.
+///
+/// # Errors
+///
+/// `malformed_input` for anything else, and for a new amount that is itself unlimited.
+pub fn limit_approval(tx: &[u8], amount: U256) -> Result<Vec<u8>, Refusal> {
+    const APPROVE_LEN: usize = 4 + 64;
+    let fields = transaction_fields(tx)?;
+    let unlimited = matches!(
+        decode_calldata(&fields.data),
+        Call::Approve { spender, value }
+            if !spender.is_zero() && value.bit_len() >= 256
+    );
+    if fields.to.is_none()
+        || !fields.value.is_zero()
+        || fields.data.len() != APPROVE_LEN
+        || !unlimited
+        || amount.bit_len() >= 256
+    {
+        return Err(Refusal::new(ReasonCode::MalformedInput));
+    }
+    let mut at = tx
+        .windows(APPROVE_LEN)
+        .enumerate()
+        .filter(|(_, w)| *w == fields.data);
+    let (start, _) = at.next().ok_or_else(Refusal::malformed)?;
+    if at.next().is_some() {
+        return Err(Refusal::malformed());
+    }
+    let mut limited = tx.to_vec();
+    let amount_at = start + APPROVE_LEN - 32;
+    limited
+        .get_mut(amount_at..start + APPROVE_LEN)
+        .ok_or_else(Refusal::malformed)?
+        .copy_from_slice(&amount.to_be_bytes::<32>());
+    Ok(limited)
+}

@@ -49,7 +49,9 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::ReservedName => "The app uses a name reserved for Vigil",
         R::SpenderIsEoa => "The address being given access is a regular wallet, not a contract",
         R::HiddenTransfer => "A step inside this transaction sends your assets to someone else",
-        R::NearZeroConsideration => "This order gives away assets and gets almost nothing back",
+        R::OrderNoPayment => "This order gives away assets and pays you nothing",
+        R::OverlayDetected => "Another app is drawing over this screen",
+        R::ImplementationChanged => "The contract's code was swapped since it was checked",
         R::VerifyingContractLookalike => {
             "The contract named in the request imitates a well-known one"
         }
@@ -71,6 +73,9 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::ContractSignature => {
             "This is a signature for a contract wallet to check, not one for an ordinary account"
         }
+        R::IntentUnsure => "You said you are not sure what this does",
+        R::IntentChanged => "You changed what you meant to do after a mismatch",
+        R::RiskIncomplete => "Part of the check on this address could not be completed",
         R::UnverifiedContract => "The contract's source code has not been verified",
         R::QrFunctionCall => "The code asks for more than a plain payment",
         R::UnknownCalldata => "Vigil does not recognise what this call does",

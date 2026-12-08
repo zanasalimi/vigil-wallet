@@ -1,7 +1,7 @@
 use alloy_primitives::{Address, U256};
 
 use super::abi::Args;
-use super::summary::{ReasonCode, Severity, Summary};
+use super::summary::{DecodedCall, ReasonCode, Severity, Summary, TypedField};
 use super::text::{amount_or_unlimited, is_far_future, is_unlimited, raw_preview};
 use super::{DecodeContext, MAX_CALL_DEPTH};
 
@@ -840,5 +840,132 @@ fn hidden_transfer(ctx: &DecodeContext<'_>, call: &Call, out: &mut Summary, pref
             ReasonCode::HiddenTransfer,
             format!("{prefix}This step sends your assets to {to}, inside a batch of other calls"),
         );
+    }
+}
+
+/// The calls the sheet lists: the outer one and everything a multicall wraps, to depth three.
+/// Calls the decoder reads but does not list (Safe administration, swaps) are covered by the
+/// summary lines instead.
+pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut Vec<DecodedCall>) {
+    const MAX_LISTED_DEPTH: u8 = 3;
+    const MAX_LISTED_CALLS: usize = 64;
+    if depth > MAX_LISTED_DEPTH || out.len() >= MAX_LISTED_CALLS {
+        return;
+    }
+    let field = |path: &str, value: String| TypedField {
+        path: path.to_owned(),
+        value,
+    };
+    let entry =
+        |selector: [u8; 4], name: Option<&'static str>, args: Vec<TypedField>| DecodedCall {
+            depth,
+            to,
+            selector,
+            name,
+            args,
+        };
+    use selectors as s;
+    let listed = match call {
+        Call::Transfer { to: dest, amount } => Some(entry(
+            s::TRANSFER,
+            Some("transfer"),
+            vec![
+                field("to", dest.to_string()),
+                field("amount", amount.to_string()),
+            ],
+        )),
+        Call::TransferFrom {
+            from,
+            to: dest,
+            value,
+        } => Some(entry(
+            s::TRANSFER_FROM,
+            Some("transferFrom"),
+            vec![
+                field("from", from.to_string()),
+                field("to", dest.to_string()),
+                field("value", value.to_string()),
+            ],
+        )),
+        Call::Approve { spender, value } => Some(entry(
+            s::APPROVE,
+            Some("approve"),
+            vec![
+                field("spender", spender.to_string()),
+                field("value", value.to_string()),
+            ],
+        )),
+        Call::IncreaseAllowance { spender, added } => Some(entry(
+            s::INCREASE_ALLOWANCE,
+            Some("increaseAllowance"),
+            vec![
+                field("spender", spender.to_string()),
+                field("added", added.to_string()),
+            ],
+        )),
+        Call::SetApprovalForAll { operator, approved } => Some(entry(
+            s::SET_APPROVAL_FOR_ALL,
+            Some("setApprovalForAll"),
+            vec![
+                field("operator", operator.to_string()),
+                field("approved", approved.to_string()),
+            ],
+        )),
+        Call::Permit2Approve {
+            token,
+            spender,
+            amount,
+            expiration,
+        } => Some(entry(
+            s::PERMIT2_APPROVE,
+            Some("approve"),
+            vec![
+                field("token", token.to_string()),
+                field("spender", spender.to_string()),
+                field("amount", amount.to_string()),
+                field("expiration", expiration.to_string()),
+            ],
+        )),
+        Call::Multicall { calls } => {
+            out.push(entry([0; 4], Some("multicall"), Vec::new()));
+            for nested in calls {
+                list_calls(&nested.call, nested.target.or(to), depth + 1, out);
+            }
+            None
+        }
+        Call::Unknown {
+            selector: Some(selector),
+            ..
+        } => Some(entry(*selector, None, Vec::new())),
+        _ => None,
+    };
+    if let Some(listed) = listed {
+        out.push(listed);
+    }
+}
+
+/// Spenders a call gives a new permission to. A zero amount takes a permission away, so it
+/// names no one to look up.
+pub(super) fn spenders_of(call: &Call, out: &mut Vec<Address>) {
+    match call {
+        Call::Approve { spender, value } if !value.is_zero() && !spender.is_zero() => {
+            out.push(*spender);
+        }
+        Call::IncreaseAllowance { spender, .. } | Call::Permit2Permit { spender, .. } => {
+            out.push(*spender);
+        }
+        Call::SetApprovalForAll {
+            operator,
+            approved: true,
+        } => out.push(*operator),
+        Call::Permit2Approve {
+            spender, amount, ..
+        } if !amount.is_zero() => out.push(*spender),
+        Call::Multicall { calls } => {
+            for nested in calls {
+                spenders_of(&nested.call, out);
+            }
+        }
+        _ => {}
     }
 }

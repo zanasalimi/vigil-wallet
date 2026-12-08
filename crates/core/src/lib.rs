@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod approvals;
 pub mod decode;
 pub mod derivation;
 pub mod digest;

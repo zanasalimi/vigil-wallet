@@ -11,6 +11,7 @@
 mod common;
 mod policy_support;
 
+use alloy_primitives::Address;
 use policy_support::*;
 use serde_json::{Value, json};
 use vigil_core::policy::{
@@ -35,10 +36,23 @@ fn request(v: &Value) -> SignRequest {
     }
 }
 
-/// What the server's risk engine returns for typed data: a simulation-shaped body bound to
-/// the request, with the reasons it found about the spender.
-fn risk_verdict(request: &SignRequest, reasons: &[&str]) -> Verdict {
-    verdict(&with_risk(body_for(request, json!([])), reasons))
+/// What the server's risk engine returns about one address.
+fn risk_body(address: Address, role: &str, reasons: &[&str]) -> Value {
+    json!({
+        "verdict": "risk",
+        "chain_id": CHAIN.to_string(),
+        "address": address.to_checksum(None),
+        "role": role,
+        "level": "caution",
+        "kind": "contract",
+        "reasons": reasons,
+        "facts": {},
+        "checked_at": "2026-12-08T10:00:00Z"
+    })
+}
+
+fn spender_verdict(reasons: &[&str]) -> Verdict {
+    verdict(&risk_body(BOB, "spender", reasons))
 }
 
 fn prepare_with(v: &Value, verdicts: &[Verdict]) -> Prepared {
@@ -59,7 +73,7 @@ fn near() -> u64 {
 #[test]
 fn an_exact_short_permit_with_a_clean_verdict_is_signable_after_confirmation() {
     let v = permit("1000000", near());
-    let verdict = risk_verdict(&request(&v), &[]);
+    let verdict = spender_verdict(&[]);
     let p = prepare_with(&v, &[verdict]);
     assert!(
         matches!(p.outcome, PolicyOutcome::Caution { .. }),
@@ -75,18 +89,18 @@ fn an_exact_short_permit_with_a_clean_verdict_is_signable_after_confirmation() {
 }
 
 #[test]
-fn without_a_verdict_the_sheet_says_the_spender_could_not_be_checked() {
+fn without_a_verdict_the_spender_counts_as_unknown() {
     let v = permit("1000000", near());
     let p = prepare_with(&v, &[]);
     assert!(matches!(p.outcome, PolicyOutcome::Caution { .. }));
-    assert!(reasons(&p).contains(&R::VerdictUnavailable));
+    assert!(reasons(&p).contains(&R::SpenderUnknown));
     p.authorise(&p.confirm_digest).unwrap();
 }
 
 #[test]
 fn an_unlimited_permit_to_an_unknown_spender_is_red() {
     let v = permit(&format!("0x{}", "ff".repeat(32)), near());
-    let verdict = risk_verdict(&request(&v), &["spender_unknown"]);
+    let verdict = spender_verdict(&["spender_unknown"]);
     let p = prepare_with(&v, &[verdict]);
     assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
     let line = p
@@ -105,7 +119,7 @@ fn an_unlimited_permit_to_an_unknown_spender_is_red() {
 #[test]
 fn a_far_expiry_for_an_unknown_spender_is_red() {
     let v = permit("1000000", NOW + 400 * 86_400);
-    let verdict = risk_verdict(&request(&v), &["spender_young"]);
+    let verdict = spender_verdict(&["spender_young"]);
     let p = prepare_with(&v, &[verdict]);
     assert!(reasons(&p).contains(&R::FarExpiry));
     assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
@@ -114,7 +128,7 @@ fn a_far_expiry_for_an_unknown_spender_is_red() {
 #[test]
 fn a_far_expiry_for_a_vouched_spender_stays_a_caution() {
     let v = permit("1000000", NOW + 400 * 86_400);
-    let verdict = risk_verdict(&request(&v), &[]);
+    let verdict = spender_verdict(&[]);
     let p = prepare_with(&v, &[verdict]);
     assert!(reasons(&p).contains(&R::FarExpiry));
     assert!(matches!(p.outcome, PolicyOutcome::Caution { .. }));
@@ -136,12 +150,52 @@ fn an_unlimited_or_long_permit_with_no_verdict_is_red() {
 }
 
 #[test]
-fn a_verdict_for_another_request_does_not_count() {
+fn a_verdict_about_another_address_or_role_does_not_count() {
     let v = permit(&format!("0x{}", "ff".repeat(32)), near());
-    let other = permit("5", near());
-    let stale = risk_verdict(&request(&other), &[]);
-    let p = prepare_with(&v, &[stale]);
-    assert!(reasons(&p).contains(&R::VerdictUnavailable));
+    for other in [
+        verdict(&risk_body(ALICE, "spender", &[])),
+        verdict(&risk_body(BOB, "target", &[])),
+    ] {
+        let p = prepare_with(&v, &[other]);
+        assert!(reasons(&p).contains(&R::SpenderUnknown));
+        assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+    }
+}
+
+#[test]
+fn two_verdicts_for_one_address_and_role_void_each_other() {
+    let v = permit("1000000", near());
+    let p = prepare_with(
+        &v,
+        &[spender_verdict(&[]), spender_verdict(&["hack_flag_red"])],
+    );
+    assert!(reasons(&p).contains(&R::SpenderUnknown));
+    assert!(!reasons(&p).contains(&R::HackFlagRed));
+}
+
+#[test]
+fn a_verdict_for_another_chain_does_not_count() {
+    let v = permit("1000000", near());
+    let mut body = risk_body(BOB, "spender", &[]);
+    body["chain_id"] = json!("1");
+    let p = prepare_with(&v, &[verdict(&body)]);
+    assert!(reasons(&p).contains(&R::SpenderUnknown));
+}
+
+#[test]
+fn a_body_that_is_not_a_risk_body_does_not_count() {
+    let v = permit("1000000", near());
+    let mut body = risk_body(BOB, "spender", &[]);
+    body["verdict"] = json!("simulation");
+    let p = prepare_with(&v, &[verdict(&body)]);
+    assert!(reasons(&p).contains(&R::SpenderUnknown));
+}
+
+#[test]
+fn reasons_from_a_counted_verdict_join_the_sheet() {
+    let v = permit("1000000", near());
+    let p = prepare_with(&v, &[spender_verdict(&["spender_is_eoa"])]);
+    assert!(reasons(&p).contains(&R::SpenderIsEoa));
     assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
 }
 

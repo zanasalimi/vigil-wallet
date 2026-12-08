@@ -17,10 +17,7 @@ use vigil_core::decode::{
 };
 
 fn describe(data: &[u8], target: Option<Address>) -> Summary {
-    let mut summary = Summary {
-        kind: SummaryKind::Transaction,
-        items: vec![],
-    };
+    let mut summary = Summary::new(SummaryKind::Transaction);
     describe_call(&ctx(1), &decode_calldata(data), target, &mut summary);
     summary
 }

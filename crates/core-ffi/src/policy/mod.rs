@@ -4,6 +4,7 @@
 //! `Session::sign` on the native signer surface run the same code with the session's own
 //! address.
 
+mod approvals;
 mod reason;
 mod request;
 mod summary;
@@ -15,11 +16,16 @@ use alloy_primitives::Address;
 use vigil_core::policy as core;
 use vigil_core::signed_response::TrustAnchor;
 
+pub use approvals::{RevokeCall, RevokeTarget, limit_approval, revoke_call};
 pub use reason::ReasonCode;
-pub use request::{AssetInfo, ChainHead, Requester, SignContext, SignRequest, Signer, Verdict};
+pub use request::{
+    AssetInfo, ChainHead, Intent, Requester, SignContext, SignRequest, Signer, Verdict,
+};
 pub use summary::{
-    Amount, ApprovalChange, ApprovalStandard, Asset, PolicyOutcome, Prepared, Severity, Simulation,
-    SimulationStatus, Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary,
+    Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, DomainSummary, Grant,
+    OrderItem, OrderSummary, PolicyOutcome, Prepared, Severity, Simulation, SimulationStatus,
+    Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataKind,
+    TypedDataSummary, TypedField,
 };
 
 use crate::TRUST_ANCHOR;

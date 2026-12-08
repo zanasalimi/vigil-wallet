@@ -23,7 +23,7 @@ use vigil_core::signed_response::{ResponseHeader, sign_response};
 use vigil_core_ffi::{
     Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome, Prepared,
     ReasonCode, Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
-    TrustAnchor, Verdict, install_trust_anchor, provision, summarize, unlock,
+    SummaryKind, TrustAnchor, Verdict, install_trust_anchor, provision, summarize, unlock,
 };
 
 const PIN: &[u8] = b"123456";
@@ -32,6 +32,7 @@ const SEPOLIA: u64 = 11_155_111;
 const BOB: Address = address!("0000000000000000000000000000000000000B0b");
 /// An EIP-2612 permit on Sepolia: a document the core reads fully and still never signs.
 const PERMIT: &str = r#"{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],"Permit":[{"name":"owner","type":"address"},{"name":"spender","type":"address"},{"name":"value","type":"uint256"},{"name":"nonce","type":"uint256"},{"name":"deadline","type":"uint256"}]},"primaryType":"Permit","domain":{"name":"USDC","version":"2","chainId":11155111,"verifyingContract":"0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"},"message":{"owner":"0x00000000000000000000000000000000000A11cE","spender":"0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E","value":"100000000","nonce":"0","deadline":"1796689800"}}"#;
+const ALICE_ADDRESS: &str = "0x00000000000000000000000000000000000A11cE";
 const FLOOR: KdfParams = KdfParams {
     memory_kib: 65_536,
     iterations: 3,
@@ -184,6 +185,7 @@ fn context() -> SignContext {
         assets: vec![],
         head: None,
         l1_fee_estimate: None,
+        intent: None,
     }
 }
 
@@ -567,22 +569,79 @@ fn the_servers_risk_reasons_reach_the_sheet_and_the_gate() {
     assert!(matches!(signed, Err(SignError::Blocked { .. })));
 }
 
-#[test]
-fn typed_data_is_shown_as_refused_and_never_signed() {
-    trust_server();
-    let w = wallet();
-    let request = SignRequest::TypedData {
+fn permit_for(signer: Address, value: &str) -> SignRequest {
+    let json = PERMIT
+        .replace(
+            "0x00000000000000000000000000000000000A11cE",
+            &signer.to_string(),
+        )
+        .replace("\"100000000\"", &format!("\"{value}\""));
+    SignRequest::TypedData {
         signer: Signer::Derived { index: 0 },
         chain_id: SEPOLIA,
-        json: PERMIT.as_bytes().to_vec(),
-    };
+        json: json.into_bytes(),
+    }
+}
+
+#[test]
+fn a_permit_is_signed_after_confirmation_over_its_eip712_digest() {
+    trust_server();
+    let w = wallet();
+    let signer = address_of(&w.session);
+    let request = permit_for(signer, "100000000");
     let prepared = w
         .session
         .prepare(request.clone(), vec![], context())
         .unwrap();
-    assert!(reasons(&prepared.outcome).contains(&ReasonCode::TypedDataDisabled));
+    assert!(matches!(prepared.outcome, PolicyOutcome::Caution { .. }));
+    assert_eq!(prepared.summary.kind, SummaryKind::TypedData);
+    assert!(prepared.summary.typed_data.is_some());
+    let signature =
+        sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN).unwrap();
+    assert_eq!(signature.len(), 65);
+    assert!(matches!(signature[64], 27 | 28));
+}
+
+#[test]
+fn an_unlimited_permit_to_an_unchecked_spender_is_blocked_and_never_signed() {
+    trust_server();
+    let w = wallet();
+    let max = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+    let request = permit_for(address_of(&w.session), max);
+    let prepared = w
+        .session
+        .prepare(request.clone(), vec![], context())
+        .unwrap();
+    assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
     assert!(matches!(
         sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN),
+        Err(SignError::Blocked { .. })
+    ));
+}
+
+#[test]
+fn typed_data_for_another_account_or_chain_is_refused() {
+    trust_server();
+    let w = wallet();
+    let other_owner = permit_for(ALICE_ADDRESS.parse().unwrap(), "1");
+    let prepared = w.session.prepare(other_owner, vec![], context());
+    assert!(matches!(prepared, Err(SignError::Refused { .. })));
+    let SignRequest::TypedData { signer, json, .. } = permit_for(address_of(&w.session), "1")
+    else {
+        panic!("typed data")
+    };
+    let wrong_chain = SignRequest::TypedData {
+        signer,
+        chain_id: 1,
+        json,
+    };
+    let prepared = w
+        .session
+        .prepare(wrong_chain.clone(), vec![], context())
+        .unwrap();
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::DomainChainMismatch));
+    assert!(matches!(
+        sign_with_pin(&w.session, &wrong_chain, &[], &prepared.confirm_digest, PIN),
         Err(SignError::Refused { .. })
     ));
 }

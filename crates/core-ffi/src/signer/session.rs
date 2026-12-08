@@ -159,7 +159,7 @@ fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -> SignError
             SignFailure::Signature(SignatureError::MalformedTransaction) => {
                 refused(policy::ReasonCode::MalformedInput)
             }
-            SignFailure::Unsupported => refused(policy::ReasonCode::TypedDataDisabled),
+            SignFailure::TypedDataUnreadable => refused(policy::ReasonCode::MalformedInput),
         },
     }
 }

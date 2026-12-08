@@ -6,9 +6,10 @@ use alloy_primitives::{Address, U256};
 use sha2::{Digest, Sha256};
 
 use super::types::{
-    Amount, ApprovalChange, ApprovalStandard, Asset, PolicyOutcome, ReasonCode, Requester,
-    Severity, SignRequest, Signer, Simulation, SimulationStatus, Summary, SummaryKind, SummaryLine,
-    TransactionSummary,
+    Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, Intent, OrderItem,
+    PolicyOutcome, ReasonCode, Requester, Severity, SignRequest, Signer, Simulation,
+    SimulationStatus, Summary, SummaryKind, SummaryLine, TransactionSummary, TypedDataKind,
+    TypedDataSummary, TypedField,
 };
 use crate::digest::{self, SigningKind};
 
@@ -214,6 +215,104 @@ impl Encoder {
         self.u64(simulation.expires_at);
     }
 
+    fn field(&mut self, field: &TypedField) {
+        self.text(&field.path);
+        self.text(&field.value);
+    }
+
+    fn intent(&mut self, intent: &Intent) {
+        match intent {
+            Intent::Send {
+                asset,
+                recipient,
+                amount,
+            } => {
+                self.u8(0);
+                self.asset(asset);
+                self.address(*recipient);
+                self.u256(*amount);
+            }
+            Intent::Swap {
+                sell,
+                sell_amount,
+                buy,
+                buy_min,
+            } => {
+                self.u8(1);
+                self.asset(sell);
+                self.u256(*sell_amount);
+                self.asset(buy);
+                self.option(buy_min.as_ref(), |e, m| e.u256(*m));
+            }
+            Intent::Approve { asset, amount } => {
+                self.u8(2);
+                self.asset(asset);
+                self.option(amount.as_ref(), |e, a| e.u256(*a));
+            }
+            Intent::SignIn => self.u8(3),
+            Intent::NotSure => self.u8(4),
+        }
+    }
+
+    fn delegation(&mut self, delegation: &Delegation) {
+        self.address(delegation.delegate);
+        self.u256(delegation.chain_id);
+        self.u64(delegation.nonce);
+        self.u8(u8::from(delegation.clears));
+    }
+
+    fn call(&mut self, call: &DecodedCall) {
+        self.u8(call.depth);
+        self.option(call.to.as_ref(), |e, to| e.address(*to));
+        self.bytes.extend_from_slice(&call.selector);
+        self.option(call.name.as_ref(), |e, n| e.text(n));
+        self.list(&call.args, Self::field);
+    }
+
+    fn order_item(&mut self, item: &OrderItem) {
+        self.asset(&item.asset);
+        self.option(item.amount.as_ref(), |e, a| e.amount(a));
+        self.u8(u8::from(item.any_of_collection));
+        self.option(item.recipient.as_ref(), |e, r| e.address(*r));
+    }
+
+    fn typed_data(&mut self, typed: &TypedDataSummary) {
+        self.u8(match typed.kind {
+            TypedDataKind::Eip2612Permit => 0,
+            TypedDataKind::Permit2Single => 1,
+            TypedDataKind::Permit2Batch => 2,
+            TypedDataKind::Permit2TransferFrom => 3,
+            TypedDataKind::Permit2BatchTransferFrom => 4,
+            TypedDataKind::SeaportOrder => 5,
+            TypedDataKind::ContractAccountMessage => 6,
+        });
+        self.text(&typed.primary_type);
+        self.option(typed.domain.name.as_ref(), |e, n| e.text(n));
+        self.option(typed.domain.version.as_ref(), |e, v| e.text(v));
+        self.text(&typed.domain.chain_id);
+        self.text(&typed.domain.verifying_contract);
+        self.option(typed.domain.verifying_contract_label.as_ref(), |e, l| {
+            e.text(l);
+        });
+        self.list(&typed.grants, |e, g| {
+            e.address(g.token);
+            e.address(g.spender);
+            e.amount(&g.amount);
+            e.u8(u8::from(g.unlimited));
+            e.option(g.expires_at.as_ref(), |e, t| e.u64(*t));
+            e.u8(u8::from(g.single_use));
+        });
+        self.option(typed.order.as_ref(), |e, o| {
+            e.list(&o.gives, Self::order_item);
+            e.list(&o.gets, Self::order_item);
+            e.list(&o.others_get, Self::order_item);
+            e.u64(o.expires_at);
+            e.option(o.zone.as_ref(), |e, z| e.address(*z));
+        });
+        self.list(&typed.witness, Self::field);
+        self.list(&typed.fields, Self::field);
+    }
+
     fn summary(&mut self, summary: &Summary) {
         self.u8(match summary.kind {
             SummaryKind::Transaction => 0,
@@ -229,6 +328,10 @@ impl Encoder {
         self.option(summary.message.as_ref(), |e, m| e.text(m));
         self.list(&summary.lines, Self::line);
         self.option(summary.simulation.as_ref(), Self::simulation);
+        self.option(summary.typed_data.as_ref(), Self::typed_data);
+        self.list(&summary.delegations, Self::delegation);
+        self.list(&summary.calls, Self::call);
+        self.option(summary.intent.as_ref(), Self::intent);
     }
 
     fn outcome(&mut self, outcome: &PolicyOutcome) {

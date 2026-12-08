@@ -23,7 +23,7 @@ pub fn ctx(chain_id: u64) -> DecodeContext<'static> {
     DecodeContext {
         chain_id,
         now: NOW,
-        signer: alloy_primitives::Address::ZERO,
+        signer: VITALIK,
         eip7702_allow_list: &[],
     }
 }

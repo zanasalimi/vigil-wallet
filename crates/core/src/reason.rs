@@ -81,7 +81,9 @@ registry! {
     ReservedName => "reserved_name", Refused, false;
     SpenderIsEoa => "spender_is_eoa", Red, false;
     HiddenTransfer => "hidden_transfer", Red, false;
-    NearZeroConsideration => "near_zero_consideration", Red, false;
+    OrderNoPayment => "order_no_payment", Red, false;
+    OverlayDetected => "overlay_detected", Red, true;
+    ImplementationChanged => "implementation_changed", Red, true;
     VerifyingContractLookalike => "verifying_contract_lookalike", Red, false;
     SafeAdminCall => "safe_admin_call", Red, false;
     DelayConfigChange => "delay_config_change", Red, false;
@@ -99,6 +101,9 @@ registry! {
     RecipientNotSender => "recipient_not_sender", Caution, false;
     OffchainOrder => "offchain_order", Caution, false;
     ContractSignature => "contract_signature", Caution, false;
+    IntentUnsure => "intent_unsure", Caution, false;
+    IntentChanged => "intent_changed", Caution, true;
+    RiskIncomplete => "risk_incomplete", Caution, false;
     UnverifiedContract => "unverified_contract", Caution, false;
     QrFunctionCall => "qr_function_call", Caution, false;
     UnknownCalldata => "unknown_calldata", Caution, false;
