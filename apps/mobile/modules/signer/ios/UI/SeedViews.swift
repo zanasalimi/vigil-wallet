@@ -25,9 +25,9 @@ struct SeedRevealView: View {
 
   var body: some View {
     VStack(spacing: Space.s4) {
-      Text(Copy.revealTitle).font(.title2.weight(.semibold)).foregroundColor(Palette.textPrimary)
+      Text(Copy.revealTitle).font(.title.weight(.semibold)).foregroundColor(Palette.textPrimary)
         .accessibilityAddTraits(.isHeader)
-      Text(Copy.revealBody).font(.callout).foregroundColor(Palette.textSecondary)
+      Text(Copy.revealBody).font(.body).foregroundColor(Palette.textSecondary)
         .multilineTextAlignment(.center)
       ScrollView { grid }
       Text(capture.isCaptured ? Copy.recordingHidden : (visible ? " " : Copy.hiddenStatus))
@@ -83,7 +83,7 @@ struct SeedRevealView: View {
         }
         .padding(Space.s3)
         .background(Palette.surface1)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         // The word is read out only while it is on screen, never from the hidden state.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(visible ? "Word \(position + 1), \(lookup.word(index))" : "Word \(position + 1), hidden")
@@ -153,9 +153,9 @@ struct WordCheckView: View {
 
   var body: some View {
     VStack(spacing: Space.s4) {
-      Text(Copy.checkTitle).font(.title2.weight(.semibold)).foregroundColor(Palette.textPrimary)
+      Text(Copy.checkTitle).font(.title.weight(.semibold)).foregroundColor(Palette.textPrimary)
         .accessibilityAddTraits(.isHeader)
-      Text(Copy.checkBody(positionsText)).font(.callout).foregroundColor(Palette.textSecondary)
+      Text(Copy.checkBody(positionsText)).font(.body).foregroundColor(Palette.textSecondary)
         .multilineTextAlignment(.center)
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s3), count: 3), spacing: Space.s3) {
         ForEach(check.candidates, id: \.self) { candidate in chip(candidate) }
@@ -181,7 +181,7 @@ struct WordCheckView: View {
       .foregroundColor(done ? Palette.safe : Palette.textPrimary)
       .frame(maxWidth: .infinity, minHeight: Size.buttonMd)
       .background(done ? Palette.safeBackground : (shakeChip == candidate ? Palette.dangerBackground : Palette.surface2))
-      .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+      .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
       .offset(x: shakeChip == candidate && !reduceMotion ? 6 : 0)
     }
     .animation(reduceMotion ? nil : Motion.snappy, value: shakeChip)

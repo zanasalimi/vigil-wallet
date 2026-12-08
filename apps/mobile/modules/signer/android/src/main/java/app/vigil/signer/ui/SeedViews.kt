@@ -34,7 +34,7 @@ internal class SeedReveal(
 ) : SecureDialog(host, onBack = { }) {
   val events = Channel<SeedEvent>(Channel.UNLIMITED)
 
-  private val cells = phrase.indices.map { context.text("", 17f) }
+  private val cells = phrase.indices.map { context.text("", 15f) }
   private val status = context.text(Copy.HIDDEN_STATUS, 13f, Palette.textTertiary, gravity = Gravity.CENTER)
   private var revealed = false
 
@@ -83,8 +83,10 @@ internal class SeedReveal(
       columnCount = if (context.resources.configuration.fontScale > LARGE_FONT) 1 else 2
     }
     cells.forEach { cell ->
-      cell.background = context.roundedBackground(Palette.surface1, Radius.SM)
-      cell.setPadding(context.dp(Space.S3), context.dp(Space.S3), context.dp(Space.S3), context.dp(Space.S3))
+      cell.background = context.roundedBackground(Palette.surface1, Radius.MD)
+      cell.setPadding(context.dp(Space.S3), 0, context.dp(Space.S3), 0)
+      cell.gravity = Gravity.CENTER_VERTICAL
+      cell.minHeight = context.dp(SEED_CELL_HEIGHT)
       val params = GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f))
       params.width = 0
       params.setMargins(context.dp(Space.S1), context.dp(Space.S1), context.dp(Space.S1), context.dp(Space.S1))
@@ -112,8 +114,8 @@ internal class SeedReveal(
     val content = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S6), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(Copy.REVEAL_TITLE, 24f, bold = true))
-      addView(context.text(Copy.REVEAL_BODY, 15f, Palette.textSecondary).spaced(top = Space.S2, bottom = Space.S4))
+      addView(context.text(Copy.REVEAL_TITLE, 28f, bold = true))
+      addView(context.text(Copy.REVEAL_BODY, 16f, Palette.textSecondary).spaced(top = Space.S2, bottom = Space.S4))
       if (reader) addView(context.text(Copy.SCREEN_READER_TITLE + " " + Copy.SCREEN_READER_BODY, 14f, Palette.warning).spaced(bottom = Space.S3))
       addView(grid)
       addView(status.spaced(top = Space.S3, bottom = Space.S3))
@@ -130,6 +132,7 @@ internal class SeedReveal(
 
   private companion object {
     const val LARGE_FONT = 1.5f
+    const val SEED_CELL_HEIGHT = 44
   }
 }
 
@@ -177,7 +180,7 @@ internal class SeedCheck(
     val grid = GridLayout(context).apply { columnCount = COLUMNS }
     check.candidates.forEach { word ->
       val chip = context.text(lookup.word(word), 16f, gravity = Gravity.CENTER).apply {
-        background = context.roundedBackground(Palette.surface1, Radius.SM)
+        background = context.roundedBackground(Palette.surface1, Radius.MD)
         minHeight = context.dp(Sizes.BUTTON_MD)
         isClickable = true
         isFocusable = true
@@ -192,7 +195,7 @@ internal class SeedCheck(
     return LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S6), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(Copy.CHECK_TITLE, 24f, bold = true))
+      addView(context.text(Copy.CHECK_TITLE, 28f, bold = true))
       addView(prompt.spaced(top = Space.S2, bottom = Space.S4))
       addView(grid)
       addView(error.spaced(top = Space.S3))

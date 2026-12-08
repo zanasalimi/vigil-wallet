@@ -70,8 +70,10 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
   private val buffer = PinBuffer()
   private val dots = DotsView(context, PinRules.DIGITS)
   private val status = context.text("", 14f, Palette.textSecondary, gravity = Gravity.CENTER)
-  private val title = context.text(spec.title, 24f, bold = true, gravity = Gravity.CENTER)
+  private val title = context.text(spec.title, TITLE_SIZE, bold = true, gravity = Gravity.CENTER)
   private val body = context.text(spec.body, 15f, Palette.textSecondary, gravity = Gravity.CENTER)
+  // The unlock screen has no way out, and it is the one that greets you with the guardian.
+  private val guardian: GuardianView? = if (spec.cancellable) null else GuardianView(context)
   private val keys = mutableListOf<View>()
   private val field: EditText? = if (spec.kind == PinKind.Passcode) passcodeField() else null
   private var state: PadState = PadState.Idle
@@ -143,8 +145,12 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
     }
     field?.isEnabled = enabled
     when (next) {
-      PadState.Idle -> status.text = ""
+      PadState.Idle -> {
+        guardian?.mood = GuardianMood.Idle
+        status.text = ""
+      }
       is PadState.Wrong -> {
+        guardian?.mood = GuardianMood.Warn
         status.text = next.message
         status.setTextColor(Palette.danger)
         dots.shake()
@@ -188,12 +194,14 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
     val root = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER_HORIZONTAL
-      setPadding(context.dp(Space.GUTTER), context.dp(Space.S8), context.dp(Space.GUTTER), context.dp(Space.S6))
+      val top = if (guardian != null) UNLOCK_TOP else Space.S8
+      setPadding(context.dp(Space.GUTTER), context.dp(top), context.dp(Space.GUTTER), context.dp(Space.S6))
     }
-    root.addView(title)
-    root.addView(body.spaced(top = Space.S2))
+    guardian?.let { root.addView(it) }
+    root.addView(title.spaced(top = if (guardian != null) TITLE_GAP else Space.S3))
+    root.addView(body.spaced(top = 6))
     if (field == null) {
-      root.addView(dots.spaced(top = Space.S8, bottom = Space.S4))
+      root.addView(dots.spaced(top = if (guardian != null) DOTS_GAP_UNLOCK else DOTS_GAP, bottom = Space.S4))
     } else {
       root.addView(field.spaced(top = Space.S6, bottom = Space.S2))
       root.addView(submitButton())
@@ -236,11 +244,11 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
     GridLayout.LayoutParams().apply {
       width = context.dp(KEY_SIZE)
       height = context.dp(KEY_SIZE)
-      setMargins(context.dp(Space.S2), context.dp(Space.S2), context.dp(Space.S2), context.dp(Space.S2))
+      setMargins(context.dp(KEY_GAP_X / 2), context.dp(KEY_GAP_Y / 2), context.dp(KEY_GAP_X / 2), context.dp(KEY_GAP_Y / 2))
     }
 
   private fun digitKey(digit: String): View =
-    key(digit, digit, 28f) {
+    key(digit, digit, DIGIT_SIZE, sub = LETTERS[digit]) {
       if (buffer.length < PinRules.DIGITS) {
         buffer.append(digit[0].code.toByte())
         dots.filled = buffer.length
@@ -248,11 +256,19 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       }
     }
 
-  private fun iconKey(glyph: String, description: String, onTap: () -> Unit): View = key(glyph, description, 24f, onTap)
+  // Function keys sit on the screen with no disc of their own, as in the design system.
+  private fun iconKey(glyph: String, description: String, onTap: () -> Unit): View =
+    key(glyph, description, ICON_SIZE, plain = true, onTap = onTap)
 
-  private fun key(label: String, description: String, size: Float, onTap: () -> Unit): View {
-    val view = context.text(label, size, gravity = Gravity.CENTER)
-    view.background = context.roundedBackground(Palette.surface1, KEY_RADIUS)
+  private fun key(label: String, description: String, size: Float, sub: String? = null, plain: Boolean = false, onTap: () -> Unit): View {
+    val view = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER
+      addView(context.text(label, size, if (plain) Palette.textSecondary else Palette.textPrimary, gravity = Gravity.CENTER))
+      // The letters are decoration, so they are left out of what a screen reader says.
+      if (!plain) addView(context.text(sub.orEmpty(), SUB_SIZE, Palette.textTertiary, bold = true, gravity = Gravity.CENTER).apply { minHeight = context.dp(SUB_HEIGHT) })
+    }
+    if (!plain) view.background = context.roundedBackground(Palette.surface1, KEY_RADIUS)
     view.contentDescription = description
     view.isClickable = true
     view.isFocusable = true
@@ -365,8 +381,20 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
   private companion object {
     const val COLUMNS = 3
     const val ROWS = 4
-    const val KEY_SIZE = 72
-    const val KEY_RADIUS = 36
+    const val KEY_SIZE = 74
+    const val KEY_RADIUS = 37
+    const val KEY_GAP_X = 30
+    const val KEY_GAP_Y = 14
+    const val TITLE_SIZE = 28f
+    const val DIGIT_SIZE = 32f
+    const val ICON_SIZE = 26f
+    const val SUB_SIZE = 9.5f
+    const val SUB_HEIGHT = 11
+    const val UNLOCK_TOP = 92
+    const val TITLE_GAP = 22
+    const val DOTS_GAP = 44
+    const val DOTS_GAP_UNLOCK = 30
+    val LETTERS = mapOf("2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ")
     const val PRESSED_SCALE = 0.92f
     const val TICK_MILLIS = 250L
     const val OVERLAY_CODE = "overlay_detected"
@@ -399,24 +427,32 @@ private class DotsView(context: Context, private val count: Int) : View(context)
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     val radius = context.dp(DOT_RADIUS)
-    val width = count * radius * 2 + (count - 1) * context.dp(Space.S4)
+    val width = count * radius * 2 + (count - 1) * context.dp(DOT_GAP)
     setMeasuredDimension(width, radius * 2)
   }
 
   override fun onDraw(canvas: Canvas) {
     val radius = context.dp(DOT_RADIUS).toFloat()
-    val gap = context.dp(Space.S4).toFloat()
+    val gap = context.dp(DOT_GAP).toFloat()
+    val ring = context.dp(RING).toFloat()
     for (index in 0 until count) {
+      val filledDot = index < filled
       paint.color = when {
         error -> Palette.danger
-        index < filled -> Palette.textPrimary
+        filledDot -> Palette.textPrimary
         else -> Palette.surface4
       }
-      canvas.drawCircle(radius + index * (radius * 2 + gap), radius, radius, paint)
+      // An empty place is a ring and a filled one is solid, so the count reads without colour.
+      paint.style = if (filledDot || error) Paint.Style.FILL else Paint.Style.STROKE
+      paint.strokeWidth = ring
+      val inset = if (paint.style == Paint.Style.STROKE) ring / 2 else 0f
+      canvas.drawCircle(radius + index * (radius * 2 + gap), radius, radius - inset, paint)
     }
   }
 
   private companion object {
-    const val DOT_RADIUS = 7
+    const val DOT_RADIUS = 8
+    const val DOT_GAP = 18
+    const val RING = 2
   }
 }
