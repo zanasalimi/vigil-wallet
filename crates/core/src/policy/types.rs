@@ -1,0 +1,249 @@
+//! The data the signing policy takes and returns. Names and shapes follow the FFI contract so
+//! `core-ffi` maps them one to one.
+
+use alloy_primitives::{Address, U256};
+
+pub use crate::decode::{Item as SummaryLine, Severity};
+pub use crate::reason::ReasonCode;
+
+/// Which key signs. A verdict counts only if it names this signer's address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signer {
+    /// `m/44'/60'/0'/0/index`, `index < 2^31`.
+    Derived { index: u32 },
+    /// Slot `0..8` of the imported keys.
+    Imported { slot: u8 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignRequest {
+    /// Unsigned EIP-2718 or EIP-155 legacy encoding.
+    Transaction {
+        signer: Signer,
+        chain_id: u64,
+        tx: Vec<u8>,
+    },
+    PersonalMessage {
+        signer: Signer,
+        chain_id: u64,
+        message: Vec<u8>,
+    },
+    /// EIP-712 JSON.
+    TypedData {
+        signer: Signer,
+        chain_id: u64,
+        json: Vec<u8>,
+    },
+}
+
+impl SignRequest {
+    pub const fn signer(&self) -> Signer {
+        match self {
+            Self::Transaction { signer, .. }
+            | Self::PersonalMessage { signer, .. }
+            | Self::TypedData { signer, .. } => *signer,
+        }
+    }
+
+    pub const fn chain_id(&self) -> u64 {
+        match self {
+            Self::Transaction { chain_id, .. }
+            | Self::PersonalMessage { chain_id, .. }
+            | Self::TypedData { chain_id, .. } => *chain_id,
+        }
+    }
+}
+
+/// A signed server response with the request it answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verdict {
+    pub envelope: Vec<u8>,
+    /// Hash of the request that produced the response.
+    pub request_hash: Vec<u8>,
+    /// Newest head from the app's RPCs minus 64.
+    pub min_block: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Requester {
+    /// Built by the app's own send flow.
+    Wallet,
+    /// WalletConnect peer host: lowercase ASCII, IDNs as A-labels, at most 253 characters.
+    Dapp { domain: String },
+}
+
+/// Token metadata the app read from its token lists or the chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetInfo {
+    pub token: Address,
+    /// Sanitised again before display.
+    pub symbol: String,
+    /// `0..=36`; anything else makes the token's amounts unreadable.
+    pub decimals: u8,
+    /// On a bundled token list.
+    pub listed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainHead {
+    pub base_fee_per_gas: U256,
+    pub gas_limit: u64,
+}
+
+/// What the app knows besides the bytes. Every field can only add reasons or display data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignContext {
+    pub requester: Requester,
+    /// Only codes the registry marks as raised by the app; duplicates are ignored.
+    pub client_cautions: Vec<ReasonCode>,
+    /// At most [`MAX_ASSETS`].
+    pub assets: Vec<AssetInfo>,
+    pub head: Option<ChainHead>,
+    /// Wei; the OP-stack L1 data fee, shown as an estimate.
+    pub l1_fee_estimate: Option<U256>,
+}
+
+/// Longest token metadata list the policy accepts.
+pub const MAX_ASSETS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asset {
+    Native,
+    Erc20 { token: Address },
+    Erc721 { token: Address, token_id: U256 },
+    Erc1155 { token: Address, token_id: U256 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Amount {
+    pub asset: Asset,
+    /// Base units as a decimal string; signed in deltas.
+    pub raw: String,
+    /// Full precision with symbol and a true minus, such as "−0.05 ETH". `None` without
+    /// readable metadata.
+    pub display: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenTransfer {
+    pub recipient: Address,
+    pub amount: Amount,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionSummary {
+    /// `None` for contract creation.
+    pub to: Option<Address>,
+    pub value: Amount,
+    /// Exact ERC-20 `transfer(address,uint256)` calldata.
+    pub transfer: Option<TokenTransfer>,
+    pub data: Vec<u8>,
+    pub nonce: u64,
+    pub gas_limit: u64,
+    /// The gas price for legacy transactions.
+    pub max_fee_per_gas: U256,
+    pub max_priority_fee_per_gas: Option<U256>,
+    /// `gas_limit × max_fee_per_gas`.
+    pub fee_cap: Amount,
+    pub l1_fee_estimate: Option<Amount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SimulationStatus {
+    Success,
+    /// Decoded `Error(string)` or `Panic(uint256)`, sanitised, at most 120 characters.
+    Reverted {
+        reason: Option<String>,
+    },
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalStandard {
+    Erc20,
+    Erc721,
+    Erc721All,
+    Erc1155All,
+    Permit2,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovalChange {
+    pub standard: ApprovalStandard,
+    pub token: Address,
+    pub spender: Address,
+    pub token_id: Option<U256>,
+    pub amount: Option<Amount>,
+    pub unlimited: bool,
+    pub granted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Simulation {
+    pub status: SimulationStatus,
+    pub deltas: Vec<Amount>,
+    pub approvals: Vec<ApprovalChange>,
+    pub gas_used: u64,
+    pub block_number: u64,
+    /// The sheet asks for a fresh verdict when fewer than 10 s remain.
+    pub expires_at: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SummaryKind {
+    Transaction,
+    PersonalMessage,
+    TypedData,
+}
+
+/// Display-ready description of exactly what is signed, built from the request bytes, the
+/// verdict that counts and the context.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    pub kind: SummaryKind,
+    pub requester: Requester,
+    pub signer: Signer,
+    pub from: Address,
+    pub chain_id: u64,
+    pub chain_name: String,
+    pub transaction: Option<TransactionSummary>,
+    /// Personal message, sanitised, full length.
+    pub message: Option<String>,
+    /// Decoder findings in display order, then the findings the policy adds.
+    pub lines: Vec<SummaryLine>,
+    /// Only from a verdict that counts for this request.
+    pub simulation: Option<Simulation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PolicyOutcome {
+    Allowed,
+    Caution { reasons: Vec<ReasonCode> },
+    Blocked { reasons: Vec<ReasonCode> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prepared {
+    pub summary: Summary,
+    pub outcome: PolicyOutcome,
+    /// See [`crate::policy::signing_digest`].
+    pub digest: [u8; 32],
+    /// What the user confirms; see [`crate::policy::confirm_digest`].
+    pub confirm_digest: [u8; 32],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SignError {
+    /// Never signable.
+    #[error("the request cannot be signed")]
+    Refused { reasons: Vec<ReasonCode> },
+    /// Red, or an intent mismatch.
+    #[error("the request is blocked")]
+    Blocked { reasons: Vec<ReasonCode> },
+    #[error("the confirmation does not match what is being signed")]
+    ConfirmationInvalid,
+    #[error("the session is locked")]
+    Locked,
+    #[error("internal error")]
+    Internal,
+}

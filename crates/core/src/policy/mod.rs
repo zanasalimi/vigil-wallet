@@ -1,0 +1,108 @@
+//! The signing policy: what a request means, how loudly to say so, and the digests that tie
+//! a user's confirmation to exactly that. Pure functions of their inputs; keys, storage and
+//! the clock belong to the caller.
+
+mod chain;
+mod digest;
+mod evaluate;
+mod format;
+mod revert;
+mod text;
+mod types;
+mod verdict;
+
+pub use digest::{confirm_digest, signing_digest};
+pub use evaluate::{Inputs, evaluate};
+pub use types::*;
+pub use verdict::{Approval, CountedSimulation, Delta, Expected, Outcome, count_simulation};
+
+use crate::signed_response::TrustAnchor;
+
+/// What `Session::prepare` hands to the policy.
+#[derive(Debug, Clone, Copy)]
+pub struct PrepareInputs<'a> {
+    pub request: &'a SignRequest,
+    pub verdicts: &'a [Verdict],
+    pub context: &'a SignContext,
+    /// The signer's address, derived from the session's key.
+    pub from: alloy_primitives::Address,
+    pub anchor: &'a TrustAnchor,
+    /// The later of the system clock and the newest block timestamp.
+    pub now: u64,
+    /// Reasons of risk and intent verdicts the caller has already verified.
+    pub risk: &'a [ReasonCode],
+}
+
+/// Decodes the request, picks the verdict that counts, applies the policy and computes both
+/// digests. `sign` calls this again with the same inputs and compares `confirm_digest`, so
+/// anything that changed since the sheet was shown, an expired verdict included, needs a new
+/// confirmation.
+///
+/// # Errors
+///
+/// `Refused` when the bytes cannot be read or the context is invalid.
+pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
+    let digest = signing_digest(inputs.request);
+    let simulation = match inputs.request {
+        SignRequest::Transaction { chain_id, .. } => count_simulation(
+            inputs.verdicts,
+            &Expected {
+                anchor: inputs.anchor,
+                now: inputs.now,
+                chain_id: *chain_id,
+                digest: &digest,
+                from: inputs.from,
+            },
+        ),
+        // Messages and typed data are never simulated.
+        SignRequest::PersonalMessage { .. } | SignRequest::TypedData { .. } => None,
+    };
+    let (summary, outcome) = evaluate(&Inputs {
+        request: inputs.request,
+        context: inputs.context,
+        from: inputs.from,
+        now: inputs.now,
+        simulation: simulation.as_ref(),
+        risk: inputs.risk,
+    })?;
+    let confirm_digest = confirm_digest(&digest, &summary, &outcome);
+    Ok(Prepared {
+        summary,
+        outcome,
+        digest,
+        confirm_digest,
+    })
+}
+
+impl Prepared {
+    /// The gate in front of the signature. A blocked outcome never signs, and a confirmation
+    /// signs only the exact sheet it was made for.
+    ///
+    /// # Errors
+    ///
+    /// `Refused` or `Blocked` for a blocked outcome, `ConfirmationInvalid` when `confirmed`
+    /// is not this sheet's `confirm_digest`.
+    pub fn authorise(&self, confirmed: &[u8]) -> Result<(), SignError> {
+        if let PolicyOutcome::Blocked { reasons } = &self.outcome {
+            let refused: Vec<ReasonCode> =
+                reasons.iter().copied().filter(|r| r.is_refusal()).collect();
+            return Err(if refused.is_empty() {
+                SignError::Blocked {
+                    reasons: reasons.clone(),
+                }
+            } else {
+                SignError::Refused { reasons: refused }
+            });
+        }
+        if same_bytes(confirmed, &self.confirm_digest) {
+            Ok(())
+        } else {
+            Err(SignError::ConfirmationInvalid)
+        }
+    }
+}
+
+/// Compares without stopping at the first difference.
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
