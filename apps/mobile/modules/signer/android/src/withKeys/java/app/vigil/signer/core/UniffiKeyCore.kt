@@ -1,0 +1,278 @@
+package app.vigil.signer.core
+
+import app.vigil.signer.logic.OutcomeKind
+import app.vigil.signer.ui.Copy
+import uniffi.vigil_core_ffi.Asset
+import uniffi.vigil_core_ffi.AssetInfo
+import uniffi.vigil_core_ffi.ChainHead
+import uniffi.vigil_core_ffi.HardwareBinding
+import uniffi.vigil_core_ffi.HardwareException
+import uniffi.vigil_core_ffi.HardwareKind
+import uniffi.vigil_core_ffi.PolicyOutcome
+import uniffi.vigil_core_ffi.ReasonCode
+import uniffi.vigil_core_ffi.Requester
+import uniffi.vigil_core_ffi.Severity
+import uniffi.vigil_core_ffi.SignContext
+import uniffi.vigil_core_ffi.SignException
+import uniffi.vigil_core_ffi.SignRequest
+import uniffi.vigil_core_ffi.SimulationStatus
+import uniffi.vigil_core_ffi.SlotId
+import uniffi.vigil_core_ffi.SummaryKind
+import uniffi.vigil_core_ffi.Verdict
+import uniffi.vigil_core_ffi.Amount as FfiAmount
+import uniffi.vigil_core_ffi.Confirmation as FfiConfirmation
+import uniffi.vigil_core_ffi.KdfParams as FfiKdfParams
+import uniffi.vigil_core_ffi.KeyException
+import uniffi.vigil_core_ffi.Prepared as FfiPrepared
+import uniffi.vigil_core_ffi.Seed as FfiSeed
+import uniffi.vigil_core_ffi.Session as FfiSession
+import uniffi.vigil_core_ffi.Signer as FfiSigner
+import uniffi.vigil_core_ffi.UnlockException
+import uniffi.vigil_core_ffi.WordCount as FfiWordCount
+
+/**
+ * The only file that knows the shapes the uniffi bindings generate. It maps each call onto
+ * [KeyCore] and nothing more: no rule, no policy and no key handling is decided here.
+ */
+class UniffiKeyCore : KeyCore {
+  override fun bip39Words(): List<String> = uniffi.vigil_core_ffi.bip39Words()
+
+  override fun generateSeed(wordCount: WordCount): CoreSeed =
+    guardKey {
+      Held(FfiSeed.generate(if (wordCount == WordCount.TwentyFour) FfiWordCount.TWENTY_FOUR else FfiWordCount.TWELVE))
+    }
+
+  override fun seedFromWordIndices(packed: ByteArray): CoreSeed = guardKey { Held(FfiSeed.fromWordIndices(packed)) }
+
+  override fun calibrateKdf(): KdfParams =
+    guardKey { uniffi.vigil_core_ffi.calibrateKdf().let { KdfParams(it.memoryKib, it.iterations, it.parallelism) } }
+
+  override fun provision(
+    seed: CoreSeed,
+    pin: ByteArray,
+    params: KdfParams,
+    presenceKeyA: ByteArray?,
+    presenceKeyB: ByteArray?,
+    hardware: HardwareDevice,
+  ): Provisioned =
+    guardKey {
+      val held = seed as Held
+      uniffi.vigil_core_ffi.provision(
+        held.seed, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
+        presenceKeyA, presenceKeyB, Binding(hardware),
+      ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
+    }
+
+  override fun unlock(pin: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession =
+    guardUnlock { Opened(uniffi.vigil_core_ffi.unlock(pin, slotA, slotB, Binding(hardware))) }
+
+  override fun unlockWithKeys(keyA: ByteArray, keyB: ByteArray, slotA: ByteArray, slotB: ByteArray): CoreSession =
+    guardUnlock { Opened(uniffi.vigil_core_ffi.unlockWithKeys(keyA, keyB, slotA, slotB)) }
+
+  private class Held(val seed: FfiSeed) : CoreSeed {
+    override fun wordIndices(): ByteArray = seed.wordIndices()
+
+    override fun close() = seed.close()
+  }
+
+  private class Binding(private val device: HardwareDevice) : HardwareBinding {
+    override fun kind(): HardwareKind = HardwareKind.HMAC
+
+    override fun derive(slot: SlotId, input: ByteArray): ByteArray =
+      try {
+        device.derive(if (slot == SlotId.A) SlotLetter.A else SlotLetter.B, input)
+      } catch (failure: HardwareFailure) {
+        throw when (failure.code) {
+          HardwareFailureCode.Unavailable -> HardwareException.Unavailable()
+          HardwareFailureCode.Invalidated -> HardwareException.Invalidated()
+          HardwareFailureCode.Failed -> HardwareException.Failed()
+        }
+      }
+  }
+
+  private class Opened(private val session: FfiSession) : CoreSession {
+    override fun slot(): SlotLetter = if (session.slot() == SlotId.A) SlotLetter.A else SlotLetter.B
+
+    override fun address(index: UInt): String = guardKey { session.address(index) }
+
+    override fun prepare(input: SignInput): Prepared =
+      guardSign {
+        session.prepare(input.request(), input.verdicts(), input.context()).let(::toPrepared)
+      }
+
+    override fun sign(
+      input: SignInput,
+      confirmDigest: ByteArray,
+      confirmation: Confirmation,
+      hardware: HardwareDevice,
+    ): ByteArray =
+      guardSign {
+        val ffiConfirmation = when (confirmation) {
+          is Confirmation.Presence -> FfiConfirmation.Presence(confirmation.signature)
+          is Confirmation.Pin -> FfiConfirmation.Pin(confirmation.pin)
+        }
+        session.sign(input.request(), input.verdicts(), input.context(), confirmDigest, ffiConfirmation, Binding(hardware))
+      }
+
+    override fun storeOpen(sealed: ByteArray): ByteArray = guardKey { session.storeOpen(sealed) }
+
+    override fun storeSeal(document: ByteArray): ByteArray = guardKey { session.storeSeal(document) }
+
+    override fun changePin(newPin: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray =
+      guardKey { session.changePin(newPin, otherSlot, Binding(hardware)) }
+
+    override fun biometricKey(): ByteArray = guardKey { session.biometricKey() }
+
+    override fun presenceKey(): ByteArray? = guardKey { session.presenceKey() }
+
+    override fun replacePresenceKey(pin: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray =
+      guardKey { session.replacePresenceKey(pin, presenceKey, Binding(hardware)) }
+
+    override fun revealSeed(pin: ByteArray, hardware: HardwareDevice): ByteArray =
+      guardKey { session.revealSeed(pin, Binding(hardware)) }
+
+    override fun lock() = session.lock()
+
+    override fun close() {
+      session.lock()
+      session.close()
+    }
+  }
+}
+
+private inline fun <T> guardKey(block: () -> T): T =
+  try {
+    block()
+  } catch (error: KeyException) {
+    throw KeyFailure(codeOf(error, KeyFailureCode.entries, KeyFailureCode.Internal))
+  }
+
+private inline fun <T> guardUnlock(block: () -> T): T =
+  try {
+    block()
+  } catch (error: UnlockException) {
+    throw UnlockFailure(codeOf(error, UnlockFailureCode.entries, UnlockFailureCode.Internal))
+  }
+
+private inline fun <T> guardSign(block: () -> T): T =
+  try {
+    block()
+  } catch (error: SignException) {
+    val reasons = when (error) {
+      is SignException.Refused -> error.reasons.map(::wire)
+      is SignException.Blocked -> error.reasons.map(::wire)
+      else -> emptyList()
+    }
+    throw SignFailure(codeOf(error, SignFailureCode.entries, SignFailureCode.Internal), reasons)
+  }
+
+// The generated error classes are named after the Rust variants, as are the codes here.
+private fun <E : Enum<E>> codeOf(error: Throwable, codes: List<E>, fallback: E): E =
+  codes.firstOrNull { it.name == error.javaClass.simpleName } ?: fallback
+
+private fun wire(code: ReasonCode): String = code.name.lowercase()
+
+private fun SignInput.signerRef(): FfiSigner =
+  when (val s = signer) {
+    is SignerRef.Derived -> FfiSigner.Derived(s.index)
+    is SignerRef.Imported -> FfiSigner.Imported(s.slot)
+  }
+
+private fun SignInput.request(): SignRequest =
+  when (kind) {
+    RequestKind.Transaction -> SignRequest.Transaction(signerRef(), chainId, payload)
+    RequestKind.PersonalMessage -> SignRequest.PersonalMessage(signerRef(), chainId, payload)
+    RequestKind.TypedData -> SignRequest.TypedData(signerRef(), chainId, payload)
+  }
+
+private fun SignInput.verdicts(): List<Verdict> = verdicts.map { Verdict(it.envelope, it.requestHash, it.minBlock) }
+
+private fun SignInput.context(): SignContext =
+  SignContext(
+    requester = when (val r = context.requester) {
+      RequesterData.Wallet -> Requester.Wallet
+      is RequesterData.Dapp -> Requester.Dapp(r.domain)
+    },
+    clientCautions = context.clientCautions.map { ReasonCode.valueOf(it.uppercase()) },
+    assets = context.assets.map { AssetInfo(it.token, it.symbol, it.decimals, it.listed) },
+    head = context.head?.let { ChainHead(it.baseFeePerGas, it.gasLimit) },
+    l1FeeEstimate = context.l1FeeEstimate,
+  )
+
+private fun toPrepared(prepared: FfiPrepared): Prepared {
+  val summary = prepared.summary
+  val (outcome, codes) = when (val o = prepared.outcome) {
+    PolicyOutcome.Allowed -> OutcomeKind.Safe to emptyList()
+    is PolicyOutcome.Caution -> OutcomeKind.Caution to o.reasons.map(::wire)
+    is PolicyOutcome.Blocked -> OutcomeKind.Blocked to o.reasons.map(::wire)
+  }
+  val lines = summary.lines.map { line ->
+    SheetLine(
+      when (line.severity) {
+        Severity.INFO -> LineSeverity.Info
+        Severity.CAUTION -> LineSeverity.Caution
+        Severity.RED -> LineSeverity.Red
+      },
+      line.reason?.let(::wire),
+      line.text,
+    )
+  }
+  val covered = lines.mapNotNull { it.code }.toSet()
+  val reasons = codes.filter { it !in covered }.map {
+    Copy.reason(it) ?: if (outcome == OutcomeKind.Blocked) Copy.GENERIC_BLOCKED else Copy.GENERIC_CAUTION
+  }
+  val simulation = summary.simulation?.let { simulation ->
+    when (val status = simulation.status) {
+      SimulationStatus.Success -> SimulationView.Success(
+        simulation.deltas.map(::amount),
+        simulation.approvals.map {
+          SheetApproval(it.spender, it.token, it.amount?.let(::amount), it.unlimited, it.granted)
+        },
+      )
+      is SimulationStatus.Reverted -> SimulationView.Reverted(status.reason)
+      SimulationStatus.Failed -> SimulationView.Failed
+    }
+  } ?: SimulationView.None
+  val sheet = SheetModel(
+    kind = when (summary.kind) {
+      SummaryKind.TRANSACTION -> RequestKind.Transaction
+      SummaryKind.PERSONAL_MESSAGE -> RequestKind.PersonalMessage
+      SummaryKind.TYPED_DATA -> RequestKind.TypedData
+    },
+    requester = (summary.requester as? Requester.Dapp)?.domain,
+    from = summary.from,
+    chainId = summary.chainId,
+    chainName = summary.chainName,
+    lines = lines,
+    reasons = reasons,
+    simulation = simulation,
+    transaction = summary.transaction?.let { tx ->
+      TransactionView(
+        to = tx.to,
+        value = amount(tx.value),
+        transfer = tx.transfer?.let { SheetTransfer(it.recipient, amount(it.amount)) },
+        nonce = tx.nonce,
+        gasLimit = tx.gasLimit,
+        feeCap = amount(tx.feeCap),
+        l1FeeEstimate = tx.l1FeeEstimate?.let(::amount),
+        dataHex = app.vigil.signer.logic.Encoding.toHex(tx.data),
+      )
+    },
+    message = summary.message,
+    verdictExpiresAt = summary.simulation?.expiresAt,
+  )
+  return Prepared(sheet, outcome, prepared.digest, prepared.confirmDigest)
+}
+
+// An amount the core could not format is shown in base units with its asset, never as a guess.
+private fun amount(value: FfiAmount): SheetAmount {
+  val display = value.display
+  if (display != null) return SheetAmount(display, readable = true)
+  val asset = when (val a = value.asset) {
+    Asset.Native -> "native units"
+    is Asset.Erc20 -> a.token
+    is Asset.Erc721 -> "${a.token} #${a.tokenId}"
+    is Asset.Erc1155 -> "${a.token} #${a.tokenId}"
+  }
+  return SheetAmount("${value.raw} ($asset)", readable = false)
+}
