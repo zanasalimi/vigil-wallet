@@ -63,6 +63,7 @@ fn watcher_with_list(path: &str) -> Watcher<FixtureSource, MemoryStore, NoWake> 
         chains: vec![ChainConfig {
             chain_id: 1,
             confirmations: 12,
+            block_time_secs: 12,
             max_log_range: 100,
             max_blocks_per_tick: 10_000,
             start_block: Some(900),
@@ -70,7 +71,9 @@ fn watcher_with_list(path: &str) -> Watcher<FixtureSource, MemoryStore, NoWake> 
         }],
         burst: BurstSettings {
             min_distinct_holders: 5,
-            window_blocks: 50,
+            window_secs: 600,
+            max_recipients: 3,
+            min_holder_age_secs: 86_400,
             max_tracked_pairs: 1000,
         },
         wake_interval_secs: 10,

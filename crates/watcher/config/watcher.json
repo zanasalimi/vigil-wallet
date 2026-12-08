@@ -1,0 +1,49 @@
+{
+  "chains": [
+    {
+      "chain_id": 11155111,
+      "confirmations": 3,
+      "block_time_secs": 12,
+      "max_log_range": 2000,
+      "max_blocks_per_tick": 500
+    },
+    {
+      "chain_id": 84532,
+      "confirmations": 2,
+      "block_time_secs": 2,
+      "max_log_range": 2000,
+      "max_blocks_per_tick": 1000
+    },
+    {
+      "chain_id": 421614,
+      "confirmations": 2,
+      "block_time_secs": 1,
+      "max_log_range": 2000,
+      "max_blocks_per_tick": 1000
+    },
+    {
+      "chain_id": 11155420,
+      "confirmations": 2,
+      "block_time_secs": 2,
+      "max_log_range": 2000,
+      "max_blocks_per_tick": 1000
+    },
+    {
+      "chain_id": 80002,
+      "confirmations": 5,
+      "block_time_secs": 2,
+      "max_log_range": 2000,
+      "max_blocks_per_tick": 1000
+    }
+  ],
+  "burst": {
+    "min_distinct_holders": 20,
+    "window_secs": 600,
+    "max_recipients": 3,
+    "min_holder_age_secs": 86400,
+    "max_tracked_pairs": 10000
+  },
+  "wake_interval_secs": 10,
+  "poll_interval_secs": 2,
+  "hacked_list_path": "crates/api/data/hacked-contracts.json"
+}

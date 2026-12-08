@@ -6,26 +6,66 @@
 
 mod common;
 
-use alloy_primitives::{B256, address};
+use alloy_primitives::{B256, U256, address};
 use vigil_api::phishing_import::Lists;
 use vigil_api::store::{self, ImportSummary, Store};
 use vigil_watcher::Watcher;
 use vigil_watcher::config::{BurstSettings, ChainConfig, WatcherConfig};
 use vigil_watcher::error::WakeError;
+use vigil_watcher::facts::{
+    BurstFacts, ConfigFacts, FlagFacts, HackedListFacts, NoExpiryFacts, OwnerFacts, QueuedFacts,
+    UpgradeFacts, VaultChange,
+};
 use vigil_watcher::fixture::FixtureSource;
 use vigil_watcher::store::FlagStore;
 use vigil_watcher::types::{Cursor, FlagKind, NewFlag, Severity};
 use vigil_watcher::wake::WakeSink;
 
 fn flag(kind: FlagKind, block_number: u64, tx: u8) -> NewFlag {
-    NewFlag {
-        chain_id: 1,
-        address: address!("00000000000000000000000000000000000000aa"),
-        kind,
+    let module = address!("00000000000000000000000000000000000000bb");
+    let facts = match kind {
+        FlagKind::HackedList => FlagFacts::HackedList(HackedListFacts {
+            reference: "entry-1".to_owned(),
+        }),
+        FlagKind::TransferBurst => FlagFacts::TransferBurst(BurstFacts {
+            victims: 20,
+            window_seconds: 600,
+            recipients: 1,
+        }),
+        FlagKind::ProxyUpgrade => FlagFacts::ProxyUpgrade(UpgradeFacts {
+            previous_implementation: None,
+            new_implementation: Some(module),
+        }),
+        FlagKind::OwnershipChange => FlagFacts::OwnershipChange(OwnerFacts {
+            previous_owner: module,
+            new_owner: address!("00000000000000000000000000000000000000cc"),
+        }),
+        FlagKind::VaultTxQueued => FlagFacts::VaultTxQueued(QueuedFacts {
+            delay_module: module,
+            queue_nonce: U256::from(u64::from(tx)),
+            queued_at: 1_700_000_000,
+            tx_hash: B256::repeat_byte(tx),
+            to: module,
+            value: U256::ZERO,
+            operation: 0,
+        }),
+        FlagKind::VaultConfigChange => FlagFacts::VaultConfigChange(ConfigFacts {
+            delay_module: module,
+            change: VaultChange::DelayCooldownSet,
+            value: Some("86400".to_owned()),
+        }),
+        FlagKind::VaultNoExpiry => FlagFacts::VaultNoExpiry(NoExpiryFacts {
+            delay_module: module,
+        }),
+    };
+    NewFlag::new(
+        1,
+        address!("00000000000000000000000000000000000000aa"),
         block_number,
-        tx_hash: Some(B256::repeat_byte(tx)),
-        log_index: Some(0),
-    }
+        Some(B256::repeat_byte(tx)),
+        Some(0),
+        facts,
+    )
 }
 
 #[tokio::test]
@@ -271,6 +311,7 @@ async fn the_watcher_keeps_its_flags_and_cursor_in_postgres() {
         chains: vec![ChainConfig {
             chain_id: 1,
             confirmations: 12,
+            block_time_secs: 12,
             max_log_range: 100,
             max_blocks_per_tick: 10_000,
             start_block: Some(900),
@@ -278,7 +319,9 @@ async fn the_watcher_keeps_its_flags_and_cursor_in_postgres() {
         }],
         burst: BurstSettings {
             min_distinct_holders: 5,
-            window_blocks: 50,
+            window_secs: 600,
+            max_recipients: 3,
+            min_holder_age_secs: 1_200,
             max_tracked_pairs: 1000,
         },
         wake_interval_secs: 10,

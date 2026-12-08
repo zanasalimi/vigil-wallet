@@ -17,8 +17,9 @@ use vigil_watcher::events::{
     DisabledModule, TransactionAdded, TxCooldownSet, TxExpirationSet, Upgraded,
     expiration_call_data,
 };
+use vigil_watcher::facts::{BurstFacts, FlagFacts, UpgradeFacts, VaultChange};
 use vigil_watcher::fixture::{FixtureCall, FixtureChain, FixtureSource, derived_block_hash};
-use vigil_watcher::source::{ChainSource, FallbackSource, LogQuery};
+use vigil_watcher::source::{ChainSource, FallbackSource, LogQuery, TxInfo};
 use vigil_watcher::store::{FlagStore, MemoryStore};
 use vigil_watcher::types::{ChainId, Flag, FlagKind, RawLog, Severity, VaultWatch};
 use vigil_watcher::wake::WakeSink;
@@ -44,6 +45,7 @@ fn config(confirmations: u64, max_log_range: u64) -> WatcherConfig {
         chains: vec![ChainConfig {
             chain_id: 1,
             confirmations,
+            block_time_secs: 12,
             max_log_range,
             max_blocks_per_tick: 10_000,
             start_block: Some(900),
@@ -51,7 +53,9 @@ fn config(confirmations: u64, max_log_range: u64) -> WatcherConfig {
         }],
         burst: BurstSettings {
             min_distinct_holders: 5,
-            window_blocks: 50,
+            window_secs: 600,
+            max_recipients: 3,
+            min_holder_age_secs: 1_200,
             max_tracked_pairs: 1000,
         },
         wake_interval_secs: 10,
@@ -151,7 +155,7 @@ async fn a_block_inside_the_confirmation_depth_is_not_read() {
     let (mut w2, _) = watcher(&config(12, 100), FixtureSource::from_json(GLOBAL).unwrap());
     w2.tick(1, 1).await.unwrap();
     w2.source().set_head(1, 1_007);
-    let report = w2.tick(1, 2).await.unwrap();
+    let report = w2.tick(1, 3_700).await.unwrap();
     assert_eq!(report.new_flags, 1);
     let last = all_flags(&w2).await.pop().unwrap();
     assert_eq!(
@@ -231,12 +235,14 @@ async fn a_restarted_watcher_resumes_from_the_stored_cursor_without_duplicates()
         .filter(|f| f.flag.kind == FlagKind::TransferBurst)
         .count();
     assert_eq!(burst_flags, 2);
-    // The warm-up reads back over the burst window, never past it.
+    // The warm-up of the chain-wide scan reads back over the burst window, never past it.
+    // Reading a token to confirm a drain is a separate, token-specific query.
     assert!(
         second
             .source()
             .queries()
             .iter()
+            .filter(|(_, q)| q.addresses.is_empty())
             .all(|(_, q)| q.from_block >= 940 - 50)
     );
 }
@@ -277,6 +283,7 @@ fn vault_source(expiration_ret: Option<U256>) -> FixtureSource {
             to: MODULE,
             data: expiration_call_data(),
             returns: Bytes::from(v.abi_encode()),
+            block: None,
         })
         .into_iter()
         .collect();
@@ -284,9 +291,8 @@ fn vault_source(expiration_ret: Option<U256>) -> FixtureSource {
         chain_id: 1,
         head: 1_000,
         max_log_range: 100,
-        block_hashes: Default::default(),
-        logs: Vec::new(),
         calls,
+        ..FixtureChain::default()
     }])
 }
 
@@ -380,10 +386,20 @@ async fn vault_events_become_red_flags_on_the_safe() {
         vec![
             (SAFE, FlagKind::VaultTxQueued),
             (SAFE, FlagKind::VaultConfigChange),
-            (SAFE, FlagKind::VaultConfigChange),
         ]
     );
     assert!(flags.iter().all(|f| f.severity == Severity::Red));
+    // The block of the queued item is read for the time it carries.
+    let FlagFacts::VaultTxQueued(queued) = &flags[0].flag.facts else {
+        panic!("not a queued item");
+    };
+    assert_eq!(queued.queued_at, 1_700_000_000 + 950 * 12);
+    assert_eq!(queued.to, rep(5));
+    // One flag per contract and kind per hour: the cooldown change speaks for the later one.
+    let FlagFacts::VaultConfigChange(change) = &flags[1].flag.facts else {
+        panic!("not a config change");
+    };
+    assert_eq!(change.change, VaultChange::DelayCooldownSet);
 }
 
 #[tokio::test]
@@ -480,7 +496,7 @@ async fn wakes_are_coalesced_to_one_per_interval() {
 
     // More flags inside the interval wait for its end.
     w.source().set_head(1, 1_007);
-    w.tick(1, 2).await.unwrap();
+    w.tick(1, 3_700).await.unwrap();
     w.deliver_wake(base + Duration::from_secs(3)).await;
     assert_eq!(wake.0.load(Ordering::SeqCst), 1);
     assert_eq!(w.next_wake_deadline(), Some(base + Duration::from_secs(10)));
@@ -501,6 +517,30 @@ impl ChainSource for Failing {
         Err(self.0.clone())
     }
     async fn call(&self, _: ChainId, _: Address, _: Bytes) -> Result<Bytes, SourceError> {
+        Err(self.0.clone())
+    }
+    async fn call_at(
+        &self,
+        _: ChainId,
+        _: Address,
+        _: Bytes,
+        _: u64,
+    ) -> Result<Bytes, SourceError> {
+        Err(self.0.clone())
+    }
+    async fn storage_at(
+        &self,
+        _: ChainId,
+        _: Address,
+        _: B256,
+        _: u64,
+    ) -> Result<B256, SourceError> {
+        Err(self.0.clone())
+    }
+    async fn block_timestamp(&self, _: ChainId, _: u64) -> Result<Option<u64>, SourceError> {
+        Err(self.0.clone())
+    }
+    async fn transaction(&self, _: ChainId, _: B256) -> Result<Option<TxInfo>, SourceError> {
         Err(self.0.clone())
     }
 }
@@ -551,4 +591,175 @@ fn recorded_topics_match_the_decoder_signatures() {
     for (hash, hex) in expected {
         assert_eq!(format!("{hash:#x}"), hex);
     }
+}
+
+const TOKEN: Address = address!("00000000000000000000000000000000000000aa");
+const DRAINER: Address = address!("00000000000000000000000000000000000000dd");
+const ATTACKER: Address = address!("00000000000000000000000000000000000000ee");
+const WHOLE_TOKEN: u64 = 1_000_000;
+
+fn drain_chain() -> FixtureSource {
+    let source = FixtureSource::new(vec![FixtureChain {
+        chain_id: 1,
+        head: 1_000,
+        max_log_range: 100,
+        ..FixtureChain::default()
+    }]);
+    source.push_call(
+        1,
+        FixtureCall {
+            to: TOKEN,
+            data: Bytes::from(vec![0x31, 0x3c, 0xe5, 0x67]),
+            returns: Bytes::from(U256::from(6).abi_encode()),
+            block: None,
+        },
+    );
+    source
+}
+
+/// Owner `i` is drained to the attacker in block `block`. The balance is read 100 blocks before
+/// the first drained block, 921 here.
+fn drain_owner(source: &FixtureSource, i: u8, block: u64, held: u64) {
+    use alloy_sol_types::SolCall;
+    let owner = rep(i);
+    source.push_log(
+        1,
+        RawLog {
+            address: TOKEN,
+            topics: vec![
+                vigil_watcher::events::Transfer::SIGNATURE_HASH,
+                owner.into_word(),
+                ATTACKER.into_word(),
+            ],
+            data: Bytes::from(U256::from(5).abi_encode()),
+            block_number: block,
+            tx_hash: B256::repeat_byte(i),
+            log_index: u64::from(i),
+        },
+    );
+    source.set_transaction(
+        1,
+        B256::repeat_byte(i),
+        TxInfo {
+            from: ATTACKER,
+            to: Some(DRAINER),
+        },
+    );
+    alloy_sol_types::sol! { function balanceOf(address owner) external view returns (uint256); }
+    source.push_call(
+        1,
+        FixtureCall {
+            to: TOKEN,
+            data: balanceOfCall { owner }.abi_encode().into(),
+            returns: Bytes::from(U256::from(held).abi_encode()),
+            block: Some(821),
+        },
+    );
+}
+
+fn burst_flags(flags: &[Flag]) -> Vec<&Flag> {
+    flags
+        .iter()
+        .filter(|f| f.flag.kind == FlagKind::TransferBurst)
+        .collect()
+}
+
+#[tokio::test]
+async fn the_recorded_drain_reports_victims_recipients_and_its_span() {
+    let (mut w, _) = watcher(&config(12, 100), FixtureSource::from_json(GLOBAL).unwrap());
+    w.tick(1, 1_000).await.unwrap();
+    let flags = all_flags(&w).await;
+    let burst = burst_flags(&flags);
+    assert_eq!(burst.len(), 2);
+    assert_eq!(
+        burst[0].flag.facts,
+        FlagFacts::TransferBurst(BurstFacts {
+            victims: 5,
+            window_seconds: 4 * 12,
+            recipients: 1
+        })
+    );
+}
+
+#[tokio::test]
+async fn wallets_funded_for_the_occasion_never_make_a_burst() {
+    let source = drain_chain();
+    for i in 1..=8u8 {
+        drain_owner(&source, i, 920 + u64::from(i), 0);
+    }
+    let (mut w, _) = watcher(&config(12, 100), source);
+    w.tick(1, 1).await.unwrap();
+    assert!(burst_flags(&all_flags(&w).await).is_empty());
+}
+
+#[tokio::test]
+async fn a_drain_that_keeps_growing_is_published_again_only_when_it_doubles() {
+    let source = drain_chain();
+    source.set_head(1, 942);
+    for i in 1..=5u8 {
+        drain_owner(&source, i, 920 + u64::from(i), 2 * WHOLE_TOKEN);
+    }
+    let (mut w, _) = watcher(&config(12, 100), source);
+    w.tick(1, 1).await.unwrap();
+    assert_eq!(burst_flags(&all_flags(&w).await).len(), 1);
+
+    // Four more victims is nine: not yet twice five.
+    for i in 6..=9u8 {
+        drain_owner(w.source(), i, 930 + u64::from(i), 2 * WHOLE_TOKEN);
+    }
+    w.source().set_head(1, 960);
+    w.tick(1, 2).await.unwrap();
+    assert_eq!(burst_flags(&all_flags(&w).await).len(), 1);
+
+    // The tenth is twice five.
+    drain_owner(w.source(), 10, 955, 2 * WHOLE_TOKEN);
+    w.source().set_head(1, 970);
+    w.tick(1, 3).await.unwrap();
+    let flags = all_flags(&w).await;
+    let burst = burst_flags(&flags);
+    assert_eq!(burst.len(), 2);
+    assert!(matches!(
+        burst[1].flag.facts,
+        FlagFacts::TransferBurst(BurstFacts { victims: 10, .. })
+    ));
+}
+
+#[tokio::test]
+async fn an_upgrade_names_the_implementation_it_replaced() {
+    let source = FixtureSource::new(vec![FixtureChain {
+        chain_id: 1,
+        head: 1_000,
+        max_log_range: 100,
+        ..FixtureChain::default()
+    }]);
+    source.push_log(
+        1,
+        RawLog {
+            address: rep(0xc1),
+            topics: vec![Upgraded::SIGNATURE_HASH, rep(0x22).into_word()],
+            data: Bytes::new(),
+            block_number: 950,
+            tx_hash: B256::repeat_byte(0x77),
+            log_index: 0,
+        },
+    );
+    source.push_storage(
+        1,
+        vigil_watcher::fixture::FixtureStorage {
+            address: rep(0xc1),
+            slot: vigil_watcher::events::IMPLEMENTATION_SLOT,
+            block: 949,
+            value: rep(0x11).into_word(),
+        },
+    );
+    let (mut w, _) = watcher(&config(12, 100), source);
+    w.tick(1, 1).await.unwrap();
+    let flags = all_flags(&w).await;
+    assert_eq!(
+        flags[0].flag.facts,
+        FlagFacts::ProxyUpgrade(UpgradeFacts {
+            previous_implementation: Some(rep(0x11)),
+            new_implementation: Some(rep(0x22)),
+        })
+    );
 }

@@ -38,6 +38,7 @@ fn approval(spender: Address, amount: u64, block: u64) -> ChainLog {
         data: Bytes::from(B256::left_padding_from(&amount.to_be_bytes()).to_vec()),
         block_number: block,
         log_index: 0,
+        tx_hash: B256::ZERO,
     }
 }
 

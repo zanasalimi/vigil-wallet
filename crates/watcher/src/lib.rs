@@ -9,6 +9,7 @@ pub mod burst;
 pub mod config;
 pub mod error;
 pub mod events;
+pub mod facts;
 pub mod fixture;
 pub mod hacked;
 pub mod ingest;

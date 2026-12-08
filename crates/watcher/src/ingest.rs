@@ -4,27 +4,38 @@
 //! Crash safety comes from ordering: flags are appended before the cursor moves, and the
 //! store deduplicates, so a restart re-reads at most one tick of blocks and adds nothing twice.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
-use alloy_primitives::Address;
+use alloy_primitives::{Address, B256};
+use alloy_sol_types::SolEvent;
 use tracing::{info, warn};
 
-use crate::burst::{BurstConfig, BurstDetector, TransferObservation};
+use crate::burst::{BurstDetector, Candidate, TransferObservation, verify};
 use crate::config::{ChainConfig, WatcherConfig};
 use crate::error::{ConfigError, SourceError, WatcherError};
 use crate::events::{
-    GlobalEvent, VaultIndex, VaultRole, decode_expiration, decode_global, decode_vault,
-    expiration_call_data, global_topics, vault_topics,
+    GlobalEvent, IMPLEMENTATION_SLOT, Lookups, TransactionAdded, Upgraded, VaultEntry, VaultIndex,
+    VaultRole, decode_expiration, decode_global, decode_vault, expiration_call_data, global_topics,
+    vault_topics,
 };
+use crate::facts::{FlagFacts, NoExpiryFacts};
 use crate::hacked::HackedList;
 use crate::source::{ChainSource, LogQuery};
 use crate::store::FlagStore;
-use crate::types::{ChainId, Cursor, FlagKind, NewFlag, RawLog, VaultWatch};
+use crate::types::{ChainId, Cursor, NewFlag, RawLog, VaultWatch};
 use crate::wake::{WakeCoalescer, WakeSink};
 
 /// Providers reject address filters that are too long; stay well under typical limits.
 const MAX_ADDRESSES_PER_QUERY: usize = 50;
+/// Reads of earlier proxy implementations per chunk. A contract can emit `Upgraded` at will,
+/// and each one would otherwise cost a request.
+const MAX_IMPLEMENTATION_READS: usize = 64;
+/// Tokens whose window is read per tick. Anyone can make a token look like a candidate, so the
+/// budget keeps a flood of them from using up the provider.
+const MAX_VERIFICATIONS_PER_TICK: usize = 16;
+/// Candidates kept for later ticks; the oldest is dropped beyond this.
+const MAX_PENDING_CANDIDATES: usize = 1_024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TickReport {
@@ -36,6 +47,8 @@ pub struct TickReport {
 struct ChainState {
     config: ChainConfig,
     detector: BurstDetector,
+    /// Tokens that look like a drain and have not been read yet.
+    pending: VecDeque<Candidate>,
     /// Current `getLogs` span; only ever shrinks, so one rejection is enough to learn the limit.
     chunk: u64,
     /// The burst window is in memory, so the first scan after a start reads back over it.
@@ -48,7 +61,6 @@ pub struct Watcher<S, T, W> {
     store: T,
     wake: W,
     chains: HashMap<ChainId, ChainState>,
-    burst: BurstConfig,
     hacked_list: Option<std::path::PathBuf>,
     coalescer: WakeCoalescer,
     poll_interval: std::time::Duration,
@@ -57,14 +69,14 @@ pub struct Watcher<S, T, W> {
 impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
     pub fn new(config: &WatcherConfig, source: S, store: T, wake: W) -> Result<Self, ConfigError> {
         config.validate()?;
-        let burst = BurstConfig::from(&config.burst);
         let mut chains = HashMap::new();
         for chain in &config.chains {
             chains.insert(
                 chain.chain_id,
                 ChainState {
                     config: chain.clone(),
-                    detector: BurstDetector::new(burst)?,
+                    detector: BurstDetector::new(config.burst.for_chain(chain.block_time_secs))?,
+                    pending: VecDeque::new(),
                     chunk: chain.max_log_range,
                     warmed: false,
                     expiry_checked: HashSet::new(),
@@ -76,7 +88,6 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             store,
             wake,
             chains,
-            burst,
             hacked_list: config.hacked_list_path.clone(),
             coalescer: WakeCoalescer::new(config.wake_interval()),
             poll_interval: config.poll_interval(),
@@ -142,14 +153,19 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
         let scan_from = if state.warmed {
             resume
         } else {
-            resume.saturating_sub(self.burst.window_blocks)
+            resume.saturating_sub(state.detector.config().window_blocks)
         };
 
         let vaults = self.store.active_vaults(chain_id, now).await?;
         let mut index = VaultIndex::new();
         for v in &vaults {
-            index.insert(v.safe, (VaultRole::Safe, v.safe));
-            index.insert(v.delay_module, (VaultRole::DelayModule, v.safe));
+            let entry = |role| VaultEntry {
+                role,
+                safe: v.safe,
+                delay_module: v.delay_module,
+            };
+            index.insert(v.safe, entry(VaultRole::Safe));
+            index.insert(v.delay_module, entry(VaultRole::DelayModule));
         }
         let mut watched: Vec<Address> = index.keys().copied().collect();
         watched.sort_unstable();
@@ -160,7 +176,19 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             let end = to.min(start.saturating_add(state.chunk - 1));
             match scan_chunk(&self.source, chain_id, start, end, &watched).await {
                 Ok(logs) => {
-                    process_logs(chain_id, &index, &mut state.detector, &logs, &mut flags);
+                    let lookups = prefetch(&self.source, chain_id, &logs).await?;
+                    let candidates = process_logs(
+                        chain_id,
+                        &index,
+                        &mut state.detector,
+                        &logs,
+                        &lookups,
+                        &mut flags,
+                    );
+                    state.pending.extend(candidates);
+                    while state.pending.len() > MAX_PENDING_CANDIDATES {
+                        state.pending.pop_front();
+                    }
                     start = end.saturating_add(1);
                 }
                 Err(SourceError::RangeTooLarge) if state.chunk > 1 => {
@@ -171,6 +199,15 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
         }
         state.warmed = true;
 
+        flags.extend(
+            verify_pending(
+                &self.source,
+                chain_id,
+                &mut state.detector,
+                &mut state.pending,
+            )
+            .await?,
+        );
         flags.extend(
             check_expiry(
                 &self.source,
@@ -330,38 +367,135 @@ async fn scan_chunk<S: ChainSource>(
     Ok(out)
 }
 
+/// Reads what the decoders need and cannot get from a log: the time of a block that queued a
+/// Delay item, and the implementation a proxy had before it was upgraded.
+///
+/// A queued item is the reason a vault owner gets woken, so a provider outage stops the scan
+/// and the range is tried again. The earlier implementation is context: without it the flag is
+/// still published, with `null`.
+async fn prefetch<S: ChainSource>(
+    source: &S,
+    chain_id: ChainId,
+    logs: &[(bool, RawLog)],
+) -> Result<Lookups, SourceError> {
+    let mut lookups = Lookups::default();
+    let mut implementation_reads = 0;
+    for (is_vault, log) in logs {
+        let Some(topic0) = log.topics.first() else {
+            continue;
+        };
+        if *is_vault && *topic0 == TransactionAdded::SIGNATURE_HASH {
+            if lookups.block_times.contains_key(&log.block_number) {
+                continue;
+            }
+            match source.block_timestamp(chain_id, log.block_number).await {
+                Ok(Some(time)) => {
+                    lookups.block_times.insert(log.block_number, time);
+                }
+                Ok(None) => {}
+                Err(e) if e.is_transient() => return Err(e),
+                Err(_) => {}
+            }
+        } else if !*is_vault
+            && *topic0 == Upgraded::SIGNATURE_HASH
+            && implementation_reads < MAX_IMPLEMENTATION_READS
+        {
+            implementation_reads += 1;
+            let before = log.block_number.saturating_sub(1);
+            if let Ok(word) = source
+                .storage_at(chain_id, log.address, IMPLEMENTATION_SLOT, before)
+                .await
+                && let Some(previous) = implementation_from_word(word)
+            {
+                lookups
+                    .previous_implementations
+                    .insert((log.address, log.block_number), previous);
+            }
+        }
+    }
+    Ok(lookups)
+}
+
+fn implementation_from_word(word: B256) -> Option<Address> {
+    let (padding, address) = word.as_slice().split_at(12);
+    let address = Address::from_slice(address);
+    (padding.iter().all(|b| *b == 0) && address != Address::ZERO).then_some(address)
+}
+
 fn process_logs(
     chain_id: ChainId,
     index: &VaultIndex,
     detector: &mut BurstDetector,
     logs: &[(bool, RawLog)],
+    lookups: &Lookups,
     flags: &mut Vec<NewFlag>,
-) {
+) -> Vec<Candidate> {
     let mut transfers: Vec<TransferObservation> = Vec::new();
     for (is_vault, log) in logs {
         if *is_vault {
-            flags.extend(decode_vault(chain_id, index, log));
+            flags.extend(decode_vault(chain_id, index, log, lookups));
             continue;
         }
-        match decode_global(chain_id, log) {
+        match decode_global(chain_id, log, lookups) {
             Some(GlobalEvent::Flag(flag)) => flags.push(flag),
             Some(GlobalEvent::Transfer(t)) => transfers.push(t),
             None => {}
         }
     }
     transfers.sort_by_key(|t| (t.block_number, t.log_index));
-    for t in &transfers {
-        if let Some(hit) = detector.observe(t) {
-            flags.push(NewFlag {
-                chain_id,
-                address: hit.token,
-                kind: FlagKind::TransferBurst,
-                block_number: hit.block_number,
-                tx_hash: Some(hit.tx_hash),
-                log_index: Some(hit.log_index),
-            });
+    transfers
+        .iter()
+        .filter_map(|t| detector.observe(t))
+        .collect()
+}
+
+/// Reads the window of up to `MAX_VERIFICATIONS_PER_TICK` candidate tokens and publishes the
+/// ones that are real drains. A candidate that cannot be read because the provider is down
+/// stays queued for the next tick.
+async fn verify_pending<S: ChainSource>(
+    source: &S,
+    chain_id: ChainId,
+    detector: &mut BurstDetector,
+    pending: &mut VecDeque<Candidate>,
+) -> Result<Vec<NewFlag>, SourceError> {
+    let mut flags = Vec::new();
+    for _ in 0..MAX_VERIFICATIONS_PER_TICK {
+        let Some(candidate) = pending.pop_front() else {
+            break;
+        };
+        let config = *detector.config();
+        let verdict = match verify(
+            source,
+            chain_id,
+            &config,
+            candidate.token,
+            candidate.block_number,
+        )
+        .await
+        {
+            Ok(verdict) => verdict,
+            Err(e) => {
+                pending.push_front(candidate);
+                return Err(e);
+            }
+        };
+        let Some(verdict) = verdict else {
+            continue;
+        };
+        if !detector.should_publish(candidate.token, verdict.facts.victims) {
+            continue;
         }
+        detector.record_published(candidate.token, verdict.facts.victims);
+        flags.push(NewFlag::new(
+            chain_id,
+            candidate.token,
+            verdict.block_number,
+            Some(verdict.tx_hash),
+            Some(verdict.log_index),
+            FlagFacts::TransferBurst(verdict.facts),
+        ));
     }
+    Ok(flags)
 }
 
 /// A Delay module deployed with `txExpiration = 0` emits nothing we will ever scan, so read it.
@@ -384,14 +518,16 @@ async fn check_expiry<S: ChainSource>(
             Ok(ret) => {
                 checked.insert(vault.delay_module);
                 if decode_expiration(&ret).is_some_and(|v| v.is_zero()) {
-                    flags.push(NewFlag {
+                    flags.push(NewFlag::new(
                         chain_id,
-                        address: vault.safe,
-                        kind: FlagKind::VaultNoExpiry,
+                        vault.safe,
                         block_number,
-                        tx_hash: None,
-                        log_index: None,
-                    });
+                        None,
+                        None,
+                        FlagFacts::VaultNoExpiry(NoExpiryFacts {
+                            delay_module: vault.delay_module,
+                        }),
+                    ));
                 }
             }
             Err(e) if e.is_transient() => warn!(chain_id, "expiry check deferred"),

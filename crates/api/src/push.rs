@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::AppState;
 use crate::error::{ApiError, Reason};
 use crate::request::{invalid, json_body, required};
-use crate::store::{PushProvider, PushToken};
+use crate::store::{PushPlatform, PushProvider, PushToken};
 
 const MAX_TOKEN_BYTES: usize = 512;
 
@@ -17,6 +17,7 @@ const MAX_TOKEN_BYTES: usize = 512;
 struct Request {
     provider: Option<String>,
     token: Option<String>,
+    platform: Option<String>,
 }
 
 fn parse(headers: &HeaderMap, body: &[u8]) -> Result<PushToken, ApiError> {
@@ -37,9 +38,16 @@ fn parse(headers: &HeaderMap, body: &[u8]) -> Result<PushToken, ApiError> {
     if !token.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
         return Err(invalid("token", Reason::InvalidFormat));
     }
+    let platform = match request.platform.as_deref() {
+        None => None,
+        Some("android") => Some(PushPlatform::Android),
+        Some("ios") => Some(PushPlatform::Ios),
+        Some(_) => return Err(invalid("platform", Reason::InvalidValue)),
+    };
     Ok(PushToken {
         provider,
         token: token.to_owned(),
+        platform,
     })
 }
 
@@ -95,6 +103,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_platform_is_optional_and_one_of_two() {
+        let body = |platform: &str| format!(r#"{{"provider":"expo","token":"a",{platform}}}"#);
+        assert_eq!(
+            parse_json(r#"{"provider":"expo","token":"a"}"#)
+                .unwrap()
+                .platform,
+            None
+        );
+        assert_eq!(
+            parse_json(&body(r#""platform":"android""#))
+                .unwrap()
+                .platform,
+            Some(PushPlatform::Android)
+        );
+        assert_eq!(
+            parse_json(&body(r#""platform":"ios""#)).unwrap().platform,
+            Some(PushPlatform::Ios)
+        );
+        for bad in [
+            r#""platform":"web""#,
+            r#""platform":"""#,
+            r#""platform":"iOS""#,
+        ] {
+            assert_eq!(
+                parse_json(&body(bad)).err(),
+                Some(invalid("platform", Reason::InvalidValue)),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            parse_json(&body(r#""platform":1"#)).err(),
+            Some(ApiError::BadRequest)
+        );
+    }
     #[test]
     fn refuses_what_the_contract_refuses() {
         let long = "a".repeat(513);

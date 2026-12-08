@@ -1,14 +1,17 @@
 use std::collections::{HashMap, HashSet};
+
+use alloy_primitives::Address;
 use std::future::Future;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::error::StoreError;
-use crate::types::{ChainId, Cursor, DedupKey, Flag, NewFlag, VaultWatch};
+use crate::types::{ChainId, Cursor, DedupKey, Flag, FlagKind, HOURLY_SECS, NewFlag, VaultWatch};
 
 /// Storage the watcher needs. The API crate implements it over Postgres.
 ///
 /// Flags are append-only. `append_flags` assigns strictly increasing ids, skips flags whose
-/// `dedup_key` is already stored, and returns only the flags it inserted.
+/// `dedup_key` is already stored or that repeat a rate-limited kind (see
+/// `NewFlag::hourly_limited`) within an hour, and returns only the flags it inserted.
 pub trait FlagStore: Send + Sync {
     fn append_flags(
         &self,
@@ -46,6 +49,8 @@ pub trait FlagStore: Send + Sync {
 struct State {
     flags: Vec<Flag>,
     keys: HashSet<DedupKey>,
+    /// When a flag of a rate-limited kind was last published for a contract.
+    recent: HashMap<(ChainId, Address, FlagKind), u64>,
     cursors: HashMap<ChainId, Cursor>,
     vaults: Vec<VaultWatch>,
 }
@@ -81,6 +86,17 @@ impl FlagStore for MemoryStore {
         for new in flags {
             if !state.keys.insert(new.dedup_key()) {
                 continue;
+            }
+            if new.hourly_limited() {
+                let key = (new.chain_id, new.address, new.kind);
+                if state
+                    .recent
+                    .get(&key)
+                    .is_some_and(|last| published_at < last.saturating_add(HOURLY_SECS))
+                {
+                    continue;
+                }
+                state.recent.insert(key, published_at);
             }
             let id = u64::try_from(state.flags.len()).map_err(|_| StoreError::Unavailable)? + 1;
             let flag = Flag {
@@ -135,17 +151,28 @@ mod tests {
     use alloy_primitives::{Address, B256};
 
     use super::*;
+    use crate::facts::{FlagFacts, OwnerFacts, UpgradeFacts};
     use crate::types::FlagKind;
 
     fn flag(address: u8, kind: FlagKind, log_index: u64) -> NewFlag {
-        NewFlag {
-            chain_id: 1,
-            address: Address::repeat_byte(address),
-            kind,
-            block_number: 5,
-            tx_hash: Some(B256::repeat_byte(1)),
-            log_index: Some(log_index),
-        }
+        let facts = match kind {
+            FlagKind::OwnershipChange => FlagFacts::OwnershipChange(OwnerFacts {
+                previous_owner: Address::repeat_byte(1),
+                new_owner: Address::repeat_byte(2),
+            }),
+            _ => FlagFacts::ProxyUpgrade(UpgradeFacts {
+                previous_implementation: None,
+                new_implementation: None,
+            }),
+        };
+        NewFlag::new(
+            1,
+            Address::repeat_byte(address),
+            5,
+            Some(B256::repeat_byte(1)),
+            Some(log_index),
+            facts,
+        )
     }
 
     #[tokio::test]
@@ -179,13 +206,44 @@ mod tests {
     #[tokio::test]
     async fn since_is_a_strict_cursor_with_a_limit() {
         let store = MemoryStore::new();
-        let flags = (0..5).map(|i| flag(1, FlagKind::ProxyUpgrade, i)).collect();
+        let flags = (0..5)
+            .map(|i| flag(u8::try_from(i).unwrap() + 1, FlagKind::ProxyUpgrade, i))
+            .collect();
         store.append_flags(flags, 1).await.unwrap();
         let page = store.flags_since(1, 2).await.unwrap();
         assert_eq!(page.iter().map(|f| f.id).collect::<Vec<_>>(), vec![2, 3]);
         assert!(store.flags_since(5, 10).await.unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn a_state_kind_is_published_once_an_hour_per_contract() {
+        let store = MemoryStore::new();
+        store
+            .append_flags(vec![flag(1, FlagKind::ProxyUpgrade, 0)], 1_000)
+            .await
+            .unwrap();
+        let within = store
+            .append_flags(
+                vec![
+                    flag(1, FlagKind::ProxyUpgrade, 1),
+                    flag(2, FlagKind::ProxyUpgrade, 2),
+                    flag(1, FlagKind::OwnershipChange, 3),
+                ],
+                1_000 + HOURLY_SECS - 1,
+            )
+            .await
+            .unwrap();
+        // Another contract and another kind are separate; the same pair is not.
+        assert_eq!(within.len(), 2);
+        let after = store
+            .append_flags(
+                vec![flag(1, FlagKind::ProxyUpgrade, 4)],
+                1_000 + HOURLY_SECS,
+            )
+            .await
+            .unwrap();
+        assert_eq!(after.len(), 1);
+    }
     #[tokio::test]
     async fn expired_vaults_are_not_active() {
         let store = MemoryStore::new();

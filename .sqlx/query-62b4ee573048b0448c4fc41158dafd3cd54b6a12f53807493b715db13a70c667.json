@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, chain_id, address, kind, block_number, tx_hash, log_index,\n                      EXTRACT(EPOCH FROM published_at)::bigint AS \"published_at!\"\n               FROM flags\n               WHERE id > $1 AND published_at >= to_timestamp($2::bigint::double precision)\n               ORDER BY id\n               LIMIT $3",
+  "query": "SELECT id, chain_id, address, kind, block_number, tx_hash, log_index,\n                      EXTRACT(EPOCH FROM published_at)::bigint AS \"published_at!\",\n                      facts::text AS \"facts!\"\n               FROM flags\n               WHERE id > $1 AND published_at >= to_timestamp($2::bigint::double precision)\n               ORDER BY id\n               LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -85,6 +85,12 @@
         "name": "published_at!",
         "type_info": "Int8",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "facts!",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -102,8 +108,9 @@
       false,
       true,
       true,
+      null,
       null
     ]
   },
-  "hash": "0842a86046c0fda703bdd87c137e3c506520c83982d40399b9417a452b8b8393"
+  "hash": "62b4ee573048b0448c4fc41158dafd3cd54b6a12f53807493b715db13a70c667"
 }

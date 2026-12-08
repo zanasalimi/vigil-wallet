@@ -86,6 +86,7 @@ pub struct ChainLog {
     pub topics: Vec<B256>,
     pub data: Bytes,
     pub block_number: u64,
+    pub tx_hash: B256,
     pub log_index: u64,
 }
 
@@ -132,6 +133,13 @@ pub trait Chain: Send + Sync {
 
     /// Unix seconds of block `block`.
     fn block_time(&self, chain_id: u64, block: u64) -> BoxFuture<'_, Result<u64, ChainError>>;
+
+    /// The sender of a mined transaction; `None` when the chain has no such transaction.
+    fn transaction_sender(
+        &self,
+        chain_id: u64,
+        hash: B256,
+    ) -> BoxFuture<'_, Result<Option<Address>, ChainError>>;
 
     /// Fixes the latest block once, so every read of one simulation sees the same state.
     fn pin(&self, chain_id: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>>;
@@ -187,6 +195,14 @@ impl Chain for NoChain {
     }
 
     fn block_time(&self, _: u64, _: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
+        Box::pin(async { Err(ChainError::Unavailable) })
+    }
+
+    fn transaction_sender(
+        &self,
+        _: u64,
+        _: B256,
+    ) -> BoxFuture<'_, Result<Option<Address>, ChainError>> {
         Box::pin(async { Err(ChainError::Unavailable) })
     }
 

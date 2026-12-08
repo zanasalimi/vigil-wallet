@@ -21,6 +21,7 @@ pub mod prices;
 pub mod probe;
 mod protect;
 mod push;
+pub mod push_wake;
 mod rate_limit;
 pub mod redis_store;
 mod request;
@@ -33,6 +34,7 @@ mod simulate;
 pub mod store;
 pub mod telemetry;
 mod time;
+mod vault_queue;
 mod vaults;
 mod well_known;
 

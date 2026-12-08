@@ -11,7 +11,7 @@ use sqlx::PgPool;
 
 pub use flags::{FeedPage, WatcherHead};
 pub use phishing::{ImportSummary, PhishingChanges, PhishingCursor};
-pub use push::{PushProvider, PushToken};
+pub use push::{PushPlatform, PushProvider, PushToken};
 pub use risk::{CachedRisk, SourceMatch};
 
 /// Flags and phishing changes older than this are dropped, and a cursor older than this is
@@ -21,6 +21,8 @@ pub const RETENTION_SECS: u64 = 90 * 24 * 60 * 60;
 pub const PUSH_TOKEN_TTL_SECS: u64 = 60 * 24 * 60 * 60;
 /// How long a vault stays in the watch set unless it is added again.
 pub const VAULT_WATCH_SECS: u64 = 30 * 24 * 60 * 60;
+/// Live watch entries the server accepts. Each one adds a log query per tick.
+pub const VAULT_WATCH_LIMIT: u64 = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {

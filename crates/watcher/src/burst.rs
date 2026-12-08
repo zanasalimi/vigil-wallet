@@ -1,21 +1,49 @@
-//! Detects many distinct holders being drained into one recipient through a token.
+//! Detects many real holders being drained through one caller.
+//!
+//! Detection has two stages. The first is cheap and sees every `Transfer` of the chain: it
+//! notices a token whose recipient has pulled value from many distinct addresses inside the
+//! window. The second reads that token's window from the chain and keeps only owners that look
+//! like victims, because anyone can make a worthless token emit `Transfer` events from real
+//! addresses (address poisoning) and a flag on such a token would teach users to ignore flags.
 //!
 //! The flag subject is the token contract, taken from the log's emitting address, which a
-//! third party cannot forge. A fake token that spoofs `Transfer` events from real holders
-//! therefore only ever flags itself, and zero-value or repeated transfers never count.
+//! third party cannot forge. A fake token that spoofs `Transfer` events therefore only ever
+//! flags itself.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use alloy_primitives::{Address, B256, U256};
+use alloy_sol_types::{SolCall, SolEvent, sol};
 
-use crate::error::ConfigError;
+use crate::error::{ConfigError, SourceError};
+use crate::events::{GlobalEvent, Lookups, Transfer, decode_global};
+use crate::facts::BurstFacts;
+use crate::source::{ChainSource, LogQuery};
+use crate::types::ChainId;
+
+sol! {
+    function balanceOf(address owner) external view returns (uint256);
+    function decimals() external view returns (uint8);
+}
+
+/// Owners and transactions one verification looks up, as a multiple of the victims it needs.
+/// A drain of ten thousand wallets is a flag at the first few hundred; the rest adds nothing
+/// but RPC calls.
+const LOOKUPS_PER_REQUIRED_VICTIM: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BurstConfig {
-    /// Distinct source addresses, each with a non-zero transfer, needed to fire.
+    /// Distinct victims needed to flag a token.
     pub min_distinct_holders: usize,
     /// Transfers further apart than this many blocks do not count together.
     pub window_blocks: u64,
+    /// At most this many distinct recipients; a drain funnels into few addresses.
+    pub max_recipients: usize,
+    /// A victim must have held a whole token this many blocks before the window began, so
+    /// addresses funded for the occasion do not count.
+    pub min_holder_age_blocks: u64,
+    /// Turns blocks into the seconds the feed reports.
+    pub block_time_secs: u64,
     /// Upper bound on (token, recipient) pairs held in memory.
     pub max_tracked_pairs: usize,
 }
@@ -29,7 +57,17 @@ impl BurstConfig {
         }
         if self.window_blocks == 0 {
             return Err(ConfigError::Invalid(
-                "burst.window_blocks must be at least 1",
+                "burst.window_secs must cover at least one block",
+            ));
+        }
+        if self.max_recipients == 0 {
+            return Err(ConfigError::Invalid(
+                "burst.max_recipients must be at least 1",
+            ));
+        }
+        if self.block_time_secs == 0 {
+            return Err(ConfigError::Invalid(
+                "chains.block_time_secs must be at least 1",
             ));
         }
         if self.max_tracked_pairs == 0 {
@@ -38,6 +76,19 @@ impl BurstConfig {
             ));
         }
         Ok(())
+    }
+
+    /// Distinct sources one recipient needs before the token is looked at, when the drain is
+    /// split as evenly as the recipient limit allows.
+    fn candidate_threshold(&self) -> usize {
+        self.min_distinct_holders
+            .div_ceil(self.max_recipients)
+            .max(2)
+    }
+
+    fn lookup_cap(&self) -> usize {
+        self.min_distinct_holders
+            .saturating_mul(LOOKUPS_PER_REQUIRED_VICTIM)
     }
 }
 
@@ -52,22 +103,34 @@ pub struct TransferObservation {
     pub log_index: u64,
 }
 
+/// A token worth reading: its window, ending at `block_number`, looks like a drain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BurstHit {
+pub struct Candidate {
     pub token: Address,
     pub block_number: u64,
-    pub tx_hash: B256,
-    pub log_index: u64,
 }
 
 #[derive(Debug, Default)]
 struct Pair {
     seen: VecDeque<(u64, Address)>,
     holders: HashMap<Address, usize>,
-    fired: bool,
+    /// On a token's all-recipients window: distinct holders when it last became a candidate.
+    last_candidate_holders: usize,
 }
 
 impl Pair {
+    fn record(&mut self, block: u64, from: Address, window_start: u64, cap: usize) {
+        self.evict_before(window_start);
+        self.seen.push_back((block, from));
+        *self.holders.entry(from).or_insert(0) += 1;
+        // An entry per holder beyond the cap adds nothing: the threshold is already met.
+        while self.seen.len() > cap {
+            if let Some((_, oldest)) = self.seen.pop_front() {
+                self.forget(oldest);
+            }
+        }
+    }
+
     fn evict_before(&mut self, oldest_block: u64) {
         while let Some(&(block, holder)) = self.seen.front() {
             if block >= oldest_block {
@@ -94,6 +157,9 @@ pub struct BurstDetector {
     config: BurstConfig,
     pairs: HashMap<(Address, Address), Pair>,
     last_pruned_block: u64,
+    /// Victims in the flag last published for a token, so a drain that keeps growing is
+    /// published again only when the count has doubled.
+    published: HashMap<Address, u32>,
 }
 
 impl BurstDetector {
@@ -103,47 +169,80 @@ impl BurstDetector {
             config,
             pairs: HashMap::new(),
             last_pruned_block: 0,
+            published: HashMap::new(),
         })
     }
 
-    pub fn observe(&mut self, t: &TransferObservation) -> Option<BurstHit> {
+    pub fn config(&self) -> &BurstConfig {
+        &self.config
+    }
+
+    pub fn observe(&mut self, t: &TransferObservation) -> Option<Candidate> {
         if !counts_as_drain(t) {
             return None;
         }
         self.prune(t.block_number);
 
+        let window_start = t.block_number.saturating_sub(self.config.window_blocks);
+        let threshold = self.config.candidate_threshold();
+        let cap = threshold.saturating_mul(8);
+        // The all-recipients window of a token lives under the zero address, which a counted
+        // transfer never targets. It decides when a growing drain is looked at again.
+        let total_key = (t.token, Address::ZERO);
         let key = (t.token, t.to);
-        if !self.pairs.contains_key(&key) && self.pairs.len() >= self.config.max_tracked_pairs {
+        let new_entries = usize::from(!self.pairs.contains_key(&key))
+            + usize::from(!self.pairs.contains_key(&total_key));
+        if self.pairs.len() + new_entries > self.config.max_tracked_pairs {
             // Dropping new pairs keeps memory bounded when someone floods fake recipients.
             return None;
         }
         let pair = self.pairs.entry(key).or_default();
-        pair.evict_before(t.block_number.saturating_sub(self.config.window_blocks));
+        pair.record(t.block_number, t.from, window_start, cap);
+        let pair_holders = pair.holders.len();
 
-        pair.seen.push_back((t.block_number, t.from));
-        *pair.holders.entry(t.from).or_insert(0) += 1;
-        // An entry per holder beyond this adds nothing: the threshold is already met.
-        let cap = self.config.min_distinct_holders.saturating_mul(4);
-        while pair.seen.len() > cap {
-            if let Some((_, oldest)) = pair.seen.pop_front() {
-                pair.forget(oldest);
+        let total_cap = self.config.min_distinct_holders.saturating_mul(8).max(cap);
+        let total = self.pairs.entry(total_key).or_default();
+        total.record(t.block_number, t.from, window_start, total_cap);
+        let total_holders = total.holders.len();
+
+        let armed = total.last_candidate_holders != 0;
+        if !armed && pair_holders < threshold {
+            return None;
+        }
+        // After the first look, the next ones come when the drain reaches the required size and
+        // then each time it doubles, so a drain split over several recipients is read once all
+        // of it is on chain and a growing one is not read on every transfer.
+        let next = match total.last_candidate_holders {
+            0 => 0,
+            last if last < self.config.min_distinct_holders => self.config.min_distinct_holders,
+            last => last.saturating_mul(2),
+        };
+        if total_holders < next || total_holders < threshold {
+            if total_holders < threshold {
+                total.last_candidate_holders = 0;
             }
-        }
-
-        if pair.holders.len() < self.config.min_distinct_holders {
-            pair.fired = false;
             return None;
         }
-        if pair.fired {
-            return None;
-        }
-        pair.fired = true;
-        Some(BurstHit {
+        total.last_candidate_holders = total_holders;
+        Some(Candidate {
             token: t.token,
             block_number: t.block_number,
-            tx_hash: t.tx_hash,
-            log_index: t.log_index,
         })
+    }
+
+    /// True when a drain of `victims` is news: the token has no flag yet, or its flag named at
+    /// most half as many.
+    pub fn should_publish(&self, token: Address, victims: u32) -> bool {
+        self.published
+            .get(&token)
+            .is_none_or(|last| victims >= last.saturating_mul(2))
+    }
+
+    pub fn record_published(&mut self, token: Address, victims: u32) {
+        if self.published.len() >= self.config.max_tracked_pairs {
+            self.published.clear();
+        }
+        self.published.insert(token, victims);
     }
 
     fn prune(&mut self, block_number: u64) {
@@ -167,16 +266,207 @@ fn counts_as_drain(t: &TransferObservation) -> bool {
         && t.from != t.token
 }
 
+/// A drain the second stage confirmed, with the transfer that completed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Verdict {
+    pub facts: BurstFacts,
+    pub block_number: u64,
+    pub tx_hash: B256,
+    pub log_index: u64,
+}
+
+/// Reads the token's window ending at `at_block` and decides whether it is a drain.
+///
+/// A victim is an owner that is not the transaction's sender, the caller of the token or any
+/// recipient, and that held at least one whole token before the window began. A sender who
+/// signs their own transaction is a user, not a victim, which is what keeps a busy exchange
+/// router from looking like a drain. Reads the provider refuses for good (a pruned state, a
+/// token without `decimals`) leave the owner uncounted: a missing flag is the safe direction
+/// here, a false one is not.
+///
+/// The caller is the top-level target of the transaction. A drain that reaches the token
+/// through further contracts is still attributed to the contract that was called first.
+///
+/// # Errors
+///
+/// A transient provider failure; the caller retries the range.
+pub async fn verify<S: ChainSource>(
+    source: &S,
+    chain_id: ChainId,
+    config: &BurstConfig,
+    token: Address,
+    at_block: u64,
+) -> Result<Option<Verdict>, SourceError> {
+    let query = LogQuery {
+        from_block: at_block.saturating_sub(config.window_blocks),
+        to_block: at_block,
+        addresses: vec![token],
+        topic0: vec![Transfer::SIGNATURE_HASH],
+    };
+    let logs = match source.logs(chain_id, &query).await {
+        Ok(logs) => logs,
+        Err(e) if !e.is_transient() => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let lookups = Lookups::default();
+    let transfers: Vec<TransferObservation> = logs
+        .iter()
+        .filter(|log| log.address == token)
+        .filter_map(|log| match decode_global(chain_id, log, &lookups) {
+            Some(GlobalEvent::Transfer(t)) if counts_as_drain(&t) => Some(t),
+            _ => None,
+        })
+        .collect();
+
+    // Sender and top-level target of each transaction, `None` where the chain does not say.
+    let mut senders: HashMap<B256, Option<(Address, Address)>> = HashMap::new();
+    let mut by_caller: HashMap<Address, Vec<(TransferObservation, Address)>> = HashMap::new();
+    for t in &transfers {
+        let info = match senders.get(&t.tx_hash) {
+            Some(info) => *info,
+            None if senders.len() >= config.lookup_cap() => continue,
+            None => {
+                let info = match source.transaction(chain_id, t.tx_hash).await {
+                    Ok(found) => found.and_then(|tx| tx.to.map(|to| (tx.from, to))),
+                    Err(e) if !e.is_transient() => None,
+                    Err(e) => return Err(e),
+                };
+                senders.insert(t.tx_hash, info);
+                info
+            }
+        };
+        if let Some((sender, caller)) = info {
+            by_caller.entry(caller).or_default().push((*t, sender));
+        }
+    }
+
+    let Some(whole_unit) = token_unit(source, chain_id, token).await? else {
+        return Ok(None);
+    };
+
+    let mut best: Option<Verdict> = None;
+    for (caller, group) in &by_caller {
+        let verdict = judge_group(source, chain_id, config, *caller, group, whole_unit).await?;
+        if let Some(v) = verdict
+            && best.is_none_or(|b| v.facts.victims > b.facts.victims)
+        {
+            best = Some(v);
+        }
+    }
+    Ok(best)
+}
+
+/// `10^decimals`, or `None` for a token that does not say.
+async fn token_unit<S: ChainSource>(
+    source: &S,
+    chain_id: ChainId,
+    token: Address,
+) -> Result<Option<U256>, SourceError> {
+    let data = decimalsCall {}.abi_encode().into();
+    match source.call(chain_id, token, data).await {
+        Ok(ret) => Ok(decimalsCall::abi_decode_returns(&ret)
+            .ok()
+            .filter(|d| *d <= 77)
+            .map(|d| U256::from(10).pow(U256::from(d)))),
+        Err(e) if !e.is_transient() => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+async fn judge_group<S: ChainSource>(
+    source: &S,
+    chain_id: ChainId,
+    config: &BurstConfig,
+    caller: Address,
+    group: &[(TransferObservation, Address)],
+    whole_unit: U256,
+) -> Result<Option<Verdict>, SourceError> {
+    let recipients: HashSet<Address> = group.iter().map(|(t, _)| t.to).collect();
+    let first_block = group.iter().map(|(t, _)| t.block_number).min().unwrap_or(0);
+    let held_at = first_block.saturating_sub(config.min_holder_age_blocks);
+
+    let mut held_before: HashMap<Address, bool> = HashMap::new();
+    let mut victims: Vec<&TransferObservation> = Vec::new();
+    for (t, sender) in group {
+        let owner = t.from;
+        if owner == caller || owner == *sender || recipients.contains(&owner) {
+            continue;
+        }
+        let held = match held_before.get(&owner) {
+            Some(held) => *held,
+            None if held_before.len() >= config.lookup_cap() => continue,
+            None => {
+                let held = held_a_whole_unit(source, chain_id, t.token, owner, held_at, whole_unit)
+                    .await?;
+                held_before.insert(owner, held);
+                held
+            }
+        };
+        if held {
+            victims.push(t);
+        }
+    }
+
+    let owners: HashSet<Address> = victims.iter().map(|t| t.from).collect();
+    let paid: HashSet<Address> = victims.iter().map(|t| t.to).collect();
+    if owners.len() < config.min_distinct_holders || paid.len() > config.max_recipients {
+        return Ok(None);
+    }
+    let (Some(first), Some(last)) = (
+        victims.iter().map(|t| t.block_number).min(),
+        victims.iter().max_by_key(|t| (t.block_number, t.log_index)),
+    ) else {
+        return Ok(None);
+    };
+    let span = last.block_number.saturating_sub(first);
+    Ok(Some(Verdict {
+        facts: BurstFacts {
+            victims: u32::try_from(owners.len()).unwrap_or(u32::MAX),
+            window_seconds: span
+                .saturating_mul(config.block_time_secs)
+                .max(config.block_time_secs),
+            recipients: u32::try_from(paid.len()).unwrap_or(u32::MAX),
+        },
+        block_number: last.block_number,
+        tx_hash: last.tx_hash,
+        log_index: last.log_index,
+    }))
+}
+
+async fn held_a_whole_unit<S: ChainSource>(
+    source: &S,
+    chain_id: ChainId,
+    token: Address,
+    owner: Address,
+    block: u64,
+    whole_unit: U256,
+) -> Result<bool, SourceError> {
+    let data = balanceOfCall { owner }.abi_encode().into();
+    match source.call_at(chain_id, token, data, block).await {
+        Ok(ret) => Ok(balanceOfCall::abi_decode_returns(&ret).is_ok_and(|b| b >= whole_unit)),
+        Err(e) if !e.is_transient() => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use alloy_primitives::{Bytes, address};
+    use alloy_sol_types::SolValue;
     use proptest::prelude::*;
 
     use super::*;
+    use crate::fixture::{FixtureCall, FixtureChain, FixtureSource};
+    use crate::source::TxInfo;
+    use crate::types::RawLog;
 
     fn config(n: usize, window: u64) -> BurstConfig {
         BurstConfig {
             min_distinct_holders: n,
             window_blocks: window,
+            max_recipients: 1,
+            min_holder_age_blocks: 100,
+            block_time_secs: 12,
             max_tracked_pairs: 1000,
         }
     }
@@ -194,7 +484,7 @@ mod tests {
     }
 
     #[test]
-    fn fires_when_enough_distinct_holders_are_drained() {
+    fn a_pair_becomes_a_candidate_at_the_threshold() {
         let mut d = BurstDetector::new(config(3, 10)).unwrap();
         assert!(d.observe(&transfer(1, 99, 5, 100)).is_none());
         assert!(d.observe(&transfer(2, 99, 5, 101)).is_none());
@@ -204,15 +494,58 @@ mod tests {
     }
 
     #[test]
-    fn fires_once_per_burst() {
-        let mut d = BurstDetector::new(config(2, 10)).unwrap();
-        assert!(d.observe(&transfer(1, 99, 5, 100)).is_none());
-        assert!(d.observe(&transfer(2, 99, 5, 100)).is_some());
-        assert!(d.observe(&transfer(3, 99, 5, 101)).is_none());
+    fn splitting_across_recipients_lowers_the_per_recipient_threshold() {
+        let split = BurstConfig {
+            max_recipients: 3,
+            ..config(20, 10)
+        };
+        let mut d = BurstDetector::new(split).unwrap();
+        // Twenty victims over three recipients means at least seven for one of them.
+        let mut candidate = None;
+        for from in 1..=7u8 {
+            candidate = d.observe(&transfer(from, 99, 5, 100));
+        }
+        assert!(candidate.is_some());
     }
 
     #[test]
-    fn poisoning_style_zero_value_transfers_never_fire() {
+    fn a_growing_drain_is_a_candidate_again_when_it_doubles() {
+        let mut d = BurstDetector::new(config(2, 100)).unwrap();
+        assert!(d.observe(&transfer(1, 99, 5, 100)).is_none());
+        assert!(d.observe(&transfer(2, 99, 5, 100)).is_some());
+        assert!(d.observe(&transfer(3, 99, 5, 101)).is_none());
+        assert!(d.observe(&transfer(4, 99, 5, 101)).is_some());
+        assert!(d.observe(&transfer(5, 99, 5, 102)).is_none());
+    }
+
+    #[test]
+    fn a_drain_split_over_recipients_is_read_again_once_all_of_it_is_on_chain() {
+        let mut d = BurstDetector::new(BurstConfig {
+            max_recipients: 3,
+            ..config(5, 100)
+        })
+        .unwrap();
+        assert!(d.observe(&transfer(1, 90, 5, 100)).is_none());
+        assert!(d.observe(&transfer(2, 90, 5, 100)).is_some());
+        assert!(d.observe(&transfer(3, 91, 5, 101)).is_none());
+        assert!(d.observe(&transfer(4, 91, 5, 101)).is_none());
+        let last = d.observe(&transfer(5, 92, 5, 102)).unwrap();
+        assert_eq!(last.block_number, 102);
+    }
+
+    #[test]
+    fn publishing_again_needs_twice_the_victims() {
+        let mut d = BurstDetector::new(config(2, 10)).unwrap();
+        let token = Address::repeat_byte(0xAA);
+        assert!(d.should_publish(token, 20));
+        d.record_published(token, 20);
+        assert!(!d.should_publish(token, 39));
+        assert!(d.should_publish(token, 40));
+        assert!(d.should_publish(Address::repeat_byte(0xBB), 2));
+    }
+
+    #[test]
+    fn poisoning_style_zero_value_transfers_never_count() {
         let mut d = BurstDetector::new(config(3, 10)).unwrap();
         for holder in 1..=50u8 {
             assert!(d.observe(&transfer(holder, 99, 0, 100)).is_none());
@@ -254,37 +587,9 @@ mod tests {
     }
 
     #[test]
-    fn different_recipients_are_counted_separately() {
-        let mut d = BurstDetector::new(config(2, 10)).unwrap();
-        assert!(d.observe(&transfer(1, 98, 5, 100)).is_none());
-        assert!(d.observe(&transfer(2, 99, 5, 100)).is_none());
-    }
-
-    #[test]
-    fn a_spoofing_token_only_flags_itself() {
-        let mut d = BurstDetector::new(config(2, 10)).unwrap();
-        let fake = Address::repeat_byte(0xBB);
-        let real_holder_a = transfer(1, 99, 5, 100);
-        let real_holder_b = transfer(2, 99, 5, 100);
-        let hit = d
-            .observe(&TransferObservation {
-                token: fake,
-                ..real_holder_a
-            })
-            .or_else(|| {
-                d.observe(&TransferObservation {
-                    token: fake,
-                    ..real_holder_b
-                })
-            })
-            .unwrap();
-        assert_eq!(hit.token, fake);
-    }
-
-    #[test]
     fn new_pairs_are_dropped_at_the_memory_cap() {
         let mut d = BurstDetector::new(BurstConfig {
-            max_tracked_pairs: 1,
+            max_tracked_pairs: 2,
             ..config(2, 10)
         })
         .unwrap();
@@ -298,11 +603,21 @@ mod tests {
     fn rejects_thresholds_that_cannot_work() {
         assert!(BurstDetector::new(config(1, 10)).is_err());
         assert!(BurstDetector::new(config(2, 0)).is_err());
+        let bad_recipients = BurstConfig {
+            max_recipients: 0,
+            ..config(2, 10)
+        };
+        assert!(BurstDetector::new(bad_recipients).is_err());
+        let bad_block_time = BurstConfig {
+            block_time_secs: 0,
+            ..config(2, 10)
+        };
+        assert!(BurstDetector::new(bad_block_time).is_err());
     }
 
     proptest! {
         #[test]
-        fn below_threshold_never_fires(
+        fn below_threshold_never_becomes_a_candidate(
             n in 2u8..8,
             real in prop::collection::vec(1u8..20, 0..60),
             spam in prop::collection::vec((20u8..200, 0u64..10), 0..200),
@@ -320,28 +635,228 @@ mod tests {
         }
 
         #[test]
-        fn at_threshold_inside_window_fires_exactly_once(
-            n in 2u8..10,
-            extra in prop::collection::vec(1u8..60, 0..40),
-        ) {
-            let mut d = BurstDetector::new(config(usize::from(n), 1000)).unwrap();
-            let mut hits = 0;
-            for h in 1..=n {
-                hits += usize::from(d.observe(&transfer(h, 99, 7, 100)).is_some());
-            }
-            for h in extra {
-                hits += usize::from(d.observe(&transfer(h, 99, 7, 101)).is_some());
-            }
-            prop_assert_eq!(hits, 1);
-        }
-
-        #[test]
-        fn spread_wider_than_window_never_fires(n in 2u8..8, gap in 11u64..50) {
+        fn spread_wider_than_window_never_becomes_a_candidate(n in 2u8..8, gap in 11u64..50) {
             let mut d = BurstDetector::new(config(usize::from(n), 10)).unwrap();
             for h in 0..(n * 3) {
                 let block = 100 + u64::from(h) * gap;
                 prop_assert!(d.observe(&transfer(h + 1, 99, 3, block)).is_none());
             }
         }
+    }
+
+    const TOKEN: Address = address!("00000000000000000000000000000000000000aa");
+    const DRAINER: Address = address!("00000000000000000000000000000000000000dd");
+    const ATTACKER: Address = address!("00000000000000000000000000000000000000ee");
+    const WHOLE: u64 = 1_000_000;
+    /// The block the first victim is drained at; balances are read 100 blocks before it.
+    const FIRST_BLOCK: u64 = 1_001;
+    const HELD_AT: u64 = FIRST_BLOCK - 100;
+
+    fn log(from: Address, to: Address, tx: u8, block: u64) -> RawLog {
+        RawLog {
+            address: TOKEN,
+            topics: vec![Transfer::SIGNATURE_HASH, from.into_word(), to.into_word()],
+            data: Bytes::from(U256::from(5).abi_encode()),
+            block_number: block,
+            tx_hash: B256::repeat_byte(tx),
+            log_index: u64::from(tx),
+        }
+    }
+
+    fn balance(owner: Address, held: u64) -> FixtureCall {
+        FixtureCall {
+            to: TOKEN,
+            data: balanceOfCall { owner }.abi_encode().into(),
+            returns: Bytes::from(U256::from(held).abi_encode()),
+            block: Some(HELD_AT),
+        }
+    }
+
+    fn chain(with_decimals: bool) -> FixtureSource {
+        let calls = with_decimals
+            .then(|| FixtureCall {
+                to: TOKEN,
+                data: decimalsCall {}.abi_encode().into(),
+                returns: Bytes::from(U256::from(6).abi_encode()),
+                block: None,
+            })
+            .into_iter()
+            .collect();
+        FixtureSource::new(vec![FixtureChain {
+            chain_id: 1,
+            head: 2_000,
+            max_log_range: 10_000,
+            calls,
+            ..FixtureChain::default()
+        }])
+    }
+
+    /// Owner `i` is drained to `recipient` by a transaction that `sender` signed and that
+    /// called `DRAINER`.
+    fn drain(source: &FixtureSource, i: u8, recipient: Address, sender: Address, held: u64) {
+        let owner = Address::repeat_byte(i);
+        source.push_log(1, log(owner, recipient, i, 1_000 + u64::from(i)));
+        source.set_transaction(
+            1,
+            B256::repeat_byte(i),
+            TxInfo {
+                from: sender,
+                to: Some(DRAINER),
+            },
+        );
+        source.push_call(1, balance(owner, held));
+    }
+
+    fn staged(victims: u8) -> FixtureSource {
+        let source = chain(true);
+        for i in 1..=victims {
+            drain(&source, i, ATTACKER, ATTACKER, 2 * WHOLE);
+        }
+        source
+    }
+
+    async fn judge(source: &FixtureSource, n: usize) -> Option<Verdict> {
+        let cfg = BurstConfig {
+            max_recipients: 3,
+            ..config(n, 600)
+        };
+        verify(source, 1, &cfg, TOKEN, 1_100).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn twenty_real_holders_drained_through_one_caller_are_a_burst() {
+        let verdict = judge(&staged(20), 20).await.unwrap();
+        assert_eq!(verdict.facts.victims, 20);
+        assert_eq!(verdict.facts.recipients, 1);
+        assert_eq!(verdict.facts.window_seconds, 19 * 12);
+        assert_eq!(verdict.block_number, 1_020);
+    }
+
+    #[tokio::test]
+    async fn nineteen_are_not() {
+        assert!(judge(&staged(19), 20).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn owners_funded_for_the_occasion_do_not_count() {
+        let source = chain(true);
+        // Twenty owners, none of whom held a token a day earlier.
+        for i in 1..=20u8 {
+            drain(&source, i, ATTACKER, ATTACKER, 0);
+        }
+        assert!(judge(&source, 20).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_balance_below_one_whole_unit_does_not_count() {
+        let source = chain(true);
+        for i in 1..=20u8 {
+            drain(&source, i, ATTACKER, ATTACKER, WHOLE - 1);
+        }
+        assert!(judge(&source, 20).await.is_none());
+        let exact = chain(true);
+        for i in 1..=20u8 {
+            drain(&exact, i, ATTACKER, ATTACKER, WHOLE);
+        }
+        assert!(judge(&exact, 20).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn owners_who_signed_their_own_transaction_are_users_not_victims() {
+        let source = chain(true);
+        // As with a swap through a router: the owner sends the transaction.
+        for i in 1..=20u8 {
+            drain(&source, i, ATTACKER, Address::repeat_byte(i), 2 * WHOLE);
+        }
+        assert!(judge(&source, 20).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_caller_and_the_recipients_are_not_victims() {
+        let source = staged(20);
+        // The caller and a recipient also appear as sources. They add no victim, however
+        // often they appear.
+        for tx in 100..105u8 {
+            source.push_log(1, log(DRAINER, ATTACKER, tx, 1_050));
+            source.push_log(1, log(ATTACKER, DRAINER, tx + 10, 1_050));
+            for hash in [tx, tx + 10] {
+                source.set_transaction(
+                    1,
+                    B256::repeat_byte(hash),
+                    TxInfo {
+                        from: ATTACKER,
+                        to: Some(DRAINER),
+                    },
+                );
+            }
+        }
+        assert_eq!(judge(&source, 20).await.unwrap().facts.victims, 20);
+        assert!(judge(&source, 21).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn up_to_three_recipients_are_one_drain_and_four_are_not() {
+        let three = chain(true);
+        for i in 1..=20u8 {
+            drain(
+                &three,
+                i,
+                Address::repeat_byte(0xC0 + i % 3),
+                ATTACKER,
+                2 * WHOLE,
+            );
+        }
+        assert_eq!(judge(&three, 20).await.unwrap().facts.recipients, 3);
+
+        let four = chain(true);
+        for i in 1..=20u8 {
+            drain(
+                &four,
+                i,
+                Address::repeat_byte(0xC0 + i % 4),
+                ATTACKER,
+                2 * WHOLE,
+            );
+        }
+        assert!(judge(&four, 20).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn separate_callers_are_not_added_together() {
+        let source = chain(true);
+        for i in 1..=20u8 {
+            drain(&source, i, ATTACKER, ATTACKER, 2 * WHOLE);
+            let caller = Address::repeat_byte(0xD0 + i % 2);
+            source.set_transaction(
+                1,
+                B256::repeat_byte(i),
+                TxInfo {
+                    from: ATTACKER,
+                    to: Some(caller),
+                },
+            );
+        }
+        assert!(judge(&source, 20).await.is_none());
+        assert!(judge(&source, 10).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_token_that_does_not_report_decimals_is_never_flagged() {
+        let source = chain(false);
+        for i in 1..=20u8 {
+            drain(&source, i, ATTACKER, ATTACKER, 2 * WHOLE);
+        }
+        assert!(judge(&source, 20).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_unknown_transaction_is_skipped_not_guessed_at() {
+        let source = chain(true);
+        for i in 1..=20u8 {
+            let owner = Address::repeat_byte(i);
+            source.push_log(1, log(owner, ATTACKER, i, 1_000 + u64::from(i)));
+            source.push_call(1, balance(owner, 2 * WHOLE));
+        }
+        assert!(judge(&source, 20).await.is_none());
     }
 }

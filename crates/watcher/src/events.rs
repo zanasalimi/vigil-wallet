@@ -5,14 +5,18 @@
 
 use std::collections::HashMap;
 
-use alloy_primitives::{Address, B256};
+use alloy_primitives::{Address, B256, U256, b256};
 use alloy_sol_types::{SolCall, SolEvent, sol};
 
 use crate::burst::TransferObservation;
-use crate::types::{ChainId, FlagKind, NewFlag, RawLog};
+use crate::facts::{
+    ConfigFacts, FlagFacts, NoExpiryFacts, OwnerFacts, QueuedFacts, UpgradeFacts, VaultChange,
+};
+use crate::types::{ChainId, NewFlag, RawLog};
 
 sol! {
     event Upgraded(address indexed implementation);
+    event BeaconUpgraded(address indexed beacon);
     event AdminChanged(address previousAdmin, address newAdmin);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event Transfer(address indexed from, address indexed to, uint256 value);
@@ -30,19 +34,40 @@ sol! {
     event TxExpirationSet(uint256 expiration);
     event TxNonceSet(uint256 nonce);
 
-    // Safe module management.
+    // Safe 1.4.1 indexes these arguments and the Zodiac modifier does not. The signature, and so
+    // the topic, is the same either way; `single_address` reads both spellings.
     event EnabledModule(address module);
     event DisabledModule(address module);
+    event AddedOwner(address owner);
+    event RemovedOwner(address owner);
+    event ChangedThreshold(uint256 threshold);
+    event ChangedGuard(address guard);
+    event ChangedFallbackHandler(address handler);
 
     function txExpiration() external view returns (uint256);
 }
 
 pub use txExpirationCall as TxExpirationCall;
 
+/// The EIP-1967 implementation slot: `keccak256("eip1967.proxy.implementation") - 1`.
+pub const IMPLEMENTATION_SLOT: B256 =
+    b256!("360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc");
+
+/// Reads the decoders cannot do themselves. The caller fetches them before decoding, so a
+/// failed read stops the scan instead of publishing a flag with a hole in it.
+#[derive(Debug, Default)]
+pub struct Lookups {
+    /// Unix seconds of the blocks that carry a queued Delay item.
+    pub block_times: HashMap<u64, u64>,
+    /// The implementation a proxy had before the block that upgraded it.
+    pub previous_implementations: HashMap<(Address, u64), Address>,
+}
+
 /// Topics of the chain-wide query.
 pub fn global_topics() -> Vec<B256> {
     vec![
         Upgraded::SIGNATURE_HASH,
+        BeaconUpgraded::SIGNATURE_HASH,
         AdminChanged::SIGNATURE_HASH,
         OwnershipTransferred::SIGNATURE_HASH,
         Transfer::SIGNATURE_HASH,
@@ -58,6 +83,12 @@ pub fn vault_topics() -> Vec<B256> {
         TxNonceSet::SIGNATURE_HASH,
         EnabledModule::SIGNATURE_HASH,
         DisabledModule::SIGNATURE_HASH,
+        OwnershipTransferred::SIGNATURE_HASH,
+        AddedOwner::SIGNATURE_HASH,
+        RemovedOwner::SIGNATURE_HASH,
+        ChangedThreshold::SIGNATURE_HASH,
+        ChangedGuard::SIGNATURE_HASH,
+        ChangedFallbackHandler::SIGNATURE_HASH,
     ]
 }
 
@@ -66,30 +97,75 @@ pub enum GlobalEvent {
     Transfer(TransferObservation),
 }
 
-pub fn decode_global(chain_id: ChainId, log: &RawLog) -> Option<GlobalEvent> {
+fn address_from_word(word: &[u8]) -> Option<Address> {
+    let (padding, address) = word.split_at_checked(12)?;
+    (word.len() == 32 && padding.iter().all(|b| *b == 0)).then(|| Address::from_slice(address))
+}
+
+/// The one address argument of an event, whether it is indexed or not.
+fn single_address(log: &RawLog) -> Option<Address> {
+    match (log.topics.as_slice(), log.data.as_ref()) {
+        ([_, topic], []) => address_from_word(topic.as_slice()),
+        ([_], data) => address_from_word(data),
+        _ => None,
+    }
+}
+
+fn single_word(log: &RawLog) -> Option<U256> {
+    match log.data.as_ref() {
+        data if log.topics.len() == 1 && data.len() == 32 => Some(U256::from_be_slice(data)),
+        _ => None,
+    }
+}
+
+pub fn decode_global(chain_id: ChainId, log: &RawLog, lookups: &Lookups) -> Option<GlobalEvent> {
     let topic0 = *log.topics.first()?;
-    let flag = |address: Address, kind: FlagKind| {
-        GlobalEvent::Flag(NewFlag {
+    let flag = |facts: FlagFacts| {
+        GlobalEvent::Flag(NewFlag::new(
             chain_id,
-            address,
-            kind,
-            block_number: log.block_number,
-            tx_hash: Some(log.tx_hash),
-            log_index: Some(log.log_index),
-        })
+            log.address,
+            log.block_number,
+            Some(log.tx_hash),
+            Some(log.log_index),
+            facts,
+        ))
     };
 
     if topic0 == Upgraded::SIGNATURE_HASH {
-        Upgraded::decode_raw_log(log.topics.iter().copied(), &log.data).ok()?;
-        Some(flag(log.address, FlagKind::ProxyUpgrade))
+        let event = Upgraded::decode_raw_log(log.topics.iter().copied(), &log.data).ok()?;
+        let previous = lookups
+            .previous_implementations
+            .get(&(log.address, log.block_number))
+            .copied();
+        Some(flag(FlagFacts::ProxyUpgrade(UpgradeFacts {
+            previous_implementation: previous,
+            new_implementation: Some(event.implementation),
+        })))
+    } else if topic0 == BeaconUpgraded::SIGNATURE_HASH {
+        BeaconUpgraded::decode_raw_log(log.topics.iter().copied(), &log.data).ok()?;
+        // A beacon points at implementations; no single address describes the change.
+        Some(flag(FlagFacts::ProxyUpgrade(UpgradeFacts {
+            previous_implementation: None,
+            new_implementation: None,
+        })))
     } else if topic0 == AdminChanged::SIGNATURE_HASH {
         let event = AdminChanged::decode_raw_log(log.topics.iter().copied(), &log.data).ok()?;
         // The first assignment happens while the proxy is being deployed.
-        (event.previousAdmin != Address::ZERO).then(|| flag(log.address, FlagKind::OwnershipChange))
+        (event.previousAdmin != Address::ZERO).then(|| {
+            flag(FlagFacts::OwnershipChange(OwnerFacts {
+                previous_owner: event.previousAdmin,
+                new_owner: event.newAdmin,
+            }))
+        })
     } else if topic0 == OwnershipTransferred::SIGNATURE_HASH {
         let event =
             OwnershipTransferred::decode_raw_log(log.topics.iter().copied(), &log.data).ok()?;
-        (event.previousOwner != Address::ZERO).then(|| flag(log.address, FlagKind::OwnershipChange))
+        (event.previousOwner != Address::ZERO).then(|| {
+            flag(FlagFacts::OwnershipChange(OwnerFacts {
+                previous_owner: event.previousOwner,
+                new_owner: event.newOwner,
+            }))
+        })
     } else if topic0 == Transfer::SIGNATURE_HASH {
         let event = Transfer::decode_raw_log(log.topics.iter().copied(), &log.data).ok()?;
         Some(GlobalEvent::Transfer(TransferObservation {
@@ -112,49 +188,113 @@ pub enum VaultRole {
     DelayModule,
 }
 
-/// Maps each watched contract to its role and to the Safe that identifies the vault.
-pub type VaultIndex = HashMap<Address, (VaultRole, Address)>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VaultEntry {
+    pub role: VaultRole,
+    pub safe: Address,
+    pub delay_module: Address,
+}
 
-pub fn decode_vault(chain_id: ChainId, index: &VaultIndex, log: &RawLog) -> Vec<NewFlag> {
-    let (Some(&(role, safe)), Some(&topic0)) = (index.get(&log.address), log.topics.first()) else {
+/// Maps each watched contract to its role, the Safe that identifies the vault and its Delay.
+pub type VaultIndex = HashMap<Address, VaultEntry>;
+
+pub fn decode_vault(
+    chain_id: ChainId,
+    index: &VaultIndex,
+    log: &RawLog,
+    lookups: &Lookups,
+) -> Vec<NewFlag> {
+    let (
+        Some(&VaultEntry {
+            role,
+            safe,
+            delay_module,
+        }),
+        Some(&topic0),
+    ) = (index.get(&log.address), log.topics.first())
+    else {
         return Vec::new();
     };
-    let flag = |kind: FlagKind| NewFlag {
-        chain_id,
-        address: safe,
-        kind,
-        block_number: log.block_number,
-        tx_hash: Some(log.tx_hash),
-        log_index: Some(log.log_index),
+    let flag = |facts: FlagFacts| {
+        NewFlag::new(
+            chain_id,
+            safe,
+            log.block_number,
+            Some(log.tx_hash),
+            Some(log.log_index),
+            facts,
+        )
     };
     let topics = || log.topics.iter().copied();
 
     match role {
         VaultRole::DelayModule => {
+            let config = |change: VaultChange, value: Option<String>| {
+                flag(FlagFacts::VaultConfigChange(ConfigFacts {
+                    delay_module,
+                    change,
+                    value,
+                }))
+            };
             if topic0 == TransactionAdded::SIGNATURE_HASH {
                 match TransactionAdded::decode_raw_log(topics(), &log.data) {
-                    Ok(_) => vec![flag(FlagKind::VaultTxQueued)],
+                    Ok(event) => vec![flag(FlagFacts::VaultTxQueued(QueuedFacts {
+                        delay_module,
+                        queue_nonce: event.queueNonce,
+                        queued_at: lookups
+                            .block_times
+                            .get(&log.block_number)
+                            .copied()
+                            .unwrap_or_default(),
+                        tx_hash: event.txHash,
+                        to: event.to,
+                        value: event.value,
+                        operation: event.operation,
+                    }))],
                     Err(_) => Vec::new(),
                 }
             } else if topic0 == TxCooldownSet::SIGNATURE_HASH {
-                match TxCooldownSet::decode_raw_log(topics(), &log.data) {
-                    Ok(_) => vec![flag(FlagKind::VaultConfigChange)],
-                    Err(_) => Vec::new(),
-                }
+                single_word(log).map_or_else(Vec::new, |v| {
+                    vec![config(VaultChange::DelayCooldownSet, Some(v.to_string()))]
+                })
             } else if topic0 == TxNonceSet::SIGNATURE_HASH {
-                match TxNonceSet::decode_raw_log(topics(), &log.data) {
-                    Ok(_) => vec![flag(FlagKind::VaultConfigChange)],
-                    Err(_) => Vec::new(),
-                }
+                single_word(log).map_or_else(Vec::new, |v| {
+                    vec![config(VaultChange::DelayNonceSet, Some(v.to_string()))]
+                })
             } else if topic0 == TxExpirationSet::SIGNATURE_HASH {
-                match TxExpirationSet::decode_raw_log(topics(), &log.data) {
-                    Ok(event) if event.expiration.is_zero() => {
-                        vec![
-                            flag(FlagKind::VaultConfigChange),
-                            flag(FlagKind::VaultNoExpiry),
-                        ]
-                    }
-                    Ok(_) => vec![flag(FlagKind::VaultConfigChange)],
+                let Some(expiration) = single_word(log) else {
+                    return Vec::new();
+                };
+                let mut flags = vec![config(
+                    VaultChange::DelayExpirationSet,
+                    Some(expiration.to_string()),
+                )];
+                if expiration.is_zero() {
+                    flags.push(flag(FlagFacts::VaultNoExpiry(NoExpiryFacts {
+                        delay_module,
+                    })));
+                }
+                flags
+            } else if topic0 == EnabledModule::SIGNATURE_HASH {
+                single_address(log).map_or_else(Vec::new, |a| {
+                    vec![config(
+                        VaultChange::DelayModuleEnabled,
+                        Some(a.to_checksum(None)),
+                    )]
+                })
+            } else if topic0 == DisabledModule::SIGNATURE_HASH {
+                single_address(log).map_or_else(Vec::new, |a| {
+                    vec![config(
+                        VaultChange::DelayModuleDisabled,
+                        Some(a.to_checksum(None)),
+                    )]
+                })
+            } else if topic0 == OwnershipTransferred::SIGNATURE_HASH {
+                match OwnershipTransferred::decode_raw_log(topics(), &log.data) {
+                    Ok(event) => vec![config(
+                        VaultChange::DelayOwnerChanged,
+                        Some(event.newOwner.to_checksum(None)),
+                    )],
                     Err(_) => Vec::new(),
                 }
             } else {
@@ -162,15 +302,33 @@ pub fn decode_vault(chain_id: ChainId, index: &VaultIndex, log: &RawLog) -> Vec<
             }
         }
         VaultRole::Safe => {
-            let decoded = if topic0 == EnabledModule::SIGNATURE_HASH {
-                EnabledModule::decode_raw_log(topics(), &log.data).is_ok()
-            } else if topic0 == DisabledModule::SIGNATURE_HASH {
-                DisabledModule::decode_raw_log(topics(), &log.data).is_ok()
-            } else {
-                false
+            let config = |change: VaultChange, value: Option<String>| {
+                vec![flag(FlagFacts::VaultConfigChange(ConfigFacts {
+                    delay_module,
+                    change,
+                    value,
+                }))]
             };
-            if decoded {
-                vec![flag(FlagKind::VaultConfigChange)]
+            let address_change = |change: VaultChange| {
+                single_address(log)
+                    .map_or_else(Vec::new, |a| config(change, Some(a.to_checksum(None))))
+            };
+            if topic0 == EnabledModule::SIGNATURE_HASH {
+                address_change(VaultChange::SafeModuleEnabled)
+            } else if topic0 == DisabledModule::SIGNATURE_HASH {
+                address_change(VaultChange::SafeModuleDisabled)
+            } else if topic0 == AddedOwner::SIGNATURE_HASH {
+                address_change(VaultChange::SafeOwnerAdded)
+            } else if topic0 == RemovedOwner::SIGNATURE_HASH {
+                address_change(VaultChange::SafeOwnerRemoved)
+            } else if topic0 == ChangedGuard::SIGNATURE_HASH {
+                address_change(VaultChange::SafeGuardChanged)
+            } else if topic0 == ChangedFallbackHandler::SIGNATURE_HASH {
+                address_change(VaultChange::SafeFallbackChanged)
+            } else if topic0 == ChangedThreshold::SIGNATURE_HASH {
+                single_word(log).map_or_else(Vec::new, |v| {
+                    config(VaultChange::SafeThresholdChanged, Some(v.to_string()))
+                })
             } else {
                 Vec::new()
             }
@@ -193,6 +351,7 @@ mod tests {
     use alloy_sol_types::SolValue;
 
     use super::*;
+    use crate::types::FlagKind;
 
     const CHAIN: ChainId = 1;
     const CONTRACT: Address = address!("00000000000000000000000000000000000000c1");
@@ -216,27 +375,93 @@ mod tests {
 
     fn index() -> VaultIndex {
         HashMap::from([
-            (SAFE, (VaultRole::Safe, SAFE)),
-            (MODULE, (VaultRole::DelayModule, SAFE)),
+            (
+                SAFE,
+                VaultEntry {
+                    role: VaultRole::Safe,
+                    safe: SAFE,
+                    delay_module: MODULE,
+                },
+            ),
+            (
+                MODULE,
+                VaultEntry {
+                    role: VaultRole::DelayModule,
+                    safe: SAFE,
+                    delay_module: MODULE,
+                },
+            ),
         ])
     }
 
-    fn kinds(flags: &[NewFlag]) -> Vec<FlagKind> {
-        flags.iter().map(|f| f.kind).collect()
+    fn lookups() -> Lookups {
+        Lookups {
+            block_times: HashMap::from([(10, 1_765_000_000)]),
+            previous_implementations: HashMap::from([((CONTRACT, 10), Address::repeat_byte(0x31))]),
+        }
+    }
+
+    fn vault(log: &RawLog) -> Vec<NewFlag> {
+        decode_vault(CHAIN, &index(), log, &lookups())
+    }
+
+    fn config_of(flag: &NewFlag) -> (&ConfigFacts, FlagKind) {
+        match &flag.facts {
+            FlagFacts::VaultConfigChange(facts) => (facts, flag.kind),
+            other => panic!("unexpected facts {other:?}"),
+        }
     }
 
     #[test]
-    fn upgraded_flags_the_emitting_contract() {
+    fn upgraded_names_the_old_and_new_implementation() {
         let l = log(
             CONTRACT,
             vec![Upgraded::SIGNATURE_HASH, pad(Address::repeat_byte(9))],
             vec![],
         );
-        let Some(GlobalEvent::Flag(f)) = decode_global(CHAIN, &l) else {
+        let Some(GlobalEvent::Flag(f)) = decode_global(CHAIN, &l, &lookups()) else {
             panic!("no flag")
         };
         assert_eq!((f.address, f.kind), (CONTRACT, FlagKind::ProxyUpgrade));
         assert_eq!(f.tx_hash, Some(B256::repeat_byte(7)));
+        assert_eq!(
+            f.facts,
+            FlagFacts::ProxyUpgrade(UpgradeFacts {
+                previous_implementation: Some(Address::repeat_byte(0x31)),
+                new_implementation: Some(Address::repeat_byte(9)),
+            })
+        );
+        // No earlier implementation could be read: the fact is null, the flag still stands.
+        let Some(GlobalEvent::Flag(f)) = decode_global(CHAIN, &l, &Lookups::default()) else {
+            panic!("no flag")
+        };
+        assert!(matches!(
+            f.facts,
+            FlagFacts::ProxyUpgrade(UpgradeFacts {
+                previous_implementation: None,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_beacon_upgrade_is_a_proxy_upgrade_without_addresses() {
+        let l = log(
+            CONTRACT,
+            vec![BeaconUpgraded::SIGNATURE_HASH, pad(Address::repeat_byte(9))],
+            vec![],
+        );
+        let Some(GlobalEvent::Flag(f)) = decode_global(CHAIN, &l, &lookups()) else {
+            panic!("no flag")
+        };
+        assert_eq!(f.kind, FlagKind::ProxyUpgrade);
+        assert_eq!(
+            f.facts,
+            FlagFacts::ProxyUpgrade(UpgradeFacts {
+                previous_implementation: None,
+                new_implementation: None
+            })
+        );
     }
 
     #[test]
@@ -244,11 +469,19 @@ mod tests {
         let changed = (Address::repeat_byte(1), Address::repeat_byte(2)).abi_encode_params();
         let first = (Address::ZERO, Address::repeat_byte(2)).abi_encode_params();
         let l = log(CONTRACT, vec![AdminChanged::SIGNATURE_HASH], changed);
-        assert!(
-            matches!(decode_global(CHAIN, &l), Some(GlobalEvent::Flag(f)) if f.kind == FlagKind::OwnershipChange)
+        let Some(GlobalEvent::Flag(f)) = decode_global(CHAIN, &l, &lookups()) else {
+            panic!("no flag")
+        };
+        assert_eq!(f.kind, FlagKind::OwnershipChange);
+        assert_eq!(
+            f.facts,
+            FlagFacts::OwnershipChange(OwnerFacts {
+                previous_owner: Address::repeat_byte(1),
+                new_owner: Address::repeat_byte(2)
+            })
         );
         let l = log(CONTRACT, vec![AdminChanged::SIGNATURE_HASH], first);
-        assert!(decode_global(CHAIN, &l).is_none());
+        assert!(decode_global(CHAIN, &l, &lookups()).is_none());
     }
 
     #[test]
@@ -261,10 +494,18 @@ mod tests {
             ]
         };
         let l = log(CONTRACT, topics(Address::repeat_byte(1)), vec![]);
-        assert!(
-            matches!(decode_global(CHAIN, &l), Some(GlobalEvent::Flag(f)) if f.kind == FlagKind::OwnershipChange)
+        let Some(GlobalEvent::Flag(f)) = decode_global(CHAIN, &l, &lookups()) else {
+            panic!("no flag")
+        };
+        assert_eq!(
+            f.facts,
+            FlagFacts::OwnershipChange(OwnerFacts {
+                previous_owner: Address::repeat_byte(1),
+                new_owner: Address::repeat_byte(2)
+            })
         );
-        assert!(decode_global(CHAIN, &log(CONTRACT, topics(Address::ZERO), vec![])).is_none());
+        let initial = log(CONTRACT, topics(Address::ZERO), vec![]);
+        assert!(decode_global(CHAIN, &initial, &lookups()).is_none());
     }
 
     #[test]
@@ -279,7 +520,7 @@ mod tests {
             ],
             data.clone(),
         );
-        let Some(GlobalEvent::Transfer(t)) = decode_global(CHAIN, &erc20) else {
+        let Some(GlobalEvent::Transfer(t)) = decode_global(CHAIN, &erc20, &lookups()) else {
             panic!("no transfer")
         };
         assert_eq!((t.token, t.value), (CONTRACT, U256::from(5)));
@@ -294,7 +535,7 @@ mod tests {
             ],
             vec![],
         );
-        assert!(decode_global(CHAIN, &erc721).is_none());
+        assert!(decode_global(CHAIN, &erc721, &lookups()).is_none());
     }
 
     #[test]
@@ -308,50 +549,70 @@ mod tests {
             ],
             vec![1, 2, 3],
         );
-        assert!(decode_global(CHAIN, &l).is_none());
+        assert!(decode_global(CHAIN, &l, &lookups()).is_none());
     }
 
     #[test]
-    fn delay_events_flag_the_safe() {
+    fn a_queued_item_carries_what_the_app_needs_to_find_it() {
         let queued = log(
             MODULE,
             vec![
                 TransactionAdded::SIGNATURE_HASH,
-                B256::ZERO,
+                U256::from(7).into(),
                 B256::repeat_byte(4),
             ],
             TransactionAdded {
-                queueNonce: U256::ZERO,
+                queueNonce: U256::from(7),
                 txHash: B256::repeat_byte(4),
                 to: Address::repeat_byte(5),
-                value: U256::from(1),
+                value: U256::from(2),
                 data: Bytes::new(),
-                operation: 0,
+                operation: 1,
             }
             .encode_data(),
         );
-        let flags = decode_vault(CHAIN, &index(), &queued);
-        assert_eq!(kinds(&flags), vec![FlagKind::VaultTxQueued]);
-        assert_eq!(flags[0].address, SAFE);
+        let flags = vault(&queued);
+        assert_eq!(flags.len(), 1);
+        assert_eq!(
+            (flags[0].address, flags[0].kind),
+            (SAFE, FlagKind::VaultTxQueued)
+        );
+        assert_eq!(
+            flags[0].facts,
+            FlagFacts::VaultTxQueued(QueuedFacts {
+                delay_module: MODULE,
+                queue_nonce: U256::from(7),
+                queued_at: 1_765_000_000,
+                tx_hash: B256::repeat_byte(4),
+                to: Address::repeat_byte(5),
+                value: U256::from(2),
+                operation: 1,
+            })
+        );
+    }
 
-        let cooldown = log(
-            MODULE,
-            vec![TxCooldownSet::SIGNATURE_HASH],
-            U256::from(60).abi_encode(),
-        );
-        assert_eq!(
-            kinds(&decode_vault(CHAIN, &index(), &cooldown)),
-            vec![FlagKind::VaultConfigChange]
-        );
-        let nonce = log(
-            MODULE,
-            vec![TxNonceSet::SIGNATURE_HASH],
-            U256::from(9).abi_encode(),
-        );
-        assert_eq!(
-            kinds(&decode_vault(CHAIN, &index(), &nonce)),
-            vec![FlagKind::VaultConfigChange]
-        );
+    #[test]
+    fn every_delay_setting_is_a_config_change_on_the_safe() {
+        let cases = [
+            (TxCooldownSet::SIGNATURE_HASH, VaultChange::DelayCooldownSet),
+            (
+                TxExpirationSet::SIGNATURE_HASH,
+                VaultChange::DelayExpirationSet,
+            ),
+            (TxNonceSet::SIGNATURE_HASH, VaultChange::DelayNonceSet),
+        ];
+        for (topic, change) in cases {
+            let l = log(MODULE, vec![topic], U256::from(60).abi_encode());
+            let flags = vault(&l);
+            assert_eq!(flags.len(), 1);
+            let (facts, kind) = config_of(&flags[0]);
+            assert_eq!(kind, FlagKind::VaultConfigChange);
+            assert_eq!(flags[0].address, SAFE);
+            assert_eq!(
+                (facts.delay_module, facts.change, facts.value.as_deref()),
+                (MODULE, change, Some("60"))
+            );
+        }
     }
 
     #[test]
@@ -361,8 +622,9 @@ mod tests {
             vec![TxExpirationSet::SIGNATURE_HASH],
             U256::ZERO.abi_encode(),
         );
+        let kinds: Vec<_> = vault(&zero).iter().map(|f| f.kind).collect();
         assert_eq!(
-            kinds(&decode_vault(CHAIN, &index(), &zero)),
+            kinds,
             vec![FlagKind::VaultConfigChange, FlagKind::VaultNoExpiry]
         );
         let set = log(
@@ -370,29 +632,101 @@ mod tests {
             vec![TxExpirationSet::SIGNATURE_HASH],
             U256::from(86_400).abi_encode(),
         );
+        assert_eq!(vault(&set).len(), 1);
+    }
+
+    #[test]
+    fn module_changes_on_both_contracts_are_told_apart() {
+        let enabled =
+            |emitter, topics: Vec<B256>, data: Vec<u8>| vault(&log(emitter, topics, data));
+        let data = Address::repeat_byte(8).abi_encode();
+        let module = Address::repeat_byte(8);
+
+        // Safe 1.4.1 indexes the module; the Zodiac modifier does not.
+        let from_safe = enabled(
+            SAFE,
+            vec![EnabledModule::SIGNATURE_HASH, pad(module)],
+            vec![],
+        );
         assert_eq!(
-            kinds(&decode_vault(CHAIN, &index(), &set)),
-            vec![FlagKind::VaultConfigChange]
+            config_of(&from_safe[0]).0.change,
+            VaultChange::SafeModuleEnabled
+        );
+        let from_delay = enabled(MODULE, vec![EnabledModule::SIGNATURE_HASH], data.clone());
+        assert_eq!(
+            config_of(&from_delay[0]).0.change,
+            VaultChange::DelayModuleEnabled
+        );
+        let disabled = enabled(SAFE, vec![DisabledModule::SIGNATURE_HASH], data.clone());
+        assert_eq!(
+            config_of(&disabled[0]).0.change,
+            VaultChange::SafeModuleDisabled
+        );
+        let disabled = enabled(MODULE, vec![DisabledModule::SIGNATURE_HASH], data.clone());
+        assert_eq!(
+            config_of(&disabled[0]).0.change,
+            VaultChange::DelayModuleDisabled
+        );
+        let stranger = enabled(CONTRACT, vec![EnabledModule::SIGNATURE_HASH], data);
+        assert!(stranger.is_empty());
+    }
+
+    #[test]
+    fn safe_owner_threshold_guard_and_handler_changes_are_flagged() {
+        let who = Address::repeat_byte(8);
+        let indexed = |topic: B256| vault(&log(SAFE, vec![topic, pad(who)], vec![]));
+        let cases = [
+            (AddedOwner::SIGNATURE_HASH, VaultChange::SafeOwnerAdded),
+            (RemovedOwner::SIGNATURE_HASH, VaultChange::SafeOwnerRemoved),
+            (ChangedGuard::SIGNATURE_HASH, VaultChange::SafeGuardChanged),
+            (
+                ChangedFallbackHandler::SIGNATURE_HASH,
+                VaultChange::SafeFallbackChanged,
+            ),
+        ];
+        for (topic, change) in cases {
+            let flags = indexed(topic);
+            assert_eq!(flags.len(), 1, "{change:?}");
+            let (facts, _) = config_of(&flags[0]);
+            assert_eq!(facts.change, change);
+            assert_eq!(facts.value, Some(who.to_checksum(None)));
+            assert_eq!(facts.delay_module, MODULE);
+        }
+        let threshold = vault(&log(
+            SAFE,
+            vec![ChangedThreshold::SIGNATURE_HASH],
+            U256::from(1).abi_encode(),
+        ));
+        let (facts, _) = config_of(&threshold[0]);
+        assert_eq!(
+            (facts.change, facts.value.as_deref()),
+            (VaultChange::SafeThresholdChanged, Some("1"))
         );
     }
 
     #[test]
-    fn module_changes_count_only_from_the_safe() {
-        let data = Address::repeat_byte(8).abi_encode();
-        let from_safe = log(SAFE, vec![EnabledModule::SIGNATURE_HASH], data.clone());
-        assert_eq!(
-            kinds(&decode_vault(CHAIN, &index(), &from_safe)),
-            vec![FlagKind::VaultConfigChange]
+    fn a_new_delay_owner_is_a_config_change() {
+        let l = log(
+            MODULE,
+            vec![
+                OwnershipTransferred::SIGNATURE_HASH,
+                pad(Address::repeat_byte(1)),
+                pad(Address::repeat_byte(2)),
+            ],
+            vec![],
         );
-        let disabled = log(SAFE, vec![DisabledModule::SIGNATURE_HASH], data.clone());
-        assert_eq!(
-            kinds(&decode_vault(CHAIN, &index(), &disabled)),
-            vec![FlagKind::VaultConfigChange]
-        );
-        let from_module = log(MODULE, vec![EnabledModule::SIGNATURE_HASH], data.clone());
-        assert!(decode_vault(CHAIN, &index(), &from_module).is_empty());
-        let stranger = log(CONTRACT, vec![EnabledModule::SIGNATURE_HASH], data);
-        assert!(decode_vault(CHAIN, &index(), &stranger).is_empty());
+        let flags = vault(&l);
+        let (facts, _) = config_of(&flags[0]);
+        assert_eq!(facts.change, VaultChange::DelayOwnerChanged);
+        assert_eq!(facts.value, Some(Address::repeat_byte(2).to_checksum(None)));
+    }
+
+    #[test]
+    fn address_events_with_dirty_padding_are_dropped() {
+        let mut dirty = pad(Address::repeat_byte(8));
+        dirty.0[0] = 1;
+        let l = log(SAFE, vec![AddedOwner::SIGNATURE_HASH, dirty], vec![]);
+        assert!(vault(&l).is_empty());
     }
 
     #[test]
@@ -403,5 +737,13 @@ mod tests {
         );
         assert_eq!(decode_expiration(&[1, 2]), None);
         assert_eq!(expiration_call_data().len(), 4);
+    }
+
+    #[test]
+    fn the_implementation_slot_is_the_eip_1967_constant() {
+        use alloy_primitives::keccak256;
+        let derived =
+            U256::from_be_bytes(keccak256("eip1967.proxy.implementation").0) - U256::from(1);
+        assert_eq!(IMPLEMENTATION_SLOT, B256::from(derived));
     }
 }

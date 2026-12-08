@@ -16,7 +16,8 @@ use crate::error::{self, ApiError};
 use crate::protect::{self, POW_DIFFICULTY_HEADER, RouteGuard};
 use crate::rate_limit::{self, Limit, RouteLimiter};
 use crate::{
-    AppState, approvals, flags, health, phishing, prices, push, risk, simulate, vaults, well_known,
+    AppState, approvals, flags, health, phishing, prices, push, risk, simulate, vault_queue,
+    vaults, well_known,
 };
 
 /// Upper bound for a body on routes that take a small one.
@@ -81,6 +82,16 @@ const PUSH_LIMIT: Limit = Limit {
     global: 600,
     window: WINDOW,
 };
+/// Registering costs the server a chain read and a table row, so it asks for four times the
+/// work of a lookup: 22 bits at the default of 20.
+const VAULT_WATCH_EXTRA_DIFFICULTY: u8 = 2;
+/// The queue read costs a few chain reads and a log scan.
+const QUEUE_LIMIT: Limit = Limit {
+    per_ip: 20,
+    global: 300,
+    window: WINDOW,
+};
+const QUEUE_BODY_BYTES: usize = 1024;
 const VAULT_LIMIT: Limit = Limit {
     per_ip: 10,
     global: 300,
@@ -91,19 +102,31 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_ID: HeaderName = HeaderName::from_static("vigil-request-id");
 
 pub fn router(state: AppState) -> Router {
+    // `extra_difficulty` is added to the base proof of work, for routes that cost the server
+    // more than a lookup.
+    let protected_harder = |route: &'static str,
+                            limit: Limit,
+                            body_limit: usize,
+                            extra_difficulty: u8,
+                            method: MethodRouter<AppState>| {
+        method.route_layer(middleware::from_fn_with_state(
+            RouteGuard {
+                limiter: limiter(&state, route, limit, false),
+                body_limit,
+                difficulty: state
+                    .services
+                    .pow_difficulty
+                    .saturating_add(extra_difficulty),
+                origin: Arc::from(state.services.origin.as_str()),
+                epoch: state.services.nonce_epoch.clone(),
+                clock: Arc::clone(&state.services.clock),
+            },
+            protect::protect,
+        ))
+    };
     let protected =
         |route: &'static str, limit: Limit, body_limit: usize, method: MethodRouter<AppState>| {
-            method.route_layer(middleware::from_fn_with_state(
-                RouteGuard {
-                    limiter: limiter(&state, route, limit, false),
-                    body_limit,
-                    difficulty: state.services.pow_difficulty,
-                    origin: Arc::from(state.services.origin.as_str()),
-                    epoch: state.services.nonce_epoch.clone(),
-                    clock: Arc::clone(&state.services.clock),
-                },
-                protect::protect,
-            ))
+            protected_harder(route, limit, body_limit, 0, method)
         };
     // Routes outside request protection still have a rate limit and a body limit. The rate
     // limit runs first, so a flood is turned away before any body is read.
@@ -202,11 +225,21 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/v1/vaults/watch",
-            protected(
+            protected_harder(
                 "vaults-watch",
                 VAULT_LIMIT,
                 SMALL_BODY_BYTES,
+                VAULT_WATCH_EXTRA_DIFFICULTY,
                 post(vaults::watch),
+            ),
+        )
+        .route(
+            "/v1/vaults/queue",
+            protected(
+                "vaults-queue",
+                QUEUE_LIMIT,
+                QUEUE_BODY_BYTES,
+                post(vault_queue::queue),
             ),
         )
         .fallback(|| async { ApiError::NotFound })

@@ -15,8 +15,8 @@ use crate::wake::WakeSink;
 use anyhow::{Context, bail};
 use url::Url;
 
-/// Stands in for the push broadcast until the API crate supplies one.
-struct LogWake;
+/// Wake for runs with no push service, such as fixture runs and local experiments.
+pub struct LogWake;
 
 impl WakeSink for LogWake {
     async fn wake(&self) -> Result<(), WakeError> {
@@ -46,12 +46,12 @@ fn read_env_path(name: &str) -> anyhow::Result<PathBuf> {
         .with_context(|| format!("{name} is not set"))
 }
 
-/// Reads `VIGIL_WATCHER_CONFIG` and runs until Ctrl-C, keeping flags in `store`.
+/// Reads `VIGIL_WATCHER_CONFIG` and runs until Ctrl-C, keeping flags in `store` and sending `wake` when new ones appear.
 ///
 /// # Errors
 ///
 /// A missing or invalid configuration, endpoint or fixture file.
-pub async fn run<T: FlagStore>(store: T) -> anyhow::Result<()> {
+pub async fn run<T: FlagStore, W: WakeSink>(store: T, wake: W) -> anyhow::Result<()> {
     let config_bytes = std::fs::read(read_env_path("VIGIL_WATCHER_CONFIG")?)
         .context("reading the configuration file")?;
     let config = WatcherConfig::from_json(&config_bytes)?;
@@ -89,7 +89,7 @@ pub async fn run<T: FlagStore>(store: T) -> anyhow::Result<()> {
                 AlloyChainSource::new(primary, RetryPolicy::default()),
                 AlloyChainSource::new(fallback, RetryPolicy::default()),
             );
-            Watcher::new(&config, source, store, LogWake)?
+            Watcher::new(&config, source, store, wake)?
                 .run(shutdown)
                 .await;
         }
@@ -98,7 +98,7 @@ pub async fn run<T: FlagStore>(store: T) -> anyhow::Result<()> {
             let fixture = std::fs::read(read_env_path("VIGIL_WATCHER_FIXTURE")?)
                 .context("reading the fixture file")?;
             let source = FixtureSource::from_json(&fixture)?;
-            Watcher::new(&config, source, store, LogWake)?
+            Watcher::new(&config, source, store, wake)?
                 .run(shutdown)
                 .await;
         }

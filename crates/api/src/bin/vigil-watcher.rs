@@ -8,12 +8,14 @@
 
 use std::process::ExitCode;
 
+use secrecy::SecretString;
 use tracing::level_filters::LevelFilter;
 use vigil_api::config::MigrateConfig;
 use vigil_api::db;
+use vigil_api::push_wake::{ExpoGateway, PushWake};
 use vigil_api::store::Store;
 use vigil_api::telemetry;
-use vigil_watcher::runner;
+use vigil_watcher::runner::{self, LogWake};
 use vigil_watcher::store::MemoryStore;
 
 #[tokio::main]
@@ -37,7 +39,7 @@ async fn main() -> ExitCode {
                 event = "memory_store",
                 "DATABASE_URL is not set, flags are kept in memory"
             );
-            runner::run(MemoryStore::new())
+            runner::run(MemoryStore::new(), LogWake)
                 .await
                 .map_err(|error| runner::failure_kind(&error).to_owned())
         }
@@ -59,7 +61,16 @@ async fn run_on_postgres(config: MigrateConfig) -> Result<(), String> {
     db::check_schema(&pool)
         .await
         .map_err(|_| "the database schema does not match this release".to_owned())?;
-    let outcome = runner::run(Store::new(pool.clone()))
+    // The access token is optional: Expo accepts unauthenticated sends unless the project
+    // turned on enhanced security.
+    let access_token = std::env::var("EXPO_ACCESS_TOKEN")
+        .ok()
+        .filter(|token| !token.is_empty())
+        .map(SecretString::from);
+    let gateway =
+        ExpoGateway::new(access_token).map_err(|_| "could not build the push client".to_owned())?;
+    let store = Store::new(pool.clone());
+    let outcome = runner::run(store.clone(), PushWake::new(gateway, store))
         .await
         .map_err(|error| runner::failure_kind(&error).to_owned());
     pool.close().await;

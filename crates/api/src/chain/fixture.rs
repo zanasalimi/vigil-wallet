@@ -17,6 +17,7 @@ pub struct FixtureChain {
     /// Code and the block it first appears in.
     code: HashMap<(u64, Address), (u64, Bytes)>,
     storage: HashMap<(u64, Address, B256), B256>,
+    senders: HashMap<(u64, B256), Address>,
     /// Genesis time and seconds per block, so block N is at `genesis + N * step`.
     clocks: HashMap<u64, (u64, u64)>,
     /// Chains whose reads fail as an unreachable node would.
@@ -41,6 +42,11 @@ impl FixtureChain {
         self
     }
 
+    #[must_use]
+    pub fn with_sender(mut self, chain_id: u64, hash: B256, sender: Address) -> Self {
+        self.senders.insert((chain_id, hash), sender);
+        self
+    }
     #[must_use]
     pub fn with_call(mut self, chain_id: u64, to: Address, data: Bytes, result: Bytes) -> Self {
         self.calls.insert((chain_id, to, data), result);
@@ -190,6 +196,17 @@ impl Chain for FixtureChain {
                 .copied()
                 .ok_or(ChainError::UnsupportedChain)?;
             Ok(genesis + block * step)
+        })
+    }
+
+    fn transaction_sender(
+        &self,
+        chain_id: u64,
+        hash: B256,
+    ) -> BoxFuture<'_, Result<Option<Address>, ChainError>> {
+        Box::pin(async move {
+            self.check(chain_id)?;
+            Ok(self.senders.get(&(chain_id, hash)).copied())
         })
     }
 

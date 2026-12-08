@@ -181,6 +181,7 @@ impl Chain for RpcChain {
                         data: log.data().data.clone(),
                         block_number: log.block_number.ok_or(ChainError::Malformed)?,
                         log_index: log.log_index.ok_or(ChainError::Malformed)?,
+                        tx_hash: log.transaction_hash.ok_or(ChainError::Malformed)?,
                     })
                 })
                 .collect()
@@ -269,6 +270,29 @@ impl Chain for RpcChain {
             .await
             .map_err(convert)?;
             Ok(header.ok_or(ChainError::Malformed)?.timestamp.to())
+        })
+    }
+
+    fn transaction_sender(
+        &self,
+        chain_id: u64,
+        hash: B256,
+    ) -> BoxFuture<'_, Result<Option<Address>, ChainError>> {
+        #[derive(Debug, Deserialize)]
+        struct Sender {
+            from: Address,
+        }
+        Box::pin(async move {
+            let client = self.client(chain_id)?;
+            let found: Option<Sender> = with_retry(self.settings.bulk, || async {
+                client
+                    .request("eth_getTransactionByHash", (hash,))
+                    .await
+                    .map_err(|e| classify(&e))
+            })
+            .await
+            .map_err(convert)?;
+            Ok(found.map(|tx| tx.from))
         })
     }
 
