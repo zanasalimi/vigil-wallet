@@ -6,7 +6,7 @@ import { accessWith } from '../../test/fakes/services';
 import { supportedChains } from '../chains/chains';
 import type { ChainReader } from '../rpc/reader';
 import type { VaultCore } from './core';
-import { sendTopUp, sendVaultOperation, type OperationDeps } from './operations';
+import { sendGuardianCancel, sendTopUp, sendVaultOperation, type OperationDeps } from './operations';
 import type { BuiltCall, ItemFields, VaultConfig } from './types';
 
 const owner: Address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
@@ -54,6 +54,7 @@ function core(overrides: Partial<VaultCore> = {}): VaultCore {
     executeCall: () => built,
     skipExpiredCall: () => built,
     itemHash: () => ('0x' + 'ab'.repeat(32)) as Hex,
+    cancelCall: () => built,
     ...overrides,
   };
 }
@@ -144,6 +145,21 @@ describe('sendTopUp', () => {
       signer: base.signer,
       guardian,
       amount: 7n,
+    });
+    expect(result.kind).toBe('sent');
+    expect(d.requests).toHaveLength(1);
+  });
+});
+
+describe('sendGuardianCancel', () => {
+  it('signs the core-built call from the guardian account and broadcasts it', async () => {
+    const d = deps({});
+    const canceller = config.canceller;
+    const result = await sendGuardianCancel(d, {
+      chain,
+      from: guardian,
+      signer: base.signer,
+      call: { to: canceller, data: '0xc0de', value: 0n },
     });
     expect(result.kind).toBe('sent');
     expect(d.requests).toHaveLength(1);

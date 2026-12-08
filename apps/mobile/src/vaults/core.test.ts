@@ -6,6 +6,7 @@ jest.mock('@vigil/core-ffi', () => ({
   delayExecuteCall: jest.fn(),
   delaySkipExpiredCall: jest.fn(),
   delayItemHash: jest.fn(),
+  guardianCancelCall: jest.fn(),
   VaultField: { Singleton: 0, Owners: 3, CancellerCode: 15, NotDeployed: 16 },
   SafeOperation: { Call: 0, DelegateCall: 1 },
 }));
@@ -45,6 +46,7 @@ const mockFfi = {
   delayExecuteCall: jest.mocked(ffi.delayExecuteCall),
   delaySkipExpiredCall: jest.mocked(ffi.delaySkipExpiredCall),
   delayItemHash: jest.mocked(ffi.delayItemHash),
+  guardianCancelCall: jest.mocked(ffi.guardianCancelCall),
 };
 
 beforeEach(() => {
@@ -155,6 +157,35 @@ describe('coreVault', () => {
   it('builds the call that clears expired items', () => {
     mockFfi.delaySkipExpiredCall.mockReturnValue({ to: delay, data: buffer(9), value: '0' });
     expect(coreVault().skipExpiredCall(config)).toEqual({ to: delay, data: '0x09', value: 0n });
+  });
+
+  const delayState = {
+    txNonce: 5n,
+    queueNonce: 7n,
+    cooldown: 172_800n,
+    expiration: 604_800n,
+    headTimestamp: 1_000n,
+  };
+
+  it('builds the guardian cancel from the state the Delay was read in', () => {
+    mockFfi.guardianCancelCall.mockReturnValue({ to: canceller, data: buffer(0xc0, 0xde), value: '0' });
+    expect(coreVault().cancelCall(config, delayState, 6n)).toEqual({
+      to: canceller,
+      data: '0xc0de',
+      value: 0n,
+    });
+    expect(mockFfi.guardianCancelCall).toHaveBeenCalledWith(
+      ffiConfig,
+      { txNonce: '5', queueNonce: '7', cooldown: 172_800n, expiration: 604_800n, headTimestamp: 1_000n },
+      '6',
+    );
+  });
+
+  it('returns null when the core will not build the cancel', () => {
+    mockFfi.guardianCancelCall.mockImplementation(() => {
+      throw ffiError('NonceOutOfRange');
+    });
+    expect(coreVault().cancelCall(config, delayState, 9n)).toBeNull();
   });
 
   it('hashes an item the way the Delay does, or null when the core refuses', () => {

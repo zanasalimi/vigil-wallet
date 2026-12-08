@@ -110,6 +110,17 @@ export async function sendVaultOperation(
   return { ...result, itemHash: deps.vaultCore.itemHash(operation.item) };
 }
 
+/**
+ * The guardian's stop. The call comes from the core's `cancelCall`; this adds the nonce and
+ * fees and sends what the native sheet returns signed, from the guardian's own account.
+ */
+export function sendGuardianCancel(
+  deps: Pick<OperationDeps, 'access' | 'signer'>,
+  input: { chain: SupportedChain; from: Address; signer: SignerRef; call: Call },
+): Promise<OperationResult> {
+  return send(deps, { ...input, plainRecipient: false });
+}
+
 /** Sends native coin from the owner account to the guardian so it can keep cancelling. */
 export function sendTopUp(
   deps: Pick<OperationDeps, 'access' | 'signer'>,

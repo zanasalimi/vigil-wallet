@@ -1,0 +1,307 @@
+import type { Address } from 'viem';
+
+import type { PairedState } from '../../modules/signer';
+import { fakeReader } from '../../test/fakes/reader';
+import { fakeSigner } from '../../test/fakes/signer';
+import { accessWith, unavailableVaultCore } from '../../test/fakes/services';
+import { supportedChains } from '../chains/chains';
+import type { ChainReader } from '../rpc/reader';
+import { emptyPersona, saveVault, type PersonaData } from '../store/persona';
+import { createStore } from '../store/store';
+import type { VaultCore } from '../vaults/core';
+import type { QueueLoad } from '../vaults/queue';
+import type { VaultRecord } from '../vaults/types';
+import { createGuardianController, type GuardianDeps } from './controller';
+
+const main: Address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const own: Address = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
+const safe: Address = '0x1111111111111111111111111111111111111111';
+const delay: Address = '0x2222222222222222222222222222222222222222';
+const canceller: Address = '0x3333333333333333333333333333333333333333';
+const found = supportedChains.find((entry) => entry.id === 84532);
+if (found === undefined) throw new Error('fixture chain missing');
+
+const paired: PairedState = {
+  peer: {
+    role: 'guardian',
+    own,
+    peer: main,
+    peerLabel: 'iPhone 15',
+    chainId: '84532',
+    cooldownSecs: 86_400,
+    expirationSecs: 604_800,
+    createdAt: '1765000000',
+  },
+  vaults: [{ chainId: '84532', safe, delay, canceller }],
+};
+
+const record: VaultRecord = {
+  config: {
+    chainId: 84532,
+    safe,
+    delay,
+    canceller,
+    owner: main,
+    guardian: own,
+    cooldownSecs: 86_400,
+    expirationSecs: 604_800,
+  },
+  guardianLabel: 'iPhone 15',
+  createdBlock: 95n,
+  createdAtMs: 1,
+  watchedAtMs: null,
+  queuedHere: [],
+  tested: false,
+};
+
+const item = {
+  nonce: 5n,
+  fields: { to: main, value: 2n * 10n ** 18n, data: '0x', operation: 0 },
+  txHash: `0x${'aa'.repeat(32)}`,
+  queuedAt: 900n,
+  unlocksAt: 1_000n,
+  expiresAt: null,
+  status: 'cooling',
+  executable: false,
+  foreign: false,
+} as const;
+
+const delayState = {
+  txNonce: 5n,
+  queueNonce: 7n,
+  cooldown: 86_400n,
+  expiration: 604_800n,
+  headTimestamp: 950n,
+};
+
+const okQueue: QueueLoad = {
+  kind: 'ok',
+  state: delayState,
+  items: [item, { ...item, nonce: 6n }],
+  source: 'chain',
+  serverIgnored: false,
+  truncated: false,
+};
+
+function reader(overrides: Partial<ChainReader> = {}): ChainReader {
+  return fakeReader('https://a.example', {
+    head: () => Promise.resolve({ number: 100n, timestamp: 1_000n, baseFeePerGas: 1_000n }),
+    priorityFee: () => Promise.resolve(10n),
+    balance: () => Promise.resolve(10n ** 18n),
+    transactionCount: () => Promise.resolve(0),
+    estimateGas: () => Promise.resolve(60_000n),
+    l1Fee: () => Promise.resolve(1n),
+    feeHistory: () => Promise.resolve({ nextBaseFee: 1_000n, tips: [10n, 10n] }),
+    broadcast: () => Promise.resolve('0x01'),
+    receipt: () => Promise.resolve({ status: 'success', blockNumber: 101n, feePaid: 1n }),
+    ...overrides,
+  });
+}
+
+function make(
+  options: {
+    paired?: PairedState;
+    persona?: PersonaData;
+    core?: Partial<VaultCore>;
+    readers?: ChainReader[] | null;
+    queue?: QueueLoad;
+    signer?: ReturnType<typeof fakeSigner>;
+    state?: typeof delayState | null;
+    /** The Delay's txNonce once the stop is mined. */
+    after?: bigint;
+  } = {},
+) {
+  const persona = createStore(options.persona ?? emptyPersona);
+  const watched: unknown[] = [];
+  const cancelled: unknown[] = [];
+  let reads = 0;
+  const readers = options.readers === undefined ? [reader(), reader()] : options.readers;
+  const deps: GuardianDeps = {
+    chain: found,
+    account: { signer: { kind: 'derived', index: 0 }, address: own, name: 'Guardian' },
+    access: accessWith(readers ?? []),
+    vaultCore: {
+      ...unavailableVaultCore,
+      verify: () => ({ kind: 'protected' }),
+      cancelCall: (_config, state, newTxNonce) => {
+        cancelled.push({ state, newTxNonce });
+        return { to: canceller, data: '0xc0de', value: 0n };
+      },
+      ...options.core,
+    },
+    signer: options.signer ?? fakeSigner({ kind: 'signed', rawTransaction: '0x02aa' }),
+    persona,
+    paired: () => options.paired ?? paired,
+    loadQueue: () => Promise.resolve(options.queue ?? okQueue),
+    readDelay: () => {
+      reads += 1;
+      if (options.state === null) return Promise.resolve(null);
+      const before = options.state ?? delayState;
+      return Promise.resolve(reads <= 1 ? before : { ...before, txNonce: options.after ?? 7n });
+    },
+    vaultWatch: (vault) => {
+      watched.push(vault);
+      return Promise.resolve(true);
+    },
+    nowMs: () => 5_000,
+    sleep: () => Promise.resolve(),
+  };
+  return { controller: createGuardianController(deps), persona, watched, cancelled };
+}
+
+describe('guardian controller', () => {
+  it('has nothing to watch before a pairing', async () => {
+    const { controller } = make({ paired: { peer: null, vaults: [] } });
+    await controller.load();
+    expect(controller.state.get().stage).toEqual({ kind: 'not-paired' });
+  });
+
+  it('is paired but has no vault until the plan frame was scanned', async () => {
+    const { controller } = make({ paired: { peer: paired.peer, vaults: [] } });
+    await controller.load();
+    expect(controller.state.get().stage).toEqual({ kind: 'not-paired' });
+    expect(controller.state.get().peerLabel).toBe('iPhone 15');
+  });
+
+  it('joins the pinned vault, remembers it and waits while the chain does not hold it yet', async () => {
+    const { controller, persona, watched } = make({
+      core: { verify: () => ({ kind: 'mismatch', field: 'notDeployed' }) },
+    });
+    await controller.load();
+    expect(controller.state.get().stage).toEqual({ kind: 'waiting' });
+    expect(persona.get().vaults).toHaveLength(1);
+    expect(persona.get().vaults[0]?.config).toEqual(record.config);
+    expect(persona.get().vaults[0]?.createdBlock).toBe(0n);
+    expect(watched).toEqual([]);
+  });
+
+  it('shows the vault as watched only after the core accepts what the chain holds', async () => {
+    const { controller, watched, persona } = make();
+    await controller.load();
+    const state = controller.state.get();
+    expect(state.stage).toEqual({ kind: 'watching' });
+    expect(state.queue).toEqual(okQueue);
+    expect(watched).toEqual([{ chainId: 84532, safe, delay }]);
+    expect(persona.get().vaults[0]?.watchedAtMs).toBe(5_000);
+  });
+
+  it('refuses a vault whose chain state differs and names the first difference', async () => {
+    const { controller } = make({ core: { verify: () => ({ kind: 'mismatch', field: 'owners' }) } });
+    await controller.load();
+    expect(controller.state.get().stage).toEqual({ kind: 'mismatch', field: 'owners' });
+    expect(controller.state.get().queue).toBeNull();
+  });
+
+  it('keeps waiting without claiming anything when the chain cannot be read', async () => {
+    const { controller } = make({ readers: null });
+    await controller.load();
+    expect(controller.state.get().stage).toEqual({ kind: 'waiting' });
+    expect(controller.state.get().offline).toBe(true);
+  });
+
+  it('opens on a stored vault without joining it again', async () => {
+    const { controller, persona } = make({ persona: saveVault(emptyPersona, record) });
+    await controller.load();
+    expect(persona.get().vaults).toHaveLength(1);
+    expect(controller.state.get().record).toEqual(persona.get().vaults[0]);
+  });
+
+  it('reads its own balance for the gas banner', async () => {
+    const { controller } = make({ readers: [reader({ balance: () => Promise.resolve(1n) }), reader({ balance: () => Promise.resolve(1n) })] });
+    await controller.load();
+    expect(controller.state.get().gas).toEqual({ kind: 'none' });
+  });
+});
+
+describe('stopping a withdrawal', () => {
+  async function ready(options: Parameters<typeof make>[0] = {}) {
+    const made = make({ persona: saveVault(emptyPersona, record), ...options });
+    await made.controller.load();
+    return made;
+  }
+
+  it('cancels up to and including the chosen item and says how many earlier ones go too', async () => {
+    const { controller, cancelled } = await ready();
+    await controller.stop({ kind: 'item', nonce: 6n });
+    expect(cancelled).toEqual([{ state: delayState, newTxNonce: 7n }]);
+    const notice = controller.state.get().notice;
+    expect(notice).toEqual({ kind: 'stopped', earlier: 1, to: main, value: 2n * 10n ** 18n });
+  });
+
+  it('stops everything by moving the head to the queue nonce', async () => {
+    const { controller, cancelled } = await ready();
+    await controller.stop({ kind: 'all' });
+    expect(cancelled).toEqual([{ state: delayState, newTxNonce: 7n }]);
+    expect(controller.state.get().notice).toEqual({ kind: 'stopped-all', count: 2 });
+  });
+
+  it('says so when the item ran before the stop was sent', async () => {
+    const { controller, cancelled } = await ready({ state: { ...delayState, txNonce: 7n } });
+    await controller.stop({ kind: 'item', nonce: 5n });
+    expect(controller.state.get().notice).toEqual({ kind: 'executed-first' });
+    expect(cancelled).toEqual([]);
+  });
+
+  it('does not sign when the chain cannot be read', async () => {
+    const signer = fakeSigner({ kind: 'signed', rawTransaction: '0x02aa' });
+    const { controller } = await ready({ signer, state: null });
+    await controller.stop({ kind: 'all' });
+    expect(controller.state.get().notice).toEqual({ kind: 'offline' });
+    expect(signer.requests).toHaveLength(0);
+  });
+
+  it('is off when the core will not build the call', async () => {
+    const { controller } = await ready({ core: { cancelCall: () => null } });
+    await controller.stop({ kind: 'all' });
+    expect(controller.state.get().notice).toEqual({ kind: 'failed' });
+  });
+
+  it('says there is not enough gas rather than failing at the chain', async () => {
+    const poor = [reader({ balance: () => Promise.resolve(1n) }), reader({ balance: () => Promise.resolve(1n) })];
+    const { controller } = await ready({ readers: poor });
+    await controller.stop({ kind: 'all' });
+    expect(controller.state.get().notice).toEqual({ kind: 'no-gas' });
+  });
+
+  it.each([
+    [{ kind: 'cancelled' }, { kind: 'cancelled' }],
+    [{ kind: 'locked' }, { kind: 'locked' }],
+    [{ kind: 'blocked', reasons: ['safe_not_paired'] }, { kind: 'blocked', reasons: ['safe_not_paired'] }],
+  ] as const)('maps the signer outcome %j to a notice', async (outcome, notice) => {
+    const { controller } = await ready({ signer: fakeSigner(outcome) });
+    await controller.stop({ kind: 'all' });
+    expect(controller.state.get().notice).toEqual(notice);
+  });
+
+  it('reports a reverted stop and never resends it', async () => {
+    const reverted = () => Promise.resolve({ status: 'reverted' as const, blockNumber: 101n, feePaid: 1n });
+    const sent: string[] = [];
+    const readers = [0, 1].map(() =>
+      reader({
+        receipt: reverted,
+        broadcast: () => {
+          sent.push('x');
+          return Promise.resolve('0x01');
+        },
+      }),
+    );
+    const { controller } = await ready({ readers, after: 5n });
+    await controller.stop({ kind: 'all' });
+    expect(controller.state.get().notice).toEqual({ kind: 'reverted' });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('tells the user the item ran first when the stop reverted after the head moved past it', async () => {
+    const reverted = () => Promise.resolve({ status: 'reverted' as const, blockNumber: 101n, feePaid: 1n });
+    const { controller } = await ready({ readers: [reader({ receipt: reverted }), reader({ receipt: reverted })], after: 7n });
+    await controller.stop({ kind: 'item', nonce: 5n });
+    expect(controller.state.get().notice).toEqual({ kind: 'executed-first' });
+  });
+
+  it('keeps the stop as sent while the receipt has not arrived', async () => {
+    const pending = () => Promise.resolve(null);
+    const { controller } = await ready({ readers: [reader({ receipt: pending }), reader({ receipt: pending })] });
+    await controller.stop({ kind: 'all' });
+    expect(controller.state.get().notice?.kind).toBe('failed');
+  });
+});

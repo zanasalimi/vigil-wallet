@@ -3,6 +3,7 @@ import { getAddress, hexToBytes, toHex, type Address, type Hex } from 'viem';
 
 import {
   secondsPerHour,
+  type DelayState,
   type BuiltCall,
   type CooldownHours,
   type ItemFields,
@@ -53,6 +54,11 @@ export interface VaultCore {
   skipExpiredCall(config: VaultConfig): BuiltCall | null;
   /** The hash the Delay stores for an item, or null when the core refuses it. */
   itemHash(item: ItemFields): Hex | null;
+  /**
+   * Guardian only: `cancel(newTxNonce)` on the canceller. Null when the nonce is outside what the
+   * Delay state allows, so a stale screen cannot ask for a cancel the chain would refuse.
+   */
+  cancelCall(config: VaultConfig, state: DelayState, newTxNonce: bigint): BuiltCall | null;
 }
 
 const planFailures: Readonly<Record<string, PlanFailure>> = {
@@ -194,6 +200,26 @@ export function coreVault(): VaultCore {
     skipExpiredCall(config) {
       try {
         return builtCall(core.delaySkipExpiredCall(toFfiConfig(config)));
+      } catch {
+        return null;
+      }
+    },
+
+    cancelCall(config, state, newTxNonce) {
+      try {
+        return builtCall(
+          core.guardianCancelCall(
+            toFfiConfig(config),
+            {
+              txNonce: state.txNonce.toString(),
+              queueNonce: state.queueNonce.toString(),
+              cooldown: state.cooldown,
+              expiration: state.expiration,
+              headTimestamp: state.headTimestamp,
+            },
+            newTxNonce.toString(),
+          ),
+        );
       } catch {
         return null;
       }
