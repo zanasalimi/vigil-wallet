@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 vigil-core = { path = "crates/core" }
 alloy-primitives = { version = "=1.7.3", default-features = false, features = ["std"] }
+alloy-rlp = { version = "=0.3.17", default-features = false, features = ["std"] }
 base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
 bip32 = { version = "=0.6.0", default-features = false, features = ["secp256k1", "alloc"] }
 bip39 = { version = "=2.2.2", default-features = false, features = ["zeroize"] }

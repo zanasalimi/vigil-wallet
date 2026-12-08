@@ -12,6 +12,7 @@ dev-key = []
 
 [dependencies]
 alloy-primitives.workspace = true
+alloy-rlp.workspace = true
 base64.workspace = true
 bip32.workspace = true
 bip39.workspace = true

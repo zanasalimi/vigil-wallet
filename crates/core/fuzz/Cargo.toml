@@ -42,3 +42,31 @@ path = "fuzz_targets/display.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "decode_transaction"
+path = "fuzz_targets/decode_transaction.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_calldata"
+path = "fuzz_targets/decode_calldata.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_typed_data"
+path = "fuzz_targets/decode_typed_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_personal_and_auth"
+path = "fuzz_targets/decode_personal_and_auth.rs"
+test = false
+doc = false
+bench = false
