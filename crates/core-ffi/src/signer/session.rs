@@ -107,7 +107,7 @@ impl Session {
     }
 
     /// Runs `call` on the open session, failing closed on a panic or a locked session.
-    fn with<T>(
+    pub(super) fn with<T>(
         &self,
         call: impl FnOnce(&mut core::Session) -> Result<T, core::KeyError>,
     ) -> Result<T, KeyError> {

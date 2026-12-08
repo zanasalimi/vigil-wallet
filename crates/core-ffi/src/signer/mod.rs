@@ -3,6 +3,7 @@
 //! bytes and move into `Zeroizing` storage immediately; mnemonic words cross only as packed
 //! BIP-39 word indices.
 
+mod alerts;
 mod errors;
 mod guard;
 mod hardware;
@@ -15,6 +16,7 @@ use vigil_core::derivation::{self, Entropy};
 use vigil_core::keys as core;
 use zeroize::Zeroizing;
 
+pub use alerts::{FilterEntry, FilterUpdate, wake_matches};
 pub use errors::{BackupError, KeyError, UnlockError};
 pub use hardware::{HardwareBinding, HardwareError, HardwareKind, SlotId};
 pub use pairing::{PairError, PairedRecord, Pairing};

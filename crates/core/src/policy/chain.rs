@@ -20,6 +20,7 @@ pub(crate) struct Chain {
     pub native_symbol: &'static str,
 }
 
+#[cfg(feature = "signer")]
 pub(crate) fn ids() -> impl Iterator<Item = u64> {
     CHAINS.iter().map(|(id, ..)| *id)
 }

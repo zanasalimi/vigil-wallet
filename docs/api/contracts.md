@@ -706,6 +706,30 @@ pub fn verify_signed_response(
     chain_time: Option<u64>,
 ) -> Result<VerifiedResponse, VerifyError>;
 
+/// A flag-feed page and what one persona makes of it. `FlagFacts` has one variant per `kind`
+/// (the table under `GET /v1/flags`); facts that do not fit their kind read as `Unspecified`.
+#[derive(uniffi::Record)]
+pub struct FlagRecord { pub id: String, pub chain_id: String, pub address: String, pub kind: FlagKind,
+                        pub severity: FlagSeverity, pub block_number: String, pub published_at: String,
+                        pub facts: FlagFacts }
+#[derive(uniffi::Record)]
+pub struct FlagPage { pub flags: Vec<FlagRecord>, pub next: String, pub has_more: bool,
+                      pub watcher_head: Vec<WatcherHead> }
+
+/// Verifies the envelope against the installed trust anchor (chain-independent) and parses the
+/// body strictly: at most 500 flags with increasing ids, at most 64 watcher heads, no duplicate
+/// keys, one spelling for every number and address. An unknown `kind` is `FlagKind::Unknown`,
+/// an unknown `severity` is `Red`; a body that is not a page is `Malformed`.
+#[uniffi::export]
+pub fn parse_flags(envelope: Vec<u8>, request_hash: Vec<u8>) -> Result<FlagPage, VerifyError>;
+
+/// Pure and deterministic. A flag becomes a draft only when its chain and address equal one of
+/// the view's approvals, held tokens or vaults. Repeats of one key merge inside the batch, a
+/// Caution that comes back Red is Red, and the `delay_nonce_set` flag of a cancel in
+/// `own_cancels` makes no draft.
+#[uniffi::export]
+pub fn match_flags(flags: Vec<FlagRecord>, view: WatchView, own_cancels: Vec<OwnCancel>) -> Vec<AlertDraft>;
+
 /// Which key signs. A verdict counts only if it names this signer's address.
 #[derive(uniffi::Enum)]
 pub enum Signer {
@@ -1418,8 +1442,8 @@ pub fn restore(
 ) -> Result<Provisioned, KeyError>;
 
 /// Push handler, app locked: verifies a flag-feed response against the installed trust anchor
-/// and reports whether any flag hits the install's union filter. Every vault flag counts as a
-/// hit.
+/// and reports whether any flag hits the install's union filter. Every vault flag and every flag
+/// of an unknown kind counts as a hit.
 #[uniffi::export]
 pub fn wake_matches(
     envelope: Vec<u8>,
@@ -1511,9 +1535,16 @@ impl Session {
         presence_key_b: Option<Vec<u8>>,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<SealedPersona, KeyError>;
-    /// Replaces this slot's 256 inserts in the install's union filter with its current
-    /// spenders and flagged tokens, padded with random entries. Vaults are never inserted.
-    pub fn update_filter(&self, install_salt: Vec<u8>, filter: Vec<u8>) -> Result<Vec<u8>, KeyError>;
+    /// Replaces this slot's 256 inserts in the install's union filter: the common contracts of
+    /// every supported chain, then `own` (oldest first), then random entries. `previous_inserts`
+    /// is what the last call returned, or empty before the first. The filter keeps its size and
+    /// fill whatever `own` holds and whether a second persona exists. Vaults are never inserted.
+    pub fn update_filter(&self, install_salt: Vec<u8>, filter: Vec<u8>, previous_inserts: Vec<u8>,
+                         own: Vec<FilterEntry>) -> Result<FilterUpdate, KeyError>;
+    /// The address at m/44'/60'/0'/0/account_index of the persona derived by HKDF from this
+    /// slot's entropy. The same code runs in both slots; in the decoy slot the answer is an
+    /// address nothing uses.
+    pub fn decoy_address(&self, account_index: u32) -> Result<String, KeyError>;
     /// Slot KEK, for wrapping under the biometric key when the user enrols this slot.
     pub fn biometric_key(&self) -> Result<Vec<u8>, KeyError>;
     /// The presence public key sealed in this slot, if any.
