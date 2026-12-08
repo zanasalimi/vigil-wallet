@@ -17,7 +17,8 @@ export type ClientCaution =
   | 'replaces_pending'
   | 'clipboard_mismatch'
   | 'intent_changed'
-  | 'implementation_changed';
+  | 'implementation_changed'
+  | 'spender_is_eoa';
 
 export interface SigningAsset {
   token: Address;

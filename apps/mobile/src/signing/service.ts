@@ -50,6 +50,7 @@ const refused: SigningOutcome = { status: 'refused' };
 const rejected: SigningOutcome = { status: 'rejected' };
 const maxTypedDataBytes = 65_536;
 const intentMismatch = 'intent_mismatch';
+const delegatedPrefix = '0xef0100';
 
 function quantity(raw: unknown): bigint | null {
   if (raw === undefined) return 0n;
@@ -140,6 +141,37 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
   }
 
   /**
+   * True when every reader sees no contract at the address: empty code or a 7702 delegation.
+   * A failed read or two answers that disagree about having code say nothing, because this
+   * only ever adds a caution and the core already treats a missing one as unknown.
+   */
+  async function hasNoContract(chainId: number, address: string): Promise<boolean> {
+    try {
+      const pair = access.signingPair(chainById(chainId));
+      if (pair === null || !isAddress(address, { strict: false })) return false;
+      const reads = await Promise.allSettled(pair.map((reader) => reader.code(address)));
+      return reads.every(
+        (read) =>
+          read.status === 'fulfilled' &&
+          (read.value === '0x' || read.value.toLowerCase().startsWith(delegatedPrefix)),
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /** Spenders and operators the core decoded from the exact bytes that have no contract code. */
+  async function spendersWithoutCode(request: SubjectRequest): Promise<boolean> {
+    const spenders = (deps.riskSubjects?.(request) ?? []).filter(
+      (subject) => subject.role === 'spender',
+    );
+    const found = await Promise.all(
+      spenders.map((subject) => hasNoContract(request.chainId, subject.address)),
+    );
+    return found.includes(true);
+  }
+
+  /**
    * Signed risk answers for the addresses the request touches. A missing answer is left out
    * on purpose: the core then treats that address as unknown, which only makes signing harder.
    */
@@ -225,17 +257,16 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         }
       }
       if (await upgraded(chain.id, implementations)) cautions.add('implementation_changed');
+      const spenderRequest: SubjectRequest = {
+        kind: 'transaction',
+        chainId: chain.id,
+        from: input.account,
+        unsignedTransaction: unsigned,
+      };
+      if (await spendersWithoutCode(spenderRequest)) cautions.add('spender_is_eoa');
       verdicts = [
         ...verdicts,
-        ...(await riskVerdicts(
-          {
-            kind: 'transaction',
-            chainId: chain.id,
-            from: input.account,
-            unsignedTransaction: unsigned,
-          },
-          prepared.prepared.headBlock ?? null,
-        )),
+        ...(await riskVerdicts(spenderRequest, prepared.prepared.headBlock ?? null)),
       ];
 
       let outcome;

@@ -8,6 +8,7 @@ import { prepareCall } from '../send/prepare';
 import type { NativeSigning } from './native';
 import { implementationChanged } from './implementation';
 import type { SigningPrompts } from './prompts';
+import type { RiskSubject } from './riskSubjects';
 import { createSigningService } from './service';
 import type { TransactionRequest } from './signer';
 
@@ -628,5 +629,71 @@ describe('signing service, risk verdicts', () => {
       risk: () => Promise.resolve({ ok: true, verdict: spenderRisk }),
     }).signTypedData({ requester, account, chainId: 11155111, json: '{"types":{}}' });
     expect(requests[0]?.verdicts).toEqual([spenderRisk]);
+  });
+});
+
+describe('signing service, spenders that are not contracts', () => {
+  const spender = '0x617D30A3D84ea24ff81E27B59545Ef7245dB77D7';
+  const delegation = `0xef0100${'ab'.repeat(20)}` as const;
+
+  function pairWith(first: () => Promise<`0x${string}`>, second: () => Promise<`0x${string}`>) {
+    const pair: ChainAccess = {
+      ...access,
+      signingPair: () => [
+        fakeReader('https://a.example', { code: first }),
+        fakeReader('https://b.example', { code: second }),
+      ],
+    };
+    return pair;
+  }
+
+  async function cautionsFor(
+    chainAccess: ChainAccess,
+    subjects: RiskSubject[] = [{ address: spender, role: 'spender' }],
+  ) {
+    const { native, requests } = signing();
+    await createSigningService({
+      signing: native,
+      access: chainAccess,
+      riskSubjects: () => subjects,
+    }).sendTransaction(input({ to: recipient }));
+    return requests[0]?.cautions;
+  }
+
+  it('raises spender_is_eoa when both readers see no code', async () => {
+    const empty = () => Promise.resolve('0x' as const);
+    expect(await cautionsFor(pairWith(empty, empty))).toContain('spender_is_eoa');
+  });
+
+  it('counts a 7702 delegation designator as no contract', async () => {
+    const delegated = () => Promise.resolve(delegation);
+    const empty = () => Promise.resolve('0x' as const);
+    expect(await cautionsFor(pairWith(delegated, empty))).toContain('spender_is_eoa');
+  });
+
+  it('raises nothing when either reader sees contract code', async () => {
+    const empty = () => Promise.resolve('0x' as const);
+    const contract = () => Promise.resolve('0x6080' as const);
+    expect(await cautionsFor(pairWith(empty, contract))).not.toContain('spender_is_eoa');
+    expect(await cautionsFor(pairWith(contract, contract))).not.toContain('spender_is_eoa');
+  });
+
+  it('raises nothing when a read fails', async () => {
+    const empty = () => Promise.resolve('0x' as const);
+    const failing = () => Promise.reject(new Error('down'));
+    expect(await cautionsFor(pairWith(empty, failing))).not.toContain('spender_is_eoa');
+  });
+
+  it('raises nothing without two readers', async () => {
+    expect(await cautionsFor(access)).not.toContain('spender_is_eoa');
+  });
+
+  it('only reads the code of spenders, not of other subjects', async () => {
+    const empty = jest.fn(() => Promise.resolve('0x' as const));
+    const cautions = await cautionsFor(pairWith(empty, empty), [
+      { address: recipient, role: 'target' as const },
+    ]);
+    expect(cautions).not.toContain('spender_is_eoa');
+    expect(empty).not.toHaveBeenCalled();
   });
 });
