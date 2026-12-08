@@ -1,3 +1,6 @@
+// Hermes has no global crypto. The libraries that read it when they load, such as the noble
+// hashes under viem and WalletConnect, must find it, so this runs before every other import.
+import 'react-native-get-random-values';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Linking } from 'react-native';

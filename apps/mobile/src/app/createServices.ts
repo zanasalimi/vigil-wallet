@@ -1,3 +1,6 @@
+// Hermes has no global crypto; the clipboard guard needs random bytes before the WalletConnect
+// client, which brings its own, has loaded.
+import 'react-native-get-random-values';
 import { createClipboardGuard } from '../address/clipboard';
 import Constants from 'expo-constants';
 
