@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 
+import { cooldownHandoff } from '../../src/pairing/handoff';
 import { AccountGate } from '../../src/screens/AccountGate';
 import { VaultScreen } from '../../src/screens/VaultScreen';
 
@@ -11,7 +12,8 @@ export default function VaultRoute() {
         <VaultScreen
           account={account}
           onPair={(hours) => {
-            router.push({ pathname: '/pair', params: { role: 'main', hours: String(hours) } });
+            cooldownHandoff.put(hours);
+            router.push({ pathname: '/pair', params: { role: 'main' } });
           }}
         />
       )}
