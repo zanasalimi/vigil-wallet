@@ -14,7 +14,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use pairing_support::*;
 use vigil_core::pairing::{
     Frame, FrameError, MAX_CALL_DATA, MAX_PART_LEN, MAX_PARTS, PairParams, PairRole, PairSigner,
-    frame_decode, frame_encode,
+    frame_decode, frame_decode_at, frame_encode,
 };
 use vigil_core::vault::{Operation, SafeTx, VaultConfig, VaultParams};
 
@@ -403,4 +403,44 @@ fn pair_parameters_survive_the_wire_unchanged() {
         signature: key.sign(&[0; 32]).unwrap(),
     };
     assert_eq!(over_the_wire(&frame), frame);
+}
+
+fn request_expiring(expires_at: u64) -> Frame {
+    Frame::SafeTxRequest {
+        tx: safe_tx(vec![1; 4]),
+        origin: PairRole::Main,
+        expires_at,
+    }
+}
+
+#[test]
+fn a_request_is_accepted_only_while_it_has_time_left_and_not_beyond_five_minutes() {
+    let accepted = |expires_at: u64| {
+        let parts = frame_encode(&request_expiring(expires_at)).unwrap();
+        frame_decode_at(&parts, NOW)
+    };
+    assert!(accepted(NOW + 1).is_ok());
+    assert!(accepted(NOW + 300).is_ok());
+    assert_eq!(accepted(NOW + 301), Err(FrameError::Expired));
+    assert_eq!(accepted(NOW), Err(FrameError::Expired));
+    assert_eq!(accepted(NOW - 1), Err(FrameError::Expired));
+    assert_eq!(accepted(0), Err(FrameError::Expired));
+    assert_eq!(accepted(u64::MAX), Err(FrameError::Expired));
+}
+
+#[test]
+fn frames_without_an_expiry_do_not_depend_on_the_clock() {
+    for frame in samples() {
+        if matches!(frame, Frame::SafeTxRequest { .. }) {
+            continue;
+        }
+        let parts = frame_encode(&frame).unwrap();
+        assert_eq!(frame_decode_at(&parts, 0).unwrap(), frame);
+        assert_eq!(frame_decode_at(&parts, u64::MAX).unwrap(), frame);
+    }
+}
+
+#[test]
+fn a_structurally_bad_frame_stays_bad_whatever_the_clock_says() {
+    assert_eq!(frame_decode_at(&["junk"], NOW), Err(FrameError::BadPart));
 }

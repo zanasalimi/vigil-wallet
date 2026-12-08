@@ -11,6 +11,7 @@ use vigil_core_ffi::{
     frame_encode,
 };
 
+const NOW: u64 = 1_800_000_000;
 const SAFE: &str = "0x1111111111111111111111111111111111111111";
 const OTHER: &str = "0x2222222222222222222222222222222222222222";
 
@@ -38,7 +39,7 @@ fn a_request_survives_encoding_and_decoding() {
     assert!(parts.iter().all(|part| part.len() <= 700));
     let mut reversed = parts;
     reversed.reverse();
-    assert_eq!(frame_decode(reversed).unwrap(), frame);
+    assert_eq!(frame_decode(reversed, NOW).unwrap(), frame);
 }
 
 #[test]
@@ -61,7 +62,7 @@ fn a_commit_and_a_descriptor_round_trip() {
         },
     ] {
         assert_eq!(
-            frame_decode(frame_encode(frame.clone()).unwrap()).unwrap(),
+            frame_decode(frame_encode(frame.clone()).unwrap(), NOW).unwrap(),
             frame
         );
     }
@@ -121,6 +122,22 @@ fn garbage_is_an_error_not_a_panic() {
         vec!["vgp1:1/1:AQE".to_owned()],
         vec!["vgp1:1/2:AAAA".to_owned()],
     ] {
-        assert!(frame_decode(parts).is_err());
+        assert!(frame_decode(parts, NOW).is_err());
     }
+}
+
+#[test]
+fn a_stale_or_overlong_request_is_expired() {
+    let parts = frame_encode(request(vec![1; 4])).unwrap();
+    // The request expires at NOW + 300.
+    assert!(frame_decode(parts.clone(), NOW).is_ok());
+    assert_eq!(
+        frame_decode(parts.clone(), NOW + 300).err(),
+        Some(FrameError::Expired)
+    );
+    assert_eq!(
+        frame_decode(parts, NOW - 1).err(),
+        Some(FrameError::Expired),
+        "more than five minutes of life is not believed"
+    );
 }

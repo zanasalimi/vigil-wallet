@@ -27,8 +27,8 @@ use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 pub use frame::{
-    Frame, FrameError, MAX_CALL_DATA, MAX_PART_LEN, MAX_PARTS, MAX_PAYLOAD, frame_decode,
-    frame_encode,
+    Frame, FrameError, MAX_CALL_DATA, MAX_PART_LEN, MAX_PARTS, MAX_PAYLOAD, REQUEST_LIFETIME_SECS,
+    frame_decode, frame_decode_at, frame_encode,
 };
 
 use crate::vault::{COOLDOWNS_SECS, DELAY_EXPIRATION_SECS, chain_pins};

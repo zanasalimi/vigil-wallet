@@ -81,6 +81,8 @@ pub enum FrameError {
     Malformed,
     #[error("the frame has bytes after its last field")]
     TrailingData,
+    #[error("the request has expired, or claims to outlive its five minutes")]
+    Expired,
     #[error("internal error")]
     Internal,
 }
@@ -96,6 +98,7 @@ impl From<core::FrameError> for FrameError {
             core::FrameError::UnknownKind => Self::UnknownKind,
             core::FrameError::Malformed => Self::Malformed,
             core::FrameError::TrailingData => Self::TrailingData,
+            core::FrameError::Expired => Self::Expired,
         }
     }
 }
@@ -280,11 +283,14 @@ pub fn frame_encode(frame: Frame) -> Result<Vec<String>, FrameError> {
     .unwrap_or(Err(FrameError::Internal))
 }
 
-/// Parts in any order. Strict: an unknown version, a missing or repeated part, padding, bytes
+/// Parts in any order, and `now` (Unix seconds) from the phone's own clock: a signing request
+/// that has expired, or that claims more than five minutes of life, is `Expired`. Strict: an unknown version, a missing or repeated part, padding, bytes
 /// after the last field and any field out of range are errors. A decoded frame is only a
 /// claim; nothing in it is trusted until the step that uses it has checked it.
 #[uniffi::export]
-pub fn frame_decode(parts: Vec<String>) -> Result<Frame, FrameError> {
-    catch_unwind(AssertUnwindSafe(|| Ok(core::frame_decode(&parts)?.into())))
-        .unwrap_or(Err(FrameError::Internal))
+pub fn frame_decode(parts: Vec<String>, now: u64) -> Result<Frame, FrameError> {
+    catch_unwind(AssertUnwindSafe(|| {
+        Ok(core::frame_decode_at(&parts, now)?.into())
+    }))
+    .unwrap_or(Err(FrameError::Internal))
 }

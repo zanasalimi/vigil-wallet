@@ -47,6 +47,8 @@ pub enum FrameError {
     Malformed,
     #[error("the frame has bytes after its last field")]
     TrailingData,
+    #[error("the request has expired, or claims to outlive its five minutes")]
+    Expired,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +127,42 @@ pub fn frame_encode(frame: &Frame) -> Result<Vec<String>, FrameError> {
         parts.push(format!("{PART_PREFIX}{}/{count}:{chunk}", index + 1));
     }
     Ok(parts)
+}
+
+/// How long a signing request stays valid after the phone that built it showed it.
+pub const REQUEST_LIFETIME_SECS: u64 = 300;
+
+impl Frame {
+    /// A request to sign must still have time left, and may not claim more than its five
+    /// minutes: a sender with a wrong clock cannot make a request that never goes stale. Other
+    /// frames carry no expiry. `now` is the receiving phone's own clock.
+    ///
+    /// # Errors
+    ///
+    /// `Expired` for a request outside that window.
+    pub fn check_fresh(&self, now: u64) -> Result<(), FrameError> {
+        match self {
+            Self::SafeTxRequest { expires_at, .. }
+                if *expires_at <= now
+                    || *expires_at > now.saturating_add(REQUEST_LIFETIME_SECS) =>
+            {
+                Err(FrameError::Expired)
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// [`frame_decode`], then the freshness check against the receiver's clock. Every path that
+/// reads a request from the other phone uses this one.
+///
+/// # Errors
+///
+/// The first thing wrong with the parts or the frame, or `Expired`.
+pub fn frame_decode_at<S: AsRef<str>>(parts: &[S], now: u64) -> Result<Frame, FrameError> {
+    let frame = frame_decode(parts)?;
+    frame.check_fresh(now)?;
+    Ok(frame)
 }
 
 /// Reassembles the parts, in any order, and parses the frame they carry.
