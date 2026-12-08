@@ -48,21 +48,34 @@ describe('onboarding, create', () => {
     expect(state(onboarding)).toMatchObject({ step: 'failed', failure: 'keys' });
   });
 
-  it('writing the words down reveals, checks, then sets the PIN', async () => {
+  it('writing the words down sets the PIN, reveals, checks, then drops the seed', async () => {
     const { onboarding, vault } = setup();
     await onboarding.create();
     await onboarding.continueWith('phrase');
-    expect(vault.calls).toEqual(['generateSeed', 'revealSeed', 'checkSeed', 'provision']);
+    expect(vault.calls).toEqual([
+      'generateSeed',
+      'provision',
+      'revealSeed',
+      'checkSeed',
+      'discardSeed',
+    ]);
     expect(state(onboarding).step).toBe('biometrics');
   });
 
-  it('goes back to the choice when the reveal is closed', async () => {
+  it('goes back to the choice when the reveal is closed, keeping the seed for another go', async () => {
     const { onboarding, vault } = setup();
     await onboarding.create();
     vault.results.reveal = 'dismissed';
     await onboarding.continueWith('phrase');
-    expect(vault.calls).not.toContain('provision');
+    expect(vault.calls).not.toContain('discardSeed');
     expect(state(onboarding).step).toBe('backup-choice');
+    expect(onboarding.provisioned()).toBe(true);
+
+    vault.results.reveal = 'done';
+    await onboarding.continueWith('phrase');
+    expect(vault.calls.filter((call) => call === 'provision')).toHaveLength(1);
+    expect(vault.calls).toContain('discardSeed');
+    expect(state(onboarding).step).toBe('biometrics');
   });
 
   it('shows the words again after a failed check', async () => {
@@ -75,7 +88,7 @@ describe('onboarding, create', () => {
     };
     await onboarding.continueWith('phrase');
     expect(vault.calls.filter((call) => call === 'revealSeed')).toHaveLength(2);
-    expect(vault.calls).toContain('provision');
+    expect(vault.calls).toContain('discardSeed');
   });
 
   it('goes back to the choice when the check is closed', async () => {
@@ -84,14 +97,26 @@ describe('onboarding, create', () => {
     vault.results.check = 'dismissed';
     await onboarding.continueWith('phrase');
     expect(state(onboarding).step).toBe('backup-choice');
-    expect(vault.calls).not.toContain('provision');
+    expect(vault.calls).not.toContain('discardSeed');
   });
 
-  it('"Do it later" goes straight to the PIN', async () => {
+  it('"Do it later" after a closed reveal drops the seed without provisioning again', async () => {
+    const { onboarding, vault } = setup();
+    await onboarding.create();
+    vault.results.reveal = 'dismissed';
+    await onboarding.continueWith('phrase');
+    await onboarding.skipBackup();
+    expect(vault.calls.filter((call) => call === 'provision')).toHaveLength(1);
+    expect(vault.calls.at(-1)).toBe('discardSeed');
+    expect(onboarding.outcome().phrase).toBe('none');
+  });
+
+  it('"Do it later" sets the PIN and drops the seed', async () => {
     const { onboarding, vault } = setup();
     await onboarding.create();
     await onboarding.skipBackup();
-    expect(vault.calls).toEqual(['generateSeed', 'provision']);
+    expect(vault.calls).toEqual(['generateSeed', 'provision', 'discardSeed']);
+    expect(onboarding.provisioned()).toBe(true);
   });
 
   it('returns to the choice when the PIN screen is closed', async () => {
@@ -228,7 +253,7 @@ describe('onboarding, import', () => {
     onboarding.chooseImport();
     expect(state(onboarding).step).toBe('import-choice');
     await onboarding.importPhrase();
-    expect(vault.calls).toEqual(['pickSeed', 'provision']);
+    expect(vault.calls).toEqual(['pickSeed', 'provision', 'discardSeed']);
     await onboarding.skipBiometrics();
     expect(state(onboarding).step).toBe('file-offer');
     expect(onboarding.outcome().phrase).toBe('imported');
@@ -345,10 +370,11 @@ describe('onboarding, secrets', () => {
     const reveal = jest.spyOn(vault, 'revealSeed');
     const check = jest.spyOn(vault, 'checkSeed');
     const provision = jest.spyOn(vault, 'provision');
+    const discard = jest.spyOn(vault, 'discardSeed');
     const { onboarding } = setup(vault);
     await onboarding.create();
     await onboarding.continueWith('phrase');
-    for (const spy of [reveal, check, provision]) {
+    for (const spy of [reveal, check, provision, discard]) {
       expect(spy.mock.calls).toEqual([['seed-1']]);
     }
     expect(JSON.stringify(onboarding.state.get())).not.toMatch(/seed-1/);

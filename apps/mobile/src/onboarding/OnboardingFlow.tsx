@@ -51,7 +51,7 @@ export function OnboardingFlow({
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (step === 'welcome') return false;
       if (step === 'backup-choice') {
-        setConfirmDiscard(true);
+        if (!onboarding.provisioned()) setConfirmDiscard(true);
       } else if (step === 'import-choice') {
         onboarding.begin('welcome');
       }

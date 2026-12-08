@@ -55,9 +55,10 @@ describe('OnboardingFlow', () => {
     expect(onFinished).toHaveBeenCalledWith({ phrase: 'checked', fileAtMs: null });
     expect(vault.calls).toEqual([
       'generateSeed',
+      'provision',
       'revealSeed',
       'checkSeed',
-      'provision',
+      'discardSeed',
       'enrolBiometrics',
     ]);
   });

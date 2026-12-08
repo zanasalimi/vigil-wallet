@@ -41,6 +41,8 @@ export interface OnboardingDeps {
 export interface Onboarding {
   state: Store<OnboardingState>;
   outcome(): BackupOutcome;
+  /** True once the native side holds the keys; the seed handle may still be open until then. */
+  provisioned(): boolean;
   begin(entry: 'welcome' | 'restore'): void;
   chooseImport(): void;
   create(): Promise<void>;
@@ -76,6 +78,9 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
   let phrase: BackupOutcome['phrase'] = 'none';
   let fileAtMs: number | null = null;
   let wantsFile = false;
+  let wantsPhrase = false;
+  let isProvisioned = false;
+  let hasPresenceKeys = true;
   let retrying: Retry | null = null;
   let afterFailure: OnboardingStep = 'duress';
 
@@ -103,9 +108,25 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       fail(result.reason === 'memory' ? 'memory' : 'keys', 'provision', 'welcome');
       return;
     }
-    // The handle was consumed by provisioning; nothing may use it again.
+    isProvisioned = true;
+    hasPresenceKeys = result.presenceKeys;
+    await finishBackupChoice();
+  }
+
+  // Provisioning keeps the seed until here, so the phrase is shown only after the PIN is set
+  // and a closed reveal can be repeated without making the keys twice.
+  async function finishBackupChoice(): Promise<void> {
+    if (wantsPhrase) {
+      go('working');
+      if (!(await revealAndCheck())) {
+        go('backup-choice');
+        return;
+      }
+      phrase = 'checked';
+    }
+    if (seed !== null) await vault.discardSeed(seed);
     seed = null;
-    go(result.presenceKeys ? nextAfterLock() : 'no-lock');
+    go(hasPresenceKeys ? nextAfterLock() : 'no-lock');
   }
 
   function nextAfterLock(): OnboardingStep {
@@ -167,6 +188,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
   return {
     state,
     outcome: () => ({ phrase, fileAtMs }),
+    provisioned: () => isProvisioned,
     begin(entry) {
       go(entry === 'restore' ? 'import-choice' : 'welcome');
     },
@@ -186,25 +208,21 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       go('backup-choice');
     },
     async continueWith(choice) {
-      if (choice === 'phrase') {
-        if (!(await revealAndCheck())) {
-          go('backup-choice');
-          return;
-        }
-        phrase = 'checked';
-      } else {
-        wantsFile = true;
-      }
-      await provision();
+      wantsPhrase = choice === 'phrase';
+      wantsFile = choice === 'file';
+      await (isProvisioned ? finishBackupChoice() : provision());
     },
     skipBackup() {
-      return provision();
+      wantsPhrase = false;
+      wantsFile = false;
+      return isProvisioned ? finishBackupChoice() : provision();
     },
     async discard() {
       if (seed !== null) await vault.discardSeed(seed);
       seed = null;
       phrase = 'none';
       wantsFile = false;
+      wantsPhrase = false;
       go('welcome');
     },
     async importPhrase() {
@@ -216,6 +234,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       seed = picked.handle;
       source = 'imported';
       phrase = 'imported';
+      wantsPhrase = false;
       await provision();
     },
     async restoreFile() {
