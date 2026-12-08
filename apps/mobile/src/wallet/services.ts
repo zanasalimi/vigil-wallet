@@ -10,6 +10,8 @@ import type { RevokeBuilder } from '../approvals/coreRevoke';
 import type { BackendServices } from '../api/backend';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
 import type { Vault } from '../vault/vault';
+import type { VaultSigner } from '../signing/native';
+import type { VaultCore } from '../vaults/core';
 import type { WalletSettings } from './settings';
 
 export interface PriceClient {
@@ -54,6 +56,12 @@ export interface WalletServices {
   signer: TransactionSigner;
   /** Builds revoke calls in the core; JavaScript never assembles them. */
   revokeBuilder: RevokeBuilder;
+  /** Vault planning, calldata and checks, all computed in the core. */
+  vaultCore: VaultCore;
+  /** The vault requests the native sheet signs; keys never reach JavaScript. */
+  vaultSigner: VaultSigner;
+  /** 32 random bytes, 0x-prefixed, for a new vault's salt. */
+  randomSalt: () => `0x${string}`;
   persona: Store<PersonaData>;
   settings: Store<WalletSettings>;
   /** Last verified prices, in memory only: they are public, display-only data. */

@@ -13,6 +13,25 @@ import { PhishingList } from '../../src/walletconnect/phishing';
 import { fakeSigner } from './signer';
 import { fakeVault } from './vault';
 
+import type { VaultCore } from '../../src/vaults/core';
+import type { VaultSigner } from '../../src/signing/native';
+
+export const unavailableVaultCore: VaultCore = {
+  plan: () => ({ ok: false, reason: 'internal' }),
+  readCalls: () => [],
+  verify: () => ({ kind: 'error' }),
+  queueCall: () => null,
+  executeCall: () => null,
+  skipExpiredCall: () => null,
+  itemHash: () => null,
+};
+
+export const unavailableVaultSigner: VaultSigner = {
+  signSafeTx: () => Promise.resolve({ kind: 'unavailable' }),
+  signReplaceGuardian: () => Promise.resolve({ kind: 'unavailable' }),
+  createVault: () => Promise.resolve({ kind: 'unavailable' }),
+};
+
 export const testAccount: SignerAccount = {
   signer: { kind: 'derived', index: 0 },
   address: '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed',
@@ -73,6 +92,9 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     access: accessWith([]),
     signer: fakeSigner({ kind: 'unavailable' }, [testAccount]),
     revokeBuilder: { build: () => null },
+    vaultCore: unavailableVaultCore,
+    vaultSigner: unavailableVaultSigner,
+    randomSalt: () => `0x${'09'.repeat(32)}`,
     persona: createStore(emptyPersona),
     settings: createStore(defaultSettings),
     prices: createStore<PriceSnapshot | null>(null),

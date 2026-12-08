@@ -12,17 +12,23 @@ import type { Shell, ShellSession } from '../shell/controller';
 import type { Vault } from '../vault/vault';
 import { createStore } from '../store/store';
 import type { PriceSnapshot } from '../prices/prices';
-import type { TransactionSigner } from '../signing/signer';
+import type { NativeSigning } from '../signing/native';
+import { coreVault } from '../vaults/core';
+import { toHex } from 'viem';
 import type { ConnectivityState, WalletServices } from '../wallet/services';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
 import { bundledPhishingList } from '../walletconnect/bundledPhishing';
 import { createPlatform } from './platform';
 
+function randomSalt32(): `0x${string}` {
+  return toHex(crypto.getRandomValues(new Uint8Array(32)));
+}
+
 /** Everything a wallet screen needs that does not belong to one persona. */
 export type BaseServices = Omit<WalletServices, 'persona' | 'settings' | 'lifecycle' | 'clipboard'>;
 
 export function createBaseServices(
-  signer: TransactionSigner,
+  signer: NativeSigning,
   vault: Vault,
   walletConnect: WalletConnectGateway,
 ): BaseServices {
@@ -43,6 +49,9 @@ export function createBaseServices(
     }),
     signer,
     revokeBuilder: coreRevokeBuilder(),
+    vaultCore: coreVault(),
+    vaultSigner: signer,
+    randomSalt: randomSalt32,
     prices: createStore<PriceSnapshot | null>(null),
     priceClient,
     backend,
