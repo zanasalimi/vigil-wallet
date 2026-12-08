@@ -16,6 +16,11 @@ check: lint test audit
 bindings:
     pnpm --filter @vigil/core-ffi run bindings
 
+# Builds the API image and starts the backend, returning once every service is healthy.
+# Needs a .env made from .env.example.
+dev:
+    docker compose up --build --detach --wait
+
 fmt:
     {{ files }} | xargs -0 -r pnpm exec prettier --write --ignore-unknown
     if [ "{{ rust }}" = yes ]; then cargo fmt --all; fi

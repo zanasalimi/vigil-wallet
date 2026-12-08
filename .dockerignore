@@ -1,0 +1,7 @@
+# Allow-list: only what the Rust build needs enters the build context, never .env or keys.
+*
+!Cargo.toml
+!Cargo.lock
+!clippy.toml
+!crates/
+crates/*/target/
