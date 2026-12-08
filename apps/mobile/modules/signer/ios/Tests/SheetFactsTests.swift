@@ -138,19 +138,30 @@ final class SheetFactsTests: XCTestCase {
     XCTAssertTrue(SheetFacts.warnings(model(nil, lines: lines))[0].text.hasPrefix("Another app is drawing over Vigil"))
   }
 
-  func testTheIntentResultFollowsTheCodesTheCoreRaised() {
-    func status(_ codes: [String]) -> IntentStatus? {
+  func testTheIntentResultIsTheOneTheCoreDecided() {
+    func status(_ result: IntentComparison?, _ codes: [String] = []) -> IntentStatus? {
       var sheet = model(nil)
       sheet.intent = "send 1 ETH"
+      sheet.intentResult = result
       sheet.codes = codes
       return SheetFacts.intentCheck(sheet)?.status
     }
-    XCTAssertEqual(status([]), .matches)
-    XCTAssertEqual(status(["intent_mismatch", "intent_changed"]), .mismatch)
-    XCTAssertEqual(status(["intent_changed"]), .changed)
-    XCTAssertEqual(status(["intent_unsure"]), .unsure)
-    XCTAssertEqual(status(["verdict_unavailable"]), .unavailable)
+    XCTAssertEqual(status(.matched), .matches)
+    XCTAssertEqual(status(.mismatch, ["intent_mismatch", "intent_changed"]), .mismatch)
+    XCTAssertEqual(status(.matched, ["intent_changed"]), .changed)
+    XCTAssertEqual(status(.unsure, ["intent_unsure"]), .unsure)
     XCTAssertNil(SheetFacts.intentCheck(model(nil)))
+  }
+
+  func testAnAnswerTheCoreCouldNotCompareNeverReadsAsAMatch() {
+    func status(_ result: IntentComparison?) -> IntentStatus? {
+      var sheet = model(nil)
+      sheet.intent = "send 1 ETH"
+      sheet.intentResult = result
+      return SheetFacts.intentCheck(sheet)?.status
+    }
+    XCTAssertEqual(status(.notCompared), .unavailable)
+    XCTAssertEqual(status(nil), .unavailable)
   }
 
   func testEveryFieldTheTypedConfirmationCoversReachesTheScreen() {

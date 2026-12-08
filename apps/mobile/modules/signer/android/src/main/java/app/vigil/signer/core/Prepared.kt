@@ -129,4 +129,9 @@ data class SheetModel(
   val calls: List<CallView> = emptyList(),
   /** What the user said they meant to do, as one phrase, when an answer was given. */
   val intent: String? = null,
+  /** What the core found when it compared that answer with the request. */
+  val intentResult: IntentComparison? = null,
 )
+
+/** The core's own verdict on the stated intent; no screen infers it from other reasons. */
+enum class IntentComparison { Matched, Mismatch, Unsure, NotCompared }

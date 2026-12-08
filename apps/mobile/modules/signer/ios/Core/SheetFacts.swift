@@ -12,7 +12,7 @@ struct SheetSection: Equatable {
 
 enum IntentStatus { case matches, mismatch, unsure, changed, unavailable }
 
-/// How the user's answer compares with the request, from the codes the core raised.
+/// How the user's answer compares with the request, as the core decided.
 struct IntentCheck: Equatable {
   let said: String
   let status: IntentStatus
@@ -104,18 +104,17 @@ enum SheetFacts {
 
   static func intentCheck(_ model: SheetModel) -> IntentCheck? {
     guard let said = model.intent else { return nil }
-    let codes = Set(model.codes).union(model.lines.compactMap(\.code))
     let status: IntentStatus
-    if codes.contains("intent_mismatch") {
+    if model.intentResult == .mismatch {
       status = .mismatch
-    } else if codes.contains("intent_changed") {
+    } else if model.codes.contains("intent_changed") {
       status = .changed
-    } else if codes.contains("intent_unsure") {
+    } else if model.intentResult == .unsure {
       status = .unsure
-    } else if codes.contains("verdict_unavailable") {
-      status = .unavailable
-    } else {
+    } else if model.intentResult == .matched {
       status = .matches
+    } else {
+      status = .unavailable
     }
     let described = model.lines.first { $0.code == "intent_mismatch" }?.text
     let detail = described.flatMap { $0.isEmpty ? nil : $0 } ?? (status == .mismatch ? Copy.reasonCopy["intent_mismatch"] : nil)

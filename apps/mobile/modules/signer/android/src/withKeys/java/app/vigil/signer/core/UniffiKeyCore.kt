@@ -21,6 +21,7 @@ import uniffi.vigil_core_ffi.SummaryKind
 import uniffi.vigil_core_ffi.Verdict
 import uniffi.vigil_core_ffi.Amount as FfiAmount
 import uniffi.vigil_core_ffi.Intent as FfiIntent
+import uniffi.vigil_core_ffi.IntentResult as FfiIntentResult
 import uniffi.vigil_core_ffi.TypedDataKind
 import uniffi.vigil_core_ffi.OrderItem as FfiOrderItem
 import uniffi.vigil_core_ffi.Confirmation as FfiConfirmation
@@ -407,7 +408,15 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
   val said = summary.intent?.let {
     IntentText.describe(intentData(it), context.assets, SheetFacts.nativeSymbol(sheet))
   }
-  return Prepared(sheet.copy(intent = said), outcome, prepared.digest, prepared.confirmDigest)
+  val result = summary.intentStatus?.let {
+    when (it) {
+      FfiIntentResult.MATCHED -> IntentComparison.Matched
+      FfiIntentResult.MISMATCH -> IntentComparison.Mismatch
+      FfiIntentResult.UNSURE -> IntentComparison.Unsure
+      FfiIntentResult.NOT_COMPARED -> IntentComparison.NotCompared
+    }
+  }
+  return Prepared(sheet.copy(intent = said, intentResult = result), outcome, prepared.digest, prepared.confirmDigest)
 }
 
 // An amount the core could not format is shown in base units with its asset, never as a guess.

@@ -232,20 +232,28 @@ class SheetFactsTest {
   }
 
   @Test
-  fun `the intent result follows the codes the core raised`() {
-    fun status(vararg codes: String) = SheetFacts.intentCheck(model(null).copy(intent = "send 1 ETH", codes = codes.toList()))?.status
-    assertEquals(IntentStatus.Matches, status())
-    assertEquals(IntentStatus.Mismatch, status("intent_mismatch", "intent_changed"))
-    assertEquals(IntentStatus.Changed, status("intent_changed"))
-    assertEquals(IntentStatus.Unsure, status("intent_unsure"))
-    assertEquals(IntentStatus.Unavailable, status("verdict_unavailable"))
+  fun `the intent result is the one the core decided`() {
+    fun status(result: IntentComparison?, vararg codes: String) =
+      SheetFacts.intentCheck(model(null).copy(intent = "send 1 ETH", intentResult = result, codes = codes.toList()))?.status
+    assertEquals(IntentStatus.Matches, status(IntentComparison.Matched))
+    assertEquals(IntentStatus.Mismatch, status(IntentComparison.Mismatch, "intent_mismatch", "intent_changed"))
+    assertEquals(IntentStatus.Changed, status(IntentComparison.Matched, "intent_changed"))
+    assertEquals(IntentStatus.Unsure, status(IntentComparison.Unsure, "intent_unsure"))
     assertNull(SheetFacts.intentCheck(model(null)))
+  }
+
+  @Test
+  fun `an answer the core could not compare never reads as a match`() {
+    fun status(result: IntentComparison?) =
+      SheetFacts.intentCheck(model(null).copy(intent = "send 1 ETH", intentResult = result))?.status
+    assertEquals(IntentStatus.Unavailable, status(IntentComparison.NotCompared))
+    assertEquals(IntentStatus.Unavailable, status(null))
   }
 
   @Test
   fun `a mismatch carries the core's own description of the difference`() {
     val line = SheetLine(LineSeverity.Red, "intent_mismatch", "This also sends 0.5 ETH")
-    val check = SheetFacts.intentCheck(model(null, listOf(line)).copy(intent = "send 1 ETH", codes = listOf("intent_mismatch")))
+    val check = SheetFacts.intentCheck(model(null, listOf(line)).copy(intent = "send 1 ETH", intentResult = IntentComparison.Mismatch, codes = listOf("intent_mismatch")))
     assertEquals("This also sends 0.5 ETH", check?.detail)
   }
 }

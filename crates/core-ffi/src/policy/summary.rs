@@ -268,6 +268,28 @@ pub struct Summary {
     pub calls: Vec<DecodedCall>,
     /// The answer from the context, echoed so the confirmation covers it.
     pub intent: Option<Intent>,
+    /// What comparing that answer with the request found; `None` without an answer.
+    pub intent_status: Option<IntentResult>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum IntentResult {
+    Matched,
+    Mismatch,
+    Unsure,
+    /// There was no simulation that ran to the end to compare against.
+    NotCompared,
+}
+
+impl From<core::IntentResult> for IntentResult {
+    fn from(result: core::IntentResult) -> Self {
+        match result {
+            core::IntentResult::Matched => Self::Matched,
+            core::IntentResult::Mismatch => Self::Mismatch,
+            core::IntentResult::Unsure => Self::Unsure,
+            core::IntentResult::NotCompared => Self::NotCompared,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -474,6 +496,7 @@ impl From<core::Summary> for Summary {
             delegations: summary.delegations.into_iter().map(Into::into).collect(),
             calls: summary.calls.into_iter().map(Into::into).collect(),
             intent: summary.intent.map(Into::into),
+            intent_status: summary.intent_status.map(Into::into),
         }
     }
 }

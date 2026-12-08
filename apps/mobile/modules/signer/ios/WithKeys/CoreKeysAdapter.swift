@@ -520,6 +520,14 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   model.intent = summary.intent.map {
     IntentText.describe(intentData($0), assets: context.assets, nativeSymbol: SheetFacts.nativeSymbol(model))
   }
+  model.intentResult = summary.intentStatus.map { (result) -> IntentComparison in
+    switch result {
+    case .matched: return .matched
+    case .mismatch: return .mismatch
+    case .unsure: return .unsure
+    case .notCompared: return .notCompared
+    }
+  }
   return Prepared(
     sheet: model, outcome: outcome, digest: prepared.digest, confirmDigest: prepared.confirmDigest)
 }

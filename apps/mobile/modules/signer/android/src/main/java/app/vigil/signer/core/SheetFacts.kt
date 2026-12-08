@@ -13,7 +13,7 @@ data class SheetSection(val title: String, val body: String?, val rows: List<She
 
 enum class IntentStatus { Matches, Mismatch, Unsure, Changed, Unavailable }
 
-/** How the user's answer compares with the request, from the codes the core raised. */
+/** How the user's answer compares with the request, as the core decided. */
 data class IntentCheck(val said: String, val status: IntentStatus, val detail: String?)
 
 /**
@@ -94,13 +94,12 @@ object SheetFacts {
 
   fun intentCheck(model: SheetModel): IntentCheck? {
     val said = model.intent ?: return null
-    val codes = model.codes.toSet() + model.lines.mapNotNull { it.code }
     val status = when {
-      "intent_mismatch" in codes -> IntentStatus.Mismatch
-      "intent_changed" in codes -> IntentStatus.Changed
-      "intent_unsure" in codes -> IntentStatus.Unsure
-      "verdict_unavailable" in codes -> IntentStatus.Unavailable
-      else -> IntentStatus.Matches
+      model.intentResult == IntentComparison.Mismatch -> IntentStatus.Mismatch
+      "intent_changed" in model.codes -> IntentStatus.Changed
+      model.intentResult == IntentComparison.Unsure -> IntentStatus.Unsure
+      model.intentResult == IntentComparison.Matched -> IntentStatus.Matches
+      else -> IntentStatus.Unavailable
     }
     val detail = model.lines.firstOrNull { it.code == "intent_mismatch" }?.text?.takeIf { it.isNotEmpty() }
       ?: Copy.reason("intent_mismatch").takeIf { status == IntentStatus.Mismatch }

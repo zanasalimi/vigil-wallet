@@ -408,13 +408,20 @@ fn intent_result(
 fn the_summary_says_whether_the_intent_was_compared() {
     let (request, v) = matching_native(1000);
     let send = native_intent(BOB, 1000);
-    assert_eq!(intent_result(&request, &[v.clone()], None), None);
     assert_eq!(
-        intent_result(&request, &[v.clone()], Some(send.clone())),
+        intent_result(&request, std::slice::from_ref(&v), None),
+        None
+    );
+    assert_eq!(
+        intent_result(&request, std::slice::from_ref(&v), Some(send.clone())),
         Some(IntentResult::Matched)
     );
     assert_eq!(
-        intent_result(&request, &[v.clone()], Some(native_intent(ALICE, 1000))),
+        intent_result(
+            &request,
+            std::slice::from_ref(&v),
+            Some(native_intent(ALICE, 1000))
+        ),
         Some(IntentResult::Mismatch)
     );
     assert_eq!(

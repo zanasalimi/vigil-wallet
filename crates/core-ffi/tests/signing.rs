@@ -21,9 +21,10 @@ use sha2::Sha256;
 use vigil_core::digest::{SigningKind, signing_digest};
 use vigil_core::signed_response::{ResponseHeader, sign_response};
 use vigil_core_ffi::{
-    Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome, Prepared,
-    ReasonCode, Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
-    SummaryKind, TrustAnchor, Verdict, install_trust_anchor, provision, summarize, unlock,
+    Asset, Confirmation, HardwareBinding, HardwareError, HardwareKind, Intent, IntentResult,
+    KdfParams, PolicyOutcome, Prepared, ReasonCode, Requester, Seed, Session, SignContext,
+    SignError, SignRequest, Signer, SlotId, SummaryKind, TrustAnchor, Verdict,
+    install_trust_anchor, provision, summarize, unlock,
 };
 
 const PIN: &[u8] = b"123456";
@@ -807,4 +808,33 @@ fn the_advisory_summary_matches_what_the_session_prepares() {
             reasons: vec![ReasonCode::MalformedInput]
         })
     );
+}
+
+#[test]
+fn the_summary_carries_whether_the_stated_intent_was_compared() {
+    trust_server();
+    let from = address_of(&wallet().session);
+    let request = send(1_000);
+    let said = Intent::Send {
+        asset: Asset::Native,
+        recipient: BOB.to_checksum(None),
+        amount: "1000".to_owned(),
+    };
+    let ask = |verdicts: Vec<Verdict>, intent: Option<Intent>| {
+        let context = SignContext {
+            intent,
+            ..context()
+        };
+        summarize(request.clone(), verdicts, context, from.to_checksum(None))
+            .unwrap()
+            .summary
+            .intent_status
+    };
+    let verdict = simulation_verdict(&request, from, 1_000);
+    assert_eq!(ask(vec![verdict.clone()], None), None);
+    assert_eq!(
+        ask(vec![verdict], Some(said.clone())),
+        Some(IntentResult::Matched)
+    );
+    assert_eq!(ask(vec![], Some(said)), Some(IntentResult::NotCompared));
 }

@@ -23,9 +23,9 @@ pub use request::{
 };
 pub use summary::{
     Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, DomainSummary, Grant,
-    OrderItem, OrderSummary, PolicyOutcome, Prepared, Severity, Simulation, SimulationStatus,
-    Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataKind,
-    TypedDataSummary, TypedField,
+    IntentResult, OrderItem, OrderSummary, PolicyOutcome, Prepared, Severity, Simulation,
+    SimulationStatus, Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary,
+    TypedDataKind, TypedDataSummary, TypedField,
 };
 
 use crate::TRUST_ANCHOR;

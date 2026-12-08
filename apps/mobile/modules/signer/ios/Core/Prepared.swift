@@ -76,7 +76,12 @@ struct SheetModel: Equatable {
   var calls: [CallView] = []
   /// What the user said they meant to do, as one phrase, when an answer was given.
   var intent: String?
+  /// What the core found when it compared that answer with the request.
+  var intentResult: IntentComparison?
 }
+
+/// The core's own verdict on the stated intent; no screen infers it from other reasons.
+enum IntentComparison { case matched, mismatch, unsure, notCompared }
 
 /// One decoded leaf of typed data or one argument of a call, already sanitised by the core.
 struct SheetField: Equatable {
