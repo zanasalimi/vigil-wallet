@@ -304,7 +304,7 @@ Signed body:
 | `level` | `safe`, `caution` or `red`: the most severe of `reasons`, `safe` when empty |
 | `kind` | `eoa` or `contract`; an account with delegated code (EIP-7702) is `contract` |
 | `reasons` | [registry](#reason-codes) wire names, most severe first, at most 16 |
-| `facts.age_days` | JSON number, whole days since the first block with code; `null` for an EOA or when not found |
+| `facts.age_days` | JSON number, whole days since the first block with code; `null` for an EOA or when not found. When the search for that block runs out of time the age is taken from the latest block known to have code, so it can only be too low |
 | `facts.source` | `full`, `partial`, `none`, or `unknown` when Sourcify did not answer |
 | `facts.upgradeable`, `facts.implementation` | the EIP-1967 implementation slot holds an address; `implementation` is that address, else `null` |
 | `facts.token_list` | `listed` (the reviewed token list), `unlisted`, or `not_a_token` (an EOA) |
@@ -322,9 +322,12 @@ Reasons by role:
 The server never answers `safe` for a contract it could not fully read: if Sourcify or the age
 read fails, `source` is `unknown` or `age_days` is `null` and `risk_incomplete` is present. If the
 RPC fails the answer is `unavailable`. Age and source are cached in `contract_risk` (the first
-block for good, the source for 24 hours when verified and 1 hour when not). Upstream calls go
-only to the configured RPC and the Sourcify host, without redirects, with responses capped at
-1 MiB. A request with a body is `bad_request`.
+block for good, the source for 24 hours when verified and 1 hour when not). A second check of the
+same contract therefore asks Sourcify nothing and searches no history. The facts are read side by
+side and the answer is given within 3.7 seconds: a Sourcify answer that is late is left unknown
+in that response, still fetched and stored for the next one, and after a failed answer Sourcify is
+not asked again for 30 seconds. Upstream calls go only to the configured RPC and the Sourcify host,
+without redirects, with responses capped at 1 MiB. A request with a body is `bad_request`.
 
 ### `POST /v1/vaults/watch`
 

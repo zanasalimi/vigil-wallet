@@ -35,7 +35,7 @@ const UNVERIFIED_TTL_SECS: u64 = 60 * 60;
 /// Everything one lookup waits for after it has started, for a risk check. The app gives that
 /// four seconds in all, and the head read before the lookup and the signing after it come out
 /// of that.
-pub const READ_BUDGET: Duration = Duration::from_millis(2_400);
+pub const READ_BUDGET: Duration = Duration::from_millis(2_100);
 /// What the age search leaves of a budget for reading the timestamp of the block it found.
 const TIMESTAMP_RESERVE: Duration = Duration::from_millis(500);
 /// Age searches kept between lookups, so that one cut short is finished by the next.
