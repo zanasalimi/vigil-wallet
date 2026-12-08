@@ -15,7 +15,8 @@ crates/api/         Axum HTTP API
 crates/watcher/     Approval and contract monitoring
 crates/simulator/   Transaction simulation on revm
 crates/risk/        Risk engine and intent check
-crates/core-ffi/    Shared Rust core exposed to the app through uniffi
+crates/core/        Shared core: decoders, key derivation, signing, response checks
+crates/core-ffi/    Thin uniffi layer exposing core to the app
 docs/decisions/     Architecture decision records (ADRs)
 design-system/      Brand, tokens, components and motion guidelines
 ```
@@ -33,11 +34,15 @@ These are enforced in review. A change that weakens one is rejected regardless o
 4. **Fail closed.** When the app is unsure (simulation failed, intent mismatch, unknown chain,
    raw `eth_sign`), signing gets harder, never easier, and the reason is shown in plain language.
 5. **Money is integers.** Amounts are `U256` / `bigint` end to end and `NUMERIC` in Postgres.
-   No floating point anywhere on a value path, including display formatting.
+   No floating point on a value path or in displayed text. Chart plot coordinates are the
+   only exception.
 6. **Nonce is read from the chain**, never from app state.
 7. **No third-party analytics or tracking.** Logs never contain IPs, addresses, keys, seeds,
    push tokens or request bodies.
-8. **Duress mode is indistinguishable** from normal mode in UI, timing and storage footprint.
+8. **Duress mode is indistinguishable** from normal mode in UI, timing, storage footprint
+   and server-side data.
+9. **What is shown is what is signed.** The transaction summary is produced by the Rust core
+   from the exact bytes it signs. JavaScript never holds key material.
 
 ## Workflow
 
@@ -70,7 +75,9 @@ Direct pushes to `main` are blocked. Force-pushes to shared branches are not all
 
 ### Rust
 
-- `#![forbid(unsafe_code)]` in every crate. FFI goes through uniffi only.
+- `#![forbid(unsafe_code)]` in every crate except `core-ffi`, whose generated uniffi
+  scaffolding needs it. `core-ffi` contains no hand-written `unsafe` and catches panics at
+  the boundary.
 - `cargo fmt`, `cargo clippy --all-targets --all-features -- -D warnings` clean.
 - No `unwrap`, `expect` or `panic!` outside tests and provably infallible startup code.
 - Errors: `thiserror` in libraries, `anyhow` only at binary edges.
@@ -101,13 +108,13 @@ A change without tests is not done. Required coverage per layer:
 | --- | --- |
 | Unit | Pure logic, decoders, formatters, risk rules. Property tests for parsers and math. |
 | Integration | API against real Postgres and Redis in containers. Simulator against forked state. |
-| Mutation | `cargo mutants` on `simulator`, `risk` and `core-ffi`; Stryker on app signing and formatting logic. Surviving mutants are fixed or justified in the PR. |
+| Mutation | `cargo mutants` on `core`, `simulator` and `risk`; Stryker on app signing and formatting logic. Surviving mutants are fixed or justified in the PR. |
 | Fuzz | `cargo fuzz` on transaction, calldata and EIP-712 decoders. |
 | Attack scenarios | Drainer, malicious Permit, address poisoning, unlimited approval, intent mismatch. Each must be caught before signing. |
 | UI | Component tests for every variant and state. E2E for onboarding, send, sign, revoke and vault flows on iOS and Android. |
 | Accessibility | Screen reader labels, focus order, large text, contrast, no colour-only signals. |
 
-Coverage stays above 80% on `simulator` and `risk`. Tests are deterministic: no real network,
+Coverage stays above 80% on `core`, `simulator` and `risk`. Tests are deterministic: no real network,
 no wall-clock sleeps, seeded randomness.
 
 ## Commits
@@ -124,7 +131,7 @@ Spenders younger than 7 days without a Sourcify match now score red.
 - Body only when the *why* is not obvious from the diff. Wrap at 72.
 - One logical change per commit. Formatting and refactors go in their own commits.
 - Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`.
-- Scopes match the layout: `mobile`, `api`, `watcher`, `simulator`, `risk`, `core-ffi`, `design-system`, `docs`.
+- Scopes match the layout: `mobile`, `api`, `watcher`, `simulator`, `risk`, `core`, `core-ffi`, `design-system`, `docs`.
 
 ## Pull requests
 
