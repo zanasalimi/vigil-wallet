@@ -18,9 +18,9 @@ mod signer;
 #[cfg(feature = "signer")]
 pub use signer::*;
 
-#[cfg(feature = "dev-fixtures")]
+#[cfg(feature = "signer")]
 mod dev_fixtures;
-#[cfg(feature = "dev-fixtures")]
+#[cfg(feature = "signer")]
 pub use dev_fixtures::{DevFixture, dev_fixtures};
 
 // The scaffolding defines the C ABI entry points, which are `unsafe` by nature. This is the

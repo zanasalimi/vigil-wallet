@@ -7,7 +7,8 @@ import { VerificationScreen, type VerificationState } from '../src/verification/
 
 export default function Index() {
   const state = useMemo<VerificationState>(() => {
-    const fixtures = devFixtures();
+    // Release builds carry no development key; a deep link must not open a screen for it.
+    const fixtures = __DEV__ ? devFixtures() : null;
     return fixtures === null
       ? { kind: 'unavailable' }
       : { kind: 'ready', checks: runChecks(fixtures, verifySignedResponse) };

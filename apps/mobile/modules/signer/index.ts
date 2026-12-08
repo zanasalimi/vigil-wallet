@@ -130,9 +130,11 @@ function signer(): SignerModule {
   return native;
 }
 
-/** Development fixtures, or null when this build has no signer module. */
+/** Development fixtures, or null when this build has no signer module or no development key. */
 export function devFixtures(): DevFixture[] | null {
-  return native === null ? null : native.devFixtures();
+  if (native === null) return null;
+  const fixtures = native.devFixtures();
+  return fixtures.length === 0 ? null : fixtures;
 }
 
 export function capabilities(): SignerCapabilities {

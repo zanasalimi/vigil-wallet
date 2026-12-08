@@ -17,10 +17,18 @@ const MAX_CLOCK_LAG_SECS: u64 = 60;
 
 /// Development server key, labelled as such. It is pinned only when the `dev-key` feature is
 /// on, and refused as a custom key otherwise. Its signing seed is public and must never sign
-/// anything a release build could trust.
+/// anything a release build could trust. The key itself exists only in development builds,
+/// so the release gate can fail on its bytes; release builds recognise it by digest.
+#[cfg(feature = "dev-key")]
 pub const DEV_PUBLIC_KEY: [u8; 32] = [
     0x60, 0xdc, 0xb2, 0xcd, 0x51, 0x14, 0xc2, 0xbb, 0x6c, 0x5e, 0xf1, 0xee, 0xc7, 0x0a, 0xbb, 0xa0,
     0xb8, 0xd7, 0x47, 0x40, 0x9b, 0x27, 0x72, 0x6b, 0xc7, 0x29, 0x42, 0xe6, 0x79, 0x4e, 0x22, 0x81,
+];
+
+/// SHA-256 of the development public key.
+const DEV_KEY_DIGEST: [u8; 32] = [
+    0x42, 0x8e, 0x02, 0xc6, 0xbf, 0xc0, 0xce, 0x1c, 0xb8, 0x1a, 0xdd, 0xa4, 0x25, 0xf9, 0x57, 0x11,
+    0xec, 0x3a, 0x52, 0xde, 0xfb, 0xb4, 0xcb, 0x25, 0xe5, 0x82, 0xdd, 0x86, 0x30, 0xc7, 0xa5, 0xcb,
 ];
 
 #[cfg(feature = "dev-key")]
@@ -130,7 +138,7 @@ impl TrustAnchor {
         if public_key.is_weak() {
             return Err(VerifyError::Malformed);
         }
-        if !cfg!(feature = "dev-key") && *bytes == DEV_PUBLIC_KEY {
+        if !cfg!(feature = "dev-key") && Sha256::digest(bytes).as_slice() == DEV_KEY_DIGEST {
             return Err(VerifyError::UnknownKey);
         }
         Ok(Self {

@@ -15,11 +15,11 @@ android:
   # separately from a build without it.
   cargoExtras:
     - --features
-    - dev-fixtures
+    - signer
 ios:
   targets:
     - aarch64-apple-ios
     - aarch64-apple-ios-sim
   cargoExtras:
     - --features
-    - dev-fixtures
+    - signer

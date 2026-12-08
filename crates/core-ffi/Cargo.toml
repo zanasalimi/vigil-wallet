@@ -50,5 +50,9 @@ required-features = ["signer"]
 name = "dev_fixtures"
 required-features = ["dev-fixtures"]
 
+[[test]]
+name = "release_build"
+required-features = ["signer"]
+
 [lints]
 workspace = true

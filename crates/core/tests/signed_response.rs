@@ -850,7 +850,7 @@ mod custom_anchor {
 
     #[test]
     fn treats_the_development_key_by_build() {
-        let result = TrustAnchor::custom(&vigil_core::signed_response::DEV_PUBLIC_KEY);
+        let result = TrustAnchor::custom(&DEV_PUBLIC_KEY);
         if cfg!(feature = "dev-key") {
             assert!(result.is_ok());
         } else {
@@ -859,12 +859,19 @@ mod custom_anchor {
     }
 }
 
+/// The committed development public key, copied so these tests also run without the feature
+/// that compiles it into the library.
+const DEV_PUBLIC_KEY: [u8; 32] = [
+    0x60, 0xdc, 0xb2, 0xcd, 0x51, 0x14, 0xc2, 0xbb, 0x6c, 0x5e, 0xf1, 0xee, 0xc7, 0x0a, 0xbb, 0xa0,
+    0xb8, 0xd7, 0x47, 0x40, 0x9b, 0x27, 0x72, 0x6b, 0xc7, 0x29, 0x42, 0xe6, 0x79, 0x4e, 0x22, 0x81,
+];
+
 mod bundled_anchor {
     use super::*;
 
     #[test]
     fn pins_the_development_key_only_with_the_dev_key_feature() {
-        let dev = VerifyingKey::from_bytes(&vigil_core::signed_response::DEV_PUBLIC_KEY).unwrap();
+        let dev = VerifyingKey::from_bytes(&DEV_PUBLIC_KEY).unwrap();
         assert_eq!(
             TrustAnchor::bundled().contains(&dev),
             cfg!(feature = "dev-key")
@@ -873,7 +880,7 @@ mod bundled_anchor {
 
     #[test]
     fn development_key_id_is_stable() {
-        let dev = VerifyingKey::from_bytes(&vigil_core::signed_response::DEV_PUBLIC_KEY).unwrap();
+        let dev = VerifyingKey::from_bytes(&DEV_PUBLIC_KEY).unwrap();
         assert_eq!(key_id(&dev), "428e02c6bfc0ce1c");
     }
 }

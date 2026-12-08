@@ -10,7 +10,7 @@ files := "git ls-files -z --cached --others --exclude-standard"
 js := "git ls-files -z --cached --others --exclude-standard -- '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts'"
 
 # Everything CI runs.
-check: lint test sqlx-check audit
+check: lint test release-gate sqlx-check audit
 
 # JavaScript bindings for the Rust core, generated from a build without the signer surface.
 bindings:
@@ -28,6 +28,14 @@ sqlx-prepare:
 # Fails when .sqlx is out of date, so CI can build the API without a database.
 sqlx-check:
     bash docker/sqlx/with-database.sh cargo sqlx prepare --workspace --check -- --all-targets --all-features
+
+# A release build must not pin the committed development server key. Runs the signer build
+# without development features, then scans the release configuration and every generated
+# binding and native library that exists for the key's id and public key bytes.
+release-gate:
+    cargo test --locked -p vigil-core-ffi --features signer --test release_build
+    cargo test --locked -p vigil-core --test signed_response
+    pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mjs src/generated cpp/generated $(ls -d android/src/main/jniLibs ios 2>/dev/null)
 
 fmt:
     {{ files }} | xargs -0 -r -n 50 pnpm exec prettier --write --ignore-unknown

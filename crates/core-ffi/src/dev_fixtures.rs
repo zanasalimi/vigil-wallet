@@ -1,18 +1,20 @@
 //! Responses signed at call time with the development key, one per verification outcome, so
 //! the development screen can show every result against the real clock. Compiled only into
-//! development builds, and only into the native signer surface.
-
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use ed25519_dalek::SigningKey;
-use vigil_core::signed_response::{ResponseHeader, dev_signing_key, sign_response};
+//! development builds, and only into the native signer surface. Without the `dev-fixtures`
+//! feature the list is empty, so release builds carry no development key and no signing code
+//! for it.
 
 use crate::ResponseBinding;
 
+#[cfg(feature = "dev-fixtures")]
 const REQUEST_HASH: [u8; 32] = [0x5a; 32];
+#[cfg(feature = "dev-fixtures")]
 const OTHER_REQUEST_HASH: [u8; 32] = [0xa5; 32];
+#[cfg(feature = "dev-fixtures")]
 const CHAIN_ID: u64 = 11_155_111;
+#[cfg(feature = "dev-fixtures")]
 const BLOCK: u64 = 7_311_925;
+#[cfg(feature = "dev-fixtures")]
 const BODY: &[u8] = br#"{"flags":[],"next":"0","has_more":false,"watcher_head":[]}"#;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -25,6 +27,21 @@ pub struct DevFixture {
 
 #[uniffi::export]
 pub fn dev_fixtures() -> Vec<DevFixture> {
+    build()
+}
+
+#[cfg(not(feature = "dev-fixtures"))]
+fn build() -> Vec<DevFixture> {
+    Vec::new()
+}
+
+#[cfg(feature = "dev-fixtures")]
+fn build() -> Vec<DevFixture> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use ed25519_dalek::SigningKey;
+    use vigil_core::signed_response::{ResponseHeader, dev_signing_key, sign_response};
+
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
@@ -129,6 +146,7 @@ pub fn dev_fixtures() -> Vec<DevFixture> {
     ]
 }
 
+#[cfg(feature = "dev-fixtures")]
 fn replace(envelope: &[u8], from: &str, to: &str) -> Vec<u8> {
     String::from_utf8_lossy(envelope)
         .replacen(from, to, 1)
