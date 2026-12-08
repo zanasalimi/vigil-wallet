@@ -41,6 +41,34 @@ describe('SettingsScreen', () => {
     expect(screen.queryByTestId('settings-verification')).toBeNull();
   });
 
+  it('opens with a large title and the account on its own card', async () => {
+    await mount();
+    expect(screen.getByRole('header', { name: 'Settings' })).toBeOnTheScreen();
+    expect(await screen.findByTestId('settings-account')).toBeOnTheScreen();
+  });
+
+  it('copies the account address from the card', async () => {
+    const { services } = await mount();
+    await fireEvent.press(await screen.findByTestId('settings-copy-address'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(services.copied).toHaveLength(1);
+    expect(screen.getByText(copy.receive.copied)).toBeOnTheScreen();
+  });
+
+  it('groups the settings under Security, Networks and About', async () => {
+    await mount();
+    for (const title of [
+      copy.security.title,
+      copy.security.networksTitle,
+      copy.security.aboutTitle,
+    ]) {
+      expect(screen.getByRole('header', { name: title })).toBeOnTheScreen();
+    }
+    expect(screen.getByTestId('settings-version')).toBeOnTheScreen();
+  });
+
   it('offers the verification screen only when given', async () => {
     await mount({ onVerification: () => undefined });
     expect(screen.getByTestId('settings-verification')).toBeOnTheScreen();

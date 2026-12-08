@@ -325,6 +325,11 @@ export const copy = {
   },
   security: {
     title: 'Security',
+    networksTitle: 'Networks',
+    aboutTitle: 'About',
+    version: 'Version',
+    versionUnknown: 'Unknown',
+    copyAddress: 'Copy address',
     autoLock: 'Auto-lock',
     autoLockValues: {
       immediately: 'Immediately',

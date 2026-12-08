@@ -48,6 +48,8 @@ export interface RowProps {
   onPress?: () => void;
   /** Approval rows only: swipe left past the threshold, or use the accessibility action. */
   onRevoke?: () => void;
+  /** `card` for rows inside a grouped surface, where a press has to lift past the card itself. */
+  surface?: 'canvas' | 'card';
   /** Forces a state for previews. A live press shows the pressed treatment on its own. */
   state?: RowState;
   testID?: string;
@@ -85,6 +87,7 @@ export function Row({
   onPress,
   onRevoke,
   state = 'default',
+  surface = 'canvas',
   testID = 'row',
 }: RowProps) {
   const [livePressed, setLivePressed] = useState(false);
@@ -154,7 +157,9 @@ export function Row({
     styles.row,
     {
       minHeight: theme.size['row-min'],
-      backgroundColor: pressed ? theme.color.background['surface-1'] : 'transparent',
+      backgroundColor: pressed
+        ? theme.color.background[surface === 'card' ? 'surface-2' : 'surface-1']
+        : 'transparent',
       opacity: disabled ? theme.opacity.disabled : 1,
     },
   ];

@@ -125,6 +125,15 @@ describe('Row states', () => {
     expect(screen.getByTestId('row')).toHaveStyle({ backgroundColor: 'transparent' });
   });
 
+  it('inside a card, a press lifts to surface-2 so it still shows against the card', async () => {
+    await render(
+      <Row variant="setting" title="Title" state="pressed" surface="card" onPress={jest.fn()} />,
+    );
+    expect(screen.getByRole('button')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-2'],
+    });
+  });
+
   it.each(rowVariants)('%s pressed steps to a lighter surface', async (variant) => {
     await render(<Row variant={variant} title="Title" state="pressed" onPress={jest.fn()} />);
     expect(screen.getByTestId('row')).toHaveStyle({
