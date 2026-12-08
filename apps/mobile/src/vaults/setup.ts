@@ -25,6 +25,8 @@ export interface SetupInput {
   signer: SignerRef;
   guardian: Address;
   cooldownHours: CooldownHours;
+  /** The salt the guardian joined the vault with. A new vault makes its own when this is absent. */
+  salt?: Hex;
 }
 
 export type SetupStart =
@@ -45,7 +47,7 @@ export type SetupStart =
  * the plan's; `checkSetup` proves the chain holds the same thing before the vault is trusted.
  */
 export async function startSetup(deps: SetupDeps, input: SetupInput): Promise<SetupStart> {
-  const salt = deps.randomSalt();
+  const salt = input.salt ?? deps.randomSalt();
   const plan = deps.vaultCore.plan({
     chainId: input.chain.id,
     owner: input.owner,

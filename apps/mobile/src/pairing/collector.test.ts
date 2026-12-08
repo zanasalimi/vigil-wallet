@@ -1,6 +1,7 @@
 import { createCollector } from './collector';
 
-const part = (index: number, total: number, body = 'AAAA') => `vgp1:${String(index)}/${String(total)}:${body}`;
+const part = (index: number, total: number, body = 'AAAA') =>
+  `vgp1:${String(index)}/${String(total)}:${body}`;
 
 describe('frame part collector', () => {
   it('completes a single-part frame at once', () => {
@@ -30,7 +31,10 @@ describe('frame part collector', () => {
     expect(collector.add('vgp2:1/2:AAAA')).toEqual({ kind: 'ignored' });
     expect(collector.add('vgp1:0/2:AAAA')).toEqual({ kind: 'ignored' });
     expect(collector.add('vgp1:3/2:AAAA')).toEqual({ kind: 'ignored' });
-    expect(collector.add('vgp1:2/2:AAAA')).toEqual({ kind: 'complete', parts: [part(1, 2), 'vgp1:2/2:AAAA'] });
+    expect(collector.add('vgp1:2/2:AAAA')).toEqual({
+      kind: 'complete',
+      parts: [part(1, 2), 'vgp1:2/2:AAAA'],
+    });
   });
 
   it('refuses frames with more parts than the format allows', () => {

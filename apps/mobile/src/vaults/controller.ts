@@ -75,6 +75,7 @@ export interface VaultController {
     guardian: Address;
     guardianLabel: string;
     cooldownHours: CooldownHours;
+    salt?: Hex;
   }) => Promise<void>;
   refresh: () => Promise<void>;
   queue: (item: Parameters<VaultCore['queueCall']>[1]) => Promise<void>;
@@ -212,6 +213,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
     guardian: Address;
     guardianLabel: string;
     cooldownHours: CooldownHours;
+    salt?: Hex;
   }): Promise<void> {
     if (state.get().busy) return;
     patch({ busy: true, stage: { kind: 'creating' }, notice: null });
@@ -228,6 +230,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
         signer: deps.account.signer,
         guardian: input.guardian,
         cooldownHours: input.cooldownHours,
+        ...(input.salt === undefined ? {} : { salt: input.salt }),
       },
     );
     if (result.kind !== 'sent') {

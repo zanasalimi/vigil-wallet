@@ -202,7 +202,10 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     if (check.kind === 'mismatch') {
       // Not created yet looks like a mismatch of the first thing the core reads; that is waiting, not danger.
       patch({
-        stage: check.field === 'notDeployed' ? { kind: 'waiting' } : { kind: 'mismatch', field: check.field },
+        stage:
+          check.field === 'notDeployed'
+            ? { kind: 'waiting' }
+            : { kind: 'mismatch', field: check.field },
         loading: false,
         offline: false,
         queue: null,
@@ -282,7 +285,10 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       const queue = state.get().queue;
       const items = queue?.kind === 'ok' ? queue.items : [];
       let newTxNonce = now.queueNonce;
-      let describe: GuardianNotice = { kind: 'stopped-all', count: Number(now.queueNonce - now.txNonce) };
+      let describe: GuardianNotice = {
+        kind: 'stopped-all',
+        count: Number(now.queueNonce - now.txNonce),
+      };
       if (target.kind === 'item') {
         if (target.nonce < now.txNonce) {
           patch({ notice: { kind: 'executed-first' } });

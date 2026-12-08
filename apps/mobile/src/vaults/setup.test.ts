@@ -48,6 +48,7 @@ function core(overrides: Partial<VaultCore> = {}): VaultCore {
     executeCall: () => null,
     skipExpiredCall: () => null,
     itemHash: () => null,
+    cancelCall: () => null,
     ...overrides,
   };
 }
@@ -115,6 +116,13 @@ describe('startSetup', () => {
       },
     ]);
     expect(sent).toEqual([rawTransaction]);
+  });
+
+  it('uses the salt the guardian already joined with instead of making a new one', async () => {
+    const agreed: Hex = `0x${'cd'.repeat(32)}`;
+    const { deps, created } = harness({});
+    await startSetup(deps, { ...input, salt: agreed });
+    expect(created[0]?.salt).toBe(agreed);
   });
 
   it('refuses a chain other than Base Sepolia before anything is read', async () => {

@@ -6,6 +6,8 @@ import type {
   DuressResult,
   EraseAuth,
   EraseResult,
+  InstallMode,
+  PairedState,
   PickSeedResult,
   ProvisionResult,
   RecoveryPhraseResult,
@@ -25,6 +27,8 @@ export interface FakeVaultOptions {
   /** Which slot the next PIN opens. The app never learns it; only the test does. */
   slot?: 'A' | 'B';
   capabilities?: SignerCapabilities;
+  mode?: InstallMode;
+  paired?: PairedState;
 }
 
 export type FakeVault = Vault & {
@@ -149,6 +153,18 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       calls.push('showRecoveryPhrase');
       return Promise.resolve(fake.results.phrase);
     },
+    installMode: () => options.mode ?? 'wallet',
+    paired: () => options.paired ?? { peer: null, vaults: [] },
+    setScreenSecure: (secure) => {
+      calls.push(`setScreenSecure:${String(secure)}`);
+    },
+    pairBegin: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairFrames: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairAccept: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairCode: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairConfirm: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairJoin: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairCancel: () => Promise.resolve(),
     openStore: () => {
       calls.push('openStore');
       opens += 1;

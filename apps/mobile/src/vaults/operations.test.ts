@@ -6,7 +6,12 @@ import { accessWith } from '../../test/fakes/services';
 import { supportedChains } from '../chains/chains';
 import type { ChainReader } from '../rpc/reader';
 import type { VaultCore } from './core';
-import { sendGuardianCancel, sendTopUp, sendVaultOperation, type OperationDeps } from './operations';
+import {
+  sendGuardianCancel,
+  sendTopUp,
+  sendVaultOperation,
+  type OperationDeps,
+} from './operations';
 import type { BuiltCall, ItemFields, VaultConfig } from './types';
 
 const owner: Address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';

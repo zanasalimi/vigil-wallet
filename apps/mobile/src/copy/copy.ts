@@ -471,6 +471,8 @@ export const copy = {
     guardianInvalid: 'That is not a valid address.',
     guardianSame: 'The guardian has to be a different account from this one.',
     guardianName: 'Guardian name',
+    pairGuardian: 'Pair a guardian phone',
+    pairedGuardian: 'Paired guardian phone',
     defaultGuardianName: 'Guardian',
     delayLabel: 'Withdrawal delay',
     delayOption: (hours: number) => `${String(hours)} hours`,
@@ -574,6 +576,163 @@ export const copy = {
       cancellerCode: 'canceller code',
       notDeployed: 'vault not found',
     },
+  },
+  pairing: {
+    title: 'Pair phones',
+    ownerTitle: 'Pair a guardian phone',
+    guardianTitle: 'Pair with the main phone',
+    starting: 'Getting ready',
+    startingBody: 'This takes a moment.',
+    showCommitTitle: 'Show this to the guardian phone',
+    showCommitBody:
+      'On the guardian phone, choose Pair with the main phone and scan this code. Hold the phones close, screens facing.',
+    showReplyTitle: 'Show this to the main phone',
+    showReplyBody: 'Ask the main phone to scan this code, then choose Next on this phone.',
+    showRevealTitle: 'Show this to the guardian phone',
+    showRevealBody:
+      'Let the guardian phone scan this code. Then compare the six digits on both phones.',
+    scanReplyTitle: "Scan the guardian phone's code",
+    scanCommitTitle: "Scan the main phone's code",
+    scanRevealTitle: "Scan the main phone's second code",
+    scanPlanTitle: 'Scan the vault details',
+    scanHint:
+      'Point the camera at the other phone. The code can have several parts and moves by itself.',
+    scanProgress: (have: number, total: number) =>
+      `Got ${String(have)} of ${String(total)} parts. Keep the camera on the code.`,
+    scanWaiting: 'Waiting for the other phone',
+    part: (index: number, total: number) => `Part ${String(index)} of ${String(total)}`,
+    nextPart: 'Show next part',
+    qrLabel: (index: number, total: number) =>
+      `Pairing code, part ${String(index)} of ${String(total)}`,
+    next: 'Next',
+    cameraDeniedTitle: 'Camera is off for Vigil',
+    cameraDeniedBody:
+      'Allow the camera in Settings to scan the other phone, or paste the text the other phone shows.',
+    cameraAsk: 'Allow camera',
+    openSettings: 'Open Settings',
+    paste: 'Paste text instead',
+    pasteEmpty: 'Nothing to paste. Copy the text from the other phone first.',
+    compareTitle: 'Do the six digits match?',
+    compareBody:
+      'Check that both phones show the same digits. If they differ, stop: someone may be in between.',
+    codeLabel: (digits: string) => `Pairing code ${digits.split('').join(' ')}`,
+    matches: 'They match',
+    differs: "They don't match",
+    mismatchTitle: "The digits didn't match",
+    mismatchBody:
+      'Nothing was saved. Start again, and if it happens twice, do it in person on a different network.',
+    planTitle: 'Show the vault to the guardian',
+    planBody:
+      'The guardian scans this and checks it is the vault you agreed on. Then choose Create the vault.',
+    guardianJoined: 'The guardian joined. Continue',
+    joinedTitle: 'Joined',
+    joinedBody: "This phone will watch the vault once it's on the network.",
+    offlineTitle: "You're offline",
+    offlineBody:
+      "Pairing works without a connection. Vigil can only check the vault on the network once you're back online.",
+    cancelledTitle: 'Pairing stopped',
+    cancelledBody: 'Nothing was saved.',
+    tryAgain: 'Try again',
+    close: 'Close',
+    failedTitle: "Pairing didn't work",
+    failed: {
+      expired: {
+        title: 'This code has expired',
+        body: 'Codes only last five minutes. Start again on both phones.',
+      },
+      wrong: {
+        title: 'That is not the code we expected',
+        body: 'Scan the code the other phone is showing now, one step at a time.',
+      },
+      tampered: {
+        title: "The other phone's code doesn't check out",
+        body: 'It does not match what was agreed. Start again, in person.',
+      },
+      plan: {
+        title: "That isn't the vault you agreed on",
+        body: "The details don't match the two phones you paired. Nothing was saved.",
+      },
+      same: {
+        title: 'Both phones show the same account',
+        body: 'The guardian has to be a different phone with its own recovery phrase.',
+      },
+      locked: { title: 'Vigil is locked', body: 'Unlock it, then start again.' },
+      other: { title: "Pairing didn't work", body: 'Start again. Nothing was saved.' },
+    },
+  },
+  guardianMode: {
+    badge: 'Guardian mode',
+    pairedHeadline: (name: string) => `Watching ${name}'s vault`,
+    pairedBody:
+      'This phone can stop withdrawals on its own. Releasing one early also needs the main phone.',
+    emptyTitle: 'Nothing waiting',
+    emptyBody:
+      'No withdrawals are queued. Vigil checks the vault when you open it and when it is told something changed.',
+    queueTitle: 'Withdrawals',
+    requestTitle: 'Withdrawal requested',
+    requestBody: (amount: string, to: string, left: string) => `${amount} to ${to} · ${left} left`,
+    readyBody: (amount: string, to: string) => `${amount} to ${to} · ready to go out`,
+    stopOne: 'Stop this withdrawal',
+    stopAll: 'Stop all',
+    stopAllCount: (n: number) => `Stop all (${String(n)})`,
+    earlier: (n: number) =>
+      n === 1
+        ? 'This also stops 1 earlier withdrawal.'
+        : `This also stops ${String(n)} earlier withdrawals.`,
+    detailTitle: 'Withdrawal',
+    detailTo: 'To',
+    detailAmount: 'Amount',
+    detailVault: 'Vault',
+    detailData: 'Call data',
+    detailDataNone: 'No data. A plain transfer.',
+    detailDelay: 'Waiting time left',
+    detailQueued: 'Queued from',
+    detailQueuedUnknown: 'Unknown phone',
+    stopConfirmNote: 'You will confirm on the next screen.',
+    pairedRow: (name: string) => `Paired with ${name}`,
+    pairedSince: (when: string) => `Since ${when}`,
+    notPairedTitle: 'Not paired yet',
+    notPairedBody: 'Open Vigil on the other phone, choose Vault, and set up a vault.',
+    pair: 'Pair with the main phone',
+    waitingTitle: 'Waiting for the vault',
+    waitingBody: "The vault isn't on the network yet. Keep this screen open or come back.",
+    waitingOffline: "You're offline. Connect to check the vault.",
+    mismatchTitle: "This vault isn't set up as expected",
+    mismatchBody:
+      "Vigil won't watch it and won't stop anything in it. Ask the main phone to start again.",
+    loading: 'Reading the vault from the network',
+    queueFailedTitle: "Couldn't read the queue",
+    queueFailedBody:
+      'Vigil could not prove the waiting withdrawals against the network. Try again.',
+    offlineTitle: "You're offline",
+    offlineBody: 'Stopping a withdrawal needs a connection. Connect and try again.',
+    lowGasTitle: 'Running low on gas',
+    lowGasBody: (n: number) =>
+      `This phone can stop about ${String(n)} more withdrawals. Top it up from the main phone.`,
+    noGasTitle: 'Not enough gas to stop this',
+    noGasBody: 'Top up this phone from the main phone, then try again.',
+    noSend: "Don't send money to this phone.",
+    more: 'More',
+    lock: 'Lock now',
+    refresh: 'Refresh',
+    stopped: (amount: string, to: string) => `${amount} to ${to} won't go out.`,
+    stoppedEarlier: (n: number) =>
+      n === 1
+        ? '1 earlier withdrawal was stopped too.'
+        : `${String(n)} earlier withdrawals were stopped too.`,
+    stoppedAll: (n: number) =>
+      n === 1 ? '1 withdrawal was stopped.' : `${String(n)} withdrawals were stopped.`,
+    stoppedTitle: 'Withdrawal stopped',
+    executedFirst: 'It went out before the stop arrived. Check the vault on the main phone.',
+    reverted:
+      "The stop didn't go through. Nothing was sent again. Look at the vault and try again.",
+    failed: "Couldn't stop it. Try again.",
+    cancelled: 'Nothing was stopped.',
+    locked: 'Unlock Vigil and try again.',
+    blocked: 'Vigil refused to sign this.',
+    welcomeEntry: 'Use this phone as a guardian',
+    welcomeNote:
+      'This phone will hold no wallet. It can only watch one vault and stop withdrawals from it.',
   },
   common: {
     retry: 'Try again',

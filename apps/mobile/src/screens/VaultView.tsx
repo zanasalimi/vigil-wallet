@@ -31,7 +31,7 @@ export interface VaultViewProps
       | 'onCopyAddress'
       | 'bottomClearance'
     >,
-    Pick<VaultSetupFormProps, 'ownAddress' | 'reserveFor' | 'onCreate'> {
+    Pick<VaultSetupFormProps, 'ownAddress' | 'reserveFor' | 'onCreate' | 'paired' | 'onPair'> {
   state: VaultState;
   /** Vaults only exist on the demo network for now. */
   supported: boolean;
@@ -43,7 +43,7 @@ export interface VaultViewProps
 
 export function VaultView(props: VaultViewProps) {
   const { state, supported, symbol, network, decimals } = props;
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(props.paired !== undefined);
   const { stage } = state;
 
   const body = (() => {
@@ -95,6 +95,8 @@ export function VaultView(props: VaultViewProps) {
           busy={state.busy}
           reserveFor={props.reserveFor}
           onCreate={props.onCreate}
+          onPair={props.onPair}
+          {...(props.paired === undefined ? {} : { paired: props.paired })}
           {...(props.bottomClearance === undefined
             ? {}
             : { bottomClearance: props.bottomClearance })}

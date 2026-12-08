@@ -168,7 +168,11 @@ describe('coreVault', () => {
   };
 
   it('builds the guardian cancel from the state the Delay was read in', () => {
-    mockFfi.guardianCancelCall.mockReturnValue({ to: canceller, data: buffer(0xc0, 0xde), value: '0' });
+    mockFfi.guardianCancelCall.mockReturnValue({
+      to: canceller,
+      data: buffer(0xc0, 0xde),
+      value: '0',
+    });
     expect(coreVault().cancelCall(config, delayState, 6n)).toEqual({
       to: canceller,
       data: '0xc0de',
@@ -176,7 +180,13 @@ describe('coreVault', () => {
     });
     expect(mockFfi.guardianCancelCall).toHaveBeenCalledWith(
       ffiConfig,
-      { txNonce: '5', queueNonce: '7', cooldown: 172_800n, expiration: 604_800n, headTimestamp: 1_000n },
+      {
+        txNonce: '5',
+        queueNonce: '7',
+        cooldown: 172_800n,
+        expiration: 604_800n,
+        headTimestamp: 1_000n,
+      },
       '6',
     );
   });

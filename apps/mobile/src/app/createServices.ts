@@ -16,6 +16,7 @@ import { createStore } from '../store/store';
 import type { PriceSnapshot } from '../prices/prices';
 import type { NativeSigning } from '../signing/native';
 import { coreVault } from '../vaults/core';
+import type { PairedGuardian } from '../vaults/types';
 import { toHex } from 'viem';
 import type { ConnectivityState, WalletServices } from '../wallet/services';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
@@ -27,7 +28,10 @@ function randomSalt32(): `0x${string}` {
 }
 
 /** Everything a wallet screen needs that does not belong to one persona. */
-export type BaseServices = Omit<WalletServices, 'persona' | 'settings' | 'lifecycle' | 'clipboard'>;
+export type BaseServices = Omit<
+  WalletServices,
+  'persona' | 'settings' | 'lifecycle' | 'clipboard' | 'pairedGuardian'
+>;
 
 export function createBaseServices(
   signer: NativeSigning,
@@ -79,6 +83,7 @@ export function bindSession(
     ...base,
     prices: createStore<PriceSnapshot | null>(null),
     connectivity: createStore<ConnectivityState>({ offline: false }),
+    pairedGuardian: createStore<PairedGuardian | null>(null),
     lifecycle: {
       lock: () => shell.lock(),
       reset: async () => {

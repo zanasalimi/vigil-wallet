@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import type { Address } from 'viem';
+import type { Address, Hex } from 'viem';
 
 import { parseRecipient, sameAddress } from '../address/address';
 import { AppText } from '../components/AppText';
@@ -11,7 +11,8 @@ import { TextField } from '../components/TextField';
 import { copy } from '../copy/copy';
 import { formatTokenDetail } from '../money/amount';
 import { theme } from '../theme';
-import { cooldownChoices, type CooldownHours } from '../vaults/types';
+import { cooldownChoices, type CooldownHours, type PairedGuardian } from '../vaults/types';
+import { AddressText } from '../components/AddressText';
 
 export interface VaultSetupFormProps {
   network: string;
@@ -26,7 +27,12 @@ export interface VaultSetupFormProps {
     guardian: Address;
     guardianLabel: string;
     cooldownHours: CooldownHours;
+    salt?: Hex;
   }) => void;
+  /** The guardian phone this phone paired with. Set after the pairing screen. */
+  paired?: PairedGuardian;
+  /** Opens the pairing screen for the chosen delay. */
+  onPair: (hours: CooldownHours) => void;
   bottomClearance?: number;
 }
 
@@ -43,11 +49,14 @@ export function VaultSetupForm({
   busy,
   reserveFor,
   onCreate,
+  paired,
+  onPair,
   bottomClearance = 0,
 }: VaultSetupFormProps) {
-  const [address, setAddress] = useState('');
-  const [label, setLabel] = useState('');
-  const [hours, setHours] = useState<CooldownHours>(48);
+  const [address, setAddress] = useState(paired?.guardian ?? '');
+  const [label, setLabel] = useState(paired?.label ?? '');
+  const [chosenHours, setHours] = useState<CooldownHours>(48);
+  const hours = paired?.hours ?? chosenHours;
 
   const parsed = parseRecipient(address);
   const guardian = parsed.kind === 'address' ? parsed.address : null;
@@ -69,22 +78,43 @@ export function VaultSetupForm({
       keyboardShouldPersistTaps="handled"
       testID="vault-setup"
     >
-      <TextField
-        label={copy.vault.guardianAddress}
-        value={address}
-        onChangeText={setAddress}
-        helper={copy.vault.guardianAddressHelper}
-        {...(error === undefined ? {} : { error })}
-        autoCapitalize="none"
-        autoCorrect={false}
-        testID="vault-guardian-address"
-      />
-      <TextField
-        label={copy.vault.guardianName}
-        value={label}
-        onChangeText={setLabel}
-        testID="vault-guardian-name"
-      />
+      {paired === undefined ? (
+        <>
+          <Button
+            label={copy.vault.pairGuardian}
+            variant="secondary"
+            width="full"
+            onPress={() => {
+              onPair(hours);
+            }}
+            testID="vault-pair"
+          />
+          <TextField
+            label={copy.vault.guardianAddress}
+            value={address}
+            onChangeText={setAddress}
+            helper={copy.vault.guardianAddressHelper}
+            {...(error === undefined ? {} : { error })}
+            autoCapitalize="none"
+            autoCorrect={false}
+            testID="vault-guardian-address"
+          />
+          <TextField
+            label={copy.vault.guardianName}
+            value={label}
+            onChangeText={setLabel}
+            testID="vault-guardian-name"
+          />
+        </>
+      ) : (
+        <View style={styles.group} testID="vault-paired-guardian">
+          <AppText variant="footnote" color="secondary">
+            {copy.vault.pairedGuardian}
+          </AppText>
+          <AppText variant="headline">{paired.label}</AppText>
+          <AddressText address={paired.guardian} />
+        </View>
+      )}
       <View style={styles.group}>
         <AppText variant="footnote" color="secondary">
           {copy.vault.delayLabel}
@@ -93,7 +123,7 @@ export function VaultSetupForm({
           options={options}
           value={String(hours)}
           onChange={(key) => {
-            setHours(key === '24' ? 24 : 48);
+            if (paired === undefined) setHours(key === '24' ? 24 : 48);
           }}
           label={copy.vault.delayLabel}
           testID="vault-delay"
@@ -120,6 +150,7 @@ export function VaultSetupForm({
               guardian,
               guardianLabel: label.trim() === '' ? copy.vault.defaultGuardianName : label.trim(),
               cooldownHours: hours,
+              ...(paired === undefined ? {} : { salt: paired.salt }),
             });
           }
         }}

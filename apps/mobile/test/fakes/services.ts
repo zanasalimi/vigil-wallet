@@ -16,6 +16,7 @@ import { fakeSigner } from './signer';
 import { fakeVault } from './vault';
 
 import type { VaultCore } from '../../src/vaults/core';
+import type { PairedGuardian } from '../../src/vaults/types';
 import type { VaultSigner } from '../../src/signing/native';
 
 export const unavailableVaultCore: VaultCore = {
@@ -98,6 +99,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     vaultCore: unavailableVaultCore,
     vaultSigner: unavailableVaultSigner,
     randomSalt: () => `0x${'09'.repeat(32)}`,
+    pairedGuardian: createStore<PairedGuardian | null>(null),
     persona: createStore(emptyPersona),
     settings: createStore(defaultSettings),
     prices: createStore<PriceSnapshot | null>(null),

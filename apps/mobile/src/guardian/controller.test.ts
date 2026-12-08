@@ -18,8 +18,9 @@ const own: Address = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
 const safe: Address = '0x1111111111111111111111111111111111111111';
 const delay: Address = '0x2222222222222222222222222222222222222222';
 const canceller: Address = '0x3333333333333333333333333333333333333333';
-const found = supportedChains.find((entry) => entry.id === 84532);
-if (found === undefined) throw new Error('fixture chain missing');
+const baseSepolia = supportedChains.find((entry) => entry.id === 84532);
+if (baseSepolia === undefined) throw new Error('fixture chain missing');
+const found = baseSepolia;
 
 const paired: PairedState = {
   peer: {
@@ -186,7 +187,9 @@ describe('guardian controller', () => {
   });
 
   it('refuses a vault whose chain state differs and names the first difference', async () => {
-    const { controller } = make({ core: { verify: () => ({ kind: 'mismatch', field: 'owners' }) } });
+    const { controller } = make({
+      core: { verify: () => ({ kind: 'mismatch', field: 'owners' }) },
+    });
     await controller.load();
     expect(controller.state.get().stage).toEqual({ kind: 'mismatch', field: 'owners' });
     expect(controller.state.get().queue).toBeNull();
@@ -207,7 +210,12 @@ describe('guardian controller', () => {
   });
 
   it('reads its own balance for the gas banner', async () => {
-    const { controller } = make({ readers: [reader({ balance: () => Promise.resolve(1n) }), reader({ balance: () => Promise.resolve(1n) })] });
+    const { controller } = make({
+      readers: [
+        reader({ balance: () => Promise.resolve(1n) }),
+        reader({ balance: () => Promise.resolve(1n) }),
+      ],
+    });
     await controller.load();
     expect(controller.state.get().gas).toEqual({ kind: 'none' });
   });
@@ -257,7 +265,10 @@ describe('stopping a withdrawal', () => {
   });
 
   it('says there is not enough gas rather than failing at the chain', async () => {
-    const poor = [reader({ balance: () => Promise.resolve(1n) }), reader({ balance: () => Promise.resolve(1n) })];
+    const poor = [
+      reader({ balance: () => Promise.resolve(1n) }),
+      reader({ balance: () => Promise.resolve(1n) }),
+    ];
     const { controller } = await ready({ readers: poor });
     await controller.stop({ kind: 'all' });
     expect(controller.state.get().notice).toEqual({ kind: 'no-gas' });
@@ -266,7 +277,10 @@ describe('stopping a withdrawal', () => {
   it.each([
     [{ kind: 'cancelled' }, { kind: 'cancelled' }],
     [{ kind: 'locked' }, { kind: 'locked' }],
-    [{ kind: 'blocked', reasons: ['safe_not_paired'] }, { kind: 'blocked', reasons: ['safe_not_paired'] }],
+    [
+      { kind: 'blocked', reasons: ['safe_not_paired'] },
+      { kind: 'blocked', reasons: ['safe_not_paired'] },
+    ],
   ] as const)('maps the signer outcome %j to a notice', async (outcome, notice) => {
     const { controller } = await ready({ signer: fakeSigner(outcome) });
     await controller.stop({ kind: 'all' });
@@ -274,7 +288,8 @@ describe('stopping a withdrawal', () => {
   });
 
   it('reports a reverted stop and never resends it', async () => {
-    const reverted = () => Promise.resolve({ status: 'reverted' as const, blockNumber: 101n, feePaid: 1n });
+    const reverted = () =>
+      Promise.resolve({ status: 'reverted' as const, blockNumber: 101n, feePaid: 1n });
     const sent: string[] = [];
     const readers = [0, 1].map(() =>
       reader({
@@ -292,15 +307,21 @@ describe('stopping a withdrawal', () => {
   });
 
   it('tells the user the item ran first when the stop reverted after the head moved past it', async () => {
-    const reverted = () => Promise.resolve({ status: 'reverted' as const, blockNumber: 101n, feePaid: 1n });
-    const { controller } = await ready({ readers: [reader({ receipt: reverted }), reader({ receipt: reverted })], after: 7n });
+    const reverted = () =>
+      Promise.resolve({ status: 'reverted' as const, blockNumber: 101n, feePaid: 1n });
+    const { controller } = await ready({
+      readers: [reader({ receipt: reverted }), reader({ receipt: reverted })],
+      after: 7n,
+    });
     await controller.stop({ kind: 'item', nonce: 5n });
     expect(controller.state.get().notice).toEqual({ kind: 'executed-first' });
   });
 
   it('keeps the stop as sent while the receipt has not arrived', async () => {
     const pending = () => Promise.resolve(null);
-    const { controller } = await ready({ readers: [reader({ receipt: pending }), reader({ receipt: pending })] });
+    const { controller } = await ready({
+      readers: [reader({ receipt: pending }), reader({ receipt: pending })],
+    });
     await controller.stop({ kind: 'all' });
     expect(controller.state.get().notice?.kind).toBe('failed');
   });

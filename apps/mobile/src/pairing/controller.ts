@@ -122,7 +122,9 @@ export function createPairingController(deps: PairingDeps): PairingController {
   }
 
   async function toCompare(withFrames: boolean): Promise<void> {
-    const frames = withFrames ? await deps.port.frames() : ({ status: 'ok', parts: [] } as const);
+    const frames: PairFramesResult = withFrames
+      ? await deps.port.frames()
+      : { status: 'ok', parts: [] };
     if (frames.status === 'failed') return fail(frames.reason);
     const code = await deps.port.code();
     if (code.status === 'failed') return fail(code.reason);

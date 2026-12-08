@@ -1,6 +1,20 @@
+import { useRouter } from 'expo-router';
+
 import { AccountGate } from '../../src/screens/AccountGate';
 import { VaultScreen } from '../../src/screens/VaultScreen';
 
 export default function VaultRoute() {
-  return <AccountGate>{(account) => <VaultScreen account={account} />}</AccountGate>;
+  const router = useRouter();
+  return (
+    <AccountGate>
+      {(account) => (
+        <VaultScreen
+          account={account}
+          onPair={(hours) => {
+            router.push({ pathname: '/pair', params: { role: 'main', hours: String(hours) } });
+          }}
+        />
+      )}
+    </AccountGate>
+  );
 }

@@ -32,6 +32,14 @@ export interface VaultRecord {
   tested: boolean;
 }
 
+/** The guardian phone a pairing agreed on, and the salt it joined the vault with. */
+export interface PairedGuardian {
+  guardian: Address;
+  label: string;
+  salt: Hex;
+  hours: CooldownHours;
+}
+
 /** What the core reads from the Delay module in one go. All times are chain seconds. */
 export interface DelayState {
   txNonce: bigint;

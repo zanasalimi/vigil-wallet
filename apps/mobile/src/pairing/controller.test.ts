@@ -147,16 +147,21 @@ describe('pairing, owner side', () => {
     ['bad_signature', 'bad_signature'],
     ['wrong_order', 'wrong_order'],
     ['bad_part', 'bad_part'],
-  ] as const)('fails with %s when the other phone sends something the core refuses', async (reason, shown) => {
-    const { controller, state } = harness('main', { accept: [{ status: 'failed', reason }] });
-    await controller.start();
-    controller.next();
-    await controller.feed('vgp1:1/1:G');
-    expect(state()).toEqual({ kind: 'failed', reason: shown });
-  });
+  ] as const)(
+    'fails with %s when the other phone sends something the core refuses',
+    async (reason, shown) => {
+      const { controller, state } = harness('main', { accept: [{ status: 'failed', reason }] });
+      await controller.start();
+      controller.next();
+      await controller.feed('vgp1:1/1:G');
+      expect(state()).toEqual({ kind: 'failed', reason: shown });
+    },
+  );
 
   it('fails when the pairing cannot start and tells the reason', async () => {
-    const { controller, state } = harness('main', { begin: { status: 'failed', reason: 'locked' } });
+    const { controller, state } = harness('main', {
+      begin: { status: 'failed', reason: 'locked' },
+    });
     await controller.start();
     expect(state()).toEqual({ kind: 'failed', reason: 'locked' });
   });
@@ -227,7 +232,7 @@ describe('pairing, guardian side', () => {
     expect(state()).toEqual({ kind: 'failed', reason: 'plan_mismatch' });
   });
 
-  it('takes the plan later if the guardian leaves the screen after pairing', async () => {
+  it('takes the plan later if the guardian leaves the screen after pairing', () => {
     const { controller, state } = harness('guardian');
     controller.resumeAtPlan();
     expect(state()).toEqual({ kind: 'scan', step: 'plan', have: 0, total: 0 });

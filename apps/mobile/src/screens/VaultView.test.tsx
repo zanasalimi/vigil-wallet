@@ -94,6 +94,7 @@ function props(state: VaultState, overrides: Partial<VaultViewProps> = {}): Vaul
     ownAddress: own,
     reserveFor: () => 500_000_000_000_000n,
     onCreate: jest.fn(),
+    onPair: jest.fn(),
     onRefresh: jest.fn(),
     onQueue: jest.fn(),
     onExecute: jest.fn(),
@@ -161,6 +162,31 @@ describe('vault view without a vault', () => {
       guardian,
       guardianLabel: 'Sara',
       cooldownHours: 24,
+    });
+  });
+
+  it('opens the pairing screen with the chosen delay', async () => {
+    const onPair = jest.fn();
+    await render(<VaultView {...props(none, { onPair })} />);
+    await fireEvent.press(screen.getByTestId('vault-set-up'));
+    await fireEvent.press(screen.getByText(copy.vault.delayOption(24)));
+    await fireEvent.press(screen.getByTestId('vault-pair'));
+    expect(onPair).toHaveBeenCalledWith(24);
+  });
+
+  it('creates with the paired guardian and the salt it joined with, and no typed address', async () => {
+    const onCreate = jest.fn();
+    const salt = `0x${'ab'.repeat(32)}` as const;
+    const paired = { guardian, label: 'Pixel 8', salt, hours: 24 as const };
+    await render(<VaultView {...props(none, { onCreate, paired })} />);
+    expect(screen.getByTestId('vault-paired-guardian')).toBeTruthy();
+    expect(screen.queryByTestId('vault-guardian-address')).toBeNull();
+    await fireEvent.press(screen.getByTestId('vault-create'));
+    expect(onCreate).toHaveBeenCalledWith({
+      guardian,
+      guardianLabel: 'Pixel 8',
+      cooldownHours: 24,
+      salt,
     });
   });
 
