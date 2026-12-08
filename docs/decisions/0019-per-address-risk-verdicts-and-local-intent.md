@@ -43,7 +43,7 @@ blocks. On this basis typed-data signing is enabled.
 **Intent is compared in the core.** The user's answer travels in `SignContext.intent`. The core
 compares it with the decoded request and the counted simulation, and reports `matched`,
 `mismatch`, `unsure` or `not_compared` in the summary. Both the answer and the result are part
-of what the user confirms. A mismatch is Red. The server's own `intent_mismatch` still counts as
+of what the user confirms: the confirm digest encodes the intent and its result. A mismatch is Red. The server's own `intent_mismatch` still counts as
 a second source.
 
 ## Consequences
