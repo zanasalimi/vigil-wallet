@@ -1,0 +1,58 @@
+import type { Store } from '../store/store';
+import type { Send } from './signedRequest';
+
+export interface BackendStatus {
+  /** False while the limited-protection banner should show. */
+  available: boolean;
+}
+
+const simulationTimeoutWindowMs = 5 * 60_000;
+
+export interface BackendMonitor {
+  /** Watches every result of `send` and updates the status from it. */
+  wrap(send: Send): Send;
+  /**
+   * A failed health check marks the backend unavailable. A good one changes nothing: only a
+   * verified signed response restores trust, because /health is not signed.
+   */
+  healthChecked(result: 'ok' | 'fail'): void;
+}
+
+/**
+ * Tracks whether the backend can be relied on. It is unavailable after a response that fails
+ * verification, a server error, a failed health check, or two simulation timeouts within five
+ * minutes, and available again after one verified response. A device that is offline says
+ * nothing about the backend, so offline results leave the status alone.
+ */
+export function createBackendMonitor(deps: {
+  status: Store<BackendStatus>;
+  nowMs: () => number;
+}): BackendMonitor {
+  let simulationTimeouts: number[] = [];
+
+  const set = (available: boolean) => {
+    deps.status.set((current) => (current.available === available ? current : { available }));
+  };
+
+  return {
+    wrap: (send) => async (request) => {
+      const result = await send(request);
+      if (result.ok) {
+        simulationTimeouts = [];
+        set(true);
+      } else if (result.reason === 'unverified' || result.reason === 'unavailable') {
+        set(false);
+      } else if (result.reason === 'timeout' && request.path === '/v1/simulate') {
+        const now = deps.nowMs();
+        simulationTimeouts = [...simulationTimeouts, now].filter(
+          (at) => now - at <= simulationTimeoutWindowMs,
+        );
+        if (simulationTimeouts.length >= 2) set(false);
+      }
+      return result;
+    },
+    healthChecked(result) {
+      if (result === 'fail') set(false);
+    },
+  };
+}
