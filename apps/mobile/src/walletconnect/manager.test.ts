@@ -313,6 +313,65 @@ describe('proposals', () => {
   });
 });
 
+describe('verification status', () => {
+  async function requesterFor(validation: 'VALID' | 'UNKNOWN', surviveRecord = true) {
+    const calls: { verified: boolean }[] = [];
+    const signing: SigningService = {
+      sendTransaction: (input) => {
+        calls.push(input.requester);
+        return Promise.resolve({ status: 'rejected' });
+      },
+      signPersonalMessage: () => Promise.resolve({ status: 'rejected' }),
+    };
+    const { manager, kits, section } = setup({ signing });
+    await manager.start(section);
+    kits[0]?.fire('proposal', {
+      ...proposalEvent,
+      proposal: {
+        ...proposalEvent.proposal,
+        verify: { ...proposalEvent.proposal.verify, validation },
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    if (kits[0] !== undefined) {
+      kits[0].sessions = [
+        {
+          topic: surviveRecord ? 'topic-new' : 'orphan',
+          expiry: 9_999_999_999,
+          chains: [11155111],
+          account,
+          peerUrl: 'https://app.example.org',
+        },
+      ];
+    }
+    kits[0]?.fire('request', {
+      topic: surviveRecord ? 'topic-new' : 'orphan',
+      id: 1,
+      chainId: 'eip155:11155111',
+      method: 'eth_sendTransaction',
+      params: [{ from: account, to: '0x000000000000000000000000000000000000dEaD', value: '0x0' }],
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    return calls;
+  }
+
+  it('marks requests from a Verify-confirmed dapp as verified', async () => {
+    expect(await requesterFor('VALID')).toEqual([
+      { kind: 'dapp', domain: 'app.example.org', verified: true },
+    ]);
+  });
+
+  it('marks requests from a dapp Verify could not confirm as unverified', async () => {
+    expect(await requesterFor('UNKNOWN')).toEqual([
+      { kind: 'dapp', domain: 'app.example.org', verified: false },
+    ]);
+  });
+
+  it('treats a session with no surviving record as unverified', async () => {
+    expect(await requesterFor('VALID', false)).toMatchObject([{ verified: false }]);
+  });
+});
+
 describe('sessions', () => {
   it('lists sessions with domain, account, networks and times', async () => {
     const { manager, kits, section } = setup();

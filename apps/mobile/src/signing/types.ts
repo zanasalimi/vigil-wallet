@@ -7,6 +7,11 @@ export interface DappRequester {
   kind: 'dapp';
   /** Lowercase host, IDNs as A-labels. */
   domain: string;
+  /**
+   * Verify confirmed the dapp's origin. When false the domain is only what the dapp claimed,
+   * and the signing sheet must label it as unconfirmed.
+   */
+  verified: boolean;
 }
 
 export type SigningOutcome =

@@ -57,8 +57,13 @@ export async function createWalletKitPort(
   if (projectId === null) throw new Error('project_id_missing');
   isolateCore();
   // The client types its storage as an abstract class; PersonaStorage matches its shape.
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
-  const core = new Core({ projectId, storage });
+  const core = new Core({
+    projectId,
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
+    storage,
+    // The SDK reports usage to a third-party service unless told not to.
+    telemetryEnabled: false,
+  });
   // Core declares an optional property without `| undefined`, which strict optional typing rejects.
   const kit = await WalletKit.init({ core: core as ICore, metadata: deps.metadata });
 

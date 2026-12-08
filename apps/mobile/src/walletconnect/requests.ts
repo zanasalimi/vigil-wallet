@@ -28,6 +28,8 @@ export interface SessionView {
   domain: string;
   account: string;
   chains: readonly number[];
+  /** Verify confirmed the dapp's origin when the session was approved. */
+  verified: boolean;
 }
 
 export type RpcResponse = { result: unknown } | { error: { code: number; message: string } };
@@ -334,7 +336,7 @@ export class RequestCoordinator {
       );
     }
     const outcome = await this.deps.signing.sendTransaction({
-      requester: { kind: 'dapp', domain: session.domain },
+      requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
       chainId,
       transaction,
@@ -363,7 +365,7 @@ export class RequestCoordinator {
       ? message.slice(2).toLowerCase()
       : stringToHex(message).slice(2);
     const outcome = await this.deps.signing.signPersonalMessage({
-      requester: { kind: 'dapp', domain: session.domain },
+      requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
       chainId,
       messageHex,

@@ -22,6 +22,7 @@ const session: SessionView = {
   domain: 'app.example.org',
   account,
   chains: [11155111, 84532],
+  verified: true,
 };
 
 class Harness {
@@ -127,6 +128,24 @@ async function settle(): Promise<void> {
 
 const tx = { from: account, to: '0x000000000000000000000000000000000000dEaD', value: '0x0' };
 
+describe('verification status', () => {
+  it('passes the session verification to the signing service with every request', async () => {
+    const h = new Harness();
+    h.sessions.set(topic, { ...session, verified: false });
+    h.coordinator.handle(h.request({ method: 'eth_sendTransaction', params: [tx] }));
+    h.coordinator.handle(
+      h.request({ id: 2, method: 'personal_sign', params: ['0x68656c6c6f', account] }),
+    );
+    await settle();
+    expect(h.txCalls[0]?.requester).toEqual({
+      kind: 'dapp',
+      domain: 'app.example.org',
+      verified: false,
+    });
+    expect(h.messageCalls[0]?.requester.verified).toBe(false);
+  });
+});
+
 describe('refused methods', () => {
   it.each([
     ['eth_sign', 'eth_sign_refused'],
@@ -153,7 +172,7 @@ describe('eth_sendTransaction', () => {
     await h.send({ method: 'eth_sendTransaction', params: [tx] });
     expect(h.txCalls).toEqual([
       {
-        requester: { kind: 'dapp', domain: 'app.example.org' },
+        requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
         account,
         chainId: 11155111,
         transaction: tx,
@@ -240,7 +259,7 @@ describe('personal_sign', () => {
     await h.send({ method: 'personal_sign', params: [hex, account] });
     expect(h.messageCalls).toEqual([
       {
-        requester: { kind: 'dapp', domain: 'app.example.org' },
+        requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
         account,
         chainId: 11155111,
         messageHex: '48656c6c6f',

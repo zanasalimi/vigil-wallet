@@ -100,6 +100,7 @@ export interface SessionSummary {
 
 interface SessionRecord {
   domain: string;
+  verified: boolean;
   connectedAt: number;
   lastUsedAt: number;
 }
@@ -249,6 +250,8 @@ export class WalletConnectManager {
       domain: this.records[topic]?.domain ?? hostOf(session.peerUrl)?.host ?? 'unknown',
       account: session.account,
       chains: session.chains,
+      // Without a record the origin was never confirmed, so the cautious reading applies.
+      verified: this.records[topic]?.verified ?? false,
     };
   }
 
@@ -284,6 +287,7 @@ export class WalletConnectManager {
       const now = this.deps.nowSeconds();
       await this.record(approved.topic, {
         domain: assessment.host ?? 'unknown',
+        verified: event.proposal.verify.validation === 'VALID',
         connectedAt: now,
         lastUsedAt: now,
       });

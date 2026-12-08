@@ -10,9 +10,7 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 function strings(value: unknown): string[] | null {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string')
-    ? (value)
-    : null;
+  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : null;
 }
 
 /**
