@@ -12,22 +12,20 @@ import type { PriceSnapshot } from '../prices/prices';
 import type { TransactionSigner } from '../signing/signer';
 import type { ConnectivityState, WalletServices } from '../wallet/services';
 import { createWalletConnectGateway } from '../walletconnect/gateway';
-import { PhishingList } from '../walletconnect/phishing';
+import { bundledPhishingList } from '../walletconnect/bundledPhishing';
 import { createPlatform } from './platform';
 
 /** Everything a wallet screen needs that does not belong to one persona. */
 export type BaseServices = Omit<WalletServices, 'persona' | 'settings' | 'lifecycle'>;
 
 export function createBaseServices(signer: TransactionSigner, vault: Vault): BaseServices {
-  // No lists are bundled with the app yet, so until the first sync the phishing check reports
-  // them as unavailable rather than as clear.
   const { priceClient, ...backend } = createBackend({
     config: readBackendConfig(Constants.expoConfig?.extra, __DEV__),
     protection: nativeProtection(),
     fetch: (url, init) => fetch(url, init),
     nowSeconds: () => Math.floor(Date.now() / 1000),
     nowMs: Date.now,
-    bundledPhishing: PhishingList.empty(),
+    bundledPhishing: bundledPhishingList(),
   });
   return {
     vault,
