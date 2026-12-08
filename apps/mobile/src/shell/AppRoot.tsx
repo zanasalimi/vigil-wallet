@@ -14,6 +14,7 @@ import { WalletProvider } from '../wallet/context';
 import type { AppActivity, Shell } from './controller';
 import { LockScreen } from './LockScreen';
 import { PrivacyCover } from './PrivacyCover';
+import { Splash } from './Splash';
 
 export interface AppRootProps {
   shell: Shell;
@@ -81,7 +82,7 @@ interface ContentProps extends Pick<AppRootProps, 'shell' | 'vault' | 'openSyste
 function Content({ phase, shell, vault, services, openSystemSettings, children }: ContentProps) {
   switch (phase.kind) {
     case 'booting':
-      return <View style={styles.fill} testID="booting" />;
+      return <Splash />;
     case 'onboarding':
       return (
         <OnboardingFlow

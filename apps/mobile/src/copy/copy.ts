@@ -240,8 +240,9 @@ export const copy = {
   onboarding: {
     welcomeTitle: "Hi, I'm Vigil.",
     welcomeBody:
-      "I check every transaction before you sign it. If something looks wrong, you'll know first.",
-    welcomeFootnote: 'Your keys never leave this phone.',
+      "I check every transaction before you sign it. If something's off, you'll know first.",
+    welcomeFootnote: 'Your keys never leave this phone',
+    progress: (step: number, of: number) => `Step ${String(step)} of ${String(of)}`,
     create: 'Create a new wallet',
     haveWallet: 'I already have a wallet',
     makingTitle: 'Making your keys',
@@ -279,9 +280,9 @@ export const copy = {
       'A second PIN opens a separate wallet that looks just like this one. It is optional.',
     secondPinAction: 'Set a second PIN',
     secondPinFailed: "Couldn't set the second PIN. Try again or skip it.",
-    doneTitle: "You're set up",
-    doneBody:
-      'Your wallet is ready on Sepolia, a test network. Vigil checks every transaction before you sign it.',
+    doneTitle: "You're protected",
+    doneBody: 'From now on I check every signature before it leaves this phone.',
+    doneNetwork: 'Your wallet is ready on Sepolia, a test network.',
     openWallet: 'Open wallet',
     discardTitle: 'Start over?',
     discardBody: "Your new wallet hasn't been saved yet. Going back discards it.",
@@ -297,6 +298,7 @@ export const copy = {
       unreadable: "Couldn't unlock this backup. Check the password and try again.",
     },
   },
+  splash: { name: 'Vigil' },
   lock: {
     title: 'Welcome back',
     pin: 'Enter your PIN',

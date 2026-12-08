@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, BackHandler, StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
+import { GuardianMark } from '../components/GuardianMark';
+import { haptic } from '../components/haptics';
+import { Icon } from '../components/Icon';
 import { RadioCard } from '../components/RadioCard';
 import { Sheet } from '../components/Sheet';
 import { copy } from '../copy/copy';
@@ -11,6 +14,7 @@ import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
 import { createOnboarding, type BackupOutcome, type Onboarding } from './controller';
 import { StepLayout } from './StepLayout';
+import type { StepProgressProps } from './StepProgress';
 
 export interface OnboardingFlowProps {
   vault: Vault;
@@ -122,6 +126,57 @@ interface StepProps {
   onOpen: () => void;
 }
 
+// How long the welcome guardian smiles after a tap before it goes back to watching.
+const smileMs = 1400;
+
+/** The guardian on the welcome step: tap it and it smiles. */
+function WelcomeMark() {
+  const [smiling, setSmiling] = useState(false);
+  useEffect(() => {
+    if (!smiling) return undefined;
+    const timer = setTimeout(() => {
+      setSmiling(false);
+    }, smileMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [smiling]);
+  return (
+    <GuardianMark
+      size="hero"
+      mood={smiling ? 'happy' : 'idle'}
+      testID="welcome-guardian"
+      onPress={() => {
+        haptic('selection');
+        setSmiling(true);
+      }}
+    />
+  );
+}
+
+const setupSteps = 3;
+
+/** How far through setup a step is, so the bar above it fills as the person moves on. */
+function progressOf(step: StepProps['step']): StepProgressProps | undefined {
+  switch (step) {
+    case 'import-choice':
+    case 'making':
+    case 'working':
+      return { step: 1, of: setupSteps };
+    case 'backup-choice':
+    case 'no-lock':
+    case 'biometrics':
+    case 'file-offer':
+      return { step: 2, of: setupSteps };
+    case 'duress':
+    case 'done':
+      return { step: 3, of: setupSteps };
+    case 'welcome':
+    case 'failed':
+      return undefined;
+  }
+}
+
 function Step({
   step,
   failure,
@@ -133,11 +188,16 @@ function Step({
   onOpen,
 }: StepProps) {
   const text = copy.onboarding;
+  const progress = progressOf(step);
+  const shared = progress === undefined ? {} : { progress };
   switch (step) {
     case 'welcome':
       return (
         <StepLayout
+          {...shared}
           testID="step-welcome"
+          headline
+          mark={<WelcomeMark />}
           title={text.welcomeTitle}
           body={text.welcomeBody}
           actions={
@@ -157,9 +217,12 @@ function Step({
                   onboarding.chooseImport();
                 }}
               />
-              <AppText variant="footnote" color="tertiary" style={styles.center}>
-                {text.welcomeFootnote}
-              </AppText>
+              <View style={styles.footnote}>
+                <Icon name="lock" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
+                <AppText variant="footnote" color="tertiary">
+                  {text.welcomeFootnote}
+                </AppText>
+              </View>
             </>
           }
         />
@@ -167,6 +230,7 @@ function Step({
     case 'import-choice':
       return (
         <StepLayout
+          {...shared}
           testID="step-import"
           title={text.importChoiceTitle}
           actions={
@@ -204,18 +268,18 @@ function Step({
     case 'working':
       return (
         <StepLayout
+          {...shared}
+          align="center"
           testID={`step-${step}`}
+          mark={<GuardianMark size="lg" mood="scan" label={copy.common.loading} />}
           title={step === 'making' ? text.makingTitle : text.working}
-        >
-          {step === 'making' ? <AppText color="secondary">{text.makingBody}</AppText> : null}
-          <View accessibilityLabel={copy.common.loading}>
-            <ActivityIndicator color={theme.color.text.secondary} />
-          </View>
-        </StepLayout>
+          {...(step === 'making' ? { body: text.makingBody } : {})}
+        />
       );
     case 'backup-choice':
       return (
         <StepLayout
+          {...shared}
           testID="step-backup"
           title={text.backupTitle}
           body={text.backupBody}
@@ -241,9 +305,10 @@ function Step({
           }
         >
           <RadioCard
+            icon="file"
             title={text.backupFileTitle}
             subtitle={text.backupFileBody}
-            value={text.recommended}
+            tag={text.recommended}
             selected={choice === 'file'}
             onSelect={() => {
               setChoice('file');
@@ -251,6 +316,7 @@ function Step({
             testID="backup-option-cloud"
           />
           <RadioCard
+            icon="key"
             title={text.backupPhraseTitle}
             subtitle={text.backupPhraseBody}
             selected={choice === 'phrase'}
@@ -264,6 +330,7 @@ function Step({
     case 'no-lock':
       return (
         <StepLayout
+          {...shared}
           testID="step-no-lock"
           title={text.noLockTitle}
           body={text.noLockBody}
@@ -284,6 +351,7 @@ function Step({
     case 'biometrics':
       return (
         <StepLayout
+          {...shared}
           testID="step-biometrics"
           title={text.biometricsTitle}
           body={text.biometricsBody}
@@ -311,6 +379,7 @@ function Step({
     case 'file-offer':
       return (
         <StepLayout
+          {...shared}
           testID="step-file-offer"
           title={text.fileOfferTitle}
           body={text.fileOfferBody}
@@ -338,6 +407,7 @@ function Step({
     case 'duress':
       return (
         <StepLayout
+          {...shared}
           testID="step-duress"
           title={text.secondPinTitle}
           body={text.secondPinBody}
@@ -371,15 +441,23 @@ function Step({
     case 'done':
       return (
         <StepLayout
+          {...shared}
+          align="center"
           testID="step-done"
+          mark={<GuardianMark size="xl" mood="ok" />}
           title={text.doneTitle}
           body={text.doneBody}
           actions={<Button label={text.openWallet} testID="open-wallet" onPress={onOpen} />}
-        />
+        >
+          <AppText variant="footnote" color="tertiary" style={styles.center}>
+            {text.doneNetwork}
+          </AppText>
+        </StepLayout>
       );
     case 'failed':
       return (
         <StepLayout
+          {...shared}
           testID="step-failed"
           title={text.failedTitle}
           body={failure === null ? '' : text.failed[failure]}
@@ -407,4 +485,13 @@ function Step({
   }
 }
 
-const styles = StyleSheet.create({ center: { textAlign: 'center' } });
+const styles = StyleSheet.create({
+  center: { textAlign: 'center' },
+  footnote: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.space['1.5'],
+    justifyContent: 'center',
+    paddingTop: theme.space['1.5'],
+  },
+});

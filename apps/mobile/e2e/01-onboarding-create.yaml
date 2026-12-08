@@ -7,7 +7,7 @@ env:
 ---
 - runFlow: subflows/launch.yaml
 - assertVisible: Hi, I'm Vigil.
-- assertVisible: Your keys never leave this phone.
+- assertVisible: Your keys never leave this phone
 - tapOn: Create a new wallet
 - extendedWaitUntil:
     visible: Create a PIN
@@ -72,7 +72,7 @@ env:
     enabled: false
 - tapOn: Do it later
 - extendedWaitUntil:
-    visible: You're set up
+    visible: You're protected
 - assertVisible: Your wallet is ready on Sepolia, a test network.
 - tapOn: Open wallet
 - extendedWaitUntil:

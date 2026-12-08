@@ -45,6 +45,11 @@ describe('LockScreen', () => {
     expect(vault.calls).toContain('unlock');
   });
 
+  it('greets with the guardian above the title', async () => {
+    await setup();
+    expect(await screen.findByLabelText(copy.guardian.idle)).toBeOnTheScreen();
+  });
+
   it('shows no account, balance, address or network', async () => {
     await setup();
     const text = JSON.stringify(screen.toJSON());
@@ -91,6 +96,13 @@ describe('LockScreen', () => {
   });
 
   describe('lock-out', () => {
+    it('shows the guardian concerned, not smiling or idle', async () => {
+      const vault = fakeVault();
+      vault.lockout = 299_000;
+      await setup(vault);
+      expect(await screen.findByLabelText(copy.guardian.warn)).toBeOnTheScreen();
+    });
+
     it('shows the countdown, disables unlocking and keeps the pad closed', async () => {
       const vault = fakeVault();
       vault.lockout = 299_000;

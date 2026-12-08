@@ -40,6 +40,41 @@ describe('OnboardingFlow', () => {
     expect(screen.getByText(copy.onboarding.welcomeFootnote)).toBeOnTheScreen();
   });
 
+  it('puts the guardian above the headline and smiles when tapped', async () => {
+    jest.useFakeTimers();
+    await renderFlow(fakeVault({ exists: false }));
+    const mark = await screen.findByRole('button', { name: copy.guardian.idle });
+    await fireEvent.press(mark);
+    expect(screen.getByRole('button', { name: copy.guardian.happy })).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1400);
+    });
+    expect(screen.getByRole('button', { name: copy.guardian.idle })).toBeOnTheScreen();
+    jest.useRealTimers();
+  });
+
+  it('shows no progress on the welcome step and fills the bar as setup moves on', async () => {
+    await renderFlow(fakeVault({ exists: false }));
+    await screen.findByTestId('step-welcome');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    await press('create');
+    await screen.findByTestId('step-backup');
+    expect(
+      screen.getByRole('progressbar', { name: copy.onboarding.progress(2, 3) }),
+    ).toBeOnTheScreen();
+  });
+
+  it('ends on a smiling guardian and the testnet note', async () => {
+    await renderFlow(fakeVault({ exists: false }));
+    await press('create');
+    await press('backup-later');
+    await press('biometrics-skip');
+    await press('duress-skip');
+    expect(await screen.findByText(copy.onboarding.doneTitle)).toBeOnTheScreen();
+    expect(screen.getByLabelText(copy.guardian.ok)).toBeOnTheScreen();
+    expect(screen.getByText(copy.onboarding.doneNetwork)).toBeOnTheScreen();
+  });
+
   it('creates a wallet with a written-down phrase and hands the outcome over', async () => {
     const vault = fakeVault({ exists: false });
     const { onFinished } = await renderFlow(vault);

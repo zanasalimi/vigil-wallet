@@ -25,7 +25,7 @@ appId: app.vigil.wallet
     visible: Back up your wallet
 - tapOn: Do it later
 - extendedWaitUntil:
-    visible: You're set up
+    visible: You're protected
 - tapOn: Open wallet
 - extendedWaitUntil:
     visible:

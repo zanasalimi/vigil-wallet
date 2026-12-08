@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
 
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
+import { GuardianMark } from '../components/GuardianMark';
 import { HoldButton } from '../components/HoldButton';
 import { Sheet } from '../components/Sheet';
 import { copy } from '../copy/copy';
 import { Screen } from '../screens/Screen';
 import { useStore } from '../store/store';
-import { theme } from '../theme';
+import { spring, theme } from '../theme';
 import type { Vault } from '../vault/vault';
 import { formatCountdown } from './autoLock';
 import type { Shell } from './controller';
@@ -40,21 +42,30 @@ export function LockScreen({ shell, vault }: LockScreenProps) {
   return (
     <Screen>
       <View style={styles.body} testID="lock-screen">
-        <AppText variant="title-1" accessibilityRole="header">
-          {lockedOut ? copy.lock.lockedOutTitle : copy.lock.title}
-        </AppText>
-        {unlocking ? (
-          <View style={styles.row} accessibilityLiveRegion="polite">
-            <ActivityIndicator color={theme.color.text.secondary} />
-            <AppText color="secondary">{copy.lock.unlocking}</AppText>
-          </View>
-        ) : (
-          <AppText color="secondary" accessibilityLiveRegion="polite" testID="lock-message">
-            {lockedOut ? copy.lock.lockedOut(formatCountdown(remaining)) : copy.lock.pin}
+        <GuardianMark
+          size="lg"
+          mood={lockedOut ? 'warn' : unlocking ? 'scan' : 'idle'}
+          testID="lock-guardian"
+        />
+        <Animated.View entering={rise(0)} style={styles.text}>
+          <AppText variant="title-1" accessibilityRole="header" style={styles.center}>
+            {lockedOut ? copy.lock.lockedOutTitle : copy.lock.title}
           </AppText>
-        )}
+          <AppText
+            color="secondary"
+            accessibilityLiveRegion="polite"
+            testID="lock-message"
+            style={styles.center}
+          >
+            {lockedOut
+              ? copy.lock.lockedOut(formatCountdown(remaining))
+              : unlocking
+                ? copy.lock.unlocking
+                : copy.lock.pin}
+          </AppText>
+        </Animated.View>
       </View>
-      <View style={styles.actions}>
+      <Animated.View entering={rise(1)} style={styles.actions}>
         <Button
           label={copy.lock.unlock}
           testID="unlock"
@@ -71,7 +82,7 @@ export function LockScreen({ shell, vault }: LockScreenProps) {
             setForgot(true);
           }}
         />
-      </View>
+      </Animated.View>
       <Sheet
         visible={forgot}
         title={copy.lock.forgotTitle}
@@ -107,14 +118,27 @@ export function LockScreen({ shell, vault }: LockScreenProps) {
   );
 }
 
+// The lock UI rises under the guardian one piece at a time, on the same spring as sheets.
+function rise(index: number) {
+  return FadeInDown.delay(index * lockStagger)
+    .springify()
+    .stiffness(spring('smooth').stiffness)
+    .damping(spring('smooth').damping)
+    .reduceMotion(ReduceMotion.System);
+}
+
+const lockStagger = 45;
+
 const styles = StyleSheet.create({
   body: {
+    alignItems: 'center',
     flex: 1,
+    gap: theme.space['6'],
     justifyContent: 'center',
     paddingHorizontal: theme.space['screen-gutter'],
-    gap: theme.space['3'],
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: theme.space['3'] },
+  text: { alignItems: 'center', gap: theme.space['1.5'] },
+  center: { textAlign: 'center' },
   actions: {
     paddingHorizontal: theme.space['screen-gutter'],
     paddingBottom: theme.space['6'],

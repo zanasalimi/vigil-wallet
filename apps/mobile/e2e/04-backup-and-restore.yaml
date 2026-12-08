@@ -65,7 +65,7 @@ env:
 - tapOn:
     id: check-chip-${output.words[output.positions[2] - 1]}
 - extendedWaitUntil:
-    visible: You're set up
+    visible: You're protected
 - tapOn: Open wallet
 - assertNotVisible:
     id: home-banner-backup
