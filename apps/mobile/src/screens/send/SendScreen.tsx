@@ -9,6 +9,7 @@ import { balanceKey, type PersonaData } from '../../store/persona';
 import { formatTokenDetail } from '../../money/amount';
 import { executeSend, type ExecuteResult } from '../../send/execute';
 import { prepareSend, type PrepareFailure, type SendAsset } from '../../send/prepare';
+import type { SendPrefill } from '../../send/scan';
 import { useFeeEstimate } from '../../send/useFeeEstimate';
 import { useRecipient } from '../../send/useRecipient';
 import { useStore } from '../../store/store';
@@ -19,12 +20,6 @@ import { Screen } from '../Screen';
 import { AmountStep } from './AmountStep';
 import { RecipientStep } from './RecipientStep';
 import type { HomeRow } from '../../home/model';
-
-export interface SendPrefill {
-  recipient?: string;
-  amountText?: string;
-  token?: string | null;
-}
 
 export interface SendScreenProps {
   account: WalletAccount;
