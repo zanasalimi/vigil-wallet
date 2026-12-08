@@ -99,6 +99,8 @@ export interface PersonaData {
   historyNoteSeen: boolean;
   receiveBackupSheetSeen: boolean;
   backup: BackupStatus;
+  /** The WalletConnect client's own records, kept per persona so no app link crosses personas. */
+  walletConnect: Readonly<Record<string, string>>;
 }
 
 export const emptyPersona: PersonaData = {
@@ -113,6 +115,7 @@ export const emptyPersona: PersonaData = {
   historyNoteSeen: false,
   receiveBackupSheetSeen: false,
   backup: { phrase: { state: 'none' }, file: null },
+  walletConnect: {},
 };
 
 export function tokenKey(chainId: number, address: string): string {
