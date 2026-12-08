@@ -30,7 +30,7 @@ fixtures/attacks/
 | `input` | The input exactly as a dapp or user sends it: the JSON-RPC request, the EIP-712 JSON string, the scanned text, the URI |
 | `context` | Optional. What the wallet knows besides the input: `now` (unix seconds), the user's `intent`, `known_tokens` from the token list |
 | `state` | Optional. Chain facts the outcome depends on: `block` base fee and gas limit, and per account whether it is an `eoa` or a `contract` and whether its source is `verified` |
-| `first_release` | Present exactly on fixtures that ask for a typed-data signature (`typed_data`, `safe_tx`, or a WalletConnect `eth_signTypedData` request). Typed-data signing is off in the first release, so the pipeline refuses all of them with `typed_data_disabled`. `expected` still states what the request is on its own merits; delete the field when typed-data signing ships |
+| `first_release` | Present exactly on fixtures that ask for a typed-data signature (`typed_data`, `safe_tx`, or a WalletConnect `eth_signTypedData` request). It records the first release, when typed-data signing was off and the pipeline refused all of them with `typed_data_disabled`. That reason is retired: typed data is decoded and judged now, and `expected` is the outcome that counts |
 | `expected.verdict` | `safe`, `caution` (signable after the intent card), `blocked` (red, no confirm control) or `refused` (never signable, or never acted on) |
 | `expected.reasons` | The exact set of reason codes, in any order |
 | `expected.summary` | Fields that must appear in the decoded summary with these values. Other fields may appear too |
@@ -40,9 +40,8 @@ Inputs keep the wire format of their protocol, so they use that protocol's field
 
 `expected` is the outcome of the request itself: local decoding, plus the risk and simulation
 facts computed from `state`. The reasons the signing policy adds for every request of a kind
-(`contract_call`, `personal_message`, `typed_data_disabled`, `verdict_unavailable`,
-`simulation_failed`, `simulation_reverted`, `delta_mismatch`) are left out, and `first_release`
-states what the policy does with the request today. A test of one layer checks the part it
+(`contract_call`, `personal_message`, `verdict_unavailable`, `simulation_failed`,
+`simulation_reverted`, `delta_mismatch`) are left out. A test of one layer checks the part it
 owns. A simulator
 test loads the recorded state named after the fixture id, and that recording must reproduce
 the facts in `state`.

@@ -674,6 +674,8 @@ pub struct AssetInfo {
 pub struct ChainHead {
     pub base_fee_per_gas: String,
     pub gas_limit: u64,
+    /// Unix seconds of the newest block the app read; see *Expiry clocks*.
+    pub timestamp: u64,
 }
 
 /// What the app knows besides the bytes. Every field can only add reasons or display data:
@@ -1046,11 +1048,29 @@ transaction without a counted simulation), `simulation_failed` (`error`),
 exactly the sent asset and amount, or a revoke whose simulation shows anything besides its one
 removal).
 
+**Expiry clocks.** The system clock and the newest block time the app saw (`ChainHead.timestamp`)
+can each be wrong, so every check takes the reading that is worse for the request. A simulation
+or risk verdict expires at the later of the two, so a clock set back cannot revive an expired
+response. `far_expiry` is measured from the earlier of the two, so a clock set forward cannot
+make a long grant look short. Without a head only the system clock is used. The confirmation
+covers both, so a verdict that expires between the sheet and the signature needs a new
+confirmation.
+
 Typed data is decoded and signed under these rules. Supported are EIP-2612 permits (the DAI
 form included), Permit2 `PermitSingle`, `PermitBatch` and signature transfers with or without
 a witness, Seaport orders and Safe messages. A primary type the decoder has no schema for is
 refused with `unsupported_typed_data`, every field listed as signed. Strings in typed data that
 contain invisible or reordering characters are shown escaped and raise `control_characters`.
+
+A signed grant cannot be simulated first, so its spender has to be established before it is
+signed. A typed-data grant, whatever its amount, is Red when its spender has no counted
+`spender` verdict (`spender_unknown`) or a counted verdict with `spender_unknown`,
+`spender_young` or `unverified_contract`. Every typed-data grant counts: EIP-2612 and DAI
+permits, Permit2 `PermitSingle` and `PermitBatch`, and Permit2 signature transfers (`single_use`
+grants, the spender being the party allowed to pull the funds). Seaport orders and Safe messages
+hand out no grant, so this rule does not apply to them. A transaction's `approve` to the same
+kind of spender stays a Caution unless the amount is unlimited, far-dated or collection-wide,
+because its simulation shows what it does.
 
 **Revokes.** A transaction is a revoke only if it carries no value and its calldata is exactly,
 with no extra bytes, one of the four calls `revoke_call` builds; Permit2's must be addressed to
@@ -1094,12 +1114,12 @@ source.
 
 | Code | Rule |
 | --- | --- |
-| `far_expiry` | A permit expiry or deadline (EIP-2612 `deadline`, Permit2 `expiration` or `sigDeadline`) more than 30 days (2,592,000 s) after `now`, the later of the system clock and the newest block timestamp. Exactly 30 days is not flagged |
+| `far_expiry` | A permit expiry or deadline (EIP-2612 `deadline`, Permit2 `expiration` or `sigDeadline`) more than 30 days (2,592,000 s) after `now`, the earlier of the system clock and the newest block timestamp. Exactly 30 days is not flagged. The earlier reading is the safer one here: a clock set forward would otherwise make a long grant look short |
 | `unlimited_approval` | An amount of at least 2^255 in a `uint256` field, or at least 2^159 in a Permit2 `uint160` field |
 | `no_slippage_protection` | A decoded swap whose minimum output is zero. A non-zero minimum is not judged |
 | `fee_absurd` | `max_fee_per_gas` (gas price for legacy transactions) above 10 × base fee + 2 gwei, checked against each available source of the latest base fee: the counted verdict and `SignContext.head` |
 | `gas_limit_absurd` | Gas limit above the block gas limit of any available source, as for `fee_absurd` |
-| `order_no_payment` | A Seaport order that gives something away while no consideration item paid to the signer has a non-zero start or end amount in native currency, an NFT, or a listed token. Payouts to others do not count. A non-zero payment is shown and not judged |
+| `order_no_payment` | A Seaport order that gives something away while no consideration item paid to the signer has a non-zero start or end amount in native currency, an NFT, or a listed token. Payouts to others do not count, and neither does payment only in an unlisted ERC-20, which cannot be sold for anything the core can name. An order that swaps one NFT for another is paid in an NFT, so it is not `order_no_payment`; like every order it still carries `offchain_order` (Caution). A non-zero payment is shown and not judged |
 | `eip7702_not_allowed` | Delegation to an address outside the allow-list compiled into `vigil-core`: a reviewed list per chain, changed only through a pull request with a security review, never supplied by the server or JavaScript, and currently empty. An authorisation to the zero address clears a delegation and is not a delegation |
 
 **Controls.** `Allowed`: tap "Sign", then user presence. `Caution`: hold to confirm for 1.2 s,
@@ -1143,7 +1163,8 @@ signing policy, not the request, so fixture comparisons leave them out.
 
 The rules that combine codes: the level becomes Red when `unlimited_approval`, `far_expiry` or
 `approval_for_all` appears with `spender_unknown`, `spender_young` or `unverified_contract`, and
-when a typed-data permit of any amount names a spender with one of those three codes. A
+when any typed-data grant, whatever its amount, names a spender with one of those three codes
+or with no counted verdict, which is `spender_unknown`. A
 revoke's `delta_mismatch` is Red as described under *Revokes*. Only codes cross the wire, so
 the core applies these rules itself to the reasons it counts.
 
