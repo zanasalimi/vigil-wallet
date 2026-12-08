@@ -24,8 +24,8 @@ use vigil_core::decode::{
     self, Call, DecodeContext, Nested, decode_authorization, decode_calldata, transaction_fields,
 };
 use vigil_core::policy::{
-    AssetInfo, Inputs, PolicyOutcome, ReasonCode, Requester, SignContext, SignRequest, Signer,
-    evaluate,
+    AssetInfo, Inputs, PolicyOutcome, ReasonCode, Requester, RiskRole, RiskVerdict, SignContext,
+    SignRequest, Signer, evaluate,
 };
 use vigil_core::reason::Level;
 use vigil_risk::facts::{AccountKind, ContractFacts, Facts, Verification};
@@ -34,13 +34,15 @@ use vigil_risk::rules::assess;
 
 /// Reasons the policy adds for a kind of request whatever its content.
 ///
-/// `spender_unknown` is one of them: a fixture carries no signed answer from the risk server,
-/// and the core fails closed on a decoded spender without one. Its presence is asserted
-/// separately.
-const POLICY_REASONS: [&str; 7] = [
+/// `spender_unknown` is one of them: a decoded spender nobody answered for is unknown, and a
+/// typed-data grant to one is red. The harness answers for every spender of a fixture that
+/// carries chain facts; the case without an answer is asserted separately.
+const POLICY_REASONS: [&str; 8] = [
     "contract_call",
     "personal_message",
     "spender_unknown",
+    // Nothing in a fixture is a signed answer about the contract that receives a signature.
+    "risk_incomplete",
     "verdict_unavailable",
     "simulation_failed",
     "simulation_reverted",
@@ -473,6 +475,43 @@ fn verdict_of(reasons: &BTreeSet<&str>) -> &'static str {
     }
 }
 
+/// What the server would say about each spender a typed-data grant names: the spender
+/// findings of the risk engine, which are none for a spender it has nothing against. The
+/// engine's other findings reach the policy through `risk`.
+fn spender_verdicts(
+    request: &SignRequest,
+    now: u64,
+    signer: Address,
+    risk: &[ReasonCode],
+) -> Vec<RiskVerdict> {
+    let SignRequest::TypedData { chain_id, json, .. } = request else {
+        return Vec::new();
+    };
+    let Ok(summary) = decode::decode_typed_data(&DecodeContext::new(*chain_id, now, signer), json)
+    else {
+        return Vec::new();
+    };
+    let findings: Vec<ReasonCode> = risk
+        .iter()
+        .copied()
+        .filter(|r| {
+            matches!(
+                r,
+                ReasonCode::SpenderUnknown
+                    | ReasonCode::SpenderYoung
+                    | ReasonCode::UnverifiedContract
+                    | ReasonCode::SpenderIsEoa
+            )
+        })
+        .collect();
+    let spenders = summary.spenders.into_iter().map(|address| RiskVerdict {
+        address,
+        role: RiskRole::Spender,
+        reasons: findings.clone(),
+    });
+    spenders.collect()
+}
+
 fn outcome_reasons(outcome: &PolicyOutcome) -> Vec<ReasonCode> {
     match outcome {
         PolicyOutcome::Allowed => Vec::new(),
@@ -487,6 +526,12 @@ struct Run {
 }
 
 fn run(case: &Value) -> Run {
+    run_with(case, true)
+}
+
+/// `answered` is whether the risk server has said anything about the spenders of a typed-data
+/// grant. It only has anything to say when the fixture describes the chain.
+fn run_with(case: &Value, answered: bool) -> Run {
     let chain_id: u64 = text(case, "chain_id").parse().unwrap();
     let now = case["context"]
         .get("now")
@@ -545,6 +590,11 @@ fn run(case: &Value) -> Run {
                 Ask::EthSign | Ask::Authorization(_) => panic!("handled above"),
             };
             let risk = risk_reasons(case, chain_id, other, now);
+            let spender_verdicts = if answered && case["state"].get("accounts").is_some() {
+                spender_verdicts(&request, now, signer, &risk)
+            } else {
+                Vec::new()
+            };
             let ctx = context(case, origin);
             let outcome = match evaluate(&Inputs {
                 request: &request,
@@ -553,7 +603,7 @@ fn run(case: &Value) -> Run {
                 now,
                 simulation: None,
                 risk: &risk,
-                risk_verdicts: &[],
+                risk_verdicts: &spender_verdicts,
             }) {
                 Ok((_, outcome)) => outcome,
                 // A refusal before a summary exists is a blocked outcome with its reasons.
@@ -719,9 +769,9 @@ fn a_decoded_spender_without_a_risk_answer_is_unknown() {
             .find(|(found, _)| found == id)
             .map(|(_, case)| case)
             .unwrap();
-        let result = run(&case);
-        let PolicyOutcome::Caution { reasons, .. } = &result.outcome else {
-            panic!("{id}: expected a caution, got {:?}", result.outcome);
+        let result = run_with(&case, false);
+        let PolicyOutcome::Blocked { reasons, .. } = &result.outcome else {
+            panic!("{id}: expected a block, got {:?}", result.outcome);
         };
         assert!(reasons.contains(&ReasonCode::SpenderUnknown), "{id}");
     }
