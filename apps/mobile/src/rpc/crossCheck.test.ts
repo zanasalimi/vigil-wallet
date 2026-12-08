@@ -1,0 +1,135 @@
+import { fakeReader } from '../../test/fakes/reader';
+import {
+  headTolerance,
+  readBalance,
+  readCode,
+  readFees,
+  readNonce,
+  type Reading,
+} from './crossCheck';
+
+const account = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const head = (number: bigint, timestamp: bigint, baseFee = 10n) => ({
+  number,
+  timestamp,
+  baseFeePerGas: baseFee,
+});
+
+describe('readBalance', () => {
+  it('reads both sources at the same block and agrees when they match', async () => {
+    const seen: bigint[] = [];
+    const reader = (url: string, newest: bigint) =>
+      fakeReader(url, {
+        head: () => Promise.resolve(head(newest, 100n)),
+        balance: (_address, block) => {
+          seen.push(block);
+          return Promise.resolve(5n);
+        },
+      });
+    const result = await readBalance([reader('a', 120n), reader('b', 118n)], account);
+    expect(result).toEqual<Reading<bigint>>({ kind: 'agree', value: 5n, blockNumber: 118n });
+    expect(seen).toEqual([118n, 118n]);
+  });
+
+  it('reports disagreement and keeps the lower amount (attack N4)', async () => {
+    const inflated = fakeReader('a', {
+      head: () => Promise.resolve(head(100n, 100n)),
+      balance: () => Promise.resolve(10n ** 20n),
+    });
+    const honest = fakeReader('b', {
+      head: () => Promise.resolve(head(100n, 100n)),
+      balance: () => Promise.resolve(7n),
+    });
+    expect(await readBalance([inflated, honest], account)).toEqual({
+      kind: 'disagree',
+      value: 7n,
+      blockNumber: 100n,
+    });
+  });
+
+  it('falls back to one source and says so when the other fails', async () => {
+    const good = fakeReader('a', {
+      head: () => Promise.resolve(head(100n, 100n)),
+      balance: () => Promise.resolve(3n),
+    });
+    const bad = fakeReader('b');
+    expect(await readBalance([good, bad], account)).toEqual({
+      kind: 'single',
+      value: 3n,
+      blockNumber: 100n,
+    });
+  });
+
+  it('is unavailable when every source fails', async () => {
+    expect(await readBalance([fakeReader('a'), fakeReader('b')], account)).toEqual({
+      kind: 'unavailable',
+    });
+  });
+});
+
+describe('readNonce', () => {
+  it('returns the pending count when both sources agree', async () => {
+    const reader = (url: string) =>
+      fakeReader(url, {
+        transactionCount: (_address, tag) => {
+          expect(tag).toBe('pending');
+          return Promise.resolve(41);
+        },
+      });
+    expect(await readNonce([reader('a'), reader('b')], account)).toEqual({
+      kind: 'agree',
+      value: 41,
+    });
+  });
+
+  it('uses the higher count on disagreement so a nonce is never reused', async () => {
+    const low = fakeReader('a', { transactionCount: () => Promise.resolve(40) });
+    const high = fakeReader('b', { transactionCount: () => Promise.resolve(42) });
+    expect(await readNonce([low, high], account)).toEqual({ kind: 'disagree', value: 42 });
+  });
+
+  it('refuses to answer from one source, because the nonce gates signing', async () => {
+    const good = fakeReader('a', { transactionCount: () => Promise.resolve(1) });
+    expect(await readNonce([good, fakeReader('b')], account)).toEqual({ kind: 'unavailable' });
+  });
+});
+
+describe('readCode', () => {
+  it('compares code from both sources', async () => {
+    const same = (url: string) => fakeReader(url, { code: () => Promise.resolve('0x6001') });
+    expect(await readCode([same('a'), same('b')], account)).toEqual({
+      kind: 'agree',
+      value: '0x6001',
+    });
+    const other = fakeReader('b', { code: () => Promise.resolve('0x') });
+    expect((await readCode([same('a'), other], account)).kind).toBe('disagree');
+  });
+});
+
+describe('readFees', () => {
+  const reader = (url: string, newest: bigint, time: bigint, tip: bigint, base: bigint) =>
+    fakeReader(url, {
+      head: () => Promise.resolve(head(newest, time, base)),
+      priorityFee: () => Promise.resolve(tip),
+    });
+
+  it('takes the newer base fee and the mean priority fee, rounded up', async () => {
+    const result = await readFees([
+      reader('a', 10n, 1000n, 3n, 7n),
+      reader('b', 11n, 1001n, 4n, 9n),
+    ]);
+    expect(result).toEqual({
+      kind: 'agree',
+      value: { baseFee: 9n, priorityFee: 4n },
+      blockNumber: 11n,
+    });
+  });
+
+  it('flags heads that are further apart than the tolerance', async () => {
+    const result = await readFees([
+      reader('a', 10n, 1000n, 1n, 7n),
+      reader('b', 10n, 1000n + BigInt(headTolerance) + 1n, 1n, 7n),
+    ]);
+    expect(result.kind).toBe('disagree');
+  });
+});

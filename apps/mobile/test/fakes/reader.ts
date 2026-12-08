@@ -1,0 +1,26 @@
+import type { ChainReader } from '../../src/rpc/reader';
+
+const unreachable = (name: string) => () => Promise.reject(new Error(`${name} not stubbed`));
+
+/** A reader whose every call fails unless a test supplies it. */
+export function fakeReader(url: string, overrides: Partial<ChainReader> = {}): ChainReader {
+  return {
+    url,
+    chainId: unreachable('chainId'),
+    head: unreachable('head'),
+    balance: unreachable('balance'),
+    transactionCount: unreachable('transactionCount'),
+    code: unreachable('code'),
+    priorityFee: unreachable('priorityFee'),
+    estimateGas: unreachable('estimateGas'),
+    l1Fee: unreachable('l1Fee'),
+    tokenBalances: unreachable('tokenBalances'),
+    tokenMetadata: unreachable('tokenMetadata'),
+    ensAddress: unreachable('ensAddress'),
+    transferLogs: unreachable('transferLogs'),
+    transaction: unreachable('transaction'),
+    receipt: unreachable('receipt'),
+    broadcast: unreachable('broadcast'),
+    ...overrides,
+  };
+}

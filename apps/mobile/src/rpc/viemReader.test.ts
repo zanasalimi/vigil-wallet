@@ -1,0 +1,89 @@
+import { createPublicClient, custom, toHex } from 'viem';
+import { sepolia } from 'viem/chains';
+
+import { viemReader } from './viemReader';
+
+const account = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+
+function readerFor(handler: (method: string, params: unknown) => unknown) {
+  const calls: string[] = [];
+  const client = createPublicClient({
+    chain: sepolia,
+    transport: custom({
+      request: ({ method, params }: { method: string; params?: unknown }) => {
+        calls.push(method);
+        return Promise.resolve(handler(method, params));
+      },
+    }),
+  });
+  return { reader: viemReader(client, 'https://rpc.example'), calls };
+}
+
+describe('viemReader', () => {
+  it('reads the chain id', async () => {
+    const { reader } = readerFor(() => toHex(11155111));
+    expect(await reader.chainId()).toBe(11155111);
+  });
+
+  it('reads the head with its base fee', async () => {
+    const { reader } = readerFor(() => ({
+      number: toHex(100),
+      timestamp: toHex(1700000000),
+      baseFeePerGas: toHex(7),
+      hash: `0x${'1'.repeat(64)}`,
+      transactions: [],
+    }));
+    expect(await reader.head()).toEqual({
+      number: 100n,
+      timestamp: 1700000000n,
+      baseFeePerGas: 7n,
+    });
+  });
+
+  it('reads the balance at a given block', async () => {
+    const { reader, calls } = readerFor((method, params) => {
+      expect(method).toBe('eth_getBalance');
+      expect(params).toEqual([account, toHex(120)]);
+      return toHex(5);
+    });
+    expect(await reader.balance(account, 120n)).toBe(5n);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('asks for the pending transaction count', async () => {
+    const { reader } = readerFor((_method, params) => {
+      expect(params).toEqual([account, 'pending']);
+      return toHex(41);
+    });
+    expect(await reader.transactionCount(account, 'pending')).toBe(41);
+  });
+
+  it('treats empty code as 0x', async () => {
+    const { reader } = readerFor(() => '0x');
+    expect(await reader.code(account)).toBe('0x');
+  });
+
+  it('refuses token metadata that returns more than 256 bytes', async () => {
+    const { reader } = readerFor(() => `0x${'00'.repeat(300)}`);
+    expect(await reader.tokenMetadata(account)).toBeNull();
+  });
+
+  it('reads token metadata', async () => {
+    const encodeString = (text: string) => {
+      const bytes = Buffer.from(text);
+      const padded = Buffer.concat([bytes, Buffer.alloc(32 - bytes.length)]);
+      return `0x${'20'.padStart(64, '0')}${bytes.length.toString(16).padStart(64, '0')}${padded.toString('hex')}`;
+    };
+    const { reader } = readerFor((_method, params) => {
+      const data = (params as [{ data: string }])[0].data;
+      if (data.startsWith('0x95d89b41')) return encodeString('USDC');
+      if (data.startsWith('0x06fdde03')) return encodeString('USD Coin');
+      return `0x${'6'.padStart(64, '0')}`;
+    });
+    expect(await reader.tokenMetadata(account)).toEqual({
+      symbol: 'USDC',
+      name: 'USD Coin',
+      decimals: 6,
+    });
+  });
+});
