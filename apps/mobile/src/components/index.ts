@@ -34,3 +34,6 @@ export { Skeleton, type SkeletonProps } from './Skeleton';
 export { TextField, textFieldStates, type TextFieldProps, type TextFieldState } from './TextField';
 export { Toast, toastAppearances, type ToastAppearance, type ToastProps } from './Toast';
 export { haptic, type HapticEvent } from './haptics';
+export { DomainDisplay, type DomainDisplayProps } from './DomainDisplay';
+export { RiskBadge, riskLevels, type RiskBadgeProps, type RiskLevel } from './RiskBadge';
+export { UntrustedText, type UntrustedTextProps } from './UntrustedText';

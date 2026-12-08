@@ -1,0 +1,100 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+
+import type { RefusalCode } from '../requests';
+import { RefusalSheet } from './RefusalSheet';
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('../../components/useReducedMotion', () => ({
+  useReducedMotion: () => false,
+  useScreenReaderEnabled: () => false,
+}));
+
+const cases: [RefusalCode, string, string][] = [
+  [
+    'eth_sign_refused',
+    'Vigil never signs eth_sign',
+    'Ask the app for a normal transaction or message.',
+  ],
+  [
+    'old_typed_data_refused',
+    "Vigil can't read this signature yet",
+    'Typed-data signatures (EIP-712) are supported in a later version.',
+  ],
+  [
+    'account_not_connected',
+    'Account not connected',
+    "The app asked to use an account that isn't connected. Nothing was signed.",
+  ],
+  [
+    'contract_creation_refused',
+    "Contracts can't be deployed",
+    "Vigil doesn't deploy contracts. Nothing was signed.",
+  ],
+  [
+    'method_unsupported',
+    'Request not supported',
+    "app.example.org asked for something Vigil doesn't support (wallet_sendCalls). Nothing was signed.",
+  ],
+];
+
+describe('RefusalSheet', () => {
+  it.each(cases)('%s explains what happened', async (code, title, message) => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{ code, method: 'wallet_sendCalls', domain: 'app.example.org' }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(screen.getByText(title)).toBeOnTheScreen();
+    expect(screen.getByText(message, { exact: false })).toBeOnTheScreen();
+  });
+
+  it('names the chain for the unknown-network and mainnet cases', async () => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{
+          code: 'mainnet_off',
+          method: 'wallet_switchEthereumChain',
+          domain: 'a.example',
+          chainId: 1,
+        }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'This app needs Ethereum, a mainnet. Turn on mainnet in Settings, then connect again.',
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it('is informational: one dismiss control and nothing that confirms', async () => {
+    const onDismiss = jest.fn();
+    await render(
+      <RefusalSheet
+        visible
+        info={{ code: 'eth_sign_refused', method: 'eth_sign', domain: 'a.example' }}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(screen.queryByText('Connect')).toBeNull();
+    expect(screen.queryByText('Approve')).toBeNull();
+    await fireEvent.press(screen.getByTestId('refusal-dismiss'));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('labels the requesting domain as untrusted text', async () => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{ code: 'eth_sign_refused', method: 'eth_sign', domain: 'a.example' }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(screen.getByText('From a.example · not written by Vigil')).toBeOnTheScreen();
+  });
+});

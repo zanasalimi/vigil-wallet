@@ -1,0 +1,140 @@
+import { chainName } from './chains';
+import type { ProposalFinding } from './proposal';
+import type { RefusalCode, ToastCode } from './requests';
+
+export interface FindingCopy {
+  title: string;
+  detail?: string;
+}
+
+/** What each finding says on the connect screen. Dapp-supplied values are passed in already sanitised. */
+export function findingCopy(finding: ProposalFinding, host: string): FindingCopy {
+  switch (finding.kind) {
+    case 'verify_valid':
+      return { title: 'Domain confirmed by WalletConnect' };
+    case 'verify_unknown':
+      return { title: "Couldn't confirm the domain. The request may not come from this site." };
+    case 'verify_invalid':
+      return {
+        title: `This request didn't come from ${host}. Someone may be pretending to be it.`,
+      };
+    case 'verify_scam':
+    case 'phishing':
+      return {
+        title: 'Known phishing site',
+        detail: `${host} is on a phishing list. Vigil won't connect to it.`,
+      };
+    case 'lists_stale':
+      return { title: "Phishing lists are out of date. This site couldn't be fully checked." };
+    case 'lists_unavailable':
+      return { title: "Phishing lists aren't available. This site couldn't be checked." };
+    case 'lookalike':
+      return {
+        title: `This looks like ${finding.known}, but it's ${host}. Check the address in your browser.`,
+      };
+    case 'insecure_origin':
+      return { title: "This site doesn't use a secure connection." };
+    case 'idn_domain':
+      return { title: 'The address uses letters that can look like other letters.' };
+    case 'reserved_name':
+      return { title: "This app uses a name it isn't allowed to use. Vigil won't connect to it." };
+    case 'chain_unknown':
+      return {
+        title: `This app needs a network Vigil doesn't support${
+          finding.chainId === null ? '.' : ` (chain ${String(finding.chainId)}).`
+        }`,
+      };
+    case 'chain_other_mode':
+      return {
+        title: `This app needs ${chainName(finding.chainId)}, a mainnet. Turn on mainnet in Settings, then connect again.`,
+      };
+    case 'unsupported_namespace':
+      return { title: "This app asks for something Vigil doesn't support." };
+    case 'no_signing_account':
+      return { title: 'You need an account that can sign before connecting an app.' };
+    case 'invalid_origin':
+      return { title: "This app didn't give a web address Vigil can check." };
+  }
+}
+
+export const permissions = [
+  'See your address and balances',
+  'Ask you to approve transactions',
+  'Never move funds without asking you',
+] as const;
+
+export interface RefusalCopy {
+  title: string;
+  message: string;
+}
+
+export function refusalCopy(
+  code: RefusalCode,
+  domain: string,
+  method: string,
+  chainId?: number,
+): RefusalCopy {
+  switch (code) {
+    case 'eth_sign_refused':
+      return {
+        title: 'Vigil never signs eth_sign',
+        message:
+          'This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.',
+      };
+    case 'old_typed_data_refused':
+      return {
+        title: "Vigil can't read this signature yet",
+        message:
+          "Typed-data signatures (EIP-712) are supported in a later version. Vigil won't sign what it can't explain.",
+      };
+    case 'chain_unsupported':
+      return {
+        title: 'Network not supported',
+        message: `This app needs a network Vigil doesn't support${chainId === undefined ? '' : ` (chain ${String(chainId)})`}.`,
+      };
+    case 'mainnet_off':
+      return {
+        title: 'Turn on mainnet first',
+        message: `This app needs ${
+          chainId === undefined ? 'a mainnet' : `${chainName(chainId)}, a mainnet`
+        }. Turn on mainnet in Settings, then connect again.`,
+      };
+    case 'account_not_connected':
+      return {
+        title: 'Account not connected',
+        message: "The app asked to use an account that isn't connected. Nothing was signed.",
+      };
+    case 'contract_creation_refused':
+      return {
+        title: "Contracts can't be deployed",
+        message: "Vigil doesn't deploy contracts. Nothing was signed.",
+      };
+    case 'method_unsupported':
+      return {
+        title: 'Request not supported',
+        message: `${domain} asked for something Vigil doesn't support (${method}). Nothing was signed.`,
+      };
+  }
+}
+
+export function toastCopy(code: ToastCode, domain: string, detail?: string): string {
+  switch (code) {
+    case 'session_connected':
+      return `Connected to ${domain}`;
+    case 'session_disconnected':
+      return `${domain} disconnected`;
+    case 'network_switched':
+      return `Switched to ${detail ?? 'a new network'} for ${domain}`;
+    case 'request_expired':
+      return `A request from ${domain} expired before you saw it.`;
+    case 'request_rate_limited':
+      return `${domain} is sending too many requests. Some were declined.`;
+  }
+}
+
+export const pairingFailureCopy = {
+  invalid_link: "This isn't a WalletConnect code Vigil can use.",
+  dapp_no_response: "The app didn't respond. Refresh its code and scan again.",
+  offline: "You're offline. Connect to the internet and scan again.",
+  relay_unreachable: "Can't reach WalletConnect right now. Try again in a minute.",
+} as const;
