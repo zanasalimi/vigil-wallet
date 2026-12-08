@@ -37,6 +37,8 @@ pub struct TransactionFields {
     pub to: Option<Address>,
     pub value: U256,
     pub data: Vec<u8>,
+    /// Type 4: it delegates the sender's code, which a plain execution would not reflect.
+    pub has_authorizations: bool,
 }
 
 /// Reads the fields of an unsigned transaction from the same bytes [`decode_transaction`]
@@ -52,6 +54,7 @@ pub fn transaction_fields(raw: &[u8]) -> Result<TransactionFields, Refusal> {
         to: tx.to,
         value: tx.value,
         data: tx.data.to_vec(),
+        has_authorizations: raw.first() == Some(&TYPE_SET_CODE),
     })
 }
 
@@ -200,4 +203,44 @@ fn describe_body(ctx: &DecodeContext<'_>, tx: &Tx<'_>, out: &mut Summary) -> Res
         tx.gas_limit, tx.max_fee_per_gas, tx.nonce
     ));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // EIP-1559, chain 1, nonce 2, 21000 gas, 1 ETH to 0x...0b0b, empty data.
+    const DYNAMIC_FEE: &str = "02f00102843b9aca00850bdfd63e00825208940000000000000000000000000000000000000b0b880de0b6b3a764000080c0";
+
+    fn unhex(text: &str) -> Vec<u8> {
+        let text: String = text.split_whitespace().collect();
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn reads_the_fields_a_server_executes() {
+        let tx = transaction_fields(&unhex(DYNAMIC_FEE)).unwrap();
+        assert_eq!(tx.chain_id, 1);
+        assert_eq!(tx.nonce, 2);
+        assert_eq!(tx.gas_limit, 21_000);
+        assert_eq!(tx.value, U256::from(1_000_000_000_000_000_000_u64));
+        assert_eq!(
+            tx.to,
+            Some(alloy_primitives::address!(
+                "0000000000000000000000000000000000000b0b"
+            ))
+        );
+        assert!(tx.data.is_empty());
+        assert!(!tx.has_authorizations);
+    }
+
+    #[test]
+    fn refuses_what_decode_transaction_refuses() {
+        assert!(transaction_fields(&[]).is_err());
+        assert!(transaction_fields(&[0x03, 0xc0]).is_err());
+        assert!(transaction_fields(&vec![0x02; MAX_INPUT_BYTES + 1]).is_err());
+    }
 }

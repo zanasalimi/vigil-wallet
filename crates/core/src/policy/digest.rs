@@ -10,30 +10,20 @@ use super::types::{
     Severity, SignRequest, Signer, Simulation, SimulationStatus, Summary, SummaryKind, SummaryLine,
     TransactionSummary,
 };
+use crate::digest::{self, SigningKind};
 
-const SIGN_DOMAIN: &[u8] = b"vigil-sign-v1";
 const CONFIRM_DOMAIN: &[u8] = b"vigil-confirm-v1";
 
-const KIND_TRANSACTION: u8 = 0x01;
-const KIND_PERSONAL_MESSAGE: u8 = 0x02;
-const KIND_TYPED_DATA: u8 = 0x03;
-
-/// `SHA-256("vigil-sign-v1" || kind || chain_id as u64 big-endian || payload)`, where the
-/// payload is the request bytes exactly as given. The server computes the same value from
-/// the bytes it simulated.
+/// The digest a signature is made over; see [`crate::digest::signing_digest`] for its layout.
+/// The payload is the request bytes exactly as given, and the server computes the same value
+/// from the bytes it simulated.
 pub fn signing_digest(request: &SignRequest) -> [u8; 32] {
     let (kind, payload) = match request {
-        SignRequest::Transaction { tx, .. } => (KIND_TRANSACTION, tx),
-        SignRequest::PersonalMessage { message, .. } => (KIND_PERSONAL_MESSAGE, message),
-        SignRequest::TypedData { json, .. } => (KIND_TYPED_DATA, json),
+        SignRequest::Transaction { tx, .. } => (SigningKind::Transaction, tx),
+        SignRequest::PersonalMessage { message, .. } => (SigningKind::PersonalMessage, message),
+        SignRequest::TypedData { json, .. } => (SigningKind::TypedData, json),
     };
-    Sha256::new()
-        .chain_update(SIGN_DOMAIN)
-        .chain_update([kind])
-        .chain_update(request.chain_id().to_be_bytes())
-        .chain_update(payload)
-        .finalize()
-        .into()
+    digest::signing_digest(kind, request.chain_id(), payload)
 }
 
 /// `SHA-256("vigil-confirm-v1" || digest || SHA-256(encoding of summary and outcome))`.

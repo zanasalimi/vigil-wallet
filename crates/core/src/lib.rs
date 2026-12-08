@@ -2,12 +2,14 @@
 
 pub mod decode;
 pub mod derivation;
+pub mod digest;
 pub mod eip7702;
 pub mod input;
 #[cfg(feature = "signer")]
 pub mod keys;
 pub mod policy;
 pub mod reason;
+pub mod request;
 pub mod signed_response;
 #[cfg(feature = "signer")]
 pub mod signing;
