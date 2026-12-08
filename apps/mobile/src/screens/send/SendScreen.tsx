@@ -174,7 +174,10 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
             chainName={chain.name}
             onScan={onScan}
             onPaste={() => {
-              void wallet.platform.readText().then(setText);
+              void wallet.platform.readText().then((pasted) => {
+                wallet.clipboard.notePaste(pasted);
+                setText(pasted);
+              });
             }}
             onContinue={() => {
               setStep('amount');

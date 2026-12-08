@@ -12,6 +12,7 @@ function context(overrides: Partial<RecipientContext> = {}): RecipientContext {
     tokenContracts: [],
     code: { kind: 'agree', value: '0x' },
     ens: null,
+    clipboardMismatch: null,
     now,
     ...overrides,
   };
@@ -199,5 +200,30 @@ describe('analyzeRecipient details', () => {
         }),
       ).status,
     ).toEqual({ kind: 'similar', of: { address: saved, label: 'Sara' } });
+  });
+
+  it('puts the clipboard mismatch first, asks for acknowledgement and keeps the caution', () => {
+    const result = analyzeRecipient(target, context({ clipboardMismatch: other }));
+    expect(result.status).toEqual({ kind: 'clipboard-mismatch', copied: other });
+    expect(result.cautions).toContain('clipboard_mismatch');
+    expect(result.acknowledgement).toBe(true);
+    expect(result.canContinue).toBe(true);
+  });
+
+  it('does not let a mismatch hide a blocked address', () => {
+    const burn = '0x0000000000000000000000000000000000000000';
+    expect(analyzeRecipient(burn, context({ clipboardMismatch: other })).status.kind).toBe(
+      'blocked',
+    );
+  });
+
+  it('keeps the other cautions when there is a mismatch too', () => {
+    const result = analyzeRecipient(
+      target,
+      context({ clipboardMismatch: other, code: { kind: 'agree', value: '0x6001' } }),
+    );
+    expect(result.cautions).toEqual(
+      expect.arrayContaining(['clipboard_mismatch', 'recipient_is_contract']),
+    );
   });
 });

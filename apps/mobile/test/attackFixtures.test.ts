@@ -98,6 +98,7 @@ describe('address pairs', () => {
       tokenContracts: [],
       code: { kind: 'agree', value: '0x' },
       ens: null,
+      clipboardMismatch: null,
       now: nowOf(fixture) * 1000,
     });
     return { candidate: candidate.address, analysis };

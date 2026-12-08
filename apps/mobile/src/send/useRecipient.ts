@@ -83,6 +83,7 @@ export function useRecipient(text: string, ownAddresses: readonly Address[]) {
           name === null
             ? null
             : { name, previous: persona.ensLast[name] ?? null, chainRecordMissing },
+        clipboardMismatch: wallet.clipboard.mismatchFor(address),
         now: wallet.nowMs(),
       });
       setState({

@@ -85,6 +85,7 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
             }
             testID="receive-copy"
             onPress={() => {
+              wallet.clipboard.remember(account.address);
               void wallet.platform.copyText(account.address).then(() => {
                 setCopied(true);
               });

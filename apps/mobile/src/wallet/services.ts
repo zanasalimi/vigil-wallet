@@ -1,3 +1,4 @@
+import type { ClipboardGuard } from '../address/clipboard';
 import type { Address } from 'viem';
 
 import type { ChainAccess } from '../rpc/access';
@@ -62,5 +63,7 @@ export interface WalletServices {
   walletConnect: WalletConnectGateway;
   connectivity: Store<ConnectivityState>;
   platform: PlatformServices;
+  /** Addresses Vigil copied and pasted, in memory for this unlocked session only. */
+  clipboard: ClipboardGuard;
   nowMs: () => number;
 }

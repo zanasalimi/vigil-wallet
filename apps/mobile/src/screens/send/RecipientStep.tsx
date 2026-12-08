@@ -38,6 +38,8 @@ function statusLine(state: Ready, chainName: string) {
         tone: 'danger' as const,
         text: status.reason === 'burn' ? copy.send.burn : copy.send.tokenContract('token'),
       };
+    case 'clipboard-mismatch':
+      return { tone: 'danger' as const, text: copy.send.clipboardTitle };
     case 'similar':
       return { tone: 'danger' as const, text: copy.send.lookalikeTitle(status.of.label) };
     case 'ens-changed':
@@ -105,6 +107,7 @@ export function RecipientStep({
       ? problemText(state)
       : undefined;
   const similar = ready?.status.kind === 'similar' ? ready.status : null;
+  const mismatch = ready?.status.kind === 'clipboard-mismatch' ? ready.status : null;
   const canContinue = ready !== null && ready.canContinue && (!ready.acknowledgement || checked);
   // Only a failed two-source code check turns Continue off for an address that is not blocked.
   const unverified = ready !== null && !ready.canContinue && ready.status.kind !== 'blocked';
@@ -166,6 +169,48 @@ export function RecipientStep({
             checked={checked}
             onChange={setChecked}
             testID="send-lookalike-check"
+          />
+        </>
+      ) : null}
+
+      {ready !== null && mismatch !== null ? (
+        <>
+          <AppText variant="footnote" color="secondary">
+            {copy.send.clipboardBody}
+          </AppText>
+          <View style={styles.diff}>
+            <AppText variant="caption" color="secondary">
+              {copy.send.clipboardCopied}
+            </AppText>
+            <AddressText
+              address={mismatch.copied}
+              marks={diffAddresses(mismatch.copied, ready.address)}
+              testID="clipboard-copied"
+            />
+            <AppText variant="caption" color="secondary">
+              {copy.send.clipboardPasted}
+            </AppText>
+            <AddressText
+              address={ready.address}
+              marks={diffAddresses(ready.address, mismatch.copied)}
+              testID="clipboard-pasted"
+            />
+          </View>
+          <Button
+            variant="secondary"
+            size="md"
+            label={copy.send.clipboardUseCopied}
+            onPress={() => {
+              setChecked(false);
+              onChangeText(mismatch.copied);
+            }}
+            testID="clipboard-use-copied"
+          />
+          <Checkbox
+            label={copy.send.clipboardCheck}
+            checked={checked}
+            onChange={setChecked}
+            testID="send-clipboard-check"
           />
         </>
       ) : null}

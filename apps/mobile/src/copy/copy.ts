@@ -99,6 +99,13 @@ export const copy = {
     lookalikeTitle: (name: string) => `This looks like ${name}, but it isn't`,
     lookalikeBody:
       "The start and end match an address you've used, the middle doesn't. Scammers make lookalike addresses to catch people who copy from their history.",
+    clipboardTitle: 'The address changed after you copied it',
+    clipboardBody:
+      'The address you pasted is not the one you copied in Vigil. Pick the one you meant.',
+    clipboardCopied: 'You copied',
+    clipboardPasted: 'You pasted',
+    clipboardUseCopied: 'Use the address I copied',
+    clipboardCheck: 'I checked every character. The pasted address is the one I meant.',
     lookalikeCheck: 'I checked every character. This is the address I meant.',
     nameChanged: (name: string) =>
       `${name} now points to a different address than last time you sent. Make sure the owner changed it on purpose.`,

@@ -68,6 +68,7 @@ export function SettingsScreen({
                   label={copy.security.copyAddress}
                   testID="settings-copy-address"
                   onPress={() => {
+                    wallet.clipboard.remember(accounts.active.address);
                     void wallet.platform.copyText(accounts.active.address).then(() => {
                       setToast(copy.receive.copied);
                     });

@@ -143,6 +143,59 @@ describe('SendScreen', () => {
     expect(screen.getByTestId('send-continue')).toBeEnabled();
   });
 
+  describe('clipboard check', () => {
+    const copied = '0x2222333333333333333333333333333333332222';
+    const pasted = '0x2222444444444444444444444444444444442222';
+
+    function withClipboard(text: string) {
+      const wallet = services({ kind: 'unavailable' });
+      wallet.platform.readText = () => Promise.resolve(text);
+      return wallet;
+    }
+
+    it('warns when the pasted address is not the one Vigil copied', async () => {
+      const wallet = withClipboard(pasted);
+      wallet.clipboard.remember(copied);
+      await show(wallet);
+      await fireEvent.press(screen.getByText('Paste'));
+      await settle();
+      expect(screen.getByText('The address changed after you copied it')).toBeOnTheScreen();
+      expect(screen.getByTestId('clipboard-copied')).toBeOnTheScreen();
+      expect(screen.getByTestId('clipboard-pasted')).toBeOnTheScreen();
+      expect(screen.getByTestId('send-continue')).toBeDisabled();
+      await fireEvent.press(screen.getByLabelText(/pasted address is the one I meant/));
+      expect(screen.getByTestId('send-continue')).toBeEnabled();
+    });
+
+    it('lets the user switch to the copied address', async () => {
+      const wallet = withClipboard(pasted);
+      wallet.clipboard.remember(copied);
+      await show(wallet);
+      await fireEvent.press(screen.getByText('Paste'));
+      await settle();
+      await fireEvent.press(screen.getByTestId('clipboard-use-copied'));
+      await settle();
+      expect(screen.getByTestId('send-recipient-input').props['value']).toBe(copied);
+      expect(screen.queryByTestId('clipboard-copied')).toBeNull();
+    });
+
+    it('stays quiet when nothing was copied in Vigil', async () => {
+      await show(withClipboard(pasted));
+      await fireEvent.press(screen.getByText('Paste'));
+      await settle();
+      expect(screen.queryByTestId('clipboard-copied')).toBeNull();
+    });
+
+    it('stays quiet when the pasted address is the copied one', async () => {
+      const wallet = withClipboard(copied);
+      wallet.clipboard.remember(copied);
+      await show(wallet);
+      await fireEvent.press(screen.getByText('Paste'));
+      await settle();
+      expect(screen.queryByTestId('clipboard-copied')).toBeNull();
+    });
+  });
+
   it('names the asset and the network above the amount', async () => {
     await show(services({ kind: 'unavailable' }));
     await toAmountStep();

@@ -25,11 +25,14 @@ export interface RecipientContext {
   tokenContracts: readonly string[];
   code: Reading<Hex>;
   ens: EnsContext | null;
+  /** The address Vigil copied, when the user pasted a different one that is this recipient. */
+  clipboardMismatch: string | null;
   now: number;
 }
 
 export type RecipientStatus =
   | { kind: 'blocked'; reason: BlockedReason }
+  | { kind: 'clipboard-mismatch'; copied: string }
   | { kind: 'similar'; of: { address: string; label: string } }
   | { kind: 'ens-changed'; name: string; previous: string; current: string }
   | { kind: 'contract' }
@@ -82,6 +85,8 @@ export function analyzeRecipient(address: Address, context: RecipientContext): R
       lastUsedAt: null,
     })),
   ];
+  const mismatch = context.clipboardMismatch;
+  if (mismatch !== null) cautions.push('clipboard_mismatch');
   const lookalike = findLookalike(address, known, context.now);
   if (lookalike !== null) cautions.push('address_lookalike');
 
@@ -102,7 +107,8 @@ export function analyzeRecipient(address: Address, context: RecipientContext): R
   const recent = context.recents.find((entry) => sameAddress(entry.address, address));
 
   let status: RecipientStatus;
-  if (lookalike !== null) status = { kind: 'similar', of: lookalike };
+  if (mismatch !== null) status = { kind: 'clipboard-mismatch', copied: mismatch };
+  else if (lookalike !== null) status = { kind: 'similar', of: lookalike };
   else if (nameChanged && ensName !== null) {
     status = {
       kind: 'ens-changed',
@@ -120,7 +126,7 @@ export function analyzeRecipient(address: Address, context: RecipientContext): R
   return {
     status,
     cautions,
-    acknowledgement: lookalike !== null,
+    acknowledgement: lookalike !== null || mismatch !== null,
     // Fail closed: without the code of two sources the app cannot say it is a person.
     canContinue: context.code.kind !== 'unavailable',
   };

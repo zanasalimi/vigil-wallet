@@ -176,6 +176,7 @@ export function TokenDetailScreen({
             subtitle={row.token}
             control="chevron"
             onPress={() => {
+              wallet.clipboard.remember(row.token ?? '');
               void wallet.platform.copyText(row.token ?? '').then(() => {
                 setCopied(true);
               });

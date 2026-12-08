@@ -1,3 +1,4 @@
+import { createClipboardGuard } from '../address/clipboard';
 import Constants from 'expo-constants';
 
 import { createBackend } from '../api/backend';
@@ -17,7 +18,7 @@ import { bundledPhishingList } from '../walletconnect/bundledPhishing';
 import { createPlatform } from './platform';
 
 /** Everything a wallet screen needs that does not belong to one persona. */
-export type BaseServices = Omit<WalletServices, 'persona' | 'settings' | 'lifecycle'>;
+export type BaseServices = Omit<WalletServices, 'persona' | 'settings' | 'lifecycle' | 'clipboard'>;
 
 export function createBaseServices(signer: TransactionSigner, vault: Vault): BaseServices {
   const { priceClient, ...backend } = createBackend({
@@ -68,5 +69,7 @@ export function bindSession(
     },
     persona: session.persona,
     settings: session.settings,
+    // One guard per unlock: locking drops the session and the guard with it.
+    clipboard: createClipboardGuard(crypto.getRandomValues(new Uint8Array(16)), base.nowMs),
   };
 }

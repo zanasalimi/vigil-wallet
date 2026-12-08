@@ -25,6 +25,14 @@ async function show(services: WalletServices, backedUp = true, onBackUp = () => 
 }
 
 describe('ReceiveScreen', () => {
+  it('remembers the copied address for the paste check', async () => {
+    const services = testServices();
+    const remember = jest.spyOn(services.clipboard, 'remember');
+    await show(services);
+    await fireEvent.press(screen.getByText('Copy'));
+    expect(remember).toHaveBeenCalledWith(testAccount.address);
+  });
+
   it('shows the address, the testnet warning and a testnet badge', async () => {
     await show(testServices());
     expect(screen.getByTestId('receive-qr')).toBeOnTheScreen();

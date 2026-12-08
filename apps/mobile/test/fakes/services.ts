@@ -6,6 +6,7 @@ import { defaultSettings } from '../../src/wallet/settings';
 import type { PriceSnapshot } from '../../src/prices/prices';
 import type { ConnectivityState, PriceClient, WalletServices } from '../../src/wallet/services';
 import type { SignerAccount } from '../../src/signing/signer';
+import { createClipboardGuard } from '../../src/address/clipboard';
 import { createBackend } from '../../src/api/backend';
 import { createWalletConnectGateway } from '../../src/walletconnect/gateway';
 import { PhishingList } from '../../src/walletconnect/phishing';
@@ -91,6 +92,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
       readText: () => Promise.resolve(''),
       openSystemSettings: () => undefined,
     },
+    clipboard: createClipboardGuard(new Uint8Array(16), () => clock.now),
     nowMs: () => clock.now,
     clock,
     copied,
