@@ -82,7 +82,10 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: polygonAmoy,
     feeModel: 'standard',
     blocksPerDay: 43200,
-    rpcUrls: ['https://rpc-amoy.polygon.technology', 'https://polygon-amoy-bor-rpc.publicnode.com'],
+    rpcUrls: [
+      'https://polygon-amoy.gateway.tatum.io',
+      'https://polygon-amoy-bor-rpc.publicnode.com',
+    ],
   },
   {
     id: 1,
