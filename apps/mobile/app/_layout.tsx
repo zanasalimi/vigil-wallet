@@ -7,6 +7,7 @@ import { useBackendRefresh } from '../src/api/useBackendRefresh';
 import { createApp } from '../src/app/createApp';
 import { usePrices } from '../src/prices/usePrices';
 import { AppRoot } from '../src/shell/AppRoot';
+import { SigningPromptHost } from '../src/signing/ui/SigningPromptHost';
 import { theme } from '../src/theme';
 
 function PriceRefresh() {
@@ -27,6 +28,7 @@ export default function RootLayout() {
       }}
     >
       <PriceRefresh />
+      <SigningPromptHost bus={app.prompts} />
       <StatusBar style="light" />
       <Stack
         screenOptions={{

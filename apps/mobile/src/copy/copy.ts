@@ -441,4 +441,47 @@ export const copy = {
     unreachable: 'Unreachable',
     loading: 'Loading',
   },
+  signing: {
+    intentTitle: 'What do you want to do?',
+    intentBody: (domain: string) =>
+      `Tell Vigil what you expect from ${domain}. It compares your answer with what the request really does.`,
+    intentContinue: 'Continue',
+    intentCancel: 'Reject request',
+    fieldAsset: 'Token',
+    fieldRecipient: 'To',
+    fieldAmount: 'Amount',
+    fieldSell: 'You give',
+    fieldSellAmount: 'Amount you give',
+    fieldBuy: 'You get',
+    fieldBuyMin: 'At least (optional)',
+    fieldApproveAmount: 'Limit (optional)',
+    errors: {
+      invalid: 'Enter a valid value.',
+      'too-many-decimals': 'This token does not have that many decimal places.',
+      missing: 'Choose a token.',
+      'same-asset': 'Pick two different tokens.',
+    },
+    signInNote: 'Signing in proves you own this account. It should not move any funds.',
+    notSureNote: 'Vigil will still check the request and show what it does.',
+    limitTitle: 'Limit this approval?',
+    limitBody: (domain: string, symbol: string) =>
+      `${domain} asked for unlimited access to your ${symbol}. You can allow only what you need.`,
+    limitExact: 'Exact amount',
+    limitUnlimited: 'Unlimited',
+    limitAmount: 'Amount',
+    limitUseBalance: 'Use my balance',
+    limitUnlimitedWarning:
+      'Unlimited access stays until you revoke it. Anyone who controls this contract can spend your whole balance.',
+    limitNoDecimals: "Vigil couldn't read this token's decimals, so it can't limit the amount.",
+    limitContinue: 'Continue',
+    mismatchTitle: "This isn't what you said",
+    mismatchBody: (domain: string) =>
+      `The request from ${domain} does something different from your answer. Nothing was signed.`,
+    mismatchChange: 'Change my answer',
+    mismatchClose: 'Reject request',
+    changedTitle: 'A contract changed',
+    changedBody:
+      'A contract in this request was upgraded after Vigil checked it. Nothing was sent. Try again to get a fresh check.',
+    changedClose: 'Got it',
+  },
 } as const;
