@@ -19,6 +19,7 @@ pub mod source;
 pub mod store;
 pub mod types;
 pub mod wake;
+pub mod wake_cap;
 
 pub use config::WatcherConfig;
 pub use ingest::Watcher;

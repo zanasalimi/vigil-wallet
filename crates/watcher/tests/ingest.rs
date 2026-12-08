@@ -403,6 +403,46 @@ async fn vault_events_become_red_flags_on_the_safe() {
 }
 
 #[tokio::test]
+async fn a_vault_that_keeps_queueing_stops_waking_devices_but_keeps_flagging() {
+    let (mut w, wake) = watcher(&config(12, 100), vault_source(Some(U256::from(86_400))));
+    watch_vault(&w);
+    let base = Instant::now();
+    for i in 0..6_u64 {
+        let head = 1_000 + 100 * (i + 1);
+        w.source().set_head(1, head);
+        let nonce = B256::from(U256::from(i));
+        let queued = TransactionAdded {
+            queueNonce: U256::from(i),
+            txHash: B256::repeat_byte(4),
+            to: rep(5),
+            value: U256::from(1),
+            data: Bytes::new(),
+            operation: 0,
+        };
+        w.source().push_log(
+            1,
+            vault_log(
+                MODULE,
+                vec![
+                    TransactionAdded::SIGNATURE_HASH,
+                    nonce,
+                    B256::repeat_byte(4),
+                ],
+                queued.encode_data(),
+                head - 20,
+                i,
+            ),
+        );
+        w.tick(1, 100 + i).await.unwrap();
+        w.deliver_wake(base + Duration::from_secs(20 * (i + 1)))
+            .await;
+    }
+
+    assert_eq!(all_flags(&w).await.len(), 6);
+    assert_eq!(wake.0.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
 async fn zero_expiration_is_flagged_from_state_and_from_events() {
     // Existing state: the module already has txExpiration == 0 when it is first watched.
     let (mut w, _) = watcher(&config(12, 100), vault_source(Some(U256::ZERO)));

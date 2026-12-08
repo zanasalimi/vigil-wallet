@@ -4,7 +4,8 @@
 //! device is woken, and the app decides on the phone, after it has fetched and verified the
 //! signed feed, whether anything is relevant. The message therefore carries nothing that
 //! varies: no flag, no contract, no count. Whoever can put text on a lock screen can mislead
-//! a user, so the text is a constant and the iOS extension replaces anything else.
+//! a user, so no wake carries text at all: the app writes the notification itself, and only
+//! after it has verified the feed.
 
 use std::fmt;
 use std::future::Future;
@@ -19,9 +20,6 @@ use vigil_watcher::wake::WakeSink;
 
 use crate::store::{PushPlatform, PushProvider, PushToken, Store, StoreError};
 
-const TITLE: &str = "Vigil";
-/// The fixed notification text, which the app's own string for a new alert repeats.
-const BODY: &str = "Vigil has a new alert";
 /// Seconds a wake stays worth delivering. A wake that arrives after the next one is noise.
 const TTL_SECS: u32 = 120;
 const DEFAULT_BASE: &str = "https://exp.host";
@@ -49,12 +47,10 @@ pub struct Message {
     data: Data,
     priority: &'static str,
     ttl: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    title: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    body: Option<&'static str>,
-    #[serde(rename = "mutableContent", skip_serializing_if = "Option::is_none")]
-    mutable_content: Option<bool>,
+    /// Makes iOS deliver the message as a background push: nothing is shown and the app is
+    /// woken to look at the feed. Android ignores it.
+    #[serde(rename = "_contentAvailable", skip_serializing_if = "Option::is_none")]
+    content_available: Option<bool>,
 }
 
 // The token addresses a device, so it stays out of any log line that formats a message.
@@ -65,11 +61,13 @@ impl fmt::Debug for Message {
 }
 
 impl Message {
-    /// Android gets a data-only message, which the app turns into a local notification only
-    /// when the feed has something for it. iOS gets the fixed placeholder with
-    /// `mutableContent`, which the notification extension replaces or, where the platform
-    /// allows, suppresses. A device that did not say which it is gets the placeholder, which
-    /// cannot go unnoticed.
+    /// Every device gets a message with no text. Android reads it as data and turns it into a
+    /// local notification only when the feed has something for it. iOS gets a background push
+    /// at normal priority, which is what Apple accepts for one, and delivers it when it sees
+    /// fit; showing a placeholder instead would need a notification extension to replace its
+    /// text, and until one ships a sender-supplied text could reach the lock screen. A device
+    /// that did not say which it is gets the Android shape plus the background flag, which the
+    /// other platform ignores.
     #[must_use]
     pub fn wake(device: &PushToken) -> Self {
         let platform = match (device.provider, device.platform) {
@@ -78,15 +76,13 @@ impl Message {
             (PushProvider::Apns, None) => Some(PushPlatform::Ios),
             (PushProvider::Expo, None) => None,
         };
-        let placeholder = platform != Some(PushPlatform::Android);
+        let ios = platform == Some(PushPlatform::Ios);
         Self {
             to: device.token.clone(),
             data: Data { v: 1 },
-            priority: "high",
+            priority: if ios { "normal" } else { "high" },
             ttl: TTL_SECS,
-            title: placeholder.then_some(TITLE),
-            body: placeholder.then_some(BODY),
-            mutable_content: placeholder.then_some(true),
+            content_available: (platform != Some(PushPlatform::Android)).then_some(true),
         }
     }
 }
@@ -381,25 +377,39 @@ mod tests {
     }
 
     #[test]
-    fn an_ios_wake_is_the_fixed_placeholder_the_extension_can_replace() {
+    fn an_ios_wake_is_a_background_push_with_no_text() {
         let wake = Message::wake(&token(PushProvider::Expo, "t", Some(PushPlatform::Ios)));
         assert_eq!(
             json(&wake),
             serde_json::json!({
-                "to":"t","data":{"v":1},"priority":"high","ttl":120,
-                "title":"Vigil","body":"Vigil has a new alert","mutableContent":true
+                "to":"t","data":{"v":1},"priority":"normal","ttl":120,
+                "_contentAvailable":true
             })
         );
     }
 
     #[test]
-    fn a_device_of_unknown_platform_gets_the_placeholder_not_silence() {
-        let wake = Message::wake(&token(PushProvider::Expo, "t", None));
-        assert_eq!(json(&wake)["body"], "Vigil has a new alert");
-        let fcm = Message::wake(&token(PushProvider::Fcm, "t", None));
-        assert!(json(&fcm).get("body").is_none());
-        let apns = Message::wake(&token(PushProvider::Apns, "t", None));
-        assert_eq!(json(&apns)["mutableContent"], true);
+    fn no_wake_carries_text_a_lock_screen_could_show() {
+        for platform in [None, Some(PushPlatform::Ios), Some(PushPlatform::Android)] {
+            for provider in [PushProvider::Expo, PushProvider::Fcm, PushProvider::Apns] {
+                let value = json(&Message::wake(&token(provider, "t", platform)));
+                for field in ["title", "body", "mutableContent", "sound", "badge"] {
+                    assert!(value.get(field).is_none(), "{provider:?} {platform:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_device_of_unknown_platform_is_woken_as_either_platform_would_be() {
+        let wake = json(&Message::wake(&token(PushProvider::Expo, "t", None)));
+        assert_eq!(wake["priority"], "high");
+        assert_eq!(wake["_contentAvailable"], true);
+        let fcm = json(&Message::wake(&token(PushProvider::Fcm, "t", None)));
+        assert!(fcm.get("_contentAvailable").is_none());
+        let apns = json(&Message::wake(&token(PushProvider::Apns, "t", None)));
+        assert_eq!(apns["_contentAvailable"], true);
+        assert_eq!(apns["priority"], "normal");
     }
 
     #[test]

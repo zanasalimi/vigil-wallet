@@ -25,6 +25,7 @@ use crate::source::{ChainSource, LogQuery};
 use crate::store::FlagStore;
 use crate::types::{ChainId, Cursor, NewFlag, RawLog, VaultWatch};
 use crate::wake::{WakeCoalescer, WakeSink};
+use crate::wake_cap::VaultWakeCap;
 
 /// Providers reject address filters that are too long; stay well under typical limits.
 const MAX_ADDRESSES_PER_QUERY: usize = 50;
@@ -63,6 +64,7 @@ pub struct Watcher<S, T, W> {
     chains: HashMap<ChainId, ChainState>,
     hacked_list: Option<std::path::PathBuf>,
     coalescer: WakeCoalescer,
+    vault_wakes: VaultWakeCap,
     poll_interval: std::time::Duration,
 }
 
@@ -90,6 +92,7 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             chains,
             hacked_list: config.hacked_list_path.clone(),
             coalescer: WakeCoalescer::new(config.wake_interval()),
+            vault_wakes: VaultWakeCap::default(),
             poll_interval: config.poll_interval(),
         })
     }
@@ -235,7 +238,14 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             )
             .await?;
 
-        if !inserted.is_empty() {
+        // Every flag is asked, so each vault flag counts against its caps even when another
+        // flag of the same tick already makes the wake due.
+        let mut wake = false;
+        for flag in &inserted {
+            let f = &flag.flag;
+            wake |= self.vault_wakes.admit(f.chain_id, f.address, f.kind, now);
+        }
+        if wake {
             self.coalescer.flags_published();
         }
         info!(

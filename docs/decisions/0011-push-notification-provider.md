@@ -21,8 +21,10 @@ random time every 30 days; tokens not refreshed for 60 days, or reported unregis
 are deleted. No device, persona or address is attached.
 
 **Broadcast wake.** When a red or caution flag is published, the backend sends the same empty
-wake to every token, coalesced to at most one broadcast per 10 s. The payload is a fixed
-placeholder and `mutable-content`; nothing identifies the flag.
+wake to every token, coalesced to at most one broadcast per 10 s. The payload has no text: a
+data-only message on Android and a background push on iOS until the notification extension ships;
+nothing identifies the flag. Vault flags are rationed to a few wakes an hour per vault and per chain,
+so a vault made for the purpose cannot turn its own events into a stream of pushes.
 
 **Deciding on the phone.** The install keeps one *union* match filter for both personas, so
 nothing readable while locked is per slot:

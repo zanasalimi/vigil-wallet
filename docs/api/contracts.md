@@ -160,9 +160,11 @@ Registers or refreshes a push token for broadcast wakes. Unsigned. Body limit 1 
 ```
 
 `provider` is `expo`, `fcm` or `apns`; `token` is 1 to 512 bytes of printable ASCII. `platform` is
-optional, `android` or `ios`: Android gets a data-only wake, iOS and a token with no platform get the
-fixed placeholder text with `mutableContent`. Registering a token again without `platform` keeps the one
-it has. The wake carries `{"v":1}` and that fixed text, never anything about a flag. Response `204`.
+optional, `android` or `ios`: Android gets a data-only wake, iOS a background push at normal priority, and a
+token with no platform the Android shape plus the background flag. Registering a token again without
+`platform` keeps the one it has. The wake carries `{"v":1}` and no text, never anything about a flag.
+Vault flags wake devices at most 3 times an hour per vault and 30 times an hour per chain; the flags
+themselves are always in the feed. Response `204`.
 Tokens not refreshed for 60 days are deleted, and so is a token the push service reports as gone.
 
 ### `POST /v1/push-tokens/remove`
