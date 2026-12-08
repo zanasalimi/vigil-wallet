@@ -12,7 +12,7 @@ function setup() {
       made.push(url);
       return fakeReader(url, {
         head: () =>
-          url.includes('sepolia.drpc')
+          url.includes('1rpc.io')
             ? Promise.reject(new Error('down'))
             : Promise.resolve({ number: 1n, timestamp: 1n, baseFeePerGas: 1n }),
       });
@@ -26,8 +26,8 @@ describe('createChainAccess', () => {
     const { access } = setup();
     const pair = access.signingPair(sepolia);
     expect(pair?.map((reader) => reader.url).sort()).toEqual([
+      'https://1rpc.io/sepolia',
       'https://ethereum-sepolia-rpc.publicnode.com',
-      'https://sepolia.drpc.org',
     ]);
   });
 
@@ -40,7 +40,7 @@ describe('createChainAccess', () => {
 
   it('takes an endpoint out after three failed calls and then has no signing pair', async () => {
     const { access } = setup();
-    const failing = access.signingPair(sepolia)?.find((reader) => reader.url.includes('drpc'));
+    const failing = access.signingPair(sepolia)?.find((reader) => reader.url.includes('1rpc.io'));
     for (let i = 0; i < 3; i += 1) await failing?.head().catch(() => undefined);
     expect(access.signingPair(sepolia)).toBeNull();
     expect(access.display(sepolia, 2)).toHaveLength(1);
