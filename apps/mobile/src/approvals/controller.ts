@@ -166,7 +166,9 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
           amount: confirmation?.kind === 'active' ? confirmation.amount : null,
           confirmed: confirmation?.kind === 'active',
           revocable: confirmation?.kind === 'active',
-          tokenListed: record.tokenListed ?? findListedToken(chainId, record.token) !== undefined,
+          // The server can only downgrade a token to unverified; the bundled list alone can vouch for it.
+          tokenListed:
+            record.tokenListed !== false && findListedToken(chainId, record.token) !== undefined,
           risk: riskOf(risk, record.approvedAtMs, now, age),
           symbol: info.symbol,
           decimals: info.decimals,

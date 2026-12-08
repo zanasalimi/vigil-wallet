@@ -161,7 +161,7 @@ describe('approvals controller', () => {
     expect(rows.find((item) => item.token === second)?.tokenListed).toBe(false);
   });
 
-  it('trusts the token_listed from the server over the app list, and falls back when it is null', async () => {
+  it('lets the server only downgrade token_listed, never upgrade, and falls back when it is null', async () => {
     const reader = chainReader({ [router.toLowerCase()]: 5n, [second.toLowerCase()]: 5n });
     const { controller } = build({
       reader,
@@ -181,7 +181,7 @@ describe('approvals controller', () => {
     await controller.load();
     const rows = view(controller)?.rows ?? [];
     expect(rows.find((item) => item.token === usdc)?.tokenListed).toBe(false);
-    expect(rows.find((item) => item.token === second)?.tokenListed).toBe(true);
+    expect(rows.find((item) => item.token === second)?.tokenListed).toBe(false);
   });
 
   it('reports that some spenders could not be checked while the page says so', async () => {
