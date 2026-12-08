@@ -17,19 +17,39 @@ private func exception(_ error: SignerError) -> Exception {
 public class SignerModule: Module {
   private let unlocked = UnlockFlag()
   private var built: SignerController?
+  private var shared: SharedStores?
+  private let sharedLock = NSLock()
   private let privacyCover = PrivacyCover()
+
+  /// What the controller and the plain status reads share. Built once, from any thread.
+  private struct SharedStores {
+    let crypto: EnclaveCrypto
+    let storage: VaultStorage
+    let attempts: AttemptCounter
+  }
+
+  private func stores() throws -> SharedStores {
+    sharedLock.lock()
+    defer { sharedLock.unlock() }
+    if let shared { return shared }
+    let crypto = EnclaveCrypto()
+    let made = SharedStores(
+      crypto: crypto,
+      storage: VaultStorage(crypto: crypto, directory: try VaultStorage.standardDirectory()),
+      attempts: AttemptCounter(store: KeychainAttemptStore(), clock: DeviceBootClock()))
+    shared = made
+    return made
+  }
 
   /// Built on first use, on the main actor, because it owns screens.
   @MainActor
   private func controller() throws -> SignerController {
     if let built { return built }
     do {
-      let crypto = EnclaveCrypto()
-      let storage = VaultStorage(crypto: crypto, directory: try VaultStorage.standardDirectory())
-      let attempts = AttemptCounter(store: KeychainAttemptStore(), clock: DeviceBootClock())
+      let parts = try stores()
       let made = SignerController(
-        core: CoreKeysProvider.make(), crypto: crypto, storage: storage, attempts: attempts,
-        unlocked: unlocked)
+        core: CoreKeysProvider.make(), crypto: parts.crypto, storage: parts.storage,
+        attempts: parts.attempts, unlocked: unlocked)
       built = made
       return made
     } catch {
@@ -79,6 +99,18 @@ public class SignerModule: Module {
     Function("isUnlocked") { () -> Bool in self.unlocked.get() }
 
     Function("biometricsEnrolled") { () -> Bool in DeviceCapabilities.biometricsEnrolled() }
+
+    Function("walletExists") { () -> Bool in
+      (try? self.stores().storage.isProvisioned) ?? false
+    }
+
+    // A device with no wallet has no counter record, which the counter reads as the longest
+    // lock-out, so "no wallet" is answered first.
+    Function("lockoutRemainingMs") { () -> Int in
+      guard let parts = try? self.stores(), parts.storage.isProvisioned else { return 0 }
+      if case let .lockedOut(remaining) = parts.attempts.gate() { return Int(remaining) }
+      return 0
+    }
 
     AsyncFunction("generateSeed") { (wordCount: Int) -> String in
       try await self.call { try $0.generateSeed(wordCount: wordCount) }
@@ -145,6 +177,22 @@ public class SignerModule: Module {
       guard let input = try? SignInputParser.parse(request: request, verdicts: verdicts, context: context)
       else { return ["status": "error"] }
       return try await self.call { await $0.sign(input) }
+    }
+
+    AsyncFunction("setDuress") { () -> String in
+      try await self.call { try await $0.setDuress() }
+    }
+
+    AsyncFunction("sealBackup") { () -> [String: Any] in
+      try await self.call { try await $0.sealBackup() }
+    }
+
+    AsyncFunction("exportBackup") { () -> String in
+      try await self.call { try await $0.exportBackup() }
+    }
+
+    AsyncFunction("restoreBackup") { () -> [String: Any] in
+      try await self.call { try await $0.restoreBackup() }
     }
 
     AsyncFunction("erase") { (auth: String) -> String in

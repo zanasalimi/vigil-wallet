@@ -14,10 +14,16 @@ const withoutComments = (source: string): string =>
 
 const indexSource = read('index.ts');
 
+function interfaceMethods(block: RegExpExecArray | null): string[] {
+  if (block?.[1] === undefined) throw new Error('native interface not found');
+  return [...block[1].matchAll(/^ {2}(\w+)\(/gm)].map((match) => match[1] ?? '');
+}
+
 function nativeMethods(): string[] {
-  const block = /interface SignerModule \{([\s\S]*?)\n\}/.exec(indexSource);
-  if (block?.[1] === undefined) throw new Error('SignerModule interface not found');
-  return [...block[1].matchAll(/^ {2}(\w+)\(/gm)].map((match) => match[1] ?? '').sort();
+  return [
+    ...interfaceMethods(/interface SignerModule \{([\s\S]*?)\n\}/.exec(indexSource)),
+    ...interfaceMethods(/interface FlowsModule \{([\s\S]*?)\n\}/.exec(indexSource)),
+  ].sort();
 }
 
 function registered(path: string, pattern: RegExp): string[] {

@@ -7,7 +7,7 @@ import UIKit
 final class Presenter {
   private var closers: [UUID: () -> Void] = [:]
 
-  private func topViewController() -> UIViewController? {
+  func topViewController() -> UIViewController? {
     let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
       .first { $0.activationState == .foregroundActive }
     var top = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController

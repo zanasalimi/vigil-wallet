@@ -22,6 +22,7 @@ final class SignerController {
   private let hardware: EnclaveHardware
   private let attempts: AttemptCounter
   private let presenter = Presenter()
+  private lazy var documents = Documents(presenter: presenter)
 
   private var session: CoreSession? { didSet { unlocked.set(session != nil) } }
   private let unlocked: UnlockFlag
@@ -241,18 +242,21 @@ final class SignerController {
       try storage.saveProvisioned(blobs)
       try attempts.initialize()
       session = try core.unlock(pin: pinData, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
-      discardSeed(handle: handle)
+      // The seed stays open: onboarding shows and checks the words after the PIN is set, and
+      // JavaScript drops it with discardSeed once it is done.
       return ["status": "provisioned", "presenceKeys": presenceA != nil]
     } catch {
-      // Nothing from an aborted run may stay behind.
-      storage.eraseEverything()
-      let reason: String
-      switch (error as? KeyFailure)?.code {
-      case .insufficientMemory?: reason = "memory"
-      case .hardware?: reason = "hardware"
-      default: reason = error is EnclaveError ? "hardware" : "internal"
-      }
-      return ["status": "failed", "reason": reason]
+      return ["status": "failed", "reason": failureReason(error)]
+    }
+  }
+
+  /// Nothing from an aborted run may stay behind.
+  private func failureReason(_ error: Error) -> String {
+    storage.eraseEverything()
+    switch (error as? KeyFailure)?.code {
+    case .insufficientMemory?: return "memory"
+    case .hardware?: return "hardware"
+    default: return error is EnclaveError ? "hardware" : "internal"
     }
   }
 
@@ -527,6 +531,202 @@ final class SignerController {
       next = .done
     }
     return "done"
+  }
+
+  // MARK: Second PIN, backup file and restore
+
+  func setDuress() async throws -> String {
+    let open = try requireSession()
+    // Only slot A can seal the decoy; from B the core answers like any other failure.
+    guard open.slot() == .a else { return "failed" }
+    var notice: String?
+    while true {
+      guard var pin = await collectNewPin(initialNotice: notice) else { return "cancelled" }
+      defer { wipe(&pin) }
+      do {
+        // The second persona has its own presence key; its public half is sealed into the slot.
+        var presenceB: Data?
+        if DeviceCapabilities.hasScreenLock() {
+          crypto.delete(.presence(.b))
+          try crypto.ensure(.presence(.b))
+          presenceB = crypto.publicKey(.presence(.b))
+        }
+        try attempts.begin()
+        var data = Data(pin)
+        defer { wipe(&data) }
+        let sealed = try open.sealDecoy(duressPin: data, presenceKeyB: presenceB, hardware: hardware)
+        try storage.update([.slotB: sealed.slot, .storeB: sealed.store])
+        attempts.succeeded()
+        return "set"
+      } catch let failure as KeyFailure where failure.code == .pinsEqual {
+        // A PIN equal to the real one is refused with the same wording as a weak PIN.
+        notice = Copy.weakPin
+        continue
+      } catch {
+        return "failed"
+      }
+    }
+  }
+
+  /// Create and confirm a backup password. A refused one comes back here with `initialNotice`.
+  private func collectNewPassphrase(_ core: KeyCore, initialNotice: String? = nil) async -> [UInt8]? {
+    var notice = initialNotice
+    while true {
+      var first: [UInt8]?
+      let texts = PinPadConfig.Texts(title: Copy.backupTitle, subtitle: Copy.backupBody)
+      var createConfig = PinPadConfig(digits: texts, passcode: texts)
+      createConfig.initialKind = .passcode
+      createConfig.cancellable = true
+      createConfig.initialMessage = notice
+      createConfig.busyText = Copy.opening
+      let created = await runPad(createConfig) { entered in
+        guard !entered.isEmpty, core.passphraseAcceptable(Data(entered)) else {
+          return .rejected(message: Copy.backupWeak)
+        }
+        first = entered
+        return .accepted
+      }
+      guard created == .accepted, var firstEntry = first else { return nil }
+      first = nil
+
+      var second: [UInt8]?
+      let confirmTexts = PinPadConfig.Texts(title: Copy.backupConfirmTitle, subtitle: Copy.confirmPinSubtitle)
+      var confirmConfig = PinPadConfig(digits: confirmTexts, passcode: confirmTexts)
+      confirmConfig.initialKind = .passcode
+      confirmConfig.cancellable = true
+      let confirmed = await runPad(confirmConfig) { entered in
+        second = entered
+        return .accepted
+      }
+      guard confirmed == .accepted, var secondEntry = second else {
+        wipe(&firstEntry)
+        return nil
+      }
+      second = nil
+      defer { wipe(&secondEntry) }
+      if firstEntry == secondEntry { return firstEntry }
+      wipe(&firstEntry)
+      notice = Copy.backupMismatch
+    }
+  }
+
+  func sealBackup() async throws -> [String: Any] {
+    let core = try requireCore()
+    let open = try requireSession()
+    var notice: String?
+    while true {
+      guard var passphrase = await collectNewPassphrase(core, initialNotice: notice) else {
+        return ["status": "cancelled"]
+      }
+      defer { wipe(&passphrase) }
+      do {
+        let params = try core.calibrateKdf()
+        let slot = open.slot()
+        guard let store = try storage.read(slot == .a ? .storeA : .storeB) else { throw SignerError.notProvisioned }
+        try attempts.begin()
+        var data = Data(passphrase)
+        defer { wipe(&data) }
+        // The existing file goes in whenever there is one; the core refuses a second new file.
+        let written = try open.backupSeal(
+          passphrase: data, params: params, file: try storage.read(.backup), store: store,
+          hardware: hardware)
+        // The file goes first: a kill between the two leaves a slot that is a step behind a file
+        // it can still open, never the reverse.
+        let slotName: VaultStorage.Name = slot == .a ? .slotA : .slotB
+        try storage.update([.backup: written.file, slotName: written.slotBlob])
+        attempts.succeeded()
+        return ["status": "sealed"]
+      } catch let failure as KeyFailure {
+        switch failure.code {
+        case .weakPassphrase: notice = Copy.backupWeak
+        case .passphraseInUse: notice = Copy.backupInUse
+        case .insufficientMemory: return ["status": "failed", "reason": "memory"]
+        default: return ["status": "failed", "reason": "internal"]
+        }
+      } catch {
+        return ["status": "failed", "reason": "internal"]
+      }
+    }
+  }
+
+  /// Hands the sealed file to the system's save screen.
+  func exportBackup() async throws -> String {
+    guard let file = try? storage.read(.backup) else { return "failed" }
+    switch await documents.save(name: "vigil-backup.vigil", bytes: file) {
+    case .done: return "exported"
+    case .cancelled: return "cancelled"
+    case .failed: return "failed"
+    }
+  }
+
+  func restoreBackup() async throws -> [String: Any] {
+    let core = try requireCore()
+    guard !storage.isProvisioned else { return ["status": "failed", "reason": "internal"] }
+    guard EnclaveCrypto.isHardwareBacked || Self.isDebugBuild else {
+      return ["status": "failed", "reason": "internal"]
+    }
+    let file: Data
+    switch await documents.pick() {
+    case .cancelled: return ["status": "cancelled"]
+    case .unreadable: return ["status": "failed", "reason": "unreadable"]
+    case let .bytes(bytes): file = bytes
+    }
+
+    var opened: CoreBackup?
+    defer { opened?.close() }
+    var memoryShort = false
+    let texts = PinPadConfig.Texts(title: Copy.restoreTitle, subtitle: Copy.restoreBody)
+    var config = PinPadConfig(digits: texts, passcode: texts)
+    config.initialKind = .passcode
+    config.cancellable = true
+    config.busyText = Copy.opening
+    let outcome = await runPad(config) { entered in
+      var data = Data(entered)
+      defer { wipe(&data) }
+      do {
+        opened = try core.openBackup(file: file, passphrase: data)
+        return .accepted
+      } catch let failure as BackupFailure where failure.code == .unreadable {
+        // A wrong password, a damaged file and a file that is no backup look alike by design.
+        return .rejected(message: Copy.restoreWrong)
+      } catch let failure as BackupFailure {
+        memoryShort = failure.code == .insufficientMemory
+        return .accepted
+      } catch {
+        return .rejected(message: Copy.restoreWrong)
+      }
+    }
+    guard outcome == .accepted else { return ["status": "cancelled"] }
+    guard let restoring = opened else {
+      return ["status": "failed", "reason": memoryShort ? "memory" : "internal"]
+    }
+    guard var pin = await collectNewPin() else { return ["status": "cancelled"] }
+    defer { wipe(&pin) }
+
+    do {
+      let params = try core.calibrateKdf()
+      for slot in [SlotLetter.a, .b] { try crypto.ensure(.kek(slot)) }
+      try crypto.ensure(.wrap)
+      var presenceA: Data?
+      var presenceB: Data?
+      if DeviceCapabilities.hasScreenLock() {
+        for slot in [SlotLetter.a, .b] { try crypto.ensure(.presence(slot)) }
+        presenceA = crypto.publicKey(.presence(.a))
+        presenceB = crypto.publicKey(.presence(.b))
+      }
+      var pinData = Data(pin)
+      defer { wipe(&pinData) }
+      let blobs = try core.restore(
+        backup: restoring, pin: pinData, params: params, presenceKeyA: presenceA,
+        presenceKeyB: presenceB, hardware: hardware)
+      try storage.saveProvisioned(blobs, backupFile: file)
+      try attempts.initialize()
+      session = try core.unlock(pin: pinData, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
+      return ["status": "restored"]
+    } catch {
+      let reason = failureReason(error)
+      return ["status": "failed", "reason": reason == "memory" ? "memory" : "internal"]
+    }
   }
 
   // MARK: Persona data

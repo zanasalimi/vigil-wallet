@@ -59,9 +59,47 @@ final class CoreKeysAdapter: KeyCore {
       return AdapterSession(try CoreFfi.unlockWithKeys(keyA: keyA, keyB: keyB, slotA: slotA, slotB: slotB))
     } catch { throw unlockFailure(error) }
   }
+
+  func passphraseAcceptable(_ passphrase: Data) -> Bool {
+    CoreFfi.passphraseStrength(passphrase: passphrase).acceptable
+  }
+
+  func openBackup(file: Data, passphrase: Data) throws -> CoreBackup {
+    do { return AdapterBackup(try CoreFfi.openBackup(file: file, passphrase: passphrase)) } catch {
+      throw backupFailure(error)
+    }
+  }
+
+  func restore(
+    backup: CoreBackup, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
+    hardware: HardwareDevice
+  ) throws -> Provisioned {
+    guard let adapterBackup = backup as? AdapterBackup, let inner = adapterBackup.backup else {
+      throw KeyFailure(code: .internal)
+    }
+    do {
+      let blobs = try CoreFfi.restore(
+        backup: inner, pin: pin,
+        params: CoreFfi.KdfParams(
+          memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
+        presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
+      return Provisioned(
+        slotA: blobs.slotA, slotB: blobs.slotB, storeA: blobs.storeA, storeB: blobs.storeB,
+        installSalt: blobs.installSalt, filter: blobs.filter)
+    } catch { throw keyFailure(error) }
+  }
 }
 
 // MARK: Objects
+
+private final class AdapterBackup: CoreBackup {
+  // Dropping the reference frees the Rust object, which zeroizes the section.
+  private(set) var backup: CoreFfi.OpenedBackup?
+
+  init(_ backup: CoreFfi.OpenedBackup) { self.backup = backup }
+
+  func close() { backup = nil }
+}
 
 private final class AdapterSeed: CoreSeed {
   // Dropping the reference frees the Rust object, which zeroizes the entropy.
@@ -140,6 +178,27 @@ private final class AdapterSession: CoreSession {
     do { return try session.revealSeed(pin: pin, hardware: HardwareBridge(hardware)) } catch { throw keyFailure(error) }
   }
 
+  func backupSeal(
+    passphrase: Data, params: KdfParams, file: Data?, store: Data, hardware: HardwareDevice
+  ) throws -> BackupWritten {
+    do {
+      let written = try session.backupSeal(
+        passphrase: passphrase,
+        params: CoreFfi.KdfParams(
+          memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
+        file: file, store: store, hardware: HardwareBridge(hardware))
+      return BackupWritten(file: written.file, slotBlob: written.slotBlob)
+    } catch { throw keyFailure(error) }
+  }
+
+  func sealDecoy(duressPin: Data, presenceKeyB: Data?, hardware: HardwareDevice) throws -> SealedPersona {
+    do {
+      let sealed = try session.sealDecoy(
+        duressPin: duressPin, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
+      return SealedPersona(slot: sealed.slot, store: sealed.store)
+    } catch { throw keyFailure(error) }
+  }
+
   func lock() { session.lock() }
 }
 
@@ -184,6 +243,13 @@ private func keyFailure(_ error: Error) -> KeyFailure {
     "hardware": .hardware, "locked": .locked, "notAvailable": .notAvailable,
   ]
   return KeyFailure(code: codes[caseName(error)] ?? .internal)
+}
+
+private func backupFailure(_ error: Error) -> BackupFailure {
+  let codes: [String: BackupFailureCode] = [
+    "unreadable": .unreadable, "insufficientMemory": .insufficientMemory,
+  ]
+  return BackupFailure(code: codes[caseName(error)] ?? .internal)
 }
 
 private func unlockFailure(_ error: Error) -> UnlockFailure {

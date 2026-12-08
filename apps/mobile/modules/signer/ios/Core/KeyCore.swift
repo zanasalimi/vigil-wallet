@@ -16,6 +16,36 @@ protocol KeyCore: AnyObject {
   ) throws -> Provisioned
   func unlock(pin: Data, slotA: Data, slotB: Data, hardware: HardwareDevice) throws -> CoreSession
   func unlockWithKeys(keyA: Data, keyB: Data, slotA: Data, slotB: Data) throws -> CoreSession
+  /// Whether the core accepts the passphrase for a backup: long enough and not easy to guess.
+  func passphraseAcceptable(_ passphrase: Data) -> Bool
+  /// Throws `BackupFailure`; a wrong passphrase and a file that is no backup look alike.
+  func openBackup(file: Data, passphrase: Data) throws -> CoreBackup
+  /// Like `provision`, from an opened backup instead of a fresh seed.
+  func restore(
+    backup: CoreBackup, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
+    hardware: HardwareDevice
+  ) throws -> Provisioned
+}
+
+/// A decrypted backup section. Closing it zeroizes the Rust copy.
+protocol CoreBackup: AnyObject {
+  func close()
+}
+
+enum BackupFailureCode { case unreadable, insufficientMemory, `internal` }
+
+struct BackupFailure: Error, Equatable { let code: BackupFailureCode }
+
+/// The updated backup file and this slot's re-sealed blob, which are stored together.
+struct BackupWritten {
+  let file: Data
+  let slotBlob: Data
+}
+
+/// The second persona's slot and its empty store.
+struct SealedPersona {
+  let slot: Data
+  let store: Data
 }
 
 enum WordCount: Int {
@@ -101,5 +131,12 @@ protocol CoreSession: AnyObject {
   func presenceKey() throws -> Data?
   func replacePresenceKey(pin: Data, presenceKey: Data?, hardware: HardwareDevice) throws -> Data
   func revealSeed(pin: Data, hardware: HardwareDevice) throws -> Data
+  /// `file` is the existing backup file whenever there is one: the core refuses to begin a new
+  /// file for a slot that has already written to the old one.
+  func backupSeal(
+    passphrase: Data, params: KdfParams, file: Data?, store: Data, hardware: HardwareDevice
+  ) throws -> BackupWritten
+  /// Slot A only: seals the decoy persona under `duressPin`.
+  func sealDecoy(duressPin: Data, presenceKeyB: Data?, hardware: HardwareDevice) throws -> SealedPersona
   func lock()
 }

@@ -12,6 +12,8 @@ final class VaultStorage {
     case salt = "install.salt"
     case filter = "install.filter"
     case bio = "bio.blob"
+    /// The sealed backup file, shared by both personas.
+    case backup = "backup.file"
     case marker = "install.marker"
   }
 
@@ -57,11 +59,14 @@ final class VaultStorage {
     for (name, data) in all { try write(name, data) }
   }
 
-  func saveProvisioned(_ blobs: Provisioned) throws {
-    try update([
+  /// `backupFile` is set when the wallet was restored from a file, which stays the one to update.
+  func saveProvisioned(_ blobs: Provisioned, backupFile: Data? = nil) throws {
+    var all: [Name: Data] = [
       .slotA: blobs.slotA, .slotB: blobs.slotB, .storeA: blobs.storeA, .storeB: blobs.storeB,
       .salt: blobs.installSalt, .filter: blobs.filter,
-    ])
+    ]
+    if let backupFile { all[.backup] = backupFile }
+    try update(all)
     // The marker goes last: without it the next start treats the run as aborted.
     try write(.marker, Data([1]))
   }
