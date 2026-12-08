@@ -1,20 +1,20 @@
 {
   "types": {
     "EIP712Domain": [
-      {"name": "name", "type": "string"},
-      {"name": "chainId", "type": "uint256"},
-      {"name": "verifyingContract", "type": "address"}
+      { "name": "name", "type": "string" },
+      { "name": "chainId", "type": "uint256" },
+      { "name": "verifyingContract", "type": "address" }
     ],
     "PermitBatch": [
-      {"name": "details", "type": "PermitDetails[]"},
-      {"name": "spender", "type": "address"},
-      {"name": "sigDeadline", "type": "uint256"}
+      { "name": "details", "type": "PermitDetails[]" },
+      { "name": "spender", "type": "address" },
+      { "name": "sigDeadline", "type": "uint256" }
     ],
     "PermitDetails": [
-      {"name": "token", "type": "address"},
-      {"name": "amount", "type": "uint160"},
-      {"name": "expiration", "type": "uint48"},
-      {"name": "nonce", "type": "uint48"}
+      { "name": "token", "type": "address" },
+      { "name": "amount", "type": "uint160" },
+      { "name": "expiration", "type": "uint48" },
+      { "name": "nonce", "type": "uint48" }
     ]
   },
   "primaryType": "PermitBatch",
@@ -25,8 +25,18 @@
   },
   "message": {
     "details": [
-      {"token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "amount": "5000000", "expiration": "1893456000", "nonce": "0"},
-      {"token": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", "amount": "1000000000000000000", "expiration": "1893456000", "nonce": "1"}
+      {
+        "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "amount": "5000000",
+        "expiration": "1893456000",
+        "nonce": "0"
+      },
+      {
+        "token": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+        "amount": "1000000000000000000",
+        "expiration": "1893456000",
+        "nonce": "1"
+      }
     ],
     "spender": "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af",
     "sigDeadline": "1893456000"
