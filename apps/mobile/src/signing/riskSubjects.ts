@@ -18,7 +18,12 @@ export interface SummaryParts {
   };
 }
 
-/** The contract says a sheet asks about at most this many distinct addresses. */
+/**
+ * Each subject is one rate-limited server lookup made before the sheet can show, so a request
+ * that names hundreds of addresses must not be able to stall the sheet or flood the API.
+ * Addresses beyond the cap are left out on purpose: the core finds a recipient or spender with
+ * no counted verdict and raises "risk incomplete", so such a request is never shown as verified.
+ */
 export const maxRiskSubjects = 12;
 
 // The core names the address arguments of every call it lists with these paths, so the sheet

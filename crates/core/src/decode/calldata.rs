@@ -844,7 +844,7 @@ struct Swap {
 }
 
 /// SwapRouter02 reads this recipient as "whoever called me".
-const ROUTER_MSG_SENDER: Address = Address::with_last_byte(1);
+pub(crate) const ROUTER_MSG_SENDER: Address = Address::with_last_byte(1);
 
 fn swap(ctx: &DecodeContext<'_>, swap: &Swap, out: &mut Summary, prefix: &str) {
     out.info(format!(

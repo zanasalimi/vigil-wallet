@@ -191,6 +191,9 @@ struct Builder<'a> {
     verifying_contract: Option<Address>,
     /// What the request does, as far as the intent check can tell, for transactions.
     transfer_to: Option<Address>,
+    /// The recipient of a plain native send. The app asks about it as the transaction target,
+    /// not as a recipient, so a missing recipient verdict is not a gap there.
+    native_to: Option<Address>,
     /// Where tokens in the calldata, nested calls included, are sent.
     nested_recipients: Vec<Address>,
     swap_recipients: Vec<Address>,
@@ -224,6 +227,7 @@ impl<'a> Builder<'a> {
             spenders: Vec::new(),
             verifying_contract: None,
             transfer_to: None,
+            native_to: None,
             nested_recipients: Vec::new(),
             swap_recipients: Vec::new(),
         }
@@ -353,6 +357,10 @@ impl<'a> Builder<'a> {
             }
             Send::Native { .. } | Send::Token { .. } => {}
         }
+        self.native_to = match send {
+            Send::Native { .. } => fields.to,
+            _ => None,
+        };
         self.transfer_to = match send {
             Send::Native { .. } => fields.to,
             Send::Token { recipient, .. } => Some(recipient),
@@ -644,8 +652,9 @@ impl<'a> Builder<'a> {
             }
             None => {}
         }
-        // A recipient nobody vouched for is not an extra warning: only verdicts that exist
-        // and count are added, and they can only raise the outcome.
+        // A recipient with no verdict that counted was never checked, which is not the same as
+        // clean: the app chooses which verdicts reach the core, so a missing one must not read
+        // as a pass. Paying yourself needs no check.
         let mut counted: Vec<Address> = Vec::new();
         for recipient in (self.transfer_to.iter())
             .chain(&self.nested_recipients)
@@ -659,8 +668,15 @@ impl<'a> Builder<'a> {
                 for reason in &verdict.reasons {
                     self.reasons.add(*reason);
                 }
+            } else if Some(*recipient) != self.native_to && self.needs_check(*recipient) {
+                self.reasons.add(ReasonCode::RiskIncomplete);
             }
         }
+    }
+
+    /// Whether paying `recipient` is something a verdict should vouch for.
+    fn needs_check(&self, recipient: Address) -> bool {
+        recipient != self.inputs.from && recipient != decode::ROUTER_MSG_SENDER
     }
 
     /// A revoke is allowed on its own only when it looks like what the wallet builds: cheap,

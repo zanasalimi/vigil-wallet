@@ -60,7 +60,7 @@ fn a_native_send_with_a_matching_verdict_is_allowed() {
 fn a_listed_token_transfer_with_a_matching_verdict_is_allowed() {
     let request = token_send(USDC, 1_500_000);
     let body = body_for(&request, json!([erc20_delta(USDC, "-1500000")]));
-    let p = prepared(&request, &[verdict(&body)]);
+    let p = prepared(&request, &[verdict(&body), clean_recipient(BOB)]);
     assert_eq!(p.outcome, PolicyOutcome::Allowed);
     let transfer = p.summary.transaction.unwrap().transfer.unwrap();
     assert_eq!(transfer.recipient, BOB);
@@ -599,7 +599,7 @@ fn transfers_that_are_not_exact_are_contract_calls() {
 fn a_transfer_of_an_unlisted_token_raises_unknown_token_outflow() {
     let request = token_send(BOB, 5);
     let body = body_for(&request, json!([erc20_delta(BOB, "-5")]));
-    let p = prepared(&request, &[verdict(&body)]);
+    let p = prepared(&request, &[verdict(&body), clean_recipient(BOB)]);
     assert_eq!(p.outcome, caution(&[R::UnknownTokenOutflow]));
 
     // Known but not on a list is no better.
@@ -610,7 +610,7 @@ fn a_transfer_of_an_unlisted_token_raises_unknown_token_outflow() {
         decimals: 0,
         listed: false,
     });
-    let p = run(&request, &[verdict(&body)], &ctx).unwrap();
+    let p = run(&request, &[verdict(&body), clean_recipient(BOB)], &ctx).unwrap();
     assert_eq!(p.outcome, caution(&[R::UnknownTokenOutflow]));
 }
 

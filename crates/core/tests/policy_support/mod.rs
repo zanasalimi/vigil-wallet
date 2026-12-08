@@ -176,3 +176,18 @@ pub fn matching_native(value: u64) -> (SignRequest, Verdict) {
     let verdict = verdict(&body);
     (request, verdict)
 }
+
+/// A counted answer that nothing is wrong with `address` as the recipient of a payment.
+pub fn clean_recipient(address: Address) -> Verdict {
+    verdict(&json!({
+        "verdict": "risk",
+        "chain_id": CHAIN.to_string(),
+        "address": address.to_checksum(None),
+        "role": "recipient",
+        "level": "green",
+        "kind": "eoa",
+        "reasons": [],
+        "facts": {},
+        "checked_at": "2026-12-08T10:00:00Z"
+    }))
+}

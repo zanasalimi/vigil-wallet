@@ -69,7 +69,7 @@ fn a_token_on_the_compiled_list_is_known_whatever_the_app_says() {
         },
     ] {
         let v = send_verdict(&request, USDC, 1_500_000);
-        let p = run(&request, &[v], &ctx).unwrap();
+        let p = run(&request, &[v, clean_recipient(BOB)], &ctx).unwrap();
         assert_eq!(p.outcome, PolicyOutcome::Allowed, "{:?}", reasons(&p));
     }
 }
