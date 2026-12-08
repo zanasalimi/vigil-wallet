@@ -101,6 +101,10 @@ Derived properties the design relies on:
 IDs are stable and referenced from specifications and tests. Gaps in numbering are
 intentional.
 
+Risk and intent verdicts are verified by the app but not yet consumed by the signing
+policy, so the mitigations below that rely on them (S1, S2, S7, S10 and others) are
+Planned until the policy reads them.
+
 ### S. Signing and transactions
 
 | ID | Threat | Mitigation | Status |
@@ -181,18 +185,18 @@ caution. The outcome is always the most severe of the local finding and the verd
 
 | ID | Threat | Mitigation | Status |
 | --- | --- | --- | --- |
-| M1 | Stolen phone, PIN brute force | Slot key derived from Argon2id(PIN) (calibrated to at least 500 ms, 64 MiB floor) combined with a per-slot hardware key usable only while the device is unlocked, so every guess needs this device; one attempt counter for both slots, persisted before each attempt; five free attempts, then 30 s rising to 1 h per attempt on a boot-monotonic clock; no auto-wipe; optional alphanumeric passcode | Planned |
-| M2 | Coercion | Duress PIN opens a decoy persona whose seed is one-way derived from the real one. Two slots and two fixed-size persona stores always exist, with or without a duress PIN; unlock runs both derivations concurrently in equal time; no code path branches on persona; no plaintext record of the last opened slot; footprint and unlock timing tested identical | Planned |
+| M1 | Stolen phone, PIN brute force | Slot key derived from Argon2id(PIN) (calibrated to at least 500 ms, 64 MiB floor) combined with a per-slot hardware key usable only while the device is unlocked, so every guess needs this device; one attempt counter for both slots, persisted before each attempt; five free attempts, then 30 s rising to 1 h per attempt on a boot-monotonic clock; no auto-wipe; optional alphanumeric passcode Residual risk: the counter lives in app-sandbox storage on Android and in the keychain on iOS, so an attacker who can roll back the sandbox or restore a device image can reset it. The hardware key and Argon2id still bound every guess to this device, but the delay schedule is not tamper-proof against that attacker. A missing or unreadable record counts as the longest delay, never as zero attempts. | Planned |
+| M2 | Coercion | Duress PIN opens a decoy persona whose seed is one-way derived from the real one. Two slots and two fixed-size persona stores always exist, with or without a duress PIN; unlock runs both derivations concurrently in equal time; no code path branches on persona; no plaintext record of the last opened slot; footprint and unlock timing tested identical Residual risk: biometrics are not a secret, so a coerced fingerprint or face opens whichever persona is enrolled for them. The duress PIN is the only protection under coercion; keep biometrics off for the persona that must be deniable. | Planned |
 | M3 | Screenshots, screen recording, app-switcher snapshot | `FLAG_SECURE` on Android; capture blocking and snapshot blur on iOS for seed and signing screens | Planned |
 | M4 | Overlay and tapjacking (Android) | `filterTouchesWhenObscured` on critical controls; overlay detection banner | Planned |
 | M5 | Accessibility-service malware, third-party keyboards reading seed entry | Secure text entry, no personalised learning, in-app word picker for seed import | Planned |
 | M6 | Backup extraction (adb backup, iTunes, device transfer) | `allowBackup=false`; keychain items restricted to this device; nothing secret in MMKV or AsyncStorage | Planned |
-| M7 | Secrets in logs, crash reports, JS heap, navigation params | Keys, PINs and slots handled only in native code and Rust; secret-handling FFI items excluded from the TypeScript bindings, enforced by a required CI check; zeroize on drop; no crash reporter or remote logging | Planned |
+| M7 | Secrets in logs, crash reports, JS heap, navigation params | Keys, PINs and slots handled only in native code and Rust; secret-handling FFI items excluded from the TypeScript bindings, enforced by a required CI check; zeroize on drop; no crash reporter or remote logging Residual risk: uniffi copies arguments and return values through buffers that are not zeroized, so seed and key bytes can linger in native memory after a call until the allocator reuses it. Neither reaches JavaScript or storage. | Planned |
 | M8 | Rooted or jailbroken device, hooking, repackaged APK | Permanent warning; installed APK signature check; no claim of safety on such devices | Planned |
 | M9 | Deep link and intent hijacking (Android) | Verified App Links; explicit intents; all incoming parameters validated | Planned |
 | M10 | Lock-screen leakage | Notifications show only a fixed string, never amounts or addresses | Planned |
 | M11 | Biometric enrolment change | Biometric key invalidated on enrolment change; the PIN still unlocks | Planned |
-| X1 | Backend URL or pinned key swapped through social engineering or a link | Custom backend set only in a native flow behind the PIN, with fingerprint confirmation; never settable from JS, a deep link, QR or WalletConnect; tamper-evident storage reverts to the bundled backend; persistent "Custom backend" banner | Planned |
+| X1 | Backend URL or pinned key swapped through social engineering or a link | Custom backend set only in a native flow behind the PIN, with fingerprint confirmation; never settable from JS, a deep link, QR or WalletConnect; tamper-evident storage reverts to the bundled backend; persistent "Custom backend" banner The same release gate keeps the development key out of builds, where it would let anyone with the public seed forge verdicts or be confirmed as a custom backend key. | Planned |
 | X12 | Duress leak via WalletConnect sessions, address book, push history, backup file or OS traces | Every such store lives in a per-persona, fixed 1 MiB sealed store; every write rewrites both stores and both slots, so snapshots always show both changing. The backup file is fixed-size with two sections, the unused one random; the section index is chosen at random and recorded only inside the slots; opening always runs both KDFs to completion; earlier cloud revisions are deleted after each write | Planned |
 
 ### B. Backups and keys
@@ -209,7 +213,7 @@ caution. The outcome is always the most severe of the local finding and the verd
 
 | ID | Threat | Mitigation | Status |
 | --- | --- | --- | --- |
-| N1 | Man in the middle or forged "safe" verdict | Ed25519 signed responses verified strictly against a pinned key; trust anchor installed by native code and unreachable from JS | Planned |
+| N1 | Man in the middle or forged "safe" verdict | Ed25519 signed responses verified strictly against a pinned key; trust anchor installed by native code and unreachable from JS Release builds are made without the `dev-key` feature, so the committed development key is not pinned; a release gate in `just check` fails if the key, its id or a development feature appears in the release configuration or artefacts. | Planned |
 | N2 | Replay of a signed response for another request, chain or block | Signature covers the client-computed request hash, chain ID, block, issue and expiry times (lifetime at most 300 s); verdicts must name the digest being signed | Planned |
 | N3 | Compromised server | Server holds no user keys and no user data; local decoding and refusals work without it; sends work over direct RPC with a "limited protection" banner | Planned |
 | N4 | Malicious or eclipsed RPC | At least two independent built-in endpoints per chain; cross-check of values that affect signing; disagreement beyond tolerance gives caution | Planned |
