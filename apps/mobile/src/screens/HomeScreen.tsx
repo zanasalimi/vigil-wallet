@@ -38,6 +38,7 @@ export interface HomeScreenProps {
   onSend: () => void;
   onReceive: () => void;
   onApprovals: () => void;
+  onVault: () => void;
   onScan: () => void;
   onOpenToken: (row: HomeRow) => void;
   onOpenActivity: (entry: HistoryEntry) => void;
@@ -51,6 +52,7 @@ export function HomeScreen({
   onSend,
   onReceive,
   onApprovals,
+  onVault,
   onScan,
   onOpenToken,
   onOpenActivity,
@@ -155,6 +157,7 @@ export function HomeScreen({
             onPress={onApprovals}
             testID="tile-approvals"
           />
+          <ActionTile label={copy.vault.tile} icon="vault" onPress={onVault} testID="tile-vault" />
         </View>
 
         {mainnet ? (

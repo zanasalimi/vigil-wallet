@@ -81,6 +81,8 @@ export interface VaultController {
   execute: (item: Parameters<VaultCore['executeCall']>[1]) => Promise<void>;
   clearExpired: () => Promise<void>;
   topUp: (amount: bigint) => Promise<void>;
+  /** Wei the setup would send to the guardian, or null when the core refuses the plan. */
+  reserveFor: (guardian: Address, hours: CooldownHours) => bigint | null;
   markTested: () => void;
   dismissNotice: () => void;
   /** Forgets a mismatched vault attempt and returns to the start. */
@@ -291,6 +293,16 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
             ? { kind: 'sent', what: 'top-up', hash: result.hash }
             : noticeOf(result),
       });
+    },
+    reserveFor(guardian, hours) {
+      const plan = deps.vaultCore.plan({
+        chainId: deps.chain.id,
+        owner: deps.account.address,
+        guardian,
+        cooldownHours: hours,
+        salt: deps.randomSalt(),
+      });
+      return plan.ok ? plan.gasReserve : null;
     },
     markTested() {
       const record = state.get().record;

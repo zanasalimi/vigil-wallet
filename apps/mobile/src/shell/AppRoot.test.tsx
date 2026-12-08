@@ -21,6 +21,7 @@ jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
 // Only the session binding is under test; the native core is not loaded in jest.
 jest.mock('../api/nativeProtection', () => ({ nativeProtection: jest.fn() }));
 jest.mock('../approvals/coreRevoke', () => ({ coreRevokeBuilder: jest.fn() }));
+jest.mock('../vaults/core', () => ({ coreVault: jest.fn() }));
 
 const document = encodeDocument({
   persona: { ...emptyPersona, historyNoteSeen: true },

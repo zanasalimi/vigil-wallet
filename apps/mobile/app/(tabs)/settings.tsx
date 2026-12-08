@@ -12,6 +12,9 @@ export default function SettingsRoute() {
       onBackup={() => {
         router.push('/backup');
       }}
+      onVault={() => {
+        router.navigate('/vault');
+      }}
       onReset={() => {
         router.push('/reset');
       }}

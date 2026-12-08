@@ -15,6 +15,7 @@ jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
 const handlers = (): SettingsScreenProps => ({
   onNetworks: jest.fn(),
   onBackup: jest.fn(),
+  onVault: jest.fn(),
   onReset: jest.fn(),
 });
 
@@ -80,6 +81,12 @@ describe('SettingsScreen', () => {
     await fireEvent.press(screen.getByTestId('settings-reset'));
     expect(onBackup).toHaveBeenCalledTimes(1);
     expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the vault', async () => {
+    const { onVault } = await mount();
+    await fireEvent.press(screen.getByTestId('settings-vault'));
+    expect(onVault).toHaveBeenCalledTimes(1);
   });
 
   describe('auto-lock', () => {

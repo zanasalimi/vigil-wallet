@@ -57,6 +57,16 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="vault"
+        options={{
+          title: 'Vault',
+          tabBarButtonTestID: 'tab-vault',
+          tabBarIcon: ({ focused }) => (
+            <Icon name="vault" size={theme.size['icon-lg']} color={tint(focused)} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="settings"
         options={{
           title: 'Settings',

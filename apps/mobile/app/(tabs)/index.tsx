@@ -19,6 +19,9 @@ export default function HomeRoute() {
           onApprovals={() => {
             router.navigate('/approvals');
           }}
+          onVault={() => {
+            router.navigate('/vault');
+          }}
           onScan={() => {
             router.push('/scan');
           }}

@@ -140,6 +140,16 @@ describe('vault controller', () => {
     expect(controller.state.get().notice?.kind).toBe('short-of-funds');
   });
 
+  it('previews the guardian gas reserve from the core plan', () => {
+    const { controller } = make();
+    expect(controller.reserveFor(guardian, 24)).toBe(5n);
+  });
+
+  it('has no preview when the core refuses the plan', () => {
+    const { controller } = make({ core: { plan: () => ({ ok: false, reason: 'same-owner' }) } });
+    expect(controller.reserveFor(owner, 24)).toBeNull();
+  });
+
   it('marks the vault tested', () => {
     const { controller, persona } = make({ persona: saveVault(emptyPersona, record) });
     controller.markTested();

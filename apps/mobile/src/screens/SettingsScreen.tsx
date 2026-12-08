@@ -22,6 +22,7 @@ import { Screen } from './Screen';
 export interface SettingsScreenProps {
   onNetworks: () => void;
   onBackup: () => void;
+  onVault: () => void;
   onReset: () => void;
   /** Only passed in development builds. */
   onVerification?: () => void;
@@ -30,6 +31,7 @@ export interface SettingsScreenProps {
 export function SettingsScreen({
   onNetworks,
   onBackup,
+  onVault,
   onReset,
   onVerification,
 }: SettingsScreenProps) {
@@ -159,6 +161,15 @@ export function SettingsScreen({
             title={copy.security.backup}
             onPress={onBackup}
             testID="settings-backup"
+          />
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('vault')}
+            title={copy.vault.settingsRow}
+            onPress={onVault}
+            testID="settings-vault"
           />
         </Group>
 

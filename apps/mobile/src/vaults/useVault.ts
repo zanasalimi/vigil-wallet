@@ -1,0 +1,53 @@
+import { useEffect } from 'react';
+
+import { chainById } from '../chains/chains';
+import { useStore } from '../store/store';
+import { useWallet } from '../wallet/context';
+import type { WalletAccount, WalletServices } from '../wallet/services';
+import { createVaultController, type VaultController, type VaultState } from './controller';
+
+/** The one network vaults run on while the contracts are only deployed for the demo. */
+export const vaultChainId = 84532;
+
+// One controller per account, so leaving the tab does not drop a setup that is still confirming.
+const controllers = new WeakMap<WalletServices, Map<string, VaultController>>();
+
+function controllerFor(wallet: WalletServices, account: WalletAccount): VaultController {
+  let perAccount = controllers.get(wallet);
+  if (perAccount === undefined) {
+    perAccount = new Map();
+    controllers.set(wallet, perAccount);
+  }
+  const key = account.address.toLowerCase();
+  const existing = perAccount.get(key);
+  if (existing !== undefined) return existing;
+  const created = createVaultController({
+    chain: chainById(vaultChainId),
+    account,
+    access: wallet.access,
+    vaultCore: wallet.vaultCore,
+    vaultSigner: wallet.vaultSigner,
+    signer: wallet.signer,
+    persona: wallet.persona,
+    vaultQueue: wallet.backend.vaultQueue,
+    vaultWatch: wallet.backend.vaultWatch,
+    randomSalt: wallet.randomSalt,
+    nowMs: wallet.nowMs,
+  });
+  perAccount.set(key, created);
+  return created;
+}
+
+export function useVault(account: WalletAccount): {
+  state: VaultState;
+  controller: VaultController;
+} {
+  const wallet = useWallet();
+  const controller = controllerFor(wallet, account);
+  const state = useStore(controller.state, (value) => value);
+  const ready = state.stage.kind === 'ready';
+  useEffect(() => {
+    if (ready) void controller.refresh();
+  }, [controller, ready]);
+  return { state, controller };
+}

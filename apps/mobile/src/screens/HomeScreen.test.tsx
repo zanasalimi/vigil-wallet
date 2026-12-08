@@ -26,6 +26,7 @@ const handlers = {
   onSend: noop,
   onReceive: noop,
   onApprovals: noop,
+  onVault: noop,
   onScan: noop,
   onOpenToken: noop,
   onOpenActivity: noop,
@@ -142,15 +143,22 @@ describe('HomeScreen', () => {
 });
 
 describe('HomeScreen actions', () => {
-  it('lays Send, Receive and Approvals out across the whole row', async () => {
+  it('lays Send, Receive, Approvals and Vault out across the whole row', async () => {
     await show(testServices());
-    const labels = ['tile-send', 'tile-receive', 'tile-approvals'].map((id) =>
+    const labels = ['tile-send', 'tile-receive', 'tile-approvals', 'tile-vault'].map((id) =>
       screen.getByTestId(id),
     );
-    expect(labels).toHaveLength(3);
+    expect(labels).toHaveLength(4);
     expect(screen.getByText(copy.home.approvals)).toBeOnTheScreen();
     const row = screen.getByTestId('tile-send').parent?.parent;
-    expect(row?.children).toHaveLength(3);
+    expect(row?.children).toHaveLength(4);
+  });
+
+  it('opens the vault from its tile', async () => {
+    const onVault = jest.fn();
+    await show(testServices(), { onVault });
+    await fireEvent.press(screen.getByTestId('tile-vault'));
+    expect(onVault).toHaveBeenCalledTimes(1);
   });
 
   it('opens the approvals screen from its tile', async () => {
