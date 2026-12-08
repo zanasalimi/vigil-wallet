@@ -64,6 +64,9 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
     async code(address) {
       return (await client.getCode({ address })) ?? '0x';
     },
+    async codeAt(address, blockNumber) {
+      return (await client.getCode({ address, blockNumber })) ?? '0x';
+    },
     priorityFee: () => client.estimateMaxPriorityFeePerGas(),
     estimateGas: (call) =>
       client.estimateGas({

@@ -106,6 +106,7 @@ function make(
     core?: Partial<VaultCore>;
     readers?: ChainReader[] | null;
     queue?: QueueLoad;
+    onQueueRecord?: (record: VaultRecord) => void;
     signer?: ReturnType<typeof fakeSigner>;
     state?: typeof delayState | null;
     /** The Delay's txNonce once the stop is mined. */
@@ -133,7 +134,10 @@ function make(
     signer: options.signer ?? fakeSigner({ kind: 'signed', rawTransaction: '0x02aa' }),
     persona,
     paired: () => options.paired ?? paired,
-    loadQueue: () => Promise.resolve(options.queue ?? okQueue),
+    loadQueue: (stored) => {
+      options.onQueueRecord?.(stored);
+      return Promise.resolve(options.queue ?? okQueue);
+    },
     readDelay: () => {
       reads += 1;
       if (options.state === null) return Promise.resolve(null);
@@ -207,6 +211,58 @@ describe('guardian controller', () => {
     await controller.load();
     expect(persona.get().vaults).toHaveLength(1);
     expect(controller.state.get().record).toEqual(persona.get().vaults[0]);
+  });
+
+  describe('creation block', () => {
+    const created = (block: bigint) =>
+      reader({
+        codeAt: (_address, at) => Promise.resolve(at >= block ? '0x6001' : '0x'),
+      });
+
+    it('finds the block the vault appeared in once it is accepted, and stores it', async () => {
+      const { controller, persona } = make({ readers: [created(60n), created(60n)] });
+      await controller.load();
+      expect(persona.get().vaults[0]?.createdBlock).toBe(60n);
+      expect(controller.state.get().record?.createdBlock).toBe(60n);
+    });
+
+    it('does not search again once the block is known', async () => {
+      const codeAt = jest.fn(() => Promise.resolve('0x6001' as const));
+      const { controller, persona } = make({
+        persona: saveVault(emptyPersona, record),
+        readers: [reader({ codeAt }), reader({ codeAt })],
+      });
+      await controller.load();
+      expect(codeAt).not.toHaveBeenCalled();
+      expect(persona.get().vaults[0]?.createdBlock).toBe(95n);
+    });
+
+    it('keeps scanning from block 0 when the creation block cannot be found', async () => {
+      const { controller, persona } = make();
+      await controller.load();
+      expect(persona.get().vaults[0]?.createdBlock).toBe(0n);
+      expect(controller.state.get().stage).toEqual({ kind: 'watching' });
+    });
+
+    it('does not search while the vault is not on the chain yet', async () => {
+      const codeAt = jest.fn(() => Promise.resolve('0x' as const));
+      const { controller } = make({
+        core: { verify: () => ({ kind: 'mismatch', field: 'notDeployed' }) },
+        readers: [reader({ codeAt }), reader({ codeAt })],
+      });
+      await controller.load();
+      expect(codeAt).not.toHaveBeenCalled();
+    });
+
+    it('reads the queue from the found block', async () => {
+      const seen: bigint[] = [];
+      const { controller } = make({
+        readers: [created(60n), created(60n)],
+        onQueueRecord: (stored) => seen.push(stored.createdBlock),
+      });
+      await controller.load();
+      expect(seen.at(-1)).toBe(60n);
+    });
   });
 
   it('reads its own balance for the gas banner', async () => {

@@ -73,6 +73,8 @@ export interface ChainReader {
   balance(address: Address, blockNumber: bigint): Promise<bigint>;
   transactionCount(address: Address, tag: 'pending' | 'latest'): Promise<number>;
   code(address: Address): Promise<Hex>;
+  /** The code at a past block. Fails on an endpoint that has pruned that state. */
+  codeAt(address: Address, blockNumber: bigint): Promise<Hex>;
   priorityFee(): Promise<bigint>;
   estimateGas(call: CallRequest): Promise<bigint>;
   /** Layer-one data fee of an unsigned transaction on an OP-stack chain, in wei. */

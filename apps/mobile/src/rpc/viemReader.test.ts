@@ -58,6 +58,15 @@ describe('viemReader', () => {
     expect(await reader.transactionCount(account, 'pending')).toBe(41);
   });
 
+  it('reads the code at a given block', async () => {
+    const { reader } = readerFor((method, params) => {
+      expect(method).toBe('eth_getCode');
+      expect(params).toEqual([account, toHex(42)]);
+      return '0x6001';
+    });
+    expect(await reader.codeAt(account, 42n)).toBe('0x6001');
+  });
+
   it('treats empty code as 0x', async () => {
     const { reader } = readerFor(() => '0x');
     expect(await reader.code(account)).toBe('0x');

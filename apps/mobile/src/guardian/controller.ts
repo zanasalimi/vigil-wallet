@@ -10,6 +10,7 @@ import { saveVault, updateVault, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { WalletAccount } from '../wallet/services';
 import { verifyVault } from '../vaults/chainRead';
+import { findCreationBlock } from '../vaults/creationBlock';
 import type { VaultCore } from '../vaults/core';
 import { sendGuardianCancel } from '../vaults/operations';
 import type { QueueLoad } from '../vaults/queue';
@@ -131,6 +132,8 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       new Promise<void>((resolve) => {
         setTimeout(resolve, ms);
       }));
+  // One search per unlock: a failed one costs about sixty reads, so it is not repeated on every load.
+  let creationSearched = false;
   const patch = (change: Partial<GuardianState>): void => {
     state.set((previous) => ({ ...previous, ...change }));
   };
@@ -178,7 +181,8 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       const created: VaultRecord = {
         config,
         guardianLabel: peer.peerLabel,
-        // The vault is created after the guardian joins, so reading from the start finds every item.
+        // Zero until the vault is on the chain and its creation block is found; reading from the
+        // start finds every item in the meantime.
         createdBlock: 0n,
         createdAtMs: deps.nowMs(),
         watchedAtMs: null,
@@ -228,6 +232,16 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
           updateVault(persona, config.safe, (entry) => ({ ...entry, watchedAtMs: at })),
         );
         record = { ...record, watchedAtMs: at };
+      }
+    }
+    if (record.createdBlock === 0n && !creationSearched) {
+      creationSearched = true;
+      const block = await findCreationBlock(pair, config.safe);
+      if (block !== null && block > 0n) {
+        deps.persona.set((persona) =>
+          updateVault(persona, config.safe, (entry) => ({ ...entry, createdBlock: block })),
+        );
+        record = { ...record, createdBlock: block };
       }
     }
     const [queue, gas] = await Promise.all([deps.loadQueue(record), readGas(record)]);

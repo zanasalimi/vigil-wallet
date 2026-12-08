@@ -1,0 +1,60 @@
+import type { Address, Hex } from 'viem';
+
+import { fakeReader } from '../../test/fakes/reader';
+import type { ChainReader } from '../rpc/reader';
+import { findCreationBlock } from './creationBlock';
+
+const safe: Address = '0x1111111111111111111111111111111111111111';
+
+/** A chain where the contract appears at `created` and every later block has code. */
+function chain(created: bigint, head: bigint, onCall?: (block: bigint) => void): ChainReader {
+  return fakeReader('https://a.example', {
+    head: () => Promise.resolve({ number: head, timestamp: 0n, baseFeePerGas: null }),
+    codeAt: (_address, block) => {
+      onCall?.(block);
+      return Promise.resolve<Hex>(block >= created ? '0x6001' : '0x');
+    },
+  });
+}
+
+describe('findCreationBlock', () => {
+  it.each([0n, 1n, 57n, 4_999n, 5_000n])('finds block %s', async (created) => {
+    const pair = [chain(created, 5_000n), chain(created, 5_000n)] as const;
+    await expect(findCreationBlock(pair, safe)).resolves.toBe(created);
+  });
+
+  it('needs a bounded number of reads even for a very long chain', async () => {
+    let reads = 0;
+    const count = (): void => {
+      reads += 1;
+    };
+    const head = 40_000_000n;
+    const pair = [chain(31_000_000n, head, count), chain(31_000_000n, head)] as const;
+    await expect(findCreationBlock(pair, safe)).resolves.toBe(31_000_000n);
+    expect(reads).toBeLessThanOrEqual(30);
+  });
+
+  it('is null when the contract has no code at the head', async () => {
+    const pair = [chain(10n, 5n), chain(10n, 5n)] as const;
+    await expect(findCreationBlock(pair, safe)).resolves.toBeNull();
+  });
+
+  it('is null when an endpoint has pruned the old state', async () => {
+    const pruned = fakeReader('https://b.example', {
+      head: () => Promise.resolve({ number: 100n, timestamp: 0n, baseFeePerGas: null }),
+      codeAt: (_address, block) =>
+        block < 100n ? Promise.reject(new Error('missing trie node')) : Promise.resolve('0x6001'),
+    });
+    await expect(findCreationBlock([chain(5n, 100n), pruned], safe)).resolves.toBeNull();
+  });
+
+  it('takes the earlier block when the two sources disagree, so no item can be skipped', async () => {
+    const pair = [chain(80n, 100n), chain(20n, 100n)] as const;
+    await expect(findCreationBlock(pair, safe)).resolves.toBe(20n);
+  });
+
+  it('is null when the head cannot be read', async () => {
+    const down = fakeReader('https://c.example');
+    await expect(findCreationBlock([down, down], safe)).resolves.toBeNull();
+  });
+});

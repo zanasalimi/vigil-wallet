@@ -55,6 +55,7 @@ function monitored(reader: ChainReader, pool: EndpointPool): ChainReader {
     balance: (address, block) => track(reader.balance(address, block)),
     transactionCount: (address, tag) => track(reader.transactionCount(address, tag)),
     code: (address) => track(reader.code(address)),
+    codeAt: (address, block) => track(reader.codeAt(address, block)),
     priorityFee: () => track(reader.priorityFee()),
     l1Fee: (tx) => track(reader.l1Fee(tx)),
     tokenBalances: (owner, tokens, block) => track(reader.tokenBalances(owner, tokens, block)),
