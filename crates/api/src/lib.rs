@@ -4,6 +4,7 @@
 
 mod approvals;
 pub mod chain;
+mod concurrent;
 pub mod config;
 pub mod db;
 pub mod error;

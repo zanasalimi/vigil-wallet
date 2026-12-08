@@ -742,7 +742,12 @@ mod tests {
             ..row(TOKEN, "erc20")
         };
         // Spender 1 has an old and a recent grant, so it ranks by the recent one.
-        let rows = [granted(1, 10), granted(2, 50), granted(3, 30), granted(1, 40)];
+        let rows = [
+            granted(1, 10),
+            granted(2, 50),
+            granted(3, 30),
+            granted(1, 40),
+        ];
         assert_eq!(
             spenders_newest_first(&rows),
             vec![spender(2), spender(1), spender(3)]

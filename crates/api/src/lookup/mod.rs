@@ -7,11 +7,8 @@
 
 mod sourcify;
 
-use std::future::{Future, poll_fn};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::task::Poll;
 use std::time::Duration;
 
 use alloy_primitives::{Address, B256, b256};
@@ -24,6 +21,7 @@ use vigil_risk::tokens::TokenLists;
 pub use sourcify::{FixtureSourcify, HttpSourcify, Sourcify, SourcifyError};
 
 use crate::chain::{BoxFuture, Chain, ChainError};
+use crate::concurrent::join_all;
 use crate::store::{SourceMatch, Store};
 
 /// `bytes32(uint256(keccak256("eip1967.proxy.implementation")) - 1)`.
@@ -40,9 +38,13 @@ const READ_BUDGET: Duration = Duration::from_millis(2_400);
 /// The share of the budget the age search may use; the rest is for reading the timestamp of
 /// the block it found.
 const SEARCH_BUDGET: Duration = Duration::from_millis(1_900);
-/// Blocks probed at once in one round of the age search. Each round divides the range by one
-/// more than this, so two rounds already place a contract on a 12 s chain within about eight hours.
-const SEARCH_FAN_OUT: u64 = 64;
+/// Blocks probed at once in a round of the age search after the first. Each round divides the
+/// range by one more than this.
+const SEARCH_FAN_OUT: u64 = 16;
+/// Cap on the first round, whose reads reach back to the start of the chain.
+const MAX_HISTORY_PROBES: usize = 24;
+/// Of those, the ones spread evenly over the history.
+const EVEN_PROBES: usize = 4;
 /// Sourcify is slow and sometimes unreachable. After a failure it is not asked again for this
 /// long, so a lookup does not wait on a service that is known to be down.
 const SOURCE_COOLDOWN_SECS: u64 = 30;
@@ -176,10 +178,21 @@ impl Lookup {
 
         // The implementation slot is read for a wallet too, which costs one read and saves a
         // round for every contract.
-        let (code, flags, implementation) = tokio::join!(
+        let (code, flags, implementation, stored_time) = tokio::join!(
             chain.code(chain_id, address, head),
             store.flags_for(chain_id, address),
             self.implementation(chain, chain_id, address, head),
+            async {
+                match cached_block {
+                    Some(block) => {
+                        tokio::time::timeout(READ_BUDGET, chain.block_time(chain_id, block))
+                            .await
+                            .ok()
+                            .and_then(Result::ok)
+                    }
+                    None => None,
+                }
+            },
         );
         let code = code?;
         let mut observed = Observed::nothing();
@@ -212,9 +225,13 @@ impl Lookup {
         let implementation = implementation?;
         observed.upgradeable = implementation.is_some();
 
-        let (first_seen, new_block) = self
-            .first_seen(chain, chain_id, address, head, cached_block, started)
-            .await;
+        let (first_seen, new_block) = match cached_block {
+            Some(_) => (stored_time, None),
+            None => {
+                self.search_first_seen(chain, chain_id, address, head, started)
+                    .await
+            }
+        };
         observed.first_seen_at = first_seen;
 
         let (source, checked_at) = match (fresh_source, fetch) {
@@ -279,47 +296,38 @@ impl Lookup {
         }))
     }
 
-    /// The timestamp of the block the contract first held code in, and the block when this
-    /// lookup found it and the store does not have it yet.
-    async fn first_seen(
+    /// The timestamp of the block the contract first held code in, and that block when it is
+    /// exact and so worth storing. A search that ran out of time gives the timestamp of the
+    /// latest block it saw code in, which understates the age.
+    async fn search_first_seen(
         &self,
         chain: &dyn Chain,
         chain_id: u64,
         address: Address,
         head: u64,
-        cached_block: Option<u64>,
         started: Instant,
     ) -> (Option<u64>, Option<u64>) {
-        let search_until = started + SEARCH_BUDGET;
-        let end = started + READ_BUDGET;
-        let (found, store_block) = match cached_block {
-            Some(block) => (Found::Exact(block), None),
-            None => {
-                let mut window = Window {
-                    low: 0,
-                    high: head,
-                    gap: false,
-                };
-                // Out of time leaves the window where the last finished round put it.
-                let _ = tokio::time::timeout_at(
-                    search_until,
-                    narrow(chain, chain_id, address, &mut window),
-                )
-                .await;
-                let found = window.found(head);
-                // A bound is not the answer, so only an exact block is kept.
-                (found, matches!(found, Found::Exact(_)).then_some(found))
-            }
+        let mut window = Window {
+            low: 0,
+            high: head,
+            gap: false,
         };
-        let (Found::Exact(block) | Found::Latest(block)) = found else {
+        // Out of time leaves the window where the last finished round put it.
+        let _ = tokio::time::timeout_at(
+            started + SEARCH_BUDGET,
+            narrow(chain, chain_id, address, &mut window),
+        )
+        .await;
+        let (Found::Exact(block) | Found::Latest(block)) = window.found(head) else {
             return (None, None);
         };
-        let time = tokio::time::timeout_at(end, chain.block_time(chain_id, block))
-            .await
-            .ok()
-            .and_then(Result::ok);
-        let new_block = store_block.and(time.map(|_| block));
-        (time, new_block)
+        let time =
+            tokio::time::timeout_at(started + READ_BUDGET, chain.block_time(chain_id, block))
+                .await
+                .ok()
+                .and_then(Result::ok);
+        let exact = matches!(window.found(head), Found::Exact(_));
+        (time, time.and(exact.then_some(block)))
     }
 
     async fn implementation(
@@ -358,35 +366,34 @@ async fn has_contract_code(
     Ok(!code.is_empty() && !is_delegation(&code))
 }
 
-/// Runs the futures side by side and returns their outputs in order.
-async fn join_all<T>(mut futures: Vec<(BoxFuture<'_, T>, Option<T>)>) -> Vec<T> {
-    poll_fn(|cx| {
-        let mut pending = false;
-        for (future, output) in &mut futures {
-            if output.is_none() {
-                match Pin::new(future).poll(cx) {
-                    Poll::Ready(value) => *output = Some(value),
-                    Poll::Pending => pending = true,
-                }
-            }
-        }
-        if pending {
-            Poll::Pending
-        } else {
-            Poll::Ready(())
-        }
-    })
-    .await;
-    futures
-        .into_iter()
-        .filter_map(|(_, output)| output)
-        .collect()
+/// The first round looks at the whole history, closer together near head: a contract a user
+/// is about to deal with is usually weeks old, not years, and a reading that is cut short
+/// there is then off by half at most. Distances from head double each time.
+fn history_probes(head: u64) -> Vec<u64> {
+    let near = (8..56_u32)
+        .map(|shift| 1_u64 << shift)
+        .take_while(|distance| *distance < head)
+        .take(MAX_HISTORY_PROBES - EVEN_PROBES)
+        .map(|distance| head - distance);
+    // Evenly spaced as well, so that code which came and went anywhere in the history shows.
+    let even = (1..=EVEN_PROBES as u64).map(|step| head * step / (EVEN_PROBES as u64 + 1));
+    let mut blocks: Vec<u64> = near.chain(even).filter(|block| *block > 0).collect();
+    blocks.sort_unstable();
+    blocks.dedup();
+    blocks
 }
 
-/// Evenly spaced blocks strictly between `low` and `high`; all of them when there are few.
-fn probes(low: u64, high: u64) -> Vec<u64> {
-    let gap = high - low - 1;
-    if gap <= SEARCH_FAN_OUT {
+/// The blocks one round reads: the history grid for a window that still spans it all, then
+/// evenly spaced blocks strictly between `low` and `high`, or every one when there are few.
+fn probes(window: &Window, head: u64) -> Vec<u64> {
+    let (low, high) = (window.low, window.high);
+    if low == 0 && high == head {
+        let grid = history_probes(head);
+        if !grid.is_empty() {
+            return grid;
+        }
+    }
+    if high - low - 1 <= SEARCH_FAN_OUT {
         return (low + 1..high).collect();
     }
     (1..=SEARCH_FAN_OUT)
@@ -407,14 +414,15 @@ async fn narrow(
     address: Address,
     window: &mut Window,
 ) -> Result<(), ChainError> {
+    let head = window.high;
     while window.high - window.low > 1 {
-        let blocks = probes(window.low, window.high);
+        let blocks = probes(window, head);
         let reads = blocks
             .iter()
             .map(|block| {
                 let read: BoxFuture<'_, _> =
                     Box::pin(has_contract_code(chain, chain_id, address, *block));
-                (read, None)
+                read
             })
             .collect();
         let mut seen_code = false;
@@ -573,9 +581,9 @@ mod tests {
             }
         });
         assert_eq!(search(&chain, head).await, Found::Exact(4_848_135));
-        // Four rounds at most, each of at most SEARCH_FAN_OUT reads; a bisection took 23 in
-        // a row.
-        assert!(chain.reads.load(Ordering::Relaxed) <= 4 * SEARCH_FAN_OUT);
+        // Six rounds side by side; a bisection took 23 reads one after another.
+        let reads = usize::try_from(chain.reads.load(Ordering::Relaxed)).unwrap();
+        assert!(reads <= MAX_HISTORY_PROBES + 6 * usize::try_from(SEARCH_FAN_OUT).unwrap());
     }
 
     #[test]
@@ -611,7 +619,7 @@ mod tests {
         chain.delay = Duration::from_millis(1_200);
         let started = Instant::now();
         let (time, stored) = lookup()
-            .first_seen(&chain, 1, Address::ZERO, head, None, started)
+            .search_first_seen(&chain, 1, Address::ZERO, head, started)
             .await;
         let seen = time.unwrap() / 12;
         // Code was there by `seen`, and the contract may be older, never younger.
@@ -626,19 +634,41 @@ mod tests {
         chain.delay = Duration::from_secs(5);
         let started = Instant::now();
         let first = lookup()
-            .first_seen(&chain, 1, Address::ZERO, 9_600_000, None, started)
+            .search_first_seen(&chain, 1, Address::ZERO, 9_600_000, started)
             .await;
         assert_eq!(first, (None, None));
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_stored_first_block_needs_no_search() {
-        let chain = code_at(|_| contract());
-        let started = Instant::now();
-        let first = lookup()
-            .first_seen(&chain, 1, Address::ZERO, 1_000, Some(640), started)
-            .await;
-        assert_eq!(first, (Some(640 * 12), None));
-        assert_eq!(chain.reads.load(Ordering::Relaxed), 0);
+    #[test]
+    fn the_first_round_reaches_back_to_the_start_and_is_closer_together_near_head() {
+        let head = 9_600_000;
+        let blocks = history_probes(head);
+        assert!(blocks.len() <= MAX_HISTORY_PROBES);
+        // The nearest probes are about fifty minutes back on a chain with 12 s blocks, and
+        // the farthest is near the start.
+        assert!(blocks.last().is_some_and(|last| head - last >= 256));
+        assert!(blocks.first().is_some_and(|first| *first < 1_500_000));
+        // Within the first stretch, each probe is at most twice as far from head as the last.
+        let near: Vec<u64> = blocks
+            .iter()
+            .rev()
+            .map(|block| head - block)
+            .take_while(|distance| *distance < 1_000_000)
+            .collect();
+        for pair in near.windows(2) {
+            assert!(pair[1] <= pair[0] * 2, "{pair:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_short_chain_is_searched_to_the_exact_block() {
+        let chain = code_at(|block| {
+            if block >= 30 {
+                contract()
+            } else {
+                Bytes::new()
+            }
+        });
+        assert_eq!(search(&chain, 50).await, Found::Exact(30));
     }
 }
