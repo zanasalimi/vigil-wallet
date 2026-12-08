@@ -7,7 +7,8 @@
 mod common;
 
 use alloy_primitives::{B256, address};
-use vigil_api::store::{self, Store};
+use vigil_api::phishing_import::Lists;
+use vigil_api::store::{self, ImportSummary, Store};
 use vigil_watcher::store::FlagStore;
 use vigil_watcher::types::{Cursor, FlagKind, NewFlag, Severity};
 
@@ -144,4 +145,107 @@ async fn pruning_removes_what_outlived_its_retention() {
         .await
         .unwrap();
     assert_eq!(rows, 0);
+}
+
+fn lists(block: &[&str], allow: &[&str], updated_at: u64) -> Lists {
+    let own = |domains: &[&str]| domains.iter().map(|d| (*d).to_owned()).collect();
+    Lists {
+        updated_at,
+        block: own(block),
+        allow: own(allow),
+    }
+}
+
+#[tokio::test]
+async fn an_import_makes_the_stored_lists_equal_to_the_file() {
+    let backend = common::start_migrated().await;
+    let store = Store::new(common::api_pool(&backend).await);
+    let now = common::now();
+    let reviewed = now - 3_600;
+
+    let first = store
+        .import_phishing(
+            &lists(&["a.example", "b.example"], &["ok.example"], reviewed),
+            now,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        first,
+        ImportSummary {
+            added: 3,
+            removed: 0
+        }
+    );
+    let page = store
+        .phishing_changes(None, now, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.block_add, ["a.example", "b.example"]);
+    assert_eq!(page.allow_add, ["ok.example"]);
+    assert_eq!(page.source_updated_at, reviewed);
+    let cursor = page.next;
+
+    // The same file again writes nothing a client would have to download.
+    let again = store
+        .import_phishing(
+            &lists(&["a.example", "b.example"], &["ok.example"], reviewed),
+            now,
+        )
+        .await
+        .unwrap();
+    assert_eq!(again, ImportSummary::default());
+    let quiet = store
+        .phishing_changes(Some(cursor), now, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(quiet.block_add.is_empty() && quiet.block_remove.is_empty());
+
+    // A domain dropped from the file leaves, one added enters, and the timestamp moves.
+    let later = reviewed + 600;
+    let changed = store
+        .import_phishing(&lists(&["b.example", "c.example"], &[], later), now)
+        .await
+        .unwrap();
+    assert_eq!(
+        changed,
+        ImportSummary {
+            added: 1,
+            removed: 2
+        }
+    );
+    let delta = store
+        .phishing_changes(Some(cursor), now, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(delta.block_add, ["c.example"]);
+    assert_eq!(delta.block_remove, ["a.example"]);
+    assert_eq!(delta.allow_remove, ["ok.example"]);
+    assert_eq!(delta.source_updated_at, later);
+    let current = store
+        .phishing_changes(None, now, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.block_add, ["b.example", "c.example"]);
+    assert!(current.allow_add.is_empty());
+
+    // A removed domain can come back.
+    let back = store
+        .import_phishing(
+            &lists(&["a.example", "b.example", "c.example"], &[], later),
+            now,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        back,
+        ImportSummary {
+            added: 1,
+            removed: 0
+        }
+    );
 }

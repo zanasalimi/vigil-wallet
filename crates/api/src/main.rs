@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +13,7 @@ use vigil_api::chain::{Chain, NoChain, RpcChain, RpcSettings};
 use vigil_api::config::{self, ConfigError, MigrateConfig, ServeConfig};
 use vigil_api::db::{self, DbError, SchemaError};
 use vigil_api::nonce::NonceEpoch;
+use vigil_api::phishing_import::{self, ImportError, Lists};
 use vigil_api::prices::{CoinGecko, PriceSource, Prices, TokenList};
 use vigil_api::redis_store::{self, RedisError};
 use vigil_api::signing::{self, Signer, SignerError};
@@ -33,6 +34,12 @@ enum StartupError {
     Signer(#[from] SignerError),
     #[error("the nonce store could not be read")]
     NonceStore,
+    #[error(transparent)]
+    Lists(#[from] ImportError),
+    #[error("the list file could not be read")]
+    ListFile,
+    #[error("the lists could not be written")]
+    Store,
     #[error("a data source could not be set up")]
     Source,
     #[error("could not listen on VIGIL_LISTEN_ADDR")]
@@ -47,6 +54,8 @@ impl StartupError {
             Self::Redis(_) | Self::NonceStore => "redis",
             Self::Signer(_) => "signing_key",
             Self::Source => "source",
+            Self::Lists(_) | Self::ListFile => "phishing_lists",
+            Self::Store => "postgres",
             Self::Bind => "listener",
         }
     }
@@ -66,11 +75,12 @@ fn main() -> ExitCode {
         // Silent: Docker stores healthcheck output, and only the exit code matters.
         Some("healthcheck") => runtime.block_on(run_healthcheck()),
         Some("key") => run_key(std::env::args().skip(2).collect()),
+        Some("phishing") => run_phishing(&runtime, std::env::args().skip(2).collect()),
         _ => {
             init_logging(LevelFilter::INFO);
             tracing::error!(
                 event = "usage",
-                "expected one command: serve, migrate, healthcheck or key"
+                "expected one command: serve, migrate, healthcheck, key or phishing"
             );
             ExitCode::from(2)
         }
@@ -197,6 +207,63 @@ async fn prune_forever(store: Store, clock: vigil_api::Clock) {
             tracing::warn!(event = "prune_failed", "could not drop expired rows");
         }
     }
+}
+
+/// `phishing import <file>` loads the reviewed lists into the database `DATABASE_URL` names;
+/// `phishing snapshot <file>` prints the JSON the app bundles from the same file.
+fn run_phishing(runtime: &tokio::runtime::Runtime, args: Vec<String>) -> ExitCode {
+    init_logging(LevelFilter::INFO);
+    let outcome = match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["import", path] => runtime.block_on(import_lists(PathBuf::from(path))),
+        ["snapshot", path] => print_snapshot(&PathBuf::from(path)),
+        _ => return ExitCode::from(2),
+    };
+    report(outcome)
+}
+
+fn read_lists(path: &PathBuf) -> Result<Lists, StartupError> {
+    let file = std::fs::File::open(path).map_err(|_| StartupError::ListFile)?;
+    // One byte past the limit is enough for `parse` to refuse an oversized file.
+    let limit = u64::try_from(phishing_import::MAX_FILE_BYTES).map_or(u64::MAX, |max| max + 1);
+    let mut bytes = Vec::new();
+    file.take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|_| StartupError::ListFile)?;
+    Ok(phishing_import::parse(&bytes)?)
+}
+
+async fn import_lists(path: PathBuf) -> Result<(), StartupError> {
+    let lists = read_lists(&path)?;
+    let config = MigrateConfig::from_env()?;
+    let pool = db::connect_api(&config.database_url).await?;
+    db::check_schema(&pool).await?;
+    let summary = Store::new(pool.clone())
+        .import_phishing(&lists, vigil_api::system_clock()())
+        .await
+        .map_err(|_| StartupError::Store)?;
+    pool.close().await;
+    tracing::info!(
+        event = "phishing_imported",
+        added = summary.added,
+        removed = summary.removed,
+        blocked = lists.block.len(),
+        allowed = lists.allow.len(),
+        "lists are up to date"
+    );
+    Ok(())
+}
+
+fn print_snapshot(path: &PathBuf) -> Result<(), StartupError> {
+    let lists = read_lists(path)?;
+    std::io::stdout()
+        .lock()
+        .write_all(lists.snapshot_json().as_bytes())
+        .map_err(|_| StartupError::ListFile)
 }
 
 /// `key generate <file>` creates a signing key file; `key show` reports the public key of the

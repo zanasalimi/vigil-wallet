@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO phishing_domains (list, domain, present, changed_at)\n                   SELECT $1, wanted, true, to_timestamp($3::bigint::double precision)\n                   FROM UNNEST($2::text[]) AS wanted\n                   WHERE NOT COALESCE(\n                       (SELECT present FROM phishing_domains latest\n                        WHERE latest.list = $1 AND latest.domain = wanted\n                        ORDER BY latest.seq DESC LIMIT 1),\n                       false)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b91d8c00672e42ab390aa6907b43667c8d3c59579682420ce9581c6611a48b8a"
+}

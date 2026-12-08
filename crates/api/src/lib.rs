@@ -12,6 +12,7 @@ mod health;
 mod http;
 pub mod nonce;
 mod phishing;
+pub mod phishing_import;
 pub mod prices;
 pub mod probe;
 mod protect;

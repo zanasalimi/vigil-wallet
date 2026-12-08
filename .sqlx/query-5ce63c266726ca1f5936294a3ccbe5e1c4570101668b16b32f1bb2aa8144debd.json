@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO phishing_domains (list, domain, present, changed_at)\n                   SELECT $1, stored.domain, false, to_timestamp($3::bigint::double precision)\n                   FROM (SELECT DISTINCT ON (domain) domain, present\n                         FROM phishing_domains WHERE list = $1\n                         ORDER BY domain, seq DESC) stored\n                   WHERE stored.present AND NOT (stored.domain = ANY($2::text[]))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5ce63c266726ca1f5936294a3ccbe5e1c4570101668b16b32f1bb2aa8144debd"
+}

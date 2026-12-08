@@ -1,6 +1,10 @@
 use sqlx::PgPool;
 
 use super::{RETENTION_SECS, Store, StoreError, to_i64, to_u64};
+use crate::phishing_import::Lists;
+
+/// Serialises imports, so two replicas loading the same file cannot interleave their rows.
+const IMPORT_LOCK: i64 = 0x5669_6769_6c50_4859;
 
 /// A cursor into the change log, the `next` of an earlier page.
 pub type PhishingCursor = u64;
@@ -24,7 +28,72 @@ struct Change {
     present: bool,
 }
 
+/// What an import changed, in domains.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ImportSummary {
+    pub added: u64,
+    pub removed: u64,
+}
+
 impl Store {
+    /// Makes the stored lists equal to `lists`: new domains enter, domains that are gone from
+    /// the file leave, and nothing else is written, so importing the same file twice adds no
+    /// change for clients to download. The source timestamp becomes the file's own.
+    pub async fn import_phishing(
+        &self,
+        lists: &Lists,
+        now: u64,
+    ) -> Result<ImportSummary, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!("SELECT pg_advisory_xact_lock($1)", IMPORT_LOCK)
+            .execute(&mut *tx)
+            .await?;
+        let changed_at = to_i64(now)?;
+        let mut summary = ImportSummary::default();
+        for (list, domains) in [("block", &lists.block), ("allow", &lists.allow)] {
+            let added = sqlx::query!(
+                r#"INSERT INTO phishing_domains (list, domain, present, changed_at)
+                   SELECT $1, wanted, true, to_timestamp($3::bigint::double precision)
+                   FROM UNNEST($2::text[]) AS wanted
+                   WHERE NOT COALESCE(
+                       (SELECT present FROM phishing_domains latest
+                        WHERE latest.list = $1 AND latest.domain = wanted
+                        ORDER BY latest.seq DESC LIMIT 1),
+                       false)"#,
+                list,
+                domains,
+                changed_at
+            )
+            .execute(&mut *tx)
+            .await?;
+            let removed = sqlx::query!(
+                r#"INSERT INTO phishing_domains (list, domain, present, changed_at)
+                   SELECT $1, stored.domain, false, to_timestamp($3::bigint::double precision)
+                   FROM (SELECT DISTINCT ON (domain) domain, present
+                         FROM phishing_domains WHERE list = $1
+                         ORDER BY domain, seq DESC) stored
+                   WHERE stored.present AND NOT (stored.domain = ANY($2::text[]))"#,
+                list,
+                domains,
+                changed_at
+            )
+            .execute(&mut *tx)
+            .await?;
+            summary.added += added.rows_affected();
+            summary.removed += removed.rows_affected();
+        }
+        sqlx::query!(
+            r#"INSERT INTO phishing_source (updated_at)
+               VALUES (to_timestamp($1::bigint::double precision))
+               ON CONFLICT (only_row) DO UPDATE SET updated_at = EXCLUDED.updated_at"#,
+            to_i64(lists.updated_at)?
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(summary)
+    }
+
     /// The current lists (`since` absent) or the net changes after `since`.
     ///
     /// `Ok(None)` means `since` is older than the change log keeps, or was never issued.

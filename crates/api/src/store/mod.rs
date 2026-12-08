@@ -9,7 +9,7 @@ mod vaults;
 use sqlx::PgPool;
 
 pub use flags::{FeedPage, WatcherHead};
-pub use phishing::{PhishingChanges, PhishingCursor};
+pub use phishing::{ImportSummary, PhishingChanges, PhishingCursor};
 pub use push::{PushProvider, PushToken};
 
 /// Flags and phishing changes older than this are dropped, and a cursor older than this is

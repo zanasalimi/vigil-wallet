@@ -1,0 +1,26 @@
+# Phishing domain lists served by /v1/phishing-domains and bundled in the app.
+#
+# One reviewed file, committed to the repository. Nothing is fetched from a third party at
+# run time: a reviewer edits this file, and `vigil-api phishing import` loads it. After a
+# change, regenerate the app snapshot with `vigil-api phishing snapshot` (see the README
+# beside this file) and commit both.
+#
+# `updated` is when a reviewer last vouched for the lists. The app treats lists older than
+# seven days as stale, so the date moves only with a review, never with an import.
+#
+# The block entries below use names under the reserved .example suffix. They exercise the
+# whole path end to end without accusing a real site; real entries replace them after review.
+# An allow entry wins over a block entry on the same name or on a parent of it.
+updated 2026-12-08T00:00:00Z
+
+block airdrop-claim.example
+block connect-wallet-verify.example
+block metamask-support-desk.example
+block uniswap-rewards-claim.example
+block walletconnect-sync.example
+
+allow app.uniswap.org
+allow opensea.io
+allow app.aave.com
+allow safe.global
+allow walletconnect.com

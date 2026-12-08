@@ -1,0 +1,18 @@
+{
+  "block": [
+    "airdrop-claim.example",
+    "connect-wallet-verify.example",
+    "metamask-support-desk.example",
+    "uniswap-rewards-claim.example",
+    "walletconnect-sync.example"
+  ],
+  "allow": [
+    "app.aave.com",
+    "app.uniswap.org",
+    "opensea.io",
+    "safe.global",
+    "walletconnect.com"
+  ],
+  "cursor": "0",
+  "sourceUpdatedAt": 1796688000
+}
