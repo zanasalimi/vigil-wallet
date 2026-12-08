@@ -164,6 +164,8 @@ struct Builder<'a> {
     verifying_contract: Option<Address>,
     /// What the request does, as far as the intent check can tell, for transactions.
     transfer_to: Option<Address>,
+    /// Where tokens in the calldata, nested calls included, are sent.
+    nested_recipients: Vec<Address>,
     swap_recipient: Option<Address>,
 }
 
@@ -192,6 +194,7 @@ impl<'a> Builder<'a> {
             spenders: Vec::new(),
             verifying_contract: None,
             transfer_to: None,
+            nested_recipients: Vec::new(),
             swap_recipient: None,
         }
     }
@@ -304,7 +307,9 @@ impl<'a> Builder<'a> {
             Send::Token { recipient, .. } => Some(recipient),
             _ => None,
         };
-        self.swap_recipient = swap_recipient(&decode_calldata(&fields.data));
+        let call = decode_calldata(&fields.data);
+        collect_recipients(&call, &mut self.nested_recipients);
+        self.swap_recipient = swap_recipient(&call);
         self.fee_checks(&fields);
         self.apply_simulation(&send);
         Ok(())
@@ -546,6 +551,20 @@ impl<'a> Builder<'a> {
         if let Some(verdict) = target.and_then(|t| found(t, RiskRole::Target)) {
             for reason in &verdict.reasons {
                 self.reasons.add(*reason);
+            }
+        }
+        // A recipient nobody vouched for is not an extra warning: only verdicts that exist
+        // and count are added, and they can only raise the outcome.
+        let mut counted: Vec<Address> = Vec::new();
+        for recipient in self.transfer_to.iter().chain(&self.nested_recipients) {
+            if counted.contains(recipient) {
+                continue;
+            }
+            counted.push(*recipient);
+            if let Some(verdict) = found(*recipient, RiskRole::Recipient) {
+                for reason in &verdict.reasons {
+                    self.reasons.add(*reason);
+                }
             }
         }
     }
@@ -878,6 +897,19 @@ impl Send {
             },
             _ => Self::Contract,
         }
+    }
+}
+
+/// Gathers every token recipient the decoder read, however deeply a multicall nests them.
+fn collect_recipients(call: &Call, transfers: &mut Vec<Address>) {
+    match call {
+        Call::Transfer { to, .. } | Call::TransferFrom { to, .. } => transfers.push(*to),
+        Call::Multicall { calls } => {
+            for nested in calls {
+                collect_recipients(&nested.call, transfers);
+            }
+        }
+        _ => {}
     }
 }
 

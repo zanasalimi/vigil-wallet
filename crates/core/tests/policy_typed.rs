@@ -12,6 +12,7 @@ mod common;
 mod policy_support;
 
 use alloy_primitives::Address;
+use common::{transfer_data, uniswap_multicall};
 use policy_support::*;
 use serde_json::{Value, json};
 use vigil_core::policy::{
@@ -260,4 +261,45 @@ fn a_permit_for_an_address_imitating_permit2_is_red() {
     let p = prepare_with(&v, &[spender_verdict(&[])]);
     assert!(reasons(&p).contains(&R::VerifyingContractLookalike));
     assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+}
+
+fn recipient_verdict(role: &str, reasons: &[&str]) -> Verdict {
+    verdict(&risk_body(BOB, role, reasons))
+}
+
+fn token_send_with(verdicts: &[Verdict]) -> Prepared {
+    run(&token_send(USDC, 5), verdicts, &context()).unwrap()
+}
+
+#[test]
+fn a_red_verdict_about_a_transfer_recipient_blocks() {
+    let p = token_send_with(&[recipient_verdict("recipient", &["hack_flag_red"])]);
+    assert!(reasons(&p).contains(&R::HackFlagRed));
+    assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+}
+
+#[test]
+fn a_recipient_verdict_about_a_nested_transfer_counts() {
+    let nested = uniswap_multicall(&[transfer_data(BOB, 5)]);
+    let request = SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(USDC), 0u64, &nested, 90_000, 3_000_000_000u64),
+    };
+    let verdicts = [recipient_verdict("recipient", &["hack_flag_red"])];
+    let p = run(&request, &verdicts, &context()).unwrap();
+    assert!(reasons(&p).contains(&R::HackFlagRed));
+}
+
+#[test]
+fn a_target_verdict_about_the_called_contract_still_raises_its_reasons() {
+    let body = risk_body(USDC, "target", &["recipient_is_contract"]);
+    let p = token_send_with(&[verdict(&body)]);
+    assert!(reasons(&p).contains(&R::RecipientIsContract));
+}
+
+#[test]
+fn a_spender_verdict_about_a_transfer_recipient_is_not_counted() {
+    let p = token_send_with(&[recipient_verdict("spender", &["hack_flag_red"])]);
+    assert!(!reasons(&p).contains(&R::HackFlagRed));
 }
