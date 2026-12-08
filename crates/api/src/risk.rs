@@ -16,10 +16,10 @@ use vigil_risk::spender::assess_spender;
 
 use crate::chain::Chain;
 use crate::error::{ApiError, Reason};
-use crate::lookup::Read;
+use crate::lookup::{Lookup, Read};
 use crate::request::{invalid, no_body, supported_chain};
 use crate::respond::{self, Binding};
-use crate::store::SourceMatch;
+use crate::store::{SourceMatch, Store};
 use crate::time::rfc3339;
 use crate::{AppState, RequestHash};
 
@@ -95,11 +95,35 @@ pub(crate) async fn assess(
     role: Role,
     head: u64,
 ) -> Result<Assessed, ApiError> {
-    let now = state.now();
-    let read = state
-        .services
-        .lookup
-        .read(chain, &state.store(), chain_id, address, head, now)
+    assess_with(
+        &state.services.lookup,
+        chain,
+        &state.store(),
+        chain_id,
+        address,
+        role,
+        head,
+        state.now(),
+    )
+    .await
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is a distinct input of one read"
+)]
+pub(crate) async fn assess_with(
+    lookup: &Lookup,
+    chain: &dyn Chain,
+    store: &Store,
+    chain_id: u64,
+    address: Address,
+    role: Role,
+    head: u64,
+    now: u64,
+) -> Result<Assessed, ApiError> {
+    let read = lookup
+        .read(chain, store, chain_id, address, head, now)
         .await
         .map_err(|_| ApiError::Unavailable)?;
     let facts = contract_facts(read.observed.clone(), now);

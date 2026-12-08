@@ -19,7 +19,7 @@ use vigil_api::prices::{CoinGecko, PriceSource, Prices, TokenList};
 use vigil_api::redis_store::{self, RedisError};
 use vigil_api::signing::{self, Signer, SignerError};
 use vigil_api::store::{self, Store};
-use vigil_api::{AppState, Services, probe, server, system_clock, telemetry};
+use vigil_api::{AppState, ScanSettings, Services, probe, server, system_clock, telemetry};
 use vigil_risk::tokens::TokenLists;
 
 #[derive(Debug, thiserror::Error)]
@@ -165,6 +165,10 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
                 Arc::new(HttpSourcify::new().map_err(|_| StartupError::Source)?),
                 TokenLists::embedded().map_err(|_| StartupError::Source)?,
             ),
+            scan: ScanSettings {
+                chunk_blocks: config.log_chunk_blocks,
+                ..ScanSettings::default()
+            },
         },
     );
     tokio::spawn(prune_forever(Store::new(pool.clone()), clock));

@@ -27,7 +27,7 @@ use vigil_api::lookup::{FixtureSourcify, Lookup, Sourcify};
 use vigil_api::nonce::NonceEpoch;
 use vigil_api::prices::{PriceSource, Prices, TokenList};
 use vigil_api::signing::Signer;
-use vigil_api::{AppState, Clock, Services, db, redis_store};
+use vigil_api::{AppState, Clock, ScanSettings, Services, db, redis_store};
 use vigil_core::signed_response::{Binding as Bind, TrustAnchor, verify};
 use vigil_risk::tokens::TokenLists;
 
@@ -139,6 +139,7 @@ pub struct Setup {
     pub chain: Arc<dyn Chain>,
     pub prices: Option<Arc<dyn PriceSource>>,
     pub sourcify: Arc<dyn Sourcify>,
+    pub scan: ScanSettings,
     pub clock: Clock,
 }
 
@@ -149,6 +150,7 @@ impl Default for Setup {
             prices: None,
             clock: vigil_api::system_clock(),
             sourcify: Arc::new(FixtureSourcify::new()),
+            scan: ScanSettings::default(),
         }
     }
 }
@@ -169,6 +171,7 @@ pub async fn state_with(backend: &Backend, setup: Setup) -> AppState {
         clock: setup.clock,
         nonce_epoch,
         lookup: Lookup::new(setup.sourcify, TokenLists::embedded().unwrap()),
+        scan: setup.scan,
     };
     AppState::new(pool, redis, services)
 }

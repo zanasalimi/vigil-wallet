@@ -9,6 +9,9 @@ use tracing::level_filters::LevelFilter;
 /// The contract's default: about a million hashes, a fraction of a second on a phone.
 pub const DEFAULT_POW_DIFFICULTY: u8 = 20;
 
+/// Blocks per log request: what free RPC plans answer without a range error.
+pub const DEFAULT_LOG_CHUNK_BLOCKS: u64 = 2_000;
+const MAX_LOG_CHUNK_BLOCKS: u64 = 100_000;
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ConfigError {
     #[error("required environment variable {0} is not set")]
@@ -33,6 +36,8 @@ pub struct ServeConfig {
     pub coingecko_api_key: Option<SecretString>,
     /// Leading zero bits every protected request must prove.
     pub pow_difficulty: u8,
+    /// Blocks per `eth_getLogs` request of the approvals scan.
+    pub log_chunk_blocks: u64,
     pub log_level: LevelFilter,
 }
 
@@ -58,6 +63,7 @@ impl ServeConfig {
             alchemy_api_key: api_key(&lookup, "ALCHEMY_API_KEY")?,
             coingecko_api_key: api_key(&lookup, "COINGECKO_API_KEY")?,
             pow_difficulty: pow_difficulty(&lookup)?,
+            log_chunk_blocks: log_chunk_blocks(&lookup)?,
             log_level: log_level(&lookup)?,
         })
     }
@@ -170,6 +176,18 @@ fn pow_difficulty(lookup: &impl Fn(&str) -> Option<String>) -> Result<u8, Config
     }
 }
 
+fn log_chunk_blocks(lookup: &impl Fn(&str) -> Option<String>) -> Result<u64, ConfigError> {
+    const NAME: &str = "VIGIL_LOG_CHUNK_BLOCKS";
+    match lookup(NAME) {
+        None => Ok(DEFAULT_LOG_CHUNK_BLOCKS),
+        Some(value) => value
+            .parse::<u64>()
+            .ok()
+            .filter(|blocks| (1..=MAX_LOG_CHUNK_BLOCKS).contains(blocks))
+            .ok_or(ConfigError::Invalid(NAME)),
+    }
+}
+
 fn log_level(lookup: &impl Fn(&str) -> Option<String>) -> Result<LevelFilter, ConfigError> {
     const NAME: &str = "VIGIL_LOG_LEVEL";
     match lookup(NAME).as_deref() {
@@ -269,6 +287,9 @@ mod tests {
             ("VIGIL_PUBLIC_ORIGIN", "https://api.example.org/"),
             ("VIGIL_POW_DIFFICULTY", "25"),
             ("VIGIL_POW_DIFFICULTY", "-1"),
+            ("VIGIL_LOG_CHUNK_BLOCKS", "0"),
+            ("VIGIL_LOG_CHUNK_BLOCKS", "100001"),
+            ("VIGIL_LOG_CHUNK_BLOCKS", "many"),
             ("ALCHEMY_API_KEY", "a/b"),
             ("COINGECKO_API_KEY", "key with space"),
         ] {

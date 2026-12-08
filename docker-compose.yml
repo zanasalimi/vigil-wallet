@@ -87,6 +87,7 @@ services:
       VIGIL_PUBLIC_ORIGIN: ${VIGIL_PUBLIC_ORIGIN:?set VIGIL_PUBLIC_ORIGIN in .env}
       VIGIL_SIGNING_KEY_FILE: /run/secrets/vigil_signing_key
       VIGIL_POW_DIFFICULTY: ${VIGIL_POW_DIFFICULTY:-20}
+      VIGIL_LOG_CHUNK_BLOCKS: ${VIGIL_LOG_CHUNK_BLOCKS:-2000}
       # Optional: without them simulation, approvals and prices answer `unavailable`.
       ALCHEMY_API_KEY: ${ALCHEMY_API_KEY:-}
       COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}

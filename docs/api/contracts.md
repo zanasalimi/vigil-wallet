@@ -202,7 +202,7 @@ retention returns `gone`; the client then requests without `since`.
 ### `POST /v1/approvals`
 
 Approvals of one owner on one chain, computed from logs and forgotten. *Signed*, bound to the
-chain and the block it was computed at, lifetime 300 s. Body limit 1 KiB.
+chain and the head block the server computed at, lifetime 300 s. Body limit 1 KiB.
 
 ```json
 { "chain_id": "11155111", "owner": "0x52908400098527886E0F7030069857D2E4169EE7", "from_block": "0" }
@@ -218,14 +218,109 @@ Signed body (item fields extensible):
     "standard": "erc20",
     "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
     "token_id": null,
-    "block_number": "7311000"
+    "block_number": "7311000",
+    "approved_at": "2026-10-01T08:00:00Z"
   }],
-  "to_block": "7311925"
+  "risk": [{
+    "spender": "0x...",
+    "level": "caution",
+    "kind": "contract",
+    "reasons": ["spender_unknown"],
+    "source": "none",
+    "age_days": 3
+  }],
+  "to_block": "7311925",
+  "head_block": "7312000",
+  "has_more": true
 }
 ```
 
 `standard` is `erc20`, `erc721`, `erc721_all`, `erc1155_all` or `permit2`; `amount` is `null`
-where not applicable. The app stores the result and asks next time from `to_block + 1`.
+where not applicable.
+
+| Field | Content |
+| --- | --- |
+| `approved_at` | RFC 3339 of the log's block, for sorting and the age shown in a row; `null` when the block's time could not be read in time |
+| `risk` | one entry per distinct spender of this page, role `spender`, with the level, reasons, `source` and `age_days` of [`GET /v1/risk`](#get-v1riskchainaddress); at most 200, display only on the Approvals screen and never used for signing. A spender with no entry was not read in time |
+| `to_block` | the last block whose logs are all in this answer; at most `head_block` |
+| `head_block` | the chain head the scan ran against; the envelope's `block_number` is the same |
+| `has_more` | the scan stopped before `head_block`, because its time budget (5 s) ran out or a log request failed after the first; request again from `to_block + 1` |
+
+The server reads logs in chunks of `VIGIL_LOG_CHUNK_BLOCKS` blocks (default 2,000, at most
+100,000), which fit the range limits of free RPC plans, and halves a chunk the node still
+refuses. It keeps no state between pages: no cursor and no address stored. More than 1,000
+approvals or 50,000 logs in one answer, or an answer over 256 KiB, is `unavailable`, and the app
+indexes the same logs through its own RPC. The amounts are advisory: the app reads the chain
+before it shows any row, because a revoke in a later page is not in an earlier one.
+
+`GET /v1/approvals` does not exist: the owner stays in the body so the address never reaches a
+URL or an access log.
+
+### `GET /v1/risk/{chain}/{address}`
+
+The risk verdict of one address on one chain. *Signed*, bound to the chain and the head block
+the facts were read at, lifetime 300 s. No body, no query except `role`. The address is a
+contract the user is about to deal with, so it is in the path; the server logs the route
+template only, never the path.
+
+| Part | Rule |
+| --- | --- |
+| `chain` | decimal chain ID of a [supported chain](#supported-chains) |
+| `address` | EIP-55 checksummed; any other spelling is `validation_failed` (`address`, `invalid_format`) |
+| `role` | optional: `spender` (default), `target`, `recipient`; anything else is `validation_failed` (`role`, `invalid_value`) |
+
+Signed body:
+
+```json
+{
+  "verdict": "risk",
+  "chain_id": "11155111",
+  "address": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+  "role": "spender",
+  "level": "caution",
+  "kind": "contract",
+  "reasons": ["unverified_contract", "spender_young"],
+  "facts": {
+    "age_days": 3,
+    "source": "none",
+    "upgradeable": false,
+    "implementation": null,
+    "token_list": "unlisted",
+    "phishing": false,
+    "env_opcodes": false
+  },
+  "checked_at": "2026-12-08T10:00:00Z"
+}
+```
+
+| Field | Content |
+| --- | --- |
+| `verdict` | always `risk`, so a body from another endpoint is never read as a risk verdict |
+| `chain_id`, `address`, `role` | echo of the request |
+| `level` | `safe`, `caution` or `red`: the most severe of `reasons`, `safe` when empty |
+| `kind` | `eoa` or `contract`; an account with delegated code (EIP-7702) is `contract` |
+| `reasons` | [registry](#reason-codes) wire names, most severe first, at most 16 |
+| `facts.age_days` | JSON number, whole days since the first block with code; `null` for an EOA or when not found |
+| `facts.source` | `full`, `partial`, `none`, or `unknown` when Sourcify did not answer |
+| `facts.upgradeable`, `facts.implementation` | the EIP-1967 implementation slot holds an address; `implementation` is that address, else `null` |
+| `facts.token_list` | `listed` (the reviewed token list), `unlisted`, or `not_a_token` (an EOA) |
+| `facts.phishing` | the address is on the watcher's hacked list |
+| `facts.env_opcodes` | always `false` here: only a simulation sees which opcodes run |
+| `checked_at` | RFC 3339; the oldest upstream read behind the facts |
+
+Reasons by role:
+
+- every role: `phishing_address`, `hack_flag_red`, `hack_flag_caution`, `unverified_contract`,
+  `upgradeable_contract`, `risk_incomplete`;
+- `spender` adds `spender_is_eoa`, `spender_young` (a contract under 7 days old) and
+  `spender_unknown` (a contract that is not both source-verified and at least 30 days old).
+
+The server never answers `safe` for a contract it could not fully read: if Sourcify or the age
+read fails, `source` is `unknown` or `age_days` is `null` and `risk_incomplete` is present. If the
+RPC fails the answer is `unavailable`. Age and source are cached in `contract_risk` (the first
+block for good, the source for 24 hours when verified and 1 hour when not). Upstream calls go
+only to the configured RPC and the Sourcify host, without redirects, with responses capped at
+1 MiB. A request with a body is `bad_request`.
 
 ### `POST /v1/vaults/watch`
 
@@ -254,9 +349,10 @@ simulation shows something else:
 { "kind": "send", "asset": "native", "to": "0x...", "amount": "10000000000000000" }
 { "kind": "send", "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", "to": "0x...", "amount": "5000000" }
 { "kind": "approve", "token": "0x...", "spender": "0x...", "amount": "100000000" }
+{ "kind": "swap", "sell": "native", "sell_amount": "1000000000000000000", "buy": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", "buy_min": "2900000000" }
 ```
 
-`asset` is `native` or a token address. Amounts are decimal strings without leading zeros.
+`asset`, `sell` and `buy` are `native` or a token address; `buy_min` is optional. Amounts are decimal strings without leading zeros. A field that does not belong to the kind is `validation_failed`.
 Any other `kind`, a missing field or an unknown field is `validation_failed`. The intent is
 part of the request, so the signed answer is bound to it.
 
@@ -293,7 +389,10 @@ Signed body:
     "amount": "100000000",
     "granted": true
   }],
-  "risk_reasons": ["spender_unknown", "unlimited_approval"]
+  "risk_reasons": ["spender_unknown", "unlimited_approval"],
+  "implementations": [
+    { "proxy": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", "implementation": "0x7b79995e5f793A07Bc00c21412e50Ecae098E7f9" }
+  ]
 }
 ```
 
@@ -308,6 +407,7 @@ Signed body:
 | `deltas` | net balance changes of `from`, excluding the transaction fee; zero changes are omitted; at most 128 |
 | `approvals` | allowance and operator changes where `from` is the owner; at most 128 |
 | `risk_reasons` | wire names from the [reason code registry](#reason-codes), most severe first, at most 32. Always present: a body without it does not count as a verdict. Raised by the server's risk engine on a `success` simulation, plus `intent_mismatch` when the request's `intent` disagrees with it; empty for any other `status` |
+| `implementations` | the EIP-1967 implementation address of every proxy the transaction loaded, at most 128, so the app can read the same slots again right before it submits and treat a change as an upgrade between simulation and inclusion (`implementation_changed`). A slot word that is not an address is left out; the field is always present |
 
 Delta `standard` is `native`, `erc20`, `erc721` or `erc1155`; `token` is `null` for `native`;
 `token_id` is a decimal string for `erc721` and `erc1155`, else `null`. Delta `amount` is the
@@ -317,11 +417,25 @@ is set for `erc20` and `permit2`, else `null`; `token_id` is set for `erc721` on
 is `false` when the change removes or zeroes an approval. An unknown `status` or `standard`
 makes the whole verdict count as `error`.
 
-The server reads only whether each spender holds code. It does not read contract age, source
-verification or token lists, so a contract spender is reported as `spender_unknown`, never as
-trusted, and it never reports `unknown_token_outflow`, which stays the app's to raise from its
-token lists. The core adds each counted reason to the sheet at its registry level, so a server
-finding can raise the outcome and never lower it, and an unknown wire name blocks.
+The transaction runs in the block after the head, with the head's coinbase, base fee, gas limit
+and randomness, a timestamp one block time later, and `tx.origin` equal to `from`. It then runs
+a second time fifty blocks later with the timestamp moved on by fifty block times (12 s on
+Ethereum and Sepolia, 1 s on Arbitrum, 2 s elsewhere); if that run ends differently or its
+deltas or approvals differ, `env_opcode_on_value_path` is added. A second run that cannot finish
+counts as different. The reported `deltas` are those of the first run. A contract that reads
+`TIMESTAMP`, `NUMBER`, `COINBASE`, `PREVRANDAO`, `ORIGIN`, the block gas limit or `GAS` (as
+`gasleft()`, not as the gas a call forwards) in a call that, or whose callees, moved native
+value or emitted a token event adds the same code, unless it is verified and at least 7 days old.
+
+The server judges every spender in `approvals`, the account the transaction calls (role
+`target`) and every contract that read the environment where value moved, with the rules of
+[`GET /v1/risk`](#get-v1riskchainaddress): age, Sourcify match, proxy slot and the watcher's
+lists. Up to 16 accounts are looked up within 4 s; one that is not read in time is judged on
+whether it holds code alone, so it is `spender_unknown` with `risk_incomplete`, never trusted. The
+server never reports `unknown_token_outflow`, which stays the app's to raise from its token
+lists, and never marks a contract trusted by name. The core adds each counted reason to the sheet
+at its registry level, so a server finding can raise the outcome and never lower it, and an
+unknown wire name blocks.
 
 An undecodable transaction or a chain outside the supported list is `validation_failed`; an
 unreachable RPC is `unavailable`. Like every body that carries an address, the request is

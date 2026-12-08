@@ -68,6 +68,25 @@ pub struct Services {
     pub clock: Clock,
     pub nonce_epoch: nonce::NonceEpoch,
     pub lookup: lookup::Lookup,
+    pub scan: ScanSettings,
+}
+
+/// How `POST /v1/approvals` reads logs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanSettings {
+    /// Blocks per `eth_getLogs` request, sized for what a free RPC plan answers.
+    pub chunk_blocks: u64,
+    /// How long one answer may keep scanning before it hands back what it has.
+    pub budget: std::time::Duration,
+}
+
+impl Default for ScanSettings {
+    fn default() -> Self {
+        Self {
+            chunk_blocks: config::DEFAULT_LOG_CHUNK_BLOCKS,
+            budget: std::time::Duration::from_secs(5),
+        }
+    }
 }
 
 #[derive(Clone)]

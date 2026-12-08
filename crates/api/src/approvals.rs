@@ -2,6 +2,8 @@
 //! and forgotten. The owner's address lives in memory for the length of the request.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
 
 use alloy_primitives::{Address, B256, Bytes as EvmBytes, U256, address, keccak256};
 use axum::Extension;
@@ -10,16 +12,25 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use tokio::task::JoinSet;
 
 use crate::chain::{Chain, ChainError, ChainLog, LogFilter};
 use crate::error::ApiError;
 use crate::request::{address as parse_address, decimal_u64, json_body, required, supported_chain};
 use crate::respond::{self, Binding};
-use crate::{AppState, RequestHash};
+use crate::risk::{self, Assessed, Role};
+use crate::time::rfc3339;
+use crate::{AppState, RequestHash, ScanSettings};
 
 const LIFETIME_SECS: u64 = 300;
 /// Requests one call may make for logs, counting every split of an over-large range.
-const MAX_LOG_REQUESTS: u32 = 64;
+const MAX_LOG_REQUESTS: u32 = 256;
+/// Spenders whose risk one answer carries.
+const MAX_RISK: usize = 200;
+/// The largest answer, which the contract promises.
+const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+/// Block times and spender lookups together, after the scan; the request has ten seconds.
+const AUX_BUDGET: Duration = Duration::from_secs(3);
 /// More logs than this means the owner is too active for this endpoint; the app indexes
 /// locally instead.
 const MAX_LOGS: usize = 50_000;
@@ -52,7 +63,10 @@ struct Request {
 #[derive(Serialize)]
 struct Body {
     approvals: Vec<ApprovalJson>,
+    risk: Vec<RiskJson>,
     to_block: String,
+    head_block: String,
+    has_more: bool,
 }
 
 #[derive(Serialize)]
@@ -63,6 +77,19 @@ struct ApprovalJson {
     amount: Option<String>,
     token_id: Option<String>,
     block_number: String,
+    /// When the allowance was granted; `null` when the block's time could not be read.
+    approved_at: Option<String>,
+}
+
+/// The risk verdict of one spender, for display on the approvals screen.
+#[derive(Serialize)]
+struct RiskJson {
+    spender: String,
+    level: &'static str,
+    kind: &'static str,
+    reasons: Vec<&'static str>,
+    source: &'static str,
+    age_days: Option<u64>,
 }
 
 pub(crate) async fn approvals(
@@ -85,16 +112,41 @@ pub(crate) async fn approvals(
     let chain = state.services.chain.as_ref();
     let head = chain.head(chain_id).await.map_err(unavailable)?;
     let mut approvals = Vec::new();
+    let mut risk = Vec::new();
+    let mut to_block = head;
     if from_block <= head {
-        let mut logs = owner_logs(chain, chain_id, owner, from_block, head).await?;
+        let scanned = scan(
+            chain,
+            chain_id,
+            owner,
+            from_block,
+            head,
+            &state.services.scan,
+        )
+        .await?;
+        to_block = scanned.to_block;
+        let mut logs = scanned.logs;
         logs.sort_by_key(|log| (log.block_number, log.log_index));
         let entries = fold(&logs, state.now());
         approvals = describe(chain, chain_id, head, entries).await?;
+        stamp_times(&state, chain_id, &mut approvals).await;
+        risk = spender_risk(&state, chain_id, head, &approvals).await;
     }
     let body = Body {
         approvals,
-        to_block: head.to_string(),
+        risk,
+        to_block: to_block.to_string(),
+        head_block: head.to_string(),
+        has_more: to_block < head,
     };
+    // The app reads the chain before it shows a row, so an answer too large to be useful is
+    // refused rather than trimmed into something that looks complete.
+    let size = serde_json::to_vec(&body)
+        .map_err(|_| ApiError::Internal)?
+        .len();
+    if size > MAX_RESPONSE_BYTES {
+        return Err(ApiError::Unavailable);
+    }
     respond::signed(
         &state,
         request,
@@ -115,16 +167,28 @@ fn topic(address: Address) -> B256 {
     address.into_word()
 }
 
-async fn owner_logs(
+struct Scanned {
+    logs: Vec<ChainLog>,
+    /// The last block whose logs have all been read.
+    to_block: u64,
+}
+
+/// Reads the owner's logs forward in chunks of `settings.chunk_blocks`, which fit what a free
+/// RPC plan answers, until the head or the time budget is reached. The first chunk failing is
+/// an error; a later one ending the scan early is not, because the caller continues from
+/// `to_block`.
+async fn scan(
     chain: &dyn Chain,
     chain_id: u64,
     owner: Address,
     from_block: u64,
-    to_block: u64,
-) -> Result<Vec<ChainLog>, ApiError> {
+    head: u64,
+    settings: &ScanSettings,
+) -> Result<Scanned, ApiError> {
+    let deadline = tokio::time::Instant::now() + settings.budget;
     let token_events = LogFilter {
         from_block,
-        to_block,
+        to_block: head,
         addresses: Vec::new(),
         topic0: vec![approval_topic(), approval_for_all_topic()],
         topic1: Some(topic(owner)),
@@ -134,13 +198,135 @@ async fn owner_logs(
         topic0: vec![permit2_approval_topic(), permit2_permit_topic()],
         ..token_events.clone()
     };
+    let chunk = settings.chunk_blocks.max(1);
     let mut budget = MAX_LOG_REQUESTS;
-    let mut logs = collect(chain, chain_id, &token_events, &mut budget).await?;
-    logs.extend(collect(chain, chain_id, &permit2_events, &mut budget).await?);
-    if logs.len() > MAX_LOGS {
-        return Err(ApiError::Unavailable);
+    let mut logs: Vec<ChainLog> = Vec::new();
+    let mut next = from_block;
+    let mut to_block = from_block.saturating_sub(1);
+    while next <= head {
+        let end = next.saturating_add(chunk - 1).min(head);
+        let mut got = Vec::new();
+        for events in [&token_events, &permit2_events] {
+            let range = LogFilter {
+                from_block: next,
+                to_block: end,
+                ..events.clone()
+            };
+            match collect(chain, chain_id, &range, &mut budget).await {
+                Ok(part) => got.extend(part),
+                Err(error) if to_block < from_block => return Err(error),
+                Err(_) => return Ok(Scanned { logs, to_block }),
+            }
+        }
+        logs.extend(got);
+        if logs.len() > MAX_LOGS {
+            return Err(ApiError::Unavailable);
+        }
+        to_block = end;
+        next = end.saturating_add(1);
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
     }
-    Ok(logs)
+    Ok(Scanned { logs, to_block })
+}
+
+/// Fills in when each allowance was granted. A block whose time is not read in time leaves
+/// `approved_at` empty; the allowance is still listed.
+async fn stamp_times(state: &AppState, chain_id: u64, approvals: &mut [ApprovalJson]) {
+    let mut blocks: Vec<u64> = approvals
+        .iter()
+        .filter_map(|a| a.block_number.parse().ok())
+        .collect();
+    blocks.sort_unstable();
+    blocks.dedup();
+    let mut tasks = JoinSet::new();
+    for block in blocks {
+        let chain = Arc::clone(&state.services.chain);
+        tasks.spawn(async move { (block, chain.block_time(chain_id, block).await) });
+    }
+    let mut times = BTreeMap::new();
+    let _ = tokio::time::timeout(AUX_BUDGET, async {
+        while let Some(done) = tasks.join_next().await {
+            if let Ok((block, Ok(time))) = done {
+                times.insert(block, time);
+            }
+        }
+    })
+    .await;
+    for approval in approvals {
+        approval.approved_at = approval
+            .block_number
+            .parse()
+            .ok()
+            .and_then(|block: u64| times.get(&block))
+            .map(|time| rfc3339(*time));
+    }
+}
+
+/// The risk of each distinct spender, at most `MAX_RISK` of them, oldest allowance first. A
+/// spender not read in time has no entry, which the app shows as unchecked.
+async fn spender_risk(
+    state: &AppState,
+    chain_id: u64,
+    head: u64,
+    approvals: &[ApprovalJson],
+) -> Vec<RiskJson> {
+    let mut spenders: Vec<Address> = Vec::new();
+    for approval in approvals {
+        if let Ok(spender) = approval.spender.parse::<Address>()
+            && !spenders.contains(&spender)
+        {
+            spenders.push(spender);
+        }
+    }
+    spenders.truncate(MAX_RISK);
+    let now = state.now();
+    let mut tasks = JoinSet::new();
+    for spender in spenders {
+        let chain = Arc::clone(&state.services.chain);
+        let lookup = state.services.lookup.clone();
+        let store = state.store();
+        tasks.spawn(async move {
+            risk::assess_with(
+                &lookup,
+                chain.as_ref(),
+                &store,
+                chain_id,
+                spender,
+                Role::Spender,
+                head,
+                now,
+            )
+            .await
+            .map(|assessed| (spender, assessed))
+        });
+    }
+    let mut found: BTreeMap<Address, Assessed> = BTreeMap::new();
+    let _ = tokio::time::timeout(AUX_BUDGET, async {
+        while let Some(done) = tasks.join_next().await {
+            if let Ok(Ok((spender, assessed))) = done {
+                found.insert(spender, assessed);
+            }
+        }
+    })
+    .await;
+    found
+        .into_iter()
+        .map(|(spender, assessed)| RiskJson {
+            spender: spender.to_checksum(None),
+            level: risk::level_name(assessed.verdict.level),
+            kind: risk::kind_name(assessed.read.observed.kind),
+            reasons: assessed
+                .verdict
+                .reasons
+                .iter()
+                .map(|reason| reason.code.as_str())
+                .collect(),
+            source: risk::source_name(assessed.read.source),
+            age_days: risk::age_days(&assessed.read, now),
+        })
+        .collect()
 }
 
 /// Asks for the whole range and halves it whenever the node says it is too large.
@@ -364,6 +550,7 @@ async fn describe(
                 amount: entry.amount.map(|amount| amount.to_string()),
                 token_id: token_id.map(|id| id.to_string()),
                 block_number: entry.block_number.to_string(),
+                approved_at: None,
             }
         })
         .collect())
