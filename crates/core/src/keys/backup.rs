@@ -277,6 +277,7 @@ pub struct OpenedBackup {
     imported: [Option<SecretKey>; MAX_IMPORTED_KEYS],
     pub(crate) lists: Vec<u8>,
     key: SecretKey,
+    salt: [u8; SALT_LEN],
     index: u8,
 }
 
@@ -292,6 +293,7 @@ impl OpenedBackup {
     pub(crate) fn link(&self) -> BackupLink {
         BackupLink {
             key: Some(Zeroizing::new(*self.key)),
+            salt: self.salt,
             index: self.index,
         }
     }
@@ -324,11 +326,13 @@ pub fn open_backup(file: &[u8], passphrase: &[u8]) -> Result<OpenedBackup, Backu
         let document = open_section(file.header, section, &key)
             .and_then(|plaintext| section_document(&plaintext));
         if let (Some(document), None) = (document, &opened) {
+            let salt: [u8; SALT_LEN] = array_at(section, 0).ok_or(BackupError::Unreadable)?;
             opened = Some(OpenedBackup {
                 entropy: document.entropy,
                 imported: document.imported,
                 lists: document.lists,
                 key,
+                salt,
                 index: u8::try_from(index).map_err(|_| BackupError::Internal)?,
             });
         }
@@ -383,6 +387,18 @@ impl Session {
         }
         let passphrase = normalize(passphrase).ok_or(KeyError::WeakPassphrase)?;
         let assigned = self.contents.backup.as_ref().map(|link| link.index);
+        // A slot that already wrote a section knows a file exists. Starting a new one would
+        // overwrite the other persona's section with random bytes, so the caller must pass the
+        // file it has.
+        if file.is_none()
+            && self
+                .contents
+                .backup
+                .as_ref()
+                .is_some_and(|l| l.key.is_some())
+        {
+            return Err(KeyError::NotAvailable);
+        }
         let existing = file
             .map(|bytes| parse_file(bytes).ok_or(KeyError::Corrupted))
             .transpose()?;
@@ -458,6 +474,7 @@ impl Session {
         };
         self.contents.backup = Some(BackupLink {
             key: Some(key),
+            salt,
             index,
         });
         Ok(BackupWritten {
@@ -479,9 +496,14 @@ impl Session {
             .sections
             .get(usize::from(link.index))
             .ok_or(KeyError::Corrupted)?;
-        let salt: [u8; SALT_LEN] = array_at(current, 0).ok_or(KeyError::Corrupted)?;
+        // Another writer may have replaced our section, for instance a new file created
+        // while this persona was not unlocked. Rewriting it would then destroy that file's
+        // owner's data and leave a section nobody can open, so nothing is written.
+        if open_section(file.header, current, key).is_none() {
+            return Err(KeyError::Corrupted);
+        }
         let plaintext = self.backup_plaintext(store)?;
-        let mine = seal_section(file.header, &salt, key, &plaintext)?;
+        let mine = seal_section(file.header, &link.salt, key, &plaintext)?;
         Ok(assemble(
             file.header,
             with_section(file.sections, link.index, &mine),
@@ -762,7 +784,11 @@ mod tests {
 
         fn session(slot: SlotId, index: u8) -> (Session, Vec<u8>) {
             let mut contents = new_contents(&[slot.letter(); 16], None).unwrap();
-            contents.backup = Some(BackupLink { key: None, index });
+            contents.backup = Some(BackupLink {
+                key: None,
+                salt: [0; 16],
+                index,
+            });
             let store = seal_store(&contents.persona_key, slot, EMPTY_DOCUMENT).unwrap();
             let session = Session::new(
                 slot,

@@ -203,6 +203,7 @@ impl Session {
         let own = self.contents.backup.as_ref().ok_or(KeyError::Internal)?;
         contents.backup = Some(BackupLink {
             key: None,
+            salt: [0; 16],
             index: own.index ^ 1,
         });
         let store = store::seal_store(&contents.persona_key, SlotId::B, EMPTY_DOCUMENT)?;

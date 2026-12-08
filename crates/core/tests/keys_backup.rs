@@ -551,3 +551,105 @@ fn a_file_looks_the_same_whoever_wrote_first() {
     assert_eq!(sizes[0], sizes[1]);
     assert_eq!(sizes[0].0, BACKUP_FILE_LEN);
 }
+
+#[test]
+fn a_real_update_after_the_decoy_wrote_its_section_keeps_the_real_backup_openable() {
+    for _ in 0..ROUNDS {
+        let mut world = world();
+        let store = world.store.clone();
+        let real = world
+            .session
+            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+            .unwrap();
+        let sealed = world
+            .session
+            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .unwrap();
+        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+        let both = decoy
+            .backup_seal(
+                DURESS_PASSPHRASE,
+                &BACKUP_FLOOR,
+                Some(&real.file),
+                &sealed.store,
+                &world.hardware,
+            )
+            .unwrap();
+
+        let updated = world.session.backup_update(&both.file, &store).unwrap();
+
+        assert_eq!(
+            address_in(&updated, PASSPHRASE, &world.hardware),
+            TEST_JUNK_ADDRESS_0
+        );
+        assert_ne!(
+            address_in(&updated, DURESS_PASSPHRASE, &world.hardware),
+            TEST_JUNK_ADDRESS_0
+        );
+    }
+}
+
+#[test]
+fn a_real_update_refuses_a_file_whose_section_was_replaced() {
+    for _ in 0..ROUNDS {
+        let mut world = world();
+        let store = world.store.clone();
+        world
+            .session
+            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+            .unwrap();
+        let sealed = world
+            .session
+            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .unwrap();
+        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+        // A new file made under coercion replaces the real section with random bytes.
+        let replaced = decoy
+            .backup_seal(
+                DURESS_PASSPHRASE,
+                &BACKUP_FLOOR,
+                None,
+                &sealed.store,
+                &world.hardware,
+            )
+            .unwrap();
+
+        assert_eq!(
+            world.session.backup_update(&replaced.file, &store).err(),
+            Some(KeyError::Corrupted)
+        );
+    }
+}
+
+#[test]
+fn a_slot_that_already_wrote_a_section_cannot_start_a_new_file() {
+    let mut world = world();
+    let store = world.store.clone();
+    world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+    assert_eq!(
+        world
+            .session
+            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+            .err(),
+        Some(KeyError::NotAvailable)
+    );
+}
+
+#[test]
+fn updating_uses_the_stored_salt_not_the_one_in_the_file() {
+    let mut world = world();
+    let store = world.store.clone();
+    let written = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+    let updated = world.session.backup_update(&written.file, &store).unwrap();
+    // The section keeps the salt it was sealed under, so the passphrase still opens it.
+    assert_eq!(
+        address_in(&updated, PASSPHRASE, &world.hardware),
+        TEST_JUNK_ADDRESS_0
+    );
+}

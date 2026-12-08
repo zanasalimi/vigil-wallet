@@ -101,12 +101,17 @@ fn build(
             let mut coin = [0u8; 1];
             fill_random(&mut coin)?;
             let index = coin[0] & 1;
-            contents_a.backup = Some(BackupLink { key: None, index });
+            contents_a.backup = Some(BackupLink {
+                key: None,
+                salt: [0; 16],
+                index,
+            });
             index
         }
     };
     contents_b.backup = Some(BackupLink {
         key: None,
+        salt: [0; 16],
         index: index_a ^ 1,
     });
 

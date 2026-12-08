@@ -37,6 +37,7 @@ const OFFSET_IMPORTED: usize = 133;
 const OFFSET_BACKUP_KEY: usize = 389;
 const OFFSET_BACKUP_INDEX: usize = 421;
 const OFFSET_MASK: usize = 422;
+const OFFSET_BACKUP_SALT: usize = 423;
 
 pub(crate) type SecretKey = Zeroizing<[u8; 32]>;
 
@@ -51,9 +52,12 @@ pub(crate) struct SlotContents {
 
 /// Which section of the backup file is this slot's. The index is fixed when the slot is
 /// created, the decoy's as the complement of the real one's, so the two personas can never
-/// write the same section. The key that opens the section exists once the slot has written it.
+/// write the same section. The key that opens the section exists once the slot has written it,
+/// together with the salt the section was sealed under, so a later update never has to trust
+/// the salt found in the file.
 pub(crate) struct BackupLink {
     pub key: Option<SecretKey>,
+    pub salt: [u8; 16],
     pub index: u8,
 }
 
@@ -191,6 +195,7 @@ impl SlotContents {
         if let Some(link) = &self.backup {
             if let Some(key) = &link.key {
                 put(&mut out, OFFSET_BACKUP_KEY, &**key)?;
+                put(&mut out, OFFSET_BACKUP_SALT, &link.salt)?;
             }
             put(&mut out, OFFSET_BACKUP_INDEX, &[link.index])?;
         }
@@ -239,12 +244,15 @@ impl SlotContents {
             if index > 1 {
                 return None;
             }
-            let key = if flags & FLAG_BACKUP != 0 {
-                Some(Zeroizing::new(array_at(plaintext, OFFSET_BACKUP_KEY)?))
+            let (key, salt) = if flags & FLAG_BACKUP != 0 {
+                (
+                    Some(Zeroizing::new(array_at(plaintext, OFFSET_BACKUP_KEY)?)),
+                    array_at(plaintext, OFFSET_BACKUP_SALT)?,
+                )
             } else {
-                None
+                (None, [0; 16])
             };
-            Some(BackupLink { key, index })
+            Some(BackupLink { key, salt, index })
         } else {
             None
         };
@@ -281,6 +289,7 @@ mod tests {
             imported,
             backup: Some(BackupLink {
                 key: Some(Zeroizing::new([0xcc; 32])),
+                salt: [0xdd; 16],
                 index: 1,
             }),
         }
@@ -329,6 +338,7 @@ mod tests {
         let mut claimed = contents();
         claimed.backup = Some(BackupLink {
             key: None,
+            salt: [0; 16],
             index: 1,
         });
         let kek = Kek::from_bytes([9; 32]);
