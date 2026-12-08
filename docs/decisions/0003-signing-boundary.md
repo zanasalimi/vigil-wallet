@@ -1,6 +1,6 @@
 # 0003. Signing boundary
 
-- Status: Accepted
+- Status: Accepted, amended by [0019](0019-per-address-risk-verdicts-and-local-intent.md)
 - Date: 2026-12-08
 
 ## Context
