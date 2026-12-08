@@ -1063,8 +1063,11 @@ impl Session {
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, KeyError>;
     /// Seals this slot's backup section from the slot and its sealed persona store. `file`
-    /// None creates a new file that replaces any existing one; Some updates this slot's
-    /// section (NotAvailable if this slot has none yet) and keeps the file's KDF parameters.
+    /// None creates a new file that replaces any existing one; Some writes this slot's
+    /// section of it, which the slot was given when it was created (NotAvailable if it was
+    /// given none), and keeps the file's KDF parameters. The decoy's section is the
+    /// complement of the real slot's, fixed by `seal_decoy`, so the two personas never write
+    /// the same section and either can claim its section in a file the other created.
     /// Always tries the passphrase as this slot's PIN (a counted attempt) and against the
     /// other section, and refuses with PassphraseInUse if either opens.
     pub fn backup_seal(
