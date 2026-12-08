@@ -25,3 +25,6 @@ allowBuilds:
 # audit gate is on the installed tree.
 overrides:
   'ws@>=8.0.0 <8.23.0': 8.23.1
+  # Replaces a release that has no provenance attestation; 1.9.7 has one and is semver compatible.
+  '@noble/curves@1.8.0': 1.9.7
+  '@noble/hashes@1.7.0': 1.8.0
