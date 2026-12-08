@@ -71,7 +71,7 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
         </View>
         <View style={styles.identity}>
           <AppText variant="headline">{account.name}</AppText>
-          <AddressText address={account.address} testID="receive-address" />
+          <AddressText address={account.address} align="center" testID="receive-address" />
         </View>
 
         <View style={styles.actions}>

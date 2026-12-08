@@ -32,3 +32,17 @@ describe('AddressText', () => {
     expect(screen.getByText('This address')).toBeOnTheScreen();
   });
 });
+
+describe('AddressText alignment', () => {
+  const address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+
+  it('starts at the leading edge by default', async () => {
+    await render(<AddressText address={address} />);
+    expect(screen.getByTestId('address-text')).not.toHaveStyle({ justifyContent: 'center' });
+  });
+
+  it('centres the groups when asked, for a centred heading', async () => {
+    await render(<AddressText address={address} align="center" />);
+    expect(screen.getByTestId('address-text')).toHaveStyle({ justifyContent: 'center' });
+  });
+});

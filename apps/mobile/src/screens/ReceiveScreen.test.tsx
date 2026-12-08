@@ -39,6 +39,11 @@ describe('ReceiveScreen', () => {
     expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
+  it('centres the address under the centred title', async () => {
+    await show(testServices());
+    expect(screen.getByTestId('receive-address')).toHaveStyle({ justifyContent: 'center' });
+  });
+
   it('copies the address and confirms it', async () => {
     const services = testServices();
     await show(services);

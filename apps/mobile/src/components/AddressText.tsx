@@ -8,6 +8,8 @@ export interface AddressTextProps {
   address: string;
   /** Marks (by hex position) the characters that differ from another address. */
   marks?: readonly boolean[];
+  /** Where the groups sit when the address wraps. Centre it under a centred heading. */
+  align?: 'start' | 'center';
   testID?: string;
 }
 
@@ -24,14 +26,19 @@ function groupsWithMarks(address: string, marks: readonly boolean[] | undefined)
  * The full address in groups of four. Differing characters are underlined and bold, so the
  * difference never depends on colour alone.
  */
-export function AddressText({ address, marks, testID = 'address-text' }: AddressTextProps) {
+export function AddressText({
+  address,
+  marks,
+  align = 'start',
+  testID = 'address-text',
+}: AddressTextProps) {
   const groups = groupsWithMarks(address, marks);
   return (
     <View
       testID={testID}
       accessible
       accessibilityLabel={`Address ${chunkAddress(address).join(' ')}`}
-      style={styles.wrap}
+      style={[styles.wrap, align === 'center' ? styles.centered : null]}
     >
       <AppText variant="callout" style={styles.mono}>
         0x
@@ -84,6 +91,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     rowGap: theme.space['0.5'],
   },
+  centered: { justifyContent: 'center' },
   mono: { fontVariant: ['tabular-nums'] },
   marked: { textDecorationLine: 'underline' },
   diff: { gap: theme.space['1.5'] },
