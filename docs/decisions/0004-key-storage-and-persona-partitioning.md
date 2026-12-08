@@ -90,7 +90,8 @@ auto-lock, attempt counter, biometric offer flag, storage schema version.
 **Hardware keys per slot:** `kek`, `presence` ([0003](0003-signing-boundary.md)). Per
 install, not per slot: one union alert match filter and its salt
 ([0011](0011-push-notification-provider.md)), outer-wrapped, with a constant 256 inserts from
-each slot. All created at setup, whatever the configuration. No plaintext record of the last opened slot.
+each slot. All created at setup, whatever the configuration, except that a device without a
+screen lock gets no presence keys for either slot. No plaintext record of the last opened slot.
 
 **Server side.** The backend stores nothing per user or persona and requests carry no identity
 ([0005](0005-anonymous-request-protection.md), [0015](0015-blind-backend.md)). A decoy session

@@ -29,30 +29,50 @@ other PIN" checks in PIN changes, so no flow becomes an unthrottled oracle.
 
 ```
 JS                     native signer module                        vigil-core (Rust)
-request, verdicts ───▶ session.prepare(request, verdicts) ───────▶ decode, policy, digest
-                       native sheet renders Rust summary ◀──────── Prepared
-                       hold to confirm, then user presence
-                       (presence key signs CONFIRM || digest)
-                       session.sign(request, verdicts, confirmation) ▶ redo all checks,
+request, verdicts, ──▶ session.prepare(request, verdicts, ctx) ──▶ decode, policy, digests
+context                native sheet renders Rust summary ◀──────── Prepared
+                       tap or hold by outcome, then user presence
+                       (presence key signs CONFIRM || confirm_digest)
+                       session.sign(..., confirm_digest, confirmation) ▶ rebuild, compare,
 ◀── signature ──────────────────────────────────────────────────── verify confirmation, sign
 ```
 
 1. JS may call `summarize` for an in-app preview. It is advisory; nothing depends on it.
 2. `prepare` decodes the exact bytes, evaluates policy and returns the summary, the policy
-   outcome and `digest = SHA-256("vigil-sign-v1" || kind || chain_id as u64 big-endian ||
-   payload)`.
+   outcome, `digest = SHA-256("vigil-sign-v1" || kind || chain_id as u64 big-endian ||
+   payload)` and a `confirm_digest` that hashes `digest` together with every field of the
+   summary and outcome, so a confirmation covers exactly the sheet the user saw. The context
+   carries what only the app knows (requester, token metadata, findings such as a lookalike
+   recipient); it can add warnings and display data, never lower an outcome.
 3. The **confirmation sheet is native** (Jetpack Compose, SwiftUI), drawn only from
    `Prepared`, with warnings pinned above the scroll area, `FLAG_SECURE` on Android and
-   capture blocking on iOS. Blocked outcomes show the reason and no confirm control.
+   capture blocking on iOS. The control follows the outcome: *safe* is a tap on "Sign",
+   *caution* is a 1.2 s hold, *blocked* shows the reason and no confirm control. A hold adds
+   friction where a careless tap is the risk; on a safe outcome, which only a plain send to a
+   listed asset with a matching verified simulation can reach, it would train users to hold
+   through everything. User presence follows either control.
 4. **User presence per signature.** A per-slot hardware P-256 *presence key* requires user
    authentication for every use: Android Keystore with `setUserAuthenticationParameters(0,
    BIOMETRIC_STRONG | DEVICE_CREDENTIAL)` used through `BiometricPrompt` with a
    `CryptoObject`; iOS Secure Enclave with `.userPresence`. It signs
-   `"VIGIL-CONFIRM-V1\n" || digest`. On devices with neither biometrics nor a passcode, the
-   native PIN pad is the fallback and `sign` re-derives the slot key from it.
-5. `sign` repeats decoding and policy, verifies the confirmation against the presence public
-   key stored inside the slot, and only then signs: secp256k1 via `k256`, RFC 6979 nonces,
-   low-s.
+   `"VIGIL-CONFIRM-V1\n" || confirm_digest`. The Android key is created with
+   `setInvalidatedByBiometricEnrollment(false)`: it already accepts the device credential,
+   and whoever can enrol a new fingerprint holds that credential, so invalidation would only
+   lock the user out. The native PIN pad is always accepted instead of presence, and `sign`
+   then re-derives the slot key from it as a counted attempt.
+   *No screen lock.* A device without a screen lock cannot create authentication-bound keys.
+   Setup still proceeds: no presence keys are created, the slots record none, and every
+   signature is confirmed with the Vigil PIN, with a notice recommending a screen lock. This
+   is no weaker than the PIN path every device needs anyway, because removing a screen lock
+   later invalidates presence keys on both platforms. When a screen lock appears or a
+   presence key stops working, the native module creates new presence keys and re-seals the
+   open slot with `replace_presence_key`, which requires the PIN, because a presence key
+   installed without it would let code running in the app replace the confirmation step.
+   The other slot is re-sealed on its next unlock, so both personas behave alike.
+5. `sign` rebuilds `Prepared` from the same inputs, refuses unless its `confirm_digest`
+   equals the one confirmed (an expired verdict or a changed fee needs a new confirmation),
+   verifies the confirmation against the presence public key stored inside the slot or the
+   PIN, and only then signs: secp256k1 via `k256`, RFC 6979 nonces, low-s.
 
 **Policy, enforced in `vigil-core`, not in UI code.**
 
@@ -65,10 +85,15 @@ request, verdicts ───▶ session.prepare(request, verdicts) ────�
 - *Verdicts* (simulation, risk, intent) are signed responses verified inside `prepare` and
   `sign` against the trust anchor that native code installed
   ([0006](0006-signed-responses-and-server-key-trust.md)). A verdict counts only if its
-  verified body names the same digest and chain. Red, or an intent mismatch, blocks.
+  verified body names the same digest, chain and signer address. The server computes that
+  digest from the bytes it simulated, so a verdict for one transaction cannot be attached to
+  another. Red, or an intent mismatch, blocks.
   Missing, invalid or expired verdicts give *caution: could not check*.
 - *Combination:* the outcome is the most severe of the local decoder's finding and the
-  verdict. A green verdict never lowers a local red, caution or refusal.
+  verdict. A green verdict never lowers a local red, caution or refusal. Findings that only
+  the app can make (a lookalike recipient, a changed ENS record, RPC sources disagreeing) are
+  passed in and can only raise the outcome; leaving them out never makes it safer than the
+  core's own rules allow.
 
 **FFI surface split.** Secret-handling items (`Seed`, provisioning, `unlock`, `Session`) are
 exported only to the Kotlin/Swift bindings. The TypeScript bindings are generated without
@@ -86,7 +111,10 @@ and it must pass before any signer code merges.
 - A compromised JS bundle can draw misleading screens, but cannot get a signature without the
   user seeing the Rust summary in a native sheet and passing user presence, and cannot
   remove a red result. Withholding verdicts only produces a visible caution.
-- One biometric or passcode prompt per signature.
+- One biometric or passcode prompt per signature; on a device without a screen lock, one
+  Vigil PIN entry and its 500 ms key derivation per signature.
+- Any change between review and signing, including a verdict expiring, asks the user to
+  confirm again.
 - The confirmation sheet is built twice, in Compose and SwiftUI, against one data model.
 
 ## Alternatives considered
@@ -96,3 +124,10 @@ and it must pass before any signer code merges.
 - **Platform crypto in Kotlin/Swift:** two signing implementations, and the summary would come
   from a different decoder than the signer.
 - **Key in Secure Enclave / StrongBox:** neither supports secp256k1.
+- **Hold to confirm on every outcome:** the same gesture for safe and risky requests stops
+  carrying a signal.
+- **Refusing setup on devices without a screen lock:** the PIN path has to exist anyway for
+  devices whose lock is removed later, so refusing would exclude users without adding
+  protection.
+- **A confirmation over `digest` alone:** the user could confirm one sheet and have the
+  signature released under a different outcome or context.

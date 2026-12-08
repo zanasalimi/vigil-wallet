@@ -19,7 +19,8 @@ these contracts is in [the architecture decisions](../decisions/README.md).
   treated as the most cautious known value for that field, never as a safe one.
 - **Names:** `snake_case` fields, `kebab-case` path segments.
 - **Integers:** any integer whose type can exceed 2^53 − 1 (`u64`, `U256`, chain IDs, block
-  numbers, amounts) is a decimal string without sign or leading zeros. Others are JSON numbers.
+  numbers, amounts) is a decimal string without sign or leading zeros; the only signed integers
+  are the balance deltas of `/v1/simulate`. Others are JSON numbers.
 - **Bytes:** base64url without padding (RFC 4648 §5) unless a field says hex. Hex is lowercase
   without `0x`, except EVM addresses, which are EIP-55 checksummed with `0x`.
 - **Times:** protocol timestamps (request headers, signed envelope) are unix seconds. Resource
@@ -237,11 +238,183 @@ Adds a vault to the public watch set for 30 days. Unsigned. Body limit 1 KiB.
 Response `204`. The backend checks that `delay_module` is enabled on `safe` before watching.
 Events on watched vaults appear in the flag feed.
 
+### `POST /v1/simulate`
+
+Simulates one unsigned transaction for one sender at the chain head. *Signed*, bound to the
+chain and the block simulated, lifetime at most 60 s. Body limit 192 KiB.
+
+```json
+{ "chain_id": "11155111", "from": "0x52908400098527886E0F7030069857D2E4169EE7", "tx": "AvhvgwCqNg..." }
+```
+
+`chain_id` is a [supported chain](#supported-chains). `tx` is the unsigned EIP-2718 typed or
+EIP-155 legacy encoding, at most 128 KiB decoded, whose own chain ID equals `chain_id`. The
+transaction runs on the latest block with the nonce and base-fee checks disabled, so a queued
+or replacement transaction simulates like the next one.
+
+The server computes the digest itself from the bytes it executed, with the formula in
+[Signing digests](#signing-digests); the request never carries one. A client therefore cannot
+obtain a verdict that names one transaction while describing another.
+
+Signed body:
+
+```json
+{
+  "verdict": "simulation",
+  "digest": "3f0c5e8a9b1d2c4e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6",
+  "from": "0x52908400098527886E0F7030069857D2E4169EE7",
+  "status": "success",
+  "revert_data": null,
+  "gas_used": "46109",
+  "base_fee_per_gas": "1000000000",
+  "block_gas_limit": "60000000",
+  "deltas": [
+    { "standard": "native", "token": null, "token_id": null, "amount": "-10000000000000000" },
+    { "standard": "erc20", "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", "token_id": null, "amount": "5000000" }
+  ],
+  "approvals": [{
+    "standard": "erc20",
+    "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    "spender": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+    "token_id": null,
+    "amount": "100000000",
+    "granted": true
+  }]
+}
+```
+
+| Field | Content |
+| --- | --- |
+| `verdict` | always `simulation`, so a signed body from another endpoint is never read as a verdict |
+| `digest` | 64 lowercase hex characters |
+| `from` | the sender the transaction was simulated for |
+| `status` | `success`; `reverted` (execution reverted or ran out of gas); `error` (rejected before execution, such as a balance below value plus fee, or more than 128 deltas or approvals) |
+| `revert_data` | hex of the revert data, at most 1,024 bytes, for `reverted` only, else `null`. The app's core decodes `Error(string)` and `Panic(uint256)` itself and sanitises the text |
+| `gas_used`, `base_fee_per_gas`, `block_gas_limit` | decimal strings, from the simulated block |
+| `deltas` | net balance changes of `from`, excluding the transaction fee; zero changes are omitted; at most 128 |
+| `approvals` | allowance and operator changes where `from` is the owner; at most 128 |
+
+Delta `standard` is `native`, `erc20`, `erc721` or `erc1155`; `token` is `null` for `native`;
+`token_id` is a decimal string for `erc721` and `erc1155`, else `null`. Delta `amount` is the
+one signed integer in this API: a decimal string with an optional leading `-`, never zero,
+without `+` or leading zeros. Approval `standard` takes the values of `/v1/approvals`; `amount`
+is set for `erc20` and `permit2`, else `null`; `token_id` is set for `erc721` only; `granted`
+is `false` when the change removes or zeroes an approval. An unknown `status` or `standard`
+makes the whole verdict count as `error`.
+
+An undecodable transaction or a chain outside the supported list is `validation_failed`; an
+unreachable RPC is `unavailable`. Like every body that carries an address, the request is
+handled in memory and never logged.
+
+### `GET /v1/prices`
+
+Current USD prices of every token on the server's token lists for every supported mainnet,
+plus each mainnet's native coin. *Signed*, chain-independent, lifetime 300 s. The request has
+no parameters and is identical for every client, so it reveals nothing about holdings. The
+app requests it only in Mainnet mode.
+
+```json
+{
+  "prices": [
+    { "chain_id": "1", "token": null, "usd_e18": "3686100000000000000000", "usd_24h_ago_e18": "3631620000000000000000" },
+    { "chain_id": "1", "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "usd_e18": "999870000000000000", "usd_24h_ago_e18": null }
+  ],
+  "as_of": "2026-12-08T10:00:00Z"
+}
+```
+
+`usd_e18` is the USD value of one whole token (10^decimals base units) multiplied by 10^18 and
+rounded down; `usd_24h_ago_e18` is the same 24 hours earlier, or `null`. `token` is `null` for
+the native coin. At most 4,000 entries. `as_of` is when the server last refreshed its price
+source; the app measures staleness from it, not from the response time. Prices are display
+data only: no signing, risk or fee decision reads them.
+
+### `POST /v1/prices/history`
+
+Price history of one token for the token detail chart. *Signed*, chain-independent, lifetime
+300 s. Body limit 1 KiB.
+
+```json
+{ "chain_id": "1", "token": null, "range": "week" }
+```
+
+`range` is `hour`, `day`, `week`, `month` or `year`. Signed body:
+
+```json
+{ "points": [{ "t": "2026-12-01T10:00:00Z", "usd_e18": "3512400000000000000000" }], "as_of": "2026-12-08T10:00:00Z" }
+```
+
+At most 400 points in strictly ascending `t`; spacing is chosen by the server. A token without
+a price returns an empty `points` list, not an error. Unlike `/v1/prices`, this request names
+one token, so it tells the operator that someone at this IP is looking at it. The token goes
+in the body, never the URL, so it cannot reach access logs, and the app sends the request only
+when the user opens a token's detail in Mainnet mode.
+
+### `GET /v1/phishing-domains`
+
+Phishing domain lists for WalletConnect connection checks. *Signed*, chain-independent,
+lifetime 300 s. Every client downloads the whole list, so a request never reveals a domain.
+
+| Query | Meaning |
+| --- | --- |
+| `since` | optional; the `next` cursor of an earlier response. Absent: the current lists from the start |
+
+Signed body:
+
+```json
+{
+  "block_add": ["uniswap-claim.example"],
+  "block_remove": [],
+  "allow_add": [],
+  "allow_remove": [],
+  "next": "88412",
+  "has_more": true,
+  "source_updated_at": "2026-12-08T09:40:00Z"
+}
+```
+
+Without `since`, the pages hold the current entries, so only the `*_add` arrays are filled.
+With `since`, a page holds the net changes after that cursor, collapsed per domain, so the four
+arrays can be applied in any order. At most 5,000 domains per page across the four arrays;
+`has_more` means request again with `next`. A `since` older than the 90-day change retention
+returns `gone`; the client then starts again without `since`. The client applies pages to a
+copy and switches to it only after the last page verifies.
+
+Domains are lowercase ASCII with IDNs as A-labels, at most 253 characters, without a trailing
+dot or wildcard; a page with any other entry is rejected whole. `source_updated_at` is when the
+server last fetched its upstream lists, and the app's freshness rule uses it. The app bundles a
+snapshot of the lists with the bundled backend's cursor; cursors belong to one backend, so
+after a backend change the client starts without `since`.
+
+### `GET /.well-known/vigil-key`
+
+Unversioned, no request protection headers, unsigned, rate-limited per client. Used only by
+the native custom-backend flow, where the user confirms the key's fingerprint against the one
+their server printed; that confirmation is the control, not this response.
+
+| Status | Body |
+| --- | --- |
+| 200 | `{"public_key":"<base64url of the 32-byte Ed25519 public key the server signs with>"}` |
+
+The native client uses HTTPS only, follows no redirects, times out after 10 s, refuses bodies
+over 1 KiB and parses strictly. Release builds refuse the development key.
+
+### Supported chains
+
+| Mode | Chains (chain ID) |
+| --- | --- |
+| Testnet | Sepolia (11155111), Base Sepolia (84532), Arbitrum Sepolia (421614), OP Sepolia (11155420), Polygon Amoy (80002) |
+| Mainnet | Ethereum (1), Base (8453), Arbitrum One (42161), OP Mainnet (10), Polygon PoS (137) |
+
+The app shows one mode at a time. Any other chain ID is refused by the API with
+`validation_failed` and by the core with `unknown_chain`.
+
 ## FFI
 
 Exported by `vigil-core-ffi` through uniffi. Types below are the Rust side; uniffi maps
 `Vec<u8>` to `ArrayBuffer` in TypeScript and `ByteArray` / `Data` natively, and `u64` to
-`bigint` in TypeScript. Every function catches panics and returns the `Internal` variant of its
+`bigint` in TypeScript. Strings that hold a `U256` are decimal without sign or leading zeros,
+except signed amounts, which may start with `-`. Every function catches panics and returns the `Internal` variant of its
 error. Error variants carry no secret data and have fixed messages. Records marked
 *extensible* may gain fields and enum values additively; unknown reason codes are treated as
 blocking.
@@ -320,29 +493,173 @@ pub fn verify_signed_response(
     chain_time: Option<u64>,
 ) -> Result<VerifiedResponse, VerifyError>;
 
+/// Which key signs. A verdict counts only if it names this signer's address.
+#[derive(uniffi::Enum)]
+pub enum Signer {
+    Derived { index: u32 },  // m/44'/60'/0'/0/index, index < 2^31
+    Imported { slot: u8 },   // 0..8, as listed by Session::imported_keys
+}
+
 #[derive(uniffi::Enum)]
 pub enum SignRequest {
-    Transaction { chain_id: u64, tx: Vec<u8> },      // unsigned EIP-2718 or EIP-155 legacy encoding
-    PersonalMessage { chain_id: u64, message: Vec<u8> },
-    TypedData { chain_id: u64, json: Vec<u8> },       // EIP-712 JSON
+    Transaction { signer: Signer, chain_id: u64, tx: Vec<u8> },   // unsigned EIP-2718 or EIP-155 legacy encoding
+    PersonalMessage { signer: Signer, chain_id: u64, message: Vec<u8> },
+    TypedData { signer: Signer, chain_id: u64, json: Vec<u8> },   // EIP-712 JSON
 }
 
 #[derive(uniffi::Record)]
 pub struct Verdict {
     pub envelope: Vec<u8>,     // signed simulation, risk or intent response
     pub request_hash: Vec<u8>, // hash of the request that produced it
+    pub min_block: u64,        // newest head from the app's RPCs minus 64
 }
 
-/// Extensible. Fields are defined with each decoder.
-#[derive(uniffi::Record)]
-pub struct Summary { /* decoded, display-ready description of exactly what is signed */ }
+#[derive(uniffi::Enum)]
+pub enum Requester {
+    Wallet,                   // built by the app's own send flow
+    Dapp { domain: String },  // WalletConnect peer host: lowercase ASCII, IDNs as A-labels, at most 253 characters
+}
 
-/// Extensible.
+/// Token metadata the app read from its token lists or the chain. Used only to format
+/// amounts and to tell listed tokens from unlisted ones.
+#[derive(uniffi::Record)]
+pub struct AssetInfo {
+    pub token: String,  // EIP-55 address on the request's chain
+    pub symbol: String, // sanitised by the core before display
+    pub decimals: u8,   // 0..=36; anything else makes the token's amounts unreadable
+    pub listed: bool,   // on a bundled token list
+}
+
+#[derive(uniffi::Record)]
+pub struct ChainHead {
+    pub base_fee_per_gas: String,
+    pub gas_limit: u64,
+}
+
+/// What the app knows besides the bytes. Every field can only add reasons or display data:
+/// nothing here can make an outcome less severe than the request and verdicts alone allow.
+#[derive(uniffi::Record)]
+pub struct SignContext {
+    pub requester: Requester,
+    pub client_cautions: Vec<ReasonCode>, // only codes the registry marks as raised by the app; duplicates ignored
+    pub assets: Vec<AssetInfo>,           // at most 64
+    pub head: Option<ChainHead>,          // latest block from the app's RPCs
+    pub l1_fee_estimate: Option<String>,  // wei; OP-stack L1 data fee, shown as an estimate
+}
+
+#[derive(uniffi::Enum)]
+pub enum Severity { Info, Caution, Red }
+
+#[derive(uniffi::Enum)]
+pub enum Asset {
+    Native,
+    Erc20 { token: String },
+    Erc721 { token: String, token_id: String },
+    Erc1155 { token: String, token_id: String },
+}
+
+#[derive(uniffi::Record)]
+pub struct Amount {
+    pub asset: Asset,
+    pub raw: String,             // base units; signed in deltas
+    pub display: Option<String>, // full precision with symbol and true minus, e.g. "−0.05 ETH"; None without readable metadata
+}
+
+#[derive(uniffi::Record)]
+pub struct SummaryLine {
+    pub severity: Severity,
+    pub reason: Option<ReasonCode>,
+    pub text: String,
+}
+
+#[derive(uniffi::Record)]
+pub struct TokenTransfer { pub recipient: String, pub amount: Amount }
+
+#[derive(uniffi::Record)]
+pub struct TransactionSummary {
+    pub to: Option<String>,                       // None for contract creation
+    pub value: Amount,
+    pub transfer: Option<TokenTransfer>,          // exact ERC-20 transfer(address,uint256) calldata
+    pub data: Vec<u8>,                            // calldata, for the raw view
+    pub nonce: u64,
+    pub gas_limit: u64,
+    pub max_fee_per_gas: String,                  // gas price for legacy transactions
+    pub max_priority_fee_per_gas: Option<String>, // None for legacy transactions
+    pub fee_cap: Amount,                          // gas_limit × max_fee_per_gas
+    pub l1_fee_estimate: Option<Amount>,          // from SignContext, shown as an estimate
+}
+
+#[derive(uniffi::Enum)]
+pub enum SimulationStatus {
+    Success,
+    Reverted { reason: Option<String> }, // decoded Error(string) or Panic(uint256), sanitised, at most 120 characters
+    Failed,
+}
+
+#[derive(uniffi::Enum)]
+pub enum ApprovalStandard { Erc20, Erc721, Erc721All, Erc1155All, Permit2 }
+
+#[derive(uniffi::Record)]
+pub struct ApprovalChange {
+    pub standard: ApprovalStandard,
+    pub token: String,
+    pub spender: String,
+    pub token_id: Option<String>,
+    pub amount: Option<Amount>,
+    pub unlimited: bool,
+    pub granted: bool,
+}
+
+#[derive(uniffi::Record)]
+pub struct Simulation {
+    pub status: SimulationStatus,
+    pub deltas: Vec<Amount>,
+    pub approvals: Vec<ApprovalChange>,
+    pub gas_used: u64,
+    pub block_number: u64,
+    pub expires_at: u64, // the sheet asks for a fresh verdict when fewer than 10 s remain
+}
+
+#[derive(uniffi::Enum)]
+pub enum SummaryKind { Transaction, PersonalMessage, TypedData }
+
+/// Extensible. Display-ready description of exactly what is signed, built by the core from
+/// the request bytes, the verdicts that count and the context.
+#[derive(uniffi::Record)]
+pub struct Summary {
+    pub kind: SummaryKind,
+    pub requester: Requester,
+    pub signer: Signer,
+    pub from: String,                     // EIP-55 address of the signer
+    pub chain_id: u64,
+    pub chain_name: String,
+    pub transaction: Option<TransactionSummary>,
+    pub message: Option<String>,          // personal message, sanitised, full length
+    pub lines: Vec<SummaryLine>,          // decoder findings in display order
+    pub simulation: Option<Simulation>,   // only from a verdict that counts for this request
+}
+
+/// Extensible. The wire name of each variant is its snake_case form; levels and sources are
+/// in the reason code registry below.
 #[derive(uniffi::Enum)]
 pub enum ReasonCode {
-    EthSignUnsupported, BinaryMessage, HashShapedMessage, UnsupportedTypedData,
-    DomainChainMismatch, DomainIncomplete, ChainIdMismatch, PreEip155,
-    Eip7702NotAllowed, RiskRed, IntentMismatch, VerdictUnavailable, SimulationFailed,
+    EthSignUnsupported, BinaryMessage, HashShapedMessage, EmptyMessage, UnsupportedTypedData,
+    TypedDataDisabled, DomainChainMismatch, DomainIncomplete, ChainIdMismatch, UnknownChain,
+    PreEip155, Eip7702NotAllowed, UnsupportedTransactionType, SafeDelegatecall, MalformedInput,
+    InputTooLarge, InvalidUri, SchemeNotAllowed, RequestExpired, ReservedName,
+    SpenderIsEoa, HiddenTransfer, VerifyingContractLookalike, SafeAdminCall, DelayConfigChange,
+    FeeAbsurd, GasLimitAbsurd, NestedTooDeep, IntentMismatch, PhishingDomain, PhishingAddress,
+    HackFlagRed,
+    UnlimitedApproval, FarExpiry, ApprovalForAll, NoSlippageProtection, RecipientNotSender,
+    OffchainOrder, UnverifiedContract, QrFunctionCall, UnknownCalldata, ContractCreation,
+    UnknownVerifyingContract, WitnessPayload, Eip7702Delegation, Eip7702AnyChain,
+    UnknownTokenOutflow, SpenderUnknown, SpenderYoung, UpgradeableContract, EnvOpcodeOnValuePath,
+    HackFlagCaution,
+    AddressLookalike, ClipboardMismatch, ControlCharacters, UrlInText, IdnDomain,
+    TokenSymbolMismatch, RecipientNameChanged, RecipientIsContract, RecipientDelegated,
+    SourcesDisagree, ReplacesPending, DappDomainUnconfirmed,
+    ContractCall, PersonalMessage, DeltaMismatch, VerdictUnavailable, SimulationFailed,
+    SimulationReverted,
 }
 
 #[derive(uniffi::Enum)]
@@ -356,7 +673,8 @@ pub enum PolicyOutcome {
 pub struct Prepared {
     pub summary: Summary,
     pub outcome: PolicyOutcome,
-    pub digest: Vec<u8>,  // SHA-256("vigil-sign-v1" || kind || chain_id u64 BE || payload)
+    pub digest: Vec<u8>,         // see Signing digests
+    pub confirm_digest: Vec<u8>, // what the user confirms; see Signing policy
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -368,17 +686,120 @@ pub enum SignError {
     Internal,
 }
 
-/// Advisory preview for in-app screens. Runs the same decoder and policy as `Session::prepare`.
+/// Advisory preview for in-app screens. Runs the same decoder and policy as `Session::prepare`;
+/// `from` stands in for the address the session would derive.
 #[uniffi::export]
-pub fn summarize(request: SignRequest, verdicts: Vec<Verdict>) -> Result<Prepared, SignError>;
+pub fn summarize(
+    request: SignRequest,
+    verdicts: Vec<Verdict>,
+    context: SignContext,
+    from: String,
+) -> Result<Prepared, SignError>;
 ```
+
+`summarize` and `prepare` return `Ok` with `PolicyOutcome::Blocked` whenever a summary can be
+built, refusals included, so the sheet can show what was refused and why. They return
+`Err(Refused)` only when the bytes cannot be decoded at all or the context is invalid
+(`malformed_input`). `sign` returns `Err(Refused)` or `Err(Blocked)` for every blocked outcome.
+
+### Signing digests
+
+```
+digest = SHA-256("vigil-sign-v1" || kind || chain_id as u64 big-endian || payload)
+```
+
+| Request | `kind` | `payload` |
+| --- | --- | --- |
+| Transaction | `0x01` | unsigned transaction bytes as given |
+| PersonalMessage | `0x02` | message bytes as given |
+| TypedData | `0x03` | EIP-712 JSON bytes as given |
+
+`POST /v1/simulate` computes the same digest on the server.
+
+### Signing policy
+
+**Verdicts.** A verdict counts only if all of these hold: its envelope verifies against the
+installed trust anchor with binding `Chain { chain_id, min_block }`; its body parses strictly
+with `verdict` equal to `simulation`; its `digest` equals this request's digest; its `from`
+equals the signer's address. At most one simulation verdict may count; if more than one
+passes, none counts. Typed data and personal messages are never simulated.
+
+**Outcome.** Every reason has a level, listed in the registry below, and the outcome follows
+the most severe one:
+
+- Any *Refused* or *Red* reason gives `Blocked`.
+- Otherwise the outcome is `Allowed` only for a transaction that is a native send (empty
+  calldata, `to` set) or an exact ERC-20 `transfer` of a token listed in `assets`, with one
+  counted verdict whose status is `success`, no approvals and exactly one delta: the sent
+  asset, minus the sent amount. No other reason may be present.
+- Everything else is `Caution` and carries at least one reason.
+
+On top of the decoder, verdict and app findings, the core adds these *policy* reasons:
+`contract_call` (any calldata other than an exact ERC-20 transfer, or contract creation),
+`personal_message`, `typed_data_disabled` (every typed-data request until typed-data signing
+ships), `verdict_unavailable` (a transaction without a counted verdict), `simulation_failed`
+(`error`), `simulation_reverted` (`reverted`) and `delta_mismatch` (a send whose verified
+deltas are not exactly the sent asset and amount).
+
+**Thresholds.**
+
+| Code | Rule |
+| --- | --- |
+| `far_expiry` | A permit expiry or deadline (EIP-2612 `deadline`, Permit2 `expiration` or `sigDeadline`) more than 30 days (2,592,000 s) after `now`, the later of the system clock and the newest block timestamp. Exactly 30 days is not flagged |
+| `unlimited_approval` | An amount of at least 2^255 in a `uint256` field, or at least 2^159 in a Permit2 `uint160` field |
+| `no_slippage_protection` | A decoded swap whose minimum output is zero. A non-zero minimum is not judged |
+| `fee_absurd` | `max_fee_per_gas` (gas price for legacy transactions) above 10 × base fee + 2 gwei, checked against each available source of the latest base fee: the counted verdict and `SignContext.head` |
+| `gas_limit_absurd` | Gas limit above the block gas limit of any available source, as for `fee_absurd` |
+| `eip7702_not_allowed` | Delegation to an address outside the allow-list compiled into `vigil-core`: a reviewed list per chain, changed only through a pull request with a security review, never supplied by the server or JavaScript, and currently empty. An authorisation to the zero address clears a delegation and is not a delegation |
+
+**Controls.** `Allowed`: tap "Sign", then user presence. `Caution`: hold to confirm for 1.2 s,
+then user presence; with `simulation_reverted` the hold stays hidden until the user chooses to
+sign anyway and ticks a confirmation. `Blocked`: no confirm control.
+
+**Confirmation.**
+
+```
+confirm_digest = SHA-256("vigil-confirm-v1" || digest || SHA-256(encoding of summary and outcome))
+```
+
+The encoding is deterministic, defined in `vigil-core` and never leaves the device. It covers
+every field of `Summary` and `PolicyOutcome`, so a confirmation is for exactly the sheet the
+user saw. The presence key signs `"VIGIL-CONFIRM-V1\n" || confirm_digest`. `sign` rebuilds
+`Prepared` from its inputs and fails with `ConfirmationInvalid` unless the rebuilt
+`confirm_digest` equals the confirmed one, so an expired verdict, a changed fee or a changed
+context needs a new confirmation. `Confirmation::Pin` is accepted for every slot; `Presence`
+only for a slot that holds a presence key.
+
+### Reason codes
+
+One registry for every layer: the core, the risk engine, the app's input checks and the attack
+fixtures use these wire names. Codes are never renamed or reused. *Policy* codes describe the
+signing policy, not the request, so fixture comparisons leave them out.
+
+| Level | Codes | Raised by |
+| --- | --- | --- |
+| Refused | `eth_sign_unsupported`, `binary_message`, `hash_shaped_message`, `empty_message`, `unsupported_typed_data`, `domain_chain_mismatch`, `domain_incomplete`, `chain_id_mismatch`, `unknown_chain`, `pre_eip155`, `eip7702_not_allowed`, `unsupported_transaction_type`, `safe_delegatecall`, `malformed_input`, `input_too_large` | core |
+| Refused | `typed_data_disabled` | core, policy |
+| Refused | `invalid_uri`, `scheme_not_allowed`, `request_expired`, `reserved_name` | app input checks; never reach signing |
+| Red | `spender_is_eoa`, `hidden_transfer`, `verifying_contract_lookalike`, `safe_admin_call`, `delay_config_change`, `fee_absurd`, `gas_limit_absurd`, `nested_too_deep` | core |
+| Red | `intent_mismatch`, `phishing_domain`, `phishing_address`, `hack_flag_red` | risk and intent verdicts |
+| Caution | `unlimited_approval`, `far_expiry`, `approval_for_all`, `no_slippage_protection`, `recipient_not_sender`, `offchain_order`, `qr_function_call`, `unknown_calldata`, `contract_creation`, `unknown_verifying_contract`, `witness_payload`, `eip7702_delegation`, `eip7702_any_chain` | core |
+| Caution | `unverified_contract`, `unknown_token_outflow`, `spender_unknown`, `spender_young`, `upgradeable_contract`, `env_opcode_on_value_path`, `hack_flag_caution` | risk verdicts; the core also raises `unknown_token_outflow` for a transfer of an unlisted token |
+| Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `url_in_text`, `idn_domain`, `token_symbol_mismatch`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message text |
+| Caution | `contract_call`, `personal_message`, `delta_mismatch`, `verdict_unavailable`, `simulation_failed`, `simulation_reverted` | core, policy |
+
+The one rule that combines codes: the risk engine raises the level to Red when
+`unlimited_approval` appears with `spender_unknown`, `spender_young` or `unverified_contract`.
 
 ### Native signer surface (Kotlin and Swift only)
 
 Not present in the TypeScript bindings. PINs are 6 ASCII digits or an alphanumeric passcode of
 8 to 64 printable ASCII characters, passed as bytes from the native PIN pad so the caller can
 wipe its buffer; Rust moves them into `Zeroizing` storage immediately. The native module
-persists the attempt counter before calling any function that takes a PIN.
+persists the attempt counter before calling any function that takes a PIN. Mnemonic words
+cross the boundary only as BIP-39 English word indices packed as big-endian `u16` (24 bytes
+for 12 words, 48 for 24), never as strings, so the native caller can wipe them. Passphrases
+are UTF-8 bytes, at most 1,024; the core applies NFC.
 
 ```rust
 #[derive(uniffi::Enum)]
@@ -414,7 +835,12 @@ pub enum TrustAnchor {
 pub fn install_trust_anchor(anchor: TrustAnchor) -> Result<(), VerifyError>;
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
-pub enum KeyError { InvalidEntropy, InvalidPin, PinsEqual, IndexOutOfRange, Hardware, Locked, NotAvailable, Internal }
+pub enum KeyError {
+    InvalidEntropy, InvalidPin, WrongPin, PinsEqual, IndexOutOfRange, InvalidWordCount,
+    InvalidChecksum, InvalidKey, DuplicateKey, ImportSlotsFull, InvalidPresenceKey,
+    WeakPassphrase, PassphraseInUse, BackupTooLarge, InsufficientMemory, Hardware, Locked,
+    NotAvailable, Internal,
+}
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum UnlockError { WrongPin, Corrupted, UnsupportedVersion, Hardware, Internal }
@@ -436,7 +862,16 @@ impl Seed {
     pub fn generate(word_count: WordCount) -> Result<Arc<Self>, KeyError>;   // OsRng
     #[uniffi::constructor]
     pub fn from_entropy(entropy: Vec<u8>) -> Result<Arc<Self>, KeyError>;    // 16 or 32 bytes
+    /// 12 or 24 packed word indices, each below 2048, with a valid checksum.
+    #[uniffi::constructor]
+    pub fn from_word_indices(indices: Vec<u8>) -> Result<Arc<Self>, KeyError>;
+    /// For the reveal and the three-word check during onboarding, before the seed is dropped.
+    pub fn word_indices(&self) -> Vec<u8>;
 }
+
+/// The BIP-39 English list, so native views and the core share one copy.
+#[uniffi::export]
+pub fn bip39_words() -> Vec<String>;
 
 /// Inner blobs; the native module applies the outer hardware wrap before storing.
 #[derive(uniffi::Record)]
@@ -449,13 +884,58 @@ pub struct Provisioned {
     pub filter: Vec<u8>,               // union filter with 256 inserts from each slot
 }
 
+/// Presence keys are the 65-byte SEC1 public keys of the per-slot presence keys: both
+/// present, or both absent on a device without a screen lock; anything else is
+/// InvalidPresenceKey.
 #[uniffi::export]
 pub fn provision(
     seed: Arc<Seed>,
     pin: Vec<u8>,
     params: KdfParams,
-    presence_key_a: Vec<u8>,  // 65-byte SEC1 public keys of the per-slot presence keys
-    presence_key_b: Vec<u8>,
+    presence_key_a: Option<Vec<u8>>,
+    presence_key_b: Option<Vec<u8>>,
+    hardware: Arc<dyn HardwareBinding>,
+) -> Result<Provisioned, KeyError>;
+
+#[derive(uniffi::Record)]
+pub struct PassphraseStrength {
+    pub score: u8,         // zxcvbn, 0..=4
+    pub acceptable: bool,  // at least 12 characters after NFC and a score of at least 3
+}
+
+/// Invalid UTF-8 or more than 1,024 bytes scores 0 and is not acceptable.
+#[uniffi::export]
+pub fn passphrase_strength(passphrase: Vec<u8>) -> PassphraseStrength;
+
+/// Smallest backup parameters at or above the floor (131 072 KiB, 4 iterations,
+/// parallelism 1) that take at least 2 s on this device.
+#[uniffi::export]
+pub fn calibrate_backup_kdf() -> Result<KdfParams, KeyError>;
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum BackupError {
+    Unreadable,  // wrong passphrase, tampering, unknown version or parameters out of range, alike
+    InsufficientMemory,
+    Internal,
+}
+
+/// One decrypted backup section. Zeroized on drop.
+#[derive(uniffi::Object)]
+pub struct OpenedBackup { /* Zeroizing section contents */ }
+
+/// Runs both section KDFs to completion whatever the passphrase.
+#[uniffi::export]
+pub fn open_backup(file: Vec<u8>, passphrase: Vec<u8>) -> Result<Arc<OpenedBackup>, BackupError>;
+
+/// Like `provision`, with the entropy, imported keys and lists from the backup. Slot A keeps
+/// the backup section key and index, so later writes update the same file.
+#[uniffi::export]
+pub fn restore(
+    backup: Arc<OpenedBackup>,
+    pin: Vec<u8>,
+    params: KdfParams,
+    presence_key_a: Option<Vec<u8>>,
+    presence_key_b: Option<Vec<u8>>,
     hardware: Arc<dyn HardwareBinding>,
 ) -> Result<Provisioned, KeyError>;
 
@@ -490,17 +970,27 @@ pub fn unlock_with_keys(
 
 #[derive(uniffi::Enum)]
 pub enum Confirmation {
-    /// DER P-256 signature by the slot's presence key over "VIGIL-CONFIRM-V1\n" || digest.
+    /// DER P-256 signature by the slot's presence key over "VIGIL-CONFIRM-V1\n" || confirm_digest.
     Presence { signature: Vec<u8> },
-    /// Native PIN pad fallback on devices without biometrics or passcode.
+    /// Native PIN pad: re-derives the slot key and counts as an attempt.
     Pin { pin: Vec<u8> },
 }
 
 #[derive(uniffi::Record)]
 pub struct SealedPersona { pub slot: Vec<u8>, pub store: Vec<u8> }
 
+#[derive(uniffi::Record)]
+pub struct ImportedKey { pub slot: u8, pub address: String }
+
+#[derive(uniffi::Record)]
+pub struct KeyImported { pub key: ImportedKey, pub slot_blob: Vec<u8> }
+
+#[derive(uniffi::Record)]
+pub struct BackupWritten { pub file: Vec<u8>, pub slot_blob: Vec<u8> }
+
 /// Decrypted slot contents. Zeroized on lock() and on drop. After lock(), every method
-/// returns Locked.
+/// returns Locked. Methods that return a slot blob have re-sealed this slot; the native
+/// module stores it and rewraps both slots.
 #[derive(uniffi::Object)]
 pub struct Session { /* Mutex<Option<SlotContents>> */ }
 
@@ -509,12 +999,20 @@ impl Session {
     pub fn slot(&self) -> SlotId;
     /// EIP-55 address at m/44'/60'/0'/0/index; index < 2^31.
     pub fn address(&self, index: u32) -> Result<String, KeyError>;
-    pub fn prepare(&self, request: SignRequest, verdicts: Vec<Verdict>) -> Result<Prepared, SignError>;
-    /// Repeats prepare, verifies the confirmation, returns the signed transaction or signature.
+    pub fn prepare(
+        &self,
+        request: SignRequest,
+        verdicts: Vec<Verdict>,
+        context: SignContext,
+    ) -> Result<Prepared, SignError>;
+    /// Rebuilds Prepared, requires its confirm_digest to equal `confirmed`, verifies the
+    /// confirmation, returns the signed transaction or signature.
     pub fn sign(
         &self,
         request: SignRequest,
         verdicts: Vec<Verdict>,
+        context: SignContext,
+        confirmed: Vec<u8>,
         confirmation: Confirmation,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, SignError>;
@@ -532,7 +1030,7 @@ impl Session {
     pub fn seal_decoy(
         &self,
         duress_pin: Vec<u8>,
-        presence_key_b: Vec<u8>,
+        presence_key_b: Option<Vec<u8>>,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<SealedPersona, KeyError>;
     /// Replaces this slot's 256 inserts in the install's union filter with its current
@@ -540,13 +1038,66 @@ impl Session {
     pub fn update_filter(&self, install_salt: Vec<u8>, filter: Vec<u8>) -> Result<Vec<u8>, KeyError>;
     /// Slot KEK, for wrapping under the biometric key when the user enrols this slot.
     pub fn biometric_key(&self) -> Result<Vec<u8>, KeyError>;
+    /// The presence public key sealed in this slot, if any.
+    pub fn presence_key(&self) -> Result<Option<Vec<u8>>, KeyError>;
+    /// Counted PIN check, then seals a new presence public key into this slot; None leaves
+    /// the PIN as the only confirmation. Returns the slot blob.
+    pub fn replace_presence_key(
+        &self,
+        pin: Vec<u8>,
+        presence_key: Option<Vec<u8>>,
+        hardware: Arc<dyn HardwareBinding>,
+    ) -> Result<Vec<u8>, KeyError>;
+    /// Counted PIN check, then this slot's own entropy as packed word indices.
+    pub fn reveal_seed(&self, pin: Vec<u8>, hardware: Arc<dyn HardwareBinding>) -> Result<Vec<u8>, KeyError>;
+    pub fn imported_keys(&self) -> Result<Vec<ImportedKey>, KeyError>;
+    /// A 32-byte secp256k1 scalar; at most 8 per slot.
+    pub fn import_key(&self, private_key: Vec<u8>) -> Result<KeyImported, KeyError>;
+    /// Imports only the key at m/44'/60'/0'/0/0 of another recovery phrase.
+    pub fn import_key_from_seed(&self, seed: Arc<Seed>) -> Result<KeyImported, KeyError>;
+    /// Counted PIN check first, because the key may exist nowhere else. Returns the slot blob.
+    pub fn remove_imported_key(
+        &self,
+        slot: u8,
+        pin: Vec<u8>,
+        hardware: Arc<dyn HardwareBinding>,
+    ) -> Result<Vec<u8>, KeyError>;
+    /// Seals this slot's backup section from the slot and its sealed persona store. `file`
+    /// None creates a new file that replaces any existing one; Some updates this slot's
+    /// section (NotAvailable if this slot has none yet) and keeps the file's KDF parameters.
+    /// Always tries the passphrase as this slot's PIN (a counted attempt) and against the
+    /// other section, and refuses with PassphraseInUse if either opens.
+    pub fn backup_seal(
+        &self,
+        passphrase: Vec<u8>,
+        params: KdfParams,
+        file: Option<Vec<u8>>,
+        store: Vec<u8>,
+        hardware: Arc<dyn HardwareBinding>,
+    ) -> Result<BackupWritten, KeyError>;
+    /// Rewrites this slot's section with its stored section key after imports or list
+    /// changes. NotAvailable if this slot has no backup.
+    pub fn backup_update(&self, file: Vec<u8>, store: Vec<u8>) -> Result<Vec<u8>, KeyError>;
     pub fn lock(&self);
 }
 ```
 
 The persona data key never leaves Rust: native code stores the sealed store bytes and hands
-the opened CBOR document, which holds no secrets, to JS. Seed display and backup export are
-added to this surface with their features.
+the opened CBOR document, which holds no secrets, to JS. The backup document holds the
+entropy, imported keys, watch-only list, address book and one entry per account (kind,
+derivation index or imported slot, label, hidden).
+
+### WalletConnect storage
+
+Each persona's WalletConnect state (pairings, sessions, keychain, relay client ID and message
+history) lives under the `walletconnect` key of that persona's store document: a map from the
+SDK's storage keys to their JSON string values, at most 256 KiB. The JS storage adapter reads
+it from the opened document after unlock and hands changes to native code, which seals them;
+writes are coalesced to at most one every 2 s and flushed on lock and when the app goes to the
+background. The client is created after unlock and destroyed on lock, so no WalletConnect
+state exists in JS while locked and the two personas never share a relay client ID. Over the
+budget, the adapter drops message history first, then expired sessions; a write that still
+does not fit fails that WalletConnect operation rather than evicting other persona data.
 
 ## Change policy
 
