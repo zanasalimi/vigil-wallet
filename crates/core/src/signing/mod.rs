@@ -8,7 +8,7 @@
 mod eth;
 mod gate;
 
-pub use eth::{SignatureError, address_of, sign_personal_message, sign_transaction};
+pub use eth::{SignatureError, address_of, sign_digest, sign_personal_message, sign_transaction};
 pub use gate::PolicyGate;
 
 use alloy_primitives::Address;
@@ -18,6 +18,7 @@ use p256::ecdsa::{
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+use crate::decode::{DecodeContext, typed_data_digest};
 use crate::keys::{Confirmation, Hardware, KeyError, Session};
 use crate::policy::{SignRequest, Signer};
 
@@ -42,8 +43,9 @@ pub enum SignFailure<D> {
     ConfirmationInvalid,
     Key(KeyError),
     Signature(SignatureError),
-    /// Typed data has no signing path yet.
-    Unsupported,
+    /// The typed data cannot be hashed. The gate has already passed it, so this only happens
+    /// when the two disagree, and then nothing is signed.
+    TypedDataUnreadable,
 }
 
 const CONFIRM_PREFIX: &[u8] = b"VIGIL-CONFIRM-V1\n";
@@ -129,7 +131,14 @@ impl Session {
             SignRequest::PersonalMessage { message, .. } => sign_personal_message(&key, message)
                 .map(|signature| signature.to_vec())
                 .map_err(SignFailure::Signature),
-            SignRequest::TypedData { .. } => Err(SignFailure::Unsupported),
+            SignRequest::TypedData { chain_id, json, .. } => {
+                let context = DecodeContext::new(*chain_id, 0, address);
+                let digest = typed_data_digest(&context, json)
+                    .map_err(|_| SignFailure::TypedDataUnreadable)?;
+                sign_digest(&key, &digest)
+                    .map(|signature| signature.to_vec())
+                    .map_err(SignFailure::Signature)
+            }
         }
     }
 }

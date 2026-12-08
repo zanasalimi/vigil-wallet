@@ -444,23 +444,117 @@ fn a_pin_confirmation_costs_one_derivation_for_this_slot() {
     assert_eq!(f.hardware.calls(), vec![(SlotId::A, 32)]);
 }
 
+/// The key and message of the EIP-712 specification's `Mail` example, whose signature is
+/// published.
+fn mail_json() -> Vec<u8> {
+    serde_json::json!({
+        "types": {
+            "EIP712Domain": [
+                {"name": "name", "type": "string"},
+                {"name": "version", "type": "string"},
+                {"name": "chainId", "type": "uint256"},
+                {"name": "verifyingContract", "type": "address"}
+            ],
+            "Person": [
+                {"name": "name", "type": "string"},
+                {"name": "wallet", "type": "address"}
+            ],
+            "Mail": [
+                {"name": "from", "type": "Person"},
+                {"name": "to", "type": "Person"},
+                {"name": "contents", "type": "string"}
+            ]
+        },
+        "primaryType": "Mail",
+        "domain": {
+            "name": "Ether Mail",
+            "version": "1",
+            "chainId": 1,
+            "verifyingContract": "0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC"
+        },
+        "message": {
+            "from": {"name": "Cow", "wallet": "0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826"},
+            "to": {"name": "Bob", "wallet": "0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"},
+            "contents": "Hello, Bob!"
+        }
+    })
+    .to_string()
+    .into_bytes()
+}
+
 #[test]
-fn typed_data_and_unknown_signers_are_not_signable() {
+fn a_confirmed_typed_data_request_is_signed_over_its_eip712_digest() {
+    let mut f = fixture();
+    let imported = f.session.import_key(&keccak256("cow").0).unwrap();
+    assert_eq!(
+        imported.key.address,
+        "0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826"
+    );
+    let request = SignRequest::TypedData {
+        signer: Signer::Imported {
+            slot: imported.key.slot,
+        },
+        chain_id: 1,
+        json: mail_json(),
+    };
+    let signer: Address = imported.key.address.parse().unwrap();
+    let confirmed = confirm_for(&request, signer, &GATE);
+    f.hardware.reset();
+    let signature = f
+        .session
+        .sign(
+            &request,
+            &GATE,
+            &confirmed,
+            &Confirmation::Presence {
+                signature: f.device.confirm(&confirmed),
+            },
+            &f.hardware,
+        )
+        .unwrap();
+    assert_eq!(
+        signature,
+        hex!(
+            "4355c47d63924e8a72e509b65029052eb6c299d53a04e167c5775fd466751c9d07299936d304c153f6443dfa05f40ff007d72911b6f72307f996231605b915621c"
+        )
+    );
+    let digest = hex!("be609aee343fb3c4b28e1df9e632fca64fcfaede20f02e86244efddf30957bd2");
+    assert_eq!(
+        recover(
+            digest,
+            &signature[..32],
+            &signature[32..64],
+            signature[64] == 28
+        ),
+        signer
+    );
+}
+
+#[test]
+fn typed_data_the_core_cannot_hash_is_not_signed_even_when_the_gate_allows_it() {
     let f = fixture();
     let pin = Confirmation::Pin {
         pin: Zeroizing::new(PIN.to_vec()),
     };
-    let typed = SignRequest::TypedData {
+    let wrong_chain = SignRequest::TypedData {
         signer: Signer::Derived { index: 0 },
-        chain_id: 1,
-        json: b"{}".to_vec(),
+        chain_id: 137,
+        json: mail_json(),
     };
-    let confirmed = confirm_for(&typed, signer0(&f.session), &GATE);
+    let confirmed = confirm_for(&wrong_chain, signer0(&f.session), &GATE);
     assert_eq!(
-        f.session.sign(&typed, &GATE, &confirmed, &pin, &f.hardware),
-        Err(SignFailure::Unsupported)
+        f.session
+            .sign(&wrong_chain, &GATE, &confirmed, &pin, &f.hardware),
+        Err(SignFailure::TypedDataUnreadable)
     );
+}
 
+#[test]
+fn unknown_signers_are_not_signable() {
+    let f = fixture();
+    let pin = Confirmation::Pin {
+        pin: Zeroizing::new(PIN.to_vec()),
+    };
     let message = |signer| SignRequest::PersonalMessage {
         signer,
         chain_id: 1,

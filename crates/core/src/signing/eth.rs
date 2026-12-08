@@ -69,7 +69,13 @@ fn sign_hash(key: &[u8; 32], hash: &[u8; 32]) -> Result<RawSignature, SignatureE
 pub fn sign_personal_message(key: &[u8; 32], message: &[u8]) -> Result<[u8; 65], SignatureError> {
     let mut prefixed = format!("\x19Ethereum Signed Message:\n{}", message.len()).into_bytes();
     prefixed.extend_from_slice(message);
-    let signature = sign_hash(key, &keccak256(&prefixed).0)?;
+    sign_digest(key, &keccak256(&prefixed).0)
+}
+
+/// Signs a 32-byte digest the caller has already built, as `r || s || v` with `v` of 27 or
+/// 28. The only caller is the EIP-712 path, where the digest comes from the typed-data hash.
+pub fn sign_digest(key: &[u8; 32], digest: &[u8; 32]) -> Result<[u8; 65], SignatureError> {
+    let signature = sign_hash(key, digest)?;
     let mut out = [0u8; 65];
     let (r, rest) = out.split_at_mut(32);
     let (s, v) = rest.split_at_mut(32);
