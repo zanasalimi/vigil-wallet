@@ -97,7 +97,9 @@ impl Lookup {
         observed
             .flags
             .retain(|flag: &HackFlag| flag.kind != HackFlagKind::HackedList);
-        if code.is_empty() {
+        // A delegated account is still an externally owned one: its key, not deployed code,
+        // authorises it, and it has no deployment age to speak of.
+        if code.is_empty() || is_delegation(&code) {
             observed.kind = AccountKind::Eoa;
             return Ok(Read {
                 observed,
@@ -120,7 +122,8 @@ impl Lookup {
             )
             .await
             .ok()
-            .and_then(Result::ok),
+            .and_then(Result::ok)
+            .flatten(),
         };
         observed.first_seen_at = match first_block {
             Some(block) => chain.block_time(chain_id, block).await.ok(),
@@ -182,23 +185,191 @@ impl Lookup {
     }
 }
 
-/// The first block at which `address` has code, by bisection. Code is assumed to stay once it
-/// appears; a contract that self-destructed and was redeployed reads as the later deployment's
-/// first block only if the search lands there, which makes it look younger, never older.
+/// EIP-7702 delegation designator: an EOA that points at code, not a contract.
+const DELEGATION_PREFIX: [u8; 3] = [0xef, 0x01, 0x00];
+/// Blocks between the found block and head that must still hold code before the age is
+/// believed; the search itself cannot see a gap between its probes.
+const CONFIRM_POINTS: u64 = 4;
+
+fn is_delegation(code: &[u8]) -> bool {
+    code.starts_with(&DELEGATION_PREFIX) && code.len() == DELEGATION_PREFIX.len() + 20
+}
+
+async fn has_contract_code(
+    chain: &dyn Chain,
+    chain_id: u64,
+    address: Address,
+    block: u64,
+) -> Result<bool, ChainError> {
+    let code = chain.code(chain_id, address, block).await?;
+    Ok(!code.is_empty() && !is_delegation(&code))
+}
+
+/// The first block at which `address` has code, by bisection, or `None` when the history is
+/// not trustworthy. "Has code" is not monotone: a contract that self-destructed and was
+/// redeployed, or an account that was delegated, can have code, lose it and have it again, and
+/// bisection may then land on an earlier stretch than the live deployment, making a fresh
+/// contract look established. So the found block is accepted only if code is still present at
+/// evenly spaced blocks up to head; otherwise the age stays unknown, which never counts as
+/// established.
 async fn first_block_with_code(
     chain: &dyn Chain,
     chain_id: u64,
     address: Address,
     head: u64,
-) -> Result<u64, ChainError> {
+) -> Result<Option<u64>, ChainError> {
     let (mut low, mut high) = (0_u64, head);
     while low < high {
         let middle = low + (high - low) / 2;
-        if chain.code(chain_id, address, middle).await?.is_empty() {
-            low = middle + 1;
-        } else {
+        if has_contract_code(chain, chain_id, address, middle).await? {
             high = middle;
+        } else {
+            low = middle + 1;
         }
     }
-    Ok(low)
+    if !has_contract_code(chain, chain_id, address, low).await? {
+        return Ok(None);
+    }
+    let span = head - low;
+    for step in 1..=CONFIRM_POINTS {
+        let block = low + span * step / (CONFIRM_POINTS + 1);
+        if !has_contract_code(chain, chain_id, address, block).await? {
+            return Ok(None);
+        }
+    }
+    if !has_contract_code(chain, chain_id, address, head).await? {
+        return Ok(None);
+    }
+    Ok(Some(low))
+}
+
+#[cfg(test)]
+mod tests {
+    use alloy_primitives::Bytes;
+
+    use super::*;
+    use crate::chain::{BoxFuture, LogFilter};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// A chain whose code at each block comes from a function, to model redeployments and
+    /// delegations that plain "code since block N" fixtures cannot.
+    struct CodeAt<F: Fn(u64) -> Bytes + Send + Sync> {
+        code: F,
+        reads: AtomicU64,
+    }
+
+    fn code_at<F: Fn(u64) -> Bytes + Send + Sync>(code: F) -> CodeAt<F> {
+        CodeAt {
+            code,
+            reads: AtomicU64::new(0),
+        }
+    }
+
+    impl<F: Fn(u64) -> Bytes + Send + Sync> Chain for CodeAt<F> {
+        fn head(&self, _: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
+            Box::pin(async { Err(ChainError::Rejected) })
+        }
+        fn logs(
+            &self,
+            _: u64,
+            _: LogFilter,
+        ) -> BoxFuture<'_, Result<Vec<crate::chain::ChainLog>, ChainError>> {
+            Box::pin(async { Err(ChainError::Rejected) })
+        }
+        fn call(
+            &self,
+            _: u64,
+            _: Address,
+            _: Bytes,
+            _: u64,
+        ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+            Box::pin(async { Err(ChainError::Rejected) })
+        }
+        fn code(
+            &self,
+            _: u64,
+            _: Address,
+            block: u64,
+        ) -> BoxFuture<'_, Result<Bytes, ChainError>> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            let code = (self.code)(block);
+            Box::pin(async move { Ok(code) })
+        }
+        fn storage(
+            &self,
+            _: u64,
+            _: Address,
+            _: B256,
+            _: u64,
+        ) -> BoxFuture<'_, Result<B256, ChainError>> {
+            Box::pin(async { Err(ChainError::Rejected) })
+        }
+        fn block_time(&self, _: u64, _: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
+            Box::pin(async { Err(ChainError::Rejected) })
+        }
+        fn pin(&self, _: u64) -> BoxFuture<'_, Result<crate::chain::PinnedState, ChainError>> {
+            Box::pin(async { Err(ChainError::Rejected) })
+        }
+    }
+
+    fn contract() -> Bytes {
+        Bytes::from_static(&[0x60, 0x80])
+    }
+
+    const HEAD: u64 = 1_000;
+
+    #[tokio::test]
+    async fn finds_the_first_block_of_a_steady_contract() {
+        let chain = code_at(|block| if block >= 640 { contract() } else { Bytes::new() });
+        let found = first_block_with_code(&chain, 1, Address::ZERO, HEAD).await;
+        assert_eq!(found, Ok(Some(640)));
+    }
+
+    #[tokio::test]
+    async fn a_contract_that_was_gone_and_came_back_has_unknown_age() {
+        // Code at the probe points of the search, a gap, then a redeployment: bisection alone
+        // would land on 100 and report an old contract.
+        let chain = code_at(|block| {
+            if (100..600).contains(&block) || block >= 900 {
+                contract()
+            } else {
+                Bytes::new()
+            }
+        });
+        let found = first_block_with_code(&chain, 1, Address::ZERO, HEAD).await;
+        assert_eq!(found, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn a_contract_with_no_code_at_head_has_unknown_age() {
+        let chain = code_at(|_| Bytes::new());
+        let found = first_block_with_code(&chain, 1, Address::ZERO, HEAD).await;
+        assert_eq!(found, Ok(None));
+    }
+
+    #[test]
+    fn delegation_code_is_not_a_contract() {
+        let mut delegated = vec![0xef, 0x01, 0x00];
+        delegated.extend_from_slice(&[0x11; 20]);
+        assert!(is_delegation(&delegated));
+        assert!(!is_delegation(&[0x60, 0x80]));
+        assert!(!is_delegation(&[0xef, 0x01]));
+        assert!(!is_delegation(&[]));
+    }
+
+    #[tokio::test]
+    async fn delegated_code_does_not_count_as_code_in_the_search() {
+        let mut delegated = vec![0xef, 0x01, 0x00];
+        delegated.extend_from_slice(&[0x11; 20]);
+        let delegated = Bytes::from(delegated);
+        let chain = code_at(move |block| {
+            if block >= 500 {
+                delegated.clone()
+            } else {
+                Bytes::new()
+            }
+        });
+        let found = first_block_with_code(&chain, 1, Address::ZERO, HEAD).await;
+        assert_eq!(found, Ok(None));
+    }
 }
