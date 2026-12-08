@@ -17,6 +17,7 @@ crates/simulator/   Transaction simulation on revm
 crates/risk/        Risk engine and intent check
 crates/core-ffi/    Shared Rust core exposed to the app through uniffi
 docs/decisions/     Architecture decision records (ADRs)
+design-system/      Brand, tokens, components and motion guidelines
 ```
 
 ## Non-negotiable invariants
@@ -82,8 +83,9 @@ Direct pushes to `main` are blocked. Force-pushes to shared branches are not all
 
 - `strict` TypeScript. No `any`, no non-null assertions, no `@ts-ignore`.
 - ESLint and Prettier clean. No `console.*` in committed code.
-- Components are typed, accessible and complete: every variant and state the design system
-  defines (default, pressed, disabled, loading, error, empty) exists and is tested.
+- Components are typed, accessible and complete: every variant and state defined in
+  [the design system](design-system/components.md) exists and is tested.
+- Styles use semantic tokens from `design-system/tokens.json`. No raw colours or sizes.
 - Screens work on both platforms and respect each one's conventions: safe areas, back
   behaviour, haptics, system font scaling, dark mode, reduced motion.
 - Secrets live only in `expo-secure-store` backed by Secure Enclave or Keystore.
@@ -122,7 +124,7 @@ Spenders younger than 7 days without a Sourcify match now score red.
 - Body only when the *why* is not obvious from the diff. Wrap at 72.
 - One logical change per commit. Formatting and refactors go in their own commits.
 - Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`.
-- Scopes match the layout: `mobile`, `api`, `watcher`, `simulator`, `risk`, `core-ffi`, `docs`.
+- Scopes match the layout: `mobile`, `api`, `watcher`, `simulator`, `risk`, `core-ffi`, `design-system`, `docs`.
 
 ## Pull requests
 
