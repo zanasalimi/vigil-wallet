@@ -35,3 +35,6 @@ export const holdFillOpacity = 0.18;
 
 /** Fill shown when a hold button is previewed mid-hold. */
 export const holdPreviewProgress = 0.6;
+
+/** One slow breath of the skeleton shimmer, in either direction. */
+export const skeletonPulseMs = 1400;
