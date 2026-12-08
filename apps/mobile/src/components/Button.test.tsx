@@ -1,0 +1,180 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Platform } from 'react-native';
+
+import { theme } from '../theme';
+import { Button, buttonSizes, buttonStates, buttonVariants } from './Button';
+import { haptic } from './haptics';
+
+jest.mock('./haptics', () => ({ haptic: jest.fn() }));
+
+const filled = {
+  primary: { bg: theme.color.action.primary, fg: theme.color.action['on-primary'] },
+  secondary: { bg: theme.color.action.secondary, fg: theme.color.action['on-secondary'] },
+  ghost: { bg: 'transparent', fg: theme.color.text.secondary },
+  destructive: { bg: theme.color.action.destructive, fg: theme.color.action['on-destructive'] },
+  'destructive-soft': { bg: theme.color.status['danger-bg'], fg: theme.color.status.danger },
+  confirm: { bg: theme.color.action.confirm, fg: theme.color.action['on-confirm'] },
+} as const;
+
+const heights = {
+  lg: theme.size['button-lg'],
+  md: theme.size['button-md'],
+  sm: theme.size['button-sm'],
+} as const;
+
+describe('Button variants and sizes', () => {
+  afterEach(() => {
+    Platform.OS = 'ios';
+  });
+
+  it.each(buttonVariants)('%s uses its background and text colours', async (variant) => {
+    await render(<Button label="Send" variant={variant} />);
+    const button = screen.getByRole('button', { name: 'Send' });
+    expect(button).toHaveStyle({ backgroundColor: filled[variant].bg });
+    expect(screen.getByText('Send')).toHaveStyle({ color: filled[variant].fg });
+  });
+
+  it.each(buttonSizes)('%s has its height and a pill radius', async (size) => {
+    await render(<Button label="Send" size={size} />);
+    expect(screen.getByRole('button')).toHaveStyle({
+      minHeight: heights[size],
+      borderRadius: heights[size] / 2,
+    });
+  });
+
+  it('is full width by default and shrinks to content on request', async () => {
+    const { rerender } = await render(<Button label="Send" />);
+    expect(screen.getByRole('button')).toHaveStyle({ alignSelf: 'stretch' });
+    await rerender(<Button label="Send" width="auto" />);
+    expect(screen.getByRole('button')).toHaveStyle({ alignSelf: 'flex-start' });
+  });
+
+  it('renders an optional leading icon before the label', async () => {
+    await render(<Button label="Send" icon={<Button.Icon glyph="+" />} />);
+    expect(screen.getByText('+', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['ios', theme.size['touch-min-ios']],
+    ['android', theme.size['touch-min-android']],
+  ] as const)('keeps small buttons tappable at the %s minimum', async (os, minimum) => {
+    Platform.OS = os;
+    await render(<Button label="Cancel" size="sm" />);
+    const slop = Math.ceil((minimum - heights.sm) / 2);
+    expect(screen.getByRole('button')).toHaveProp('hitSlop', {
+      top: slop,
+      bottom: slop,
+      left: slop,
+      right: slop,
+    });
+  });
+});
+
+describe('Button states', () => {
+  it.each(buttonVariants)('%s default calls onPress', async (variant) => {
+    const onPress = jest.fn();
+    await render(<Button label="Go" variant={variant} onPress={onPress} />);
+    await fireEvent.press(screen.getByRole('button'));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('steps a secondary surface one level lighter while pressed', async () => {
+    await render(<Button label="Go" variant="secondary" state="pressed" />);
+    expect(screen.getByRole('button')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-3'],
+    });
+  });
+
+  it('shows a ghost press on the lowest surface', async () => {
+    await render(<Button label="Go" variant="ghost" state="pressed" />);
+    expect(screen.getByRole('button')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-1'],
+    });
+  });
+
+  it.each(['primary', 'destructive', 'destructive-soft', 'confirm'] as const)(
+    '%s dims while pressed because it has no lighter step',
+    async (variant) => {
+      await render(<Button label="Go" variant={variant} state="pressed" />);
+      expect(screen.getByRole('button')).toHaveStyle({ opacity: 0.88 });
+    },
+  );
+
+  it('follows a live press when no state is forced', async () => {
+    await render(<Button label="Go" variant="secondary" />);
+    const button = screen.getByRole('button');
+    await fireEvent(button, 'pressIn');
+    expect(button).toHaveStyle({ backgroundColor: theme.color.background['surface-3'] });
+    await fireEvent(button, 'pressOut');
+    expect(button).toHaveStyle({ backgroundColor: theme.color.action.secondary });
+  });
+
+  it.each(buttonVariants)('%s disabled is dimmed, announced and inert', async (variant) => {
+    const onPress = jest.fn();
+    await render(<Button label="Go" variant={variant} state="disabled" onPress={onPress} />);
+    const button = screen.getByRole('button');
+    expect(button).toHaveStyle({ opacity: theme.opacity.disabled });
+    expect(button).toBeDisabled();
+    await fireEvent.press(button);
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it.each(buttonVariants)(
+    '%s loading swaps the label for a spinner without resizing',
+    async (variant) => {
+      const onPress = jest.fn();
+      await render(<Button label="Go" variant={variant} state="loading" onPress={onPress} />);
+      const button = screen.getByRole('button', { name: 'Go' });
+      expect(screen.getByTestId('button-spinner')).toBeOnTheScreen();
+      // The label stays in the layout, only hidden, so the button keeps its width.
+      expect(screen.getByText('Go')).toHaveStyle({ opacity: 0 });
+      expect(button).toBeBusy();
+      expect(button).toBeDisabled();
+      await fireEvent.press(button);
+      expect(onPress).not.toHaveBeenCalled();
+    },
+  );
+
+  it('has no spinner outside the loading state', async () => {
+    await render(<Button label="Go" />);
+    expect(screen.queryByTestId('button-spinner')).not.toBeOnTheScreen();
+  });
+
+  it.each(buttonStates)('%s keeps the label as the accessible name', async (state) => {
+    await render(<Button label="Review and send" state={state} />);
+    expect(screen.getByRole('button', { name: 'Review and send' })).toBeOnTheScreen();
+  });
+
+  it('passes a hint through to assistive tech', async () => {
+    await render(<Button label="Revoke" hint="Removes the spender's access" />);
+    expect(screen.getByRole('button')).toHaveProp(
+      'accessibilityHint',
+      "Removes the spender's access",
+    );
+  });
+});
+
+describe('Button haptics', () => {
+  beforeEach(() => jest.mocked(haptic).mockClear());
+
+  it('taps lightly on a primary press', async () => {
+    await render(<Button label="Go" onPress={jest.fn()} />);
+    await fireEvent.press(screen.getByRole('button'));
+    expect(haptic).toHaveBeenCalledWith('primary-press');
+  });
+
+  it.each(['secondary', 'ghost', 'destructive', 'destructive-soft', 'confirm'] as const)(
+    'stays quiet for %s because the outcome owns its feedback',
+    async (variant) => {
+      await render(<Button label="Go" variant={variant} onPress={jest.fn()} />);
+      await fireEvent.press(screen.getByRole('button'));
+      expect(haptic).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not tap while disabled', async () => {
+    await render(<Button label="Go" state="disabled" onPress={jest.fn()} />);
+    await fireEvent.press(screen.getByRole('button'));
+    expect(haptic).not.toHaveBeenCalled();
+  });
+});

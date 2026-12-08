@@ -43,6 +43,10 @@
       "/node_modules/",
       "/modules/core-ffi/",
       "/scripts/"
-    ]
+    ],
+    "setupFilesAfterEnv": [
+      "<rootDir>/test/setup.ts"
+    ],
+    "resolver": "react-native-reanimated/jest/resolver"
   }
 }
