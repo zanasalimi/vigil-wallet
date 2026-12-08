@@ -1,0 +1,294 @@
+import { useState, type ReactNode } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { theme } from '../../theme';
+import {
+  AppText,
+  Banner,
+  Button,
+  HoldButton,
+  Row,
+  Sheet,
+  Skeleton,
+  TextField,
+  Toast,
+  bannerVariants,
+  buttonSizes,
+  buttonStates,
+  buttonVariants,
+  holdButtonSizes,
+  holdButtonStates,
+  holdButtonVariants,
+  rowStates,
+  rowVariants,
+  sheetDetents,
+  textFieldStates,
+  toastAppearances,
+  type SheetDetent,
+  type ToastAppearance,
+} from '..';
+
+const noop = () => undefined;
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <AppText variant="title-2" accessibilityRole="header">
+        {title}
+      </AppText>
+      {children}
+    </View>
+  );
+}
+
+function Caption({ children }: { children: string }) {
+  return (
+    <AppText variant="caption" color="tertiary">
+      {children}
+    </AppText>
+  );
+}
+
+function Swatch({ children }: { children: ReactNode }) {
+  return <View style={styles.swatch}>{children}</View>;
+}
+
+function ButtonSection() {
+  return (
+    <Section title="Button">
+      {buttonVariants.map((variant) => (
+        <Swatch key={variant}>
+          <Caption>{variant}</Caption>
+          {buttonStates.map((state) =>
+            buttonSizes.map((size) => (
+              <Button
+                key={`${state}-${size}`}
+                label={`Button ${variant}`}
+                variant={variant}
+                size={size}
+                state={state}
+                width={size === 'sm' ? 'auto' : 'full'}
+                onPress={noop}
+              />
+            )),
+          )}
+        </Swatch>
+      ))}
+    </Section>
+  );
+}
+
+function HoldSection() {
+  const [confirmations, setConfirmations] = useState(0);
+  return (
+    <Section title="Hold to confirm">
+      <Caption>{`Confirmed ${String(confirmations)} times`}</Caption>
+      {holdButtonVariants.map((variant) =>
+        holdButtonStates.map((state) =>
+          holdButtonSizes.map((size) => (
+            <Swatch key={`${variant}-${state}-${size}`}>
+              <Caption>{`${variant} ${size} ${state}`}</Caption>
+              <HoldButton
+                variant={variant}
+                size={size}
+                state={state}
+                onConfirm={() => {
+                  setConfirmations((count) => count + 1);
+                }}
+              />
+            </Swatch>
+          )),
+        ),
+      )}
+    </Section>
+  );
+}
+
+function RowSection() {
+  const [checked, setChecked] = useState(true);
+  return (
+    <Section title="Row">
+      {rowVariants.map((variant) =>
+        rowStates.map((state) => (
+          <Swatch key={`${variant}-${state}`}>
+            <Caption>{`Row ${variant} ${state}`}</Caption>
+            <Row
+              variant={variant}
+              state={state}
+              title={variant === 'contact' ? 'Mum' : 'Ether'}
+              subtitle={variant === 'contact' ? '0x1234\u2026abcd' : 'Ethereum'}
+              leading={
+                <Skeleton
+                  width={theme.size['avatar-token']}
+                  height={theme.size['avatar-token']}
+                  radius="full"
+                />
+              }
+              {...(variant === 'token' || variant === 'transaction' || variant === 'approval'
+                ? {
+                    value: variant === 'approval' ? 'Unlimited' : '1.25 ETH',
+                    subValue: variant === 'approval' ? '3 days ago' : '$4,250.00',
+                    valueTone: variant === 'approval' ? ('danger' as const) : ('default' as const),
+                  }
+                : {})}
+              {...(variant === 'setting'
+                ? { control: 'switch' as const, checked, onCheckedChange: setChecked }
+                : {})}
+              {...(variant === 'approval' ? { onRevoke: noop } : {})}
+              onPress={noop}
+            />
+          </Swatch>
+        )),
+      )}
+    </Section>
+  );
+}
+
+function FieldSection() {
+  const [value, setValue] = useState('');
+  return (
+    <Section title="Text field">
+      {textFieldStates.map((state) => (
+        <TextField
+          key={state}
+          label={`Field ${state}`}
+          value={state === 'filled' || state === 'disabled' ? '0x1234abcd' : value}
+          onChangeText={setValue}
+          placeholder="Address or ENS"
+          helper="Paste or scan"
+          state={state}
+          {...(state === 'error' ? { error: 'That is not a valid address.' } : {})}
+          trailing={<Text style={styles.accessory}>Paste</Text>}
+        />
+      ))}
+    </Section>
+  );
+}
+
+function BannerSection() {
+  return (
+    <Section title="Banner">
+      {bannerVariants.map((variant) => (
+        <Banner
+          key={variant}
+          variant={variant}
+          title={`Banner ${variant}`}
+          message="One line that says what to do next."
+          actionLabel="Open"
+          onAction={noop}
+        />
+      ))}
+    </Section>
+  );
+}
+
+function SkeletonSection() {
+  return (
+    <Section title="Skeleton">
+      <Skeleton width="100%" height={theme.size['row-min']} radius="md" />
+      <Skeleton width="60%" height={theme.space['4']} />
+    </Section>
+  );
+}
+
+function ToastSection() {
+  const [appearance, setAppearance] = useState<ToastAppearance | null>(null);
+  return (
+    <Section title="Toast">
+      {toastAppearances.map((name) => (
+        <Button
+          key={name}
+          label={name === 'capsule' ? 'Show toast' : 'Show snackbar'}
+          variant="secondary"
+          size="md"
+          onPress={() => {
+            setAppearance(name);
+          }}
+        />
+      ))}
+      <Toast
+        visible={appearance !== null}
+        appearance={appearance ?? 'capsule'}
+        message="Address copied"
+        {...(appearance === 'snackbar' ? { actionLabel: 'Undo', onAction: noop } : {})}
+        onDismiss={() => {
+          setAppearance(null);
+        }}
+      />
+    </Section>
+  );
+}
+
+function SheetSection() {
+  const [detent, setDetent] = useState<SheetDetent | null>(null);
+  const [step, setStep] = useState(0);
+  return (
+    <Section title="Sheet">
+      {sheetDetents.map((name) => (
+        <Button
+          key={name}
+          label={name === 'content' ? 'Open sheet' : `Open ${name} sheet`}
+          variant="secondary"
+          size="md"
+          onPress={() => {
+            setStep(0);
+            setDetent(name);
+          }}
+        />
+      ))}
+      <Sheet
+        visible={detent !== null}
+        detent={detent ?? 'content'}
+        title="Speed up"
+        step={step}
+        onDismiss={() => {
+          setDetent(null);
+        }}
+        actions={
+          <Button
+            label={step === 0 ? 'Next' : 'Confirm'}
+            size="md"
+            onPress={() => {
+              if (step === 0) setStep(1);
+              else setDetent(null);
+            }}
+          />
+        }
+      >
+        <AppText>{step === 0 ? 'Choose a gas option.' : 'Review the exact cost.'}</AppText>
+      </Sheet>
+    </Section>
+  );
+}
+
+/** Every component in every variant and state, for review on a device. Development builds only. */
+export function ComponentGallery() {
+  return (
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <AppText variant="title-1">Components</AppText>
+        <ButtonSection />
+        <HoldSection />
+        <RowSection />
+        <FieldSection />
+        <BannerSection />
+        <SkeletonSection />
+        <ToastSection />
+        <SheetSection />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: theme.color.background.canvas },
+  content: {
+    gap: theme.space['section-gap'],
+    padding: theme.space['screen-gutter'],
+    paddingBottom: theme.space['12'],
+  },
+  section: { gap: theme.space['3'] },
+  swatch: { gap: theme.space['2'] },
+  accessory: { color: theme.color.text.secondary },
+});
