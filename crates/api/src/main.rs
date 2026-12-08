@@ -110,7 +110,10 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
     let redis = redis_store::connect(&config.redis_url).await?;
     let signer = Signer::from_file(&config.signing_key_file)?;
     let clock = system_clock();
-    let nonce_epoch = NonceEpoch::start(redis.clone(), Arc::clone(&clock))
+    // The epoch refresh has its own connection. Sharing one would queue it behind requests
+    // while Redis is down, and requests behind it, which stalls health past its time limit.
+    let epoch_redis = redis_store::connect(&config.redis_url).await?;
+    let nonce_epoch = NonceEpoch::start(epoch_redis, Arc::clone(&clock))
         .await
         .map_err(|_| StartupError::NonceStore)?;
     let chain: Arc<dyn Chain> = match &config.alchemy_api_key {

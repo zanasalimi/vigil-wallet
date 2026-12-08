@@ -152,7 +152,8 @@ impl Default for Setup {
 pub async fn state_with(backend: &Backend, setup: Setup) -> AppState {
     let pool = api_pool(backend).await;
     let redis = redis_store::connect(&backend.redis_url).await.unwrap();
-    let nonce_epoch = NonceEpoch::start(redis.clone(), setup.clock.clone())
+    let epoch_redis = redis_store::connect(&backend.redis_url).await.unwrap();
+    let nonce_epoch = NonceEpoch::start(epoch_redis, setup.clock.clone())
         .await
         .unwrap();
     let services = Services {
