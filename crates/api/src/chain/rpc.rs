@@ -1,8 +1,10 @@
 //! The chain backend over JSON-RPC. Alchemy is the provider; every call has a timeout and a
 //! bounded number of retries, and none of the provider's error text is kept.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
+use std::future::Future;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use alloy_primitives::{Address, B256, Bytes, U64, U256};
@@ -13,11 +15,12 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::runtime::Handle;
 use url::Url;
-use vigil_simulator::{AccountState, BlockContext, StateError, StateSource};
+use vigil_simulator::{AccountState, BlockContext, StateError, StateSource, Transaction};
 use vigil_watcher::error::SourceError;
 use vigil_watcher::provider::{RetryPolicy, alchemy_url, classify, with_retry};
 
 use super::{BoxFuture, Chain, ChainError, ChainLog, LogFilter, PinnedState, SUPPORTED_CHAINS};
+use crate::concurrent::join_all;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RpcSettings {
@@ -42,7 +45,7 @@ impl Default for RpcSettings {
                 base_delay: Duration::from_millis(100),
                 call_timeout: Duration::from_secs(3),
             },
-            simulation_deadline: Duration::from_secs(6),
+            simulation_deadline: Duration::from_millis(3_500),
         }
     }
 }
@@ -266,26 +269,46 @@ impl Chain for RpcChain {
     }
 
     fn pin(&self, chain_id: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>> {
+        Box::pin(async move { Ok(Box::new(self.pin_state(chain_id).await?) as PinnedState) })
+    }
+
+    fn pin_for(
+        &self,
+        chain_id: u64,
+        transaction: &Transaction,
+    ) -> BoxFuture<'_, Result<PinnedState, ChainError>> {
+        let transaction = transaction.clone();
         Box::pin(async move {
-            let client = self.client(chain_id)?;
-            let header: Option<Header> = with_retry(self.settings.bulk, || async {
-                client
-                    .request("eth_getBlockByNumber", ("latest", false))
-                    .await
-                    .map_err(|e| classify(&e))
-            })
-            .await
-            .map_err(convert)?;
-            let header = header.ok_or(ChainError::Malformed)?;
-            Ok(Box::new(RpcState {
-                runtime: Handle::current(),
-                client: client.clone(),
-                policy: self.settings.state,
-                deadline: Instant::now() + self.settings.simulation_deadline,
-                chain_id,
-                block_hash: header.hash,
-                block: block_context(&header)?,
-            }) as PinnedState)
+            let mut state = self.pin_state(chain_id).await?;
+            state.warm(&transaction).await;
+            // The reads' clock starts once the state is warm, so the warm-up does not eat it.
+            state.deadline = Instant::now() + self.settings.simulation_deadline;
+            Ok(Box::new(state) as PinnedState)
+        })
+    }
+}
+
+impl RpcChain {
+    async fn pin_state(&self, chain_id: u64) -> Result<RpcState, ChainError> {
+        let client = self.client(chain_id)?;
+        let header: Option<Header> = with_retry(self.settings.bulk, || async {
+            client
+                .request("eth_getBlockByNumber", ("latest", false))
+                .await
+                .map_err(|e| classify(&e))
+        })
+        .await
+        .map_err(convert)?;
+        let header = header.ok_or(ChainError::Malformed)?;
+        Ok(RpcState {
+            runtime: Handle::current(),
+            client: client.clone(),
+            policy: self.settings.state,
+            deadline: Instant::now() + self.settings.simulation_deadline,
+            chain_id,
+            block_hash: header.hash,
+            block: block_context(&header)?,
+            cache: Mutex::default(),
         })
     }
 }
@@ -306,6 +329,21 @@ fn block_context(header: &Header) -> Result<BlockContext, ChainError> {
     })
 }
 
+/// What has been read from the pinned block. The block is fixed, so a value never changes, and
+/// the second run of a simulation and the checks after it find everything already here.
+#[derive(Default)]
+struct Cache {
+    accounts: HashMap<Address, Option<AccountState>>,
+    slots: HashMap<(Address, U256), U256>,
+    hashes: HashMap<u64, B256>,
+}
+
+/// The accounts and slots that are fetched before a simulation starts, at most.
+const WARM_ACCOUNTS: usize = 24;
+const WARM_SLOTS: usize = 48;
+/// The access list and the reads it names together; past it the simulation reads on demand.
+const WARM_BUDGET: Duration = Duration::from_millis(2_200);
+
 /// State of one block, read through blocking calls into the async client. It lives on the
 /// blocking thread that runs the simulation.
 struct RpcState {
@@ -316,6 +354,7 @@ struct RpcState {
     chain_id: u64,
     block_hash: B256,
     block: BlockContext,
+    cache: Mutex<Cache>,
 }
 
 impl RpcState {
@@ -324,19 +363,162 @@ impl RpcState {
         json!({ "blockHash": self.block_hash })
     }
 
-    fn read<T>(
-        &self,
-        call: impl AsyncFn(&RpcClient) -> Result<T, SourceError>,
-    ) -> Result<T, StateError> {
+    async fn read<T, F>(&self, call: impl Fn(RpcClient) -> F + Send) -> Result<T, StateError>
+    where
+        F: Future<Output = Result<T, SourceError>> + Send,
+        T: Send,
+    {
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(StateError::Unavailable);
         }
-        let attempt = with_retry(self.policy, || call(&self.client));
-        self.runtime
-            .block_on(async { tokio::time::timeout(remaining, attempt).await })
+        let attempt = with_retry(self.policy, || call(self.client.clone()));
+        tokio::time::timeout(remaining, attempt)
+            .await
             .map_err(|_| StateError::Unavailable)?
             .map_err(|_| StateError::Unavailable)
+    }
+
+    fn cached<T>(&self, pick: impl FnOnce(&Cache) -> Option<T>) -> Option<T> {
+        self.cache.lock().ok().and_then(|cache| pick(&cache))
+    }
+
+    fn remember(&self, put: impl FnOnce(&mut Cache)) {
+        if let Ok(mut cache) = self.cache.lock() {
+            put(&mut cache);
+        }
+    }
+
+    async fn fetch_account(&self, address: Address) -> Result<Option<AccountState>, StateError> {
+        if let Some(known) = self.cached(|cache| cache.accounts.get(&address).cloned()) {
+            return Ok(known);
+        }
+        let at = self.at_block();
+        let (balance, nonce, code): (U256, U64, Bytes) = self
+            .read(|client| {
+                let at = at.clone();
+                async move {
+                    let balance = client.request("eth_getBalance", (address, &at));
+                    let nonce = client.request("eth_getTransactionCount", (address, &at));
+                    let code = client.request("eth_getCode", (address, &at));
+                    let (balance, nonce, code) = tokio::join!(balance, nonce, code);
+                    Ok((
+                        balance.map_err(|e| classify(&e))?,
+                        nonce.map_err(|e| classify(&e))?,
+                        code.map_err(|e| classify(&e))?,
+                    ))
+                }
+            })
+            .await?;
+        // The node does not say whether an empty account exists; an untouched one reads the same.
+        let account =
+            (!(balance.is_zero() && nonce.is_zero() && code.is_empty())).then(|| AccountState {
+                balance,
+                nonce: nonce.to(),
+                code,
+            });
+        self.remember(|cache| {
+            cache.accounts.insert(address, account.clone());
+        });
+        Ok(account)
+    }
+
+    async fn fetch_storage(&self, address: Address, slot: U256) -> Result<U256, StateError> {
+        if let Some(known) = self.cached(|cache| cache.slots.get(&(address, slot)).copied()) {
+            return Ok(known);
+        }
+        let at = self.at_block();
+        let key = B256::from(slot);
+        let value: U256 = self
+            .read(|client| {
+                let at = at.clone();
+                async move {
+                    client
+                        .request("eth_getStorageAt", (address, key, &at))
+                        .await
+                        .map_err(|e| classify(&e))
+                }
+            })
+            .await?;
+        self.remember(|cache| {
+            cache.slots.insert((address, slot), value);
+        });
+        Ok(value)
+    }
+
+    /// Fetches, side by side, what the transaction is about to read, so the simulation finds it
+    /// in the cache instead of reading it one value at a time. The node's access list names the
+    /// accounts and slots the transaction touches. It is only a hint: a wrong or missing one
+    /// leaves the simulation to read on demand, exactly as before, and nothing is trusted from
+    /// it because every value still comes from the pinned block.
+    async fn warm(&self, transaction: &Transaction) {
+        let _ = tokio::time::timeout(WARM_BUDGET, async {
+            let mut accounts = BTreeSet::from([transaction.from, self.block.coinbase]);
+            accounts.extend(transaction.to);
+            let mut slots: BTreeSet<(Address, U256)> = BTreeSet::new();
+            for (address, keys) in self.access_list(transaction).await {
+                accounts.insert(address);
+                slots.extend(
+                    keys.into_iter()
+                        .map(|key| (address, U256::from_be_bytes(key.0))),
+                );
+            }
+            let mut reads: Vec<BoxFuture<'_, ()>> = Vec::new();
+            for address in accounts.into_iter().take(WARM_ACCOUNTS) {
+                reads.push(Box::pin(async move {
+                    let _ = self.fetch_account(address).await;
+                }));
+            }
+            for (address, slot) in slots.into_iter().take(WARM_SLOTS) {
+                reads.push(Box::pin(async move {
+                    let _ = self.fetch_storage(address, slot).await;
+                }));
+            }
+            join_all(reads).await;
+        })
+        .await;
+    }
+
+    async fn access_list(&self, transaction: &Transaction) -> Vec<(Address, Vec<B256>)> {
+        #[derive(Debug, Deserialize)]
+        struct Entry {
+            address: Address,
+            #[serde(rename = "storageKeys", default)]
+            storage_keys: Vec<B256>,
+        }
+        #[derive(Debug, Deserialize)]
+        struct Listed {
+            #[serde(rename = "accessList", default)]
+            access_list: Vec<Entry>,
+        }
+        let request = json!({
+            "from": transaction.from,
+            "to": transaction.to,
+            "value": transaction.value,
+            "data": transaction.data,
+            "gas": U64::from(transaction.gas_limit),
+        });
+        let listed: Result<Listed, _> = self
+            .read(|client| {
+                let (request, at) = (request.clone(), self.at_block());
+                async move {
+                    client
+                        .request("eth_createAccessList", (&request, &at))
+                        .await
+                        .map_err(|e| classify(&e))
+                }
+            })
+            .await;
+        listed.map_or_else(
+            |_| Vec::new(),
+            |listed| {
+                listed
+                    .access_list
+                    .into_iter()
+                    .map(|entry| (entry.address, entry.storage_keys))
+                    .collect()
+            },
+        )
     }
 }
 
@@ -350,38 +532,11 @@ impl StateSource for RpcState {
     }
 
     fn account(&self, address: Address) -> Result<Option<AccountState>, StateError> {
-        let at = self.at_block();
-        let (balance, nonce, code): (U256, U64, Bytes) = self.read(async |client| {
-            let balance = client.request("eth_getBalance", (address, &at));
-            let nonce = client.request("eth_getTransactionCount", (address, &at));
-            let code = client.request("eth_getCode", (address, &at));
-            let (balance, nonce, code) = tokio::join!(balance, nonce, code);
-            Ok((
-                balance.map_err(|e| classify(&e))?,
-                nonce.map_err(|e| classify(&e))?,
-                code.map_err(|e| classify(&e))?,
-            ))
-        })?;
-        // The node does not say whether an empty account exists; an untouched one reads the same.
-        if balance.is_zero() && nonce.is_zero() && code.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(AccountState {
-            balance,
-            nonce: nonce.to(),
-            code,
-        }))
+        self.runtime.block_on(self.fetch_account(address))
     }
 
     fn storage(&self, address: Address, slot: U256) -> Result<U256, StateError> {
-        let at = self.at_block();
-        let slot = B256::from(slot);
-        self.read(async |client| {
-            client
-                .request("eth_getStorageAt", (address, slot, &at))
-                .await
-                .map_err(|e| classify(&e))
-        })
+        self.runtime.block_on(self.fetch_storage(address, slot))
     }
 
     fn block_hash(&self, number: u64) -> Result<B256, StateError> {
@@ -389,7 +544,10 @@ impl StateSource for RpcState {
         struct Hash {
             hash: B256,
         }
-        let header: Option<Hash> = self.read(async |client| {
+        if let Some(known) = self.cached(|cache| cache.hashes.get(&number).copied()) {
+            return Ok(known);
+        }
+        let header: Option<Hash> = self.runtime.block_on(self.read(|client| async move {
             client
                 .request(
                     "eth_getBlockByNumber",
@@ -397,13 +555,23 @@ impl StateSource for RpcState {
                 )
                 .await
                 .map_err(|e| classify(&e))
-        })?;
-        Ok(header.map_or(B256::ZERO, |header| header.hash))
+        }))?;
+        let hash = header.map_or(B256::ZERO, |header| header.hash);
+        self.remember(|cache| {
+            cache.hashes.insert(number, hash);
+        });
+        Ok(hash)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use alloy_primitives::address;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
     use super::*;
 
     #[test]
@@ -456,5 +624,163 @@ mod tests {
             assert!(chain.client(id).is_ok(), "{id}");
         }
         assert_eq!(chain.client(56).err(), Some(ChainError::UnsupportedChain));
+    }
+
+    type Counts = Arc<Mutex<HashMap<String, usize>>>;
+
+    const HASH: &str = "0x1111111111111111111111111111111111111111111111111111111111111111";
+    const LISTED: Address = address!("00000000000000000000000000000000000000d1");
+    const SENDER: Address = address!("00000000000000000000000000000000000000a1");
+    const TARGET: Address = address!("00000000000000000000000000000000000000b1");
+
+    /// A node that answers every read with a fixed value and counts the calls by method.
+    async fn node(counts: Counts, access_list: bool) -> Url {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let counts = Arc::clone(&counts);
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    let mut buffer = [0_u8; 4096];
+                    let body = loop {
+                        let read = socket.read(&mut buffer).await.unwrap_or(0);
+                        if read == 0 {
+                            return;
+                        }
+                        request.extend_from_slice(&buffer[..read]);
+                        let text = String::from_utf8_lossy(&request).into_owned();
+                        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                            let length = head
+                                .lines()
+                                .find_map(|line| {
+                                    line.to_ascii_lowercase()
+                                        .strip_prefix("content-length:")
+                                        .and_then(|v| v.trim().parse::<usize>().ok())
+                                })
+                                .unwrap_or(0);
+                            if body.len() >= length {
+                                break body.to_owned();
+                            }
+                        }
+                    };
+                    let call: serde_json::Value = serde_json::from_str(&body).unwrap();
+                    let method = call["method"].as_str().unwrap().to_owned();
+                    *counts.lock().unwrap().entry(method.clone()).or_default() += 1;
+                    let result = match method.as_str() {
+                        "eth_getBlockByNumber" => json!({
+                            "number": "0x10", "hash": HASH, "timestamp": "0x64",
+                            "gasLimit": "0x1c9c380", "baseFeePerGas": "0x7"
+                        }),
+                        "eth_getBalance" | "eth_getTransactionCount" => json!("0x1"),
+                        "eth_getCode" => json!("0x6000"),
+                        "eth_getStorageAt" => json!("0x2"),
+                        _ if access_list => json!({
+                            "accessList": [{
+                                "address": LISTED,
+                                "storageKeys": [
+                                    "0x0000000000000000000000000000000000000000000000000000000000000001"
+                                ]
+                            }],
+                            "gasUsed": "0x5208"
+                        }),
+                        _ => json!(null),
+                    };
+                    let answer = if method == "eth_createAccessList" && !access_list {
+                        json!({"jsonrpc": "2.0", "id": call["id"], "error": {"code": -32000, "message": "no"}})
+                    } else {
+                        json!({"jsonrpc": "2.0", "id": call["id"], "result": result})
+                    }
+                    .to_string();
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                        answer.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        url
+    }
+
+    fn chain_on(url: Url) -> RpcChain {
+        RpcChain::with_endpoints([(1, url)], RpcSettings::default())
+    }
+
+    fn transaction() -> Transaction {
+        Transaction {
+            from: SENDER,
+            to: Some(TARGET),
+            value: U256::ZERO,
+            data: Bytes::new(),
+            gas_limit: 100_000,
+            chain_id: 1,
+        }
+    }
+
+    fn total(counts: &Counts, method: &str) -> usize {
+        counts.lock().unwrap().get(method).copied().unwrap_or(0)
+    }
+
+    #[tokio::test]
+    async fn a_value_read_twice_from_one_pinned_block_is_asked_for_once() {
+        let counts = Counts::default();
+        let chain = chain_on(node(Arc::clone(&counts), false).await);
+        let state = chain.pin(1).await.unwrap();
+        let twice = tokio::task::spawn_blocking(move || {
+            let first = (state.account(TARGET), state.storage(TARGET, U256::ONE));
+            let second = (state.account(TARGET), state.storage(TARGET, U256::ONE));
+            (first, second)
+        })
+        .await
+        .unwrap();
+        assert_eq!(twice.0, twice.1);
+        assert_eq!(total(&counts, "eth_getCode"), 1);
+        assert_eq!(total(&counts, "eth_getStorageAt"), 1);
+    }
+
+    #[tokio::test]
+    async fn the_state_a_transaction_will_read_is_fetched_before_the_simulation_starts() {
+        let counts = Counts::default();
+        let chain = chain_on(node(Arc::clone(&counts), true).await);
+        let state = chain.pin_for(1, &transaction()).await.unwrap();
+        let before: Vec<usize> = ["eth_createAccessList", "eth_getCode", "eth_getStorageAt"]
+            .iter()
+            .map(|method| total(&counts, method))
+            .collect();
+        // Sender, target, coinbase and the listed account.
+        assert_eq!(before, vec![1, 4, 1]);
+        tokio::task::spawn_blocking(move || {
+            for address in [SENDER, TARGET, LISTED] {
+                assert!(state.account(address).is_ok());
+            }
+            assert!(state.storage(LISTED, U256::ONE).is_ok());
+        })
+        .await
+        .unwrap();
+        let after: Vec<usize> = ["eth_createAccessList", "eth_getCode", "eth_getStorageAt"]
+            .iter()
+            .map(|method| total(&counts, method))
+            .collect();
+        assert_eq!(
+            after, before,
+            "the simulation found everything in the cache"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_node_that_cannot_list_accesses_still_gives_a_working_state() {
+        let counts = Counts::default();
+        let chain = chain_on(node(Arc::clone(&counts), false).await);
+        let state = chain.pin_for(1, &transaction()).await.unwrap();
+        let read = tokio::task::spawn_blocking(move || state.account(LISTED))
+            .await
+            .unwrap();
+        assert!(read.is_ok());
+        // Sender, target and coinbase were still warmed, and the listed one is read on demand.
+        assert_eq!(total(&counts, "eth_getCode"), 4);
     }
 }

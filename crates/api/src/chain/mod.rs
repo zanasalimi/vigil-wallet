@@ -9,7 +9,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use alloy_primitives::{Address, B256, Bytes};
-use vigil_simulator::StateSource;
+use vigil_simulator::{StateSource, Transaction};
 
 pub use fixture::FixtureChain;
 pub use rpc::{RpcChain, RpcSettings};
@@ -119,6 +119,17 @@ pub trait Chain: Send + Sync {
 
     /// Fixes the latest block once, so every read of one simulation sees the same state.
     fn pin(&self, chain_id: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>>;
+
+    /// `pin` for a simulation of `transaction`: a backend that can tell what the transaction
+    /// will read fetches it all at once first, so the simulation does not wait on one read
+    /// after another. Pins as usual otherwise.
+    fn pin_for(
+        &self,
+        chain_id: u64,
+        _transaction: &Transaction,
+    ) -> BoxFuture<'_, Result<PinnedState, ChainError>> {
+        self.pin(chain_id)
+    }
 }
 
 /// The chain backend when no provider key is configured: every read is unavailable, which the
