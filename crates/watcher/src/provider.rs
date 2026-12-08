@@ -111,6 +111,9 @@ pub fn alchemy_network(chain_id: ChainId) -> Option<&'static str> {
         8453 => "base-mainnet",
         84_532 => "base-sepolia",
         42_161 => "arb-mainnet",
+        421_614 => "arb-sepolia",
+        11_155_420 => "opt-sepolia",
+        80_002 => "polygon-amoy",
         _ => return None,
     })
 }
@@ -296,6 +299,13 @@ mod tests {
             SourceError::Rejected
         );
         assert_eq!(classify(&RpcError::NullResp), SourceError::Malformed);
+    }
+
+    #[test]
+    fn every_supported_testnet_has_an_alchemy_network() {
+        for chain_id in [11_155_111, 84_532, 421_614, 11_155_420, 80_002] {
+            assert!(alchemy_network(chain_id).is_some(), "{chain_id}");
+        }
     }
 
     #[test]
