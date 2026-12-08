@@ -42,6 +42,6 @@ audit:
     pnpm audit --audit-level high
     # crypto-bigint 0.5 comes with k256 0.13 through revm. It must never reach the device
     # crates. cargo tree fails when the package is absent, which is the passing case.
-    if [ "{{ rust }}" = yes ] && cargo tree --locked -p vigil-core-ffi -e normal --target all -i crypto-bigint@0.5.5 2>/dev/null | grep -q crypto-bigint; then echo "crypto-bigint 0.5 is reachable from vigil-core-ffi" >&2; exit 1; fi
+    if [ "{{ rust }}" = yes ] && cargo tree --locked -p vigil-core -p vigil-core-ffi --all-features -e normal --target all -i crypto-bigint@0.5.5 2>/dev/null | grep -q crypto-bigint; then echo "crypto-bigint 0.5 is reachable from vigil-core or vigil-core-ffi" >&2; exit 1; fi
     if [ "{{ rust }}" = yes ]; then cargo deny --locked check; else echo "No Rust crates; skipping cargo deny."; fi
     if [ "{{ rust }}" = yes ]; then cargo audit; else echo "No Rust crates; skipping cargo audit."; fi
