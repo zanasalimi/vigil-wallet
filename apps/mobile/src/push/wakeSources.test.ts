@@ -11,7 +11,7 @@ function native(overrides: Partial<NativeInstall> = {}): NativeInstall {
     installFlagsLoad: () => Promise.resolve('{"v":1}'),
     installFlagsSave: () => Promise.resolve(),
     wakeMatches: () => Promise.resolve(true),
-    updateFilter: () => Promise.resolve(''),
+    updateFilter: () => Promise.resolve(),
     decoyAddress: () => Promise.resolve('0x'),
     ...overrides,
   };

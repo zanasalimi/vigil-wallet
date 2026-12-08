@@ -355,10 +355,10 @@ interface AlertsModule {
   /** Whether anything in these pages deserves the fixed notification. Pages that do not verify count as nothing. */
   wakeMatches(pages: FeedPageInput[]): Promise<boolean>;
   /**
-   * Replaces the open persona's share of the union filter and returns its inserts in base64, to
-   * keep in the persona's own store and pass back next time (empty the first time).
+   * Replaces the open persona's share of the union filter. The signer keeps the inserts it
+   * replaced in its own sealed store, so the app cannot name them.
    */
-  updateFilter(previousInserts: string, entries: FilterEntryInput[]): Promise<string>;
+  updateFilter(entries: FilterEntryInput[]): Promise<void>;
   /** The open slot's decoy account address, derived in the core from the slot's own entropy. */
   decoyAddress(index: number): Promise<string>;
 }
@@ -579,11 +579,8 @@ export function wakeMatches(pages: FeedPageInput[]): Promise<boolean> {
   return alerts().wakeMatches(pages);
 }
 
-export function updateFilter(
-  previousInserts: string,
-  entries: FilterEntryInput[],
-): Promise<string> {
-  return alerts().updateFilter(previousInserts, entries);
+export function updateFilter(entries: FilterEntryInput[]): Promise<void> {
+  return alerts().updateFilter(entries);
 }
 
 export function decoyAddress(index: number): Promise<string> {

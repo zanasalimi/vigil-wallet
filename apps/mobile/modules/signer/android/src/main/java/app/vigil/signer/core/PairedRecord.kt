@@ -34,8 +34,12 @@ data class PairedPeer(
  * with and which vaults it recognises. The signing context is filled from here, never from
  * anything JavaScript sends, so a compromised app cannot add a vault the core would then trust.
  * Anything unreadable reads as nothing paired, which makes the core refuse more, not less.
+ *
+ * It also keeps this persona's share of the install's alert filter, in base64. The core removes
+ * exactly these entries when the share is replaced, so a list JavaScript could choose would let
+ * it strip another persona's entries out of the shared filter and mute that persona's alerts.
  */
-data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>) {
+data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val filterInserts: String = "") {
   /**
    * A full list takes no new pin. Dropping an old one to make room would silently stop this phone
    * recognising a vault that may still hold funds, so the new one is refused instead.
@@ -52,6 +56,10 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>) {
 
     private const val KEY = "native"
     const val MAX_VAULTS = 8
+
+    /** 256 hashes of 32 bytes in base64 is 10 924 characters; a little room, no more. */
+    const val MAX_INSERTS_CHARS = 11_000
+    private val base64 = Regex("^[A-Za-z0-9+/]*={0,2}$")
     private val address = Regex("^0x[0-9a-fA-F]{40}$")
     private val digits = Regex("^[0-9]{1,20}$")
 
@@ -99,6 +107,19 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>) {
       return root.toString().toByteArray(Charsets.UTF_8)
     }
 
+    /**
+     * The base64 inserts to take out of the filter. The sealed ones win. A store from before they
+     * moved here still has them among the app's own fields, and those are read once, by this side
+     * from the stored document, so a later request from the app cannot choose them.
+     */
+    fun previousInserts(document: ByteArray?): String {
+      val root = parse(document) ?: return ""
+      val sealed = root.optJSONObject(KEY)?.optString("filterInserts", "").orEmpty()
+      if (sealed.isNotEmpty()) return sealed
+      val legacy = root.optJSONObject("persona")?.optString("filterInserts", "").orEmpty()
+      return if (legacy.length <= MAX_INSERTS_CHARS && base64.matches(legacy)) legacy else ""
+    }
+
     private fun parse(document: ByteArray?): JSONObject? {
       if (document == null || document.isEmpty()) return null
       return try {
@@ -132,7 +153,9 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>) {
           createdAt = number(entry.getString("createdAt")),
         )
       }
-      return PairedRecord(peer, vaults)
+      val inserts = section.optString("filterInserts", "")
+      require(inserts.length <= MAX_INSERTS_CHARS && base64.matches(inserts))
+      return PairedRecord(peer, vaults, inserts)
     }
 
     private fun encode(record: PairedRecord): JSONObject {
@@ -147,6 +170,7 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>) {
         )
       }
       val section = JSONObject().put("vaults", vaults)
+      if (record.filterInserts.isNotEmpty()) section.put("filterInserts", record.filterInserts)
       record.peer?.let {
         section.put(
           "peer",

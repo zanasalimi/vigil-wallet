@@ -41,8 +41,8 @@ async function run(deps: FilterSyncDeps & { port: FilterPort }): Promise<void> {
   const key = keyOf(entries);
   if (key === before.filterKey) return;
   try {
-    const inserts = await deps.port.update(before.filterInserts, entries);
-    deps.persona.set((data) => ({ ...data, filterInserts: inserts, filterKey: key }));
+    await deps.port.update(entries);
+    deps.persona.set((data) => ({ ...data, filterKey: key }));
   } catch {
     // The signer is locked or busy: the next refresh asks again, and the old filter still
     // wakes for everything the persona watched before.

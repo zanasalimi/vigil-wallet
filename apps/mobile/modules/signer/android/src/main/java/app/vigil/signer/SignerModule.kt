@@ -184,9 +184,7 @@ class SignerModule : Module() {
 
     AsyncFunction("wakeMatches") { pages: List<Map<String, Any?>> -> controller.wakeMatches(pages) }
 
-    AsyncFunction("updateFilter") { previousInserts: String, entries: List<Map<String, Any?>> ->
-      controller.updateFilter(previousInserts, entries)
-    }
+    AsyncFunction("updateFilter") { entries: List<Map<String, Any?>> -> controller.updateFilter(entries) }
 
     AsyncFunction("decoyAddress") { index: Int -> controller.decoyAddress(index) }
 

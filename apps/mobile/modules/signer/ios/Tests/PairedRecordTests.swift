@@ -121,4 +121,33 @@ final class PairedRecordTests: XCTestCase {
     XCTAssertEqual(record.vaults.count, 2)
     XCTAssertEqual(record.peer, peer)
   }
+
+  func testTheFilterInsertsSurviveAWriteAndARead() {
+    let record = PairedRecord(peer: peer, vaults: [vault], filterInserts: "aW5zZXJ0cw==")
+    let document = PairedRecord.write(Data(#"{"v":1}"#.utf8), record)
+    XCTAssertEqual(PairedRecord.read(document), record)
+    XCTAssertEqual(PairedRecord.empty.filterInserts, "")
+  }
+
+  func testInsertsThatAreNotBase64OrAreFarTooLongMakeTheSectionUnreadable() {
+    let tooLong = String(repeating: "A", count: PairedRecord.maxInsertsChars + 4)
+    for bad in ["not base64!", tooLong] {
+      let document = Data(#"{"native":{"vaults":[],"filterInserts":"\#(bad)"}}"#.utf8)
+      XCTAssertThrowsError(try PairedRecord.readStrict(document))
+    }
+  }
+
+  func testTheInsertsToTakeOutComeFromTheSealedSectionNeverFromWhatTheAppSends() {
+    let sealed = PairedRecord.write(
+      Data(#"{"v":1,"persona":{"filterInserts":"bGVnYWN5"}}"#.utf8),
+      PairedRecord(peer: nil, vaults: [], filterInserts: "c2VhbGVk"))
+    XCTAssertEqual(PairedRecord.previousInserts(sealed), "c2VhbGVk")
+  }
+
+  func testAStoreFromBeforeTheMoveHandsOverTheAppsOldInsertsOnce() {
+    XCTAssertEqual(PairedRecord.previousInserts(Data(#"{"v":1,"persona":{"filterInserts":"bGVnYWN5"}}"#.utf8)), "bGVnYWN5")
+    XCTAssertEqual(PairedRecord.previousInserts(Data(#"{"v":1,"persona":{"filterInserts":""}}"#.utf8)), "")
+    XCTAssertEqual(PairedRecord.previousInserts(nil), "")
+    XCTAssertEqual(PairedRecord.previousInserts(Data(#"{"v":1,"persona":{"filterInserts":"not base64!"}}"#.utf8)), "")
+  }
 }

@@ -11,7 +11,7 @@ function native(overrides: Partial<NativeInstall> = {}): NativeInstall {
     installFlagsLoad: () => Promise.resolve(null),
     installFlagsSave: () => Promise.resolve(),
     wakeMatches: () => Promise.resolve(false),
-    updateFilter: () => Promise.resolve(''),
+    updateFilter: () => Promise.resolve(),
     decoyAddress: () => Promise.resolve('0x'),
     ...overrides,
   };
@@ -66,11 +66,11 @@ describe('nativeWakeMatcher', () => {
 });
 
 describe('nativeFilterPort', () => {
-  it('sends each entry with a decimal chain id and returns the new inserts', async () => {
-    const updateFilter = jest.fn(() => Promise.resolve('aW5zZXJ0cw=='));
+  it('sends each entry with a decimal chain id and nothing else', async () => {
+    const updateFilter = jest.fn(() => Promise.resolve());
     const port = nativeFilterPort(native({ updateFilter }));
     const address = '0x52908400098527886E0F7030069857D2E4169EE7';
-    await expect(port.update('b2xk', [{ chainId: 84532, address }])).resolves.toBe('aW5zZXJ0cw==');
-    expect(updateFilter).toHaveBeenCalledWith('b2xk', [{ chainId: '84532', address }]);
+    await port.update([{ chainId: 84532, address }]);
+    expect(updateFilter).toHaveBeenCalledWith([{ chainId: '84532', address }]);
   });
 });

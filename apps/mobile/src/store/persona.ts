@@ -112,10 +112,9 @@ export interface PersonaData {
   /** When each wake was handled; a wake that led to nothing is still a row, so the list tells nothing. */
   pushHistory: readonly PushEvent[];
   /**
-   * This persona's share of the install's union filter: its 256 inserts in base64, and a hash of
-   * the watched set they were made from. Both are empty until the first update.
+   * A hash of the watched set this persona's share of the install's union filter was made from,
+   * empty until the first update. The share's inserts live in the signer's sealed store.
    */
-  filterInserts: string;
   filterKey: string;
   /** Whether a duress PIN was set, so a restore can offer to set it again. Never shown as a state. */
   duressSet: boolean;
@@ -150,7 +149,6 @@ export const emptyPersona: PersonaData = {
   pendingVaults: [],
   alerts: emptyAlerts,
   pushHistory: [],
-  filterInserts: '',
   filterKey: '',
   duressSet: false,
   recoveryPending: false,

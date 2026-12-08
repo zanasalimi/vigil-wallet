@@ -17,6 +17,22 @@ describe('session document', () => {
     expect(decodeDocument(emptyCborMap)).toEqual(fresh);
   });
 
+  it('drops the filter inserts an older version kept in the persona, which the signer owns now', () => {
+    const stored = base64(
+      JSON.stringify({
+        v: 1,
+        persona: { filterKey: 'k', filterInserts: 'bGVnYWN5' },
+        settings: {},
+      }),
+    );
+    const { persona } = decodeDocument(stored);
+    expect(persona.filterKey).toBe('k');
+    expect(Object.keys(persona)).not.toContain('filterInserts');
+    expect(atob(encodeDocument({ persona, settings: defaultSettings }))).not.toContain(
+      'filterInserts',
+    );
+  });
+
   it('round-trips amounts above 2^53 without loss', () => {
     fc.assert(
       fc.property(fc.bigInt({ min: 0n, max: 2n ** 256n - 1n }), (amount) => {

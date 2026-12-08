@@ -293,8 +293,8 @@ public class SignerModule: Module {
       try await self.call { try $0.wakeMatches(pages) }
     }
 
-    AsyncFunction("updateFilter") { (previousInserts: String, entries: [[String: Any]]) -> String in
-      try await self.call { try $0.updateFilter(previousInserts: previousInserts, entries: entries) }
+    AsyncFunction("updateFilter") { (entries: [[String: Any]]) in
+      try await self.call { try $0.updateFilter(entries: entries) }
     }
 
     AsyncFunction("decoyAddress") { (index: Int) -> String in

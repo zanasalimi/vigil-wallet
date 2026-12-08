@@ -9,7 +9,7 @@ export interface NativeInstall {
   installFlagsLoad(): Promise<string | null>;
   installFlagsSave(text: string): Promise<void>;
   wakeMatches(pages: FeedPageInput[]): Promise<boolean>;
-  updateFilter(previousInserts: string, entries: FilterEntryInput[]): Promise<string>;
+  updateFilter(entries: FilterEntryInput[]): Promise<void>;
   decoyAddress(index: number): Promise<string>;
 }
 
@@ -51,16 +51,15 @@ export function nativeWakeMatcher(
   };
 }
 
-/** Moves one persona's share of the union filter; returns the inserts to keep in its own store. */
+/** Moves one persona's share of the union filter. The signer keeps the inserts it replaces. */
 export interface FilterPort {
-  update(previousInserts: string, entries: readonly ChainAddress[]): Promise<string>;
+  update(entries: readonly ChainAddress[]): Promise<void>;
 }
 
 export function nativeFilterPort(native: Pick<NativeInstall, 'updateFilter'>): FilterPort {
   return {
-    update: async (previousInserts, entries) =>
+    update: async (entries) =>
       native.updateFilter(
-        previousInserts,
         entries.map((entry) => ({ chainId: String(entry.chainId), address: entry.address })),
       ),
   };

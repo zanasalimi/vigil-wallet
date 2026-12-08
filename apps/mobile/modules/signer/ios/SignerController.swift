@@ -793,11 +793,13 @@ final class SignerController {
     try requireAlerts().wakeMatches(InstallAlerts.pages(from: pages))
   }
 
-  /// Swaps the open persona's share of the union filter and returns its inserts in base64, for
-  /// the persona's own store. The same call runs whichever persona is open.
-  func updateFilter(previousInserts: String, entries: [[String: Any]]) throws -> String {
+  /// Swaps the open persona's share of the union filter. The entries it replaces are the ones this
+  /// side sealed last time, not a list from the app, which could otherwise name another persona's.
+  func updateFilter(entries: [[String: Any]]) throws {
     let open = try requireSession()
-    guard var previous = Data(base64Encoded: previousInserts) else { throw SignerError.invalid }
+    var document = try openOwnStore(open)
+    defer { wipe(&document) }
+    guard var previous = Data(base64Encoded: PairedRecord.previousInserts(document)) else { throw SignerError.invalid }
     defer { wipe(&previous) }
     let own = entries.compactMap { entry -> FilterEntry? in
       guard let chainId = entry["chainId"] as? String, let address = entry["address"] as? String
@@ -806,7 +808,11 @@ final class SignerController {
     }
     var inserts = try requireAlerts().updateFilter(session: open, previousInserts: previous, own: own)
     defer { wipe(&inserts) }
-    return inserts.base64EncodedString()
+    guard var record = try? PairedRecord.readStrict(document) else { throw SignerError.invalid }
+    record.filterInserts = inserts.base64EncodedString()
+    var updated = PairedRecord.write(document, record)
+    defer { wipe(&updated) }
+    try storage.update([storeName: try open.storeSeal(updated)])
   }
 
   func decoyAddress(index: Int) throws -> String {

@@ -40,7 +40,7 @@ final class InstallAlerts {
   }
 
   /// Swaps the open persona's inserts in the union filter for `own` and stores the result.
-  /// Returns the persona's inserts, which it keeps in its own sealed store for the next call.
+  /// Returns the persona's inserts, which the caller seals in the persona's native section.
   func updateFilter(session: FilterSession, previousInserts: Data, own: [FilterEntry]) throws -> Data {
     let updated = try session.updateFilter(
       installSalt: try storage.readSalt(), filter: try storage.readFilter(),

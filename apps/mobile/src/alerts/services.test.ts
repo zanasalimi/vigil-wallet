@@ -74,7 +74,7 @@ describe('createAlertServices', () => {
     expect(make().storage).toBeNull();
     expect(make().filter).toBeNull();
     const storage = { load: () => Promise.resolve(null), save: () => Promise.resolve() };
-    const filter = { update: () => Promise.resolve('') };
+    const filter = { update: () => Promise.resolve() };
     const services = make({ matcher: fakeMatcher, storage, filter });
     expect(services.storage).toBe(storage);
     expect(services.filter).toBe(filter);

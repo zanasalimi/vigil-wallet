@@ -719,22 +719,37 @@ class SignerController(
   fun wakeMatches(pages: List<Map<String, Any?>>): Boolean = installAlerts.wakeMatches(InstallAlerts.pagesFrom(pages))
 
   /**
-   * Swaps the open persona's share of the union filter and returns its inserts in base64, for
-   * the persona's own store. The same call runs whichever persona is open.
+   * Swaps the open persona's share of the union filter. The entries it replaces are the ones this
+   * side sealed last time, not a list from the app, which could otherwise name another persona's.
    */
-  fun updateFilter(previousInserts: String, entries: List<Map<String, Any?>>): String {
+  fun updateFilter(entries: List<Map<String, Any?>>) {
     val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
-    val previous = Encoding.base64(previousInserts) ?: throw KeyFailure(KeyFailureCode.Internal)
     val own = entries.mapNotNull { entry ->
       val chainId = entry["chainId"] as? String
       val address = entry["address"] as? String
       if (chainId == null || address == null) null else FilterEntry(chainId, address)
     }
-    val inserts = installAlerts.updateFilter(open, previous, own)
-    return try {
-      Encoding.toBase64(inserts)
+    val document = openOwnStore(open)
+    try {
+      val previous = Encoding.base64(PairedRecord.previousInserts(document)) ?: throw KeyFailure(KeyFailureCode.Internal)
+      val inserts = installAlerts.updateFilter(open, previous, own)
+      try {
+        val record = try {
+          PairedRecord.readStrict(document)
+        } catch (unreadable: PairedRecordUnreadable) {
+          throw KeyFailure(KeyFailureCode.Internal)
+        }
+        val updated = PairedRecord.write(document, record.copy(filterInserts = Encoding.toBase64(inserts)))
+        try {
+          vault.writeStore(open.slot(), open.storeSeal(updated))
+        } finally {
+          updated.wipe()
+        }
+      } finally {
+        inserts.wipe()
+      }
     } finally {
-      inserts.wipe()
+      document.wipe()
     }
   }
 

@@ -138,4 +138,37 @@ class PairedRecordTest {
     assertEquals(peer, record.peer)
     assertNull(PairedRecord.empty.peer)
   }
+
+  @Test
+  fun `the filter inserts survive a write and a read with the rest of the record`() {
+    val record = PairedRecord(peer, listOf(vault), filterInserts = "aW5zZXJ0cw==")
+    val document = PairedRecord.write("""{"v":1}""".toByteArray(), record)
+    assertEquals(record, PairedRecord.read(document))
+    assertEquals("aW5zZXJ0cw==", PairedRecord.read(document).filterInserts)
+    assertEquals("", PairedRecord.empty.filterInserts)
+  }
+
+  @Test
+  fun `inserts that are not base64 or are far too long make the section unreadable`() {
+    val tooLong = "A".repeat(PairedRecord.MAX_INSERTS_CHARS + 4)
+    for (bad in listOf("not base64!", tooLong)) {
+      val document = """{"native":{"vaults":[],"filterInserts":"$bad"}}""".toByteArray()
+      assertThrows(PairedRecordUnreadable::class.java) { PairedRecord.readStrict(document) }
+    }
+  }
+
+  @Test
+  fun `the inserts to take out come from the sealed section, never from what the app sends`() {
+    val sealed = PairedRecord.write("""{"v":1,"persona":{"filterInserts":"bGVnYWN5"}}""".toByteArray(), PairedRecord(null, emptyList(), filterInserts = "c2VhbGVk"))
+    assertEquals("c2VhbGVk", PairedRecord.previousInserts(sealed))
+  }
+
+  @Test
+  fun `a store from before the move hands over the app's old inserts once`() {
+    val old = """{"v":1,"persona":{"filterInserts":"bGVnYWN5"}}""".toByteArray()
+    assertEquals("bGVnYWN5", PairedRecord.previousInserts(old))
+    assertEquals("", PairedRecord.previousInserts("""{"v":1,"persona":{"filterInserts":""}}""".toByteArray()))
+    assertEquals("", PairedRecord.previousInserts(null))
+    assertEquals("", PairedRecord.previousInserts("""{"v":1,"persona":{"filterInserts":"not base64!"}}""".toByteArray()))
+  }
 }

@@ -37,6 +37,10 @@ struct PairedPeer: Equatable {
 struct PairedRecord: Equatable {
   var peer: PairedPeer?
   var vaults: [VaultPin]
+  /// This persona's share of the install's alert filter, in base64. The core removes exactly these
+  /// entries when the share is replaced, so a list JavaScript could choose would let it strip
+  /// another persona's entries out of the shared filter and mute that persona's alerts.
+  var filterInserts: String = ""
 
   static let empty = PairedRecord(peer: nil, vaults: [])
 
@@ -45,11 +49,33 @@ struct PairedRecord: Equatable {
   func withVault(_ pin: VaultPin) throws -> PairedRecord {
     if vaults.contains(where: { $0.key == pin.key }) { return self }
     guard vaults.count < Self.maxVaults else { throw PairFailure(code: .vaultsFull) }
-    return PairedRecord(peer: peer, vaults: vaults + [pin])
+    return PairedRecord(peer: peer, vaults: vaults + [pin], filterInserts: filterInserts)
   }
 
   private static let section = "native"
   static let maxVaults = 8
+
+  /// 256 hashes of 32 bytes in base64 is 10 924 characters; a little room, no more.
+  static let maxInsertsChars = 11_000
+
+  private static func isBase64(_ text: String) -> Bool {
+    guard text.count <= maxInsertsChars else { return false }
+    let body = text.reversed().drop(while: { $0 == "=" })
+    return text.count - body.count <= 2
+      && body.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "+" || $0 == "/") }
+  }
+
+  /// The base64 inserts to take out of the filter. The sealed ones win. A store from before they
+  /// moved here still has them among the app's own fields, and those are read once, by this side
+  /// from the stored document, so a later request from the app cannot choose them.
+  static func previousInserts(_ document: Data?) -> String {
+    guard let root = parse(document) else { return "" }
+    if let sealed = (root[section] as? [String: Any])?["filterInserts"] as? String, !sealed.isEmpty {
+      return sealed
+    }
+    let legacy = (root["persona"] as? [String: Any])?["filterInserts"] as? String ?? ""
+    return isBase64(legacy) ? legacy : ""
+  }
 
   /// For deciding what to sign: anything unreadable reads as nothing paired, so the core refuses more.
   static func read(_ document: Data?) -> PairedRecord {
@@ -119,7 +145,9 @@ struct PairedRecord: Equatable {
         role: role, own: own, peer: other, peerLabel: label, chainId: chain, cooldownSecs: cooldown,
         expirationSecs: expiration, createdAt: created)
     }
-    return PairedRecord(peer: peer, vaults: vaults)
+    let inserts = native["filterInserts"] as? String ?? ""
+    guard native["filterInserts"] == nil || native["filterInserts"] is String, isBase64(inserts) else { return nil }
+    return PairedRecord(peer: peer, vaults: vaults, filterInserts: inserts)
   }
 
   private static func encode(_ record: PairedRecord) -> [String: Any] {
@@ -135,6 +163,7 @@ struct PairedRecord: Equatable {
         "expirationSecs": String(peer.expirationSecs), "createdAt": String(peer.createdAt),
       ]
     }
+    if !record.filterInserts.isEmpty { native["filterInserts"] = record.filterInserts }
     return native
   }
 

@@ -25,12 +25,11 @@ function withWatch(): PersonaData {
   };
 }
 
-function port(result: Promise<string> = Promise.resolve('aW5zZXJ0cw==')) {
-  const calls: { previous: string; entries: readonly { chainId: number; address: string }[] }[] =
-    [];
+function port(result: Promise<void> = Promise.resolve()) {
+  const calls: { entries: readonly { chainId: number; address: string }[] }[] = [];
   const value: FilterPort = {
-    update: (previous, entries) => {
-      calls.push({ previous, entries });
+    update: (entries) => {
+      calls.push({ entries });
       return result;
     },
   };
@@ -48,23 +47,23 @@ describe('filterEntriesOf', () => {
 });
 
 describe('syncFilter', () => {
-  it('updates the filter once for a new watch set and remembers the inserts and the set', async () => {
+  it('updates the filter once for a new watch set and remembers the set, not the inserts', async () => {
     const persona = createStore(withWatch());
     const { value, calls } = port();
     await syncFilter({ persona, port: value });
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.previous).toBe('');
-    expect(persona.get().filterInserts).toBe('aW5zZXJ0cw==');
     expect(persona.get().filterKey).not.toBe('');
+    // The inserts to remove live in the signer's sealed store; the app has no field for them.
+    expect(Object.keys(persona.get())).not.toContain('filterInserts');
   });
 
-  it('passes the stored inserts back so the old share is removed', async () => {
+  it('moves the filter again when the watched set changes', async () => {
     const persona = createStore(withWatch());
     const { value, calls } = port();
     await syncFilter({ persona, port: value });
     persona.set((data) => ({ ...data, balances: {} }));
     await syncFilter({ persona, port: value });
-    expect(calls[1]?.previous).toBe('aW5zZXJ0cw==');
+    expect(calls).toHaveLength(2);
   });
 
   it('does nothing while the watched set is the same', async () => {
