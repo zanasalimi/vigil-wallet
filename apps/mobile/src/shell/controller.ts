@@ -61,6 +61,10 @@ export function createShell(deps: ShellDeps): Shell {
   let stores: SessionStores | null = null;
   let leftAt: ClockReading | null = null;
   let busy = false;
+  // Setup learned things (a passed phrase check) but the native session locked before the store
+  // opened, for example while the user was in system settings. They belong to the persona that
+  // setup just created, so they wait for the next unlock instead of being dropped.
+  let pendingSetup: ((persona: PersonaData) => PersonaData) | null = null;
 
   async function loadSession(): Promise<ShellPhase> {
     try {
@@ -72,6 +76,10 @@ export function createShell(deps: ShellDeps): Shell {
         deps.onSaveError,
       );
       stores = current;
+      if (pendingSetup !== null) {
+        current.persona.set(pendingSetup);
+        pendingSetup = null;
+      }
       return {
         kind: 'unlocked',
         session: {
@@ -146,11 +154,12 @@ export function createShell(deps: ShellDeps): Shell {
     },
     async finishSetup(initial) {
       if (vault.isUnlocked()) {
+        pendingSetup = initial ?? null;
         phase.set({ kind: 'unlocking' });
         const next = await loadSession();
-        if (next.kind === 'unlocked' && initial !== undefined) next.session.persona.set(initial);
         phase.set(next);
       } else {
+        pendingSetup = initial ?? null;
         phase.set({ kind: 'locked' });
       }
     },
@@ -173,6 +182,7 @@ export function createShell(deps: ShellDeps): Shell {
     async erase(auth, then) {
       if ((await vault.erase(auth)) === 'cancelled') return;
       await teardown(false);
+      pendingSetup = null;
       phase.set({ kind: 'onboarding', entry: then });
     },
   };

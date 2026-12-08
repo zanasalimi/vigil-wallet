@@ -130,6 +130,21 @@ describe('app shell', () => {
     expect(kind(shell)).toBe('locked');
   });
 
+  it('keeps what setup learned when the session locked before the store opened', async () => {
+    const vault = fakeVault({ exists: false });
+    const { shell } = harness(vault);
+    shell.start();
+    await vault.provision('seed-1' as never);
+    await vault.lock();
+    await shell.finishSetup((data) => ({ ...data, receiveBackupSheetSeen: true }));
+    expect(kind(shell)).toBe('locked');
+    await shell.unlock();
+    const phase = shell.phase.get();
+    expect(phase.kind === 'unlocked' && phase.session.persona.get().receiveBackupSheetSeen).toBe(
+      true,
+    );
+  });
+
   describe('lock', () => {
     async function unlocked() {
       const parts = harness();
