@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { copy } from '../copy/copy';
 import type { ApprovalsState, ChainView } from '../approvals/controller';
 import type { ApprovalRow } from '../approvals/rows';
 import { ApprovalsView, type ApprovalsViewProps } from './ApprovalsView';
@@ -189,12 +190,23 @@ describe('ApprovalsView', () => {
     const onRevoke = jest.fn();
     await render(<ApprovalsView {...props([chain({ rows: [risky] })], { onRevoke })} />);
     await fireEvent.press(screen.getByTestId('approval-risky'));
-    expect(screen.getByText('This is a regular wallet address, not an app.')).toBeOnTheScreen();
+    expect(screen.getByText(copy.reasons.spender_is_eoa.title)).toBeOnTheScreen();
     expect(screen.getByTestId('approval-address')).toBeOnTheScreen();
     await act(async () => {
       await fireEvent.press(screen.getByTestId('approval-revoke'));
     });
     expect(onRevoke).toHaveBeenCalledWith(risky);
+  });
+
+  it('explains a reason with the shared reason copy, and says so for one it does not know', async () => {
+    const odd = row({
+      key: 'odd',
+      risk: { level: 'caution', badge: 'not_checked', reasons: ['spender_young', 'made_up'] },
+    });
+    await render(<ApprovalsView {...props([chain({ rows: [odd] })])} />);
+    await fireEvent.press(screen.getByTestId('approval-odd'));
+    expect(screen.getByText(copy.reasons.spender_young.title)).toBeOnTheScreen();
+    expect(screen.getByText(copy.approvals.unknownReason)).toBeOnTheScreen();
   });
 
   it('opens the same sheet from the swipe action, never signing', async () => {

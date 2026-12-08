@@ -1,7 +1,19 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { copy } from '../copy/copy';
 import { reasonLevel, reasonSummary, reasonText } from './reasons';
 
 const registry = Object.keys(copy.reasons);
+
+// The core's registry is the one list of reason codes; the app must explain every one of them.
+const coreRegistry = readFileSync(
+  join(__dirname, '..', '..', '..', '..', 'crates', 'core', 'src', 'reason.rs'),
+  'utf8',
+);
+const coreCodes = [
+  ...coreRegistry.matchAll(/=> "([a-z0-9_]+)", (Refused|Red|Caution), (?:true|false);/gu),
+].map((match) => ({ code: match[1] ?? '', level: (match[2] ?? '').toLowerCase() }));
 
 describe('reasons', () => {
   it('has copy for every registry code, with a title and a body', () => {
@@ -11,6 +23,20 @@ describe('reasons', () => {
       expect(text?.body.length).toBeGreaterThan(0);
     }
     expect(registry.length).toBeGreaterThan(60);
+  });
+
+  it('has copy for every code in the core registry and none the core does not know', () => {
+    expect(coreCodes.length).toBeGreaterThan(60);
+    const missing = coreCodes.filter(({ code }) => reasonText(code) === null).map((c) => c.code);
+    expect(missing).toEqual([]);
+    const known = new Set(coreCodes.map((entry) => entry.code));
+    expect(registry.filter((code) => !known.has(code))).toEqual([]);
+  });
+
+  it('agrees with the core on the level of every code', () => {
+    for (const { code, level } of coreCodes) {
+      expect([code, reasonLevel(code)]).toEqual([code, level]);
+    }
   });
 
   it.each([

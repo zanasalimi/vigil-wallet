@@ -31,6 +31,7 @@ import { TokenAvatar } from '../components/TokenAvatar';
 import { chainById, nativeInfo } from '../chains/chains';
 import { copy } from '../copy/copy';
 import { formatTokenDetail } from '../money/amount';
+import { reasonText } from '../signing/reasons';
 import { theme } from '../theme';
 import { formatAbsolute, formatUpdated } from '../time/time';
 import { Screen } from './Screen';
@@ -420,7 +421,7 @@ function Detail({
           </AppText>
           {row.risk.reasons.map((reason) => (
             <AppText key={reason} variant="subhead">
-              {reasonText(reason)}
+              {reasonLine(reason)}
             </AppText>
           ))}
         </View>
@@ -432,9 +433,9 @@ function Detail({
   );
 }
 
-function reasonText(reason: string): string {
-  const known: Readonly<Record<string, string>> = copy.approvals.reasons;
-  return known[reason] ?? copy.approvals.unknownReason;
+/** One line per reason: the shared title, which reads the same before and after an approval. */
+function reasonLine(reason: string): string {
+  return reasonText(reason)?.title ?? copy.approvals.unknownReason;
 }
 
 function Field({ label, value }: { label: string; value: string }) {

@@ -250,18 +250,6 @@ export const copy = {
     },
     unlimited: 'Unlimited',
     helpTitle: 'About this label',
-    reasons: {
-      spender_is_eoa: 'This is a regular wallet address, not an app.',
-      phishing_address: 'This address is on a published scam list.',
-      hack_flag_red: 'This contract has been reported as hacked.',
-      hack_flag_caution: 'This contract has been flagged. Check before you rely on it.',
-      spender_unknown: "Vigil doesn't know this contract.",
-      spender_young: 'This contract was created less than 7 days ago.',
-      unverified_contract: "Its source code isn't published.",
-      upgradeable_contract: 'The owner can change its code.',
-      env_opcode_on_value_path: 'It behaves differently over time.',
-      risk_incomplete: "Vigil couldn't fully check this contract.",
-    },
     unknownReason: "Vigil found something it can't explain here. Treat it as unknown.",
   },
   history: {

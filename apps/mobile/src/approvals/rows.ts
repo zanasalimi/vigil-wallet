@@ -185,7 +185,7 @@ const badges: Readonly<Record<BadgeKind, BadgeText>> = {
   new: {
     label: 'New',
     variant: 'warning',
-    help: 'This contract was created less than 30 days ago.',
+    help: 'This contract was created less than 7 days ago.',
   },
   old: {
     label: 'Old',
