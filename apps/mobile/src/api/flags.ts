@@ -9,7 +9,14 @@ export type FlagKind =
   | 'hacked_list'
   | 'vault_tx_queued'
   | 'vault_config_change'
+  | 'vault_no_expiry'
   | 'unknown';
+
+/**
+ * What the server says about a flag. Advisory only: the app reads the chain before it shows
+ * a number or a vault state and never displays free text from here. Only plain values are kept.
+ */
+export type FlagFacts = Readonly<Record<string, string | number | null>>;
 
 export interface Flag {
   id: string;
@@ -19,16 +26,33 @@ export interface Flag {
   severity: 'caution' | 'red';
   blockNumber: bigint;
   publishedAtMs: number;
+  facts: FlagFacts;
+}
+
+/** The block the watcher has read to on one chain, which is how "watcher last seen" works. */
+export interface WatcherHead {
+  chainId: number;
+  blockNumber: bigint;
 }
 
 export interface FlagPage {
   flags: readonly Flag[];
   next: string;
   hasMore: boolean;
+  watcherHead: readonly WatcherHead[];
 }
 
 export type FlagsResult =
-  { ok: true; flags: readonly Flag[]; next: string } | { ok: false; reason: SignedFailure };
+  | {
+      ok: true;
+      flags: readonly Flag[];
+      next: string;
+      /** From the last page, which is the newest answer. */
+      watcherHead: readonly WatcherHead[];
+      /** The cursor was older than the feed's retention, so the feed started over. */
+      restarted: boolean;
+    }
+  | { ok: false; reason: SignedFailure };
 
 const maxFlagsPerPage = 500;
 // 90 days of retention at 500 per page is far beyond what a feed holds; the bound stops a
@@ -41,6 +65,7 @@ const knownKinds: readonly string[] = [
   'hacked_list',
   'vault_tx_queued',
   'vault_config_change',
+  'vault_no_expiry',
 ];
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -51,6 +76,30 @@ function record(value: unknown): Record<string, unknown> | null {
 
 function digits(value: unknown): bigint | null {
   return typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value) ? BigInt(value) : null;
+}
+
+function parseFacts(value: unknown): FlagFacts {
+  const row = record(value);
+  if (row === null) return {};
+  const kept: Record<string, string | number | null> = {};
+  for (const [key, item] of Object.entries(row)) {
+    if (item === null || typeof item === 'string' || typeof item === 'number') kept[key] = item;
+  }
+  return kept;
+}
+
+function parseHeads(value: unknown): WatcherHead[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return null;
+  const heads: WatcherHead[] = [];
+  for (const item of value as unknown[]) {
+    const row = record(item);
+    const chain = digits(row?.['chain_id']);
+    const block = digits(row?.['block_number']);
+    if (chain === null || block === null) return null;
+    heads.push({ chainId: Number(chain), blockNumber: block });
+  }
+  return heads;
 }
 
 function parseFlag(value: unknown): Flag | null {
@@ -84,6 +133,7 @@ function parseFlag(value: unknown): Flag | null {
     severity: row?.['severity'] === 'caution' ? 'caution' : 'red',
     blockNumber: block,
     publishedAtMs,
+    facts: parseFacts(row?.['facts']),
   };
 }
 
@@ -112,7 +162,9 @@ export function parseFlags(text: string): FlagPage | null {
     if (flag === null) return null;
     flags.push(flag);
   }
-  return { flags, next, hasMore };
+  const watcherHead = parseHeads(root?.['watcher_head']);
+  if (watcherHead === null) return null;
+  return { flags, next, hasMore, watcherHead };
 }
 
 async function collect(send: Send, since: string | undefined): Promise<FlagsResult> {
@@ -128,7 +180,15 @@ async function collect(send: Send, since: string | undefined): Promise<FlagsResu
     const parsed = parseFlags(new TextDecoder().decode(result.body));
     if (parsed === null) return { ok: false, reason: 'unverified' };
     flags.push(...parsed.flags);
-    if (!parsed.hasMore) return { ok: true, flags, next: parsed.next };
+    if (!parsed.hasMore) {
+      return {
+        ok: true,
+        flags,
+        next: parsed.next,
+        watcherHead: parsed.watcherHead,
+        restarted: false,
+      };
+    }
     cursor = parsed.next;
   }
   return { ok: false, reason: 'unavailable' };
@@ -140,7 +200,9 @@ async function collect(send: Send, since: string | undefined): Promise<FlagsResu
  */
 export async function fetchFlags(send: Send, since: string | undefined): Promise<FlagsResult> {
   const result = await collect(send, since);
-  return !result.ok && result.reason === 'gone' && since !== undefined
-    ? collect(send, undefined)
-    : result;
+  if (!result.ok && result.reason === 'gone' && since !== undefined) {
+    const restarted = await collect(send, undefined);
+    return restarted.ok ? { ...restarted, restarted: true } : restarted;
+  }
+  return result;
 }

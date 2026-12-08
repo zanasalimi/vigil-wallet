@@ -33,11 +33,39 @@ describe('parseFlags', () => {
           severity: 'red',
           blockNumber: 7311920n,
           publishedAtMs: Date.parse('2026-12-08T10:00:00Z'),
+          facts: {},
         },
       ],
       next: '1042',
       hasMore: false,
+      watcherHead: [{ chainId: 11155111, blockNumber: 7311925n }],
     });
+  });
+
+  it('keeps the advisory facts that are plain values and drops everything else', () => {
+    const facts = { victims: 31, previous: null, reference: 'list-7', nested: { a: 1 }, many: [1] };
+    expect(parseFlags(body({ flags: [{ ...flag, facts }] }))?.flags[0]?.facts).toEqual({
+      victims: 31,
+      previous: null,
+      reference: 'list-7',
+    });
+  });
+
+  it('reads a feed without watcher heads as having none', () => {
+    expect(parseFlags(body({ watcher_head: undefined }))?.watcherHead).toEqual([]);
+  });
+
+  it.each([
+    ['a head with a bad chain', { chain_id: 'x', block_number: '1' }],
+    ['a head with a bad block', { chain_id: '1', block_number: '-1' }],
+  ])('rejects the page for %s', (_name, head) => {
+    expect(parseFlags(body({ watcher_head: [head] }))).toBeNull();
+  });
+
+  it('knows the vault kinds', () => {
+    const kinds = ['vault_tx_queued', 'vault_config_change', 'vault_no_expiry'];
+    const parsed = parseFlags(body({ flags: kinds.map((kind) => ({ ...flag, kind })) }));
+    expect(parsed?.flags.map((item) => item.kind)).toEqual(kinds);
   });
 
   it('reads an unknown severity as red and an unknown kind as unknown', () => {
@@ -93,12 +121,15 @@ describe('fetchFlags', () => {
     const { send, requests } = sender([verifiedBody(body())]);
     await fetchFlags(send, '900');
     expect(requests[0]).toMatchObject({ method: 'GET', path: '/v1/flags', query: 'since=900' });
+    expect(await fetchFlags(sender([verifiedBody(body())]).send, '900')).toMatchObject({
+      restarted: false,
+    });
   });
 
   it('starts again without a cursor when it is past the retention', async () => {
     const { send, requests } = sender([{ ok: false, reason: 'gone' }, verifiedBody(body())]);
     const result = await fetchFlags(send, '1');
-    expect(result.ok).toBe(true);
+    expect(result).toMatchObject({ ok: true, restarted: true });
     expect(requests.map((request) => request.query)).toEqual(['since=1', undefined]);
   });
 

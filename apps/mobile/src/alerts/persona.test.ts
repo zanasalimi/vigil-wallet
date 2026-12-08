@@ -1,0 +1,144 @@
+import type { Flag } from '../api/flags';
+import { emptyPersona, type PersonaData } from '../store/persona';
+import { emptyInstallFlags, mergeFlags } from './cache';
+import { matchPersona, watchViewOf } from './persona';
+import { emptyAlerts } from './types';
+
+const spender = '0x52908400098527886E0F7030069857D2E4169EE7' as const;
+const token = '0xdAC17F958D2ee523a2206206994597C13D831ec7' as const;
+const me = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed' as const;
+
+function flag(id: number, overrides: Partial<Flag> = {}): Flag {
+  return {
+    id: String(id),
+    chainId: 1,
+    address: spender,
+    kind: 'hacked_list',
+    severity: 'red',
+    blockNumber: 1n,
+    publishedAtMs: id,
+    facts: {},
+    ...overrides,
+  };
+}
+
+const persona: PersonaData = {
+  ...emptyPersona,
+  approvals: {
+    '1:me': {
+      chainId: 1,
+      account: me,
+      records: [
+        {
+          token,
+          spender,
+          standard: 'erc20',
+          amount: 5n,
+          tokenId: null,
+          blockNumber: 1n,
+          approvedAtMs: null,
+        },
+      ],
+      risk: [],
+      toBlock: 1n,
+      headBlock: 1n,
+      atMs: 1,
+    },
+  },
+  balances: {
+    '1:me': {
+      chainId: 1,
+      account: me,
+      native: 0n,
+      nativeAgreement: 'agree',
+      tokens: [{ token, balance: 3n }],
+      blockNumber: 1n,
+      atMs: 1,
+    },
+  },
+};
+
+describe('watchViewOf', () => {
+  it('collects spenders, held tokens and the contracts this persona has used', () => {
+    const view = watchViewOf(persona, []);
+    expect(view.spenders).toContainEqual({ chainId: 1, address: spender });
+    expect(view.tokens).toContainEqual({ chainId: 1, address: token });
+  });
+
+  it('ignores a token held at zero and keeps vaults as given', () => {
+    const empty: PersonaData = {
+      ...persona,
+      balances: {
+        '1:me': {
+          ...(persona.balances['1:me'] ?? (null as never)),
+          tokens: [{ token, balance: 0n }],
+        },
+      },
+    };
+    expect(watchViewOf(empty, []).tokens).toEqual([{ chainId: 1, address: token }]);
+    const vault = { chainId: 84532, safe: spender, delay: token };
+    expect(watchViewOf(persona, [vault]).vaults).toEqual([vault]);
+  });
+
+  it('is empty for a persona with nothing', () => {
+    expect(watchViewOf(emptyPersona, [])).toEqual({ spenders: [], tokens: [], vaults: [] });
+  });
+});
+
+describe('matchPersona', () => {
+  const cache = mergeFlags(emptyInstallFlags, [flag(1), flag(2, { address: me })], '2');
+
+  it('matches only what concerns the open persona and moves its watermark', () => {
+    const result = matchPersona({ cache, alerts: emptyAlerts, persona, vaults: [], nowMs: 5 });
+    expect(result.data.items.map((alert) => alert.flagId)).toEqual(['1']);
+    expect(result.data.watermark).toBe(2n);
+    expect(result.notify).toHaveLength(1);
+  });
+
+  it('gives a persona with nothing the same cache and no alerts', () => {
+    const result = matchPersona({
+      cache,
+      alerts: emptyAlerts,
+      persona: emptyPersona,
+      vaults: [],
+      nowMs: 5,
+    });
+    expect(result.data.items).toEqual([]);
+    expect(result.data.watermark).toBe(2n);
+  });
+
+  it('reads only flags past the watermark', () => {
+    const first = matchPersona({ cache, alerts: emptyAlerts, persona, vaults: [], nowMs: 5 });
+    const again = matchPersona({ cache, alerts: first.data, persona, vaults: [], nowMs: 6 });
+    expect(again.notify).toEqual([]);
+    expect(again.data.items[0]?.count).toBe(1);
+  });
+
+  it('says alerts may be missing when the cache let go of flags this persona never saw', () => {
+    const lossy = { ...cache, droppedThrough: 10n };
+    const seen = { ...emptyAlerts, watermark: 5n };
+    expect(
+      matchPersona({ cache: lossy, alerts: seen, persona, vaults: [], nowMs: 1 }).data.missed,
+    ).toBe(true);
+  });
+
+  it('does not call a brand new persona behind', () => {
+    const lossy = { ...cache, droppedThrough: 10n };
+    expect(
+      matchPersona({ cache: lossy, alerts: emptyAlerts, persona, vaults: [], nowMs: 1 }).data
+        .missed,
+    ).toBe(false);
+  });
+
+  it('keeps the watermark when the cache is empty', () => {
+    const seen = { ...emptyAlerts, watermark: 5n };
+    const result = matchPersona({
+      cache: emptyInstallFlags,
+      alerts: seen,
+      persona,
+      vaults: [],
+      nowMs: 1,
+    });
+    expect(result.data.watermark).toBe(5n);
+  });
+});

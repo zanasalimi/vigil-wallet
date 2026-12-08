@@ -1,5 +1,6 @@
 import type { Address, Hex } from 'viem';
 
+import { emptyAlerts, type AlertsData } from '../alerts/types';
 import type { ApprovalsSnapshot } from '../approvals/types';
 import type { BalanceSnapshot } from '../balances/types';
 import type { TokenChoice } from '../tokens/classify';
@@ -104,7 +105,23 @@ export interface PersonaData {
   walletConnect: Readonly<Record<string, string>>;
   /** Vaults this persona created. Public chain data only; the keys stay in the signer. */
   vaults: readonly VaultRecord[];
+  /** Alerts matched from the shared flag cache, with this persona's own watermark. */
+  alerts: AlertsData;
+  /** When each wake was handled; a wake that led to nothing is still a row, so the list tells nothing. */
+  pushHistory: readonly PushEvent[];
+  /** Whether a duress PIN was set, so a restore can offer to set it again. Never shown as a state. */
+  duressSet: boolean;
+  /** Set once the lost-phone review has been shown after a restore. */
+  recoveryReviewed: boolean;
 }
+
+export interface PushEvent {
+  atMs: number;
+  /** Whether the matching found an alert for this persona. */
+  matched: boolean;
+}
+
+export const maxPushHistory = 50;
 
 export const emptyPersona: PersonaData = {
   contacts: [],
@@ -120,6 +137,10 @@ export const emptyPersona: PersonaData = {
   backup: { phrase: { state: 'none' }, file: null },
   walletConnect: {},
   vaults: [],
+  alerts: emptyAlerts,
+  pushHistory: [],
+  duressSet: false,
+  recoveryReviewed: false,
 };
 
 export function tokenKey(chainId: number, address: string): string {

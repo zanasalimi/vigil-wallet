@@ -1,0 +1,115 @@
+import type { Address } from 'viem';
+
+import type { FlagFacts } from '../api/flags';
+
+export const alertKinds = [
+  'contract_hacked',
+  'contract_upgraded',
+  'contract_owner_changed',
+  'vault_withdrawal_queued',
+  'vault_config_changed',
+] as const;
+export type AlertKind = (typeof alertKinds)[number];
+
+export type AlertLevel = 'red' | 'caution';
+export type AlertState = 'open' | 'acknowledged' | 'resolved' | 'expected';
+
+/** Why a flag concerns this persona: it approved the contract, holds the token, or owns the vault. */
+export type AlertRole = 'spender' | 'token' | 'vault';
+
+/**
+ * A local object made by matching a verified flag against one persona. The server never
+ * sees it, so acknowledging and marking it expected need no request.
+ */
+export interface Alert {
+  /** `kind | chain id | address | nonce or empty`, lower case. */
+  key: string;
+  kind: AlertKind;
+  level: AlertLevel;
+  chainId: number;
+  address: Address;
+  role: AlertRole;
+  /** Tells two alerts of one kind on one address apart; empty for most. */
+  nonce: string;
+  flagId: string;
+  blockNumber: bigint;
+  /** Advisory server facts; shown only after the chain has been read. */
+  facts: FlagFacts;
+  state: AlertState;
+  /** Times the same key came back; a repeat merges instead of adding a card. */
+  count: number;
+  firstSeenMs: number;
+  lastSeenMs: number;
+  /** When the user acknowledged it, or it resolved. */
+  handledAtMs: number | null;
+  /** Only for `expected`: when the hiding ends. */
+  expectedUntilMs: number | null;
+}
+
+export interface ExpectedEntry {
+  key: string;
+  untilMs: number;
+}
+
+/** A vault this persona owns, as far as the alerts need to know. */
+export interface OwnCancel {
+  chainId: number;
+  delay: Address;
+  /** The `txNonce` the cancel moved the Delay to. */
+  nonce: string;
+}
+
+/** Everything one persona keeps about alerts, in its sealed store. */
+export interface AlertsData {
+  items: readonly Alert[];
+  /** The id of the newest flag this persona has matched; the shared cache is read past it. */
+  watermark: bigint;
+  expected: readonly ExpectedEntry[];
+  /** Cancels this persona made itself, so the flag they cause is not shown as an attack. */
+  ownCancels: readonly OwnCancel[];
+  /** Set when the persona was away longer than the cache reaches. */
+  missed: boolean;
+}
+
+export const emptyAlerts: AlertsData = {
+  items: [],
+  watermark: 0n,
+  expected: [],
+  ownCancels: [],
+  missed: false,
+};
+
+/** What a flag can concern: places this persona has approved, tokens it holds, vaults it owns. */
+export interface ChainAddress {
+  chainId: number;
+  address: Address;
+}
+
+export interface WatchedVault {
+  chainId: number;
+  safe: Address;
+  delay: Address;
+}
+
+export interface WatchView {
+  spenders: readonly ChainAddress[];
+  tokens: readonly ChainAddress[];
+  vaults: readonly WatchedVault[];
+}
+
+/** What matching produced for one flag, before it is merged into the alert list. */
+export interface AlertDraft {
+  key: string;
+  kind: AlertKind;
+  level: AlertLevel;
+  chainId: number;
+  address: Address;
+  role: AlertRole;
+  nonce: string;
+  flagId: string;
+  blockNumber: bigint;
+  facts: FlagFacts;
+}
+
+export const maxAlerts = 200;
+export const expectedDays = 30;
