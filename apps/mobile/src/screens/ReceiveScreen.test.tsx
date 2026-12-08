@@ -1,0 +1,74 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+
+import { testAccount, testServices } from '../../test/fakes/services';
+import { WalletProvider } from '../wallet/context';
+import type { WalletServices } from '../wallet/services';
+import { ReceiveScreen } from './ReceiveScreen';
+
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
+const account = { ...testAccount, name: 'Account 1' };
+
+async function show(services: WalletServices, backedUp = true, onBackUp = () => undefined) {
+  await render(
+    <WalletProvider services={services}>
+      <ReceiveScreen
+        account={account}
+        backedUp={backedUp}
+        onBackUp={onBackUp}
+        onBack={() => undefined}
+      />
+    </WalletProvider>,
+  );
+}
+
+describe('ReceiveScreen', () => {
+  it('shows the address, the testnet warning and a testnet badge', async () => {
+    await show(testServices());
+    expect(screen.getByTestId('qr-code')).toBeOnTheScreen();
+    expect(screen.getByText(/Only send Sepolia test tokens here/)).toBeOnTheScreen();
+    expect(screen.getByText('Testnet')).toBeOnTheScreen();
+  });
+
+  it('copies the address and confirms it', async () => {
+    const services = testServices();
+    await show(services);
+    await fireEvent.press(screen.getByText('Copy'));
+    expect(services.copied).toEqual([testAccount.address]);
+    expect(screen.getByText('Address copied')).toBeOnTheScreen();
+  });
+
+  it('shares the plain address', async () => {
+    const services = testServices();
+    await show(services);
+    await fireEvent.press(screen.getByText('Share'));
+    expect(services.shared).toEqual([testAccount.address]);
+  });
+
+  it('asks for a backup first when there is none, once', async () => {
+    const services = testServices();
+    const onBackUp = jest.fn();
+    await show(services, false, onBackUp);
+    expect(screen.getByText('Back up before you receive')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Show my address anyway'));
+    expect(services.persona.get().receiveBackupSheetSeen).toBe(true);
+    expect(onBackUp).not.toHaveBeenCalled();
+  });
+
+  it('opens the backup flow from the sheet', async () => {
+    const onBackUp = jest.fn();
+    await show(testServices(), false, onBackUp);
+    await fireEvent.press(screen.getByText('Back up now'));
+    expect(onBackUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not show the backup sheet again once dismissed', async () => {
+    const services = testServices();
+    services.persona.set((data) => ({ ...data, receiveBackupSheetSeen: true }));
+    await show(services, false);
+    expect(screen.queryByText('Back up before you receive')).toBeNull();
+  });
+});
