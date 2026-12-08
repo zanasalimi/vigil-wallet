@@ -303,3 +303,17 @@ fn a_spender_verdict_about_a_transfer_recipient_is_not_counted() {
     let p = token_send_with(&[recipient_verdict("spender", &["hack_flag_red"])]);
     assert!(!reasons(&p).contains(&R::HackFlagRed));
 }
+
+#[test]
+fn a_verifying_contract_without_a_counted_verdict_leaves_the_check_incomplete() {
+    let v = permit("1000000", near());
+    let token = v["domain"]["verifyingContract"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let without = prepare_with(&v, &[spender_verdict(&[])]);
+    assert!(reasons(&without).contains(&R::RiskIncomplete));
+    let target = risk_body(token.parse().unwrap(), "target", &[]);
+    let with = prepare_with(&v, &[spender_verdict(&[]), verdict(&target)]);
+    assert!(!reasons(&with).contains(&R::RiskIncomplete));
+}

@@ -579,10 +579,17 @@ impl<'a> Builder<'a> {
         let target = self
             .verifying_contract
             .or_else(|| self.transaction.as_ref().and_then(|t| t.to));
-        if let Some(verdict) = target.and_then(|t| found(t, RiskRole::Target)) {
-            for reason in &verdict.reasons {
-                self.reasons.add(*reason);
+        match target.and_then(|t| found(t, RiskRole::Target)) {
+            Some(verdict) => {
+                for reason in &verdict.reasons {
+                    self.reasons.add(*reason);
+                }
             }
+            // The contract that receives a typed-data signature is the one that acts on it.
+            None if self.verifying_contract.is_some() => {
+                self.reasons.add(ReasonCode::RiskIncomplete);
+            }
+            None => {}
         }
         // A recipient nobody vouched for is not an extra warning: only verdicts that exist
         // and count are added, and they can only raise the outcome.
