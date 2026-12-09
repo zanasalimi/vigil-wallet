@@ -329,6 +329,7 @@ pub enum VaultActionKind {
     Create,
     ReplaceGuardian,
     Transfer,
+    Queue,
     Other,
 }
 
@@ -339,6 +340,7 @@ impl From<vigil_core::policy::VaultActionKind> for VaultActionKind {
             Core::Create => Self::Create,
             Core::ReplaceGuardian => Self::ReplaceGuardian,
             Core::Transfer => Self::Transfer,
+            Core::Queue => Self::Queue,
             Core::Other => Self::Other,
         }
     }

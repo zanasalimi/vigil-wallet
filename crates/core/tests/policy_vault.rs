@@ -12,12 +12,13 @@ mod policy_support;
 use alloy_primitives::{Address, U256, address, keccak256};
 use policy_support::{anchor, context};
 use vigil_core::policy::{
-    ChainHead, PolicyOutcome, PrepareInputs, Prepared, ReasonCode, SignContext, SignError,
-    SignRequest, Signer, VaultActionKind, VaultRef, prepare,
+    ChainHead, PolicyOutcome, PrepareInputs, Prepared, ReasonCode, Requester, SignContext,
+    SignError, SignRequest, Signer, VaultActionKind, VaultRef, prepare,
 };
 use vigil_core::vault::{
-    AdminTicket, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall, Operation, SafeTx, VaultConfig,
-    VaultParams, batch_tx, replace_guardian_request, vault_plan,
+    AdminTicket, DelayItem, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall, Operation, SafeTx,
+    VaultConfig, VaultParams, batch_tx, delay_execute_call, delay_queue_call,
+    replace_guardian_request, vault_plan,
 };
 
 const OWNER: Address = address!("f39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -549,4 +550,80 @@ fn the_new_reason_codes_carry_their_levels() {
         assert_eq!(code.level(), level);
         assert!(!code.raised_by_app());
     }
+}
+
+fn owner_tx(to: Address, data: &[u8]) -> SignRequest {
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: 84_532,
+        tx: common::eip1559_tx(84_532, Some(to), 0u64, data, 200_000, 3_000_000_000u64),
+    }
+}
+
+fn queue_call(to: Address) -> Vec<u8> {
+    let c = config();
+    delay_queue_call(
+        &c,
+        &DelayItem {
+            to,
+            value: U256::from(1),
+            data: Vec::new(),
+            operation: Operation::Call,
+        },
+    )
+    .unwrap()
+    .data
+}
+
+#[test]
+fn queueing_a_withdrawal_is_shown_as_a_queue_action_and_not_blocked() {
+    let c = config();
+    let prepared = run(&owner_tx(c.delay, &queue_call(FRIEND)), OWNER).unwrap();
+    assert_eq!(
+        prepared.summary.vault.as_ref().unwrap().kind,
+        VaultActionKind::Queue
+    );
+    assert!(!matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+}
+
+#[test]
+fn a_site_cannot_ask_for_a_withdrawal_to_be_queued() {
+    let c = config();
+    let context = SignContext {
+        requester: Requester::Dapp {
+            domain: "example.org".to_owned(),
+        },
+        ..held_vault()
+    };
+    let request = owner_tx(c.delay, &queue_call(FRIEND));
+    let prepared = prepare(&PrepareInputs {
+        request: &request,
+        verdicts: &[],
+        context: &context,
+        from: OWNER,
+        anchor: &anchor(),
+        now: NOW,
+    })
+    .unwrap();
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::VaultRequestExternal));
+    assert!(matches!(
+        prepared.authorise(&prepared.confirm_digest),
+        Err(SignError::Refused { .. })
+    ));
+}
+
+#[test]
+fn executing_the_head_item_is_not_blocked_but_any_other_delay_call_is() {
+    let c = config();
+    let item = DelayItem {
+        to: FRIEND,
+        value: U256::from(1),
+        data: Vec::new(),
+        operation: Operation::Call,
+    };
+    let execute = delay_execute_call(&c, &item).unwrap();
+    let prepared = run(&owner_tx(c.delay, &execute.data), OWNER).unwrap();
+    assert!(!matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+    let prepared = run(&owner_tx(c.delay, &[0xde, 0xad, 0xbe, 0xef]), OWNER).unwrap();
+    assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
 }

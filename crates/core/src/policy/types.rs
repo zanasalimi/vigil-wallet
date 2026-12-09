@@ -361,6 +361,8 @@ pub enum VaultActionKind {
     ReplaceGuardian,
     /// A Safe transaction that moves funds out of the vault without the waiting period.
     Transfer,
+    /// A withdrawal queued in the vault's Delay.
+    Queue,
     Other,
 }
 

@@ -366,6 +366,7 @@ impl Encoder {
                 VaultActionKind::ReplaceGuardian => 1,
                 VaultActionKind::Transfer => 2,
                 VaultActionKind::Other => 3,
+                VaultActionKind::Queue => 4,
             });
         });
     }

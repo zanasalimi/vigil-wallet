@@ -3,7 +3,7 @@
 //! into a summary and an outcome. Anything that is missing or cannot be checked makes the
 //! outcome harder to sign, never easier.
 
-use alloy_primitives::{Address, U256};
+use alloy_primitives::{Address, U256, keccak256};
 
 use super::chain::{self, Chain};
 use super::types::{
@@ -413,9 +413,62 @@ impl<'a> Builder<'a> {
             &mut self.nested_recipients,
             &mut self.swap_recipients,
         );
+        self.vault_contact(&fields);
         self.fee_checks(&fields);
         self.apply_simulation(&send);
         Ok(())
+    }
+
+    /// A transaction this account sends to its own vault. A Safe owner's call there counts as
+    /// its approval of whatever hash it names, and the Delay's only owner-sent calls are queueing
+    /// and executing, so any other call is the first half of taking the vault over. A queued
+    /// item runs later with the Safe's authority and is judged as if the Safe sent it now.
+    fn vault_contact(&mut self, fields: &TransactionFields) {
+        let Some(to) = fields.to else { return };
+        let Some(vault) = self
+            .inputs
+            .context
+            .vaults
+            .iter()
+            .find(|v| v.chain_id == fields.chain_id && (v.safe == to || v.delay == to))
+        else {
+            return;
+        };
+        if vault.safe == to {
+            self.reasons.add(ReasonCode::SafeAdminCall);
+            self.info(format!(
+                "Calls the vault's own Safe at {to} directly: only the vault screens may do that"
+            ));
+            return;
+        }
+        match decode_calldata(&fields.data) {
+            Call::ModuleExec {
+                to: item_to,
+                operation,
+                ..
+            } => {
+                if operation != 0 {
+                    self.reasons.add(ReasonCode::SafeDelegatecall);
+                }
+                if item_to == vault.safe {
+                    self.reasons.add(ReasonCode::SafeAdminCall);
+                } else if item_to == vault.delay {
+                    self.reasons.add(ReasonCode::DelayConfigChange);
+                }
+                if self.inputs.context.requester != Requester::Wallet {
+                    self.reasons.add(ReasonCode::VaultRequestExternal);
+                }
+                self.vault = Some(VaultSummary {
+                    safe: vault.safe,
+                    kind: VaultActionKind::Queue,
+                });
+            }
+            Call::Unknown {
+                selector: Some(selector),
+                ..
+            } if delay_open_calls().contains(&selector) => {}
+            _ => self.reasons.add(ReasonCode::DelayConfigChange),
+        }
     }
 
     fn info(&mut self, text: String) {
@@ -1261,6 +1314,19 @@ struct RevokeFacts {
     erc20_form: bool,
     permit2: bool,
     gas_limit: u64,
+}
+
+/// Delay calls that anyone may send and that cannot change the vault: executing the head item
+/// once its cooldown has passed, and skipping items whose expiry has passed.
+fn delay_open_calls() -> [[u8; 4]; 2] {
+    [
+        "executeNextTx(address,uint256,bytes,uint8)",
+        "skipExpired()",
+    ]
+    .map(|signature| {
+        let [a, b, c, d, ..] = keccak256(signature).0;
+        [a, b, c, d]
+    })
 }
 
 /// What a transaction does, as far as the policy distinguishes.
