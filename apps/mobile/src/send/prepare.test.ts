@@ -111,6 +111,15 @@ describe('prepareSend', () => {
     expect(result.ok && result.prepared.cautions).toEqual(['address_lookalike']);
   });
 
+  // A 7702 delegate can be a sweeper that forwards whatever arrives, so the review must say so.
+  it('keeps the caution for a recipient that delegates its code', async () => {
+    const result = await prepareSend(
+      accessOf(node('a'), node('b')),
+      draft({ cautions: ['recipient_delegated'] }),
+    );
+    expect(result.ok && result.prepared.cautions).toEqual(['recipient_delegated']);
+  });
+
   it('is unreachable without two live sources or when a nonce read fails', async () => {
     const none: ChainAccess = { ...accessOf(node('a'), node('b')), signingPair: () => null };
     expect(await prepareSend(none, draft())).toEqual({

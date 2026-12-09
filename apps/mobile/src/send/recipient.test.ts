@@ -139,6 +139,14 @@ describe('analyzeRecipient', () => {
     ).toMatchObject({ status: { kind: 'delegated' }, cautions: ['recipient_delegated'] });
   });
 
+  it('treats code that only starts like a designator as a contract', () => {
+    const result = analyzeRecipient(
+      target,
+      context({ code: { kind: 'agree', value: `0xef0100${'ab'.repeat(21)}` } }),
+    );
+    expect(result.cautions).toEqual(['recipient_is_contract']);
+  });
+
   it('adds the sources caution when the two sources disagree about code', () => {
     const result = analyzeRecipient(
       target,

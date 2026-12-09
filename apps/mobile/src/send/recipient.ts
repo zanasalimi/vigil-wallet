@@ -52,6 +52,8 @@ export interface RecipientAnalysis {
 }
 
 const delegatedPrefix = '0xef0100';
+/** A 7702 designator is exactly the prefix and a 20-byte address: 23 bytes. */
+const delegatedLength = 2 + 23 * 2;
 
 /** Ranks what is known about a recipient: blocked, then similar, name changed, contract, own, new, known. */
 export function analyzeRecipient(address: Address, context: RecipientContext): RecipientAnalysis {
@@ -97,7 +99,8 @@ export function analyzeRecipient(address: Address, context: RecipientContext): R
 
   const code = context.code.kind === 'unavailable' ? '0x' : context.code.value;
   if (context.code.kind === 'disagree') cautions.push('sources_disagree');
-  const delegated = code.toLowerCase().startsWith(delegatedPrefix);
+  const delegated =
+    code.length === delegatedLength && code.toLowerCase().startsWith(delegatedPrefix);
   const isContract = code !== '0x' && !delegated;
   if (isContract) cautions.push('recipient_is_contract');
   if (delegated) cautions.push('recipient_delegated');
