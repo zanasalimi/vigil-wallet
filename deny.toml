@@ -4,8 +4,8 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-# cargo audit reports unmaintained crates as warnings; here they would be errors.
-unmaintained = "none"
+# Every unmaintained crate fails the check unless it is listed below with a reason.
+unmaintained = "all"
 ignore = [
     # The AVX-512 backend only compiles on nightly. The toolchain is pinned to stable and the
     # mobile targets are ARM, so the affected code is never built.
@@ -14,6 +14,9 @@ ignore = [
     # recovers signers from public data. On-device signing uses k256 0.14, and `just audit`
     # fails if crypto-bigint 0.5 ever enters the device crates. Drop once revm moves to k256 0.14.
     { id = "RUSTSEC-2026-0387", reason = "simulator-only ecrecover on public data; device crates guarded" },
+    # Unmaintained crates that reach no shipped binary. Each goes when its upstream moves on.
+    { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar: testcontainers, a test-only dependency of the API" },
+    { id = "RUSTSEC-2024-0436", reason = "paste: proc-macro used by alloy at build time only" },
 ]
 
 [licenses]
@@ -31,6 +34,9 @@ allow = [
     "CDLA-Permissive-2.0",
     "MPL-2.0",
 ]
+# libfuzzer-sys bundles LLVM's libFuzzer under NCSA. It is used by the fuzz targets only and
+# never reaches the app or the server.
+exceptions = [{ crate = "libfuzzer-sys", allow = ["NCSA"] }]
 confidence-threshold = 0.93
 unused-allowed-license = "allow"
 
