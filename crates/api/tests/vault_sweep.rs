@@ -13,7 +13,7 @@ mod common;
 use alloy_primitives::{Address, address};
 use common::vault::{self, CANCELLER, CHAIN, DELAY, SAFE};
 use sqlx::PgPool;
-use vigil_api::chain::{FixtureChain, NoChain};
+use vigil_api::chain::NoChain;
 use vigil_api::store::Store;
 use vigil_api::vault_sweep::sweep_watch_set;
 
@@ -103,7 +103,7 @@ async fn a_node_that_is_down_removes_nothing() {
 }
 
 #[tokio::test]
-async fn a_pad_vault_is_never_swept_even_though_it_is_not_a_full_vault() {
+async fn a_pad_vault_in_its_final_state_is_kept() {
     let pad = &vigil_core::vault::pad_vaults(CHAIN)[0];
     let backend = common::start_migrated().await;
     let pool = common::api_pool(&backend).await;
@@ -111,7 +111,7 @@ async fn a_pad_vault_is_never_swept_even_though_it_is_not_a_full_vault() {
 
     let removed = sweep_watch_set(
         &Store::new(pool.clone()),
-        &FixtureChain::new().with_head(CHAIN, 50),
+        &vault::Parts::pad(pad).chain_on(CHAIN, 50),
         now(),
         100,
     )
@@ -120,4 +120,26 @@ async fn a_pad_vault_is_never_swept_even_though_it_is_not_a_full_vault() {
 
     assert_eq!(removed, 0);
     assert_eq!(rows(&pool).await, 1);
+}
+
+#[tokio::test]
+async fn a_pad_vault_that_is_not_in_its_final_state_is_dropped() {
+    let pad = &vigil_core::vault::pad_vaults(CHAIN)[0];
+    let backend = common::start_migrated().await;
+    let pool = common::api_pool(&backend).await;
+    insert(&pool, pad.safe, pad.delay).await;
+    let mut parts = vault::Parts::pad(pad);
+    parts.owners = vec![vigil_core::vault::PAD_DEPLOYER];
+
+    let removed = sweep_watch_set(
+        &Store::new(pool.clone()),
+        &parts.chain_on(CHAIN, 50),
+        now(),
+        100,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(removed, 1);
+    assert_eq!(rows(&pool).await, 0);
 }

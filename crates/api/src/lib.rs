@@ -48,6 +48,7 @@ use sqlx::PgPool;
 pub use http::{HEALTH_LIMIT, MAX_BODY_BYTES, router};
 pub use protect::{CLOCK_WINDOW_SECS, RequestHash};
 pub use rate_limit::Limit;
+pub use vaults::verify_vault;
 
 /// Seconds since the Unix epoch. A function so tests can move time.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;

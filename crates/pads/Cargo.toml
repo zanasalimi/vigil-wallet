@@ -1,0 +1,33 @@
+[package]
+name = "vigil-pads"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "vigil_pads"
+path = "src/lib.rs"
+
+[dependencies]
+alloy-primitives.workspace = true
+alloy-rlp.workspace = true
+alloy-rpc-client = { version = "=2.7.0", default-features = false, features = ["reqwest"] }
+alloy-transport-http = { version = "=2.7.0", default-features = false, features = ["reqwest", "reqwest-rustls-tls"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url = "=2.5.9"
+# The signer feature stays out of the API server, which is why this is its own binary.
+vigil-core = { workspace = true, features = ["signer"] }
+vigil-api.workspace = true
+vigil-watcher.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

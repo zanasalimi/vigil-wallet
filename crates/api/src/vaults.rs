@@ -9,8 +9,8 @@ use serde::Deserialize;
 
 use crate::AppState;
 use vigil_core::vault::{
-    SAFE_PROXY_RUNTIME_HASH, SAFE_SINGLETON, canceller_guardian, chain_pins, is_delay_code,
-    pad_vaults,
+    PAD_OWNER, SAFE_PROXY_RUNTIME_HASH, SAFE_SINGLETON, canceller_guardian, chain_pins,
+    is_delay_code, pad_vaults,
 };
 
 use crate::chain::{Chain, ChainError};
@@ -105,20 +105,19 @@ pub(crate) fn vault_chain(text: &str) -> Result<u64, ApiError> {
 ///
 /// Without this, anyone could fill the watch set with two small contracts that merely answer
 /// the right questions, and the vaults behind them would get no alerts.
-pub(crate) async fn verify_vault(
+pub async fn verify_vault(
     chain: &dyn Chain,
     chain_id: u64,
     safe: Address,
     delay: Address,
     block: u64,
 ) -> Result<(), ApiError> {
-    // The pad vaults are inert stand-ins that every install lists; they are not full vaults, but
-    // must be answered like one.
+    // A pad has no canceller and a burn address as its only owner, so it gets its own check.
     if pad_vaults(chain_id)
         .iter()
         .any(|pad| pad.safe == safe && pad.delay == delay)
     {
-        return Ok(());
+        return verify_pad(chain, chain_id, safe, delay, block).await;
     }
     let modules_call = getModulesPaginatedCall {
         start: SENTINEL,
@@ -175,6 +174,71 @@ pub(crate) async fn verify_vault(
         _ => false,
     };
     if bound {
+        Ok(())
+    } else {
+        Err(invalid("delay_module", Reason::InvalidValue))
+    }
+}
+
+/// A pad is a vault apart from the canceller and the owners: the Delay is its only module and
+/// the burn address its only owner, so a pad that was not handed over, or that someone else
+/// holds, is refused like any other contract that only claims to be a vault.
+async fn verify_pad(
+    chain: &dyn Chain,
+    chain_id: u64,
+    safe: Address,
+    delay: Address,
+    block: u64,
+) -> Result<(), ApiError> {
+    let (safe_code, delay_code, singleton, modules, owners, threshold, guarded) = tokio::try_join!(
+        async { soft(chain.code(chain_id, safe, block).await) },
+        async { soft(chain.code(chain_id, delay, block).await) },
+        async { soft(chain.storage(chain_id, safe, B256::ZERO, block).await) },
+        async {
+            let call = getModulesPaginatedCall {
+                start: SENTINEL,
+                pageSize: U256::from(MODULE_PAGE),
+            };
+            soft(
+                chain
+                    .call(chain_id, safe, call.abi_encode().into(), block)
+                    .await,
+            )
+        },
+        async {
+            soft(
+                chain
+                    .call(chain_id, safe, getOwnersCall {}.abi_encode().into(), block)
+                    .await,
+            )
+        },
+        async {
+            soft(
+                chain
+                    .call(
+                        chain_id,
+                        safe,
+                        getThresholdCall {}.abi_encode().into(),
+                        block,
+                    )
+                    .await,
+            )
+        },
+        guards_only(chain, chain_id, delay, safe, block),
+    )?;
+    let is_safe = safe_code.is_some_and(|code| keccak256(&code) == SAFE_PROXY_RUNTIME_HASH)
+        && singleton.and_then(|word| address_word(word.as_slice())) == Some(SAFE_SINGLETON);
+    let is_delay = delay_code.is_some_and(|code| is_delay_code(&code)) && guarded;
+    let only_delay = modules
+        .and_then(|data| getModulesPaginatedCall::abi_decode_returns(&data).ok())
+        .is_some_and(|page| page.next == SENTINEL && page.array == [delay]);
+    let burned = owners
+        .and_then(|data| getOwnersCall::abi_decode_returns(&data).ok())
+        .is_some_and(|owners| owners == [PAD_OWNER]);
+    let alone = threshold
+        .and_then(|data| getThresholdCall::abi_decode_returns(&data).ok())
+        .is_some_and(|threshold| threshold == U256::from(1));
+    if is_safe && is_delay && only_delay && burned && alone {
         Ok(())
     } else {
         Err(invalid("delay_module", Reason::InvalidValue))

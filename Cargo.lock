@@ -6227,6 +6227,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vigil-pads"
+version = "0.1.0"
+dependencies = [
+ "alloy-primitives",
+ "alloy-rlp",
+ "alloy-rpc-client",
+ "alloy-transport-http",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "url",
+ "vigil-api",
+ "vigil-core",
+ "vigil-watcher",
+ "zeroize",
+]
+
+[[package]]
 name = "vigil-risk"
 version = "0.1.0"
 dependencies = [

@@ -710,16 +710,18 @@ async fn a_network_that_keeps_asking_for_scans_runs_out_of_log_requests() {
     assert!(response.headers().contains_key("retry-after"));
 }
 
-#[tokio::test]
-async fn a_pad_vault_is_watched_without_any_chain_reads_and_looks_like_a_real_vault() {
+async fn watch_pad(parts: Option<vault::Parts>) -> (StatusCode, i64) {
     let pad = &vigil_core::vault::pad_vaults(CHAIN)[0];
     let backend = common::start_migrated().await;
     let pool = common::api_pool(&backend).await;
-    // A node that knows only the head: a pad that had to pass the vault checks would fail them.
+    let chain = parts.map_or_else(
+        || FixtureChain::new().with_head(CHAIN, 50),
+        |parts| parts.chain_on(CHAIN, 50),
+    );
     let app = common::app_with(
         &backend,
         Setup {
-            chain: Arc::new(FixtureChain::new().with_head(CHAIN, 50)),
+            chain: Arc::new(chain),
             ..Setup::default()
         },
     )
@@ -732,15 +734,72 @@ async fn a_pad_vault_is_watched_without_any_chain_reads_and_looks_like_a_real_va
     .to_string();
     let mut request = Protected::post("/v1/vaults/watch", &body);
     request.difficulty = common::TEST_DIFFICULTY + 2;
-
     let (status, _) = common::send_protected(&app, &request).await;
-
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM vault_watch")
+    let rows = sqlx::query_scalar("SELECT count(*) FROM vault_watch")
         .fetch_one(&pool)
         .await
         .unwrap();
+    (status, rows)
+}
+
+#[tokio::test]
+async fn a_pad_vault_that_was_handed_over_is_watched_like_a_real_vault() {
+    let pad = &vigil_core::vault::pad_vaults(CHAIN)[0];
+
+    let (status, rows) = watch_pad(Some(vault::Parts::pad(pad))).await;
+
+    assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(rows, 1);
+}
+
+#[tokio::test]
+async fn a_pad_vault_that_is_not_deployed_is_refused() {
+    let (status, rows) = watch_pad(None).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(rows, 0);
+}
+
+#[tokio::test]
+async fn a_pad_vault_still_owned_by_its_deployer_is_refused() {
+    let pad = &vigil_core::vault::pad_vaults(CHAIN)[0];
+    let mut parts = vault::Parts::pad(pad);
+    parts.owners = vec![vigil_core::vault::PAD_DEPLOYER];
+
+    let (status, rows) = watch_pad(Some(parts)).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(rows, 0);
+}
+
+#[tokio::test]
+async fn a_pad_vault_without_its_delay_enabled_is_refused() {
+    let pad = &vigil_core::vault::pad_vaults(CHAIN)[0];
+    let mut parts = vault::Parts::pad(pad);
+    parts.modules = Vec::new();
+
+    let (status, rows) = watch_pad(Some(parts)).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(rows, 0);
+}
+
+#[tokio::test]
+async fn a_pad_vault_with_a_second_owner_or_a_higher_threshold_is_refused() {
+    let pad = &vigil_core::vault::pad_vaults(CHAIN)[0];
+    let mut extra = vault::Parts::pad(pad);
+    extra.owners.push(vault::OWNER);
+    let mut two = vault::Parts::pad(pad);
+    two.threshold = 2;
+
+    assert_eq!(
+        watch_pad(Some(extra)).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        watch_pad(Some(two)).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 }
 
 #[tokio::test]

@@ -37,6 +37,12 @@ release-gate:
     cargo test --locked -p vigil-core --test signed_response
     pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts src/generated cpp/generated $(ls -d android/src/main/jniLibs ios 2>/dev/null)
 
+# Creates the four pad vaults on Base Sepolia and hands them to the burn address. Needs
+# VIGIL_PADS_KEY_FILE (the deployer key, outside the repository, funded with test ETH) and
+# VIGIL_PADS_RPC_URL (an https Base Sepolia endpoint). Safe to run again.
+pads-deploy:
+    cargo run --locked --release -p vigil-pads
+
 fmt:
     {{ files }} | xargs -0 -r -n 50 pnpm exec prettier --write --ignore-unknown
     if [ "{{ rust }}" = yes ]; then cargo fmt --all; fi

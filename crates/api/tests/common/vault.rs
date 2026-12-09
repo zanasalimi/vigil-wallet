@@ -52,6 +52,8 @@ pub fn address_word(value: Address) -> Bytes {
 /// breaks one thing.
 #[derive(Clone)]
 pub struct Parts {
+    pub safe: Address,
+    pub delay: Address,
     pub safe_code: Vec<u8>,
     pub singleton: Address,
     pub delay_code: Vec<u8>,
@@ -66,6 +68,8 @@ pub struct Parts {
 impl Default for Parts {
     fn default() -> Self {
         Self {
+            safe: SAFE,
+            delay: DELAY,
             safe_code: hex::decode(PROXY_CODE).unwrap(),
             singleton: SINGLETON,
             delay_code: delay_code(),
@@ -80,16 +84,31 @@ impl Default for Parts {
 }
 
 impl Parts {
+    /// A pad as it stands once handed over: the Delay enabled, the burn address its only owner.
+    pub fn pad(pad: &vigil_core::vault::PadVault) -> Self {
+        Self {
+            safe: pad.safe,
+            delay: pad.delay,
+            modules: vec![pad.delay],
+            owners: vec![vigil_core::vault::PAD_OWNER],
+            threshold: 1,
+            canceller_code: Vec::new(),
+            avatar: pad.safe,
+            target: pad.safe,
+            ..Self::default()
+        }
+    }
+
     pub fn chain_on(&self, chain_id: u64, head: u64) -> FixtureChain {
         FixtureChain::new()
             .with_head(chain_id, head)
-            .with_code(chain_id, SAFE, 0, self.safe_code.clone().into())
-            .with_storage(chain_id, SAFE, B256::ZERO, self.singleton.into_word())
-            .with_code(chain_id, DELAY, 0, self.delay_code.clone().into())
+            .with_code(chain_id, self.safe, 0, self.safe_code.clone().into())
+            .with_storage(chain_id, self.safe, B256::ZERO, self.singleton.into_word())
+            .with_code(chain_id, self.delay, 0, self.delay_code.clone().into())
             .with_code(chain_id, CANCELLER, 0, self.canceller_code.clone().into())
             .with_call(
                 chain_id,
-                SAFE,
+                self.safe,
                 getModulesPaginatedCall {
                     start: SENTINEL,
                     pageSize: alloy_primitives::U256::from(10),
@@ -104,25 +123,25 @@ impl Parts {
             )
             .with_call(
                 chain_id,
-                SAFE,
+                self.safe,
                 getOwnersCall {}.abi_encode().into(),
                 getOwnersCall::abi_encode_returns(&self.owners).into(),
             )
             .with_call(
                 chain_id,
-                SAFE,
+                self.safe,
                 getThresholdCall {}.abi_encode().into(),
                 address_word_u64(self.threshold),
             )
             .with_call(
                 chain_id,
-                DELAY,
+                self.delay,
                 avatarCall {}.abi_encode().into(),
                 address_word(self.avatar),
             )
             .with_call(
                 chain_id,
-                DELAY,
+                self.delay,
                 targetCall {}.abi_encode().into(),
                 address_word(self.target),
             )
