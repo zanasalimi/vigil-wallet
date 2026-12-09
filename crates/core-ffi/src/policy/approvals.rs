@@ -4,7 +4,8 @@
 use vigil_core::approvals as core;
 
 use super::request::{parse_address, parse_amount};
-use super::{ReasonCode, SignError, guarded};
+use super::{ReasonCode, SignError};
+use crate::guard::guarded;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum RevokeTarget {

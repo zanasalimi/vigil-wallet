@@ -232,12 +232,18 @@ fn an_early_release_needs_something_queued() {
 #[test]
 fn the_guardian_floor_is_decimal_text_and_none_when_it_cannot_be_priced() {
     assert_eq!(
-        guardian_gas_floor(84_532, "2000000000".into()).as_deref(),
+        guardian_gas_floor(84_532, "2000000000".into())
+            .unwrap()
+            .as_deref(),
         Some("900000000000000")
     );
-    assert!(guardian_gas_floor(1, "2000000000".into()).is_none());
-    assert!(guardian_gas_floor(84_532, "-1".into()).is_none());
-    assert!(guardian_gas_floor(84_532, "0x10".into()).is_none());
+    assert!(
+        guardian_gas_floor(1, "2000000000".into())
+            .unwrap()
+            .is_none()
+    );
+    assert!(guardian_gas_floor(84_532, "-1".into()).unwrap().is_none());
+    assert!(guardian_gas_floor(84_532, "0x10".into()).unwrap().is_none());
 }
 
 const NEW_GUARDIAN: &str = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";

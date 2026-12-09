@@ -9,7 +9,6 @@ mod reason;
 mod request;
 mod summary;
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use alloy_primitives::Address;
@@ -32,6 +31,7 @@ pub use summary::{
 };
 
 use crate::TRUST_ANCHOR;
+use crate::guard::guarded;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum SignError {
@@ -118,11 +118,6 @@ impl Inputs {
             .map_err(Into::into)
         })
     }
-}
-
-/// Runs `call`, turning a panic into `Internal` instead of unwinding into the app.
-pub(crate) fn guarded<T>(call: impl FnOnce() -> Result<T, SignError>) -> Result<T, SignError> {
-    catch_unwind(AssertUnwindSafe(call)).unwrap_or(Err(SignError::Internal))
 }
 
 /// Advisory preview for in-app screens. Runs the same decoder and policy as the native

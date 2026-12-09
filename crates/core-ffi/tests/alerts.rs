@@ -208,7 +208,7 @@ fn matching_follows_the_view_and_ignores_the_case_of_an_address() {
     let mut shouting = view();
     shouting.approvals[0].spender = SPENDER.to_uppercase().replace("0X", "0x");
     for view in [view(), shouting] {
-        let drafts = match_flags(flags.clone(), view, Vec::new());
+        let drafts = match_flags(flags.clone(), view, Vec::new()).unwrap();
         assert_eq!(drafts.len(), 1);
         assert_eq!(drafts[0].kind, AlertKind::ContractHacked);
         assert_eq!(drafts[0].level, FlagSeverity::Red);
@@ -228,8 +228,12 @@ fn a_flag_for_a_vault_outside_the_view_never_makes_a_draft() {
         vaults: Vec::new(),
         ..view()
     };
-    assert!(match_flags(flags.clone(), none, Vec::new()).is_empty());
-    let drafts = match_flags(flags, view(), Vec::new());
+    assert!(
+        match_flags(flags.clone(), none, Vec::new())
+            .unwrap()
+            .is_empty()
+    );
+    let drafts = match_flags(flags, view(), Vec::new()).unwrap();
     assert_eq!(drafts.len(), 1);
     assert_eq!(drafts[0].kind, AlertKind::VaultWithdrawalQueued);
     assert_eq!(drafts[0].nonce.as_deref(), Some("7"));
@@ -249,7 +253,7 @@ fn an_own_cancel_hides_its_nonce_flag_and_nothing_else() {
         delay: DELAY.into(),
         nonce: "6".into(),
     }];
-    let drafts = match_flags(flags, view(), own);
+    let drafts = match_flags(flags, view(), own).unwrap();
     assert_eq!(drafts.len(), 1);
     assert_eq!(drafts[0].nonce.as_deref(), Some("delay_nonce_set:9"));
     assert_eq!(drafts[0].level, FlagSeverity::Caution);
@@ -268,9 +272,13 @@ fn malformed_view_entries_and_records_are_skipped_not_matched() {
     let mut flags = records(&[flag(1, SPENDER, "hacked_list", json!({"reference": "x"}))]);
     let mut bad_view = view();
     bad_view.approvals[0].chain_id = "eighty".into();
-    assert!(match_flags(flags.clone(), bad_view, Vec::new()).is_empty());
+    assert!(
+        match_flags(flags.clone(), bad_view, Vec::new())
+            .unwrap()
+            .is_empty()
+    );
     flags[0].address = "0x12".into();
-    assert!(match_flags(flags, view(), Vec::new()).is_empty());
+    assert!(match_flags(flags, view(), Vec::new()).unwrap().is_empty());
 }
 
 fn install_state() -> (Vec<u8>, Vec<u8>) {

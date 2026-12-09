@@ -9,9 +9,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vigil_core::pairing as core;
 
-use super::guard::Internal;
 use super::session::Session;
 use crate::frame::{Frame, PairParams, PairRole};
+use crate::guard::{Internal, guarded};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum PairError {
@@ -134,7 +134,7 @@ pub fn pair_sign_plan(
     record: PairedRecord,
     salt: Vec<u8>,
 ) -> Result<Frame, PairError> {
-    super::guard::guarded(|| {
+    guarded(|| {
         let record = core::PairedRecord::try_from(record)?;
         session
             .with_pair_signer(core::PairRole::Main, account, |signer| {
@@ -151,7 +151,7 @@ pub fn pair_verify_plan(
     record: PairedRecord,
     frame: Frame,
 ) -> Result<crate::vault::VaultParams, PairError> {
-    super::guard::guarded(|| {
+    guarded(|| {
         let record = core::PairedRecord::try_from(record)?;
         let frame = core::Frame::try_from(&frame).map_err(|_| PairError::BadFrame)?;
         core::verify_plan(&record, &frame)
@@ -172,7 +172,7 @@ pub fn pair_sign_move(
     delay: String,
     canceller: String,
 ) -> Result<Frame, PairError> {
-    super::guard::guarded(|| {
+    guarded(|| {
         let record = core::PairedRecord::try_from(record)?;
         let address =
             |text: &str| crate::policy::parse_address(text).map_err(|_| PairError::BadFrame);
@@ -192,7 +192,7 @@ pub fn pair_verify_move(
     record: PairedRecord,
     frame: Frame,
 ) -> Result<crate::frame::VaultMove, PairError> {
-    super::guard::guarded(|| {
+    guarded(|| {
         let record = core::PairedRecord::try_from(record)?;
         let frame = core::Frame::try_from(&frame).map_err(|_| PairError::BadFrame)?;
         core::verify_move(&record, &frame)
@@ -234,7 +234,7 @@ pub fn pair_sign_release_request(
     tx: crate::vault::SafeTx,
     owner_signature: Vec<u8>,
 ) -> Result<Frame, PairError> {
-    super::guard::guarded(|| {
+    guarded(|| {
         let record = core::PairedRecord::try_from(record)?;
         let tx = safe_tx(&tx)?;
         let owner_signature = signature_bytes(&owner_signature)?;
@@ -256,7 +256,7 @@ pub fn pair_verify_release_request(
     frame: Frame,
     vaults: Vec<crate::policy::VaultRef>,
 ) -> Result<ReleaseRequest, PairError> {
-    super::guard::guarded(|| {
+    guarded(|| {
         let record = core::PairedRecord::try_from(record)?;
         let frame = core::Frame::try_from(&frame).map_err(|_| PairError::BadFrame)?;
         let vaults = vaults
@@ -281,7 +281,7 @@ pub fn pair_release_reply(
     tx: crate::vault::SafeTx,
     signature: Vec<u8>,
 ) -> Result<Frame, PairError> {
-    super::guard::guarded(|| {
+    guarded(|| {
         let record = core::PairedRecord::try_from(record)?;
         core::release_reply(&record, &safe_tx(&tx)?, &signature_bytes(&signature)?)
             .map(Into::into)
@@ -297,7 +297,7 @@ pub fn pair_verify_release_reply(
     tx: crate::vault::SafeTx,
     frame: Frame,
 ) -> Result<crate::vault::SafeSignature, PairError> {
-    super::guard::guarded(|| {
+    guarded(|| {
         let record = core::PairedRecord::try_from(record)?;
         let frame = core::Frame::try_from(&frame).map_err(|_| PairError::BadFrame)?;
         core::verify_release_reply(&record, &safe_tx(&tx)?, &frame)
@@ -350,7 +350,7 @@ impl Pairing {
         label: String,
         params: PairParams,
     ) -> Result<Arc<Self>, PairError> {
-        super::guard::guarded(|| {
+        guarded(|| {
             let now = now()?;
             let pairing = session.with_pair_signer(core::PairRole::Main, account, |signer| {
                 core::Pairing::begin_main(signer, &label, params.into(), now)
@@ -367,7 +367,7 @@ impl Pairing {
     /// main phone.
     #[uniffi::constructor]
     pub fn begin_guardian(session: Arc<Session>, label: String) -> Result<Arc<Self>, PairError> {
-        super::guard::guarded(|| {
+        guarded(|| {
             let now = now()?;
             let pairing = session.with_pair_signer(core::PairRole::Guardian, 0, |signer| {
                 core::Pairing::begin_guardian(signer, &label, now).map_err(PairError::from)

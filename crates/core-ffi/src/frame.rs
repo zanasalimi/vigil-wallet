@@ -2,10 +2,9 @@
 //! are part of the TypeScript surface; the pairing session that produces and consumes the
 //! pairing frames is native-only. All parsing rules live in `vigil_core::pairing`.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
-
 use vigil_core::pairing as core;
 
+use crate::guard::guarded;
 use crate::policy::parse_address;
 use crate::vault::{SafeTx, VaultConfig, VaultParams};
 
@@ -347,11 +346,10 @@ impl From<core::Frame> for Frame {
 /// as a sequence of QR codes or share them as text.
 #[uniffi::export]
 pub fn frame_encode(frame: Frame) -> Result<Vec<String>, FrameError> {
-    catch_unwind(AssertUnwindSafe(|| {
+    guarded(|| {
         let frame = core::Frame::try_from(&frame)?;
         Ok(core::frame_encode(&frame)?)
-    }))
-    .unwrap_or(Err(FrameError::Internal))
+    })
 }
 
 /// Parts in any order, and `now` (Unix seconds) from the phone's own clock: a signing request
@@ -360,8 +358,5 @@ pub fn frame_encode(frame: Frame) -> Result<Vec<String>, FrameError> {
 /// claim; nothing in it is trusted until the step that uses it has checked it.
 #[uniffi::export]
 pub fn frame_decode(parts: Vec<String>, now: u64) -> Result<Frame, FrameError> {
-    catch_unwind(AssertUnwindSafe(|| {
-        Ok(core::frame_decode_at(&parts, now)?.into())
-    }))
-    .unwrap_or(Err(FrameError::Internal))
+    guarded(|| Ok(core::frame_decode_at(&parts, now)?.into()))
 }

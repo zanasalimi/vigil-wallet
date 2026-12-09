@@ -10,7 +10,8 @@ use alloy_primitives::{Address, B256, U256};
 use vigil_core::alerts as core;
 use vigil_core::signed_response::{self as response, Binding};
 
-use crate::{MAX_ENVELOPE_LEN, TRUST_ANCHOR, VerifyError, guarded};
+use crate::guard::guarded;
+use crate::{MAX_ENVELOPE_LEN, TRUST_ANCHOR, VerifyError};
 
 /// Most entries read from any list the app passes in. They bound the work of a call; the app's
 /// own limits are far below them.
@@ -626,6 +627,13 @@ fn own_cancels_to_core(cancels: &[OwnCancel]) -> Vec<core::OwnCancel> {
         .collect()
 }
 
+/// The matcher failed. The caller treats it as alerts it could not compute, never as none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum AlertError {
+    #[error("internal error")]
+    Internal,
+}
+
 /// Alerts for the flags that concern `view`: a flag counts only when its chain and address equal
 /// one of the view's spenders, held tokens or vaults, whatever the case of the address. A flag
 /// for a vault that is not in `view.vaults` never produces a draft. Repeats of one alert key
@@ -638,14 +646,18 @@ pub fn match_flags(
     flags: Vec<FlagRecord>,
     view: WatchView,
     own_cancels: Vec<OwnCancel>,
-) -> Vec<AlertDraft> {
-    let flags: Vec<core::Flag> = flags
-        .iter()
-        .take(core::MAX_FLAGS)
-        .filter_map(FlagRecord::to_core)
-        .collect();
-    core::match_flags(&flags, &view.to_core(), &own_cancels_to_core(&own_cancels))
-        .iter()
-        .map(AlertDraft::from)
-        .collect()
+) -> Result<Vec<AlertDraft>, AlertError> {
+    guarded(|| {
+        let flags: Vec<core::Flag> = flags
+            .iter()
+            .take(core::MAX_FLAGS)
+            .filter_map(FlagRecord::to_core)
+            .collect();
+        Ok(
+            core::match_flags(&flags, &view.to_core(), &own_cancels_to_core(&own_cancels))
+                .iter()
+                .map(AlertDraft::from)
+                .collect(),
+        )
+    })
 }

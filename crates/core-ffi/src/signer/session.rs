@@ -217,7 +217,7 @@ impl Session {
         verdicts: Vec<Verdict>,
         context: SignContext,
     ) -> Result<Prepared, SignError> {
-        policy::guarded(|| {
+        crate::guard::guarded(|| {
             let inputs = Inputs::parse(&request, &verdicts, &context)?;
             let from = self.signer_address(inputs.request.signer())?;
             inputs.prepare(from)
@@ -237,7 +237,7 @@ impl Session {
         confirmation: Confirmation,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, SignError> {
-        policy::guarded(|| {
+        crate::guard::guarded(|| {
             let inputs = Inputs::parse(&request, &verdicts, &context)?;
             inputs.with_environment(|verdicts, anchor, now| {
                 let gate = PolicyGate {

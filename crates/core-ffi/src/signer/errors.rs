@@ -1,6 +1,6 @@
 use vigil_core::keys as core;
 
-use super::guard::Internal;
+use crate::guard::Internal;
 
 /// Variants carry no secret data and have fixed messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]

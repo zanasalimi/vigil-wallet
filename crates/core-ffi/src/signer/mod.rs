@@ -5,7 +5,6 @@
 
 mod alerts;
 mod errors;
-mod guard;
 mod hardware;
 mod pairing;
 mod session;
@@ -27,7 +26,7 @@ pub use session::{
     BackupWritten, Confirmation, GatedSignError, ImportedKey, KeyImported, SealedPersona, Session,
 };
 
-use guard::guarded;
+use crate::guard::guarded;
 use hardware::Native;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]

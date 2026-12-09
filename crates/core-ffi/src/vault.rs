@@ -6,7 +6,8 @@
 use vigil_core::policy::SignError as CoreSignError;
 use vigil_core::vault as core;
 
-use crate::policy::{ReasonCode, SignError, guarded, parse_address, parse_amount};
+use crate::guard::guarded;
+use crate::policy::{ReasonCode, SignError, parse_address, parse_amount};
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ChainCall {
@@ -368,11 +369,6 @@ pub struct AdminTicket {
     pub(crate) inner: core::AdminTicket,
 }
 
-fn plan_guarded<T>(call: impl FnOnce() -> Result<T, VaultError>) -> Result<T, VaultError> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
-        .unwrap_or(Err(VaultError::Internal))
-}
-
 fn refused(error: CoreSignError) -> SignError {
     error.into()
 }
@@ -386,7 +382,7 @@ fn refused(error: CoreSignError) -> SignError {
 /// empty accounts or a salt of the wrong length.
 #[uniffi::export]
 pub fn vault_plan(params: VaultParams) -> Result<VaultPlan, VaultError> {
-    plan_guarded(|| {
+    guarded(|| {
         let params = core::VaultParams::try_from(&params).map_err(|_| VaultError::BadAddress)?;
         let plan = core::vault_plan(&params)?;
         Ok(VaultPlan {
@@ -400,16 +396,23 @@ pub fn vault_plan(params: VaultParams) -> Result<VaultPlan, VaultError> {
 /// Wei below which the guardian account may not pay for a burst of cancels, at `max_fee_per_gas`
 /// (decimal text). `None` for a chain without vaults or a fee that is not a plain number.
 #[uniffi::export]
-pub fn guardian_gas_floor(chain_id: u64, max_fee_per_gas: String) -> Option<String> {
-    let fee = parse_amount(&max_fee_per_gas).ok()?;
-    core::guardian_gas_floor(chain_id, fee).map(|floor| floor.to_string())
+pub fn guardian_gas_floor(
+    chain_id: u64,
+    max_fee_per_gas: String,
+) -> Result<Option<String>, VaultError> {
+    guarded(|| {
+        let Ok(fee) = parse_amount(&max_fee_per_gas) else {
+            return Ok(None);
+        };
+        Ok(core::guardian_gas_floor(chain_id, fee).map(|floor| floor.to_string()))
+    })
 }
 
 /// The reads that fetch everything `vault_verify` checks, in order. Empty `data` is
 /// `eth_getCode`.
 #[uniffi::export]
 pub fn vault_read_calls(config: VaultConfig) -> Result<Vec<ChainCall>, VaultError> {
-    plan_guarded(|| {
+    guarded(|| {
         Ok(core::vault_read_calls(&config.parse()?)
             .into_iter()
             .map(Into::into)
@@ -420,7 +423,7 @@ pub fn vault_read_calls(config: VaultConfig) -> Result<Vec<ChainCall>, VaultErro
 /// Checks the results of `vault_read_calls` against the config and the pinned contracts.
 #[uniffi::export]
 pub fn vault_verify(config: VaultConfig, snapshot: VaultSnapshot) -> Result<(), VaultError> {
-    plan_guarded(|| {
+    guarded(|| {
         let snapshot = core::VaultSnapshot {
             results: snapshot.results,
         };
@@ -510,7 +513,7 @@ pub fn delay_execute_call(config: VaultConfig, item: DelayItem) -> Result<ChainC
 /// Moves the Delay past items whose time to execute has run out.
 #[uniffi::export]
 pub fn delay_skip_expired_call(config: VaultConfig) -> Result<ChainCall, VaultError> {
-    plan_guarded(|| Ok(core::delay_skip_expired_call(&config.parse()?).into()))
+    guarded(|| Ok(core::delay_skip_expired_call(&config.parse()?).into()))
 }
 
 /// The guardian's cancel call. `new_tx_nonce` must be above the Delay's `tx_nonce` and no
@@ -600,8 +603,9 @@ mod admin {
     use std::sync::Arc;
 
     use super::{
-        AdminTicket, SafeTx, VaultConfig, core, guarded, parse_address, refused, refused_malformed,
+        AdminTicket, SafeTx, VaultConfig, core, parse_address, refused, refused_malformed,
     };
+    use crate::guard::guarded;
     use crate::policy::SignError;
 
     /// A Safe transaction for an admin change, with the ticket that lets the signing policy
