@@ -1,6 +1,6 @@
 # 0012. RPC providers and privacy
 
-- Status: Accepted
+- Status: Accepted, amended by [0020](0020-ci-coverage-and-backend-without-provider-keys.md)
 - Date: 2026-12-08
 
 ## Context

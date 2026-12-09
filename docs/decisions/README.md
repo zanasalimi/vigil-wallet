@@ -15,9 +15,9 @@ supersedes the old one.
 | [0007](0007-database-migrations.md) | Database migration ownership | Accepted |
 | [0008](0008-logging-and-crash-policy.md) | Logging and crash policy | Accepted |
 | [0009](0009-dependency-policy.md) | Dependency policy | Accepted |
-| [0010](0010-e2e-testing-without-a-mac.md) | End-to-end testing without a Mac | Accepted |
+| [0010](0010-e2e-testing-without-a-mac.md) | End-to-end testing without a Mac | Accepted, amended by 0020 |
 | [0011](0011-push-notification-provider.md) | Push notification provider and broadcast wake | Accepted |
-| [0012](0012-rpc-providers-and-privacy.md) | RPC providers and privacy | Accepted |
+| [0012](0012-rpc-providers-and-privacy.md) | RPC providers and privacy | Accepted, amended by 0020 |
 | [0013](0013-simulation-test-fixtures.md) | Simulation test fixtures | Accepted |
 | [0014](0014-backup-format.md) | Encrypted backup format | Accepted |
 | [0015](0015-blind-backend.md) | Blind backend: global flags, local matching | Accepted |
@@ -25,6 +25,7 @@ supersedes the old one.
 | [0017](0017-vault-architecture.md) | Vault architecture and guardian-only cancel | Accepted |
 | [0018](0018-shared-flag-cache-and-install-mode.md) | Shared flag cache and install mode | Accepted |
 | [0019](0019-per-address-risk-verdicts-and-local-intent.md) | Per-address risk verdicts and the local intent check | Accepted |
+| [0020](0020-ci-coverage-and-backend-without-provider-keys.md) | What CI runs and the backend without provider keys | Accepted |
 
 Format: Status, Context, Decision, Consequences, Alternatives considered. New records take the
 next number and a short kebab-case title.
