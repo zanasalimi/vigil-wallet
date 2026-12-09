@@ -206,6 +206,33 @@ describe('WalletConnect runtime', () => {
     await expect(runtime.stop()).resolves.toBeUndefined();
   });
 
+  it('returns from stop while the client is still shutting down, and starts the next one after it', async () => {
+    let finish: () => void = () => undefined;
+    const created: FakeKit[] = [];
+    const { runtime } = setup({
+      createKit: (storage) => {
+        const kit = new FakeKit(storage);
+        if (created.length === 0) {
+          kit.destroy = () =>
+            new Promise<void>((resolve) => {
+              finish = resolve;
+            });
+        }
+        created.push(kit);
+        return Promise.resolve(kit);
+      },
+    });
+    await runtime.start(session());
+    await runtime.stop();
+    // stop() has returned although destroy() has not: a lock never waits for the relay.
+    const next = runtime.start(session());
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(created).toHaveLength(1);
+    finish();
+    await next;
+    expect(created).toHaveLength(2);
+  });
+
   it('can start again for the next persona after a stop', async () => {
     const { runtime, kits } = setup();
     await runtime.start(session());

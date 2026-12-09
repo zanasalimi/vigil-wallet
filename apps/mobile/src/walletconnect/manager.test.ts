@@ -168,6 +168,7 @@ describe('lifecycle', () => {
     await manager.start(section);
     await kits[0]?.storage.setItem('k', 1);
     await manager.stop();
+    await manager.released();
     expect(kits[0]?.destroyed).toBe(true);
     expect(section.writes).toEqual([{ k: '1' }]);
     await expect(kits[0]?.storage.setItem('later', 1)).resolves.toBeUndefined();
@@ -262,21 +263,75 @@ describe('lifecycle', () => {
       });
     }
     await new Promise((resolve) => setImmediate(resolve));
-    let sent: () => void = () => undefined;
+    const sent: (() => void)[] = [];
     kit.respond = (topic, id, response) => {
       kit.responses.push({ topic, id, response });
       return new Promise<void>((resolve) => {
-        sent = resolve;
+        sent.push(resolve);
       });
     };
-    const stopping = manager.stop();
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(kit.responses.map((r) => r.id)).toEqual([2]);
+    await manager.stop();
+    // The one on screen and the one behind it are both answered, not only the queued one.
+    expect(kit.responses.map((r) => r.id).sort()).toEqual([1, 2]);
     expect(kit.destroyed).toBe(false);
-    sent();
-    await stopping;
+    sent.forEach((resolve) => {
+      resolve();
+    });
+    await manager.released();
     expect(kit.destroyed).toBe(true);
     expect(declined).toEqual([['app.example.org', 'app.example.org']]);
+  });
+
+  it('locks without waiting for answers that never leave, then destroys the client at the bound', async () => {
+    const timers: { ms: number; run: () => void; cancelled: boolean }[] = [];
+    const { manager, kits, section } = setup({
+      scheduler: {
+        nowMs: () => 0,
+        after: (ms, run) => {
+          const timer = { ms, run, cancelled: false };
+          timers.push(timer);
+          return () => {
+            timer.cancelled = true;
+          };
+        },
+      },
+      signing: {
+        sendTransaction: () => new Promise(() => undefined),
+        signPersonalMessage: () => new Promise(() => undefined),
+        signTypedData: () => new Promise(() => undefined),
+      },
+    });
+    await manager.start(section);
+    const kit = kits[0];
+    if (kit === undefined) throw new Error('missing kit');
+    kit.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    kit.sessions = [
+      {
+        topic: 'topic-new',
+        expiry: 9_999_999_999,
+        chains: [11155111],
+        account,
+        peerUrl: 'https://app.example.org',
+      },
+    ];
+    kit.fire('request', {
+      topic: 'topic-new',
+      id: 1,
+      chainId: 'eip155:11155111',
+      method: 'eth_sendTransaction',
+      params: [{ from: account, to: '0x000000000000000000000000000000000000dEaD', value: '0x0' }],
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    kit.respond = () => new Promise<void>(() => undefined);
+    const timersBefore = timers.length;
+    await manager.stop();
+    expect(kit.destroyed).toBe(false);
+    const bound = timers.slice(timersBefore).find((timer) => timer.ms === 2_000);
+    if (bound === undefined) throw new Error('no bound was set');
+    bound.run();
+    await manager.released();
+    expect(kit.destroyed).toBe(true);
   });
 
   it('says nothing on lock when no request was waiting', async () => {

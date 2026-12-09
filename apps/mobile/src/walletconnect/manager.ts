@@ -112,6 +112,9 @@ interface SessionRecord {
 // Not a client key: the app's own record of when sessions began and were last used.
 const recordsKey = 'vigil@1:sessions';
 
+/** How long the declines sent on lock get to leave before the client is destroyed regardless. */
+const drainBoundMs = 2_000;
+
 /**
  * Owns the WalletConnect client of the unlocked persona. It exists only between `start` and
  * `stop`, which the lock flow calls, so no WalletConnect state is in memory while locked.
@@ -123,11 +126,13 @@ export class WalletConnectManager {
   private unsubscribe: (() => void)[] = [];
   private records: Record<string, SessionRecord> = {};
   private proposalWaiters: (() => void)[] = [];
+  private shutdown: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: ManagerDeps) {}
 
   async start(section: PersonaSection): Promise<void> {
     if (this.kit !== null) throw new Error('already_started');
+    await this.shutdown;
     const storage = new PersonaStorage(section, this.deps.scheduler, () =>
       this.deps.storageClock(),
     );
@@ -159,7 +164,11 @@ export class WalletConnectManager {
     ];
   }
 
-  /** Called on lock. Leaves nothing of the persona in memory. */
+  /**
+   * Called on lock. Everything local finishes here: the persona is detached, requests are
+   * declined and the storage is flushed and released. Nothing waits for the network, so the
+   * wallet can lock the moment this returns; `released` covers the rest.
+   */
   async stop(): Promise<void> {
     const { kit, storage } = this;
     this.kit = null;
@@ -174,18 +183,50 @@ export class WalletConnectManager {
     const declined = coordinator?.close() ?? [];
     this.coordinator = null;
     if (declined.length > 0) this.deps.ui.declinedOnLock(declined);
+    // Whatever the client writes while it shuts down is dropped: the vault locks right after
+    // this, and the next unlock fetches anything that was missed again from the relay.
+    this.shutdown = this.shutDownClient(coordinator, kit);
     try {
-      // The declines must reach the relay before the client goes, or the dapp is never told.
-      await coordinator?.drain();
+      await storage?.flush();
+    } finally {
+      storage?.dispose();
+    }
+  }
+
+  /**
+   * Resolves once the client of the last `stop` is destroyed. A new client waits for it, so two
+   * of them never hold relay connections at once.
+   */
+  released(): Promise<void> {
+    return this.shutdown;
+  }
+
+  private async shutDownClient(
+    coordinator: RequestCoordinator | null,
+    kit: WalletKitPort | null,
+  ): Promise<void> {
+    try {
+      // The declines should reach the relay, but an unreachable relay must not hold the client.
+      await this.withinBound(coordinator?.drain() ?? Promise.resolve());
+    } catch {
+      // Nothing to do: the client is destroyed either way.
+    }
+    try {
       await kit?.destroy();
     } catch {
-      // The relay connection may already be gone; the storage below is what must not be lost.
+      // The relay connection may already be gone.
+    }
+  }
+
+  private async withinBound(work: Promise<void>): Promise<void> {
+    let cancel: () => void = () => undefined;
+    const bound = new Promise<void>((resolve) => {
+      cancel = this.deps.scheduler.after(drainBoundMs, resolve);
+    });
+    try {
+      await Promise.race([work, bound]);
     } finally {
-      try {
-        await storage?.flush();
-      } finally {
-        storage?.dispose();
-      }
+      cancel();
     }
   }
 

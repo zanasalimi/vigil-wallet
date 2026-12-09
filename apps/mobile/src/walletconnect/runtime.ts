@@ -31,6 +31,8 @@ export interface WalletConnectRuntimeDeps {
  */
 export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): WalletConnectHooks {
   let current: { manager: WalletConnectManager; ready: Promise<void> } | null = null;
+  // The previous persona's client may still be shutting down; the next one starts after it.
+  let previous: Promise<void> = Promise.resolve();
 
   return {
     start(session) {
@@ -59,6 +61,7 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
       const ready = (async () => {
         try {
           accounts = await deps.accounts();
+          await previous;
           await manager.start(createPersonaSection(session.persona, () => session.flush()));
           usable = true;
         } catch (error) {
@@ -87,6 +90,7 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
       if (running === null) return;
       await running.ready;
       await running.manager.stop();
+      previous = running.manager.released();
     },
   };
 }
