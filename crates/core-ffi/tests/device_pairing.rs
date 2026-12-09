@@ -146,7 +146,6 @@ fn two_phones_pair_through_text_frames_and_agree_on_the_code() {
 fn the_wrong_install_cannot_take_a_part() {
     let wallet = phone(SlotMode::Wallet, 1);
     let guardian = phone(SlotMode::Guardian, 2);
-    let decoy = decoy_of_a_guardian();
     assert_eq!(
         Pairing::begin_guardian(wallet.clone(), "Phone".into()).err(),
         Some(PairError::NotAvailable)
@@ -155,10 +154,13 @@ fn the_wrong_install_cannot_take_a_part() {
         Pairing::begin_main(guardian, 0, "Phone".into(), PARAMS).err(),
         Some(PairError::NotAvailable)
     );
-    assert_eq!(
-        Pairing::begin_guardian(decoy, "Phone".into()).err(),
-        Some(PairError::NotAvailable)
-    );
+}
+
+#[test]
+fn a_decoy_guardian_pairs_like_the_real_one() {
+    // A decoy that refused to pair would tell an observer which PIN was typed.
+    let decoy = decoy_of_a_guardian();
+    assert!(Pairing::begin_guardian(decoy, "Phone".into()).is_ok());
 }
 
 #[test]
@@ -236,6 +238,7 @@ fn refusal(session: &Session, request: SignRequest) -> Option<SignError> {
                 l1_fee_estimate: None,
                 intent: None,
                 vaults: vec![],
+                permit2_reads: vec![],
             },
             vec![0; 32],
             Confirmation::Pin { pin: PIN.to_vec() },
