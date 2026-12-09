@@ -397,3 +397,43 @@ fn a_safe_transaction_for_a_safe_this_phone_does_not_hold_is_refused() {
         "{outcome:?}"
     );
 }
+
+#[test]
+fn a_plain_deposit_to_the_users_own_vault_is_not_an_admin_call() {
+    // Value with no data is the Safe's `receive`: it only adds funds. Calling it red would teach
+    // the user to push through red on the very first thing they do with a new vault.
+    let c = config();
+    let request = SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(
+            CHAIN,
+            Some(c.safe),
+            1_000_000_000_000_000u64,
+            &[],
+            21_000,
+            3_000_000_000u64,
+        ),
+    };
+    let prepared = run_in(&request, OWNER, &vault_context());
+    assert!(
+        !reasons(&prepared.outcome).contains(&ReasonCode::SafeAdminCall),
+        "{:?}",
+        prepared.outcome
+    );
+    // The same call with data is still an admin call.
+    let with_data = SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(
+            CHAIN,
+            Some(c.safe),
+            1u64,
+            &[0xde, 0xad],
+            50_000,
+            3_000_000_000u64,
+        ),
+    };
+    let prepared = run_in(&with_data, OWNER, &vault_context());
+    assert!(reasons(&prepared.outcome).contains(&ReasonCode::SafeAdminCall));
+}

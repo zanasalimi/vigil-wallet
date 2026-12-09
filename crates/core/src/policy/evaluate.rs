@@ -455,6 +455,10 @@ impl<'a> Builder<'a> {
             return;
         };
         if vault.safe == to {
+            // Value with no data reaches only the Safe's `receive`, which adds funds.
+            if fields.data.is_empty() {
+                return;
+            }
             self.reasons.add(ReasonCode::SafeAdminCall);
             self.info(format!(
                 "Calls the vault's own Safe at {to} directly: only the vault screens may do that"
