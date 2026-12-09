@@ -90,3 +90,55 @@ fn the_server_calls_a_grant_broad_exactly_when_the_core_does() {
         }
     }
 }
+
+// Almost every token is off the compiled list, so for almost every token the line is 2^96, and
+// 2^96 - 1 is the drainer's next value after MAX and 2^127. For a token with six decimals it is
+// 79 quadrillion whole units, more than any supply, yet it reads as an exact amount and a young
+// spender stays a caution. The server knows the token's decimals, so it can draw the trillion
+// units line itself and send the code the core turns red.
+#[test]
+fn two_to_the_96_minus_one_of_an_unlisted_six_decimal_token_is_broad() {
+    use vigil_risk::facts::{AccountKind, ContractFacts, TokenMeta, Verification};
+    use vigil_risk::reason::Level;
+
+    let unlisted = address!("00000000000000000000000000000000000071Ce");
+    let mut facts = Facts::default();
+    facts.insert(
+        unlisted,
+        ContractFacts {
+            kind: AccountKind::Contract,
+            age_secs: Some(400 * 86_400),
+            verification: Verification::Verified,
+            token: Some(TokenMeta {
+                symbol: "TKN".into(),
+                decimals: 6,
+            }),
+            ..ContractFacts::unknown()
+        },
+    );
+    facts.insert(
+        SPENDER,
+        ContractFacts {
+            kind: AccountKind::Contract,
+            age_secs: Some(86_400),
+            verification: Verification::Verified,
+            ..ContractFacts::unknown()
+        },
+    );
+    let grant = Grant {
+        token: unlisted,
+        spender: SPENDER,
+        amount: (U256::ONE << 96) - U256::ONE,
+        kind: GrantKind::Allowance,
+    };
+    let verdict = assess(&RiskInput {
+        facts,
+        ..input(Action::Grant(grant))
+    });
+    let codes: Vec<ReasonCode> = verdict.reasons.iter().map(|r| r.code).collect();
+    assert!(
+        codes.contains(&ReasonCode::UnlimitedApproval),
+        "79 quadrillion whole units to a day-old spender: {codes:?}"
+    );
+    assert_eq!(verdict.level, Level::Danger, "{codes:?}");
+}
