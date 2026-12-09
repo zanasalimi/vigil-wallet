@@ -548,10 +548,17 @@ impl SeaportItem {
         })
     }
 
-    fn text(&self) -> String {
+    /// `incoming` is what the offerer receives. A range is written worst case first for the
+    /// offerer: the most of what goes out, the least of what comes in.
+    fn text(&self, incoming: bool) -> String {
         let (token, id) = (self.token, self.id);
         let qty = if self.moves() {
-            format!("between {} and {}", self.lowest(), self.highest())
+            let (first, second) = if incoming {
+                (self.lowest(), self.highest())
+            } else {
+                (self.highest(), self.lowest())
+            };
+            format!("between {first} and {second}")
         } else {
             self.start.to_string()
         };
@@ -634,25 +641,25 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         if recipient == offerer {
             received.push(item);
         } else {
-            to_others.push(format!("{} to {recipient}", item.text()));
+            to_others.push(format!("{} to {recipient}", item.text(false)));
             others.push((item, recipient));
         }
     }
-    let list = |items: &[SeaportItem]| {
+    let list = |items: &[SeaportItem], incoming: bool| {
         if items.is_empty() {
             "nothing".to_owned()
         } else {
             items
                 .iter()
-                .map(SeaportItem::text)
+                .map(|item| item.text(incoming))
                 .collect::<Vec<_>>()
                 .join(", ")
         }
     };
     out.info(format!(
         "{offerer} gives away {} for {}",
-        list(&given),
-        list(&received)
+        list(&given, false),
+        list(&received, true)
     ));
     for line in to_others {
         out.info(format!("Also pays out: {line}"));
@@ -672,7 +679,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     let is_purchase = given.iter().all(SeaportItem::is_fungible)
         && received
             .iter()
-            .any(|r| !r.is_fungible() && !r.highest().is_zero());
+            .any(|r| !r.is_fungible() && !r.lowest().is_zero());
     if !given.is_empty() && !is_purchase && !received.iter().any(|r| r.is_payment(req.ctx.chain_id))
     {
         out.flag(

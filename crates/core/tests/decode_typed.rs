@@ -693,3 +693,33 @@ fn seaport_listing_paid_by_an_amount_that_starts_at_zero_pays_nothing() {
     let v = seaport_paying("1", &USDC.to_string(), "0", "5");
     assert!(pays_nothing(&v));
 }
+
+#[test]
+fn seaport_amounts_the_offerer_gives_are_shown_largest_first() {
+    let zero = alloy_primitives::Address::ZERO.to_string();
+    let usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+    let mut v = seaport_paying("0", &zero, "1", "1");
+    v["message"]["offer"] = json!([{
+        "itemType": "1",
+        "token": usdc,
+        "identifierOrCriteria": "0",
+        "startAmount": "2",
+        "endAmount": "9"
+    }]);
+    let text = texts(&run(1, &v).unwrap());
+    assert!(
+        text.contains("between 9 and 2 base units of token"),
+        "{text}"
+    );
+}
+
+#[test]
+fn seaport_bid_for_a_quantity_that_decays_to_zero_is_not_a_purchase() {
+    let usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+    let mut v = fixture("seaport_listing.json");
+    v["message"]["offer"] = json!([{"itemType": "1", "token": usdc, "identifierOrCriteria": "0", "startAmount": "100", "endAmount": "100"}]);
+    v["message"]["consideration"] = json!([{"itemType": "3", "token": WETH.to_string(), "identifierOrCriteria": "5", "startAmount": "1", "endAmount": "0", "recipient": VITALIK.to_string()}]);
+    assert!(pays_nothing(&v));
+    v["message"]["consideration"][0]["endAmount"] = json!("1");
+    assert!(!pays_nothing(&v));
+}
