@@ -98,6 +98,27 @@ function readSafe(answers: readonly Answer[]): SafeFacts | null {
   }
 }
 
+/**
+ * The Safe's owners and modules in the order it lists them, which `swapOwner` and `disableModule` need,
+ * read from two sources that must agree exactly. Null for anything less, so a stale or one-sided read
+ * is never built on.
+ */
+export async function readSafeLists(pair: ReaderPair, safe: Address): Promise<SafeFacts | null> {
+  const answers = await bothAgree(pair, async (reader) => [
+    await ask(reader, safe, encodeFunctionData({ abi: safeAbi, functionName: 'getOwners' })),
+    await ask(
+      reader,
+      safe,
+      encodeFunctionData({
+        abi: safeAbi,
+        functionName: 'getModulesPaginated',
+        args: [safeSentinel, modulePage],
+      }),
+    ),
+  ]);
+  return answers === null ? null : readSafe(answers);
+}
+
 interface DelaySettings {
   cooldownSecs: number;
   expirationSecs: number;

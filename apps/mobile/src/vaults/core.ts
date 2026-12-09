@@ -77,10 +77,29 @@ export interface VaultCore {
     signatures: readonly OwnerSignature[],
   ): BuiltCall | null;
   /**
+   * The Safe transaction that replaces the guardian, and the vault as it reads once it has run. `owners`
+   * and `modules` are fresh reads in the Safe's list order. Null when the core refuses them or the new
+   * guardian. The signers build the same transaction from the same reads, so a difference shows up as a
+   * signature that does not fit.
+   */
+  replaceGuardian(
+    config: VaultConfig,
+    owners: readonly Address[],
+    modules: readonly Address[],
+    newGuardian: Address,
+    safeNonce: bigint,
+  ): GuardianReplacement | null;
+  /**
    * Wei the guardian account needs to pay for the cancels the core wants it to be able to make,
    * at `maxFeePerGas`. Null when the core cannot price the chain.
    */
   guardianGasFloor(chainId: number, maxFeePerGas: bigint): bigint | null;
+}
+
+/** A guardian replacement as a Safe transaction, and the vault once it has run. */
+export interface GuardianReplacement {
+  tx: SafeTxFields;
+  after: VaultConfig;
 }
 
 /** A vault always has two owners and needs both. */
@@ -272,6 +291,32 @@ export function coreVault(): VaultCore {
             })),
           ),
         );
+      } catch {
+        return null;
+      }
+    },
+
+    replaceGuardian(config, owners, modules, newGuardian, safeNonce) {
+      try {
+        const built = core.replaceGuardianTx(
+          toFfiConfig(config),
+          [...owners],
+          [...modules],
+          newGuardian,
+          safeNonce.toString(),
+        );
+        return {
+          tx: {
+            chainId: Number(built.tx.chainId),
+            safe: getAddress(built.tx.safe),
+            to: getAddress(built.tx.to),
+            value: BigInt(built.tx.value),
+            data: toHex(new Uint8Array(built.tx.data)),
+            operation: built.tx.operation === core.SafeOperation.Call ? 'call' : 'delegate_call',
+            nonce: BigInt(built.tx.nonce),
+          },
+          after: fromFfiConfig(built.config),
+        };
       } catch {
         return null;
       }

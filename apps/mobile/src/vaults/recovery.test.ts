@@ -14,6 +14,7 @@ import type { VaultCore } from './core';
 import { delayAbi } from './delayAbi';
 import {
   guardianStanding,
+  readSafeLists,
   storedCandidates,
   verifyRecoveryCandidate,
   withDecoyCandidates,
@@ -391,5 +392,26 @@ describe('withDecoyCandidates', () => {
     expect(checked.every((entry) => entry.chainId === 84532 && /^0x0+$/.test(entry.safe))).toBe(
       true,
     );
+  });
+});
+
+describe('readSafeLists', () => {
+  it('returns the owners and modules in the order the Safe lists them when both sources agree', async () => {
+    await expect(readSafeLists(pairOf(goodWorld), safe)).resolves.toEqual({
+      owners: [guardian, owner],
+      modules: [canceller, delay],
+    });
+  });
+
+  it('gives nothing when the sources disagree, so a stale read cannot be built on', async () => {
+    const stale: World = { ...goodWorld, owners: [owner, guardian] };
+    await expect(readSafeLists([readerOf(goodWorld), readerOf(stale)], safe)).resolves.toBeNull();
+  });
+
+  it('gives nothing when a source is down or the lists are not a Safe list', async () => {
+    const down = readerOf(goodWorld, { call: () => Promise.reject(new Error('down')) });
+    await expect(readSafeLists([readerOf(goodWorld), down], safe)).resolves.toBeNull();
+    const long: World = { ...goodWorld, next: delay };
+    await expect(readSafeLists(pairOf(long), safe)).resolves.toBeNull();
   });
 });

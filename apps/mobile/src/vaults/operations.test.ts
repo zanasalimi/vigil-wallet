@@ -61,6 +61,7 @@ function core(overrides: Partial<VaultCore> = {}): VaultCore {
     itemHash: () => ('0x' + 'ab'.repeat(32)) as Hex,
     cancelCall: () => built,
     execCall: () => built,
+    replaceGuardian: () => null,
     guardianGasFloor: () => null,
     ...overrides,
   };

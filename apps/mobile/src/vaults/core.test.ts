@@ -9,6 +9,7 @@ jest.mock('@vigil/core-ffi', () => ({
   guardianCancelCall: jest.fn(),
   guardianGasFloor: jest.fn(),
   safeExecCall: jest.fn(),
+  replaceGuardianTx: jest.fn(),
   VaultField: { Singleton: 0, Owners: 3, CancellerCode: 15, NotDeployed: 16 },
   SafeOperation: { Call: 0, DelegateCall: 1 },
 }));
@@ -51,6 +52,7 @@ const mockFfi = {
   delayItemHash: jest.mocked(ffi.delayItemHash),
   guardianCancelCall: jest.mocked(ffi.guardianCancelCall),
   safeExecCall: jest.mocked(ffi.safeExecCall),
+  replaceGuardianTx: jest.mocked(ffi.replaceGuardianTx),
   guardianGasFloor: jest.mocked(ffi.guardianGasFloor),
 };
 
@@ -268,6 +270,62 @@ describe('coreVault', () => {
         throw ffiError('Refused');
       });
       expect(coreVault().execCall(tx, [owner, guardian], signatures)).toBeNull();
+    });
+  });
+
+  describe('replaceGuardian', () => {
+    const newGuardian = '0x4444444444444444444444444444444444444444';
+    const newCanceller = '0x5555555555555555555555555555555555555555';
+    const owners = [guardian, owner] as const;
+    const modules = [canceller, delay] as const;
+
+    it('asks the core for the transaction and the vault it leaves behind', () => {
+      mockFfi.replaceGuardianTx.mockReturnValue({
+        tx: {
+          chainId: 84532n,
+          safe,
+          to: delay,
+          value: '0',
+          data: buffer(0xab, 0xcd),
+          operation: ffi.SafeOperation.DelegateCall,
+          nonce: '7',
+        },
+        config: { ...ffiConfig, guardian: newGuardian, canceller: newCanceller },
+      });
+      const replaced = coreVault().replaceGuardian(config, owners, modules, newGuardian, 7n);
+      expect(replaced).toEqual({
+        tx: {
+          chainId: 84532,
+          safe: getAddress(safe),
+          to: getAddress(delay),
+          value: 0n,
+          data: '0xabcd',
+          operation: 'delegate_call',
+          nonce: 7n,
+        },
+        after: {
+          ...config,
+          safe: getAddress(safe),
+          delay: getAddress(delay),
+          owner: getAddress(owner),
+          guardian: getAddress(newGuardian),
+          canceller: getAddress(newCanceller),
+        },
+      });
+      expect(mockFfi.replaceGuardianTx).toHaveBeenCalledWith(
+        ffiConfig,
+        [...owners],
+        [...modules],
+        newGuardian,
+        '7',
+      );
+    });
+
+    it('returns null when the core refuses the reads or the new guardian', () => {
+      mockFfi.replaceGuardianTx.mockImplementation(() => {
+        throw ffiError('Refused');
+      });
+      expect(coreVault().replaceGuardian(config, owners, modules, newGuardian, 7n)).toBeNull();
     });
   });
 });
