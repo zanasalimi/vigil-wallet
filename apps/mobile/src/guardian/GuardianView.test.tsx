@@ -107,6 +107,7 @@ function props(
     onRefresh: jest.fn(),
     onStop: jest.fn(),
     onDismissNotice: jest.fn(),
+    onForget: jest.fn(),
     onLock: jest.fn(),
     ...overrides,
   };
@@ -132,6 +133,24 @@ describe('guardian view withdrawal review', () => {
     await render(<GuardianView {...props(watching(), { onRelease })} />);
     await fireEvent.press(screen.getByTestId('guardian-release'));
     expect(onRelease).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('guardian view after this phone was replaced', () => {
+  it('says this phone no longer guards the vault and offers to remove it', async () => {
+    const onForget = jest.fn();
+    await render(
+      <GuardianView
+        {...props(watching({ stage: { kind: 'replaced' }, record: null, queue: null }), {
+          onForget,
+        })}
+      />,
+    );
+    expect(screen.getByText(copy.guardianMode.replacedTitle)).toBeOnTheScreen();
+    expect(screen.getByText(copy.guardianMode.replacedBody)).toBeOnTheScreen();
+    expect(screen.queryByTestId('guardian-release')).toBeNull();
+    await fireEvent.press(screen.getByText(copy.guardianMode.replacedAction));
+    expect(onForget).toHaveBeenCalledTimes(1);
   });
 });
 

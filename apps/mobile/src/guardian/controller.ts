@@ -1,6 +1,6 @@
 import { getAddress, type Address, type Hex } from 'viem';
 
-import type { PairedState, PairedVault } from '../../modules/signer';
+import type { PairedState, PairedVault, PairStepResult } from '../../modules/signer';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readBalance, readFees } from '../rpc/crossCheck';
@@ -11,6 +11,7 @@ import { createStore, type Store } from '../store/store';
 import type { WalletAccount } from '../wallet/services';
 import { verifyVault } from '../vaults/chainRead';
 import { findCreationBlock } from '../vaults/creationBlock';
+import { verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultCore } from '../vaults/core';
 import { sendGuardianCancel } from '../vaults/operations';
 import type { QueueLoad } from '../vaults/queue';
@@ -24,6 +25,8 @@ export type GuardianStage =
   | { kind: 'waiting' }
   /** The chain holds something other than the vault the two phones agreed on. */
   | { kind: 'mismatch'; field: VaultField }
+  /** GRD-S1: the chain shows another guardian, and this phone's signer let the vault go. */
+  | { kind: 'replaced' }
   | { kind: 'watching' };
 
 export type StopTarget = { kind: 'item'; nonce: bigint } | { kind: 'all' };
@@ -74,6 +77,13 @@ export interface GuardianDeps {
   nowMs: () => number;
   /** The chain holds the vault as the plan said, so the signer keeps its pin for good. */
   onVerified?: (config: VaultRecord['config']) => void;
+  /** The chain shows the guardian and canceller a replacement this phone approved was to install; the signer drops the vault. */
+  replaced: (
+    chainId: string,
+    safe: string,
+    guardian: string,
+    canceller: string,
+  ) => Promise<PairStepResult>;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -82,6 +92,8 @@ export interface GuardianController {
   /** Reads the pairing and the vault and brings the screen up to date. */
   load: () => Promise<void>;
   stop: (target: StopTarget) => Promise<void>;
+  /** After GRD-S1: the vault is no longer this phone's, so its record goes. The chain is unchanged. */
+  forget: () => void;
   dismissNotice: () => void;
 }
 
@@ -171,6 +183,23 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     return gasStatus(wei, floor);
   }
 
+  /** The vault as the chain shows it once another guardian holds it, or null when it is anything else. */
+  async function replacementOf(
+    config: VaultRecord['config'],
+  ): Promise<{ guardian: Address; canceller: Address } | null> {
+    const found = await verifyRecoveryCandidate(
+      {
+        access: deps.access,
+        vaultCore: deps.vaultCore,
+        chainFor: (id) => (id === deps.chain.id ? deps.chain : null),
+      },
+      { chainId: config.chainId, safe: config.safe },
+      config.owner,
+    );
+    if (found.kind !== 'verified' || sameAddress(found.guardian, deps.account.address)) return null;
+    return { guardian: found.guardian, canceller: found.canceller };
+  }
+
   async function load(): Promise<void> {
     const paired = deps.paired();
     const { peer } = paired;
@@ -182,6 +211,20 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     patch({ peerLabel: peer.peerLabel, pairedAtSecs: Number(peer.createdAt) });
     const config = vault === null ? null : configOf(paired, vault);
     if (config === null) {
+      // The signer lets a vault go when this phone was replaced; the record stays until the user clears it,
+      // so GRD-S1 is still there after a restart, but only while the chain keeps saying so.
+      const left = deps.persona
+        .get()
+        .vaults.find(
+          (entry) =>
+            entry.config.chainId === deps.chain.id &&
+            sameAddress(entry.config.guardian, deps.account.address) &&
+            sameAddress(entry.config.owner, peer.peer),
+        );
+      if (left !== undefined && (await replacementOf(left.config)) !== null) {
+        patch({ stage: { kind: 'replaced' }, record: null, loading: false, queue: null });
+        return;
+      }
       patch({ stage: { kind: 'not-paired' }, record: null });
       return;
     }
@@ -211,6 +254,22 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     if (check.kind === 'unavailable') {
       patch({ stage: { kind: 'waiting' }, loading: false, offline: true });
       return;
+    }
+    if (check.kind === 'mismatch' && check.field !== 'notDeployed') {
+      // A replacement this phone approved looks like a mismatch until the signer is told the chain shows it.
+      const next = await replacementOf(config);
+      if (next !== null) {
+        const gone = await deps.replaced(
+          String(config.chainId),
+          config.safe,
+          next.guardian,
+          next.canceller,
+        );
+        if (gone.status === 'ok') {
+          patch({ stage: { kind: 'replaced' }, loading: false, offline: false, queue: null });
+          return;
+        }
+      }
     }
     if (check.kind === 'mismatch') {
       // Not created yet looks like a mismatch of the first thing the core reads; that is waiting, not danger.
@@ -375,6 +434,17 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     state,
     load,
     stop,
+    forget: () => {
+      const own = deps.account.address;
+      deps.persona.set((persona) => ({
+        ...persona,
+        vaults: persona.vaults.filter(
+          (entry) =>
+            !(entry.config.chainId === deps.chain.id && sameAddress(entry.config.guardian, own)),
+        ),
+      }));
+      patch({ stage: { kind: 'not-paired' }, record: null });
+    },
     dismissNotice: () => {
       patch({ notice: null });
     },

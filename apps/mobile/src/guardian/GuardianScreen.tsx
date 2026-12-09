@@ -37,6 +37,7 @@ export function GuardianScreen({ account, onPair, onRelease }: GuardianScreenPro
         void controller.stop(target);
       }}
       onDismissNotice={controller.dismissNotice}
+      onForget={controller.forget}
       onLock={() => {
         void wallet.lifecycle.lock();
       }}

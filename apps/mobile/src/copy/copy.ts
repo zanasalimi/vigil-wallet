@@ -801,6 +801,9 @@ export const copy = {
     mismatchTitle: "This vault isn't set up as expected",
     mismatchBody:
       "Vigil won't watch it and won't stop anything in it. Ask the main phone to start again.",
+    replacedTitle: 'This phone is no longer a guardian',
+    replacedBody: 'The vault now uses another phone. You can erase this one.',
+    replacedAction: 'Remove this vault from this phone',
     loading: 'Reading the vault from the network',
     queueFailedTitle: "Couldn't read the queue",
     queueFailedBody:

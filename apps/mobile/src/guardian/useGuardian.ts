@@ -46,6 +46,7 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
     onVerified: (config) => {
       void wallet.vault.pairVerified(String(config.chainId), config.safe);
     },
+    replaced: wallet.vault.pairReplaced,
   });
   controllers.set(wallet, created);
   return created;

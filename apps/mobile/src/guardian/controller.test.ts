@@ -155,6 +155,7 @@ function make(
     onVerified: (config) => {
       verified.push(config);
     },
+    replaced: () => Promise.resolve({ status: 'ok' }),
   };
   return { controller: createGuardianController(deps), persona, watched, cancelled, verified };
 }

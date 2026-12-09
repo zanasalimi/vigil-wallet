@@ -36,6 +36,8 @@ export interface GuardianViewProps {
   onRefresh: () => void;
   onStop: (target: StopTarget) => void;
   onDismissNotice: () => void;
+  /** After GRD-S1: remove the vault from this phone. */
+  onForget: () => void;
   onLock: () => void;
   /** Whether the server is watching the paired vault; null or absent says nothing. */
   watchStatus?: WatchStatus | null;
@@ -67,6 +69,18 @@ export function GuardianView(props: GuardianViewProps) {
           actionLabel={text.pair}
           onAction={props.onPair}
           testID="guardian-not-paired"
+        />
+      );
+    }
+    if (stage.kind === 'replaced') {
+      return (
+        <EmptyState
+          icon="check"
+          title={text.replacedTitle}
+          body={text.replacedBody}
+          actionLabel={text.replacedAction}
+          onAction={props.onForget}
+          testID="guardian-replaced"
         />
       );
     }
