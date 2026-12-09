@@ -66,6 +66,9 @@
       "/scripts/",
       "/.stryker-tmp/"
     ],
+    "moduleNameMapper": {
+      "^@vigil/core-ffi$": "<rootDir>/test/fakes/coreFfi.ts"
+    },
     "setupFilesAfterEnv": [
       "<rootDir>/test/setup.ts"
     ],

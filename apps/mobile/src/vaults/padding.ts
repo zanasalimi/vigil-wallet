@@ -1,21 +1,24 @@
+import * as core from '@vigil/core-ffi';
+import { getAddress } from 'viem';
+
 import type { WatchedVault } from '../alerts/types';
 import { vaultReadSlots } from './types';
 
 /**
- * TEMPORARY test fixture: stand-in addresses until the core exports the real, pinned pad vaults.
- * Nothing at these addresses exists. Replace the body of `padVaults` with the core's list; no
- * caller changes.
+ * The pad vaults of one vault chain, one for every vault slot: real, inert Safes with a Delay module
+ * that Vigil deployed and the core pins, so every answer for one comes from the same code as a
+ * real vault's. Empty where vaults are not offered.
  */
-const temporaryPadVaults = (chainId: number): readonly WatchedVault[] =>
-  [1, 2, 3, 4].map((index) => ({
-    chainId,
-    safe: `0x${index.toString(16).padStart(40, '1')}`,
-    delay: `0x${index.toString(16).padStart(40, '2')}`,
-  }));
-
-/** The pad vaults of one vault chain, one for every vault slot. Public, inert and the same for everyone. */
 export function padVaults(chainId: number): readonly WatchedVault[] {
-  return temporaryPadVaults(chainId);
+  try {
+    return core.padVaults(BigInt(chainId)).map((pad) => ({
+      chainId: Number(pad.chainId),
+      safe: getAddress(pad.safe),
+      delay: getAddress(pad.delay),
+    }));
+  } catch {
+    return [];
+  }
 }
 
 export interface VaultSlot {
