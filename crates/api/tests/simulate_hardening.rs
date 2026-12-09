@@ -22,6 +22,7 @@ use vigil_simulator::Fixture;
 
 const APPROVE_MAX: &str =
     include_str!("../../simulator/tests/fixtures/erc20_approve_max_via_proxy.json");
+const ERC20_TRANSFER: &str = include_str!("../../simulator/tests/fixtures/erc20_transfer.json");
 const READS_TIMESTAMP: &str = include_str!("../../simulator/tests/fixtures/reads_timestamp.json");
 const ETH_TRANSFER: &str = include_str!("../../simulator/tests/fixtures/eth_transfer.json");
 
@@ -264,5 +265,40 @@ async fn the_swap_intent_is_compared_with_the_simulation_and_checked_for_shape()
     ] {
         let (status, body) = simulate(&app, &request(&raw, Some(bad.clone()))).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad} {body}");
+    }
+}
+
+#[tokio::test]
+async fn a_plain_send_and_a_token_transfer_look_the_same_in_every_rerun() {
+    // Each re-run has its own producer, randomness and block hashes. Neither transaction reads
+    // any of them, so neither may be flagged for differing.
+    let token = address!("0000000000000000000000000000000000007070");
+    let recipient = address!("0000000000000000000000000000000000000b0b");
+    let transfer = alloy_primitives::hex::decode(
+        "a9059cbb0000000000000000000000000000000000000000000000000000000000000b0b00000000000000000000000000000000000000000000000d8d726b7177a80000",
+    )
+    .unwrap();
+    let backend = common::start_migrated().await;
+    for (fixture, raw) in [
+        (
+            ETH_TRANSFER,
+            eip1559(1, 21_000, recipient, 1_000_000_000_000_000_000, &[]),
+        ),
+        (ERC20_TRANSFER, eip1559(1, 100_000, token, 0, &transfer)),
+    ] {
+        let app = common::app_with(
+            &backend,
+            Setup {
+                chain: Arc::new(old_chain(common::at_present(fixture))),
+                ..Setup::default()
+            },
+        )
+        .await;
+
+        let (status, body) = simulate(&app, &request(&raw, None)).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "success", "{body}");
+        assert_eq!(body["risk_reasons"], json!([]), "{body}");
     }
 }

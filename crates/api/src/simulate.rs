@@ -374,6 +374,9 @@ struct AtBlock<'a> {
     inner: &'a dyn StateSource,
     block: BlockContext,
     run: u64,
+    /// The made-up producer of a re-run. It is not an account on the chain, and asking the node
+    /// about it would only cost a round trip, or fail on a recorded state.
+    producer: Option<Address>,
 }
 
 impl<'a> AtBlock<'a> {
@@ -383,12 +386,22 @@ impl<'a> AtBlock<'a> {
         block.timestamp = block
             .timestamp
             .saturating_add(blocks_ahead.saturating_mul(block_time));
+        let mut producer = None;
         if run > 0 {
             block.prevrandao = vary(block.prevrandao, run);
-            let producer = vary(B256::left_padding_from(block.coinbase.as_slice()), run);
-            block.coinbase = Address::from_word(producer);
+            let varied = Address::from_word(vary(
+                B256::left_padding_from(block.coinbase.as_slice()),
+                run,
+            ));
+            block.coinbase = varied;
+            producer = Some(varied);
         }
-        Self { inner, block, run }
+        Self {
+            inner,
+            block,
+            run,
+            producer,
+        }
     }
 }
 
@@ -413,9 +426,15 @@ impl StateSource for AtBlock<'_> {
         self.block.clone()
     }
     fn account(&self, address: Address) -> Result<Option<AccountState>, StateError> {
+        if self.producer == Some(address) {
+            return Ok(None);
+        }
         self.inner.account(address)
     }
     fn storage(&self, address: Address, slot: U256) -> Result<U256, StateError> {
+        if self.producer == Some(address) {
+            return Ok(U256::ZERO);
+        }
         self.inner.storage(address, slot)
     }
     fn block_hash(&self, number: u64) -> Result<B256, StateError> {
