@@ -176,6 +176,9 @@ function Body(props: ReplaceViewProps): ReactNode {
             onPress={props.onCancel}
             testID="replace-cancel"
           />
+          <AppText variant="footnote" color="secondary" testID="replace-cancel-note">
+            {text.cancelNote}
+          </AppText>
         </ScrollView>
       );
     }

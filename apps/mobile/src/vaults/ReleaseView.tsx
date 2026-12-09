@@ -136,6 +136,9 @@ function Body(props: ReleaseViewProps): ReactNode {
             onPress={props.onCancel}
             testID="release-cancel"
           />
+          <AppText variant="footnote" color="secondary" testID="release-cancel-note">
+            {text.cancelNote}
+          </AppText>
         </ScrollView>
       );
     }

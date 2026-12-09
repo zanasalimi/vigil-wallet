@@ -713,6 +713,8 @@ export const copy = {
     sentTitle: 'Withdrawal sent',
     sentBody: (hash: string) => `The network has it. Reference ${hash}.`,
     cancel: 'Stop waiting',
+    cancelNote:
+      'Stopping sends nothing. If the guardian phone already approved, that approval stays valid until another vault transaction runs.',
     startAgain: 'Start again',
     done: 'Done',
     close: 'Close',
@@ -802,6 +804,8 @@ export const copy = {
     handoverLoading: 'Making the vault code',
     handoverLoadingBody: 'This takes a moment.',
     cancel: 'Stop waiting',
+    cancelNote:
+      'Stopping sends nothing. If the guardian phone already approved, that approval stays valid until another vault transaction runs.',
     startAgain: 'Try again',
     checkAgain: 'Check again',
     close: 'Close',

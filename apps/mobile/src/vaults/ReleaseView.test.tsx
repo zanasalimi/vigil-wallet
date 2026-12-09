@@ -83,6 +83,7 @@ describe('withdrawal with the guardian, main phone', () => {
     expect(screen.getByLabelText(copy.release.timeLeftLabel('3 min'))).toBeOnTheScreen();
     expect(screen.getByTestId('frame-qr')).toBeOnTheScreen();
     expect(screen.getByTestId('release-scan')).toBeOnTheScreen();
+    expect(screen.getByText(copy.release.cancelNote)).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('release-cancel'));
     expect(view.onCancel).toHaveBeenCalledTimes(1);
   });

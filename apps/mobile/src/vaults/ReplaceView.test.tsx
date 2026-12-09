@@ -76,6 +76,7 @@ describe('replacing the guardian, main phone', () => {
     expect(screen.getByText(copy.replaceGuardian.waitingTitle('Pixel 8'))).toBeOnTheScreen();
     expect(screen.getByTestId('frame-qr')).toBeOnTheScreen();
     expect(screen.getByTestId('replace-time-left')).toBeOnTheScreen();
+    expect(screen.getByText(copy.replaceGuardian.cancelNote)).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('replace-cancel'));
     expect(view.onCancel).toHaveBeenCalledTimes(1);
   });
