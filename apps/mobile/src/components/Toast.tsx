@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   FadeIn,
   FadeOut,
@@ -12,8 +12,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { reducedMotionDuration, spring, theme } from '../theme';
 import { AppText } from './AppText';
-import { minTouchTarget, toastDurationMs } from './metrics';
-import { useReducedMotion } from './useReducedMotion';
+import { liveRegion, useAnnounceChange } from './a11y';
+import { minTouchTarget, toastDurationMs, toastExtendedDurationMs } from './metrics';
+import { useReducedMotion, useScreenReaderEnabled } from './useReducedMotion';
 
 export const toastAppearances = ['capsule', 'snackbar'] as const;
 export type ToastAppearance = (typeof toastAppearances)[number];
@@ -43,15 +44,18 @@ export function Toast({
 }: ToastProps) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const screenReader = useScreenReaderEnabled();
+  const hasAction = actionLabel !== undefined && onAction !== undefined;
+  const duration = hasAction || screenReader ? toastExtendedDurationMs : toastDurationMs;
 
+  useAnnounceChange(visible ? message : null);
   useEffect(() => {
     if (!visible) return;
-    AccessibilityInfo.announceForAccessibility(message);
-    const timer = setTimeout(onDismiss, toastDurationMs);
+    const timer = setTimeout(onDismiss, duration);
     return () => {
       clearTimeout(timer);
     };
-  }, [visible, message, onDismiss]);
+  }, [visible, message, duration, onDismiss]);
 
   if (!visible) return null;
 
@@ -76,7 +80,7 @@ export function Toast({
       testID="toast"
       entering={entering}
       exiting={exiting}
-      accessibilityLiveRegion="polite"
+      {...liveRegion('polite')}
       pointerEvents="box-none"
       style={[
         styles.base,
@@ -89,7 +93,7 @@ export function Toast({
       <View style={styles.message}>
         <AppText variant="callout">{message}</AppText>
       </View>
-      {actionLabel !== undefined && onAction !== undefined ? (
+      {hasAction ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
