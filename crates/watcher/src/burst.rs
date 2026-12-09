@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use alloy_primitives::{Address, B256, U256};
+use alloy_primitives::{Address, B256, U256, address};
 use alloy_sol_types::{SolCall, SolEvent, sol};
 
 use crate::error::{ConfigError, SourceError};
@@ -301,6 +301,13 @@ pub struct Verdict {
     pub log_index: u64,
 }
 
+/// Contracts that every wallet approves and that anyone holding an allowance can call
+/// directly. A drain through one of them names the contract as the caller, and the verdict
+/// would tell every user who ever approved it that it was hacked, which an attacker with
+/// twenty allowances can trigger on purpose. The party that really pulled the funds is not
+/// the top-level target, so these groups are dropped rather than attributed to anyone.
+const SHARED_INTERMEDIARIES: [Address; 1] = [address!("000000000022D473030F116dDEE9F6B43aC78BA3")];
+
 /// Reads the token's window ending at `at_block` and decides whether it is a drain.
 ///
 /// A victim is an owner that is not the transaction's sender, the caller of the token or any
@@ -372,6 +379,9 @@ pub async fn verify<S: ChainSource>(
 
     let mut best: Option<Verdict> = None;
     for (caller, group) in &by_caller {
+        if SHARED_INTERMEDIARIES.contains(caller) {
+            continue;
+        }
         let verdict = judge_group(source, chain_id, config, *caller, group, whole_unit).await?;
         if let Some(v) = verdict
             && best.is_none_or(|b| v.facts.victims > b.facts.victims)
@@ -478,7 +488,7 @@ async fn held_a_whole_unit<S: ChainSource>(
 
 #[cfg(test)]
 mod tests {
-    use alloy_primitives::{Bytes, address};
+    use alloy_primitives::Bytes;
     use alloy_sol_types::SolValue;
     use proptest::prelude::*;
 
@@ -760,6 +770,25 @@ mod tests {
         assert_eq!(verdict.facts.recipients, 1);
         assert_eq!(verdict.facts.window_seconds, 19 * 12);
         assert_eq!(verdict.block_number, 1_020);
+    }
+
+    #[tokio::test]
+    async fn a_drain_called_straight_on_permit2_names_no_contract() {
+        let source = chain(true);
+        for i in 1..=20u8 {
+            let owner = Address::repeat_byte(i);
+            source.push_log(1, log(owner, ATTACKER, i, 1_000 + u64::from(i)));
+            source.set_transaction(
+                1,
+                B256::repeat_byte(i),
+                TxInfo {
+                    from: ATTACKER,
+                    to: Some(SHARED_INTERMEDIARIES[0]),
+                },
+            );
+            source.push_call(1, balance(owner, 2 * WHOLE));
+        }
+        assert!(judge(&source, 20).await.is_none());
     }
 
     #[tokio::test]
