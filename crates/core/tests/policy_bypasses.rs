@@ -531,3 +531,17 @@ fn the_same_address_named_twice_counts_once() {
     let p = run(&request, &[], &context()).unwrap();
     assert!(!reasons(&p).contains(&R::TooManyParties), "{:?}", p.outcome);
 }
+
+// The router reads address one as "the caller" only as the recipient of a swap. As the
+// recipient of a plain transfer it is the account at address one, which is nobody's.
+#[test]
+fn the_router_caller_marker_is_exempt_only_as_a_swap_recipient() {
+    let marker = address!("0000000000000000000000000000000000000001");
+    let p = run(
+        &tx_to(USDC, &common::transfer_data(marker, 5)),
+        &[],
+        &context(),
+    )
+    .unwrap();
+    assert!(reasons(&p).contains(&R::RiskIncomplete), "{:?}", p.outcome);
+}

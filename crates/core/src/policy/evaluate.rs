@@ -724,9 +724,14 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Whether paying `recipient` is something a verdict should vouch for.
+    /// Whether paying `recipient` is something a verdict should vouch for. The router's marker
+    /// for "the caller" means that only where a swap sends its output; anywhere else it is an
+    /// address like any other.
     fn needs_check(&self, recipient: Address) -> bool {
-        recipient != self.inputs.from && recipient != decode::ROUTER_MSG_SENDER
+        let paid_outside_a_swap =
+            self.transfer_to == Some(recipient) || self.nested_recipients.contains(&recipient);
+        recipient != self.inputs.from
+            && (recipient != decode::ROUTER_MSG_SENDER || paid_outside_a_swap)
     }
 
     /// A revoke is allowed on its own only when it looks like what the wallet builds: cheap,
