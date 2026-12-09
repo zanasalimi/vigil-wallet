@@ -6,7 +6,7 @@ use alloy_primitives::{Address, U256};
 use crate::decode::{
     Call, PERMIT2, ReasonCode, Refusal, decode_calldata, selectors, transaction_fields,
 };
-use crate::grants::is_broad_grant;
+use crate::grants::is_broad_grant_with_decimals;
 
 /// What to take away.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,18 +92,32 @@ pub fn revoke_call(target: &RevokeTarget) -> Result<RevokeCall, Refusal> {
 }
 
 /// Replaces the amount of an exact ERC-20 `approve(spender, amount)` transaction that carries
-/// no value and asks for a broad amount (see `is_broad_grant`). The amount is a whole word at a fixed place in
-/// the transaction, so the rest stays byte for byte as it was. The caller has to simulate and
-/// prepare the result again.
+/// no value and asks for a broad amount (see [`is_broad_grant`](crate::grants::is_broad_grant)).
+/// The amount is a whole word at a fixed place in the transaction, so the rest stays byte for
+/// byte as it was. The caller has to simulate and prepare the result again.
 ///
 /// # Errors
 ///
 /// `malformed_input` for anything else, and for a new amount that is itself a broad grant.
 pub fn limit_approval(tx: &[u8], amount: U256) -> Result<Vec<u8>, Refusal> {
+    limit_approval_with_decimals(tx, amount, None)
+}
+
+/// [`limit_approval`] for a caller that knows the decimals of a token the core does not list, so
+/// the grant is judged at the same line the server used when it flagged it.
+///
+/// # Errors
+///
+/// As [`limit_approval`].
+pub fn limit_approval_with_decimals(
+    tx: &[u8],
+    amount: U256,
+    decimals: Option<u8>,
+) -> Result<Vec<u8>, Refusal> {
     const APPROVE_LEN: usize = 4 + 64;
     let fields = transaction_fields(tx)?;
     let token = fields.to.unwrap_or(Address::ZERO);
-    let is_broad = |value| is_broad_grant(fields.chain_id, token, value);
+    let is_broad = |value| is_broad_grant_with_decimals(fields.chain_id, token, value, decimals);
     let unlimited = matches!(
         decode_calldata(&fields.data),
         Call::Approve { spender, value } if !spender.is_zero() && is_broad(value)

@@ -12,7 +12,7 @@ mod common;
 
 use alloy_primitives::{Address, U256, address};
 use common::*;
-use vigil_core::approvals::limit_approval;
+use vigil_core::approvals::{limit_approval, limit_approval_with_decimals};
 use vigil_core::decode::{Call, ReasonCode, decode_calldata, selectors, transaction_fields};
 
 const SPENDER: Address = address!("00000000000000000000000000000000000b0b00");
@@ -114,8 +114,17 @@ fn a_grant_the_server_calls_broad_through_known_decimals_is_narrowed() {
     use vigil_core::grants::is_broad_grant_with_decimals;
     let amount = trillion_usdc();
     assert!(is_broad_grant_with_decimals(1, UNLISTED, amount, Some(6)));
+    assert!(limit_approval(&approve_of(UNLISTED, amount), U256::from(5u8)).is_err());
     assert!(
-        limit_approval(&approve_of(UNLISTED, amount), U256::from(5u8)).is_ok(),
-        "broad by the token's six decimals, yet limit_approval judges it without them"
+        limit_approval_with_decimals(&approve_of(UNLISTED, amount), U256::from(5u8), Some(6))
+            .is_ok()
     );
+}
+
+#[test]
+fn a_new_amount_at_the_line_set_by_known_decimals_is_refused() {
+    let tx = approve_of(UNLISTED, U256::MAX);
+    let line = trillion_usdc();
+    assert!(limit_approval_with_decimals(&tx, line, Some(6)).is_err());
+    assert!(limit_approval_with_decimals(&tx, line - U256::ONE, Some(6)).is_ok());
 }
