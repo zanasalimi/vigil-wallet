@@ -91,6 +91,7 @@ describe('limit card', () => {
     decimals: 6,
     stated: 5_000_000n,
     balance: 12_000_000n,
+    isBroad: (amount: bigint) => amount >= 10n ** 18n,
   } as const;
 
   async function showLimit(
@@ -149,6 +150,20 @@ describe('limit card', () => {
     await fireEvent.changeText(screen.getByTestId('limit-amount'), '0');
     await fireEvent.press(screen.getByTestId('limit-continue'));
     expect(screen.getByText('Enter a valid value.')).toBeOnTheScreen();
+  });
+
+  it('refuses a typed amount the core would still call broad, in plain words', async () => {
+    const { answer } = await showLimit(base);
+    await fireEvent.changeText(screen.getByTestId('limit-amount'), '1000000000000');
+    await fireEvent.press(screen.getByTestId('limit-continue'));
+    expect(
+      screen.getByText(
+        'That is still far more than anyone needs to spend. Enter a smaller amount.',
+      ),
+    ).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByTestId('limit-amount'), '999999999999');
+    await fireEvent.press(screen.getByTestId('limit-continue'));
+    expect(await answer).toEqual({ kind: 'exact', amount: 999_999_999_999_000_000n });
   });
 
   it('explains why an exact amount is not offered when decimals are unknown', async () => {

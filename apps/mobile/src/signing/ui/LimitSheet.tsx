@@ -20,7 +20,7 @@ type Mode = 'exact' | 'unlimited';
  * whenever the token's decimals are known, because that is the safer choice.
  */
 export function LimitSheet({ question, onAnswer }: LimitSheetProps) {
-  const { decimals, stated, balance } = question;
+  const { decimals, stated, balance, isBroad } = question;
   const canLimit = decimals !== null;
   const [mode, setMode] = useState<Mode>(canLimit ? 'exact' : 'unlimited');
   const [text, setText] = useState(
@@ -36,6 +36,10 @@ export function LimitSheet({ question, onAnswer }: LimitSheetProps) {
     const parsed = parseUnits(text.replaceAll(',', '').trim(), decimals);
     if (!parsed.ok || parsed.value === 0n) {
       setError(copy.signing.errors.invalid);
+      return;
+    }
+    if (isBroad(parsed.value)) {
+      setError(copy.signing.limitTooLarge);
       return;
     }
     onAnswer({ kind: 'exact', amount: parsed.value });

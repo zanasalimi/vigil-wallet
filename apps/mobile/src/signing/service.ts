@@ -8,7 +8,7 @@ import type { ChainAccess } from '../rpc/access';
 import { broadcastTransaction } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
 import type { Call } from '../send/transaction';
-import { unlimitedApprove } from './approveCall';
+import { approveOf } from './approveCall';
 import { readSigningHead } from './head';
 import { implementationChanged, type ProxyImplementation } from './implementation';
 import type { RiskSubject, SubjectRequest } from './riskSubjects';
@@ -36,8 +36,18 @@ export interface SigningServiceDeps {
   intentAssets?: (chainId: number) => readonly IntentAsset[];
   /** Questions for the user before the native sheet. Without it a request goes straight there. */
   prompts?: SigningPrompts;
-  /** The core's `limit_approval`: new unsigned bytes for an exact amount, or null if refused. */
-  limitApproval?: (unsignedTransaction: Hex, amount: bigint) => Hex | null;
+  /**
+   * The core's `limit_approval`: new unsigned bytes for an exact amount, or null if refused. The
+   * decimals are the token's when known, so it draws the same line as `isBroadGrant`.
+   */
+  limitApproval?: (unsignedTransaction: Hex, amount: bigint, decimals: number | null) => Hex | null;
+  /** The core's broad-grant line, the one the server's red verdict uses. Gates the limit card. */
+  isBroadGrant?: (
+    chainId: number,
+    token: string,
+    amount: bigint,
+    decimals: number | null,
+  ) => boolean;
   /** The backend simulation, whose verdict the core counts and whose proxies are read again. */
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
   /** What the backend knows about one address; the core counts the signed answer. */
@@ -116,8 +126,11 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
     subject: 'transaction' | 'typed_data',
     chainId: number,
     previous: IntentInput | null,
+    signal: AbortSignal | undefined,
   ): Promise<IntentInput | null | undefined> {
     if (prompts === undefined) return undefined;
+    // A request withdrawn while it waited must not put a card in front of a later session.
+    if (withdrawn(signal)) return null;
     return prompts.askIntent({
       requester,
       subject,
@@ -239,31 +252,42 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         );
       }
 
-      let intent = await askIntent(input.requester, 'transaction', chain.id, null);
-      if (intent === null) return rejected;
+      let intent = await askIntent(input.requester, 'transaction', chain.id, null, input.signal);
+      if (intent === null) return withdrawn(input.signal) ? refused : rejected;
 
       let unsigned = prepared.prepared.request.unsignedTransaction;
-      const unlimited = unlimitedApprove(call);
-      if (unlimited !== null && prompts !== undefined && deps.limitApproval !== undefined) {
+      const approve = approveOf(call);
+      const { isBroadGrant, limitApproval } = deps;
+      if (
+        approve !== null &&
+        prompts !== undefined &&
+        limitApproval !== undefined &&
+        isBroadGrant !== undefined
+      ) {
         const known = assetsOn(chain.id).find((asset) =>
-          isAddressEqual(asset.token, unlimited.token),
+          isAddressEqual(asset.token, approve.token),
         );
-        const choice = await prompts.limitApproval({
-          requester: input.requester,
-          chainId: chain.id,
-          token: unlimited.token,
-          spender: unlimited.spender,
-          symbol: known?.symbol ?? null,
-          decimals: known?.decimals ?? (await readTokenDecimals(access, chain, unlimited.token)),
-          stated:
-            intent?.kind === 'approve' && intent.amount !== null ? BigInt(intent.amount) : null,
-          balance: (await deps.balanceOf?.(chain.id, unlimited.token, input.account)) ?? null,
-        });
-        if (choice === null) return rejected;
-        if (choice.kind === 'exact') {
-          const limited = deps.limitApproval(unsigned, choice.amount);
-          if (limited === null) return refusedFor('signing_unavailable');
-          unsigned = limited;
+        const decimals = known?.decimals ?? (await readTokenDecimals(access, chain, approve.token));
+        if (isBroadGrant(chain.id, approve.token, approve.amount, decimals)) {
+          if (withdrawn(input.signal)) return refused;
+          const choice = await prompts.limitApproval({
+            requester: input.requester,
+            chainId: chain.id,
+            token: approve.token,
+            spender: approve.spender,
+            symbol: known?.symbol ?? null,
+            decimals,
+            stated:
+              intent?.kind === 'approve' && intent.amount !== null ? BigInt(intent.amount) : null,
+            balance: (await deps.balanceOf?.(chain.id, approve.token, input.account)) ?? null,
+            isBroad: (amount) => isBroadGrant(chain.id, approve.token, amount, decimals),
+          });
+          if (choice === null) return rejected;
+          if (choice.kind === 'exact') {
+            const limited = limitApproval(unsigned, choice.amount, decimals);
+            if (limited === null) return refusedFor('signing_unavailable');
+            unsigned = limited;
+          }
         }
       }
 
@@ -310,9 +334,16 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         });
         const mismatch = outcome.kind === 'blocked' && outcome.reasons.includes(intentMismatch);
         if (!mismatch || prompts === undefined || intent === undefined) break;
+        if (withdrawn(input.signal)) return refused;
         const next = await prompts.mismatch({ requester: input.requester, intent });
         if (next === 'close') return rejected;
-        const changed = await askIntent(input.requester, 'transaction', chain.id, intent);
+        const changed = await askIntent(
+          input.requester,
+          'transaction',
+          chain.id,
+          intent,
+          input.signal,
+        );
         if (changed === null || changed === undefined) return rejected;
         intent = changed;
         cautions.add('intent_changed');
@@ -354,8 +385,14 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       const signer = await signerFor(input.account);
       if (signer === null) return refusedFor('signing_unavailable');
 
-      let intent = await askIntent(input.requester, 'typed_data', input.chainId, null);
-      if (intent === null) return rejected;
+      let intent = await askIntent(
+        input.requester,
+        'typed_data',
+        input.chainId,
+        null,
+        input.signal,
+      );
+      if (intent === null) return withdrawn(input.signal) ? refused : rejected;
       const cautions = new Set<ClientCaution>();
       const subject: SubjectRequest = {
         kind: 'typed_data',
@@ -386,9 +423,16 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         });
         const mismatch = outcome.kind === 'blocked' && outcome.reasons.includes(intentMismatch);
         if (!mismatch || prompts === undefined || intent === undefined) break;
+        if (withdrawn(input.signal)) return refused;
         const next = await prompts.mismatch({ requester: input.requester, intent });
         if (next === 'close') return rejected;
-        const changed = await askIntent(input.requester, 'typed_data', input.chainId, intent);
+        const changed = await askIntent(
+          input.requester,
+          'typed_data',
+          input.chainId,
+          intent,
+          input.signal,
+        );
         if (changed === null || changed === undefined) return rejected;
         intent = changed;
         cautions.add('intent_changed');

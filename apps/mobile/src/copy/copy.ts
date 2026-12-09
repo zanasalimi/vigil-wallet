@@ -475,6 +475,7 @@ export const copy = {
     limitUseBalance: 'Use my balance',
     limitUnlimitedWarning:
       'Unlimited access stays until you revoke it. Anyone who controls this contract can spend your whole balance.',
+    limitTooLarge: 'That is still far more than anyone needs to spend. Enter a smaller amount.',
     limitNoDecimals: "Vigil couldn't read this token's decimals, so it can't limit the amount.",
     limitContinue: 'Continue',
     mismatchTitle: "This isn't what you said",

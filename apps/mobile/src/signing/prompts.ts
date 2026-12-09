@@ -27,6 +27,8 @@ export interface LimitQuestion {
   stated: bigint | null;
   /** The holder's balance of the token, the largest exact amount worth offering. */
   balance: bigint | null;
+  /** The core's line: an exact amount at or above it would still be a broad grant. */
+  isBroad: (amount: bigint) => boolean;
 }
 
 export type LimitChoice = { kind: 'exact'; amount: bigint } | { kind: 'unlimited' };

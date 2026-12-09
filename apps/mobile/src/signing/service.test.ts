@@ -7,7 +7,7 @@ import { broadcastTransaction } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
 import type { NativeSigning } from './native';
 import { implementationChanged } from './implementation';
-import type { SigningPrompts } from './prompts';
+import type { LimitQuestion, SigningPrompts } from './prompts';
 import type { RiskSubject } from './riskSubjects';
 import { createSigningService } from './service';
 import type { TransactionRequest } from './signer';
@@ -346,8 +346,9 @@ describe('signing service, exact amount', () => {
         limitApproval: () => Promise.resolve({ kind: 'exact', amount: 5_000_000n }),
       }),
       limitApproval: limit,
+      isBroadGrant: () => true,
     }).sendTransaction(input({ to: token, data: unlimited }));
-    expect(limit).toHaveBeenCalledWith('0x02', 5_000_000n);
+    expect(limit).toHaveBeenCalledWith('0x02', 5_000_000n, 6);
     expect(requests[0]?.unsignedTransaction).toBe('0x02cc');
   });
 
@@ -364,6 +365,7 @@ describe('signing service, exact amount', () => {
       access: { ...access, signingPair: () => [reader, reader] },
       prompts: prompts({ limitApproval }),
       limitApproval: () => '0x02cc',
+      isBroadGrant: () => true,
     }).sendTransaction(input({ to: token, data: unlimited }));
     expect(limitApproval).toHaveBeenCalledWith(expect.objectContaining({ decimals: 18 }));
   });
@@ -376,6 +378,7 @@ describe('signing service, exact amount', () => {
       access,
       prompts: prompts({ limitApproval }),
       limitApproval: () => '0x02cc',
+      isBroadGrant: () => true,
     }).sendTransaction(input({ to: token, data: unlimited }));
     expect(limitApproval).toHaveBeenCalledWith(expect.objectContaining({ symbol: null }));
   });
@@ -388,8 +391,64 @@ describe('signing service, exact amount', () => {
       access,
       prompts: prompts({ limitApproval }),
       limitApproval: () => '0x02cc',
+      isBroadGrant: () => true,
     }).sendTransaction(input({ to: token, data: unlimited }));
     expect(limitApproval).toHaveBeenCalledWith(expect.objectContaining({ decimals: null }));
+  });
+
+  // The server flags a grant of an unlisted token by its decimals, so the offer has to use them
+  // too, or an amount below 2^128 that the sheet shows in red could never be narrowed.
+  it('offers the card for an amount the core calls broad, however small', async () => {
+    const { native } = signing();
+    const broad = jest.fn(() => true);
+    const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));
+    const grant = encodeFunctionData({
+      abi: parseAbi(['function approve(address spender, uint256 amount)']),
+      functionName: 'approve',
+      args: [recipient, 10n ** 18n],
+    });
+    await createSigningService({
+      signing: native,
+      access,
+      knownAssets: () => [{ token, symbol: 'ABC', decimals: 6, listed: false }],
+      prompts: prompts({ limitApproval }),
+      limitApproval: () => '0x02cc',
+      isBroadGrant: broad,
+    }).sendTransaction(input({ to: token, data: grant }));
+    expect(broad).toHaveBeenCalledWith(11155111, token, 10n ** 18n, 6);
+    expect(limitApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not offer the card for an amount the core calls exact, even a huge one', async () => {
+    const { native, requests } = signing();
+    const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));
+    await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ limitApproval }),
+      limitApproval: () => '0x02cc',
+      isBroadGrant: () => false,
+    }).sendTransaction(input({ to: token, data: unlimited }));
+    expect(limitApproval).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
+  });
+
+  it('hands the card the same line the core uses for a typed amount', async () => {
+    const { native } = signing();
+    const limitApproval = jest.fn(() => Promise.resolve(null));
+    const broad = jest.fn((_chain: number, _token: string, amount: bigint) => amount >= 100n);
+    await createSigningService({
+      signing: native,
+      access,
+      knownAssets: () => known,
+      prompts: prompts({ limitApproval }),
+      limitApproval: () => '0x02cc',
+      isBroadGrant: broad,
+    }).sendTransaction(input({ to: token, data: unlimited }));
+    const question = (limitApproval.mock.calls as unknown as [LimitQuestion][])[0]?.[0];
+    expect(question?.isBroad(99n)).toBe(false);
+    expect(question?.isBroad(100n)).toBe(true);
+    expect(broad).toHaveBeenLastCalledWith(11155111, token, 100n, 6);
   });
 
   it('keeps the request as it was when the user keeps unlimited', async () => {
@@ -400,6 +459,7 @@ describe('signing service, exact amount', () => {
       access,
       prompts: prompts(),
       limitApproval: limit,
+      isBroadGrant: () => true,
     }).sendTransaction(input({ to: token, data: unlimited }));
     expect(limit).not.toHaveBeenCalled();
     expect(requests[0]?.unsignedTransaction).toBe('0x02');
@@ -414,6 +474,7 @@ describe('signing service, exact amount', () => {
         limitApproval: () => Promise.resolve({ kind: 'exact', amount: 1n }),
       }),
       limitApproval: () => null,
+      isBroadGrant: () => true,
     }).sendTransaction(input({ to: token, data: unlimited }));
     expect(outcome).toEqual({ status: 'refused', reason: 'signing_unavailable' });
     expect(requests).toEqual([]);
@@ -426,6 +487,7 @@ describe('signing service, exact amount', () => {
       access,
       prompts: prompts({ limitApproval: () => Promise.resolve(null) }),
       limitApproval: () => '0x02cc',
+      isBroadGrant: () => true,
     }).sendTransaction(input({ to: token, data: unlimited }));
     expect(outcome).toEqual({ status: 'rejected' });
     expect(requests).toEqual([]);
@@ -845,6 +907,92 @@ describe('signing service, a withdrawn request', () => {
     });
     expect(outcome).toEqual({ status: 'refused' });
     expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('shows no card when the request is withdrawn while it is being prepared', async () => {
+    const controller = new AbortController();
+    prepare.mockImplementation(() => {
+      controller.abort();
+      return Promise.resolve({ ok: true, prepared });
+    });
+    const { native, requests } = signing();
+    const askIntent = jest.fn(() => Promise.resolve(sendIntent));
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ askIntent }),
+    }).sendTransaction({ ...input({ to: recipient }), signal: controller.signal });
+    expect(outcome.status).toBe('refused');
+    expect(askIntent).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+
+  it('shows no limit card when the request is withdrawn behind the intent card', async () => {
+    const controller = new AbortController();
+    const token = '0x2222222222222222222222222222222222222222';
+    const grant = encodeFunctionData({
+      abi: parseAbi(['function approve(address spender, uint256 amount)']),
+      functionName: 'approve',
+      args: [recipient, 2n ** 256n - 1n],
+    });
+    const { native, requests } = signing();
+    const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({
+        askIntent: () => {
+          controller.abort();
+          return Promise.resolve(sendIntent);
+        },
+        limitApproval,
+      }),
+      limitApproval: () => '0x02cc',
+      isBroadGrant: () => true,
+    }).sendTransaction({ ...input({ to: token, data: grant }), signal: controller.signal });
+    expect(outcome.status).toBe('refused');
+    expect(limitApproval).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+
+  it('shows no mismatch card when the request is withdrawn during signing', async () => {
+    const controller = new AbortController();
+    const { native } = signing({
+      requestSignature: () => {
+        controller.abort();
+        return Promise.resolve({ kind: 'blocked', reasons: ['intent_mismatch'] });
+      },
+    });
+    const mismatch = jest.fn(() => Promise.resolve('close' as const));
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ mismatch }),
+    }).sendTransaction({ ...input({ to: recipient }), signal: controller.signal });
+    expect(outcome.status).toBe('refused');
+    expect(mismatch).not.toHaveBeenCalled();
+  });
+
+  it('shows no card and signs nothing for typed data withdrawn before its card', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const signTypedData = jest.fn();
+    const { native } = signing({ signTypedData });
+    const askIntent = jest.fn(() => Promise.resolve(sendIntent));
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ askIntent }),
+    }).signTypedData({
+      requester,
+      account,
+      chainId: 11155111,
+      json: '{}',
+      signal: controller.signal,
+    });
+    expect(outcome.status).toBe('refused');
+    expect(askIntent).not.toHaveBeenCalled();
+    expect(signTypedData).not.toHaveBeenCalled();
   });
 
   it('drops a message signature made after the signal was aborted', async () => {

@@ -5,7 +5,7 @@ import { readBackendConfig } from '../api/config';
 import { createShell, type Shell } from '../shell/controller';
 import { listedTokensFor } from '../tokens/lists';
 import { chainById, nativeInfo } from '../chains/chains';
-import { coreLimitApproval } from '../signing/coreLimit';
+import { coreIsBroadGrant, coreLimitApproval } from '../signing/coreLimit';
 import { createNativeSigning } from '../signing/native';
 import { createPromptBus, type PromptBus } from '../signing/ui/promptBus';
 import { coreRiskSubjects } from '../signing/riskSubjects';
@@ -76,6 +76,7 @@ export function createApp(): App {
     knownAssets,
     intentAssets,
     limitApproval: coreLimitApproval,
+    isBroadGrant: coreIsBroadGrant,
     verdict: base.backend.verdict,
     risk: base.backend.risk,
     riskSubjects: coreRiskSubjects,
