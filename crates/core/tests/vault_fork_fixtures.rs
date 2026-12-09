@@ -322,6 +322,33 @@ fn lifecycle(
     })
 }
 
+/// The pad vaults of the chain: where they land, the calls that deploy each one, and the Safe
+/// transaction that hands it over to the burn address.
+fn pads_json() -> Vec<Value> {
+    vault::pad_vaults(CHAIN)
+        .iter()
+        .map(|pad| {
+            let steps: Vec<Value> = pad
+                .steps
+                .iter()
+                .map(|step| {
+                    json!({
+                        "to": step.to.to_string(),
+                        "value": step.value.to_string(),
+                        "data": h(&step.data),
+                    })
+                })
+                .collect();
+            json!({
+                "safe": pad.safe.to_string(),
+                "delay": pad.delay.to_string(),
+                "steps": steps,
+                "handover": tx_json(&pad.handover),
+            })
+        })
+        .collect()
+}
+
 fn build() -> Value {
     let (owner, guardian, next, other, attacker) = (key(1), key(2), key(3), key(4), key(5));
     let pins = json!({
@@ -363,6 +390,9 @@ fn build() -> Value {
             "stranger": address_of(&other).to_string(),
             "attacker": address_of(&attacker).to_string(),
         },
+        "pad_owner": vault::PAD_OWNER.to_string(),
+        "pad_deployer": vault::PAD_DEPLOYER.to_string(),
+        "pads": pads_json(),
         "vaults": vaults,
     })
 }
@@ -371,17 +401,38 @@ fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contracts/fixtures/vault-lifecycle.json")
 }
 
+/// A guardian replacement mixes fresh random bytes into the new canceller's salt, so every build
+/// of it differs. What depends on it is left out of the comparison; the Foundry tests run the
+/// committed copy on the real contracts, and the test below checks the core's verdict on a fresh
+/// one.
+fn without_random_parts(mut fixture: Value) -> Value {
+    for vault in fixture["vaults"].as_array_mut().unwrap() {
+        let lifecycle = vault["lifecycle"].as_object_mut().unwrap();
+        for key in ["replacement", "attacks", "cancel_d_new"] {
+            lifecycle.remove(key);
+        }
+    }
+    fixture
+}
+
 #[test]
 fn the_committed_fixture_is_what_the_core_produces() {
-    let fresh = format!("{}\n", serde_json::to_string_pretty(&build()).unwrap());
+    let fresh = build();
     let path = fixture_path();
     if std::env::var_os("VIGIL_WRITE_FORK_FIXTURES").is_some() {
-        std::fs::write(&path, fresh).unwrap();
+        let text = format!(
+            "{}
+",
+            serde_json::to_string_pretty(&fresh).unwrap()
+        );
+        std::fs::write(&path, text).unwrap();
         return;
     }
-    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    let committed: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
+            .unwrap_or(Value::Null);
     assert!(
-        committed == fresh,
+        without_random_parts(committed) == without_random_parts(fresh),
         "contracts/fixtures/vault-lifecycle.json is stale: run `just fork-fixtures`"
     );
 }
