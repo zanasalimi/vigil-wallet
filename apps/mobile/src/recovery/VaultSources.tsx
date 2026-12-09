@@ -172,6 +172,7 @@ function PasteAddress({
         }}
         autoCapitalize="none"
         autoCorrect={false}
+        testID="vault-address-input"
         {...(error === undefined ? {} : { error })}
         trailing={
           <Button
