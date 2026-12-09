@@ -1066,6 +1066,7 @@ class SignerController(
               (confirmation as? Confirmation.Pin)?.pin?.wipe()
             }
             if (confirmation is Confirmation.Pin) counter.succeeded()
+            onMain { sheet.signed() }
             return SignOutcome.Signed(signed)
           }
         }

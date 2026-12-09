@@ -95,7 +95,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
   }
 
   init {
-    setScreen(layout())
+    setScreen(layout(), spec.title)
     onBackPressedDispatcher.addCallback(
       this,
       object : androidx.activity.OnBackPressedCallback(true) {
@@ -272,6 +272,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
     view.contentDescription = description
     view.isClickable = true
     view.isFocusable = true
+    view.asButton()
     keys += view
     // Press-down and release on the snappy and bouncy springs from the motion tokens.
     view.setOnTouchListener { target, event ->
@@ -347,6 +348,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       minHeight = context.dp(Sizes.BUTTON_LG)
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener { submitPasscode() }
     }.spaced(top = Space.S2) as TextView
 
@@ -360,6 +362,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       minHeight = context.dp(Sizes.TOUCH_MIN)
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener {
         events.trySend(PinEvent.SwitchKind(if (spec.kind == PinKind.Digits) PinKind.Passcode else PinKind.Digits))
       }
@@ -370,6 +373,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       minHeight = context.dp(Sizes.TOUCH_MIN)
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener { requestCancel() }
     }
 

@@ -47,7 +47,7 @@ internal class WordPickerView(
   private lateinit var twentyFour: TextView
 
   init {
-    setScreen(layout())
+    setScreen(layout(), Copy.PICKER_TITLE)
     rebuildSlots()
     refresh()
     onBackPressedDispatcher.addCallback(
@@ -111,7 +111,7 @@ internal class WordPickerView(
     val content = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S4), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(Copy.PICKER_TITLE, 24f, bold = true))
+      addView(context.text(Copy.PICKER_TITLE, 24f, bold = true).asHeading())
       addView(context.text(Copy.PICKER_BODY, 15f, Palette.textSecondary).spaced(top = Space.S2, bottom = Space.S3))
       addView(toggle)
       addView(grid.spaced(top = Space.S3))
@@ -137,6 +137,7 @@ internal class WordPickerView(
       contentDescription = description
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener { onTap() }
     }
 
@@ -145,6 +146,7 @@ internal class WordPickerView(
       minHeight = context.dp(Sizes.TOUCH_MIN)
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener { onTap() }
     }
 
@@ -164,6 +166,7 @@ internal class WordPickerView(
         gravity = Gravity.CENTER_VERTICAL
         isClickable = true
         isFocusable = true
+        asButton()
         setOnClickListener {
           picker.select(position)
           refresh()
@@ -202,6 +205,7 @@ internal class WordPickerView(
           minHeight = context.dp(Sizes.TOUCH_MIN)
           isClickable = true
           isFocusable = true
+          asButton()
           setOnClickListener {
             picker.choose(word)
             refresh()

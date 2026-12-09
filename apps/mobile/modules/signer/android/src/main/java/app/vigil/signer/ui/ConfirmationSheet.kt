@@ -8,11 +8,11 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.accessibility.AccessibilityManager
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import app.vigil.signer.core.DetailField
 import app.vigil.signer.core.IntentCheck
 import app.vigil.signer.core.IntentStatus
@@ -42,8 +42,8 @@ internal sealed interface SheetEvent {
 /**
  * The confirmation sheet. It draws only what the core put in [SheetModel], pins every warning
  * above the scroll area, and offers the control the outcome allows: a tap for Safe, a 1.2 s
- * hold for Caution and a longer one for a guarded change (two taps for a screen reader),
- * nothing for Blocked. It never decides an
+ * hold for Caution and a longer one for a guarded change (two taps for a screen reader, Switch
+ * Access or Voice Access), nothing for Blocked. It never decides an
  * outcome itself. A touch that arrives through another app's window takes the control away
  * until a clean touch lands on the header.
  */
@@ -55,17 +55,25 @@ internal class ConfirmationSheet(
   val events = Channel<SheetEvent>(Channel.UNLIMITED)
 
   private val reverted = model.simulation is SimulationView.Reverted
-  private val reader = context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
-  private val controller = SheetController(outcome, reverted, twoStepInsteadOfHold = reader)
+  private val controller = SheetController(outcome, reverted, twoStepInsteadOfHold = context.holdUnavailable())
+  private var stopWatching: () -> Unit = { }
   private val controlSlot = FrameLayout(context)
   private val warningSlot = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
   private val help = context.text(Copy.PRESENCE_HELP, 14f, Palette.warning)
   private val failure = context.text(Copy.SIGN_FAILED, 14f, Palette.danger)
   private val header: View = requesterRow()
   private var warningsExpanded = false
+  private val disarm = Runnable {
+    controller.disarm()
+    renderControl()
+  }
+  private var armedShown = false
+
+  // One view serves both two-step labels, so screen-reader focus stays on it when it is armed.
+  private val twoStepButton: TextView by lazy { context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() } }
 
   init {
-    setScreen(layout())
+    setScreen(layout(), Copy.REVIEW_TRANSACTION)
     renderWarnings()
     renderControl()
     onBackPressedDispatcher.addCallback(
@@ -77,8 +85,37 @@ internal class ConfirmationSheet(
       },
     )
     // Haptic on show: a warning for Caution, an error for Blocked, a light tap for Safe.
-    controlSlot.post { controlSlot.performHapticFeedback(hapticFor(outcome)) }
+    controlSlot.post {
+      controlSlot.performHapticFeedback(hapticFor(outcome))
+      // The pane title says a review opened; this says how it came out, which is what decides what to do next.
+      controlSlot.announceForAccessibility(outcomeLabel())
+    }
   }
+
+  override fun onStart() {
+    super.onStart()
+    // Read again whenever a service starts or stops, so the control never keeps a stale setting.
+    stopWatching = context.watchAssistiveTech {
+      val before = controller.step
+      controller.assistiveTechChanged(context.holdUnavailable())
+      if (before != controller.step) renderControl()
+    }
+  }
+
+  override fun onStop() {
+    stopWatching()
+    stopWatching = { }
+    controlSlot.removeCallbacks(disarm)
+    super.onStop()
+  }
+
+  private fun outcomeLabel(): String =
+    when (outcome) {
+      OutcomeKind.Safe -> Copy.BADGE_SAFE
+      OutcomeKind.Caution -> Copy.BADGE_CAUTION
+      OutcomeKind.Guarded -> Copy.BADGE_GUARDED
+      OutcomeKind.Blocked -> Copy.BADGE_BLOCKED
+    }
 
   private fun hapticFor(outcome: OutcomeKind): Int =
     when (outcome) {
@@ -125,6 +162,12 @@ internal class ConfirmationSheet(
   fun presenceConfirmed() {
     controller.presenceConfirmed()
     renderControl()
+  }
+
+  /** The signature exists. A success tap tells a user who cannot see the screen it worked. */
+  fun signed() {
+    val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+    controlSlot.performHapticFeedback(constant)
   }
 
   /** Signing failed after confirmation. Nothing was signed; the user can try again or reject. */
@@ -186,6 +229,9 @@ internal class ConfirmationSheet(
       OutcomeKind.Blocked -> Quad("✕", Copy.BADGE_BLOCKED, Palette.danger, Palette.dangerBackground)
     }
     return context.text("$glyph  $label", 15f, tint, bold = true).apply {
+      // The glyph is decoration, so it is read as the word alone, and the badge is a heading to jump to.
+      contentDescription = label
+      asHeading()
       background = context.roundedBackground(tintBackground, Radius.SM)
       setPadding(context.dp(Space.S3), context.dp(Space.S2), context.dp(Space.S3), context.dp(Space.S2))
       layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -206,6 +252,7 @@ internal class ConfirmationSheet(
           gravity = Gravity.CENTER_VERTICAL
           isClickable = true
           isFocusable = true
+          asButton()
           setOnClickListener {
             warningsExpanded = true
             renderWarnings()
@@ -364,6 +411,8 @@ internal class ConfirmationSheet(
           minHeight = context.dp(Sizes.TOUCH_MIN)
           gravity = Gravity.CENTER_VERTICAL
           isClickable = true
+          isFocusable = true
+          asButton()
           setOnClickListener {
             body.text = text
             visibility = View.GONE
@@ -403,7 +452,11 @@ internal class ConfirmationSheet(
       gravity = Gravity.CENTER_VERTICAL
       isClickable = true
       isFocusable = true
-      setOnClickListener { list.visibility = if (list.visibility == View.GONE) View.VISIBLE else View.GONE }
+      asToggleButton { list.visibility == View.VISIBLE }
+      setOnClickListener {
+        list.visibility = if (list.visibility == View.GONE) View.VISIBLE else View.GONE
+        sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED)
+      }
     }
     return context.column(toggle, list)
   }
@@ -416,10 +469,21 @@ internal class ConfirmationSheet(
       minHeight = context.dp(Sizes.BUTTON_MD)
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener { events.trySend(SheetEvent.Reject) }
     }
 
   private fun renderControl() {
+    val step = controller.step
+    val twoStep = step as? SheetStep.Control
+    val reusable = !controller.overlayDetected && !controller.reviewPending &&
+      (twoStep?.gesture == Gesture.TwoStepSign || twoStep?.gesture == Gesture.TwoStepConfirm)
+    if (reusable && controlSlot.getChildAt(0) === twoStepButton) {
+      showTwoStepLabel(twoStep?.gesture == Gesture.TwoStepConfirm, announce = true)
+      return
+    }
+    controlSlot.removeCallbacks(disarm)
+    armedShown = false
     controlSlot.removeAllViews()
     // While something covers the sheet, no control is offered at all.
     if (controller.overlayDetected) {
@@ -428,21 +492,26 @@ internal class ConfirmationSheet(
     }
     if (controller.reviewPending) {
       controlSlot.addView(
-        context.text(Copy.SCROLL_TO_REVIEW, 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply {
+        context.text("ⓘ  ${Copy.SCROLL_TO_REVIEW}", 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply {
           minHeight = context.dp(Sizes.BUTTON_LG)
           background = context.roundedBackground(Palette.surface1, Radius.MD)
-          alpha = Sizes.DISABLED_ALPHA
+          // Unavailable is a state the system announces, so the text stays readable at full strength.
+          isEnabled = false
+          isFocusable = true
           contentDescription = Copy.SCROLL_TO_REVIEW
+          asButton()
         },
       )
       return
     }
-    val view: View? = when (val step = controller.step) {
+    val view: View? = when (step) {
       SheetStep.Blocked -> context.banner(BannerKind.Danger, Copy.SIGNING_BLOCKED, Copy.BLOCKED_BODY)
-      SheetStep.RevertGate -> context.text(Copy.SIGN_ANYWAY, 16f, Palette.warning, gravity = Gravity.CENTER).apply {
+      SheetStep.RevertGate -> context.text(Copy.SIGN_ANYWAY, 16f, Palette.warning, bold = true, gravity = Gravity.CENTER).apply {
         minHeight = context.dp(Sizes.BUTTON_LG)
+        background = context.roundedBackground(Palette.surface1, Radius.MD, Palette.warning)
         isClickable = true
         isFocusable = true
+        asButton()
         setOnClickListener {
           controller.signAnyway()
           renderControl()
@@ -459,9 +528,14 @@ internal class ConfirmationSheet(
         }
       }
       is SheetStep.Control -> when (step.gesture) {
-        Gesture.Tap, Gesture.TwoStepSign -> context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() }
-        Gesture.TwoStepConfirm -> context.primaryButton(Copy.CONFIRM_SIGN, Palette.confirm, Palette.onConfirm) { tapped() }
-        Gesture.Hold -> HoldButton(context, if (controller.requiresPin) Copy.GUARDED_HOLD else Copy.HOLD_TO_SIGN, outcome.holdMillis) { if (controller.holdCompleted()) events.trySend(SheetEvent.RequestPresence) }
+        Gesture.Tap -> context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() }
+        Gesture.TwoStepSign, Gesture.TwoStepConfirm -> twoStepButton.also { showTwoStepLabel(step.gesture == Gesture.TwoStepConfirm, announce = false) }
+        Gesture.Hold -> HoldButton(
+          context,
+          if (controller.requiresPin) Copy.GUARDED_HOLD else Copy.HOLD_TO_SIGN,
+          outcome.holdMillis,
+          onAssistiveSign = ::armedFromAction,
+        ) { if (controller.holdCompleted()) events.trySend(SheetEvent.RequestPresence) }
       }
       SheetStep.Presence -> null
       SheetStep.Signing -> context.text(Copy.SIGNING, 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply { minHeight = context.dp(Sizes.BUTTON_LG) }
@@ -469,9 +543,31 @@ internal class ConfirmationSheet(
     if (view != null) controlSlot.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
   }
 
+  /** Same view, new label: replacing it would drop the user's screen-reader focus. */
+  private fun showTwoStepLabel(armed: Boolean, announce: Boolean) {
+    val changed = armed != armedShown
+    armedShown = armed
+    twoStepButton.text = if (armed) Copy.CONFIRM_SIGN else Copy.SIGN
+    twoStepButton.contentDescription = if (armed) Copy.SIGN_ARMED else Copy.SIGN
+    if (!changed) return
+    controlSlot.removeCallbacks(disarm)
+    // A second step that stays armed forever could be hit by accident, so it lapses.
+    if (armed) controlSlot.postDelayed(disarm, SheetController.ARM_WINDOW_MILLIS)
+    if (announce) controlSlot.announceForAccessibility(if (armed) Copy.SIGN_ARMED else Copy.SIGN_EXPIRED)
+  }
+
+  /** The "Sign" action or a plain click on the hold control: the same arm-then-confirm path. */
+  private fun armedFromAction() {
+    controller.armFromAction()
+    renderControl()
+    controlSlot.getChildAt(0)?.focusForAccessibility()
+    controlSlot.announceForAccessibility(Copy.SIGN_ARMED)
+  }
+
   private fun tapped() {
     if (controller.tap()) events.trySend(SheetEvent.RequestPresence) else renderControl()
   }
+
 
   private data class Quad(val glyph: String, val label: String, val tint: Int, val tintBackground: Int)
 

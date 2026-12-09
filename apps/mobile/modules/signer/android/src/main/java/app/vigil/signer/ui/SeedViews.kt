@@ -40,7 +40,7 @@ internal class SeedReveal(
 
   init {
     hideWords()
-    setScreen(layout())
+    setScreen(layout(), Copy.REVEAL_TITLE)
     onBackPressedDispatcher.addCallback(
       this,
       object : androidx.activity.OnBackPressedCallback(true) {
@@ -97,6 +97,7 @@ internal class SeedReveal(
       minHeight = context.dp(Sizes.BUTTON_LG)
       isClickable = true
       isFocusable = true
+      asButton()
       contentDescription = Copy.REVEAL
       if (reader) {
         // A screen reader cannot hold, so activating the control toggles instead.
@@ -114,7 +115,7 @@ internal class SeedReveal(
     val content = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S6), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(Copy.REVEAL_TITLE, 28f, bold = true))
+      addView(context.text(Copy.REVEAL_TITLE, 28f, bold = true).asHeading())
       addView(context.text(Copy.REVEAL_BODY, 16f, Palette.textSecondary).spaced(top = Space.S2, bottom = Space.S4))
       if (reader) addView(context.text(Copy.SCREEN_READER_TITLE + " " + Copy.SCREEN_READER_BODY, 14f, Palette.warning).spaced(bottom = Space.S3))
       addView(grid)
@@ -159,7 +160,7 @@ internal class SeedCheck(
   private val chips = HashMap<Int, TextView>()
 
   init {
-    setScreen(layout())
+    setScreen(layout(), Copy.CHECK_TITLE)
     refreshPrompt()
     onBackPressedDispatcher.addCallback(
       this,
@@ -184,6 +185,7 @@ internal class SeedCheck(
         minHeight = context.dp(Sizes.BUTTON_MD)
         isClickable = true
         isFocusable = true
+        asButton()
         setOnClickListener { tapped(word, this) }
       }
       chips[word] = chip
@@ -195,7 +197,7 @@ internal class SeedCheck(
     return LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S6), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(Copy.CHECK_TITLE, 28f, bold = true))
+      addView(context.text(Copy.CHECK_TITLE, 28f, bold = true).asHeading())
       addView(prompt.spaced(top = Space.S2, bottom = Space.S4))
       addView(grid)
       addView(error.spaced(top = Space.S3))
