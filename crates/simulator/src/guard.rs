@@ -58,6 +58,8 @@ struct Frame {
     memory: Taint,
     /// Taint this frame and its callees read, which is what their caller can learn from them.
     seen: Taint,
+    /// Taint of the memory the caller passed as call data.
+    calldata: Taint,
     /// Taint of every jump condition and destination, and of every call's operands.
     branched_on: Taint,
 }
@@ -120,6 +122,8 @@ impl Frame {
                 self.branched_on |= taint | self.memory;
                 taint = 0;
             }
+            opcode::CALLDATALOAD | opcode::CALLDATASIZE => taint |= self.calldata,
+            opcode::CALLDATACOPY => self.memory |= self.calldata,
             opcode::RETURNDATASIZE | opcode::RETURNDATACOPY => taint |= self.memory,
             _ => {}
         }
@@ -187,8 +191,11 @@ impl Guard {
     }
 
     fn open_frame(&mut self, moves_value: bool) {
+        // Memory is tracked as one value, so the callee is handed all of the caller's taint.
+        let calldata = self.frames.last().map_or(0, |caller| caller.memory);
         self.frames.push(Frame {
             moved_value: moves_value,
+            calldata,
             ..Frame::default()
         });
     }

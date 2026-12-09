@@ -152,24 +152,30 @@ fn a_call_whose_target_the_environment_picks_puts_the_read_on_the_value_path() {
     assert_eq!(read_on_value_path(code), Some(true));
 }
 
-/// The environment value handed to another contract as call data, which branches on it. The
-/// callee's jump is decided by the caller's read as surely as a jump in the caller would be.
-#[test]
-fn an_environment_value_a_callee_branches_on_is_on_the_value_path() {
+/// The caller stores NUMBER and passes it as call data to a callee that branches on it.
+fn number_passed_to_a_branching_callee() -> vigil_simulator::Simulation {
     let mut doc: Value = serde_json::from_str(READS_TIMESTAMP).unwrap();
     // NUMBER stored at 0 and passed as the call data of CALL(gas, 0xc0ffee, 0, 0, 32, 0, 0).
     doc["accounts"][CLOCK.to_string().to_lowercase()]["code"] =
         Value::from("0x435f525f5f60205f5f62c0ffee5af15000");
     // calldataload(0) & 1, then JUMPI.
-    let callee = &mut doc["accounts"]["0x0000000000000000000000000000000000c0ffee"];
+    let callee = &mut doc["accounts"][CALLEE];
     callee["code"] = Value::from("0x5f35600116600957005b00");
     // The proxy check reads the implementation slot of every contract the run loaded.
     callee["storage"] = serde_json::json!({
         "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc": "0x0",
     });
     let fixture = Fixture::from_json(&doc.to_string()).unwrap();
-    let sim =
-        vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap();
+    vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap()
+}
+
+const CALLEE: &str = "0x0000000000000000000000000000000000c0ffee";
+
+/// The environment value handed to another contract as call data, which branches on it. The
+/// callee's jump is decided by the caller's read as surely as a jump in the caller would be.
+#[test]
+fn an_environment_value_a_callee_branches_on_is_on_the_value_path() {
+    let sim = number_passed_to_a_branching_callee();
     assert_eq!(sim.status, Status::Success);
     let on_path = sim
         .env_reads
@@ -179,6 +185,23 @@ fn an_environment_value_a_callee_branches_on_is_on_the_value_path() {
     assert!(
         on_path,
         "the block number decided a branch and is not on the value path: {:?}",
+        sim.env_reads
+    );
+}
+
+/// The callee never reads the block itself; what it branches on arrived in its call data, and
+/// that is recorded against the code that made the decision.
+#[test]
+fn a_callee_branching_on_its_call_data_records_the_decision() {
+    let sim = number_passed_to_a_branching_callee();
+    let callee: Address = CALLEE.parse().unwrap();
+    assert!(
+        sim.env_reads
+            .iter()
+            .any(|read| read.opcode == EnvOpcode::Number
+                && read.contract == callee
+                && read.value_path),
+        "{:?}",
         sim.env_reads
     );
 }
