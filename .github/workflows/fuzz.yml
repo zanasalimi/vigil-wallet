@@ -56,6 +56,16 @@ jobs:
             cargo "+$FUZZ_NIGHTLY" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked --force
           fi
 
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny@0.22.1
+          fallback: none
+
+      # The fuzz crate has its own lockfile, so the workspace check does not cover it.
+      - name: Check fuzz dependencies
+        working-directory: fuzz
+        run: cargo deny --manifest-path Cargo.toml --locked check
+
       # Runs whatever `cargo fuzz list` reports, so a new target is covered without editing
       # this file. Every target runs even if an earlier one crashes, then the job fails.
       - name: Run every fuzz target
