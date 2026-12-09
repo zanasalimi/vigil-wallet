@@ -1,0 +1,71 @@
+# Protect the funds: explainer, setup with a guardian address, the one signing sheet, the check
+# of what the network built, and the protected dashboard. The guardian here is an address typed
+# in; pairing a real second phone is the two-device flow in two-device/vault-create.
+# Needs FUNDED_MNEMONIC (a phrase whose first account holds Base Sepolia ETH, passed with -e,
+# never committed), GUARDIAN_ADDRESS (any other account) and the backend from `just dev`.
+appId: app.vigil.wallet
+tags:
+  - vault
+env:
+  PIN: '482615'
+  FUNDED_MNEMONIC: ''
+  GUARDIAN_ADDRESS: ''
+---
+- assertTrue:
+    condition: ${FUNDED_MNEMONIC != '' && GUARDIAN_ADDRESS != ''}
+    label: Pass -e FUNDED_MNEMONIC=... and -e GUARDIAN_ADDRESS=0x...
+- runFlow:
+    file: subflows/import-wallet.yaml
+    env:
+      MNEMONIC: ${FUNDED_MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+- runFlow: subflows/assert-vault-explainer.yaml
+- tapOn:
+    id: vault-set-up
+- extendedWaitUntil:
+    visible:
+      id: vault-setup
+- assertVisible: Pair a guardian phone
+- assertVisible: Withdrawal delay
+- assertVisible: 24 hours
+- assertVisible: 48 hours
+
+# Nothing can be created until the guardian is a valid, different account.
+- assertVisible:
+    id: vault-create
+    enabled: false
+- tapOn:
+    id: vault-guardian-address
+- inputText: not an address
+- hideKeyboard
+- assertVisible: That is not a valid address.
+- assertVisible:
+    id: vault-create
+    enabled: false
+- clearText:
+    id: vault-guardian-address
+- inputText: ${GUARDIAN_ADDRESS}
+- hideKeyboard
+- assertNotVisible: That is not a valid address.
+- tapOn:
+    id: vault-guardian-name
+- inputText: Spare phone
+- hideKeyboard
+- assertVisible:
+    id: vault-create
+    enabled: true
+- assertVisible: Create vault on Base Sepolia
+- runFlow:
+    file: subflows/create-vault.yaml
+    env:
+      PIN: ${PIN}
+- assertVisible: Your vault is ready.
+
+# The dashboard offers the vault's own address only with the network it works on.
+- assertVisible:
+    id: vault-copy
+- assertVisible: Withdraw
+- assertVisible: Withdraw with your guardian
+- assertVisible: Replace guardian
+- assertVisible: Waiting to leave
