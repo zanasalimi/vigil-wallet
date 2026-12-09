@@ -7,9 +7,9 @@
     reason = "test helpers fail the test by panicking"
 )]
 
-use alloy_primitives::{Address, U256, address};
+use alloy_primitives::{Address, B256, U256, address};
 use serde_json::Value;
-use vigil_simulator::{Config, Fixture, SimulationError, Status};
+use vigil_simulator::{AccessListItem, Config, Fixture, SimulationError, Status};
 
 const READS_TIMESTAMP: &str = include_str!("fixtures/reads_timestamp.json");
 const CLOCK: Address = address!("000000000000000000000000000000000000c10c");
@@ -76,6 +76,24 @@ fn the_transaction_is_priced_with_its_own_fees() {
         vigil_simulator::simulate(&fixture, &tx, &Config::default()),
         Err(SimulationError::InvalidTransaction(_))
     ));
+}
+
+/// Warm addresses and keys cost gas up front and change what a contract can afford later.
+#[test]
+fn the_access_list_in_the_signed_bytes_is_part_of_the_simulation() {
+    let fixture = transfer();
+    let mut tx = fixture.transaction().clone();
+    tx.gas_limit = 30_000;
+    let plain = vigil_simulator::simulate(&fixture, &tx, &Config::default()).unwrap();
+    assert_eq!(plain.gas_used, 21_000);
+
+    tx.access_list = vec![AccessListItem {
+        address: tx.to.unwrap(),
+        storage_keys: vec![B256::ZERO],
+    }];
+    let listed = vigil_simulator::simulate(&fixture, &tx, &Config::default()).unwrap();
+    // 2,400 for the address and 1,900 for the key.
+    assert_eq!(listed.gas_used, 25_300);
 }
 
 #[test]

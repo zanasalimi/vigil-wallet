@@ -71,6 +71,7 @@ impl Fixture {
             chain_id: doc.transaction.chain_id.saturating_to(),
             max_fee_per_gas: u128::from(block.basefee),
             max_priority_fee_per_gas: None,
+            access_list: Vec::new(),
         };
         Ok(Self {
             chain_id: doc.chain_id.saturating_to(),

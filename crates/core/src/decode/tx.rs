@@ -1,4 +1,4 @@
-use alloy_primitives::{Address, U256};
+use alloy_primitives::{Address, B256, U256};
 
 use super::calldata::{decode_calldata, describe_call, list_calls, spenders_of};
 use super::rlp::{self, Node};
@@ -37,6 +37,8 @@ pub struct TransactionFields {
     pub to: Option<Address>,
     pub value: U256,
     pub data: Vec<u8>,
+    /// Addresses and storage keys the transaction pre-warms; empty for a legacy transaction.
+    pub access_list: Vec<(Address, Vec<B256>)>,
     /// Type 4: it delegates the sender's code, which a plain execution would not reflect.
     pub has_authorizations: bool,
 }
@@ -54,6 +56,7 @@ pub fn transaction_fields(raw: &[u8]) -> Result<TransactionFields, Refusal> {
         to: tx.to,
         value: tx.value,
         data: tx.data.to_vec(),
+        access_list: tx.access_list,
         has_authorizations: raw.first() == Some(&TYPE_SET_CODE),
     })
 }
@@ -82,6 +85,7 @@ struct Tx<'a> {
     to: Option<Address>,
     value: U256,
     data: &'a [u8],
+    access_list: Vec<(Address, Vec<B256>)>,
     authorizations: Vec<Node<'a>>,
 }
 
@@ -105,6 +109,7 @@ fn legacy(raw: &[u8]) -> Result<Tx<'_>, Refusal> {
                 to: at(3)?.optional_address()?,
                 value: at(4)?.uint()?,
                 data: at(5)?.bytes()?,
+                access_list: Vec::new(),
                 authorizations: Vec::new(),
             })
         }
@@ -122,7 +127,7 @@ fn typed(kind: u8, body: &[u8]) -> Result<Tx<'_>, Refusal> {
     if f.len() != expected {
         return Err(Refusal::malformed());
     }
-    validate_access_list(at(access_list)?)?;
+    let access_list = read_access_list(at(access_list)?)?;
     let authorizations = if kind == TYPE_SET_CODE {
         at(9)?.list()?
     } else {
@@ -146,24 +151,29 @@ fn typed(kind: u8, body: &[u8]) -> Result<Tx<'_>, Refusal> {
         to,
         value: at(value)?.uint()?,
         data: at(data)?.bytes()?,
+        access_list,
         authorizations,
     })
 }
 
-fn validate_access_list(node: Node<'_>) -> Result<(), Refusal> {
+fn read_access_list(node: Node<'_>) -> Result<Vec<(Address, Vec<B256>)>, Refusal> {
+    let mut entries = Vec::new();
     for entry in node.list()? {
         let parts = entry.list()?;
         let [address, keys] = parts[..] else {
             return Err(Refusal::malformed());
         };
-        address.address()?;
+        let mut slots = Vec::new();
         for key in keys.list()? {
-            if key.bytes()?.len() != 32 {
+            let bytes = key.bytes()?;
+            if bytes.len() != 32 {
                 return Err(Refusal::malformed());
             }
+            slots.push(B256::from_slice(bytes));
         }
+        entries.push((address.address()?, slots));
     }
-    Ok(())
+    Ok(entries)
 }
 
 fn describe_body(ctx: &DecodeContext<'_>, tx: &Tx<'_>, out: &mut Summary) -> Result<(), Refusal> {
@@ -237,6 +247,56 @@ mod tests {
         );
         assert!(tx.data.is_empty());
         assert!(!tx.has_authorizations);
+    }
+
+    fn rlp_list(items: &[Vec<u8>]) -> Vec<u8> {
+        let payload = items.concat();
+        let mut out = Vec::new();
+        if payload.len() < 56 {
+            out.push(0xc0 + u8::try_from(payload.len()).unwrap());
+        } else {
+            // Long form with a one-byte length, which is all these fixtures need.
+            out.extend([0xf8, u8::try_from(payload.len()).unwrap()]);
+        }
+        out.extend(payload);
+        out
+    }
+
+    fn rlp_bytes(bytes: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x80 + u8::try_from(bytes.len()).unwrap()];
+        out.extend(bytes);
+        out
+    }
+
+    #[test]
+    fn reads_the_access_list() {
+        let target = alloy_primitives::address!("0000000000000000000000000000000000000b0b");
+        let key = B256::repeat_byte(0x11);
+        let entry = rlp_list(&[
+            rlp_bytes(target.as_slice()),
+            rlp_list(&[rlp_bytes(key.as_slice())]),
+        ]);
+        let body = rlp_list(&[
+            vec![0x01],
+            vec![0x02],
+            vec![0x01],
+            vec![0x05],
+            vec![0x82, 0x52, 0x08],
+            rlp_bytes(target.as_slice()),
+            vec![0x01],
+            vec![0x80],
+            rlp_list(&[entry]),
+        ]);
+        let mut raw = vec![0x02];
+        raw.extend(body);
+        let tx = transaction_fields(&raw).unwrap();
+        assert_eq!(tx.access_list, vec![(target, vec![key])]);
+        assert!(
+            transaction_fields(&unhex(DYNAMIC_FEE))
+                .unwrap()
+                .access_list
+                .is_empty()
+        );
     }
 
     #[test]

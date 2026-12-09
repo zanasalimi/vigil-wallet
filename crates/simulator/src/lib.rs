@@ -20,6 +20,7 @@ pub use outcome::{
     RevertReason, SenderBalanceCheck, Simulation, Status, TokenFlow, TokenStandard,
 };
 pub use revm::context::result::{InvalidHeader, InvalidTransaction};
+pub use revm::context_interface::transaction::AccessListItem;
 pub use revm::primitives::hardfork::SpecId;
 pub use simulate::{Config, SimulationError, Transaction, simulate};
 pub use source::{

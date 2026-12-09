@@ -756,6 +756,7 @@ mod tests {
             chain_id: 1,
             max_fee_per_gas: 10,
             max_priority_fee_per_gas: Some(1),
+            access_list: Vec::new(),
         }
     }
 

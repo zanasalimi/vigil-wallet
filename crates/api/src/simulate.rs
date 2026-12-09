@@ -24,8 +24,9 @@ use vigil_core::digest::{SigningKind, signing_digest};
 use vigil_risk::intent::Intent;
 use vigil_risk::model::Asset;
 use vigil_simulator::{
-    AccountState, Approval, BlockContext, Config, ProxyImplementation, RevertReason, Simulation,
-    SimulationError, StateError, StateSource, Status, TokenStandard, Transaction,
+    AccessListItem, AccountState, Approval, BlockContext, Config, ProxyImplementation,
+    RevertReason, Simulation, SimulationError, StateError, StateSource, Status, TokenStandard,
+    Transaction,
 };
 
 use crate::chain::{PinnedState, block_time_secs};
@@ -262,6 +263,14 @@ pub(crate) async fn simulate(
         chain_id,
         max_fee_per_gas: tx.max_fee_per_gas.saturating_to(),
         max_priority_fee_per_gas: tx.max_priority_fee_per_gas.map(|fee| fee.saturating_to()),
+        access_list: tx
+            .access_list
+            .into_iter()
+            .map(|(address, storage_keys)| AccessListItem {
+                address,
+                storage_keys,
+            })
+            .collect(),
     };
     let started = Instant::now();
     let pinned = state

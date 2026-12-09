@@ -7,6 +7,7 @@ use revm::context::result::{
 };
 use revm::context::{BlockEnv, CfgEnv, Context, TxEnv};
 use revm::context_interface::block::BlobExcessGasAndPrice;
+use revm::context_interface::transaction::{AccessList, AccessListItem};
 use revm::database::CacheDB;
 use revm::primitives::hardfork::SpecId;
 use revm::state::EvmState;
@@ -40,6 +41,8 @@ pub struct Transaction {
     pub max_fee_per_gas: u128,
     /// `None` for a transaction with a single gas price.
     pub max_priority_fee_per_gas: Option<u128>,
+    /// Warm entries the signed bytes list; they change the gas the chain charges.
+    pub access_list: Vec<AccessListItem>,
 }
 
 impl Transaction {
@@ -169,6 +172,7 @@ pub fn simulate(
         .gas_limit(tx.gas_limit)
         .gas_price(tx.max_fee_per_gas)
         .gas_priority_fee(tx.max_priority_fee_per_gas)
+        .access_list(AccessList::from(tx.access_list.clone()))
         .chain_id(Some(tx.chain_id))
         .build()
         .map_err(|error| SimulationError::Execution(format!("{error:?}")))?;
