@@ -5,7 +5,8 @@
 )]
 
 use vigil_core_ffi::{
-    ReasonCode, RevokeTarget, SignError, is_broad_grant, limit_approval, revoke_call,
+    ReasonCode, RevokeTarget, SignError, is_broad_grant, limit_approval, permit2_invalidate_call,
+    revoke_call,
 };
 
 const TOKEN: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -103,4 +104,30 @@ fn is_broad_grant_uses_the_decimals_it_is_given() {
         Ok(true)
     );
     assert!(is_broad_grant(1, "nope".into(), "1".into(), None).is_err());
+}
+
+#[test]
+fn a_permit2_nonce_invalidation_is_built_from_strings() {
+    let call =
+        permit2_invalidate_call(PERMIT2.into(), TOKEN.into(), SPENDER.into(), "7".into()).unwrap();
+    assert_eq!(call.to, PERMIT2);
+    assert_eq!(&call.data[..4], &[0x65, 0xd9, 0x72, 0x3c]);
+    assert_eq!(call.data.len(), 4 + 3 * 32);
+    // 7 + 65 535.
+    assert_eq!(
+        &call.data[4 + 64..],
+        &[&[0u8; 28][..], &[0x00, 0x01, 0x00, 0x06]].concat()
+    );
+}
+
+#[test]
+fn a_nonce_invalidation_for_another_contract_or_a_bad_nonce_is_refused() {
+    for (permit2, nonce) in [(TOKEN, "7"), (PERMIT2, "-1"), (PERMIT2, "x")] {
+        let refused =
+            permit2_invalidate_call(permit2.into(), TOKEN.into(), SPENDER.into(), nonce.into());
+        assert!(
+            matches!(refused, Err(SignError::Refused { .. })),
+            "{permit2} {nonce}"
+        );
+    }
 }

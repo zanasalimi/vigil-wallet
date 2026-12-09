@@ -86,6 +86,31 @@ pub fn revoke_call(target: RevokeTarget) -> Result<RevokeCall, SignError> {
     })
 }
 
+/// The call that ends every Permit2 permit the owner signed and nobody has used yet, which a
+/// Permit2 revoke leaves valid. `current_nonce` is what Permit2 reports for the owner, token and
+/// spender; the caller reads it from the chain.
+#[uniffi::export]
+pub fn permit2_invalidate_call(
+    permit2: String,
+    token: String,
+    spender: String,
+    current_nonce: String,
+) -> Result<RevokeCall, SignError> {
+    guarded(|| {
+        let call = core::permit2_invalidate_call(
+            parse_address(&permit2)?,
+            parse_address(&token)?,
+            parse_address(&spender)?,
+            parse_amount(&current_nonce)?,
+        )
+        .map_err(|_| malformed())?;
+        Ok(RevokeCall {
+            to: call.to.to_string(),
+            data: call.data,
+        })
+    })
+}
+
 /// Replaces the amount of an exact, unlimited ERC-20 `approve(spender, amount)` transaction
 /// that carries no value. `decimals` are the token's, from the server's facts, for a token the
 /// core does not list. The caller has to simulate and prepare the result again.
