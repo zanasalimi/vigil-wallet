@@ -780,3 +780,21 @@ fn seaport_bid_for_a_quantity_that_decays_to_zero_is_not_a_purchase() {
     v["message"]["consideration"][0]["endAmount"] = json!("1");
     assert!(!pays_nothing(&v));
 }
+
+#[test]
+fn dai_permit_with_expiry_zero_never_expires() {
+    let mut v = fixture("eip2612_permit.json");
+    v["types"]["Permit"] = json!([
+        {"name": "holder", "type": "address"},
+        {"name": "spender", "type": "address"},
+        {"name": "nonce", "type": "uint256"},
+        {"name": "expiry", "type": "uint256"},
+        {"name": "allowed", "type": "bool"}
+    ]);
+    v["message"] = json!({"holder": VITALIK.to_string(), "spender": ROUTER.to_string(), "nonce": "0", "expiry": "0", "allowed": true});
+    let summary = run(1, &v).unwrap();
+    assert!(texts(&summary).contains("never expires"));
+    assert!(!texts(&summary).contains("unix time 0"));
+    let grants = summary.typed_data.unwrap().grants;
+    assert_eq!(grants[0].expires_at, Some(u64::MAX));
+}

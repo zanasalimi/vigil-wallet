@@ -266,7 +266,19 @@ fn dai_permit(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             req.verifying_contract
         ));
     }
-    expiry(req.ctx.now, out, "This signature is valid", expiry_ts);
+    // DAI reads an expiry of zero as "never", not as the start of 1970.
+    let expires_at = if expiry_ts.is_zero() {
+        out.info("This signature never expires");
+        out.flag(
+            Severity::Caution,
+            ReasonCode::FarExpiry,
+            "This signature never expires",
+        );
+        u64::MAX
+    } else {
+        expiry(req.ctx.now, out, "This signature is valid", expiry_ts);
+        saturate(expiry_ts)
+    };
     push_grant(
         out,
         TypedGrant {
@@ -274,7 +286,7 @@ fn dai_permit(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             spender,
             amount: if allowed { U256::MAX } else { U256::ZERO },
             unlimited: allowed,
-            expires_at: Some(saturate(expiry_ts)),
+            expires_at: Some(expires_at),
             single_use: false,
         },
     );
