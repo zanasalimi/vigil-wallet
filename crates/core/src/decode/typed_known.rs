@@ -188,9 +188,9 @@ fn expiry(now: u64, out: &mut Summary, label: &str, ts: U256) {
     }
 }
 
-fn amount_item(out: &mut Summary, text: String, amount: U256, bits: usize) {
+fn amount_item(out: &mut Summary, text: String, amount: U256) {
     out.info(text);
-    if is_unlimited(amount, bits) {
+    if is_unlimited(amount) {
         out.flag(
             Severity::Caution,
             ReasonCode::UnlimitedApproval,
@@ -220,11 +220,10 @@ fn eip2612(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         out,
         format!(
             "Lets {spender} spend {} of the token at {} from {owner}",
-            amount_or_unlimited(value, 256),
+            amount_or_unlimited(value),
             req.verifying_contract
         ),
         value,
-        256,
     );
     expiry(req.ctx.now, out, "This signature is valid", deadline);
     push_grant(
@@ -233,7 +232,7 @@ fn eip2612(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             token: req.verifying_contract,
             spender,
             amount: value,
-            unlimited: is_unlimited(value, 256),
+            unlimited: is_unlimited(value),
             expires_at: Some(saturate(deadline)),
             single_use: false,
         },
@@ -341,10 +340,9 @@ fn permit_details_item(
         out,
         format!(
             "Lets {spender} spend {} of token {token} through Permit2",
-            amount_or_unlimited(amount, 160)
+            amount_or_unlimited(amount)
         ),
         amount,
-        160,
     );
     expiry(now, out, "The allowance lasts", expiration);
     push_grant(
@@ -353,7 +351,7 @@ fn permit_details_item(
             token,
             spender,
             amount,
-            unlimited: is_unlimited(amount, 160),
+            unlimited: is_unlimited(amount),
             expires_at: Some(saturate(expiration)),
             single_use: false,
         },
@@ -431,10 +429,9 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
             out,
             format!(
                 "Lets {spender} pull up to {} of token {token} from you, once",
-                amount_or_unlimited(amount, 256)
+                amount_or_unlimited(amount)
             ),
             amount,
-            256,
         );
         push_grant(
             out,
@@ -442,7 +439,7 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
                 token,
                 spender,
                 amount,
-                unlimited: is_unlimited(amount, 256),
+                unlimited: is_unlimited(amount),
                 expires_at: Some(saturate(deadline)),
                 single_use: true,
             },

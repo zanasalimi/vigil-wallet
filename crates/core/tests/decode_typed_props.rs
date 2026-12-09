@@ -71,13 +71,13 @@ proptest! {
         let reasons = summary.reasons();
         prop_assert_eq!(
             reasons.contains(&ReasonCode::UnlimitedApproval),
-            value.bit_len() >= 256
+            value.bit_len() > 128
         );
         prop_assert_eq!(
             reasons.contains(&ReasonCode::FarExpiry),
             deadline > NOW + 2_592_000
         );
-        if value.bit_len() < 256 {
+        if value.bit_len() <= 128 {
             let shown = format!("{value} base units");
             prop_assert!(text.contains(&shown));
         } else {
@@ -96,7 +96,7 @@ proptest! {
         let reasons = reasons_of(&v);
         prop_assert_eq!(
             reasons.contains(&ReasonCode::UnlimitedApproval),
-            amount.bit_len() >= 160
+            amount.bit_len() > 128
         );
         let far = expiration > NOW + 2_592_000 || deadline > NOW + 2_592_000;
         prop_assert_eq!(reasons.contains(&ReasonCode::FarExpiry), far);

@@ -798,3 +798,18 @@ fn dai_permit_with_expiry_zero_never_expires() {
     let grants = summary.typed_data.unwrap().grants;
     assert_eq!(grants[0].expires_at, Some(u64::MAX));
 }
+
+// Amounts from 2^128 are unlimited at every width; 2^128 - 1 is still an exact amount.
+#[test]
+fn unlimited_starts_at_two_to_the_128_for_every_field_width() {
+    let unlimited = |value: String| {
+        let mut v = fixture("eip2612_permit.json");
+        v["message"]["value"] = json!(value);
+        run(1, &v)
+            .unwrap()
+            .reasons()
+            .contains(&ReasonCode::UnlimitedApproval)
+    };
+    assert!(unlimited(format!("0x1{}", "0".repeat(32))));
+    assert!(!unlimited(format!("0x{}", "f".repeat(32))));
+}

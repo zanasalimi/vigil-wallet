@@ -639,12 +639,12 @@ fn describe_inner(
     match call {
         Call::Empty => out.info(format!("{prefix}Sends no data")),
         Call::Transfer { to, amount } => {
-            out.info(format!("{prefix}Transfers {} to {to}{tok}", amount_or_unlimited(*amount, 256)));
+            out.info(format!("{prefix}Transfers {} to {to}{tok}", amount_or_unlimited(*amount)));
         }
         Call::TransferFrom { from, to, value } => {
             out.info(format!(
                 "{prefix}Moves {} (token id if this is an NFT) from {from} to {to}{tok}",
-                amount_or_unlimited(*value, 256)
+                amount_or_unlimited(*value)
             ));
         }
         Call::Approve { spender, value } => {
@@ -696,9 +696,9 @@ fn describe_inner(
         Call::Permit2Approve { token, spender, amount: value, expiration } => {
             out.info(format!(
                 "{prefix}Lets {spender} spend {} of token {token} through Permit2",
-                amount_or_unlimited(*value, 160)
+                amount_or_unlimited(*value)
             ));
-            unlimited_flag(*value, 160, out);
+            unlimited_flag(*value, out);
             expiry_flag(*expiration, ctx.now, out, prefix);
         }
         Call::Permit2Permit { owner, details, spender, sig_deadline } => {
@@ -706,11 +706,11 @@ fn describe_inner(
             for d in details {
                 out.info(format!(
                     "{prefix}  {} of token {} until unix {}",
-                    amount_or_unlimited(d.amount, 160),
+                    amount_or_unlimited(d.amount),
                     d.token,
                     d.expiration
                 ));
-                unlimited_flag(d.amount, 160, out);
+                unlimited_flag(d.amount, out);
                 expiry_flag(d.expiration, ctx.now, out, prefix);
             }
         }
@@ -718,7 +718,7 @@ fn describe_inner(
             for t in transfers {
                 out.info(format!(
                     "{prefix}Permit2 moves {} of token {} from {} to {}",
-                    amount_or_unlimited(t.amount, 160),
+                    amount_or_unlimited(t.amount),
                     t.token,
                     t.from,
                     t.to
@@ -839,13 +839,13 @@ fn approval(
     }
     out.info(format!(
         "{prefix}{verb} {spender} to spend {}{tok}",
-        amount_or_unlimited(value, 256)
+        amount_or_unlimited(value)
     ));
-    unlimited_flag(value, 256, out);
+    unlimited_flag(value, out);
 }
 
-fn unlimited_flag(value: U256, bits: usize, out: &mut Summary) {
-    if is_unlimited(value, bits) {
+fn unlimited_flag(value: U256, out: &mut Summary) {
+    if is_unlimited(value) {
         out.flag(
             Severity::Caution,
             ReasonCode::UnlimitedApproval,

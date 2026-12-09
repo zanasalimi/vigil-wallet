@@ -173,12 +173,12 @@ proptest! {
     }
 
     #[test]
-    fn unlimited_threshold_is_exactly_two_pow_255(shift in 0usize..256) {
+    fn unlimited_threshold_is_exactly_two_pow_128(shift in 0usize..256) {
         use alloy_primitives::U256;
         let value = U256::ONE << shift;
         let data = call(selector("approve(address,uint256)"), &[word_addr(ROUTER), word_u(value)]);
         let mut summary = Summary::new(SummaryKind::Transaction);
         describe_call(&ctx(1), &decode_calldata(&data), None, &mut summary);
-        prop_assert_eq!(summary.severity() == Severity::Caution, shift >= 255);
+        prop_assert_eq!(summary.severity() == Severity::Caution, shift >= 128);
     }
 }

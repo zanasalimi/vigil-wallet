@@ -672,7 +672,7 @@ fn approval_body(request: &SignRequest, standard: &str, amount: U256) -> Value {
 fn unlimited_approvals_in_a_simulation_are_marked_at_the_contract_thresholds() {
     let (request, _) = matching_native(5);
     let one = U256::from(1u8);
-    for (standard, bits) in [("erc20", 255usize), ("permit2", 159)] {
+    for (standard, bits) in [("erc20", 128usize), ("permit2", 128)] {
         for (amount, unlimited) in [(one << bits, true), ((one << bits) - one, false)] {
             let body = approval_body(&request, standard, amount);
             let p = prepared(&request, &[verdict(&body)]);

@@ -1,14 +1,17 @@
 //! Display helpers shared by the decoders. Amounts stay integers; nothing here uses floats.
 use alloy_primitives::{Address, U256, hex};
 
-/// Amounts at or above half of the type's range are indistinguishable from "max" in practice
-/// (the remainder is never spendable), so they are shown as unlimited.
-pub(crate) fn is_unlimited(value: U256, bits: usize) -> bool {
-    value.bit_len() >= bits
+/// Amounts from 2^128 up are shown as unlimited whatever the field's width: no token has a
+/// supply that large, so a grant of that size is a grant of everything and the remainder is
+/// never spendable. One threshold for every width keeps a `uint160` Permit2 amount and a
+/// `uint256` allowance from being judged differently, and keeps a value just under `MAX` from
+/// reading as an exact amount.
+pub(crate) fn is_unlimited(value: U256) -> bool {
+    value.bit_len() > 128
 }
 
-pub(crate) fn amount_or_unlimited(value: U256, bits: usize) -> String {
-    if is_unlimited(value, bits) {
+pub(crate) fn amount_or_unlimited(value: U256) -> String {
+    if is_unlimited(value) {
         "an unlimited amount".to_owned()
     } else {
         format!("{value} base units")

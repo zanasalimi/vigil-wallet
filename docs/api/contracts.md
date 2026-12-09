@@ -1143,7 +1143,7 @@ source.
 | Code | Rule |
 | --- | --- |
 | `far_expiry` | A permit expiry or deadline (EIP-2612 `deadline`, Permit2 `expiration` or `sigDeadline`) more than 30 days (2,592,000 s) after `now`, the earlier of the system clock and the newest block timestamp. Exactly 30 days is not flagged. The earlier reading is the safer one here: a clock set forward would otherwise make a long grant look short |
-| `unlimited_approval` | An amount of at least 2^255 in a `uint256` field, or at least 2^159 in a Permit2 `uint160` field |
+| `unlimited_approval` | An amount of at least 2^128, in a field of any width |
 | `no_slippage_protection` | A decoded swap whose minimum output is zero. A non-zero minimum is not judged |
 | `fee_absurd` | `max_fee_per_gas` (gas price for legacy transactions) above 10 × base fee + 2 gwei, checked against each available source of the latest base fee: the counted verdict and `SignContext.head` |
 | `gas_limit_absurd` | Gas limit above the block gas limit of any available source, as for `fee_absurd` |

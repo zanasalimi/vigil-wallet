@@ -104,13 +104,13 @@ pub fn limit_approval(tx: &[u8], amount: U256) -> Result<Vec<u8>, Refusal> {
     let unlimited = matches!(
         decode_calldata(&fields.data),
         Call::Approve { spender, value }
-            if !spender.is_zero() && value.bit_len() >= 256
+            if !spender.is_zero() && crate::decode::is_unlimited(value)
     );
     if fields.to.is_none()
         || !fields.value.is_zero()
         || fields.data.len() != APPROVE_LEN
         || !unlimited
-        || amount.bit_len() >= 256
+        || crate::decode::is_unlimited(amount)
     {
         return Err(Refusal::new(ReasonCode::MalformedInput));
     }

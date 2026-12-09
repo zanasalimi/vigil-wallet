@@ -26,10 +26,6 @@ use crate::tokens;
 /// the addresses past the limit never checked.
 pub const MAX_RISK_SUBJECTS: usize = 12;
 
-/// Amounts of at least 2^255 in a `uint256` field are unlimited.
-const UNLIMITED_BITS: usize = 256;
-/// Amounts of at least 2^159 in a Permit2 `uint160` field are unlimited.
-const UNLIMITED_PERMIT2_BITS: usize = 160;
 /// A fee cap above ten times the base fee plus this many wei is absurd.
 const FEE_HEADROOM_WEI: u64 = 2_000_000_000;
 const FEE_MULTIPLE: u64 = 10;
@@ -582,10 +578,6 @@ impl<'a> Builder<'a> {
     }
 
     fn approval(&self, approval: &Approval) -> ApprovalChange {
-        let bits = match approval.standard {
-            ApprovalStandard::Permit2 => UNLIMITED_PERMIT2_BITS,
-            _ => UNLIMITED_BITS,
-        };
         ApprovalChange {
             standard: approval.standard,
             token: approval.token,
@@ -600,7 +592,7 @@ impl<'a> Builder<'a> {
                     amount,
                 )
             }),
-            unlimited: approval.amount.is_some_and(|a| a.bit_len() >= bits),
+            unlimited: approval.amount.is_some_and(decode::is_unlimited),
             granted: approval.granted,
         }
     }

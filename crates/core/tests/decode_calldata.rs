@@ -138,8 +138,8 @@ fn unlimited_approval_fixture_is_marked() {
 }
 
 #[test]
-fn amount_at_two_pow_255_is_unlimited_but_one_below_is_not() {
-    let at = U256::ONE << 255;
+fn amount_at_two_pow_128_is_unlimited_but_one_below_is_not() {
+    let at = U256::ONE << 128;
     let data = call(s::APPROVE, &[word_addr(ROUTER), word_u(at)]);
     assert!(
         describe(&data, None)
