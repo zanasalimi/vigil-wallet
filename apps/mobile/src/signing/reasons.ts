@@ -43,6 +43,7 @@ const red = [
   'phishing_domain',
   'phishing_address',
   'hack_flag_red',
+  'too_many_parties',
 ] as const;
 const caution = [
   'unlimited_approval',

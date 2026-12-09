@@ -8,6 +8,10 @@ export interface RiskSubject {
   role: RiskRole;
 }
 
+interface OrderItemParts {
+  asset: { tag: string; inner?: { token?: string } };
+}
+
 /** The parts of the core's summary that name an address someone is given power over or paid. */
 export interface SummaryParts {
   transaction?: { to?: string };
@@ -15,33 +19,46 @@ export interface SummaryParts {
   typedData?: {
     grants: readonly { spender: string }[];
     domain: { verifyingContract?: string };
+    order?: { gives: readonly OrderItemParts[]; gets: readonly OrderItemParts[] };
   };
 }
-
-/**
- * Each subject is one rate-limited server lookup made before the sheet can show, so a request
- * that names hundreds of addresses must not be able to stall the sheet or flood the API.
- * Addresses beyond the cap are left out on purpose: the core finds a recipient or spender with
- * no counted verdict and raises "risk incomplete", so such a request is never shown as verified.
- */
-export const maxRiskSubjects = 12;
 
 // The core names the address arguments of every call it lists with these paths, so the sheet
 // asks about whatever the core says moves assets or permissions, whatever the function is called.
 const spenderPaths = new Set(['spender', 'operator']);
 const recipientPaths = new Set(['to', 'recipient']);
 
+/** What a bid pays for: the collections an order that pays in coin or tokens receives. */
+function bidCollections(order: NonNullable<SummaryParts['typedData']>['order']): string[] {
+  if (order === undefined || order.gives.length === 0) return [];
+  const paysInMoney = order.gives.every(
+    (item) => item.asset.tag === 'Native' || item.asset.tag === 'Erc20',
+  );
+  if (!paysInMoney) return [];
+  return order.gets.flatMap((item) =>
+    (item.asset.tag === 'Erc721' || item.asset.tag === 'Erc1155') &&
+    item.asset.inner?.token !== undefined
+      ? [item.asset.inner.token]
+      : [],
+  );
+}
+
 /**
  * Who the sheet should have a risk answer for. The core decides what the request does; this
  * only reads its summary, so a dapp cannot choose which addresses are looked up.
+ *
+ * Each subject is one rate-limited server lookup made before the sheet can show, so the number
+ * is capped by the limit the core owns. The core blocks a request that names more addresses
+ * than that, so the ones past it are never left unasked in a request that can be signed.
  */
 export function subjectsOfSummary(summary: SummaryParts): RiskSubject[] {
+  const limit = core.maxRiskSubjects();
   const found: RiskSubject[] = [];
   const add = (value: string | undefined, role: RiskRole) => {
     if (value === undefined || !isAddress(value, { strict: false })) return;
     const address = getAddress(value);
     if (found.some((entry) => entry.address === address && entry.role === role)) return;
-    if (new Set([...found.map((entry) => entry.address), address]).size > maxRiskSubjects) return;
+    if (new Set([...found.map((entry) => entry.address), address]).size > limit) return;
     found.push({ address, role });
   };
   add(summary.transaction?.to, 'target');
@@ -53,6 +70,7 @@ export function subjectsOfSummary(summary: SummaryParts): RiskSubject[] {
   }
   for (const grant of summary.typedData?.grants ?? []) add(grant.spender, 'spender');
   add(summary.typedData?.domain.verifyingContract, 'target');
+  for (const collection of bidCollections(summary.typedData?.order)) add(collection, 'target');
   return found;
 }
 

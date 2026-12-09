@@ -232,6 +232,7 @@ internal object Copy {
     "phishing_domain" to "This site is on a published scam list. Vigil blocks it.",
     "phishing_address" to "Reported address. This address is on a published scam list. Vigil blocks it.",
     "hack_flag_red" to "This contract has an active security warning. Vigil blocks it.",
+    "too_many_parties" to "Too many addresses. This involves more addresses than Vigil can check before you sign. Vigil blocks it.",
     "far_expiry" to "This lasts longer than 30 days. Prefer a shorter one.",
     "no_slippage_protection" to "This swap accepts any price, so you could get far less than you expect.",
     "recipient_not_sender" to "The result goes to an address that isn't yours.",

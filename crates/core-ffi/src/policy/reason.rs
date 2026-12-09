@@ -73,6 +73,7 @@ mirror! {
     PhishingDomain,
     PhishingAddress,
     HackFlagRed,
+    TooManyParties,
     UnlimitedApproval,
     FarExpiry,
     ApprovalForAll,

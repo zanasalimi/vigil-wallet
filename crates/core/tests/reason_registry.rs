@@ -42,6 +42,7 @@ const RED: &[&str] = &[
     "phishing_domain",
     "phishing_address",
     "hack_flag_red",
+    "too_many_parties",
 ];
 const CAUTION: &[&str] = &[
     "unlimited_approval",

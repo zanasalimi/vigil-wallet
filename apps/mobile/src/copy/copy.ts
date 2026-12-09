@@ -622,6 +622,10 @@ export const copy = {
       title: 'Reported as hacked',
       body: 'This contract has been reported as hacked. Vigil blocks it.',
     },
+    too_many_parties: {
+      title: 'Too many addresses',
+      body: 'This involves more addresses than Vigil can check before you sign. Vigil blocks it.',
+    },
     unlimited_approval: {
       title: 'Unlimited access',
       body: 'This lets the spender use all of this token, now and later, without asking again.',

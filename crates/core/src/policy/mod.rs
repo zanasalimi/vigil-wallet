@@ -12,7 +12,7 @@ mod types;
 mod verdict;
 
 pub use digest::{confirm_digest, signing_digest};
-pub use evaluate::{Inputs, evaluate};
+pub use evaluate::{Inputs, MAX_RISK_SUBJECTS, evaluate};
 pub use types::*;
 pub use verdict::{
     Approval, CountedSimulation, Delta, Expected, Outcome, RiskExpected, RiskRole, RiskVerdict,

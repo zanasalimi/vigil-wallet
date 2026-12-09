@@ -140,3 +140,10 @@ pub fn summarize(
         Inputs::parse(&request, &verdicts, &context)?.prepare(from)
     })
 }
+
+/// How many addresses the app may ask the server about for one request. The core blocks a
+/// request that names more, so the app reads the limit from here instead of keeping its own.
+#[uniffi::export]
+pub fn max_risk_subjects() -> u32 {
+    u32::try_from(core::MAX_RISK_SUBJECTS).unwrap_or(u32::MAX)
+}

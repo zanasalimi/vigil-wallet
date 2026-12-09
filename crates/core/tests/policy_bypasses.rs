@@ -15,7 +15,9 @@ mod policy_support;
 use alloy_primitives::{Address, U256, address};
 use policy_support::*;
 use serde_json::{Value, json};
-use vigil_core::policy::{PolicyOutcome, Prepared, ReasonCode as R, SignRequest, Verdict};
+use vigil_core::policy::{
+    MAX_RISK_SUBJECTS, PolicyOutcome, Prepared, ReasonCode as R, SignRequest, Verdict,
+};
 
 /// A contract nobody listed, standing in for one the attacker deployed a minute ago.
 const JUNK: Address = address!("00000000000000000000000000000000DeaDBeef");
@@ -487,4 +489,45 @@ fn a_listing_needs_no_verdict_about_the_collection_it_gives_away() {
     );
     let p = run(&request, &[target_with(SEAPORT, &[])], &context()).unwrap();
     assert!(!reasons(&p).contains(&R::RiskIncomplete), "{:?}", p.outcome);
+}
+
+fn party(n: u64) -> Address {
+    let mut bytes = [0u8; 20];
+    bytes[12..].copy_from_slice(&(n + 0x1000).to_be_bytes());
+    Address::from(bytes)
+}
+
+fn pays_recipients(count: u64) -> SignRequest {
+    let payments: Vec<Vec<u8>> = (0..count)
+        .map(|n| common::transfer_data(party(n), 1))
+        .collect();
+    tx_to(USDC, &common::uniswap_multicall(&payments))
+}
+
+// The app asks the server about at most `MAX_RISK_SUBJECTS` addresses. A batch of that many
+// harmless payments followed by a flagged one would never have the flagged one asked about, so
+// the core never lets a request that names more parties through.
+#[test]
+fn a_batch_naming_more_parties_than_the_app_asks_about_is_blocked() {
+    let at_the_cap = pays_recipients(MAX_RISK_SUBJECTS as u64 - 1);
+    let p = run(&at_the_cap, &[], &context()).unwrap();
+    assert!(!reasons(&p).contains(&R::TooManyParties), "{:?}", p.outcome);
+
+    let over = pays_recipients(MAX_RISK_SUBJECTS as u64);
+    let p = run(&over, &[], &context()).unwrap();
+    assert!(
+        reasons(&p).contains(&R::TooManyParties) && blocked(&p),
+        "{:?}",
+        p.outcome
+    );
+}
+
+#[test]
+fn the_same_address_named_twice_counts_once() {
+    let payments: Vec<Vec<u8>> = (0..2 * MAX_RISK_SUBJECTS as u64)
+        .map(|_| common::transfer_data(party(0), 1))
+        .collect();
+    let request = tx_to(USDC, &common::uniswap_multicall(&payments));
+    let p = run(&request, &[], &context()).unwrap();
+    assert!(!reasons(&p).contains(&R::TooManyParties), "{:?}", p.outcome);
 }

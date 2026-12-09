@@ -4,6 +4,7 @@ import { coreRiskSubjects, subjectsOfSummary, type SummaryParts } from './riskSu
 
 jest.mock('@vigil/core-ffi', () => ({
   summarize: jest.fn(),
+  maxRiskSubjects: jest.fn(() => 12),
   Signer: { Derived: { new: (inner: unknown) => ({ tag: 'Derived', inner }) } },
   Requester: { Wallet: { new: () => ({ tag: 'Wallet' }) } },
   SignRequest: {
@@ -13,6 +14,7 @@ jest.mock('@vigil/core-ffi', () => ({
 }));
 
 const summarize = jest.mocked(core.summarize);
+const maxRiskSubjects = jest.mocked(core.maxRiskSubjects);
 const drainer = '0x617D30A3D84ea24ff81E27B59545Ef7245dB77D7';
 const token = '0xFE08e0fDedfA79975cccf8632c61579c6De280E8';
 const friend = '0x1111111111111111111111111111111111111111';
@@ -90,6 +92,37 @@ describe('subjectsOfSummary', () => {
       { address: drainer, role: 'spender' },
       { address: token, role: 'target' },
     ]);
+  });
+
+  it('asks about the collection a bid pays for, and not about one a listing gives away', () => {
+    const collection = {
+      asset: { tag: 'Erc721', inner: { token: friend, tokenId: '7' } },
+    };
+    const money = { asset: { tag: 'Native' } };
+    const typedData = (gives: unknown[], gets: unknown[]): NonNullable<SummaryParts['typedData']> =>
+      ({
+        grants: [],
+        domain: { verifyingContract: token },
+        order: { gives, gets },
+      }) as NonNullable<SummaryParts['typedData']>;
+    expect(
+      subjectsOfSummary({ calls: [], typedData: typedData([money], [collection]) }),
+    ).toContainEqual({
+      address: friend,
+      role: 'target',
+    });
+    expect(
+      subjectsOfSummary({ calls: [], typedData: typedData([collection], [money]) }),
+    ).not.toContainEqual({ address: friend, role: 'target' });
+  });
+
+  it('takes how many addresses to ask about from the core', () => {
+    maxRiskSubjects.mockReturnValueOnce(2);
+    const many = Array.from({ length: 5 }, (_v, index) => ({
+      name: 'approve',
+      args: [{ path: 'spender', value: `0x${(index + 1).toString(16).padStart(40, '0')}` }],
+    }));
+    expect(subjectsOfSummary({ calls: many })).toHaveLength(2);
   });
 
   it('lists an address once per role and at most twelve addresses', () => {

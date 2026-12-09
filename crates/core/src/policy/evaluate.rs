@@ -21,6 +21,11 @@ use crate::input::display::sanitize;
 use crate::reason::Level;
 use crate::tokens;
 
+/// How many distinct addresses the app asks the server about before a sheet can show. The app
+/// reads this value, so a request that names more is blocked here instead of being shown with
+/// the addresses past the limit never checked.
+pub const MAX_RISK_SUBJECTS: usize = 12;
+
 /// Amounts of at least 2^255 in a `uint256` field are unlimited.
 const UNLIMITED_BITS: usize = 256;
 /// Amounts of at least 2^159 in a Permit2 `uint160` field are unlimited.
@@ -694,6 +699,28 @@ impl<'a> Builder<'a> {
                 }
                 None => self.reasons.block(ReasonCode::RiskIncomplete),
             }
+        }
+        self.limit_parties(target);
+    }
+
+    /// The app asks about at most [`MAX_RISK_SUBJECTS`] addresses. Every address counted here is
+    /// one the app would ask about, whether or not the core also exempts it, so a request over
+    /// the limit could have an address in it that was never asked about.
+    fn limit_parties(&mut self, target: Option<Address>) {
+        let mut parties: Vec<Address> = Vec::new();
+        for address in (self.spenders.iter())
+            .chain(&self.transfer_to)
+            .chain(&self.nested_recipients)
+            .chain(&self.swap_recipients)
+            .chain(&self.bid_collections)
+            .chain(&target)
+        {
+            if !parties.contains(address) {
+                parties.push(*address);
+            }
+        }
+        if parties.len() > MAX_RISK_SUBJECTS {
+            self.reasons.block(ReasonCode::TooManyParties);
         }
     }
 

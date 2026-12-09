@@ -24,7 +24,7 @@ use vigil_core_ffi::{
     Asset, Confirmation, HardwareBinding, HardwareError, HardwareKind, Intent, IntentResult,
     KdfParams, PolicyOutcome, Prepared, ReasonCode, Requester, Seed, Session, SignContext,
     SignError, SignRequest, Signer, SlotId, SummaryKind, TrustAnchor, Verdict,
-    install_trust_anchor, provision, summarize, unlock,
+    install_trust_anchor, max_risk_subjects, provision, summarize, unlock,
 };
 
 const PIN: &[u8] = b"123456";
@@ -904,4 +904,14 @@ fn the_summary_carries_whether_the_stated_intent_was_compared() {
         Some(IntentResult::Matched)
     );
     assert_eq!(ask(vec![], Some(said)), Some(IntentResult::NotCompared));
+}
+
+// The app asks the server about this many addresses and no more; the core blocks anything that
+// names more, so the two must read the same number.
+#[test]
+fn the_app_reads_how_many_addresses_it_may_ask_about_from_the_core() {
+    assert_eq!(
+        usize::try_from(max_risk_subjects()),
+        Ok(vigil_core::policy::MAX_RISK_SUBJECTS)
+    );
 }

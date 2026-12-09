@@ -67,6 +67,7 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::PhishingDomain => "The site asking for this is on a list of phishing sites",
         R::PhishingAddress => "An address involved is on a list of scam addresses",
         R::HackFlagRed => "A contract involved shows signs of an attack in progress",
+        R::TooManyParties => "This request names more addresses than Vigil can check",
         R::UnlimitedApproval => "The amount allowed is effectively unlimited",
         R::FarExpiry => "The permission lasts more than 30 days",
         R::ApprovalForAll => "This gives access to every item in a collection",

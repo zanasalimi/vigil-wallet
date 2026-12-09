@@ -1,6 +1,6 @@
 import { subjectsOfSummary, type SummaryParts } from './riskSubjects';
 
-jest.mock('@vigil/core-ffi', () => ({}));
+jest.mock('@vigil/core-ffi', () => ({ maxRiskSubjects: () => 12 }));
 
 const owner = '0x00000000000000000000000000000000000A11cE';
 const collection = '0xFE08e0fDedfA79975cccf8632c61579c6De280E8';
