@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use crate::config::WatcherConfig;
-use crate::error::WakeError;
+use crate::error::{ConfigError, SourceError, WakeError};
 use crate::fixture::FixtureSource;
 use crate::ingest::Watcher;
 use crate::provider::{AlloyChainSource, RetryPolicy, alchemy_url};
@@ -22,6 +22,21 @@ impl WakeSink for LogWake {
     async fn wake(&self) -> Result<(), WakeError> {
         tracing::info!("wake");
         Ok(())
+    }
+}
+
+/// A fixed description of why `run` failed. The error chain is not logged: a rejected
+/// endpoint or a malformed file can repeat the URL it came from, and with it the API key.
+#[must_use]
+pub fn failure_kind(error: &anyhow::Error) -> &'static str {
+    if error.downcast_ref::<ConfigError>().is_some() {
+        "the watcher configuration is invalid"
+    } else if error.downcast_ref::<SourceError>().is_some() {
+        "the fixture file is invalid"
+    } else if error.downcast_ref::<std::io::Error>().is_some() {
+        "a watcher file could not be read"
+    } else {
+        "the watcher could not start"
     }
 }
 
@@ -89,4 +104,29 @@ pub async fn run<T: FlagStore>(store: T) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_is_named_by_kind_and_never_by_its_text() {
+        let leaky = anyhow::Error::msg("https://eth-mainnet.g.alchemy.com/v2/SECRETKEY refused")
+            .context("chain 1 has no Alchemy endpoint");
+        let kind = failure_kind(&leaky);
+        assert_eq!(kind, "the watcher could not start");
+        assert!(!kind.contains("SECRETKEY"));
+
+        let config = anyhow::Error::from(ConfigError::Invalid("at least one chain is required"))
+            .context("reading the configuration");
+        assert_eq!(
+            failure_kind(&config),
+            "the watcher configuration is invalid"
+        );
+        let fixture = anyhow::Error::from(SourceError::Malformed);
+        assert_eq!(failure_kind(&fixture), "the fixture file is invalid");
+        let file = anyhow::Error::from(std::io::Error::other("x")).context("reading");
+        assert_eq!(failure_kind(&file), "a watcher file could not be read");
+    }
 }

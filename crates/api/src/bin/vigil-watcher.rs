@@ -39,13 +39,13 @@ async fn main() -> ExitCode {
             );
             runner::run(MemoryStore::new())
                 .await
-                .map_err(|error| format!("{error:#}"))
+                .map_err(|error| runner::failure_kind(&error).to_owned())
         }
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(reason) => {
-            // Reasons are fixed texts or the library's own setup errors, which name no key or URL.
+            // Reasons are fixed texts: the underlying errors can repeat a URL with its key.
             tracing::error!(event = "watcher_failed", "{reason}");
             ExitCode::FAILURE
         }
@@ -61,7 +61,7 @@ async fn run_on_postgres(config: MigrateConfig) -> Result<(), String> {
         .map_err(|_| "the database schema does not match this release".to_owned())?;
     let outcome = runner::run(Store::new(pool.clone()))
         .await
-        .map_err(|error| format!("{error:#}"));
+        .map_err(|error| runner::failure_kind(&error).to_owned());
     pool.close().await;
     outcome
 }
