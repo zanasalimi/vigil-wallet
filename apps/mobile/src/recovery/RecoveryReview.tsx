@@ -14,6 +14,8 @@ import { theme } from '../theme';
 import { useWallet } from '../wallet/context';
 import type { VaultCandidate } from '../wallet/native';
 import type { WalletAccount } from '../wallet/services';
+import { guardianStanding } from '../vaults/recovery';
+import { AddressText } from '../components/AddressText';
 
 export interface RecoveryReviewProps {
   account: WalletAccount;
@@ -25,7 +27,7 @@ export interface RecoveryReviewProps {
 }
 
 const steps = ['vault', 'approvals', 'queue', 'protections'] as const;
-type VaultResult = 'checking' | 'found' | 'missing' | 'not-checked';
+type VaultResult = 'checking' | 'found' | 'unconfirmed' | 'missing' | 'not-checked';
 
 /**
  * Shown once after a restore. It never blocks the wallet: every step can be skipped and
@@ -59,7 +61,14 @@ export function RecoveryReview({
         <AppText variant="footnote" color="secondary">
           {recoveryCopy.step(index + 1, steps.length)}
         </AppText>
-        {step === 'vault' ? <VaultStep result={vault.result} retry={vault.retry} /> : null}
+        {step === 'vault' ? (
+          <VaultStep
+            result={vault.result}
+            guardian={vault.guardian}
+            retry={vault.retry}
+            onConfirm={vault.confirm}
+          />
+        ) : null}
         {step === 'approvals' ? <ApprovalsStep account={account} onOpen={onApprovals} /> : null}
         {step === 'queue' ? (
           <QueueStep hasVault={vault.result === 'found'} onGuardian={onGuardian} />
@@ -86,36 +95,62 @@ export function RecoveryReview({
 }
 
 function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) {
-  const { native } = useWallet();
-  const [result, setResult] = useState<VaultResult>('checking');
+  const { native, pairedGuardian } = useWallet();
+  const paired = useStore(pairedGuardian, (value) => value);
+  const [verified, setVerified] = useState<Address | null>(null);
+  const [confirmed, setConfirmed] = useState<readonly Address[]>([]);
+  const [outcome, setOutcome] = useState<'checking' | 'verified' | 'missing' | 'not-checked'>(
+    'checking',
+  );
 
   const run = useCallback(() => {
     if (candidates.length === 0) {
-      setResult('missing');
+      setOutcome('missing');
       return;
     }
     if (native.verifyVault === null) {
-      setResult('not-checked');
+      setOutcome('not-checked');
       return;
     }
-    setResult('checking');
+    setOutcome('checking');
     const verify = native.verifyVault;
     void Promise.all(candidates.map((candidate) => verify(candidate, account)))
       .then((answers) => {
-        if (answers.some((answer) => answer.kind === 'verified')) setResult('found');
-        else if (answers.some((answer) => answer.kind === 'unreadable')) setResult('not-checked');
-        else setResult('missing');
+        const found = answers.find((answer) => answer.kind === 'verified');
+        if (found?.kind === 'verified') {
+          setVerified(found.guardian);
+          setOutcome('verified');
+        } else if (answers.some((answer) => answer.kind === 'unreadable'))
+          setOutcome('not-checked');
+        else setOutcome('missing');
       })
       .catch(() => {
-        setResult('not-checked');
+        setOutcome('not-checked');
       });
   }, [account, candidates, native]);
 
   useEffect(run, [run]);
-  return { result, retry: run };
+
+  const standing = verified === null ? null : guardianStanding(verified, { paired, confirmed });
+  const result: VaultResult =
+    outcome === 'verified' ? (standing === 'unconfirmed' ? 'unconfirmed' : 'found') : outcome;
+  const confirm = useCallback(() => {
+    if (verified !== null) setConfirmed((list) => [...list, verified]);
+  }, [verified]);
+  return { result, guardian: verified, retry: run, confirm };
 }
 
-function VaultStep({ result, retry }: { result: VaultResult; retry: () => void }) {
+function VaultStep({
+  result,
+  guardian,
+  retry,
+  onConfirm,
+}: {
+  result: VaultResult;
+  guardian: Address | null;
+  retry: () => void;
+  onConfirm: () => void;
+}) {
   return (
     <View style={styles.block}>
       <AppText variant="headline">{recoveryCopy.vault.title}</AppText>
@@ -128,6 +163,26 @@ function VaultStep({ result, retry }: { result: VaultResult; retry: () => void }
           <AppText variant="body" color="secondary">
             {recoveryCopy.vault.gasNote}
           </AppText>
+        </>
+      ) : null}
+      {result === 'unconfirmed' && guardian !== null ? (
+        <>
+          <AppText variant="body" accessibilityRole="header">
+            {recoveryCopy.vault.unconfirmedTitle}
+          </AppText>
+          <AppText variant="body" color="secondary">
+            {recoveryCopy.vault.unconfirmedBody}
+          </AppText>
+          <AppText variant="footnote" color="secondary">
+            {recoveryCopy.vault.guardianLabel}
+          </AppText>
+          <AddressText address={guardian} testID="recovery-guardian-address" />
+          <Button
+            label={recoveryCopy.vault.confirmGuardian}
+            variant="secondary"
+            onPress={onConfirm}
+            testID="recovery-confirm-guardian"
+          />
         </>
       ) : null}
       {result === 'missing' ? (

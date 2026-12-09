@@ -13,6 +13,11 @@ export const recoveryCopy = {
     foundBody: 'It is verified on the chain: this account is an owner and the delay is on.',
     gasNote:
       'Your guardian phone pays the network fee when it stops a withdrawal, so keep a little ETH on it.',
+    unconfirmedTitle: 'Vault found, guardian not confirmed',
+    unconfirmedBody:
+      'Anyone can set up a vault that lists your account as an owner. It protects you only if the guardian below is your own guardian phone. Compare this address with the one your guardian phone shows. If you do not recognise it, do not rely on this vault.',
+    guardianLabel: 'Guardian address',
+    confirmGuardian: 'This is my guardian phone',
     missingTitle: "Couldn't find your vault",
     missingBody: 'Ask your guardian phone for the vault code, or paste the vault address.',
   },

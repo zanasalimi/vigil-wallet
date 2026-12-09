@@ -23,6 +23,8 @@ jest.mock('../approvals/useApprovals', () => ({
 }));
 
 const safe = '0x52908400098527886E0F7030069857D2E4169EE7';
+const guardian = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
+const planted = '0x4444444444444444444444444444444444444444';
 const candidate: VaultCandidate = { chainId: 1, safe };
 const account = {
   signer: { kind: 'derived', index: 0 },
@@ -39,6 +41,17 @@ async function show(services: WalletServices = testServices(), candidates: Vault
     </WalletProvider>,
   );
   return { services, ...handlers };
+}
+
+function pairedServices(): WalletServices {
+  const services = testServices();
+  services.pairedGuardian.set({
+    guardian,
+    label: 'Sam',
+    salt: `0x${'09'.repeat(32)}`,
+    hours: 24,
+  });
+  return services;
 }
 
 async function next() {
@@ -58,14 +71,61 @@ describe('RecoveryReview', () => {
   });
 
   it('shows a vault only after the native check verified it', async () => {
-    const services = testServices();
+    const services = pairedServices();
     services.native = {
       ...services.native,
-      verifyVault: () => Promise.resolve({ kind: 'verified', safe, delay: safe }),
+      verifyVault: () => Promise.resolve({ kind: 'verified', safe, delay: safe, guardian }),
     };
     await show(services, [candidate]);
     expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
     expect(screen.getByText(recoveryCopy.vault.gasNote)).toBeOnTheScreen();
+  });
+
+  describe('a vault whose guardian nobody has vouched for', () => {
+    const plantedServices = (): WalletServices => {
+      const services = testServices();
+      services.native = {
+        ...services.native,
+        verifyVault: () =>
+          Promise.resolve({ kind: 'verified', safe, delay: safe, guardian: planted }),
+      };
+      return services;
+    };
+
+    it('is not shown as protected, and shows the guardian address to check', async () => {
+      await show(plantedServices(), [candidate]);
+      expect(await screen.findByText(recoveryCopy.vault.unconfirmedTitle)).toBeOnTheScreen();
+      expect(screen.queryByText(recoveryCopy.vault.found)).toBeNull();
+      expect(screen.queryByText(recoveryCopy.vault.foundBody)).toBeNull();
+      expect(screen.getByLabelText(/^Address 4444 4444/)).toBeOnTheScreen();
+    });
+
+    it('does not ask about a queued withdrawal, since the vault is not known to be theirs', async () => {
+      await show(plantedServices(), [candidate]);
+      await screen.findByText(recoveryCopy.vault.unconfirmedTitle);
+      await next();
+      await next();
+      expect(screen.queryByText(recoveryCopy.queue.cancel)).toBeNull();
+    });
+
+    it('is not vouched for by a different guardian having been paired', async () => {
+      const services = plantedServices();
+      services.pairedGuardian.set({
+        guardian,
+        label: 'Sam',
+        salt: `0x${'09'.repeat(32)}`,
+        hours: 24,
+      });
+      await show(services, [candidate]);
+      expect(await screen.findByText(recoveryCopy.vault.unconfirmedTitle)).toBeOnTheScreen();
+    });
+
+    it('counts as protected once the owner confirms the address', async () => {
+      await show(plantedServices(), [candidate]);
+      await fireEvent.press(await screen.findByText(recoveryCopy.vault.confirmGuardian));
+      expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
+      expect(screen.queryByText(recoveryCopy.vault.unconfirmedTitle)).toBeNull();
+    });
   });
 
   it('checks each candidate against the account that was restored', async () => {
@@ -89,11 +149,11 @@ describe('RecoveryReview', () => {
   });
 
   it('marks the vault not checked and retries when the check cannot run', async () => {
-    const services = testServices();
+    const services = pairedServices();
     const verifyVault = jest
       .fn()
       .mockResolvedValueOnce({ kind: 'unreadable' })
-      .mockResolvedValue({ kind: 'verified', safe, delay: safe });
+      .mockResolvedValue({ kind: 'verified', safe, delay: safe, guardian });
     services.native = { ...services.native, verifyVault };
     await show(services, [candidate]);
     expect(await screen.findByText(recoveryCopy.notChecked)).toBeOnTheScreen();
@@ -127,10 +187,10 @@ describe('RecoveryReview', () => {
   });
 
   it('points at the guardian for a verified vault and sends the user there', async () => {
-    const services = testServices();
+    const services = pairedServices();
     services.native = {
       ...services.native,
-      verifyVault: () => Promise.resolve({ kind: 'verified', safe, delay: safe }),
+      verifyVault: () => Promise.resolve({ kind: 'verified', safe, delay: safe, guardian }),
     };
     const { onGuardian } = await show(services, [candidate]);
     await screen.findByText(recoveryCopy.vault.found);

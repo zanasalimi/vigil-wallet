@@ -8,7 +8,11 @@ export interface VaultCandidate {
 
 /** What the core's vault check says about a candidate on chain. */
 export type VaultVerification =
-  | { kind: 'verified'; safe: Address; delay: Address }
+  /**
+   * The Safe checks out, but any Safe can be built to include this account as an owner, so
+   * `guardian` is what the owner still has to confirm is their own guardian phone.
+   */
+  | { kind: 'verified'; safe: Address; delay: Address; guardian: Address }
   | { kind: 'not-a-vault' }
   | { kind: 'unreadable' };
 

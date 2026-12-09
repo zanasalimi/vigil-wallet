@@ -15,7 +15,7 @@ import { verifyVault } from './chainRead';
 import type { VaultCore } from './core';
 import { delayAbi } from './delayAbi';
 import { safeAbi, safeSentinel } from './safeAbi';
-import { cooldownChoices, secondsPerHour, type VaultConfig } from './types';
+import { cooldownChoices, secondsPerHour, type PairedGuardian, type VaultConfig } from './types';
 
 export interface RecoveryDeps {
   access: Pick<ChainAccess, 'signingPair'>;
@@ -197,11 +197,36 @@ export async function verifyRecoveryCandidate(
   const check = await verifyVault(pair, deps.vaultCore, config);
   switch (check.kind) {
     case 'protected':
-      return { kind: 'verified', safe: config.safe, delay: config.delay };
+      return {
+        kind: 'verified',
+        safe: config.safe,
+        delay: config.delay,
+        guardian: config.guardian,
+      };
     case 'mismatch':
       return { kind: 'not-a-vault' };
     case 'error':
     case 'unavailable':
       return { kind: 'unreadable' };
   }
+}
+
+export type GuardianStanding = 'paired' | 'confirmed' | 'unconfirmed';
+
+/**
+ * Whether the guardian a recovered Safe names is one the owner has vouched for. Owning a Safe
+ * proves nothing about who else controls it: anyone can deploy one that lists the restored
+ * account as an owner next to their own key, with every pinned code hash and a long cooldown
+ * in place. Such a vault passes the chain check and protects nothing, so it counts as
+ * protected only once the guardian was paired again on this phone or the owner confirmed the
+ * address against the guardian phone.
+ */
+export function guardianStanding(
+  guardian: Address,
+  vouched: { paired: PairedGuardian | null; confirmed: readonly Address[] },
+): GuardianStanding {
+  if (vouched.paired !== null && isAddressEqual(vouched.paired.guardian, guardian)) return 'paired';
+  return vouched.confirmed.some((entry) => isAddressEqual(entry, guardian))
+    ? 'confirmed'
+    : 'unconfirmed';
 }
