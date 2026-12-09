@@ -368,6 +368,18 @@ describe('signing service, exact amount', () => {
     expect(limitApproval).toHaveBeenCalledWith(expect.objectContaining({ decimals: 18 }));
   });
 
+  it('leaves the symbol out for a token the app does not know', async () => {
+    const { native } = signing();
+    const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));
+    await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ limitApproval }),
+      limitApproval: () => '0x02cc',
+    }).sendTransaction(input({ to: token, data: unlimited }));
+    expect(limitApproval).toHaveBeenCalledWith(expect.objectContaining({ symbol: null }));
+  });
+
   it('still says the decimals are unknown when the chain cannot confirm them', async () => {
     const { native } = signing();
     const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));

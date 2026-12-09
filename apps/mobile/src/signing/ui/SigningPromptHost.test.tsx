@@ -94,7 +94,10 @@ describe('limit card', () => {
   } as const;
 
   async function showLimit(
-    question: typeof base | (Omit<typeof base, 'decimals'> & { decimals: null }),
+    question:
+      | typeof base
+      | (Omit<typeof base, 'decimals'> & { decimals: null })
+      | (Omit<typeof base, 'symbol'> & { symbol: null }),
   ) {
     const bus = createPromptBus();
     const answer = bus.prompts.limitApproval(question);
@@ -107,6 +110,24 @@ describe('limit card', () => {
     expect(screen.getByTestId('limit-amount').props['value']).toBe('5');
     await fireEvent.press(screen.getByTestId('limit-continue'));
     expect(await answer).toEqual({ kind: 'exact', amount: 5_000_000n });
+  });
+
+  it('names the token in the question when it is known', async () => {
+    await showLimit(base);
+    expect(
+      screen.getByText(
+        'app.example.org asked for unlimited access to your USDC. You can allow only what you need.',
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it('says "this token" when the app does not know it', async () => {
+    await showLimit({ ...base, symbol: null });
+    expect(
+      screen.getByText(
+        'app.example.org asked for unlimited access to this token. You can allow only what you need.',
+      ),
+    ).toBeOnTheScreen();
   });
 
   it('fills in the balance on request', async () => {

@@ -253,7 +253,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           chainId: chain.id,
           token: unlimited.token,
           spender: unlimited.spender,
-          symbol: known?.symbol ?? 'this token',
+          symbol: known?.symbol ?? null,
           decimals: known?.decimals ?? (await readTokenDecimals(access, chain, unlimited.token)),
           stated:
             intent?.kind === 'approve' && intent.amount !== null ? BigInt(intent.amount) : null,

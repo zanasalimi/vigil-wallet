@@ -19,7 +19,8 @@ export interface LimitQuestion {
   chainId: number;
   token: Address;
   spender: Address;
-  symbol: string;
+  /** Null when the token is not one the app knows; the card then says "this token". */
+  symbol: string | null;
   /** Null when the token's decimals could not be read; the card then refuses an exact amount. */
   decimals: number | null;
   /** The amount from the user's "Approve" answer, to prefill. Never taken from the request. */

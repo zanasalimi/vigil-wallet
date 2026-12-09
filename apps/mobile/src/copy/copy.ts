@@ -467,8 +467,8 @@ export const copy = {
     signInNote: 'Signing in proves you own this account. It should not move any funds.',
     notSureNote: 'Vigil will still check the request and show what it does.',
     limitTitle: 'Limit this approval?',
-    limitBody: (domain: string, symbol: string) =>
-      `${domain} asked for unlimited access to your ${symbol}. You can allow only what you need.`,
+    limitBody: (domain: string, symbol: string | null) =>
+      `${domain} asked for unlimited access to ${symbol === null ? 'this token' : `your ${symbol}`}. You can allow only what you need.`,
     limitExact: 'Exact amount',
     limitUnlimited: 'Unlimited',
     limitAmount: 'Amount',
