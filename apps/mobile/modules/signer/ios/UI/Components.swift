@@ -18,7 +18,7 @@ enum CheckStatus {
     case .pass: return Palette.safe
     case .warn: return Palette.warning
     case .fail: return Palette.danger
-    case .loading: return Palette.textTertiary
+    case .loading: return Palette.textSecondary
     }
   }
 
@@ -42,7 +42,7 @@ struct CheckRow: View {
     HStack(spacing: Space.s3) {
       Image(systemName: status.symbol).font(.caption.weight(.bold)).foregroundColor(Palette.textInverse)
         .frame(width: 26, height: 26).background(status.tint).clipShape(Circle())
-      Text(title).font(.callout).foregroundColor(status == .loading ? Palette.textTertiary : Palette.textPrimary)
+      Text(title).font(.callout).foregroundColor(status == .loading ? Palette.textSecondary : Palette.textPrimary)
       Spacer(minLength: Space.s2)
       if let value {
         Text(value).font(.footnote).foregroundColor(status == .pass ? Palette.textSecondary : status.tint)

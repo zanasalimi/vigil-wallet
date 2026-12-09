@@ -257,7 +257,7 @@ struct PinPadView: View {
         Text("\(digit)").font(.system(size: digitSize, weight: .regular)).foregroundColor(Palette.textPrimary)
         // The letters are decoration, so they are left out of what VoiceOver says.
         Text(Self.letters[digit] ?? " ").font(.system(size: 9.5, weight: .semibold)).tracking(1.5)
-          .foregroundColor(Palette.textTertiary).frame(height: 11)
+          .foregroundColor(Palette.textSecondary).frame(height: 11)
       }
       .frame(width: keySize, height: keySize)
       .background(Palette.surface1).clipShape(Circle())

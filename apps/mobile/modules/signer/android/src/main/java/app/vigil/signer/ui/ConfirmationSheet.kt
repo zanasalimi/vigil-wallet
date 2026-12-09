@@ -143,7 +143,7 @@ internal class ConfirmationSheet(
       addView(badge().spaced(top = Space.S3))
       addView(warningSlot)
       model.transaction?.let { addView(recipientBlock().spaced(top = Space.S3)) }
-      addView(context.text("${model.chainName} · ${model.chainId}", 13f, Palette.textTertiary).spaced(top = Space.S3))
+      addView(context.text("${model.chainName} · ${model.chainId}", 13f, Palette.textSecondary).spaced(top = Space.S3))
     }
     val scrolling = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
@@ -174,7 +174,7 @@ internal class ConfirmationSheet(
   private fun requesterRow(): View =
     context.column(
       context.text(model.requester ?: Copy.YOU, 17f, bold = true),
-      context.text(model.from, 13f, Palette.textTertiary),
+      context.text(model.from, 13f, Palette.textSecondary),
     )
 
   /** Colour is never the only signal: each outcome has its own word and glyph. */
@@ -232,7 +232,7 @@ internal class ConfirmationSheet(
   /** Who receives the funds, in full and above the fold; the details toggle must never hide it. */
   private fun recipientBlock(): View =
     context.column(
-      context.text(Copy.TO, 13f, Palette.textTertiary),
+      context.text(Copy.TO, 13f, Palette.textSecondary),
       context.text(SheetFacts.recipient(model) ?: Copy.CONTRACT_CREATION, 15f, bold = true),
     )
 
@@ -246,7 +246,7 @@ internal class ConfirmationSheet(
     if (sections.isNotEmpty()) {
       if (model.typedData != null) into.addView(sectionHeader(Copy.SIGNING_WHAT))
       sections.forEach { into.addView(sectionCard(it).spaced(top = Space.S2)) }
-      if (model.typedData != null) into.addView(context.text(Copy.TYPED_CAPTION, 13f, Palette.textTertiary).spaced(top = Space.S2))
+      if (model.typedData != null) into.addView(context.text(Copy.TYPED_CAPTION, 13f, Palette.textSecondary).spaced(top = Space.S2))
     }
     when (val simulation = model.simulation) {
       is SimulationView.Success -> {
@@ -260,7 +260,7 @@ internal class ConfirmationSheet(
           into.addView(
             card(
               listOf(
-                context.text(Copy.APPROVES, 13f, Palette.textTertiary),
+                context.text(Copy.APPROVES, 13f, Palette.textSecondary),
                 context.text(approval.spender, 14f),
                 context.text(if (approval.unlimited) SheetFacts.unlimitedShown(approval.amount) else approval.amount?.let(SheetFacts::shown) ?: Copy.UNREADABLE_AMOUNT, 15f, Palette.danger, bold = true),
               ),
@@ -283,7 +283,7 @@ internal class ConfirmationSheet(
   }
 
   private fun sectionHeader(title: String): View =
-    context.text(title, 13f, Palette.textTertiary, bold = true).spaced(top = Space.SECTION_GAP, bottom = Space.S2)
+    context.text(title, 13f, Palette.textSecondary, bold = true).spaced(top = Space.SECTION_GAP, bottom = Space.S2)
 
   /** The user's own answer and how the request compares with it. A word and a glyph carry the result. */
   private fun intentBlock(check: IntentCheck): View {
@@ -307,7 +307,7 @@ internal class ConfirmationSheet(
     val tint = when (section.tone) {
       Tone.Red -> Palette.danger
       Tone.Caution -> Palette.textPrimary
-      Tone.Neutral -> Palette.textTertiary
+      Tone.Neutral -> Palette.textSecondary
     }
     rows += context.text(section.title, 16f, tint, bold = true)
     section.body?.let { rows += context.text(it, 14f, Palette.textSecondary) }
@@ -355,7 +355,7 @@ internal class ConfirmationSheet(
       orientation = LinearLayout.VERTICAL
       background = context.roundedBackground(Palette.surface1, Radius.LG)
       setPadding(context.dp(Space.S4), context.dp(Space.S3), context.dp(Space.S4), context.dp(Space.S3))
-      addView(context.text(Copy.MESSAGE, 13f, Palette.textTertiary))
+      addView(context.text(Copy.MESSAGE, 13f, Palette.textSecondary))
       addView(body.spaced(top = Space.S1))
     }
     if (capped) {
@@ -409,7 +409,7 @@ internal class ConfirmationSheet(
   }
 
   private fun detail(label: String, value: String): View =
-    context.column(context.text(label, 12f, Palette.textTertiary), context.text(value, 14f)).also { it.spaced(top = Space.S2) }
+    context.column(context.text(label, 12f, Palette.textSecondary), context.text(value, 14f)).also { it.spaced(top = Space.S2) }
 
   private fun rejectButton(): View =
     context.text(if (outcome == OutcomeKind.Blocked) Copy.CLOSE else Copy.REJECT, 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply {
@@ -428,7 +428,7 @@ internal class ConfirmationSheet(
     }
     if (controller.reviewPending) {
       controlSlot.addView(
-        context.text(Copy.SCROLL_TO_REVIEW, 16f, Palette.textTertiary, gravity = Gravity.CENTER).apply {
+        context.text(Copy.SCROLL_TO_REVIEW, 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply {
           minHeight = context.dp(Sizes.BUTTON_LG)
           background = context.roundedBackground(Palette.surface1, Radius.MD)
           alpha = Sizes.DISABLED_ALPHA

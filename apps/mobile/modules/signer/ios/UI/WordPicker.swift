@@ -166,7 +166,7 @@ struct WordPickerView: View {
       ForEach(model.slots.indices, id: \.self) { slot in
         Button { model.select(slot) } label: {
           HStack(spacing: Space.s1) {
-            Text("\(slot + 1)").font(.caption2.monospacedDigit()).foregroundColor(Palette.textTertiary)
+            Text("\(slot + 1)").font(.caption2.monospacedDigit()).foregroundColor(Palette.textSecondary)
             Text(label(slot)).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
               .foregroundColor(Palette.textPrimary)
             Spacer(minLength: 0)

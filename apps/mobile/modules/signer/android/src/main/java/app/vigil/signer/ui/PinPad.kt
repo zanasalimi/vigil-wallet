@@ -266,7 +266,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       gravity = Gravity.CENTER
       addView(context.text(label, size, if (plain) Palette.textSecondary else Palette.textPrimary, gravity = Gravity.CENTER))
       // The letters are decoration, so they are left out of what a screen reader says.
-      if (!plain) addView(context.text(sub.orEmpty(), SUB_SIZE, Palette.textTertiary, bold = true, gravity = Gravity.CENTER).apply { minHeight = context.dp(SUB_HEIGHT) })
+      if (!plain) addView(context.text(sub.orEmpty(), SUB_SIZE, Palette.textSecondary, bold = true, gravity = Gravity.CENTER).apply { minHeight = context.dp(SUB_HEIGHT) })
     }
     if (!plain) view.background = context.roundedBackground(Palette.surface1, KEY_RADIUS)
     view.contentDescription = description
@@ -309,7 +309,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
       imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
       setTextColor(Palette.textPrimary)
-      setHintTextColor(Palette.textTertiary)
+      setHintTextColor(Palette.textSecondary)
       hint = spec.title
       background = context.roundedBackground(Palette.surface1, Radius.SM, Palette.hairline)
       setPadding(context.dp(Space.S4), context.dp(Space.S3), context.dp(Space.S4), context.dp(Space.S3))

@@ -176,7 +176,7 @@ struct ConfirmationSheetView: View {
   /// Who receives the funds, in full and above the fold; the details toggle must never hide it.
   private var recipientBlock: some View {
     VStack(alignment: .leading, spacing: Space.s1) {
-      Text("To").font(.caption).foregroundColor(Palette.textTertiary)
+      Text("To").font(.caption).foregroundColor(Palette.textSecondary)
       Text(SheetFacts.recipient(model.sheet) ?? "New contract").font(.callout.monospaced().weight(.semibold))
         .foregroundColor(Palette.textPrimary).textSelection(.enabled)
     }
@@ -268,11 +268,11 @@ struct ConfirmationSheetView: View {
     if !sections.isEmpty {
       VStack(alignment: .leading, spacing: Space.s2) {
         if model.sheet.typedData != nil {
-          Text(Copy.signingWhat).font(.footnote.weight(.semibold)).foregroundColor(Palette.textTertiary)
+          Text(Copy.signingWhat).font(.footnote.weight(.semibold)).foregroundColor(Palette.textSecondary)
         }
         ForEach(Array(sections.enumerated()), id: \.offset) { _, section in sectionCard(section) }
         if model.sheet.typedData != nil {
-          Text(Copy.typedCaption).font(.footnote).foregroundColor(Palette.textTertiary)
+          Text(Copy.typedCaption).font(.footnote).foregroundColor(Palette.textSecondary)
         }
       }
     }
@@ -283,7 +283,7 @@ struct ConfirmationSheetView: View {
       switch section.tone {
       case .red: return Palette.danger
       case .caution: return Palette.textPrimary
-      case .neutral: return Palette.textTertiary
+      case .neutral: return Palette.textSecondary
       }
     }()
     return VStack(alignment: .leading, spacing: Space.s2) {
@@ -331,7 +331,7 @@ struct ConfirmationSheetView: View {
     switch model.sheet.simulation {
     case let .success(deltas, approvals):
       card {
-        Text(Copy.predictedHeader).font(.caption).foregroundColor(Palette.textTertiary)
+        Text(Copy.predictedHeader).font(.caption).foregroundColor(Palette.textSecondary)
         if deltas.isEmpty && approvals.isEmpty {
           Text(Copy.nothingLeaves).foregroundColor(Palette.textPrimary)
         }
@@ -404,7 +404,7 @@ struct ConfirmationSheetView: View {
 
   private func detail(_ name: String, _ value: String) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(name).font(.caption).foregroundColor(Palette.textTertiary)
+      Text(name).font(.caption).foregroundColor(Palette.textSecondary)
       Text(value).font(.footnote.monospaced()).foregroundColor(Palette.textPrimary)
         .textSelection(.enabled)
     }
@@ -437,7 +437,7 @@ struct ConfirmationSheetView: View {
         rejectButton
       case let .control(gesture):
         if model.reviewPending {
-          Text(Copy.scrollToReview).font(.body.weight(.semibold)).foregroundColor(Palette.textTertiary)
+          Text(Copy.scrollToReview).font(.body.weight(.semibold)).foregroundColor(Palette.textSecondary)
             .frame(maxWidth: .infinity, minHeight: Size.buttonLg).background(Palette.surface1)
             .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
             .opacity(Size.disabledOpacity).accessibilityLabel(Copy.scrollToReview)

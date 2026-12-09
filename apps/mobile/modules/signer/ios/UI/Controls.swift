@@ -154,7 +154,7 @@ struct PasscodeField: UIViewRepresentable {
     field.font = .preferredFont(forTextStyle: .body)
     field.adjustsFontForContentSizeCategory = true
     field.attributedPlaceholder = NSAttributedString(
-      string: placeholder, attributes: [.foregroundColor: UIColor(Palette.textTertiary)])
+      string: placeholder, attributes: [.foregroundColor: UIColor(Palette.textSecondary)])
     field.delegate = context.coordinator
     field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
     field.accessibilityLabel = placeholder

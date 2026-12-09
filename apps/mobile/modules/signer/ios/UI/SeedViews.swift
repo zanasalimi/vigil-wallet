@@ -31,7 +31,7 @@ struct SeedRevealView: View {
         .multilineTextAlignment(.center)
       ScrollView { grid }
       Text(capture.isCaptured ? Copy.recordingHidden : (visible ? " " : Copy.hiddenStatus))
-        .font(.footnote).foregroundColor(Palette.textTertiary)
+        .font(.footnote).foregroundColor(Palette.textSecondary)
       holdControl
       Button(doneTitle) { finish(.done) }
         .buttonStyle(FilledButtonStyle(kind: .primary))
@@ -75,7 +75,7 @@ struct SeedRevealView: View {
     LazyVGrid(columns: columns, spacing: Space.s3) {
       ForEach(Array(indices.enumerated()), id: \.offset) { position, index in
         HStack(spacing: Space.s2) {
-          Text("\(position + 1)").font(.footnote.monospacedDigit()).foregroundColor(Palette.textTertiary)
+          Text("\(position + 1)").font(.footnote.monospacedDigit()).foregroundColor(Palette.textSecondary)
             .frame(minWidth: Space.s6, alignment: .trailing)
           Text(visible ? lookup.word(index) : "••••••")
             .font(.body.weight(.medium)).foregroundColor(Palette.textPrimary)

@@ -210,8 +210,8 @@ internal class WordPickerView(
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(Space.S2) },
       )
     }
-    twelve.setTextColor(if (picker.wordCount == 12) Palette.textPrimary else Palette.textTertiary)
-    twentyFour.setTextColor(if (picker.wordCount == 24) Palette.textPrimary else Palette.textTertiary)
+    twelve.setTextColor(if (picker.wordCount == 12) Palette.textPrimary else Palette.textSecondary)
+    twentyFour.setTextColor(if (picker.wordCount == 24) Palette.textPrimary else Palette.textSecondary)
     importButton.isEnabled = picker.complete
     importButton.alpha = if (picker.complete) 1f else Sizes.DISABLED_ALPHA
   }

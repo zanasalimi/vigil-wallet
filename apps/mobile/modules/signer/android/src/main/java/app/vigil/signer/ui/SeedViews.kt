@@ -35,7 +35,7 @@ internal class SeedReveal(
   val events = Channel<SeedEvent>(Channel.UNLIMITED)
 
   private val cells = phrase.indices.map { context.text("", 15f) }
-  private val status = context.text(Copy.HIDDEN_STATUS, 13f, Palette.textTertiary, gravity = Gravity.CENTER)
+  private val status = context.text(Copy.HIDDEN_STATUS, 13f, Palette.textSecondary, gravity = Gravity.CENTER)
   private var revealed = false
 
   init {
