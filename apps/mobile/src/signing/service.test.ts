@@ -1079,9 +1079,10 @@ describe('signing service, a withdrawn request', () => {
   });
 });
 
-// The attack fixture s1-approve-max-to-eoa: an unlimited approve of a known token to an address
-// with no code, sent with the gas and fee fields a dapp likes to add.
-describe('signing service, unlimited approve of a known token to a personal account', () => {
+// Regression coverage for the attack fixture s1-approve-max-to-eoa: an unlimited approve of a
+// known token to an address with no code, sent with the gas and fee fields a dapp likes to add.
+// These pin the behaviour end to end; the native caution list is what the fix itself changed.
+describe('signing service, regression coverage for an unlimited approve to a personal account', () => {
   const usdc = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
   const eoaSpender = '0x00000000000000000000000000000000BaD0C0DE';
   const maxApprove = encodeFunctionData({
@@ -1106,7 +1107,7 @@ describe('signing service, unlimited approve of a known token to a personal acco
     ],
   };
 
-  it('reaches the sheet with the spender caution and the call as sent', async () => {
+  it('regression: reaches the sheet with the spender caution and the call as sent', async () => {
     const { native, requests } = signing();
     const outcome = await createSigningService({
       signing: native,
@@ -1122,7 +1123,7 @@ describe('signing service, unlimited approve of a known token to a personal acco
     expect(outcome).toEqual({ status: 'signed', result: '0xhash' });
   });
 
-  it('shows the blocked sheet rather than a refusal when the core blocks it', async () => {
+  it('regression: shows the blocked sheet rather than a refusal when the core blocks it', async () => {
     const { native } = signing({
       requestSignature: () =>
         Promise.resolve({ kind: 'blocked', reasons: ['unlimited_approval', 'spender_is_eoa'] }),
