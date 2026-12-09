@@ -9,7 +9,7 @@ import type { PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { Vault } from '../vault/vault';
 import type { WalletAccount } from '../wallet/services';
-import { readSafeNonce, verifyVault } from './chainRead';
+import { awaitReceipt, readSafeNonce, receiptPollMs, verifyVault } from './chainRead';
 import type { VaultCore } from './core';
 import { sendCall } from './operations';
 import { readSafeLists, verifyRecoveryCandidate } from './recovery';
@@ -98,8 +98,9 @@ export interface ReplaceController {
   dismiss: () => void;
 }
 
-const confirmPollMs = 3_000;
 const confirmAttempts = 60;
+// Looks at the vault after the receipt, for a node that has not caught up with the block yet.
+const settleAttempts = 10;
 
 const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
@@ -197,18 +198,6 @@ export function createReplaceController(deps: ReplaceDeps): ReplaceController {
     });
   }
 
-  async function receiptOf(pair: ReaderPair, hash: Hex): Promise<'success' | 'reverted' | null> {
-    for (const reader of pair) {
-      try {
-        const receipt = await reader.receipt(hash);
-        if (receipt !== null) return receipt.status;
-      } catch {
-        // One source that cannot answer is not a verdict; the other may.
-      }
-    }
-    return null;
-  }
-
   /** Waits for the chain to show the replacement, then lets the confirmation and the signer record it. */
   async function confirm(
     pair: ReaderPair,
@@ -216,19 +205,19 @@ export function createReplaceController(deps: ReplaceDeps): ReplaceController {
     waiting: Pick<Pending, 'record' | 'successor' | 'after'>,
   ): Promise<void> {
     set({ kind: 'confirming', hash });
+    const look = await awaitReceipt(pair, hash, confirmAttempts, sleep);
+    if (look.kind === 'reverted') {
+      fail('reverted');
+      return;
+    }
     let result: ReplaceFailure | 'updated' = 'unconfirmed';
-    for (let attempt = 0; attempt < confirmAttempts; attempt += 1) {
-      const status = await receiptOf(pair, hash);
-      if (status === 'reverted') {
-        fail('reverted');
-        return;
-      }
-      if (status === 'success') {
+    if (look.kind === 'success') {
+      for (let attempt = 0; attempt < settleAttempts; attempt += 1) {
         result = await settle(pair, waiting.successor, waiting.after);
         // A node that lags behind its peer answers with the old vault for a moment.
         if (result !== 'different') break;
+        await sleep(receiptPollMs);
       }
-      await sleep(confirmPollMs);
     }
     if (result === 'updated') {
       await finish(waiting.successor, waiting.record);

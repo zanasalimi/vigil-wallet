@@ -595,6 +595,22 @@ describe('finishing a replacement with the old guardian', () => {
     expect(t.persona.get().vaults[0]?.config.guardian).toBe(guardian);
   });
 
+  it('does not end on one source saying reverted while the other has no receipt yet', async () => {
+    let state: World = before();
+    const world = () => state;
+    const t = make({
+      world,
+      readers: [readerOf(world), readerOf(world, { receipt: () => Promise.resolve(null) })],
+      onExec: () => {
+        state = { ...before(), nonce: 8n, receipt: 'reverted' };
+      },
+    });
+    await waiting(t);
+    await t.controller.accept(['vgp1:1/1:ANSWER']);
+    expect(t.controller.state.get().stage).toEqual({ kind: 'failed', reason: 'unconfirmed' });
+    expect(t.kept).toEqual([]);
+  });
+
   it('fails closed when the chain shows a different result than the new guardian, and records nothing', async () => {
     let state: World = before();
     const t = make({
