@@ -188,3 +188,36 @@ proptest! {
         prop_assert_eq!(twice.flags.mixed_scripts, once.flags.mixed_scripts);
     }
 }
+
+// The signing decoders escape every default-ignorable code point; the sanitiser that cleans
+// token symbols, dapp names and revert reasons has to hide no more than they do, or a symbol
+// such as "USDC" plus a variation selector reads as the listed token with no flag raised.
+#[test]
+fn every_default_ignorable_character_is_removed_and_flagged() {
+    for hidden in [
+        '\u{180B}',
+        '\u{180F}',
+        '\u{2065}',
+        '\u{206A}',
+        '\u{206F}',
+        '\u{FE00}',
+        '\u{FE0F}',
+        '\u{FFF0}',
+        '\u{1BCA0}',
+        '\u{1BCA3}',
+        '\u{E0100}',
+        '\u{E01EF}',
+    ] {
+        let out = sanitize(&format!("USD{hidden}C"), 64);
+        assert!(
+            out.flags.invisible_chars && out.flags.is_suspicious(),
+            "U+{:04X} is not flagged",
+            u32::from(hidden)
+        );
+        assert!(
+            !out.text.contains(hidden),
+            "U+{:04X} kept",
+            u32::from(hidden)
+        );
+    }
+}
