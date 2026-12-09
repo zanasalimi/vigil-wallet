@@ -278,6 +278,7 @@ else is blocked; one that fails the token or gas condition needs the hold.
 | N10 | Push spoofing or push carrying instructions | Push is a content-free wake; the app fetches and verifies signed flags and shows only a fixed string on a local match | Planned |
 | N11 | Price feed manipulation | Prices are display-only and never used in risk decisions; stale prices flagged | Planned |
 | N12 | Linking addresses to IPs or devices | No IP, address, token, query string or body in API, proxy or database logs; Redis without persistence; approval queries carry addresses in the body and are not stored | Planned |
+| N13 | Attacker drains through a shared contract such as Permit2 so every user who approved it gets a false "hacked" alert | Burst groups whose top-level target is a known shared intermediary are dropped, so the intermediary is never a subject | Tested |
 | X2 | User-entered RPC lying about `eth_chainId` or state | Chain ID checked against the built-in value on add and on every connect; a user RPC is never the only source of signing data | Planned |
 | X3 | Compromised server serving a malicious revoke | Revokes built only in the Rust core as one of four exact calls; one-tap only under the conditions above; a revoke whose simulation shows anything else is blocked | Tested |
 | X4 | Alert suppression by server compromise or denial of service | "Watcher last seen" per chain shown; stale banner | Implemented |
