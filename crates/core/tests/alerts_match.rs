@@ -414,3 +414,29 @@ fn matching_is_deterministic_and_keeps_first_seen_order() {
         vec![AlertRole::Token, AlertRole::Vault, AlertRole::Spender]
     );
 }
+
+#[test]
+fn a_burst_through_a_drainer_does_not_call_a_merely_held_token_hacked() {
+    // A burst names the token whose holders were drained, but the token itself did nothing:
+    // the drained holders had approved some other contract. Twenty aged wallets with one unit
+    // each, drained by the attacker's own contract, would otherwise put a red "contract hacked"
+    // alert on every holder of a major token, at a cost the attacker gets back.
+    let burst = flag(
+        1,
+        TOKEN,
+        FlagKind::TransferBurst,
+        FlagSeverity::Red,
+        FlagFacts::TransferBurst {
+            victims: 20,
+            window_seconds: 120,
+            recipients: 1,
+        },
+    );
+    let drafts = match_flags(&[burst], &view(), &[]);
+    assert!(
+        drafts
+            .iter()
+            .all(|d| !(d.kind == AlertKind::ContractHacked && d.role == AlertRole::Token)),
+        "{drafts:?}"
+    );
+}
