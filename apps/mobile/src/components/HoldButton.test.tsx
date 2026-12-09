@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import { theme } from '../theme';
 import { haptic } from './haptics';
@@ -217,6 +217,9 @@ describe('HoldButton accessibility', () => {
       await fireEvent.press(button);
       expect(onConfirm).not.toHaveBeenCalled();
       expect(screen.getByText('Tap again to sign')).toBeOnTheScreen();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(500);
+      });
       await fireEvent.press(button);
       expect(onConfirm).toHaveBeenCalledTimes(1);
       expect(haptic).toHaveBeenCalledWith('hold-complete');
@@ -241,6 +244,81 @@ describe('HoldButton accessibility', () => {
         'accessibilityHint',
         'Double tap to arm, then double tap again to sign.',
       );
+    });
+  });
+  describe('announcements', () => {
+    it('tells the user how long the second step stays open', async () => {
+      const spy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+      spy.mockClear();
+      mockScreenReader(true);
+      await render(<HoldButton onConfirm={jest.fn()} />);
+      await fireEvent.press(screen.getByRole('button'));
+      expect(spy).toHaveBeenCalledWith('Tap again to sign, within 5 seconds');
+    });
+
+    it('announces when the second step expires', async () => {
+      const spy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+      spy.mockClear();
+      mockScreenReader(true);
+      await render(<HoldButton onConfirm={jest.fn()} />);
+      await fireEvent.press(screen.getByRole('button'));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5100);
+      });
+      expect(spy).toHaveBeenLastCalledWith('Signing was not confirmed. Start again to sign.');
+    });
+  });
+
+  describe('custom action for switch and voice control', () => {
+    it('offers a Sign action even when no screen reader is running', async () => {
+      await render(<HoldButton onConfirm={jest.fn()} />);
+      expect(screen.getByRole('button')).toHaveProp('accessibilityActions', [
+        { name: 'activate', label: 'Sign' },
+      ]);
+    });
+
+    it('arms on the first action and signs on the second', async () => {
+      const onConfirm = jest.fn();
+      await render(<HoldButton onConfirm={onConfirm} />);
+      const button = screen.getByRole('button');
+      await fireEvent(button, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(screen.getByText('Tap again to sign')).toBeOnTheScreen();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(500);
+      });
+      await fireEvent(button, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not sign when the action and a press arrive together', async () => {
+      const onConfirm = jest.fn();
+      mockScreenReader(true);
+      await render(<HoldButton onConfirm={onConfirm} />);
+      const button = screen.getByRole('button');
+      await fireEvent(button, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+      await fireEvent.press(button);
+      expect(onConfirm).not.toHaveBeenCalled();
+    });
+
+    it('is not offered while disabled', async () => {
+      const onConfirm = jest.fn();
+      await render(<HoldButton onConfirm={onConfirm} state="disabled" />);
+      await fireEvent(screen.getByRole('button'), 'accessibilityAction', {
+        nativeEvent: { actionName: 'activate' },
+      });
+      expect(onConfirm).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('assistive services on Android', () => {
+    it('uses the two-step confirmation when an accessibility service runs', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      jest.spyOn(AccessibilityInfo, 'isAccessibilityServiceEnabled').mockResolvedValue(true);
+      const onConfirm = jest.fn();
+      await render(<HoldButton onConfirm={onConfirm} />);
+      await fireEvent.press(screen.getByRole('button'));
+      expect(screen.getByText('Tap again to sign')).toBeOnTheScreen();
     });
   });
 });
