@@ -41,9 +41,6 @@ fn cancel_call_to_paired(raw: &[u8], vaults: &[VaultRef]) -> Option<bool> {
 /// `own` is this install's address. A vault that records another guardian, or none, is not
 /// one this install guards, whatever the app says it is paired for.
 fn guardian_allows(request: &SignRequest, vaults: &[VaultRef], own: Address) -> bool {
-    if request.signer() != (Signer::Derived { index: 0 }) {
-        return false;
-    }
     let guarded: Vec<VaultRef> = vaults
         .iter()
         .filter(|vault| vault.guardian == own)
@@ -71,6 +68,16 @@ fn wallet_allows(request: &SignRequest, vaults: &[VaultRef]) -> bool {
 }
 
 impl Session {
+    /// A guardian install signs with its own first key only; a wallet with any of its keys.
+    pub(super) fn may_use(&self, signer: Signer) -> bool {
+        match self.mode() {
+            SlotMode::Wallet => true,
+            SlotMode::Guardian => {
+                self.slot() == SlotId::A && signer == (Signer::Derived { index: 0 })
+            }
+        }
+    }
+
     pub(super) fn may_sign(
         &self,
         request: &SignRequest,
@@ -79,7 +86,9 @@ impl Session {
     ) -> bool {
         match self.mode() {
             SlotMode::Wallet => wallet_allows(request, vaults),
-            SlotMode::Guardian => self.slot() == SlotId::A && guardian_allows(request, vaults, own),
+            SlotMode::Guardian => {
+                self.may_use(request.signer()) && guardian_allows(request, vaults, own)
+            }
         }
     }
 

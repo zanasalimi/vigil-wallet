@@ -131,6 +131,10 @@ impl Session {
         confirmation: &Confirmation,
         hardware: &dyn Hardware,
     ) -> Result<Vec<u8>, SignFailure<G::Denied>> {
+        // A guardian refuses any key but its own first one before a key is opened at all.
+        if !self.may_use(request.signer()) {
+            return Err(SignFailure::NotPaired);
+        }
         let key = self
             .signer_key(request.signer())
             .map_err(SignFailure::Key)?;
