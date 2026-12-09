@@ -532,6 +532,15 @@ impl SeaportItem {
         !token.is_zero() && tokens::lookup(chain_id, token).is_none()
     }
 
+    /// An NFT item whose contract is the zero address or a token the core lists. The same call
+    /// moves money there, so the identifier or the filler's pick of one is an amount.
+    fn is_money_posing_as_nft(&self, chain_id: u64) -> bool {
+        let (Asset::Erc721 { token, .. } | Asset::Erc1155 { token, .. }) = self.asset else {
+            return false;
+        };
+        token.is_zero() || tokens::lookup(chain_id, token).is_some()
+    }
+
     fn has_amount(&self) -> bool {
         self.kind != 2 && self.kind != 4
     }
@@ -691,7 +700,13 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         && received
             .iter()
             .any(|r| r.is_nft(chain) && !r.lowest().is_zero());
-    if given
+    if given.iter().any(|i| i.is_money_posing_as_nft(chain)) {
+        out.flag(
+            Severity::Red,
+            ReasonCode::OrderNoPayment,
+            "This order offers an NFT whose contract is coin or a token Vigil knows, so the fill moves money in amounts the order does not show",
+        );
+    } else if given
         .iter()
         .any(|i| matches!(i.asset, Asset::Erc20 { .. }) && !i.is_fungible(chain))
     {
