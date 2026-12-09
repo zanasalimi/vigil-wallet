@@ -103,3 +103,19 @@ cargo run -p vigil-api --bin vigil-watcher
 
 It logs one scan of blocks 900 to 988 with two new flags, then waits for new blocks until
 stopped with Ctrl-C.
+
+## Without provider keys
+
+`just dev` needs no provider account, but it does not replay recorded data. Without
+`ALCHEMY_API_KEY` the API answers `unavailable` for simulation, approvals and vault watching,
+and without `COINGECKO_API_KEY` for prices. The app treats those answers as it treats an
+unreachable server: signing gets harder, never easier, and the reason is shown. Only the
+watcher has a fixture mode, described above.
+
+## What CI runs
+
+CI runs `just check` on every pull request: formatting, lint, type checks, tests, the release
+gate, the query data check and the dependency audits. It does not run the Android end-to-end
+flows. Those run locally against an emulator with `just e2e`, as described in
+`apps/mobile/e2e/README.md`. The iOS workflow, on pull requests that touch the app or the
+crates and on `main`, builds for the simulator and runs a subset of the flows there.
