@@ -7,6 +7,8 @@
 
 use unicode_normalization::{UnicodeNormalization, is_nfkc};
 
+use crate::unicode::is_default_ignorable;
+
 /// Input beyond this many bytes is ignored. Applied before normalisation, which can
 /// expand a single character into eighteen.
 pub const MAX_INPUT_BYTES: usize = 4096;
@@ -129,24 +131,11 @@ fn is_bidi_control(c: char) -> bool {
     )
 }
 
+/// Everything that renders as nothing, except the bidi controls and line separators, which are
+/// shown or dropped on their own terms. The signing decoders escape the same set, so a name
+/// cannot read as another through a character only one of the two sees.
 fn is_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200D}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{1D173}'..='\u{1D17A}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    is_default_ignorable(u32::from(c)) && !is_bidi_control(c) && !is_control(c)
 }
 
 fn is_control(c: char) -> bool {

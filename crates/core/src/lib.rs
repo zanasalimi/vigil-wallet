@@ -16,3 +16,4 @@ pub mod signed_response;
 #[cfg(feature = "signer")]
 pub mod signing;
 pub(crate) mod tokens;
+pub(crate) mod unicode;
