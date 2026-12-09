@@ -12,14 +12,6 @@ warning, never a theft.
 > **Status: testnet only.** Vigil has not been audited and must not hold real funds. See
 > [Project status](#project-status).
 
-<!--
-  Demo placeholder, to be replaced before the repository is published:
-  - a short video or GIF of a WalletConnect request being caught on the signing sheet
-  - screenshots: Home, the native signing sheet (safe, caution, blocked), Approvals and
-    revoke
-  Record on a physical Android device; label any iOS capture as simulator.
--->
-
 ## What it does
 
 - **Shows what it signs.** The summary on the signing sheet is produced by the Rust core from
@@ -56,15 +48,18 @@ warning, never a theft.
 
 ## In progress
 
-These parts of the design are not on this branch yet and are not described as working
-anywhere else in this document:
+These parts of the design are unfinished and are not described as working anywhere else in
+this document:
 
 - **Vault with a guardian.** A Safe owned by the phone and a second "guardian" phone, with
   delayed withdrawals the guardian can cancel.
-- **Post-signing alerts.** The watcher already publishes a signed flag feed; matching it
-  against the user's own approvals on the phone, and the push notifications that carry the
-  alert, are still being built.
-- **Duress PIN.** A second PIN that opens a decoy wallet indistinguishable from the real one.
+- **Post-signing alerts.** The watcher already publishes a signed flag feed, and the API
+  accepts anonymous push tokens and registrations of vaults to watch. Matching the feed
+  against the user's own approvals on the phone, registering the phone's token and the alert
+  screens are still being built.
+- **Duress PIN verification.** The second PIN exists: it is set during onboarding or in
+  Settings and opens a decoy wallet. Proving on both platforms and on hardware that the decoy
+  cannot be told from the real wallet is still in progress.
 
 ## Architecture
 
@@ -109,8 +104,10 @@ flowchart LR
   ask for a signature and pass the server's signed answers along, but it cannot obtain a
   signature by itself, lower a verdict, or set the pinned server key.
 - **The backend** simulates, scores risk and serves the signed flag feed. It holds no
-  user keys, no user addresses and no per-user records, and the app keeps working without it,
-  with the "could not check" caution on every signature.
+  user keys and no user addresses. It stores only anonymous push tokens (provider, token and
+  the day it was registered, with no link to an address) and a public 30-day set of vaults to
+  watch. The app keeps working without it, with the "could not check" caution on every
+  signature.
 - **The app talks to RPC nodes directly** for balances, nonces, fees and broadcast, and
   cross-checks values that affect signing, such as the nonce, across two independent
   endpoints. The nonce always comes from the chain, never from app state.
@@ -155,7 +152,7 @@ Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.m
 
 Requirements: Git, [Rust](https://rustup.rs) (the toolchain in `rust-toolchain.toml` installs
 itself), Node.js 24 with pnpm 12 (`corepack enable`), [just](https://just.systems) and Docker.
-`just check` also uses `sqlx-cli` 0.9.1, `cargo-deny` and `cargo-audit`,. The Android app needs the
+`just check` also uses `sqlx-cli` 0.9.1, `cargo-deny` and `cargo-audit`. The Android app needs the
 Android SDK and NDK and `cargo-ndk`; the iOS app builds on macOS with Xcode.
 
 ```sh
@@ -179,7 +176,8 @@ The API listens on `127.0.0.1:8080`. Without `ALCHEMY_API_KEY`, simulation, appr
 contract watching answer `unavailable`, and the app treats that as "could not check". The signing
 key file stays out of Git; `vigil-api key show` prints the public key and fingerprint of the
 file `VIGIL_SIGNING_KEY_FILE` names. The watcher is a separate binary, `vigil-watcher`, in the
-same crate.
+same crate. [docs/development.md](docs/development.md) covers the watcher, running without
+provider keys and what CI runs.
 
 ### App
 
@@ -192,7 +190,8 @@ on a running emulator or connected device. The app reads `EXPO_PUBLIC_VIGIL_API_
 `EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID` from `.env`. Development builds pin only the committed
 development server key, so answers from a backend that signs with a newly generated key do not
 verify and count as unavailable. Release builds refuse the development key, and
-`just release-gate` fails if it leaks into a release.
+`just release-gate` fails if it leaks into a release. [docs/development.md](docs/development.md)
+has a development build that trusts a local API.
 
 ## Testing
 
@@ -203,13 +202,14 @@ verify and count as unavailable. Release builds refuse the development key, and
 | Attack fixtures | [`fixtures/attacks`](fixtures/attacks/README.md): drainers, permits, Seaport orders, EIP-7702, blind signing, address poisoning, clipboard swaps, malicious links and QR codes, each paired with benign controls that must stay clean. The Rust risk tests and the app tests load the same files |
 | Simulation | Recorded chain state replayed in `revm`; a read outside the recording fails the test instead of reading zeros |
 | Integration | The API against real Postgres and Redis in containers, configured as in `docker-compose.yml` |
-| Fuzzing | `cargo fuzz` on calldata, EIP-712 typed data, EIP-7702 authorizations, the flag feed and pairing frames |
+| Fuzzing | `cargo fuzz` on calldata, EIP-712 typed data, EIP-7702 authorizations and transactions, `personal_sign` payloads, EIP-681 links, WalletConnect pairing links, deep links and displayed text |
 | Mutation | `cargo mutants` on the core, simulator and risk engine; Stryker (`just mutation`) on the app's amount, address and WalletConnect parsing |
 | End to end | Maestro flows for onboarding, backup, lock and lockout, send, signing and WalletConnect, driven by a test dapp (`just e2e`) |
 
 Unit, property, fixture and integration tests are deterministic: no live network, no sleeps,
 seeded randomness. The E2E send and WalletConnect flows use Sepolia and the public relay.
-Mutation testing and fuzzing are slow and run locally rather than on every push.
+Mutation testing is slow and runs locally rather than on every push. CI runs a 60 second fuzz
+smoke test per target on pull requests that touch the core, and a longer run every week.
 
 ## Project status
 

@@ -1,8 +1,8 @@
 # Architecture
 
 How Vigil is put together, and the flow that matters most: signing a dapp request. The vault,
-the alert pipeline on the phone and the duress wallet are still being built and are listed at
-the end. The reasons behind each choice are in the
+the alert pipeline on the phone and the checks that the duress wallet cannot be told from the
+real one are still being built and are listed at the end. The reasons behind each choice are in the
 [decision records](decisions/README.md); what each part defends against is in the
 [threat model](../THREAT_MODEL.md); exact wire formats and FFI signatures are in the
 [API and FFI contracts](api/contracts.md).
@@ -64,7 +64,7 @@ What each side stores:
 | Device secure hardware | Non-extractable keys that bind every PIN guess to this phone, confirm user presence, and wrap everything written to storage |
 | Wallet slot | Sealed under Argon2id of the PIN combined with a hardware key |
 | Wallet store | An encrypted store for the wallet's addresses, approvals, WalletConnect sessions and contacts |
-| Backend | Public facts about contracts and the signed flag feed; nothing about a user |
+| Backend | Public facts about contracts, the signed flag feed, a public 30-day set of vaults to watch, and anonymous push tokens (provider, token, registration day) with no link to an address |
 
 ## Signing a dapp request
 
@@ -131,8 +131,10 @@ Points the diagram compresses:
 
 - **Alerts on the phone.** The watcher already derives flags (proxy upgrades, ownership
   changes, transfer bursts, a reviewed list of hacked contracts) and the API serves them as a
-  signed feed. Waking the phone, matching the feed against the wallet's own approvals and the
+  signed feed. It also accepts anonymous push tokens and registrations of vaults to watch.
+  Registering the phone's token, matching the feed against the wallet's own approvals and the
   alert center are in progress.
 - **The vault.** A Safe owned by the phone and a second guardian phone, with delayed
   withdrawals the guardian can cancel, is in progress.
-- **Duress mode.** A second PIN that opens a decoy wallet is in progress.
+- **Duress mode verification.** The second PIN and the decoy wallet exist. Showing that the
+  decoy cannot be told from the real wallet, on both platforms and on hardware, is in progress.
