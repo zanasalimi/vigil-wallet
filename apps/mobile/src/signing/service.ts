@@ -162,12 +162,13 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
   }
 
   /** Spenders and operators the core decoded from the exact bytes that have no contract code. */
-  async function spendersWithoutCode(request: SubjectRequest): Promise<boolean> {
-    const spenders = (deps.riskSubjects?.(request) ?? []).filter(
-      (subject) => subject.role === 'spender',
-    );
+  async function spendersWithoutCode(
+    chainId: number,
+    subjects: readonly RiskSubject[],
+  ): Promise<boolean> {
+    const spenders = subjects.filter((subject) => subject.role === 'spender');
     const found = await Promise.all(
-      spenders.map((subject) => hasNoContract(request.chainId, subject.address)),
+      spenders.map((subject) => hasNoContract(chainId, subject.address)),
     );
     return found.includes(true);
   }
@@ -177,16 +178,15 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
    * on purpose: the core then treats that address as unknown, which only makes signing harder.
    */
   async function riskVerdicts(
-    request: SubjectRequest,
+    chainId: number,
+    subjects: readonly RiskSubject[],
     headBlock: bigint | null,
   ): Promise<SigningVerdict[]> {
-    if (deps.risk === undefined || deps.riskSubjects === undefined) return [];
-    const subjects = deps.riskSubjects(request);
-    if (subjects === null || subjects.length === 0) return [];
+    if (deps.risk === undefined || subjects.length === 0) return [];
     const { risk } = deps;
-    const head = headBlock ?? (await headOf(request.chainId));
+    const head = headBlock ?? (await headOf(chainId));
     const answers = await Promise.all(
-      subjects.map((subject) => risk({ chainId: request.chainId, ...subject, headBlock: head })),
+      subjects.map((subject) => risk({ chainId, ...subject, headBlock: head })),
     );
     return answers.flatMap((answer) => (answer.ok ? [answer.verdict] : []));
   }
@@ -264,10 +264,11 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         from: input.account,
         unsignedTransaction: unsigned,
       };
-      if (await spendersWithoutCode(spenderRequest)) cautions.add('spender_is_eoa');
+      const subjects = deps.riskSubjects?.(spenderRequest) ?? [];
+      if (await spendersWithoutCode(chain.id, subjects)) cautions.add('spender_is_eoa');
       verdicts = [
         ...verdicts,
-        ...(await riskVerdicts(spenderRequest, prepared.prepared.headBlock ?? null)),
+        ...(await riskVerdicts(chain.id, subjects, prepared.prepared.headBlock ?? null)),
       ];
 
       let outcome;
@@ -323,10 +324,16 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       let intent = await askIntent(input.requester, 'typed_data', input.chainId, null);
       if (intent === null) return rejected;
       const cautions = new Set<ClientCaution>();
-      const verdicts = await riskVerdicts(
-        { kind: 'typed_data', chainId: input.chainId, from: input.account, json: input.json },
-        null,
-      );
+      const subject: SubjectRequest = {
+        kind: 'typed_data',
+        chainId: input.chainId,
+        from: input.account,
+        json: input.json,
+      };
+      // Same two-reader check as an on-chain approve: a permit hands the spender the same right.
+      const subjects = deps.riskSubjects?.(subject) ?? [];
+      if (await spendersWithoutCode(input.chainId, subjects)) cautions.add('spender_is_eoa');
+      const verdicts = await riskVerdicts(input.chainId, subjects, null);
       const head = await readSigningHead(access, input.chainId);
 
       let outcome;
