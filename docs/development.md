@@ -123,10 +123,35 @@ stopped with Ctrl-C.
 
 ## Without provider keys
 
-`just dev` starts without a provider account. Without `ALCHEMY_API_KEY` the API answers
-`unavailable` for simulation, approvals and vault watching, and without `COINGECKO_API_KEY` for
-prices. The app treats those answers as it treats an unreachable server: signing gets harder,
-never easier, and the reason is shown. The API has no fixture mode; only the watcher does.
+`just dev` starts without a provider account. Without `ALCHEMY_API_KEY` the API has no chain
+backend, so every read of chain state answers `unavailable`: simulation, approvals, vault
+watching and `GET /v1/risk/{chain}/{address}`, which cannot read a head block or the code at
+the address. Without `COINGECKO_API_KEY` prices answer `unavailable` too. The app treats those
+answers as it treats an unreachable server: signing gets harder, never easier, and the reason
+is shown. The API has no fixture mode; only the watcher does.
+
+What a signing sheet shows in this setup:
+
+- No simulation, so the transaction is not previewed.
+- No risk verdict for the call target or for any address the request pays, so every sheet that
+  has one carries "Part of the check on this address could not be completed"
+  (`risk_incomplete`). A permit or an approval whose spender has no verdict adds
+  `spender_unknown`. This is the intended fail-closed result, not a fault.
+
+`GET /v1/phishing-domains` needs no provider key, but it answers `unavailable` until the lists
+have been loaded into the database: it never serves a list of unknown age. `just dev` does not
+load them. Load the reviewed file once, with `DATABASE_URL` set as for `vigil-api migrate`:
+
+```sh
+cargo run -p vigil-api --bin vigil-api -- phishing import crates/api/data/phishing-domains.txt
+```
+
+The app does not depend on this for WalletConnect checks: it ships a bundled snapshot of the
+same file and uses the endpoint only for later changes.
+
+For a full local demo, set `ALCHEMY_API_KEY` in `.env` and use a supported testnet such as
+Sepolia (chain 11155111). Simulation, approvals and risk verdicts then work against live chain
+state. Set `COINGECKO_API_KEY` as well if you want fiat prices.
 
 ## What CI runs
 
