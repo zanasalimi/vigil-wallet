@@ -170,6 +170,13 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
     waiting > BigInt(maxQueueItems) ? state.txNonce + BigInt(maxQueueItems) : state.queueNonce;
   const truncated = to < state.queueNonce;
   if (waiting === 0n) {
+    // An empty queue asks the server too, so a vault with nothing waiting sends what one with
+    // withdrawals does, and a pad vault is read exactly like a real one. The answer is not needed.
+    const head = await deps.pair[0].head().then(
+      (value) => value.number,
+      () => null,
+    );
+    if (head !== null) await fromServer(deps, record, state, state.txNonce, head);
     return {
       kind: 'ok',
       state,

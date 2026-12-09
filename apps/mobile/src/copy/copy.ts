@@ -568,6 +568,7 @@ export const copy = {
       locked: 'Unlock Vigil to continue.',
       offline: "Couldn't reach the network. Nothing was sent.",
       failed: "That didn't go through. Nothing was lost; try again.",
+      full: 'This phone already holds as many vaults as it can. Nothing was created.',
       reverted:
         'The network undid the setup. Nothing was lost. Pair your guardian phone again to try with new details.',
       wouldFail: 'The network would refuse this right now. Nothing was sent.',

@@ -2,7 +2,6 @@ import type { Address, Hex } from 'viem';
 
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
-import { readBalance, readFees } from '../rpc/crossCheck';
 import { maxFeePerGas as feeCap } from '../send/fees';
 import type { VaultSigner } from '../signing/native';
 import type { TransactionSigner } from '../signing/signer';
@@ -23,10 +22,17 @@ import {
   type OperationResult,
   type VaultOperation,
 } from './operations';
-import { loadQueue, type QueueLoad } from './queue';
+import type { QueueLoad } from './queue';
+import { readSlots } from './slots';
 import type { VaultQueueQuery, VaultQueueResult } from './serverQueue';
 import { checkDeployed, checkSetup, startSetup, type SetupStart } from './setup';
-import type { CooldownHours, PendingVault, VaultField, VaultRecord } from './types';
+import {
+  vaultReadSlots,
+  type CooldownHours,
+  type PendingVault,
+  type VaultField,
+  type VaultRecord,
+} from './types';
 
 export type VaultStage =
   | { kind: 'none' }
@@ -49,6 +55,8 @@ export type VaultNotice =
   | { kind: 'locked' }
   | { kind: 'offline' }
   | { kind: 'failed' }
+  /** The phone already holds as many vaults as it has slots for. */
+  | { kind: 'full' }
   | { kind: 'reverted' }
   | { kind: 'would-fail'; reason: string | null }
   | { kind: 'short-of-funds'; shortfall: bigint }
@@ -202,18 +210,29 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
 
   async function refresh(): Promise<void> {
     const record = state.get().record;
-    if (record === null) return;
+    if (record === null && state.get().stage.kind !== 'none') return;
     const pair = deps.access.signingPair(deps.chain);
     if (pair === null) {
-      patch({ queue: { kind: 'unavailable' } });
+      if (record !== null) patch({ queue: { kind: 'unavailable' } });
       return;
     }
-    patch({ loading: true });
-    const [queue, balance, fees] = await Promise.all([
-      loadQueue({ pair, core: deps.vaultCore, vaultQueue: deps.vaultQueue }, record),
-      readBalance(pair, record.config.guardian),
-      readFees(pair),
-    ]);
+    if (record !== null) patch({ loading: true });
+    // Every persona reads all its vault slots, the empty ones from pad vaults, and settles only
+    // when the last one has answered. What this persona holds is not visible in what it sends.
+    const own = deps.persona.get().vaults.filter((entry) => entry.config.chainId === deps.chain.id);
+    const reads = await readSlots(
+      { pair, core: deps.vaultCore, vaultQueue: deps.vaultQueue },
+      pair,
+      deps.chain.id,
+      record === null ? own : [record, ...own.filter((entry) => entry !== record)],
+    );
+    if (record === null) return;
+    const mine = reads.find((read) => read.record === record);
+    if (mine === undefined) {
+      patch({ loading: false });
+      return;
+    }
+    const { fees, balance, queue } = mine;
     const fee =
       fees.kind === 'unavailable' ? null : feeCap(fees.value.baseFee, fees.value.priorityFee);
     patch({
@@ -303,6 +322,10 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
     salt?: Hex;
   }): Promise<void> {
     if (state.get().busy) return;
+    if (deps.persona.get().vaults.length >= vaultReadSlots) {
+      patch({ notice: { kind: 'full' } });
+      return;
+    }
     patch({ busy: true, stage: { kind: 'creating' }, notice: null });
     const result = await startSetup(
       {

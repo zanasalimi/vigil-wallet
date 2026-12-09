@@ -91,5 +91,6 @@ export async function renewVaultWatches(input: {
       });
     }
   }
-  return next;
+  // The caller may hand the vaults over in a random order; the stored list stays in one order.
+  return next.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }

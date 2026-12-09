@@ -54,12 +54,13 @@ export function useVault(account: WalletAccount): {
   const controller = controllerFor(wallet, account);
   const state = useStore(controller.state, (value) => value);
   const ready = state.stage.kind === 'ready';
+  const idle = state.stage.kind === 'none';
   // A creation signed before the app closed is checked against the chain, never sent again.
   useEffect(() => {
     void controller.resume();
   }, [controller]);
   useEffect(() => {
-    if (ready) void controller.refresh();
-  }, [controller, ready]);
+    if (ready || idle) void controller.refresh();
+  }, [controller, ready, idle]);
   return { state, controller };
 }

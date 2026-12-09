@@ -62,6 +62,8 @@ export interface AlertsController {
   state: Store<AlertsState>;
   /** Fetches the signed feed, then matches it. Callers that arrive together share one run. */
   refresh(reason: RefreshReason): Promise<void>;
+  /** Reads the vaults' queues from the chain now, whatever the cache says. Part of the first-launch plan. */
+  rescanNow(): Promise<void>;
   /** Matches the cache this install already holds against the open persona, without a request. */
   match(): void;
   acknowledge(key: string, force: boolean): Promise<AcknowledgeResult>;
@@ -237,6 +239,9 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
   return {
     state,
     refresh,
+    async rescanNow() {
+      await rescan();
+    },
     match() {
       runMatch();
       publish({ gap: deps.persona.get().alerts.missed });

@@ -1,3 +1,4 @@
+import { padVaults } from './padding';
 import {
   encodeAbiParameters,
   encodeFunctionData,
@@ -387,11 +388,14 @@ describe('withDecoyCandidates', () => {
     expect(kept).toBe(Math.min(n, vaultReadSlots));
   });
 
-  it('puts decoys on the vault network at the zero address', () => {
+  it('puts decoys on the vault network at the pad vaults', () => {
     const { checked } = withDecoyCandidates([], 84532);
-    expect(checked.every((entry) => entry.chainId === 84532 && /^0x0+$/.test(entry.safe))).toBe(
-      true,
-    );
+    expect(
+      checked.every(
+        (entry) =>
+          entry.chainId === 84532 && padVaults(84532).some((pad) => pad.safe === entry.safe),
+      ),
+    ).toBe(true);
   });
 });
 

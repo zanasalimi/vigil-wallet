@@ -1,3 +1,4 @@
+import { padVaults } from '../vaults/padding';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../test/fakes/services';
@@ -202,13 +203,16 @@ describe('RecoveryReview', () => {
 
   it('marks the vault not checked and retries when the check cannot run', async () => {
     const services = pairedServices();
-    const verifyVault = jest.fn().mockResolvedValueOnce({ kind: 'unreadable' }).mockResolvedValue({
-      kind: 'verified',
-      safe,
-      delay: safe,
-      canceller,
-      cooldownSecs,
-      guardian,
+    // Candidates are checked in a random order, so the first failure is tied to the real one.
+    let tries = 0;
+    const verifyVault = jest.fn((checked: VaultCandidate) => {
+      if (checked.safe !== candidate.safe) return Promise.resolve({ kind: 'not-a-vault' } as const);
+      tries += 1;
+      return Promise.resolve(
+        tries === 1
+          ? ({ kind: 'unreadable' } as const)
+          : ({ kind: 'verified', safe, delay: safe, canceller, cooldownSecs, guardian } as const),
+      );
     });
     services.native = { ...services.native, verifyVault };
     await show(services, [candidate]);
@@ -303,7 +307,7 @@ describe('RecoveryReview', () => {
 
   describe('discovery reads', () => {
     const decoy = (call: readonly unknown[]): boolean =>
-      (call[0] as VaultCandidate).safe === '0x0000000000000000000000000000000000000000';
+      padVaults(84532).some((pad) => pad.safe === (call[0] as VaultCandidate).safe);
 
     it('checks the same number of candidates whether the persona has none or one', async () => {
       const counts: number[] = [];

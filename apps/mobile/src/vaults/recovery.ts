@@ -16,6 +16,7 @@ import type { VaultCandidate, VaultVerification } from '../wallet/native';
 import { verifyVault } from './chainRead';
 import type { VaultCore } from './core';
 import { delayAbi } from './delayAbi';
+import { padVaults } from './padding';
 import { safeAbi, safeSentinel } from './safeAbi';
 import {
   cooldownChoices,
@@ -308,10 +309,9 @@ export function withDecoyCandidates(
   chainId: number,
 ): { checked: readonly VaultCandidate[]; real: number } {
   const real = candidates.slice(0, vaultReadSlots);
-  const decoys = Array.from({ length: vaultReadSlots - real.length }, () => ({
-    chainId,
-    safe: zeroAddress,
-  }));
+  const decoys = padVaults(chainId)
+    .slice(0, vaultReadSlots - real.length)
+    .map((pad) => ({ chainId, safe: pad.safe }));
   return { checked: [...real, ...decoys], real: real.length };
 }
 

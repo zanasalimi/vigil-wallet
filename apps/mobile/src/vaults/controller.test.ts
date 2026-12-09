@@ -58,6 +58,7 @@ function make(
     outcome?: Awaited<ReturnType<VaultSigner['createVault']>>;
     balanceWei?: bigint;
     readers?: ChainReader[];
+    vaultQueue?: VaultControllerDeps['vaultQueue'];
   } = {},
 ) {
   const spent: string[] = [];
@@ -97,7 +98,7 @@ function make(
     },
     signer: fakeSigner({ kind: 'cancelled' }),
     persona,
-    vaultQueue: () => Promise.resolve({ ok: false, reason: 'unavailable' }),
+    vaultQueue: options.vaultQueue ?? (() => Promise.resolve({ ok: false, reason: 'unavailable' })),
     vaultWatch: (vault) => {
       watched.push(vault);
       return Promise.resolve(true);
@@ -193,6 +194,41 @@ describe('vault controller', () => {
     const { controller } = make({ persona: saveVault(emptyPersona, record) });
     await controller.refresh();
     expect(controller.state.get().guardianGasFloor).toBeNull();
+  });
+
+  it('reads every vault slot, the empty ones from pad vaults, whether or not it has a vault', async () => {
+    const asked: number[] = [];
+    for (const persona of [emptyPersona, saveVault(emptyPersona, record)]) {
+      let count = 0;
+      const delayReader = reader({
+        call: () => Promise.resolve(`0x${'5'.padStart(64, '0')}` as const),
+      });
+      const { controller } = make({
+        persona,
+        readers: [delayReader, delayReader],
+        vaultQueue: () => {
+          count += 1;
+          return Promise.resolve({ ok: false, reason: 'unavailable' });
+        },
+      });
+      await controller.refresh();
+      asked.push(count);
+    }
+    expect(asked).toEqual([4, 4]);
+  });
+
+  it('refuses a vault beyond the slots a phone has', async () => {
+    let persona = emptyPersona;
+    for (const index of [1, 2, 3, 4]) {
+      persona = saveVault(persona, {
+        ...record,
+        config: { ...config, safe: `0x${String(index).repeat(40)}` },
+      });
+    }
+    const { controller, sent } = make({ persona });
+    await controller.setup({ guardian, guardianLabel: 'Sara', cooldownHours: 24 });
+    expect(controller.state.get().notice).toEqual({ kind: 'full' });
+    expect(sent.signed).toBe(0);
   });
 
   it('marks the vault tested', () => {

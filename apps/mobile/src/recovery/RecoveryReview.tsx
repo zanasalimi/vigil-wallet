@@ -22,6 +22,7 @@ import {
   guardianStanding,
   withDecoyCandidates,
 } from '../vaults/recovery';
+import { shuffled } from '../vaults/padding';
 import { vaultChainId } from '../vaults/useVault';
 import { VaultSources, type CameraAccess } from './VaultSources';
 import { AddressText } from '../components/AddressText';
@@ -139,8 +140,15 @@ function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) 
     // Every persona checks the same number of addresses, the missing ones being decoys, so the
     // reads do not tell a persona that holds a vault from one that holds none.
     const { checked, real } = withDecoyCandidates(candidates, vaultChainId);
-    void Promise.all(checked.map((candidate) => verify(candidate, account)))
-      .then((answers) => {
+    // Issued in a random order, so position tells nothing about which address is real.
+    const answers: Awaited<ReturnType<typeof verify>>[] = [];
+    void Promise.all(
+      shuffled([...checked.keys()]).map(async (at) => {
+        const candidate = checked[at];
+        if (candidate !== undefined) answers[at] = await verify(candidate, account);
+      }),
+    )
+      .then(() => {
         const own = answers.slice(0, real);
         const at = own.findIndex((answer) => answer.kind === 'verified');
         const found = own[at];

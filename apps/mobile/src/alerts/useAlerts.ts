@@ -1,11 +1,16 @@
 import { useEffect } from 'react';
 
 import { useStore } from '../store/store';
-import { createPushRegistrar, renewVaultWatches, type PushRegistrar } from '../push/schedule';
+import { createPushRegistrar, type PushRegistrar } from '../push/schedule';
 import { useWallet } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
+import { chainById } from '../chains/chains';
+import { secureRandom } from '../vaults/padding';
+import { readSlots, recordFor } from '../vaults/slots';
+import { vaultChainId } from '../vaults/useVault';
 import { enabledChains } from '../wallet/settings';
 import { syncFilter } from './filterSync';
+import { runVaultSlotPlan } from './slotPlan';
 import { createAlertsController, type AlertsController, type AlertsState } from './controller';
 import type { AlertsData } from './types';
 import { watchStatus, type WatchStatus } from './watchStatus';
@@ -84,12 +89,26 @@ export function useAlertsRefresh(): void {
       wallet.alerts.wakes?.onWake(() => {
         void controller.refresh('wake');
       }) ?? null;
-    void renewVaultWatches({
+    const chain = chainById(vaultChainId);
+    void runVaultSlotPlan({
       vaults: wallet.alerts.vaultsOf(wallet.persona.get()),
+      chainId: vaultChainId,
       watches: wallet.persona.get().alerts.watches,
       watch: wallet.backend.watchVault,
       nowMs: wallet.nowMs(),
-      random: Math.random,
+      random: secureRandom,
+      rescan: () => controller.rescanNow(),
+      prefetch: async () => {
+        const pair = wallet.access.signingPair(chain);
+        if (pair === null) return;
+        const own = wallet.alerts.vaultsOf(wallet.persona.get()).map(recordFor);
+        await readSlots(
+          { pair, core: wallet.vaultCore, vaultQueue: wallet.backend.vaultQueue },
+          pair,
+          vaultChainId,
+          own,
+        );
+      },
     }).then((watches) => {
       const before = wallet.persona.get().alerts.watches;
       if (JSON.stringify(before) !== JSON.stringify(watches)) {

@@ -146,7 +146,7 @@ describe('loadQueue', () => {
     ]);
   });
 
-  it('is an empty queue when nothing is waiting, without asking the server', async () => {
+  it('is an empty queue when nothing is waiting, and still asks the server once for the request shape', async () => {
     const reader = chain({
       call: (_to, data) => {
         const { functionName } = decodeFunctionData({ abi: delayAbi, data });
@@ -156,7 +156,7 @@ describe('loadQueue', () => {
     const server = jest.fn(down);
     const result = await loadQueue(deps(reader, server), record);
     expect(result).toMatchObject({ kind: 'ok', items: [] });
-    expect(server).not.toHaveBeenCalled();
+    expect(server).toHaveBeenCalledTimes(1);
   });
 
   it('ignores a server list whose hash does not match the chain and reads the logs instead', async () => {

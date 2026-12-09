@@ -1,9 +1,7 @@
-import { zeroAddress } from 'viem';
-
-import type { SupportedChain } from '../chains/chains';
+import { chainById, type SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readDelayState } from '../vaults/chainRead';
-import { vaultReadSlots } from '../vaults/types';
+import { shuffled, vaultSlots } from '../vaults/padding';
 import { vaultChainId } from '../vaults/useVault';
 import type { AlertDraft, WatchedVault } from './types';
 
@@ -23,30 +21,27 @@ export interface Rescan {
  * whether or not a flag for it survived. The key matches the one the core gives the flag, so
  * an alert that already exists is the same alert.
  *
- * Every persona reads the same number of Delay states, `vaultReadSlots`, however many vaults it
- * has: the missing ones are read from an address nobody owns and the answer is thrown away.
- * Otherwise the duress persona would go quiet exactly where the real one talks to its RPC
- * providers, and the number of reads would tell an observer how many vaults a persona holds.
- * The padding goes to the network vaults run on, where a real vault's reads go.
+ * Every persona reads all of its vault slots, in a random order, through this one loop: the
+ * missing vaults are Vigil's pad vaults, which answer like any vault, and what they answer is
+ * dropped. The number and shape of the reads do not tell a persona with vaults from one without.
  */
 export async function rescanVaults(input: {
   vaults: readonly WatchedVault[];
   chains: readonly SupportedChain[];
   access: ChainAccess;
+  random?: () => number;
 }): Promise<Rescan> {
   const drafts: AlertDraft[] = [];
   let complete = true;
-  const padChain = input.chains.find((item) => item.id === vaultChainId) ?? input.chains[0];
-  const padPair = padChain === undefined ? null : input.access.signingPair(padChain);
-  if (padPair !== null) {
-    for (let read = input.vaults.length; read < vaultReadSlots; read += 1) {
-      await readDelayState(padPair, zeroAddress);
-    }
-  }
-  for (const vault of input.vaults) {
-    const chain = input.chains.find((item) => item.id === vault.chainId);
+  for (const slot of shuffled(vaultSlots(input.vaults, vaultChainId), input.random)) {
+    const { vault } = slot;
+    // A pad vault is read wherever vaults run, even in a mode that does not list that network.
+    const chain =
+      input.chains.find((item) => item.id === vault.chainId) ??
+      (slot.real ? undefined : chainById(vault.chainId));
     const pair = chain === undefined ? null : input.access.signingPair(chain);
     const state = pair === null ? null : await readDelayState(pair, vault.delay);
+    if (!slot.real) continue;
     if (state === null) {
       complete = false;
       continue;

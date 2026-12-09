@@ -20,6 +20,7 @@ export function noticeText(notice: VaultNotice, context: NoticeContext): string 
     case 'locked':
     case 'offline':
     case 'failed':
+    case 'full':
     case 'reverted':
       return text[notice.kind];
     case 'blocked':
