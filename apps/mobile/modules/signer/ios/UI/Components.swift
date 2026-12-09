@@ -37,11 +37,12 @@ struct CheckRow: View {
   let status: CheckStatus
   let title: String
   var value: String?
+  @ScaledMetric(relativeTo: .callout) private var disc: CGFloat = 26
 
   var body: some View {
     HStack(spacing: Space.s3) {
       Image(systemName: status.symbol).font(.caption.weight(.bold)).foregroundColor(Palette.textInverse)
-        .frame(width: 26, height: 26).background(status.tint).clipShape(Circle())
+        .frame(width: disc, height: disc).background(status.tint).clipShape(Circle())
       Text(title).font(.callout).foregroundColor(status == .loading ? Palette.textSecondary : Palette.textPrimary)
       Spacer(minLength: Space.s2)
       if let value {
@@ -62,6 +63,7 @@ struct Banner: View {
   let kind: BannerKind
   let title: String
   let message: String
+  @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 40
 
   private var look: (fill: Color, disc: Color, symbol: String, glyph: Color) {
     switch kind {
@@ -74,7 +76,7 @@ struct Banner: View {
   var body: some View {
     HStack(spacing: Space.s3) {
       Image(systemName: look.symbol).font(.body.weight(.bold)).foregroundColor(look.glyph)
-        .frame(width: 40, height: 40).background(look.disc).clipShape(Circle())
+        .frame(width: disc, height: disc).background(look.disc).clipShape(Circle())
       VStack(alignment: .leading, spacing: 2) {
         Text(title).font(.subheadline.weight(.semibold)).foregroundColor(Palette.textPrimary)
         Text(message).font(.footnote).foregroundColor(Palette.textSecondary)

@@ -76,6 +76,7 @@ final class PinPadModel: ObservableObject {
     Haptics.key()
     buffer.append(digit)
     count = buffer.count
+    Announce.say(Copy.entered(count, PinRules.digitCount))
     state = .entering
     message = nil
     if buffer.count == PinRules.digitCount { send() }
@@ -85,6 +86,7 @@ final class PinPadModel: ObservableObject {
     guard keysEnabled, !buffer.isEmpty else { return }
     buffer.removeLast()
     count = buffer.count
+    Announce.say(Copy.entered(count, PinRules.digitCount))
     if buffer.isEmpty { state = .idle }
   }
 
@@ -127,10 +129,12 @@ final class PinPadModel: ObservableObject {
         message = text
         shakes += 1
         Haptics.error()
+        Announce.say(text)
       case .lockedOut:
         refreshLockout()
         if state != .lockedOut { state = .idle }
         Haptics.error()
+        if state == .lockedOut { Announce.say(Copy.lockedOutTitle) }
       }
     }
   }
@@ -141,12 +145,12 @@ struct PinPadView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .title) private var keySize: CGFloat = 74
   @ScaledMetric(relativeTo: .title) private var digitSize: CGFloat = 32
+  @ScaledMetric(relativeTo: .caption2) private var letterSize: CGFloat = 10
+  @ScaledMetric(relativeTo: .body) private var dotSize: CGFloat = 15
   private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
   var body: some View {
     VStack(spacing: Space.s6) {
-      // The unlock screen has no way out, and it is the one that greets you with the guardian.
-      if !model.config.cancellable { GuardianView(mood: model.state == .wrong ? .warn : .idle).padding(.top, Space.s8) }
       // The unlock screen has no way out, and it is the one that greets you with the guardian.
       if !model.config.cancellable { GuardianView(mood: model.state == .wrong ? .warn : .idle).padding(.top, Space.s8) }
       header
@@ -190,14 +194,14 @@ struct PinPadView: View {
           Circle().strokeBorder(Palette.surface4, lineWidth: 2)
           if index < model.count || model.state == .wrong { Circle().fill(dotColour) }
         }
-        .frame(width: 15, height: 15)
+        .frame(width: dotSize, height: dotSize)
       }
     }
     // Reduced motion drops the shake and keeps the red dots.
     .modifier(ShakeEffect(travel: reduceMotion ? 0 : 10, shakes: CGFloat(model.shakes)))
     .animation(reduceMotion ? nil : Motion.snappy, value: model.shakes)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(model.count) of \(PinRules.digitCount) digits entered")
+    .accessibilityLabel(Copy.entered(model.count, PinRules.digitCount))
   }
 
   private var passcodeEntry: some View {
@@ -256,8 +260,8 @@ struct PinPadView: View {
       VStack(spacing: 1) {
         Text("\(digit)").font(.system(size: digitSize, weight: .regular)).foregroundColor(Palette.textPrimary)
         // The letters are decoration, so they are left out of what VoiceOver says.
-        Text(Self.letters[digit] ?? " ").font(.system(size: 9.5, weight: .semibold)).tracking(1.5)
-          .foregroundColor(Palette.textSecondary).frame(height: 11)
+        Text(Self.letters[digit] ?? " ").font(.system(size: letterSize, weight: .semibold)).tracking(1.5)
+          .foregroundColor(Palette.textSecondary).frame(height: letterSize * 1.15)
       }
       .frame(width: keySize, height: keySize)
       .background(Palette.surface1).clipShape(Circle())

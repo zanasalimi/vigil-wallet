@@ -18,9 +18,20 @@ final class ConfirmationSheetModel: ObservableObject {
   @Published private(set) var errorText: String?
   @Published private(set) var reviewPending = false
 
+  var outcomeLabel: String {
+    switch outcome {
+    case .safe: return Copy.badgeSafe
+    case .caution: return Copy.badgeCaution
+    case .guarded: return Copy.badgeGuarded
+    case .blocked: return Copy.badgeBlocked
+    }
+  }
+
   private let controller: SheetController
   private let confirm: () async -> PresenceResult
   private let finish: (Bool) -> Void
+  private var observers: [NSObjectProtocol] = []
+  private var expiry: Task<Void, Never>?
 
   /// `finish(true)` after a signature, `finish(false)` for reject, close or a stale check.
   init(
@@ -31,14 +42,34 @@ final class ConfirmationSheetModel: ObservableObject {
     outcome = prepared.outcome
     controller = SheetController(
       outcome: prepared.outcome, reverted: reverted,
-      twoStepInsteadOfHold: UIAccessibility.isVoiceOverRunning)
+      twoStepInsteadOfHold: Announce.holdUnavailable)
     step = controller.step
     self.confirm = confirm
     self.finish = finish
+    // Read again whenever one of them starts or stops, so the control never keeps a stale setting.
+    let names: [Notification.Name] = [
+      UIAccessibility.voiceOverStatusDidChangeNotification,
+      UIAccessibility.switchControlStatusDidChangeNotification,
+    ]
+    observers = names.map { name in
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        guard let self else { return }
+        self.controller.assistiveTechChanged(Announce.holdUnavailable)
+        self.sync()
+      }
+    }
+  }
+
+  deinit {
+    observers.forEach(NotificationCenter.default.removeObserver)
+    expiry?.cancel()
   }
 
   private func sync() {
+    let wasArmed = step == .control(.twoStepConfirm)
     step = controller.step
+    let armed = step == .control(.twoStepConfirm)
+    if armed != wasArmed { armedChanged(armed) }
     showsPresenceHelp = controller.showsPresenceHelp
     reviewPending = controller.reviewPending
   }
@@ -50,7 +81,28 @@ final class ConfirmationSheetModel: ObservableObject {
     sync()
   }
 
+  /// A second step that stays armed forever could be hit by accident, so it lapses.
+  private func armedChanged(_ armed: Bool) {
+    expiry?.cancel()
+    expiry = nil
+    guard armed else { return }
+    Announce.say(Copy.signArmed)
+    expiry = Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(SheetController.armWindowMillis) * 1_000_000)
+      guard !Task.isCancelled, let self else { return }
+      self.controller.disarm()
+      self.sync()
+      Announce.say(Copy.signExpired)
+    }
+  }
+
   func tap() { if controller.tap() { requestPresence() } else { sync() } }
+
+  /// The "Sign" action on the hold control: the same arm-then-confirm path as the two-step button.
+  func signFromAction() {
+    controller.armFromAction()
+    sync()
+  }
 
   func holdCompleted() { if controller.holdCompleted() { requestPresence() } }
 
@@ -74,6 +126,7 @@ final class ConfirmationSheetModel: ObservableObject {
       case .signed:
         controller.presenceConfirmed()
         sync()
+        Haptics.success()
         finish(true)
       case .cancelled:
         controller.presenceCancelled()
@@ -81,6 +134,7 @@ final class ConfirmationSheetModel: ObservableObject {
       case .failed:
         controller.presenceCancelled()
         errorText = Copy.signFailed
+        Announce.say(Copy.signFailed)
         sync()
       case .stale:
         finish(false)
@@ -117,12 +171,15 @@ struct ConfirmationSheetView: View {
         content
       }
     }
+    .accessibilityElement(children: .contain)
     .onAppear {
       switch model.outcome {
       case .caution, .guarded: Haptics.warning()
       case .blocked: Haptics.error()
       case .safe: break
       }
+      // The screen change is posted when the sheet is presented; this says how the review came out.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { Announce.say(model.outcomeLabel) }
     }
   }
 
@@ -208,7 +265,10 @@ struct ConfirmationSheetView: View {
     return Label(text, systemImage: icon).font(.footnote.weight(.semibold)).foregroundColor(colour)
       .padding(.horizontal, Space.s3).frame(minHeight: Space.s8)
       .background(background).clipShape(Capsule())
-      .accessibilityElement(children: .combine)
+      // Read as the word alone, and a heading to jump to; the icon is decoration.
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(text)
+      .accessibilityAddTraits(.isHeader)
   }
 
   /// A word and a glyph accompany the colour, and a screen reader hears the word first.
@@ -437,10 +497,15 @@ struct ConfirmationSheetView: View {
         rejectButton
       case let .control(gesture):
         if model.reviewPending {
-          Text(Copy.scrollToReview).font(.body.weight(.semibold)).foregroundColor(Palette.textSecondary)
-            .frame(maxWidth: .infinity, minHeight: Size.buttonLg).background(Palette.surface1)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-            .opacity(Size.disabledOpacity).accessibilityLabel(Copy.scrollToReview)
+          // Unavailable is a state VoiceOver announces, so the text stays readable at full strength.
+          Button {
+          } label: {
+            Label(Copy.scrollToReview, systemImage: "info.circle")
+              .font(.body.weight(.semibold)).foregroundColor(Palette.textSecondary)
+              .frame(maxWidth: .infinity, minHeight: Size.buttonLg).background(Palette.surface1)
+              .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+          }
+          .disabled(true)
         } else {
           control(gesture)
         }
@@ -462,12 +527,15 @@ struct ConfirmationSheetView: View {
     case .hold:
       HoldButton(
         title: model.outcome == .guarded ? Copy.guardedHold : Copy.holdToSign,
-        durationMillis: model.outcome.holdMillis
+        durationMillis: model.outcome.holdMillis,
+        onAssistiveSign: { model.signFromAction() }
       ) { model.holdCompleted() }
-    case .twoStepSign:
-      Button(Copy.sign) { model.tap() }.buttonStyle(FilledButtonStyle(kind: .secondary))
-    case .twoStepConfirm:
-      Button(Copy.confirmSign) { model.tap() }.buttonStyle(FilledButtonStyle(kind: .confirm))
+    case .twoStepSign, .twoStepConfirm:
+      // One button for both steps, so VoiceOver focus stays on it when its label changes.
+      let armed = gesture == .twoStepConfirm
+      Button(armed ? Copy.confirmSign : Copy.sign) { model.tap() }
+        .buttonStyle(FilledButtonStyle(kind: armed ? .confirm : .secondary))
+        .accessibilityLabel(armed ? Copy.signArmed : Copy.sign)
     }
   }
 }

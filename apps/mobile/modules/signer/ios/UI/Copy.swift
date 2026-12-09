@@ -99,6 +99,9 @@ enum Copy {
   static let sign = "Sign"
   static let holdToSign = "Hold to sign"
   static let confirmSign = "Confirm sign"
+  static func entered(_ count: Int, _ total: Int) -> String { "\(count) of \(total) digits entered" }
+  static let signArmed = "Tap again to sign, within 5 seconds"
+  static let signExpired = "Sign request expired. Tap Sign to start again."
   static let signing = "Signing"
   static let reject = "Reject"
   static let close = "Close"

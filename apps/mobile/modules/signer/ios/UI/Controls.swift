@@ -21,7 +21,8 @@ struct FilledButtonStyle: ButtonStyle {
     case .primary: return (Palette.actionPrimary, Palette.onPrimary)
     case .confirm: return (Palette.confirm, Palette.onConfirm)
     case .secondary: return (Palette.actionSecondary, Palette.onSecondary)
-    case .destructive: return (Palette.danger, Palette.textPrimary)
+    // Black on the danger red is 6.4:1; white on it is only 3.3:1.
+    case .destructive: return (Palette.danger, Palette.textInverse)
     }
   }
 }
@@ -96,12 +97,17 @@ final class HoldModel: ObservableObject {
 
 struct HoldButton: View {
   let title: String
+  let onAssistiveSign: () -> Void
   let onComplete: () -> Void
   @StateObject private var model: HoldModel
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  init(title: String, durationMillis: Int64 = HoldGesture.holdMillis, onComplete: @escaping () -> Void) {
+  init(
+    title: String, durationMillis: Int64 = HoldGesture.holdMillis, onAssistiveSign: @escaping () -> Void,
+    onComplete: @escaping () -> Void
+  ) {
     self.title = title
+    self.onAssistiveSign = onAssistiveSign
     self.onComplete = onComplete
     _model = StateObject(wrappedValue: HoldModel(durationMillis: durationMillis))
   }
@@ -126,8 +132,11 @@ struct HoldButton: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(title)
     .accessibilityAddTraits(.isButton)
-    // VoiceOver cannot hold; the sheet swaps this control for two taps when it is running.
+    // VoiceOver, Switch Control and Voice Control cannot hold. The sheet swaps this control for two
+    // taps when they run, and until it has, both the action and a plain activation arm the same path.
     .accessibilityHint("Press and hold until the ring fills")
+    .accessibilityAction(named: Copy.sign) { onAssistiveSign() }
+    .accessibilityAction { onAssistiveSign() }
   }
 }
 

@@ -10,6 +10,7 @@ struct PairCompareView: View {
   let finish: (CompareOutcome) -> Void
 
   @StateObject private var capture = CaptureMonitor()
+  @ScaledMetric(relativeTo: .largeTitle) private var codeSize: CGFloat = 44
 
   var body: some View {
     VStack(spacing: Space.s4) {
@@ -19,7 +20,7 @@ struct PairCompareView: View {
         .multilineTextAlignment(.center)
       Spacer(minLength: Space.s4)
       Text(capture.isCaptured ? Copy.recordingHidden : Copy.groupedCode(digits))
-        .font(.system(size: 44, weight: .bold, design: .monospaced)).foregroundColor(Palette.textPrimary)
+        .font(.system(size: codeSize, weight: .bold, design: .monospaced)).foregroundColor(Palette.textPrimary)
         .minimumScaleFactor(0.5).lineLimit(1)
         // Read one digit at a time, in the two groups it is shown in.
         .accessibilityLabel(Copy.spokenCode(digits))

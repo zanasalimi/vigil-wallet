@@ -203,6 +203,7 @@ struct WordCheckView: View {
     }
     wrongTaps += 1
     message = Copy.wrongWord(position + 1)
+    Announce.say(Copy.wrongWord(position + 1))
     shakeChip = candidate
     Haptics.error()
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { shakeChip = nil }

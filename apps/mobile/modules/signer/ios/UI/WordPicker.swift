@@ -143,6 +143,7 @@ struct WordPickerView: View {
       ScrollView { slotGrid }
       Text(model.message ?? " ").font(.footnote).foregroundColor(Palette.warning)
         .multilineTextAlignment(.center)
+        .onChange(of: model.message) { if let text = $0 { Announce.say(text) } }
       suggestionRow
       keyboard
       Button(Copy.importAction) { model.submit() }
