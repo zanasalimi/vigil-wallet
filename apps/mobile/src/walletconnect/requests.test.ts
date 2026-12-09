@@ -873,6 +873,25 @@ describe('eth_signTypedData_v4', () => {
     expect(h.last()).toEqual({ result: '0xhash' });
   });
 
+  // Replay across chains: a permit signed for one network must not be accepted as another's.
+  // The core refuses a domain chain that differs from the chain handed to it, so the request's
+  // own chain is what has to arrive, never the session's first chain.
+  it('hands the signer the chain of the request, not the first chain of the session', async () => {
+    const h = new Harness();
+    const permit = JSON.stringify({
+      types: {},
+      primaryType: 'Permit',
+      domain: { chainId: 11155111 },
+      message: {},
+    });
+    await h.send({
+      method: 'eth_signTypedData_v4',
+      chainId: 'eip155:84532',
+      params: [account, permit],
+    });
+    expect(h.typedCalls.map((call) => call.chainId)).toEqual([84532]);
+  });
+
   it('serialises an object payload and answers 4001 when the user rejects', async () => {
     const h = new Harness();
     h.signingOutcome = Promise.resolve({ status: 'rejected' });
