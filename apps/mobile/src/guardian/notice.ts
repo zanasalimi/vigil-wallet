@@ -9,6 +9,11 @@ export interface GuardianNoticeContext {
 
 const short = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
+/** Results that need the user to act or understand something stay on screen until dismissed. */
+export function guardianNoticeIsPersistent(notice: GuardianNotice): boolean {
+  return notice.kind !== 'stopped' && notice.kind !== 'stopped-all' && notice.kind !== 'cancelled';
+}
+
 /** Plain-language result of a stop. Every branch says what happened and, where it helps, what to do. */
 export function guardianNoticeText(notice: GuardianNotice, context: GuardianNoticeContext): string {
   const text = copy.guardianMode;

@@ -556,6 +556,7 @@ export const copy = {
     testDone: 'Mark as tested',
     offline: 'You are offline. The vault is shown as of the last read.',
     retry: 'Try again',
+    noticeTitle: 'Not completed',
     notice: {
       cancelled: 'Cancelled. Nothing was sent.',
       locked: 'Unlock Vigil to continue.',
@@ -729,6 +730,7 @@ export const copy = {
       `This phone can stop about ${String(n)} more withdrawals. Top it up from the main phone.`,
     noGasTitle: 'Not enough gas to stop this',
     noGasBody: 'Top up this phone from the main phone, then try again.',
+    noticeTitle: 'Not stopped',
     noSend: "Don't send money to this phone.",
     more: 'More',
     lock: 'Lock now',

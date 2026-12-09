@@ -21,7 +21,7 @@ import { formatCountdown } from '../vaults/format';
 import type { QueueItem } from '../vaults/queue';
 import { countdownSeconds } from '../vaults/status';
 import type { GuardianState, StopTarget } from './controller';
-import { guardianNoticeText } from './notice';
+import { guardianNoticeIsPersistent, guardianNoticeText } from './notice';
 
 export interface GuardianViewProps {
   state: GuardianState;
@@ -203,6 +203,17 @@ export function GuardianView(props: GuardianViewProps) {
         />
       }
     >
+      {state.notice !== null && guardianNoticeIsPersistent(state.notice) ? (
+        <View style={styles.notice}>
+          <Banner
+            variant="warning"
+            title={text.noticeTitle}
+            message={guardianNoticeText(state.notice, { symbol, decimals })}
+            onDismiss={props.onDismissNotice}
+            testID="guardian-notice"
+          />
+        </View>
+      ) : null}
       {body}
       <Sheet
         visible={open !== null}
@@ -271,9 +282,11 @@ export function GuardianView(props: GuardianViewProps) {
         )}
       </Sheet>
       <Toast
-        visible={state.notice !== null}
+        visible={state.notice !== null && !guardianNoticeIsPersistent(state.notice)}
         message={
-          state.notice === null ? '' : guardianNoticeText(state.notice, { symbol, decimals })
+          state.notice === null || guardianNoticeIsPersistent(state.notice)
+            ? ''
+            : guardianNoticeText(state.notice, { symbol, decimals })
         }
         onDismiss={props.onDismissNotice}
       />
@@ -308,6 +321,7 @@ function Loading() {
 }
 
 const styles = StyleSheet.create({
+  notice: { paddingBottom: theme.space['3'], paddingHorizontal: theme.space['screen-gutter'] },
   content: { gap: theme.space['4'], paddingHorizontal: theme.space['screen-gutter'] },
   detail: { gap: theme.space['4'] },
   field: { gap: theme.space['1'] },

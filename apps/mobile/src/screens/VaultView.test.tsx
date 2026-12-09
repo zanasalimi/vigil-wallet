@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { Address } from 'viem';
 
 import { copy } from '../copy/copy';
@@ -464,8 +464,22 @@ describe('vault dashboard', () => {
     });
   });
 
-  it('shows a notice in words', async () => {
-    await render(<VaultView {...props(ready({ notice: { kind: 'offline' } }))} />);
-    expect(screen.getByText(copy.vault.notice.offline)).toBeTruthy();
+  it('keeps a failure on screen as a banner with a way to dismiss it', async () => {
+    const onDismissNotice = jest.fn();
+    await render(
+      <VaultView {...props(ready({ notice: { kind: 'offline' } }), { onDismissNotice })} />,
+    );
+    expect(
+      within(screen.getByTestId('vault-notice')).getByText(copy.vault.notice.offline),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('toast')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(onDismissNotice).toHaveBeenCalled();
+  });
+
+  it('toasts a finished action', async () => {
+    await render(<VaultView {...props(ready({ notice: { kind: 'sent', what: 'queue' } }))} />);
+    expect(screen.getByTestId('toast')).toBeTruthy();
+    expect(screen.queryByTestId('vault-notice')).toBeNull();
   });
 });

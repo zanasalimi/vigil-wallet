@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { Address } from 'viem';
 
 import { copy } from '../copy/copy';
@@ -251,6 +251,14 @@ describe('guardian view', () => {
     expect(screen.getByTestId('guardian-low-gas')).toBeTruthy();
     await rerender(<GuardianView {...props(watching({ gas: { kind: 'none' } }))} />);
     expect(screen.getByTestId('guardian-no-gas')).toBeTruthy();
+  });
+
+  it('keeps a stop that failed on screen until it is dismissed', async () => {
+    await render(<GuardianView {...props(watching({ notice: { kind: 'failed' } }))} />);
+    expect(
+      within(screen.getByTestId('guardian-notice')).getByText(copy.guardianMode.failed),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('toast')).toBeNull();
   });
 
   it('reports the result of a stop and locks on request', async () => {

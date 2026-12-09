@@ -39,7 +39,7 @@ export function Screen({ title, onBack, trailing, heading = 'bar', children }: S
               {title}
             </AppText>
           )}
-          <View style={styles.side}>{trailing}</View>
+          <View style={[styles.side, styles.trailingSide]}>{trailing}</View>
         </View>
       )}
       {large ? (
@@ -60,7 +60,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.space['screen-gutter'],
     minHeight: theme.size['touch-min-android'] + theme.space['3'],
   },
-  side: { width: theme.size['touch-min-android'], alignItems: 'flex-start' },
+  // A minimum, not a fixed width: a text button such as Lock must never be cut to fit.
+  side: { minWidth: theme.size['touch-min-android'], alignItems: 'flex-start' },
+  trailingSide: { alignItems: 'flex-end' },
   spacer: { flex: 1 },
   title: { flex: 1, textAlign: 'center' },
   largeTitle: {

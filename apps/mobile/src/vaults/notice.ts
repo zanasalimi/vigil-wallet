@@ -8,6 +8,11 @@ export interface NoticeContext {
   decimals: number;
 }
 
+/** Failures stay on screen until dismissed; a finished action is a passing toast. */
+export function vaultNoticeIsPersistent(notice: VaultNotice): boolean {
+  return notice.kind !== 'sent' && notice.kind !== 'cancelled';
+}
+
 export function noticeText(notice: VaultNotice, context: NoticeContext): string {
   const text = copy.vault.notice;
   switch (notice.kind) {

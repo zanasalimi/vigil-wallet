@@ -4,11 +4,12 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { Banner } from '../components/Banner';
 import { Toast } from '../components/Toast';
 import { copy } from '../copy/copy';
 import { theme } from '../theme';
 import type { VaultState } from '../vaults/controller';
-import { noticeText } from '../vaults/notice';
+import { noticeText, vaultNoticeIsPersistent } from '../vaults/notice';
 import { VaultDashboard, type VaultDashboardProps } from './VaultDashboard';
 import { VaultSetupForm, type VaultSetupFormProps } from './VaultSetupForm';
 import { Screen } from './Screen';
@@ -160,11 +161,24 @@ export function VaultView(props: VaultViewProps) {
 
   return (
     <Screen title={copy.vault.title} heading="large">
+      {state.notice !== null && vaultNoticeIsPersistent(state.notice) ? (
+        <View style={styles.notice}>
+          <Banner
+            variant="warning"
+            title={copy.vault.noticeTitle}
+            message={noticeText(state.notice, { network, symbol, decimals })}
+            onDismiss={props.onDismissNotice}
+            testID="vault-notice"
+          />
+        </View>
+      ) : null}
       {body}
       <Toast
-        visible={state.notice !== null}
+        visible={state.notice !== null && !vaultNoticeIsPersistent(state.notice)}
         message={
-          state.notice === null ? '' : noticeText(state.notice, { network, symbol, decimals })
+          state.notice === null || vaultNoticeIsPersistent(state.notice)
+            ? ''
+            : noticeText(state.notice, { network, symbol, decimals })
         }
         onDismiss={props.onDismissNotice}
       />
@@ -173,6 +187,7 @@ export function VaultView(props: VaultViewProps) {
 }
 
 const styles = StyleSheet.create({
+  notice: { paddingBottom: theme.space['3'], paddingHorizontal: theme.space['screen-gutter'] },
   unfinished: {
     gap: theme.space['4'],
     paddingHorizontal: theme.space['screen-gutter'],
