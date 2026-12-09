@@ -59,14 +59,15 @@ describe('interpretScan', () => {
     });
   });
 
-  it('ignores the amount of a token it does not know', () => {
+  it('refuses a token it does not list rather than paying in the native coin', () => {
     const unknown = '0x3333333333333333333333333333333333333333';
-    const result = interpretScan(
-      `ethereum:${unknown}@11155111/transfer?address=${to}&uint256=5`,
-      'testnet',
-    );
-    expect(result).toMatchObject({ kind: 'send', prefill: { recipient: to } });
-    expect(result).not.toHaveProperty('prefill.amountText');
+    expect(
+      interpretScan(`ethereum:${unknown}@11155111/transfer?address=${to}&uint256=5`, 'testnet'),
+    ).toEqual({
+      kind: 'error',
+      message:
+        "This code asks for a token Vigil doesn't list. Ask the sender for a new code, or add the token first.",
+    });
   });
 });
 

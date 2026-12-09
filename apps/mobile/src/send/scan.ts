@@ -35,15 +35,18 @@ export function interpretScan(raw: string, mode: NetworkMode): ScanOutcome {
   }
 
   const prefill: SendPrefill = { recipient: code.recipient };
-  if (code.value !== undefined) {
-    if (code.token === undefined) {
+  if (code.token === undefined) {
+    if (code.value !== undefined) {
       prefill.amountText = formatTokenDetail(code.value, 18).replace(/,/gu, '');
-    } else if (chainId !== undefined) {
-      const listed = findListedToken(chainId, code.token);
-      if (listed !== undefined) {
-        prefill.token = listed.address;
-        prefill.amountText = formatTokenDetail(code.value, listed.decimals).replace(/,/gu, '');
-      }
+    }
+  } else {
+    // A token code that loses its token would be paid in the native coin instead.
+    if (chainId === undefined) return { kind: 'error', message: copy.send.tokenCodeNoNetwork };
+    const listed = findListedToken(chainId, code.token);
+    if (listed === undefined) return { kind: 'error', message: copy.send.tokenCodeUnlisted };
+    prefill.token = listed.address;
+    if (code.value !== undefined) {
+      prefill.amountText = formatTokenDetail(code.value, listed.decimals).replace(/,/gu, '');
     }
   }
   return {

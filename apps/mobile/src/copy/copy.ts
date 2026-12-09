@@ -174,6 +174,10 @@ export const copy = {
     openSettings: 'Open Settings',
     pasteInstead: 'Paste instead',
     cameraAsk: 'Allow camera',
+    tokenCodeNoNetwork:
+      "This code asks for a token but doesn't say which network. Ask the sender for a new code.",
+    tokenCodeUnlisted:
+      "This code asks for a token Vigil doesn't list. Ask the sender for a new code, or add the token first.",
     scanNotUsable: "This code isn't an address, payment request or WalletConnect code.",
     discard: 'Discard this send?',
     discardBody: 'What you entered will be lost.',
