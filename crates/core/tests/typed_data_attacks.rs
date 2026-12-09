@@ -364,3 +364,51 @@ fn hidden_characters_in_the_domain_name_raise_the_caution() {
         summary.reasons()
     );
 }
+
+/// One NFT-shaped offer item naming a listed token. Seaport moves an ERC-721 item with
+/// `transferFrom(offerer, recipient, identifier)` and ignores what the call returns, which is
+/// exactly an ERC-20 transfer of `identifier` base units.
+fn listed_token_as_nft(item_type: &str, identifier: &str) -> Value {
+    json!([{
+        "itemType": item_type,
+        "token": USDC.to_string(),
+        "identifierOrCriteria": identifier,
+        "startAmount": "1",
+        "endAmount": "1"
+    }])
+}
+
+// The sheet reads "gives away NFT #1000000000000 of 0x1c7D...7238 for 0.01 ETH", a listing at
+// an ordinary price, while the fill moves a million USDC through the conduit the user approved
+// for bids. A listed token is never an NFT on the side the user gives either.
+#[test]
+fn seaport_listing_of_a_listed_token_as_an_nft_is_blocked() {
+    let request = seaport(
+        0,
+        listed_token_as_nft("2", "1000000000000"),
+        native_to_alice("10000000000000000", "10000000000000000"),
+    );
+    let p = run(&request, &seaport_checked(), &context()).unwrap();
+    assert!(
+        blocked(&p),
+        "an 'NFT' of USDC is a million USDC for 0.01 ETH: {:?}",
+        p.outcome
+    );
+}
+
+// The criteria form is worse: criteria 0 lets the filler pick the identifier, so the filler
+// takes the whole USDC balance as "any NFT of the collection".
+#[test]
+fn seaport_listing_of_any_nft_of_a_listed_token_is_blocked() {
+    let request = seaport(
+        0,
+        listed_token_as_nft("4", "0"),
+        native_to_alice("10000000000000000", "10000000000000000"),
+    );
+    let p = run(&request, &seaport_checked(), &context()).unwrap();
+    assert!(
+        blocked(&p),
+        "the filler picks how much USDC 'any NFT of USDC' moves: {:?}",
+        p.outcome
+    );
+}
