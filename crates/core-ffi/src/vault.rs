@@ -408,6 +408,46 @@ pub fn guardian_gas_floor(
     })
 }
 
+/// An inert vault the decoy persona lists. Nobody can move funds through it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PadVault {
+    pub chain_id: u64,
+    pub safe: String,
+    pub delay: String,
+    /// The factory calls that deploy it, in order.
+    pub steps: Vec<ChainCall>,
+}
+
+impl From<core::PadVault> for PadVault {
+    fn from(pad: core::PadVault) -> Self {
+        Self {
+            chain_id: pad.chain_id,
+            safe: pad.safe.to_string(),
+            delay: pad.delay.to_string(),
+            steps: pad
+                .steps
+                .into_iter()
+                .map(|step| ChainCall {
+                    to: step.to.to_string(),
+                    data: step.data,
+                    value: step.value.to_string(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The inert pad vaults of a chain; empty where vaults are not offered.
+#[uniffi::export]
+pub fn pad_vaults(chain_id: u64) -> Result<Vec<PadVault>, VaultError> {
+    guarded(|| {
+        Ok(core::pad_vaults(chain_id)
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    })
+}
+
 /// The reads that fetch everything `vault_verify` checks, in order. Empty `data` is
 /// `eth_getCode`.
 #[uniffi::export]

@@ -12,7 +12,8 @@ use vigil_core_ffi::{
     ChainCall, DelayItem, DelayState, SafeOperation, SafeSignature, SafeTx, SignError, VaultConfig,
     VaultError, VaultParams, VaultSnapshot, delay_execute_call, delay_item_hash, delay_queue_call,
     delay_release_request, delay_skip_expired_call, guardian_cancel_call, guardian_gas_floor,
-    replace_guardian_tx, safe_exec_call, safe_tx_hash, vault_plan, vault_read_calls, vault_verify,
+    pad_vaults, replace_guardian_tx, safe_exec_call, safe_tx_hash, vault_plan, vault_read_calls,
+    vault_verify,
 };
 
 const OWNER: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
@@ -307,4 +308,19 @@ fn a_guardian_replacement_for_other_owners_or_modules_is_refused() {
             "{new_guardian}"
         );
     }
+}
+
+#[test]
+fn the_pads_cross_the_boundary_as_owned_text_and_bytes() {
+    let pads = pad_vaults(84_532).unwrap();
+    assert_eq!(pads.len(), 4);
+    assert!(
+        pads.iter()
+            .all(|p| p.chain_id == 84_532 && p.steps.len() == 2)
+    );
+    assert!(
+        pads.iter()
+            .all(|p| p.safe.starts_with("0x") && p.delay.len() == 42)
+    );
+    assert!(pad_vaults(1).unwrap().is_empty());
 }
