@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -69,7 +70,7 @@ if (process.argv.includes('--write')) {
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(join(root, name), content);
   }
-  console.log('wrote the canceller lock files');
+  process.stdout.write('wrote the canceller lock files\n');
 } else {
   const stale = Object.entries(files).filter(([name, content]) => {
     const current = readFileSync(join(root, name), 'utf8');
@@ -79,10 +80,10 @@ if (process.argv.includes('--write')) {
   });
   if (stale.length > 0) {
     const list = stale.map(([name]) => name).join(', ');
-    console.error(
-      `${list} differ from a fresh build; run \`node scripts/lock.mjs --write\` if the change is intended`,
+    process.stderr.write(
+      `${list} differ from a fresh build; run \`node scripts/lock.mjs --write\` if the change is intended\n`,
     );
     process.exit(1);
   }
-  console.log('the canceller lock files match a fresh build');
+  process.stdout.write('the canceller lock files match a fresh build\n');
 }
