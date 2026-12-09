@@ -86,8 +86,9 @@ pub fn revoke_call(target: RevokeTarget) -> Result<RevokeCall, SignError> {
     })
 }
 
-/// The call that ends every Permit2 permit the owner signed and nobody has used yet, which a
-/// Permit2 revoke leaves valid. `current_nonce` is what Permit2 reports for the owner, token and
+/// The call that moves the owner's Permit2 nonce forward by a random distance, which kills the
+/// permits signed for the nonces it passes and that a Permit2 revoke leaves valid. A permit for
+/// the nonce it lands on stays usable. `current_nonce` is what Permit2 reports for the owner, token and
 /// spender; the caller reads it from the chain.
 #[uniffi::export]
 pub fn permit2_invalidate_call(

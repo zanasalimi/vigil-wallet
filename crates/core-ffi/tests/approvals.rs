@@ -113,11 +113,10 @@ fn a_permit2_nonce_invalidation_is_built_from_strings() {
     assert_eq!(call.to, PERMIT2);
     assert_eq!(&call.data[..4], &[0x65, 0xd9, 0x72, 0x3c]);
     assert_eq!(call.data.len(), 4 + 3 * 32);
-    // 7 + 65 535.
-    assert_eq!(
-        &call.data[4 + 64..],
-        &[&[0u8; 28][..], &[0x00, 0x01, 0x00, 0x06]].concat()
-    );
+    // The landing nonce is random, between 16 384 and 65 534 past 7.
+    assert_eq!(&call.data[4 + 64..4 + 64 + 28], &[0u8; 28]);
+    let landed = u32::from_be_bytes(call.data[4 + 64 + 28..].try_into().unwrap());
+    assert!((7 + 16_384..=7 + 65_534).contains(&landed), "{landed}");
 }
 
 #[test]

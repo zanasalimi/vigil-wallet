@@ -91,26 +91,36 @@ pub fn revoke_call(target: &RevokeTarget) -> Result<RevokeCall, Refusal> {
     })
 }
 
-/// Permit2 refuses a nonce jump larger than this, and a smaller jump would leave a permit the
-/// owner signed for a later nonce usable, so it is always taken in full.
+/// Permit2 refuses a nonce jump larger than this.
 pub const PERMIT2_NONCE_JUMP: u64 = 65_535;
+/// The landing nonce is drawn from `PERMIT2_MIN_JUMP..=PERMIT2_MAX_JUMP` above the current one.
+/// A permit is valid only for the nonce Permit2 holds, so the nonce the owner is moved to is
+/// the one permit that comes alive. It must not be a value a phisher can guess and have signed
+/// ahead of time, which rules out the largest jump and the next few nonces.
+pub const PERMIT2_MIN_JUMP: u64 = 16_384;
+pub const PERMIT2_MAX_JUMP: u64 = PERMIT2_NONCE_JUMP - 1;
 
 /// `invalidateNonces(address,address,uint48)` of Permit2's AllowanceTransfer.
 const INVALIDATE_NONCES: [u8; 4] = [0x65, 0xd9, 0x72, 0x3c];
 const NONCE_BITS: usize = 48;
 
-/// The call that ends every permit the owner has signed for `spender` on `token` and not yet
-/// used. Revoking a Permit2 allowance only zeroes what is set now: a signed `PermitSingle` can
-/// still be submitted later, by anyone, and sets the allowance again. A permit is valid only for
-/// the nonce it names, so moving the nonce forward kills all of them.
+/// The call that moves the owner's Permit2 nonce for `spender` on `token` forward by a random
+/// distance. Revoking a Permit2 allowance only zeroes what is set now: a signed `PermitSingle`
+/// can still be submitted later, by anyone, and sets the allowance again. A permit is valid only
+/// for the nonce it names and the nonce Permit2 holds, so every permit signed for a nonce the
+/// jump passes over is dead.
+///
+/// A permit signed for the nonce the jump lands on is not dead, it becomes the one valid permit.
+/// A random landing keeps a phisher from choosing that nonce in advance, but cannot rule it out:
+/// the interface says so plainly instead of promising that every permit has ended.
 ///
 /// `current_nonce` is the nonce Permit2 reports for the owner, token and spender, read from the
 /// chain by the caller.
 ///
 /// # Errors
 ///
-/// `malformed_input` for a contract other than the compiled Permit2, and for a nonce that
-/// would not still fit in 48 bits after the jump.
+/// `malformed_input` for a contract other than the compiled Permit2, for a nonce that leaves no
+/// room below 48 bits, and when the system cannot provide random bytes.
 pub fn permit2_invalidate_call(
     permit2: Address,
     token: Address,
@@ -121,9 +131,17 @@ pub fn permit2_invalidate_call(
         return Err(Refusal::malformed());
     }
     let limit = (U256::from(1u8) << NONCE_BITS) - U256::from(1u8);
+    let room = limit
+        .checked_sub(current_nonce)
+        .and_then(|room| u64::try_from(room).ok())
+        .filter(|room| *room > 0)
+        .ok_or_else(Refusal::malformed)?;
+    let longest = room.min(PERMIT2_MAX_JUMP);
+    let shortest = PERMIT2_MIN_JUMP.min(longest);
+    let jump = random_in(shortest, longest)?;
+    // The checks above bound the sum by the 48-bit limit.
     let new_nonce = current_nonce
-        .checked_add(U256::from(PERMIT2_NONCE_JUMP))
-        .filter(|next| *next <= limit)
+        .checked_add(U256::from(jump))
         .ok_or_else(Refusal::malformed)?;
     Ok(RevokeCall {
         to: permit2,
@@ -136,6 +154,16 @@ pub fn permit2_invalidate_call(
             ],
         ),
     })
+}
+
+/// A value in `low..=high` from the operating system's random source. The bias of the modulo is
+/// below one part in 2^32 of the range, which does not matter for a value that only has to be
+/// unguessable by a third party.
+fn random_in(low: u64, high: u64) -> Result<u64, Refusal> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).map_err(|_| Refusal::malformed())?;
+    let span = high - low + 1;
+    Ok(low + u64::from_be_bytes(bytes) % span)
 }
 
 /// Replaces the amount of an exact ERC-20 `approve(spender, amount)` transaction that carries
