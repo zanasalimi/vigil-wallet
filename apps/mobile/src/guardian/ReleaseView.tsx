@@ -90,9 +90,23 @@ function Body(props: GuardianReleaseViewProps): ReactNode {
       return (
         <ScrollView contentContainerStyle={styles.content} testID="guardian-release-review">
           <AppText variant="title-1" accessibilityRole="header">
-            {text.reviewTitle}
+            {stage.replacement === undefined ? text.reviewTitle : text.replacementTitle}
           </AppText>
-          <AppText color="secondary">{text.reviewBody(stage.peerLabel)}</AppText>
+          <AppText color="secondary">
+            {stage.replacement === undefined
+              ? text.reviewBody(stage.peerLabel)
+              : text.replacementBody(stage.peerLabel)}
+          </AppText>
+          {stage.replacement === undefined ? null : (
+            <>
+              <AppText variant="footnote" color="secondary">
+                {text.replacementWho}
+              </AppText>
+              <AppText variant="callout" testID="guardian-release-new-guardian">
+                {stage.replacement.newGuardian}
+              </AppText>
+            </>
+          )}
           <AppText variant="footnote" color="secondary">
             {text.reviewFingerprint}
           </AppText>
@@ -100,7 +114,7 @@ function Body(props: GuardianReleaseViewProps): ReactNode {
             {stage.hash}
           </AppText>
           <Button
-            label={text.approve}
+            label={stage.replacement === undefined ? text.approve : text.replacementApprove}
             width="full"
             onPress={props.onApprove}
             testID="guardian-release-approve"

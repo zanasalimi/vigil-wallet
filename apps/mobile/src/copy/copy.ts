@@ -726,6 +726,11 @@ export const copy = {
       `${peer} asks you to approve a withdrawal. The next screen shows exactly what it does.`,
     reviewFingerprint: 'Request fingerprint',
     approve: 'Review and approve',
+    replacementTitle: 'Replace this guardian',
+    replacementBody: (peer: string) =>
+      `${peer} asks to take this phone out as the guardian of its vault and put another phone in its place. After it runs, this phone can no longer stop withdrawals.`,
+    replacementWho: 'The new guardian',
+    replacementApprove: 'Review and approve the replacement',
     decline: 'Decline',
     guardianSigningTitle: 'Signing',
     guardianSigningBody: 'Confirm on this phone.',
@@ -755,6 +760,66 @@ export const copy = {
       wrongVault: "This request is for a vault this phone doesn't guard. Nothing was signed.",
       wrongNetwork:
         'This request is for a different network than this phone watches. Nothing was signed.',
+    },
+  },
+  replaceGuardian: {
+    open: 'Replace guardian',
+    openNote: 'Pair a new phone to guard this vault. The current guardian still has to approve.',
+    title: 'Replace guardian',
+    readyTitle: 'Ready to replace',
+    readyBody: (oldLabel: string, newLabel: string) =>
+      `${newLabel} will take over from ${oldLabel}. ${oldLabel} has to approve on its own screen, so keep it close.`,
+    ask: 'Ask the current guardian',
+    signingTitle: 'Signing',
+    signingBody: 'Confirm on this phone with your PIN and hold. Nothing changes yet.',
+    waitingTitle: (oldLabel: string) => `Waiting for ${oldLabel}`,
+    waitingBody: (oldLabel: string) =>
+      `On ${oldLabel}, open Vigil and choose Review a withdrawal, then scan this code. It shows that it is being replaced.`,
+    scanTitle: "Scan the current guardian's answer",
+    scanBody: 'The current guardian shows a code once it has approved. Scan it here.',
+    submittingTitle: 'Sending',
+    submittingBody: 'Checking the vault once more, then sending to the network.',
+    confirmingTitle: 'Waiting for the network',
+    confirmingBody:
+      'The change is on its way. Vigil records the new guardian only after the network shows it.',
+    doneTitle: 'Guardian replaced',
+    doneBody: (newLabel: string) => `${newLabel} now guards your vault.`,
+    handoverTitle: 'Show this to the new guardian',
+    handoverBody:
+      'On the new guardian, scan this code in the step that asks for the vault. It names the vault and holds no secret.',
+    handoverUnavailable:
+      'The vault code could not be made. Start again from the new guardian, or scan the vault code it shows.',
+    done: 'Done',
+    cancel: 'Stop waiting',
+    startAgain: 'Try again',
+    checkAgain: 'Check again',
+    close: 'Close',
+    failedTitle: 'Nothing changed',
+    expiredTitle: "The current guardian didn't answer",
+    failure: {
+      unavailable: 'There is no vault here to replace a guardian for, or this phone cannot do it.',
+      offline: "Couldn't reach the network. Nothing changed. Connect and try again.",
+      locked: 'Unlock Vigil to continue.',
+      cancelled: 'Cancelled. Nothing changed.',
+      blocked: 'Vigil stopped this. The sheet said why. Nothing changed.',
+      mismatch: "The vault on the network isn't set up as you agreed. Nothing changed.",
+      stale: 'The vault changed since the request was made. Nothing changed. Start again.',
+      // GRD-L1: the old guardian is needed. Declined, away and lost all end here, so nothing says which.
+      expired:
+        "Only the current guardian can approve this, and it didn't in time. If that phone is lost, restore it from its recovery words, or withdraw everything through the waiting time to a new vault. Nothing changed.",
+      tampered:
+        "This isn't the answer to your request, or it was changed on the way. Nothing was sent.",
+      unreadable: "That didn't scan as a whole code. Scan it again.",
+      wouldFail: 'The network would refuse this right now. Nothing changed.',
+      shortOfFee: "You don't have enough to pay the network fee. Nothing changed.",
+      reverted: 'The network refused the change. Nothing changed. Check the vault, then try again.',
+      different:
+        "The vault on the network doesn't show the new guardian. Nothing was recorded. Check the vault before you try again.",
+      refused:
+        "Vigil couldn't record the new guardian. The vault on the network may already have it. Check again.",
+      unconfirmed:
+        "The change was sent but isn't confirmed yet. Check again in a moment. Nothing was recorded until the network shows it.",
+      failed: "That didn't go through. Nothing was lost; try again.",
     },
   },
   guardianMode: {

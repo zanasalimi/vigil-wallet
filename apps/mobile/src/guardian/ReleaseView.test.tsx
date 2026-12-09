@@ -71,6 +71,23 @@ describe('withdrawal with the guardian, guardian phone', () => {
     expect(view.onDecline).toHaveBeenCalledTimes(1);
   });
 
+  it('says plainly that approving replaces this phone, and with whom', async () => {
+    const newGuardian = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+    const view = props({
+      kind: 'review',
+      peerLabel: 'iPhone 15',
+      hash: '0xabc',
+      replacement: { newGuardian },
+    });
+    await render(<GuardianReleaseView {...view} />);
+    expect(screen.getByText(copy.release.replacementTitle)).toBeOnTheScreen();
+    expect(screen.getByText(copy.release.replacementBody('iPhone 15'))).toBeOnTheScreen();
+    expect(screen.getByTestId('guardian-release-new-guardian')).toHaveTextContent(newGuardian);
+    expect(screen.queryByText(copy.release.reviewBody('iPhone 15'))).toBeNull();
+    await fireEvent.press(screen.getByText(copy.release.replacementApprove));
+    expect(view.onApprove).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the answer for the main phone to scan', async () => {
     const view = props({ kind: 'answered', parts: ['vgp1:1/1:SSSS'] });
     await render(<GuardianReleaseView {...view} />);
