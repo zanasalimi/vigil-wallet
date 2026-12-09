@@ -188,3 +188,46 @@ describe('executeSend', () => {
     expect(persona.get().sent).toHaveLength(0);
   });
 });
+
+describe('executeSend before broadcast', () => {
+  // A token send runs the token's code. When that code is a proxy, or the recipient is an
+  // EIP-7702 account, the simulation names what it ran; if that changed by the time the person
+  // signed, the dapp path refuses to broadcast and the wallet's own send must too.
+  it('does not broadcast when an account the simulation ran now runs other code', async () => {
+    const proxy = '0x2222222222222222222222222222222222222222';
+    const before = '0x3333333333333333333333333333333333333333';
+    const after = '0x4444444444444444444444444444444444444444';
+    const broadcasts: string[] = [];
+    const reader = fakeReader('a', {
+      broadcast: (signed) => {
+        broadcasts.push(signed);
+        return Promise.resolve('0x1');
+      },
+      storageAt: () => Promise.resolve(`0x${'0'.repeat(24)}${after.slice(2)}` as const),
+      code: () => Promise.resolve(`0xef0100${after.slice(2)}` as const),
+    });
+    const access: ChainAccess = {
+      signingPair: () => [reader, reader],
+      display: () => [reader, reader],
+      ensPair: () => null,
+      allDown: () => false,
+    };
+    const result = await executeSend(
+      {
+        access,
+        signer: fakeSigner({ kind: 'signed', rawTransaction: raw }),
+        persona: createStore(emptyPersona),
+        nowMs: () => 0,
+        verdict: () =>
+          Promise.resolve({
+            ok: true,
+            verdict: { envelope: 'e30=', requestHash: 'abcd', minBlock: '100' },
+            implementations: [{ proxy, implementation: before }],
+          }),
+      },
+      { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+    );
+    expect(broadcasts).toEqual([]);
+    expect(result.kind).not.toBe('sent');
+  });
+});
