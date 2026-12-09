@@ -386,6 +386,7 @@ async fn vault_events_become_red_flags_on_the_safe() {
         vec![
             (SAFE, FlagKind::VaultTxQueued),
             (SAFE, FlagKind::VaultConfigChange),
+            (SAFE, FlagKind::VaultConfigChange),
         ]
     );
     assert!(flags.iter().all(|f| f.severity == Severity::Red));
@@ -395,11 +396,15 @@ async fn vault_events_become_red_flags_on_the_safe() {
     };
     assert_eq!(queued.queued_at, 1_700_000_000 + 950 * 12);
     assert_eq!(queued.to, rep(5));
-    // One flag per contract and kind per hour: the cooldown change speaks for the later one.
+    // Every configuration change is its own flag, so a harmless one cannot hide a later one.
     let FlagFacts::VaultConfigChange(change) = &flags[1].flag.facts else {
         panic!("not a config change");
     };
     assert_eq!(change.change, VaultChange::DelayCooldownSet);
+    let FlagFacts::VaultConfigChange(change) = &flags[2].flag.facts else {
+        panic!("not a config change");
+    };
+    assert_eq!(change.change, VaultChange::SafeModuleDisabled);
 }
 
 #[tokio::test]
@@ -440,6 +445,13 @@ async fn a_vault_that_keeps_queueing_stops_waking_devices_but_keeps_flagging() {
 
     assert_eq!(all_flags(&w).await.len(), 6);
     assert_eq!(wake.0.load(Ordering::SeqCst), 3);
+    // The refused flags are not forgotten: one wake follows when the hour has passed.
+    w.release_deferred_wakes(100 + 3_599);
+    w.deliver_wake(base + Duration::from_secs(3_000)).await;
+    assert_eq!(wake.0.load(Ordering::SeqCst), 3);
+    w.release_deferred_wakes(100 + 3_600);
+    w.deliver_wake(base + Duration::from_secs(3_100)).await;
+    assert_eq!(wake.0.load(Ordering::SeqCst), 4);
 }
 
 #[tokio::test]

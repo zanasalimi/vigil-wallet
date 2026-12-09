@@ -1,9 +1,12 @@
-//! Limits how often vault flags may wake every device.
+//! Limits how often flags may wake every device.
 //!
-//! A vault's flags are real events, but anyone can deploy a vault of their own and queue
-//! withdrawals on it as often as they like, and each flag would otherwise be one more wake for
-//! every install. The flags themselves are never held back: they stay in the feed, which the
-//! app reads on start and in the foreground. Only the push is rationed.
+//! Vault flags are real events, but anyone can deploy a vault of their own and queue
+//! withdrawals on it as often as they like. Ownership and upgrade flags are worse: any contract
+//! can emit them. Each would otherwise be one more wake for every install, and the platforms
+//! throttle an app that is woken too often without showing anything. The flags themselves are
+//! never held back: they stay in the feed, which the app reads on start and in the foreground.
+//! Only the push is rationed, and a refused flag leaves a deferred wake behind so it is still
+//! announced once the window frees.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -15,14 +18,43 @@ use crate::types::{ChainId, FlagKind, HOURLY_SECS};
 pub const PER_VAULT: usize = 3;
 /// Wakes all vaults of one chain may cause in a window.
 pub const PER_CHAIN: usize = 30;
+/// Wakes that ownership and upgrade flags of one chain may cause in a window. They have their
+/// own allowance so that noise from arbitrary contracts cannot use up the vault one.
+pub const PER_CHAIN_OPEN: usize = 12;
 /// Vaults tracked at once. Beyond this the vault with the oldest wake is forgotten, which only
 /// ever lets it wake again sooner, so the table cannot be grown without bound by new addresses.
 const MAX_TRACKED_VAULTS: usize = 4_096;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Class {
+    Vault,
+    /// Flags any contract can raise.
+    Open,
+}
+
+fn class_of(kind: FlagKind) -> Option<Class> {
+    match kind {
+        FlagKind::VaultTxQueued | FlagKind::VaultConfigChange | FlagKind::VaultNoExpiry => {
+            Some(Class::Vault)
+        }
+        FlagKind::ProxyUpgrade | FlagKind::OwnershipChange => Some(Class::Open),
+        FlagKind::TransferBurst | FlagKind::HackedList => None,
+    }
+}
+
+fn chain_limit(class: Class) -> usize {
+    match class {
+        Class::Vault => PER_CHAIN,
+        Class::Open => PER_CHAIN_OPEN,
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct VaultWakeCap {
     vaults: HashMap<(ChainId, Address), VecDeque<u64>>,
-    chains: HashMap<ChainId, VecDeque<u64>>,
+    chains: HashMap<(ChainId, Class), VecDeque<u64>>,
+    /// Earliest time at which a refused flag's wake may be sent, per chain and class.
+    deferred: HashMap<(ChainId, Class), u64>,
 }
 
 fn fresh(times: &mut VecDeque<u64>, now: u64) {
@@ -36,26 +68,66 @@ fn fresh(times: &mut VecDeque<u64>, now: u64) {
 
 impl VaultWakeCap {
     /// Whether a flag of `kind` on `address` may cause a wake at `now` (Unix seconds). Flags
-    /// that are not vault flags always may. A refused flag is not counted, so a vault that has
-    /// used its share is not held back longer by trying again.
+    /// that cannot be raised by an arbitrary contract always may. A refused flag is not counted,
+    /// so a vault that has used its share is not held back longer by trying again, but it
+    /// schedules one wake for when the window frees (see `release_deferred`).
     pub fn admit(&mut self, chain_id: ChainId, address: Address, kind: FlagKind, now: u64) -> bool {
-        if !matches!(
-            kind,
-            FlagKind::VaultTxQueued | FlagKind::VaultConfigChange | FlagKind::VaultNoExpiry
-        ) {
+        let Some(class) = class_of(kind) else {
             return true;
+        };
+        let mut frees_at = None;
+        {
+            let chain = self.chains.entry((chain_id, class)).or_default();
+            fresh(chain, now);
+            if chain.len() >= chain_limit(class) {
+                frees_at = chain.front().map(|at| at.saturating_add(HOURLY_SECS));
+            }
         }
-        let chain = self.chains.entry(chain_id).or_default();
-        fresh(chain, now);
-        let vault = self.vaults.entry((chain_id, address)).or_default();
-        fresh(vault, now);
-        if chain.len() >= PER_CHAIN || vault.len() >= PER_VAULT {
+        // Looked up without inserting, so refused vaults leave nothing behind.
+        if class == Class::Vault
+            && let Some(vault) = self.vaults.get_mut(&(chain_id, address))
+        {
+            fresh(vault, now);
+            if vault.len() >= PER_VAULT {
+                let own = vault.front().map(|at| at.saturating_add(HOURLY_SECS));
+                frees_at = frees_at.max(own);
+            }
+        }
+        if let Some(at) = frees_at {
+            let slot = self.deferred.entry((chain_id, class)).or_insert(at);
+            *slot = (*slot).min(at);
             return false;
         }
-        chain.push_back(now);
-        vault.push_back(now);
-        self.trim();
+        self.chains
+            .entry((chain_id, class))
+            .or_default()
+            .push_back(now);
+        if class == Class::Vault {
+            self.vaults
+                .entry((chain_id, address))
+                .or_default()
+                .push_back(now);
+            self.trim();
+        }
         true
+    }
+
+    /// True when a refused flag has waited for its window to free. The wake it stands for is
+    /// counted against the chain's allowance, so deferral cannot be used to exceed it.
+    pub fn release_deferred(&mut self, now: u64) -> bool {
+        let due: Vec<(ChainId, Class)> = self
+            .deferred
+            .iter()
+            .filter(|(_, at)| **at <= now)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in &due {
+            self.deferred.remove(key);
+            let chain = self.chains.entry(*key).or_default();
+            fresh(chain, now);
+            chain.push_back(now);
+        }
+        !due.is_empty()
     }
 
     fn trim(&mut self) {
@@ -135,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn flags_that_are_not_about_a_vault_are_never_held_back() {
+    fn flags_that_cannot_be_raised_by_any_contract_are_never_held_back() {
         let mut cap = VaultWakeCap::default();
         for _ in 0..100 {
             assert!(cap.admit(CHAIN, vault(1), FlagKind::HackedList, 1_000));
@@ -153,5 +225,70 @@ mod tests {
             cap.admit(n as u64, Address::from(bytes), QUEUED, 1_000);
         }
         assert!(cap.vaults.len() <= MAX_TRACKED_VAULTS);
+    }
+
+    #[test]
+    fn a_refused_vault_flag_is_announced_once_the_window_frees() {
+        let mut cap = VaultWakeCap::default();
+        for n in 0..30 {
+            assert!(cap.admit(CHAIN, vault(n), QUEUED, 1_000));
+        }
+        assert!(!cap.admit(CHAIN, vault(100), QUEUED, 1_500));
+        assert!(!cap.release_deferred(1_500));
+        assert!(!cap.release_deferred(1_000 + HOURLY_SECS - 1));
+        assert!(cap.release_deferred(1_000 + HOURLY_SECS));
+        // The deferred wake is spent once.
+        assert!(!cap.release_deferred(1_000 + HOURLY_SECS + 1));
+    }
+
+    #[test]
+    fn a_vault_over_its_own_limit_is_announced_when_its_window_frees() {
+        let mut cap = VaultWakeCap::default();
+        for _ in 0..PER_VAULT {
+            assert!(cap.admit(CHAIN, vault(1), QUEUED, 1_000));
+        }
+        assert!(!cap.admit(CHAIN, vault(1), QUEUED, 1_100));
+        assert!(cap.release_deferred(1_000 + HOURLY_SECS));
+    }
+
+    #[test]
+    fn a_deferred_wake_uses_a_slot_of_the_chain_allowance() {
+        let mut cap = VaultWakeCap::default();
+        for n in 0..30 {
+            cap.admit(CHAIN, vault(n), QUEUED, 1_000);
+        }
+        cap.admit(CHAIN, vault(100), QUEUED, 1_500);
+        let free = 1_000 + HOURLY_SECS;
+        assert!(cap.release_deferred(free));
+        // All 30 early wakes have left the window, one slot is taken by the deferred wake.
+        let admitted = (0..40)
+            .filter(|n| cap.admit(CHAIN, vault(200 + n), QUEUED, free))
+            .count();
+        assert_eq!(admitted, PER_CHAIN - 1);
+    }
+
+    #[test]
+    fn flags_any_contract_can_raise_have_their_own_allowance() {
+        let mut cap = VaultWakeCap::default();
+        for n in 0..PER_CHAIN_OPEN {
+            let n = u8::try_from(n).unwrap_or(0);
+            assert!(cap.admit(CHAIN, vault(n), FlagKind::OwnershipChange, 1_000));
+        }
+        assert!(!cap.admit(CHAIN, vault(200), FlagKind::ProxyUpgrade, 1_001));
+        assert!(cap.admit(CHAIN, vault(201), QUEUED, 1_001));
+        assert!(cap.release_deferred(1_000 + HOURLY_SECS));
+    }
+
+    #[test]
+    fn a_refused_vault_flag_leaves_no_entry_behind() {
+        let mut cap = VaultWakeCap::default();
+        for n in 0..30 {
+            cap.admit(CHAIN, vault(n), QUEUED, 1_000);
+        }
+        let before = cap.vaults.len();
+        for n in 100..200 {
+            assert!(!cap.admit(CHAIN, vault(n), QUEUED, 1_001));
+        }
+        assert_eq!(cap.vaults.len(), before);
     }
 }

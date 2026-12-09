@@ -188,7 +188,14 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
                         &lookups,
                         &mut flags,
                     );
-                    state.pending.extend(candidates);
+                    for candidate in candidates {
+                        // One entry per token: the newest window is the one worth reading, and a
+                        // token repeated many times must not push other tokens out of the queue.
+                        state
+                            .pending
+                            .retain(|queued| queued.token != candidate.token);
+                        state.pending.push_back(candidate);
+                    }
                     while state.pending.len() > MAX_PENDING_CANDIDATES {
                         state.pending.pop_front();
                     }
@@ -299,11 +306,23 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
         Ok(inserted.len())
     }
 
+    /// Queues the wake for flags whose own wake was refused and whose window has since freed.
+    pub fn release_deferred_wakes(&mut self, now: u64) {
+        if self.vault_wakes.release_deferred(now) {
+            self.coalescer.flags_published();
+        }
+    }
+
     /// Sends the wake if one is due.
     pub async fn deliver_wake(&mut self, now: Instant) {
-        if self.coalescer.take_due(now) && self.wake.wake().await.is_err() {
+        if !self.coalescer.take_due(now) {
+            return;
+        }
+        if self.wake.wake().await.is_err() {
             warn!("wake delivery failed, will retry");
             self.coalescer.restore();
+        } else {
+            self.coalescer.delivered();
         }
     }
 
@@ -324,6 +343,7 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
                     warn!(chain_id, error = %e, "tick failed");
                 }
             }
+            self.release_deferred_wakes(now);
             self.deliver_wake(Instant::now()).await;
 
             let mut sleep_for = self.poll_interval;

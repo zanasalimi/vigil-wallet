@@ -98,14 +98,12 @@ impl NewFlag {
     }
 
     /// Kinds that describe a state a contract stays in, so one flag per hour says it. A queued
-    /// vault item and a transfer burst are events of their own and are never merged.
+    /// vault item, a transfer burst and a vault configuration change are events of their own and
+    /// are never merged: a harmless change must not hide a malicious one that follows it.
     pub fn hourly_limited(&self) -> bool {
         matches!(
             self.kind,
-            FlagKind::ProxyUpgrade
-                | FlagKind::OwnershipChange
-                | FlagKind::VaultConfigChange
-                | FlagKind::VaultNoExpiry
+            FlagKind::ProxyUpgrade | FlagKind::OwnershipChange | FlagKind::VaultNoExpiry
         )
     }
 
