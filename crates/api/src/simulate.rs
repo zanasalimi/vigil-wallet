@@ -9,7 +9,7 @@ mod risk;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use alloy_primitives::{Address, B256, Bytes as EvmBytes, U256};
+use alloy_primitives::{Address, B256, Bytes as EvmBytes, U256, keccak256};
 use alloy_sol_types::{Panic, Revert, SolError};
 use axum::Extension;
 use axum::body::Bytes;
@@ -366,20 +366,43 @@ struct Run {
 
 /// The state of the head with the block moved forward, so contracts that read the block
 /// number or time see what they would when the transaction is included.
+///
+/// Every run after the first also gets its own randomness, block producer and recent block
+/// hashes, derived from the head's and the run's index. Which of them the real block will carry
+/// is not known, so a contract keyed on one has to look different in at least one run.
 struct AtBlock<'a> {
     inner: &'a dyn StateSource,
     block: BlockContext,
+    run: u64,
 }
 
 impl<'a> AtBlock<'a> {
-    fn new(inner: &'a dyn StateSource, blocks_ahead: u64, block_time: u64) -> Self {
+    fn new(inner: &'a dyn StateSource, blocks_ahead: u64, block_time: u64, run: u64) -> Self {
         let mut block = inner.block();
         block.number = block.number.saturating_add(blocks_ahead);
         block.timestamp = block
             .timestamp
             .saturating_add(blocks_ahead.saturating_mul(block_time));
-        Self { inner, block }
+        if run > 0 {
+            block.prevrandao = vary(block.prevrandao, run);
+            let producer = vary(B256::left_padding_from(block.coinbase.as_slice()), run);
+            block.coinbase = Address::from_word(producer);
+        }
+        Self { inner, block, run }
     }
+}
+
+/// A word that depends on `word` and `run` and whose lowest bit alternates with the run, so
+/// that a contract keying on its parity sees both values whatever the head's was.
+fn vary(word: B256, run: u64) -> B256 {
+    let mut input = word.to_vec();
+    input.extend_from_slice(&run.to_be_bytes());
+    let mut varied = keccak256(input).0;
+    let parity = word.0.last().map_or(0, |byte| byte & 1) ^ u8::from(run % 2 == 1);
+    if let Some(last) = varied.last_mut() {
+        *last = (*last & !1) | parity;
+    }
+    B256::new(varied)
 }
 
 impl StateSource for AtBlock<'_> {
@@ -396,7 +419,12 @@ impl StateSource for AtBlock<'_> {
         self.inner.storage(address, slot)
     }
     fn block_hash(&self, number: u64) -> Result<B256, StateError> {
-        self.inner.block_hash(number)
+        let hash = self.inner.block_hash(number)?;
+        Ok(if self.run > 0 {
+            vary(hash, self.run)
+        } else {
+            hash
+        })
     }
 }
 
@@ -421,7 +449,7 @@ async fn execute(
     let task = tokio::task::spawn_blocking(move || {
         let head = state.block();
         let step = block_time_secs(transaction.chain_id);
-        let next = AtBlock::new(&*state, 1, step);
+        let next = AtBlock::new(&*state, 1, step, 0);
         let outcome = vigil_simulator::simulate(&next, &transaction, &Config::default());
         match outcome {
             // The node could not answer, which says nothing about the transaction.
@@ -462,11 +490,11 @@ fn differs_later(
     digest: [u8; 32],
 ) -> bool {
     let started = Instant::now();
-    LATER_BLOCKS.iter().any(|ahead| {
+    LATER_BLOCKS.iter().zip(1_u64..).any(|(ahead, run)| {
         if started.elapsed() > LATER_BUDGET {
             return true;
         }
-        let later = AtBlock::new(state, 1_u64.saturating_add(*ahead), step);
+        let later = AtBlock::new(state, 1_u64.saturating_add(*ahead), step, run);
         let outcome = vigil_simulator::simulate(&later, transaction, &Config::default());
         if outcome.is_err() {
             return true;
