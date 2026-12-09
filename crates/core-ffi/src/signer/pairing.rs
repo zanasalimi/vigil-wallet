@@ -160,6 +160,47 @@ pub fn pair_verify_plan(
     })
 }
 
+/// The frame that hands the vault to the guardian that replaced the old one, signed by `account`,
+/// which must be the account that made the pairing. The owner, guardian and network come from the
+/// record; only the three contracts are named.
+#[uniffi::export]
+pub fn pair_sign_move(
+    session: Arc<Session>,
+    account: u32,
+    record: PairedRecord,
+    safe: String,
+    delay: String,
+    canceller: String,
+) -> Result<Frame, PairError> {
+    super::guard::guarded(|| {
+        let record = core::PairedRecord::try_from(record)?;
+        let address =
+            |text: &str| crate::policy::parse_address(text).map_err(|_| PairError::BadFrame);
+        let (safe, delay, canceller) = (address(&safe)?, address(&delay)?, address(&canceller)?);
+        session
+            .with_pair_signer(core::PairRole::Main, account, |signer| {
+                core::move_frame(signer, &record, safe, delay, canceller).map_err(PairError::from)
+            })
+            .map(Into::into)
+    })
+}
+
+/// The vault in a move frame, if the main phone this guardian paired with signed it over this
+/// pairing and it names this guardian.
+#[uniffi::export]
+pub fn pair_verify_move(
+    record: PairedRecord,
+    frame: Frame,
+) -> Result<crate::frame::VaultMove, PairError> {
+    super::guard::guarded(|| {
+        let record = core::PairedRecord::try_from(record)?;
+        let frame = core::Frame::try_from(&frame).map_err(|_| PairError::BadFrame)?;
+        core::verify_move(&record, &frame)
+            .map(Into::into)
+            .map_err(PairError::from)
+    })
+}
+
 /// How long a request built here stays valid. Shorter than the five minutes the receiver
 /// accepts, so a little clock difference between the phones cannot make it unusable.
 const RELEASE_WINDOW_SECS: u64 = 240;

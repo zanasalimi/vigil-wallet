@@ -103,6 +103,46 @@ impl From<core::FrameError> for FrameError {
     }
 }
 
+/// A vault the main phone hands to the guardian that took over, as EIP-55 addresses.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct VaultMove {
+    pub chain_id: u64,
+    pub safe: String,
+    pub delay: String,
+    pub canceller: String,
+    pub owner: String,
+    pub guardian: String,
+}
+
+impl TryFrom<&VaultMove> for core::VaultMove {
+    type Error = FrameError;
+
+    fn try_from(moved: &VaultMove) -> Result<Self, FrameError> {
+        let address = |text: &str| parse_address(text).map_err(|_| FrameError::Malformed);
+        Ok(Self {
+            chain_id: moved.chain_id,
+            safe: address(&moved.safe)?,
+            delay: address(&moved.delay)?,
+            canceller: address(&moved.canceller)?,
+            owner: address(&moved.owner)?,
+            guardian: address(&moved.guardian)?,
+        })
+    }
+}
+
+impl From<core::VaultMove> for VaultMove {
+    fn from(moved: core::VaultMove) -> Self {
+        Self {
+            chain_id: moved.chain_id,
+            safe: moved.safe.to_string(),
+            delay: moved.delay.to_string(),
+            canceller: moved.canceller.to_string(),
+            owner: moved.owner.to_string(),
+            guardian: moved.guardian.to_string(),
+        }
+    }
+}
+
 /// A message between the two phones. Byte fields have fixed lengths; one of another length is
 /// `Malformed`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -153,6 +193,12 @@ pub enum Frame {
     },
     VaultDescriptor {
         config: VaultConfig,
+    },
+    /// A vault the main phone signed over this pairing, for the guardian that replaced the old one.
+    VaultMove {
+        moved: VaultMove,
+        /// 65 bytes.
+        signature: Vec<u8>,
     },
 }
 
@@ -222,6 +268,10 @@ impl TryFrom<&Frame> for core::Frame {
             Frame::VaultDescriptor { config } => Self::VaultDescriptor {
                 config: config.parse().map_err(|_| FrameError::Malformed)?,
             },
+            Frame::VaultMove { moved, signature } => Self::VaultMove {
+                moved: moved.try_into()?,
+                signature: fixed(signature)?,
+            },
         })
     }
 }
@@ -284,6 +334,10 @@ impl From<core::Frame> for Frame {
             },
             core::Frame::VaultDescriptor { config } => Self::VaultDescriptor {
                 config: (&config).into(),
+            },
+            core::Frame::VaultMove { moved, signature } => Self::VaultMove {
+                moved: moved.into(),
+                signature: signature.to_vec(),
             },
         }
     }

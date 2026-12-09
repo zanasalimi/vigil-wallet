@@ -7,8 +7,8 @@
 //! The frame functions that JavaScript may call: no key, no session, no clock.
 
 use vigil_core_ffi::{
-    Frame, FrameError, PairParams, PairRole, SafeOperation, SafeTx, VaultConfig, frame_decode,
-    frame_encode,
+    Frame, FrameError, PairParams, PairRole, SafeOperation, SafeTx, VaultConfig, VaultMove,
+    frame_decode, frame_encode,
 };
 
 const NOW: u64 = 1_800_000_000;
@@ -61,6 +61,17 @@ fn a_commit_and_a_descriptor_round_trip() {
                 cooldown_secs: 86_400,
                 expiration_secs: 604_800,
             },
+        },
+        Frame::VaultMove {
+            moved: VaultMove {
+                chain_id: 84_532,
+                safe: SAFE.to_owned(),
+                delay: OTHER.to_owned(),
+                canceller: "0x3333333333333333333333333333333333333333".to_owned(),
+                owner: "0x4444444444444444444444444444444444444444".to_owned(),
+                guardian: "0x5555555555555555555555555555555555555555".to_owned(),
+            },
+            signature: vec![27; 65],
         },
     ] {
         assert_eq!(
