@@ -122,7 +122,7 @@ describe('signing service, transactions', () => {
     const outcome = await createSigningService({ signing: native, access }).sendTransaction(
       input(transaction),
     );
-    expect(outcome).toEqual({ status: 'refused' });
+    expect(outcome).toEqual({ status: 'refused', reason: 'request_invalid' });
     expect(requests).toEqual([]);
   });
 
@@ -132,7 +132,7 @@ describe('signing service, transactions', () => {
       await createSigningService({ signing: native, access }).sendTransaction(
         input({ to: recipient }, 999_999),
       ),
-    ).toEqual({ status: 'refused' });
+    ).toEqual({ status: 'refused', reason: 'request_invalid' });
   });
 
   it('refuses an account the signer does not hold', async () => {
@@ -141,7 +141,7 @@ describe('signing service, transactions', () => {
       await createSigningService({ signing: native, access }).sendTransaction(
         input({ to: recipient }),
       ),
-    ).toEqual({ status: 'refused' });
+    ).toEqual({ status: 'refused', reason: 'signing_unavailable' });
     expect(requests).toEqual([]);
   });
 
@@ -158,9 +158,31 @@ describe('signing service, transactions', () => {
     const { native, requests } = signing();
     prepare.mockResolvedValue({ ok: false, reason: { kind: 'unreachable' } });
     const service = createSigningService({ signing: native, access });
-    expect(await service.sendTransaction(input({ to: recipient }))).toEqual({ status: 'refused' });
+    expect(await service.sendTransaction(input({ to: recipient }))).toEqual({
+      status: 'refused',
+      reason: 'network_unreachable',
+    });
     prepare.mockResolvedValue({ ok: false, reason: { kind: 'would-fail', reason: 'nope' } });
-    expect(await service.sendTransaction(input({ to: recipient }))).toEqual({ status: 'refused' });
+    expect(await service.sendTransaction(input({ to: recipient }))).toEqual({
+      status: 'refused',
+      reason: 'would_fail',
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it('says why a swap that would fail on chain is not shown, and does not ask the intent first', async () => {
+    // The fixture s7-swap-hidden-recipient reverts for an account without the input token, so no
+    // transaction can be built for the sheet. That used to end as a silent rejection.
+    prepare.mockResolvedValue({ ok: false, reason: { kind: 'would-fail', reason: null } });
+    const askIntent = jest.fn(() => Promise.resolve({ kind: 'not_sure' } as const));
+    const { native, requests } = signing();
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ askIntent }),
+    }).sendTransaction(input({ to: recipient, data: '0x04e45aaf' }));
+    expect(outcome).toEqual({ status: 'refused', reason: 'would_fail' });
+    expect(askIntent).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
   });
 
@@ -172,7 +194,7 @@ describe('signing service, transactions', () => {
       }).sendTransaction(input({ to: recipient }));
     expect(await run('cancelled')).toEqual({ status: 'rejected' });
     expect(await run('locked')).toEqual({ status: 'refused' });
-    expect(await run('unavailable')).toEqual({ status: 'refused' });
+    expect(await run('unavailable')).toEqual({ status: 'refused', reason: 'signing_unavailable' });
     expect(
       await createSigningService({
         signing: signing({
@@ -190,7 +212,7 @@ describe('signing service, transactions', () => {
       await createSigningService({ signing: native, access }).sendTransaction(
         input({ to: recipient }),
       ),
-    ).toEqual({ status: 'refused' });
+    ).toEqual({ status: 'refused', reason: 'send_failed' });
   });
 });
 
@@ -212,14 +234,17 @@ describe('signing service, personal messages', () => {
       }).signPersonalMessage(message);
     expect(await run({ kind: 'cancelled' })).toEqual({ status: 'rejected' });
     expect(await run({ kind: 'blocked', reasons: ['x'] })).toEqual({ status: 'refused' });
-    expect(await run({ kind: 'unavailable' })).toEqual({ status: 'refused' });
+    expect(await run({ kind: 'unavailable' })).toEqual({
+      status: 'refused',
+      reason: 'signing_unavailable',
+    });
   });
 
   it('refuses an account the signer does not hold', async () => {
     const { native } = signing({ accounts: () => Promise.resolve([]) });
     expect(
       await createSigningService({ signing: native, access }).signPersonalMessage(message),
-    ).toEqual({ status: 'refused' });
+    ).toEqual({ status: 'refused', reason: 'signing_unavailable' });
   });
 });
 
@@ -378,7 +403,7 @@ describe('signing service, exact amount', () => {
       }),
       limitApproval: () => null,
     }).sendTransaction(input({ to: token, data: unlimited }));
-    expect(outcome).toEqual({ status: 'refused' });
+    expect(outcome).toEqual({ status: 'refused', reason: 'signing_unavailable' });
     expect(requests).toEqual([]);
   });
 
@@ -481,11 +506,12 @@ describe('signing service, typed data', () => {
     const { native } = signing({ accounts: () => Promise.resolve([]) });
     expect(await createSigningService({ signing: native, access }).signTypedData(typed)).toEqual({
       status: 'refused',
+      reason: 'signing_unavailable',
     });
     const big = { ...typed, json: 'x'.repeat(70_000) };
     expect(
       await createSigningService({ signing: signing().native, access }).signTypedData(big),
-    ).toEqual({ status: 'refused' });
+    ).toEqual({ status: 'refused', reason: 'request_invalid' });
   });
 
   it('maps rejection', async () => {

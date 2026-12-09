@@ -266,6 +266,37 @@ describe('eth_sendTransaction', () => {
     expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
   });
 
+  it.each([
+    ['request_invalid'],
+    ['network_unreachable'],
+    ['would_fail'],
+    ['signing_unavailable'],
+    ['send_failed'],
+  ] as const)('tells the user why when the request ended with %s', async (reason) => {
+    const h = new Harness();
+    h.signingOutcome = Promise.resolve({ status: 'refused', reason });
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
+    expect(h.refusals).toEqual([
+      { code: reason, method: 'eth_sendTransaction', domain: 'app.example.org' },
+    ]);
+  });
+
+  it('shows nothing extra when the native sheet already explained the refusal', async () => {
+    const h = new Harness();
+    h.signingOutcome = Promise.resolve({ status: 'refused' });
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.refusals).toEqual([]);
+  });
+
+  it('tells the user when something unexpected stopped the request', async () => {
+    const h = new Harness();
+    h.signingOutcome = Promise.reject(new Error('native module failed'));
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
+    expect(h.refusals.map((r) => r.code)).toEqual(['request_failed']);
+  });
+
   it('answers 4001 without detail when the core refused', async () => {
     const h = new Harness();
     h.signingOutcome = Promise.resolve({ status: 'refused' });

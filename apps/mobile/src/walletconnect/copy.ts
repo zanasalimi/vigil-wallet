@@ -125,6 +125,38 @@ export function refusalCopy(
           chainId === undefined ? 'a network' : chainName(chainId)
         } to its connection. Disconnect it and connect again to choose networks. Nothing changed.`,
       };
+    case 'request_invalid':
+      return {
+        title: "Vigil can't read this request",
+        message: `${domain} sent a request that is incomplete or too large. Nothing was signed.`,
+      };
+    case 'network_unreachable':
+      return {
+        title: "Can't check the network",
+        message:
+          "Vigil couldn't get a reliable answer from the network, so it can't show this request for signing. Nothing was signed. Check your connection and ask the app to try again.",
+      };
+    case 'would_fail':
+      return {
+        title: 'This transaction would fail',
+        message: `The network says this transaction from ${domain} would fail, for example because your balance is too low. Vigil can't show a failing transaction for signing. Nothing was signed.`,
+      };
+    case 'signing_unavailable':
+      return {
+        title: "Can't sign right now",
+        message: "Vigil couldn't reach the signer for this request. Nothing was signed. Try again.",
+      };
+    case 'send_failed':
+      return {
+        title: "Couldn't send the transaction",
+        message:
+          "Vigil couldn't confirm that the network received the signed transaction. Check your history before trying again, so it isn't sent twice.",
+      };
+    case 'request_failed':
+      return {
+        title: 'Request stopped',
+        message: `Something went wrong with the request from ${domain}. Nothing was signed.`,
+      };
     case 'site_flagged':
       return {
         title: 'Site disconnected',

@@ -13,12 +13,13 @@ import { readSigningHead } from './head';
 import { implementationChanged, type ProxyImplementation } from './implementation';
 import type { RiskSubject, SubjectRequest } from './riskSubjects';
 import type { IntentAsset } from './intent';
-import type { NativeSigning } from './native';
+import type { MessageOutcome, NativeSigning } from './native';
 import type { SigningPrompts } from './prompts';
 import type { ClientCaution, SignerRef, SigningAsset, SigningVerdict } from './signer';
 import { readTokenDecimals } from './tokenDecimals';
 import type {
   DappRequester,
+  RefusedReason,
   SendTransactionInput,
   SignPersonalMessageInput,
   SignTypedDataInput,
@@ -48,6 +49,7 @@ export interface SigningServiceDeps {
 }
 
 const refused: SigningOutcome = { status: 'refused' };
+const refusedFor = (reason: RefusedReason): SigningOutcome => ({ status: 'refused', reason });
 const rejected: SigningOutcome = { status: 'rejected' };
 const withdrawn = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
 const maxTypedDataBytes = 65_536;
@@ -82,6 +84,11 @@ function callOf(transaction: Readonly<Record<string, unknown>>): Call | null {
     return null;
   }
   return { to, value, data };
+}
+
+function messageResult(outcome: MessageOutcome): SigningOutcome {
+  if (outcome.kind === 'signed') return { status: 'signed', result: outcome.signature };
+  return outcome.kind === 'unavailable' ? refusedFor('signing_unavailable') : refused;
 }
 
 function utf8Length(text: string): number {
@@ -206,19 +213,18 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
   return {
     async sendTransaction(input: SendTransactionInput): Promise<SigningOutcome> {
       const call = callOf(input.transaction);
-      if (call === null) return refused;
+      if (call === null) return refusedFor('request_invalid');
       let chain;
       try {
         chain = chainById(input.chainId);
       } catch {
-        return refused;
+        return refusedFor('request_invalid');
       }
       const signer = await signerFor(input.account);
-      if (signer === null) return refused;
+      if (signer === null) return refusedFor('signing_unavailable');
 
-      let intent = await askIntent(input.requester, 'transaction', chain.id, null);
-      if (intent === null) return rejected;
-
+      // Prepared before the intent card: a call the chain would reject cannot reach the sheet,
+      // so asking what the user meant first would only end in a refusal they did not expect.
       const prepared = await prepareCall(access, {
         chain,
         from: input.account as `0x${string}`,
@@ -227,7 +233,14 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         assets: assetsOn(chain.id),
         cautions: [],
       });
-      if (!prepared.ok) return refused;
+      if (!prepared.ok) {
+        return refusedFor(
+          prepared.reason.kind === 'would-fail' ? 'would_fail' : 'network_unreachable',
+        );
+      }
+
+      let intent = await askIntent(input.requester, 'transaction', chain.id, null);
+      if (intent === null) return rejected;
 
       let unsigned = prepared.prepared.request.unsignedTransaction;
       const unlimited = unlimitedApprove(call);
@@ -249,7 +262,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         if (choice === null) return rejected;
         if (choice.kind === 'exact') {
           const limited = deps.limitApproval(unsigned, choice.amount);
-          if (limited === null) return refused;
+          if (limited === null) return refusedFor('signing_unavailable');
           unsigned = limited;
         }
       }
@@ -305,6 +318,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         cautions.add('intent_changed');
       }
       if (outcome.kind === 'cancelled') return rejected;
+      if (outcome.kind === 'unavailable') return refusedFor('signing_unavailable');
       if (outcome.kind !== 'signed') return refused;
       // The sheet cannot be closed from here, so a signature made after the site was flagged is
       // dropped and never broadcast.
@@ -316,12 +330,12 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       }
       if (withdrawn(input.signal)) return refused;
       const sent = await broadcastTransaction(access, chain, outcome.rawTransaction);
-      return sent.ok ? { status: 'signed', result: sent.hash } : refused;
+      return sent.ok ? { status: 'signed', result: sent.hash } : refusedFor('send_failed');
     },
 
     async signPersonalMessage(input: SignPersonalMessageInput): Promise<SigningOutcome> {
       const signer = await signerFor(input.account);
-      if (signer === null) return refused;
+      if (signer === null) return refusedFor('signing_unavailable');
       if (withdrawn(input.signal)) return refused;
       const outcome = await signing.signMessage({
         signer,
@@ -332,13 +346,13 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       });
       if (outcome.kind === 'cancelled') return rejected;
       if (withdrawn(input.signal)) return refused;
-      return outcome.kind === 'signed' ? { status: 'signed', result: outcome.signature } : refused;
+      return messageResult(outcome);
     },
 
     async signTypedData(input: SignTypedDataInput): Promise<SigningOutcome> {
-      if (utf8Length(input.json) > maxTypedDataBytes) return refused;
+      if (utf8Length(input.json) > maxTypedDataBytes) return refusedFor('request_invalid');
       const signer = await signerFor(input.account);
-      if (signer === null) return refused;
+      if (signer === null) return refusedFor('signing_unavailable');
 
       let intent = await askIntent(input.requester, 'typed_data', input.chainId, null);
       if (intent === null) return rejected;
@@ -381,7 +395,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       }
       if (outcome.kind === 'cancelled') return rejected;
       if (withdrawn(input.signal)) return refused;
-      return outcome.kind === 'signed' ? { status: 'signed', result: outcome.signature } : refused;
+      return messageResult(outcome);
     },
   };
 }

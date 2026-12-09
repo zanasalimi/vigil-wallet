@@ -49,7 +49,13 @@ export type RefusalCode =
   | 'contract_creation_refused'
   | 'method_unsupported'
   | 'site_flagged'
-  | 'chain_not_in_session';
+  | 'chain_not_in_session'
+  | 'request_invalid'
+  | 'network_unreachable'
+  | 'would_fail'
+  | 'signing_unavailable'
+  | 'send_failed'
+  | 'request_failed';
 
 export interface RefusalInfo {
   code: RefusalCode;
@@ -254,6 +260,9 @@ export class RequestCoordinator {
       } catch {
         // Anything unexpected answers as a rejection: nothing was signed and the dapp learns nothing more.
         await this.reply(request, rejected);
+        await this.deps.presenter
+          .showRefusal({ code: 'request_failed', method: request.method, domain: session.domain })
+          .catch(() => undefined);
       } finally {
         open.delete(controller);
         if (open.size === 0) this.open.delete(request.topic);
@@ -380,15 +389,23 @@ export class RequestCoordinator {
     return chainStatus(chainId, this.deps.network()) === 'available' ? chainId : null;
   }
 
-  private answer(
+  /** A refusal with a reason is explained here; one without was already explained by the sheet. */
+  private async answer(
     request: SessionRequest,
+    session: SessionView,
     outcome: SigningOutcome,
     signal: AbortSignal,
   ): Promise<void> {
     if (signal.aborted) {
       return this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
     }
-    return this.reply(request, outcome.status === 'signed' ? { result: outcome.result } : rejected);
+    await this.reply(request, outcome.status === 'signed' ? { result: outcome.result } : rejected);
+    if (outcome.status !== 'refused' || outcome.reason === undefined) return;
+    await this.deps.presenter.showRefusal({
+      code: outcome.reason,
+      method: request.method,
+      domain: session.domain,
+    });
   }
 
   private async sendTransaction(
@@ -427,7 +444,7 @@ export class RequestCoordinator {
       transaction,
       signal,
     });
-    return this.answer(request, outcome, signal);
+    return this.answer(request, session, outcome, signal);
   }
 
   private async personalSign(
@@ -461,7 +478,7 @@ export class RequestCoordinator {
       messageHex,
       signal,
     });
-    return this.answer(request, outcome, signal);
+    return this.answer(request, session, outcome, signal);
   }
 
   private async signTypedData(
@@ -493,7 +510,7 @@ export class RequestCoordinator {
       json,
       signal,
     });
-    return this.answer(request, outcome, signal);
+    return this.answer(request, session, outcome, signal);
   }
 
   private async switchChain(request: SessionRequest, session: SessionView): Promise<void> {

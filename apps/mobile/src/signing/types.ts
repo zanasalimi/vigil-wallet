@@ -14,12 +14,19 @@ export interface DappRequester {
   verified: boolean;
 }
 
+/**
+ * Why nothing was signed, when no sheet said so. Absent when the native sheet already showed
+ * the block, or the app locked, which is announced when it unlocks.
+ */
+export type RefusedReason =
+  'request_invalid' | 'network_unreachable' | 'would_fail' | 'signing_unavailable' | 'send_failed';
+
 export type SigningOutcome =
   /** `result` is the transaction hash after broadcast, or the 0x-prefixed signature. */
   | { status: 'signed'; result: string }
   | { status: 'rejected' }
   /** The core or the policy refused before the user was asked, for a reason the sheet showed. */
-  | { status: 'refused' };
+  | { status: 'refused'; reason?: RefusedReason };
 
 export interface SendTransactionInput {
   requester: DappRequester;

@@ -47,6 +47,28 @@ const cases: [RefusalCode, string, string][] = [
     'Site disconnected',
     'app.example.org is now flagged as unsafe, so Vigil disconnected it. Nothing was signed.',
   ],
+  [
+    'request_invalid',
+    "Vigil can't read this request",
+    'app.example.org sent a request that is incomplete or too large. Nothing was signed.',
+  ],
+  [
+    'network_unreachable',
+    "Can't check the network",
+    'Check your connection and ask the app to try again.',
+  ],
+  [
+    'would_fail',
+    'This transaction would fail',
+    'The network says this transaction from app.example.org would fail',
+  ],
+  ['signing_unavailable', "Can't sign right now", 'Nothing was signed. Try again.'],
+  ['send_failed', "Couldn't send the transaction", "so it isn't sent twice."],
+  [
+    'request_failed',
+    'Request stopped',
+    'Something went wrong with the request from app.example.org. Nothing was signed.',
+  ],
 ];
 
 describe('RefusalSheet', () => {
