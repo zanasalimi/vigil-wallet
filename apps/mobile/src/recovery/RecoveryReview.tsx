@@ -350,6 +350,8 @@ function QueueStep({ hasVault, onGuardian }: { hasVault: boolean; onGuardian: ()
 
 function ProtectionsStep() {
   const wallet = useWallet();
+  // Set during this setup already, so there is nothing to offer. Both personas see the same card
+  // otherwise, whether or not an old phone had a duress PIN, so it tells nothing about either.
   const duressSet = useStore(wallet.persona, (data) => data.duressSet);
   const [setting, setSetting] = useState(false);
   const [later, setLater] = useState(false);
@@ -359,7 +361,7 @@ function ProtectionsStep() {
       <AppText variant="body" color="secondary">
         {recoveryCopy.protections.alertsBody}
       </AppText>
-      {duressSet && !later ? (
+      {!duressSet && !later ? (
         <View style={styles.block}>
           <AppText variant="body">{recoveryCopy.protections.duressTitle}</AppText>
           <AppText variant="body" color="secondary">

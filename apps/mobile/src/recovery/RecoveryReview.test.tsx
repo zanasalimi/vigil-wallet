@@ -443,20 +443,20 @@ describe('RecoveryReview', () => {
     expect(onGuardian).toHaveBeenCalledTimes(1);
   });
 
-  it('offers the duress PIN again only when one was set', async () => {
+  it('does not offer the duress PIN again when one was set during this setup', async () => {
     const services = testServices({ vault: fakeVault() });
     await show(services);
+    services.persona.set((data) => ({ ...data, duressSet: true }));
     await next();
     await next();
     await next();
     expect(screen.queryByText(recoveryCopy.protections.duressTitle)).toBeNull();
   });
 
-  it('offers it and runs the setup when one was set', async () => {
+  it('offers it and runs the setup when none was set during this setup', async () => {
     const vault = fakeVault();
     const services = testServices({ vault });
     await show(services);
-    services.persona.set((data) => ({ ...data, duressSet: true }));
     await next();
     await next();
     await next();
