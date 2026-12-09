@@ -57,31 +57,47 @@ pub(crate) async fn enforce(
     next.run(Request::from_parts(parts, body)).await
 }
 
-/// Counts one request from `ip` against both of the route's buckets.
+/// Counts one request from `ip` against both of the route's buckets in one round trip, so a
+/// Redis that does not answer costs one wait.
 pub(crate) async fn admit(limiter: &RouteLimiter, ip: IpAddr) -> Result<(), ApiError> {
-    admit_client(limiter, ip).await?;
-    admit_global(limiter).await
+    let buckets = [client_bucket(limiter, ip)?, global_bucket(limiter)];
+    settle(limiter, count(limiter, &buckets).await)
 }
 
 /// Counts one request against the sender's own bucket only.
 pub(crate) async fn admit_client(limiter: &RouteLimiter, ip: IpAddr) -> Result<(), ApiError> {
-    let digest = limiter.hasher.digest(ip, Instant::now())?;
-    let mut client_key = limiter.prefix().into_bytes();
-    client_key.extend_from_slice(&digest);
-    settle(
-        limiter,
-        count(limiter, &client_key, limiter.limit.per_ip).await,
-    )
+    let buckets = [client_bucket(limiter, ip)?];
+    settle(limiter, count(limiter, &buckets).await)
 }
 
 /// Counts one request against the route's shared bucket. Callers use it only for requests that
 /// have already paid for the work behind it, so a sender cannot spend the cap for free.
 pub(crate) async fn admit_global(limiter: &RouteLimiter) -> Result<(), ApiError> {
-    let key = format!("{}all", limiter.prefix());
-    settle(
-        limiter,
-        count(limiter, key.as_bytes(), limiter.limit.global).await,
-    )
+    let buckets = [global_bucket(limiter)];
+    settle(limiter, count(limiter, &buckets).await)
+}
+
+/// A counter's key and the most requests it allows in a window.
+struct Bucket {
+    key: Vec<u8>,
+    max: u64,
+}
+
+fn client_bucket(limiter: &RouteLimiter, ip: IpAddr) -> Result<Bucket, ApiError> {
+    let digest = limiter.hasher.digest(ip, Instant::now())?;
+    let mut key = format!("rl:{}:", limiter.route).into_bytes();
+    key.extend_from_slice(&digest);
+    Ok(Bucket {
+        key,
+        max: limiter.limit.per_ip,
+    })
+}
+
+fn global_bucket(limiter: &RouteLimiter) -> Bucket {
+    Bucket {
+        key: format!("rl:{}:all", limiter.route).into_bytes(),
+        max: limiter.limit.global,
+    }
 }
 
 fn settle(limiter: &RouteLimiter, counted: redis::RedisResult<Verdict>) -> Result<(), ApiError> {
@@ -100,35 +116,40 @@ enum Verdict {
     Limited { retry_after_secs: u64 },
 }
 
-impl RouteLimiter {
-    fn prefix(&self) -> String {
-        format!("rl:{}:", self.route)
-    }
-}
-
-async fn count(limiter: &RouteLimiter, key: &[u8], max: u64) -> redis::RedisResult<Verdict> {
+async fn count(limiter: &RouteLimiter, buckets: &[Bucket]) -> redis::RedisResult<Verdict> {
     let window_secs = limiter.limit.window.as_secs().max(1);
 
     // Each window starts at a bucket's first request; NX keeps later requests from extending it.
-    let (used, ttl): (u64, i64) = redis::pipe()
-        .atomic()
-        .incr(key, 1)
-        .cmd("EXPIRE")
-        .arg(key)
-        .arg(window_secs)
-        .arg("NX")
-        .ignore()
-        .ttl(key)
-        .query_async(&mut limiter.redis.clone())
-        .await?;
+    let mut pipeline = redis::pipe();
+    pipeline.atomic();
+    for bucket in buckets {
+        pipeline
+            .incr(&bucket.key, 1)
+            .cmd("EXPIRE")
+            .arg(&bucket.key)
+            .arg(window_secs)
+            .arg("NX")
+            .ignore()
+            .ttl(&bucket.key);
+    }
+    // Per bucket, the count after this request and the seconds left in its window.
+    let answers: Vec<i64> = pipeline.query_async(&mut limiter.redis.clone()).await?;
 
-    Ok(if used > max {
-        Verdict::Limited {
-            retry_after_secs: u64::try_from(ttl).unwrap_or(window_secs).max(1),
+    let mut answers = answers.into_iter();
+    for bucket in buckets {
+        // A reply of the wrong shape cannot happen; it is refused rather than let through.
+        let (Some(used), Some(ttl)) = (answers.next(), answers.next()) else {
+            return Ok(Verdict::Limited {
+                retry_after_secs: window_secs,
+            });
+        };
+        if u64::try_from(used).is_ok_and(|used| used > bucket.max) {
+            return Ok(Verdict::Limited {
+                retry_after_secs: u64::try_from(ttl).unwrap_or(window_secs).max(1),
+            });
         }
-    } else {
-        Verdict::Allowed
-    })
+    }
+    Ok(Verdict::Allowed)
 }
 
 #[derive(Default)]
