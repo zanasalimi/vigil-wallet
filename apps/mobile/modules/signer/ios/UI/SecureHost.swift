@@ -137,7 +137,10 @@ final class PrivacyCover {
       })
     observers.append(
       center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) {
-        [weak self] _ in self?.hide()
+        [weak self] _ in
+        // A recording that went on while the app was away must still see the cover on a secure screen.
+        guard let self, !(self.secure && UIScreen.main.isCaptured) else { return }
+        self.hide()
       })
   }
 
