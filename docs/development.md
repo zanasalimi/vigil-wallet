@@ -49,3 +49,57 @@ it, so it is only for a local server and a development build on your own machine
 
 The core can also trust a key the user confirms for a self-hosted backend, but the app has no
 screen to confirm one yet, so every build installs only the keys it was compiled with.
+
+## The watcher
+
+`vigil-watcher` scans chains for flagged contracts and writes what it finds to the flag store
+the API serves. It is not part of `just dev`; run it on its own:
+
+```sh
+cargo run -p vigil-api --bin vigil-watcher
+```
+
+It reads:
+
+- `VIGIL_WATCHER_CONFIG`, required: a JSON file with the chains to scan, the burst detection
+  settings, the poll and wake intervals, and optionally `hacked_list_path`.
+- `ALCHEMY_API_KEY`: when set, the watcher reads live chains through Alchemy, falling back to
+  each chain's `fallback_rpc_url`.
+- `VIGIL_WATCHER_FIXTURE`: when `ALCHEMY_API_KEY` is not set, the recorded chain data to
+  replay instead. Required in that case.
+- `DATABASE_URL`: when set, flags go to Postgres where the API reads them; otherwise they are
+  kept in memory and lost on exit.
+
+The repository has no example configuration file. A minimal one for the recorded fixture in
+`crates/watcher/tests/fixtures/global.json`, which holds chain 1 up to block 1000:
+
+```json
+{
+  "chains": [
+    {
+      "chain_id": 1,
+      "confirmations": 12,
+      "max_log_range": 2000,
+      "max_blocks_per_tick": 5000,
+      "start_block": 900
+    }
+  ],
+  "burst": { "min_distinct_holders": 10, "window_blocks": 50, "max_tracked_pairs": 10000 },
+  "wake_interval_secs": 10,
+  "poll_interval_secs": 4,
+  "hacked_list_path": "crates/watcher/tests/fixtures/hacked.json"
+}
+```
+
+Without `start_block` a chain with no stored cursor starts at the confirmed head, so a fixture
+run would find nothing to scan. Relative paths are resolved from the working directory. Saved
+as `watcher.json` outside the repository and run from its root:
+
+```sh
+VIGIL_WATCHER_CONFIG=/path/to/watcher.json \
+VIGIL_WATCHER_FIXTURE=crates/watcher/tests/fixtures/global.json \
+cargo run -p vigil-api --bin vigil-watcher
+```
+
+It logs one scan of blocks 900 to 988 with two new flags, then waits for new blocks until
+stopped with Ctrl-C.
