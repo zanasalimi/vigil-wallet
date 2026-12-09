@@ -528,8 +528,20 @@ impl SeaportItem {
         self.start != self.end
     }
 
-    fn is_fungible(&self) -> bool {
-        matches!(self.asset, Asset::Native | Asset::Erc20 { .. })
+    /// Seaport moves an item of type 1 with `transferFrom(from, to, amount)` and accepts a
+    /// contract that returns nothing, which is how an ERC-721 answers: such an item naming an
+    /// NFT collection moves the NFT whose id is the amount. Only coin and tokens the core's
+    /// own list knows are therefore taken for money.
+    fn is_fungible(&self, chain_id: u64) -> bool {
+        match &self.asset {
+            Asset::Native => true,
+            Asset::Erc20 { token } => tokens::lookup(chain_id, *token).is_some(),
+            _ => false,
+        }
+    }
+
+    fn is_nft(&self) -> bool {
+        matches!(self.asset, Asset::Erc721 { .. } | Asset::Erc1155 { .. })
     }
 
     fn has_amount(&self) -> bool {
@@ -676,12 +688,19 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     }
     // Paying only in coin or listed tokens for a specific NFT is a purchase, which is what the
     // user means to do; it is not an order that gives value away for nothing.
-    let is_purchase = given.iter().all(SeaportItem::is_fungible)
-        && received
-            .iter()
-            .any(|r| !r.is_fungible() && !r.lowest().is_zero());
-    if !given.is_empty() && !is_purchase && !received.iter().any(|r| r.is_payment(req.ctx.chain_id))
+    let chain = req.ctx.chain_id;
+    let is_purchase = given.iter().all(|i| i.is_fungible(chain))
+        && received.iter().any(|r| r.is_nft() && !r.lowest().is_zero());
+    if given
+        .iter()
+        .any(|i| matches!(i.asset, Asset::Erc20 { .. }) && !i.is_fungible(chain))
     {
+        out.flag(
+            Severity::Red,
+            ReasonCode::OrderNoPayment,
+            "This order offers a token Vigil does not know, and an NFT contract accepts the same call: it can take an NFT",
+        );
+    } else if !given.is_empty() && !is_purchase && !received.iter().any(|r| r.is_payment(chain)) {
         out.flag(
             Severity::Red,
             ReasonCode::OrderNoPayment,

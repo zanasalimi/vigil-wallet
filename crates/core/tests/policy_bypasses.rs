@@ -378,3 +378,34 @@ fn a_permit2_permit_lists_its_spender_so_the_app_asks_about_it() {
         p.summary.calls
     );
 }
+
+// Seaport moves an ERC-20 item with `transferFrom(from, to, amount)` and accepts a call that
+// returns nothing, which is exactly how an ERC-721 contract answers. An "ERC-20" item naming
+// an NFT collection therefore moves the NFT whose id is the amount, through the conduit the
+// holder approved for listing. Dressed this way a listing reads as a bid of an unknown token.
+#[test]
+fn a_bid_paid_in_an_nft_collection_posing_as_a_token_is_red() {
+    let request = seaport(
+        json!([{
+            "itemType": "1",
+            "token": "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D",
+            "identifierOrCriteria": "0",
+            "startAmount": "1234",
+            "endAmount": "1234"
+        }]),
+        json!([{
+            "itemType": "2",
+            "token": JUNK.to_string(),
+            "identifierOrCriteria": "7",
+            "startAmount": "1",
+            "endAmount": "1",
+            "recipient": ALICE.to_string()
+        }]),
+    );
+    let p = run(&request, &[], &context()).unwrap();
+    assert!(
+        reasons(&p).contains(&R::OrderNoPayment) && blocked(&p),
+        "an unlisted token offered for an NFT the attacker minted can be the user's NFT #1234: {:?}",
+        p.outcome
+    );
+}
