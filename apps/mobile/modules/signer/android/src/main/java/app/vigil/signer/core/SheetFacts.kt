@@ -109,8 +109,10 @@ object SheetFacts {
     val said = model.intent ?: return null
     val status = when {
       model.intentResult == IntentComparison.Mismatch -> IntentStatus.Mismatch
-      "intent_changed" in model.codes -> IntentStatus.Changed
+      // Above "changed": the app can raise that caution, so it must not be able to relabel
+      // what the core could not decide.
       model.intentResult == IntentComparison.Unsure -> IntentStatus.Unsure
+      "intent_changed" in model.codes -> IntentStatus.Changed
       model.intentResult == IntentComparison.Matched -> IntentStatus.Matches
       else -> IntentStatus.Unavailable
     }

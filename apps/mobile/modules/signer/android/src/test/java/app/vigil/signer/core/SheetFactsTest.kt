@@ -260,6 +260,8 @@ class SheetFactsTest {
     assertEquals(IntentStatus.Mismatch, status(IntentComparison.Mismatch, "intent_mismatch", "intent_changed"))
     assertEquals(IntentStatus.Changed, status(IntentComparison.Matched, "intent_changed"))
     assertEquals(IntentStatus.Unsure, status(IntentComparison.Unsure, "intent_unsure"))
+    // A caution the app raised cannot turn "unsure" into "changed".
+    assertEquals(IntentStatus.Unsure, status(IntentComparison.Unsure, "intent_changed"))
     assertNull(SheetFacts.intentCheck(model(null)))
   }
 

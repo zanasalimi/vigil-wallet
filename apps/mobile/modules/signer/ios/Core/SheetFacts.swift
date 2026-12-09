@@ -122,10 +122,12 @@ enum SheetFacts {
     let status: IntentStatus
     if model.intentResult == .mismatch {
       status = .mismatch
+    } else if model.intentResult == .unsure {
+      // Above "changed": the app can raise that caution, so it must not be able to relabel
+      // what the core could not decide.
+      status = .unsure
     } else if model.codes.contains("intent_changed") {
       status = .changed
-    } else if model.intentResult == .unsure {
-      status = .unsure
     } else if model.intentResult == .matched {
       status = .matches
     } else {

@@ -165,6 +165,8 @@ final class SheetFactsTests: XCTestCase {
     XCTAssertEqual(status(.mismatch, ["intent_mismatch", "intent_changed"]), .mismatch)
     XCTAssertEqual(status(.matched, ["intent_changed"]), .changed)
     XCTAssertEqual(status(.unsure, ["intent_unsure"]), .unsure)
+    // A caution the app raised cannot turn "unsure" into "changed".
+    XCTAssertEqual(status(.unsure, ["intent_changed"]), .unsure)
     XCTAssertNil(SheetFacts.intentCheck(model(nil)))
   }
 
