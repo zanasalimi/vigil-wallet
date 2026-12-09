@@ -316,7 +316,7 @@ fn a_recipient_verdict_about_a_nested_transfer_counts() {
 #[test]
 fn a_target_verdict_about_the_called_contract_still_raises_its_reasons() {
     let body = risk_body(USDC, "target", &["recipient_is_contract"]);
-    let p = token_send_with(&[verdict(&body)]);
+    let p = run_unasked(&token_send(USDC, 5), &[verdict(&body)], &context()).unwrap();
     assert!(reasons(&p).contains(&R::RecipientIsContract));
 }
 

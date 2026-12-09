@@ -572,7 +572,7 @@ fn a_confirmation_for_an_expired_verdict_is_no_longer_valid() {
     // The same inputs a minute later: the verdict has expired, so the sheet differs.
     let later = vigil_core::policy::prepare(&vigil_core::policy::PrepareInputs {
         request: &request,
-        verdicts: &[verdict],
+        verdicts: &[verdict, clean_target(BOB)],
         context: &context(),
         from: ALICE,
         anchor: &anchor(),

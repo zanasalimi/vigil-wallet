@@ -231,11 +231,20 @@ fn verdict_with_risk(request: &SignRequest, from: Address, value: u64, risk: &[&
 
 /// What the server's risk engine returns for a spender it has nothing against.
 fn clean_spender_verdict(spender: &str) -> Verdict {
+    clean_verdict(spender, "spender")
+}
+
+/// What it returns for the contract a transaction calls, which the app asks about as well.
+fn clean_target_verdict(address: Address) -> Verdict {
+    clean_verdict(&address.to_checksum(None), "target")
+}
+
+fn clean_verdict(address: &str, role: &str) -> Verdict {
     let body: Value = json!({
         "verdict": "risk",
         "chain_id": SEPOLIA.to_string(),
-        "address": spender,
-        "role": "spender",
+        "address": address,
+        "role": role,
         "level": "ok",
         "kind": "contract",
         "reasons": [],
@@ -336,7 +345,11 @@ fn a_prepared_sheet_confirmed_with_the_pin_signs_a_valid_eip1559_transaction() {
 
     let prepared = w
         .session
-        .prepare(request.clone(), vec![verdict.clone()], context())
+        .prepare(
+            request.clone(),
+            vec![verdict.clone(), clean_target_verdict(BOB)],
+            context(),
+        )
         .unwrap();
     assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
     assert_eq!(prepared.digest.len(), 32);
@@ -350,7 +363,7 @@ fn a_prepared_sheet_confirmed_with_the_pin_signs_a_valid_eip1559_transaction() {
     let signed = sign_with_pin(
         &w.session,
         &request,
-        &[verdict],
+        &[verdict, clean_target_verdict(BOB)],
         &prepared.confirm_digest,
         PIN,
     )
@@ -577,12 +590,16 @@ fn the_servers_risk_reasons_reach_the_sheet_and_the_gate() {
         let verdict = verdict_with_risk(&request, from, 7, reasons);
         let prepared = w
             .session
-            .prepare(request.clone(), vec![verdict.clone()], context())
+            .prepare(
+                request.clone(),
+                vec![verdict.clone(), clean_target_verdict(BOB)],
+                context(),
+            )
             .unwrap();
         let signed = sign_with_pin(
             &w.session,
             &request,
-            &[verdict],
+            &[verdict, clean_target_verdict(BOB)],
             &prepared.confirm_digest,
             PIN,
         );
@@ -722,7 +739,11 @@ fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
 
     let own = simulation_verdict(&request, decoy_address, 1_000);
     let prepared = decoy
-        .prepare(request.clone(), vec![own.clone()], context())
+        .prepare(
+            request.clone(),
+            vec![own.clone(), clean_target_verdict(BOB)],
+            context(),
+        )
         .unwrap();
     assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
     assert_eq!(prepared.summary.from, decoy_address.to_checksum(None));
@@ -730,7 +751,7 @@ fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
     let signed = decoy
         .sign(
             request.clone(),
-            vec![own.clone()],
+            vec![own.clone(), clean_target_verdict(BOB)],
             context(),
             prepared.confirm_digest.clone(),
             Confirmation::Pin {
@@ -744,7 +765,13 @@ fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
     // The real PIN is not a confirmation in the duress session, nor the duress PIN a way to
     // sign as the real persona.
     assert_eq!(
-        sign_with_pin(&decoy, &request, &[own], &prepared.confirm_digest, PIN),
+        sign_with_pin(
+            &decoy,
+            &request,
+            &[own, clean_target_verdict(BOB)],
+            &prepared.confirm_digest,
+            PIN
+        ),
         Err(SignError::ConfirmationInvalid)
     );
     let real_prepared = w.session.prepare(send(1_000), vec![], context()).unwrap();

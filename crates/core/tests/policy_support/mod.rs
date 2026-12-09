@@ -154,7 +154,19 @@ pub fn verdict(body: &Value) -> Verdict {
     verdict_with(body, &header(CHAIN), REQUEST_HASH)
 }
 
+/// Prepares the way the app does: it asks about the contract a transaction calls, so a clean
+/// verdict about each address the tests call is supplied. `run_unasked` supplies none.
 pub fn run(
+    request: &SignRequest,
+    verdicts: &[Verdict],
+    context: &SignContext,
+) -> Result<Prepared, SignError> {
+    let mut all = verdicts.to_vec();
+    all.extend([BOB, USDC].map(clean_target));
+    run_unasked(request, &all, context)
+}
+
+pub fn run_unasked(
     request: &SignRequest,
     verdicts: &[Verdict],
     context: &SignContext,
@@ -184,6 +196,21 @@ pub fn clean_recipient(address: Address) -> Verdict {
         "chain_id": CHAIN.to_string(),
         "address": address.to_checksum(None),
         "role": "recipient",
+        "level": "green",
+        "kind": "eoa",
+        "reasons": [],
+        "facts": {},
+        "checked_at": "2026-12-08T10:00:00Z"
+    }))
+}
+
+/// A counted answer that nothing is wrong with `address` as the contract a transaction calls.
+pub fn clean_target(address: Address) -> Verdict {
+    verdict(&json!({
+        "verdict": "risk",
+        "chain_id": CHAIN.to_string(),
+        "address": address.to_checksum(None),
+        "role": "target",
         "level": "green",
         "kind": "eoa",
         "reasons": [],

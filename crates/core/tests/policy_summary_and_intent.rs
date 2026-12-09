@@ -633,7 +633,7 @@ fn every_revoke_the_core_builds_is_allowed_with_its_matching_verdict() {
             "granted": false
         }]);
         let v = revoke_verdict(&request, json!([]), approvals);
-        let p = run(&request, &[v], &context()).unwrap();
+        let p = run_unasked(&request, &[v, clean_target(built.to)], &context()).unwrap();
         assert_eq!(
             p.outcome,
             PolicyOutcome::Allowed,

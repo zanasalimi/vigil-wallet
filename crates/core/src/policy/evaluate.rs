@@ -646,8 +646,9 @@ impl<'a> Builder<'a> {
                     self.reasons.add(*reason);
                 }
             }
-            // The contract that receives a typed-data signature is the one that acts on it.
-            None if self.verifying_contract.is_some() => {
+            // The contract that receives a signature or a call is the one that acts on it, and the
+            // recipient exemption of a plain native send rests on this check having happened.
+            None if target.is_some() => {
                 self.reasons.add(ReasonCode::RiskIncomplete);
             }
             None => {}

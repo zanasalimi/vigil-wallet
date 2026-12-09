@@ -39,9 +39,12 @@ fn prepare_at(
     request: &SignRequest,
     verdicts: &[Verdict],
 ) -> Prepared {
+    // The app also asks about the contract it sends to.
+    let mut verdicts = verdicts.to_vec();
+    verdicts.push(clean_target(BOB));
     prepare(&PrepareInputs {
         request,
-        verdicts,
+        verdicts: &verdicts,
         context: &context_at(block_time),
         from: ALICE,
         anchor: &anchor(),

@@ -331,3 +331,17 @@ fn an_unlimited_approval_with_its_trailing_zero_bytes_cut_off_is_red_without_the
         p.outcome
     );
 }
+
+// The app asks about the target of a plain native send, and the core exempts its recipient
+// for that reason. A bundle that drops the target's verdict, or a lookup that fails, must
+// then not leave the send looking checked.
+#[test]
+fn a_native_send_with_no_verdict_about_its_target_is_not_allowed_outright() {
+    let (request, simulation) = matching_native(5);
+    let p = run_unasked(&request, &[simulation], &context()).unwrap();
+    assert!(
+        !matches!(p.outcome, PolicyOutcome::Allowed),
+        "nobody checked BOB, yet the native send is shown as verified: {:?}",
+        p.outcome
+    );
+}
