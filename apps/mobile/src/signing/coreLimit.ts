@@ -30,6 +30,7 @@ export function coreIsBroadGrant(
   try {
     return core.isBroadGrant(BigInt(chainId), token, amount.toString(), decimals ?? undefined);
   } catch {
-    return false;
+    // Offering the limit card on a guess only adds a step; skipping it would hide the choice.
+    return true;
   }
 }

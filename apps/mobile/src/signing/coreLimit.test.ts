@@ -48,10 +48,10 @@ describe('coreIsBroadGrant', () => {
     expect(broad).toHaveBeenCalledWith(1n, token, '1', undefined);
   });
 
-  it('is false when the core cannot tell, so no offer is made on a guess', () => {
+  it('is true when the core cannot tell, so the limit is still offered', () => {
     broad.mockImplementation(() => {
       throw new Error('malformed');
     });
-    expect(coreIsBroadGrant(1, token, 1n, null)).toBe(false);
+    expect(coreIsBroadGrant(1, token, 1n, null)).toBe(true);
   });
 });
