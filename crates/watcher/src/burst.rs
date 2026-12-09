@@ -116,10 +116,13 @@ struct Pair {
     holders: HashMap<Address, usize>,
     /// On a token's all-recipients window: distinct holders when it last became a candidate.
     last_candidate_holders: usize,
+    /// Newest block that touched the pair; the oldest are the first to make room.
+    last_block: u64,
 }
 
 impl Pair {
     fn record(&mut self, block: u64, from: Address, window_start: u64, cap: usize) {
+        self.last_block = self.last_block.max(block);
         self.evict_before(window_start);
         self.seen.push_back((block, from));
         *self.holders.entry(from).or_insert(0) += 1;
@@ -193,8 +196,7 @@ impl BurstDetector {
         let new_entries = usize::from(!self.pairs.contains_key(&key))
             + usize::from(!self.pairs.contains_key(&total_key));
         if self.pairs.len() + new_entries > self.config.max_tracked_pairs {
-            // Dropping new pairs keeps memory bounded when someone floods fake recipients.
-            return None;
+            self.make_room(new_entries, [key, total_key]);
         }
         let pair = self.pairs.entry(key).or_default();
         pair.record(t.block_number, t.from, window_start, cap);
@@ -243,6 +245,26 @@ impl BurstDetector {
             self.published.clear();
         }
         self.published.insert(token, victims);
+    }
+
+    /// Frees room for `needed` new entries by dropping the pairs touched longest ago. Refusing
+    /// new pairs instead would let a flood of fake recipients, or just a busy chain, leave the
+    /// detector blind to a real drain that starts later. A tenth of the table goes at once so
+    /// the scan does not repeat on every transfer.
+    fn make_room(&mut self, needed: usize, keep: [(Address, Address); 2]) {
+        let max = self.config.max_tracked_pairs;
+        let target = max.saturating_sub(needed.max(max / 10));
+        let mut others: Vec<((Address, Address), u64)> = self
+            .pairs
+            .iter()
+            .filter(|(key, _)| !keep.contains(key))
+            .map(|(key, pair)| (*key, pair.last_block))
+            .collect();
+        others.sort_unstable_by_key(|(_, last)| *last);
+        let excess = self.pairs.len().saturating_sub(target);
+        for (key, _) in others.into_iter().take(excess) {
+            self.pairs.remove(&key);
+        }
     }
 
     fn prune(&mut self, block_number: u64) {
@@ -587,16 +609,19 @@ mod tests {
     }
 
     #[test]
-    fn new_pairs_are_dropped_at_the_memory_cap() {
+    fn a_full_table_makes_room_for_a_drain_that_starts_later() {
         let mut d = BurstDetector::new(BurstConfig {
-            max_tracked_pairs: 2,
-            ..config(2, 10)
+            max_tracked_pairs: 4,
+            ..config(2, 100)
         })
         .unwrap();
-        assert!(d.observe(&transfer(1, 98, 5, 100)).is_none());
-        assert!(d.observe(&transfer(1, 99, 5, 100)).is_none());
-        assert!(d.observe(&transfer(2, 99, 5, 100)).is_none());
-        assert!(d.observe(&transfer(2, 98, 5, 100)).is_some());
+        // A flood of fake recipients fills the table.
+        for to in 10..20 {
+            assert!(d.observe(&transfer(1, to, 5, 100)).is_none());
+        }
+        assert!(d.observe(&transfer(50, 99, 5, 150)).is_none());
+        assert!(d.observe(&transfer(51, 99, 5, 150)).is_some());
+        assert!(d.pairs.len() <= 4);
     }
 
     #[test]
