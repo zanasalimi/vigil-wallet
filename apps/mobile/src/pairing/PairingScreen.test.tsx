@@ -34,6 +34,7 @@ function scripted() {
     { status: 'ok' as const, parts: ['vgp1:1/1:REVEAL'] },
   ];
   vault.pairBegin = jest.fn(() => Promise.resolve({ status: 'ok' as const }));
+  vault.pairBeginReplacement = jest.fn(() => Promise.resolve({ status: 'ok' as const }));
   vault.pairFrames = jest.fn(() =>
     Promise.resolve(
       frames.shift() ?? frames[0] ?? { status: 'failed' as const, reason: 'internal' as const },
@@ -116,6 +117,21 @@ describe('PairingScreen', () => {
       guardianLabel: 'Pixel 8',
       salt: `0x${'09'.repeat(32)}`,
       cooldownSecs: 172_800,
+    });
+  });
+
+  it('pairs a replacement guardian without proposing any settings, and finishes at the comparison', async () => {
+    const { props, vault } = await show({ replacement: true });
+    expect(vault.pairBeginReplacement).toHaveBeenCalledWith(expect.any(String));
+    expect(vault.pairBegin).not.toHaveBeenCalled();
+    await fireEvent.press(await screen.findByTestId('pair-next'));
+    await fireEvent.press(screen.getByTestId('camera'));
+    await fireEvent.press(await screen.findByTestId('pair-next'));
+    expect(vault.pairPlan).not.toHaveBeenCalled();
+    expect(props.onFinished).toHaveBeenCalledWith({
+      role: 'replacement',
+      guardian: peer.peer,
+      guardianLabel: 'Pixel 8',
     });
   });
 

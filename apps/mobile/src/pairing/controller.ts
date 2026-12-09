@@ -20,6 +20,8 @@ export interface PairingPort {
     account: number,
     settings: PairSettings | null,
   ) => Promise<PairStepResult>;
+  /** Main phone: pairs the guardian that takes over, for the vault terms the pairing in force already holds. */
+  beginReplacement: (label: string) => Promise<PairStepResult>;
   frames: () => Promise<PairFramesResult>;
   accept: (parts: string[]) => Promise<PairStepResult>;
   /**
@@ -59,7 +61,9 @@ export type PairingResult =
       salt: string;
       cooldownSecs: number;
     }
-  | { role: 'guardian'; vault: PairedVault };
+  | { role: 'guardian'; vault: PairedVault }
+  /** Main phone: the guardian that takes over is paired and held beside the one in force. */
+  | { role: 'replacement'; guardian: string; guardianLabel: string };
 
 export interface PairingDeps {
   role: PairRole;
@@ -71,6 +75,8 @@ export interface PairingDeps {
   /** What the owner proposes; null for a guardian, which learns it from the owner. */
   settings: PairSettings | null;
   randomSalt: () => string;
+  /** Main phone only: this pairing is for the guardian that is to replace the one in force. */
+  replacement?: boolean;
 }
 
 export interface PairingController {
@@ -125,6 +131,17 @@ export function createPairingController(deps: PairingDeps): PairingController {
       scan('plan');
       return;
     }
+    if (deps.replacement === true) {
+      state.set({
+        kind: 'done',
+        result: {
+          role: 'replacement',
+          guardian: result.peer.peer,
+          guardianLabel: result.peer.peerLabel,
+        },
+      });
+      return;
+    }
     const salt = deps.randomSalt();
     const plan = await deps.port.plan(salt);
     if (plan.status === 'failed') return fail(plan.reason);
@@ -161,7 +178,10 @@ export function createPairingController(deps: PairingDeps): PairingController {
     async start() {
       collector.reset();
       state.set({ kind: 'starting' });
-      const begun = await deps.port.begin(deps.role, deps.label, deps.account, deps.settings);
+      const begun =
+        deps.replacement === true && owner
+          ? await deps.port.beginReplacement(deps.label)
+          : await deps.port.begin(deps.role, deps.label, deps.account, deps.settings);
       if (begun.status === 'failed') {
         state.set({ kind: 'failed', reason: begun.reason });
         return;

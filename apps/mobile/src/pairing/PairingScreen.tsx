@@ -21,6 +21,8 @@ export interface PairingScreenProps {
   account: number;
   /** The waiting time the owner proposes. Unused on a guardian, which learns it from the owner. */
   hours: CooldownHours;
+  /** Main phone: pairs the guardian that is to replace the one in force; the vault terms are already fixed. */
+  replacement?: boolean;
   permission: CameraPermission;
   onRequestPermission: () => void;
   renderCamera: (onCode: (data: string) => void) => ReactNode;
@@ -43,7 +45,7 @@ export function PairingScreen(props: PairingScreenProps) {
         label: deviceLabel(),
         account: props.account,
         settings:
-          props.role === 'main'
+          props.role === 'main' && props.replacement !== true
             ? {
                 chainId: String(chainById(vaultChainId).id),
                 cooldownSecs: props.hours * secondsPerHour,
@@ -52,6 +54,7 @@ export function PairingScreen(props: PairingScreenProps) {
             : null,
         port: {
           begin: vault.pairBegin,
+          beginReplacement: vault.pairBeginReplacement,
           frames: vault.pairFrames,
           accept: vault.pairAccept,
           compare: vault.pairCompare,
@@ -60,8 +63,9 @@ export function PairingScreen(props: PairingScreenProps) {
           cancel: vault.pairCancel,
         },
         randomSalt: wallet.randomSalt,
+        replacement: props.replacement === true,
       }),
-    [props.role, props.account, props.hours, vault, wallet.randomSalt],
+    [props.role, props.account, props.hours, props.replacement, vault, wallet.randomSalt],
   );
   const state = useStore(controller.state, (value) => value);
   const offline = useStore(wallet.connectivity, (value) => value.offline);

@@ -34,13 +34,17 @@ interface Script {
   join?: PairJoinResult;
 }
 
-function harness(role: 'main' | 'guardian', script: Script = {}) {
+function harness(role: 'main' | 'guardian', script: Script = {}, replacement = false) {
   const calls: string[] = [];
   const frames = [...(script.frames ?? [])];
   const accepts = [...(script.accept ?? [])];
   const port: PairingPort = {
     begin: (r, label) => {
       calls.push(`begin:${r}:${label}`);
+      return Promise.resolve(script.begin ?? ok);
+    },
+    beginReplacement: (label) => {
+      calls.push(`beginReplacement:${label}`);
       return Promise.resolve(script.begin ?? ok);
     },
     frames: () => {
@@ -75,6 +79,7 @@ function harness(role: 'main' | 'guardian', script: Script = {}) {
     account: 0,
     settings: { chainId: '84532', cooldownSecs: 172_800, expirationSecs: 604_800 },
     randomSalt: () => `0x${'ab'.repeat(32)}`,
+    replacement,
   });
   return { controller, calls, state: () => controller.state.get() };
 }
@@ -272,5 +277,69 @@ describe('pairing, guardian side', () => {
     const { controller, state } = harness('guardian');
     controller.resumeAtPlan();
     expect(state()).toEqual({ kind: 'scan', step: 'plan', have: 0, total: 0 });
+  });
+});
+
+describe('pairing the guardian that takes over', () => {
+  const frames = [
+    { status: 'ok', parts: ['vgp1:1/1:COMMIT'] },
+    { status: 'ok', parts: ['vgp1:1/1:REVEAL'] },
+  ] as const satisfies PairFramesResult[];
+
+  it('starts the replacement pairing in the signer, with no settings to choose', async () => {
+    const { controller, calls, state } = harness('main', { frames: [...frames] }, true);
+    await controller.start();
+    expect(calls).toContain('beginReplacement:iPhone 15');
+    expect(calls.some((call) => call.startsWith('begin:'))).toBe(false);
+    expect(state()).toEqual({ kind: 'show', step: 'commit', parts: ['vgp1:1/1:COMMIT'] });
+  });
+
+  it('ends at the comparison: there is no vault plan to show, the vault already exists', async () => {
+    const { controller, calls, state } = harness('main', { frames: [...frames] }, true);
+    await controller.start();
+    await controller.next();
+    await controller.feed('vgp1:1/1:GUARDIAN');
+    await controller.next();
+    expect(calls.some((call) => call.startsWith('plan:'))).toBe(false);
+    expect(state()).toEqual({
+      kind: 'done',
+      result: { role: 'replacement', guardian: peer.peer, guardianLabel: peer.peerLabel },
+    });
+  });
+
+  it('keeps the mismatch screen when the codes differ, and stores nothing', async () => {
+    const { controller, state } = harness(
+      'main',
+      { frames: [...frames], compare: { status: 'discarded' } },
+      true,
+    );
+    await controller.start();
+    await controller.next();
+    await controller.feed('vgp1:1/1:GUARDIAN');
+    await controller.next();
+    expect(state()).toEqual({ kind: 'mismatch' });
+  });
+
+  it('says why when the signer will not pair a replacement, for example the same phone again', async () => {
+    const { controller, state } = harness(
+      'main',
+      { frames: [...frames], compare: { status: 'failed', reason: 'same_key' } },
+      true,
+    );
+    await controller.start();
+    await controller.next();
+    await controller.feed('vgp1:1/1:GUARDIAN');
+    await controller.next();
+    expect(state()).toEqual({ kind: 'failed', reason: 'same_key' });
+  });
+
+  it('fails when the signer has no vault to replace a guardian in', async () => {
+    const { controller, state } = harness(
+      'main',
+      { begin: { status: 'failed', reason: 'not_available' } },
+      true,
+    );
+    await controller.start();
+    expect(state()).toEqual({ kind: 'failed', reason: 'not_available' });
   });
 });
