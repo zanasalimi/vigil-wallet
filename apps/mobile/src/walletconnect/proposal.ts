@@ -40,6 +40,7 @@ export type ProposalFinding =
   | { kind: 'lists_stale'; severity: 'caution' }
   | { kind: 'lists_unavailable'; severity: 'caution' }
   | { kind: 'lookalike'; severity: 'caution'; known: string }
+  | { kind: 'claims_known_dapp'; severity: 'caution'; known: string }
   | { kind: 'insecure_origin'; severity: 'caution' }
   | { kind: 'idn_domain'; severity: 'caution' }
   | { kind: 'reserved_name'; severity: 'blocked' }
@@ -56,6 +57,10 @@ export interface ProposalAssessment {
   /** Lowercase host that identifies the dapp; null only when no usable origin exists. */
   host: string | null;
   registrable: string | null;
+  /** The host Verify confirmed, when it did. */
+  verifiedHost: string | null;
+  /** The host the proposal says it is. Evidence only: a dapp can name any site. */
+  claimedHost: string | null;
   findings: readonly ProposalFinding[];
   approvedChains: readonly number[];
   methods: readonly string[];
@@ -135,6 +140,19 @@ export function assessProposal(input: ProposalInput, context: ProposalContext): 
     findings.push({ kind: 'lists_unavailable', severity: 'caution' });
 
   if (identity !== null) {
+    const confirmedClaim =
+      input.verify.validation === 'VALID' &&
+      verified !== null &&
+      claimed !== null &&
+      registrableDomain(verified.host) === registrableDomain(claimed.host);
+    const impersonated = confirmedClaim
+      ? undefined
+      : context.knownDomains.find(
+          (known) => claimed?.host === known || claimed?.host.endsWith(`.${known}`) === true,
+        );
+    if (impersonated !== undefined) {
+      findings.push({ kind: 'claims_known_dapp', severity: 'caution', known: impersonated });
+    }
     const known = findLookalike(identity.host, context.knownDomains);
     if (known !== null) findings.push({ kind: 'lookalike', severity: 'caution', known });
     if (identity.scheme === 'http') findings.push({ kind: 'insecure_origin', severity: 'caution' });
@@ -188,6 +206,8 @@ export function assessProposal(input: ProposalInput, context: ProposalContext): 
     outcome: outcomeOf(findings),
     host,
     registrable: host === null ? null : registrableDomain(host),
+    verifiedHost: verified?.host ?? null,
+    claimedHost: claimed?.host ?? null,
     findings,
     approvedChains,
     methods,

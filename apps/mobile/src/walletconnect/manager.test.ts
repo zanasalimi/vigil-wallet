@@ -365,6 +365,47 @@ describe('verification status', () => {
     ]);
   });
 
+  it('refuses a request once the host the dapp claimed on connect is listed', async () => {
+    let blocked: string[] = [];
+    const { manager, kits, section, shown } = setup({
+      phishing: () =>
+        PhishingList.fromSnapshot({ block: blocked, allow: [], cursor: '1', sourceUpdatedAt: 999 }),
+    });
+    await manager.start(section);
+    kits[0]?.fire('proposal', {
+      ...proposalEvent,
+      proposal: {
+        ...proposalEvent.proposal,
+        proposer: { name: 'Example', url: 'https://claimed.example.net' },
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(shown).toHaveLength(1);
+    blocked = ['claimed.example.net'];
+    if (kits[0] !== undefined) {
+      kits[0].sessions = [
+        {
+          topic: 'topic-new',
+          expiry: 9_999_999_999,
+          chains: [11155111],
+          account,
+          peerUrl: 'https://app.example.org',
+        },
+      ];
+    }
+    kits[0]?.fire('request', {
+      topic: 'topic-new',
+      id: 1,
+      chainId: 'eip155:11155111',
+      method: 'eth_sendTransaction',
+      params: [{ from: account, to: '0x000000000000000000000000000000000000dEaD', value: '0x0' }],
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(kits[0]?.responses[0]?.response).toEqual({
+      error: expect.objectContaining({ code: 4100 }) as unknown,
+    });
+  });
+
   it('refuses a request from a session with no surviving record', async () => {
     expect(await requesterFor('VALID', false)).toEqual([]);
   });

@@ -305,6 +305,8 @@ describe('WalletConnect session requests', () => {
     account: user,
     chains: [sepolia],
     verified: true,
+    verifiedHost: 'app.example.org',
+    claimedHost: 'app.example.org',
   };
 
   interface Run {

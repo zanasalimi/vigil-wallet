@@ -25,6 +25,8 @@ const session: SessionView = {
   account,
   chains: [11155111, 84532],
   verified: true,
+  verifiedHost: 'app.example.org',
+  claimedHost: 'app.example.org',
 };
 
 class Harness {
@@ -182,6 +184,22 @@ describe('a site flagged after the session began', () => {
     [
       'its registrable domain is on the phishing list',
       (h: Harness) => ((h.blockedHosts = ['example.org']), {}),
+    ],
+    [
+      'the host it claimed on connect is on the phishing list',
+      (h: Harness) => (
+        h.sessions.set(topic, { ...session, claimedHost: 'claimed.example.net' }),
+        (h.blockedHosts = ['claimed.example.net']),
+        {}
+      ),
+    ],
+    [
+      'the host Verify confirmed is on the phishing list',
+      (h: Harness) => (
+        h.sessions.set(topic, { ...session, domain: 'claimed.example.net' }),
+        (h.blockedHosts = ['app.example.org']),
+        {}
+      ),
     ],
     [
       'Verify marks it as a scam',

@@ -100,6 +100,9 @@ export interface SessionSummary {
 interface SessionRecord {
   domain: string;
   verified: boolean;
+  /** Absent in records written before both hosts were kept. */
+  verifiedHost?: string | null;
+  claimedHost?: string | null;
   connectedAt: number;
   lastUsedAt: number;
 }
@@ -255,6 +258,8 @@ export class WalletConnectManager {
       account: session.account,
       chains: session.chains,
       verified: record.verified,
+      verifiedHost: record.verifiedHost ?? null,
+      claimedHost: record.claimedHost ?? null,
     };
   }
 
@@ -288,6 +293,8 @@ export class WalletConnectManager {
       await this.record(approved.topic, {
         domain: assessment.host ?? 'unknown',
         verified: event.proposal.verify.validation === 'VALID',
+        verifiedHost: assessment.verifiedHost,
+        claimedHost: assessment.claimedHost,
         connectedAt: now,
         lastUsedAt: now,
       });

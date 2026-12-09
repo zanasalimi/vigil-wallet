@@ -33,6 +33,9 @@ export interface SessionView {
   chains: readonly number[];
   /** Verify confirmed the dapp's origin when the session was approved. */
   verified: boolean;
+  /** The host Verify confirmed and the one the dapp claimed. Both are rechecked on every request. */
+  verifiedHost: string | null;
+  claimedHost: string | null;
 }
 
 export type RpcResponse = { result: unknown } | { error: { code: number; message: string } };
@@ -247,7 +250,8 @@ export class RequestCoordinator {
   /** Connect-time checks do not carry over: the lists and Verify are asked again every time. */
   private flagged(request: SessionRequest, session: SessionView): boolean {
     if (request.verify?.isScam === true || request.verify?.validation === 'INVALID') return true;
-    return this.deps.phishing().check(session.domain) === 'blocked';
+    const hosts = [session.domain, session.verifiedHost, session.claimedHost];
+    return hosts.some((host) => host !== null && this.deps.phishing().check(host) === 'blocked');
   }
 
   private stateOf(topic: string): SessionState {

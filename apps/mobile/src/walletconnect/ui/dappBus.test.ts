@@ -5,6 +5,8 @@ const assessment: ProposalAssessment = {
   outcome: 'safe',
   host: 'app.example.org',
   registrable: 'example.org',
+  verifiedHost: 'app.example.org',
+  claimedHost: 'app.example.org',
   findings: [],
   approvedChains: [11155111],
   methods: [],

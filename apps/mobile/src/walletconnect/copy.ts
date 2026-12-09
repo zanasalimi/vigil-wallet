@@ -32,6 +32,10 @@ export function findingCopy(finding: ProposalFinding, host: string): FindingCopy
       return {
         title: `This looks like ${finding.known}, but it's ${host}. Check the address in your browser.`,
       };
+    case 'claims_known_dapp':
+      return {
+        title: `This site says it is ${finding.known}, but nothing confirms it. Do not connect unless you typed ${finding.known} yourself.`,
+      };
     case 'insecure_origin':
       return { title: "This site doesn't use a secure connection." };
     case 'idn_domain':

@@ -112,6 +112,55 @@ describe('assessProposal', () => {
     expect(finding).toEqual({ kind: 'lookalike', severity: 'caution', known: 'uniswap.org' });
   });
 
+  it('gives both the confirmed and the claimed host', () => {
+    const input = proposal({
+      proposer: { name: 'Example Swap', url: 'https://claimed.example.net' },
+    });
+    const result = assessProposal(input, context());
+    expect(result.verifiedHost).toBe('app.example.org');
+    expect(result.claimedHost).toBe('claimed.example.net');
+  });
+
+  it('checks the claimed host against the phishing list even when Verify confirms another', () => {
+    const input = proposal({
+      proposer: { name: 'Example Swap', url: 'https://claimed.example.net' },
+    });
+    expect(kinds(input, context({ phishing: listFor(['claimed.example.net']) }))).toContain(
+      'phishing',
+    );
+  });
+
+  it('warns when an unconfirmed site claims the address of a known dapp', () => {
+    const input = proposal({
+      proposer: { name: 'Uniswap', url: 'https://app.uniswap.org' },
+      verify: { validation: 'UNKNOWN', origin: '', isScam: false },
+    });
+    const finding = assessProposal(input, context()).findings.find(
+      (f) => f.kind === 'claims_known_dapp',
+    );
+    expect(finding).toEqual({
+      kind: 'claims_known_dapp',
+      severity: 'caution',
+      known: 'uniswap.org',
+    });
+  });
+
+  it('does not warn when Verify confirms the known dapp itself', () => {
+    const input = proposal({
+      proposer: { name: 'Uniswap', url: 'https://app.uniswap.org' },
+      verify: { validation: 'VALID', origin: 'https://app.uniswap.org', isScam: false },
+    });
+    expect(kinds(input)).not.toContain('claims_known_dapp');
+  });
+
+  it('warns when Verify confirms a different site than the known dapp the proposal claims', () => {
+    const input = proposal({
+      proposer: { name: 'Uniswap', url: 'https://app.uniswap.org' },
+      verify: { validation: 'VALID', origin: 'https://app.example.org', isScam: false },
+    });
+    expect(kinds(input)).toContain('claims_known_dapp');
+  });
+
   it('asks for caution for http and for IDN hosts', () => {
     const http = proposal({
       proposer: { name: 'Example', url: 'http://app.example.org' },
