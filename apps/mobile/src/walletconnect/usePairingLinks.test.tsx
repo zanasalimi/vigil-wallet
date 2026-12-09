@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react-native';
 
 import { testServices } from '../../test/fakes/services';
 import { WalletProvider } from '../wallet/context';
+import { createWalletConnectGateway } from './gateway';
 import { createLinkInbox } from './links';
 import { usePairingLinks } from './usePairingLinks';
 
@@ -120,5 +121,43 @@ describe('usePairingLinks', () => {
     });
     expect(failure).not.toHaveBeenCalled();
     expect(inbox.take()).toBeNull();
+  });
+
+  it('waits for the client to come up when the link was waiting at unlock', async () => {
+    const inbox = createLinkInbox();
+    inbox.put('wc:a');
+    const gateway = createWalletConnectGateway();
+    const failure = jest.fn();
+    const services = testServices({ walletConnect: gateway });
+    await render(
+      <WalletProvider services={services}>
+        <Probe inbox={inbox} onFailure={failure} />
+      </WalletProvider>,
+    );
+    const pairAndWait = jest.fn(() => Promise.resolve({ ok: true } as const));
+    await act(() => {
+      gateway.attach({ pairAndWait });
+    });
+    expect(pairAndWait).toHaveBeenCalledWith('wc:a');
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it('keeps the link for the next unlock when the lock lands before the client exists', async () => {
+    const inbox = createLinkInbox();
+    inbox.put('wc:a');
+    const gateway = createWalletConnectGateway();
+    const failure = jest.fn();
+    const services = testServices({ walletConnect: gateway });
+    const view = await render(
+      <WalletProvider services={services}>
+        <Probe inbox={inbox} onFailure={failure} />
+      </WalletProvider>,
+    );
+    await view.unmount();
+    await act(() => {
+      gateway.attach(null);
+    });
+    expect(failure).not.toHaveBeenCalled();
+    expect(inbox.take()?.uri).toBe('wc:a');
   });
 });

@@ -1,10 +1,10 @@
 import type { ComponentProps } from 'react';
 import { Pressable } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../../test/fakes/services';
 import { WalletProvider } from '../../wallet/context';
-import type { WalletConnectGateway } from '../../walletconnect/gateway';
+import { createWalletConnectGateway, type WalletConnectGateway } from '../../walletconnect/gateway';
 import { ScannerScreen, type CameraPermission } from './ScannerScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -109,9 +109,13 @@ describe('ScannerScreen', () => {
       expect(pair).toHaveBeenCalledTimes(1);
     });
 
-    it('reports relay_unreachable while no WalletConnect client is running', async () => {
-      await show('granted', uri);
+    it('reports relay_unreachable when the wallet locks before a WalletConnect client is running', async () => {
+      const gateway = createWalletConnectGateway();
+      await show('granted', uri, gateway);
       await fireEvent.press(screen.getByTestId('camera'));
+      await act(() => {
+        gateway.attach(null);
+      });
       expect(
         screen.getByText("Can't reach WalletConnect right now. Try again in a minute."),
       ).toBeOnTheScreen();

@@ -11,18 +11,28 @@ export interface AttachableGateway extends WalletConnectGateway {
 }
 
 /**
- * What screens call to start a pairing. The manager only exists while a persona is unlocked,
- * so the gateway holds it for them and answers "unreachable" when there is none.
+ * What screens call to start a pairing. The manager only exists while a persona is unlocked, and
+ * it appears a moment after the unlock. A pairing asked for in that moment, such as a link that
+ * waited for the unlock, is held until the manager is attached. A lock that comes first answers
+ * it "not started", so the caller can keep the link for the next unlock.
  */
 export function createWalletConnectGateway(): AttachableGateway {
   let manager: Parameters<AttachableGateway['attach']>[0] = null;
+  const held: ((next: Parameters<AttachableGateway['attach']>[0]) => void)[] = [];
   return {
     attach(next) {
       manager = next;
+      held.splice(0).forEach((release) => {
+        release(next);
+      });
     },
     pair: (uri) =>
       manager === null
-        ? Promise.resolve({ ok: false, code: 'not_started' })
+        ? new Promise<PairingResult>((resolve) => {
+            held.push((next) => {
+              resolve(next === null ? { ok: false, code: 'not_started' } : next.pairAndWait(uri));
+            });
+          })
         : manager.pairAndWait(uri),
   };
 }

@@ -116,9 +116,11 @@ function setup(overrides: Partial<WalletConnectRuntimeDeps> = {}) {
 }
 
 describe('WalletConnect runtime', () => {
-  it('answers "unreachable" before any persona has unlocked', async () => {
-    const { gateway } = setup();
-    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'not_started' });
+  it('holds a pairing asked for before any persona has unlocked, and answers it on lock', async () => {
+    const { runtime, gateway } = setup();
+    const pending = gateway.pair(uri);
+    await runtime.stop();
+    expect(await pending).toEqual({ ok: false, code: 'not_started' });
   });
 
   it('attaches the manager to the gateway once the client is up', async () => {
@@ -184,7 +186,11 @@ describe('WalletConnect runtime', () => {
     await runtime.start(session());
     await runtime.stop();
     expect(kits[0]?.destroyed).toBe(true);
-    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'not_started' });
+    const late = gateway.pair(uri);
+    await Promise.resolve();
+    expect(kits[0]?.paired).toEqual([]);
+    await runtime.stop();
+    expect(await late).toEqual({ ok: false, code: 'not_started' });
   });
 
   it('keeps the client records in the persona and seals them with the session', async () => {
@@ -260,7 +266,9 @@ describe('WalletConnect runtime', () => {
     await starting;
     await new Promise((resolve) => setImmediate(resolve));
     expect(kit.destroyed).toBe(true);
-    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'not_started' });
+    const late = gateway.pair(uri);
+    await runtime.stop();
+    expect(await late).toEqual({ ok: false, code: 'not_started' });
   });
 
   it('can start again for the next persona after a stop', async () => {
