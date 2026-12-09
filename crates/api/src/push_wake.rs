@@ -7,13 +7,16 @@
 //! a user, so no wake carries text at all: the app writes the notification itself, and only
 //! after it has verified the feed.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use alloy_transport_http::reqwest::{Client, StatusCode, redirect};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 use vigil_watcher::error::{SourceError, WakeError};
 use vigil_watcher::provider::{RetryPolicy, with_retry};
 use vigil_watcher::wake::WakeSink;
@@ -33,6 +36,18 @@ pub const PACING: Duration = Duration::from_millis(200);
 /// A wake that has not been handed over in this time is abandoned and tried again, so one stuck
 /// provider cannot hold the watcher's loop.
 pub const DEADLINE: Duration = Duration::from_secs(20);
+
+/// Requests a page may be split into while looking for the token the push service refuses. Each
+/// bad token costs about seven splits in a page of a hundred; what is left over is found by the
+/// next attempt, after the first ones are deleted.
+const MAX_SPLITS_PER_PAGE: usize = 64;
+/// Tokens deleted in one wake for failing alone. A push service that starts refusing everything
+/// must not empty the table.
+const MAX_EVICTIONS_PER_WAKE: usize = 100;
+/// Failures on its own, across wakes, before a token that is never refused outright is deleted.
+const STRIKES_TO_EVICT: u8 = 3;
+/// Tokens whose strikes are remembered at once.
+const MAX_STRIKES_TRACKED: usize = 1024;
 
 /// What a message carries besides the fixed text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -93,6 +108,9 @@ pub enum Delivery {
     Accepted,
     /// The device is gone; its token is dead and is deleted.
     DeviceNotRegistered,
+    /// The push service holds no usable credentials for the token's app. The token is dead to
+    /// this project and is deleted.
+    InvalidCredentials,
     /// Refused for another reason. The device keeps its token, because the reason is not its.
     Refused,
 }
@@ -101,6 +119,9 @@ pub enum Delivery {
 pub enum GatewayError {
     #[error("the push service could not be reached in time")]
     Unavailable,
+    /// The whole request was refused, which one token it cannot route is enough to cause.
+    #[error("the push service refused the request")]
+    Rejected,
     #[error("the push service answered with something that is not a result")]
     Malformed,
 }
@@ -143,11 +164,28 @@ impl PushTargets for Store {
 ///
 /// It reports failure when any batch could not be handed over, and the watcher then sends the
 /// wake again: a device woken twice reads the same feed twice, and one never woken misses an
-/// alert.
+/// alert. The retry starts where the failed attempt stopped rather than at the first device, so
+/// a list too long for one deadline still gets reached.
 pub struct PushWake<G, T> {
     gateway: G,
     targets: T,
     pacing: Duration,
+    resume: Mutex<Option<(PushToken, Instant)>>,
+    strikes: Mutex<HashMap<String, u8>>,
+}
+
+/// What one pass over the devices learned about them.
+#[derive(Default)]
+struct Pass {
+    /// Whether the push service accepted anything, which shows that a refusal is about the token
+    /// and not about the service.
+    served: bool,
+    /// Tokens that failed alone, with whether the service refused the request outright.
+    suspects: Vec<(PushToken, bool)>,
+}
+
+fn lock<V>(mutex: &Mutex<V>) -> MutexGuard<'_, V> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl<G, T> PushWake<G, T> {
@@ -156,6 +194,8 @@ impl<G, T> PushWake<G, T> {
             gateway,
             targets,
             pacing: PACING,
+            resume: Mutex::new(None),
+            strikes: Mutex::new(HashMap::new()),
         }
     }
 
@@ -164,12 +204,33 @@ impl<G, T> PushWake<G, T> {
         self.pacing = pacing;
         self
     }
+
+    /// Where an unfinished attempt stopped, while its wake is still worth finishing. After the
+    /// time to live a new wake starts over, because the devices passed since then were woken
+    /// for an older reason.
+    fn resume_point(&self) -> Option<PushToken> {
+        let mut resume = lock(&self.resume);
+        match resume.take() {
+            Some((token, at)) if at.elapsed() < Duration::from_secs(u64::from(TTL_SECS)) => {
+                *resume = Some((token.clone(), at));
+                Some(token)
+            }
+            _ => None,
+        }
+    }
+
+    fn set_resume(&self, token: Option<PushToken>) {
+        *lock(&self.resume) = token.map(|token| (token, Instant::now()));
+    }
 }
 
 impl<G: PushGateway, T: PushTargets> PushWake<G, T> {
     async fn wake_all(&self) -> Result<(), WakeError> {
-        let mut after: Option<PushToken> = None;
-        let mut delivered = true;
+        let mut after = self.resume_point();
+        let mut pass = Pass::default();
+        // Failed for good, as against held back only by a token that may yet be deleted.
+        let mut lost = false;
+        let mut held = false;
         loop {
             let page = self
                 .targets
@@ -179,29 +240,101 @@ impl<G: PushGateway, T: PushTargets> PushWake<G, T> {
             let Some(last) = page.last().cloned() else {
                 break;
             };
-            let messages: Vec<Message> = page.iter().map(Message::wake).collect();
-            match self.gateway.send(&messages).await {
-                Ok(outcomes) if outcomes.len() == page.len() => {
-                    for (token, outcome) in page.iter().zip(outcomes) {
-                        if outcome == Delivery::DeviceNotRegistered {
-                            // A token that cannot be deleted now is deleted by the next wake.
-                            let _ = self.targets.remove(token).await;
-                        }
-                    }
-                }
-                Ok(_) | Err(_) => delivered = false,
+            let full = page.len() == BATCH;
+            let suspects = pass.suspects.len();
+            let reached = self.deliver(page, &mut pass).await;
+            lost |= !reached;
+            held |= pass.suspects.len() > suspects;
+            if !lost && !held {
+                self.set_resume(Some(last.clone()));
             }
-            if page.len() < BATCH {
+            if !full {
                 break;
             }
             after = Some(last);
             tokio::time::sleep(self.pacing).await;
         }
-        if delivered {
-            Ok(())
-        } else {
-            Err(WakeError::Delivery)
+        lost |= self.evict(pass).await;
+        if !lost {
+            self.set_resume(None);
+            return Ok(());
         }
+        Err(WakeError::Delivery)
+    }
+
+    /// Hands one page to the push service. When the service refuses or cannot answer for the
+    /// whole request, the page is halved until the token it objects to is alone, so one bad
+    /// token cannot silence the ninety-nine beside it. Returns whether every device was reached
+    /// or is a suspect that `evict` rules on.
+    async fn deliver(&self, page: Vec<PushToken>, pass: &mut Pass) -> bool {
+        let mut reached = true;
+        let mut splits = 0;
+        let mut pending = vec![page];
+        while let Some(group) = pending.pop() {
+            let messages: Vec<Message> = group.iter().map(Message::wake).collect();
+            match self.gateway.send(&messages).await {
+                Ok(outcomes) if outcomes.len() == group.len() => {
+                    pass.served = true;
+                    for (token, outcome) in group.iter().zip(outcomes) {
+                        if matches!(
+                            outcome,
+                            Delivery::DeviceNotRegistered | Delivery::InvalidCredentials
+                        ) {
+                            // A token that cannot be deleted now is deleted by the next wake.
+                            let _ = self.targets.remove(token).await;
+                        }
+                    }
+                }
+                Ok(_) | Err(GatewayError::Malformed) => reached = false,
+                Err(error) if group.len() == 1 => {
+                    if let Some(token) = group.into_iter().next() {
+                        pass.suspects.push((token, error == GatewayError::Rejected));
+                    }
+                }
+                Err(_) if splits < MAX_SPLITS_PER_PAGE => {
+                    splits += 1;
+                    let mut first = group;
+                    let second = first.split_off(first.len() / 2);
+                    pending.push(second);
+                    pending.push(first);
+                }
+                Err(_) => reached = false,
+            }
+        }
+        reached
+    }
+
+    /// Deletes tokens the push service refused on their own, but only once it has shown that it
+    /// works for others, so an outage or a bad access token deletes nothing. A token refused
+    /// outright goes at once; one that merely timed out goes after repeated failures. Returns
+    /// whether a device is still unreached.
+    async fn evict(&self, pass: Pass) -> bool {
+        if pass.suspects.is_empty() {
+            lock(&self.strikes).clear();
+            return false;
+        }
+        if !pass.served {
+            return true;
+        }
+        let mut unreached = false;
+        for (token, rejected) in pass.suspects.into_iter().take(MAX_EVICTIONS_PER_WAKE) {
+            let strikes = {
+                let mut strikes = lock(&self.strikes);
+                if !strikes.contains_key(&token.token) && strikes.len() >= MAX_STRIKES_TRACKED {
+                    strikes.clear();
+                }
+                let count = strikes.entry(token.token.clone()).or_insert(0);
+                *count = count.saturating_add(1);
+                *count
+            };
+            if rejected || strikes >= STRIKES_TO_EVICT {
+                let _ = self.targets.remove(&token).await;
+                lock(&self.strikes).remove(&token.token);
+            } else {
+                unreached = true;
+            }
+        }
+        unreached
     }
 }
 
@@ -324,6 +457,7 @@ impl PushGateway for ExpoGateway {
         let body = serde_json::to_vec(batch).map_err(|_| GatewayError::Malformed)?;
         let answer = self.post(&body).await.map_err(|error| match error {
             SourceError::Malformed => GatewayError::Malformed,
+            SourceError::Rejected => GatewayError::Rejected,
             _ => GatewayError::Unavailable,
         })?;
         let tickets: Answer =
@@ -340,6 +474,9 @@ impl PushGateway for ExpoGateway {
                     if error == "DeviceNotRegistered" =>
                 {
                     Delivery::DeviceNotRegistered
+                }
+                (_, Some(TicketDetails { error: Some(error) })) if error == "InvalidCredentials" => {
+                    Delivery::InvalidCredentials
                 }
                 _ => Delivery::Refused,
             })
@@ -536,19 +673,119 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_failed_batch_fails_the_wake_but_the_rest_still_go_out() {
+    async fn a_failed_batch_is_split_until_every_other_device_is_reached() {
         let recorder = Recorder::default();
-        // Popped from the end: the first batch fails.
+        // Popped from the end: the first request fails, the halves then go through.
         recorder
             .script
             .lock()
             .unwrap()
             .push(Err(GatewayError::Unavailable));
-        let result = PushWake::new(recorder.clone(), Targets::with(150))
+        PushWake::new(recorder.clone(), Targets::with(150))
             .wake()
-            .await;
-        assert_eq!(result, Err(WakeError::Delivery));
-        assert_eq!(recorder.sent.lock().unwrap().len(), 2);
+            .await
+            .unwrap();
+        let sizes: Vec<usize> = recorder.sent.lock().unwrap().iter().map(|(_, n)| *n).collect();
+        assert_eq!(sizes, [100, 50, 50, 50]);
+    }
+
+    /// Refuses any request that holds one of its bad tokens.
+    #[derive(Clone)]
+    struct Picky {
+        bad: Vec<&'static str>,
+        error: GatewayError,
+        sent: Arc<Mutex<usize>>,
+    }
+
+    impl Picky {
+        fn new(bad: &[&'static str], error: GatewayError) -> Self {
+            Self {
+                bad: bad.to_vec(),
+                error,
+                sent: Arc::default(),
+            }
+        }
+    }
+
+    impl PushGateway for Picky {
+        async fn send(&self, batch: &[Message]) -> Result<Vec<Delivery>, GatewayError> {
+            *self.sent.lock().unwrap() += 1;
+            if batch.iter().any(|m| self.bad.contains(&m.to.as_str())) {
+                return Err(self.error);
+            }
+            Ok(vec![Delivery::Accepted; batch.len()])
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_token_the_service_refuses_outright_is_found_and_deleted() {
+        let targets = Targets::with(150);
+        let picky = Picky::new(&["t00042", "t00120"], GatewayError::Rejected);
+        PushWake::new(picky, Arc::clone(&targets))
+            .wake()
+            .await
+            .unwrap();
+        let mut removed = targets.removed.lock().unwrap().clone();
+        removed.sort();
+        assert_eq!(removed, ["t00042", "t00120"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_token_that_keeps_failing_is_deleted_on_the_third_wake() {
+        let targets = Targets::with(150);
+        let picky = Picky::new(&["t00042"], GatewayError::Unavailable);
+        let wake = PushWake::new(picky, Arc::clone(&targets));
+        for _ in 0..2 {
+            assert_eq!(wake.wake().await, Err(WakeError::Delivery));
+            assert!(targets.removed.lock().unwrap().is_empty());
+        }
+        wake.wake().await.unwrap();
+        assert_eq!(*targets.removed.lock().unwrap(), ["t00042"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_outage_deletes_nothing() {
+        let targets = Targets::with(150);
+        let down = Picky::new(&[], GatewayError::Rejected);
+        struct Down(Picky);
+        impl PushGateway for Down {
+            async fn send(&self, _: &[Message]) -> Result<Vec<Delivery>, GatewayError> {
+                Err(self.0.error)
+            }
+        }
+        let wake = PushWake::new(Down(down), Arc::clone(&targets));
+        for _ in 0..5 {
+            assert_eq!(wake.wake().await, Err(WakeError::Delivery));
+        }
+        assert!(targets.removed.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tokens_without_usable_credentials_are_deleted() {
+        let targets = Targets::with(2);
+        let recorder = Recorder::default();
+        recorder
+            .script
+            .lock()
+            .unwrap()
+            .push(Ok(Some(Delivery::InvalidCredentials)));
+        PushWake::new(recorder, Arc::clone(&targets))
+            .wake()
+            .await
+            .unwrap();
+        assert_eq!(targets.removed.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_retry_continues_after_the_last_page_handed_over() {
+        let recorder = Recorder::default();
+        let wake = PushWake::new(recorder.clone(), Targets::with(350))
+            .with_pacing(Duration::from_secs(8));
+        assert_eq!(wake.wake().await, Err(WakeError::Delivery));
+        assert_eq!(recorder.sent.lock().unwrap().len(), 3);
+        wake.wake().await.unwrap();
+        // The second attempt sends only the 50 devices the first never reached.
+        assert_eq!(recorder.sent.lock().unwrap().len(), 4);
     }
 
     #[tokio::test(start_paused = true)]

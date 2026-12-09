@@ -20,12 +20,25 @@ struct Request {
     platform: Option<String>,
 }
 
+/// `ExponentPushToken[` followed by the characters Expo uses, then `]`.
+fn is_expo_token(token: &str) -> bool {
+    token
+        .strip_prefix("ExponentPushToken[")
+        .and_then(|rest| rest.strip_suffix(']'))
+        .is_some_and(|id| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        })
+}
+
 fn parse(headers: &HeaderMap, body: &[u8]) -> Result<PushToken, ApiError> {
     let request: Request = json_body(headers, body)?;
+    // Every token is sent to Expo, which refuses a whole request over one token it cannot
+    // route, so a raw FCM or APNs token has no business here.
     let provider = match required(request.provider.as_deref(), "provider")? {
         "expo" => PushProvider::Expo,
-        "fcm" => PushProvider::Fcm,
-        "apns" => PushProvider::Apns,
         _ => return Err(invalid("provider", Reason::InvalidValue)),
     };
     let token = required(request.token.as_deref(), "token")?;
@@ -35,7 +48,7 @@ fn parse(headers: &HeaderMap, body: &[u8]) -> Result<PushToken, ApiError> {
     if token.len() > MAX_TOKEN_BYTES {
         return Err(invalid("token", Reason::TooLong));
     }
-    if !token.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+    if !is_expo_token(token) {
         return Err(invalid("token", Reason::InvalidFormat));
     }
     let platform = match request.platform.as_deref() {
@@ -95,19 +108,49 @@ mod tests {
     }
 
     #[test]
-    fn accepts_each_provider_and_printable_tokens() {
-        for provider in ["expo", "fcm", "apns"] {
+    fn accepts_an_expo_token() {
+        let body = r#"{"provider":"expo","token":"ExponentPushToken[abc_-123]"}"#;
+        assert!(parse_json(body).is_ok());
+    }
+
+    #[test]
+    fn refuses_providers_and_tokens_expo_cannot_route() {
+        for provider in ["fcm", "apns"] {
             let body =
-                format!(r#"{{"provider":"{provider}","token":"ExponentPushToken[abc_-123]"}}"#);
-            assert!(parse_json(&body).is_ok(), "{provider}");
+                format!(r#"{{"provider":"{provider}","token":"ExponentPushToken[abc]"}}"#);
+            assert_eq!(
+                parse_json(&body).err(),
+                Some(invalid("provider", Reason::InvalidValue)),
+                "{provider}"
+            );
+        }
+        for token in [
+            "a",
+            "ExponentPushToken[]",
+            "ExponentPushToken[abc",
+            "ExponentPushToken[a]b",
+            "xExponentPushToken[abc]",
+            "ExpoPushToken[abc]",
+            "ExponentPushToken[a b]",
+            "ExponentPushToken[a]]",
+            "fcm:APA91bH",
+        ] {
+            let body = format!(r#"{{"provider":"expo","token":"{token}"}}"#);
+            assert_eq!(
+                parse_json(&body).err(),
+                Some(invalid("token", Reason::InvalidFormat)),
+                "{token}"
+            );
         }
     }
 
     #[test]
     fn the_platform_is_optional_and_one_of_two() {
-        let body = |platform: &str| format!(r#"{{"provider":"expo","token":"a",{platform}}}"#);
+        let body = |platform: &str| {
+            format!(r#"{{"provider":"expo","token":"ExponentPushToken[a]",{platform}}}"#)
+        };
         assert_eq!(
-            parse_json(r#"{"provider":"expo","token":"a"}"#)
+            parse_json(r#"{"provider":"expo","token":"ExponentPushToken[a]"}"#)
                 .unwrap()
                 .platform,
             None
@@ -163,11 +206,7 @@ mod tests {
                 invalid("token", Reason::TooLong),
             ),
             (
-                r#"{"provider":"expo","token":"a b"}"#.to_owned(),
-                invalid("token", Reason::InvalidFormat),
-            ),
-            (
-                r#"{"provider":"expo","token":"café"}"#.to_owned(),
+                r#"{"provider":"expo","token":"ExponentPushToken[café]"}"#.to_owned(),
                 invalid("token", Reason::InvalidFormat),
             ),
         ];
@@ -175,7 +214,7 @@ mod tests {
             assert_eq!(parse_json(&body).err(), Some(error), "{body}");
         }
         assert_eq!(
-            parse_json(r#"{"provider":"expo","token":"a","extra":1}"#).err(),
+            parse_json(r#"{"provider":"expo","token":"ExponentPushToken[a]","extra":1}"#).err(),
             Some(ApiError::BadRequest)
         );
     }
