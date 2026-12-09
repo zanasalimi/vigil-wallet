@@ -100,10 +100,12 @@ function isSingleCharacterEdit(before: string, after: string): boolean {
 }
 
 /**
- * The keyboard's own paste never goes through the Paste button, so a change counts as one
- * when the new text is a whole address and it did not arrive one character at a time.
+ * The keyboard's own paste never goes through the Paste button. More than one character
+ * arriving at once is a paste whatever it looks like, because a name can stand in for a copied
+ * address just as well. A whole address that replaces the text in place is one too.
  */
 function looksPasted(before: string, after: string): boolean {
+  if (after.length - before.length > 1) return true;
   return isAddress(after.trim(), { strict: false }) && !isSingleCharacterEdit(before, after);
 }
 

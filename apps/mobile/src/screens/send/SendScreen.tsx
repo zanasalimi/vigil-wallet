@@ -1,7 +1,7 @@
 import { reasonSummary } from '../../signing/reasons';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import { isAddress, type Hex } from 'viem';
+import type { Hex } from 'viem';
 
 import { copy } from '../../copy/copy';
 import { useHomeData } from '../../home/useHomeData';
@@ -106,7 +106,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
       .then((value) => value.trim())
       .catch(() => '');
     const equal = clipboard !== '' && clipboard.toLowerCase() === text.trim().toLowerCase();
-    if (equal && isAddress(clipboard, { strict: false })) {
+    if (equal) {
       wallet.clipboard.notePaste(clipboard);
       const warned = state.kind === 'ready' && state.status.kind === 'clipboard-mismatch';
       if (

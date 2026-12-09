@@ -145,6 +145,14 @@ describe('SendScreen', () => {
   });
 
   describe('clipboard check', () => {
+    /** Types one character at a time, which is never a paste. */
+    async function typeIn(text: string) {
+      const input = screen.getByTestId('send-recipient-input');
+      for (let end = 1; end <= text.length; end += 1) {
+        await fireEvent.changeText(input, text.slice(0, end));
+      }
+    }
+
     const copied = '0x2222333333333333333333333333333333332222';
     const pasted = '0x2222444444444444444444444444444444442222';
 
@@ -183,9 +191,7 @@ describe('SendScreen', () => {
       const wallet = services({ kind: 'unavailable' });
       wallet.clipboard.remember(copied);
       await show(wallet);
-      const input = screen.getByTestId('send-recipient-input');
-      await fireEvent.changeText(input, pasted.slice(0, -1));
-      await fireEvent.changeText(input, pasted);
+      await typeIn(pasted);
       await settle();
       expect(screen.queryByTestId('clipboard-copied')).toBeNull();
     });
@@ -207,7 +213,7 @@ describe('SendScreen', () => {
       wallet.clipboard.remember(copied);
       await show(wallet);
       const input = screen.getByTestId('send-recipient-input');
-      await fireEvent.changeText(input, `${pasted}0`);
+      await typeIn(`${pasted}0`);
       await fireEvent.changeText(input, pasted);
       await settle();
       expect(screen.queryByTestId('clipboard-copied')).toBeNull();
@@ -217,9 +223,7 @@ describe('SendScreen', () => {
       const wallet = withClipboard(pasted);
       wallet.clipboard.remember(copied);
       await show(wallet);
-      const input = screen.getByTestId('send-recipient-input');
-      await fireEvent.changeText(input, pasted.slice(0, -1));
-      await fireEvent.changeText(input, pasted);
+      await typeIn(pasted);
       await settle();
       expect(screen.queryByTestId('clipboard-copied')).toBeNull();
       await fireEvent.press(screen.getByTestId('send-continue'));
@@ -233,9 +237,7 @@ describe('SendScreen', () => {
       const wallet = withClipboard(other);
       wallet.clipboard.remember(copied);
       await show(wallet);
-      const input = screen.getByTestId('send-recipient-input');
-      await fireEvent.changeText(input, pasted.slice(0, -1));
-      await fireEvent.changeText(input, pasted);
+      await typeIn(pasted);
       await settle();
       await fireEvent.press(screen.getByTestId('send-continue'));
       await settle();

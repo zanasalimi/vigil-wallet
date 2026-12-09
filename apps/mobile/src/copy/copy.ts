@@ -133,6 +133,7 @@ export const copy = {
         : `This code is for ${network}, a test network. Turn off mainnet in Settings to use it.`,
     feesIgnored: 'Vigil sets the network fee itself. Fee values in the code were ignored.',
     amountFromCode: 'Amount from QR code',
+    tokenNotHeld: (symbol: string, network: string) => `You don't hold ${symbol} on ${network}.`,
     assetOn: (symbol: string, network: string) => `${symbol} on ${network}`,
     balance: (amount: string) => `Balance ${amount}`,
     max: 'Max',
