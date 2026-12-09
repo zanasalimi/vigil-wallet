@@ -90,7 +90,8 @@ services:
       VIGIL_ALLOW_DEV_KEY: ${VIGIL_ALLOW_DEV_KEY:-}
       VIGIL_POW_DIFFICULTY: ${VIGIL_POW_DIFFICULTY:-20}
       VIGIL_LOG_CHUNK_BLOCKS: ${VIGIL_LOG_CHUNK_BLOCKS:-2000}
-      # Optional: without them simulation, approvals and prices answer `unavailable`.
+      # Optional. Without ALCHEMY_API_KEY simulation, approvals and vault watching answer
+      # `unavailable`; without COINGECKO_API_KEY prices do. See docs/development.md.
       ALCHEMY_API_KEY: ${ALCHEMY_API_KEY:-}
       COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
     secrets:
