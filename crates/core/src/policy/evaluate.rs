@@ -570,19 +570,15 @@ impl<'a> Builder<'a> {
     fn safe_tx(&mut self, tx: &SafeTx, ticket: Option<&AdminTicket>) -> Result<(), SignError> {
         self.kind = SummaryKind::Transaction;
         // The ticket comes from a configuration the app supplied, so it only counts for a vault
-        // this install holds, for the guardian that vault records, and never when it removes the
-        // owner that is signing it.
+        // this install holds and for the guardian that vault records. Either owner may sign it:
+        // the guardian being replaced approves its own removal, which is why it is asked.
         self.ticketed = ticket.is_some_and(|t| {
             t.authorises(tx)
-                && self.vault_of(tx.chain_id, tx.safe).is_some_and(|vault| {
-                    match t.intent() {
-                        // The guardian being replaced has to be the one recorded at pairing,
-                        // and a replacement that removes the signing owner is never honoured.
-                        AdminIntent::ReplaceGuardian { old, .. } => {
-                            old == vault.guardian && old != self.inputs.from
-                        }
-                    }
-                })
+                && self
+                    .vault_of(tx.chain_id, tx.safe)
+                    .is_some_and(|vault| match t.intent() {
+                        AdminIntent::ReplaceGuardian { old, .. } => old == vault.guardian,
+                    })
         });
         self.info(format!(
             "Safe transaction number {} of the vault at {}",

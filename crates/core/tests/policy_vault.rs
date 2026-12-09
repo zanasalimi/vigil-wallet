@@ -665,3 +665,20 @@ fn executing_the_head_item_is_not_blocked_but_any_other_delay_call_is() {
     let prepared = run(&owner_tx(c.delay, &[0xde, 0xad, 0xbe, 0xef]), OWNER).unwrap();
     assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
 }
+
+#[test]
+fn the_guardian_being_replaced_can_approve_its_own_replacement() {
+    // The old guardian co-signs the swap; it is the one phone that must agree to its removal.
+    let (tx, ticket) = replacement();
+    let prepared = run(&safe_tx(tx, Some(ticket)), GUARDIAN).unwrap();
+    assert!(
+        matches!(prepared.outcome, PolicyOutcome::Guarded { .. }),
+        "{:?}",
+        prepared.outcome
+    );
+    assert_eq!(
+        prepared.summary.vault.as_ref().unwrap().kind,
+        VaultActionKind::ReplaceGuardian
+    );
+    prepared.authorise(&prepared.confirm_digest).unwrap();
+}
