@@ -166,6 +166,32 @@ describe('AlertDetailScreen, other alerts', () => {
     alertsController(services);
   });
 
+  it('offers Cancel from guardian on a queued withdrawal and signs nothing', async () => {
+    const { services, alert } = setup({
+      key: 'vault_withdrawal_queued|x',
+      kind: 'vault_withdrawal_queued',
+      role: 'vault',
+      level: 'red',
+      facts: {},
+    });
+    const { onBack } = await show(services, alert.key);
+    expect(screen.queryByTestId('alert-revoke')).toBeNull();
+    expect(screen.queryByTestId('alert-guardian-sheet')).toBeNull();
+    await fireEvent.press(screen.getByText(alertsCopy.vault.cancelGuardian));
+    expect(screen.getByText(copy.vault.cancelSheetTitle)).toBeOnTheScreen();
+    expect(screen.getByText(copy.vault.cancelSheetBody)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('alert-guardian-ok'));
+    expect(onBack).not.toHaveBeenCalled();
+    expect(services.persona.get().alerts.items[0]?.state).toBe('open');
+    expect(screen.getByText(alertsCopy.handle)).toBeOnTheScreen();
+  });
+
+  it('offers no guardian cancel on other alerts', async () => {
+    const { services, alert } = setup();
+    await show(services, alert.key);
+    expect(screen.queryByText(alertsCopy.vault.cancelGuardian)).toBeNull();
+  });
+
   it('says so when the alert is gone', async () => {
     const { services } = setup();
     await show(services, 'nope');

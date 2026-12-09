@@ -45,6 +45,7 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
   const [read, setRead] = useState<ExposureRead | null>(null);
   const [reading, setReading] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [guardianSheet, setGuardianSheet] = useState(false);
   const [done, setDone] = useState(0);
 
   const chain = useMemo(
@@ -246,6 +247,16 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
             />
           )
         ) : null}
+        {open && alert.kind === 'vault_withdrawal_queued' ? (
+          <Button
+            label={alertsCopy.vault.cancelGuardian}
+            width="full"
+            onPress={() => {
+              setGuardianSheet(true);
+            }}
+            testID="alert-cancel-guardian"
+          />
+        ) : null}
         {open ? (
           <Button
             label={alertsCopy.handle}
@@ -270,6 +281,27 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
           />
         ) : null}
       </View>
+
+      <Sheet
+        visible={guardianSheet}
+        title={copy.vault.cancelSheetTitle}
+        onDismiss={() => {
+          setGuardianSheet(false);
+        }}
+        actions={
+          <Button
+            label={copy.vault.cancelSheetOk}
+            width="full"
+            onPress={() => {
+              setGuardianSheet(false);
+            }}
+            testID="alert-guardian-ok"
+          />
+        }
+        testID="alert-guardian-sheet"
+      >
+        <AppText variant="body">{copy.vault.cancelSheetBody}</AppText>
+      </Sheet>
 
       <Sheet
         visible={asking}
