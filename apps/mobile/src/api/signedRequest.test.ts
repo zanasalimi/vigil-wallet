@@ -148,6 +148,80 @@ describe('createSender', () => {
     expect(await send(get)).toEqual({ ok: false, reason: 'unverified' });
   });
 
+  it('refuses a declared length over 1 MiB before reading the body', async () => {
+    const arrayBuffer = jest.fn(() => Promise.resolve(bytes(9)));
+    const verify = jest.fn(() => bytes(1));
+    const send = createSender(
+      deps({
+        protection: protection({ verify }),
+        fetch: () =>
+          Promise.resolve({
+            ...response(200, { 'content-length': '1048577' }),
+            arrayBuffer,
+          }),
+      }),
+    );
+    expect(await send(get)).toEqual({ ok: false, reason: 'unverified' });
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('stops reading a streamed body at 1 MiB', async () => {
+    const cancel = jest.fn(() => Promise.resolve());
+    let reads = 0;
+    const body = {
+      getReader: () => ({
+        read: () => {
+          reads += 1;
+          return Promise.resolve({ done: false, value: new Uint8Array(600_000) });
+        },
+        cancel,
+      }),
+    };
+    const send = createSender(
+      deps({
+        fetch: () =>
+          Promise.resolve({
+            ...response(200),
+            body: body as unknown as ReadableStream<Uint8Array>,
+          }),
+      }),
+    );
+    expect(await send(get)).toEqual({ ok: false, reason: 'unverified' });
+    expect(reads).toBe(2);
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('reads a streamed body that fits and verifies it', async () => {
+    const body = {
+      getReader: () => {
+        const parts = [new Uint8Array([1, 2]), new Uint8Array([3])];
+        return {
+          read: () => {
+            const value = parts.shift();
+            return Promise.resolve(value === undefined ? { done: true } : { done: false, value });
+          },
+          cancel: () => Promise.resolve(),
+        };
+      },
+    };
+    const verify = jest.fn(() => bytes(1));
+    const send = createSender(
+      deps({
+        protection: protection({ verify }),
+        fetch: () =>
+          Promise.resolve({
+            ...response(200),
+            body: body as unknown as ReadableStream<Uint8Array>,
+          }),
+      }),
+    );
+    expect((await send(get)).ok).toBe(true);
+    expect(new Uint8Array((verify.mock.calls as unknown[][])[0]?.[0] as ArrayBuffer)).toEqual(
+      new Uint8Array([1, 2, 3]),
+    );
+  });
+
   it('rejects a body over 1 MiB without handing it to the verifier', async () => {
     const verify = jest.fn(() => bytes(1));
     const send = createSender(

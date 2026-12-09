@@ -24,6 +24,8 @@ export interface FetchResponse {
   status: number;
   headers: { get(name: string): string | null };
   arrayBuffer(): Promise<ArrayBuffer>;
+  /** Present on fetch implementations that stream; lets the read stop at the size limit. */
+  body?: ReadableStream<Uint8Array> | null;
 }
 
 export interface SenderDeps {
@@ -79,6 +81,40 @@ function announcedDifficulty(header: string | null): number {
   return Number.isInteger(parsed) && parsed > 0
     ? Math.min(parsed, maxDifficulty)
     : defaultDifficulty;
+}
+
+/**
+ * Reads the response without trusting what the server says it will send: a declared length over
+ * the limit is refused before any byte is read, and a streaming body is cut off at the limit.
+ * Without a stream the whole body is read first and the length checked afterwards.
+ */
+async function readCapped(response: FetchResponse): Promise<ArrayBuffer | null> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxEnvelopeBytes) return null;
+  if (response.body === undefined || response.body === null) {
+    const whole = await response.arrayBuffer();
+    return whole.byteLength > maxEnvelopeBytes ? null : whole;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxEnvelopeBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const joined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return joined.buffer;
 }
 
 function errorCode(body: ArrayBuffer): string | null {
@@ -139,7 +175,7 @@ export function createSender(deps: SenderDeps): Send {
       }, request.timeoutMs ?? defaultTimeoutMs);
       let status: number;
       let responseHeaders: FetchResponse['headers'];
-      let received: ArrayBuffer;
+      let received: ArrayBuffer | null;
       try {
         const response = await deps.fetch(
           `${deps.origin}${request.path}${query === '' ? '' : `?${query}`}`,
@@ -153,13 +189,14 @@ export function createSender(deps: SenderDeps): Send {
         );
         status = response.status;
         responseHeaders = response.headers;
-        received = await response.arrayBuffer();
+        received = await readCapped(response);
       } catch {
         return { ok: false, reason: controller.signal.aborted ? 'timeout' : 'offline' };
       } finally {
         clearTimeout(timer);
       }
 
+      if (received === null) return { ok: false, reason: 'unverified' };
       if (status === 401) {
         const code = errorCode(received);
         if (code === 'pow_insufficient' && !retriedDifficulty) {
@@ -185,7 +222,6 @@ export function createSender(deps: SenderDeps): Send {
       if (status === 410) return { ok: false, reason: 'gone' };
       if (status >= 500) return { ok: false, reason: 'unavailable' };
       if (status !== 200) return { ok: false, reason: 'rejected' };
-      if (received.byteLength > maxEnvelopeBytes) return { ok: false, reason: 'unverified' };
 
       try {
         const verified = deps.protection.verify(
