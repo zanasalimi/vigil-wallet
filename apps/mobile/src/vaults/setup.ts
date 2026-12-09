@@ -7,7 +7,7 @@ import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
 import { maxFeePerGas as feeCap } from '../send/fees';
 import type { VaultSigner } from '../signing/native';
 import type { SignerRef } from '../signing/signer';
-import { verifyVault, type VaultVerification } from './chainRead';
+import { lookReceipt, verifyVault, type VaultVerification } from './chainRead';
 import { findCreationBlock } from './creationBlock';
 import type { PlanFailure, VaultCore } from './core';
 import type { CooldownHours, VaultConfig } from './types';
@@ -122,19 +122,10 @@ export async function checkSetup(
 ): Promise<SetupCheck> {
   const pair = deps.access.signingPair(chainById(config.chainId));
   if (pair === null) return { kind: 'pending' };
-  const receipts = await Promise.allSettled(pair.map((reader) => reader.receipt(hash)));
-  const [first, second] = receipts;
-  if (first?.status !== 'fulfilled' || second?.status !== 'fulfilled') return { kind: 'pending' };
-  if (first.value === null || second.value === null) return { kind: 'pending' };
-  if (first.value.status === 'reverted' || second.value.status === 'reverted') {
-    return { kind: 'reverted' };
-  }
+  const look = await lookReceipt(pair, hash);
+  if (look.kind !== 'success') return look;
   const check = await verifyVault(pair, deps.vaultCore, config);
-  const createdBlock =
-    first.value.blockNumber > second.value.blockNumber
-      ? first.value.blockNumber
-      : second.value.blockNumber;
-  return { kind: 'verified', check, createdBlock };
+  return { kind: 'verified', check, createdBlock: look.blockNumber };
 }
 
 /**

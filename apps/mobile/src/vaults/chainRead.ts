@@ -135,3 +135,44 @@ export async function verifyVault(
   );
   return check.kind === 'error' ? { kind: 'unavailable' } : check;
 }
+
+/** How long the flows wait between two looks at a receipt. */
+export const receiptPollMs = 3_000;
+
+export type ReceiptLook =
+  { kind: 'pending' } | { kind: 'reverted' } | { kind: 'success'; blockNumber: bigint };
+
+/**
+ * One look at a transaction's receipt. Both sources must have it: a single lying or lagging node
+ * can neither confirm nor fail a transaction. If either says reverted, it is treated as reverted.
+ */
+export async function lookReceipt(pair: ReaderPair, hash: Hex): Promise<ReceiptLook> {
+  const [first, second] = await Promise.allSettled(pair.map((reader) => reader.receipt(hash)));
+  if (first?.status !== 'fulfilled' || second?.status !== 'fulfilled') return { kind: 'pending' };
+  if (first.value === null || second.value === null) return { kind: 'pending' };
+  if (first.value.status === 'reverted' || second.value.status === 'reverted') {
+    return { kind: 'reverted' };
+  }
+  return {
+    kind: 'success',
+    blockNumber:
+      first.value.blockNumber > second.value.blockNumber
+        ? first.value.blockNumber
+        : second.value.blockNumber,
+  };
+}
+
+/** Looks again every few seconds until both sources have the receipt or the attempts run out. */
+export async function awaitReceipt(
+  pair: ReaderPair,
+  hash: Hex,
+  attempts: number,
+  sleep: (ms: number) => Promise<void>,
+): Promise<ReceiptLook> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const look = await lookReceipt(pair, hash);
+    if (look.kind !== 'pending') return look;
+    if (attempt + 1 < attempts) await sleep(receiptPollMs);
+  }
+  return { kind: 'pending' };
+}

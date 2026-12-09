@@ -9,7 +9,7 @@ import type { TransactionSigner } from '../signing/signer';
 import { saveVault, updateVault, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { WalletAccount } from '../wallet/services';
-import { verifyVault } from '../vaults/chainRead';
+import { awaitReceipt, verifyVault } from '../vaults/chainRead';
 import { findCreationBlock } from '../vaults/creationBlock';
 import { verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultCore } from '../vaults/core';
@@ -97,7 +97,6 @@ export interface GuardianController {
   dismissNotice: () => void;
 }
 
-const confirmPollMs = 3_000;
 const confirmAttempts = 40;
 
 const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -331,25 +330,19 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     describe: GuardianNotice,
   ): Promise<void> {
     const pair = deps.access.signingPair(deps.chain);
-    for (let attempt = 0; pair !== null && attempt < confirmAttempts; attempt += 1) {
-      const receipts = await Promise.allSettled(pair.map((reader) => reader.receipt(hash)));
-      const [first, second] = receipts;
-      if (
-        first?.status === 'fulfilled' &&
-        second?.status === 'fulfilled' &&
-        first.value !== null &&
-        second.value !== null
-      ) {
-        const after = await deps.readDelay(record);
-        const reached = after !== null && after.txNonce >= newTxNonce;
-        if (first.value.status === 'reverted' || second.value.status === 'reverted') {
-          patch({ notice: reached ? { kind: 'executed-first' } : { kind: 'reverted' } });
-          return;
-        }
-        patch({ notice: reached ? describe : { kind: 'failed' } });
+    const look =
+      pair === null
+        ? ({ kind: 'pending' } as const)
+        : await awaitReceipt(pair, hash, confirmAttempts, sleep);
+    if (look.kind !== 'pending') {
+      const after = await deps.readDelay(record);
+      const reached = after !== null && after.txNonce >= newTxNonce;
+      if (look.kind === 'reverted') {
+        patch({ notice: reached ? { kind: 'executed-first' } : { kind: 'reverted' } });
         return;
       }
-      await sleep(confirmPollMs);
+      patch({ notice: reached ? describe : { kind: 'failed' } });
+      return;
     }
     patch({ notice: { kind: 'failed' } });
   }

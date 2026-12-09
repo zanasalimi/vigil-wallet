@@ -4,7 +4,14 @@ import { fakeReader } from '../../test/fakes/reader';
 import type { ReaderPair } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
 import type { ReadCall, VaultCore } from './core';
-import { readDelayState, readItemMeta, readSafeNonce, verifyVault } from './chainRead';
+import {
+  awaitReceipt,
+  lookReceipt,
+  readDelayState,
+  readItemMeta,
+  readSafeNonce,
+  verifyVault,
+} from './chainRead';
 import { delayAbi } from './delayAbi';
 import { safeAbi } from './safeAbi';
 import type { VaultConfig } from './types';
@@ -194,5 +201,85 @@ describe('readSafeNonce', () => {
     ).toBeNull();
     const junk = nonceReader(() => Promise.resolve('0x12'));
     expect(await readSafeNonce([junk, junk], safe)).toBeNull();
+  });
+});
+
+describe('receipts', () => {
+  const hash = `0x${'ab'.repeat(32)}` as const;
+  const receiptReader = (
+    answer: 'success' | 'reverted' | null | 'throws',
+    blockNumber = 7n,
+  ): ChainReader =>
+    fakeReader('https://a.example', {
+      receipt: () =>
+        answer === 'throws'
+          ? Promise.reject(new Error('down'))
+          : Promise.resolve(answer === null ? null : { status: answer, blockNumber, feePaid: 1n }),
+    });
+
+  describe('lookReceipt', () => {
+    it('is pending until both sources have the receipt', async () => {
+      expect(
+        await lookReceipt(pairOf(receiptReader('success'), receiptReader(null)), hash),
+      ).toEqual({ kind: 'pending' });
+      expect(
+        await lookReceipt(pairOf(receiptReader('success'), receiptReader('throws')), hash),
+      ).toEqual({ kind: 'pending' });
+    });
+
+    it('is success with the later block when both say success', async () => {
+      expect(
+        await lookReceipt(pairOf(receiptReader('success', 7n), receiptReader('success', 9n)), hash),
+      ).toEqual({ kind: 'success', blockNumber: 9n });
+    });
+
+    it('fails closed when either source says reverted', async () => {
+      expect(
+        await lookReceipt(pairOf(receiptReader('success'), receiptReader('reverted')), hash),
+      ).toEqual({ kind: 'reverted' });
+    });
+  });
+
+  describe('awaitReceipt', () => {
+    it('polls with the given pause until both sources answer', async () => {
+      let calls = 0;
+      const lagging = fakeReader('https://b.example', {
+        receipt: () => {
+          calls += 1;
+          return Promise.resolve(
+            calls < 3 ? null : { status: 'success' as const, blockNumber: 5n, feePaid: 1n },
+          );
+        },
+      });
+      const pauses: number[] = [];
+      const outcome = await awaitReceipt(
+        pairOf(receiptReader('success'), lagging),
+        hash,
+        10,
+        (ms) => {
+          pauses.push(ms);
+          return Promise.resolve();
+        },
+      );
+      expect(outcome).toEqual({ kind: 'success', blockNumber: 7n });
+      expect(pauses).toEqual([3_000, 3_000]);
+    });
+
+    it('does not end a replacement on one source that says reverted alone', async () => {
+      const outcome = await awaitReceipt(
+        pairOf(receiptReader('reverted'), receiptReader(null)),
+        hash,
+        2,
+        () => Promise.resolve(),
+      );
+      expect(outcome).toEqual({ kind: 'pending' });
+    });
+
+    it('gives up as pending after the attempts', async () => {
+      const outcome = await awaitReceipt(pairOf(receiptReader(null)), hash, 3, () =>
+        Promise.resolve(),
+      );
+      expect(outcome).toEqual({ kind: 'pending' });
+    });
   });
 });

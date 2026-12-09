@@ -15,6 +15,7 @@ import {
 } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { WalletAccount } from '../wallet/services';
+import { receiptPollMs } from './chainRead';
 import type { VaultCore } from './core';
 import {
   sendTopUp,
@@ -117,7 +118,6 @@ export interface VaultController {
   reset: () => void;
 }
 
-const confirmPollMs = 3_000;
 const confirmAttempts = 60;
 // After a restart the transaction is either mined by now or most likely lost, so a short wait is enough.
 const resumeAttempts = 10;
@@ -280,7 +280,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
           }
           return;
         }
-        await sleep(confirmPollMs);
+        await sleep(receiptPollMs);
       }
       giveUp({ kind: 'failed' });
     } finally {
