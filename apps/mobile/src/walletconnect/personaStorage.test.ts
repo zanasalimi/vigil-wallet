@@ -165,6 +165,31 @@ describe('PersonaStorage writes', () => {
     expect(await storage.getItem('keep')).toBeUndefined();
   });
 
+  it('does not write an empty document when flushed after a failed write and a dispose', async () => {
+    const { storage, section } = create({ keep: '"1"' });
+    await storage.setItem('a', 1);
+    section.failNext = true;
+    await expect(storage.flush()).rejects.toThrow('native_failure');
+    storage.dispose();
+    await expect(storage.flush()).resolves.toBeUndefined();
+    expect(section.writes).toHaveLength(0);
+  });
+
+  it('does not schedule a retry for a write that failed after the dispose', async () => {
+    const { storage, section, scheduler } = create();
+    let fail: (error: Error) => void = () => undefined;
+    section.write = () =>
+      new Promise<void>((_resolve, reject) => {
+        fail = reject;
+      });
+    await storage.setItem('a', 1);
+    await scheduler.advance(2_000);
+    storage.dispose();
+    fail(new Error('native_failure'));
+    await scheduler.advance(0);
+    expect(scheduler.pending).toBe(0);
+  });
+
   it('round-trips values that JSON cannot hold, such as bigint', async () => {
     const { storage } = create();
     await storage.setItem('big', { amount: 10n ** 20n });

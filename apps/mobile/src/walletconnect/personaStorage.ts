@@ -167,6 +167,8 @@ export class PersonaStorage implements KeyValueStorage {
   }
 
   private markDirty(): void {
+    // A write that failed across the lock must not schedule another for a persona that is gone.
+    if (this.disposed) return;
     this.dirty = true;
     if (this.cancelTimer !== null) return;
     this.cancelTimer = this.scheduler.after(writeIntervalMs, () => {
@@ -184,10 +186,11 @@ export class PersonaStorage implements KeyValueStorage {
   }
 
   private persist(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     this.inFlight = this.inFlight
       .catch(() => undefined)
       .then(async () => {
-        if (!this.dirty) return;
+        if (!this.dirty || this.disposed) return;
         const snapshot = { ...this.entries };
         this.dirty = false;
         try {
