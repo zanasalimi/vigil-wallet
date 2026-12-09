@@ -192,4 +192,30 @@ class PairedRecordTest {
     val record = PairedRecord(peer.copy(account = 3u), emptyList())
     assertEquals(record, PairedRecord.read(PairedRecord.write(null, record)))
   }
+
+  @Test
+  fun `the provisional pin and the plan salt survive a write and a read`() {
+    val record = PairedRecord(peer.copy(planSalt = "11".repeat(32)), emptyList()).withProvisional(vault)
+    assertEquals(vault.key, record.provisional)
+    assertEquals(record, PairedRecord.read(PairedRecord.write(null, record)))
+  }
+
+  @Test
+  fun `a provisional mark with no such pin or a malformed salt reads as nothing paired`() {
+    val dangling = """{"native":{"vaults":[],"provisional":"1:0xabc"}}"""
+    assertEquals(PairedRecord.empty, PairedRecord.read(dangling.toByteArray()))
+    val written = text(PairedRecord.write(null, PairedRecord(peer, emptyList())))
+    val badSalt = written.replace(""""transcript":""", """"planSalt":"zz","transcript":""")
+    assertEquals(PairedRecord.empty, PairedRecord.read(badSalt.toByteArray()))
+  }
+
+  @Test
+  fun `replacing the provisional pin frees its place in a full list`() {
+    val full = (1..7).fold(PairedRecord(peer, emptyList())) { record, id -> record.withVault(vault.copy(chainId = id.toULong())) }
+    val first = full.withProvisional(vault.copy(chainId = 50uL))
+    val second = first.withProvisional(vault.copy(chainId = 51uL))
+    assertEquals(8, second.vaults.size)
+    assertEquals(vault.copy(chainId = 51uL), second.vaults.last())
+    assertEquals(PairFailureCode.VaultsFull, assertThrows(PairFailure::class.java) { second.promoted(vault.copy(chainId = 51uL).key).withProvisional(vault.copy(chainId = 52uL)) }.code)
+  }
 }

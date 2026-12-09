@@ -36,6 +36,8 @@ export type Vault = Pick<
   | 'pairPlan'
   | 'pairJoin'
   | 'pairCancel'
+  | 'pairVerified'
+  | 'pairAbandon'
   | 'sealStore'
   | 'sealBackup'
   | 'exportBackup'

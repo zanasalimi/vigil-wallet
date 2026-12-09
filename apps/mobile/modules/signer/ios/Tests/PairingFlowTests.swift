@@ -10,7 +10,8 @@ private func peerFor(_ role: PairedRole) -> PairedPeer {
     role: role, own: role == .guardian ? guardianAddress : mainAddress,
     peer: role == .guardian ? mainAddress : guardianAddress, peerLabel: "iPhone 15", chainId: 84532,
     cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000, account: 0,
-    peerPubkey: "02" + String(repeating: "11", count: 32), transcript: String(repeating: "ab", count: 32))
+    peerPubkey: "02" + String(repeating: "11", count: 32), transcript: String(repeating: "ab", count: 32),
+    planSalt: role == .main ? String(repeating: "00", count: 32) : "")
 }
 
 private func plan(
@@ -205,6 +206,81 @@ final class PairingFlowTests: XCTestCase {
     try flow.pinOwn(plan())
     try flow.pinOwn(plan())
     XCTAssertEqual(store.record.vaults, [plan().pin])
+  }
+
+  private func extra() -> VaultPin {
+    VaultPin(chainId: 84532, safe: "0x" + String(repeating: "12", count: 20), delay: plan().delay, canceller: plan().canceller)
+  }
+
+  private func plannedLike(_ pin: VaultPin) -> PlannedVault {
+    PlannedVault(
+      chainId: pin.chainId, owner: mainAddress, guardian: guardianAddress, cooldownSecs: 86_400, expirationSecs: 604_800,
+      safe: pin.safe, delay: pin.delay, canceller: pin.canceller)
+  }
+
+  func testANewAttemptTakesThePlaceOfThePinThatWasNeverChecked() throws {
+    let store = MemoryStore()
+    let flow = flow(store)
+    try flow.pinOwn(plan())
+    try flow.pinOwn(plannedLike(extra()))
+    XCTAssertEqual(store.record.vaults, [extra()])
+    XCTAssertEqual(store.record.provisional, extra().key)
+  }
+
+  func testACheckedVaultKeepsItsPinWhenTheNextAttemptStarts() throws {
+    let store = MemoryStore()
+    let flow = flow(store)
+    try flow.pinOwn(plan())
+    try flow.verified(chainId: 84532, safe: plan().safe)
+    try flow.pinOwn(plannedLike(extra()))
+    XCTAssertEqual(store.record.vaults, [plan().pin, extra()])
+    XCTAssertEqual(store.record.provisional, extra().key)
+  }
+
+  func testAVerifiedVaultIsPromotedAndItsPlanSaltIsSpent() throws {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: []))
+    let flow = flow(store)
+    try flow.pinOwn(plan())
+    try flow.verified(chainId: 84532, safe: plan().safe.lowercased())
+    XCTAssertEqual(store.record.provisional, "")
+    XCTAssertEqual(store.record.peer?.planSalt, "")
+    XCTAssertEqual(store.record.vaults, [plan().pin])
+  }
+
+  func testVerifyingAVaultThatWasNeverPinnedChangesNothing() throws {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: []))
+    let before = store.record
+    try flow(store).verified(chainId: 84532, safe: plan().safe)
+    XCTAssertEqual(store.record, before)
+  }
+
+  func testAbandoningDropsTheUncheckedPinAndThePlanSaltButNeverACheckedPin() throws {
+    let checked = VaultPin(chainId: 1, safe: plan().safe, delay: plan().delay, canceller: plan().canceller)
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]))
+    let flow = flow(store)
+    try flow.pinOwn(plan())
+    try flow.abandon()
+    XCTAssertEqual(store.record.vaults, [checked])
+    XCTAssertEqual(store.record.provisional, "")
+    XCTAssertEqual(store.record.peer?.planSalt, "")
+  }
+
+  func testThePlanSaltIsKeptWithThePairingForTheCreationToMatch() throws {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main).withPlanSalt(""), vaults: []))
+    _ = try flow(store).plan(salt: Data(repeating: 0x11, count: 32))
+    XCTAssertEqual(store.record.peer?.planSalt, String(repeating: "11", count: 32))
+  }
+
+  func testARefusedPlanStoresNoSalt() {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: []))
+    XCTAssertEqual(code { _ = try flow(store).plan(salt: Data(repeating: 0x11, count: 32)) }, .notAvailable)
+    XCTAssertEqual(store.record.peer?.planSalt, "")
+  }
+
+  func testACreationWithAnotherSaltOrWithNoneOutstandingIsRefused() {
+    for stored in [peerFor(.main).withPlanSalt(String(repeating: "11", count: 32)), peerFor(.main).withPlanSalt("")] {
+      XCTAssertEqual(code { _ = try PairingRules.creatable(create(), chainId: 84532, peer: stored) }, .planMismatch)
+    }
   }
 
   func testAnUnreadableRecordIsNeverWrittenOver() async throws {

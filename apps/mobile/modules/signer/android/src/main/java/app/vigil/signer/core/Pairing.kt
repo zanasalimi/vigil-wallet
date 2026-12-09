@@ -1,5 +1,7 @@
 package app.vigil.signer.core
 
+import app.vigil.signer.logic.Encoding
+
 /** Why a pairing step failed. A failure of the exchange itself ends the session. */
 enum class PairFailureCode {
   NotAvailable, WrongOrder, Expired, Failed, BadLabel, BadParams, SameKey, BadFrame, CommitMismatch,
@@ -73,7 +75,11 @@ object PairingRules {
     val same = create.guardian.equals(peer.peer, ignoreCase = true) &&
       create.owner.equals(peer.own, ignoreCase = true) &&
       chainId == peer.chainId &&
-      create.cooldownSecs == peer.cooldownSecs
+      create.cooldownSecs == peer.cooldownSecs &&
+      // The salt fixes the vault's addresses. The guardian pinned the vault of the salt this phone
+      // showed, so any other salt would deploy a vault the guardian cannot cancel from.
+      peer.planSalt.isNotEmpty() &&
+      peer.planSalt == Encoding.toHex(create.salt)
     if (!same) throw PairFailure(PairFailureCode.PlanMismatch)
     return peer
   }
@@ -137,7 +143,7 @@ class PairingFlow(
   fun join(parts: List<String>): VaultPin {
     val peer = store.read().peer ?: throw PairFailure(PairFailureCode.NotAvailable)
     val pin = PairingRules.joinable(plan(peer, parts), peer)
-    store.write(store.read().withVault(pin))
+    store.write(store.read().withProvisional(pin))
     return pin
   }
 
@@ -145,16 +151,35 @@ class PairingFlow(
    * Main side: the frame that tells the guardian which vault to join. Everything in it except the
    * salt comes from the pairing this phone stored, and it is signed over that pairing, so neither
    * the app nor anyone who copies the frame can put a different vault in front of the guardian.
+   * The salt is kept with the pairing: the creation is signed only with it.
    */
   fun plan(salt: ByteArray): List<String> {
     val peer = store.read().peer ?: throw PairFailure(PairFailureCode.NotAvailable)
     if (peer.role != PairedRole.Main) throw PairFailure(PairFailureCode.NotAvailable)
-    return signPlan(peer, salt)
+    val frames = signPlan(peer, salt)
+    val record = store.read()
+    store.write(record.copy(peer = peer.copy(planSalt = Encoding.toHex(salt))))
+    return frames
   }
 
-  /** Main side: the vault this phone just asked the core to create is one it must recognise. */
+  /**
+   * Main side: the vault this phone is about to sign the creation of is one it must recognise, but
+   * only provisionally, until [verified] says the chain holds it as planned.
+   */
   fun pinOwn(planned: PlannedVault) {
-    store.write(store.read().withVault(planned.pin()))
+    store.write(store.read().withProvisional(planned.pin()))
+  }
+
+  /** The vault passed the chain check on this phone: its pin is kept for good. */
+  fun verified(chainId: ULong, safe: String) {
+    val record = store.read()
+    val next = record.promoted(VaultPin(chainId, safe, "", "").key)
+    if (next != record) store.write(next)
+  }
+
+  /** The setup failed or was given up: the unchecked pin and the plan salt are dropped. */
+  fun abandon() {
+    store.write(store.read().abandoned())
   }
 
   fun cancel() {

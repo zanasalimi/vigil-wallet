@@ -116,6 +116,7 @@ function make(
   const persona = createStore(options.persona ?? emptyPersona);
   const watched: unknown[] = [];
   const cancelled: unknown[] = [];
+  const verified: unknown[] = [];
   let reads = 0;
   const readers = options.readers === undefined ? [reader(), reader()] : options.readers;
   const deps: GuardianDeps = {
@@ -151,8 +152,11 @@ function make(
     },
     nowMs: () => 5_000,
     sleep: () => Promise.resolve(),
+    onVerified: (config) => {
+      verified.push(config);
+    },
   };
-  return { controller: createGuardianController(deps), persona, watched, cancelled };
+  return { controller: createGuardianController(deps), persona, watched, cancelled, verified };
 }
 
 describe('guardian controller', () => {
@@ -189,6 +193,15 @@ describe('guardian controller', () => {
     expect(state.queue).toEqual(okQueue);
     expect(watched).toEqual([{ chainId: 84532, safe, delay }]);
     expect(persona.get().vaults[0]?.watchedAtMs).toBe(5_000);
+  });
+
+  it('tells the signer to keep the pin only after the core accepts the vault', async () => {
+    const accepted = make();
+    await accepted.controller.load();
+    expect(accepted.verified).toEqual([record.config]);
+    const waiting = make({ core: { verify: () => ({ kind: 'mismatch', field: 'owners' }) } });
+    await waiting.controller.load();
+    expect(waiting.verified).toEqual([]);
   });
 
   it('refuses a vault whose chain state differs and names the first difference', async () => {

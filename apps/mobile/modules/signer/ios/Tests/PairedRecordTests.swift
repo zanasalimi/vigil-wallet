@@ -109,6 +109,31 @@ final class PairedRecordTests: XCTestCase {
     XCTAssertEqual(try full.withVault(known), full)
   }
 
+  func testTheProvisionalPinAndThePlanSaltSurviveAWriteAndARead() throws {
+    let record = try PairedRecord(peer: peer.withPlanSalt(String(repeating: "11", count: 32)), vaults: []).withProvisional(vault)
+    XCTAssertEqual(record.provisional, vault.key)
+    XCTAssertEqual(PairedRecord.read(PairedRecord.write(nil, record)), record)
+  }
+
+  func testAProvisionalMarkWithNoSuchPinOrAMalformedSaltReadsAsNothingPaired() {
+    XCTAssertEqual(PairedRecord.read(Data(#"{"native":{"vaults":[],"provisional":"1:0xabc"}}"#.utf8)), .empty)
+    let written = String(decoding: PairedRecord.write(nil, PairedRecord(peer: peer, vaults: [])), as: UTF8.self)
+    let badSalt = written.replacingOccurrences(of: #""transcript":"#, with: #""planSalt":"zz","transcript":"#)
+    XCTAssertEqual(PairedRecord.read(Data(badSalt.utf8)), .empty)
+  }
+
+  func testReplacingTheProvisionalPinFreesItsPlaceInAFullList() throws {
+    func pin(_ id: UInt64) -> VaultPin { VaultPin(chainId: id, safe: vault.safe, delay: vault.delay, canceller: vault.canceller) }
+    var full = PairedRecord(peer: peer, vaults: [])
+    for id in 1...7 { full = try full.withVault(pin(UInt64(id))) }
+    let second = try full.withProvisional(pin(50)).withProvisional(pin(51))
+    XCTAssertEqual(second.vaults.count, 8)
+    XCTAssertEqual(second.vaults.last, pin(51))
+    XCTAssertThrowsError(try second.promoted(pin(51).key).withProvisional(pin(52))) {
+      XCTAssertEqual($0 as? PairFailure, PairFailure(code: .vaultsFull))
+    }
+  }
+
   func testTheSameVaultIsNotPinnedTwice() throws {
     let once = try PairedRecord.empty.withVault(vault)
     let lower = VaultPin(chainId: vault.chainId, safe: vault.safe.lowercased(), delay: vault.delay, canceller: vault.canceller)

@@ -87,6 +87,8 @@ export interface VaultControllerDeps {
    * time, for instance when someone deployed the same Safe first. The caller drops it.
    */
   onSetupFailed?: () => void;
+  /** The chain holds the vault as planned, so the signer can keep its pin for good. */
+  onSetupVerified?: (config: VaultRecord['config']) => void;
 }
 
 export interface VaultController {
@@ -245,6 +247,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
         }
         if (result.kind === 'verified') {
           if (result.check.kind === 'protected') {
+            deps.onSetupVerified?.(config);
             const watched = await deps.vaultWatch({
               chainId: config.chainId,
               safe: config.safe,

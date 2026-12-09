@@ -43,6 +43,9 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
     },
     vaultWatch: wallet.backend.vaultWatch,
     nowMs: wallet.nowMs,
+    onVerified: (config) => {
+      void wallet.vault.pairVerified(String(config.chainId), config.safe);
+    },
   });
   controllers.set(wallet, created);
   return created;

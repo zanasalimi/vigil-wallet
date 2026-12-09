@@ -901,17 +901,21 @@ final class SignerController {
 
   func pairCancel() { pairing?.cancel() }
 
-  /// A vault this phone just signed the creation of is one it must recognise from now on, with
-  /// the addresses the core computes from the same request. A failure here is not a failure to
-  /// sign: the pin only adds refusals.
-  private func pinCreatedVault(_ open: CoreSession, _ input: SignInput) {
+  /// The chain check passed for this vault; its provisional pin becomes permanent.
+  func pairVerified(chainId: UInt64, safe: String) throws { try pairingFlow().verified(chainId: chainId, safe: safe) }
+
+  /// The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan.
+  func pairAbandon() throws { try pairingFlow().abandon() }
+
+  /// A vault this phone is about to sign the creation of is one it must recognise, with the
+  /// addresses the core computes from the same request, until the chain check settles it. Nothing
+  /// is swallowed: a pin that cannot be kept stops the signature instead of following it.
+  private func pinCreatedVault(_ open: CoreSession, _ input: SignInput) throws {
     guard case let .create(create)? = input.vault else { return }
-    guard
-      let planned = try? open.planVault(
-        chainId: input.chainId, owner: create.owner, guardian: create.guardian,
-        cooldownSecs: create.cooldownSecs, salt: create.salt)
-    else { return }
-    try? pairingFlow().pinOwn(planned)
+    let planned = try open.planVault(
+      chainId: input.chainId, owner: create.owner, guardian: create.guardian,
+      cooldownSecs: create.cooldownSecs, salt: create.salt)
+    try pairingFlow().pinOwn(planned)
   }
 
   // MARK: Signing
@@ -964,7 +968,6 @@ final class SignerController {
           finish: finish))
     }
     if signed, let bytes = signature {
-      pinCreatedVault(open, input)
       return ["status": "signed", "signature": hex(bytes)]
     }
     if stale { return ["status": "stale"] }
@@ -1001,6 +1004,8 @@ final class SignerController {
   }
 
   private func confirmAndSign(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
+    // Pinned before any signature so that a pin that cannot be kept (a full list) stops the signing.
+    do { try pinCreatedVault(open, input) } catch { return .failed }
     let slot = open.slot()
     // A guarded change is confirmed with the PIN; the core rejects presence alone for it.
     let hasPresence = prepared.outcome != .guarded && (try? open.presenceKey()) != nil && crypto.exists(.presence(slot))

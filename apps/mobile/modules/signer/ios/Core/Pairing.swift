@@ -79,6 +79,9 @@ enum PairingRules {
       create.guardian.lowercased() == peer.peer.lowercased()
       && create.owner.lowercased() == peer.own.lowercased()
       && chainId == peer.chainId && create.cooldownSecs == peer.cooldownSecs
+      // The salt fixes the vault's addresses. The guardian pinned the vault of the salt this phone
+      // showed, so any other salt would deploy a vault the guardian cannot cancel from.
+      && !peer.planSalt.isEmpty && peer.planSalt == create.salt.hexString
     guard same else { throw PairFailure(code: .planMismatch) }
     return peer
   }
@@ -147,21 +150,39 @@ final class PairingFlow {
   func join(_ parts: [String]) throws -> VaultPin {
     guard let peer = try store.read().peer else { throw PairFailure(code: .notAvailable) }
     let pin = try PairingRules.joinable(try plan(peer, parts), peer: peer)
-    try store.write(try store.read().withVault(pin))
+    try store.write(try store.read().withProvisional(pin))
     return pin
   }
 
   /// Main side: the frame that tells the guardian which vault to join. Everything in it except the
   /// salt comes from the pairing this phone stored, and it is signed over that pairing, so neither
   /// the app nor anyone who copies the frame can put a different vault in front of the guardian.
+  /// The salt is kept with the pairing: the creation is signed only with it.
   func plan(salt: Data) throws -> [String] {
-    guard let peer = try store.read().peer, peer.role == .main else { throw PairFailure(code: .notAvailable) }
-    return try signPlan(peer, salt)
+    var record = try store.read()
+    guard let peer = record.peer, peer.role == .main else { throw PairFailure(code: .notAvailable) }
+    let frames = try signPlan(peer, salt)
+    record.peer = peer.withPlanSalt(salt.hexString)
+    try store.write(record)
+    return frames
   }
 
-  /// Main side: the vault this phone just asked the core to create is one it must recognise.
+  /// Main side: the vault this phone is about to sign the creation of is one it must recognise, but
+  /// only provisionally, until `verified` says the chain holds it as planned.
   func pinOwn(_ planned: PlannedVault) throws {
-    try store.write(try store.read().withVault(planned.pin))
+    try store.write(try store.read().withProvisional(planned.pin))
+  }
+
+  /// The vault passed the chain check on this phone: its pin is kept for good.
+  func verified(chainId: UInt64, safe: String) throws {
+    let record = try store.read()
+    let next = record.promoted(VaultPin(chainId: chainId, safe: safe, delay: "", canceller: "").key)
+    if next != record { try store.write(next) }
+  }
+
+  /// The setup failed or was given up: the unchecked pin and the plan salt are dropped.
+  func abandon() throws {
+    try store.write(try store.read().abandoned())
   }
 
   func cancel() {
@@ -178,4 +199,8 @@ final class PairingFlow {
       throw failure
     }
   }
+}
+
+extension Data {
+  var hexString: String { map { String(format: "%02x", $0) }.joined() }
 }

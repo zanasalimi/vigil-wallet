@@ -856,6 +856,12 @@ class SignerController(
     pairing?.cancel()
   }
 
+  /** The chain check passed for this vault; its provisional pin becomes permanent. */
+  fun pairVerified(chainId: ULong, safe: String) = pairingFlow().verified(chainId, safe)
+
+  /** The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan. */
+  fun pairAbandon() = pairingFlow().abandon()
+
   // Second PIN, backup file and restore ------------------------------------------------------
 
   suspend fun setDuress(): String = flow.withLock { setDuressLocked() }
@@ -986,7 +992,7 @@ class SignerController(
   private suspend fun signLocked(request: SignInput): SignOutcome {
     val open = session ?: return SignOutcome.Failed
     val paired = readPaired(open)
-    val input = request.copy(vaults = paired.vaults)
+    var input = request.copy(vaults = paired.vaults)
     // Which guardian goes into a new vault is decided here, from the pairing this phone stored,
     // and never by what the app sent.
     var guardian: VaultGuardian? = null
@@ -1024,6 +1030,11 @@ class SignerController(
               continue
             }
             onMain { sheet.presenceConfirmed() }
+            // Pinned before signing so that a pin that cannot be kept stops the signature instead of following it.
+            if (!pinCreatedVault(open, input)) {
+              (confirmation as? Confirmation.Pin)?.pin?.wipe()
+              return SignOutcome.Blocked(listOf(NOT_PAIRED))
+            }
             val signed = try {
               withContext(Dispatchers.Default) { open.sign(input, prepared.confirmDigest, confirmation, keys) }
             } catch (failure: SignFailure) {
@@ -1046,7 +1057,6 @@ class SignerController(
               (confirmation as? Confirmation.Pin)?.pin?.wipe()
             }
             if (confirmation is Confirmation.Pin) counter.succeeded()
-            pinCreatedVault(open, input)
             return SignOutcome.Signed(signed)
           }
         }
@@ -1058,15 +1068,19 @@ class SignerController(
   }
 
   /**
-   * A vault this phone just signed the creation of is one it must recognise from now on, with the
-   * addresses the core computes from the same request. A failure here is not a failure to sign:
-   * the pin only adds refusals, and the app asks for it again when it verifies the vault.
+   * A vault this phone is about to sign the creation of is one it must recognise, with the addresses
+   * the core computes from the same request, until the chain check settles it. False when the list
+   * of checked vaults is full; any other failure is thrown, never swallowed.
    */
-  private fun pinCreatedVault(open: CoreSession, input: SignInput) {
-    val create = input.vault as? VaultRequest.Create ?: return
-    runCatching {
-      val planned = open.planVault(input.chainId, create.owner, create.guardian, create.cooldownSecs, create.salt)
+  private fun pinCreatedVault(open: CoreSession, input: SignInput): Boolean {
+    val create = input.vault as? VaultRequest.Create ?: return true
+    val planned = open.planVault(input.chainId, create.owner, create.guardian, create.cooldownSecs, create.salt)
+    return try {
       pairingFlow().pinOwn(planned)
+      true
+    } catch (full: PairFailure) {
+      if (full.code != PairFailureCode.VaultsFull) throw full
+      false
     }
   }
 

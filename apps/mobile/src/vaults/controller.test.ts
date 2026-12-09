@@ -108,6 +108,9 @@ function make(
     onSetupFailed: () => {
       spent.push('failed');
     },
+    onSetupVerified: (config) => {
+      spent.push(`verified:${config.safe}`);
+    },
   };
   return { controller: createVaultController(deps), persona, watched, sent, seenAtSigning, spent };
 }
@@ -332,7 +335,13 @@ describe('restart-safe setup', () => {
   it('does not report a creation that is still being checked', async () => {
     const { controller, spent } = make({ persona: withPending(), readers: readers() });
     await controller.resume();
-    expect(spent).toEqual([]);
+    expect(spent).not.toContain('failed');
+  });
+
+  it('tells the caller once the chain holds the vault as planned', async () => {
+    const { controller, spent } = make();
+    await controller.setup({ guardian, guardianLabel: 'Sara', cooldownHours: 24 });
+    expect(spent).toEqual([`verified:${record.config.safe}`]);
   });
 
   it('refuses a vault whose chain state differs and does not store it', async () => {

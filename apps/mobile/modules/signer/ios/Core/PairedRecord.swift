@@ -34,6 +34,16 @@ struct PairedPeer: Equatable {
   let peerPubkey: String
   /// What both phones hashed of the exchange, in hex; a vault plan is signed over it.
   let transcript: String
+  /// Main phone only: the salt of the vault plan this phone showed its guardian, in hex, or empty
+  /// when none is outstanding. A creation is signed only with this salt, so the vault that gets
+  /// deployed is the one the guardian joined.
+  var planSalt: String = ""
+
+  func withPlanSalt(_ salt: String) -> PairedPeer {
+    var copy = self
+    copy.planSalt = salt
+    return copy
+  }
 
   var peerPubkeyBytes: Data { Self.bytes(peerPubkey) }
   var transcriptBytes: Data { Self.bytes(transcript) }
@@ -62,6 +72,8 @@ struct PairedRecord: Equatable {
   /// entries when the share is replaced, so a list JavaScript could choose would let it strip
   /// another persona's entries out of the shared filter and mute that persona's alerts.
   var filterInserts: String = ""
+  /// The `VaultPin.key` of the one pin whose vault has not been checked on the chain yet, or empty.
+  var provisional: String = ""
 
   static let empty = PairedRecord(peer: nil, vaults: [])
 
@@ -71,6 +83,29 @@ struct PairedRecord: Equatable {
     if vaults.contains(where: { $0.key == pin.key }) { return self }
     guard vaults.count < Self.maxVaults else { throw PairFailure(code: .vaultsFull) }
     return PairedRecord(peer: peer, vaults: vaults + [pin], filterInserts: filterInserts)
+  }
+
+  /// A pin for a vault that has not been checked on the chain yet. There is one per pairing: a new
+  /// attempt takes the place of the one before it, because only a vault that never passed the check
+  /// is replaced, so abandoned setups cannot fill the list. A pin that already passed is never
+  /// replaced, and a full list of such pins still refuses a new one.
+  func withProvisional(_ pin: VaultPin) throws -> PairedRecord {
+    if vaults.contains(where: { $0.key == pin.key }) { return self }
+    let kept = provisional.isEmpty ? vaults : vaults.filter { $0.key != provisional }
+    guard kept.count < Self.maxVaults else { throw PairFailure(code: .vaultsFull) }
+    return PairedRecord(peer: peer, vaults: kept + [pin], filterInserts: filterInserts, provisional: pin.key)
+  }
+
+  /// The vault passed the chain check, so its pin stays for good and its plan salt is spent.
+  func promoted(_ key: String) -> PairedRecord {
+    guard !provisional.isEmpty, provisional.lowercased() == key.lowercased() else { return self }
+    return PairedRecord(peer: peer?.withPlanSalt(""), vaults: vaults, filterInserts: filterInserts)
+  }
+
+  /// The setup failed or was abandoned: the unchecked pin and the plan salt go, a checked pin never does.
+  func abandoned() -> PairedRecord {
+    let kept = provisional.isEmpty ? vaults : vaults.filter { $0.key != provisional }
+    return PairedRecord(peer: peer?.withPlanSalt(""), vaults: kept, filterInserts: filterInserts)
   }
 
   private static let section = "native"
@@ -163,16 +198,21 @@ struct PairedRecord: Equatable {
         let created = number(entry["createdAt"]),
         let account = number(entry["account"]).flatMap({ UInt32(exactly: $0) }), account < 0x8000_0000,
         let pubkey = (entry["peerPubkey"] as? String).flatMap({ matches($0, publicKeyPattern) }),
-        let transcript = (entry["transcript"] as? String).flatMap({ matches($0, hashPattern) })
+        let transcript = (entry["transcript"] as? String).flatMap({ matches($0, hashPattern) }),
+        let planSalt = optionalHash(entry["planSalt"])
       else { return nil }
       peer = PairedPeer(
         role: role, own: own, peer: other, peerLabel: label, chainId: chain, cooldownSecs: cooldown,
         expirationSecs: expiration, createdAt: created, account: account, peerPubkey: pubkey,
-        transcript: transcript)
+        transcript: transcript, planSalt: planSalt)
     }
     let inserts = native["filterInserts"] as? String ?? ""
     guard native["filterInserts"] == nil || native["filterInserts"] is String, isBase64(inserts) else { return nil }
-    return PairedRecord(peer: peer, vaults: vaults, filterInserts: inserts)
+    let provisional = native["provisional"] as? String ?? ""
+    guard native["provisional"] == nil || native["provisional"] is String,
+      provisional.isEmpty || vaults.contains(where: { $0.key == provisional })
+    else { return nil }
+    return PairedRecord(peer: peer, vaults: vaults, filterInserts: inserts, provisional: provisional)
   }
 
   private static func encode(_ record: PairedRecord) -> [String: Any] {
@@ -182,19 +222,29 @@ struct PairedRecord: Equatable {
       }
     ]
     if let peer = record.peer {
-      native["peer"] = [
+      var entry: [String: Any] = [
         "role": peer.role.rawValue, "own": peer.own, "peer": peer.peer, "peerLabel": peer.peerLabel,
         "chainId": String(peer.chainId), "cooldownSecs": String(peer.cooldownSecs),
         "expirationSecs": String(peer.expirationSecs), "createdAt": String(peer.createdAt),
         "account": String(peer.account), "peerPubkey": peer.peerPubkey, "transcript": peer.transcript,
       ]
+      if !peer.planSalt.isEmpty { entry["planSalt"] = peer.planSalt }
+      native["peer"] = entry
     }
     if !record.filterInserts.isEmpty { native["filterInserts"] = record.filterInserts }
+    if !record.provisional.isEmpty { native["provisional"] = record.provisional }
     return native
   }
 
   private static let publicKeyPattern = "^0[23][0-9a-f]{64}$"
   private static let hashPattern = "^[0-9a-f]{64}$"
+
+  /// Absent or empty means no salt; anything else must be a 32-byte hash in hex.
+  private static func optionalHash(_ value: Any?) -> String? {
+    guard let value else { return "" }
+    guard let text = value as? String else { return nil }
+    return text.isEmpty ? "" : matches(text, hashPattern)
+  }
 
   private static func matches(_ text: String, _ pattern: String) -> String? {
     text.range(of: pattern, options: .regularExpression) != nil ? text : nil

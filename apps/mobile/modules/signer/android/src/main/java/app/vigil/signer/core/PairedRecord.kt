@@ -33,6 +33,12 @@ data class PairedPeer(
   val peerPubkey: String,
   /** What both phones hashed of the exchange, in hex; a vault plan is signed over it. */
   val transcript: String,
+  /**
+   * Main phone only: the salt of the vault plan this phone showed its guardian, in hex, or empty when
+   * none is outstanding. A creation is signed only with this salt, so the vault that gets deployed is
+   * the one the guardian joined.
+   */
+  val planSalt: String = "",
 )
 
 /**
@@ -45,7 +51,13 @@ data class PairedPeer(
  * exactly these entries when the share is replaced, so a list JavaScript could choose would let
  * it strip another persona's entries out of the shared filter and mute that persona's alerts.
  */
-data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val filterInserts: String = "") {
+data class PairedRecord(
+  val peer: PairedPeer?,
+  val vaults: List<VaultPin>,
+  val filterInserts: String = "",
+  /** The [VaultPin.key] of the one pin whose vault has not been checked on the chain yet, or empty. */
+  val provisional: String = "",
+) {
   /**
    * A full list takes no new pin. Dropping an old one to make room would silently stop this phone
    * recognising a vault that may still hold funds, so the new one is refused instead.
@@ -56,6 +68,33 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val f
       vaults.size >= MAX_VAULTS -> throw PairFailure(PairFailureCode.VaultsFull)
       else -> copy(vaults = vaults + pin)
     }
+
+  /**
+   * A pin for a vault that has not been checked on the chain yet. There is one per pairing: a new
+   * attempt takes the place of the one before it, because only a vault that never passed the check
+   * is replaced, so abandoned setups cannot fill the list. A pin that already passed is never
+   * replaced, and a full list of such pins still refuses a new one.
+   */
+  fun withProvisional(pin: VaultPin): PairedRecord {
+    if (vaults.any { it.key == pin.key }) return this
+    val kept = if (provisional.isEmpty()) vaults else vaults.filter { it.key != provisional }
+    if (kept.size >= MAX_VAULTS) throw PairFailure(PairFailureCode.VaultsFull)
+    return copy(vaults = kept + pin, provisional = pin.key)
+  }
+
+  /** The vault passed the chain check, so its pin stays for good and its plan salt is spent. */
+  fun promoted(key: String): PairedRecord {
+    if (provisional.isEmpty() || !provisional.equals(key, ignoreCase = true)) return this
+    return copy(provisional = "", peer = peer?.copy(planSalt = ""))
+  }
+
+  /** The setup failed or was abandoned: the unchecked pin and the plan salt go, a checked pin never does. */
+  fun abandoned(): PairedRecord =
+    copy(
+      vaults = if (provisional.isEmpty()) vaults else vaults.filter { it.key != provisional },
+      provisional = "",
+      peer = peer?.copy(planSalt = ""),
+    )
 
   companion object {
     val empty = PairedRecord(null, emptyList())
@@ -70,6 +109,7 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val f
     private val digits = Regex("^[0-9]{1,20}$")
     private val publicKey = Regex("^0[23][0-9a-f]{64}$")
     private val hash = Regex("^[0-9a-f]{64}$")
+    private val optionalHash = Regex("^([0-9a-f]{64})?$")
     private const val MAX_ACCOUNT = 0x7fff_ffffL
 
     /** For deciding what to sign: anything unreadable reads as nothing paired, so the core refuses more. */
@@ -163,11 +203,14 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val f
           account = number(entry.getString("account")).also { require(it <= MAX_ACCOUNT.toULong()) }.toUInt(),
           peerPubkey = entry.getString("peerPubkey").also { require(publicKey.matches(it)) },
           transcript = entry.getString("transcript").also { require(hash.matches(it)) },
+          planSalt = entry.optString("planSalt", "").also { require(optionalHash.matches(it)) },
         )
       }
       val inserts = section.optString("filterInserts", "")
       require(inserts.length <= MAX_INSERTS_CHARS && base64.matches(inserts))
-      return PairedRecord(peer, vaults, inserts)
+      val provisional = section.optString("provisional", "")
+      require(provisional.isEmpty() || vaults.any { it.key == provisional })
+      return PairedRecord(peer, vaults, inserts, provisional)
     }
 
     private fun encode(record: PairedRecord): JSONObject {
@@ -183,6 +226,7 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val f
       }
       val section = JSONObject().put("vaults", vaults)
       if (record.filterInserts.isNotEmpty()) section.put("filterInserts", record.filterInserts)
+      if (record.provisional.isNotEmpty()) section.put("provisional", record.provisional)
       record.peer?.let {
         section.put(
           "peer",
@@ -197,7 +241,8 @@ data class PairedRecord(val peer: PairedPeer?, val vaults: List<VaultPin>, val f
             .put("createdAt", it.createdAt.toString())
             .put("account", it.account.toString())
             .put("peerPubkey", it.peerPubkey)
-            .put("transcript", it.transcript),
+            .put("transcript", it.transcript)
+            .apply { if (it.planSalt.isNotEmpty()) put("planSalt", it.planSalt) },
         )
       }
       return section

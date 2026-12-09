@@ -309,6 +309,13 @@ interface SignerModule {
   pairPlan(salt: string): Promise<PairFramesResult>;
   pairJoin(parts: string[]): Promise<PairJoinResult>;
   pairCancel(): Promise<void>;
+  /** The app's chain check passed for this vault; the signer keeps its pin for good. */
+  pairVerified(chainId: string, safe: string): Promise<PairStepResult>;
+  /**
+   * A setup failed or was given up: the signer drops the plan salt and the unchecked pin, so the
+   * next attempt needs a new plan. The salt cannot be dropped from JavaScript, which never holds it.
+   */
+  pairAbandon(): Promise<PairStepResult>;
   /** `token` names this session; a later `sealStore` must present it or the write is refused. */
   openStore(): Promise<OpenedStore>;
   sealStore(token: string, document: string): Promise<void>;
@@ -529,6 +536,14 @@ export function pairPlan(salt: string): Promise<PairFramesResult> {
 
 export function pairCancel(): Promise<void> {
   return signer().pairCancel();
+}
+
+export function pairVerified(chainId: string, safe: string): Promise<PairStepResult> {
+  return signer().pairVerified(chainId, safe);
+}
+
+export function pairAbandon(): Promise<PairStepResult> {
+  return signer().pairAbandon();
 }
 
 export function openStore(): Promise<OpenedStore> {

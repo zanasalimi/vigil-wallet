@@ -26,6 +26,7 @@ private fun peerFor(role: PairedRole) = PairedPeer(
   account = 0u,
   peerPubkey = "02" + "11".repeat(32),
   transcript = "ab".repeat(32),
+  planSalt = if (role == PairedRole.Main) "00".repeat(32) else "",
 )
 
 private fun plan(
@@ -260,6 +261,74 @@ class PairingFlowTest {
     assertEquals(listOf(plan().pin()), store.record.vaults)
   }
 
+  @Test
+  fun `a new attempt takes the place of the pin that was never checked`() {
+    val store = MemoryStore()
+    val flow = flow(store)
+    flow.pinOwn(plan())
+    val next = plan().pin().copy(safe = "0x" + "12".repeat(20))
+    flow.pinOwn(PlannedVault(84532uL, MAIN, GUARDIAN, 86_400u, 604_800u, next.safe, next.delay, next.canceller))
+    assertEquals(listOf(next), store.record.vaults)
+    assertEquals(next.key, store.record.provisional)
+  }
+
+  @Test
+  fun `a checked vault keeps its pin when the next attempt starts`() {
+    val store = MemoryStore()
+    val flow = flow(store)
+    flow.pinOwn(plan())
+    flow.verified(84532uL, plan().safe)
+    val next = plan().pin().copy(safe = "0x" + "12".repeat(20))
+    flow.pinOwn(PlannedVault(84532uL, MAIN, GUARDIAN, 86_400u, 604_800u, next.safe, next.delay, next.canceller))
+    assertEquals(listOf(plan().pin(), next), store.record.vaults)
+    assertEquals(next.key, store.record.provisional)
+  }
+
+  @Test
+  fun `a verified vault is promoted and its plan salt is spent`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), emptyList()))
+    val flow = flow(store)
+    flow.pinOwn(plan())
+    flow.verified(84532uL, plan().safe.lowercase())
+    assertEquals("", store.record.provisional)
+    assertEquals("", store.record.peer?.planSalt)
+    assertEquals(listOf(plan().pin()), store.record.vaults)
+  }
+
+  @Test
+  fun `verifying a vault that was never pinned changes nothing`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), emptyList()))
+    val before = store.record
+    flow(store).verified(84532uL, plan().safe)
+    assertEquals(before, store.record)
+  }
+
+  @Test
+  fun `abandoning drops the unchecked pin and the plan salt but never a checked pin`() {
+    val checked = plan().pin().copy(chainId = 1uL)
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)))
+    val flow = flow(store)
+    flow.pinOwn(plan())
+    flow.abandon()
+    assertEquals(listOf(checked), store.record.vaults)
+    assertEquals("", store.record.provisional)
+    assertEquals("", store.record.peer?.planSalt)
+  }
+
+  @Test
+  fun `the plan salt is kept with the pairing for the creation to match`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main).copy(planSalt = ""), emptyList()))
+    flow(store).plan(ByteArray(32) { 0x11 })
+    assertEquals("11".repeat(32), store.record.peer?.planSalt)
+  }
+
+  @Test
+  fun `a refused plan stores no salt`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), emptyList()))
+    assertThrows(PairFailure::class.java) { flow(store).plan(ByteArray(32) { 0x11 }) }
+    assertEquals("", store.record.peer?.planSalt)
+  }
+
   private fun create(
     owner: String = MAIN,
     guardian: String = GUARDIAN,
@@ -284,6 +353,14 @@ class PairingFlowTest {
       create(cooldown = 172_800u) to 84532uL,
     )) {
       assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { PairingRules.creatable(request, chain, peer) }.code)
+    }
+  }
+
+  @Test
+  fun `a creation with another salt, or with none outstanding, is refused`() {
+    val peer = peerFor(PairedRole.Main)
+    for (stored in listOf(peer.copy(planSalt = "11".repeat(32)), peer.copy(planSalt = ""))) {
+      assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { PairingRules.creatable(create(), 84532uL, stored) }.code)
     }
   }
 

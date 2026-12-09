@@ -35,6 +35,11 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): VaultCon
     nowMs: wallet.nowMs,
     onSetupFailed: () => {
       wallet.pairedGuardian.set(null);
+      // The native side holds the plan salt and the unchecked pin; only it can drop them.
+      void wallet.vault.pairAbandon();
+    },
+    onSetupVerified: (config) => {
+      void wallet.vault.pairVerified(String(config.chainId), config.safe);
     },
   });
   perAccount.set(key, created);

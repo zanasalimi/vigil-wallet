@@ -166,6 +166,18 @@ class SignerModule : Module() {
 
     AsyncFunction("pairCancel") { controller.pairCancel() }
 
+    // Called once the app's own chain check passed for the vault; the pin of that vault stops being provisional.
+    AsyncFunction("pairVerified") { chainId: String, safe: String ->
+      pairOutcome {
+        val id = chainId.takeIf { it.length <= 20 && it.all(Char::isDigit) }?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
+        controller.pairVerified(id, safe)
+        mapOf("status" to "ok")
+      }
+    }
+
+    // The creation failed or the chain holds something else: the plan salt and the unchecked pin are dropped.
+    AsyncFunction("pairAbandon") { pairOutcome { controller.pairAbandon(); mapOf("status" to "ok") } }
+
     AsyncFunction("openStore") { controller.openStore() }
 
     AsyncFunction("sealStore") { token: String, document: String -> controller.sealStore(token, document) }

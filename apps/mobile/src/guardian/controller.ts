@@ -72,6 +72,8 @@ export interface GuardianDeps {
   readDelay: (record: VaultRecord) => Promise<DelayState | null>;
   vaultWatch: (vault: { chainId: number; safe: Address; delay: Address }) => Promise<boolean>;
   nowMs: () => number;
+  /** The chain holds the vault as the plan said, so the signer keeps its pin for good. */
+  onVerified?: (config: VaultRecord['config']) => void;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -221,6 +223,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       patch({ stage: { kind: 'waiting' }, loading: false, offline: true });
       return;
     }
+    deps.onVerified?.(config);
     if (record.watchedAtMs === null) {
       const watched = await deps.vaultWatch({
         chainId: config.chainId,

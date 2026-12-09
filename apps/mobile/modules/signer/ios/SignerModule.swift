@@ -274,6 +274,25 @@ public class SignerModule: Module {
       try await self.call { $0.pairCancel() }
     }
 
+    // Called once the app's own chain check passed for the vault; the pin of that vault stops being provisional.
+    AsyncFunction("pairVerified") { (chainId: String, safe: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        guard chainId.count <= 20, chainId.allSatisfy { $0 >= "0" && $0 <= "9" }, let id = UInt64(chainId) else {
+          throw PairFailure(code: .badParams)
+        }
+        try controller.pairVerified(chainId: id, safe: safe)
+        return ["status": "ok"]
+      }
+    }
+
+    // The creation failed or the chain holds something else: the plan salt and the unchecked pin are dropped.
+    AsyncFunction("pairAbandon") { () -> [String: Any] in
+      try await self.pairCall { controller in
+        try controller.pairAbandon()
+        return ["status": "ok"]
+      }
+    }
+
     AsyncFunction("openStore") { () -> [String: String] in
       try await self.call { try $0.openStore() }
     }
