@@ -11,7 +11,7 @@ use super::types::{
     DomainSummary, Grant, Intent, IntentResult, MAX_ASSETS, OrderItem, OrderSummary, PolicyOutcome,
     ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation, SimulationStatus,
     Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataSummary,
-    VaultActionKind, VaultSummary,
+    VaultActionKind, VaultRef, VaultSummary,
 };
 use super::verdict::{Approval, CountedSimulation, Delta, Outcome, RiskRole, RiskVerdict};
 use super::{format, revert, text};
@@ -534,10 +534,21 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    /// The vault of this phone that has `safe` on `chain_id`, if any.
+    fn vault_of(&self, chain_id: u64, safe: Address) -> Option<&'a VaultRef> {
+        self.inputs
+            .context
+            .vaults
+            .iter()
+            .find(|v| v.chain_id == chain_id && v.safe == safe)
+    }
+
     /// The calls a Safe transaction makes: any to the Safe itself that the decoder does not
-    /// know as an admin call is one anyway, and anything that sends value or data elsewhere
-    /// moves funds without the Delay.
+    /// know as an admin call is one anyway, any to its Delay except moving the queue hands the
+    /// lock to someone else, and anything that sends value or data elsewhere moves funds
+    /// without the Delay.
     fn check_vault_calls(&mut self, tx: &SafeTx, batch: bool) {
+        let delay = self.vault_of(tx.chain_id, tx.safe).map(|v| v.delay);
         let calls: Vec<(Address, U256, Call)> = match decode_calldata(&tx.data) {
             Call::MultiSend { txs } if batch => {
                 txs.into_iter().map(|t| (t.to, t.value, t.call)).collect()
@@ -550,6 +561,8 @@ impl<'a> Builder<'a> {
                 if !matches!(call, Call::SafeAdmin { .. }) {
                     self.reasons.add(ReasonCode::SafeAdminCall);
                 }
+            } else if Some(*to) == delay && !matches!(call, Call::DelaySetTxNonce { .. }) {
+                self.reasons.add(ReasonCode::DelayConfigChange);
             } else if !value.is_zero()
                 || !matches!(call, Call::Unknown { data, selector: None } if data.is_empty())
             {

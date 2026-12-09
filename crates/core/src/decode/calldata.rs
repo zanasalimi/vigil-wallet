@@ -46,6 +46,14 @@ pub mod selectors {
     pub const SAFE_SWAP_OWNER: [u8; 4] = [0xe3, 0x18, 0xb5, 0x2b];
     pub const DELAY_SET_TX_COOLDOWN: [u8; 4] = [0xeb, 0xb2, 0xb4, 0xa2];
     pub const DELAY_SET_TX_EXPIRATION: [u8; 4] = [0x9b, 0x56, 0xd5, 0xbe];
+    pub const DELAY_TRANSFER_OWNERSHIP: [u8; 4] = [0xf2, 0xfd, 0xe3, 0x8b];
+    pub const DELAY_RENOUNCE_OWNERSHIP: [u8; 4] = [0x71, 0x50, 0x18, 0xa6];
+    pub const DELAY_SET_TARGET: [u8; 4] = [0x77, 0x6d, 0x1a, 0x01];
+    pub const DELAY_SET_AVATAR: [u8; 4] = [0x08, 0x6c, 0xfc, 0xa8];
+    pub const DELAY_SET_TX_NONCE: [u8; 4] = [0x46, 0xba, 0x23, 0x07];
+    /// `execTransactionFromModule(address,uint256,bytes,uint8)`: how a withdrawal is queued in
+    /// the Delay, and how any enabled module acts for a Safe.
+    pub const MODULE_EXEC_TRANSACTION: [u8; 4] = [0x46, 0x87, 0x21, 0xa7];
     pub const SWAP_ROUTER02_EXACT_INPUT_SINGLE: [u8; 4] = [0x04, 0xe4, 0x5a, 0xaf];
     /// Uniswap v3 position manager `collect((uint256,address,uint128,uint128))`.
     pub const POSITION_MANAGER_COLLECT: [u8; 4] = [0xfc, 0x6f, 0x78, 0x65];
@@ -154,6 +162,39 @@ impl DelayFn {
     }
 }
 
+/// A setter that hands the Delay module to someone else or points it somewhere else. Whoever
+/// controls these can set the cooldown to zero or make queued items run on a contract of their
+/// choosing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DelayAdminFn {
+    TransferOwnership,
+    RenounceOwnership,
+    SetTarget,
+    SetAvatar,
+}
+
+impl DelayAdminFn {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::TransferOwnership => "transferOwnership",
+            Self::RenounceOwnership => "renounceOwnership",
+            Self::SetTarget => "setTarget",
+            Self::SetAvatar => "setAvatar",
+        }
+    }
+
+    const fn plain_effect(self) -> &'static str {
+        match self {
+            Self::TransferOwnership => {
+                "Hands control of the vault's Delay module to another account"
+            }
+            Self::RenounceOwnership => "Leaves the vault's Delay module with no owner",
+            Self::SetTarget => "Makes the vault's Delay module run its queue on another contract",
+            Self::SetAvatar => "Points the vault's Delay module at another Safe",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arg {
     Address(Address),
@@ -242,6 +283,24 @@ pub enum Call {
     DelayConfig {
         function: DelayFn,
         value: U256,
+    },
+    /// A change of who owns the Delay or what it acts on.
+    DelayAdmin {
+        function: DelayAdminFn,
+        /// The new owner, target or avatar; none for `renounceOwnership`.
+        address: Option<Address>,
+    },
+    /// `setTxNonce`, which only moves the Delay past queued items.
+    DelaySetTxNonce {
+        nonce: U256,
+    },
+    /// `execTransactionFromModule`: the call a module makes through a Safe, or an item queued
+    /// in a Delay.
+    ModuleExec {
+        to: Address,
+        value: U256,
+        data: Vec<u8>,
+        operation: u8,
     },
     /// Uniswap v3 `exactInputSingle` on SwapRouter02.
     Swap {
@@ -427,6 +486,19 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
             function: DelayFn::TxExpiration,
             value: a.uint(0)?,
         },
+        s::DELAY_TRANSFER_OWNERSHIP => {
+            delay_admin(DelayAdminFn::TransferOwnership, Some(a.address(0)?))
+        }
+        s::DELAY_SET_TARGET => delay_admin(DelayAdminFn::SetTarget, Some(a.address(0)?)),
+        s::DELAY_SET_AVATAR => delay_admin(DelayAdminFn::SetAvatar, Some(a.address(0)?)),
+        s::DELAY_RENOUNCE_OWNERSHIP => delay_admin(DelayAdminFn::RenounceOwnership, None),
+        s::DELAY_SET_TX_NONCE => Call::DelaySetTxNonce { nonce: a.uint(0)? },
+        s::MODULE_EXEC_TRANSACTION => Call::ModuleExec {
+            to: a.address(0)?,
+            value: a.uint(1)?,
+            data: a.bytes(2)?.to_vec(),
+            operation: u8::try_from(a.small(3, 8)?).ok()?,
+        },
         s::SWAP_ROUTER02_EXACT_INPUT_SINGLE => Call::Swap {
             token_in: a.address(0)?,
             token_out: a.address(1)?,
@@ -524,6 +596,10 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
         ),
         _ => return None,
     })
+}
+
+fn delay_admin(function: DelayAdminFn, address: Option<Address>) -> Call {
+    Call::DelayAdmin { function, address }
 }
 
 fn admin(function: SafeAdminFn, args: Vec<Arg>) -> Call {
@@ -775,6 +851,25 @@ fn describe_inner(
                 function.name()
             ),
         ),
+        Call::DelayAdmin { function, address } => out.flag(
+            Severity::Red,
+            ReasonCode::DelayConfigChange,
+            format!(
+                "{prefix}{}: {}({})",
+                function.plain_effect(),
+                function.name(),
+                address.map(|a| a.to_string()).unwrap_or_default()
+            ),
+        ),
+        Call::DelaySetTxNonce { nonce } => out.info(format!(
+            "{prefix}Moves the vault's Delay queue to item {nonce}: setTxNonce({nonce})"
+        )),
+        Call::ModuleExec { to, value, data, operation } => out.info(format!(
+            "{prefix}Makes a {} to {to} with {} and {} bytes of data through a module",
+            if *operation == 0 { "call" } else { "delegate call" },
+            super::native_amount(ctx.chain_id, *value),
+            data.len()
+        )),
         Call::Swap {
             token_in,
             token_out,
