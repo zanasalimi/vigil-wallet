@@ -187,6 +187,8 @@ else is blocked; one that fails the token or gas condition needs the hold.
 | D4 | `wallet_watchAsset` spoofing a known token | Address checked against token lists; mismatched symbol flagged | Planned |
 | D5 | Request flooding, stale or replayed session requests | Per-session rate limit, one prompt at a time, expired sessions rejected | Planned |
 | D6 | Malicious `wc:` or deep-link payloads | Strict URI parsing, allow-listed schemes, no auto-approve; a link from another app can only start a WalletConnect pairing | Tested |
+| D7 | Locking while the relay is unreachable, slow or hostile keeps the wallet open until the network gives up | Lock never waits for WalletConnect: the persona is detached, open requests are declined and the vault locks first; the client shuts down afterwards, with the declines given a fixed two seconds to leave. The next unlock waits for the old client to be destroyed | Tested |
+| D8 | A shut-down WalletConnect client reopens the relay connection (network-change listener, reconnect timers, a late reply) | Nothing on a stopped client can open the relay again: every entry point that opens the socket is replaced, the relayer's own listeners are removed, and the port ignores replies, disconnects and pairings once destroyed. Two clients from one device, or the old persona kept in memory, would tell a relay observer a second persona exists | Tested |
 
 ### A. Addresses and assets
 
