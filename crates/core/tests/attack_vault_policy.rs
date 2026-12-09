@@ -360,6 +360,33 @@ fn approving_a_hash_on_a_safe_this_phone_does_not_hold_is_red() {
 }
 
 #[test]
+fn a_send_to_the_vault_address_on_another_chain_is_red() {
+    // The vault exists only on the chain it was created on. The same address elsewhere has no
+    // code, so funds sent there land in a Safe that does not exist and need a counterfactual
+    // deployment to recover. The reason code for this exists; no path raises it.
+    let c = config();
+    let other_chain = 11_155_111;
+    let request = SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: other_chain,
+        tx: common::eip1559_tx(
+            other_chain,
+            Some(c.safe),
+            1_000_000_000_000_000u64,
+            &[],
+            21_000,
+            3_000_000_000u64,
+        ),
+    };
+    let prepared = run_in(&request, OWNER, &vault_context());
+    assert!(
+        reasons(&prepared.outcome).contains(&ReasonCode::VaultWrongChain),
+        "{:?}",
+        prepared.outcome
+    );
+}
+
+#[test]
 fn a_safe_transaction_for_a_safe_this_phone_does_not_hold_is_refused() {
     // Without the pin the core cannot tell a Delay takeover from a transfer, so it signs
     // nothing for that Safe instead of grading it as an ordinary move.
