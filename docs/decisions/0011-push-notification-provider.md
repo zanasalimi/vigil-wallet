@@ -2,8 +2,17 @@
 
 - Status: Accepted
 - Date: 2026-12-08
-- Amended 2026-12-09: vault Safes are in the union filter and a vault flag wakes only the installs that hit it, instead of waking every install. Each slot's list ends in a keyed tag, so 255 entries are content. Vault flags are kept in the install cache apart from other flags, and queues are re-read from the chain when the cache cannot cover them. Registration accepts only Expo tokens.
-- Amended 2026-12-10: a vault flag the hourly allowance refuses is deferred and sent when the window frees, at most an hour late, and ownership and upgrade flags have their own allowance of 12 an hour per chain, so vault traffic cannot starve them. Failed wake sends back off from 10 seconds to 5 minutes. Invalid provider credentials never delete a token; they raise an operator warning, and dead-token deletions share a cap of 100 per wake. A registered vault is never evicted from the watch set; when a chain's set is full the server refuses a new vault, and a sweep removes only entries that fail the vault check twice on a fresh head. See "Watch set" below.
+- Amended 2026-12-09: vault Safes are in the union filter and a vault flag wakes only the installs
+  that hit it, instead of waking every install. Each slot's list ends in a keyed tag, so 255 entries
+  are content. Vault flags are kept in the install cache apart from other flags, and queues are re-
+  read from the chain when the cache cannot cover them. Registration accepts only Expo tokens.
+- Amended 2026-12-10: a vault flag the hourly allowance refuses is deferred and sent when the window
+  frees, at most an hour late, and ownership and upgrade flags have their own allowance of 12 an
+  hour per chain, so vault traffic cannot starve them. Failed wake sends back off from 10 seconds to
+  5 minutes. Invalid provider credentials never delete a token; they raise an operator warning, and
+  dead-token deletions share a cap of 100 per wake. A registered vault is never evicted from the
+  watch set; when a chain's set is full the server refuses a new vault, and a sweep removes only
+  entries that fail the vault check twice on a fresh head. See "Watch set" below.
 
 ## Context
 
@@ -28,12 +37,12 @@ one that keeps failing alone after three wakes. Nothing is deleted unless Expo s
 devices in the same wake. A refused batch is halved until the offending token is alone, and a
 retry resumes after the last page handed over. No device, persona or address is attached.
 
-**Broadcast wake.** When a red or caution flag is published, the backend sends the same empty
-wake to every token, coalesced to at most one broadcast per 10 s. The payload has no text: a
-data-only message on Android and a background push on iOS until the notification extension ships;
-nothing identifies the flag. Vault flags are rationed to 3 wakes an hour per vault and 30 per chain, so a vault made for the
-purpose cannot turn its own events into a stream of pushes. The flags themselves are never held
-back and stay in the feed.
+**Broadcast wake.** When a red or caution flag is published, the backend sends the same empty wake
+to every token, coalesced to at most one broadcast per 10 s. The payload has no text: a data-only
+message on Android and a background push on iOS until the notification extension ships; nothing
+identifies the flag. Vault flags are rationed to 3 wakes an hour per vault and 30 per chain, so a
+vault made for the purpose cannot turn its own events into a stream of pushes. The flags themselves
+are never held back and stay in the feed.
 
 **Deciding on the phone.** The install keeps one *union* match filter for both personas, so
 nothing readable while locked is per slot:
