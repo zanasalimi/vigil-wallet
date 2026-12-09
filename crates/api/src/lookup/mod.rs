@@ -8,7 +8,6 @@
 mod sourcify;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -79,8 +78,8 @@ pub struct Read {
 pub struct Lookup {
     sourcify: Arc<dyn Sourcify>,
     tokens: Arc<TokenLists>,
-    /// Unix seconds before which Sourcify is not asked, after a failed answer.
-    source_down_until: Arc<AtomicU64>,
+    /// Chains whose Sourcify answers failed lately, until when it is not asked.
+    source_down_until: Cooldown,
     source_fetches: Arc<Semaphore>,
     /// Where each unfinished age search stopped. What it holds is history, which does not
     /// change: no code before `low`, code at `high`. It is lost on restart, which only costs a
@@ -113,6 +112,33 @@ enum Found {
     Unknown,
 }
 
+/// When Sourcify may be asked again, per chain: a rate limit or outage on one chain says
+/// nothing about the others.
+#[derive(Clone, Default)]
+struct Cooldown(Arc<Mutex<HashMap<u64, u64>>>);
+
+impl Cooldown {
+    fn is_active(&self, chain_id: u64, now: u64) -> bool {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|until| until.get(&chain_id).copied())
+            .is_some_and(|until| now < until)
+    }
+
+    /// Only a service that did not answer pauses lookups. An answer in an unexpected shape is
+    /// about one contract, and a contract someone deployed to provoke it must not be able to
+    /// switch verification off for everyone.
+    fn record(&self, chain_id: u64, now: u64, error: SourcifyError) {
+        if error != SourcifyError::Unavailable {
+            return;
+        }
+        if let Ok(mut until) = self.0.lock() {
+            until.insert(chain_id, now.saturating_add(SOURCE_COOLDOWN_SECS));
+        }
+    }
+}
+
 impl Window {
     fn found(self, head: u64) -> Found {
         if self.gap {
@@ -134,7 +160,7 @@ impl Lookup {
         Self {
             sourcify,
             tokens: Arc::new(tokens),
-            source_down_until: Arc::new(AtomicU64::new(0)),
+            source_down_until: Cooldown::default(),
             source_fetches: Arc::new(Semaphore::new(SOURCE_FETCHES)),
             windows: Arc::default(),
         }
@@ -286,18 +312,21 @@ impl Lookup {
         address: Address,
         now: u64,
     ) -> Option<SourceFetch> {
-        if now < self.source_down_until.load(Ordering::Relaxed) {
+        if self.source_down_until.is_active(chain_id, now) {
             return None;
         }
         let permit = Arc::clone(&self.source_fetches).try_acquire_owned().ok()?;
         let sourcify = Arc::clone(&self.sourcify);
-        let down_until = Arc::clone(&self.source_down_until);
+        let down_until = self.source_down_until.clone();
         let store = store.clone();
         Some(tokio::spawn(async move {
             let _permit = permit;
-            let Ok(source) = sourcify.status(chain_id, address).await else {
-                down_until.store(now.saturating_add(SOURCE_COOLDOWN_SECS), Ordering::Relaxed);
-                return None;
+            let source = match sourcify.status(chain_id, address).await {
+                Ok(source) => source,
+                Err(error) => {
+                    down_until.record(chain_id, now, error);
+                    return None;
+                }
             };
             // A failed write only costs the next caller the same read.
             let _ = store
@@ -724,5 +753,21 @@ mod tests {
             }
         }
         assert_eq!(stored, Some(4_848_135));
+    }
+
+    #[test]
+    fn an_unavailable_answer_pauses_sourcify_for_that_chain_only() {
+        let cooldown = Cooldown::default();
+        cooldown.record(1, 100, SourcifyError::Unavailable);
+        assert!(cooldown.is_active(1, 100));
+        assert!(!cooldown.is_active(10, 100));
+        assert!(!cooldown.is_active(1, 100 + SOURCE_COOLDOWN_SECS));
+    }
+
+    #[test]
+    fn an_unexpected_answer_about_one_contract_pauses_nothing() {
+        let cooldown = Cooldown::default();
+        cooldown.record(1, 100, SourcifyError::Malformed);
+        assert!(!cooldown.is_active(1, 100));
     }
 }
