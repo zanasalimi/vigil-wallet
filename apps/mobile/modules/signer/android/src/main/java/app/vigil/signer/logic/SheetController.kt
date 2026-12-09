@@ -38,8 +38,10 @@ sealed interface SheetStep {
 class SheetController(
   private val outcome: OutcomeKind,
   private val reverted: Boolean,
-  private val twoStepInsteadOfHold: Boolean,
+  twoStepInsteadOfHold: Boolean,
 ) {
+  private var twoStepInsteadOfHold = twoStepInsteadOfHold
+
   var step: SheetStep = initialStep()
     private set
 
@@ -104,6 +106,42 @@ class SheetController(
       else -> Gesture.Hold
     }
 
+  /**
+   * A screen reader, Switch Access or Voice Access started or stopped while the sheet is open.
+   * The hold is swapped for the two-step control, or back, so the setting is never stale.
+   */
+  fun assistiveTechChanged(active: Boolean) {
+    if (twoStepInsteadOfHold == active) return
+    twoStepInsteadOfHold = active
+    if (outcome == OutcomeKind.Safe) return
+    when (step) {
+      SheetStep.Control(Gesture.Hold) -> if (active) step = SheetStep.Control(Gesture.TwoStepSign)
+      SheetStep.Control(Gesture.TwoStepSign), SheetStep.Control(Gesture.TwoStepConfirm) ->
+        if (!active) step = SheetStep.Control(Gesture.Hold)
+      else -> Unit
+    }
+  }
+
+  /**
+   * The "Sign" action offered on the hold control. It takes the same two steps as everyone who
+   * cannot hold: this arms the control, and a second activation within [ARM_WINDOW_MILLIS] signs.
+   */
+  fun armFromAction() {
+    if (locked) return
+    when (step) {
+      SheetStep.Control(Gesture.Hold) -> step = SheetStep.Control(Gesture.TwoStepConfirm)
+      SheetStep.Control(Gesture.TwoStepSign) -> step = SheetStep.Control(Gesture.TwoStepConfirm)
+      else -> Unit
+    }
+  }
+
+  /** The armed control timed out, so a stray second tap can no longer sign. */
+  fun disarm() {
+    if (step == SheetStep.Control(Gesture.TwoStepConfirm) && outcome != OutcomeKind.Safe) {
+      step = SheetStep.Control(Gesture.TwoStepSign)
+    }
+  }
+
   fun signAnyway() {
     if (locked) return
     if (step == SheetStep.RevertGate) step = SheetStep.Acknowledge(ticked = false)
@@ -151,5 +189,6 @@ class SheetController(
 
   companion object {
     const val PRESENCE_HELP_AFTER = 3
+    const val ARM_WINDOW_MILLIS = 5000L
   }
 }
