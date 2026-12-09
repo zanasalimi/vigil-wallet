@@ -6,8 +6,12 @@ import { delayAbi } from './delayAbi';
 import { safeAbi } from './safeAbi';
 import type { DelayState, VaultConfig } from './types';
 
+/** How far one log request reaches, and how many of them a scan may make before it gives up. */
+export const logChunkBlocks = 10_000n;
+export const maxLogChunks = 400;
+
 /** Runs one read on both sources and keeps the answer only when they agree exactly. */
-async function agreed<T>(
+export async function agreed<T>(
   pair: ReaderPair,
   read: (reader: ReaderPair[number]) => Promise<T>,
   same: (a: T, b: T) => boolean,

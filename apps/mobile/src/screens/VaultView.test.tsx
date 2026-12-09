@@ -3,7 +3,7 @@ import type { Address } from 'viem';
 
 import { copy } from '../copy/copy';
 import type { VaultState } from '../vaults/controller';
-import type { QueueItem } from '../vaults/queue';
+import type { ClosedItem, QueueItem } from '../vaults/queue';
 import type { VaultRecord } from '../vaults/types';
 import { VaultView, type VaultViewProps } from './VaultView';
 
@@ -72,6 +72,8 @@ function ready(overrides: Partial<VaultState> = {}): VaultState {
       source: 'chain',
       serverIgnored: false,
       truncated: false,
+      closed: [],
+      historyComplete: true,
     },
     loading: false,
     busy: false,
@@ -349,6 +351,58 @@ describe('vault dashboard', () => {
     expect(screen.getByText('Alerts for this vault are on · renewed 3 days ago')).toBeTruthy();
   });
 
+  const gone = (overrides: Partial<ClosedItem> = {}): ClosedItem => ({
+    nonce: 4n,
+    fields: {
+      to: '0x4444444444444444444444444444444444444444',
+      value: 10n ** 18n,
+      data: '0x',
+      operation: 0,
+    },
+    txHash: `0x${'4'.repeat(64)}`,
+    queuedAt: 1_000n,
+    status: 'cancelled',
+    foreign: false,
+    ...overrides,
+  });
+
+  it('keeps a cancelled withdrawal on screen, marked Cancelled, with nothing to press', async () => {
+    const state = ready({
+      queue: {
+        kind: 'ok',
+        state: delayState,
+        items: [],
+        source: 'chain',
+        serverIgnored: false,
+        truncated: false,
+        closed: [gone()],
+        historyComplete: true,
+      },
+    });
+    await render(<VaultView {...props(state)} />);
+    const row = screen.getByTestId('vault-closed-4');
+    expect(within(row).getByText(copy.vault.closedStatus.cancelled)).toBeTruthy();
+    expect(screen.queryByTestId('vault-cancel-4')).toBeNull();
+    expect(screen.queryByTestId('vault-execute-4')).toBeNull();
+  });
+
+  it('says plainly when older withdrawals could not be proven', async () => {
+    const state = ready({
+      queue: {
+        kind: 'ok',
+        state: delayState,
+        items: [],
+        source: 'chain',
+        serverIgnored: false,
+        truncated: false,
+        closed: [],
+        historyComplete: false,
+      },
+    });
+    await render(<VaultView {...props(state)} />);
+    expect(screen.getByText(copy.vault.historyIncompleteTitle)).toBeTruthy();
+  });
+
   it('shows an empty queue as nothing waiting', async () => {
     await render(<VaultView {...props(ready())} />);
     expect(screen.getByText(copy.vault.queueEmptyTitle)).toBeTruthy();
@@ -363,6 +417,8 @@ describe('vault dashboard', () => {
         source: 'chain',
         serverIgnored: false,
         truncated: false,
+        closed: [],
+        historyComplete: true,
       },
     });
     await render(<VaultView {...props(state)} />);
@@ -383,6 +439,8 @@ describe('vault dashboard', () => {
         source: 'chain',
         serverIgnored: false,
         truncated: false,
+        closed: [],
+        historyComplete: true,
       },
     });
     await render(<VaultView {...props(state, { onExecute })} />);
@@ -400,6 +458,8 @@ describe('vault dashboard', () => {
         source: 'chain',
         serverIgnored: false,
         truncated: false,
+        closed: [],
+        historyComplete: true,
       },
     });
     await render(<VaultView {...props(state)} />);
@@ -417,6 +477,8 @@ describe('vault dashboard', () => {
         source: 'chain',
         serverIgnored: false,
         truncated: false,
+        closed: [],
+        historyComplete: true,
       },
     });
     await render(<VaultView {...props(state, { onExecute })} />);
@@ -435,6 +497,8 @@ describe('vault dashboard', () => {
           source: 'chain',
           serverIgnored: false,
           truncated: false,
+          closed: [],
+          historyComplete: true,
         },
       });
     const { rerender } = await render(<VaultView {...props(many(3))} />);
@@ -453,6 +517,8 @@ describe('vault dashboard', () => {
         source: 'chain',
         serverIgnored: false,
         truncated: false,
+        closed: [],
+        historyComplete: true,
       },
     });
     await render(<VaultView {...props(state, { onClearExpired })} />);
@@ -470,6 +536,8 @@ describe('vault dashboard', () => {
         source: 'chain',
         serverIgnored: true,
         truncated: false,
+        closed: [],
+        historyComplete: true,
       },
     });
     await render(<VaultView {...props(state)} />);

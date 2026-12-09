@@ -23,6 +23,7 @@ import { formatCountdown } from '../vaults/format';
 import type { QueueItem } from '../vaults/queue';
 import { countdownSeconds } from '../vaults/status';
 import type { ItemFields } from '../vaults/types';
+import { ClosedItems } from './ClosedItems';
 import { WatchStatusLine } from '../alerts/WatchStatusLine';
 import type { WatchStatus } from '../alerts/watchStatus';
 
@@ -263,6 +264,17 @@ export function VaultDashboard({
         <AppText variant="footnote" color="secondary">
           {copy.vault.queueTruncated(items.length)}
         </AppText>
+      ) : null}
+      {queue?.kind === 'ok' ? (
+        <ClosedItems items={queue.closed} decimals={decimals} symbol={symbol} />
+      ) : null}
+      {queue?.kind === 'ok' && !queue.historyComplete ? (
+        <Banner
+          variant="info"
+          title={copy.vault.historyIncompleteTitle}
+          message={copy.vault.historyIncompleteBody}
+          testID="vault-history-incomplete"
+        />
       ) : null}
       {items.length > 3 ? (
         <Button

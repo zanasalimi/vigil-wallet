@@ -8,7 +8,7 @@ import {
 
 import { decodeDelayCall } from '../../test/fakes/delay';
 import { fakeReader } from '../../test/fakes/reader';
-import type { ChainReader, QueueLog } from '../rpc/reader';
+import type { ChainReader, ModuleExecutionLog, QueueLog } from '../rpc/reader';
 import { delayAbi } from './delayAbi';
 import { loadQueue } from './queue';
 import type { ServerQueue, ServerQueueItem } from './serverQueue';
@@ -221,5 +221,121 @@ describe('loadQueue', () => {
     expect(result.items).toHaveLength(500);
     expect(result.truncated).toBe(true);
     expect(encodeFunctionData({ abi: delayAbi, functionName: 'txNonce' })).toMatch(/^0x/);
+  });
+});
+
+describe('loadQueue history', () => {
+  const allLogs = () =>
+    Promise.resolve(Array.from({ length: 7 }, (_, index) => logOf(BigInt(index))));
+  const ran = (count: number): ModuleExecutionLog[] =>
+    Array.from({ length: count }, (_, index) => ({
+      transactionHash: `0x${(index + 1).toString(16).padStart(64, 'a')}`,
+      blockNumber: 300n,
+      logIndex: index,
+    }));
+
+  it('lists the items below the counter as cancelled when the Safe never ran the Delay', async () => {
+    const reader = chain({ queueLogs: allLogs, moduleExecutions: () => Promise.resolve([]) });
+    const result = await loadQueue(deps(reader, down), record);
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.items.map((item) => item.nonce)).toEqual([5n, 6n]);
+    expect(result.closed.map((item) => [item.nonce, item.status])).toEqual([
+      [4n, 'cancelled'],
+      [3n, 'cancelled'],
+      [2n, 'cancelled'],
+      [1n, 'cancelled'],
+      [0n, 'cancelled'],
+    ]);
+    expect(result.historyComplete).toBe(true);
+    expect(result.closed[0]).toMatchObject({ fields: { value: 4n }, foreign: true });
+  });
+
+  it('lists them as executed when the Safe ran the Delay once for each', async () => {
+    const reader = chain({ queueLogs: allLogs, moduleExecutions: () => Promise.resolve(ran(5)) });
+    const result = await loadQueue(deps(reader, down), record);
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.closed.map((item) => item.status)).toEqual(Array(5).fill('executed'));
+  });
+
+  it('never calls an item executed when the executions cannot be read', async () => {
+    const reader = chain({ queueLogs: allLogs });
+    const result = await loadQueue(deps(reader, down), record);
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.closed.map((item) => item.status)).toEqual(Array(5).fill('unknown'));
+  });
+
+  it('leaves out an item it cannot prove and says the history is not complete', async () => {
+    const reader = chain({
+      queueLogs: () => Promise.resolve([0, 1, 3, 4, 5, 6].map((index) => logOf(BigInt(index)))),
+      moduleExecutions: () => Promise.resolve([]),
+    });
+    const result = await loadQueue(deps(reader, down), record);
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.closed.map((item) => item.nonce)).toEqual([4n, 3n, 1n, 0n]);
+    expect(result.historyComplete).toBe(false);
+  });
+
+  it('keeps showing the waiting items when the server list has no history', async () => {
+    const reader = chain({ moduleExecutions: () => Promise.resolve([]) });
+    const result = await loadQueue(
+      deps(reader, ok(page([serverItem(5n), serverItem(6n)]))),
+      record,
+    );
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.items).toHaveLength(2);
+    expect(result.closed).toEqual([]);
+    expect(result.historyComplete).toBe(false);
+  });
+
+  it('shows history for a vault with nothing waiting', async () => {
+    const reader = chain({
+      call: (_to, data) => {
+        const { functionName } = decodeFunctionData({ abi: delayAbi, data });
+        if (functionName === 'txCooldown') return Promise.resolve(word(172_800n));
+        if (functionName === 'txExpiration') return Promise.resolve(word(604_800n));
+        if (functionName === 'txCreatedAt') return Promise.resolve(word(1_000_000n));
+        if (functionName === 'txHash') {
+          const { args } = decodeFunctionData({ abi: delayAbi, data });
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+          return Promise.resolve(hashOf(args?.[0] ?? 0n));
+        }
+        return Promise.resolve(word(2n));
+      },
+      queueLogs: () => Promise.resolve([logOf(0n), logOf(1n)]),
+      moduleExecutions: () => Promise.resolve([]),
+    });
+    const result = await loadQueue(deps(reader, down), record);
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.items).toEqual([]);
+    expect(result.closed.map((item) => [item.nonce, item.status])).toEqual([
+      [1n, 'cancelled'],
+      [0n, 'cancelled'],
+    ]);
+  });
+
+  it('shares the 500 with the waiting items and takes the newest history', async () => {
+    const reader = chain({
+      call: (_to, data) => {
+        const decoded = decodeFunctionData({ abi: delayAbi, data });
+        // no-arg calls decode without args
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        const nonce = decoded.args?.[0] ?? 0n;
+        if (decoded.functionName === 'queueNonce') return Promise.resolve(word(1_000n));
+        if (decoded.functionName === 'txNonce') return Promise.resolve(word(800n));
+        if (decoded.functionName === 'txHash') return Promise.resolve(hashOf(nonce));
+        return Promise.resolve(
+          word(decoded.functionName === 'txCreatedAt' ? 1_000_000n : 172_800n),
+        );
+      },
+      queueLogs: () =>
+        Promise.resolve(Array.from({ length: 1000 }, (_, index) => logOf(BigInt(index)))),
+      moduleExecutions: () => Promise.resolve([]),
+    });
+    const result = await loadQueue(deps(reader, down), { ...record, queuedHere: [] });
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.items).toHaveLength(200);
+    expect(result.closed).toHaveLength(300);
+    expect(result.closed[0]?.nonce).toBe(799n);
+    expect(result.closed[299]?.nonce).toBe(500n);
   });
 });

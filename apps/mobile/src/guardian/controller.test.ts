@@ -82,6 +82,8 @@ const okQueue: QueueLoad = {
   source: 'chain',
   serverIgnored: false,
   truncated: false,
+  closed: [],
+  historyComplete: true,
 };
 
 function reader(overrides: Partial<ChainReader> = {}): ChainReader {

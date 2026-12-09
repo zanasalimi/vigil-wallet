@@ -21,6 +21,8 @@ export function fakeReader(url: string, overrides: Partial<ChainReader> = {}): C
     ensAddress: unreachable('ensAddress'),
     transferLogs: unreachable('transferLogs'),
     queueLogs: unreachable('queueLogs'),
+    moduleExecutions: unreachable('moduleExecutions'),
+    transactionCall: unreachable('transactionCall'),
     transaction: unreachable('transaction'),
     receipt: unreachable('receipt'),
     broadcast: unreachable('broadcast'),

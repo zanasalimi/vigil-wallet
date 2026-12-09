@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react-native
 import type { Address } from 'viem';
 
 import { copy } from '../copy/copy';
-import type { QueueItem, QueueLoad } from '../vaults/queue';
+import type { ClosedItem, QueueItem, QueueLoad } from '../vaults/queue';
 import type { VaultRecord } from '../vaults/types';
 import type { GuardianState } from './controller';
 import { GuardianView, type GuardianViewProps } from './GuardianView';
@@ -53,7 +53,7 @@ function item(nonce: bigint, overrides: Partial<QueueItem> = {}): QueueItem {
   };
 }
 
-function queue(items: readonly QueueItem[]): QueueLoad {
+function queue(items: readonly QueueItem[], closed: readonly ClosedItem[] = []): QueueLoad {
   return {
     kind: 'ok',
     state: {
@@ -67,6 +67,8 @@ function queue(items: readonly QueueItem[]): QueueLoad {
     source: 'chain',
     serverIgnored: false,
     truncated: false,
+    closed,
+    historyComplete: true,
   };
 }
 
@@ -125,6 +127,32 @@ describe('guardian view vault code', () => {
   it('shows no code before the vault is known', async () => {
     await render(<GuardianView {...props(watching({ record: null }))} />);
     expect(screen.queryByText(copy.guardianMode.codeTitle)).toBeNull();
+  });
+});
+
+describe('guardian view history', () => {
+  it('shows a withdrawal this phone stopped as Cancelled', async () => {
+    const stopped = queue(
+      [],
+      [
+        {
+          nonce: 4n,
+          fields: {
+            to: '0x4444444444444444444444444444444444444444',
+            value: 10n ** 18n,
+            data: '0x',
+            operation: 0,
+          },
+          txHash: `0x${'4'.repeat(64)}`,
+          queuedAt: 1_000n,
+          status: 'cancelled',
+          foreign: false,
+        },
+      ],
+    );
+    await render(<GuardianView {...props(watching({ queue: stopped }))} />);
+    expect(screen.getByText(copy.vault.closedStatus.cancelled)).toBeOnTheScreen();
+    expect(screen.getByTestId('guardian-empty')).toBeOnTheScreen();
   });
 });
 

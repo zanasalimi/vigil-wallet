@@ -35,6 +35,19 @@ export interface QueueLog {
   blockNumber: bigint;
 }
 
+/** A Safe's note that a module ran a call for it, which is how an executed Delay item shows on chain. */
+export interface ModuleExecutionLog {
+  transactionHash: Hex;
+  blockNumber: bigint;
+  logIndex: number;
+}
+
+/** Where a transaction went and what it carried. */
+export interface TransactionCall {
+  to: Address | null;
+  input: Hex;
+}
+
 export interface TransactionInfo {
   hash: Hex;
   from: Address;
@@ -91,6 +104,14 @@ export interface ChainReader {
   transferLogs(account: Address, fromBlock: bigint, toBlock: bigint): Promise<TransferLog[]>;
   /** Every item queued on a Delay module in the range, for reading the queue without the server. */
   queueLogs(delay: Address, fromBlock: bigint, toBlock: bigint): Promise<QueueLog[]>;
+  /** Every call the Safe ran for one module in the range, oldest first. */
+  moduleExecutions(
+    safe: Address,
+    module: Address,
+    fromBlock: bigint,
+    toBlock: bigint,
+  ): Promise<ModuleExecutionLog[]>;
+  transactionCall(hash: Hex): Promise<TransactionCall | null>;
   transaction(hash: Hex): Promise<TransactionInfo | null>;
   receipt(hash: Hex): Promise<ReceiptInfo | null>;
   broadcast(rawTransaction: Hex): Promise<Hex>;

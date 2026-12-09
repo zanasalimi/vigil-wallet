@@ -17,6 +17,7 @@ import { WatchStatusLine } from '../alerts/WatchStatusLine';
 import type { WatchStatus } from '../alerts/watchStatus';
 import { copy } from '../copy/copy';
 import { formatTokenDetail } from '../money/amount';
+import { ClosedItems } from '../screens/ClosedItems';
 import { Screen } from '../screens/Screen';
 import { theme } from '../theme';
 import { encodeDescriptor } from '../vaults/descriptor';
@@ -54,6 +55,7 @@ export function GuardianView(props: GuardianViewProps) {
   const [openNonce, setOpenNonce] = useState<bigint | null>(null);
   const text = copy.guardianMode;
   const items = state.queue?.kind === 'ok' ? state.queue.items : [];
+  const closed = state.queue?.kind === 'ok' ? state.queue.closed : [];
   const headTimestamp = state.queue?.kind === 'ok' ? state.queue.state.headTimestamp : 0n;
   const txNonce = state.queue?.kind === 'ok' ? state.queue.state.txNonce : 0n;
   const open = items.find((entry) => entry.nonce === openNonce) ?? null;
@@ -218,6 +220,7 @@ export function GuardianView(props: GuardianViewProps) {
             );
           })
         )}
+        <ClosedItems items={closed} decimals={decimals} symbol={symbol} />
         {items.length > 1 ? (
           <Button
             label={text.stopAllCount(items.length)}

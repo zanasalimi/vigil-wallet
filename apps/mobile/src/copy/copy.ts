@@ -549,6 +549,16 @@ export const copy = {
     serverIgnoredTitle: 'Showing the queue from the network',
     serverIgnoredBody: "Vigil's server list didn't match the chain, so it was ignored.",
     status: { cooling: 'Waiting', ready: 'Ready', expired: 'Expired' },
+    historyTitle: 'Earlier withdrawals',
+    closedStatus: { executed: 'Executed', cancelled: 'Cancelled', unknown: 'Closed' },
+    closedNote: {
+      executed: 'Released to the recipient.',
+      cancelled: 'Stopped. Nothing was sent.',
+      unknown: "No longer waiting. Vigil couldn't tell whether it was sent or stopped.",
+    },
+    historyIncompleteTitle: 'Some earlier withdrawals are missing',
+    historyIncompleteBody:
+      "Vigil couldn't prove them against the network, so it doesn't show them. Try again in a moment.",
     countdown: (text: string) => `Ready in ${text}`,
     readyNow: 'Ready to release',
     expiredNote: 'Too old to release. Clear it to free the queue.',

@@ -3,16 +3,21 @@ import type { Hex } from 'viem';
 import type { VaultQueueQuery, VaultQueueResult } from './serverQueue';
 import type { ReaderPair } from '../rpc/access';
 import type { QueueLog } from '../rpc/reader';
-import { readDelayState, readItemMeta, type ItemMeta } from './chainRead';
+import {
+  logChunkBlocks,
+  maxLogChunks,
+  readDelayState,
+  readItemMeta,
+  type ItemMeta,
+} from './chainRead';
 import type { VaultCore } from './core';
+import { readClosures, type Closure } from './executions';
 import { itemStatus, itemTimes, nextExecutable, type ItemStatus } from './status';
 import type { DelayState, ItemFields, VaultRecord } from './types';
 
 /** The most items the queue view loads, counted from the head of the queue. */
 export const maxQueueItems = 500;
 const metaBatch = 8;
-const logChunkBlocks = 10_000n;
-const maxLogChunks = 400;
 
 export interface QueueItem {
   nonce: bigint;
@@ -29,6 +34,19 @@ export interface QueueItem {
   foreign: boolean;
 }
 
+/**
+ * An item the Delay has passed: it ran, it was cancelled (skipped by the guardian's reset of
+ * the counter), or the chain data did not settle which. `unknown` is never shown as executed.
+ */
+export interface ClosedItem {
+  nonce: bigint;
+  fields: ItemFields;
+  txHash: Hex;
+  queuedAt: bigint;
+  status: Closure;
+  foreign: boolean;
+}
+
 export type QueueLoad =
   | {
       kind: 'ok';
@@ -39,6 +57,10 @@ export type QueueLoad =
       serverIgnored: boolean;
       /** More than `maxQueueItems` were waiting; the rest are not loaded. */
       truncated: boolean;
+      /** The most recent items that already ran or were cancelled, newest first, within the same 500. */
+      closed: readonly ClosedItem[];
+      /** False when some recent item could not be proven against the chain and so is not listed. */
+      historyComplete: boolean;
     }
   /** The Delay was read, but the items could not all be proven against it. */
   | { kind: 'items-failed'; state: DelayState }
@@ -157,6 +179,50 @@ async function fromLogs(
 }
 
 /**
+ * The items below the Delay's `txNonce`, each proven against the hash the Delay stored. One that
+ * cannot be proven is left out and `historyComplete` says so, rather than shown on the server's word.
+ */
+async function readHistory(
+  deps: QueueDeps,
+  record: VaultRecord,
+  state: DelayState,
+  lowest: bigint,
+  headBlock: bigint,
+  candidates: Map<bigint, Candidate>,
+  here: Set<string>,
+): Promise<{ closed: ClosedItem[]; historyComplete: boolean }> {
+  if (lowest === state.txNonce) return { closed: [], historyComplete: true };
+  const metas = await readMetas(deps.pair, record, lowest, state.txNonce);
+  const proofs = (metas ?? []).flatMap((meta, index) => {
+    const nonce = lowest + BigInt(index);
+    const candidate = candidates.get(nonce);
+    return candidate !== undefined && proven(deps.core, candidate, meta)
+      ? [{ nonce, candidate, queuedAt: meta.queuedAt }]
+      : [];
+  });
+  const historyComplete = metas !== null && proofs.length === metas.length;
+  if (proofs.length === 0) return { closed: [], historyComplete };
+  const closures = await readClosures(
+    deps,
+    record,
+    headBlock,
+    state.txNonce,
+    proofs.map(({ nonce, candidate }) => ({ nonce, txHash: candidate.txHash })),
+  );
+  const closed = proofs
+    .map(({ nonce, candidate, queuedAt }) => ({
+      nonce,
+      fields: candidate.fields,
+      txHash: candidate.txHash,
+      queuedAt,
+      status: closures.get(nonce) ?? 'unknown',
+      foreign: !here.has(candidate.txHash.toLowerCase()),
+    }))
+    .reverse();
+  return { closed, historyComplete };
+}
+
+/**
  * The queue of a vault, as the chain proves it. The server list is only a shortcut: every
  * item is accepted only when the core's hash of its fields equals the hash the Delay stores
  * for that slot. A list that fails this is dropped and the logs are read through the app's
@@ -169,14 +235,17 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
   const to =
     waiting > BigInt(maxQueueItems) ? state.txNonce + BigInt(maxQueueItems) : state.queueNonce;
   const truncated = to < state.queueNonce;
-  if (waiting === 0n) {
+  // The recent past shares the 500: whatever the waiting items leave over, newest first.
+  const room = BigInt(maxQueueItems) - (to - state.txNonce);
+  const lowest = state.txNonce - (state.txNonce < room ? state.txNonce : room);
+  const headBlock = await deps.pair[0].head().then(
+    (head) => head.number,
+    () => null,
+  );
+  if (waiting === 0n && lowest === state.txNonce) {
     // An empty queue asks the server too, so a vault with nothing waiting sends what one with
     // withdrawals does, and a pad vault is read exactly like a real one. The answer is not needed.
-    const head = await deps.pair[0].head().then(
-      (value) => value.number,
-      () => null,
-    );
-    if (head !== null) await fromServer(deps, record, state, state.txNonce, head);
+    if (headBlock !== null) await fromServer(deps, record, state, state.txNonce, headBlock);
     return {
       kind: 'ok',
       state,
@@ -184,6 +253,8 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
       source: 'chain',
       serverIgnored: false,
       truncated: false,
+      closed: [],
+      historyComplete: true,
     };
   }
 
@@ -199,19 +270,17 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
     return chosen;
   };
 
-  const headBlock = await deps.pair[0].head().then(
-    (head) => head.number,
-    () => null,
-  );
   if (headBlock === null) return { kind: 'items-failed', state };
 
-  const server = await fromServer(deps, record, state, state.txNonce, headBlock);
+  const server = await fromServer(deps, record, state, lowest, headBlock);
   let source: 'server' | 'chain' = 'server';
-  let chosen = server.answered ? wanted(server.candidates) : null;
+  let from = server.candidates;
+  let chosen = server.answered ? wanted(from) : null;
   if (chosen === null) {
     source = 'chain';
     const logs = await fromLogs(deps.pair, record, headBlock);
     chosen = logs === null ? null : wanted(logs);
+    from = logs ?? new Map<bigint, Candidate>();
   }
   if (chosen === null) return { kind: 'items-failed', state };
 
@@ -236,5 +305,6 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
   });
   // A server that answered with a list that did not stand up is told to the user once.
   const serverIgnored = source === 'chain' && server.answered;
-  return { kind: 'ok', state, items, source, serverIgnored, truncated };
+  const history = await readHistory(deps, record, state, lowest, headBlock, from, here);
+  return { kind: 'ok', state, items, source, serverIgnored, truncated, ...history };
 }

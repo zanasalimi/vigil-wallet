@@ -27,6 +27,8 @@ const transferEvent = parseAbiItem(
   'event Transfer(address indexed from, address indexed to, uint256 value)',
 );
 
+const moduleSuccessEvent = parseAbiItem('event ExecutionFromModuleSuccess(address indexed module)');
+
 const transactionAddedEvent = parseAbiItem(
   'event TransactionAdded(uint256 indexed queueNonce, bytes32 indexed txHash, address to, uint256 value, bytes data, uint8 operation)',
 );
@@ -170,6 +172,29 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
         operation: log.args.operation,
         blockNumber: log.blockNumber,
       }));
+    },
+    async moduleExecutions(safe, module, fromBlock, toBlock) {
+      const logs = await client.getLogs({
+        address: safe,
+        event: moduleSuccessEvent,
+        args: { module },
+        fromBlock,
+        toBlock,
+        strict: true,
+      });
+      return logs.map((log) => ({
+        transactionHash: log.transactionHash,
+        blockNumber: log.blockNumber,
+        logIndex: log.logIndex,
+      }));
+    },
+    async transactionCall(hash) {
+      try {
+        const tx = await client.getTransaction({ hash });
+        return { to: tx.to === null ? null : getAddress(tx.to), input: tx.input };
+      } catch {
+        return null;
+      }
     },
     async transaction(hash) {
       try {

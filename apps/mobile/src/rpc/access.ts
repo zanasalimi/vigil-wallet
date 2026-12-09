@@ -63,6 +63,9 @@ function monitored(reader: ChainReader, pool: EndpointPool): ChainReader {
     ensAddress: (name, coinType) => track(reader.ensAddress(name, coinType)),
     transferLogs: (account, from, to) => track(reader.transferLogs(account, from, to)),
     queueLogs: (delay, from, to) => track(reader.queueLogs(delay, from, to)),
+    moduleExecutions: (safe, module, from, to) =>
+      track(reader.moduleExecutions(safe, module, from, to)),
+    transactionCall: (hash) => track(reader.transactionCall(hash)),
     transaction: (hash) => track(reader.transaction(hash)),
     receipt: (hash) => track(reader.receipt(hash)),
     call: (to, data) => track(reader.call(to, data)),
