@@ -1,8 +1,20 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Dimensions, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  AccessibilityInfo,
+  Dimensions,
+  StyleSheet,
+  Text,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 import { theme } from '../theme';
-import { sheetDismissFraction, sheetFlingVelocity, sheetMediumFraction } from './metrics';
+import {
+  minTouchTarget,
+  sheetDismissFraction,
+  sheetFlingVelocity,
+  sheetMediumFraction,
+} from './metrics';
 import { Sheet, sheetDetents, sheetDismissed } from './Sheet';
 import * as reduced from './useReducedMotion';
 
@@ -194,5 +206,48 @@ describe('sheetDismissed', () => {
 
   it('never dismisses on an upward drag', () => {
     expect(sheetDismissed(-300, -2, 800)).toBe(false);
+  });
+});
+
+describe('Sheet accessibility', () => {
+  it.each(sheetDetents)(
+    '%s detent scrolls its body so large type is never clipped',
+    async (detent) => {
+      await render(
+        <Sheet visible title="T" onDismiss={noop} detent={detent} actions={<Text>Go</Text>}>
+          <Text>Body</Text>
+        </Sheet>,
+      );
+      expect(screen.getByTestId('sheet-scroll')).toBeOnTheScreen();
+      expect(screen.getByTestId('sheet-actions')).toBeOnTheScreen();
+      expect(screen.getByTestId('sheet-scroll')).not.toContainElement(
+        screen.getByTestId('sheet-actions'),
+      );
+    },
+  );
+
+  it('lifts the sheet above the keyboard', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-keyboard-avoider')).toBeOnTheScreen();
+  });
+
+  it('moves screen reader focus to the title when it opens', async () => {
+    jest.useFakeTimers();
+    const focus = jest
+      .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+      .mockImplementation(() => undefined);
+    await render(<Basic />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(focus).toHaveBeenCalledWith(expect.anything(), 'focus');
+    jest.useRealTimers();
+  });
+
+  it('gives the handle a full touch target', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle')).toHaveStyle({
+      minHeight: minTouchTarget(),
+    });
   });
 });

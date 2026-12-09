@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { testServices } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
@@ -164,7 +164,9 @@ describe('SettingsScreen', () => {
       expect(screen.getByText(duressCopy.biometricsTitle)).toBeOnTheScreen();
       expect(services.persona.get().duressSet).toBe(true);
       await fireEvent.press(screen.getByText(duressCopy.biometricsKeep));
-      expect(screen.queryByText(duressCopy.biometricsTitle)).toBeNull();
+      await waitFor(() => {
+        expect(screen.queryByText(duressCopy.biometricsTitle)).toBeNull();
+      });
     });
 
     it('shows the same generic failure whatever the reason', async () => {
