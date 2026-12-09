@@ -208,6 +208,11 @@ listing always shows what is given and received, and any Delay configuration cha
 | S23 | The outcome rests on which risk verdicts the app hands the core about the collection, not on the request alone; tested in the core policy tests with and without verdicts |
 | S26 | The outcome is a changed display of a sentinel value in the core's summary, which a fixture's verdict and reasons cannot carry; tested in the core typed-data policy tests |
 | S27 | An accepted residual: the core has no data to tell a collection from a shared-mint contract, so there is no outcome to assert; recorded in the threat model |
+| S28 | The outcome rests on the core's compiled token list and the item types of a Seaport order, which the fixture format cannot vary; tested in the core policy tests |
+| S29 | The outcome rests on the amount against the token list's decimals, a line the fixture format cannot vary; tested in the core calldata and policy tests and the risk rules tests |
+| S30 | The outcome rests on which risk verdicts the app hands the core about the batch's recipients, not on the request alone; tested in the core policy tests |
+| S31 | The outcome rests on the core's compiled token list and the item types of a Seaport order, which the fixture format cannot vary; tested in the core policy tests |
+| S32 | A property of two crates agreeing on one function, not of an input; tested by the risk crate's threshold test against the core |
 | X14 | The L1 data fee comes from the L2's fee oracle at a given block; needs recorded L2 state |
 | X16 | A property of the FFI boundary; tested by fuzzing every exported function |
 | V4 | Depends on the Delay module's queue as it grows over time; tested in watcher tests |
