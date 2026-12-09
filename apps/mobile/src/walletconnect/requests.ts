@@ -132,6 +132,8 @@ const maxSymbolChars = 32;
 
 const failure = (code: number, message: string): RpcResponse => ({ error: { code, message } });
 const rejected = failure(rpcCodes.userRejected, 'User rejected the request');
+/** What a dapp is told when a lock ended its request: the same neutral answer as a refusal. */
+export const lockDecline: RpcResponse = rejected;
 const invalidParams = failure(rpcCodes.invalidParams, 'Invalid params');
 const unsupported = failure(rpcCodes.unsupportedMethod, 'Method not supported');
 const accountNotConnected = failure(rpcCodes.unauthorizedAccount, 'Account not connected');
@@ -183,6 +185,8 @@ export class RequestCoordinator {
   /** Requests whose dapp already has its answer, so a lock no longer leaves them unanswered. */
   private readonly answered = new WeakSet<AbortSignal>();
   private readonly sending = new Set<Promise<void>>();
+  /** Every request handed to `handle`, so the manager can tell what never reached it. */
+  private readonly received = new Set<string>();
   private running = false;
   private closed = false;
 
@@ -247,8 +251,18 @@ export class RequestCoordinator {
       : rejected;
   }
 
+  /** Whether the request was ever handed to this coordinator, answered or not. */
+  hasReceived(topic: string, id: number): boolean {
+    return this.received.has(`${topic}:${String(id)}`);
+  }
+
   handle(request: SessionRequest): void {
     if (this.closed) return;
+    this.received.add(`${request.topic}:${String(request.id)}`);
+    if (this.received.size > maxSeenIds) {
+      const oldest = this.received.values().next().value;
+      if (oldest !== undefined) this.received.delete(oldest);
+    }
     const session = this.deps.sessions.get(request.topic);
     if (session === undefined) {
       void this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Session not found'));

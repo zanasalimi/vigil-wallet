@@ -40,6 +40,9 @@ class FakeKit implements WalletKitPort {
   disconnect() {
     return Promise.resolve();
   }
+  pendingRequests() {
+    return [];
+  }
   activeSessions(): ActiveSession[] {
     return [];
   }

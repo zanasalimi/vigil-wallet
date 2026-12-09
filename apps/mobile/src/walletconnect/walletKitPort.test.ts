@@ -32,6 +32,13 @@ jest.mock('@reown/walletkit', () => ({
           mockKitEvents.off(event, listener),
         engine: { signClient: { events: mockSignEvents } },
         respondSessionRequest: mockRespond,
+        getPendingSessionRequests: () => [
+          {
+            id: 5,
+            topic: 't1',
+            params: { request: { method: 'personal_sign', params: ['secret'] } },
+          },
+        ],
         ...mockOutgoing,
         getActiveSessions: () => ({
           t1: {
@@ -89,6 +96,10 @@ describe('the port over the client', () => {
         optionalNamespaces: {},
       },
     });
+  });
+
+  it('lists the requests the client holds by topic and id, without their contents', async () => {
+    expect((await port()).pendingRequests()).toEqual([{ topic: 't1', id: 5 }]);
   });
 
   it('maps a request, keeping the expiry only when the dapp sent one', async () => {

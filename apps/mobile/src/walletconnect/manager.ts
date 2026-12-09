@@ -10,6 +10,7 @@ import {
   type ProposalInput,
 } from './proposal';
 import {
+  lockDecline,
   RequestCoordinator,
   type RequestPresenter,
   type RpcResponse,
@@ -54,6 +55,11 @@ export interface WalletKitPort {
   respond(topic: string, id: number, response: RpcResponse): Promise<void>;
   disconnect(topic: string): Promise<void>;
   activeSessions(): ActiveSession[];
+  /**
+   * Every request the client holds without an answer, including the ones it keeps back until the
+   * one before has been answered, and the ones it restored from storage.
+   */
+  pendingRequests(): { topic: string; id: number }[];
   emitChainChanged(topic: string, chainId: number): Promise<void>;
   destroy(): Promise<void>;
 }
@@ -115,6 +121,12 @@ const recordsKey = 'vigil@1:sessions';
 /** How long the declines sent on lock get to leave before the client is destroyed regardless. */
 const drainBoundMs = 2_000;
 
+// A request left over from before the last lock is declined again when the relay was out of reach.
+const restoredRetryMs = 5_000;
+const restoredAttempts = 5;
+
+const requestKey = (topic: string, id: number): string => `${topic}:${String(id)}`;
+
 /**
  * Owns the WalletConnect client of the unlocked persona. It exists only between `start` and
  * `stop`, which the lock flow calls, so no WalletConnect state is in memory while locked.
@@ -127,6 +139,8 @@ export class WalletConnectManager {
   private records: Record<string, SessionRecord> = {};
   private proposalWaiters: (() => void)[] = [];
   private shutdown: Promise<void> = Promise.resolve();
+  /** Requests the client restored from storage: the wallet locked while they were waiting. */
+  private restored = new Set<string>();
 
   constructor(private readonly deps: ManagerDeps) {}
 
@@ -153,9 +167,16 @@ export class WalletConnectManager {
       presenter: this.deps.ui,
       tokens: this.deps.tokens,
     });
+    // Taken before any event can arrive. Whatever the client already holds was waiting when the
+    // wallet last locked, and its dapp was told no then or is told no now.
+    for (const { topic, id } of kit.pendingRequests()) {
+      this.restored.add(requestKey(topic, id));
+      void this.declineRestored(kit, topic, id, 1);
+    }
     this.unsubscribe = [
       kit.on('proposal', (event) => void this.onProposal(kit, event)),
       kit.on('request', (request) => {
+        if (this.restored.has(requestKey(request.topic, request.id))) return;
         void this.touch(request.topic);
         this.coordinator?.handle(request);
       }),
@@ -169,22 +190,28 @@ export class WalletConnectManager {
    * wallet can lock the moment this returns; `released` covers the rest.
    */
   async stop(): Promise<void> {
-    const { kit, storage } = this;
+    const { kit, storage, restored, records } = this;
     this.kit = null;
     this.storage = null;
     this.records = {};
     this.proposalWaiters = [];
+    this.restored = new Set();
     this.unsubscribe.forEach((off) => {
       off();
     });
     this.unsubscribe = [];
     const coordinator = this.coordinator;
     const declined = coordinator?.close() ?? [];
+    // The client emits one request at a time and holds the rest back in its own store, so the
+    // coordinator never saw them. They are declined too, or the dapp is left waiting.
+    const held = this.declineHeld(kit, coordinator, declined, restored, records);
     this.coordinator = null;
     if (declined.length > 0) this.deps.ui.declinedOnLock(declined);
     // Whatever the client writes while it shuts down is dropped: the vault locks right after
-    // this, and the next unlock fetches anything that was missed again from the relay.
-    this.shutdown = this.shutDownClient(coordinator, kit);
+    // this, and the next unlock fetches anything that was missed again from the relay. That
+    // includes the client's note that a request was answered, so the request comes back on the
+    // next start and is declined again, which is also what covers an answer that never left.
+    this.shutdown = this.shutDownClient(coordinator, kit, held);
     try {
       await storage?.flush();
     } finally {
@@ -203,10 +230,11 @@ export class WalletConnectManager {
   private async shutDownClient(
     coordinator: RequestCoordinator | null,
     kit: WalletKitPort | null,
+    held: Promise<void>[],
   ): Promise<void> {
     try {
       // The declines should reach the relay, but an unreachable relay must not hold the client.
-      await this.withinBound(coordinator?.drain() ?? Promise.resolve());
+      await this.withinBound(Promise.all([coordinator?.drain(), ...held]).then(() => undefined));
     } catch {
       // Nothing to do: the client is destroyed either way.
     }
@@ -214,6 +242,40 @@ export class WalletConnectManager {
       await kit?.destroy();
     } catch {
       // The relay connection may already be gone.
+    }
+  }
+
+  private declineHeld(
+    kit: WalletKitPort | null,
+    coordinator: RequestCoordinator | null,
+    declined: string[],
+    restored: ReadonlySet<string>,
+    records: Readonly<Record<string, SessionRecord>>,
+  ): Promise<void>[] {
+    const replies: Promise<void>[] = [];
+    for (const { topic, id } of kit?.pendingRequests() ?? []) {
+      if (coordinator === null || coordinator.hasReceived(topic, id)) continue;
+      if (restored.has(requestKey(topic, id))) continue;
+      declined.push(records[topic]?.domain ?? 'unknown');
+      if (kit !== null) replies.push(kit.respond(topic, id, lockDecline).catch(() => undefined));
+    }
+    return replies;
+  }
+
+  private async declineRestored(
+    kit: WalletKitPort,
+    topic: string,
+    id: number,
+    attempt: number,
+  ): Promise<void> {
+    try {
+      await kit.respond(topic, id, lockDecline);
+    } catch {
+      // The relay may still be out of reach. The request stays in storage until it takes the answer.
+      if (attempt >= restoredAttempts) return;
+      this.deps.scheduler.after(restoredRetryMs, () => {
+        if (this.kit === kit) void this.declineRestored(kit, topic, id, attempt + 1);
+      });
     }
   }
 

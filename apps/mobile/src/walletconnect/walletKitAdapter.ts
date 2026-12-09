@@ -298,6 +298,7 @@ export async function createWalletKitPort(
     ),
     activeSessions: () =>
       Object.values(kit.getActiveSessions()).flatMap((session) => toSession(session) ?? []),
+    pendingRequests: () => kit.getPendingSessionRequests().map(({ topic, id }) => ({ topic, id })),
     emitChainChanged: unlessDestroyed((topic: string, chainId: number) =>
       kit.emitSessionEvent({
         topic,

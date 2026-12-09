@@ -42,6 +42,7 @@ class FakeKit implements WalletKitPort {
   responses: { topic: string; id: number; response: RpcResponse }[] = [];
   sessions: ActiveSession[] = [];
   pairError: Error | null = null;
+  pending: { topic: string; id: number }[] = [];
 
   constructor(readonly storage: PersonaStorage) {}
 
@@ -70,6 +71,9 @@ class FakeKit implements WalletKitPort {
   disconnect(topic: string) {
     this.disconnected.push(topic);
     return Promise.resolve();
+  }
+  pendingRequests() {
+    return this.pending;
   }
   activeSessions() {
     return this.sessions;
@@ -280,6 +284,180 @@ describe('lifecycle', () => {
     await manager.released();
     expect(kit.destroyed).toBe(true);
     expect(declined).toEqual([['app.example.org', 'app.example.org']]);
+  });
+
+  describe('requests the client holds', () => {
+    const transfer = {
+      chainId: 'eip155:11155111',
+      method: 'eth_sendTransaction',
+      params: [{ from: account, to: '0x000000000000000000000000000000000000dEaD', value: '0x0' }],
+    };
+    const never = () => new Promise<never>(() => undefined);
+    const hangingSigning = {
+      sendTransaction: never,
+      signPersonalMessage: never,
+      signTypedData: never,
+    };
+
+    async function connected(overrides: Partial<ManagerDeps> = {}) {
+      const declined: (readonly string[])[] = [];
+      const shown: string[] = [];
+      const harness = setup({
+        signing: hangingSigning,
+        ui: {
+          showRefusal: () => {
+            shown.push('refusal');
+            return Promise.resolve();
+          },
+          confirmWatchAsset: () => Promise.resolve('cancel'),
+          toast: () => undefined,
+          reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
+          declinedOnLock: (domains) => {
+            declined.push(domains);
+          },
+        },
+        ...overrides,
+      });
+      await harness.manager.start(harness.section);
+      const kit = harness.kits[0];
+      if (kit === undefined) throw new Error('missing kit');
+      kit.fire('proposal', proposalEvent);
+      await new Promise((resolve) => setImmediate(resolve));
+      kit.sessions = [
+        {
+          topic: 'topic-new',
+          expiry: 9_999_999_999,
+          chains: [11155111],
+          account,
+          peerUrl: 'https://app.example.org',
+        },
+      ];
+      return { ...harness, kit, declined, shown };
+    }
+
+    it('declines a request that waits in the client queue, never delivered, when the wallet locks', async () => {
+      const { manager, kit, declined } = await connected();
+      kit.fire('request', { topic: 'topic-new', id: 1, ...transfer });
+      await new Promise((resolve) => setImmediate(resolve));
+      // The client emits one request at a time; the second is only in its own store.
+      kit.pending = [
+        { topic: 'topic-new', id: 1 },
+        { topic: 'topic-new', id: 2 },
+      ];
+      await manager.stop();
+      expect(kit.responses.map((r) => r.id).sort()).toEqual([1, 2]);
+      const queued = kit.responses.find((r) => r.id === 2);
+      expect(queued?.response).toEqual({
+        error: { code: 4001, message: 'User rejected the request' },
+      });
+      expect(declined).toEqual([['app.example.org', 'app.example.org']]);
+    });
+
+    it('lets the client destroy wait for the declines of requests it held', async () => {
+      const { manager, kit } = await connected();
+      kit.pending = [{ topic: 'topic-new', id: 2 }];
+      const sent: (() => void)[] = [];
+      kit.respond = (topic, id, response) => {
+        kit.responses.push({ topic, id, response });
+        return new Promise<void>((resolve) => {
+          sent.push(resolve);
+        });
+      };
+      await manager.stop();
+      expect(kit.destroyed).toBe(false);
+      sent.forEach((resolve) => {
+        resolve();
+      });
+      await manager.released();
+      expect(kit.destroyed).toBe(true);
+    });
+
+    it('declines a restored request on start and never shows it', async () => {
+      const prompted: string[] = [];
+      const { manager, kits, section } = setup({
+        signing: {
+          ...hangingSigning,
+          sendTransaction: () => {
+            prompted.push('sheet');
+            return never();
+          },
+        },
+        createKit: (storage) => {
+          const created = new FakeKit(storage);
+          created.pending = [{ topic: 'topic-old', id: 9 }];
+          kits.push(created);
+          return Promise.resolve(created);
+        },
+      });
+      await manager.start(section);
+      const kit = kits[0];
+      if (kit === undefined) throw new Error('missing kit');
+      expect(kit.responses.map((r) => r.id)).toEqual([9]);
+      // The client hands the restored request over after its own delay.
+      kit.fire('request', { topic: 'topic-old', id: 9, ...transfer });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(prompted).toEqual([]);
+      expect(kit.responses).toHaveLength(1);
+    });
+
+    it('does not count a restored request in the lock notice', async () => {
+      const lockNotices: (readonly string[])[] = [];
+      const { manager, kits, section } = setup({
+        createKit: (storage) => {
+          const created = new FakeKit(storage);
+          created.pending = [{ topic: 'topic-old', id: 9 }];
+          kits.push(created);
+          return Promise.resolve(created);
+        },
+        ui: {
+          showRefusal: () => Promise.resolve(),
+          confirmWatchAsset: () => Promise.resolve('cancel'),
+          toast: () => undefined,
+          reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
+          declinedOnLock: (domains) => {
+            lockNotices.push(domains);
+          },
+        },
+      });
+      await manager.start(section);
+      await manager.stop();
+      expect(lockNotices).toEqual([]);
+    });
+
+    it('tries again to decline a restored request the relay could not take', async () => {
+      const timers: { ms: number; run: () => void }[] = [];
+      const { manager, kits, section } = setup({
+        scheduler: {
+          nowMs: () => 0,
+          after: (ms, run) => {
+            timers.push({ ms, run });
+            return () => undefined;
+          },
+        },
+        createKit: (storage) => {
+          const created = new FakeKit(storage);
+          created.pending = [{ topic: 'topic-old', id: 9 }];
+          created.respond = (topic, id, response) => {
+            created.responses.push({ topic, id, response });
+            return created.responses.length === 1
+              ? Promise.reject(new Error('offline'))
+              : Promise.resolve();
+          };
+          kits.push(created);
+          return Promise.resolve(created);
+        },
+      });
+      await manager.start(section);
+      await new Promise((resolve) => setImmediate(resolve));
+      const kit = kits[0];
+      expect(kit?.responses).toHaveLength(1);
+      const retry = timers.find((timer) => timer.ms === 5_000);
+      if (retry === undefined) throw new Error('no retry was scheduled');
+      retry.run();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(kit?.responses.map((r) => r.id)).toEqual([9, 9]);
+      expect(timers.filter((timer) => timer.ms === 5_000)).toHaveLength(1);
+    });
   });
 
   it('locks without waiting for answers that never leave, then destroys the client at the bound', async () => {

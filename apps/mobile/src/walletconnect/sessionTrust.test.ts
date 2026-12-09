@@ -58,6 +58,9 @@ class Kit implements WalletKitPort {
   disconnect() {
     return Promise.resolve();
   }
+  pendingRequests() {
+    return [];
+  }
   activeSessions() {
     return this.sessions;
   }
