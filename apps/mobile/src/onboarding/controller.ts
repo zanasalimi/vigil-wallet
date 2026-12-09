@@ -32,7 +32,7 @@ export interface BackupOutcome {
   fileAtMs: number | null;
   /** A second PIN was set during setup, so the persona can remember to offer it after a restore. */
   duressSet: boolean;
-  /** The wallet came from a backup file, so the recovery review is due. */
+  /** The wallet came from its words or a backup file, so the recovery review is due. */
   restored: boolean;
 }
 
@@ -195,7 +195,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
 
   return {
     state,
-    outcome: () => ({ phrase, fileAtMs, duressSet, restored: source === 'restored' }),
+    outcome: () => ({ phrase, fileAtMs, duressSet, restored: source !== 'created' }),
     provisioned: () => isProvisioned,
     begin(entry) {
       mode = 'wallet';

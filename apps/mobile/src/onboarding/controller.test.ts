@@ -291,6 +291,17 @@ describe('onboarding, import', () => {
     expect(onboarding.outcome().phrase).toBe('imported');
   });
 
+  it('marks the recovery review due after the words are imported, and not after a new wallet', async () => {
+    const imported = setup();
+    imported.onboarding.chooseImport();
+    await imported.onboarding.importPhrase();
+    expect(imported.onboarding.outcome().restored).toBe(true);
+
+    const created = setup();
+    created.onboarding.begin('welcome');
+    expect(created.onboarding.outcome().restored).toBe(false);
+  });
+
   it('stays on the choice when the picker is closed', async () => {
     const { onboarding, vault } = setup();
     onboarding.chooseImport();
