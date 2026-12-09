@@ -177,3 +177,21 @@ impl fmt::Display for ReasonCode {
         f.write_str(self.as_str())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ReasonCode;
+
+    // The native parsers refuse any caution the app may not raise, so these three must stay on
+    // the list or a verdict the core blocks turns into "Can't sign right now".
+    #[test]
+    fn the_app_may_raise_the_intent_and_spender_cautions() {
+        for code in [
+            ReasonCode::SpenderIsEoa,
+            ReasonCode::IntentChanged,
+            ReasonCode::ImplementationChanged,
+        ] {
+            assert!(code.raised_by_app(), "{code} must be raised by the app");
+        }
+    }
+}

@@ -26,11 +26,25 @@ const allowlists = {
 };
 const iosAdapter = join(moduleRoot, 'ios/WithKeys/CoreKeysAdapter.swift');
 
+// The codes inside the `clientRaised` set literal, read as a set so a longer name that merely
+// contains a code cannot satisfy the check.
+function clientRaisedCodes(source: string): Set<string> {
+  const literal = /clientRaised(?:: Set<String>)?\s*=\s*(?:setOf\(|\[)([^)\]]*)[)\]]/.exec(source);
+  if (literal?.[1] === undefined) throw new Error('clientRaised literal not found');
+  return new Set([...literal[1].matchAll(/"([a-z_]+)"/g)].map((match) => match[1] ?? ''));
+}
+
 describe('native allowlist of codes the app may raise', () => {
+  const android = clientRaisedCodes(readFileSync(allowlists.android, 'utf8'));
+  const ios = clientRaisedCodes(readFileSync(allowlists.ios, 'utf8'));
+
+  it('is the same set on Android and iOS', () => {
+    expect([...android].sort()).toEqual([...ios].sort());
+  });
+
   it.each(Object.keys(raisedByTheService))('lists %s on Android and iOS', (code) => {
-    for (const path of Object.values(allowlists)) {
-      expect(readFileSync(path, 'utf8')).toContain(`"${code}"`);
-    }
+    expect(android.has(code)).toBe(true);
+    expect(ios.has(code)).toBe(true);
   });
 
   it.each(Object.keys(raisedByTheService))('maps %s to a core code on iOS', (code) => {
