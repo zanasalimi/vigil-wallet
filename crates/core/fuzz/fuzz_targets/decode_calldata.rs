@@ -5,10 +5,7 @@ use vigil_core::decode::{DecodeContext, Summary, SummaryKind, decode_calldata, d
 
 fuzz_target!(|data: &[u8]| {
     let call = decode_calldata(data);
-    let mut summary = Summary {
-        kind: SummaryKind::Transaction,
-        items: Vec::new(),
-    };
+    let mut summary = Summary::new(SummaryKind::Transaction);
     let ctx = DecodeContext::new(1, 1_796_688_000, Default::default());
     describe_call(&ctx, &call, None, &mut summary);
 });
