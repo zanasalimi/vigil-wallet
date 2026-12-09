@@ -100,6 +100,7 @@ registry! {
     PhishingAddress => "phishing_address", Red, false;
     HackFlagRed => "hack_flag_red", Red, false;
     TooManyParties => "too_many_parties", Red, false;
+    Permit2NonceUnverified => "permit2_nonce_unverified", Red, false;
     UnlimitedApproval => "unlimited_approval", Caution, false;
     FarExpiry => "far_expiry", Caution, false;
     ApprovalForAll => "approval_for_all", Caution, false;

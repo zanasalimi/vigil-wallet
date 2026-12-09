@@ -32,6 +32,7 @@ pub mod selectors {
     pub const MULTICALL3_AGGREGATE3_VALUE: [u8; 4] = [0x17, 0x4d, 0xea, 0x71];
     pub const PERMIT2_APPROVE: [u8; 4] = [0x87, 0x51, 0x7c, 0x45];
     pub const PERMIT2_INVALIDATE_NONCES: [u8; 4] = [0x65, 0xd9, 0x72, 0x3c];
+    pub const PERMIT2_INVALIDATE_UNORDERED: [u8; 4] = [0x3f, 0xf9, 0xdc, 0xb1];
     pub const PERMIT2_PERMIT_SINGLE: [u8; 4] = [0x2b, 0x67, 0xb5, 0x70];
     pub const PERMIT2_PERMIT_BATCH: [u8; 4] = [0x2a, 0x2d, 0x80, 0xd1];
     pub const PERMIT2_TRANSFER_FROM: [u8; 4] = [0x36, 0xc7, 0x85, 0x16];
@@ -272,6 +273,12 @@ pub enum Call {
         spender: Address,
         new_nonce: u64,
     },
+    /// Marks the nonces in `mask` of word `word_pos` as used in Permit2's signature transfer,
+    /// which ends every signed single-use permit that carries one of them.
+    Permit2InvalidateUnorderedNonces {
+        word_pos: U256,
+        mask: U256,
+    },
     Permit2Permit {
         owner: Address,
         details: Vec<Permit2Details>,
@@ -370,6 +377,7 @@ fn static_words(selector: [u8; 4]) -> Option<usize> {
         s::TRANSFER_FROM | s::ERC721_SAFE_TRANSFER_FROM => 3,
         s::PERMIT2_APPROVE | s::PERMIT2_TRANSFER_FROM => 4,
         s::PERMIT2_INVALIDATE_NONCES => 3,
+        s::PERMIT2_INVALIDATE_UNORDERED => 2,
         _ => return None,
     })
 }
@@ -529,6 +537,10 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
             token: a.address(0)?,
             spender: a.address(1)?,
             new_nonce: a.small(2, 48)?,
+        },
+        s::PERMIT2_INVALIDATE_UNORDERED => Call::Permit2InvalidateUnorderedNonces {
+            word_pos: a.uint(0)?,
+            mask: a.uint(1)?,
         },
         s::PERMIT2_PERMIT_SINGLE => Call::Permit2Permit {
             owner: a.address(0)?,
@@ -802,6 +814,19 @@ fn describe_inner(
                     Severity::Caution,
                     ReasonCode::UnknownCalldata,
                     format!("{prefix}Looks like a Permit2 cancellation of {spender} for token {token}, but it is not sent to Permit2"),
+                );
+            }
+        }
+        Call::Permit2InvalidateUnorderedNonces { .. } => {
+            if target == Some(super::PERMIT2) {
+                out.info(format!(
+                    "{prefix}Cancels the single-use Permit2 signatures you gave that carry the listed nonces"
+                ));
+            } else {
+                out.flag(
+                    Severity::Caution,
+                    ReasonCode::UnknownCalldata,
+                    format!("{prefix}Looks like a Permit2 cancellation, but it is not sent to Permit2"),
                 );
             }
         }

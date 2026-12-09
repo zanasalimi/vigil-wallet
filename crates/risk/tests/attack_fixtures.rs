@@ -447,6 +447,39 @@ fn listed_permit_tokens(case: &Value) -> Vec<AssetInfo> {
         .collect()
 }
 
+/// A Permit2 permit is signable only for the nonce Permit2 holds. The fixtures describe the
+/// permit, not the chain, so the chain is taken to hold the nonce each permit names; the core
+/// tests cover a permit for any other nonce.
+fn permit2_reads_matching(case: &Value) -> Vec<vigil_core::policy::Permit2Read> {
+    let Some(Ask::Typed(json)) = ask(case, 11_155_111) else {
+        return Vec::new();
+    };
+    let Ok(typed) = serde_json::from_slice::<Value>(&json) else {
+        return Vec::new();
+    };
+    let details = &typed["message"]["details"];
+    let entries: Vec<&Value> = details
+        .as_array()
+        .map_or_else(|| vec![details], |a| a.iter().collect());
+    let spender = typed["message"]["spender"]
+        .as_str()
+        .and_then(|a| a.parse().ok());
+    entries
+        .into_iter()
+        .filter_map(|entry| {
+            let token = entry["token"].as_str()?.parse().ok()?;
+            let nonce: U256 = number(entry["nonce"].as_str()?);
+            let mut result = vec![0_u8; 64];
+            result.extend_from_slice(&nonce.to_be_bytes::<32>());
+            Some(vigil_core::policy::Permit2Read {
+                token,
+                spender: spender?,
+                result,
+            })
+        })
+        .collect()
+}
+
 fn context(case: &Value, origin: Option<String>) -> SignContext {
     let head = case["state"]
         .get("block")
@@ -464,6 +497,7 @@ fn context(case: &Value, origin: Option<String>) -> SignContext {
         l1_fee_estimate: None,
         intent: None,
         vaults: vec![],
+        permit2_reads: permit2_reads_matching(case),
     }
 }
 

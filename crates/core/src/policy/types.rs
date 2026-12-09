@@ -151,6 +151,19 @@ pub struct SignContext {
     /// This install's paired vaults; empty when it has none. A guardian signs only for these,
     /// and a wallet never signs a call to one of their cancellers.
     pub vaults: Vec<VaultRef>,
+    /// Permit2's answers to the `allowance` calls `permit2_allowance_reads` listed for a
+    /// Permit2 permit. A permit whose nonce is not the one Permit2 holds, or whose read is
+    /// missing, is blocked: a missing read never counts as a match.
+    pub permit2_reads: Vec<Permit2Read>,
+}
+
+/// One answer to Permit2's `allowance(owner, token, spender)`: amount, expiration and nonce,
+/// one 32-byte word each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Permit2Read {
+    pub token: Address,
+    pub spender: Address,
+    pub result: Vec<u8>,
 }
 
 /// The user's own answer to "What were you trying to do?". The core compares it with what

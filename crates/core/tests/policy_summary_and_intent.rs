@@ -809,3 +809,44 @@ fn a_cancellation_a_site_asked_for_is_a_contract_call() {
     let p = run(&request, &[v], &ctx).unwrap();
     assert!(reasons(&p).contains(&R::ContractCall));
 }
+
+fn invalidate_unordered_request(to: Address, extra: &[u8]) -> SignRequest {
+    let mut data = common::call(
+        common::selector("invalidateUnorderedNonces(uint256,uint256)"),
+        &[common::word_u(3u64), common::word_u(32u64)],
+    );
+    data.extend_from_slice(extra);
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(to), 0u64, &data, 60_000, 3_000_000_000u64),
+    }
+}
+
+#[test]
+fn a_single_use_permit_cancellation_the_wallet_built_is_allowed() {
+    let request = invalidate_unordered_request(common::PERMIT2, &[]);
+    let v = revoke_verdict(&request, json!([]), json!([]));
+    let p = run(&request, &[v, clean_target(common::PERMIT2)], &context()).unwrap();
+    assert_eq!(p.outcome, PolicyOutcome::Allowed, "{:?}", reasons(&p));
+}
+
+#[test]
+fn a_single_use_permit_cancellation_that_moves_value_or_grants_is_blocked() {
+    let request = invalidate_unordered_request(common::PERMIT2, &[]);
+    let v = revoke_verdict(&request, json!([native_delta("-1")]), json!([]));
+    let p = run(&request, &[v], &context()).unwrap();
+    assert!(blocked(&p), "{:?}", p.outcome);
+}
+
+#[test]
+fn a_single_use_permit_cancellation_elsewhere_or_with_extra_bytes_is_not_trusted() {
+    for request in [
+        invalidate_unordered_request(BOB, &[]),
+        invalidate_unordered_request(common::PERMIT2, &[0]),
+    ] {
+        let v = revoke_verdict(&request, json!([]), json!([]));
+        let p = run(&request, &[v], &context()).unwrap();
+        assert!(reasons(&p).contains(&R::ContractCall), "{:?}", reasons(&p));
+    }
+}

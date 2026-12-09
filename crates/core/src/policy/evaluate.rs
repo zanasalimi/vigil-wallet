@@ -15,6 +15,7 @@ use super::types::{
 };
 use super::verdict::{Approval, CountedSimulation, Delta, Outcome, RiskRole, RiskVerdict};
 use super::{format, revert, text};
+use crate::approvals::permit2_nonce_of;
 use crate::decode::{
     self, Call, DecodeContext, Refusal, Severity, TransactionFields, TypedData, decode_calldata,
 };
@@ -259,6 +260,33 @@ impl<'a> Builder<'a> {
 
     /// An EIP-2612 permit is addressed to the token itself, so the only way to tell a real
     /// token from a made-up one is the token list the app holds.
+    /// A Permit2 allowance permit only works for the nonce Permit2 holds. One signed for another
+    /// nonce is either spent already or waiting for a later one, which is how a permit outlives
+    /// the revoke that was meant to end it. A nonce that was not read is not assumed to match.
+    fn check_permit2_nonces(&mut self, typed: &decode::TypedData) {
+        if !matches!(
+            typed.kind,
+            decode::TypedDataKind::Permit2Single | decode::TypedDataKind::Permit2Batch
+        ) {
+            return;
+        }
+        let current = |grant: &decode::TypedGrant| {
+            self.inputs
+                .context
+                .permit2_reads
+                .iter()
+                .find(|read| read.token == grant.token && read.spender == grant.spender)
+                .and_then(|read| permit2_nonce_of(&read.result))
+        };
+        let all_current = typed
+            .grants
+            .iter()
+            .all(|grant| grant.nonce.is_some() && grant.nonce == current(grant));
+        if !all_current {
+            self.reasons.add(ReasonCode::Permit2NonceUnverified);
+        }
+    }
+
     fn check_permit_token(&mut self, typed: &decode::TypedData) {
         if typed.kind != decode::TypedDataKind::Eip2612Permit {
             return;
@@ -290,6 +318,7 @@ impl<'a> Builder<'a> {
                 if let Some(typed) = &summary.typed_data {
                     self.typed_grants.clone_from(&typed.grants);
                     self.check_permit_token(typed);
+                    self.check_permit2_nonces(typed);
                     let chain_id = self.inputs.request.chain_id();
                     self.bid_collections = typed
                         .order
@@ -387,7 +416,7 @@ impl<'a> Builder<'a> {
                     self.spenders.retain(|s| *s != spender);
                 }
                 self.revoke = Some(RevokeFacts {
-                    token,
+                    token: Some(token),
                     erc20_form,
                     gas_limit: fields.gas_limit,
                     permit2: standards == [ApprovalStandard::Permit2],
@@ -1061,10 +1090,12 @@ impl<'a> Builder<'a> {
         } else {
             REVOKE_GAS_CEILING
         };
-        let listed = self.is_listed(revoke.token);
-        let vouched = !revoke.erc20_form
-            && found(revoke.token, RiskRole::Target).is_some_and(|v| v.reasons.is_empty());
-        if revoke.gas_limit > ceiling || !(listed || vouched) {
+        let known = revoke.token.is_none_or(|token| {
+            self.is_listed(token)
+                || (!revoke.erc20_form
+                    && found(token, RiskRole::Target).is_some_and(|v| v.reasons.is_empty()))
+        });
+        if revoke.gas_limit > ceiling || !known {
             self.reasons.add(ReasonCode::ContractCall);
         }
     }
@@ -1380,7 +1411,8 @@ const REVOKE_GAS_CEILING: u64 = 100_000;
 const PERMIT2_REVOKE_GAS_CEILING: u64 = 80_000;
 
 struct RevokeFacts {
-    token: Address,
+    /// `None` for a cancellation that names no token.
+    token: Option<Address>,
     erc20_form: bool,
     permit2: bool,
     gas_limit: u64,
@@ -1424,9 +1456,10 @@ enum Send {
         spender: Option<Address>,
         token_id: Option<U256>,
     },
-    /// Exactly `invalidateNonces` on Permit2, which cancels signed permits and grants nothing.
-    /// The simulation reports no approval for it, so it is checked by the absence of any.
-    Invalidate { token: Address },
+    /// Exactly `invalidateNonces` or `invalidateUnorderedNonces` on Permit2, which cancel signed
+    /// permits and grant nothing. The simulation reports no approval for them, so they are
+    /// checked by the absence of any. The ordered form names a token; the unordered one does not.
+    Invalidate { token: Option<Address> },
     /// Anything else, including contract creation.
     Contract,
 }
@@ -1480,7 +1513,12 @@ impl Send {
             Call::Permit2InvalidateNonces { token, .. }
                 if len == THREE_WORDS && to == decode::PERMIT2 =>
             {
-                Some(Self::Invalidate { token })
+                Some(Self::Invalidate { token: Some(token) })
+            }
+            Call::Permit2InvalidateUnorderedNonces { .. }
+                if len == TWO_WORDS && to == decode::PERMIT2 =>
+            {
+                Some(Self::Invalidate { token: None })
             }
             _ => None,
         }

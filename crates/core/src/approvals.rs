@@ -4,7 +4,8 @@
 use alloy_primitives::{Address, U256};
 
 use crate::decode::{
-    Call, PERMIT2, ReasonCode, Refusal, decode_calldata, selectors, transaction_fields,
+    Call, DecodeContext, PERMIT2, ReasonCode, Refusal, TypedDataKind, decode_calldata,
+    decode_typed_data, selectors, transaction_fields,
 };
 use crate::grants::is_broad_grant_with_decimals;
 
@@ -154,6 +155,73 @@ pub fn permit2_invalidate_call(
             ],
         ),
     })
+}
+
+/// `allowance(address,address,address)` of Permit2's AllowanceTransfer.
+const ALLOWANCE: [u8; 4] = [0x92, 0x7d, 0xa1, 0x05];
+
+/// A read of Permit2's allowance for one token and spender of a permit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Permit2Query {
+    pub token: Address,
+    pub spender: Address,
+    pub to: Address,
+    pub data: Vec<u8>,
+}
+
+/// The reads a Permit2 allowance permit needs before it can be signed: one `allowance` call per
+/// token it names, for the owner who would sign. Empty for any other request. The caller
+/// sends them to the chain and hands the answers back unread, so the nonce is judged here.
+///
+/// # Errors
+///
+/// The refusal of the typed-data decoder when the document cannot be read or names another
+/// chain.
+pub fn permit2_allowance_reads(
+    json: &[u8],
+    chain_id: u64,
+    owner: Address,
+) -> Result<Vec<Permit2Query>, Refusal> {
+    let summary = decode_typed_data(&DecodeContext::new(chain_id, 0, owner), json)?;
+    let Some(typed) = summary.typed_data else {
+        return Ok(Vec::new());
+    };
+    if !matches!(
+        typed.kind,
+        TypedDataKind::Permit2Single | TypedDataKind::Permit2Batch
+    ) {
+        return Ok(Vec::new());
+    }
+    let mut out: Vec<Permit2Query> = Vec::new();
+    for grant in &typed.grants {
+        if out
+            .iter()
+            .any(|q| q.token == grant.token && q.spender == grant.spender)
+        {
+            continue;
+        }
+        out.push(Permit2Query {
+            token: grant.token,
+            spender: grant.spender,
+            to: PERMIT2,
+            data: words(
+                ALLOWANCE,
+                &[
+                    address_word(owner),
+                    address_word(grant.token),
+                    address_word(grant.spender),
+                ],
+            ),
+        });
+    }
+    Ok(out)
+}
+
+/// The nonce in an `allowance` answer: three words, the last a clean 48-bit number.
+pub(crate) fn permit2_nonce_of(result: &[u8]) -> Option<U256> {
+    let (_, nonce) = result.split_at_checked(64)?;
+    let (high, _) = nonce.split_at_checked(26)?;
+    (nonce.len() == 32 && high.iter().all(|b| *b == 0)).then(|| U256::from_be_slice(nonce))
 }
 
 /// A value in `low..=high` from the operating system's random source. The bias of the modulo is

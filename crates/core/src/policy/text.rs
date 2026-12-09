@@ -61,6 +61,9 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::VerifyingContractLookalike => {
             "The contract named in the request imitates a well-known one"
         }
+        R::Permit2NonceUnverified => {
+            "This permit is not the one Permit2 would accept now, or Vigil could not check"
+        }
         R::SafeAdminCall => "This changes who controls the Safe or how it is protected",
         R::DelayConfigChange => "This changes the waiting period that protects the vault",
         R::FeeAbsurd => "The fee is far higher than the network currently charges",

@@ -245,6 +245,7 @@ fn eip2612(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             unlimited: is_unlimited(value),
             expires_at: Some(saturate(deadline)),
             single_use: false,
+            nonce: None,
         },
     );
     Ok(())
@@ -297,6 +298,7 @@ fn dai_permit(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             unlimited: allowed,
             expires_at: Some(expires_at),
             single_use: false,
+            nonce: None,
         },
     );
     Ok(())
@@ -345,7 +347,7 @@ fn permit_details_item(
     let token = addr(d, "token")?;
     let amount = uint(d, "amount", 160)?;
     let expiration = uint(d, "expiration", 48)?;
-    uint(d, "nonce", 48)?;
+    let nonce = uint(d, "nonce", 48)?;
     amount_item(
         out,
         format!(
@@ -365,6 +367,7 @@ fn permit_details_item(
             unlimited: is_unlimited(amount),
             expires_at: Some(saturate(expiration)),
             single_use: false,
+            nonce: Some(nonce),
         },
     );
     Ok(())
@@ -464,6 +467,7 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
                 unlimited: is_unlimited(amount),
                 expires_at: Some(saturate(deadline)),
                 single_use: true,
+                nonce: None,
             },
         );
     }
