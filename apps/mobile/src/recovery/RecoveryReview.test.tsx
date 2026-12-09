@@ -4,6 +4,7 @@ import { testServices } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
 import { recoveryCopy } from '../copy/recovery';
 import { duressCopy } from '../copy/duress';
+import { vaultReadSlots } from '../vaults/types';
 import { emptyPersona } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
@@ -24,6 +25,8 @@ jest.mock('../approvals/useApprovals', () => ({
 
 const safe = '0x52908400098527886E0F7030069857D2E4169EE7';
 const guardian = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
+const canceller = '0x3333333333333333333333333333333333333333';
+const cooldownSecs = 172_800;
 const planted = '0x4444444444444444444444444444444444444444';
 const candidate: VaultCandidate = { chainId: 1, safe };
 const account = {
@@ -90,15 +93,28 @@ describe('RecoveryReview', () => {
   });
 
   it('says it could not find a vault when there is nothing to verify', async () => {
-    await show();
+    const services = testServices();
+    services.native = {
+      ...services.native,
+      verifyVault: () => Promise.resolve({ kind: 'not-a-vault' }),
+    };
+    await show(services);
     expect(await screen.findByText(recoveryCopy.vault.missingTitle)).toBeOnTheScreen();
+  });
+
+  it('does not say a vault is missing when this build cannot check one', async () => {
+    const services = testServices();
+    services.native = { ...services.native, verifyVault: null };
+    await show(services, [candidate]);
+    expect(await screen.findByText(recoveryCopy.notChecked)).toBeOnTheScreen();
   });
 
   it('shows a vault only after the native check verified it', async () => {
     const services = pairedServices();
     services.native = {
       ...services.native,
-      verifyVault: () => Promise.resolve({ kind: 'verified', safe, delay: safe, guardian }),
+      verifyVault: () =>
+        Promise.resolve({ kind: 'verified', safe, delay: safe, canceller, cooldownSecs, guardian }),
     };
     await show(services, [candidate]);
     expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
@@ -111,7 +127,14 @@ describe('RecoveryReview', () => {
       services.native = {
         ...services.native,
         verifyVault: () =>
-          Promise.resolve({ kind: 'verified', safe, delay: safe, guardian: planted }),
+          Promise.resolve({
+            kind: 'verified',
+            safe,
+            delay: safe,
+            canceller,
+            cooldownSecs,
+            guardian: planted,
+          }),
       };
       return services;
     };
@@ -174,15 +197,121 @@ describe('RecoveryReview', () => {
 
   it('marks the vault not checked and retries when the check cannot run', async () => {
     const services = pairedServices();
-    const verifyVault = jest
-      .fn()
-      .mockResolvedValueOnce({ kind: 'unreadable' })
-      .mockResolvedValue({ kind: 'verified', safe, delay: safe, guardian });
+    const verifyVault = jest.fn().mockResolvedValueOnce({ kind: 'unreadable' }).mockResolvedValue({
+      kind: 'verified',
+      safe,
+      delay: safe,
+      canceller,
+      cooldownSecs,
+      guardian,
+    });
     services.native = { ...services.native, verifyVault };
     await show(services, [candidate]);
     expect(await screen.findByText(recoveryCopy.notChecked)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText(recoveryCopy.retry));
     expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
+  });
+
+  describe('discovery reads', () => {
+    const decoy = (call: readonly unknown[]): boolean =>
+      (call[0] as VaultCandidate).safe === '0x0000000000000000000000000000000000000000';
+
+    it('checks the same number of candidates whether the persona has none or one', async () => {
+      const counts: number[] = [];
+      for (const list of [[], [candidate]]) {
+        const services = testServices();
+        const verifyVault = jest.fn(() => Promise.resolve({ kind: 'not-a-vault' } as const));
+        services.native = { ...services.native, verifyVault };
+        await show(services, list);
+        await screen.findByText(recoveryCopy.vault.missingTitle);
+        counts.push(verifyVault.mock.calls.length);
+      }
+      expect(counts).toEqual([vaultReadSlots, vaultReadSlots]);
+    });
+
+    it('pads with decoys that name no vault and ignores what they answer', async () => {
+      const services = testServices();
+      const verifyVault = jest.fn(() =>
+        Promise.resolve({
+          kind: 'verified',
+          safe,
+          delay: safe,
+          canceller,
+          cooldownSecs,
+          guardian,
+        } as const),
+      );
+      services.native = { ...services.native, verifyVault };
+      await show(services, []);
+      expect(await screen.findByText(recoveryCopy.vault.missingTitle)).toBeOnTheScreen();
+      expect(verifyVault.mock.calls.every(decoy)).toBe(true);
+      expect(services.persona.get().vaults).toEqual([]);
+    });
+
+    it('says it could not check when nothing can be reached, with no candidate at all', async () => {
+      const services = testServices();
+      services.native = {
+        ...services.native,
+        verifyVault: () => Promise.resolve({ kind: 'unreadable' }),
+      };
+      await show(services, []);
+      expect(await screen.findByText(recoveryCopy.notChecked)).toBeOnTheScreen();
+    });
+  });
+
+  describe('a vault that was found', () => {
+    const verifiedServices = (guardianFound: string): WalletServices => {
+      const services = pairedServices();
+      services.native = {
+        ...services.native,
+        verifyVault: (found) =>
+          Promise.resolve(
+            found.safe === safe
+              ? {
+                  kind: 'verified',
+                  safe,
+                  delay: safe,
+                  canceller,
+                  cooldownSecs,
+                  guardian: guardianFound as typeof guardian,
+                }
+              : { kind: 'not-a-vault' },
+          ),
+      };
+      return services;
+    };
+
+    it('is kept and watched once its guardian is vouched for', async () => {
+      const services = verifiedServices(guardian);
+      await show(services, [candidate]);
+      await screen.findByText(recoveryCopy.vault.found);
+      const [record] = services.persona.get().vaults;
+      expect(record?.config).toMatchObject({
+        chainId: 1,
+        safe,
+        delay: safe,
+        canceller,
+        owner: account.address,
+        guardian,
+        cooldownSecs,
+      });
+      expect(record?.watchedAtMs).toBeNull();
+    });
+
+    it('is not kept while its guardian is unconfirmed, and is kept after the owner confirms', async () => {
+      const services = verifiedServices(planted);
+      await show(services, [candidate]);
+      await fireEvent.press(await screen.findByText(recoveryCopy.vault.confirmGuardian));
+      await screen.findByText(recoveryCopy.vault.found);
+      expect(services.persona.get().vaults).toHaveLength(1);
+    });
+
+    it('stays out of the persona while unconfirmed', async () => {
+      const services = verifiedServices(planted);
+      await show(services, [candidate]);
+      await screen.findByText(recoveryCopy.vault.unconfirmedTitle);
+      expect(services.persona.get().vaults).toEqual([]);
+    });
   });
 
   it('walks the four steps and clears the pending flag at the end', async () => {
@@ -214,7 +343,8 @@ describe('RecoveryReview', () => {
     const services = pairedServices();
     services.native = {
       ...services.native,
-      verifyVault: () => Promise.resolve({ kind: 'verified', safe, delay: safe, guardian }),
+      verifyVault: () =>
+        Promise.resolve({ kind: 'verified', safe, delay: safe, canceller, cooldownSecs, guardian }),
     };
     const { onGuardian } = await show(services, [candidate]);
     await screen.findByText(recoveryCopy.vault.found);

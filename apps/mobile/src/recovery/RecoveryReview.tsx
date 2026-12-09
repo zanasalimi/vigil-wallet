@@ -14,9 +14,15 @@ import { Screen } from '../screens/Screen';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { useWallet } from '../wallet/context';
-import type { VaultCandidate } from '../wallet/native';
+import type { VaultCandidate, VaultVerification } from '../wallet/native';
 import type { WalletAccount } from '../wallet/services';
-import { guardianStanding } from '../vaults/recovery';
+import { saveVault } from '../store/persona';
+import {
+  expirationSecs as recoveredExpirationSecs,
+  guardianStanding,
+  withDecoyCandidates,
+} from '../vaults/recovery';
+import { vaultChainId } from '../vaults/useVault';
 import { AddressText } from '../components/AddressText';
 
 export interface RecoveryReviewProps {
@@ -96,35 +102,42 @@ export function RecoveryReview({
   );
 }
 
+type Found = Extract<VaultVerification, { kind: 'verified' }>;
+
 function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) {
-  const { native, pairedGuardian } = useWallet();
+  const wallet = useWallet();
+  const { native, pairedGuardian } = wallet;
   const paired = useStore(pairedGuardian, (value) => value);
-  const [verified, setVerified] = useState<Address | null>(null);
+  const [verified, setVerified] = useState<{ found: Found; chainId: number } | null>(null);
   const [confirmed, setConfirmed] = useState<readonly Address[]>([]);
   const [outcome, setOutcome] = useState<'checking' | 'verified' | 'missing' | 'not-checked'>(
     'checking',
   );
 
   const run = useCallback(() => {
-    if (candidates.length === 0) {
-      setOutcome('missing');
-      return;
-    }
     if (native.verifyVault === null) {
       setOutcome('not-checked');
       return;
     }
     setOutcome('checking');
     const verify = native.verifyVault;
-    void Promise.all(candidates.map((candidate) => verify(candidate, account)))
+    // Every persona checks the same number of addresses, the missing ones being decoys, so the
+    // reads do not tell a persona that holds a vault from one that holds none.
+    const { checked, real } = withDecoyCandidates(candidates, vaultChainId);
+    void Promise.all(checked.map((candidate) => verify(candidate, account)))
       .then((answers) => {
-        const found = answers.find((answer) => answer.kind === 'verified');
-        if (found?.kind === 'verified') {
-          setVerified(found.guardian);
+        const own = answers.slice(0, real);
+        const at = own.findIndex((answer) => answer.kind === 'verified');
+        const found = own[at];
+        const source = checked[at];
+        if (found?.kind === 'verified' && source !== undefined) {
+          setVerified({ found, chainId: source.chainId });
           setOutcome('verified');
-        } else if (answers.some((answer) => answer.kind === 'unreadable'))
+        } else if (answers.some((answer) => answer.kind === 'unreadable')) {
           setOutcome('not-checked');
-        else setOutcome('missing');
+        } else {
+          setOutcome('missing');
+        }
       })
       .catch(() => {
         setOutcome('not-checked');
@@ -133,13 +146,48 @@ function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) 
 
   useEffect(run, [run]);
 
-  const standing = verified === null ? null : guardianStanding(verified, { paired, confirmed });
+  const guardian = verified?.found.guardian ?? null;
+  const standing = guardian === null ? null : guardianStanding(guardian, { paired, confirmed });
+
+  // A recovered vault is only kept, and so only watched, once its guardian is vouched for.
+  useEffect(() => {
+    if (verified === null || standing === null || standing === 'unconfirmed') return;
+    const { found, chainId } = verified;
+    wallet.persona.set((data) => {
+      const known = data.vaults.some(
+        (record) =>
+          record.config.chainId === chainId &&
+          record.config.safe.toLowerCase() === found.safe.toLowerCase(),
+      );
+      if (known) return data;
+      return saveVault(data, {
+        config: {
+          chainId,
+          safe: found.safe,
+          delay: found.delay,
+          canceller: found.canceller,
+          owner: account,
+          guardian: found.guardian,
+          cooldownSecs: found.cooldownSecs,
+          expirationSecs: recoveredExpirationSecs,
+        },
+        guardianLabel: paired?.label ?? recoveryCopy.vault.guardianName,
+        // The creation block is not known; a queue read that starts at zero cannot miss an item.
+        createdBlock: 0n,
+        createdAtMs: wallet.nowMs(),
+        watchedAtMs: null,
+        queuedHere: [],
+        tested: false,
+      });
+    });
+  }, [account, paired, standing, verified, wallet]);
+
   const result: VaultResult =
     outcome === 'verified' ? (standing === 'unconfirmed' ? 'unconfirmed' : 'found') : outcome;
   const confirm = useCallback(() => {
-    if (verified !== null) setConfirmed((list) => [...list, verified]);
-  }, [verified]);
-  return { result, guardian: verified, retry: run, confirm };
+    if (guardian !== null) setConfirmed((list) => [...list, guardian]);
+  }, [guardian]);
+  return { result, guardian, retry: run, confirm };
 }
 
 function VaultStep({

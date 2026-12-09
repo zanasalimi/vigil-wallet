@@ -4,6 +4,7 @@ import {
   encodeFunctionResult,
   type Address,
   type Hex,
+  zeroAddress,
 } from 'viem';
 
 import { fakeReader } from '../../test/fakes/reader';
@@ -11,7 +12,15 @@ import type { ChainAccess, ReaderPair } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
 import type { VaultCore } from './core';
 import { delayAbi } from './delayAbi';
-import { guardianStanding, verifyRecoveryCandidate, type RecoveryDeps } from './recovery';
+import {
+  guardianStanding,
+  storedCandidates,
+  verifyRecoveryCandidate,
+  withDecoyCandidates,
+  type RecoveryDeps,
+} from './recovery';
+import { vaultReadSlots } from './types';
+import { emptyPersona } from '../store/persona';
 import { safeAbi, safeSentinel } from './safeAbi';
 
 const owner = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
@@ -98,7 +107,14 @@ describe('verifyRecoveryCandidate', () => {
   it('builds the vault from what the chain says and lets the core confirm it', async () => {
     const deps = depsOf(pairOf(goodWorld));
     const result = await verifyRecoveryCandidate(deps, candidate, owner);
-    expect(result).toEqual({ kind: 'verified', safe, delay, guardian });
+    expect(result).toEqual({
+      kind: 'verified',
+      safe,
+      delay,
+      canceller,
+      guardian,
+      cooldownSecs: 172_800,
+    });
     expect(deps.verify).toHaveBeenCalledTimes(1);
     expect(deps.verify.mock.calls[0]?.[0]).toEqual({
       chainId: 84532,
@@ -245,6 +261,77 @@ describe('verifyRecoveryCandidate', () => {
   });
 });
 
+describe('the reads a candidate costs', () => {
+  // Method and selector only: what an observer of the endpoint can count, not the address asked.
+  function logged(world: World, log: string[]): ReaderPair {
+    const wrap = (): ChainReader => {
+      const base = readerOf(world);
+      return {
+        ...base,
+        head: () => {
+          log.push('head');
+          return base.head();
+        },
+        code: (to) => {
+          log.push('code');
+          return base.code(to);
+        },
+        call: (to, data) => {
+          log.push(`call:${data.slice(0, 10)}`);
+          return base.call(to, data);
+        },
+      };
+    };
+    return [wrap(), wrap()];
+  }
+  const nothingThere = (log: string[]): ReaderPair => {
+    const wrap = (): ChainReader => ({
+      ...readerOf(goodWorld),
+      head: () => {
+        log.push('head');
+        return Promise.resolve({ number: 10n, timestamp: 1n, baseFeePerGas: 1n });
+      },
+      code: () => {
+        log.push('code');
+        return Promise.resolve('0x');
+      },
+      call: (_to, data) => {
+        log.push(`call:${data.slice(0, 10)}`);
+        return Promise.resolve('0x');
+      },
+    });
+    return [wrap(), wrap()];
+  };
+
+  it('is the same for a real vault and for an address with nothing behind it', async () => {
+    const real: string[] = [];
+    const empty: string[] = [];
+    const found = await verifyRecoveryCandidate(depsOf(logged(goodWorld, real)), candidate, owner);
+    const none = await verifyRecoveryCandidate(
+      depsOf(nothingThere(empty)),
+      { chainId: 84532, safe: zeroAddress },
+      owner,
+    );
+    expect(found.kind).toBe('verified');
+    expect(none).toEqual({ kind: 'not-a-vault' });
+    expect(empty.length).toBeGreaterThan(0);
+    expect([...empty].sort()).toEqual([...real].sort());
+  });
+
+  it('is the same for a Safe that is not a Vigil vault', async () => {
+    const real: string[] = [];
+    const other: string[] = [];
+    await verifyRecoveryCandidate(depsOf(logged(goodWorld, real)), candidate, owner);
+    const result = await verifyRecoveryCandidate(
+      depsOf(logged({ ...goodWorld, owners: [guardian, delay] }, other)),
+      candidate,
+      owner,
+    );
+    expect(result).toEqual({ kind: 'not-a-vault' });
+    expect([...other].sort()).toEqual([...real].sort());
+  });
+});
+
 describe('guardianStanding', () => {
   const planted = '0x4444444444444444444444444444444444444444';
   const paired = { guardian, label: 'Sam', salt: `0x${'09'.repeat(32)}`, hours: 24 } as const;
@@ -265,5 +352,44 @@ describe('guardianStanding', () => {
   it('counts a guardian address the owner confirmed, in any letter case', () => {
     const lower = guardian.toLowerCase() as Address;
     expect(guardianStanding(guardian, { paired: null, confirmed: [lower] })).toBe('confirmed');
+  });
+});
+
+describe('storedCandidates', () => {
+  const record = (at: Address, chainId = 84532) =>
+    ({
+      config: { chainId, safe: at, delay, canceller, owner, guardian },
+    }) as never;
+
+  it('lists nothing for a persona with no vault', () => {
+    expect(storedCandidates(emptyPersona)).toEqual([]);
+  });
+
+  it('lists each vault once, whether it is kept or still pending', () => {
+    const persona = {
+      ...emptyPersona,
+      vaults: [record(safe)],
+      pendingVaults: [record(safe), record(delay)],
+    };
+    expect(storedCandidates(persona)).toEqual([
+      { chainId: 84532, safe },
+      { chainId: 84532, safe: delay },
+    ]);
+  });
+});
+
+describe('withDecoyCandidates', () => {
+  it.each([0, 1, vaultReadSlots, vaultReadSlots + 2])('checks the same count for %i real', (n) => {
+    const real = Array.from({ length: n }, () => ({ chainId: 1, safe }) as const);
+    const { checked, real: kept } = withDecoyCandidates(real, 84532);
+    expect(checked).toHaveLength(vaultReadSlots);
+    expect(kept).toBe(Math.min(n, vaultReadSlots));
+  });
+
+  it('puts decoys on the vault network at the zero address', () => {
+    const { checked } = withDecoyCandidates([], 84532);
+    expect(checked.every((entry) => entry.chainId === 84532 && /^0x0+$/.test(entry.safe))).toBe(
+      true,
+    );
   });
 });

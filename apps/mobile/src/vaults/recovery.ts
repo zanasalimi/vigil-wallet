@@ -3,6 +3,7 @@ import {
   encodeFunctionData,
   getAddress,
   isAddressEqual,
+  zeroAddress,
   type Address,
   type Hex,
 } from 'viem';
@@ -10,12 +11,19 @@ import {
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess, ReaderPair } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
+import type { PersonaData } from '../store/persona';
 import type { VaultCandidate, VaultVerification } from '../wallet/native';
 import { verifyVault } from './chainRead';
 import type { VaultCore } from './core';
 import { delayAbi } from './delayAbi';
 import { safeAbi, safeSentinel } from './safeAbi';
-import { cooldownChoices, secondsPerHour, type PairedGuardian, type VaultConfig } from './types';
+import {
+  cooldownChoices,
+  secondsPerHour,
+  vaultReadSlots,
+  type PairedGuardian,
+  type VaultConfig,
+} from './types';
 
 export interface RecoveryDeps {
   access: Pick<ChainAccess, 'signingPair'>;
@@ -25,23 +33,27 @@ export interface RecoveryDeps {
 }
 
 // What every Vigil vault is created with; the core refuses to create any other.
-const expirationSecs = 604_800;
+export const expirationSecs = 604_800;
 const modulePage = 10n;
 
 /** What one source said to one call: the bytes, or that the call reverted. */
 type Answer = Hex | 'reverted';
 
 /**
- * A revert is an answer, a dead endpoint is not. A source that fails the call and then cannot
- * even report its head is unreachable, so the whole read fails instead of counting as "no".
+ * A revert is an answer, a dead endpoint is not. The head is read after every call, answered or
+ * not, so a source that cannot report it makes the whole read fail instead of counting as "no",
+ * and so a revert (which a real Safe's other module gives) costs the same requests as an
+ * address with nothing behind it.
  */
 async function ask(reader: ChainReader, to: Address, data: Hex): Promise<Answer> {
+  let answer: Answer;
   try {
-    return (await reader.call(to, data)).toLowerCase() as Hex;
+    answer = (await reader.call(to, data)).toLowerCase() as Hex;
   } catch {
-    await reader.head();
-    return 'reverted';
+    answer = 'reverted';
   }
+  await reader.head();
+  return answer;
 }
 
 /** Runs the same reads on both sources and keeps the answers only when they are identical. */
@@ -150,17 +162,17 @@ export async function verifyRecoveryCandidate(
   ]);
   if (safeAnswers === null) return { kind: 'unreadable' };
   const facts = readSafe(safeAnswers);
-  if (facts?.owners.length !== 2 || facts.modules.length !== 2) {
-    return { kind: 'not-a-vault' };
-  }
-  const guardian = facts.owners.find((entry) => !isAddressEqual(entry, account));
-  if (guardian === undefined || facts.owners.every((entry) => !isAddressEqual(entry, account))) {
-    return { kind: 'not-a-vault' };
-  }
+  const twoAndTwo = facts?.owners.length === 2 && facts.modules.length === 2 ? facts : null;
+
+  // A candidate that fails early still goes through every later read, against placeholders, and
+  // the answers are dropped. Otherwise the number of requests would say whether a candidate is
+  // a real vault, and a persona that holds none could be told from one that holds one.
+  const guardian = twoAndTwo?.owners.find((entry) => !isAddressEqual(entry, account));
+  const ownsIt = twoAndTwo?.owners.some((entry) => isAddressEqual(entry, account)) === true;
 
   // The Safe does not say which module is which, so the one that answers like a Delay is the Delay.
   const settings: { module: Address; delay: DelaySettings | 'none' }[] = [];
-  for (const module of facts.modules) {
+  for (const module of twoAndTwo?.modules ?? [zeroAddress, zeroAddress]) {
     const answers = await bothAgree(pair, async (reader) => [
       await ask(reader, module, encodeFunctionData({ abi: delayAbi, functionName: 'txCooldown' })),
       await ask(
@@ -177,23 +189,40 @@ export async function verifyRecoveryCandidate(
   );
   const found = delays[0];
   const other = settings.find((entry) => entry.module !== found?.module);
-  if (delays.length !== 1 || found === undefined || other === undefined) {
-    return { kind: 'not-a-vault' };
-  }
-  if (!cooldownIsOffered(found.cooldownSecs) || found.expirationSecs !== expirationSecs) {
+  const config: VaultConfig | null =
+    twoAndTwo !== null &&
+    ownsIt &&
+    guardian !== undefined &&
+    delays.length === 1 &&
+    found !== undefined &&
+    other !== undefined &&
+    cooldownIsOffered(found.cooldownSecs) &&
+    found.expirationSecs === expirationSecs
+      ? {
+          chainId: candidate.chainId,
+          safe: getAddress(candidate.safe),
+          delay: getAddress(found.module),
+          canceller: getAddress(other.module),
+          owner: getAddress(account),
+          guardian: getAddress(guardian),
+          cooldownSecs: found.cooldownSecs,
+          expirationSecs,
+        }
+      : null;
+  if (config === null) {
+    await readAndDrop(pair, deps.vaultCore, {
+      chainId: candidate.chainId,
+      safe: getAddress(candidate.safe),
+      delay: zeroAddress,
+      canceller: zeroAddress,
+      owner: getAddress(account),
+      guardian: zeroAddress,
+      cooldownSecs: cooldownChoices[0] * secondsPerHour,
+      expirationSecs,
+    });
     return { kind: 'not-a-vault' };
   }
 
-  const config: VaultConfig = {
-    chainId: candidate.chainId,
-    safe: getAddress(candidate.safe),
-    delay: getAddress(found.module),
-    canceller: getAddress(other.module),
-    owner: getAddress(account),
-    guardian: getAddress(guardian),
-    cooldownSecs: found.cooldownSecs,
-    expirationSecs,
-  };
   const check = await verifyVault(pair, deps.vaultCore, config);
   switch (check.kind) {
     case 'protected':
@@ -201,7 +230,9 @@ export async function verifyRecoveryCandidate(
         kind: 'verified',
         safe: config.safe,
         delay: config.delay,
+        canceller: config.canceller,
         guardian: config.guardian,
+        cooldownSecs: config.cooldownSecs,
       };
     case 'mismatch':
       return { kind: 'not-a-vault' };
@@ -209,6 +240,58 @@ export async function verifyRecoveryCandidate(
     case 'unavailable':
       return { kind: 'unreadable' };
   }
+}
+
+/** The core's reads for a vault that was never found, made only so they cost what a real check does. */
+async function readAndDrop(
+  pair: ReaderPair,
+  vaultCore: Pick<VaultCore, 'readCalls'>,
+  config: VaultConfig,
+): Promise<void> {
+  try {
+    const calls = vaultCore.readCalls(config);
+    await Promise.all(
+      pair.flatMap((reader) =>
+        calls.map((call) =>
+          (call.data === null ? reader.code(call.to) : reader.call(call.to, call.data)).catch(
+            () => '0x',
+          ),
+        ),
+      ),
+    );
+  } catch {
+    // Only the shape of the traffic matters here, not the answers.
+  }
+}
+
+/**
+ * The vaults this persona's own store already lists, so a restored store brings them back for
+ * a fresh check instead of being trusted. A phone restored from the seed alone has none.
+ */
+export function storedCandidates(
+  persona: Pick<PersonaData, 'vaults' | 'pendingVaults'>,
+): VaultCandidate[] {
+  const found: VaultCandidate[] = [];
+  for (const { config } of [...persona.vaults, ...persona.pendingVaults]) {
+    const seen = found.some(
+      (entry) => entry.chainId === config.chainId && isAddressEqual(entry.safe, config.safe),
+    );
+    if (!seen) found.push({ chainId: config.chainId, safe: config.safe });
+  }
+  return found;
+}
+
+/** What every persona asks discovery to check, so the number of checks does not tell them apart. */
+export function withDecoyCandidates(
+  candidates: readonly VaultCandidate[],
+  chainId: number,
+): { checked: readonly VaultCandidate[]; real: number } {
+  const real = candidates.slice(0, vaultReadSlots);
+  const decoys = Array.from({ length: vaultReadSlots - real.length }, () => ({
+    chainId,
+    safe: zeroAddress,
+  }));
+  return { checked: [...real, ...decoys], real: real.length };
 }
 
 export type GuardianStanding = 'paired' | 'confirmed' | 'unconfirmed';

@@ -12,7 +12,14 @@ export type VaultVerification =
    * The Safe checks out, but any Safe can be built to include this account as an owner, so
    * `guardian` is what the owner still has to confirm is their own guardian phone.
    */
-  | { kind: 'verified'; safe: Address; delay: Address; guardian: Address }
+  | {
+      kind: 'verified';
+      safe: Address;
+      delay: Address;
+      canceller: Address;
+      guardian: Address;
+      cooldownSecs: number;
+    }
   | { kind: 'not-a-vault' }
   | { kind: 'unreadable' };
 
