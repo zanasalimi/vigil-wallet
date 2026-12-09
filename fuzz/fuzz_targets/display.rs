@@ -1,3 +1,5 @@
+//! Dapp-supplied text shown to the user: sanitising never panics and never returns more
+//! characters than the limit allows.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

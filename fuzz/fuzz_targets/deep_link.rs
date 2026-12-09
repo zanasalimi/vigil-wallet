@@ -1,3 +1,4 @@
+//! Links from other apps: parsing refuses or answers, never panics.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

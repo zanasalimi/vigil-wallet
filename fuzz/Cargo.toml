@@ -35,3 +35,38 @@ path = "fuzz_targets/authorization.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "eip681"
+path = "fuzz_targets/eip681.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "walletconnect"
+path = "fuzz_targets/walletconnect.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "deep_link"
+path = "fuzz_targets/deep_link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "display"
+path = "fuzz_targets/display.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "personal_message"
+path = "fuzz_targets/personal_message.rs"
+test = false
+doc = false
+bench = false

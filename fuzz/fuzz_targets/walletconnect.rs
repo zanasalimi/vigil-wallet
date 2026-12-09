@@ -1,3 +1,5 @@
+//! WalletConnect pairing links from QR codes and deep links: parsing refuses or answers, never
+//! panics.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
