@@ -4,9 +4,23 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-/** A vault the core may recognise when it decides what this slot is allowed to sign. */
-data class VaultPin(val chainId: ULong, val safe: String, val delay: String, val canceller: String) {
+/**
+ * A vault the core may recognise when it decides what this slot is allowed to sign. [guardian] is the
+ * guardian recorded when the vault was paired; the zero address stands for none, which the core
+ * matches against nothing, so a pin without one refuses guardian requests instead of allowing them.
+ */
+data class VaultPin(
+  val chainId: ULong,
+  val safe: String,
+  val delay: String,
+  val canceller: String,
+  val guardian: String = NO_GUARDIAN,
+) {
   val key: String get() = "$chainId:${safe.lowercase()}"
+
+  companion object {
+    const val NO_GUARDIAN = "0x0000000000000000000000000000000000000000"
+  }
 }
 
 /** The sealed document has a native section that cannot be read. Writing over it would drop the pairing. */
@@ -188,6 +202,7 @@ data class PairedRecord(
           safe = addressOf(entry.getString("safe")),
           delay = addressOf(entry.getString("delay")),
           canceller = addressOf(entry.getString("canceller")),
+          guardian = addressOf(entry.optString("guardian", VaultPin.NO_GUARDIAN)),
         )
       }
       val peer = section.optJSONObject("peer")?.let { entry ->
@@ -221,7 +236,8 @@ data class PairedRecord(
             .put("chainId", it.chainId.toString())
             .put("safe", it.safe)
             .put("delay", it.delay)
-            .put("canceller", it.canceller),
+            .put("canceller", it.canceller)
+            .put("guardian", it.guardian),
         )
       }
       val section = JSONObject().put("vaults", vaults)

@@ -45,7 +45,7 @@ data class PlannedVault(
   val delay: String,
   val canceller: String,
 ) {
-  fun pin() = VaultPin(chainId, safe, delay, canceller)
+  fun pin() = VaultPin(chainId, safe, delay, canceller, guardian)
 }
 
 object PairingRules {

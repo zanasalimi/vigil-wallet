@@ -1,11 +1,17 @@
 import Foundation
 
 /// A vault the core may recognise when it decides what this slot is allowed to sign.
+///
+/// `guardian` is the guardian recorded when the vault was paired. The zero address stands for none,
+/// which the core matches against nothing, so a pin without one refuses guardian requests.
 struct VaultPin: Equatable {
+  static let noGuardian = "0x0000000000000000000000000000000000000000"
+
   let chainId: UInt64
   let safe: String
   let delay: String
   let canceller: String
+  var guardian: String = VaultPin.noGuardian
 
   var key: String { "\(chainId):\(safe.lowercased())" }
 }
@@ -186,7 +192,8 @@ struct PairedRecord: Equatable {
       guard let chain = number(entry["chainId"]), let safe = address(entry["safe"]),
         let delay = address(entry["delay"]), let canceller = address(entry["canceller"])
       else { return nil }
-      vaults.append(VaultPin(chainId: chain, safe: safe, delay: delay, canceller: canceller))
+      guard let guardian = entry["guardian"] == nil ? VaultPin.noGuardian : address(entry["guardian"]) else { return nil }
+      vaults.append(VaultPin(chainId: chain, safe: safe, delay: delay, canceller: canceller, guardian: guardian))
     }
     var peer: PairedPeer?
     if let raw = native["peer"] {
@@ -218,7 +225,7 @@ struct PairedRecord: Equatable {
   private static func encode(_ record: PairedRecord) -> [String: Any] {
     var native: [String: Any] = [
       "vaults": record.vaults.map {
-        ["chainId": String($0.chainId), "safe": $0.safe, "delay": $0.delay, "canceller": $0.canceller]
+        ["chainId": String($0.chainId), "safe": $0.safe, "delay": $0.delay, "canceller": $0.canceller, "guardian": $0.guardian]
       }
     ]
     if let peer = record.peer {

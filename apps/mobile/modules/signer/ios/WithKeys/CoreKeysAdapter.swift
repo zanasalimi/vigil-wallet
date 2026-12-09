@@ -514,7 +514,7 @@ private func mapContext(_ context: ContextData, vaults: [VaultPin]) throws -> Co
     },
     head: context.head.map { CoreFfi.ChainHead(baseFeePerGas: $0.baseFeePerGas, gasLimit: $0.gasLimit, timestamp: $0.timestamp) },
     l1FeeEstimate: context.l1FeeEstimate, intent: context.intent.map(ffiIntent),
-    vaults: vaults.map { CoreFfi.VaultRef(chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller) })
+    vaults: vaults.map { CoreFfi.VaultRef(chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian) })
 }
 
 // MARK: Intent

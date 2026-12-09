@@ -431,7 +431,7 @@ private fun SignInput.context(): SignContext =
     head = context.head?.let { ChainHead(it.baseFeePerGas, it.gasLimit, it.timestamp) },
     l1FeeEstimate = context.l1FeeEstimate,
     intent = context.intent?.let(::ffiIntent),
-    vaults = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller) },
+    vaults = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller, it.guardian) },
   )
 
 private fun ffiAsset(asset: IntentAsset): Asset =

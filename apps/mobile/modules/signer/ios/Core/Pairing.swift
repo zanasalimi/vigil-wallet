@@ -52,7 +52,7 @@ struct PlannedVault: Equatable {
   let delay: String
   let canceller: String
 
-  var pin: VaultPin { VaultPin(chainId: chainId, safe: safe, delay: delay, canceller: canceller) }
+  var pin: VaultPin { VaultPin(chainId: chainId, safe: safe, delay: delay, canceller: canceller, guardian: guardian) }
 }
 
 enum PairingRules {
