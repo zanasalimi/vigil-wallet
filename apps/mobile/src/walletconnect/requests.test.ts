@@ -882,3 +882,62 @@ describe('eth_signTypedData_v4', () => {
     expect(h.refusals[0]?.code).toBe('account_not_connected');
   });
 });
+
+describe('a request waiting behind another prompt', () => {
+  function deferred() {
+    let resolve: (outcome: SigningOutcome) => void = () => undefined;
+    const promise = new Promise<SigningOutcome>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  it('is not shown once the site is listed as phishing while it waits', async () => {
+    const h = new Harness();
+    const first = deferred();
+    h.signingOutcome = first.promise;
+    await h.send({ id: 1, method: 'eth_sendTransaction', params: [tx] });
+    await h.send({ id: 2, method: 'eth_sendTransaction', params: [tx] });
+    expect(h.txCalls).toHaveLength(1);
+
+    h.blockedHosts = ['app.example.org'];
+    first.resolve({ status: 'rejected' });
+    await settle();
+
+    expect(h.txCalls).toHaveLength(1);
+  });
+
+  it('is not shown after a later request from the same site was flagged', async () => {
+    const h = new Harness();
+    const first = deferred();
+    h.signingOutcome = first.promise;
+    await h.send({ id: 1, method: 'personal_sign', params: ['0x68656c6c6f', account] });
+    await h.send({ id: 2, method: 'eth_sendTransaction', params: [tx] });
+    await h.send({
+      id: 3,
+      method: 'personal_sign',
+      params: ['0x68656c6c6f', account],
+      verify: { validation: 'VALID', isScam: true },
+    });
+    expect(h.ended).toEqual([topic]);
+
+    first.resolve({ status: 'rejected' });
+    await settle();
+
+    expect(h.txCalls).toEqual([]);
+  });
+
+  it('is not shown once the user ended the session while it waits', async () => {
+    const h = new Harness();
+    const first = deferred();
+    h.signingOutcome = first.promise;
+    await h.send({ id: 1, method: 'personal_sign', params: ['0x68656c6c6f', account] });
+    await h.send({ id: 2, method: 'eth_sendTransaction', params: [tx] });
+
+    h.sessions.delete(topic);
+    first.resolve({ status: 'rejected' });
+    await settle();
+
+    expect(h.txCalls).toEqual([]);
+  });
+});
