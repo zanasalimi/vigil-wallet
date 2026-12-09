@@ -36,6 +36,22 @@ pub struct Transaction {
     pub data: Bytes,
     pub gas_limit: u64,
     pub chain_id: u64,
+    /// `gasPrice` for a legacy or access-list transaction, `maxFeePerGas` otherwise.
+    pub max_fee_per_gas: u128,
+    /// `None` for a transaction with a single gas price.
+    pub max_priority_fee_per_gas: Option<u128>,
+}
+
+impl Transaction {
+    /// What the sender pays per gas in a block with `basefee`.
+    fn effective_gas_price(&self, basefee: u64) -> u128 {
+        match self.max_priority_fee_per_gas {
+            Some(tip) => self
+                .max_fee_per_gas
+                .min(u128::from(basefee).saturating_add(tip)),
+            None => self.max_fee_per_gas,
+        }
+    }
 }
 
 /// Hard limits that bound the cost of one simulation.
@@ -142,15 +158,17 @@ pub fn simulate(
     let mut db = CacheDB::new(SourceDb::new(source, config.max_state_reads));
     let mut guard = Guard::new(config.max_steps);
 
-    // Priced at the base fee so GASPRICE and BASEFEE read as they would on chain and the
-    // sender must afford the fee, as it must when the transaction is included.
+    // Priced with the transaction's own fees so GASPRICE reads as it would on chain and the
+    // sender must afford the cap, as it must when the transaction is included.
+    let price = tx.effective_gas_price(block.basefee);
     let tx_env = TxEnv::builder()
         .caller(tx.from)
         .kind(tx.to.map_or(TxKind::Create, TxKind::Call))
         .value(tx.value)
         .data(tx.data.clone())
         .gas_limit(tx.gas_limit)
-        .gas_price(u128::from(block.basefee))
+        .gas_price(tx.max_fee_per_gas)
+        .gas_priority_fee(tx.max_priority_fee_per_gas)
         .chain_id(Some(tx.chain_id))
         .build()
         .map_err(|error| SimulationError::Execution(format!("{error:?}")))?;
@@ -163,7 +181,7 @@ pub fn simulate(
         .inspect_tx(tx_env)?;
 
     let gas_used = result.tx_gas_used();
-    let fee = U256::from(u128::from(gas_used) * u128::from(block.basefee));
+    let fee = U256::from(gas_used) * U256::from(price);
     let status = match guard.aborted() {
         Some(halt) => Status::Halted(halt),
         None => status(&result),

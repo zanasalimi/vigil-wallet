@@ -10,12 +10,42 @@ use revm::state::AccountInfo;
 pub struct BlockContext {
     pub number: u64,
     pub timestamp: u64,
+    /// The base fee of the block the transaction would land in, which is not the head's.
     pub basefee: u64,
     pub coinbase: Address,
     pub prevrandao: B256,
     pub gas_limit: u64,
     pub excess_blob_gas: u64,
+    /// Price of one unit of blob gas, as the block header's excess implies.
     pub blob_gasprice: u128,
+}
+
+/// Base fee of the block after one with `base_fee`, `gas_used` and `gas_limit` (EIP-1559,
+/// elasticity 2 and change denominator 8).
+pub fn next_base_fee(base_fee: u64, gas_used: u64, gas_limit: u64) -> u64 {
+    let target = gas_limit / 2;
+    if target == 0 || gas_used == target {
+        return base_fee;
+    }
+    let base = u128::from(base_fee);
+    let target = u128::from(target);
+    let used = u128::from(gas_used);
+    let next = if used > target {
+        base + (base * (used - target) / target / 8).max(1)
+    } else {
+        base - base * (target - used) / target / 8
+    };
+    u64::try_from(next).unwrap_or(u64::MAX)
+}
+
+/// Price of blob gas for a block with `excess_blob_gas` (EIP-4844) under the Prague update
+/// fraction. A later fork that changes the fraction moves the price by a few percent, and a
+/// contract that reads it is reported either way.
+pub fn blob_base_fee(excess_blob_gas: u64) -> u128 {
+    revm::context_interface::block::calc_blob_gasprice(
+        excess_blob_gas,
+        revm::primitives::eip4844::BLOB_BASE_FEE_UPDATE_FRACTION_PRAGUE,
+    )
 }
 
 /// Account as it exists before the transaction. `code` is empty for externally owned accounts.

@@ -260,6 +260,8 @@ pub(crate) async fn simulate(
         data: EvmBytes::from(tx.data),
         gas_limit: tx.gas_limit,
         chain_id,
+        max_fee_per_gas: tx.max_fee_per_gas.saturating_to(),
+        max_priority_fee_per_gas: tx.max_priority_fee_per_gas.map(|fee| fee.saturating_to()),
     };
     let started = Instant::now();
     let pinned = state

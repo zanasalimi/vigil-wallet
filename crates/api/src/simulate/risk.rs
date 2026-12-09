@@ -82,6 +82,10 @@ fn opcode(read: vigil_simulator::EnvOpcode) -> EnvOpcode {
         Sim::GasLimit => EnvOpcode::GasLimit,
         Sim::Origin => EnvOpcode::Origin,
         Sim::GasLeft => EnvOpcode::GasLeft,
+        Sim::BlockHash => EnvOpcode::BlockHash,
+        // What the sender pays and what blobs cost both come from the fee market, so they read
+        // to the user as the base fee.
+        Sim::BaseFee | Sim::GasPrice | Sim::BlobBaseFee => EnvOpcode::BaseFee,
     }
 }
 

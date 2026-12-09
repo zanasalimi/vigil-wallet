@@ -29,8 +29,9 @@ fn eip1559(chain_id: u64, gas_limit: u64, to: Address, value: u128) -> Vec<u8> {
     let mut payload = Vec::new();
     chain_id.encode(&mut payload);
     7_u64.encode(&mut payload);
-    1_u64.encode(&mut payload);
-    10_u64.encode(&mut payload);
+    // A tip and headroom over the fixture's 10 gwei base fee, as a wallet would sign.
+    1_000_000_000_u64.encode(&mut payload);
+    20_000_000_000_u64.encode(&mut payload);
     gas_limit.encode(&mut payload);
     to.as_slice().encode(&mut payload);
     value.encode(&mut payload);

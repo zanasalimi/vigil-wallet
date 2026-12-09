@@ -8,7 +8,7 @@ pub struct Simulation {
     pub block_number: u64,
     pub status: Status,
     pub gas_used: u64,
-    /// Native fee charged to the sender at the block base fee, already included in
+    /// Native fee charged to the sender at the price its own fee fields give, already included in
     /// `native_changes`.
     pub fee: U256,
     /// Every account whose native balance changed, sorted by address.
@@ -133,6 +133,12 @@ pub enum EnvOpcode {
     Prevrandao,
     GasLimit,
     Origin,
+    /// The price per gas the transaction pays, which the chain sets from the real tip.
+    GasPrice,
+    BaseFee,
+    BlobBaseFee,
+    /// A block hash other than the one in the simulation's recorded window can differ.
+    BlockHash,
     /// `GAS` used as `gasleft()`. The gas a call forwards is read the same way and is not
     /// reported.
     GasLeft,
@@ -148,6 +154,10 @@ impl EnvOpcode {
             opcode::DIFFICULTY => Some(Self::Prevrandao),
             opcode::GASLIMIT => Some(Self::GasLimit),
             opcode::ORIGIN => Some(Self::Origin),
+            opcode::GASPRICE => Some(Self::GasPrice),
+            opcode::BASEFEE => Some(Self::BaseFee),
+            opcode::BLOBBASEFEE => Some(Self::BlobBaseFee),
+            opcode::BLOCKHASH => Some(Self::BlockHash),
             opcode::GAS => Some(Self::GasLeft),
             _ => None,
         }

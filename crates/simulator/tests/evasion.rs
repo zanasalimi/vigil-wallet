@@ -7,9 +7,9 @@
     reason = "test helpers fail the test by panicking"
 )]
 
-use alloy_primitives::{Address, address};
+use alloy_primitives::{Address, U256, address};
 use serde_json::Value;
-use vigil_simulator::{Config, Fixture, Status};
+use vigil_simulator::{Config, Fixture, SimulationError, Status};
 
 const READS_TIMESTAMP: &str = include_str!("fixtures/reads_timestamp.json");
 const CLOCK: Address = address!("000000000000000000000000000000000000c10c");
@@ -40,4 +40,60 @@ fn reads_of_the_fee_opcodes_are_reported() {
             "{name} was read and not reported"
         );
     }
+}
+
+const ETH_TRANSFER: &str = include_str!("fixtures/eth_transfer.json");
+const BASEFEE: u64 = 10_000_000_000;
+const TIP: u64 = 2_000_000_000;
+
+fn transfer() -> Fixture {
+    Fixture::from_json(ETH_TRANSFER).unwrap()
+}
+
+/// What the sender pays per gas is the lesser of the cap and the base fee plus the tip, as on
+/// chain. The fee shown must be the one charged.
+#[test]
+fn the_transaction_is_priced_with_its_own_fees() {
+    let fixture = transfer();
+    let mut tx = fixture.transaction().clone();
+    tx.max_fee_per_gas = u128::from(BASEFEE + 5 * TIP);
+    tx.max_priority_fee_per_gas = Some(u128::from(TIP));
+    let sim = vigil_simulator::simulate(&fixture, &tx, &Config::default()).unwrap();
+    assert_eq!(
+        sim.fee,
+        U256::from(sim.gas_used) * U256::from(BASEFEE + TIP)
+    );
+
+    tx.max_fee_per_gas = u128::from(BASEFEE + TIP / 2);
+    let sim = vigil_simulator::simulate(&fixture, &tx, &Config::default()).unwrap();
+    assert_eq!(
+        sim.fee,
+        U256::from(sim.gas_used) * U256::from(BASEFEE + TIP / 2)
+    );
+
+    tx.max_fee_per_gas = u128::from(BASEFEE - 1);
+    assert!(matches!(
+        vigil_simulator::simulate(&fixture, &tx, &Config::default()),
+        Err(SimulationError::InvalidTransaction(_))
+    ));
+}
+
+#[test]
+fn the_next_base_fee_follows_the_parent_block() {
+    use vigil_simulator::next_base_fee;
+    let limit = 30_000_000;
+    assert_eq!(next_base_fee(1_000, limit / 2, limit), 1_000);
+    assert_eq!(next_base_fee(1_000, limit, limit), 1_125);
+    assert_eq!(next_base_fee(1_000, 0, limit), 875);
+    // A full block always raises it, even when the rise rounds to nothing.
+    assert_eq!(next_base_fee(7, limit, limit), 8);
+    assert_eq!(next_base_fee(0, limit, limit), 1);
+    assert_eq!(next_base_fee(1_000, 1, 0), 1_000);
+}
+
+#[test]
+fn the_blob_base_fee_grows_with_the_excess() {
+    use vigil_simulator::blob_base_fee;
+    assert_eq!(blob_base_fee(0), 1);
+    assert!(blob_base_fee(50_000_000) > 1_000);
 }

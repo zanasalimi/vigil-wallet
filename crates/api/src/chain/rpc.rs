@@ -15,7 +15,9 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::runtime::Handle;
 use url::Url;
-use vigil_simulator::{AccountState, BlockContext, StateError, StateSource, Transaction};
+use vigil_simulator::{
+    AccountState, BlockContext, StateError, StateSource, Transaction, blob_base_fee, next_base_fee,
+};
 use vigil_watcher::error::SourceError;
 use vigil_watcher::provider::{RetryPolicy, alchemy_url, classify, with_retry};
 
@@ -117,6 +119,8 @@ struct Header {
     timestamp: U64,
     #[serde(rename = "gasLimit")]
     gas_limit: U64,
+    #[serde(rename = "gasUsed")]
+    gas_used: U64,
     #[serde(rename = "baseFeePerGas", default)]
     base_fee_per_gas: Option<U64>,
     #[serde(default)]
@@ -317,15 +321,16 @@ fn block_context(header: &Header) -> Result<BlockContext, ChainError> {
     Ok(BlockContext {
         number: header.number.to(),
         timestamp: header.timestamp.to(),
-        // A chain without a base fee has nothing to charge; the simulator then charges none.
-        basefee: header.base_fee_per_gas.map_or(0, |fee| fee.to()),
+        // The transaction lands in the next block, whose base fee the head fixes. A chain
+        // without a base fee has nothing to charge; the simulator then charges none.
+        basefee: header.base_fee_per_gas.map_or(0, |fee| {
+            next_base_fee(fee.to(), header.gas_used.to(), header.gas_limit.to())
+        }),
         coinbase: header.miner,
         prevrandao: header.mix_hash,
         gas_limit: header.gas_limit.to(),
         excess_blob_gas: header.excess_blob_gas.map_or(0, |gas| gas.to()),
-        // Blob transactions are not simulated, so only the BLOBBASEFEE opcode can read this;
-        // the protocol minimum is the right value for a chain with no blob demand.
-        blob_gasprice: 1,
+        blob_gasprice: blob_base_fee(header.excess_blob_gas.map_or(0, |gas| gas.to())),
     })
 }
 
@@ -575,12 +580,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_simulated_block_is_the_next_one_and_prices_blobs_from_the_header() {
+        let header = |used: &str, excess: &str| -> Header {
+            serde_json::from_value(serde_json::json!({
+                "number": "0x1", "hash": format!("0x{}", "11".repeat(32)),
+                "timestamp": "0x1", "gasLimit": "0x1c9c380", "gasUsed": used,
+                "baseFeePerGas": "0x3e8", "excessBlobGas": excess,
+            }))
+            .unwrap()
+        };
+        // A full block raises the base fee by an eighth, an empty one lowers it by an eighth.
+        assert_eq!(
+            block_context(&header("0x1c9c380", "0x0")).unwrap().basefee,
+            1_125
+        );
+        assert_eq!(block_context(&header("0x0", "0x0")).unwrap().basefee, 875);
+        assert_eq!(
+            block_context(&header("0xe4e1c0", "0x0"))
+                .unwrap()
+                .blob_gasprice,
+            1
+        );
+        assert!(
+            block_context(&header("0x0", "0x2faf080"))
+                .unwrap()
+                .blob_gasprice
+                > 1
+        );
+    }
+
+    #[test]
     fn the_simulated_block_takes_the_heads_coinbase_time_fee_and_randomness() {
         let header: Header = serde_json::from_value(serde_json::json!({
             "number": "0x1406f40",
             "hash": format!("0x{}", "11".repeat(32)),
             "timestamp": "0x671db480",
             "gasLimit": "0x2255100",
+            "gasUsed": "0x112a880",
             "baseFeePerGas": "0x2540be400",
             "miner": "0x00000000000000000000000000000000c0ffee00",
             "mixHash": format!("0x{}", "22".repeat(32)),
@@ -673,7 +709,7 @@ mod tests {
                     let result = match method.as_str() {
                         "eth_getBlockByNumber" => json!({
                             "number": "0x10", "hash": HASH, "timestamp": "0x64",
-                            "gasLimit": "0x1c9c380", "baseFeePerGas": "0x7"
+                            "gasLimit": "0x1c9c380", "gasUsed": "0xe4e1c0", "baseFeePerGas": "0x7"
                         }),
                         "eth_getBalance" | "eth_getTransactionCount" => json!("0x1"),
                         "eth_getCode" => json!("0x6000"),
@@ -718,6 +754,8 @@ mod tests {
             data: Bytes::new(),
             gas_limit: 100_000,
             chain_id: 1,
+            max_fee_per_gas: 10,
+            max_priority_fee_per_gas: Some(1),
         }
     }
 
