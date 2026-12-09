@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use alloy_primitives::{Address, B256, U256, b256};
 use revm::Inspector;
 use revm::bytecode::opcode;
-use revm::interpreter::interpreter_types::{InputsTr, Jumps, LegacyBytecode};
+use revm::interpreter::interpreter_types::{InputsTr, Jumps, LegacyBytecode, StackTr};
 use revm::interpreter::{
     CallInputs, CallOutcome, CreateInputs, CreateOutcome, InstructionResult, Interpreter,
     InterpreterTypes,
@@ -21,12 +21,111 @@ const TRANSFER_SINGLE: B256 =
 const TRANSFER_BATCH: B256 =
     b256!("4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb");
 
+/// Which environment values a word derives from, one bit per [`EnvOpcode`] that can differ
+/// between the simulation and inclusion.
+type Taint = u16;
+
+const TAINTED: [(Taint, EnvOpcode); 9] = [
+    (1 << 0, EnvOpcode::Timestamp),
+    (1 << 1, EnvOpcode::Number),
+    (1 << 2, EnvOpcode::Coinbase),
+    (1 << 3, EnvOpcode::Prevrandao),
+    (1 << 4, EnvOpcode::BlockHash),
+    (1 << 5, EnvOpcode::BaseFee),
+    (1 << 6, EnvOpcode::BlobBaseFee),
+    (1 << 7, EnvOpcode::GasLimit),
+    (1 << 8, EnvOpcode::GasPrice),
+];
+
+fn source_taint(read: EnvOpcode) -> Taint {
+    TAINTED
+        .iter()
+        .find(|(_, opcode)| *opcode == read)
+        .map_or(0, |(bit, _)| *bit)
+}
+
 /// One call or create in progress.
 #[derive(Default)]
 struct Frame {
     reads: Vec<(EnvOpcode, Address)>,
     /// Value moved here or in a callee that has already returned.
     moved_value: bool,
+    /// The code that runs in this frame.
+    contract: Option<Address>,
+    /// Taint of each word on the stack, in step with the interpreter's stack.
+    stack: Vec<Taint>,
+    /// Taint of anything written to memory; tracked as one value for the whole memory.
+    memory: Taint,
+    /// Taint this frame and its callees read, which is what their caller can learn from them.
+    seen: Taint,
+    /// Taint of every jump condition and destination.
+    branched_on: Taint,
+}
+
+impl Frame {
+    fn top(&self, depth_from_top: usize) -> Taint {
+        self.stack
+            .len()
+            .checked_sub(depth_from_top + 1)
+            .and_then(|index| self.stack.get(index))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Mirrors one instruction on the shadow stack. Words from outside the frame's own code
+    /// (call data, storage, memory) carry whatever was stored there.
+    fn track(&mut self, op: u8, depth: usize, stored: &mut Taint) {
+        // The interpreter is the authority on how deep the stack is.
+        self.stack.resize(depth, 0);
+        match op {
+            opcode::DUP1..=opcode::DUP16 => {
+                let word = self.top(usize::from(op - opcode::DUP1));
+                self.stack.push(word);
+            }
+            opcode::SWAP1..=opcode::SWAP16 => {
+                let len = self.stack.len();
+                let other = usize::from(op - opcode::SWAP1) + 1;
+                if let Some(low) = len.checked_sub(other + 1) {
+                    self.stack.swap(len - 1, low);
+                }
+            }
+            _ => self.generic(op, stored),
+        }
+    }
+
+    fn generic(&mut self, op: u8, stored: &mut Taint) {
+        let Some(info) = revm::bytecode::OpCode::info_by_op(op) else {
+            return;
+        };
+        let inputs = usize::from(info.inputs());
+        let mut taint = (0..inputs).fold(0, |all, depth| all | self.top(depth));
+        let value = self.top(1);
+        match op {
+            opcode::JUMP | opcode::JUMPI => self.branched_on |= taint,
+            opcode::MSTORE | opcode::MSTORE8 => self.memory |= value,
+            opcode::SSTORE | opcode::TSTORE => *stored |= value,
+            opcode::MLOAD | opcode::KECCAK256 => taint |= self.memory,
+            opcode::SLOAD | opcode::TLOAD => taint |= *stored,
+            // The result of a call is settled when it returns, and the data it hands back is
+            // what the callee read.
+            opcode::CALL
+            | opcode::CALLCODE
+            | opcode::DELEGATECALL
+            | opcode::STATICCALL
+            | opcode::CREATE
+            | opcode::CREATE2 => taint = 0,
+            opcode::RETURNDATASIZE | opcode::RETURNDATACOPY => taint |= self.memory,
+            _ => {}
+        }
+        let kept = self.stack.len().saturating_sub(inputs);
+        self.stack.truncate(kept);
+        let source = EnvOpcode::from_opcode(op).map_or(0, source_taint);
+        self.seen |= source;
+        let result = taint | source;
+        for _ in 0..info.outputs() {
+            self.stack.push(result);
+        }
+    }
 }
 
 /// Enforces the instruction budget and the memory cap, and records environment reads on
@@ -40,6 +139,8 @@ pub(crate) struct Guard {
     steps: u64,
     aborted: Option<Halt>,
     frames: Vec<Frame>,
+    /// Taint of anything written to storage in this transaction.
+    stored: Taint,
     /// Whether any execution of the read was on a value path.
     env_reads: BTreeMap<(EnvOpcode, Address), bool>,
 }
@@ -51,6 +152,7 @@ impl Guard {
             steps: 0,
             aborted: None,
             frames: Vec::new(),
+            stored: 0,
             env_reads: BTreeMap::new(),
         }
     }
@@ -95,8 +197,24 @@ impl Guard {
             let on_path = self.env_reads.entry(read).or_insert(false);
             *on_path |= frame.moved_value;
         }
+        // Which way a branch went is exactly what differs on chain, so a read that decides one
+        // is on the value path whether or not this run moved anything down the branch taken.
+        if let Some(contract) = frame.contract {
+            for (bit, opcode) in TAINTED {
+                if frame.branched_on & bit != 0 {
+                    self.env_reads.insert((opcode, contract), true);
+                }
+            }
+        }
         if let Some(parent) = self.frames.last_mut() {
             parent.moved_value |= frame.moved_value;
+            parent.seen |= frame.seen;
+            parent.memory |= frame.seen;
+            // The word the call left on the parent's stack says whether the callee got
+            // through, which is as good as reading what it read.
+            if let Some(result) = parent.stack.last_mut() {
+                *result |= frame.seen;
+            }
         }
         true
     }
@@ -142,7 +260,18 @@ impl<CTX, INTR: InterpreterTypes> Inspector<CTX, INTR> for Guard {
             interp.halt(InstructionResult::OutOfGas);
             return;
         }
-        let Some(read) = EnvOpcode::from_opcode(interp.bytecode.opcode()) else {
+        let op = interp.bytecode.opcode();
+        let depth = interp.stack.len();
+        let contract = interp
+            .input
+            .bytecode_address()
+            .copied()
+            .unwrap_or_else(|| interp.input.target_address());
+        if let Some(frame) = self.frames.last_mut() {
+            frame.contract.get_or_insert(contract);
+            frame.track(op, depth, &mut self.stored);
+        }
+        let Some(read) = EnvOpcode::from_opcode(op) else {
             return;
         };
         if read == EnvOpcode::GasLeft {
@@ -154,11 +283,6 @@ impl<CTX, INTR: InterpreterTypes> Inspector<CTX, INTR> for Guard {
                 return;
             }
         }
-        let contract = interp
-            .input
-            .bytecode_address()
-            .copied()
-            .unwrap_or_else(|| interp.input.target_address());
         if let Some(frame) = self.frames.last_mut() {
             frame.reads.push((read, contract));
         }

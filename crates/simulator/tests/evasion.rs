@@ -9,7 +9,7 @@
 
 use alloy_primitives::{Address, B256, U256, address};
 use serde_json::Value;
-use vigil_simulator::{AccessListItem, Config, Fixture, SimulationError, Status};
+use vigil_simulator::{AccessListItem, Config, EnvOpcode, Fixture, SimulationError, Status};
 
 const READS_TIMESTAMP: &str = include_str!("fixtures/reads_timestamp.json");
 const CLOCK: Address = address!("000000000000000000000000000000000000c10c");
@@ -114,4 +114,29 @@ fn the_blob_base_fee_grows_with_the_excess() {
     use vigil_simulator::blob_base_fee;
     assert_eq!(blob_base_fee(0), 1);
     assert!(blob_base_fee(50_000_000) > 1_000);
+}
+
+fn read_on_value_path(code: &str) -> Option<bool> {
+    let fixture = with_code(code);
+    let sim =
+        vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap();
+    assert_eq!(sim.status, Status::Success, "{code}");
+    sim.env_reads
+        .iter()
+        .find(|read| read.contract == CLOCK && read.opcode == EnvOpcode::Number)
+        .map(|read| read.value_path)
+}
+
+/// A branch on the block number decides what a contract does on chain whichever way it went
+/// in the simulation, so the read counts even when nothing moved in the run.
+#[test]
+fn a_branch_on_the_environment_puts_the_read_on_the_value_path() {
+    // NUMBER & 1, then JUMPI.
+    assert_eq!(read_on_value_path("0x43600116600857005b00"), Some(true));
+    // The same through memory.
+    assert_eq!(read_on_value_path("0x435f525f51600a5700005b00"), Some(true));
+    // Read and dropped.
+    assert_eq!(read_on_value_path("0x435000"), Some(false));
+    // A branch on something else leaves the read alone: NUMBER, POP, ADDRESS, JUMPI.
+    assert_eq!(read_on_value_path("0x435030600757005b00"), Some(false));
 }
