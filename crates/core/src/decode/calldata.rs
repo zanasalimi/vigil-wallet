@@ -284,11 +284,40 @@ fn decode_at(data: &[u8], depth: usize) -> Call {
         return unknown(data);
     };
     let non_canonical = Cell::new(false);
+    let padded = pad_short_head(selector, body, &non_canonical);
+    let body = padded.as_deref().unwrap_or(body);
     match decode_known(selector, Args::lenient(body, &non_canonical), depth) {
         Some(call) if non_canonical.get() => Call::NonCanonical(Box::new(call)),
         Some(call) => call,
         None => unknown(data),
     }
+}
+
+/// Words in the arguments of calls that have nothing but fixed-size arguments.
+fn static_words(selector: [u8; 4]) -> Option<usize> {
+    use selectors as s;
+    Some(match selector {
+        s::AUTHORIZE_OPERATOR | s::REVOKE_OPERATOR => 1,
+        s::TRANSFER | s::APPROVE | s::INCREASE_ALLOWANCE | s::SET_APPROVAL_FOR_ALL => 2,
+        s::TRANSFER_FROM | s::ERC721_SAFE_TRANSFER_FROM => 3,
+        s::PERMIT2_APPROVE | s::PERMIT2_TRANSFER_FROM => 4,
+        _ => return None,
+    })
+}
+
+/// Contracts built before Solidity 0.5 do not check the calldata size and read missing bytes as
+/// zero (WETH9 is one), so a cut-off approval still approves there. Only calls whose arguments
+/// are all fixed-size are padded: offsets and lengths of dynamic arguments stay strict.
+fn pad_short_head(selector: [u8; 4], body: &[u8], flag: &Cell<bool>) -> Option<Vec<u8>> {
+    let size = static_words(selector)?.checked_mul(32)?;
+    // A bare selector is a call with no arguments at all, which approves or sends nothing.
+    if body.is_empty() || body.len() >= size {
+        return None;
+    }
+    flag.set(true);
+    let mut padded = body.to_vec();
+    padded.resize(size, 0);
+    Some(padded)
 }
 
 fn unknown(data: &[u8]) -> Call {

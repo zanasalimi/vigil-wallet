@@ -315,3 +315,19 @@ fn a_token_send_with_no_verdict_about_its_recipient_is_not_allowed_outright() {
         p.outcome
     );
 }
+
+// Contracts built before Solidity 0.5 do not check the calldata size: missing bytes read as
+// zero. WETH9 is one. An approval whose trailing zero bytes are cut off is the same unlimited
+// approval to such a contract, and must not fall back to "unknown calldata".
+#[test]
+fn an_unlimited_approval_with_its_trailing_zero_bytes_cut_off_is_red_without_the_server() {
+    let mut data = common::selector("approve(address,uint256)").to_vec();
+    data.extend(common::word_addr(BOB));
+    data.push(0x80);
+    let p = run(&tx_to(JUNK, &data), &[], &context()).unwrap();
+    assert!(
+        blocked(&p),
+        "a pre-0.5 token reads this as approve(BOB, 2^255): {:?}",
+        p.outcome
+    );
+}
