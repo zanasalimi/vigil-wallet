@@ -392,3 +392,120 @@ async fn a_head_an_hour_old_is_not_simulated_and_signed_as_current() {
         "signed a verdict on hour-old state: {body}"
     );
 }
+
+/// `CALL(gas, 0xc0ffee ^ ((PREVRANDAO & 1) * (0xc0ffee ^ 0x00dead)), 0, 0, 0, 0, 0)`: the
+/// block's randomness picks, without a jump, whether the quiet account or the paying one is
+/// called. The fixture's randomness is even, so the run calls the quiet one.
+const RANDOMNESS_PICKS_THE_CALL: [u8; 23] = [
+    0x5f, 0x5f, 0x5f, 0x5f, 0x5f, 0x44, 0x60, 0x01, 0x16, 0x62, 0xc0, 0x21, 0x43, 0x02, 0x62, 0xc0,
+    0xff, 0xee, 0x18, 0x5a, 0xf1, 0x50, 0x00,
+];
+
+/// Every run, the later ones included, reuses the head's randomness and block producer, so a
+/// contract keyed on either one behaves the same in all of them and on chain does what it
+/// likes half the time.
+#[tokio::test]
+async fn a_contract_keyed_on_block_randomness_is_not_shown_stable() {
+    let state = fixture(READS_TIMESTAMP, |doc| {
+        with_code(doc, CLOCK, &RANDOMNESS_PICKS_THE_CALL);
+    });
+    let chain =
+        old_chain(state).with_code(1, CLOCK, 10, Bytes::from_static(&RANDOMNESS_PICKS_THE_CALL));
+    let backend = common::start_migrated().await;
+    let app = app_on(
+        &backend,
+        chain,
+        FixtureSourcify::new().with(1, CLOCK, SourceMatch::Full),
+    )
+    .await;
+    let raw = eip1559(100_000, CLOCK, 0, &[], &REALISTIC, &[]);
+
+    let (status, body) = simulate(&app, &raw).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "success", "{body}");
+    assert!(
+        reasons(&body).contains(&"env_opcode_on_value_path".to_owned()),
+        "the block randomness picks what is called, and nothing says so: {body}"
+    );
+}
+
+const SPENDER: Address = address!("000000000000000000000000000000000000c0de");
+const APPROVAL_TOPIC: B256 =
+    b256!("8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925");
+
+/// `emit Approval(msg.sender, 0xc0de, type(uint256).max)`.
+fn approves_everything_to_spender() -> Vec<u8> {
+    let mut code = vec![
+        0x5f, 0x19, 0x5f, 0x52, // mstore(0, not(0))
+        0x61, 0xc0, 0xde, // topic 2: spender
+        0x33, // topic 1: caller
+        0x7f, // topic 0: Approval
+    ];
+    code.extend_from_slice(APPROVAL_TOPIC.as_slice());
+    code.extend([0x60, 0x20, 0x5f, 0xa3, 0x00]); // LOG3(0, 32) STOP
+    code
+}
+
+/// A wallet that has delegated with EIP-7702 still signs for itself with its private key, and
+/// can re-delegate in any block. An allowance to it is an allowance to a key holder, whatever
+/// well-known, verified code it delegates to today.
+#[tokio::test]
+async fn an_unlimited_approval_to_a_delegated_wallet_is_an_approval_to_a_wallet() {
+    let mut delegation = vec![0xef, 0x01, 0x00];
+    delegation.extend_from_slice(DELEGATE.as_slice());
+    let token = approves_everything_to_spender();
+    let state = fixture(READS_TIMESTAMP, |doc| with_code(doc, CLOCK, &token));
+    let chain = old_chain(state)
+        .with_code(1, CLOCK, 10, Bytes::from(token.clone()))
+        .with_code(1, SPENDER, HEAD - 1, Bytes::from(delegation))
+        .with_code(1, DELEGATE, 10, Bytes::from_static(&[0x00]));
+    let backend = common::start_migrated().await;
+    let app = app_on(
+        &backend,
+        chain,
+        FixtureSourcify::new()
+            .with(1, CLOCK, SourceMatch::Full)
+            .with(1, DELEGATE, SourceMatch::Full),
+    )
+    .await;
+    let raw = eip1559(100_000, CLOCK, 0, &[], &REALISTIC, &[]);
+
+    let (status, body) = simulate(&app, &raw).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["approvals"][0]["spender"], SPENDER.to_checksum(None));
+    assert!(
+        reasons(&body).contains(&"spender_is_eoa".to_owned()),
+        "an unlimited allowance to a key-held account is judged as one to a contract: {body}"
+    );
+}
+
+/// One host with an ordinary IPv6 allocation holds thousands of /64 networks. Twenty of them,
+/// thirty solved requests each, spend the simulate route's whole global figure, and every other
+/// user's simulation is then refused, which the app shows as "couldn't check".
+#[tokio::test]
+async fn one_ipv6_allocation_cannot_lock_every_user_out_of_simulation() {
+    let backend = common::start_migrated().await;
+    let state = common::state(&backend).await;
+    for network in 0..20_u16 {
+        let flood = vigil_api::router(state.clone()).layer(MockConnectInfo(peer(&format!(
+            "[2001:db8:1:{network:x}::1]"
+        ))));
+        for _ in 0..30 {
+            let request = Protected::post("/v1/simulate", "{}");
+            common::send(&flood, request.build()).await;
+        }
+    }
+    let user = vigil_api::router(state).layer(MockConnectInfo(peer("203.0.113.9")));
+
+    let raw = eip1559(21_000, RECIPIENT, 1, &[], &REALISTIC, &[]);
+    let response = common::send(&user, simulate_request(&raw).build()).await;
+    let status = response.status();
+    let body = common::json_body(response).await;
+
+    assert_ne!(
+        body["error"]["code"], "rate_limited",
+        "a user on another network was refused with {status}: {body}"
+    );
+}
