@@ -234,6 +234,20 @@ pub struct VaultRef {
     pub guardian: String,
 }
 
+impl TryFrom<&VaultRef> for core::VaultRef {
+    type Error = SignError;
+
+    fn try_from(vault: &VaultRef) -> Result<Self, SignError> {
+        Ok(Self {
+            chain_id: vault.chain_id,
+            safe: parse_address(&vault.safe)?,
+            delay: parse_address(&vault.delay)?,
+            canceller: parse_address(&vault.canceller)?,
+            guardian: parse_address(&vault.guardian)?,
+        })
+    }
+}
+
 /// What the user said they meant to do. The core compares it with what the request does.
 /// Amounts are decimal strings; addresses are EIP-55.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -414,15 +428,7 @@ impl TryFrom<&SignContext> for core::SignContext {
             vaults: context
                 .vaults
                 .iter()
-                .map(|vault| {
-                    Ok(core::VaultRef {
-                        chain_id: vault.chain_id,
-                        safe: parse_address(&vault.safe)?,
-                        delay: parse_address(&vault.delay)?,
-                        canceller: parse_address(&vault.canceller)?,
-                        guardian: parse_address(&vault.guardian)?,
-                    })
-                })
+                .map(core::VaultRef::try_from)
                 .collect::<Result<Vec<_>, SignError>>()?,
         })
     }

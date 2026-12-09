@@ -19,7 +19,10 @@ use zeroize::Zeroizing;
 pub use alerts::{FilterEntry, FilterUpdate, wake_matches};
 pub use errors::{BackupError, KeyError, UnlockError};
 pub use hardware::{HardwareBinding, HardwareError, HardwareKind, SlotId};
-pub use pairing::{PairError, PairedRecord, Pairing};
+pub use pairing::{
+    PairError, PairedRecord, Pairing, ReleaseRequest, pair_release_reply,
+    pair_sign_release_request, pair_verify_release_reply, pair_verify_release_request,
+};
 pub use session::{
     BackupWritten, Confirmation, GatedSignError, ImportedKey, KeyImported, SealedPersona, Session,
 };

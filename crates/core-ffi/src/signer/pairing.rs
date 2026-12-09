@@ -160,6 +160,114 @@ pub fn pair_verify_plan(
     })
 }
 
+/// How long a request built here stays valid. Shorter than the five minutes the receiver
+/// accepts, so a little clock difference between the phones cannot make it unusable.
+const RELEASE_WINDOW_SECS: u64 = 240;
+
+/// What a request that passed every check says, for the guardian to show and sign.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReleaseRequest {
+    pub tx: crate::vault::SafeTx,
+    /// 32 bytes, computed here from `tx`.
+    pub safe_tx_hash: Vec<u8>,
+    /// 65 bytes, already checked against the main phone's account.
+    pub owner_signature: Vec<u8>,
+}
+
+fn signature_bytes(bytes: &[u8]) -> Result<[u8; 65], PairError> {
+    bytes.try_into().map_err(|_| PairError::BadFrame)
+}
+
+fn safe_tx(tx: &crate::vault::SafeTx) -> Result<vigil_core::vault::SafeTx, PairError> {
+    vigil_core::vault::SafeTx::try_from(tx).map_err(|_| PairError::BadFrame)
+}
+
+/// The request frame for a Safe transaction that needs the guardian too, from the main phone.
+/// `owner_signature` is this phone's own signature over the transaction. The expiry is set
+/// here from the phone's clock, so the caller cannot ask for a request that outlives its window.
+#[uniffi::export]
+pub fn pair_sign_release_request(
+    session: Arc<Session>,
+    account: u32,
+    record: PairedRecord,
+    tx: crate::vault::SafeTx,
+    owner_signature: Vec<u8>,
+) -> Result<Frame, PairError> {
+    super::guard::guarded(|| {
+        let record = core::PairedRecord::try_from(record)?;
+        let tx = safe_tx(&tx)?;
+        let owner_signature = signature_bytes(&owner_signature)?;
+        let expires_at = now()?.saturating_add(RELEASE_WINDOW_SECS);
+        session
+            .with_pair_signer(core::PairRole::Main, account, |signer| {
+                core::release_request(signer, &record, &tx, &owner_signature, expires_at)
+                    .map_err(PairError::from)
+            })
+            .map(Into::into)
+    })
+}
+
+/// The request in `frame`, if it is fresh, was made by the main phone this guardian paired with
+/// and names a vault in `vaults` that records this phone as its guardian.
+#[uniffi::export]
+pub fn pair_verify_release_request(
+    record: PairedRecord,
+    frame: Frame,
+    vaults: Vec<crate::policy::VaultRef>,
+) -> Result<ReleaseRequest, PairError> {
+    super::guard::guarded(|| {
+        let record = core::PairedRecord::try_from(record)?;
+        let frame = core::Frame::try_from(&frame).map_err(|_| PairError::BadFrame)?;
+        let vaults = vaults
+            .iter()
+            .map(vigil_core::policy::VaultRef::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| PairError::BadFrame)?;
+        let request = core::verify_release_request(&record, &frame, &vaults, now()?)
+            .map_err(PairError::from)?;
+        Ok(ReleaseRequest {
+            tx: (&request.tx).into(),
+            safe_tx_hash: request.safe_tx_hash.to_vec(),
+            owner_signature: request.owner_signature.to_vec(),
+        })
+    })
+}
+
+/// The answer frame carrying the guardian's signature over `tx`.
+#[uniffi::export]
+pub fn pair_release_reply(
+    record: PairedRecord,
+    tx: crate::vault::SafeTx,
+    signature: Vec<u8>,
+) -> Result<Frame, PairError> {
+    super::guard::guarded(|| {
+        let record = core::PairedRecord::try_from(record)?;
+        core::release_reply(&record, &safe_tx(&tx)?, &signature_bytes(&signature)?)
+            .map(Into::into)
+            .map_err(PairError::from)
+    })
+}
+
+/// The guardian's signature in `frame` for `tx`, if it is for exactly that transaction and
+/// recovers to the guardian this pairing recorded.
+#[uniffi::export]
+pub fn pair_verify_release_reply(
+    record: PairedRecord,
+    tx: crate::vault::SafeTx,
+    frame: Frame,
+) -> Result<crate::vault::SafeSignature, PairError> {
+    super::guard::guarded(|| {
+        let record = core::PairedRecord::try_from(record)?;
+        let frame = core::Frame::try_from(&frame).map_err(|_| PairError::BadFrame)?;
+        core::verify_release_reply(&record, &safe_tx(&tx)?, &frame)
+            .map(|signature| crate::vault::SafeSignature {
+                signer: signature.signer.to_string(),
+                signature: signature.signature.to_vec(),
+            })
+            .map_err(PairError::from)
+    })
+}
+
 fn now() -> Result<u64, PairError> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
