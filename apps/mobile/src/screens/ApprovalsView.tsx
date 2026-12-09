@@ -135,16 +135,34 @@ export function ApprovalsView({
   const hasRed = counted.some((row) => row.risk.level === 'red');
   const hasCaution = counted.some((row) => row.risk.level === 'caution');
   const tone = hasRed ? 'danger' : hasCaution ? 'warning' : 'safe';
+  const persistentNotice =
+    state.notice === null || state.notice.kind === 'revoked' ? null : state.notice;
+  const risky = counted.filter((entry) => entry.risk.level !== 'safe').length;
   const canRevoke = !watchOnly && !(open !== null && chainOf(state, open)?.status === 'offline');
 
   return (
     <Screen title={copy.approvals.title} heading="large">
+      {persistentNotice === null ? null : (
+        <View style={styles.notice}>
+          <Banner
+            variant="warning"
+            title={copy.approvals.noticeTitle}
+            message={noticeText(persistentNotice)}
+            onDismiss={onDismissNotice}
+            testID="approvals-notice"
+          />
+        </View>
+      )}
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: bottomClearance }]}
         testID="approvals-list"
       >
         <View style={styles.pillRow}>
-          <GuardPill tone={tone} label={copy.approvals.pill(counted.length)} />
+          <GuardPill
+            tone={tone}
+            label={copy.approvals.pill(counted.length)}
+            description={copy.approvals.pillDescription(counted.length, risky)}
+          />
         </View>
 
         <SegmentedControl
@@ -160,6 +178,8 @@ export function ApprovalsView({
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chips}
+            accessibilityRole="radiogroup"
+            accessibilityLabel={copy.common.network}
           >
             <Chip
               label={copy.approvals.allNetworks}
@@ -201,7 +221,13 @@ export function ApprovalsView({
         ) : null}
 
         {loading.map((chain) => (
-          <View key={chain.chainId} style={styles.skeletons}>
+          <View
+            key={chain.chainId}
+            style={styles.skeletons}
+            accessible
+            accessibilityState={{ busy: true }}
+            accessibilityLabel={copy.approvals.loading(chain.name)}
+          >
             <AppText variant="footnote" color="secondary">
               {copy.approvals.loading(chain.name)}
             </AppText>
@@ -219,7 +245,11 @@ export function ApprovalsView({
                 ? copy.approvals.offlineEmpty
                 : copy.approvals.backendDown
             }
-            body=""
+            body={
+              chains.every((chain) => chain.status === 'offline')
+                ? copy.approvals.offlineEmptyBody
+                : copy.approvals.backendDownBody
+            }
             {...(chains.every((chain) => chain.status === 'offline')
               ? {}
               : {
@@ -268,7 +298,7 @@ export function ApprovalsView({
             <EmptyState
               icon="info"
               title={copy.approvals.filterEmptyTitle}
-              body=""
+              body={copy.approvals.filterEmptyBody}
               actionLabel={copy.approvals.showAll}
               onAction={() => {
                 setFilter('all');
@@ -354,8 +384,8 @@ export function ApprovalsView({
       </Sheet>
 
       <Toast
-        visible={state.notice !== null}
-        message={state.notice === null ? '' : noticeText(state.notice)}
+        visible={state.notice?.kind === 'revoked'}
+        message={state.notice?.kind === 'revoked' ? noticeText(state.notice) : ''}
         onDismiss={onDismissNotice}
       />
     </Screen>
@@ -449,7 +479,14 @@ function Detail({
       )}
 
       {watchOnly ? <AppText variant="subhead">{copy.approvals.watchOnly}</AppText> : null}
-      {offline ? <AppText variant="subhead">{copy.approvals.offline}</AppText> : null}
+      {offline ? (
+        <Banner
+          variant="warning"
+          title={copy.common.offline}
+          message={copy.approvals.offline}
+          testID="approval-offline"
+        />
+      ) : null}
     </View>
   );
 }
@@ -475,6 +512,7 @@ const styles = StyleSheet.create({
     gap: theme.space['4'],
     paddingHorizontal: theme.space['screen-gutter'],
   },
+  notice: { paddingBottom: theme.space['3'], paddingHorizontal: theme.space['screen-gutter'] },
   pillRow: { alignItems: 'flex-start' },
   chips: { gap: theme.space['2'] },
   skeletons: { gap: theme.space['3'] },

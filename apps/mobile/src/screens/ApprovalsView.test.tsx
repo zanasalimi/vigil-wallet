@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import { copy } from '../copy/copy';
 import type { ApprovalsState, ChainView } from '../approvals/controller';
 import type { ApprovalRow } from '../approvals/rows';
+import { copy } from '../copy/copy';
 import { ApprovalsView, type ApprovalsViewProps } from './ApprovalsView';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -261,6 +262,73 @@ describe('ApprovalsView', () => {
     await fireEvent.press(screen.getByTestId('approval-' + row().key));
     expect(screen.getByText('Watch-only account. Import its key to revoke.')).toBeOnTheScreen();
     expect(screen.queryByTestId('approval-revoke')).toBeNull();
+  });
+
+  it('keeps a failed revoke on screen as a banner until it is dismissed', async () => {
+    const onDismissNotice = jest.fn();
+    const view = props([chain({ rows: [row()] })], { onDismissNotice });
+    view.state.notice = { kind: 'revoke-failed' };
+    await render(<ApprovalsView {...view} />);
+    expect(screen.getByTestId('approvals-notice')).toBeOnTheScreen();
+    expect(
+      screen.getByText("The revoke didn't go through. The approval is still active. Try again."),
+    ).toBeOnTheScreen();
+    expect(screen.queryByTestId('toast')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(onDismissNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['revoke-offline', "You're offline. Revoking needs a connection."],
+    ['short-of-fee', 'You need 0.00042 ETH more on Sepolia to pay the network fee.'],
+  ] as const)('shows %s as a banner, not a toast', async (kind, text) => {
+    const view = props([chain({ rows: [row()] })]);
+    view.state.notice =
+      kind === 'short-of-fee'
+        ? { kind, chainId: 11155111, shortfall: 420_000_000_000_000n }
+        : { kind };
+    await render(<ApprovalsView {...view} />);
+    expect(within(screen.getByTestId('approvals-notice')).getByText(text)).toBeOnTheScreen();
+    expect(screen.queryByTestId('toast')).toBeNull();
+  });
+
+  it('describes the pill with the risky count and the tone as a value', async () => {
+    await render(
+      <ApprovalsView
+        {...props([
+          chain({
+            rows: [
+              row(),
+              row({
+                key: 'x',
+                risk: { level: 'red', badge: 'reported', reasons: ['phishing_address'] },
+              }),
+            ],
+          }),
+        ])}
+      />,
+    );
+    const pill = screen.getByTestId('guard-pill');
+    expect(pill).toHaveProp('accessibilityLabel', '2 approvals, 1 risky');
+    expect(pill).toHaveProp('accessibilityValue', { text: 'Danger' });
+  });
+
+  it('gives the empty filter and the failed states a body, not just a title', async () => {
+    const first = await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    await fireEvent.press(screen.getByText('Risky'));
+    expect(screen.getByText(copy.approvals.filterEmptyBody)).toBeOnTheScreen();
+    await first.unmount();
+    const second = await render(
+      <ApprovalsView
+        {...props([chain({ status: 'offline', updatedAtMs: null, cached: false })])}
+      />,
+    );
+    expect(screen.getByText(copy.approvals.offlineEmptyBody)).toBeOnTheScreen();
+    await second.unmount();
+    await render(
+      <ApprovalsView {...props([chain({ status: 'unavailable', updatedAtMs: null })])} />,
+    );
+    expect(screen.getByText(copy.approvals.backendDownBody)).toBeOnTheScreen();
   });
 
   it('announces what a revoke did and the exact fee shortfall', async () => {
