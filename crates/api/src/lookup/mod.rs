@@ -70,8 +70,27 @@ pub struct Read {
     pub observed: Observed,
     pub source: Option<SourceMatch>,
     pub implementation: Option<Address>,
+    /// The code an EIP-7702 account delegates to. The facts above are that code's.
+    pub delegation: Option<Address>,
     /// Unix seconds of the oldest upstream read behind the facts.
     pub checked_at: u64,
+}
+
+impl Read {
+    /// The read as it counts for an account that holds an allowance or is paid. A delegated
+    /// account is still a key holder that can re-delegate in any block, so whatever its
+    /// delegate is, it is a wallet.
+    #[must_use]
+    pub fn as_holder(&self) -> Self {
+        let mut held = self.clone();
+        if held.delegation.is_some() {
+            held.observed.kind = AccountKind::Eoa;
+            held.observed.upgradeable = false;
+            held.observed.first_seen_at = None;
+            held.observed.verification = Verification::Unknown;
+        }
+        held
+    }
 }
 
 #[derive(Clone)]
@@ -289,6 +308,7 @@ impl Lookup {
                 observed,
                 source: None,
                 implementation: None,
+                delegation: None,
                 checked_at: now,
             });
         }
@@ -307,11 +327,17 @@ impl Lookup {
             judged.token = observed.token;
             judged.flags = observed.flags;
             judged.phishing_listed = observed.phishing_listed;
+            // The account can point at other code in any block, so whatever it runs today it
+            // is judged as upgradeable.
+            if judged.kind == AccountKind::Contract {
+                judged.upgradeable = true;
+            }
             // Delegating to an account without code leaves a plain wallet.
             return Ok(Read {
                 observed: judged,
                 source: followed.source,
                 implementation: followed.implementation,
+                delegation: Some(delegate),
                 checked_at: followed.checked_at,
             });
         }
@@ -355,6 +381,7 @@ impl Lookup {
             observed,
             source,
             implementation,
+            delegation: None,
             checked_at,
         })
     }

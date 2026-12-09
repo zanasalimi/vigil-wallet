@@ -156,13 +156,20 @@ pub(super) async fn read_all(
     reads
 }
 
-fn facts_for(local: &Local, read: Option<&Read>, now: u64) -> ContractFacts {
+/// `holds_allowance` accounts are judged as holders even when they delegate, see `as_holder`.
+fn facts_for(local: &Local, read: Option<&Read>, holds_allowance: bool, now: u64) -> ContractFacts {
     let mut observed = read.map_or_else(
         || Observed {
             kind: local.kind,
             ..Observed::nothing()
         },
-        |read| read.observed.clone(),
+        |read| {
+            if holds_allowance {
+                read.as_holder().observed
+            } else {
+                read.observed.clone()
+            }
+        },
     );
     observed.env_on_value_path.clone_from(&local.env);
     contract_facts(observed, now)
@@ -190,7 +197,11 @@ pub(super) fn reasons(
     };
     let mut facts = Facts::default();
     for (address, local) in &candidates.entries {
-        facts.insert(*address, facts_for(local, reads.get(address), call.now));
+        let holds_allowance = effects.approvals.iter().any(|a| a.spender == *address);
+        facts.insert(
+            *address,
+            facts_for(local, reads.get(address), holds_allowance, call.now),
+        );
     }
     let mut actions = Vec::new();
     if let Some(target) = call.to.filter(|to| {
@@ -585,7 +596,18 @@ mod tests {
             observed,
             source: None,
             implementation: None,
+            delegation: None,
             checked_at: 0,
+        }
+    }
+
+    fn delegated(observed: Observed) -> Read {
+        Read {
+            delegation: Some(DAPP),
+            ..read(Observed {
+                upgradeable: true,
+                ..observed
+            })
         }
     }
 
@@ -631,6 +653,27 @@ mod tests {
         for (observed, expected) in cases {
             assert_eq!(judged(&[(DAPP, observed)], &body, &call, false), expected);
         }
+    }
+
+    #[test]
+    fn a_delegated_account_is_a_wallet_as_spender_and_upgradeable_code_as_target() {
+        let established = || contract(400, Verification::Verified);
+        let approval = body(vec![], vec![allowance(DAPP, U256::from(5), true)]);
+        let reads = BTreeMap::from([(DAPP, delegated(established()))]);
+        let spender = call(Some(TOKEN), &[], None);
+        let found = candidates(&state(), spender.to, &approval, &[]);
+        assert_eq!(
+            reasons(&spender, &approval, &found, &reads, false),
+            ["spender_is_eoa"]
+        );
+
+        let moved = body(vec![native_out("5")], vec![]);
+        let target = call(Some(DAPP), &[], None);
+        let found = candidates(&state(), target.to, &moved, &[]);
+        assert_eq!(
+            reasons(&target, &moved, &found, &reads, false),
+            ["upgradeable_contract"]
+        );
     }
 
     #[test]

@@ -129,6 +129,12 @@ pub(crate) async fn assess_with(
         .read(chain, store, chain_id, address, head, now, READ_BUDGET)
         .await
         .map_err(|_| ApiError::Unavailable)?;
+    // Only a call target is judged as the code it runs; anyone else is a key holder.
+    let read = if role == Role::Target {
+        read
+    } else {
+        read.as_holder()
+    };
     let facts = contract_facts(read.observed.clone(), now);
     let mut verdict = assess_spender(chain_id, now, address, facts);
     verdict.reasons.retain(|reason| role.applies(reason.code));
