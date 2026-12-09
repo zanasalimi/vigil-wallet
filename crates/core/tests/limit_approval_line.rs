@@ -106,3 +106,16 @@ fn the_same_amount_is_judged_per_chain() {
     assert!(limit_approval(&base_tx(trillion_usdc()), U256::from(5u8)).is_err());
     assert!(limit_approval(&base_tx(two_to_96()), U256::from(5u8)).is_ok());
 }
+
+// The server flags a trillion whole units of an unlisted six-decimal token as broad, and the
+// wallet then offers to narrow it; the narrowing has to accept what was flagged.
+#[test]
+fn a_grant_the_server_calls_broad_through_known_decimals_is_narrowed() {
+    use vigil_core::grants::is_broad_grant_with_decimals;
+    let amount = trillion_usdc();
+    assert!(is_broad_grant_with_decimals(1, UNLISTED, amount, Some(6)));
+    assert!(
+        limit_approval(&approve_of(UNLISTED, amount), U256::from(5u8)).is_ok(),
+        "broad by the token's six decimals, yet limit_approval judges it without them"
+    );
+}
