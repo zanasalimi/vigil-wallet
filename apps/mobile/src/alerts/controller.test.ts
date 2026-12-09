@@ -417,6 +417,70 @@ describe('a persona that is behind the cache', () => {
     expect(items[0]?.count).toBe(1);
   });
 
+  describe('the reads a rescan makes', () => {
+    // Every address the two sources were asked about, with the call that asked.
+    function recordedReads(): { access: ChainAccess; calls: string[] } {
+      const calls: string[] = [];
+      const reader = (url: string) =>
+        fakeReader(url, {
+          head: () => {
+            calls.push(`${url}:head`);
+            return Promise.resolve({ number: 100n, timestamp: 1n, baseFeePerGas: 1n });
+          },
+          call: (_to, data) => {
+            calls.push(`${url}:${data.slice(0, 10)}`);
+            return Promise.resolve(uint(3n));
+          },
+        });
+      return { access: accessWith([reader('a'), reader('b')]), calls };
+    }
+
+    it('reads the same things for a persona with no vault as for one with a vault', async () => {
+      const real = recordedReads();
+      await setup({
+        persona: behind,
+        install: stale,
+        vaults: [vault],
+        access: real.access,
+        feed: [ok([], '100')],
+      }).controller.refresh('start');
+      const duress = recordedReads();
+      await setup({
+        persona: behind,
+        install: stale,
+        vaults: [],
+        access: duress.access,
+        feed: [ok([], '100')],
+      }).controller.refresh('start');
+      expect(duress.calls.length).toBeGreaterThan(0);
+      expect([...duress.calls].sort()).toEqual([...real.calls].sort());
+    });
+
+    it('raises no alert from the reads made for a persona with no vault', async () => {
+      const parts = setup({
+        persona: behind,
+        install: stale,
+        vaults: [],
+        access: chain(0n, 9n),
+        feed: [ok([], '100')],
+      });
+      await parts.controller.refresh('start');
+      expect(parts.persona.get().alerts.items).toEqual([]);
+    });
+
+    it('does not ask about a persona with no vault when it is up to date', async () => {
+      const reads = recordedReads();
+      await setup({
+        persona: { ...emptyPersona, alerts: { ...emptyAlerts, watermark: 100n } },
+        install: stale,
+        vaults: [],
+        access: reads.access,
+        feed: [ok([], '100')],
+      }).controller.refresh('start');
+      expect(reads.calls.filter((call) => !call.endsWith(':head'))).toEqual([]);
+    });
+  });
+
   it('does not read the chain for a persona that is up to date', async () => {
     const head = jest.fn(() => Promise.reject(new Error('unexpected read')));
     const parts = setup({

@@ -1,3 +1,5 @@
+import { zeroAddress } from 'viem';
+
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readDelayState } from '../vaults/chainRead';
@@ -18,6 +20,10 @@ export interface Rescan {
  * overrun; the chain is what actually holds the withdrawals, so a queued item is a Red alert
  * whether or not a flag for it survived. The key matches the one the core gives the flag, so
  * an alert that already exists is the same alert.
+ *
+ * A persona with no vault still reads one Delay's worth of state, from an address nobody owns,
+ * and throws the answer away. Otherwise the duress persona would go quiet exactly where the
+ * real one talks to its RPC providers, and the pause would tell an observer which is open.
  */
 export async function rescanVaults(input: {
   vaults: readonly WatchedVault[];
@@ -26,6 +32,11 @@ export async function rescanVaults(input: {
 }): Promise<Rescan> {
   const drafts: AlertDraft[] = [];
   let complete = true;
+  const firstChain = input.chains[0];
+  if (input.vaults.length === 0 && firstChain !== undefined) {
+    const pair = input.access.signingPair(firstChain);
+    if (pair !== null) await readDelayState(pair, zeroAddress);
+  }
   for (const vault of input.vaults) {
     const chain = input.chains.find((item) => item.id === vault.chainId);
     const pair = chain === undefined ? null : input.access.signingPair(chain);
