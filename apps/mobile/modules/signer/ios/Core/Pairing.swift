@@ -213,6 +213,29 @@ final class PairingFlow {
     if next != record { try store.write(next) }
   }
 
+  /// This phone is about to sign a guardian replacement: the pin the vault will have is staged, not applied.
+  func stageReplacement(_ after: VaultPin) throws {
+    try store.write(try store.read().withReplacement(after))
+  }
+
+  /// The app's chain check shows `guardian` and `canceller` on the vault; the staged pin, if it names them, is
+  /// applied. Anything else is refused, so the app never believes a record changed that did not. A retry after
+  /// the pin was already applied succeeds.
+  func replaced(chainId: UInt64, safe: String, guardian: String, canceller: String) throws {
+    let record = try store.read()
+    let key = VaultPin(chainId: chainId, safe: safe, delay: "", canceller: "").key
+    let next = record.replaced(key, guardian: guardian, canceller: canceller)
+    if next != record {
+      try store.write(next)
+      return
+    }
+    let applied = record.vaults.contains {
+      $0.key.lowercased() == key.lowercased() && $0.guardian.lowercased() == guardian.lowercased()
+        && $0.canceller.lowercased() == canceller.lowercased()
+    }
+    if !applied { throw PairFailure(code: .planMismatch) }
+  }
+
   /// The setup failed or was given up: the unchecked pin and the plan salt are dropped.
   func abandon() throws {
     try store.write(try store.read().abandoned())

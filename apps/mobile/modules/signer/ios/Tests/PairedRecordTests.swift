@@ -122,6 +122,63 @@ final class PairedRecordTests: XCTestCase {
     XCTAssertEqual(PairedRecord.read(Data(badSalt.utf8)), .empty)
   }
 
+  private let newGuardian = "0x1111111111111111111111111111111111111111"
+  private var after: VaultPin {
+    VaultPin(
+      chainId: vault.chainId, safe: vault.safe, delay: vault.delay,
+      canceller: "0x2222222222222222222222222222222222222222", guardian: newGuardian)
+  }
+
+  func testAStagedReplacementLeavesTheRecordedPinAsItIsUntilTheChainHasConfirmedIt() throws {
+    let record = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
+    XCTAssertEqual(record.vaults, [vault])
+    XCTAssertEqual(record.replacement, after)
+  }
+
+  func testAConfirmedReplacementSwapsTheGuardianAndTheCancellerAndClearsTheStage() throws {
+    let record = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
+      .replaced(vault.key, guardian: newGuardian, canceller: after.canceller)
+    XCTAssertEqual(record.vaults, [after])
+    XCTAssertNil(record.replacement)
+  }
+
+  func testAConfirmationForAnotherGuardianCancellerOrVaultChangesNothing() throws {
+    let staged = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
+    let other = "0x3333333333333333333333333333333333333333"
+    XCTAssertEqual(staged.replaced(vault.key, guardian: other, canceller: after.canceller), staged)
+    XCTAssertEqual(staged.replaced(vault.key, guardian: newGuardian, canceller: vault.canceller), staged)
+    XCTAssertEqual(staged.replaced("1:0xabc", guardian: newGuardian, canceller: after.canceller), staged)
+    let none = PairedRecord(peer: peer, vaults: [vault])
+    XCTAssertEqual(none.replaced(vault.key, guardian: newGuardian, canceller: after.canceller), none)
+  }
+
+  func testAReplacementIsStagedOnlyForAVaultThatPassedTheChainCheck() throws {
+    XCTAssertThrowsError(try PairedRecord(peer: peer, vaults: []).withReplacement(after)) {
+      XCTAssertEqual($0 as? PairFailure, PairFailure(code: .planMismatch))
+    }
+    let unchecked = try PairedRecord(peer: peer, vaults: []).withProvisional(vault)
+    XCTAssertThrowsError(try unchecked.withReplacement(after)) {
+      XCTAssertEqual($0 as? PairFailure, PairFailure(code: .planMismatch))
+    }
+  }
+
+  func testAStagedReplacementSurvivesAWriteAndARead() throws {
+    let record = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
+    XCTAssertEqual(PairedRecord.read(PairedRecord.write(nil, record)), record)
+  }
+
+  func testAReplacementForNoVaultReadsAsNothingPaired() {
+    let orphan =
+      #"{"native":{"vaults":[],"replacement":{"chainId":"1","safe":"\#(vault.safe)","delay":"\#(vault.delay)","canceller":"\#(vault.canceller)","guardian":"\#(newGuardian)"}}}"#
+    XCTAssertEqual(PairedRecord.read(Data(orphan.utf8)), .empty)
+  }
+
+  func testAProvisionalPinSurvivesTakingAnotherPin() throws {
+    let provisional = try PairedRecord(peer: peer, vaults: []).withProvisional(vault)
+    let other = VaultPin(chainId: 1, safe: vault.safe, delay: vault.delay, canceller: vault.canceller)
+    XCTAssertEqual(try provisional.withVault(other).provisional, vault.key)
+  }
+
   func testReplacingTheProvisionalPinFreesItsPlaceInAFullList() throws {
     func pin(_ id: UInt64) -> VaultPin { VaultPin(chainId: id, safe: vault.safe, delay: vault.delay, canceller: vault.canceller) }
     var full = PairedRecord(peer: peer, vaults: [])

@@ -859,6 +859,10 @@ class SignerController(
   /** The chain check passed for this vault; its provisional pin becomes permanent. */
   fun pairVerified(chainId: ULong, safe: String) = pairingFlow().verified(chainId, safe)
 
+  /** The chain shows [guardian] and [canceller] on this vault: the replacement this phone staged becomes its pin. */
+  fun pairReplaced(chainId: ULong, safe: String, guardian: String, canceller: String) =
+    pairingFlow().replaced(chainId, safe, guardian, canceller)
+
   /** The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan. */
   fun pairAbandon() = pairingFlow().abandon()
 
@@ -1044,6 +1048,11 @@ class SignerController(
               (confirmation as? Confirmation.Pin)?.pin?.wipe()
               return SignOutcome.Blocked(listOf(NOT_PAIRED))
             }
+            // The pin the vault takes after the replacement is staged here, and applied only once the chain shows it.
+            if (!stageReplacement(open, input)) {
+              (confirmation as? Confirmation.Pin)?.pin?.wipe()
+              return SignOutcome.Blocked(listOf(NOT_PAIRED))
+            }
             val signed = try {
               withContext(Dispatchers.Default) { open.sign(input, prepared.confirmDigest, confirmation, keys) }
             } catch (failure: SignFailure) {
@@ -1090,6 +1099,16 @@ class SignerController(
       true
     } catch (full: PairFailure) {
       if (full.code != PairFailureCode.VaultsFull) throw full
+      false
+    }
+  }
+
+  private fun stageReplacement(open: CoreSession, input: SignInput): Boolean {
+    val replace = input.vault as? VaultRequest.ReplaceGuardian ?: return true
+    return try {
+      pairingFlow().stageReplacement(open.replacedPin(input.chainId, replace))
+      true
+    } catch (refused: PairFailure) {
       false
     }
   }

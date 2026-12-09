@@ -206,6 +206,30 @@ class PairingFlow(
     if (next != record) store.write(next)
   }
 
+  /** This phone is about to sign a guardian replacement: the pin the vault will have is staged, not applied. */
+  fun stageReplacement(after: VaultPin) {
+    store.write(store.read().withReplacement(after))
+  }
+
+  /**
+   * The app's chain check shows [guardian] and [canceller] on the vault; the staged pin, if it names them, is
+   * applied. Anything else is refused, so the app never believes a record changed that did not. A retry after
+   * the pin was already applied succeeds.
+   */
+  fun replaced(chainId: ULong, safe: String, guardian: String, canceller: String) {
+    val record = store.read()
+    val key = VaultPin(chainId, safe, "", "").key
+    val next = record.replaced(key, guardian, canceller)
+    if (next != record) {
+      store.write(next)
+      return
+    }
+    val applied = record.vaults.any {
+      it.key.equals(key, ignoreCase = true) && it.guardian.equals(guardian, ignoreCase = true) && it.canceller.equals(canceller, ignoreCase = true)
+    }
+    if (!applied) throw PairFailure(PairFailureCode.PlanMismatch)
+  }
+
   /** The setup failed or was given up: the unchecked pin and the plan salt are dropped. */
   fun abandon() {
     store.write(store.read().abandoned())

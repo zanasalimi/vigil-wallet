@@ -161,6 +161,12 @@ interface CoreSession : AutoCloseable, FilterSession {
   /** The addresses the core computes for the vault a creation request asks for. Throws [SignFailure]. */
   fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault
 
+  /**
+   * The pin the vault of a guardian replacement has once it has run: the new guardian and the canceller the
+   * core installs for it. Throws [SignFailure].
+   */
+  fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin
+
   /** Throws [SignFailure] only for requests that cannot be decoded at all. */
   fun prepare(input: SignInput): Prepared
 

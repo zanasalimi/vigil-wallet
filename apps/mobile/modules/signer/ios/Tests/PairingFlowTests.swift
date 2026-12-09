@@ -254,6 +254,51 @@ final class PairingFlowTests: XCTestCase {
     XCTAssertEqual(store.record, before)
   }
 
+  func testAReplacementSignedHereIsStagedAndOnlyTheChainCheckMakesItThePin() throws {
+    let checked = plan().pin
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]))
+    let flow = flow(store)
+    let after = VaultPin(
+      chainId: checked.chainId, safe: checked.safe, delay: checked.delay,
+      canceller: "0x2222222222222222222222222222222222222222",
+      guardian: "0x1111111111111111111111111111111111111111")
+    try flow.stageReplacement(after)
+    XCTAssertEqual(store.record.vaults, [checked])
+    try flow.replaced(chainId: 84532, safe: checked.safe.lowercased(), guardian: after.guardian, canceller: after.canceller)
+    XCTAssertEqual(store.record.vaults, [after])
+    XCTAssertNil(store.record.replacement)
+  }
+
+  func testAReplacementTheChainDidNotConfirmLeavesTheOldPin() throws {
+    let checked = plan().pin
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]))
+    let flow = flow(store)
+    let after = VaultPin(
+      chainId: checked.chainId, safe: checked.safe, delay: checked.delay, canceller: checked.canceller,
+      guardian: "0x1111111111111111111111111111111111111111")
+    try flow.stageReplacement(after)
+    XCTAssertThrowsError(
+      try flow.replaced(
+        chainId: 84532, safe: checked.safe, guardian: "0x4444444444444444444444444444444444444444",
+        canceller: after.canceller)
+    ) { XCTAssertEqual($0 as? PairFailure, PairFailure(code: .planMismatch)) }
+    XCTAssertEqual(store.record.vaults, [checked])
+  }
+
+  func testConfirmingAReplacementAgainAfterItWasAppliedIsNotAnError() throws {
+    let checked = plan().pin
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]))
+    let flow = flow(store)
+    let after = VaultPin(
+      chainId: checked.chainId, safe: checked.safe, delay: checked.delay,
+      canceller: "0x2222222222222222222222222222222222222222",
+      guardian: "0x1111111111111111111111111111111111111111")
+    try flow.stageReplacement(after)
+    try flow.replaced(chainId: 84532, safe: checked.safe, guardian: after.guardian, canceller: after.canceller)
+    try flow.replaced(chainId: 84532, safe: checked.safe, guardian: after.guardian, canceller: after.canceller)
+    XCTAssertEqual(store.record.vaults, [after])
+  }
+
   func testAbandoningDropsTheUncheckedPinAndThePlanSaltButNeverACheckedPin() throws {
     let checked = VaultPin(chainId: 1, safe: plan().safe, delay: plan().delay, canceller: plan().canceller)
     let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]))

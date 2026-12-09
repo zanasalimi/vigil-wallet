@@ -20,6 +20,8 @@ import app.vigil.signer.core.Provisioned
 import app.vigil.signer.core.SealedPersona
 import app.vigil.signer.core.SignInput
 import app.vigil.signer.core.SlotLetter
+import app.vigil.signer.core.VaultPin
+import app.vigil.signer.core.VaultRequest
 import app.vigil.signer.hardware.BlobFiles
 import app.vigil.signer.hardware.Vault
 import app.vigil.signer.hardware.Wrapper
@@ -110,6 +112,7 @@ private class FakeSession(
 
   override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> = error("unused")
 
+  override fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin = error("unused")
   override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault = error("unused")
 
   override fun prepare(input: SignInput): Prepared = error("unused")

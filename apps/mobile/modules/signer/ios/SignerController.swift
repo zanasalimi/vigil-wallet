@@ -904,6 +904,11 @@ final class SignerController {
   /// The chain check passed for this vault; its provisional pin becomes permanent.
   func pairVerified(chainId: UInt64, safe: String) throws { try pairingFlow().verified(chainId: chainId, safe: safe) }
 
+  /// The chain shows `guardian` and `canceller` on this vault: the replacement this phone staged becomes its pin.
+  func pairReplaced(chainId: UInt64, safe: String, guardian: String, canceller: String) throws {
+    try pairingFlow().replaced(chainId: chainId, safe: safe, guardian: guardian, canceller: canceller)
+  }
+
   /// The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan.
   func pairAbandon() throws { try pairingFlow().abandon() }
 
@@ -916,6 +921,13 @@ final class SignerController {
       chainId: input.chainId, owner: create.owner, guardian: create.guardian,
       cooldownSecs: create.cooldownSecs, salt: create.salt)
     try pairingFlow().pinOwn(planned)
+  }
+
+  /// The pin the vault takes after a guardian replacement is staged before signing, and applied only once
+  /// the chain shows it; a pin that cannot be staged stops the signature instead of following it.
+  private func stageReplacement(_ open: CoreSession, _ input: SignInput) throws {
+    guard case let .replaceGuardian(replace)? = input.vault else { return }
+    try pairingFlow().stageReplacement(try open.replacedPin(chainId: input.chainId, replace))
   }
 
   // MARK: Signing
@@ -1013,6 +1025,7 @@ final class SignerController {
   private func confirmAndSign(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
     // Pinned before any signature so that a pin that cannot be kept (a full list) stops the signing.
     do { try pinCreatedVault(open, input) } catch { return .failed }
+    do { try stageReplacement(open, input) } catch { return .failed }
     let slot = open.slot()
     // A guarded change is confirmed with the PIN; the core rejects presence alone for it.
     let hasPresence = prepared.outcome != .guarded && (try? open.presenceKey()) != nil && crypto.exists(.presence(slot))

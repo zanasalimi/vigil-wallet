@@ -304,6 +304,45 @@ class PairingFlowTest {
   }
 
   @Test
+  fun `a replacement signed here is staged, and only the chain check makes it the pin`() {
+    val checked = plan().pin()
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)))
+    val flow = flow(store)
+    val after = checked.copy(guardian = "0x1111111111111111111111111111111111111111", canceller = "0x2222222222222222222222222222222222222222")
+    flow.stageReplacement(after)
+    assertEquals(listOf(checked), store.record.vaults)
+    flow.replaced(84532uL, checked.safe.lowercase(), after.guardian, after.canceller)
+    assertEquals(listOf(after), store.record.vaults)
+    assertNull(store.record.replacement)
+  }
+
+  @Test
+  fun `a replacement that the chain did not confirm leaves the old pin`() {
+    val checked = plan().pin()
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)))
+    val flow = flow(store)
+    val after = checked.copy(guardian = "0x1111111111111111111111111111111111111111")
+    flow.stageReplacement(after)
+    val refused = assertThrows(PairFailure::class.java) {
+      flow.replaced(84532uL, checked.safe, "0x4444444444444444444444444444444444444444", after.canceller)
+    }
+    assertEquals(PairFailureCode.PlanMismatch, refused.code)
+    assertEquals(listOf(checked), store.record.vaults)
+  }
+
+  @Test
+  fun `confirming a replacement again after it was applied is not an error`() {
+    val checked = plan().pin()
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)))
+    val flow = flow(store)
+    val after = checked.copy(guardian = "0x1111111111111111111111111111111111111111", canceller = "0x2222222222222222222222222222222222222222")
+    flow.stageReplacement(after)
+    flow.replaced(84532uL, checked.safe, after.guardian, after.canceller)
+    flow.replaced(84532uL, checked.safe, after.guardian, after.canceller)
+    assertEquals(listOf(after), store.record.vaults)
+  }
+
+  @Test
   fun `abandoning drops the unchecked pin and the plan salt but never a checked pin`() {
     val checked = plan().pin().copy(chainId = 1uL)
     val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)))

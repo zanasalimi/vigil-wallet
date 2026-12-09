@@ -175,6 +175,15 @@ class SignerModule : Module() {
       }
     }
 
+    // Called once the app's chain check passed for the vault with its new guardian; the pin this phone staged when it signed the replacement takes over.
+    AsyncFunction("pairReplaced") { chainId: String, safe: String, guardian: String, canceller: String ->
+      pairOutcome {
+        val id = chainId.takeIf { it.length <= 20 && it.all(Char::isDigit) }?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
+        controller.pairReplaced(id, safe, guardian, canceller)
+        mapOf("status" to "ok")
+      }
+    }
+
     // The creation failed or the chain holds something else: the plan salt and the unchecked pin are dropped.
     AsyncFunction("pairAbandon") { pairOutcome { controller.pairAbandon(); mapOf("status" to "ok") } }
 

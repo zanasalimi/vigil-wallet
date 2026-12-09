@@ -189,6 +189,12 @@ class UniffiKeyCore : KeyCore {
     override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> =
       guardPair { frameEncode(pairSignPlan(session, peer.account, peer.record(), salt)) }
 
+    override fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin =
+      guardSign {
+        val built = replaceGuardianRequest(replace.config.toFfi(chainId), replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
+        VaultPin(chainId, built.config.safe, built.config.delay, built.config.canceller, built.config.guardian)
+      }
+
     override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault =
       try {
         planned(FfiVaultParams(chainId, owner, guardian, cooldownSecs, salt))

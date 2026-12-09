@@ -205,6 +205,17 @@ private final class AdapterSession: CoreSession {
     } catch { throw SignFailure(code: .refused) }
   }
 
+  func replacedPin(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> VaultPin {
+    do {
+      let built = try CoreFfi.replaceGuardianRequest(
+        config: mapVaultConfig(replace.config, chainId: chainId), owners: replace.owners,
+        modules: replace.modules, newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+      return VaultPin(
+        chainId: chainId, safe: built.config.safe, delay: built.config.delay,
+        canceller: built.config.canceller, guardian: built.config.guardian)
+    } catch { throw SignFailure(code: .refused) }
+  }
+
   func prepare(_ input: SignInput) throws -> Prepared {
     do {
       let prepared = try session.prepare(

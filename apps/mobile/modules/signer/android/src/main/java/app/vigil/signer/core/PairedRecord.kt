@@ -71,6 +71,12 @@ data class PairedRecord(
   val filterInserts: String = "",
   /** The [VaultPin.key] of the one pin whose vault has not been checked on the chain yet, or empty. */
   val provisional: String = "",
+  /**
+   * What the pin of one checked vault becomes once the guardian replacement this phone signed has run
+   * on the chain, or null. It is written before signing and applied only by [replaced], so a replacement
+   * that was never confirmed leaves the old guardian in place.
+   */
+  val replacement: VaultPin? = null,
 ) {
   /**
    * A full list takes no new pin. Dropping an old one to make room would silently stop this phone
@@ -100,6 +106,27 @@ data class PairedRecord(
   fun promoted(key: String): PairedRecord {
     if (provisional.isEmpty() || !provisional.equals(key, ignoreCase = true)) return this
     return copy(provisional = "", peer = peer?.copy(planSalt = ""))
+  }
+
+  /** Stages the pin a vault takes after a guardian replacement; only a vault that passed the chain check qualifies. */
+  fun withReplacement(pin: VaultPin): PairedRecord {
+    val current = vaults.firstOrNull { it.key == pin.key && !it.key.equals(provisional, ignoreCase = true) }
+      ?: throw PairFailure(PairFailureCode.PlanMismatch)
+    if (!pin.delay.equals(current.delay, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
+    return copy(replacement = pin.copy(safe = current.safe))
+  }
+
+  /**
+   * The chain shows [guardian] and [canceller] on the vault. The staged pin is applied only when it is for
+   * this vault and names exactly these two; anything else leaves the record untouched.
+   */
+  fun replaced(key: String, guardian: String, canceller: String): PairedRecord {
+    val staged = replacement ?: return this
+    val same = staged.key.equals(key, ignoreCase = true) &&
+      staged.guardian.equals(guardian, ignoreCase = true) &&
+      staged.canceller.equals(canceller, ignoreCase = true)
+    if (!same) return this
+    return copy(vaults = vaults.map { if (it.key == staged.key) staged else it }, replacement = null)
   }
 
   /** The setup failed or was abandoned: the unchecked pin and the plan salt go, a checked pin never does. */
@@ -195,16 +222,7 @@ data class PairedRecord(
     private fun decode(section: JSONObject): PairedRecord {
       val list = section.optJSONArray("vaults") ?: JSONArray()
       require(list.length() <= MAX_VAULTS)
-      val vaults = (0 until list.length()).map { index ->
-        val entry = list.getJSONObject(index)
-        VaultPin(
-          chainId = number(entry.getString("chainId")),
-          safe = addressOf(entry.getString("safe")),
-          delay = addressOf(entry.getString("delay")),
-          canceller = addressOf(entry.getString("canceller")),
-          guardian = addressOf(entry.optString("guardian", VaultPin.NO_GUARDIAN)),
-        )
-      }
+      val vaults = (0 until list.length()).map { index -> pinOf(list.getJSONObject(index)) }
       val peer = section.optJSONObject("peer")?.let { entry ->
         PairedPeer(
           role = PairedRole.entries.first { it.wire == entry.getString("role") },
@@ -225,22 +243,32 @@ data class PairedRecord(
       require(inserts.length <= MAX_INSERTS_CHARS && base64.matches(inserts))
       val provisional = section.optString("provisional", "")
       require(provisional.isEmpty() || vaults.any { it.key == provisional })
-      return PairedRecord(peer, vaults, inserts, provisional)
+      val replacement = section.optJSONObject("replacement")?.let(::pinOf)
+      require(replacement == null || vaults.any { it.key == replacement.key })
+      return PairedRecord(peer, vaults, inserts, provisional, replacement)
     }
+
+    private fun pinOf(entry: JSONObject) = VaultPin(
+      chainId = number(entry.getString("chainId")),
+      safe = addressOf(entry.getString("safe")),
+      delay = addressOf(entry.getString("delay")),
+      canceller = addressOf(entry.getString("canceller")),
+      guardian = addressOf(entry.optString("guardian", VaultPin.NO_GUARDIAN)),
+    )
+
+    private fun pinJson(pin: VaultPin): JSONObject =
+      JSONObject()
+        .put("chainId", pin.chainId.toString())
+        .put("safe", pin.safe)
+        .put("delay", pin.delay)
+        .put("canceller", pin.canceller)
+        .put("guardian", pin.guardian)
 
     private fun encode(record: PairedRecord): JSONObject {
       val vaults = JSONArray()
-      record.vaults.forEach {
-        vaults.put(
-          JSONObject()
-            .put("chainId", it.chainId.toString())
-            .put("safe", it.safe)
-            .put("delay", it.delay)
-            .put("canceller", it.canceller)
-            .put("guardian", it.guardian),
-        )
-      }
+      record.vaults.forEach { vaults.put(pinJson(it)) }
       val section = JSONObject().put("vaults", vaults)
+      record.replacement?.let { section.put("replacement", pinJson(it)) }
       if (record.filterInserts.isNotEmpty()) section.put("filterInserts", record.filterInserts)
       if (record.provisional.isNotEmpty()) section.put("provisional", record.provisional)
       record.peer?.let {

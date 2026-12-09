@@ -209,6 +209,55 @@ class PairedRecordTest {
     assertEquals(PairedRecord.empty, PairedRecord.read(badSalt.toByteArray()))
   }
 
+  private val newGuardian = "0x1111111111111111111111111111111111111111"
+  private val after = vault.copy(guardian = newGuardian, canceller = "0x2222222222222222222222222222222222222222")
+
+  @Test
+  fun `a staged replacement leaves the recorded pin as it is until the chain has confirmed it`() {
+    val record = PairedRecord(peer, listOf(vault)).withReplacement(after)
+    assertEquals(listOf(vault), record.vaults)
+    assertEquals(after, record.replacement)
+  }
+
+  @Test
+  fun `a confirmed replacement swaps the guardian and the canceller and clears the stage`() {
+    val record = PairedRecord(peer, listOf(vault)).withReplacement(after).replaced(vault.key, newGuardian, after.canceller)
+    assertEquals(listOf(after), record.vaults)
+    assertNull(record.replacement)
+  }
+
+  @Test
+  fun `a confirmation for another guardian or another vault changes nothing`() {
+    val staged = PairedRecord(peer, listOf(vault)).withReplacement(after)
+    assertEquals(staged, staged.replaced(vault.key, "0x3333333333333333333333333333333333333333", after.canceller))
+    assertEquals(staged, staged.replaced(vault.key, newGuardian, vault.canceller))
+    assertEquals(staged, staged.replaced(vault.copy(chainId = 1uL).key, newGuardian, after.canceller))
+    val none = PairedRecord(peer, listOf(vault))
+    assertEquals(none, none.replaced(vault.key, newGuardian, after.canceller))
+  }
+
+  @Test
+  fun `a replacement is staged only for a vault that passed the chain check`() {
+    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { PairedRecord(peer, emptyList()).withReplacement(after) }.code)
+    val unchecked = PairedRecord(peer, emptyList()).withProvisional(vault)
+    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { unchecked.withReplacement(after) }.code)
+  }
+
+  @Test
+  fun `a staged replacement survives a write and a read, and one for no vault reads as nothing paired`() {
+    val record = PairedRecord(peer, listOf(vault)).withReplacement(after)
+    assertEquals(record, PairedRecord.read(PairedRecord.write(null, record)))
+    val written = text(PairedRecord.write(null, PairedRecord(peer, emptyList())))
+    val orphan = written.replace(""""vaults":[]""", """"vaults":[],"replacement":{"chainId":"1","safe":"${vault.safe}","delay":"${vault.delay}","canceller":"${vault.canceller}","guardian":"$newGuardian"}""")
+    assertEquals(PairedRecord.empty, PairedRecord.read(orphan.toByteArray()))
+  }
+
+  @Test
+  fun `a provisional pin survives taking another pin`() {
+    val provisional = PairedRecord(peer, emptyList()).withProvisional(vault)
+    assertEquals(vault.key, provisional.withVault(vault.copy(chainId = 1uL)).provisional)
+  }
+
   @Test
   fun `replacing the provisional pin frees its place in a full list`() {
     val full = (1..7).fold(PairedRecord(peer, emptyList())) { record, id -> record.withVault(vault.copy(chainId = id.toULong())) }

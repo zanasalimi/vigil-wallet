@@ -64,6 +64,7 @@ describe('signer JavaScript surface', () => {
         'pairFrames',
         'pairJoin',
         'pairPlan',
+        'pairReplaced',
         'pairVerified',
         'paired',
         'pickSeed',

@@ -312,6 +312,17 @@ interface SignerModule {
   /** The app's chain check passed for this vault; the signer keeps its pin for good. */
   pairVerified(chainId: string, safe: string): Promise<PairStepResult>;
   /**
+   * The app's chain check shows this guardian and canceller on the vault after a replacement this phone
+   * signed. The signer applies the pin it staged when it signed, and only if it names exactly these two;
+   * otherwise it refuses and the stored pin stays as it was.
+   */
+  pairReplaced(
+    chainId: string,
+    safe: string,
+    guardian: string,
+    canceller: string,
+  ): Promise<PairStepResult>;
+  /**
    * A setup failed or was given up: the signer drops the plan salt and the unchecked pin, so the
    * next attempt needs a new plan. The salt cannot be dropped from JavaScript, which never holds it.
    */
@@ -540,6 +551,15 @@ export function pairCancel(): Promise<void> {
 
 export function pairVerified(chainId: string, safe: string): Promise<PairStepResult> {
   return signer().pairVerified(chainId, safe);
+}
+
+export function pairReplaced(
+  chainId: string,
+  safe: string,
+  guardian: string,
+  canceller: string,
+): Promise<PairStepResult> {
+  return signer().pairReplaced(chainId, safe, guardian, canceller);
 }
 
 export function pairAbandon(): Promise<PairStepResult> {

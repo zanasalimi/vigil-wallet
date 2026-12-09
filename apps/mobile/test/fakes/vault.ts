@@ -166,6 +166,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     pairJoin: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairCancel: () => Promise.resolve(),
     pairVerified: () => Promise.resolve({ status: 'ok' }),
+    pairReplaced: () => Promise.resolve({ status: 'ok' }),
     pairAbandon: () => Promise.resolve({ status: 'ok' }),
     openStore: () => {
       calls.push('openStore');

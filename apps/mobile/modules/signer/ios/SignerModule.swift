@@ -285,6 +285,17 @@ public class SignerModule: Module {
       }
     }
 
+    // Called once the app's chain check passed for the vault with its new guardian; the pin this phone staged when it signed the replacement takes over.
+    AsyncFunction("pairReplaced") { (chainId: String, safe: String, guardian: String, canceller: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        guard chainId.count <= 20, chainId.allSatisfy { $0 >= "0" && $0 <= "9" }, let id = UInt64(chainId) else {
+          throw PairFailure(code: .badParams)
+        }
+        try controller.pairReplaced(chainId: id, safe: safe, guardian: guardian, canceller: canceller)
+        return ["status": "ok"]
+      }
+    }
+
     // The creation failed or the chain holds something else: the plan salt and the unchecked pin are dropped.
     AsyncFunction("pairAbandon") { () -> [String: Any] in
       try await self.pairCall { controller in

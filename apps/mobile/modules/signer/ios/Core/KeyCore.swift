@@ -166,6 +166,9 @@ protocol CoreSession: FilterSession {
   /// The addresses the core computes for the vault a creation request asks for.
   func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
     -> PlannedVault
+  /// The pin the vault of a guardian replacement has once it has run: the new guardian and the canceller the
+  /// core installs for it. Throws `SignFailure`.
+  func replacedPin(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> VaultPin
   /// Throws `SignFailure` only for requests that cannot be decoded at all.
   func prepare(_ input: SignInput) throws -> Prepared
   /// Throws `SignFailure`. Returns the signed transaction or the signature.

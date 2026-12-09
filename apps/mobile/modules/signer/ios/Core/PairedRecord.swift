@@ -80,6 +80,10 @@ struct PairedRecord: Equatable {
   var filterInserts: String = ""
   /// The `VaultPin.key` of the one pin whose vault has not been checked on the chain yet, or empty.
   var provisional: String = ""
+  /// What the pin of one checked vault becomes once the guardian replacement this phone signed has run
+  /// on the chain, or nil. It is written before signing and applied only by `replaced`, so a replacement
+  /// that was never confirmed leaves the old guardian in place.
+  var replacement: VaultPin?
 
   static let empty = PairedRecord(peer: nil, vaults: [])
 
@@ -88,7 +92,9 @@ struct PairedRecord: Equatable {
   func withVault(_ pin: VaultPin) throws -> PairedRecord {
     if vaults.contains(where: { $0.key == pin.key }) { return self }
     guard vaults.count < Self.maxVaults else { throw PairFailure(code: .vaultsFull) }
-    return PairedRecord(peer: peer, vaults: vaults + [pin], filterInserts: filterInserts)
+    var next = self
+    next.vaults = vaults + [pin]
+    return next
   }
 
   /// A pin for a vault that has not been checked on the chain yet. There is one per pairing: a new
@@ -99,19 +105,52 @@ struct PairedRecord: Equatable {
     if vaults.contains(where: { $0.key == pin.key }) { return self }
     let kept = provisional.isEmpty ? vaults : vaults.filter { $0.key != provisional }
     guard kept.count < Self.maxVaults else { throw PairFailure(code: .vaultsFull) }
-    return PairedRecord(peer: peer, vaults: kept + [pin], filterInserts: filterInserts, provisional: pin.key)
+    var next = self
+    next.vaults = kept + [pin]
+    next.provisional = pin.key
+    return next
   }
 
   /// The vault passed the chain check, so its pin stays for good and its plan salt is spent.
   func promoted(_ key: String) -> PairedRecord {
     guard !provisional.isEmpty, provisional.lowercased() == key.lowercased() else { return self }
-    return PairedRecord(peer: peer?.withPlanSalt(""), vaults: vaults, filterInserts: filterInserts)
+    var next = self
+    next.provisional = ""
+    next.peer = peer?.withPlanSalt("")
+    return next
+  }
+
+  /// Stages the pin a vault takes after a guardian replacement; only a vault that passed the chain check qualifies.
+  func withReplacement(_ pin: VaultPin) throws -> PairedRecord {
+    guard let current = vaults.first(where: { $0.key == pin.key && $0.key.lowercased() != provisional.lowercased() }),
+      current.delay.lowercased() == pin.delay.lowercased()
+    else { throw PairFailure(code: .planMismatch) }
+    var next = self
+    next.replacement = VaultPin(
+      chainId: pin.chainId, safe: current.safe, delay: pin.delay, canceller: pin.canceller, guardian: pin.guardian)
+    return next
+  }
+
+  /// The chain shows `guardian` and `canceller` on the vault. The staged pin is applied only when it is for
+  /// this vault and names exactly these two; anything else leaves the record untouched.
+  func replaced(_ key: String, guardian: String, canceller: String) -> PairedRecord {
+    guard let staged = replacement, staged.key.lowercased() == key.lowercased(),
+      staged.guardian.lowercased() == guardian.lowercased(),
+      staged.canceller.lowercased() == canceller.lowercased()
+    else { return self }
+    var next = self
+    next.vaults = vaults.map { $0.key == staged.key ? staged : $0 }
+    next.replacement = nil
+    return next
   }
 
   /// The setup failed or was abandoned: the unchecked pin and the plan salt go, a checked pin never does.
   func abandoned() -> PairedRecord {
-    let kept = provisional.isEmpty ? vaults : vaults.filter { $0.key != provisional }
-    return PairedRecord(peer: peer?.withPlanSalt(""), vaults: kept, filterInserts: filterInserts)
+    var next = self
+    next.vaults = provisional.isEmpty ? vaults : vaults.filter { $0.key != provisional }
+    next.provisional = ""
+    next.peer = peer?.withPlanSalt("")
+    return next
   }
 
   private static let section = "native"
@@ -189,11 +228,8 @@ struct PairedRecord: Equatable {
     guard native["vaults"] == nil || native["vaults"] is [Any], list.count <= maxVaults else { return nil }
     var vaults: [VaultPin] = []
     for entry in list {
-      guard let chain = number(entry["chainId"]), let safe = address(entry["safe"]),
-        let delay = address(entry["delay"]), let canceller = address(entry["canceller"])
-      else { return nil }
-      guard let guardian = entry["guardian"] == nil ? VaultPin.noGuardian : address(entry["guardian"]) else { return nil }
-      vaults.append(VaultPin(chainId: chain, safe: safe, delay: delay, canceller: canceller, guardian: guardian))
+      guard let known = vaultPin(entry) else { return nil }
+      vaults.append(known)
     }
     var peer: PairedPeer?
     if let raw = native["peer"] {
@@ -219,15 +255,33 @@ struct PairedRecord: Equatable {
     guard native["provisional"] == nil || native["provisional"] is String,
       provisional.isEmpty || vaults.contains(where: { $0.key == provisional })
     else { return nil }
-    return PairedRecord(peer: peer, vaults: vaults, filterInserts: inserts, provisional: provisional)
+    var staged: VaultPin?
+    if let raw = native["replacement"] {
+      guard let entry = raw as? [String: Any], let decoded = vaultPin(entry),
+        vaults.contains(where: { $0.key == decoded.key })
+      else { return nil }
+      staged = decoded
+    }
+    return PairedRecord(peer: peer, vaults: vaults, filterInserts: inserts, provisional: provisional, replacement: staged)
+  }
+
+  private static func vaultPin(_ entry: [String: Any]) -> VaultPin? {
+    guard let chain = number(entry["chainId"]), let safe = address(entry["safe"]),
+      let delay = address(entry["delay"]), let canceller = address(entry["canceller"]),
+      let guardian = optionalAddress(entry["guardian"])
+    else { return nil }
+    return VaultPin(chainId: chain, safe: safe, delay: delay, canceller: canceller, guardian: guardian)
+  }
+
+  private static func pinJson(_ pin: VaultPin) -> [String: Any] {
+    ["chainId": String(pin.chainId), "safe": pin.safe, "delay": pin.delay, "canceller": pin.canceller, "guardian": pin.guardian]
   }
 
   private static func encode(_ record: PairedRecord) -> [String: Any] {
     var native: [String: Any] = [
-      "vaults": record.vaults.map {
-        ["chainId": String($0.chainId), "safe": $0.safe, "delay": $0.delay, "canceller": $0.canceller, "guardian": $0.guardian]
-      }
+      "vaults": record.vaults.map(pinJson)
     ]
+    if let staged = record.replacement { native["replacement"] = pinJson(staged) }
     if let peer = record.peer {
       var entry: [String: Any] = [
         "role": peer.role.rawValue, "own": peer.own, "peer": peer.peer, "peerLabel": peer.peerLabel,
@@ -263,6 +317,12 @@ struct PairedRecord: Equatable {
       text.allSatisfy({ $0.isASCII && $0.isNumber })
     else { return nil }
     return UInt64(text)
+  }
+
+  /// Absent means no guardian recorded; anything else must be an address.
+  private static func optionalAddress(_ value: Any?) -> String? {
+    guard let value else { return VaultPin.noGuardian }
+    return address(value)
   }
 
   private static func address(_ value: Any?) -> String? {
