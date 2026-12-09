@@ -7,6 +7,7 @@
 use alloy_primitives::{Address, keccak256};
 use hkdf::Hkdf;
 use sha2::Sha256;
+use subtle::ConstantTimeEq;
 
 use super::common::common_entries;
 use super::{KeyError, fill_random};
@@ -16,6 +17,10 @@ pub const FILTER_LEN: usize = 4096;
 pub const INSERTS_PER_SLOT: usize = 256;
 
 const SETUP_PAD_INFO: &[u8] = b"VIGIL-FILTER-SETUP-PAD-V1";
+const LIST_TAG_INFO: &[u8] = b"VIGIL-FILTER-LIST-TAG-V1";
+/// The last entry of every list is a tag over the others, so the entries a slot may remove are
+/// the ones it wrote itself; the other `CONTENT_ENTRIES` carry the slot's contracts and padding.
+const CONTENT_ENTRIES: usize = INSERTS_PER_SLOT - 1;
 const COUNTERS: usize = FILTER_LEN * 2;
 const HASHES: usize = 7;
 const SATURATED: u8 = 15;
@@ -101,14 +106,34 @@ fn setup_pad(install_salt: &[u8], entropy: &[u8], index: u16) -> Result<[u8; 32]
     Ok(entry)
 }
 
+/// Binds a list to the slot that wrote it. Removing entries decrements counters the other slot
+/// shares, so a list that is not this slot's own, from a restore, a mix-up or a hostile caller,
+/// must never reach `remove`.
+fn list_tag(install_salt: &[u8], entropy: &[u8], content: &[u8]) -> Result<[u8; 32], KeyError> {
+    let mut info = Vec::with_capacity(LIST_TAG_INFO.len() + content.len());
+    info.extend_from_slice(LIST_TAG_INFO);
+    info.extend_from_slice(content);
+    let mut tag = [0u8; 32];
+    Hkdf::<Sha256>::new(Some(install_salt), entropy)
+        .expand(&info, &mut tag)
+        .map_err(|_| KeyError::Internal)?;
+    Ok(tag)
+}
+
+fn tagged(install_salt: &[u8], entropy: &[u8], mut content: Vec<u8>) -> Result<Vec<u8>, KeyError> {
+    let tag = list_tag(install_salt, entropy, &content)?;
+    content.extend_from_slice(&tag);
+    Ok(content)
+}
+
 /// The inserts a slot made at setup, as a list in the format `rebuild` takes and returns.
 pub(crate) fn setup_inserts(install_salt: &[u8], entropy: &[u8]) -> Result<Vec<u8>, KeyError> {
     let mut list = Vec::with_capacity(INSERTS_PER_SLOT * 32);
-    for index in 0..INSERTS_PER_SLOT {
+    for index in 0..CONTENT_ENTRIES {
         let index = u16::try_from(index).map_err(|_| KeyError::Internal)?;
         list.extend_from_slice(&setup_pad(install_salt, entropy, index)?);
     }
-    Ok(list)
+    tagged(install_salt, entropy, list)
 }
 
 /// A fresh filter holding both slots' setup padding, `2 * INSERTS_PER_SLOT` entries: neither
@@ -146,7 +171,8 @@ pub struct FilterUpdate {
 }
 
 /// Replaces one slot's `INSERTS_PER_SLOT` inserts: removes `previous` (empty means the slot's
-/// setup padding) and inserts a new list, so the filter's fill never changes.
+/// setup padding) and inserts a new list, so the filter's fill never changes. A `previous` that
+/// this slot did not write is refused before anything is removed.
 ///
 /// The new list is the compiled-in common contracts of every supported chain, always in full;
 /// then `own`, oldest first, keeping the newest when they do not all fit; then random entries
@@ -167,7 +193,13 @@ pub(crate) fn rebuild(
     } else {
         previous.to_vec()
     };
-    if previous.len() != INSERTS_PER_SLOT * 32 {
+    let Some((content, tag)) = previous.split_at_checked(CONTENT_ENTRIES * 32) else {
+        return Err(KeyError::Corrupted);
+    };
+    if tag.len() != 32 {
+        return Err(KeyError::Corrupted);
+    }
+    if !bool::from(list_tag(install_salt, entropy, content)?.ct_eq(tag)) {
         return Err(KeyError::Corrupted);
     }
 
@@ -176,8 +208,8 @@ pub(crate) fn rebuild(
         .collect();
     next.sort_unstable();
     next.dedup();
-    next.truncate(INSERTS_PER_SLOT);
-    let room = INSERTS_PER_SLOT - next.len();
+    next.truncate(CONTENT_ENTRIES);
+    let room = CONTENT_ENTRIES - next.len();
     let mut chosen: Vec<[u8; 32]> = Vec::new();
     for entry in own.iter().rev() {
         let hash = entry_hash(salt, entry.chain_id, &entry.address.0.0);
@@ -187,11 +219,13 @@ pub(crate) fn rebuild(
     }
     chosen.reverse();
     next.extend(chosen);
-    while next.len() < INSERTS_PER_SLOT {
+    while next.len() < CONTENT_ENTRIES {
         let mut entry = [0u8; 32];
         fill_random(&mut entry)?;
         next.push(entry);
     }
+    let tag = list_tag(install_salt, entropy, &next.concat())?;
+    next.push(tag);
 
     let mut updated = filter.to_vec();
     for entry in previous.as_chunks::<32>().0 {

@@ -269,6 +269,33 @@ fn a_wrong_sized_salt_filter_or_list_is_refused() {
 }
 
 #[test]
+fn another_slots_list_is_refused_as_previous_instead_of_being_removed() {
+    let install = install();
+    let a = update(&install.real, &install, &install.filter, &[], &[entry(1)]);
+    // Slot B hands over slot A's list, as a mixed-up restore or a hostile caller would.
+    let refused = install
+        .decoy
+        .update_filter(&install.salt, &a.filter, &a.inserts, &[entry(2)]);
+    assert_eq!(refused.unwrap_err(), KeyError::Corrupted);
+    // Nothing was written, and slot A can still replace its own list from the same filter.
+    let own = update(&install.real, &install, &a.filter, &a.inserts, &[entry(3)]);
+    assert!(in_filter(&install, &own.filter, &entry(3)));
+    assert_eq!(fill(&own.filter), 2 * INSERTS_PER_SLOT * 7);
+}
+
+#[test]
+fn a_list_with_one_entry_changed_is_refused() {
+    let install = install();
+    let a = update(&install.real, &install, &install.filter, &[], &[entry(1)]);
+    let mut forged = a.inserts.clone();
+    forged[0] ^= 1;
+    let refused = install
+        .real
+        .update_filter(&install.salt, &a.filter, &forged, &[]);
+    assert_eq!(refused.unwrap_err(), KeyError::Corrupted);
+}
+
+#[test]
 fn the_decoy_address_of_the_real_slot_is_the_decoys_own_account() {
     let install = install();
     for index in [0, 1, 7] {
