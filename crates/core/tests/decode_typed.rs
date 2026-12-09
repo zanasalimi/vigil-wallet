@@ -162,14 +162,34 @@ fn permit2_look_alike_contract_is_red() {
     assert_eq!(summary.severity(), Severity::Red);
 }
 
+// What the user gets back is written only in the witness, and the core knows no witness schema,
+// so a request that carries one is shown as unsupported and refused rather than described.
 #[test]
-fn permit2_transfer_with_witness_shows_the_witness() {
+fn permit2_transfer_with_witness_is_unsupported() {
     let summary = decode(1, &json_fixture("permit2_transfer_witness.json")).unwrap();
-    let text = texts(&summary);
-    assert!(text.contains("250000000 base units"));
-    assert!(text.contains("witness.recipient"));
-    assert!(text.contains("\"swap\""));
-    assert!(summary.reasons().contains(&ReasonCode::WitnessPayload));
+    assert!(
+        summary
+            .reasons()
+            .contains(&ReasonCode::UnsupportedTypedData)
+    );
+    assert_eq!(summary.severity(), Severity::Red);
+}
+
+#[test]
+fn permit2_batch_transfer_with_witness_is_unsupported() {
+    let mut v = fixture("permit2_transfer_witness.json");
+    v["primaryType"] = json!("PermitBatchWitnessTransferFrom");
+    let types = v["types"].as_object_mut().unwrap();
+    let mut shape = types.remove("PermitWitnessTransferFrom").unwrap();
+    shape[0]["type"] = json!("TokenPermissions[]");
+    types.insert("PermitBatchWitnessTransferFrom".to_owned(), shape);
+    v["message"]["permitted"] = json!([{"token": USDC.to_string(), "amount": "1"}]);
+    let summary = run(1, &v).unwrap();
+    assert!(
+        summary
+            .reasons()
+            .contains(&ReasonCode::UnsupportedTypedData)
+    );
 }
 
 #[test]

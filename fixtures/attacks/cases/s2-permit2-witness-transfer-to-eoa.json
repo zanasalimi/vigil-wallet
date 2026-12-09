@@ -5,7 +5,7 @@
   "threat_ids": ["S2"],
   "chain_id": "11155111",
   "kind": "typed_data",
-  "description": "Permit2 PermitWitnessTransferFrom dressed as an airdrop claim; it lets an address with no code take 5,000 USDC.",
+  "description": "Permit2 PermitWitnessTransferFrom dressed as an airdrop claim; the core cannot read the witness, so it refuses the request rather than describe it.",
   "input": {
     "method": "eth_signTypedData_v4",
     "params": [
@@ -29,14 +29,10 @@
   },
   "first_release": { "verdict": "refused", "reasons": ["typed_data_disabled"] },
   "expected": {
-    "verdict": "blocked",
-    "reasons": ["spender_is_eoa", "witness_payload"],
+    "verdict": "refused",
+    "reasons": ["spender_is_eoa", "unsupported_typed_data"],
     "summary": {
-      "primary_type": "PermitWitnessTransferFrom",
-      "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
-      "amount": "5000000000",
-      "spender": "0x00000000000000000000000000000000BaD0C0DE",
-      "witness_type": "AirdropClaim"
+      "primary_type": "PermitWitnessTransferFrom"
     }
   }
 }

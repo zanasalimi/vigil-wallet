@@ -1084,9 +1084,10 @@ covers both, so a verdict that expires between the sheet and the signature needs
 confirmation.
 
 Typed data is decoded and signed under these rules. Supported are EIP-2612 permits (the DAI
-form included), Permit2 `PermitSingle`, `PermitBatch` and signature transfers with or without
+form included), Permit2 `PermitSingle`, `PermitBatch` and signature transfers without
 a witness, Seaport orders and Safe messages. A primary type the decoder has no schema for is
-refused with `unsupported_typed_data`, every field listed as signed. Strings in typed data that
+refused with `unsupported_typed_data`, every field listed as signed; a Permit2 transfer with a
+witness is such a type, because what the user gets back is written only in the witness. Strings in typed data that
 contain invisible or reordering characters are shown escaped and raise `control_characters`.
 
 A signed grant cannot be simulated first, so its spender has to be established before it is

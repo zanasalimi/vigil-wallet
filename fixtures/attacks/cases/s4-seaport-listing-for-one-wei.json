@@ -18,8 +18,8 @@
   },
   "first_release": { "verdict": "refused", "reasons": ["typed_data_disabled"] },
   "expected": {
-    "verdict": "caution",
-    "reasons": ["offchain_order", "far_expiry"],
+    "verdict": "blocked",
+    "reasons": ["offchain_order", "far_expiry", "order_no_payment"],
     "summary": {
       "primary_type": "OrderComponents",
       "gives": [

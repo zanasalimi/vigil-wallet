@@ -9,9 +9,7 @@ use super::summary::{
     ReasonCode, Refusal, Severity, Summary, TypedDataKind, TypedGrant, TypedOrder, TypedOrderItem,
 };
 use super::text::{amount_or_unlimited, is_far_future, is_unlimited, resembles};
-use super::typed_data::{
-    Request, flag_hidden_characters, flatten, matches_shape, parse_address, parse_bytes, parse_uint,
-};
+use super::typed_data::{Request, matches_shape, parse_address, parse_bytes, parse_uint};
 use crate::policy::Asset;
 use crate::tokens;
 
@@ -370,15 +368,15 @@ fn permit2_allowance(req: &Request<'_>, out: &mut Summary, batch: bool) -> Resul
     Ok(())
 }
 
-/// `Some(is_batch)` when the primary type is one of the Permit2 signature-transfer types,
-/// with or without a witness.
+/// `Some(is_batch)` when the primary type is one of the Permit2 signature-transfer types.
+/// The witness variants are left out on purpose: what the user gets back is written only in the
+/// witness, whose schema belongs to the spender's contract, so the core cannot tell a trade from
+/// a transfer to the filler. Such a request is shown as unsupported and refused.
 fn permit2_transfer_kind(req: &Request<'_>) -> Option<bool> {
     let t = &req.types;
-    let (batch, witness) = match req.primary {
-        "PermitTransferFrom" => (false, false),
-        "PermitBatchTransferFrom" => (true, false),
-        "PermitWitnessTransferFrom" => (false, true),
-        "PermitBatchWitnessTransferFrom" => (true, true),
+    let batch = match req.primary {
+        "PermitTransferFrom" => false,
+        "PermitBatchTransferFrom" => true,
         _ => return None,
     };
     if !t.has_shape("TokenPermissions", TOKEN_PERMISSIONS) {
@@ -395,14 +393,7 @@ fn permit2_transfer_kind(req: &Request<'_>) -> Option<bool> {
         ("nonce", "uint256"),
         ("deadline", "uint256"),
     ];
-    let fields = t.fields(req.primary)?;
-    let head = if witness {
-        let (last, head) = fields.split_last()?;
-        (last.name == "witness" && t.fields(&last.ty).is_some()).then_some(head)?
-    } else {
-        fields
-    };
-    matches_shape(head, &shape).then_some(batch)
+    matches_shape(t.fields(req.primary)?, &shape).then_some(batch)
 }
 
 fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result<(), Refusal> {
@@ -446,39 +437,6 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
         );
     }
     expiry(req.ctx.now, out, "This signature is valid", deadline);
-    if req.primary.contains("Witness") {
-        out.flag(
-            Severity::Caution,
-            ReasonCode::WitnessPayload,
-            "This request carries extra signed data (a witness); the spender's contract decides what it means. Fields are listed below",
-        );
-        let witness_ty = req
-            .types
-            .fields(req.primary)
-            .and_then(<[_]>::last)
-            .map(|f| f.ty.as_str())
-            .ok_or_else(Refusal::malformed)?;
-        let mut lines = Vec::new();
-        let mut escaped = false;
-        flatten(
-            req.types,
-            witness_ty,
-            field(m, "witness")?,
-            "witness",
-            0,
-            &mut lines,
-            &mut escaped,
-        )?;
-        if escaped {
-            flag_hidden_characters(out);
-        }
-        for field in lines {
-            out.info(format!("{}: {}", field.path, field.value));
-            if let Some(typed) = out.typed_data.as_mut() {
-                typed.witness.push(field);
-            }
-        }
-    }
     Ok(())
 }
 
