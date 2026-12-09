@@ -102,8 +102,8 @@ async fn recorded_chain_yields_exactly_the_expected_flags() {
         vec![
             (rep(0xc1), FlagKind::ProxyUpgrade, Severity::Caution),
             (rep(0xc2), FlagKind::OwnershipChange, Severity::Caution),
-            (rep(0xaa), FlagKind::TransferBurst, Severity::Red),
-            (rep(0xcc), FlagKind::TransferBurst, Severity::Red),
+            (rep(0xdd), FlagKind::TransferBurst, Severity::Red),
+            (rep(0xd2), FlagKind::TransferBurst, Severity::Red),
         ]
     );
     assert!(flags.windows(2).all(|p| p[0].id < p[1].id));
@@ -731,6 +731,18 @@ async fn the_recorded_drain_reports_victims_recipients_and_its_span() {
             recipients: 1
         })
     );
+}
+
+#[tokio::test]
+async fn a_drain_is_attributed_to_the_contract_that_pulled_the_funds() {
+    // The token only held the balances; flagging it would put a hacked-token alert on every
+    // holder of a token that did nothing wrong.
+    let (mut w, _) = watcher(&config(12, 100), FixtureSource::from_json(GLOBAL).unwrap());
+    w.tick(1, 1_000).await.unwrap();
+    let flags = all_flags(&w).await;
+    let burst = burst_flags(&flags);
+    assert!(burst.iter().all(|f| f.flag.address != rep(0xaa)));
+    assert_eq!(burst[0].flag.address, rep(0xdd));
 }
 
 #[tokio::test]

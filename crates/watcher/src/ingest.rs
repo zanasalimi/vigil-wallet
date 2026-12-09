@@ -512,13 +512,13 @@ async fn verify_pending<S: ChainSource>(
         let Some(verdict) = verdict else {
             continue;
         };
-        if !detector.should_publish(candidate.token, verdict.facts.victims) {
+        if !detector.should_publish(verdict.caller, verdict.facts.victims) {
             continue;
         }
-        detector.record_published(candidate.token, verdict.facts.victims);
+        detector.record_published(verdict.caller, verdict.facts.victims);
         flags.push(NewFlag::new(
             chain_id,
-            candidate.token,
+            verdict.caller,
             verdict.block_number,
             Some(verdict.tx_hash),
             Some(verdict.log_index),

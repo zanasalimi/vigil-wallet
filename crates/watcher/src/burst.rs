@@ -6,9 +6,11 @@
 //! like victims, because anyone can make a worthless token emit `Transfer` events from real
 //! addresses (address poisoning) and a flag on such a token would teach users to ignore flags.
 //!
-//! The flag subject is the token contract, taken from the log's emitting address, which a
-//! third party cannot forge. A fake token that spoofs `Transfer` events therefore only ever
-//! flags itself.
+//! The flag subject is the contract the drain went through, the top-level target of the
+//! transactions, and not the token: the token only held the balances, and naming it would put a
+//! hacked-token alert on every holder. The second stage reads the window from the token's own
+//! logs, so a fake token that spoofs `Transfer` events can only ever name callers of its own
+//! transactions.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -160,7 +162,7 @@ pub struct BurstDetector {
     config: BurstConfig,
     pairs: HashMap<(Address, Address), Pair>,
     last_pruned_block: u64,
-    /// Victims in the flag last published for a token, so a drain that keeps growing is
+    /// Victims in the flag last published for a contract, so a drain that keeps growing is
     /// published again only when the count has doubled.
     published: HashMap<Address, u32>,
 }
@@ -232,19 +234,19 @@ impl BurstDetector {
         })
     }
 
-    /// True when a drain of `victims` is news: the token has no flag yet, or its flag named at
+    /// True when a drain of `victims` is news: the contract has no flag yet, or its flag named at
     /// most half as many.
-    pub fn should_publish(&self, token: Address, victims: u32) -> bool {
+    pub fn should_publish(&self, subject: Address, victims: u32) -> bool {
         self.published
-            .get(&token)
+            .get(&subject)
             .is_none_or(|last| victims >= last.saturating_mul(2))
     }
 
-    pub fn record_published(&mut self, token: Address, victims: u32) {
+    pub fn record_published(&mut self, subject: Address, victims: u32) {
         if self.published.len() >= self.config.max_tracked_pairs {
             self.published.clear();
         }
-        self.published.insert(token, victims);
+        self.published.insert(subject, victims);
     }
 
     /// Frees room for `needed` new entries by dropping the pairs touched longest ago. Refusing
@@ -291,6 +293,8 @@ fn counts_as_drain(t: &TransferObservation) -> bool {
 /// A drain the second stage confirmed, with the transfer that completed it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Verdict {
+    /// The contract the drain went through: the one that pulled the funds, not the token.
+    pub caller: Address,
     pub facts: BurstFacts,
     pub block_number: u64,
     pub tx_hash: B256,
@@ -442,6 +446,7 @@ async fn judge_group<S: ChainSource>(
     };
     let span = last.block_number.saturating_sub(first);
     Ok(Some(Verdict {
+        caller,
         facts: BurstFacts {
             victims: u32::try_from(owners.len()).unwrap_or(u32::MAX),
             window_seconds: span
