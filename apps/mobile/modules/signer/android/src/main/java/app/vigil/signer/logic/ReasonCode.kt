@@ -15,6 +15,7 @@ object ReasonCode {
   val clientRaised = setOf(
     "address_lookalike", "clipboard_mismatch", "control_characters", "url_in_text", "idn_domain",
     "token_symbol_mismatch", "recipient_name_changed", "recipient_is_contract", "recipient_delegated",
-    "sources_disagree", "replaces_pending", "dapp_domain_unconfirmed",
+    "sources_disagree", "replaces_pending", "dapp_domain_unconfirmed", "intent_changed",
+    "implementation_changed", "spender_is_eoa",
   )
 }

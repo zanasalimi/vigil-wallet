@@ -208,6 +208,9 @@ final class ReasonCodeTests: XCTestCase {
 
   func testOnlyCodesTheAppRaisesMayBePassedIn() {
     XCTAssertTrue(ReasonCode.clientRaised.contains("sources_disagree"))
+    XCTAssertTrue(ReasonCode.clientRaised.contains("spender_is_eoa"))
+    XCTAssertTrue(ReasonCode.clientRaised.contains("intent_changed"))
+    XCTAssertTrue(ReasonCode.clientRaised.contains("implementation_changed"))
     XCTAssertFalse(ReasonCode.clientRaised.contains("unlimited_approval"))
     XCTAssertFalse(ReasonCode.clientRaised.contains("hack_flag_red"))
   }

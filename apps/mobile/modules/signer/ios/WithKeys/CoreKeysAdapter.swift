@@ -307,7 +307,8 @@ private let clientReasons: [String: CoreFfi.ReasonCode] = [
   "token_symbol_mismatch": .tokenSymbolMismatch, "recipient_name_changed": .recipientNameChanged,
   "recipient_is_contract": .recipientIsContract, "recipient_delegated": .recipientDelegated,
   "sources_disagree": .sourcesDisagree, "replaces_pending": .replacesPending,
-  "dapp_domain_unconfirmed": .dappDomainUnconfirmed,
+  "dapp_domain_unconfirmed": .dappDomainUnconfirmed, "intent_changed": .intentChanged,
+  "implementation_changed": .implementationChanged, "spender_is_eoa": .spenderIsEoa,
 ]
 
 private func mapContext(_ context: ContextData) throws -> CoreFfi.SignContext {

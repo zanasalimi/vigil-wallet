@@ -17,6 +17,9 @@ class ReasonCodeTest {
   @Test
   fun `only codes the app raises may be passed in`() {
     assertTrue("sources_disagree" in ReasonCode.clientRaised)
+    assertTrue("spender_is_eoa" in ReasonCode.clientRaised)
+    assertTrue("intent_changed" in ReasonCode.clientRaised)
+    assertTrue("implementation_changed" in ReasonCode.clientRaised)
     assertFalse("unlimited_approval" in ReasonCode.clientRaised)
     assertFalse("hack_flag_red" in ReasonCode.clientRaised)
   }
