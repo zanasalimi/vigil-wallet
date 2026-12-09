@@ -253,11 +253,11 @@ export const copy = {
     revokedToast: (spender: string, symbol: string) =>
       `Revoked. ${spender} can no longer move your ${symbol}.`,
     revokedPermitsEnded: (spender: string, symbol: string) =>
-      `Revoked. ${spender} can no longer move your ${symbol}, and permits you signed for it no longer work.`,
+      `Revoked. ${spender} can no longer move your ${symbol}, and the permits you signed for it earlier were cancelled. A permit signed for a much later step may still work, so do not sign anything more for this app.`,
     revokedPermitsLeft: (spender: string, symbol: string) =>
       `Revoked. ${spender} can no longer move your ${symbol}, but permits you signed for it earlier were not cancelled and may still work.`,
     permitNote:
-      'Revoking also cancels permits you have already signed for this app, which would otherwise still work. Your phone asks you to confirm two network transactions, and each one pays a fee.',
+      'Revoking also cancels most permits you have already signed for this app, which would otherwise still work. A permit signed for a much later step is not covered. Your phone asks you to confirm two network transactions, and each one pays a fee.',
     revokeFailed: "The revoke didn't go through. The approval is still active. Try again.",
     shortOfFee: (amount: string, network: string) =>
       `You need ${amount} more on ${network} to pay the network fee.`,
