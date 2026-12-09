@@ -36,7 +36,7 @@ export function recordFor(vault: WatchedVault): VaultRecord {
 }
 
 /**
- * Reads the vault slots one after the other, in a random order, the same way for a real vault and
+ * Reads a vault's queue, the guardian's balance and the fees for every vault slot, in a random order, the same way for a real vault and
  * a pad vault, and returns only what the real ones answered. It settles once every slot has, so a
  * persona with no vault waits as long as one with four. The pad answers are dropped here.
  */
@@ -47,18 +47,40 @@ export async function readSlots(
   real: readonly VaultRecord[],
   random: () => number = secureRandom,
 ): Promise<SlotRead[]> {
+  const reads = await readEachSlot(
+    chainId,
+    real,
+    async (record) => {
+      const [queue, balance, fees] = await Promise.all([
+        loadQueue(deps, record),
+        readBalance(pair, record.config.guardian),
+        readFees(pair),
+      ]);
+      return { record, queue, balance, fees };
+    },
+    random,
+  );
+  return reads;
+}
+
+/**
+ * The loop every screen reads its vaults with: all the slots one after the other in a random
+ * order, the same `read` for a real vault and a pad vault, and only the real answers returned.
+ */
+export async function readEachSlot<T>(
+  chainId: number,
+  real: readonly VaultRecord[],
+  read: (record: VaultRecord) => Promise<T>,
+  random: () => number = secureRandom,
+): Promise<T[]> {
   const own = real.map((record) => ({ record, real: true }));
   const pads = padVaults(chainId)
     .slice(0, Math.max(0, vaultReadSlots - own.length))
     .map((vault) => ({ record: recordFor(vault), real: false }));
-  const answers: SlotRead[] = [];
+  const answers: T[] = [];
   for (const slot of shuffled([...own, ...pads], random)) {
-    const [queue, balance, fees] = await Promise.all([
-      loadQueue(deps, slot.record),
-      readBalance(pair, slot.record.config.guardian),
-      readFees(pair),
-    ]);
-    if (slot.real) answers.push({ record: slot.record, queue, balance, fees });
+    const answer = await read(slot.record);
+    if (slot.real) answers.push(answer);
   }
   return answers;
 }

@@ -1,4 +1,3 @@
-
 import type { WatchedVault } from '../alerts/types';
 import { vaultReadSlots } from './types';
 

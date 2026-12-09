@@ -276,7 +276,8 @@ describe('guardian controller', () => {
         onQueueRecord: (stored) => seen.push(stored.createdBlock),
       });
       await controller.load();
-      expect(seen.at(-1)).toBe(60n);
+      // Pad vaults are read too, in a random order, so the found block is among what was read.
+      expect(seen).toContain(60n);
     });
   });
 
@@ -307,7 +308,7 @@ describe('guardian controller', () => {
     });
     await controller.load();
     // Base fee 1_000 and tip 10 under the reader above: twice the base plus the tip.
-    expect(seen).toEqual([2_010n]);
+    expect([...new Set(seen)]).toEqual([2_010n]);
     expect(controller.state.get().gas).toEqual({ kind: 'low', stops: 2 });
   });
 

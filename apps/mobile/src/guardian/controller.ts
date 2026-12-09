@@ -14,7 +14,9 @@ import { findCreationBlock } from '../vaults/creationBlock';
 import { verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultCore } from '../vaults/core';
 import { sendGuardianCancel } from '../vaults/operations';
+import { padVaults } from '../vaults/padding';
 import type { QueueLoad } from '../vaults/queue';
+import { readEachSlot, recordFor } from '../vaults/slots';
 import type { DelayState, VaultField, VaultRecord } from '../vaults/types';
 import { gasStatus, type GasStatus } from './gas';
 
@@ -182,6 +184,24 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     return gasStatus(wei, floor);
   }
 
+  async function readOne(record: VaultRecord): Promise<{ queue: QueueLoad; gas: GasStatus }> {
+    const [queue, gas] = await Promise.all([deps.loadQueue(record), readGas(record)]);
+    return { queue, gas };
+  }
+
+  /**
+   * With no vault to guard the screen still checks and reads what it does for one, against the pad
+   * vaults, so an install that guards nothing sends what one that guards a vault sends.
+   */
+  async function readPadsOnly(): Promise<void> {
+    const pair = deps.access.signingPair(deps.chain);
+    const [stand] = padVaults(deps.chain.id);
+    if (pair !== null && stand !== undefined) {
+      await verifyVault(pair, deps.vaultCore, recordFor(stand).config);
+    }
+    await readEachSlot(deps.chain.id, [], readOne);
+  }
+
   /** The vault as the chain shows it once another guardian holds it, or null when it is anything else. */
   async function replacementOf(
     config: VaultRecord['config'],
@@ -204,6 +224,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     const { peer } = paired;
     const vault = pinnedVault(paired, deps.chain.id);
     if (peer === null) {
+      await readPadsOnly();
       patch({ stage: { kind: 'not-paired' }, peerLabel: null, pairedAtSecs: null, record: null });
       return;
     }
@@ -224,6 +245,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
         patch({ stage: { kind: 'replaced' }, record: null, loading: false, queue: null });
         return;
       }
+      await readPadsOnly();
       patch({ stage: { kind: 'not-paired' }, record: null });
       return;
     }
@@ -312,7 +334,9 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
         record = { ...record, createdBlock: block };
       }
     }
-    const [queue, gas] = await Promise.all([deps.loadQueue(record), readGas(record)]);
+    const [read] = await readEachSlot(deps.chain.id, [record], readOne);
+    const queue: QueueLoad = read?.queue ?? { kind: 'unavailable' };
+    const gas: GasStatus = read?.gas ?? { kind: 'unknown' };
     patch({
       stage: { kind: 'watching' },
       record,
