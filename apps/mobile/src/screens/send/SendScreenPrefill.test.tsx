@@ -80,6 +80,22 @@ describe('a payment code for a token the wallet does not hold', () => {
     await settle();
     expect(screen.queryByDisplayValue('0.5')).toBeNull();
   });
+
+  it('says so and stays on the recipient step', async () => {
+    await show(services(), { recipient: other, amountText: '0.5', token: sepoliaUsdc });
+    await settle();
+    expect(screen.getByText("You don't hold USDC on Sepolia.")).toBeOnTheScreen();
+    expect(screen.queryByTestId('send-asset')).toBeNull();
+  });
+
+  it('leaves the amount empty when the person continues anyway', async () => {
+    await show(services(), { recipient: other, amountText: '0.5', token: sepoliaUsdc });
+    await settle();
+    await fireEvent.press(screen.getByTestId('send-continue'));
+    await settle();
+    expect(screen.getByTestId('send-asset')).toBeOnTheScreen();
+    expect(screen.queryByDisplayValue('0.5')).toBeNull();
+  });
 });
 
 describe('a pasted name in place of a copied address', () => {

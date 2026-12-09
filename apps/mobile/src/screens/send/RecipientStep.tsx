@@ -23,6 +23,8 @@ export interface RecipientStepProps {
   onChangeText: (text: string) => void;
   state: RecipientState;
   chainName: string;
+  /** Something about the scanned code the person must see before continuing. */
+  notice?: string;
   onScan: () => void;
   onPaste: () => void;
   /** Text that arrived in the field in one step, which is how a system paste looks. */
@@ -114,6 +116,7 @@ export function RecipientStep({
   onChangeText,
   state,
   chainName,
+  notice,
   onScan,
   onPaste,
   onTextPasted,
@@ -156,6 +159,12 @@ export function RecipientStep({
         }
         testID="send-recipient-input"
       />
+
+      {notice === undefined ? null : (
+        <AppText variant="footnote" accessibilityLiveRegion="polite" testID="send-token-notice">
+          {notice}
+        </AppText>
+      )}
 
       {state.kind === 'looking-up' ? (
         <AppText variant="footnote" color="secondary">

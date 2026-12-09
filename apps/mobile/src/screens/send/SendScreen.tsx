@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 import type { Hex } from 'viem';
 
 import { copy } from '../../copy/copy';
+import { findListedToken } from '../../tokens/lists';
 import { useHomeData } from '../../home/useHomeData';
 import { nativeInfo } from '../../chains/chains';
 import { balanceKey, type PersonaData } from '../../store/persona';
@@ -74,6 +75,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
   const [text, setText] = useState(prefill?.recipient ?? '');
   const [amountText, setAmountText] = useState(prefill?.amountText ?? '');
   const [assetKey, setAssetKey] = useState<string | null>(null);
+  const [tokenDismissed, setTokenDismissed] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -82,15 +84,27 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
     if (prefill?.recipient === undefined) return;
     setText(prefill.recipient);
     setAmountText(prefill.amountText ?? '');
+    setTokenDismissed(false);
     setStep(prefill.amountText === undefined ? 'recipient' : 'amount');
   }, [prefill?.recipient, prefill?.amountText]);
 
   const assets = model.rows.filter((row) => row.chainId === chain.id);
   const wantedToken = prefill?.token?.toLowerCase();
-  const asset =
-    assets.find((row) => row.key === assetKey) ??
-    assets.find((row) => wantedToken !== undefined && row.token?.toLowerCase() === wantedToken) ??
-    assets.find((row) => row.token === null);
+  const heldWanted = assets.find(
+    (row) => wantedToken !== undefined && row.token?.toLowerCase() === wantedToken,
+  );
+  // A code for a token the wallet does not hold must not turn into a payment of the native coin.
+  const missingToken =
+    wantedToken !== undefined && assetKey === null && !tokenDismissed && heldWanted === undefined;
+  const asset = missingToken
+    ? undefined
+    : (assets.find((row) => row.key === assetKey) ??
+      heldWanted ??
+      assets.find((row) => row.token === null));
+  const missingSymbol =
+    prefill?.token === undefined || prefill.token === null
+      ? ''
+      : (findListedToken(chain.id, prefill.token)?.symbol ?? '');
   const { state, recheck } = useRecipient(text, [account.address], asset?.token);
   const fee = useFeeEstimate(chain, asset?.token === null);
   const native = nativeInfo(chain);
@@ -117,6 +131,10 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
         recheck();
         return;
       }
+    }
+    if (missingToken) {
+      setAmountText('');
+      setTokenDismissed(true);
     }
     setStep('amount');
   }
@@ -198,6 +216,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
             onChangeText={setText}
             state={state}
             chainName={chain.name}
+            {...(missingToken ? { notice: copy.send.tokenNotHeld(missingSymbol, chain.name) } : {})}
             onScan={onScan}
             onTextPasted={(pasted) => {
               wallet.clipboard.notePaste(pasted);
