@@ -392,6 +392,17 @@ impl<'a> Builder<'a> {
                     permit2: standards == [ApprovalStandard::Permit2],
                 });
             }
+            Send::Invalidate { token } => {
+                if self.inputs.context.requester != Requester::Wallet {
+                    self.reasons.add(ReasonCode::ContractCall);
+                }
+                self.revoke = Some(RevokeFacts {
+                    token,
+                    erc20_form: false,
+                    gas_limit: fields.gas_limit,
+                    permit2: true,
+                });
+            }
             Send::Token { token, .. } if !self.is_listed(token) => {
                 self.reasons.add(ReasonCode::UnknownTokenOutflow);
             }
@@ -784,6 +795,13 @@ impl<'a> Builder<'a> {
                         // shape of a disguised drain, not a risky choice for the user.
                         self.reasons.block(ReasonCode::DeltaMismatch);
                     }
+                } else if let Send::Invalidate { .. } = *send {
+                    if sim.deltas.is_empty() && sim.approvals.is_empty() {
+                        self.verified_send = true;
+                    } else {
+                        // A cancellation that moves or grants anything is not one.
+                        self.reasons.block(ReasonCode::DeltaMismatch);
+                    }
                 } else if let Some(expected) = self.expected_delta(send) {
                     if sim.approvals.is_empty() && sim.deltas.as_slice() == [expected] {
                         self.verified_send = true;
@@ -809,7 +827,7 @@ impl<'a> Builder<'a> {
                 negative: true,
                 magnitude: amount,
             }),
-            Send::Contract | Send::Revoke { .. } => None,
+            Send::Contract | Send::Revoke { .. } | Send::Invalidate { .. } => None,
         }
     }
 
@@ -1356,6 +1374,9 @@ enum Send {
         spender: Option<Address>,
         token_id: Option<U256>,
     },
+    /// Exactly `invalidateNonces` on Permit2, which cancels signed permits and grants nothing.
+    /// The simulation reports no approval for it, so it is checked by the absence of any.
+    Invalidate { token: Address },
     /// Anything else, including contract creation.
     Contract,
 }
@@ -1365,6 +1386,7 @@ impl Send {
     /// extra calldata that a contract could read.
     fn revoke(to: Address, call: &Call, len: usize) -> Option<Self> {
         const TWO_WORDS: usize = 4 + 64;
+        const THREE_WORDS: usize = 4 + 96;
         const FOUR_WORDS: usize = 4 + 128;
         match *call {
             Call::Approve { spender, value } if len == TWO_WORDS && spender.is_zero() => {
@@ -1404,6 +1426,11 @@ impl Send {
                     spender: Some(spender),
                     token_id: None,
                 })
+            }
+            Call::Permit2InvalidateNonces { token, .. }
+                if len == THREE_WORDS && to == decode::PERMIT2 =>
+            {
+                Some(Self::Invalidate { token })
             }
             _ => None,
         }

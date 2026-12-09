@@ -72,6 +72,10 @@ fn selector_constants_match_their_signatures() {
             "approve(address,address,uint160,uint48)",
         ),
         (
+            s::PERMIT2_INVALIDATE_NONCES,
+            "invalidateNonces(address,address,uint48)",
+        ),
+        (
             s::PERMIT2_PERMIT_SINGLE,
             "permit(address,((address,uint160,uint48,uint48),address,uint256),bytes)",
         ),
@@ -607,6 +611,54 @@ fn permit2_approve_flags_unlimited_and_far_expiry() {
     let reasons = describe(&data, Some(PERMIT2)).reasons();
     assert!(reasons.contains(&ReasonCode::UnlimitedApproval));
     assert!(reasons.contains(&ReasonCode::FarExpiry));
+}
+
+#[test]
+fn permit2_invalidate_nonces_names_the_token_and_spender_it_cancels() {
+    let data = call(
+        s::PERMIT2_INVALIDATE_NONCES,
+        &[word_addr(USDC), word_addr(ROUTER), word_u(65_535u64)],
+    );
+    assert_eq!(
+        decode_calldata(&data),
+        Call::Permit2InvalidateNonces {
+            token: USDC,
+            spender: ROUTER,
+            new_nonce: 65_535,
+        }
+    );
+    let summary = describe(&data, Some(PERMIT2));
+    assert!(summary.reasons().is_empty());
+    let text = format!("{summary:?}");
+    assert!(
+        text.contains("Cancels every Permit2 signature you gave"),
+        "{text}"
+    );
+    assert!(text.contains(&ROUTER.to_string()) && text.contains(&USDC.to_string()));
+}
+
+#[test]
+fn permit2_invalidate_nonces_wider_than_48_bits_is_non_canonical() {
+    let data = call(
+        s::PERMIT2_INVALIDATE_NONCES,
+        &[word_addr(USDC), word_addr(ROUTER), word_u(1u64 << 48)],
+    );
+    assert!(matches!(decode_calldata(&data), Call::NonCanonical(_)));
+}
+
+#[test]
+fn permit2_invalidate_nonces_sent_elsewhere_is_flagged_not_trusted() {
+    let data = call(
+        s::PERMIT2_INVALIDATE_NONCES,
+        &[word_addr(USDC), word_addr(ROUTER), word_u(1u64)],
+    );
+    let reasons = describe(&data, Some(ROUTER)).reasons();
+    assert!(reasons.contains(&ReasonCode::UnknownCalldata));
+    assert!(
+        describe(&data, None)
+            .reasons()
+            .contains(&ReasonCode::UnknownCalldata)
+    );
 }
 
 #[test]

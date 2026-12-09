@@ -31,6 +31,7 @@ pub mod selectors {
     pub const MULTICALL3_AGGREGATE3: [u8; 4] = [0x82, 0xad, 0x56, 0xcb];
     pub const MULTICALL3_AGGREGATE3_VALUE: [u8; 4] = [0x17, 0x4d, 0xea, 0x71];
     pub const PERMIT2_APPROVE: [u8; 4] = [0x87, 0x51, 0x7c, 0x45];
+    pub const PERMIT2_INVALIDATE_NONCES: [u8; 4] = [0x65, 0xd9, 0x72, 0x3c];
     pub const PERMIT2_PERMIT_SINGLE: [u8; 4] = [0x2b, 0x67, 0xb5, 0x70];
     pub const PERMIT2_PERMIT_BATCH: [u8; 4] = [0x2a, 0x2d, 0x80, 0xd1];
     pub const PERMIT2_TRANSFER_FROM: [u8; 4] = [0x36, 0xc7, 0x85, 0x16];
@@ -264,6 +265,13 @@ pub enum Call {
         amount: U256,
         expiration: u64,
     },
+    /// Moves the nonce of the signer's Permit2 allowance for `token` and `spender` forward, which
+    /// ends every signed permit for that pair that has not been used yet.
+    Permit2InvalidateNonces {
+        token: Address,
+        spender: Address,
+        new_nonce: u64,
+    },
     Permit2Permit {
         owner: Address,
         details: Vec<Permit2Details>,
@@ -361,6 +369,7 @@ fn static_words(selector: [u8; 4]) -> Option<usize> {
         s::TRANSFER | s::APPROVE | s::INCREASE_ALLOWANCE | s::SET_APPROVAL_FOR_ALL => 2,
         s::TRANSFER_FROM | s::ERC721_SAFE_TRANSFER_FROM => 3,
         s::PERMIT2_APPROVE | s::PERMIT2_TRANSFER_FROM => 4,
+        s::PERMIT2_INVALIDATE_NONCES => 3,
         _ => return None,
     })
 }
@@ -515,6 +524,11 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
             spender: a.address(1)?,
             amount: a.uint_bits(2, 160)?,
             expiration: a.small(3, 48)?,
+        },
+        s::PERMIT2_INVALIDATE_NONCES => Call::Permit2InvalidateNonces {
+            token: a.address(0)?,
+            spender: a.address(1)?,
+            new_nonce: a.small(2, 48)?,
         },
         s::PERMIT2_PERMIT_SINGLE => Call::Permit2Permit {
             owner: a.address(0)?,
@@ -777,6 +791,19 @@ fn describe_inner(
             ));
             unlimited_flag((ctx.chain_id, Some(*token)), *value, out);
             expiry_flag(*expiration, ctx.now, out, prefix);
+        }
+        Call::Permit2InvalidateNonces { token, spender, .. } => {
+            if target == Some(super::PERMIT2) {
+                out.info(format!(
+                    "{prefix}Cancels every Permit2 signature you gave {spender} for token {token} that has not been used yet"
+                ));
+            } else {
+                out.flag(
+                    Severity::Caution,
+                    ReasonCode::UnknownCalldata,
+                    format!("{prefix}Looks like a Permit2 cancellation of {spender} for token {token}, but it is not sent to Permit2"),
+                );
+            }
         }
         Call::Permit2Permit { owner, details, spender, sig_deadline } => {
             let signature = if is_never(*sig_deadline) {
