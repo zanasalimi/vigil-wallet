@@ -165,6 +165,9 @@ protocol CoreSession: FilterSession, ReleaseCore {
   func signPlan(peer: PairedPeer, salt: Data) throws -> [String]
   /// The text parts of the signed frame that hands the pin's vault to the guardian of the peer's pairing.
   func signMove(peer: PairedPeer, pin: VaultPin) throws -> [String]
+  /// Whether the core accepts `snapshot`, the raw results of the reads it asked for, as the vault `config` on
+  /// `chainId`. A core that cannot check says no.
+  func vaultHolds(chainId: UInt64, config: VaultConfigData, snapshot: [Data]) -> Bool
   /// The addresses the core computes for the vault a creation request asks for.
   func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
     -> PlannedVault
@@ -192,4 +195,8 @@ protocol CoreSession: FilterSession, ReleaseCore {
   /// Slot A only: seals the decoy persona under `duressPin`.
   func sealDecoy(duressPin: Data, presenceKeyB: Data?, hardware: HardwareDevice) throws -> SealedPersona
   func lock()
+}
+
+extension CoreSession {
+  func vaultHolds(chainId: UInt64, config: VaultConfigData, snapshot: [Data]) -> Bool { false }
 }

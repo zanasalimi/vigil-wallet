@@ -51,6 +51,11 @@ enum Copy {
   static let compareBody = "Look at the other phone. Both phones must show the same six digits."
   static let codesMatch = "The codes match"
   static let codesDiffer = "They're different"
+  static let guardianTitle = "Is this your guardian phone?"
+  static let guardianBody =
+    "Your vault names this address as its guardian. Open the guardian phone and check that it shows the same address. Confirm only if it does."
+  static let guardianConfirm = "It's my guardian phone"
+  static let guardianDecline = "I don't know this address"
 
   /// Two groups of three read faster and are harder to mix up when two people compare them.
   static func groupedCode(_ digits: String) -> String {

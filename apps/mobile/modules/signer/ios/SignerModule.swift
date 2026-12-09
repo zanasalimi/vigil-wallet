@@ -16,7 +16,7 @@ private func exception(_ error: SignerError) -> Exception {
 
 private func pairingSettings(_ raw: [String: Any]?) throws -> PairingSettings? {
   guard let raw else { return nil }
-  guard let chain = (raw["chainId"] as? String).flatMap(UInt64.init),
+  guard let chain = try (raw["chainId"] as? String).map(releaseChain),
     let cooldown = (raw["cooldownSecs"] as? Int).flatMap(UInt32.init(exactly:)), cooldown > 0,
     let expiration = (raw["expirationSecs"] as? Int).flatMap(UInt32.init(exactly:)), expiration > 0
   else { throw PairFailure(code: .badParams) }
@@ -32,14 +32,32 @@ private func peerMap(_ peer: PairedPeer) -> [String: Any] {
 }
 
 private func vaultMap(_ pin: VaultPin) -> [String: Any] {
-  ["chainId": String(pin.chainId), "safe": pin.safe, "delay": pin.delay, "canceller": pin.canceller]
+  [
+    "chainId": String(pin.chainId), "safe": pin.safe, "delay": pin.delay, "canceller": pin.canceller,
+    "guardian": pin.guardian, "owner": pin.owner,
+  ]
 }
 
+// ASCII digits only: `UInt64(String)` also takes a leading sign, which the Android side refuses.
 private func releaseChain(_ chainId: String) throws -> UInt64 {
-  guard chainId.count <= 20, chainId.allSatisfy({ $0 >= "0" && $0 <= "9" }), let id = UInt64(chainId) else {
-    throw PairFailure(code: .badParams)
-  }
+  guard Hex.isDecimal(chainId), let id = UInt64(chainId) else { throw PairFailure(code: .badParams) }
   return id
+}
+
+/// `vault_read_calls` asks for 16 reads; a list past this is not one of them.
+private let maxSnapshotReads = 16
+private let maxSnapshotReadBytes = 32 * 1024
+
+/// The reads as bytes. A list that is long, has an odd or non-hex entry, or is too big is not a snapshot.
+private func snapshotOf(_ entries: [String]) throws -> [Data] {
+  guard entries.count <= maxSnapshotReads else { throw PairFailure(code: .badParams) }
+  return try entries.map { entry in
+    let hex = entry.hasPrefix("0x") ? String(entry.dropFirst(2)) : entry
+    guard hex.utf8.count <= maxSnapshotReadBytes * 2, let bytes = Hex.decode(hex) else {
+      throw PairFailure(code: .badParams)
+    }
+    return bytes
+  }
 }
 
 private func releaseTx(_ raw: [String: Any]) throws -> SafeTxData {
@@ -305,8 +323,7 @@ public class SignerModule: Module {
     // The vault comes from the stored pin; the app only says which one, and it must name the paired guardian.
     AsyncFunction("pairMove") { (chainId: String, safe: String) -> [String: Any] in
       try await self.pairCall { controller in
-        guard let chain = UInt64(chainId) else { throw PairFailure(code: .badParams) }
-        return ["status": "ok", "parts": try controller.pairMove(chainId: chain, safe: safe)]
+        return ["status": "ok", "parts": try controller.pairMove(chainId: try releaseChain(chainId), safe: safe)]
       }
     }
 
@@ -354,25 +371,44 @@ public class SignerModule: Module {
       try await self.call { $0.pairCancel() }
     }
 
-    // Called once the app's own chain check passed for the vault; the pin of that vault stops being provisional.
-    AsyncFunction("pairVerified") { (chainId: String, safe: String) -> [String: Any] in
+    // The app's reads of the vault go to the core, which checks them against the pin this phone stored; only then
+    // does the pin of that vault stop being provisional.
+    AsyncFunction("pairVerified") { (chainId: String, safe: String, snapshot: [String]) -> [String: Any] in
       try await self.pairCall { controller in
-        guard chainId.count <= 20, chainId.allSatisfy { $0 >= "0" && $0 <= "9" }, let id = UInt64(chainId) else {
-          throw PairFailure(code: .badParams)
-        }
-        try controller.pairVerified(chainId: id, safe: safe)
+        try controller.pairVerified(chainId: try releaseChain(chainId), safe: safe, snapshot: try snapshotOf(snapshot))
         return ["status": "ok"]
       }
     }
 
-    // Called once the app's chain check passed for the vault with its new guardian; the pin this phone staged when it signed the replacement takes over.
-    AsyncFunction("pairReplaced") { (chainId: String, safe: String, guardian: String, canceller: String) -> [String: Any] in
+    // The reads show the vault with its new guardian; the pin this phone staged when it signed the replacement takes
+    // over only if the core agrees they match it.
+    AsyncFunction("pairReplaced") { (chainId: String, safe: String, snapshot: [String]) -> [String: Any] in
       try await self.pairCall { controller in
-        guard chainId.count <= 20, chainId.allSatisfy { $0 >= "0" && $0 <= "9" }, let id = UInt64(chainId) else {
+        try controller.pairReplaced(chainId: try releaseChain(chainId), safe: safe, snapshot: try snapshotOf(snapshot))
+        return ["status": "ok"]
+      }
+    }
+
+    // A vault found again from the seed. The owner comes from the derived account, never from the app, and the user
+    // vouches for the guardian in a native window unless this phone is paired with it already.
+    AsyncFunction("pairRecover") {
+      (chainId: String, account: Int, vault: [String: Any], snapshot: [String]) -> [String: Any] in
+      try await self.pairCall { controller in
+        let chain = try releaseChain(chainId)
+        guard let index = UInt32(exactly: account) else { throw PairFailure(code: .badParams) }
+        guard let cooldown = (vault["cooldownSecs"] as? Int).flatMap(UInt32.init(exactly:)), cooldown > 0 else {
           throw PairFailure(code: .badParams)
         }
-        try controller.pairReplaced(chainId: id, safe: safe, guardian: guardian, canceller: canceller)
-        return ["status": "ok"]
+        func field(_ name: String) throws -> String {
+          guard let text = vault[name] as? String else { throw PairFailure(code: .badParams) }
+          return text
+        }
+        let pin = try await controller.pairRecover(
+          chainId: chain, account: index, safe: try field("safe"), delay: try field("delay"),
+          canceller: try field("canceller"), guardian: try field("guardian"), cooldownSecs: cooldown,
+          snapshot: try snapshotOf(snapshot))
+        guard let pin else { return ["status": "declined"] }
+        return ["status": "pinned", "vault": vaultMap(pin)]
       }
     }
 

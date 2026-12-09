@@ -18,11 +18,11 @@ private func peerFor(_ role: PairedRole) -> PairedPeer {
 }
 
 private func pin(
-  _ safe: String = safe, guardian: String = guardianAddress, chainId: UInt64 = chain
+  _ safe: String = safe, guardian: String = guardianAddress, chainId: UInt64 = chain, owner: String = mainAddress
 ) -> VaultPin {
   VaultPin(
     chainId: chainId, safe: safe, delay: "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
-    canceller: "0xde709f2102306220921060314715629080e2fb77", guardian: guardian)
+    canceller: "0xde709f2102306220921060314715629080e2fb77", guardian: guardian, owner: owner)
 }
 
 private func tx(_ safe: String = safe) -> SafeTxData {
@@ -67,7 +67,7 @@ private final class FakeCore: ReleaseCore {
 
 final class ReleaseFlowTests: XCTestCase {
   private func flow(
-    _ role: PairedRole?, vaults: [VaultPin] = [pin()], provisional: String = "", core: FakeCore = FakeCore()
+    _ role: PairedRole?, vaults: [VaultPin] = [pin()], provisional: [String] = [], core: FakeCore = FakeCore()
   ) -> (ReleaseFlow, FakeCore) {
     let record = PairedRecord(peer: role.map(peerFor), vaults: vaults, provisional: provisional)
     return (ReleaseFlow(store: MemoryStore(record), core: core), core)
@@ -117,9 +117,9 @@ final class ReleaseFlowTests: XCTestCase {
   }
 
   func testAVaultThatHasNotPassedTheChainCheckIsNotOneToReleaseFrom() {
-    let (main, core) = flow(.main, provisional: pin().key)
+    let (main, core) = flow(.main, provisional: [pin().key])
     XCTAssertEqual(code { _ = try main.request(chainId: chain, tx: tx(), ownerSignature: Data(count: 65)) }, .planMismatch)
-    let (guardian, guardianCore) = flow(.guardian, provisional: pin().key)
+    let (guardian, guardianCore) = flow(.guardian, provisional: [pin().key])
     XCTAssertEqual(code { _ = try guardian.answer(chainId: chain, tx: tx(), signature: Data(count: 65)) }, .planMismatch)
     XCTAssertTrue(core.calls.isEmpty && guardianCore.calls.isEmpty)
   }
@@ -130,9 +130,32 @@ final class ReleaseFlowTests: XCTestCase {
     XCTAssertTrue(core.calls.isEmpty)
   }
 
+  func testAVaultOfAnotherOwnerIsNotReleasedFromOnEitherPhone() throws {
+    let stranger = "0x1111111111111111111111111111111111111111"
+    let (guardian, guardianCore) = flow(.guardian, vaults: [pin(owner: stranger)])
+    XCTAssertEqual(code { _ = try guardian.answer(chainId: chain, tx: tx(), signature: Data(count: 65)) }, .planMismatch)
+    _ = try guardian.read(["x"])
+    XCTAssertEqual(guardianCore.vaultsSeen, [])
+    let (main, mainCore) = flow(.main, vaults: [pin(owner: stranger)])
+    XCTAssertEqual(code { _ = try main.request(chainId: chain, tx: tx(), ownerSignature: Data(count: 65)) }, .planMismatch)
+    XCTAssertEqual(code { _ = try main.accept(chainId: chain, tx: tx(), ["x"]) }, .planMismatch)
+    XCTAssertEqual(mainCore.calls + guardianCore.calls.filter { $0 != "read" }, [])
+  }
+
+  func testTheGuardiansSignatureForTheVaultWhoseReplacementIsStagedIsRemembered() throws {
+    let after = pin(guardian: "0x1111111111111111111111111111111111111111")
+    let staged = try PairedRecord(peer: peerFor(.main), vaults: [pin()]).withReplacement(after)
+    let store = MemoryStore(staged)
+    _ = try ReleaseFlow(store: store, core: FakeCore()).accept(chainId: chain, tx: tx(), ["x"])
+    XCTAssertTrue(store.record.cosigned)
+    let plain = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [pin()]))
+    _ = try ReleaseFlow(store: plain, core: FakeCore()).accept(chainId: chain, tx: tx(), ["x"])
+    XCTAssertFalse(plain.record.cosigned)
+  }
+
   func testTheCoreIsToldAboutThePinnedVaultsOnly() throws {
     let unchecked = pin(otherSafe)
-    let (guardian, core) = flow(.guardian, vaults: [pin(), unchecked], provisional: unchecked.key)
+    let (guardian, core) = flow(.guardian, vaults: [pin(), unchecked], provisional: [unchecked.key])
     _ = try guardian.read(["x"])
     XCTAssertEqual(core.vaultsSeen, [pin()])
   }

@@ -57,24 +57,11 @@ final class InstallAlerts {
   static func pages(from raw: [[String: Any]]) -> [FeedPage] {
     raw.compactMap { entry in
       guard let envelope = (entry["envelope"] as? String).flatMap({ Data(base64Encoded: $0) }),
-        let hash = (entry["requestHash"] as? String).flatMap(Self.hex),
+        let hash = (entry["requestHash"] as? String).flatMap(Hex.decode),
         hash.count == requestHashBytes
       else { return nil }
       return FeedPage(envelope: envelope, requestHash: hash)
     }
-  }
-
-  private static func hex(_ text: String) -> Data? {
-    guard text.count.isMultiple(of: 2) else { return nil }
-    var bytes = Data(capacity: text.count / 2)
-    var index = text.startIndex
-    while index < text.endIndex {
-      let next = text.index(index, offsetBy: 2)
-      guard let byte = UInt8(text[index..<next], radix: 16) else { return nil }
-      bytes.append(byte)
-      index = next
-    }
-    return bytes
   }
 }
 

@@ -213,7 +213,9 @@ private final class AdapterSession: CoreSession {
     do {
       let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
       let refs = vaults.map {
-        CoreFfi.VaultRef(chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian)
+        CoreFfi.VaultRef(
+          chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian,
+          owner: $0.owner)
       }
       let seen = try CoreFfi.pairVerifyReleaseRequest(record: ffiRecord(peer), frame: frame, vaults: refs)
       return ReleasedRequest(
@@ -253,6 +255,13 @@ private final class AdapterSession: CoreSession {
       createdAt: peer.createdAt, transcript: peer.transcriptBytes)
   }
 
+  func vaultHolds(chainId: UInt64, config: VaultConfigData, snapshot: [Data]) -> Bool {
+    do {
+      try CoreFfi.vaultVerify(config: mapVaultConfig(config, chainId: chainId), snapshot: CoreFfi.VaultSnapshot(results: snapshot))
+      return true
+    } catch { return false }
+  }
+
   func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
     -> PlannedVault
   {
@@ -270,7 +279,7 @@ private final class AdapterSession: CoreSession {
         modules: replace.modules, newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
       return VaultPin(
         chainId: chainId, safe: built.config.safe, delay: built.config.delay,
-        canceller: built.config.canceller, guardian: built.config.guardian)
+        canceller: built.config.canceller, guardian: built.config.guardian, owner: built.config.owner)
     } catch { throw SignFailure(code: .refused) }
   }
 
@@ -583,7 +592,9 @@ private func mapContext(_ context: ContextData, vaults: [VaultPin]) throws -> Co
     },
     head: context.head.map { CoreFfi.ChainHead(baseFeePerGas: $0.baseFeePerGas, gasLimit: $0.gasLimit, timestamp: $0.timestamp) },
     l1FeeEstimate: context.l1FeeEstimate, intent: context.intent.map(ffiIntent),
-    vaults: vaults.map { CoreFfi.VaultRef(chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian) })
+    vaults: vaults.map { CoreFfi.VaultRef(
+          chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian,
+          owner: $0.owner) })
 }
 
 // MARK: Intent

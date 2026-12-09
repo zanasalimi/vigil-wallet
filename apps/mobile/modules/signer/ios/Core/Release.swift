@@ -41,7 +41,9 @@ final class ReleaseFlow {
 
   func read(_ parts: [String]) throws -> ReleasedRequest {
     let peer = try peerIn(.guardian)
-    let request = try core.readRelease(peer: peer, parts, vaults: try checkedPins())
+    // Only the vaults of the owner this phone is paired with: another pairing must not reach them.
+    let owned = try checkedPins().filter { $0.owner.lowercased() == peer.peer.lowercased() }
+    let request = try core.readRelease(peer: peer, parts, vaults: owned)
     // The core has already refused a request for another network; this keeps that true of any core.
     guard request.chainId == peer.chainId else { throw PairFailure(code: .planMismatch) }
     return request
@@ -56,8 +58,13 @@ final class ReleaseFlow {
 
   func accept(chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data {
     let peer = try peerIn(.main)
-    _ = try pinFor(chainId: chainId, tx: tx, peer: peer)
-    return try core.readAnswer(peer: peer, chainId: chainId, tx: tx, parts)
+    let pin = try pinFor(chainId: chainId, tx: tx, peer: peer)
+    let signature = try core.readAnswer(peer: peer, chainId: chainId, tx: tx, parts)
+    // The guardian's signature for a vault whose replacement is staged is what lets the chain show it.
+    let record = try store.read()
+    let next = record.withCosigned(pin.key)
+    if next != record { try store.write(next) }
+    return signature
   }
 
   private func peerIn(_ role: PairedRole) throws -> PairedPeer {
@@ -67,13 +74,16 @@ final class ReleaseFlow {
 
   private func checkedPins() throws -> [VaultPin] {
     let record = try store.read()
-    return record.vaults.filter { $0.key.lowercased() != record.provisional.lowercased() }
+    return record.vaults.filter { !record.isProvisional($0.key) }
   }
 
   private func pinFor(chainId: UInt64, tx: SafeTxData, peer: PairedPeer) throws -> VaultPin {
     guard chainId == peer.chainId else { throw PairFailure(code: .planMismatch) }
     guard let pin = try checkedPins().first(where: { $0.chainId == chainId && $0.safe.lowercased() == tx.safe.lowercased() })
     else { throw PairFailure(code: .planMismatch) }
+    // The owner the vault was paired for is the phone this pairing is with; any other pairing is not its owner's.
+    let owner = peer.role == .main ? peer.own : peer.peer
+    guard pin.owner.lowercased() == owner.lowercased() else { throw PairFailure(code: .planMismatch) }
     return pin
   }
 }

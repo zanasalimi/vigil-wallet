@@ -39,6 +39,25 @@ private final class UnreadableStore: PairedStore {
 }
 
 private let newGuardianAddress = "0x1111111111111111111111111111111111111111"
+private let newCanceller = "0x2222222222222222222222222222222222222222"
+
+private extension PlannedVault {
+  func movedTo(safe: String) -> PlannedVault {
+    PlannedVault(
+      chainId: chainId, owner: owner, guardian: guardian, cooldownSecs: cooldownSecs, expirationSecs: expirationSecs,
+      safe: safe, delay: delay, canceller: canceller)
+  }
+}
+
+private extension VaultPin {
+  func moved(
+    chainId: UInt64? = nil, safe: String? = nil, canceller: String? = nil, guardian: String? = nil
+  ) -> VaultPin {
+    VaultPin(
+      chainId: chainId ?? self.chainId, safe: safe ?? self.safe, delay: delay, canceller: canceller ?? self.canceller,
+      guardian: guardian ?? self.guardian, owner: owner)
+  }
+}
 
 private func successorPeer() -> PairedPeer {
   PairedPeer(
@@ -71,14 +90,17 @@ private final class Made {
   var all: [FakePairing] = []
   var began: [(PairedRole, UInt32, PairingSettings?)] = []
   var pins: [VaultPin] = []
+  var checked: [(UInt64, VaultConfigData)] = []
 }
 
 final class PairingFlowTests: XCTestCase {
   private let settings = PairingSettings(chainId: 84532, cooldownSecs: 86_400, expirationSecs: 604_800)
 
+  private let reads = [Data([1])]
+
   private func flow(
     _ store: MemoryStore, made: Made = Made(), fail: PairFailureCode? = nil, planned: PlannedVault = plan(),
-    confirmed: PairedPeer? = nil
+    confirmed: PairedPeer? = nil, holds: Bool = true
   ) -> PairingFlow {
     PairingFlow(
       begin: { role, account, _, settings in
@@ -87,7 +109,11 @@ final class PairingFlowTests: XCTestCase {
         made.all.append(pairing)
         return pairing
       }, store: store, plan: { _, _ in planned },
-      signPlan: { _, salt in ["vgp1:1/1:SIGNED\(salt.count)"] })
+      signPlan: { _, salt in ["vgp1:1/1:SIGNED\(salt.count)"] },
+      holds: { chain, config, _ in
+        made.checked.append((chain, config))
+        return holds
+      }, ownerOf: { _ in mainAddress })
   }
 
   private func code(_ body: () throws -> Void) -> PairFailureCode? {
@@ -227,7 +253,7 @@ final class PairingFlowTests: XCTestCase {
   }
 
   private func extra() -> VaultPin {
-    VaultPin(chainId: 84532, safe: "0x" + String(repeating: "12", count: 20), delay: plan().delay, canceller: plan().canceller)
+    plan().pin.moved(safe: "0x" + String(repeating: "12", count: 20))
   }
 
   private func plannedLike(_ pin: VaultPin) -> PlannedVault {
@@ -242,89 +268,151 @@ final class PairingFlowTests: XCTestCase {
     try flow.pinOwn(plan())
     try flow.pinOwn(plannedLike(extra()))
     XCTAssertEqual(store.record.vaults, [extra()])
-    XCTAssertEqual(store.record.provisional, extra().key)
+    XCTAssertEqual(store.record.provisional, [extra().key])
   }
 
   func testACheckedVaultKeepsItsPinWhenTheNextAttemptStarts() throws {
-    let store = MemoryStore()
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: []))
     let flow = flow(store)
     try flow.pinOwn(plan())
-    try flow.verified(chainId: 84532, safe: plan().safe)
+    try flow.verified(chainId: 84532, safe: plan().safe, snapshot: reads)
     try flow.pinOwn(plannedLike(extra()))
     XCTAssertEqual(store.record.vaults, [plan().pin, extra()])
-    XCTAssertEqual(store.record.provisional, extra().key)
+    XCTAssertEqual(store.record.provisional, [extra().key])
   }
 
   func testAVerifiedVaultIsPromotedAndItsPlanSaltIsSpent() throws {
     let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: []))
     let flow = flow(store)
     try flow.pinOwn(plan())
-    try flow.verified(chainId: 84532, safe: plan().safe.lowercased())
-    XCTAssertEqual(store.record.provisional, "")
+    try flow.verified(chainId: 84532, safe: plan().safe.lowercased(), snapshot: reads)
+    XCTAssertEqual(store.record.provisional, [])
     XCTAssertEqual(store.record.peer?.planSalt, "")
     XCTAssertEqual(store.record.vaults, [plan().pin])
   }
 
-  func testVerifyingAVaultThatWasNeverPinnedChangesNothing() throws {
+  func testVerifyingAVaultThatWasNeverPinnedIsRefusedAndChangesNothing() {
     let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: []))
     let before = store.record
-    try flow(store).verified(chainId: 84532, safe: plan().safe)
+    XCTAssertEqual(code { try flow(store).verified(chainId: 84532, safe: plan().safe, snapshot: reads) }, .planMismatch)
     XCTAssertEqual(store.record, before)
   }
 
-  func testAReplacementSignedHereIsStagedAndOnlyTheChainCheckMakesItThePin() throws {
-    let checked = plan().pin
-    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]).withSuccessor(successorPeer()))
-    let flow = flow(store)
-    let after = VaultPin(
-      chainId: checked.chainId, safe: checked.safe, delay: checked.delay,
-      canceller: "0x2222222222222222222222222222222222222222",
-      guardian: "0x1111111111111111111111111111111111111111")
-    try flow.stageReplacement(after)
-    XCTAssertEqual(store.record.vaults, [checked])
-    try flow.replaced(chainId: 84532, safe: checked.safe.lowercased(), guardian: after.guardian, canceller: after.canceller)
-    XCTAssertEqual(store.record.vaults, [after])
-    XCTAssertNil(store.record.replacement)
+  func testAVaultIsPromotedOnlyWhenTheCoreAcceptsTheReadsAsThePinnedVault() throws {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: []))
+    let made = Made()
+    let flow = flow(store, made: made, holds: false)
+    try flow.pinOwn(plan())
+    XCTAssertEqual(code { try flow.verified(chainId: 84532, safe: plan().safe, snapshot: reads) }, .planMismatch)
+    XCTAssertEqual(store.record.provisional, [plan().pin.key])
+    XCTAssertEqual(store.record.peer?.planSalt, String(repeating: "00", count: 32))
+    // What the core is asked is the pin this phone stored and the settings it paired with, never what the app says.
+    XCTAssertEqual(made.checked.count, 1)
+    XCTAssertEqual(made.checked.first?.0, 84532)
+    XCTAssertEqual(
+      made.checked.first?.1,
+      VaultConfigData(
+        safe: plan().safe, delay: plan().delay, canceller: plan().canceller, owner: mainAddress,
+        guardian: guardianAddress, cooldownSecs: 86_400, expirationSecs: 604_800))
   }
 
-  func testAReplacementTheChainDidNotConfirmLeavesTheOldPin() throws {
+  func testAGuardianChecksTheVaultAgainstTheOwnerItsPinRecords() throws {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: []))
+    let made = Made()
+    let flow = flow(store, made: made)
+    _ = try flow.join(["vgp1:1/1:plan"])
+    try flow.verified(chainId: 84532, safe: plan().safe, snapshot: reads)
+    XCTAssertEqual(made.checked.first?.1.owner, mainAddress)
+    XCTAssertEqual(made.checked.first?.1.guardian, guardianAddress)
+    XCTAssertEqual(store.record.provisional, [])
+  }
+
+  func testALaterPlanDoesNotTakeThePlaceOfAGuardiansUncheckedPin() throws {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: []))
+    var next = 0
+    let flow = PairingFlow(
+      begin: { role, _, _, _ in FakePairing(role) }, store: store,
+      plan: { _, _ in
+        next += 1
+        return plan().movedTo(safe: "0x" + String(format: "%040x", 0x1000 + next))
+      }, signPlan: { _, _ in [] })
+    _ = try flow.join(["p"])
+    _ = try flow.join(["p"])
+    XCTAssertEqual(store.record.vaults.count, 2)
+    XCTAssertEqual(store.record.provisional, store.record.vaults.map(\.key))
+  }
+
+  private func afterOf(_ pin: VaultPin) -> VaultPin { pin.moved(canceller: newCanceller, guardian: newGuardianAddress) }
+
+  func testAReplacementSignedHereIsStagedAndThePinChangesOnlyOnceTheOldGuardianSignedAndTheCoreAcceptsTheReads()
+    throws
+  {
+    let checked = plan().pin
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]).withSuccessor(successorPeer()))
+    let made = Made()
+    let flow = flow(store, made: made)
+    try flow.stageReplacement(afterOf(checked))
+    XCTAssertEqual(store.record.vaults, [checked])
+    store.record = store.record.withCosigned(checked.key)
+    try flow.replaced(chainId: 84532, safe: checked.safe.lowercased(), snapshot: reads)
+    XCTAssertEqual(store.record.vaults, [afterOf(checked)])
+    XCTAssertNil(store.record.replacement)
+    // The reads are held against the staged pin, so the app cannot name another guardian or canceller.
+    XCTAssertEqual(made.checked.first?.1.guardian, newGuardianAddress)
+    XCTAssertEqual(made.checked.first?.1.canceller, newCanceller)
+  }
+
+  func testTheAppSayingTheChainShowsAReplacementIsNotEnoughWithoutTheOldGuardiansSignature() throws {
     let checked = plan().pin
     let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]).withSuccessor(successorPeer()))
     let flow = flow(store)
-    let after = VaultPin(
-      chainId: checked.chainId, safe: checked.safe, delay: checked.delay, canceller: checked.canceller,
-      guardian: "0x1111111111111111111111111111111111111111")
-    try flow.stageReplacement(after)
-    XCTAssertThrowsError(
-      try flow.replaced(
-        chainId: 84532, safe: checked.safe, guardian: "0x4444444444444444444444444444444444444444",
-        canceller: after.canceller)
-    ) { XCTAssertEqual($0 as? PairFailure, PairFailure(code: .planMismatch)) }
+    try flow.stageReplacement(afterOf(checked))
+    XCTAssertEqual(code { try flow.replaced(chainId: 84532, safe: checked.safe, snapshot: reads) }, .planMismatch)
     XCTAssertEqual(store.record.vaults, [checked])
+    XCTAssertEqual(store.record.peer, peerFor(.main))
+  }
+
+  func testAReplacementTheCoreDoesNotRecogniseOnTheChainLeavesTheOldPin() throws {
+    let checked = plan().pin
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]).withSuccessor(successorPeer()))
+    let flow = flow(store, holds: false)
+    try flow.stageReplacement(afterOf(checked))
+    store.record = store.record.withCosigned(checked.key)
+    XCTAssertEqual(code { try flow.replaced(chainId: 84532, safe: checked.safe, snapshot: reads) }, .planMismatch)
+    XCTAssertEqual(store.record.vaults, [checked])
+    XCTAssertEqual(store.record.peer?.peer, guardianAddress)
   }
 
   func testConfirmingAReplacementAgainAfterItWasAppliedIsNotAnError() throws {
     let checked = plan().pin
     let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]).withSuccessor(successorPeer()))
     let flow = flow(store)
-    let after = VaultPin(
-      chainId: checked.chainId, safe: checked.safe, delay: checked.delay,
-      canceller: "0x2222222222222222222222222222222222222222",
-      guardian: "0x1111111111111111111111111111111111111111")
-    try flow.stageReplacement(after)
-    try flow.replaced(chainId: 84532, safe: checked.safe, guardian: after.guardian, canceller: after.canceller)
-    try flow.replaced(chainId: 84532, safe: checked.safe, guardian: after.guardian, canceller: after.canceller)
-    XCTAssertEqual(store.record.vaults, [after])
+    try flow.stageReplacement(afterOf(checked))
+    store.record = store.record.withCosigned(checked.key)
+    try flow.replaced(chainId: 84532, safe: checked.safe, snapshot: reads)
+    try flow.replaced(chainId: 84532, safe: checked.safe, snapshot: reads)
+    XCTAssertEqual(store.record.vaults, [afterOf(checked)])
+  }
+
+  func testReadsOfTheOldVaultDoNotConfirmAReplacementThatWasStaged() throws {
+    let checked = plan().pin
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]).withSuccessor(successorPeer()))
+    let flow = PairingFlow(
+      begin: { role, _, _, _ in FakePairing(role) }, store: store, plan: { _, _ in plan() }, signPlan: { _, _ in [] },
+      holds: { _, config, _ in config.guardian == checked.guardian })
+    try flow.stageReplacement(afterOf(checked))
+    store.record = store.record.withCosigned(checked.key)
+    XCTAssertNotNil(code { try flow.replaced(chainId: 84532, safe: checked.safe, snapshot: reads) })
   }
 
   func testAbandoningDropsTheUncheckedPinAndThePlanSaltButNeverACheckedPin() throws {
-    let checked = VaultPin(chainId: 1, safe: plan().safe, delay: plan().delay, canceller: plan().canceller)
+    let checked = plan().pin.moved(chainId: 1)
     let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [checked]).withSuccessor(successorPeer()))
     let flow = flow(store)
     try flow.pinOwn(plan())
     try flow.abandon()
     XCTAssertEqual(store.record.vaults, [checked])
-    XCTAssertEqual(store.record.provisional, "")
+    XCTAssertEqual(store.record.provisional, [])
     XCTAssertEqual(store.record.peer?.planSalt, "")
   }
 
@@ -411,11 +499,10 @@ final class PairingFlowTests: XCTestCase {
   }
 
   func testAPinThatDoesNotRecordTheGuardianInForceIsNotOneToReplace() {
-    let unrecorded = VaultPin(
-      chainId: 84532, safe: plan().safe, delay: plan().delay, canceller: plan().canceller, guardian: VaultPin.noGuardian)
+    let unrecorded = plan().pin.moved(guardian: VaultPin.noGuardian)
     refused(.planMismatch, replace(), PairedRecord(peer: peerFor(.main), vaults: [unrecorded]).withSuccessor(successorPeer()))
     let fifty = "0x" + String(repeating: "55", count: 20)
-    let other = VaultPin(chainId: 84532, safe: plan().safe, delay: plan().delay, canceller: plan().canceller, guardian: fifty)
+    let other = plan().pin.moved(guardian: fifty)
     refused(
       .planMismatch, replace(owners: [fifty, mainAddress]),
       PairedRecord(peer: peerFor(.main), vaults: [other]).withSuccessor(successorPeer()))
@@ -464,9 +551,7 @@ final class PairingFlowTests: XCTestCase {
   }
 
   func testAGuardianThatIsNotTheRecordedOneForTheVaultRefusesToReplaceIt() {
-    let other = VaultPin(
-      chainId: 84532, safe: plan().safe, delay: plan().delay, canceller: plan().canceller,
-      guardian: "0x" + String(repeating: "55", count: 20))
+    let other = plan().pin.moved(guardian: "0x" + String(repeating: "55", count: 20))
     refused(.planMismatch, replace(), PairedRecord(peer: peerFor(.guardian), vaults: [other]))
     refused(.planMismatch, replace(owners: [newGuardianAddress, mainAddress]), guardianRecord())
     refused(.planMismatch, replace(safe: "0x" + String(repeating: "99", count: 20)), guardianRecord())
@@ -528,33 +613,73 @@ final class PairingFlowTests: XCTestCase {
     XCTAssertNil(store.record.successor)
   }
 
-  func testAPlainPairingAfterAReplacementPairingIsAPlainPairing() async throws {
+  func testAPlainPairingAfterACancelledReplacementPairingIsAPlainPairing() async throws {
     let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: [plan().pin]))
-    let flow = flow(store, confirmed: successorPeer())
+    let flow = flow(store)
     try flow.beginReplacement(label: "iPhone 15")
     flow.cancel()
     try flow.begin(role: .main, account: 0, label: "iPhone 15", settings: settings)
     _ = try await flow.compare { _ in true }
-    XCTAssertEqual(store.record.peer?.peer, newGuardianAddress)
+    XCTAssertEqual(store.record.peer?.peer, guardianAddress)
     XCTAssertNil(store.record.successor)
   }
 
-  func testTheGuardianThatWasReplacedForgetsTheVaultAndTheMainPhoneTakesTheNewPairing() throws {
-    let canceller = "0x2222222222222222222222222222222222222222"
-    let after = VaultPin(
-      chainId: 84532, safe: plan().safe, delay: plan().delay, canceller: canceller, guardian: newGuardianAddress)
+  func testAPairingWithSomeoneElseIsRefusedWhileACheckedVaultDependsOnTheOneInForce() async throws {
+    for role in [PairedRole.main, .guardian] {
+      let record = PairedRecord(peer: peerFor(role), vaults: [plan().pin])
+      let store = MemoryStore(record)
+      let other = PairedPeer(
+        role: role, own: peerFor(role).own, peer: "0x" + String(repeating: "77", count: 20), peerLabel: "Other phone",
+        chainId: 84532, cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000, account: 0,
+        peerPubkey: "03" + String(repeating: "33", count: 32), transcript: String(repeating: "ab", count: 32))
+      let flow = flow(store, confirmed: other)
+      try flow.begin(role: role, account: 0, label: "Other phone", settings: role == .main ? settings : nil)
+      let refused = await codeAsync { _ = try await flow.compare { _ in true } }
+      XCTAssertEqual(refused, .notAvailable)
+      XCTAssertEqual(store.record, record)
+    }
+  }
+
+  func testPairingAgainWithTheSamePhoneIsFineAndSoIsAFirstPairingChangeBeforeAnyVaultIsChecked() async throws {
+    let checked = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: [plan().pin]))
+    let again = PairedPeer(
+      role: .guardian, own: guardianAddress, peer: mainAddress, peerLabel: "iPhone 15", chainId: 84532,
+      cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000, account: 0,
+      peerPubkey: "03" + String(repeating: "44", count: 32), transcript: String(repeating: "ef", count: 32))
+    let first = flow(checked, confirmed: again)
+    try first.begin(role: .guardian, account: 0, label: "iPhone 15", settings: nil)
+    _ = try await first.compare { _ in true }
+    XCTAssertEqual(checked.record.peer, again)
+    XCTAssertEqual(checked.record.vaults, [plan().pin])
+
+    let none = MemoryStore(try PairedRecord(peer: peerFor(.main), vaults: []).withProvisional(plan().pin))
+    let second = flow(none, confirmed: successorPeer())
+    try second.begin(role: .main, account: 0, label: "iPhone 15", settings: settings)
+    _ = try await second.compare { _ in true }
+    XCTAssertEqual(none.record.peer?.peer, newGuardianAddress)
+  }
+
+  func testTheGuardianThatWasReplacedKeepsTheVaultNamingTheNewGuardianAndTheMainPhoneTakesTheNewPairing() throws {
     let guardian = MemoryStore(guardianRecord())
     let guardianFlow = flow(guardian)
-    try guardianFlow.stageReplacement(after)
-    try guardianFlow.replaced(chainId: 84532, safe: plan().safe, guardian: newGuardianAddress, canceller: canceller)
-    XCTAssertEqual(guardian.record.vaults, [])
+    try guardianFlow.stageReplacement(afterOf(plan().pin))
+    try guardianFlow.replaced(chainId: 84532, safe: plan().safe, snapshot: reads)
+    XCTAssertEqual(guardian.record.vaults, [afterOf(plan().pin)])
+    XCTAssertNil(guardian.record.replacement)
 
     let main = MemoryStore(checkedRecord())
     let mainFlow = flow(main)
-    try mainFlow.stageReplacement(after)
-    try mainFlow.replaced(chainId: 84532, safe: plan().safe, guardian: newGuardianAddress, canceller: canceller)
+    try mainFlow.stageReplacement(afterOf(plan().pin))
+    main.record = main.record.withCosigned(plan().pin.key)
+    try mainFlow.replaced(chainId: 84532, safe: plan().safe, snapshot: reads)
     XCTAssertEqual(main.record.peer?.peer, newGuardianAddress)
     XCTAssertNil(main.record.successor)
+  }
+
+  func testAGuardianClaimedToBeReplacedWithoutHavingSignedAReplacementKeepsItsPin() {
+    let guardian = MemoryStore(guardianRecord())
+    XCTAssertEqual(code { try flow(guardian).replaced(chainId: 84532, safe: plan().safe, snapshot: reads) }, .planMismatch)
+    XCTAssertEqual(guardian.record.vaults, [plan().pin])
   }
 
   func testAnUnreadableRecordIsNeverWrittenOver() async throws {
@@ -569,10 +694,7 @@ final class PairingFlowTests: XCTestCase {
 
   func testAVaultIsRefusedWhenTheListIsFullAndNothingIsWritten() throws {
     var full = PairedRecord(peer: peerFor(.guardian), vaults: [])
-    for id in 1...8 {
-      let pin = VaultPin(chainId: UInt64(1000 + id), safe: plan().safe, delay: plan().delay, canceller: plan().canceller)
-      full = try full.withVault(pin)
-    }
+    for id in 1...PairedRecord.maxVaults { full = try full.withVault(plan().pin.moved(chainId: UInt64(1000 + id))) }
     let store = MemoryStore(full)
     XCTAssertEqual(code { _ = try flow(store).join(["p"]) }, .vaultsFull)
     XCTAssertEqual(store.record, full)
@@ -622,7 +744,7 @@ final class PairingFlowTests: XCTestCase {
 
   func testOnlyTheMainPhoneHandsOverAVaultItHasCheckedOnItsOwnNetwork() {
     var unchecked = afterReplacement()
-    unchecked.provisional = plan().pin.key
+    unchecked.provisional = [plan().pin.key]
     let other = "0x" + String(repeating: "99", count: 20)
     let cases: [(PairedRecord, UInt64, String)] = [
       (PairedRecord(peer: peerFor(.guardian), vaults: [plan().pin]), 84532, plan().safe),
@@ -659,5 +781,80 @@ final class PairingFlowTests: XCTestCase {
     for peer in [nil, peerFor(.guardian)] {
       XCTAssertEqual(code { _ = try PairingRules.creatable(create(), chainId: 84532, peer: peer) }, .notAvailable)
     }
+  }
+
+  // A vault found again from the seed ------------------------------------------------------
+
+  private func recover(
+    _ store: MemoryStore, made: Made = Made(), guardian: String = guardianAddress, holds: Bool = true,
+    answer: Bool = true, asked: Asked = Asked()
+  ) async throws -> VaultPin? {
+    try await flow(store, made: made, holds: holds).recovered(
+      chainId: 84532, account: 0, safe: plan().safe, delay: plan().delay, canceller: plan().canceller,
+      guardian: guardian, cooldownSecs: 86_400, snapshot: reads
+    ) { address in
+      asked.addresses.append(address)
+      return answer
+    }
+  }
+
+  private final class Asked { var addresses: [String] = [] }
+
+  func testARecoveredVaultIsPinnedNativelyOnceTheUserVouchesForItsGuardian() async throws {
+    let store = MemoryStore()
+    let asked = Asked()
+    let pin = try await recover(store, asked: asked)
+    XCTAssertEqual(pin, plan().pin)
+    XCTAssertEqual(store.record.vaults, [plan().pin])
+    XCTAssertEqual(store.record.provisional, [])
+    XCTAssertEqual(asked.addresses, [guardianAddress])
+  }
+
+  func testARecoveredVaultIsCheckedAgainstTheOwnerThisPhoneDerivesNotOneTheAppNames() async throws {
+    let made = Made()
+    _ = try await recover(MemoryStore(), made: made)
+    XCTAssertEqual(
+      made.checked.first?.1,
+      VaultConfigData(
+        safe: plan().safe, delay: plan().delay, canceller: plan().canceller, owner: mainAddress,
+        guardian: guardianAddress, cooldownSecs: 86_400, expirationSecs: 604_800))
+  }
+
+  func testARecoveredVaultTheUserDoesNotVouchForIsNotPinned() async throws {
+    let store = MemoryStore()
+    let pin = try await recover(store, answer: false)
+    XCTAssertNil(pin)
+    XCTAssertEqual(store.record, .empty)
+  }
+
+  func testARecoveredVaultTheCoreDoesNotAcceptIsRefusedBeforeTheUserIsAsked() async {
+    let store = MemoryStore()
+    let asked = Asked()
+    let refused = await codeAsync { _ = try await self.recover(store, holds: false, asked: asked) }
+    XCTAssertEqual(refused, .planMismatch)
+    XCTAssertEqual(asked.addresses, [])
+    XCTAssertEqual(store.record, .empty)
+  }
+
+  func testARecoveredVaultWithTheGuardianThisPhoneIsPairedWithNeedsNoQuestion() async throws {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: []))
+    let asked = Asked()
+    let pin = try await recover(store, asked: asked)
+    XCTAssertEqual(pin, plan().pin)
+    XCTAssertEqual(asked.addresses, [])
+  }
+
+  func testARecoveredVaultIsNotTakenByAGuardianInstall() async {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: []))
+    let refused = await codeAsync { _ = try await self.recover(store) }
+    XCTAssertEqual(refused, .notAvailable)
+  }
+
+  func testAVaultThatIsAlreadyPinnedWithAnotherGuardianIsNotOverwrittenByARecovery() async {
+    let pinned = plan().pin.moved(guardian: "0x" + String(repeating: "55", count: 20))
+    let store = MemoryStore(PairedRecord(peer: nil, vaults: [pinned]))
+    let refused = await codeAsync { _ = try await self.recover(store) }
+    XCTAssertEqual(refused, .planMismatch)
+    XCTAssertEqual(store.record.vaults, [pinned])
   }
 }

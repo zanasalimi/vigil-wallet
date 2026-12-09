@@ -871,7 +871,9 @@ final class SignerController {
       },
       store: SessionPairedStore(self, open), plan: { peer, parts in try open.readPlan(peer: peer, parts) },
       signPlan: { peer, salt in try open.signPlan(peer: peer, salt: salt) },
-      signMove: { peer, pin in try open.signMove(peer: peer, pin: pin) })
+      signMove: { peer, pin in try open.signMove(peer: peer, pin: pin) },
+      holds: { chainId, config, snapshot in open.vaultHolds(chainId: chainId, config: config, snapshot: snapshot) },
+      ownerOf: { account in try open.address(account) })
     pairing = flow
     return flow
   }
@@ -937,12 +939,31 @@ final class SignerController {
     try releaseFlow().accept(chainId: chainId, tx: tx, parts)
   }
 
-  /// The chain check passed for this vault; its provisional pin becomes permanent.
-  func pairVerified(chainId: UInt64, safe: String) throws { try pairingFlow().verified(chainId: chainId, safe: safe) }
+  /// The app's reads of this vault, which the core checks against the stored pin; if it agrees the pin is permanent.
+  func pairVerified(chainId: UInt64, safe: String, snapshot: [Data]) throws {
+    try pairingFlow().verified(chainId: chainId, safe: safe, snapshot: snapshot)
+  }
 
-  /// The chain shows `guardian` and `canceller` on this vault: the replacement this phone staged becomes its pin.
-  func pairReplaced(chainId: UInt64, safe: String, guardian: String, canceller: String) throws {
-    try pairingFlow().replaced(chainId: chainId, safe: safe, guardian: guardian, canceller: canceller)
+  /// The reads show the vault with its new guardian: the replacement this phone staged becomes its pin if the core agrees.
+  func pairReplaced(chainId: UInt64, safe: String, snapshot: [Data]) throws {
+    try pairingFlow().replaced(chainId: chainId, safe: safe, snapshot: snapshot)
+  }
+
+  /// A vault found again from the seed is pinned, so the core applies its vault rules to it. The user vouches for
+  /// the guardian in a native window the app cannot answer, unless this phone is paired with that guardian already.
+  func pairRecover(
+    chainId: UInt64, account: UInt32, safe: String, delay: String, canceller: String, guardian: String,
+    cooldownSecs: UInt32, snapshot: [Data]
+  ) async throws -> VaultPin? {
+    try await pairingFlow().recovered(
+      chainId: chainId, account: account, safe: safe, delay: delay, canceller: canceller, guardian: guardian,
+      cooldownSecs: cooldownSecs, snapshot: snapshot
+    ) { [presenter] address in
+      // Locking while the address is up closes the window, which counts as "no".
+      await presenter.run(cancelValue: GuardianOutcome.decline) { finish in
+        ConfirmGuardianView(guardian: address, finish: finish)
+      } == .confirm
+    }
   }
 
   /// The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan.
@@ -957,6 +978,13 @@ final class SignerController {
       chainId: input.chainId, owner: create.owner, guardian: create.guardian,
       cooldownSecs: create.cooldownSecs, salt: create.salt)
     try pairingFlow().pinOwn(planned)
+  }
+
+  /// What the record must hold before this signature exists: a pin that cannot be kept (a full list) stops the
+  /// signing instead of following it.
+  private func keepVaultRecord(_ open: CoreSession, _ input: SignInput) throws {
+    try pinCreatedVault(open, input)
+    try stageReplacement(open, input)
   }
 
   /// The pin the vault takes after a guardian replacement is staged before signing, and applied only once
@@ -1059,9 +1087,6 @@ final class SignerController {
   }
 
   private func confirmAndSign(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
-    // Pinned before any signature so that a pin that cannot be kept (a full list) stops the signing.
-    do { try pinCreatedVault(open, input) } catch { return .failed }
-    do { try stageReplacement(open, input) } catch { return .failed }
     let slot = open.slot()
     // A guarded change is confirmed with the PIN; the core rejects presence alone for it.
     let hasPresence = prepared.outcome != .guarded && (try? open.presenceKey()) != nil && crypto.exists(.presence(slot))
@@ -1076,6 +1101,8 @@ final class SignerController {
       }.value
       switch result {
       case let .success(der):
+        // Written only now that the user has confirmed, so a prompt that is cancelled leaves the record as it was.
+        do { try keepVaultRecord(open, input) } catch { return .failed }
         do {
           let signed = try open.sign(
             input, confirmDigest: prepared.confirmDigest, confirmation: .presence(signature: der),
@@ -1105,6 +1132,8 @@ final class SignerController {
       var pin = Data(entered)
       defer { wipe(&pin) }
       do { try self.attempts.begin() } catch { return .lockedOut }
+      // Written only after the PIN was entered, so a cancelled pad leaves the record as it was.
+      do { try self.keepVaultRecord(open, input) } catch { return .accepted }
       do {
         signature = try open.sign(
           input, confirmDigest: prepared.confirmDigest, confirmation: .pin(pin), hardware: self.hardware)

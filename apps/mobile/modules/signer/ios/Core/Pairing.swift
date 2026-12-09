@@ -52,7 +52,9 @@ struct PlannedVault: Equatable {
   let delay: String
   let canceller: String
 
-  var pin: VaultPin { VaultPin(chainId: chainId, safe: safe, delay: delay, canceller: canceller, guardian: guardian) }
+  var pin: VaultPin {
+    VaultPin(chainId: chainId, safe: safe, delay: delay, canceller: canceller, guardian: guardian, owner: owner)
+  }
 }
 
 enum PairingRules {
@@ -98,7 +100,7 @@ enum PairingRules {
     guard
       let pin = record.vaults.first(where: {
         $0.chainId == chainId && $0.safe.lowercased() == replace.config.safe.lowercased()
-          && $0.key.lowercased() != record.provisional.lowercased()
+          && !record.isProvisional($0.key)
       })
     else { throw PairFailure(code: .planMismatch) }
     let owner: String
@@ -176,21 +178,33 @@ final class PairingFlow {
   private let signPlan: (PairedPeer, Data) throws -> [String]
   /// The frame that hands a vault to the guardian of the stored pairing, signed by the account that made it.
   private let signMove: (PairedPeer, VaultPin) throws -> [String]
+  /// Whether the core accepts the raw results of its reads as this vault on this network. The app only carries the
+  /// bytes; the verdict is the core's. Without a core nothing holds.
+  private let holds: (UInt64, VaultConfigData, [Data]) -> Bool
+  /// The address of this phone's derived account, which a recovered vault must name as its owner.
+  private let ownerOf: (UInt32) throws -> String
   private var current: CorePairing?
   /// The exchange in progress pairs the guardian that is to take over, not the first guardian.
   private var replacing = false
+
+  /// The expiration every vault of this app is built with; a vault found again from the chain is read against it.
+  static let recoveredExpirationSecs: UInt32 = 604_800
 
   init(
     begin: @escaping (PairedRole, UInt32, String, PairingSettings?) throws -> CorePairing,
     store: PairedStore, plan: @escaping (PairedPeer, [String]) throws -> PlannedVault,
     signPlan: @escaping (PairedPeer, Data) throws -> [String],
-    signMove: @escaping (PairedPeer, VaultPin) throws -> [String] = { _, _ in throw PairFailure(code: .notAvailable) }
+    signMove: @escaping (PairedPeer, VaultPin) throws -> [String] = { _, _ in throw PairFailure(code: .notAvailable) },
+    holds: @escaping (UInt64, VaultConfigData, [Data]) -> Bool = { _, _, _ in false },
+    ownerOf: @escaping (UInt32) throws -> String = { _ in throw PairFailure(code: .notAvailable) }
   ) {
     self.start = begin
     self.store = store
     self.plan = plan
     self.signPlan = signPlan
     self.signMove = signMove
+    self.holds = holds
+    self.ownerOf = ownerOf
   }
 
   func begin(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws {
@@ -203,7 +217,7 @@ final class PairingFlow {
   /// beside that pairing; the old guardian is still the one to co-sign the replacement.
   func beginReplacement(label: String) throws {
     let record = try store.read()
-    let hasCheckedVault = record.vaults.contains { $0.key.lowercased() != record.provisional.lowercased() }
+    let hasCheckedVault = record.vaults.contains { !record.isProvisional($0.key) }
     guard let peer = record.peer, peer.role == .main, hasCheckedVault else { throw PairFailure(code: .notAvailable) }
     cancel()
     current = try start(
@@ -233,6 +247,14 @@ final class PairingFlow {
     guard let peer else { return nil }
     let record = try store.read()
     if !forSuccessor {
+      // A pairing with someone else would strand every checked vault: the guardian refuses releases for an owner it
+      // is not paired with, and the main phone has no way left to reach the guardian its pins name. The way to change
+      // guardian is the replacement; the same counterparty pairing again, for example on a restored phone, is fine.
+      if let held = record.peer, held.peer.lowercased() != peer.peer.lowercased(),
+        record.vaults.contains(where: { !record.isProvisional($0.key) })
+      {
+        throw PairFailure(code: .notAvailable)
+      }
       var next = record
       next.peer = peer
       try store.write(next)
@@ -273,8 +295,8 @@ final class PairingFlow {
     guard let peer = record.peer, peer.role == .main, peer.chainId == chainId else {
       throw PairFailure(code: .notAvailable)
     }
-    let key = VaultPin(chainId: chainId, safe: safe, delay: "", canceller: "").key
-    guard let pin = record.vaults.first(where: { $0.key.lowercased() == key.lowercased() && $0.key.lowercased() != record.provisional.lowercased() }),
+    let key = Self.keyOf(chainId, safe)
+    guard let pin = record.vaults.first(where: { $0.key.lowercased() == key.lowercased() && !record.isProvisional($0.key) }),
       pin.guardian.lowercased() == peer.peer.lowercased()
     else { throw PairFailure(code: .planMismatch) }
     return try signMove(peer, pin)
@@ -286,10 +308,17 @@ final class PairingFlow {
     try store.write(try store.read().withProvisional(planned.pin))
   }
 
-  /// The vault passed the chain check on this phone: its pin is kept for good.
-  func verified(chainId: UInt64, safe: String) throws {
+  /// The app's reads of the vault show it as planned; the pin is kept for good only if the core agrees. What the app
+  /// claims about the chain is never enough: the core checks the bytes against the pin this phone stored. A vault
+  /// that is no longer unchecked passes again without a change, so a retry is harmless.
+  func verified(chainId: UInt64, safe: String, snapshot: [Data]) throws {
     let record = try store.read()
-    let next = record.promoted(VaultPin(chainId: chainId, safe: safe, delay: "", canceller: "").key)
+    let key = Self.keyOf(chainId, safe)
+    guard let pin = record.vaults.first(where: { $0.key.lowercased() == key.lowercased() }) else {
+      throw PairFailure(code: .planMismatch)
+    }
+    guard holds(chainId, try configOf(pin, record.peer), snapshot) else { throw PairFailure(code: .planMismatch) }
+    let next = record.promoted(key)
     if next != record { try store.write(next) }
   }
 
@@ -298,31 +327,67 @@ final class PairingFlow {
     try store.write(try store.read().withReplacement(after))
   }
 
-  /// The app's chain check shows `guardian` and `canceller` on the vault; the staged pin, if it names them, is
-  /// applied. Anything else is refused, so the app never believes a record changed that did not. A retry after
-  /// the pin was already applied succeeds.
-  func replaced(chainId: UInt64, safe: String, guardian: String, canceller: String) throws {
+  /// The app's reads show the vault as the staged pin says it will be once the replacement has run; the core
+  /// confirms that against the staged pin, and the staged pin is applied. On the main phone the old guardian's
+  /// signature must have arrived as well, because without it the replacement cannot have run. A retry after the
+  /// pin was applied succeeds when the reads match the pin now held.
+  func replaced(chainId: UInt64, safe: String, snapshot: [Data]) throws {
     let record = try store.read()
-    let key = VaultPin(chainId: chainId, safe: safe, delay: "", canceller: "").key
-    // The guardian that was replaced no longer guards the vault; the main phone takes the new pairing with the pin.
-    let guardianSide = record.peer?.role == .guardian
-    let next =
-      guardianSide
-      ? record.handedOver(key, guardian: guardian, canceller: canceller)
-      : record.replaced(key, guardian: guardian, canceller: canceller)
-    if next != record {
-      try store.write(next)
+    let key = Self.keyOf(chainId, safe)
+    let staged = record.replacement.flatMap { $0.key.lowercased() == key.lowercased() ? $0 : nil }
+    let held = record.vaults.first { $0.key.lowercased() == key.lowercased() && !record.isProvisional($0.key) }
+    guard let target = staged ?? held else { throw PairFailure(code: .planMismatch) }
+    guard holds(chainId, try configOf(target, record.peer), snapshot) else { throw PairFailure(code: .planMismatch) }
+    if staged == nil {
+      // A guardian whose own address the pin still names has not been replaced, whatever the reads show.
+      if let held = record.peer, held.role == .guardian, target.guardian.lowercased() == held.own.lowercased() {
+        throw PairFailure(code: .planMismatch)
+      }
       return
     }
-    let applied =
-      guardianSide
-      ? !record.vaults.contains { $0.key.lowercased() == key.lowercased() } && record.replacement == nil
-      : record.vaults.contains {
-        $0.key.lowercased() == key.lowercased() && $0.guardian.lowercased() == guardian.lowercased()
-          && $0.canceller.lowercased() == canceller.lowercased()
-      }
-    if !applied { throw PairFailure(code: .planMismatch) }
+    // The guardian that was replaced no longer guards the vault; the main phone takes the new pairing with the pin.
+    let next = record.peer?.role == .guardian ? record.handedOver(key) : record.replaced(key)
+    if next == record { throw PairFailure(code: .planMismatch) }
+    try store.write(next)
   }
+
+  /// A vault found again from the seed alone. The core must accept the reads as exactly this vault with the owner
+  /// and `guardian`; then the guardian is vouched for, either by the pairing this phone holds with it or by the user
+  /// in `confirm`, a window the app cannot answer. Only then is it pinned, so the core applies its vault rules to it.
+  /// Returns nil when the user did not confirm.
+  func recovered(
+    chainId: UInt64, account: UInt32, safe: String, delay: String, canceller: String, guardian: String,
+    cooldownSecs: UInt32, snapshot: [Data], confirm: (String) async -> Bool
+  ) async throws -> VaultPin? {
+    let record = try store.read()
+    let peer = record.peer
+    if peer?.role == .guardian { throw PairFailure(code: .notAvailable) }
+    let owner = try ownerOf(account)
+    let pin = VaultPin(chainId: chainId, safe: safe, delay: delay, canceller: canceller, guardian: guardian, owner: owner)
+    let config = VaultConfigData(
+      safe: safe, delay: delay, canceller: canceller, owner: owner, guardian: guardian, cooldownSecs: cooldownSecs,
+      expirationSecs: Self.recoveredExpirationSecs)
+    guard holds(chainId, config, snapshot) else { throw PairFailure(code: .planMismatch) }
+    if let known = record.vaults.first(where: { $0.key.lowercased() == pin.key.lowercased() }) {
+      guard known.guardian.lowercased() == guardian.lowercased(), known.owner.lowercased() == owner.lowercased() else {
+        throw PairFailure(code: .planMismatch)
+      }
+      return known
+    }
+    let paired = peer.map { $0.peer.lowercased() == guardian.lowercased() && $0.own.lowercased() == owner.lowercased() } ?? false
+    if !paired, !(await confirm(guardian)) { return nil }
+    try store.write(try store.read().withVault(pin))
+    return pin
+  }
+
+  private func configOf(_ pin: VaultPin, _ peer: PairedPeer?) throws -> VaultConfigData {
+    guard let peer else { throw PairFailure(code: .notAvailable) }
+    return VaultConfigData(
+      safe: pin.safe, delay: pin.delay, canceller: pin.canceller, owner: pin.owner, guardian: pin.guardian,
+      cooldownSecs: peer.cooldownSecs, expirationSecs: peer.expirationSecs)
+  }
+
+  private static func keyOf(_ chainId: UInt64, _ safe: String) -> String { "\(chainId):\(safe.lowercased())" }
 
   /// The setup failed or was given up: the unchecked pin and the plan salt are dropped.
   func abandon() throws {
