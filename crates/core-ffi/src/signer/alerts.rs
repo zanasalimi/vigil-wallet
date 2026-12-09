@@ -74,8 +74,8 @@ impl Session {
     /// entries. `previous_inserts` is what the last call returned, or empty before the first.
     /// The filter has the same size and fill whatever `own` holds and whether a second persona
     /// exists, so it reveals neither which addresses are watched nor how many personas there
-    /// are. Vaults are never inserted. Entries that are not a chain id and an address are
-    /// ignored.
+    /// are. Vault Safes are inserted like any other entry, placed last so they are the entries
+    /// kept when the rest do not fit. Entries that are not a chain id and an address are ignored.
     pub fn update_filter(
         &self,
         install_salt: Vec<u8>,
