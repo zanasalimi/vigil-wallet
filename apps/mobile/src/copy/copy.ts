@@ -620,6 +620,12 @@ export const copy = {
     scanWaiting: 'Waiting for the other phone',
     part: (index: number, total: number) => `Part ${String(index)} of ${String(total)}`,
     nextPart: 'Show next part',
+    pause: 'Pause',
+    resume: 'Resume',
+    shareFrames: 'Share as text',
+    pause: 'Pause',
+    resume: 'Resume',
+    shareFrames: 'Share as text',
     qrLabel: (index: number, total: number) =>
       `Pairing code, part ${String(index)} of ${String(total)}`,
     next: 'Next',

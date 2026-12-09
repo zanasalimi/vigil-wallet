@@ -29,6 +29,7 @@ export interface PairingViewProps {
   /** One scanned text from the camera. */
   onCode: (text: string) => void;
   onPaste: () => void;
+  onShareFrames: (text: string) => void;
   onFinish: () => void;
   onRetry: () => void;
   onCancel: () => void;
@@ -76,7 +77,7 @@ function Body(props: PairingViewProps) {
             {stepTitle(role, state)}
           </AppText>
           <AppText color="secondary">{showBody(state.step)}</AppText>
-          <FrameQr parts={state.parts} />
+          <FrameQr parts={state.parts} onShare={props.onShareFrames} />
           <Button
             label={copy.pairing.next}
             width="full"
@@ -105,7 +106,7 @@ function Body(props: PairingViewProps) {
             {copy.pairing.planTitle}
           </AppText>
           <AppText color="secondary">{copy.pairing.planBody}</AppText>
-          <FrameQr parts={state.parts} />
+          <FrameQr parts={state.parts} onShare={props.onShareFrames} />
           <Button
             label={copy.pairing.guardianJoined}
             width="full"

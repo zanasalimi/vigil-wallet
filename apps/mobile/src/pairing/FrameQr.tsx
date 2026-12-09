@@ -14,15 +14,19 @@ export const partIntervalMs = 1_200;
 export interface FrameQrProps {
   /** The text parts the core produced, in order. */
   parts: readonly string[];
+  /** Hands the parts, one per line, to the system share sheet. They are public by design. */
+  onShare: (text: string) => void;
   testID?: string;
 }
 
 /**
- * One QR code per part, cycling by itself. With reduced motion on, nothing moves on its own:
- * the user steps through the parts with a button instead.
+ * One QR code per part, cycling by itself. It can be paused and stepped by hand, and with
+ * reduced motion on nothing moves on its own. The parts can also be shared as text, which is
+ * the way in for a screen reader user and for a phone whose camera is denied.
  */
-export function FrameQr({ parts, testID = 'frame-qr' }: FrameQrProps) {
+export function FrameQr({ parts, onShare, testID = 'frame-qr' }: FrameQrProps) {
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
   const reduced = useReducedMotion();
   const key = parts.join('|');
   const total = parts.length;
@@ -32,14 +36,14 @@ export function FrameQr({ parts, testID = 'frame-qr' }: FrameQrProps) {
   }, [key]);
 
   useEffect(() => {
-    if (reduced || total < 2) return undefined;
+    if (reduced || paused || total < 2) return undefined;
     const timer = setInterval(() => {
       setIndex((current) => (current + 1) % total);
     }, partIntervalMs);
     return () => {
       clearInterval(timer);
     };
-  }, [reduced, total, key]);
+  }, [reduced, paused, total, key]);
 
   const shown = Math.min(index, total - 1);
   const value = parts[shown];
@@ -52,22 +56,52 @@ export function FrameQr({ parts, testID = 'frame-qr' }: FrameQrProps) {
           <AppText variant="footnote" color="secondary" testID="frame-qr-part">
             {copy.pairing.part(shown + 1, total)}
           </AppText>
-          {reduced ? (
+          <View style={styles.controls}>
+            {reduced ? null : (
+              <Button
+                label={paused ? copy.pairing.resume : copy.pairing.pause}
+                variant="secondary"
+                size="md"
+                width="auto"
+                onPress={() => {
+                  setPaused((current) => !current);
+                }}
+                testID="frame-qr-pause"
+              />
+            )}
             <Button
               label={copy.pairing.nextPart}
               variant="secondary"
+              size="md"
+              width="auto"
               onPress={() => {
                 setIndex((current) => (current + 1) % total);
               }}
               testID="frame-qr-next"
             />
-          ) : null}
+          </View>
         </>
       ) : null}
+      <Button
+        label={copy.pairing.shareFrames}
+        variant="ghost"
+        size="md"
+        width="auto"
+        onPress={() => {
+          onShare(parts.join('\n'));
+        }}
+        testID="frame-qr-share"
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   box: { alignItems: 'center', gap: theme.space['3'] },
+  controls: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.space['2'],
+    justifyContent: 'center',
+  },
 });

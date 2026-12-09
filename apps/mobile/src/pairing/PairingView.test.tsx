@@ -21,6 +21,7 @@ function props(state: PairingState, overrides: Partial<PairingViewProps> = {}): 
     onNext: jest.fn(),
     onCode: jest.fn(),
     onPaste: jest.fn(),
+    onShareFrames: jest.fn(),
     onFinish: jest.fn(),
     onRetry: jest.fn(),
     onCancel: jest.fn(),

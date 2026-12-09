@@ -97,6 +97,9 @@ export function PairingScreen(props: PairingScreenProps) {
       onCode={(text) => {
         void controller.feed(text);
       }}
+      onShareFrames={(text) => {
+        void wallet.platform.shareText(text);
+      }}
       onPaste={() => {
         void paste();
       }}
