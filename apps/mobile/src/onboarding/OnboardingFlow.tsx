@@ -148,6 +148,7 @@ function WelcomeMark() {
       size="hero"
       mood={smiling ? 'happy' : 'idle'}
       testID="welcome-guardian"
+      pressHint={copy.onboarding.guardianTapHint}
       onPress={() => {
         haptic('selection');
         setSmiling(true);

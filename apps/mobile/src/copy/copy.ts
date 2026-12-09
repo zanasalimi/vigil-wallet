@@ -323,6 +323,7 @@ export const copy = {
   },
   onboarding: {
     welcomeTitle: "Hi, I'm Vigil.",
+    guardianTapHint: 'Makes the guardian smile',
     welcomeBody:
       "I check every transaction before you sign it. If something's off, you'll know first.",
     welcomeFootnote: 'Your keys never leave this phone',
@@ -800,6 +801,7 @@ export const copy = {
     limitUnlimited: 'Unlimited',
     limitAmount: 'Amount',
     limitUseBalance: 'Use my balance',
+    limitUnlimitedTitle: 'Unlimited access',
     limitUnlimitedWarning:
       'Unlimited access stays until you revoke it. Anyone who controls this contract can spend your whole balance.',
     limitTooLarge: 'That is still far more than anyone needs to spend. Enter a smaller amount.',

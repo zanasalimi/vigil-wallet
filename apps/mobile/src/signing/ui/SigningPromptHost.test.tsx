@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { copy } from '../../copy/copy';
 import { SigningPromptHost } from './SigningPromptHost';
 import { createPromptBus } from './promptBus';
 
@@ -141,6 +142,8 @@ describe('limit card', () => {
   it('keeps unlimited when the user chooses it', async () => {
     const { answer } = await showLimit(base);
     await fireEvent.press(screen.getByTestId('limit-mode-unlimited'));
+    expect(screen.getByTestId('limit-unlimited-warning')).toBeOnTheScreen();
+    expect(screen.getByText(copy.signing.limitUnlimitedTitle)).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('limit-continue'));
     expect(await answer).toEqual({ kind: 'unlimited' });
   });

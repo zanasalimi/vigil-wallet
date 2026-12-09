@@ -90,6 +90,8 @@ export interface GuardianMarkProps {
   /** Set when text beside the mark already says what it says, so screen readers skip it. */
   decorative?: boolean;
   onPress?: () => void;
+  /** What a tap does, read after the label. Without it a tappable mark would be a silent button. */
+  pressHint?: string;
   testID?: string;
 }
 
@@ -110,6 +112,7 @@ export function GuardianMark({
   label,
   decorative = false,
   onPress,
+  pressHint,
   testID = 'guardian-mark',
 }: GuardianMarkProps) {
   const reduced = useReducedMotion();
@@ -258,6 +261,7 @@ export function GuardianMark({
     <Pressable
       onPress={onPress}
       {...accessibility}
+      {...(pressHint === undefined ? {} : { accessibilityHint: pressHint })}
       accessibilityRole="button"
       testID={`${testID}-press`}
     >
