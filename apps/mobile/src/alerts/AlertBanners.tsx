@@ -77,8 +77,9 @@ export function AlertBanners({ surface, onOpenAlerts, onReviewApprovals }: Alert
               <Button
                 label={alertsCopy.permission.turnOn}
                 onPress={() => {
-                  void turnOn().then(() => {
-                    setAsking(false);
+                  void turnOn().then((next) => {
+                    // A refusal keeps the sheet open so it can say what to do next.
+                    if (next !== 'settings') setAsking(false);
                   });
                 }}
               />

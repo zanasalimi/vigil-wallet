@@ -107,6 +107,21 @@ describe('AlertBanners', () => {
     expect(notifications.calls).toEqual(['request']);
   });
 
+  it('stays open and explains when the system prompt is refused', async () => {
+    const services = testServices();
+    const notifications = port('ask', 'settings');
+    services.alerts.notifications = notifications;
+    await show(services);
+    await fireEvent.press(
+      await screen.findByRole('button', { name: new RegExp(alertsCopy.permission.turnOn) }),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: alertsCopy.permission.turnOn }));
+    expect(await screen.findByText(alertsCopy.permission.blocked)).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: alertsCopy.permission.openSettings }),
+    ).toBeOnTheScreen();
+  });
+
   it('points to system settings once the system will not ask again', async () => {
     const services = testServices();
     const notifications = port('settings');
