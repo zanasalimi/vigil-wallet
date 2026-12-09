@@ -492,8 +492,8 @@ async fn execute(
             .unwrap_or_default();
         let mut body = build_body(digest, transaction.from, &head, outcome);
         body.implementations = implementations(&proxies);
-        let env_differs =
-            body.status == "success" && differs_later(&*state, &transaction, step, &body, digest);
+        let env_differs = matches!(body.status, "success" | "reverted")
+            && differs_later(&*state, &transaction, step, &body, digest);
         let candidates = risk::candidates(&next, transaction.to, &body, &env_reads);
         Ok(Run {
             body,
@@ -507,7 +507,7 @@ async fn execute(
         .map_err(|_| ApiError::Unavailable)?
 }
 
-/// Whether the transaction, run again at each of `LATER_BLOCKS`, changes what it does. A run
+/// Whether the transaction, run again at each of `LATER_BLOCKS`, changes what it moves. A run
 /// that cannot finish counts as different: what cannot be shown to match is not shown safe.
 fn differs_later(
     state: &(dyn StateSource + Send + Sync),
@@ -527,10 +527,22 @@ fn differs_later(
             return true;
         }
         let second = build_body(digest, transaction.from, &state.block(), outcome);
-        second.status != first.status
-            || second.deltas != first.deltas
-            || second.approvals != first.approvals
+        differs(first, &second)
     })
+}
+
+/// Whether a later run does something with value that the first did not. A later run that
+/// reverts moves nothing, which is what a deadline or a price limit does once its time has
+/// passed, so it is no difference. One that errors is not shown to match.
+fn differs(first: &Body, later: &Body) -> bool {
+    match later.status {
+        "success" if first.status == "success" => {
+            later.deltas != first.deltas || later.approvals != first.approvals
+        }
+        "success" => !later.deltas.is_empty() || !later.approvals.is_empty(),
+        "reverted" => false,
+        _ => true,
+    }
 }
 
 /// The EIP-1967 implementation of every proxy the transaction loaded, for the app to compare
@@ -803,5 +815,58 @@ mod tests {
         );
         let long = revert_bytes(&RevertReason::Custom(vec![7; 5_000].into()));
         assert_eq!(long.len(), MAX_REVERT_BYTES);
+    }
+
+    fn body(status: &'static str, deltas: Vec<Delta>) -> Body {
+        Body {
+            verdict: "simulation",
+            digest: String::new(),
+            from: String::new(),
+            status,
+            revert_data: None,
+            gas_used: "0".to_owned(),
+            base_fee_per_gas: "0".to_owned(),
+            block_gas_limit: "0".to_owned(),
+            deltas,
+            approvals: Vec::new(),
+            risk_reasons: Vec::new(),
+            implementations: Vec::new(),
+        }
+    }
+
+    fn native(amount: &str) -> Delta {
+        Delta {
+            standard: "native",
+            token: None,
+            token_id: None,
+            amount: amount.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_later_run_that_reverts_is_not_a_difference() {
+        let first = body("success", vec![native("-1")]);
+        assert!(!differs(&first, &body("reverted", Vec::new())));
+    }
+
+    #[test]
+    fn a_later_run_that_cannot_finish_is_a_difference() {
+        let first = body("success", Vec::new());
+        assert!(differs(&first, &body("error", Vec::new())));
+    }
+
+    #[test]
+    fn a_later_success_with_other_effects_is_a_difference() {
+        let first = body("success", Vec::new());
+        assert!(differs(&first, &body("success", vec![native("-5")])));
+        assert!(!differs(&first, &body("success", Vec::new())));
+    }
+
+    #[test]
+    fn after_a_revert_only_a_later_success_with_effects_counts() {
+        let first = body("reverted", Vec::new());
+        assert!(differs(&first, &body("success", vec![native("-5")])));
+        assert!(!differs(&first, &body("success", Vec::new())));
+        assert!(!differs(&first, &body("reverted", Vec::new())));
     }
 }

@@ -167,12 +167,16 @@ async fn a_spender_that_is_a_wallet_or_unread_is_never_called_trusted() {
     assert!(reasons.contains(&json!("risk_incomplete")), "{body}");
 }
 
-/// `if (block.number > threshold) revert; else stop`, which behaves well in any simulation at
-/// or before the threshold.
+/// Sends the call's value back to the caller, then stops: the branch that moves nothing net.
+const REFUND: [u8; 10] = [0x5f, 0x5f, 0x5f, 0x5f, 0x34, 0x33, 0x5a, 0xf1, 0x50, 0x00];
+
+/// `if (block.number > threshold) refund; else keep the value`. The sender pays at or before
+/// the threshold and pays nothing after it, so the two runs differ in what they move.
 fn gated_on_block_number(threshold: u64) -> Vec<u8> {
     let mut code = vec![0x43, 0x63];
     code.extend(u32::try_from(threshold).unwrap().to_be_bytes());
-    code.extend([0x10, 0x60, 0x0b, 0x57, 0x00, 0x5b, 0x5f, 0x5f, 0xfd]);
+    code.extend([0x10, 0x60, 0x0b, 0x57, 0x00, 0x5b]);
+    code.extend(REFUND);
     code
 }
 
@@ -201,7 +205,7 @@ async fn gated(threshold: u64) -> Value {
         },
     )
     .await;
-    let raw = eip1559(1, 50_000, CLOCK, 0, &[]);
+    let raw = eip1559(1, 100_000, CLOCK, 1, &[]);
     let (status, body) = simulate(&app, &request(&raw, None)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body
@@ -217,13 +221,31 @@ async fn a_contract_that_behaves_differently_later_is_flagged() {
 
 #[tokio::test]
 async fn the_transaction_runs_one_block_after_the_head_and_a_stable_contract_is_not_flagged() {
-    // Reverts for any block above the head's number, so the first run being at head + 1 is
-    // what makes it revert.
+    // Refunds for any block above the head's number, so the first run being at head + 1 is
+    // what makes the sender pay nothing.
     let at_next = gated(HEAD).await;
-    assert_eq!(at_next["status"], "reverted");
+    assert_eq!(at_next["status"], "success");
+    assert_eq!(at_next["deltas"], json!([]), "{at_next}");
     let stable = gated(HEAD + 1_000).await;
     assert_eq!(stable["status"], "success");
     assert_eq!(stable["risk_reasons"], json!([]));
+}
+
+/// `if (block.number > threshold) keep the value; else refund`: nothing moves in the first run
+/// and the sender pays in a later one.
+#[tokio::test]
+async fn a_contract_that_moves_value_only_in_a_later_block_is_flagged() {
+    let mut code = vec![0x43, 0x63];
+    code.extend(u32::try_from(HEAD + 10).unwrap().to_be_bytes());
+    code.extend([0x10, 0x60, 0x14, 0x57]);
+    code.extend(REFUND);
+    code.extend([0x5b, 0x00]);
+
+    let body = simulate_verified_contract(&code, 1, &[], |_| {}).await;
+
+    assert_eq!(body["status"], "success", "{body}");
+    assert_eq!(body["deltas"], json!([]), "{body}");
+    assert_eq!(body["risk_reasons"], json!(["env_opcode_on_value_path"]));
 }
 
 #[tokio::test]
@@ -352,6 +374,7 @@ async fn a_head_just_past_the_limit_either_side_is_not_simulated() {
 /// Runs `code` as an old, verified contract at the head's address `CLOCK`, called with `data`.
 async fn simulate_verified_contract(
     code: &[u8],
+    value: u128,
     data: &[u8],
     edit: impl FnOnce(&mut Value),
 ) -> Value {
@@ -376,7 +399,7 @@ async fn simulate_verified_contract(
         },
     )
     .await;
-    let raw = eip1559(1, 100_000, CLOCK, 0, data);
+    let raw = eip1559(1, 100_000, CLOCK, value, data);
     let (status, body) = simulate(&app, &request(&raw, None)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body
@@ -402,7 +425,7 @@ async fn a_swap_through_a_verified_aged_router_is_not_flagged_for_its_deadline()
     for minutes in [1, 10, 20, 30, 60] {
         let deadline = deadline_word(minutes * 60);
 
-        let body = simulate_verified_contract(&deadline_check(), &deadline, |_| {}).await;
+        let body = simulate_verified_contract(&deadline_check(), 0, &deadline, |_| {}).await;
 
         assert_eq!(body["status"], "success", "{minutes} minutes: {body}");
         assert_eq!(
@@ -416,23 +439,23 @@ async fn a_swap_through_a_verified_aged_router_is_not_flagged_for_its_deadline()
 /// Reads the made-up block producer of a re-run: `BALANCE(COINBASE)`, dropped.
 #[tokio::test]
 async fn the_made_up_producer_of_a_rerun_is_answered_without_asking_the_node() {
-    let body = simulate_verified_contract(&[0x41, 0x31, 0x50, 0x00], &[], |_| {}).await;
+    let body = simulate_verified_contract(&[0x41, 0x31, 0x50, 0x00], 0, &[], |_| {}).await;
 
     assert_eq!(body["status"], "success", "{body}");
     assert_eq!(body["risk_reasons"], json!([]), "{body}");
 }
 
-/// `if (blockhash(HEAD) & 1) revert`. The head's hash is even, so the first run passes; a
-/// re-run with another hash does not, which shows what a contract keyed on hashes would do.
+/// `if (blockhash(HEAD) & 1) refund; else keep the value`. The head's hash is even, so the
+/// sender pays in the first run; a re-run with another hash pays nothing, which shows what a
+/// contract keyed on hashes would do.
 #[tokio::test]
 async fn a_contract_keyed_on_a_block_hash_is_shown_to_differ_between_runs() {
     let mut code = vec![0x63];
     code.extend(u32::try_from(HEAD).unwrap().to_be_bytes());
-    code.extend([
-        0x40, 0x60, 0x01, 0x16, 0x60, 0x0d, 0x57, 0x00, 0x5b, 0x5f, 0x5f, 0xfd,
-    ]);
+    code.extend([0x40, 0x60, 0x01, 0x16, 0x60, 0x0d, 0x57, 0x00, 0x5b]);
+    code.extend(REFUND);
 
-    let body = simulate_verified_contract(&code, &[], |doc| {
+    let body = simulate_verified_contract(&code, 1, &[], |doc| {
         doc["block_hashes"] = json!({ format!("{HEAD:#x}"): format!("0x{:064x}", 2) });
     })
     .await;
