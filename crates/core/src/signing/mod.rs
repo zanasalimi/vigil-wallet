@@ -131,13 +131,13 @@ impl Session {
         confirmation: &Confirmation,
         hardware: &dyn Hardware,
     ) -> Result<Vec<u8>, SignFailure<G::Denied>> {
-        if !self.may_sign(request, gate.vaults()) {
-            return Err(SignFailure::NotPaired);
-        }
         let key = self
             .signer_key(request.signer())
             .map_err(SignFailure::Key)?;
         let address = address_of(&key).map_err(SignFailure::Key)?;
+        if !self.may_sign(request, gate.vaults(), address) {
+            return Err(SignFailure::NotPaired);
+        }
         let rebuilt = gate
             .confirm_digest(request, address)
             .map_err(SignFailure::Denied)?;

@@ -100,6 +100,7 @@ fn holding(config: &VaultConfig) -> SignContext {
             safe: config.safe.clone(),
             delay: config.delay.clone(),
             canceller: config.canceller.clone(),
+            guardian: config.guardian.clone(),
         }],
         ..context()
     }
@@ -249,6 +250,26 @@ fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_pin() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_replacement_is_not_honoured_for_a_vault_that_records_another_guardian() {
+    let session = session();
+    let (config, replacement) = replacement(&session);
+    let mut held = holding(&config);
+    for recorded in [NEW_GUARDIAN, "0x0000000000000000000000000000000000000000"] {
+        held.vaults[0].guardian = recorded.into();
+        let request = SignRequest::SafeTx {
+            signer: SIGNER,
+            tx: replacement.tx.clone(),
+            ticket: Some(replacement.ticket.clone()),
+        };
+        let prepared = session.prepare(request, vec![], held.clone()).unwrap();
+        assert!(
+            matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
+            "{recorded}"
+        );
+    }
 }
 
 #[test]

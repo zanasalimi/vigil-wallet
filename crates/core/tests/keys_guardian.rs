@@ -25,19 +25,28 @@ const CANCELLER: [u8; 20] = [0xca; 20];
 /// The policy layer's stand-in, holding the vaults this install is paired for.
 struct Gate(Vec<VaultRef>);
 
-fn paired() -> VaultRef {
+fn paired(guardian: Address) -> VaultRef {
     VaultRef {
         chain_id: 84_532,
         safe: Address::from([1; 20]),
         delay: Address::from([3; 20]),
         canceller: Address::from(CANCELLER),
+        guardian,
     }
 }
 
-impl Default for Gate {
-    fn default() -> Self {
-        Self(vec![paired()])
+impl Gate {
+    /// The vault as this phone recorded it when it paired as the guardian.
+    fn recorded_by(phone: &Phone) -> Self {
+        Self(vec![paired(own_address(phone))])
     }
+}
+
+fn own_address(phone: &Phone) -> Address {
+    phone
+        .session
+        .signer_address(Signer::Derived { index: 0 })
+        .unwrap()
 }
 
 impl ConfirmGate for Gate {
@@ -141,7 +150,7 @@ fn safe_request_for(signer: Signer) -> SignRequest {
 }
 
 fn try_sign(phone: &Phone, request: &SignRequest) -> Result<Vec<u8>, SignFailure<&'static str>> {
-    try_sign_with(phone, request, &Gate::default())
+    try_sign_with(phone, request, &Gate::recorded_by(phone))
 }
 
 fn try_sign_with(
@@ -173,6 +182,24 @@ fn a_guardian_signs_the_cancel_call_and_safe_transactions() {
     let cancel = request(transaction(Some(CANCELLER), 0, &cancel_data(4)));
     assert!(try_sign(&guardian, &cancel).is_ok());
     assert!(try_sign(&guardian, &safe_request()).is_ok());
+}
+
+#[test]
+fn a_guardian_signs_only_for_vaults_that_name_it_as_their_guardian() {
+    let guardian = open(SlotMode::Guardian, false);
+    let cancel = request(transaction(Some(CANCELLER), 0, &cancel_data(4)));
+    for recorded in [Address::from([9; 20]), Address::ZERO] {
+        let gate = Gate(vec![paired(recorded)]);
+        for refused_request in [&cancel, &safe_request()] {
+            assert!(
+                matches!(
+                    try_sign_with(&guardian, refused_request, &gate),
+                    Err(SignFailure::NotPaired)
+                ),
+                "{recorded}"
+            );
+        }
+    }
 }
 
 #[test]

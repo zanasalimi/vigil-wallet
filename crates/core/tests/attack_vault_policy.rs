@@ -52,6 +52,7 @@ fn vault_context() -> SignContext {
             safe: c.safe,
             delay: c.delay,
             canceller: c.canceller,
+            guardian: c.guardian,
         }],
         ..context()
     }

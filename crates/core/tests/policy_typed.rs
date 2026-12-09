@@ -356,6 +356,7 @@ fn a_site_cannot_ask_to_sign_for_this_installs_own_vault() {
         safe,
         delay: Address::from([0x5b; 20]),
         canceller: Address::from([0x5c; 20]),
+        guardian: Address::from([0x5d; 20]),
     }];
     let paired = run(&request(&v), &[], &context);
     let refused = match paired {

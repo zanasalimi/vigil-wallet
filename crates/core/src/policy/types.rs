@@ -126,6 +126,10 @@ pub struct VaultRef {
     pub safe: Address,
     pub delay: Address,
     pub canceller: Address,
+    /// The guardian recorded when the vault was paired. A request that names a guardian is
+    /// held to this one, so a plan the app supplied cannot swap it. The zero address means
+    /// none is recorded, which matches nothing.
+    pub guardian: Address,
 }
 
 /// What the app knows besides the bytes. Every field can only add reasons or display data.

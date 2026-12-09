@@ -6,7 +6,7 @@
 //! layer is consulted, so no sheet, verdict or caller can widen it. Its decoy persona refuses
 //! everything: it has no vault, so it has nothing it could legitimately sign.
 
-use alloy_primitives::{U256, keccak256};
+use alloy_primitives::{Address, U256, keccak256};
 use k256::ecdsa::SigningKey;
 
 use super::sign_digest;
@@ -38,10 +38,18 @@ fn cancel_call_to_paired(raw: &[u8], vaults: &[VaultRef]) -> Option<bool> {
     )
 }
 
-fn guardian_allows(request: &SignRequest, vaults: &[VaultRef]) -> bool {
+/// `own` is this install's address. A vault that records another guardian, or none, is not
+/// one this install guards, whatever the app says it is paired for.
+fn guardian_allows(request: &SignRequest, vaults: &[VaultRef], own: Address) -> bool {
     if request.signer() != (Signer::Derived { index: 0 }) {
         return false;
     }
+    let guarded: Vec<VaultRef> = vaults
+        .iter()
+        .filter(|vault| vault.guardian == own)
+        .copied()
+        .collect();
+    let vaults = guarded.as_slice();
     match request {
         SignRequest::SafeTx { tx, .. } => vaults
             .iter()
@@ -63,10 +71,15 @@ fn wallet_allows(request: &SignRequest, vaults: &[VaultRef]) -> bool {
 }
 
 impl Session {
-    pub(super) fn may_sign(&self, request: &SignRequest, vaults: &[VaultRef]) -> bool {
+    pub(super) fn may_sign(
+        &self,
+        request: &SignRequest,
+        vaults: &[VaultRef],
+        own: Address,
+    ) -> bool {
         match self.mode() {
             SlotMode::Wallet => wallet_allows(request, vaults),
-            SlotMode::Guardian => self.slot() == SlotId::A && guardian_allows(request, vaults),
+            SlotMode::Guardian => self.slot() == SlotId::A && guardian_allows(request, vaults, own),
         }
     }
 

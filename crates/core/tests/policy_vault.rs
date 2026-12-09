@@ -69,6 +69,7 @@ fn held_vault() -> SignContext {
             safe: c.safe,
             delay: c.delay,
             canceller: c.canceller,
+            guardian: c.guardian,
         }],
         ..context()
     }
@@ -444,6 +445,43 @@ fn the_core_built_guardian_replacement_is_guarded_and_confirmed_like_any_other()
         VaultActionKind::ReplaceGuardian
     );
     prepared.authorise(&prepared.confirm_digest).unwrap();
+}
+
+#[test]
+fn a_replacement_that_names_another_guardian_than_the_recorded_one_is_not_honoured() {
+    let (tx, ticket) = replacement();
+    let c = config();
+    for recorded in [FRIEND, Address::ZERO] {
+        let context = SignContext {
+            vaults: vec![VaultRef {
+                chain_id: 84_532,
+                safe: c.safe,
+                delay: c.delay,
+                canceller: c.canceller,
+                guardian: recorded,
+            }],
+            ..policy_support::context()
+        };
+        let request = safe_tx(tx.clone(), Some(ticket.clone()));
+        let prepared = prepare(&PrepareInputs {
+            request: &request,
+            verdicts: &[],
+            context: &context,
+            from: OWNER,
+            anchor: &anchor(),
+            now: NOW,
+        })
+        .unwrap();
+        assert!(
+            matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
+            "{recorded}: {:?}",
+            prepared.outcome
+        );
+        assert_ne!(
+            prepared.summary.vault.as_ref().unwrap().kind,
+            VaultActionKind::ReplaceGuardian
+        );
+    }
 }
 
 #[test]

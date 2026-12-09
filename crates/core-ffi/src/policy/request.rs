@@ -230,6 +230,8 @@ pub struct VaultRef {
     pub safe: String,
     pub delay: String,
     pub canceller: String,
+    /// The guardian recorded at pairing. The zero address when none is recorded.
+    pub guardian: String,
 }
 
 /// What the user said they meant to do. The core compares it with what the request does.
@@ -418,6 +420,7 @@ impl TryFrom<&SignContext> for core::SignContext {
                         safe: parse_address(&vault.safe)?,
                         delay: parse_address(&vault.delay)?,
                         canceller: parse_address(&vault.canceller)?,
+                        guardian: parse_address(&vault.guardian)?,
                     })
                 })
                 .collect::<Result<Vec<_>, SignError>>()?,
