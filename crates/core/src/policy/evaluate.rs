@@ -832,9 +832,25 @@ impl<'a> Builder<'a> {
         let [change] = sim.approvals.as_slice() else {
             return Some(MISMATCH);
         };
+        // The same contract is not enough: a grant over the whole collection is not the one
+        // item the user named, and an NFT approval is not a token allowance.
         let same_asset = match asset {
-            Asset::Erc20 { token } => change.token == *token,
-            Asset::Erc721 { token, .. } | Asset::Erc1155 { token, .. } => change.token == *token,
+            Asset::Erc20 { token } => {
+                change.token == *token
+                    && matches!(
+                        change.standard,
+                        ApprovalStandard::Erc20 | ApprovalStandard::Permit2
+                    )
+            }
+            Asset::Erc721 { token, token_id } => {
+                change.token == *token
+                    && change.standard == ApprovalStandard::Erc721
+                    && change.token_id == Some(*token_id)
+            }
+            // ERC-1155 has no approval for a single id, only for the whole contract.
+            Asset::Erc1155 { token, .. } => {
+                change.token == *token && change.standard == ApprovalStandard::Erc1155All
+            }
             Asset::Native => false,
         };
         let within = match (limit, change.amount) {

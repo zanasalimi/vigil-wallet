@@ -215,6 +215,7 @@ listing always shows what is given and received, and any Delay configuration cha
 | S32 | A property of two crates agreeing on one function, not of an input; tested by the risk crate's threshold test against the core |
 | S33 | The outcome rests on the core's compiled token list and the item types of a Seaport order, which the fixture format cannot vary; tested in the core typed-data attack tests |
 | S34 | The outcome rests on the amount against decimals the server's facts supply, a line the fixture format cannot vary; tested in the risk threshold tests and the core grants tests |
+| S35 | The outcome rests on the intent the app hands the core, which a request cannot carry; tested in the core policy tests |
 | X14 | The L1 data fee comes from the L2's fee oracle at a given block; needs recorded L2 state |
 | X16 | A property of the FFI boundary; tested by fuzzing every exported function |
 | V4 | Depends on the Delay module's queue as it grows over time; tested in watcher tests |
