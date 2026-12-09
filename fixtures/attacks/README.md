@@ -225,6 +225,11 @@ never shown or signed.
 | V4 | Depends on the Delay module's queue as it grows over time; tested in watcher tests |
 | V5 | Depends on which chains the vault is deployed on, which is app and chain state, not an input |
 | V6 | A two-device pairing exchange, not a single input; tested in pairing protocol tests |
+| V15 | The outcome is whether the recovery review counts a guardian as confirmed, which depends on pairing state and the address the owner confirmed on screen, not on a request; tested in the mobile recovery and recovery review tests |
+| V16 | The outcome rests on the vault configuration the app hands the core and on queued items, which the fixture format cannot carry; tested in the core vault policy attack tests |
+| V17 | The outcome rests on the vault configuration the app hands the core, which a request cannot carry; tested in the core vault policy attack tests |
+| V18 | The outcome rests on the vaults this install holds and the account that signs, which a request cannot carry; tested in the core vault policy attack tests |
+| V19 | The outcome rests on the vault configuration the app hands the core, which a request cannot carry; tested in the core vault policy attack tests |
 | X7 | Needs deployed Safe and Delay bytecode and storage to compare with pinned addresses; tested on a local fork |
 | X9 | Physical possession of both devices; there is no input to check |
 | A6 | The defence is how the core counts server verdicts by address and role, which a request cannot carry; tested in the core policy tests |
