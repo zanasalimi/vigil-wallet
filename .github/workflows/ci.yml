@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -70,10 +71,8 @@ jobs:
       # Installs the toolchain and the Android targets pinned in rust-toolchain.toml.
       - run: rustup toolchain install
 
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: cargo-ndk@4.1.2
-          fallback: none
+      # The pinned install-action has no prebuilt cargo-ndk 4.1.2, so build it from crates.io.
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
 
       - run: pnpm install --frozen-lockfile
 
