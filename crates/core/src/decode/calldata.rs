@@ -1021,6 +1021,25 @@ pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut 
                 field("expiration", expiration.to_string()),
             ],
         )),
+        // Listed so the app asks about the spender it names, which the core requires a verdict
+        // for whether or not the call is listed.
+        Call::Permit2Permit {
+            owner,
+            details,
+            spender,
+            ..
+        } => Some(entry(
+            if details.len() == 1 {
+                s::PERMIT2_PERMIT_SINGLE
+            } else {
+                s::PERMIT2_PERMIT_BATCH
+            },
+            Some("permit"),
+            vec![
+                field("owner", owner.to_string()),
+                field("spender", spender.to_string()),
+            ],
+        )),
         Call::NonCanonical(inner) => {
             list_calls(inner, to, depth, out);
             None

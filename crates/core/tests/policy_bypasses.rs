@@ -345,3 +345,36 @@ fn a_native_send_with_no_verdict_about_its_target_is_not_allowed_outright() {
         p.outcome
     );
 }
+
+#[test]
+fn a_permit2_permit_lists_its_spender_so_the_app_asks_about_it() {
+    const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
+    let mut data =
+        common::selector("permit(address,((address,uint160,uint48,uint48),address,uint256),bytes)")
+            .to_vec();
+    for word in [
+        common::word_addr(ALICE),
+        common::word_addr(USDC),
+        common::word_u(5u64),
+        common::word_u(NOW + 600),
+        common::word_u(0u64),
+        common::word_addr(BOB),
+        common::word_u(NOW + 600),
+        common::word_u(8u64 * 32),
+        common::word_u(0u64),
+    ] {
+        data.extend(word);
+    }
+    let p = run(&tx_to(PERMIT2, &data), &[], &context()).unwrap();
+    let names_bob = p
+        .summary
+        .calls
+        .iter()
+        .flat_map(|c| &c.args)
+        .any(|a| a.path == "spender" && a.value.parse::<Address>().ok() == Some(BOB));
+    assert!(
+        names_bob,
+        "the core requires a spender verdict for BOB, but the app only asks about listed calls: {:?}",
+        p.summary.calls
+    );
+}
