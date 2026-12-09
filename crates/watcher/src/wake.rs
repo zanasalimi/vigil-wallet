@@ -18,7 +18,12 @@ pub struct WakeCoalescer {
     interval: Duration,
     last_sent: Option<Instant>,
     pending: bool,
+    /// Consecutive failed sends; each one doubles the wait before the next try.
+    failures: u32,
 }
+
+/// Longest wait between tries while the push service is failing.
+const MAX_BACKOFF: Duration = Duration::from_secs(300);
 
 impl WakeCoalescer {
     pub fn new(interval: Duration) -> Self {
@@ -26,7 +31,14 @@ impl WakeCoalescer {
             interval,
             last_sent: None,
             pending: false,
+            failures: 0,
         }
+    }
+
+    fn wait(&self) -> Duration {
+        self.interval
+            .saturating_mul(1_u32 << self.failures.saturating_sub(1).min(16))
+            .min(MAX_BACKOFF.max(self.interval))
     }
 
     pub fn flags_published(&mut self) {
@@ -40,7 +52,7 @@ impl WakeCoalescer {
         }
         let ready = self
             .last_sent
-            .is_none_or(|last| now.saturating_duration_since(last) >= self.interval);
+            .is_none_or(|last| now.saturating_duration_since(last) >= self.wait());
         if ready {
             self.pending = false;
             self.last_sent = Some(now);
@@ -53,12 +65,19 @@ impl WakeCoalescer {
         if !self.pending {
             return None;
         }
-        self.last_sent.map(|last| last + self.interval)
+        self.last_sent.map(|last| last + self.wait())
     }
 
-    /// Hand a failed wake back so the next poll retries it.
+    /// Hand a failed wake back for a later retry. Each consecutive failure doubles the wait, so
+    /// an outage at the push service is not hammered every interval.
     pub fn restore(&mut self) {
         self.pending = true;
+        self.failures = self.failures.saturating_add(1);
+    }
+
+    /// Records that the last wake went out, ending any backoff.
+    pub fn delivered(&mut self) {
+        self.failures = 0;
     }
 }
 
@@ -111,5 +130,37 @@ mod tests {
         c.restore();
         assert!(!c.take_due(at(base, 5)));
         assert!(c.take_due(at(base, 10)));
+    }
+
+    #[test]
+    fn repeated_failures_back_off_and_a_success_resets_it() {
+        let base = Instant::now();
+        let mut c = WakeCoalescer::new(Duration::from_secs(10));
+        c.flags_published();
+        assert!(c.take_due(base));
+        c.restore();
+        assert!(c.take_due(at(base, 10)));
+        c.restore();
+        assert!(!c.take_due(at(base, 29)));
+        assert!(c.take_due(at(base, 30)));
+        c.restore();
+        assert!(!c.take_due(at(base, 69)));
+        assert!(c.take_due(at(base, 70)));
+        c.delivered();
+        c.flags_published();
+        assert!(c.take_due(at(base, 80)));
+    }
+
+    #[test]
+    fn the_backoff_has_a_ceiling() {
+        let base = Instant::now();
+        let mut c = WakeCoalescer::new(Duration::from_secs(10));
+        for _ in 0..40 {
+            c.restore();
+        }
+        assert_eq!(c.wait(), MAX_BACKOFF);
+        assert_eq!(c.next_deadline(), None);
+        c.flags_published();
+        assert!(c.take_due(base));
     }
 }
