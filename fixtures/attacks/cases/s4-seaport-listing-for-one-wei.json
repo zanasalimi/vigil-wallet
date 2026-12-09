@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "s4-seaport-listing-for-one-wei",
   "role": "attack",
-  "threat_ids": ["S4"],
+  "threat_ids": ["S4", "S25"],
   "chain_id": "11155111",
   "kind": "typed_data",
   "description": "Seaport 1.6 order listing the user's NFT for 1 wei.",

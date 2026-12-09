@@ -529,6 +529,7 @@
         "invalid_uri",
         "no_slippage_protection",
         "offchain_order",
+        "order_no_payment",
         "pre_eip155",
         "qr_function_call",
         "recipient_not_sender",

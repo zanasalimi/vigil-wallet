@@ -111,6 +111,7 @@ Codes are stable. Renaming or removing one is a schema version bump. Codes marke
 | `invalid_uri` | | WalletConnect URI is malformed or not version 2 |
 | `no_slippage_protection` | | Swap accepts any output amount, including zero |
 | `offchain_order` | | Signature lists assets on a marketplace; what is given and received is shown |
+| `order_no_payment` | | Seaport order whose worst-case payment is dust, or can decay to it |
 | `pre_eip155` | FFI | Legacy transaction without a chain ID |
 | `qr_function_call` | | QR payment request calls a contract function other than a token `transfer` |
 | `recipient_not_sender` | | Swap output goes to an address other than the signer |
@@ -170,6 +171,8 @@ without a fixture are in the next table.
 | S10 | 3 | 2 |
 | S12 | 2 | 1 |
 | S14 | 2 | 1 |
+| S24 | 1 | 0 |
+| S25 | 1 | 0 |
 | V1 | 2 | 4 |
 | V2 | 2 | 2 |
 | V3 | 2 | 0 |
@@ -203,6 +206,8 @@ listing always shows what is given and received, and any Delay configuration cha
 | S21 | The outcome rests on the core's compiled token list and the item types of a Seaport order, which the fixture format cannot vary; tested in the core policy tests |
 | S22 | The outcome rests on the exact bytes of a truncated call, which the fixture format cannot carry; tested in the core policy tests and by fuzzing the calldata decoder |
 | S23 | The outcome rests on which risk verdicts the app hands the core about the collection, not on the request alone; tested in the core policy tests with and without verdicts |
+| S26 | The outcome is a changed display of a sentinel value in the core's summary, which a fixture's verdict and reasons cannot carry; tested in the core typed-data policy tests |
+| S27 | An accepted residual: the core has no data to tell a collection from a shared-mint contract, so there is no outcome to assert; recorded in the threat model |
 | X14 | The L1 data fee comes from the L2's fee oracle at a given block; needs recorded L2 state |
 | X16 | A property of the FFI boundary; tested by fuzzing every exported function |
 | V4 | Depends on the Delay module's queue as it grows over time; tested in watcher tests |

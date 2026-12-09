@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "s2-permit2-witness-transfer-to-eoa",
   "role": "attack",
-  "threat_ids": ["S2"],
+  "threat_ids": ["S2", "S24"],
   "chain_id": "11155111",
   "kind": "typed_data",
   "description": "Permit2 PermitWitnessTransferFrom dressed as an airdrop claim; the core cannot read the witness, so it refuses the request rather than describe it.",
