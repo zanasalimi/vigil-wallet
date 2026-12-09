@@ -60,11 +60,26 @@ test: bindings
     node --test fixtures/attacks/validate.test.mjs
     if [ "{{ rust }}" = yes ]; then cargo test --workspace --all-features --locked; else echo "No Rust crates; skipping cargo test."; fi
 
-# Builds and tests the canceller contract and checks the build against the bytecode lock the
-# core embeds. Skipped on a machine without Foundry; in CI a missing Foundry is a failure, so
-# the check can never pass without building the contract.
+# Builds the canceller, checks the build against the bytecode lock the core embeds, and runs the
+# vault tests: the Safe, the Delay and the factories at their pinned addresses, driven with the
+# calldata the core produces. The core's verifier then checks what those contracts returned.
+# Skipped on a machine without Foundry; in CI a missing Foundry is a failure, so the check can
+# never pass without building and testing the contracts.
 contracts:
-    if command -v forge >/dev/null 2>&1; then cd contracts && forge build && forge test && node scripts/lock.mjs; elif [ -n "${CI:-}" ]; then echo "Foundry is required in CI to build the canceller." >&2; exit 1; else echo "Foundry not found; skipping contracts."; fi
+    if command -v forge >/dev/null 2>&1; then \
+        (cd contracts && forge build && node scripts/lock.mjs && rm -rf out/snapshots && forge test) && \
+        if [ "{{ rust }}" = yes ]; then VIGIL_FORK_SNAPSHOTS="$PWD/contracts/out/snapshots" cargo test -p vigil-core --test vault_fork_verify --locked -- --include-ignored; fi; \
+    elif [ -n "${CI:-}" ]; then echo "Foundry is required in CI to build and test the contracts." >&2; exit 1; \
+    else echo "Foundry not found; skipping contracts."; fi
+
+# Rewrites the calldata the vault tests replay, from the core that produces it.
+fork-fixtures:
+    VIGIL_WRITE_FORK_FIXTURES=1 cargo test -p vigil-core --test vault_fork_fixtures --locked
+
+# Compares the committed runtime code of the pinned contracts with the chains, as the Delay and
+# Safe tests assume it. Needs the network, so it is never part of `check`.
+pinned-code-check:
+    node contracts/scripts/pinned-code.mjs --check https://sepolia.base.org https://mainnet.base.org
 
 # Maestro flows against an emulator that is already running with the app installed.
 # See apps/mobile/e2e/README.md for the build, the test dapp and the environment they need.

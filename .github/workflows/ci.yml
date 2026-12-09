@@ -50,8 +50,9 @@ jobs:
       # pinned version. It only checks the committed query data; it never ships.
       - run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features rustls,postgres
 
-      # `just check` builds the canceller and fails when the build differs from the bytecode the
-      # core embeds, so this job must have the compiler; a missing one fails instead of skipping.
+      # `just check` builds the canceller, fails when the build differs from the bytecode the core
+      # embeds, and runs the vault tests against the pinned Safe and Delay code, so this job must
+      # have the compiler; a missing one fails instead of skipping.
       - name: Install Foundry
         run: |
           curl --fail --silent --show-error --location --output foundry.tar.gz \
