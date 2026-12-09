@@ -11,7 +11,9 @@ mod common;
 
 use alloy_primitives::{Address, U256, address};
 use common::*;
-use vigil_core::approvals::{RevokeTarget, limit_approval, revoke_call};
+use vigil_core::approvals::{
+    PERMIT2_NONCE_JUMP, RevokeTarget, limit_approval, permit2_invalidate_call, revoke_call,
+};
 use vigil_core::decode::{Call, ReasonCode, decode_calldata, selectors};
 
 const SPENDER: Address = address!("00000000000000000000000000000000000b0b00");
@@ -103,6 +105,48 @@ fn a_permit2_revoke_to_any_other_contract_is_refused() {
     })
     .unwrap_err();
     assert_eq!(err.reasons, vec![ReasonCode::MalformedInput]);
+}
+
+// A revoke zeroes the allowance but not the signatures the owner already made: anyone who holds
+// a signed PermitSingle can still submit it and set the allowance again, until the permit's
+// nonce is used or invalidated. Permit2 lets the owner jump the nonce forward in one call.
+#[test]
+fn a_permit2_nonce_invalidation_jumps_past_every_signed_permit() {
+    let current = U256::from(41u8);
+    let call = permit2_invalidate_call(PERMIT2, USDC, SPENDER, current).unwrap();
+    assert_eq!(call.to, PERMIT2);
+    // invalidateNonces(address token, address spender, uint48 newNonce)
+    let expected = [
+        vec![0x65, 0xd9, 0x72, 0x3c],
+        word(USDC.as_slice()),
+        word(SPENDER.as_slice()),
+        word(&(41u64 + PERMIT2_NONCE_JUMP).to_be_bytes()),
+    ]
+    .concat();
+    assert_eq!(call.data, expected);
+}
+
+#[test]
+fn the_jump_is_the_most_permit2_allows() {
+    // Permit2 refuses a jump over 65 535, and a smaller one would leave permits signed ahead usable.
+    assert_eq!(PERMIT2_NONCE_JUMP, u64::from(u16::MAX));
+}
+
+#[test]
+fn a_nonce_invalidation_to_any_other_contract_is_refused() {
+    let err = permit2_invalidate_call(VITALIK, USDC, SPENDER, U256::ZERO).unwrap_err();
+    assert_eq!(err.reasons, vec![ReasonCode::MalformedInput]);
+}
+
+#[test]
+fn a_nonce_that_cannot_move_forward_inside_48_bits_is_refused() {
+    let top = (U256::from(1u8) << 48) - U256::from(1u8);
+    assert!(permit2_invalidate_call(PERMIT2, USDC, SPENDER, top).is_err());
+    // The last nonce that still has room for the whole jump.
+    let last = top - U256::from(PERMIT2_NONCE_JUMP);
+    assert!(permit2_invalidate_call(PERMIT2, USDC, SPENDER, last).is_ok());
+    assert!(permit2_invalidate_call(PERMIT2, USDC, SPENDER, last + U256::from(1u8)).is_err());
+    assert!(permit2_invalidate_call(PERMIT2, USDC, SPENDER, U256::MAX).is_err());
 }
 
 fn approve_tx(amount: U256, value: u64, extra: bool) -> Vec<u8> {

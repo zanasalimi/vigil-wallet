@@ -91,6 +91,53 @@ pub fn revoke_call(target: &RevokeTarget) -> Result<RevokeCall, Refusal> {
     })
 }
 
+/// Permit2 refuses a nonce jump larger than this, and a smaller jump would leave a permit the
+/// owner signed for a later nonce usable, so it is always taken in full.
+pub const PERMIT2_NONCE_JUMP: u64 = 65_535;
+
+/// `invalidateNonces(address,address,uint48)` of Permit2's AllowanceTransfer.
+const INVALIDATE_NONCES: [u8; 4] = [0x65, 0xd9, 0x72, 0x3c];
+const NONCE_BITS: usize = 48;
+
+/// The call that ends every permit the owner has signed for `spender` on `token` and not yet
+/// used. Revoking a Permit2 allowance only zeroes what is set now: a signed `PermitSingle` can
+/// still be submitted later, by anyone, and sets the allowance again. A permit is valid only for
+/// the nonce it names, so moving the nonce forward kills all of them.
+///
+/// `current_nonce` is the nonce Permit2 reports for the owner, token and spender, read from the
+/// chain by the caller.
+///
+/// # Errors
+///
+/// `malformed_input` for a contract other than the compiled Permit2, and for a nonce that
+/// would not still fit in 48 bits after the jump.
+pub fn permit2_invalidate_call(
+    permit2: Address,
+    token: Address,
+    spender: Address,
+    current_nonce: U256,
+) -> Result<RevokeCall, Refusal> {
+    if permit2 != PERMIT2 {
+        return Err(Refusal::malformed());
+    }
+    let limit = (U256::from(1u8) << NONCE_BITS) - U256::from(1u8);
+    let new_nonce = current_nonce
+        .checked_add(U256::from(PERMIT2_NONCE_JUMP))
+        .filter(|next| *next <= limit)
+        .ok_or_else(Refusal::malformed)?;
+    Ok(RevokeCall {
+        to: permit2,
+        data: words(
+            INVALIDATE_NONCES,
+            &[
+                address_word(token),
+                address_word(spender),
+                new_nonce.to_be_bytes::<32>(),
+            ],
+        ),
+    })
+}
+
 /// Replaces the amount of an exact ERC-20 `approve(spender, amount)` transaction that carries
 /// no value and asks for a broad amount (see [`is_broad_grant`](crate::grants::is_broad_grant)).
 /// The amount is a whole word at a fixed place in the transaction, so the rest stays byte for
