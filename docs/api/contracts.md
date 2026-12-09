@@ -1096,7 +1096,7 @@ signed. A typed-data grant, whatever its amount, is Red when its spender has no 
 permits, Permit2 `PermitSingle` and `PermitBatch`, and Permit2 signature transfers (`single_use`
 grants, the spender being the party allowed to pull the funds). Seaport orders and Safe messages
 hand out no grant, so this rule does not apply to them. A transaction's `approve` to the same
-kind of spender stays a Caution unless the amount is unlimited, far-dated or collection-wide,
+kind of spender stays a Caution unless the amount is a broad grant (see `unlimited_approval`), far-dated or collection-wide,
 because its simulation shows what it does.
 
 **Revokes.** A transaction is a revoke only if it carries no value and its calldata is exactly,
@@ -1142,7 +1142,7 @@ source.
 | Code | Rule |
 | --- | --- |
 | `far_expiry` | A permit expiry or deadline (EIP-2612 `deadline`, Permit2 `expiration` or `sigDeadline`) more than 30 days (2,592,000 s) after `now`, the earlier of the system clock and the newest block timestamp. Exactly 30 days is not flagged. The earlier reading is the safer one here: a clock set forward would otherwise make a long grant look short |
-| `unlimited_approval` | An amount of at least 2^128, in a field of any width |
+| `unlimited_approval` | A broad grant: an amount of at least 2^128 (shown as unlimited) in a field of any width, or at least a trillion whole units of a listed token or 2^96 of any other token, whichever is lower |
 | `no_slippage_protection` | A decoded swap whose minimum output is zero. A non-zero minimum is not judged |
 | `fee_absurd` | `max_fee_per_gas` (gas price for legacy transactions) above 10 × base fee + 2 gwei, checked against each available source of the latest base fee: the counted verdict and `SignContext.head` |
 | `gas_limit_absurd` | Gas limit above the block gas limit of any available source, as for `fee_absurd` |

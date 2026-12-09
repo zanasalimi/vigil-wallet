@@ -4,8 +4,9 @@ use alloy_primitives::{Address, U256};
 
 use super::abi::Args;
 use super::summary::{DecodedCall, ReasonCode, Severity, Summary, TypedField};
-use super::text::{amount_or_unlimited, is_far_future, is_unlimited, raw_preview};
+use super::text::{amount_or_unlimited, broad_grant_warning, is_far_future, raw_preview};
 use super::{DecodeContext, MAX_CALL_DEPTH};
+use crate::grants::is_broad_grant;
 use crate::tokens;
 
 /// Function selectors recognised by the decoder. A test recomputes each one from its
@@ -649,10 +650,10 @@ fn describe_inner(
         }
         Call::Approve { spender, value } => {
             let listed = target.is_some_and(|t| tokens::lookup(ctx.chain_id, t).is_some());
-            approval(prefix, "Allows", spender, *value, (&tok, listed), out);
+            approval(prefix, "Allows", spender, *value, (&tok, listed), (ctx.chain_id, target), out);
         }
         Call::IncreaseAllowance { spender, added } => {
-            approval(prefix, "Raises the allowance of", spender, *added, (&tok, false), out);
+            approval(prefix, "Raises the allowance of", spender, *added, (&tok, false), (ctx.chain_id, target), out);
         }
         Call::SetApprovalForAll { operator, approved: true } => out.flag(
             Severity::Caution,
@@ -698,7 +699,7 @@ fn describe_inner(
                 "{prefix}Lets {spender} spend {} of token {token} through Permit2",
                 amount_or_unlimited(*value)
             ));
-            unlimited_flag(*value, out);
+            unlimited_flag((ctx.chain_id, Some(*token)), *value, out);
             expiry_flag(*expiration, ctx.now, out, prefix);
         }
         Call::Permit2Permit { owner, details, spender, sig_deadline } => {
@@ -710,7 +711,7 @@ fn describe_inner(
                     d.token,
                     d.expiration
                 ));
-                unlimited_flag(d.amount, out);
+                unlimited_flag((ctx.chain_id, Some(d.token)), d.amount, out);
                 expiry_flag(d.expiration, ctx.now, out, prefix);
             }
         }
@@ -822,6 +823,7 @@ fn approval(
     spender: &Address,
     value: U256,
     (tok, listed): (&str, bool),
+    (chain_id, target): (u64, Option<Address>),
     out: &mut Summary,
 ) {
     if value.is_zero() && listed {
@@ -841,15 +843,17 @@ fn approval(
         "{prefix}{verb} {spender} to spend {}{tok}",
         amount_or_unlimited(value)
     ));
-    unlimited_flag(value, out);
+    unlimited_flag((chain_id, target), value, out);
 }
 
-fn unlimited_flag(value: U256, out: &mut Summary) {
-    if is_unlimited(value) {
+/// A grant on a call whose target is unknown is judged as for an unlisted token, which has the
+/// lowest line.
+fn unlimited_flag((chain_id, token): (u64, Option<Address>), value: U256, out: &mut Summary) {
+    if is_broad_grant(chain_id, token.unwrap_or(Address::ZERO), value) {
         out.flag(
             Severity::Caution,
             ReasonCode::UnlimitedApproval,
-            "The amount is effectively unlimited",
+            broad_grant_warning(value),
         );
     }
 }

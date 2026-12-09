@@ -5,6 +5,7 @@ pub mod decode;
 pub mod derivation;
 pub mod digest;
 pub mod eip7702;
+pub mod grants;
 pub mod input;
 #[cfg(feature = "signer")]
 pub mod keys;

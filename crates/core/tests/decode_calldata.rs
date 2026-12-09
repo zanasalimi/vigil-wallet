@@ -138,20 +138,32 @@ fn unlimited_approval_fixture_is_marked() {
 }
 
 #[test]
-fn amount_at_two_pow_128_is_unlimited_but_one_below_is_not() {
+fn amount_at_two_pow_128_is_worded_unlimited_but_one_below_is_not() {
     let at = U256::ONE << 128;
     let data = call(s::APPROVE, &[word_addr(ROUTER), word_u(at)]);
-    assert!(
-        describe(&data, None)
-            .reasons()
-            .contains(&ReasonCode::UnlimitedApproval)
-    );
+    assert!(texts(&describe(&data, None)).contains("unlimited"));
     let data = call(s::APPROVE, &[word_addr(ROUTER), word_u(at - U256::ONE)]);
-    assert!(
-        !describe(&data, None)
+    let below = describe(&data, None);
+    assert!(!texts(&below).contains("unlimited"));
+    // Still a caution: an amount that large drains the balance whatever the text calls it.
+    assert!(below.reasons().contains(&ReasonCode::UnlimitedApproval));
+}
+
+// Where the caution starts depends on the token: a trillion whole units of a listed token,
+// 2^96 of any other.
+#[test]
+fn a_broad_approval_is_flagged_from_the_line_of_its_token() {
+    let flagged = |token, value: U256| {
+        let data = call(s::APPROVE, &[word_addr(ROUTER), word_u(value)]);
+        describe(&data, Some(token))
             .reasons()
             .contains(&ReasonCode::UnlimitedApproval)
-    );
+    };
+    let trillion_usdc = U256::from(10).pow(U256::from(18));
+    assert!(!flagged(USDC, trillion_usdc - U256::ONE));
+    assert!(flagged(USDC, trillion_usdc));
+    assert!(!flagged(ROUTER, (U256::ONE << 96) - U256::ONE));
+    assert!(flagged(ROUTER, U256::ONE << 96));
 }
 
 #[test]

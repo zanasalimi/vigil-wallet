@@ -1,13 +1,16 @@
 //! Display helpers shared by the decoders. Amounts stay integers; nothing here uses floats.
 use alloy_primitives::{Address, U256, hex};
 
-/// Amounts from 2^128 up are shown as unlimited whatever the field's width: no token has a
-/// supply that large, so a grant of that size is a grant of everything and the remainder is
-/// never spendable. One threshold for every width keeps a `uint160` Permit2 amount and a
-/// `uint256` allowance from being judged differently, and keeps a value just under `MAX` from
-/// reading as an exact amount.
-pub(crate) fn is_unlimited(value: U256) -> bool {
-    value.bit_len() > 128
+pub(crate) use crate::grants::is_unlimited;
+
+/// Why a broad grant is flagged. Below 2^128 the number is shown as it is, so the warning must
+/// not call it unlimited.
+pub(crate) fn broad_grant_warning(amount: U256) -> &'static str {
+    if is_unlimited(amount) {
+        "The amount is effectively unlimited"
+    } else {
+        "The amount is larger than anyone needs and puts the whole balance at risk"
+    }
 }
 
 pub(crate) fn amount_or_unlimited(value: U256) -> String {

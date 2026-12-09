@@ -8,8 +8,11 @@ use super::personal::decode_personal_message;
 use super::summary::{
     ReasonCode, Refusal, Severity, Summary, TypedDataKind, TypedGrant, TypedOrder, TypedOrderItem,
 };
-use super::text::{amount_or_unlimited, is_far_future, is_unlimited, resembles};
+use super::text::{
+    amount_or_unlimited, broad_grant_warning, is_far_future, is_unlimited, resembles,
+};
 use super::typed_data::{Request, matches_shape, parse_address, parse_bytes, parse_uint};
+use crate::grants::is_broad_grant;
 use crate::policy::Asset;
 use crate::tokens;
 
@@ -188,13 +191,13 @@ fn expiry(now: u64, out: &mut Summary, label: &str, ts: U256) {
     }
 }
 
-fn amount_item(out: &mut Summary, text: String, amount: U256) {
+fn amount_item(out: &mut Summary, text: String, (chain_id, token): (u64, Address), amount: U256) {
     out.info(text);
-    if is_unlimited(amount) {
+    if is_broad_grant(chain_id, token, amount) {
         out.flag(
             Severity::Caution,
             ReasonCode::UnlimitedApproval,
-            "The amount is effectively unlimited",
+            broad_grant_warning(amount),
         );
     }
 }
@@ -223,6 +226,7 @@ fn eip2612(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             amount_or_unlimited(value),
             req.verifying_contract
         ),
+        (req.ctx.chain_id, req.verifying_contract),
         value,
     );
     expiry(req.ctx.now, out, "This signature is valid", deadline);
@@ -327,7 +331,7 @@ fn check_verifying_contract(actual: Address, known: &[Address], name: &str, out:
 }
 
 fn permit_details_item(
-    now: u64,
+    (chain_id, now): (u64, u64),
     out: &mut Summary,
     spender: Address,
     d: &Value,
@@ -342,6 +346,7 @@ fn permit_details_item(
             "Lets {spender} spend {} of token {token} through Permit2",
             amount_or_unlimited(amount)
         ),
+        (chain_id, token),
         amount,
     );
     expiry(now, out, "The allowance lasts", expiration);
@@ -369,10 +374,15 @@ fn permit2_allowance(req: &Request<'_>, out: &mut Summary, batch: bool) -> Resul
             .as_array()
             .ok_or_else(Refusal::malformed)?
         {
-            permit_details_item(req.ctx.now, out, spender, d)?;
+            permit_details_item((req.ctx.chain_id, req.ctx.now), out, spender, d)?;
         }
     } else {
-        permit_details_item(req.ctx.now, out, spender, field(m, "details")?)?;
+        permit_details_item(
+            (req.ctx.chain_id, req.ctx.now),
+            out,
+            spender,
+            field(m, "details")?,
+        )?;
     }
     expiry(req.ctx.now, out, "This signature is valid", sig_deadline);
     Ok(())
@@ -431,6 +441,7 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
                 "Lets {spender} pull up to {} of token {token} from you, once",
                 amount_or_unlimited(amount)
             ),
+            (req.ctx.chain_id, token),
             amount,
         );
         push_grant(
