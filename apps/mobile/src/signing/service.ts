@@ -269,6 +269,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         );
         const decimals = known?.decimals ?? (await readTokenDecimals(access, chain, approve.token));
         if (isBroadGrant(chain.id, approve.token, approve.amount, decimals)) {
+          const balance = (await deps.balanceOf?.(chain.id, approve.token, input.account)) ?? null;
           if (withdrawn(input.signal)) return refused;
           const choice = await prompts.limitApproval({
             requester: input.requester,
@@ -279,7 +280,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
             decimals,
             stated:
               intent?.kind === 'approve' && intent.amount !== null ? BigInt(intent.amount) : null,
-            balance: (await deps.balanceOf?.(chain.id, approve.token, input.account)) ?? null,
+            balance,
             isBroad: (amount) => isBroadGrant(chain.id, approve.token, amount, decimals),
           });
           if (choice === null) return rejected;
@@ -356,6 +357,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       if (withdrawn(input.signal)) return refused;
 
       if (await upgraded(chain.id, implementations)) {
+        if (withdrawn(input.signal)) return refused;
         await prompts?.implementationChanged();
         return refused;
       }
@@ -367,13 +369,14 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
     async signPersonalMessage(input: SignPersonalMessageInput): Promise<SigningOutcome> {
       const signer = await signerFor(input.account);
       if (signer === null) return refusedFor('signing_unavailable');
+      const head = await readSigningHead(access, input.chainId);
       if (withdrawn(input.signal)) return refused;
       const outcome = await signing.signMessage({
         signer,
         chainId: input.chainId,
         messageHex: input.messageHex,
         requester: input.requester,
-        head: await readSigningHead(access, input.chainId),
+        head,
       });
       if (outcome.kind === 'cancelled') return rejected;
       if (withdrawn(input.signal)) return refused;

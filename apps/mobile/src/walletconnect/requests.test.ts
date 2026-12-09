@@ -48,6 +48,8 @@ class Harness {
   mode: 'testnet' | 'mainnet' = 'testnet';
   blockedHosts: string[] = [];
   ended: string[] = [];
+  switchWait: Promise<void> = Promise.resolve();
+  respondWait: Promise<void> = Promise.resolve();
 
   readonly signing: SigningService = {
     sendTransaction: (input) => {
@@ -93,7 +95,7 @@ class Harness {
       get: (t) => this.sessions.get(t),
       switchChain: (t, chainId) => {
         this.switched.push({ topic: t, chainId });
-        return Promise.resolve();
+        return this.switchWait;
       },
     },
     network: () => ({
@@ -113,7 +115,7 @@ class Harness {
     },
     respond: (t, id, response) => {
       this.responses.push({ topic: t, id, response });
-      return Promise.resolve();
+      return this.respondWait;
     },
     signing: this.signing,
     presenter: this.presenter,
@@ -948,6 +950,36 @@ describe('a request open when the wallet locks', () => {
     await settle();
     expect(h.watchPrompts).toEqual([]);
     expect(h.added).toEqual([]);
+  });
+
+  it('shows no network toast for a switch withdrawn while the session was updated', async () => {
+    const h = new Harness();
+    let release: () => void = () => undefined;
+    h.switchWait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await h.send({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: '0x14a34' }],
+    });
+    h.coordinator.close();
+    release();
+    await settle();
+    expect(h.toasts).toEqual([]);
+  });
+
+  it('shows no refusal sheet for a request withdrawn while its answer was sent', async () => {
+    const h = new Harness();
+    let release: () => void = () => undefined;
+    h.respondWait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    h.signingOutcome = Promise.resolve({ status: 'refused', reason: 'would_fail' });
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    h.coordinator.close();
+    release();
+    await settle();
+    expect(h.refusals).toEqual([]);
   });
 
   it('does not count a refusal sheet that was already answered', async () => {

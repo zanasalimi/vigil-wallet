@@ -307,6 +307,7 @@ export class RequestCoordinator {
         }
         // Anything unexpected answers as a rejection: nothing was signed and the dapp learns nothing more.
         await this.reply(request, rejected);
+        if (this.isWithdrawn(controller.signal)) return;
         await this.deps.presenter
           .showRefusal({ code: 'request_failed', method: request.method, domain: session.domain })
           .catch(() => undefined);
@@ -395,11 +396,13 @@ export class RequestCoordinator {
   private async refuse(
     request: SessionRequest,
     session: SessionView,
+    signal: AbortSignal,
     response: RpcResponse,
     info?: { code: RefusalCode; chainId?: number },
   ): Promise<void> {
     await this.reply(request, response);
-    if (info === undefined) return;
+    // A lock or a flagged site during the reply must not leave a card for the next session.
+    if (info === undefined || signal.aborted) return;
     await this.deps.presenter.showRefusal({
       code: info.code,
       method: request.method,
@@ -429,7 +432,7 @@ export class RequestCoordinator {
         return this.signTypedData(request, session, signal);
       case 'switch_chain':
       case 'add_chain':
-        return this.switchChain(request, session);
+        return this.switchChain(request, session, signal);
       case 'watch_asset':
         return this.watchAsset(request, session, signal);
     }
@@ -452,7 +455,8 @@ export class RequestCoordinator {
     this.answered.add(signal);
     if (signal.aborted) return this.reply(request, this.withdrawnReply(signal));
     await this.reply(request, outcome.status === 'signed' ? { result: outcome.result } : rejected);
-    if (outcome.status !== 'refused' || outcome.reason === undefined) return;
+    if (outcome.status !== 'refused' || outcome.reason === undefined || this.isWithdrawn(signal))
+      return;
     await this.deps.presenter.showRefusal({
       code: outcome.reason,
       method: request.method,
@@ -474,7 +478,9 @@ export class RequestCoordinator {
       return this.reply(request, invalidParams);
     }
     if (!isAddressEqual(transaction['from'], session.account as `0x${string}`)) {
-      return this.refuse(request, session, accountNotConnected, { code: 'account_not_connected' });
+      return this.refuse(request, session, signal, accountNotConnected, {
+        code: 'account_not_connected',
+      });
     }
     const chainId = this.requestChain(request, session);
     if (chainId === null) return this.reply(request, chainNotApproved);
@@ -483,6 +489,7 @@ export class RequestCoordinator {
       return this.refuse(
         request,
         session,
+        signal,
         failure(rpcCodes.unsupportedMethod, 'Contract creation is not supported'),
         {
           code: 'contract_creation_refused',
@@ -516,7 +523,9 @@ export class RequestCoordinator {
       return this.reply(request, invalidParams);
     }
     if (!isAddressEqual(address, session.account as `0x${string}`)) {
-      return this.refuse(request, session, accountNotConnected, { code: 'account_not_connected' });
+      return this.refuse(request, session, signal, accountNotConnected, {
+        code: 'account_not_connected',
+      });
     }
     const chainId = this.requestChain(request, session);
     if (chainId === null) return this.reply(request, chainNotApproved);
@@ -551,7 +560,9 @@ export class RequestCoordinator {
       return this.reply(request, invalidParams);
     }
     if (!isAddressEqual(address, session.account as `0x${string}`)) {
-      return this.refuse(request, session, accountNotConnected, { code: 'account_not_connected' });
+      return this.refuse(request, session, signal, accountNotConnected, {
+        code: 'account_not_connected',
+      });
     }
     const chainId = this.requestChain(request, session);
     if (chainId === null) return this.reply(request, chainNotApproved);
@@ -565,7 +576,11 @@ export class RequestCoordinator {
     return this.answer(request, session, outcome, signal);
   }
 
-  private async switchChain(request: SessionRequest, session: SessionView): Promise<void> {
+  private async switchChain(
+    request: SessionRequest,
+    session: SessionView,
+    signal: AbortSignal,
+  ): Promise<void> {
     const requested = singleObject(request.params);
     const chainId = requested === null ? null : parseHexChainId(requested['chainId']);
     if (chainId === null) return this.reply(request, invalidParams);
@@ -574,6 +589,7 @@ export class RequestCoordinator {
       return this.refuse(
         request,
         session,
+        signal,
         failure(rpcCodes.unrecognizedChain, 'Unrecognized chain'),
         {
           code: status === 'other_mode' ? 'mainnet_off' : 'chain_unsupported',
@@ -583,12 +599,13 @@ export class RequestCoordinator {
     }
     // The chains were chosen when the user connected. A dapp cannot widen that by asking here.
     if (!session.chains.includes(chainId)) {
-      return this.refuse(request, session, chainNotApproved, {
+      return this.refuse(request, session, signal, chainNotApproved, {
         code: 'chain_not_in_session',
         chainId,
       });
     }
     await this.deps.sessions.switchChain(request.topic, chainId);
+    if (signal.aborted) return this.reply(request, this.withdrawnReply(signal));
     this.deps.presenter.toast('network_switched', session.domain, chainName(chainId));
     await this.reply(request, { result: null });
   }

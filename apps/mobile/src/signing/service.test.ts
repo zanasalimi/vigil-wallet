@@ -533,6 +533,25 @@ describe('signing service, verdict and implementation check', () => {
     expect(told).toHaveBeenCalledTimes(1);
   });
 
+  it('shows no implementation card when the request is withdrawn during the recheck', async () => {
+    const controller = new AbortController();
+    const { native } = signing();
+    upgraded.mockResolvedValueOnce(false).mockImplementationOnce(() => {
+      controller.abort();
+      return Promise.resolve(true);
+    });
+    const implementationChangedCard = jest.fn(() => Promise.resolve());
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ implementationChanged: implementationChangedCard }),
+      verdict: () => Promise.resolve({ ok: true, verdict, implementations: [proxy] }),
+    }).sendTransaction({ ...input({ to: recipient }), signal: controller.signal });
+    expect(outcome.status).toBe('refused');
+    expect(implementationChangedCard).not.toHaveBeenCalled();
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
   it('raises implementation_changed on the sheet when it changed before signing', async () => {
     const { native, requests } = signing();
     upgraded.mockResolvedValue(true);
@@ -993,6 +1012,54 @@ describe('signing service, a withdrawn request', () => {
     expect(outcome.status).toBe('refused');
     expect(askIntent).not.toHaveBeenCalled();
     expect(signTypedData).not.toHaveBeenCalled();
+  });
+
+  it('shows no limit card when the request is withdrawn while the balance is read', async () => {
+    const controller = new AbortController();
+    const token = '0x2222222222222222222222222222222222222222';
+    const grant = encodeFunctionData({
+      abi: parseAbi(['function approve(address spender, uint256 amount)']),
+      functionName: 'approve',
+      args: [recipient, 2n ** 256n - 1n],
+    });
+    const { native, requests } = signing();
+    const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));
+    const outcome = await createSigningService({
+      signing: native,
+      access,
+      prompts: prompts({ askIntent: () => Promise.resolve(sendIntent), limitApproval }),
+      limitApproval: () => '0x02cc',
+      isBroadGrant: () => true,
+      balanceOf: () => {
+        controller.abort();
+        return Promise.resolve(5n);
+      },
+    }).sendTransaction({ ...input({ to: token, data: grant }), signal: controller.signal });
+    expect(outcome.status).toBe('refused');
+    expect(limitApproval).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+
+  it('signs no message when the request is withdrawn while the head is read', async () => {
+    const controller = new AbortController();
+    const signMessage = jest.fn();
+    const { native } = signing({ signMessage });
+    const head = () => {
+      controller.abort();
+      return Promise.resolve({ number: 1n, timestamp: 1n, baseFeePerGas: 1n });
+    };
+    const outcome = await createSigningService({
+      signing: native,
+      access: {
+        ...access,
+        signingPair: () => [
+          fakeReader('https://a.example', { head }),
+          fakeReader('https://b.example', { head }),
+        ],
+      },
+    }).signPersonalMessage({ ...message, signal: controller.signal });
+    expect(outcome).toEqual({ status: 'refused' });
+    expect(signMessage).not.toHaveBeenCalled();
   });
 
   it('drops a message signature made after the signal was aborted', async () => {
