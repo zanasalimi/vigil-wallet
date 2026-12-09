@@ -40,14 +40,16 @@ env:
 - hideKeyboard
 - tapOn: Check this vault
 - assertVisible: That is not a vault address. Check it and try again.
-- clearText:
+- tapOn:
     id: vault-address-input
+- eraseText: 100
 - inputText: '0x0000000000000000000000000000000000000000'
 - hideKeyboard
 - tapOn: Check this vault
 - assertVisible: That is not a vault address. Check it and try again.
-- clearText:
+- tapOn:
     id: vault-address-input
+- eraseText: 100
 - inputText: '0x000000000000000000000000000000000000dEa'
 - hideKeyboard
 - tapOn: Check this vault

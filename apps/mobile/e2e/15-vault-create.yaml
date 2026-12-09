@@ -39,8 +39,9 @@ env:
 - assertVisible:
     id: vault-create
     enabled: false
-- clearText:
+- tapOn:
     id: vault-guardian-address
+- eraseText: 100
 - inputText: ${GUARDIAN_ADDRESS}
 - hideKeyboard
 - assertNotVisible: That is not a valid address.

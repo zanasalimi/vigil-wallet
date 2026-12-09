@@ -53,8 +53,9 @@ env:
 - assertVisible:
     id: vault-withdraw-confirm
     enabled: false
-- clearText:
+- tapOn:
     id: vault-withdraw-amount
+- eraseText: 100
 - inputText: '0.0001'
 - hideKeyboard
 - assertVisible: It can leave after 48 hours.
