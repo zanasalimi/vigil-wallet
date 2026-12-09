@@ -5,8 +5,8 @@
 )]
 
 use vigil_core_ffi::{
-    ReasonCode, RevokeTarget, SignError, is_broad_grant, limit_approval, permit2_invalidate_call,
-    revoke_call,
+    ReasonCode, RevokeTarget, SignError, is_broad_grant, limit_approval, permit2_allowance_reads,
+    permit2_invalidate_call, revoke_call,
 };
 
 const TOKEN: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -129,4 +129,16 @@ fn a_nonce_invalidation_for_another_contract_or_a_bad_nonce_is_refused() {
             "{permit2} {nonce}"
         );
     }
+}
+
+#[test]
+fn the_reads_a_permit_needs_are_listed_and_garbage_is_refused() {
+    let json = br#"{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],"PermitSingle":[{"name":"details","type":"PermitDetails"},{"name":"spender","type":"address"},{"name":"sigDeadline","type":"uint256"}],"PermitDetails":[{"name":"token","type":"address"},{"name":"amount","type":"uint160"},{"name":"expiration","type":"uint48"},{"name":"nonce","type":"uint48"}]},"primaryType":"PermitSingle","domain":{"name":"Permit2","chainId":"1","verifyingContract":"0x000000000022D473030F116dDEE9F6B43aC78BA3"},"message":{"details":{"token":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","amount":"5","expiration":"1893456000","nonce":"3"},"spender":"0x00000000000000000000000000000000000b0b00","sigDeadline":"1893456000"}}"#;
+    let reads = permit2_allowance_reads(json.to_vec(), 1, SPENDER.into()).unwrap();
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].to, PERMIT2);
+    assert_eq!(reads[0].token, TOKEN);
+    assert_eq!(&reads[0].data[..4], &[0x92, 0x7d, 0xa1, 0x05]);
+    assert!(permit2_allowance_reads(b"[]".to_vec(), 1, SPENDER.into()).is_err());
+    assert!(permit2_allowance_reads(json.to_vec(), 1, "nope".into()).is_err());
 }

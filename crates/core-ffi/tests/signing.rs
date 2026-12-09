@@ -189,6 +189,7 @@ fn context() -> SignContext {
         l1_fee_estimate: None,
         intent: None,
         vaults: vec![],
+        permit2_reads: vec![],
     }
 }
 

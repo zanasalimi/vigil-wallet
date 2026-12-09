@@ -150,6 +150,7 @@ fn context(config: &VaultConfig) -> SignContext {
         l1_fee_estimate: None,
         intent: None,
         vaults: vec![vault_ref(config)],
+        permit2_reads: vec![],
     }
 }
 

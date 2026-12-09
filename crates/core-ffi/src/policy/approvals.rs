@@ -113,6 +113,40 @@ pub fn permit2_invalidate_call(
     })
 }
 
+/// One read the app makes of Permit2 before a permit is signed.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Permit2Query {
+    pub token: String,
+    pub spender: String,
+    /// The contract to call.
+    pub to: String,
+    pub data: Vec<u8>,
+}
+
+/// The reads a Permit2 allowance permit needs: one `allowance` call per token it names, for the
+/// account that would sign. Empty for any other request. The app sends them and hands the raw
+/// answers back in the sign context; it does not read them.
+#[uniffi::export]
+pub fn permit2_allowance_reads(
+    json: Vec<u8>,
+    chain_id: u64,
+    owner: String,
+) -> Result<Vec<Permit2Query>, SignError> {
+    guarded(|| {
+        let reads = core::permit2_allowance_reads(&json, chain_id, parse_address(&owner)?)
+            .map_err(|_| malformed())?;
+        Ok(reads
+            .into_iter()
+            .map(|read| Permit2Query {
+                token: read.token.to_string(),
+                spender: read.spender.to_string(),
+                to: read.to.to_string(),
+                data: read.data,
+            })
+            .collect())
+    })
+}
+
 /// Replaces the amount of an exact, unlimited ERC-20 `approve(spender, amount)` transaction
 /// that carries no value. `decimals` are the token's, from the server's facts, for a token the
 /// core does not list. The caller has to simulate and prepare the result again.

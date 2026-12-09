@@ -221,6 +221,17 @@ pub struct SignContext {
     /// The vaults this install is paired for, from its sealed store; empty when it has none.
     /// A guardian signs only for these, and a wallet never signs a call to their cancellers.
     pub vaults: Vec<VaultRef>,
+    /// Permit2's raw answers to the reads `permit2_allowance_reads` listed for a Permit2 permit.
+    /// A permit whose nonce is not the one Permit2 holds, or whose read is missing, is blocked.
+    pub permit2_reads: Vec<Permit2Read>,
+}
+
+/// One answer to Permit2's `allowance(owner, token, spender)`, unread: three 32-byte words.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Permit2Read {
+    pub token: String,
+    pub spender: String,
+    pub result: Vec<u8>,
 }
 
 /// A paired vault. Addresses are EIP-55.
@@ -432,6 +443,17 @@ impl TryFrom<&SignContext> for core::SignContext {
                 .vaults
                 .iter()
                 .map(core::VaultRef::try_from)
+                .collect::<Result<Vec<_>, SignError>>()?,
+            permit2_reads: context
+                .permit2_reads
+                .iter()
+                .map(|read| {
+                    Ok(core::Permit2Read {
+                        token: parse_address(&read.token)?,
+                        spender: parse_address(&read.spender)?,
+                        result: read.result.clone(),
+                    })
+                })
                 .collect::<Result<Vec<_>, SignError>>()?,
         })
     }

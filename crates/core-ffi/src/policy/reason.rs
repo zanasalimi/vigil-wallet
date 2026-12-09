@@ -78,6 +78,7 @@ mirror! {
     PhishingAddress,
     HackFlagRed,
     TooManyParties,
+    Permit2NonceUnverified,
     UnlimitedApproval,
     FarExpiry,
     ApprovalForAll,
