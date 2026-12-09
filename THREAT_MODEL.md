@@ -172,6 +172,10 @@ else is blocked; one that fails the token or gas condition needs the hold.
 | V4 | Queue flooding to hide a malicious withdrawal | Full queue read from chain and shown; flag per queued item; bulk cancel | Planned |
 | V5 | Counterfactual address hijack on a chain where the vault is not deployed | Vault address offered only on its deployed chain; cross-chain sends to it warned | Planned |
 | V6 | Guardian pairing man-in-the-middle | 6-digit short authentication string confirmed on both devices; pairing bound to both public keys | Planned |
+| V16 | Handover of the Delay: `transferOwnership`, `setTarget`, `setAvatar` or `renounceOwnership` signed by both phones, or queued as an item | Every call from the Safe to its Delay except `setTxNonce`, direct or inside a batch, is red and blocked without a ticket; a queued item is judged as if the Safe sent it now | Mitigated |
+| V17 | `approveHash` or any direct call from the owner account to its vault's Safe, giving the owner's half of a Safe transaction without it being decoded | Blocked for any transaction from this install to its Safe; calls to its Delay other than queueing, executing and skipping expired items are blocked too | Mitigated |
+| V18 | A replacement ticket minted from a configuration the app supplies, with owner and guardian swapped or for another Safe | The ticket counts only for a vault this install holds and when the guardian being replaced is not the account that signs | Mitigated |
+| V19 | Batch entry to the zero address, which the batch contract reads as the Safe itself | Treated as a call to the Safe, so an unknown call there is an admin call | Mitigated |
 | X6 | SafeTx typed data or Safe-app requests over WalletConnect targeting the vault | Routed through the V1 and V2 checks | Planned |
 | X7 | Malicious Safe or Delay deployment (wrong singleton, factory, initializer, fallback handler, module parameters) | Pinned addresses; deployed configuration verified before use | Planned |
 | X8 | Delay with `txExpiration = 0` (queued transaction executable forever) | Non-zero expiration required; stale queued items flagged | Planned |
