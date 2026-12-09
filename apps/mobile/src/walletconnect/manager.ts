@@ -54,7 +54,6 @@ export interface WalletKitPort {
   respond(topic: string, id: number, response: RpcResponse): Promise<void>;
   disconnect(topic: string): Promise<void>;
   activeSessions(): ActiveSession[];
-  updateSessionChains(topic: string, chains: number[], account: string): Promise<void>;
   emitChainChanged(topic: string, chainId: number): Promise<void>;
   destroy(): Promise<void>;
 }
@@ -262,9 +261,6 @@ export class WalletConnectManager {
   private async switchChain(topic: string, chainId: number): Promise<void> {
     const session = this.kit?.activeSessions().find((candidate) => candidate.topic === topic);
     if (this.kit === null || session === undefined) return;
-    if (!session.chains.includes(chainId)) {
-      await this.kit.updateSessionChains(topic, [...session.chains, chainId], session.account);
-    }
     await this.kit.emitChainChanged(topic, chainId);
   }
 

@@ -158,21 +158,6 @@ export async function createWalletKitPort(
     disconnect: (topic) => kit.disconnectSession({ topic, reason: userDisconnected }),
     activeSessions: () =>
       Object.values(kit.getActiveSessions()).flatMap((session) => toSession(session) ?? []),
-    updateSessionChains: async (topic, chains, account) => {
-      const existing = kit.getActiveSessions()[topic]?.namespaces['eip155'];
-      if (existing === undefined) return;
-      const { acknowledged } = await kit.updateSession({
-        topic,
-        namespaces: {
-          eip155: {
-            ...existing,
-            chains: chains.map((chain) => `eip155:${String(chain)}`),
-            accounts: chains.map((chain) => `eip155:${String(chain)}:${account}`),
-          },
-        },
-      });
-      await acknowledged();
-    },
     emitChainChanged: (topic, chainId) =>
       kit.emitSessionEvent({
         topic,

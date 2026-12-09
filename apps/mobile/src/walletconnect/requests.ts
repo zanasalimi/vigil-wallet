@@ -45,7 +45,8 @@ export type RefusalCode =
   | 'account_not_connected'
   | 'contract_creation_refused'
   | 'method_unsupported'
-  | 'site_flagged';
+  | 'site_flagged'
+  | 'chain_not_in_session';
 
 export interface RefusalInfo {
   code: RefusalCode;
@@ -451,6 +452,13 @@ export class RequestCoordinator {
           chainId,
         },
       );
+    }
+    // The chains were chosen when the user connected. A dapp cannot widen that by asking here.
+    if (!session.chains.includes(chainId)) {
+      return this.refuse(request, session, chainNotApproved, {
+        code: 'chain_not_in_session',
+        chainId,
+      });
     }
     await this.deps.sessions.switchChain(request.topic, chainId);
     this.deps.presenter.toast('network_switched', session.domain, chainName(chainId));

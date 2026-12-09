@@ -43,9 +43,6 @@ class FakeKit implements WalletKitPort {
   activeSessions(): ActiveSession[] {
     return [];
   }
-  updateSessionChains() {
-    return Promise.resolve();
-  }
   emitChainChanged() {
     return Promise.resolve();
   }

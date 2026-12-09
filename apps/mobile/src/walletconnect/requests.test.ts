@@ -354,6 +354,20 @@ describe('personal_sign', () => {
 });
 
 describe('chain switching', () => {
+  it.each(['wallet_switchEthereumChain', 'wallet_addEthereumChain'])(
+    'never adds a chain to the connection through %s',
+    async (method) => {
+      const h = new Harness();
+      h.mode = 'mainnet';
+      await h.send({ method, params: [{ chainId: '0x1' }] });
+      expect(h.switched).toEqual([]);
+      expect(h.last()).toEqual({ error: { code: 5100, message: 'Chain not approved' } });
+      expect(h.refusals).toEqual([
+        { code: 'chain_not_in_session', method, domain: 'app.example.org', chainId: 1 },
+      ]);
+    },
+  );
+
   it('switches to an enabled chain of the current mode and tells the user', async () => {
     const h = new Harness();
     await h.send({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x14a34' }] });

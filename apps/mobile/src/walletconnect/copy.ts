@@ -114,6 +114,13 @@ export function refusalCopy(
         title: 'Request not supported',
         message: `${domain} asked for something Vigil doesn't support (${method}). Nothing was signed.`,
       };
+    case 'chain_not_in_session':
+      return {
+        title: 'Network not connected',
+        message: `${domain} asked to add ${
+          chainId === undefined ? 'a network' : chainName(chainId)
+        } to its connection. Disconnect it and connect again to choose networks. Nothing changed.`,
+      };
     case 'site_flagged':
       return {
         title: 'Site disconnected',

@@ -38,6 +38,11 @@ const cases: [RefusalCode, string, string][] = [
     "app.example.org asked for something Vigil doesn't support (wallet_sendCalls). Nothing was signed.",
   ],
   [
+    'chain_not_in_session',
+    'Network not connected',
+    'app.example.org asked to add a network to its connection. Disconnect it and connect again to choose networks. Nothing changed.',
+  ],
+  [
     'site_flagged',
     'Site disconnected',
     'app.example.org is now flagged as unsafe, so Vigil disconnected it. Nothing was signed.',
