@@ -160,6 +160,9 @@ fn match_contract(flag: &Flag, view: &WatchView) -> Option<AlertDraft> {
         return None;
     };
     let (kind, base) = match flag.kind {
+        // A burst names the contract that pulled the funds. A token that merely held the balances
+        // is not the culprit, and calling it hacked would alarm every holder of it.
+        FlagKind::TransferBurst if role == AlertRole::Token => return None,
         FlagKind::HackedList | FlagKind::TransferBurst => {
             (AlertKind::ContractHacked, FlagSeverity::Red)
         }
