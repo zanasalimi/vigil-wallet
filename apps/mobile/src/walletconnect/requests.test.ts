@@ -667,7 +667,44 @@ describe('request hygiene', () => {
     h.coordinator.handle(h.request({ id: 1, method: 'eth_sendTransaction', params: [tx] }));
     h.coordinator.handle(h.request({ id: 2, method: 'eth_sendTransaction', params: [tx] }));
     await settle();
-    expect(h.coordinator.close()).toEqual(['app.example.org']);
+    expect(h.coordinator.close()).toEqual(['app.example.org', 'app.example.org']);
+  });
+
+  it('declines a request queued behind the one on screen, and never shows it later', async () => {
+    const h = new Harness();
+    let release: (outcome: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise<SigningOutcome>((resolve) => {
+      release = resolve;
+    });
+    h.coordinator.handle(h.request({ id: 1, method: 'eth_sendTransaction', params: [tx] }));
+    h.coordinator.handle(h.request({ id: 2, method: 'eth_sendTransaction', params: [tx] }));
+    await settle();
+    expect(h.txCalls).toHaveLength(1);
+    h.coordinator.close();
+    await h.coordinator.drain();
+    expect(h.responses.filter((r) => r.id === 2)).toEqual([
+      { topic, id: 2, response: { error: { code: 4001, message: 'User rejected the request' } } },
+    ]);
+    release({ status: 'rejected' });
+    await settle();
+    expect(h.txCalls).toHaveLength(1);
+  });
+
+  it('counts every request that was waiting, across sites', async () => {
+    const h = new Harness();
+    h.sessions.set('topic-b', { ...session, topic: 'topic-b', domain: 'other.example.org' });
+    h.signingOutcome = new Promise(() => undefined);
+    h.coordinator.handle(h.request({ id: 1, method: 'eth_sendTransaction', params: [tx] }));
+    h.coordinator.handle(
+      h.request({ topic: 'topic-b', id: 2, method: 'eth_sendTransaction', params: [tx] }),
+    );
+    h.coordinator.handle(h.request({ id: 3, method: 'eth_sendTransaction', params: [tx] }));
+    await settle();
+    expect(h.coordinator.close().sort()).toEqual([
+      'app.example.org',
+      'app.example.org',
+      'other.example.org',
+    ]);
   });
 
   it('names nothing when no request was waiting', async () => {

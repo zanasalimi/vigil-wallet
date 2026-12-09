@@ -175,6 +175,7 @@ export class RequestCoordinator {
   private readonly open = new Map<string, Map<AbortController, string>>();
   /** Requests whose dapp already has its answer, so a lock no longer leaves them unanswered. */
   private readonly answered = new WeakSet<AbortSignal>();
+  private readonly sending = new Set<Promise<void>>();
   private running = false;
   private closed = false;
 
@@ -184,21 +185,31 @@ export class RequestCoordinator {
    * Stops accepting requests, drops the queue and withdraws what is open, so nothing still
    * waiting on the network can put a card in front of the next session. The relay connection is
    * gone with it, so the dapps cannot be answered; the sites whose signing requests were still
-   * waiting are returned so the user can be told.
+   * waiting are returned, one entry per request, so the user can be told. Requests still in the
+   * queue are declined to their dapps, or the relay would hand them back after the next unlock;
+   * `drain` waits for those answers to leave.
    */
   close(): string[] {
     this.closed = true;
-    const waiting = new Set(
-      this.queue.filter((item) => item.declinable).map((item) => item.domain),
-    );
+    const waiting: string[] = [];
+    for (const item of this.queue) {
+      if (!item.declinable) continue;
+      waiting.push(item.domain);
+      void this.reply(item.request, rejected);
+    }
     for (const requests of this.open.values()) {
       for (const [controller, domain] of requests) {
-        if (!this.answered.has(controller.signal)) waiting.add(domain);
+        if (!this.answered.has(controller.signal)) waiting.push(domain);
         controller.abort('locked');
       }
     }
     this.queue.length = 0;
-    return [...waiting];
+    return waiting;
+  }
+
+  /** Resolves once every answer sent so far has left, so the client can be shut down after it. */
+  async drain(): Promise<void> {
+    await Promise.allSettled([...this.sending]);
   }
 
   /** Withdraws every request of a session that is gone: a prompt still on screen must not sign. */
@@ -391,7 +402,10 @@ export class RequestCoordinator {
   }
 
   private reply(request: SessionRequest, response: RpcResponse): Promise<void> {
-    return this.deps.respond(request.topic, request.id, response).catch(() => undefined);
+    const sent = this.deps.respond(request.topic, request.id, response).catch(() => undefined);
+    this.sending.add(sent);
+    void sent.then(() => this.sending.delete(sent));
+    return sent;
   }
 
   private async refuse(

@@ -170,10 +170,13 @@ export class WalletConnectManager {
       off();
     });
     this.unsubscribe = [];
-    const declined = this.coordinator?.close() ?? [];
+    const coordinator = this.coordinator;
+    const declined = coordinator?.close() ?? [];
     this.coordinator = null;
     if (declined.length > 0) this.deps.ui.declinedOnLock(declined);
     try {
+      // The declines must reach the relay before the client goes, or the dapp is never told.
+      await coordinator?.drain();
       await kit?.destroy();
     } catch {
       // The relay connection may already be gone; the storage below is what must not be lost.

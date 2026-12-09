@@ -127,6 +127,24 @@ describe('dapp prompt bus', () => {
       );
     });
 
+    it('says how many requests one site had waiting', () => {
+      const bus = createDappBus();
+      bus.releaseNotices('real');
+      bus.ui.declinedOnLock(['app.example.org', 'app.example.org']);
+      bus.releaseNotices('real');
+      expect(bus.toast()).toBe(
+        '2 requests from app.example.org were declined because the app locked.',
+      );
+    });
+
+    it('counts sites, not requests, when many sites were waiting', () => {
+      const bus = createDappBus();
+      bus.releaseNotices('real');
+      bus.ui.declinedOnLock(['a.example.org', 'a.example.org', 'b.example.org', 'c.example.org']);
+      bus.releaseNotices('real');
+      expect(bus.toast()).toBe('Requests from 3 sites were declined because the app locked.');
+    });
+
     it('shows a notice once', () => {
       const bus = createDappBus();
       bus.releaseNotices('real');

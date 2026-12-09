@@ -185,15 +185,23 @@ export function toastCopy(code: ToastCode, domain: string, detail?: string): str
   }
 }
 
-/** Sites only, never addresses: the notice is read on a screen others may see. */
-export function lockNoticeCopy(domains: readonly string[]): string {
-  const [first, second] = domains;
+/**
+ * One entry per declined request. Sites only, never addresses: the notice is read on a screen
+ * others may see.
+ */
+export function lockNoticeCopy(requestDomains: readonly string[]): string {
+  const [first, second] = [...new Set(requestDomains)];
+  const sites = new Set(requestDomains).size;
   if (first === undefined) return '';
-  if (second === undefined) return `A request from ${first} was declined because the app locked.`;
-  if (domains.length === 2) {
+  if (second === undefined) {
+    return requestDomains.length === 1
+      ? `A request from ${first} was declined because the app locked.`
+      : `${String(requestDomains.length)} requests from ${first} were declined because the app locked.`;
+  }
+  if (sites === 2) {
     return `Requests from ${first} and ${second} were declined because the app locked.`;
   }
-  return `Requests from ${String(domains.length)} sites were declined because the app locked.`;
+  return `Requests from ${String(sites)} sites were declined because the app locked.`;
 }
 
 export const pairingFailureCopy = {

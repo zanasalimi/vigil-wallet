@@ -218,6 +218,65 @@ describe('lifecycle', () => {
     expect(declined).toEqual([['app.example.org']]);
   });
 
+  it('declines a queued request to its dapp before the client is destroyed', async () => {
+    const declined: (readonly string[])[] = [];
+    const { manager, kits, section } = setup({
+      ui: {
+        showRefusal: () => Promise.resolve(),
+        confirmWatchAsset: () => Promise.resolve('cancel'),
+        toast: () => undefined,
+        reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
+        declinedOnLock: (domains) => {
+          declined.push(domains);
+        },
+      },
+      signing: {
+        sendTransaction: () => new Promise(() => undefined),
+        signPersonalMessage: () => new Promise(() => undefined),
+        signTypedData: () => new Promise(() => undefined),
+      },
+    });
+    await manager.start(section);
+    const kit = kits[0];
+    if (kit === undefined) throw new Error('missing kit');
+    kit.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    kit.sessions = [
+      {
+        topic: 'topic-new',
+        expiry: 9_999_999_999,
+        chains: [11155111],
+        account,
+        peerUrl: 'https://app.example.org',
+      },
+    ];
+    for (const id of [1, 2]) {
+      kit.fire('request', {
+        topic: 'topic-new',
+        id,
+        chainId: 'eip155:11155111',
+        method: 'eth_sendTransaction',
+        params: [{ from: account, to: '0x000000000000000000000000000000000000dEaD', value: '0x0' }],
+      });
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    let sent: () => void = () => undefined;
+    kit.respond = (topic, id, response) => {
+      kit.responses.push({ topic, id, response });
+      return new Promise<void>((resolve) => {
+        sent = resolve;
+      });
+    };
+    const stopping = manager.stop();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(kit.responses.map((r) => r.id)).toEqual([2]);
+    expect(kit.destroyed).toBe(false);
+    sent();
+    await stopping;
+    expect(kit.destroyed).toBe(true);
+    expect(declined).toEqual([['app.example.org', 'app.example.org']]);
+  });
+
   it('says nothing on lock when no request was waiting', async () => {
     const declined: (readonly string[])[] = [];
     const { manager, section } = setup({
