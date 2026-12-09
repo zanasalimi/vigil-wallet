@@ -115,6 +115,13 @@ describe('ConnectSheet caution', () => {
     expect(handlers.onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('says the weight of each finding in a word, not by colour', async () => {
+    const { view } = setup(unknown);
+    await render(view);
+    expect(screen.getByText('Caution')).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Caution. /)).toHaveProp('accessible', true);
+  });
+
   it('names the known domain a lookalike imitates', async () => {
     const lookalike = proposal({
       proposer: { name: 'Uniswap', url: 'https://uniswaap.org' },

@@ -30,6 +30,13 @@ export interface ConnectSheetProps {
   onClose: () => void;
 }
 
+// Said before each finding so its weight never depends on colour or position alone.
+const severityWord: Record<ProposalAssessment['findings'][number]['severity'], string> = {
+  info: 'Good',
+  caution: 'Caution',
+  blocked: 'Blocked',
+};
+
 const riskOf: Record<ProposalAssessment['outcome'], RiskLevel> = {
   safe: 'low',
   caution: 'caution',
@@ -92,7 +99,17 @@ export function ConnectSheet({
           {shown.map((finding) => {
             const copy = findingCopy(finding, host);
             return (
-              <View key={finding.kind} style={styles.finding}>
+              <View
+                key={finding.kind}
+                style={styles.finding}
+                accessible
+                accessibilityLabel={[severityWord[finding.severity], copy.title, copy.detail]
+                  .filter((part) => part !== undefined)
+                  .join('. ')}
+              >
+                <AppText variant="caption" weight="600" color="secondary">
+                  {severityWord[finding.severity]}
+                </AppText>
                 <AppText variant="callout" weight="600">
                   {copy.title}
                 </AppText>
