@@ -4,8 +4,9 @@
     reason = "tests assert by panicking"
 )]
 
-//! A guardian install signs the canceller call and Safe transactions and nothing else, and its
-//! decoy signs nothing. A wallet install is untouched.
+//! A guardian install signs the canceller call and Safe transactions of its own paired vaults
+//! and nothing else, and its decoy behaves the same way, because no code path may branch on the
+//! persona. A wallet install is untouched.
 
 mod keys_support;
 
@@ -154,6 +155,26 @@ fn try_sign(phone: &Phone, request: &SignRequest) -> Result<Vec<u8>, SignFailure
     try_sign_with(phone, request, &Gate::recorded_by(phone))
 }
 
+fn try_sign_as(
+    phone: &Phone,
+    request: &SignRequest,
+    pin: &[u8],
+    gate: &Gate,
+) -> Result<Vec<u8>, SignFailure<&'static str>> {
+    let signer = phone.session.signer_address(request.signer());
+    let signer = signer.unwrap_or(Address::ZERO);
+    let confirmed = gate.confirm_digest(request, signer).unwrap();
+    phone.session.sign(
+        request,
+        gate,
+        &confirmed,
+        &Confirmation::Pin {
+            pin: Zeroizing::new(pin.to_vec()),
+        },
+        &phone.hardware,
+    )
+}
+
 fn try_sign_with(
     phone: &Phone,
     request: &SignRequest,
@@ -281,11 +302,19 @@ fn a_guardian_refuses_before_the_policy_is_asked() {
 }
 
 #[test]
-fn the_decoy_of_a_guardian_signs_nothing_at_all() {
+fn the_decoy_of_a_guardian_signs_for_its_own_paired_vaults_and_nothing_else() {
     let decoy = open(SlotMode::Guardian, true);
     let cancel = request(transaction(Some(CANCELLER), 0, &cancel_data(4)));
-    assert!(refused(&decoy, &cancel));
-    assert!(refused(&decoy, &safe_request()));
+    assert!(try_sign_as(&decoy, &cancel, DURESS_PIN, &Gate::recorded_by(&decoy)).is_ok());
+    // A vault it did not pair is refused, as for the real persona.
+    let stranger = Gate(vec![paired(Address::from([9; 20]))]);
+    let refused = try_sign_as(&decoy, &cancel, DURESS_PIN, &stranger);
+    assert!(matches!(refused, Err(SignFailure::NotPaired)));
+    let transfer = request(transaction(Some([7; 20]), 5, &[]));
+    assert!(matches!(
+        try_sign_as(&decoy, &transfer, DURESS_PIN, &Gate::recorded_by(&decoy)),
+        Err(SignFailure::NotPaired)
+    ));
 }
 
 #[test]
@@ -313,10 +342,10 @@ fn pairing_roles_follow_the_install_mode() {
             .pairing_signer(PairRole::Guardian, 0)
             .is_ok()
     );
+    assert!(decoy.session.pairing_signer(PairRole::Guardian, 0).is_ok());
     for (phone, role) in [
         (&wallet, PairRole::Guardian),
         (&guardian, PairRole::Main),
-        (&decoy, PairRole::Guardian),
         (&decoy, PairRole::Main),
     ] {
         assert_eq!(

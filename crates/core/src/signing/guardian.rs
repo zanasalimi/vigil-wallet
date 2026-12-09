@@ -11,7 +11,7 @@ use k256::ecdsa::SigningKey;
 
 use super::sign_digest;
 use crate::decode::transaction_fields;
-use crate::keys::{KeyError, Session, SlotId, SlotMode};
+use crate::keys::{KeyError, Session, SlotMode};
 use crate::pairing::{PairError, PairRole, PairSigner};
 use crate::policy::{SignRequest, Signer, VaultRef};
 
@@ -72,9 +72,7 @@ impl Session {
     pub(super) fn may_use(&self, signer: Signer) -> bool {
         match self.mode() {
             SlotMode::Wallet => true,
-            SlotMode::Guardian => {
-                self.slot() == SlotId::A && signer == (Signer::Derived { index: 0 })
-            }
+            SlotMode::Guardian => signer == (Signer::Derived { index: 0 }),
         }
     }
 
@@ -92,8 +90,8 @@ impl Session {
         }
     }
 
-    /// The signer for one pairing in `role`. A wallet takes the main part, a guardian's real
-    /// persona the guardian part, with its only key; a guardian's decoy takes none. The returned
+    /// The signer for one pairing in `role`. A wallet takes the main part, either persona of
+    /// a guardian install the guardian part, with its only key. The returned
     /// signer is for [`crate::pairing::Pairing`] alone and signs nothing a caller chooses.
     ///
     /// # Errors
@@ -106,7 +104,7 @@ impl Session {
     ) -> Result<SessionPairSigner<'_>, PairError> {
         let allowed = match (self.mode(), role) {
             (SlotMode::Wallet, PairRole::Main) => true,
-            (SlotMode::Guardian, PairRole::Guardian) => self.slot() == SlotId::A && account == 0,
+            (SlotMode::Guardian, PairRole::Guardian) => account == 0,
             _ => false,
         };
         if !allowed {
