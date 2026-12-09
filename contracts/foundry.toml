@@ -4,6 +4,21 @@ test = "test"
 out = "out"
 cache_path = "cache"
 libs = []
+# The audited Safe and Zodiac Delay sources are vendored (see lib/); nothing is fetched.
+remappings = [
+    "safe/=lib/safe-smart-account/contracts/",
+    "@gnosis.pm/=lib/zodiac-modifier-delay/deps/@gnosis.pm/",
+    "@openzeppelin/=lib/zodiac-modifier-delay/deps/@openzeppelin/",
+    "delay/=lib/zodiac-modifier-delay/contracts/",
+]
+# Tests read the committed fixtures and the Delay mastercopy record, and write what a
+# deployment looked like for the core's verifier to check.
+fs_permissions = [
+    { access = "read", path = "fixtures" },
+    { access = "read", path = "lib/zodiac-modifier-delay/mastercopy.json" },
+    { access = "read", path = "out" },
+    { access = "write", path = "out/snapshots" },
+]
 # The compiler and every setting that reaches the bytecode are pinned: the core embeds the
 # result and compares chain code against it.
 solc = "0.8.26"
