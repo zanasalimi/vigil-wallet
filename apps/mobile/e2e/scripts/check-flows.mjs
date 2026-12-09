@@ -4,7 +4,7 @@
 //   node apps/mobile/e2e/scripts/check-flows.mjs
 //
 // Ids come from the React Native sources (a `testID` prop, plain or built from a template) and,
-// for the three families the native signer owns, from its sources. A template becomes a pattern,
+// for the families the native signer owns, from its sources. A template becomes a pattern,
 // so `approval-${row.key}` accepts any `approval-...`. The check is only as strict as the ids
 // are static; what it cannot know it says so instead of passing quietly.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -17,7 +17,15 @@ const e2eDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = resolve(e2eDir, '..');
 
 // Ids the native signer screens carry, which no JavaScript source defines.
-const nativePrefixes = ['sign-', 'pin-key-', 'word-'];
+const nativePrefixes = [
+  'sign-',
+  'pin-key-',
+  'word-',
+  'seed-word-',
+  'seed-reveal-',
+  'check-prompt',
+  'check-chip-',
+];
 // Ids of Android's own views, which the app neither owns nor can rename.
 const systemPrefix = 'android:id/';
 

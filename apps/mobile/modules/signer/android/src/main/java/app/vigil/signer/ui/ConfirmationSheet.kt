@@ -70,7 +70,7 @@ internal class ConfirmationSheet(
   private var armedShown = false
 
   // One view serves both two-step labels, so screen-reader focus stays on it when it is armed.
-  private val twoStepButton: TextView by lazy { context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() } }
+  private val twoStepButton: TextView by lazy { context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() }.testId("sign-confirm") }
 
   init {
     setScreen(layout(), Copy.REVIEW_TRANSACTION)
@@ -211,12 +211,13 @@ internal class ConfirmationSheet(
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
       )
       addView(bottom)
+      testId("sign-sheet")
     }
   }
 
   private fun requesterRow(): View =
     context.column(
-      context.text(model.requester ?: Copy.YOU, 17f, bold = true),
+      context.text(model.requester ?: Copy.YOU, 17f, bold = true).testId("sign-requester"),
       context.text(model.from, 13f, Palette.textSecondary),
     )
 
@@ -235,6 +236,7 @@ internal class ConfirmationSheet(
       background = context.roundedBackground(tintBackground, Radius.SM)
       setPadding(context.dp(Space.S3), context.dp(Space.S2), context.dp(Space.S3), context.dp(Space.S2))
       layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+      testId("sign-badge")
     }
   }
 
@@ -470,6 +472,7 @@ internal class ConfirmationSheet(
       isClickable = true
       isFocusable = true
       asButton()
+      testId(if (outcome == OutcomeKind.Blocked) "sign-close" else "sign-reject")
       setOnClickListener { events.trySend(SheetEvent.Reject) }
     }
 
@@ -512,6 +515,7 @@ internal class ConfirmationSheet(
         isClickable = true
         isFocusable = true
         asButton()
+        testId("sign-anyway")
         setOnClickListener {
           controller.signAnyway()
           renderControl()
@@ -528,14 +532,14 @@ internal class ConfirmationSheet(
         }
       }
       is SheetStep.Control -> when (step.gesture) {
-        Gesture.Tap -> context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() }
+        Gesture.Tap -> context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() }.testId("sign-confirm")
         Gesture.TwoStepSign, Gesture.TwoStepConfirm -> twoStepButton.also { showTwoStepLabel(step.gesture == Gesture.TwoStepConfirm, announce = false) }
         Gesture.Hold -> HoldButton(
           context,
           if (controller.requiresPin) Copy.GUARDED_HOLD else Copy.HOLD_TO_SIGN,
           outcome.holdMillis,
           onAssistiveSign = ::armedFromAction,
-        ) { if (controller.holdCompleted()) events.trySend(SheetEvent.RequestPresence) }
+        ) { if (controller.holdCompleted()) events.trySend(SheetEvent.RequestPresence) }.testId("sign-hold")
       }
       SheetStep.Presence -> null
       SheetStep.Signing -> context.text(Copy.SIGNING, 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply { minHeight = context.dp(Sizes.BUTTON_LG) }

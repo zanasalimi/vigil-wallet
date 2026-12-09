@@ -181,6 +181,7 @@ struct WordPickerView: View {
           .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
         }
         .accessibilityLabel("Word \(slot + 1)")
+        .accessibilityIdentifier("word-slot-\(slot + 1)")
         .accessibilityValue(model.slots[slot] == nil ? "empty" : "filled")
       }
     }
@@ -202,6 +203,7 @@ struct WordPickerView: View {
             .frame(minHeight: Size.touchMin)
             .background(Palette.surface2)
             .clipShape(Capsule())
+            .accessibilityIdentifier("word-suggestion-\(model.lookup.word(index))")
         }
       }
     }
@@ -222,6 +224,7 @@ struct WordPickerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             }
             .accessibilityLabel(String(UnicodeScalar(letter)))
+            .accessibilityIdentifier("word-key-\(String(UnicodeScalar(letter)))")
           }
           if row == rows.count - 1 {
             Button { model.backspace() } label: {
@@ -231,6 +234,7 @@ struct WordPickerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             }
             .accessibilityLabel("Delete")
+            .accessibilityIdentifier("word-key-Delete")
           }
         }
       }

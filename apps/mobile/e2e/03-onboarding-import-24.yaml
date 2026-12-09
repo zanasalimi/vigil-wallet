@@ -13,8 +13,7 @@ env:
 - tapOn: Recovery phrase
 - assertVisible: 12 words
 - assertVisible: 24 words
-- tapOn:
-    id: word-count-24
+- tapOn: 24 words
 - assertVisible:
     id: word-slot-24
 - assertNotVisible:

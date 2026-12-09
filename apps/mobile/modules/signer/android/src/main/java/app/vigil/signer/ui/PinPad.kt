@@ -254,7 +254,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
         dots.filled = buffer.length
         if (buffer.length == PinRules.DIGITS) submit()
       }
-    }
+    }.testId("pin-key-$digit")
 
   // Function keys sit on the screen with no disc of their own, as in the design system.
   private fun iconKey(glyph: String, description: String, onTap: () -> Unit): View =

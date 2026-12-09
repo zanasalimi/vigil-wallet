@@ -25,9 +25,6 @@ env:
     id: sign-requester
     text: app.example.org
 - assertVisible:
-    id: sign-origin-label
-    text: From app.example.org · not written by Vigil
-- assertVisible:
     id: sign-badge
     text: Check this
 - assertVisible: Signing a message

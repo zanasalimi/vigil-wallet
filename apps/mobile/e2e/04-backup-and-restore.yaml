@@ -48,7 +48,7 @@ env:
     commands:
       - copyTextFrom:
           id: seed-word-${output.at}
-      - evalScript: ${output.words.push(maestro.copiedText); output.at = output.at + 1}
+      - evalScript: ${output.words.push(maestro.copiedText.replace(/^(Word )?[0-9]+[, ]+/, '')); output.at = output.at + 1}
 - tapOn: I wrote them down
 
 # The check names three positions in ascending order, different on every attempt. The flow

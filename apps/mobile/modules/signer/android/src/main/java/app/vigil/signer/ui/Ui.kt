@@ -87,6 +87,31 @@ internal fun <T : View> T.asToggleButton(expanded: () -> Boolean): T {
   return this
 }
 
+/**
+ * Names a view for the end-to-end flows, which find elements by resource id and cannot see a
+ * programmatic view otherwise. The id is read each time the system describes the view, so a
+ * view can lose its id while it is not meant to be found. It adds nothing a user hears.
+ */
+internal fun <T : View> T.testId(id: () -> String?): T {
+  val previous = ViewCompat.getAccessibilityDelegate(this)
+  ViewCompat.setAccessibilityDelegate(
+    this,
+    object : AccessibilityDelegateCompat() {
+      override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+        if (previous != null) previous.onInitializeAccessibilityNodeInfo(host, info) else super.onInitializeAccessibilityNodeInfo(host, info)
+        info.viewIdResourceName = id()
+      }
+    },
+  )
+  return this
+}
+
+internal fun <T : View> T.testId(id: String): T = testId { id }
+
+/** True only in a build that can be debugged, which is where the flows may see more than a user does. */
+internal fun Context.isDebuggableBuild(): Boolean =
+  applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
 internal fun <T : View> T.asHeading(): T {
   ViewCompat.setAccessibilityHeading(this, true)
   return this

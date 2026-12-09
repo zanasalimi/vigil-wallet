@@ -267,6 +267,7 @@ struct PinPadView: View {
       .background(Palette.surface1).clipShape(Circle())
     }
     .accessibilityLabel("\(digit)")
+    .accessibilityIdentifier("pin-key-\(digit)")
   }
 
   private static let letters: [UInt8: String] = [

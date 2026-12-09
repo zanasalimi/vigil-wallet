@@ -263,7 +263,7 @@ final class SignerController {
   /// Software keys are allowed in debug builds and in simulator builds made for the end-to-end
   /// flows, which the build enables with the `E2E_SIMULATOR` flag. The simulator condition
   /// keeps the flag inert in any build for a physical device.
-  private static var isDebugBuild: Bool {
+  static var isDebugBuild: Bool {
     #if DEBUG || (E2E_SIMULATOR && targetEnvironment(simulator))
       return true
     #else

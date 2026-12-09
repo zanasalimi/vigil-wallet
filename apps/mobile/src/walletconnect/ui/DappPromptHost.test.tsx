@@ -35,7 +35,7 @@ const proposal: ProposalInput = {
 describe('dapp prompt host', () => {
   it('shows nothing while nothing is asked', async () => {
     await render(<DappPromptHost bus={createDappBus()} />);
-    expect(screen.queryByTestId('connect-sheet')).toBeNull();
+    expect(screen.queryByTestId('wc-connect-sheet')).toBeNull();
   });
 
   it('connects with the first signing account', async () => {
@@ -58,7 +58,7 @@ describe('dapp prompt host', () => {
     const bus = createDappBus();
     const review = bus.ui.reviewProposal({ ...assessment, outcome: 'blocked' }, proposal);
     await render(<DappPromptHost bus={bus} />);
-    await fireEvent.press(screen.getByTestId('connect-close'));
+    await fireEvent.press(screen.getByTestId('wc-close'));
     expect(await review).toEqual({ decision: 'cancel' });
   });
 
@@ -70,7 +70,7 @@ describe('dapp prompt host', () => {
       domain: 'app.example.org',
     });
     await render(<DappPromptHost bus={bus} />);
-    await fireEvent.press(screen.getByTestId('refusal-dismiss'));
+    await fireEvent.press(screen.getByTestId('wc-close'));
     await expect(done).resolves.toBeUndefined();
   });
 

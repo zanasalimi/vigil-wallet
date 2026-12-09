@@ -138,6 +138,7 @@ internal class WordPickerView(
       isClickable = true
       isFocusable = true
       asButton()
+      testId("word-key-$description")
       setOnClickListener { onTap() }
     }
 
@@ -171,6 +172,7 @@ internal class WordPickerView(
           picker.select(position)
           refresh()
         }
+        testId("word-slot-${position + 1}")
       }
       slots += cell
       val params = GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f))
@@ -206,6 +208,7 @@ internal class WordPickerView(
           isClickable = true
           isFocusable = true
           asButton()
+          testId("word-suggestion-${lookup.word(word)}")
           setOnClickListener {
             picker.choose(word)
             refresh()

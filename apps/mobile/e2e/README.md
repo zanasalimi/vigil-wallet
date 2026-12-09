@@ -4,41 +4,41 @@
 an emulator, so they check what the unit tests cannot: that the screens, the native signer and
 the Rust core agree with each other and with the expected behaviour.
 
-| Flow                                                 | What it checks                                                          |
-| ---------------------------------------------------- | ----------------------------------------------------------------------- |
-| `01-onboarding-create`                               | Create a wallet, PIN rules, backup choice, Home on Sepolia              |
-| `02-onboarding-import-12`, `03-onboarding-import-24` | Import a recovery phrase through the native picker                      |
-| `04-backup-and-restore`                              | Phrase check, backup warnings, restore from the phrase                  |
-| `05-lock-unlock-lockout`                             | Auto-lock, nothing visible while locked, delays that survive a kill     |
-| `06-duress-parity`                                   | The lock screen and settings reveal nothing about a second wallet       |
-| `07-receive`                                         | Receive, copy, share, test-network notice                               |
-| `08-send-sepolia`                                    | Recipient checks, lookalike warning, amount rules, native sheet, result |
-| `09-signing-caution-hold`                            | Caution needs a hold; cancel, reject and sign                           |
-| `10-blocked-refusal`                                 | Blocked sheets offer only Close                                         |
-| `11-walletconnect-connect`                           | Safe, Caution and Blocked connect screens, sessions                     |
-| `12-walletconnect-request`                           | Chain switch, watch asset, expiry, queue, rate limit                    |
-| `13-walletconnect-refusal`                           | `eth_sign`, typed data and other refused requests                       |
-| `14-settings-network-mode`                           | Settings and the mainnet switch                                         |
-| `15-vault-create` | Vault explainer, setup with a typed guardian, one signing sheet, protected dashboard |
-| `16-vault-queue-alert` | Queue a withdrawal, Cancel points to the guardian, the vault alert opens to its detail |
-| `17-guardian-restore` | A guardian restored from its words finds its vault by address and vouches for the main phone |
-| `18-guardian-forget` | Forget this vault: the dialog, Keep, and the PIN while the vault is live |
-| `19-recovery-discovery` | Finding a vault from text: invalid input, not a vault, the way into the camera |
-| `20-vault-duress-parity` | The Vault tab and the second-PIN rows read the same in the decoy wallet |
-| `21-permit2-revoke` | Revoking a Permit2 allowance also invalidates the signed permits |
+| Flow                                                 | What it checks                                                                               |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `01-onboarding-create`                               | Create a wallet, PIN rules, backup choice, Home on Sepolia                                   |
+| `02-onboarding-import-12`, `03-onboarding-import-24` | Import a recovery phrase through the native picker                                           |
+| `04-backup-and-restore`                              | Phrase check, backup warnings, restore from the phrase                                       |
+| `05-lock-unlock-lockout`                             | Auto-lock, nothing visible while locked, delays that survive a kill                          |
+| `06-duress-parity`                                   | The lock screen and settings reveal nothing about a second wallet                            |
+| `07-receive`                                         | Receive, copy, share, test-network notice                                                    |
+| `08-send-sepolia`                                    | Recipient checks, lookalike warning, amount rules, native sheet, result                      |
+| `09-signing-caution-hold`                            | Caution needs a hold; cancel, reject and sign                                                |
+| `10-blocked-refusal`                                 | Blocked sheets offer only Close                                                              |
+| `11-walletconnect-connect`                           | Safe, Caution and Blocked connect screens, sessions                                          |
+| `12-walletconnect-request`                           | Chain switch, watch asset, expiry, queue, rate limit                                         |
+| `13-walletconnect-refusal`                           | `eth_sign`, typed data and other refused requests                                            |
+| `14-settings-network-mode`                           | Settings and the mainnet switch                                                              |
+| `15-vault-create`                                    | Vault explainer, setup with a typed guardian, one signing sheet, protected dashboard         |
+| `16-vault-queue-alert`                               | Queue a withdrawal, Cancel points to the guardian, the vault alert opens to its detail       |
+| `17-guardian-restore`                                | A guardian restored from its words finds its vault by address and vouches for the main phone |
+| `18-guardian-forget`                                 | Forget this vault: the dialog, Keep, and the PIN while the vault is live                     |
+| `19-recovery-discovery`                              | Finding a vault from text: invalid input, not a vault, the way into the camera               |
+| `20-vault-duress-parity`                             | The Vault tab and the second-PIN rows read the same in the decoy wallet                      |
+| `21-permit2-revoke`                                  | Revoking a Permit2 allowance also invalidates the signed permits                             |
 
 Flows that need something from outside say so in their first lines and fail early without it.
 
 The flows from 15 on cover the vault, the guardian phone, recovery and alerts. Their extra
 environment, passed with `-e` and never committed:
 
-| Variable            | Used by             | What it is                                                              |
-| ------------------- | ------------------- | ----------------------------------------------------------------------- |
-| `FUNDED_MNEMONIC`   | 15, 16, two-device  | Phrase whose first account holds Base Sepolia ETH                       |
-| `GUARDIAN_ADDRESS`  | 15, 16              | Any other account, typed in as the guardian                             |
-| `GUARDIAN_MNEMONIC` | 17, 18              | Phrase of the guardian key of an existing vault                         |
-| `VAULT_ADDRESS`     | 17, 18              | That vault, on Base Sepolia                                             |
-| `PERMIT2_MNEMONIC`  | 21                  | Phrase whose first account has one Permit2 allowance and nothing else   |
+| Variable            | Used by            | What it is                                                            |
+| ------------------- | ------------------ | --------------------------------------------------------------------- |
+| `FUNDED_MNEMONIC`   | 15, 16, two-device | Phrase whose first account holds Base Sepolia ETH                     |
+| `GUARDIAN_ADDRESS`  | 15, 16             | Any other account, typed in as the guardian                           |
+| `GUARDIAN_MNEMONIC` | 17, 18             | Phrase of the guardian key of an existing vault                       |
+| `VAULT_ADDRESS`     | 17, 18             | That vault, on Base Sepolia                                           |
+| `PERMIT2_MNEMONIC`  | 21                 | Phrase whose first account has one Permit2 allowance and nothing else |
 
 ## Running on Android
 
@@ -96,27 +96,27 @@ Limits of a free Apple ID:
 Maestro finds elements by `testID` (`id:`) or by their visible text. Buttons and messages are
 matched by their real copy; the ids below are for everything that has no unique text.
 
-| Area           | ids                                                                                                                                                                   |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Navigation     | `nav-back`, `tab-home`, `tab-settings`, `home-tab-activity`                                                                                                           |
-| Native PIN pad | `pin-key-0` to `pin-key-9` (disabled while locked out)                                                                                                                |
-| Word picker    | `word-count-12`, `word-count-24`, `word-slot-1` to `word-slot-24`, `word-suggestion-<word>`; the focused slot takes typed prefix text without the system keyboard     |
-| Backup         | `backup-option-cloud`, `backup-option-manual`, `backup-continue`, `home-banner-backup`                                                                                |
-| Seed reveal    | `seed-reveal-hold`; debug builds only: `seed-reveal-latch` (reveals until tapped again) and `seed-word-1` to `seed-word-12`, present only while revealed              |
-| Word check     | `check-prompt`, `check-chip-<word>`                                                                                                                                   |
-| Home           | `home-balance`                                                                                                                                                        |
-| Receive        | `receive-qr`, `receive-address`, `receive-copy`, `receive-share`, `receive-network-picker`                                                                            |
-| Send           | `send-recipient-input`, `send-continue`, `send-lookalike-check`, `send-amount-input`, `send-max`, `send-fee-row`, `send-review`, `contact-name-input`, `contact-save` |
-| Signing sheet  | `sign-sheet`, `sign-requester`, `sign-origin-label`, `sign-badge`, `sign-confirm`, `sign-hold`, `sign-reject`, `sign-close`, `sign-anyway`                            |
-| WalletConnect  | `wc-connect-sheet`, `wc-domain`, `wc-connect`, `wc-connect-anyway`, `wc-cancel`, `wc-close`, `wc-refusal-sheet`, `watch-asset-sheet`                                  |
-| Settings       | `settings-mainnet-switch`, `network-turn-on`, `network-toggle-<chainId>`                                                                                              |
+| Area           | ids                                                                                                                                                                                                                                                                                     |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Navigation     | `nav-back`, `tab-home`, `tab-settings`, `home-tab-activity`                                                                                                                                                                                                                             |
+| Native PIN pad | `pin-key-0` to `pin-key-9` (disabled while locked out)                                                                                                                                                                                                                                  |
+| Word picker    | `word-slot-1` to `word-slot-24`, `word-key-<letter>` and `word-key-Delete`, `word-suggestion-<word>`; the length is chosen by its label, `12 words` or `24 words`                                                                                                                       |
+| Backup         | `backup-option-cloud`, `backup-option-manual`, `backup-continue`, `home-banner-backup`                                                                                                                                                                                                  |
+| Seed reveal    | debug builds only: `seed-reveal-latch` (reveals until tapped again) and `seed-word-1` to `seed-word-12`, present only while revealed                                                                                                                                                    |
+| Word check     | `check-prompt`, `check-chip-<word>`                                                                                                                                                                                                                                                     |
+| Home           | `home-balance`                                                                                                                                                                                                                                                                          |
+| Receive        | `receive-qr`, `receive-address`, `receive-copy`, `receive-share`, `receive-network-picker`                                                                                                                                                                                              |
+| Send           | `send-recipient-input`, `send-continue`, `send-lookalike-check`, `send-amount-input`, `send-max`, `send-fee-row`, `send-review`                                                                                                                                                         |
+| Signing sheet  | `sign-sheet`, `sign-requester`, `sign-badge`, `sign-confirm`, `sign-hold`, `sign-reject`, `sign-close`, `sign-anyway`                                                                                                                                                                   |
+| WalletConnect  | `wc-connect-sheet`, `wc-domain`, `wc-connect`, `wc-connect-anyway`, `wc-cancel`, `wc-close`, `wc-refusal-sheet`, `watch-asset-sheet`                                                                                                                                                    |
+| Settings       | `settings-mainnet-switch`, `network-turn-on`, `network-toggle-<chainId>`                                                                                                                                                                                                                |
 | Vault          | `tab-vault`, `vault-set-up`, `vault-prerequisites`, `vault-prereq-phone-confirm`, `vault-prereq-continue`, `vault-setup`, `vault-pair`, `vault-guardian-address`, `vault-create`, `vault-dashboard`, `vault-withdraw`, `vault-item-<nonce>`, `vault-cancel-<nonce>`, `vault-release`, `vault-replace`, `vault-handover-pending`, `handover-ready`, `handover-confirm` |
-| Pairing        | `pair-show`, `pair-scan`, `pair-paste`, `pair-paste-submit`, `pair-next`, `pair-plan`, `pair-finish`, `pair-done`, `pair-close`, `frame-qr-share`                                           |
-| Release        | `release-form`, `release-start`, `release-waiting`, `release-scan-paste`, `release-sent`, `guardian-release`, `guardian-release-frame-paste`, `guardian-release-approve`, `guardian-release-answered` |
-| Guardian       | `guardian-not-paired`, `guardian-queue`, `guardian-item-<nonce>`, `guardian-detail`, `guardian-stop-one`, `guardian-restore`, `guardian-forget`, `vault-address-input`          |
-| Alerts         | `alerts`, `alerts-badge`, `alert-card-<key>`, `alert-handle`, `alerts-tab-handled`                                                                                             |
-| Approvals      | `tab-approvals`, `approvals-list`, `approval-<key>`, `permit-note`, `approval-revoke`, `approvals-empty`                                                                    |
-| Second PIN     | `settings-second-pin`, `settings-second-wallet`, `duress-sheet`, `decoy-address`                                                                                              |
+| Pairing        | `pair-show`, `pair-scan`, `pair-paste`, `pair-paste-submit`, `pair-next`, `pair-plan`, `pair-finish`, `pair-done`, `pair-close`, `frame-qr-share`                                                                                                                                                            |
+| Release        | `release-form`, `release-start`, `release-waiting`, `release-scan-paste`, `release-sent`, `guardian-release`, `guardian-release-frame-paste`, `guardian-release-approve`, `guardian-release-answered`                                                                                   |
+| Guardian       | `guardian-not-paired`, `guardian-queue`, `guardian-item-<nonce>`, `guardian-detail`, `guardian-stop-one`, `guardian-restore`, `guardian-forget`, `vault-address-input`                                                                                                                  |
+| Alerts         | `alerts`, `alerts-badge`, `alert-card-<key>`, `alert-handle`, `alerts-tab-handled`                                                                                                                                                                                                      |
+| Approvals      | `tab-approvals`, `approvals-list`, `approval-<key>`, `permit-note`, `approval-revoke`, `approvals-empty`                                                                                                                                                                                |
+| Second PIN     | `settings-second-pin`, `settings-second-wallet`, `duress-sheet`, `decoy-address`                                                                                                                                                                                                        |
 
 ## The test dapp
 
@@ -137,12 +137,12 @@ A vault has two keys on two phones, so the flows in `two-device/` come in pairs,
 phone, that run at the same time. They are never part of `just e2e`, which only runs the
 top-level files, and each one is named after the phone it drives.
 
-| Flow                       | Phones                              | What it checks                                                     |
-| -------------------------- | ----------------------------------- | ------------------------------------------------------------------ |
-| `vault-create`             | `.main`, `.guardian`                | Pair, create the vault, protected dashboard, guardian joins        |
-| `vault-queue-and-cancel`   | `.main`, `.guardian`                | Queue, the guardian sees it and stops it, the main phone shows it  |
-| `vault-2of2-release`       | `.main`, `.guardian`                | Both phones sign an early release, the main phone shows the result |
-| `guardian-replace`         | `.main`, `.old-guardian`, `.new-guardian` | Replace the guardian, show the vault code until the new one joins  |
+| Flow                     | Phones                                    | What it checks                                                     |
+| ------------------------ | ----------------------------------------- | ------------------------------------------------------------------ |
+| `vault-create`           | `.main`, `.guardian`                      | Pair, create the vault, protected dashboard, guardian joins        |
+| `vault-queue-and-cancel` | `.main`, `.guardian`                      | Queue, the guardian sees it and stops it, the main phone shows it  |
+| `vault-2of2-release`     | `.main`, `.guardian`                      | Both phones sign an early release, the main phone shows the result |
+| `guardian-replace`       | `.main`, `.old-guardian`, `.new-guardian` | Replace the guardian, show the vault code until the new one joins  |
 
 The flows keep state: run them in this order and do not clear either install in between.
 `vault-create` makes the vault and the pairing the others use, `guardian-replace` goes last
@@ -184,6 +184,6 @@ node apps/mobile/e2e/scripts/check-flows.mjs
 
 It parses every YAML file when `js-yaml` can be resolved (otherwise it only scans them), checks
 that every flow and script a flow runs exists, and checks that every element id a flow taps or
-asserts is defined by the app. Ids the native signer owns (`sign-`, `pin-key-`, `word-`) are not in
+asserts is defined by the app. Ids the native signer owns (`sign-`, `pin-key-`, `word-`, `seed-`, `check-`) are not in
 the JavaScript, so the script looks for them in the native sources and warns when it finds none.
 It exits non-zero on a missing file or id.

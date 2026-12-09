@@ -63,23 +63,29 @@ export function ConnectSheet({
   const actions =
     outcome === 'safe' ? (
       <View style={styles.actions}>
-        <Button label="Connect" variant="primary" size="lg" onPress={onConnect} />
-        <Button label="Cancel" variant="ghost" size="md" onPress={onCancel} />
+        <Button
+          label="Connect"
+          variant="primary"
+          size="lg"
+          onPress={onConnect}
+          testID="wc-connect"
+        />
+        <Button label="Cancel" variant="ghost" size="md" onPress={onCancel} testID="wc-cancel" />
       </View>
     ) : outcome === 'caution' ? (
       <View style={styles.actions}>
-        <Button label="Cancel" variant="primary" size="lg" onPress={onCancel} />
-        <Button label="Connect anyway" variant="secondary" size="md" onPress={onConnectAnyway} />
+        <Button label="Cancel" variant="primary" size="lg" onPress={onCancel} testID="wc-cancel" />
+        <Button
+          label="Connect anyway"
+          variant="secondary"
+          size="md"
+          onPress={onConnectAnyway}
+          testID="wc-connect-anyway"
+        />
       </View>
     ) : (
       <View style={styles.actions}>
-        <Button
-          label="Close"
-          variant="secondary"
-          size="lg"
-          onPress={onClose}
-          testID="connect-close"
-        />
+        <Button label="Close" variant="secondary" size="lg" onPress={onClose} testID="wc-close" />
       </View>
     );
 
@@ -90,7 +96,7 @@ export function ConnectSheet({
       detent="large"
       onDismiss={outcome === 'blocked' ? onClose : onCancel}
       actions={actions}
-      testID="connect-sheet"
+      testID="wc-connect-sheet"
     >
       <View style={styles.content}>
         <RiskBadge level={riskOf[outcome]} />

@@ -26,6 +26,13 @@ describe('DomainDisplay', () => {
     expect(screen.getByText('app.uniswap.org')).toBeOnTheScreen();
   });
 
+  it('marks the line that carries the whole host for the end-to-end flows', async () => {
+    await render(<DomainDisplay host="app.uniswap.org" />);
+    expect(screen.getByTestId('wc-domain')).toHaveTextContent('app.uniswap.org');
+    await render(<DomainDisplay host="uniswap.org" />);
+    expect(screen.getAllByTestId('wc-domain').at(-1)).toHaveTextContent('uniswap.org');
+  });
+
   it('shows one line when the host is the registrable domain', async () => {
     await render(<DomainDisplay host="uniswap.org" />);
     expect(screen.getAllByText('uniswap.org')).toHaveLength(1);

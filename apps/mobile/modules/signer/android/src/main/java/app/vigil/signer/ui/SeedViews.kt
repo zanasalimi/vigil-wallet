@@ -37,8 +37,13 @@ internal class SeedReveal(
   private val cells = phrase.indices.map { context.text("", 15f) }
   private val status = context.text(Copy.HIDDEN_STATUS, 13f, Palette.textSecondary, gravity = Gravity.CENTER)
   private var revealed = false
+  private val debuggable = context.isDebuggableBuild()
 
   init {
+    cells.forEachIndexed { position, cell ->
+      // The words carry ids only while shown, and only in a debuggable build.
+      cell.testId { if (revealed && debuggable) "seed-word-${position + 1}" else null }
+    }
     hideWords()
     setScreen(layout(), Copy.REVEAL_TITLE)
     onBackPressedDispatcher.addCallback(
@@ -121,6 +126,8 @@ internal class SeedReveal(
       addView(grid)
       addView(status.spaced(top = Space.S3, bottom = Space.S3))
       addView(revealControl)
+      // A held touch ends before a flow could read the words, so a debuggable build adds a latch.
+      if (debuggable) addView(latchControl().spaced(top = Space.S2))
       if (offerCheck) {
         addView(context.primaryButton(Copy.CHECK_MY_WORDS, Palette.surface2, Palette.textPrimary) { events.trySend(SeedEvent.CheckMyWords) }.spaced(top = Space.S2))
       }
@@ -131,7 +138,18 @@ internal class SeedReveal(
     }
   }
 
+  private fun latchControl(): View =
+    context.text(LATCH_LABEL, 14f, Palette.textSecondary, gravity = Gravity.CENTER).apply {
+      minHeight = context.dp(Sizes.TOUCH_MIN)
+      isClickable = true
+      isFocusable = true
+      asButton()
+      testId("seed-reveal-latch")
+      setOnClickListener { if (revealed) hideWords() else showWords() }
+    }
+
   private companion object {
+    const val LATCH_LABEL = "Keep words shown (debug build only)"
     const val LARGE_FONT = 1.5f
     const val SEED_CELL_HEIGHT = 44
   }
@@ -155,7 +173,7 @@ internal class SeedCheck(
   val events = Channel<CheckEvent>(Channel.UNLIMITED)
 
   private val session = WordCheckSession(phrase, check)
-  private val prompt = context.text("", 15f, Palette.textSecondary)
+  private val prompt = context.text("", 15f, Palette.textSecondary).testId("check-prompt")
   private val error = context.text("", 14f, Palette.danger)
   private val chips = HashMap<Int, TextView>()
 
@@ -186,6 +204,7 @@ internal class SeedCheck(
         isClickable = true
         isFocusable = true
         asButton()
+        testId("check-chip-${lookup.word(word)}")
         setOnClickListener { tapped(word, this) }
       }
       chips[word] = chip

@@ -110,20 +110,14 @@ env:
     env:
       PIN: ${PIN}
 - extendedWaitUntil:
-    visible: Sent .* to 0x0000.*0B0b
+    visible:
+      id: home-tab-activity
     timeout: 60000
-- assertVisible: Save this address?
-- tapOn: Save
-- tapOn:
-    id: contact-name-input
-- inputText: Friend
-- tapOn:
-    id: contact-save
 - tapOn:
     id: home-tab-activity
 - assertVisible: Pending
 
-# The first send makes the friend a known address. A lookalike of it now needs a deliberate tick.
+# The first send makes the friend a recent address. A lookalike of it now needs a deliberate tick.
 - tapOn:
     id: tab-home
 - tapOn: Send

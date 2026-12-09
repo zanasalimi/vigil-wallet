@@ -172,6 +172,7 @@ struct ConfirmationSheetView: View {
       }
     }
     .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("sign-sheet")
     .onAppear {
       switch model.outcome {
       case .caution, .guarded: Haptics.warning()
@@ -214,6 +215,7 @@ struct ConfirmationSheetView: View {
       HStack {
         VStack(alignment: .leading, spacing: Space.s1) {
           Text(model.sheet.requester ?? Copy.wallet).font(.headline).foregroundColor(Palette.textPrimary)
+            .accessibilityIdentifier("sign-requester")
           Text("\(model.sheet.chainName) · \(String(model.sheet.chainId))").font(.footnote)
             .foregroundColor(Palette.textSecondary)
         }
@@ -269,6 +271,7 @@ struct ConfirmationSheetView: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(text)
       .accessibilityAddTraits(.isHeader)
+      .accessibilityIdentifier("sign-badge")
   }
 
   /// A word and a glyph accompany the colour, and a screen reader hears the word first.
@@ -485,8 +488,10 @@ struct ConfirmationSheetView: View {
       case .blocked:
         Banner(kind: .danger, title: Copy.signingBlocked, message: Copy.blockedBody)
         Button(Copy.close) { model.reject() }.buttonStyle(FilledButtonStyle(kind: .secondary))
+          .accessibilityIdentifier("sign-close")
       case .revertGate:
         Button(Copy.signAnyway) { model.signAnyway() }.buttonStyle(GhostButtonStyle())
+          .accessibilityIdentifier("sign-anyway")
         rejectButton
       case .acknowledge:
         Toggle(Copy.acknowledgeFailure, isOn: Binding(get: { acknowledged }, set: { value in
@@ -518,24 +523,28 @@ struct ConfirmationSheetView: View {
 
   private var rejectButton: some View {
     Button(Copy.reject) { model.reject() }.buttonStyle(GhostButtonStyle())
+      .accessibilityIdentifier("sign-reject")
   }
 
   @ViewBuilder private func control(_ gesture: Gesture) -> some View {
     switch gesture {
     case .tap:
       Button(Copy.sign) { model.tap() }.buttonStyle(FilledButtonStyle(kind: .confirm))
+        .accessibilityIdentifier("sign-confirm")
     case .hold:
       HoldButton(
         title: model.outcome == .guarded ? Copy.guardedHold : Copy.holdToSign,
         durationMillis: model.outcome.holdMillis,
         onAssistiveSign: { model.signFromAction() }
       ) { model.holdCompleted() }
+      .accessibilityIdentifier("sign-hold")
     case .twoStepSign, .twoStepConfirm:
       // One button for both steps, so VoiceOver focus stays on it when its label changes.
       let armed = gesture == .twoStepConfirm
       Button(armed ? Copy.confirmSign : Copy.sign) { model.tap() }
         .buttonStyle(FilledButtonStyle(kind: armed ? .confirm : .secondary))
         .accessibilityLabel(armed ? Copy.signArmed : Copy.sign)
+        .accessibilityIdentifier("sign-confirm")
     }
   }
 }

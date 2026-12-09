@@ -33,6 +33,12 @@ struct SeedRevealView: View {
       Text(capture.isCaptured ? Copy.recordingHidden : (visible ? " " : Copy.hiddenStatus))
         .font(.footnote).foregroundColor(Palette.textSecondary)
       holdControl
+      if SignerController.isDebugBuild {
+        // A held touch ends before a flow could read the words, so these builds add a latch.
+        Button("Keep words shown (debug build only)") { revealed.toggle() }
+          .buttonStyle(GhostButtonStyle())
+          .accessibilityIdentifier("seed-reveal-latch")
+      }
       Button(doneTitle) { finish(.done) }
         .buttonStyle(FilledButtonStyle(kind: .primary))
       if offerCheck {
@@ -87,6 +93,8 @@ struct SeedRevealView: View {
         // The word is read out only while it is on screen, never from the hidden state.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(visible ? "Word \(position + 1), \(lookup.word(index))" : "Word \(position + 1), hidden")
+        // Words carry ids only while shown, and only in a build made for debugging or the flows.
+        .accessibilityIdentifier(visible && SignerController.isDebugBuild ? "seed-word-\(position + 1)" : "")
       }
     }
   }
@@ -157,6 +165,7 @@ struct WordCheckView: View {
         .accessibilityAddTraits(.isHeader)
       Text(Copy.checkBody(positionsText)).font(.body).foregroundColor(Palette.textSecondary)
         .multilineTextAlignment(.center)
+        .accessibilityIdentifier("check-prompt")
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s3), count: 3), spacing: Space.s3) {
         ForEach(check.candidates, id: \.self) { candidate in chip(candidate) }
       }
@@ -186,6 +195,7 @@ struct WordCheckView: View {
     }
     .animation(reduceMotion ? nil : Motion.snappy, value: shakeChip)
     .accessibilityLabel(lookup.word(candidate))
+    .accessibilityIdentifier("check-chip-\(lookup.word(candidate))")
   }
 
   private func tap(_ candidate: Int) {
