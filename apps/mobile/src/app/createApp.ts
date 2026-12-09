@@ -125,8 +125,13 @@ export function createApp(): App {
       }),
     walletConnect: {
       ...runtime,
-      start(session) {
-        dappPrompts.releaseNotices();
+      async start(session) {
+        // The first address tells the personas apart without the app knowing which is which.
+        const key = await nativeSigning
+          .accounts()
+          .then((accounts) => accounts[0]?.address.toLowerCase() ?? null)
+          .catch(() => null);
+        dappPrompts.releaseNotices(key);
         return runtime.start(session);
       },
       async stop() {

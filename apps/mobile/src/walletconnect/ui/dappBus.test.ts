@@ -94,9 +94,10 @@ describe('dapp prompt bus', () => {
   describe('requests declined by a lock', () => {
     it('holds the notice back until the wallet is unlocked again', () => {
       const bus = createDappBus();
+      bus.releaseNotices('real');
       bus.ui.declinedOnLock(['app.example.org']);
       expect(bus.toast()).toBeNull();
-      bus.releaseNotices();
+      bus.releaseNotices('real');
       expect(bus.toast()).toBe(
         'A request from app.example.org was declined because the app locked.',
       );
@@ -104,8 +105,9 @@ describe('dapp prompt bus', () => {
 
     it('names each site once and says how many when there are several', () => {
       const bus = createDappBus();
+      bus.releaseNotices('real');
       bus.ui.declinedOnLock(['a.example.org', 'b.example.org']);
-      bus.releaseNotices();
+      bus.releaseNotices('real');
       expect(bus.toast()).toBe(
         'Requests from a.example.org and b.example.org were declined because the app locked.',
       );
@@ -113,10 +115,40 @@ describe('dapp prompt bus', () => {
 
     it('shows a notice once', () => {
       const bus = createDappBus();
+      bus.releaseNotices('real');
       bus.ui.declinedOnLock(['app.example.org']);
-      bus.releaseNotices();
+      bus.releaseNotices('real');
       bus.clearToast();
-      bus.releaseNotices();
+      bus.releaseNotices('real');
+      expect(bus.toast()).toBeNull();
+    });
+
+    it('shows the notice only to the persona that was locked', () => {
+      const bus = createDappBus();
+      bus.releaseNotices('real');
+      bus.ui.declinedOnLock(['app.example.org']);
+      bus.releaseNotices('duress');
+      expect(bus.toast()).toBeNull();
+      bus.releaseNotices('real');
+      expect(bus.toast()).toBeNull();
+    });
+
+    it('shows the notice when the same persona unlocks again', () => {
+      const bus = createDappBus();
+      bus.releaseNotices('real');
+      bus.ui.declinedOnLock(['app.example.org']);
+      bus.releaseNotices('real');
+      expect(bus.toast()).toBe(
+        'A request from app.example.org was declined because the app locked.',
+      );
+    });
+
+    it('drops the notice when the persona cannot be identified', () => {
+      const bus = createDappBus();
+      bus.releaseNotices('real');
+      bus.ui.declinedOnLock(['app.example.org']);
+      bus.releaseNotices(null);
+      bus.releaseNotices('real');
       expect(bus.toast()).toBeNull();
     });
 

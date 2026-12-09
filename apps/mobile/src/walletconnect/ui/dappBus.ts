@@ -22,8 +22,12 @@ export interface DappBus {
   /** Shows a plain message in the toast, for what did not come from the manager. */
   notify(message: string): void;
   clearToast(): void;
-  /** Shows the notices held back while the wallet was locked. Called once it unlocks. */
-  releaseNotices(): void;
+  /**
+   * Called once a persona unlocks, with a key for who it is (null when that is unknown). The
+   * notice held at lock is shown only to the persona that was locked and dropped otherwise, so
+   * the other persona sees nothing of it.
+   */
+  releaseNotices(persona: string | null): void;
   /** Declines everything waiting: the wallet locked and nothing may stay open. */
   cancelAll(): void;
   subscribe(listener: () => void): () => void;
@@ -37,7 +41,8 @@ export function createDappBus(): DappBus {
   const queue: { prompt: DappPrompt; cancel: () => void }[] = [];
   const listeners = new Set<() => void>();
   let toastText: string | null = null;
-  let held: string | null = null;
+  let held: { persona: string | null; text: string } | null = null;
+  let unlocked: string | null = null;
   const changed = () => {
     listeners.forEach((listener) => {
       listener();
@@ -85,7 +90,7 @@ export function createDappBus(): DappBus {
       confirmWatchAsset: (prompt) =>
         enqueue<'add' | 'cancel'>('cancel', (answer) => ({ kind: 'watch', prompt, answer })),
       declinedOnLock(domains) {
-        held = lockNoticeCopy(domains);
+        held = { persona: unlocked, text: lockNoticeCopy(domains) };
       },
       toast(code, domain, detail) {
         toastText = toastCopy(code, domain, detail);
@@ -98,10 +103,12 @@ export function createDappBus(): DappBus {
       toastText = message;
       changed();
     },
-    releaseNotices() {
-      if (held === null) return;
-      toastText = held;
+    releaseNotices(persona) {
+      const notice = held;
       held = null;
+      unlocked = persona;
+      if (notice === null || persona === null || notice.persona !== persona) return;
+      toastText = notice.text;
       changed();
     },
     clearToast() {
