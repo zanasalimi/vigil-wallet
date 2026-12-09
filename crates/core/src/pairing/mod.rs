@@ -328,6 +328,15 @@ pub fn verify_plan(record: &PairedRecord, frame: &Frame) -> Result<VaultParams, 
     ) {
         return Err(PairError::BadSignature);
     }
+    // A genuine signature only proves the main phone wrote the plan; the plan must also be the
+    // vault both users agreed on, with this phone as its guardian.
+    if params.guardian != record.own
+        || params.owner != record.peer
+        || params.chain_id != record.params.chain_id
+        || params.cooldown_secs != record.params.cooldown_secs
+    {
+        return Err(PairError::BadParams);
+    }
     Ok(params.clone())
 }
 
