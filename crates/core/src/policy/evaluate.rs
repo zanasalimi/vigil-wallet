@@ -639,6 +639,12 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn creates_vault(&self) -> bool {
+        self.vault
+            .as_ref()
+            .is_some_and(|vault| vault.kind == VaultActionKind::Create)
+    }
+
     /// Only the list compiled into the core can vouch for a token.
     fn is_listed(&self, token: Address) -> bool {
         tokens::lookup(self.inputs.request.chain_id(), token).is_some()
@@ -906,7 +912,9 @@ impl<'a> Builder<'a> {
             }
             // The contract that receives a signature or a call is the one that acts on it, and the
             // recipient exemption of a plain native send rests on this check having happened.
-            None if target.is_some() => {
+            // A vault creation is built by the core from the owner's own plan and names only
+            // contracts the core pins, so there is no verdict to ask for.
+            None if target.is_some() && !self.creates_vault() => {
                 self.reasons.add(ReasonCode::RiskIncomplete);
             }
             None => {}
