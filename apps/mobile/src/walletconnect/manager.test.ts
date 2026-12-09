@@ -185,7 +185,7 @@ describe('lifecycle', () => {
     await expect(kits[0]?.storage.setItem('later', 1)).resolves.toBeUndefined();
     expect(await kits[0]?.storage.getItem('later')).toBeUndefined();
     expect(section.writes).toEqual([{ k: '1' }]);
-    await expect(manager.pair(uri)).resolves.toEqual({ ok: false, code: 'relay_unreachable' });
+    await expect(manager.pair(uri)).resolves.toEqual({ ok: false, code: 'not_started' });
   });
 
   it('tells the user which sites were waiting when the wallet locked', async () => {

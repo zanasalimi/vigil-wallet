@@ -81,7 +81,7 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
         async pairAndWait(uri) {
           await ready;
           if (usable) return manager.pairAndWait(uri);
-          return { ok: false, code: notConfigured ? 'chain_unsupported' : 'relay_unreachable' };
+          return { ok: false, code: notConfigured ? 'chain_unsupported' : 'not_started' };
         },
       });
       void ready.then(() => {

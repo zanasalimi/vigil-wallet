@@ -76,7 +76,12 @@ export interface ManagerUi extends RequestPresenter {
 }
 
 export type PairingFailure =
-  'invalid_link' | 'dapp_no_response' | 'offline' | 'relay_unreachable' | 'chain_unsupported';
+  | 'invalid_link'
+  | 'dapp_no_response'
+  | 'offline'
+  | 'relay_unreachable'
+  | 'not_started'
+  | 'chain_unsupported';
 export type PairingResult = { ok: true } | { ok: false; code: PairingFailure };
 
 export interface ManagerDeps {
@@ -321,7 +326,7 @@ export class WalletConnectManager {
   }
 
   async pair(uri: string): Promise<PairingResult> {
-    if (this.kit === null) return { ok: false, code: 'relay_unreachable' };
+    if (this.kit === null) return { ok: false, code: 'not_started' };
     if (!this.deps.checkPairingUri(uri).ok) return { ok: false, code: 'invalid_link' };
     if (!this.deps.isOnline()) return { ok: false, code: 'offline' };
     try {

@@ -1,9 +1,9 @@
 import { createWalletConnectGateway } from './gateway';
 
 describe('WalletConnect gateway', () => {
-  it('reports relay_unreachable until a manager is attached', async () => {
+  it('reports not_started until a manager is attached', async () => {
     const gateway = createWalletConnectGateway();
-    expect(await gateway.pair('wc:x')).toEqual({ ok: false, code: 'relay_unreachable' });
+    expect(await gateway.pair('wc:x')).toEqual({ ok: false, code: 'not_started' });
   });
 
   it('pairs through the attached manager and waits for the proposal', async () => {
@@ -18,6 +18,6 @@ describe('WalletConnect gateway', () => {
     const gateway = createWalletConnectGateway();
     gateway.attach({ pairAndWait: () => Promise.resolve({ ok: true }) });
     gateway.attach(null);
-    expect(await gateway.pair('wc:x')).toEqual({ ok: false, code: 'relay_unreachable' });
+    expect(await gateway.pair('wc:x')).toEqual({ ok: false, code: 'not_started' });
   });
 });

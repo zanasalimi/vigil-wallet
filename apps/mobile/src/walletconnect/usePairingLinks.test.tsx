@@ -69,7 +69,40 @@ describe('usePairingLinks', () => {
     expect(pair).not.toHaveBeenCalled();
   });
 
-  it('puts a pairing back when the lock cut it short, for the next unlock', async () => {
+  it('puts a pairing back when it never reached the client, for the next unlock', async () => {
+    const inbox = createLinkInbox();
+    inbox.put('wc:a');
+    let finish: (value: { ok: false; code: 'not_started' }) => void = () => undefined;
+    const pair = jest.fn(
+      () =>
+        new Promise<{ ok: false; code: 'not_started' }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const failure = jest.fn();
+    const view = await mount(inbox, pair, failure);
+    await view.unmount();
+    await act(() => {
+      finish({ ok: false, code: 'not_started' });
+    });
+    expect(failure).not.toHaveBeenCalled();
+    expect(inbox.take()?.uri).toBe('wc:a');
+  });
+
+  it('does not put a refused link back', async () => {
+    const inbox = createLinkInbox();
+    inbox.put('wc:bad');
+    const failure = jest.fn();
+    await mount(
+      inbox,
+      jest.fn(() => Promise.resolve({ ok: false as const, code: 'invalid_link' as const })),
+      failure,
+    );
+    expect(failure).toHaveBeenCalled();
+    expect(inbox.take()).toBeNull();
+  });
+
+  it('drops a link whose pairing began and was then cut short', async () => {
     const inbox = createLinkInbox();
     inbox.put('wc:a');
     let finish: (value: { ok: false; code: 'relay_unreachable' }) => void = () => undefined;
@@ -86,19 +119,6 @@ describe('usePairingLinks', () => {
       finish({ ok: false, code: 'relay_unreachable' });
     });
     expect(failure).not.toHaveBeenCalled();
-    expect(inbox.take()?.uri).toBe('wc:a');
-  });
-
-  it('does not put a refused link back', async () => {
-    const inbox = createLinkInbox();
-    inbox.put('wc:bad');
-    const failure = jest.fn();
-    await mount(
-      inbox,
-      jest.fn(() => Promise.resolve({ ok: false as const, code: 'invalid_link' as const })),
-      failure,
-    );
-    expect(failure).toHaveBeenCalled();
     expect(inbox.take()).toBeNull();
   });
 });

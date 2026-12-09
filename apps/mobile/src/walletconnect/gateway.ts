@@ -22,7 +22,7 @@ export function createWalletConnectGateway(): AttachableGateway {
     },
     pair: (uri) =>
       manager === null
-        ? Promise.resolve({ ok: false, code: 'relay_unreachable' })
+        ? Promise.resolve({ ok: false, code: 'not_started' })
         : manager.pairAndWait(uri),
   };
 }

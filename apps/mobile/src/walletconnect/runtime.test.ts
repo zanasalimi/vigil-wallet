@@ -118,7 +118,7 @@ function setup(overrides: Partial<WalletConnectRuntimeDeps> = {}) {
 describe('WalletConnect runtime', () => {
   it('answers "unreachable" before any persona has unlocked', async () => {
     const { gateway } = setup();
-    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'relay_unreachable' });
+    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'not_started' });
   });
 
   it('attaches the manager to the gateway once the client is up', async () => {
@@ -184,7 +184,7 @@ describe('WalletConnect runtime', () => {
     await runtime.start(session());
     await runtime.stop();
     expect(kits[0]?.destroyed).toBe(true);
-    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'relay_unreachable' });
+    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'not_started' });
   });
 
   it('keeps the client records in the persona and seals them with the session', async () => {
@@ -208,7 +208,7 @@ describe('WalletConnect runtime', () => {
   it('stays detached, and does not throw, when the client cannot start', async () => {
     const { runtime, gateway } = setup({ createKit: () => Promise.reject(new Error('relay')) });
     await expect(runtime.start(session())).resolves.toBeUndefined();
-    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'relay_unreachable' });
+    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'not_started' });
     await expect(runtime.stop()).resolves.toBeUndefined();
   });
 
@@ -260,7 +260,7 @@ describe('WalletConnect runtime', () => {
     await starting;
     await new Promise((resolve) => setImmediate(resolve));
     expect(kit.destroyed).toBe(true);
-    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'relay_unreachable' });
+    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'not_started' });
   });
 
   it('can start again for the next persona after a stop', async () => {

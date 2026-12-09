@@ -220,6 +220,7 @@ export const pairingFailureCopy = {
   dapp_no_response: "The app didn't respond. Refresh its code and scan again.",
   offline: "You're offline. Connect to the internet and scan again.",
   relay_unreachable: "Can't reach WalletConnect right now. Try again in a minute.",
+  not_started: "Can't reach WalletConnect right now. Try again in a minute.",
   chain_unsupported:
     "WalletConnect isn't set up in this build, so Vigil can't connect to apps yet.",
 } as const;
