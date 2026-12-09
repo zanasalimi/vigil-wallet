@@ -329,6 +329,62 @@ class PairingFlowTest {
     assertEquals("", store.record.peer?.planSalt)
   }
 
+  private fun replace(
+    safe: String = plan().safe,
+    owners: List<String> = listOf(GUARDIAN, MAIN),
+    modules: List<String> = listOf(plan().canceller, plan().delay),
+    newGuardian: String = "0x1111111111111111111111111111111111111111",
+  ) = VaultRequest.ReplaceGuardian(
+    VaultConfigData(safe, "0x" + "aa".repeat(20), "0x" + "bb".repeat(20), "0x" + "cc".repeat(20), "0x" + "dd".repeat(20), 1u, 1u),
+    owners, modules, newGuardian, "7",
+  )
+
+  private fun checkedRecord() = PairedRecord(peerFor(PairedRole.Main), listOf(plan().pin()))
+
+  @Test
+  fun `a guardian replacement is rebuilt from the stored vault and pairing`() {
+    val rebuilt = PairingRules.replaceable(replace(), 84532uL, checkedRecord())
+    assertEquals(VaultConfigData(plan().safe, plan().delay, plan().canceller, MAIN, GUARDIAN, 86_400u, 604_800u), rebuilt.config)
+    assertEquals(listOf(GUARDIAN, MAIN), rebuilt.owners)
+    assertEquals(listOf(plan().canceller, plan().delay), rebuilt.modules)
+    assertEquals("0x1111111111111111111111111111111111111111", rebuilt.newGuardian)
+  }
+
+  @Test
+  fun `a replacement cannot name the owner as the new guardian or a vault that is not pinned`() {
+    for (request in listOf(replace(newGuardian = MAIN.uppercase().replace("0X", "0x")), replace(safe = "0x" + "99".repeat(20)))) {
+      assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { PairingRules.replaceable(request, 84532uL, checkedRecord()) }.code)
+    }
+  }
+
+  @Test
+  fun `a replacement with other owners or modules than the stored ones is refused`() {
+    val stranger = "0x1111111111111111111111111111111111111111"
+    for (request in listOf(
+      replace(owners = listOf(stranger, MAIN)),
+      replace(owners = listOf(MAIN)),
+      replace(owners = listOf(MAIN, MAIN)),
+      replace(modules = listOf(plan().delay, stranger)),
+    )) {
+      assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { PairingRules.replaceable(request, 84532uL, checkedRecord()) }.code)
+    }
+  }
+
+  @Test
+  fun `a vault whose pin was never checked is not one to replace a guardian in`() {
+    val record = checkedRecord().withProvisional(plan().pin().copy(safe = "0x" + "99".repeat(20)))
+    val failure = assertThrows(PairFailure::class.java) { PairingRules.replaceable(replace(safe = "0x" + "99".repeat(20)), 84532uL, record) }
+    assertEquals(PairFailureCode.PlanMismatch, failure.code)
+  }
+
+  @Test
+  fun `a replacement needs a main phone on the paired network`() {
+    val guardian = PairedRecord(peerFor(PairedRole.Guardian), listOf(plan().pin()))
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { PairingRules.replaceable(replace(), 84532uL, guardian) }.code)
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { PairingRules.replaceable(replace(), 1uL, checkedRecord()) }.code)
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { PairingRules.replaceable(replace(), 84532uL, PairedRecord.empty) }.code)
+  }
+
   private fun create(
     owner: String = MAIN,
     guardian: String = GUARDIAN,

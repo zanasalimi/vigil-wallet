@@ -283,6 +283,67 @@ final class PairingFlowTests: XCTestCase {
     }
   }
 
+  private func replace(
+    safe: String = plan().safe, owners: [String] = [guardianAddress, mainAddress],
+    modules: [String] = [plan().canceller, plan().delay], newGuardian: String = "0x1111111111111111111111111111111111111111"
+  ) -> ReplaceGuardianData {
+    ReplaceGuardianData(
+      config: VaultConfigData(
+        safe: safe, delay: "0x" + String(repeating: "aa", count: 20), canceller: "0x" + String(repeating: "bb", count: 20),
+        owner: "0x" + String(repeating: "cc", count: 20), guardian: "0x" + String(repeating: "dd", count: 20),
+        cooldownSecs: 1, expirationSecs: 1),
+      owners: owners, modules: modules, newGuardian: newGuardian, safeNonce: "7")
+  }
+
+  private func checkedRecord() -> PairedRecord { PairedRecord(peer: peerFor(.main), vaults: [plan().pin]) }
+
+  func testAGuardianReplacementIsRebuiltFromTheStoredVaultAndPairing() throws {
+    let rebuilt = try PairingRules.replaceable(replace(), chainId: 84532, record: checkedRecord())
+    XCTAssertEqual(
+      rebuilt.config,
+      VaultConfigData(
+        safe: plan().safe, delay: plan().delay, canceller: plan().canceller, owner: mainAddress, guardian: guardianAddress,
+        cooldownSecs: 86_400, expirationSecs: 604_800))
+    XCTAssertEqual(rebuilt.owners, [guardianAddress, mainAddress])
+    XCTAssertEqual(rebuilt.modules, [plan().canceller, plan().delay])
+  }
+
+  func testAReplacementCannotNameTheOwnerAsTheNewGuardianOrAVaultThatIsNotPinned() {
+    let upper = mainAddress.uppercased().replacingOccurrences(of: "0X", with: "0x")
+    for request in [replace(newGuardian: upper), replace(safe: "0x" + String(repeating: "99", count: 20))] {
+      XCTAssertEqual(
+        code { _ = try PairingRules.replaceable(request, chainId: 84532, record: checkedRecord()) }, .planMismatch)
+    }
+  }
+
+  func testAReplacementWithOtherOwnersOrModulesThanTheStoredOnesIsRefused() {
+    let stranger = "0x1111111111111111111111111111111111111111"
+    let requests = [
+      replace(owners: [stranger, mainAddress]), replace(owners: [mainAddress]), replace(owners: [mainAddress, mainAddress]),
+      replace(modules: [plan().delay, stranger]),
+    ]
+    for request in requests {
+      XCTAssertEqual(
+        code { _ = try PairingRules.replaceable(request, chainId: 84532, record: checkedRecord()) }, .planMismatch)
+    }
+  }
+
+  func testAVaultWhosePinWasNeverCheckedIsNotOneToReplaceAGuardianIn() throws {
+    let record = try checkedRecord().withProvisional(extra())
+    XCTAssertEqual(
+      code { _ = try PairingRules.replaceable(replace(safe: extra().safe), chainId: 84532, record: record) }, .planMismatch)
+  }
+
+  func testAReplacementNeedsAMainPhoneOnThePairedNetwork() {
+    let guardianRecord = PairedRecord(peer: peerFor(.guardian), vaults: [plan().pin])
+    XCTAssertEqual(
+      code { _ = try PairingRules.replaceable(replace(), chainId: 84532, record: guardianRecord) }, .notAvailable)
+    XCTAssertEqual(
+      code { _ = try PairingRules.replaceable(replace(), chainId: 1, record: checkedRecord()) }, .notAvailable)
+    XCTAssertEqual(
+      code { _ = try PairingRules.replaceable(replace(), chainId: 84532, record: .empty) }, .notAvailable)
+  }
+
   func testAnUnreadableRecordIsNeverWrittenOver() async throws {
     let store = UnreadableStore()
     let flow = PairingFlow(

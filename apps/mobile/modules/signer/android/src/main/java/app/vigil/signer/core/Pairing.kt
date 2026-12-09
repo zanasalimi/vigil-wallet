@@ -83,6 +83,35 @@ object PairingRules {
     if (!same) throw PairFailure(PairFailureCode.PlanMismatch)
     return peer
   }
+
+  /**
+   * The guardian replacement this phone may sign: the vault, its owners and its modules come from
+   * the pin and the pairing native code stored, so the app can only choose the new guardian, and
+   * the order the Safe lists owners and modules in, which a stored record cannot know. A pin that
+   * has not passed the chain check is not a vault to change.
+   */
+  fun replaceable(replace: VaultRequest.ReplaceGuardian, chainId: ULong, record: PairedRecord): VaultRequest.ReplaceGuardian {
+    val peer = record.peer
+    if (peer == null || peer.role != PairedRole.Main || chainId != peer.chainId) throw PairFailure(PairFailureCode.NotAvailable)
+    val pin = record.vaults.firstOrNull {
+      it.chainId == chainId && it.safe.equals(replace.config.safe, ignoreCase = true) && !it.key.equals(record.provisional, ignoreCase = true)
+    } ?: throw PairFailure(PairFailureCode.PlanMismatch)
+    if (replace.newGuardian.equals(peer.own, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
+    val owners = inOrderOf(replace.owners, listOf(peer.own, peer.peer))
+    val modules = inOrderOf(replace.modules, listOf(pin.delay, pin.canceller))
+    val config = VaultConfigData(
+      pin.safe, pin.delay, pin.canceller, peer.own, peer.peer, peer.cooldownSecs, peer.expirationSecs,
+    )
+    return VaultRequest.ReplaceGuardian(config, owners, modules, replace.newGuardian, replace.safeNonce)
+  }
+
+  /** The stored addresses, listed as [theirs] lists them; anything that is not the same set is refused. */
+  private fun inOrderOf(theirs: List<String>, stored: List<String>): List<String> {
+    val sameSet = theirs.size == stored.size &&
+      stored.all { address -> theirs.count { it.equals(address, ignoreCase = true) } == 1 }
+    if (!sameSet) throw PairFailure(PairFailureCode.PlanMismatch)
+    return theirs.map { item -> stored.first { it.equals(item, ignoreCase = true) } }
+  }
 }
 
 /** Where the agreement and the pins are kept: the open persona's sealed document. */

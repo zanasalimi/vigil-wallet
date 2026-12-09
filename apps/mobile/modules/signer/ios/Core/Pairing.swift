@@ -85,6 +85,39 @@ enum PairingRules {
     guard same else { throw PairFailure(code: .planMismatch) }
     return peer
   }
+
+  /// The guardian replacement this phone may sign: the vault, its owners and its modules come from
+  /// the pin and the pairing native code stored, so the app can only choose the new guardian, and
+  /// the order the Safe lists owners and modules in, which a stored record cannot know. A pin that
+  /// has not passed the chain check is not a vault to change.
+  static func replaceable(_ replace: ReplaceGuardianData, chainId: UInt64, record: PairedRecord) throws -> ReplaceGuardianData {
+    guard let peer = record.peer, peer.role == .main, chainId == peer.chainId else {
+      throw PairFailure(code: .notAvailable)
+    }
+    guard
+      let pin = record.vaults.first(where: {
+        $0.chainId == chainId && $0.safe.lowercased() == replace.config.safe.lowercased()
+          && $0.key.lowercased() != record.provisional.lowercased()
+      })
+    else { throw PairFailure(code: .planMismatch) }
+    guard replace.newGuardian.lowercased() != peer.own.lowercased() else { throw PairFailure(code: .planMismatch) }
+    let config = VaultConfigData(
+      safe: pin.safe, delay: pin.delay, canceller: pin.canceller, owner: peer.own, guardian: peer.peer,
+      cooldownSecs: peer.cooldownSecs, expirationSecs: peer.expirationSecs)
+    return ReplaceGuardianData(
+      config: config, owners: try inOrderOf(replace.owners, stored: [peer.own, peer.peer]),
+      modules: try inOrderOf(replace.modules, stored: [pin.delay, pin.canceller]),
+      newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+  }
+
+  /// The stored addresses, listed as `theirs` lists them; anything that is not the same set is refused.
+  private static func inOrderOf(_ theirs: [String], stored: [String]) throws -> [String] {
+    let sameSet =
+      theirs.count == stored.count
+      && stored.allSatisfy { address in theirs.filter { $0.lowercased() == address.lowercased() }.count == 1 }
+    guard sameSet else { throw PairFailure(code: .planMismatch) }
+    return theirs.compactMap { item in stored.first { $0.lowercased() == item.lowercased() } }
+  }
 }
 
 /// Where the agreement and the pins are kept: the open persona's sealed document.

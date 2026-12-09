@@ -1004,6 +1004,15 @@ class SignerController(
       }
       guardian = VaultGuardian(peer.peerLabel, peer.peer)
     }
+    // A guardian replacement is rebuilt from the stored pairing and pin; the app names only the new guardian.
+    (input.vault as? VaultRequest.ReplaceGuardian)?.let { replace ->
+      val rebuilt = try {
+        PairingRules.replaceable(replace, input.chainId, paired)
+      } catch (refused: PairFailure) {
+        return SignOutcome.Blocked(listOf(NOT_PAIRED))
+      }
+      input = input.copy(vault = rebuilt)
+    }
     val prepared = try {
       withContext(Dispatchers.Default) { open.prepare(input) }.withGuardian(guardian)
     } catch (failure: SignFailure) {

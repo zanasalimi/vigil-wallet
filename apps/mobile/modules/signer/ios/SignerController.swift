@@ -934,6 +934,13 @@ final class SignerController {
       }
       guardian = VaultGuardian(label: peer.peerLabel, address: peer.peer)
     }
+    // A guardian replacement is rebuilt from the stored pairing and pin; the app names only the new guardian.
+    if case let .replaceGuardian(replace)? = input.vault {
+      guard let rebuilt = try? PairingRules.replaceable(replace, chainId: input.chainId, record: paired) else {
+        return ["status": "blocked", "reasons": ["safe_not_paired"]]
+      }
+      input.vault = .replaceGuardian(rebuilt)
+    }
     let prepared: Prepared
     do {
       prepared = try open.prepare(input).withGuardian(guardian)
