@@ -429,11 +429,41 @@ fn seaport_listing_that_pays_the_offerer_zero_is_blocked() {
 }
 
 #[test]
-fn seaport_listing_for_one_wei_is_shown_not_judged() {
+fn seaport_listing_for_one_wei_is_blocked_as_dust() {
     let zero = alloy_primitives::Address::ZERO.to_string();
     let v = seaport_paying("0", &zero, "1", "1");
-    assert!(!pays_nothing(&v));
+    assert!(pays_nothing(&v));
     assert!(texts(&run(1, &v).unwrap()).contains("1 wei of native currency"));
+}
+
+#[test]
+fn seaport_payment_is_dust_below_a_thousandth_of_a_unit_and_not_at_it() {
+    let zero = alloy_primitives::Address::ZERO.to_string();
+    let milli = "1000000000000000";
+    assert!(pays_nothing(&seaport_paying(
+        "0",
+        &zero,
+        "999999999999999",
+        "999999999999999"
+    )));
+    assert!(!pays_nothing(&seaport_paying("0", &zero, milli, milli)));
+    // USDC has 6 decimals, so its floor is 1000 base units.
+    let usdc = USDC.to_string();
+    assert!(pays_nothing(&seaport_paying("1", &usdc, "999", "999")));
+    assert!(!pays_nothing(&seaport_paying("1", &usdc, "1000", "1000")));
+}
+
+#[test]
+fn seaport_price_that_can_fall_by_99_percent_pays_nothing() {
+    let zero = alloy_primitives::Address::ZERO.to_string();
+    let (hundred, one) = ("100000000000000000000", "1000000000000000000");
+    assert!(pays_nothing(&seaport_paying("0", &zero, hundred, one)));
+    assert!(!pays_nothing(&seaport_paying(
+        "0",
+        &zero,
+        hundred,
+        "1000000000000000001"
+    )));
 }
 
 // Neither an NFT nor a semi-fungible token is something an offerer can count on selling:
@@ -453,7 +483,12 @@ fn seaport_price_that_falls_to_zero_pays_nothing() {
     let zero = alloy_primitives::Address::ZERO.to_string();
     assert!(pays_nothing(&seaport_paying("0", &zero, "1000", "0")));
     assert!(pays_nothing(&seaport_paying("0", &zero, "0", "1000")));
-    assert!(!pays_nothing(&seaport_paying("0", &zero, "1000", "1")));
+    assert!(!pays_nothing(&seaport_paying(
+        "0",
+        &zero,
+        "2000000000000000",
+        "1000000000000000"
+    )));
 }
 
 #[test]
@@ -498,7 +533,9 @@ fn seaport_offer_that_grows_is_shown_at_its_largest() {
 #[test]
 fn seaport_listing_paid_in_a_listed_token_is_a_payment() {
     let usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
-    assert!(!pays_nothing(&seaport_paying("1", usdc, "1", "1")));
+    assert!(!pays_nothing(&seaport_paying(
+        "1", usdc, "1000000", "1000000"
+    )));
     assert!(pays_nothing(&seaport_paying("1", usdc, "0", "0")));
 }
 
@@ -528,8 +565,8 @@ fn seaport_listing_with_one_valued_payment_among_unlisted_ones_is_paid() {
             "itemType": "0",
             "token": alloy_primitives::Address::ZERO.to_string(),
             "identifierOrCriteria": "0",
-            "startAmount": "1",
-            "endAmount": "1",
+            "startAmount": "1000000000000000",
+            "endAmount": "1000000000000000",
             "recipient": VITALIK.to_string()
         }));
     assert!(!pays_nothing(&v));

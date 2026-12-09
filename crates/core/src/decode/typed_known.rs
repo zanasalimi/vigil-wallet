@@ -503,6 +503,11 @@ fn is_seaport_order(req: &Request<'_>) -> bool {
         && t.has_shape("ConsiderationItem", CONSIDERATION_ITEM)
 }
 
+/// Wei in one whole unit of the chain's coin.
+const NATIVE_DECIMALS: u8 = 18;
+/// A payment under 10^-3 of a whole unit of its token is dust.
+const DUST_DIGITS: u8 = 3;
+
 /// One offer or consideration item. Seaport moves each amount in a straight line from
 /// `start` at the order's start time to `end` at its end time, and a filler picks the moment,
 /// so both ends have to be read and the one that is worse for the offerer is the one that counts.
@@ -584,16 +589,26 @@ impl SeaportItem {
         }
     }
 
-    /// Only native currency and an ERC-20 the core's own list knows count as payment. An
-    /// ERC-20 the offerer's counterparty deployed, or an NFT they minted, pays nothing that can
-    /// be sold. An amount that can reach zero is no payment either, whatever it starts at.
+    /// Only native currency and an ERC-20 the core's own list knows count as payment, and only
+    /// when the worst case is worth something: a price below a thousandth of one whole unit is a
+    /// gift with a number on it, and so is one that can fall by 99% before the order is filled.
+    /// An ERC-20 the offerer's counterparty deployed, or an NFT they minted, pays nothing that
+    /// can be sold.
     fn is_payment(&self, chain_id: u64) -> bool {
-        !self.lowest().is_zero()
-            && match &self.asset {
-                Asset::Native => true,
-                Asset::Erc20 { token } => tokens::lookup(chain_id, *token).is_some(),
-                _ => false,
-            }
+        let decimals = match &self.asset {
+            Asset::Native => NATIVE_DECIMALS,
+            Asset::Erc20 { token } => match tokens::lookup(chain_id, *token) {
+                Some(listed) => listed.decimals,
+                None => return false,
+            },
+            _ => return false,
+        };
+        let floor = U256::from(10).pow(U256::from(decimals.saturating_sub(DUST_DIGITS)));
+        let (lowest, highest) = (self.lowest(), self.highest());
+        let decays_away = lowest
+            .checked_mul(U256::from(100))
+            .is_some_and(|scaled| scaled <= highest);
+        lowest >= floor && !decays_away
     }
 }
 
@@ -704,7 +719,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         out.flag(
             Severity::Red,
             ReasonCode::OrderNoPayment,
-            "This order pays the offerer nothing for what it gives away",
+            "This order pays the offerer nothing, or next to nothing, for what it gives away",
         );
     }
     out.flag(
