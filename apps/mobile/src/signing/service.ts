@@ -49,6 +49,7 @@ export interface SigningServiceDeps {
 
 const refused: SigningOutcome = { status: 'refused' };
 const rejected: SigningOutcome = { status: 'rejected' };
+const withdrawn = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
 const maxTypedDataBytes = 65_536;
 const intentMismatch = 'intent_mismatch';
 const delegatedPrefix = '0xef0100';
@@ -284,6 +285,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
 
       let outcome;
       for (;;) {
+        if (withdrawn(input.signal)) return refused;
         outcome = await signing.requestSignature({
           ...prepared.prepared.request,
           unsignedTransaction: unsigned,
@@ -304,11 +306,15 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       }
       if (outcome.kind === 'cancelled') return rejected;
       if (outcome.kind !== 'signed') return refused;
+      // The sheet cannot be closed from here, so a signature made after the site was flagged is
+      // dropped and never broadcast.
+      if (withdrawn(input.signal)) return refused;
 
       if (await upgraded(chain.id, implementations)) {
         await prompts?.implementationChanged();
         return refused;
       }
+      if (withdrawn(input.signal)) return refused;
       const sent = await broadcastTransaction(access, chain, outcome.rawTransaction);
       return sent.ok ? { status: 'signed', result: sent.hash } : refused;
     },
@@ -316,6 +322,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
     async signPersonalMessage(input: SignPersonalMessageInput): Promise<SigningOutcome> {
       const signer = await signerFor(input.account);
       if (signer === null) return refused;
+      if (withdrawn(input.signal)) return refused;
       const outcome = await signing.signMessage({
         signer,
         chainId: input.chainId,
@@ -324,6 +331,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         head: await readSigningHead(access, input.chainId),
       });
       if (outcome.kind === 'cancelled') return rejected;
+      if (withdrawn(input.signal)) return refused;
       return outcome.kind === 'signed' ? { status: 'signed', result: outcome.signature } : refused;
     },
 
@@ -350,6 +358,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
 
       let outcome;
       for (;;) {
+        if (withdrawn(input.signal)) return refused;
         outcome = await signing.signTypedData({
           signer,
           chainId: input.chainId,
@@ -371,6 +380,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         cautions.add('intent_changed');
       }
       if (outcome.kind === 'cancelled') return rejected;
+      if (withdrawn(input.signal)) return refused;
       return outcome.kind === 'signed' ? { status: 'signed', result: outcome.signature } : refused;
     },
   };

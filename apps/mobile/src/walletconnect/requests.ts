@@ -158,6 +158,7 @@ function singleObject(params: unknown): Record<string, unknown> | null {
 export class RequestCoordinator {
   private readonly states = new Map<string, SessionState>();
   private readonly queue: { request: SessionRequest; run: () => Promise<void> }[] = [];
+  private readonly open = new Map<string, Set<AbortController>>();
   private running = false;
   private closed = false;
 
@@ -167,6 +168,11 @@ export class RequestCoordinator {
   close(): void {
     this.closed = true;
     this.queue.length = 0;
+  }
+
+  /** Withdraws every request of a session that is gone: a prompt still on screen must not sign. */
+  sessionEnded(topic: string): void {
+    for (const controller of this.open.get(topic) ?? []) controller.abort();
   }
 
   handle(request: SessionRequest): void {
@@ -180,6 +186,7 @@ export class RequestCoordinator {
       void this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
       void this.deps.endSession(request.topic).catch(() => undefined);
       this.dropQueued(request.topic);
+      this.sessionEnded(request.topic);
       this.enqueue(request, () =>
         this.deps.presenter.showRefusal({
           code: 'site_flagged',
@@ -238,11 +245,18 @@ export class RequestCoordinator {
         await this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
         return;
       }
+      const controller = new AbortController();
+      const open = this.open.get(request.topic) ?? new Set<AbortController>();
+      open.add(controller);
+      this.open.set(request.topic, open);
       try {
-        await this.dispatch(route.kind, request, session);
+        await this.dispatch(route.kind, request, session, controller.signal);
       } catch {
         // Anything unexpected answers as a rejection: nothing was signed and the dapp learns nothing more.
         await this.reply(request, rejected);
+      } finally {
+        open.delete(controller);
+        if (open.size === 0) this.open.delete(request.topic);
       }
     });
   }
@@ -342,14 +356,15 @@ export class RequestCoordinator {
       | 'watch_asset',
     request: SessionRequest,
     session: SessionView,
+    signal: AbortSignal,
   ): Promise<void> {
     switch (kind) {
       case 'send_transaction':
-        return this.sendTransaction(request, session);
+        return this.sendTransaction(request, session, signal);
       case 'personal_sign':
-        return this.personalSign(request, session);
+        return this.personalSign(request, session, signal);
       case 'sign_typed_data':
-        return this.signTypedData(request, session);
+        return this.signTypedData(request, session, signal);
       case 'switch_chain':
       case 'add_chain':
         return this.switchChain(request, session);
@@ -365,11 +380,22 @@ export class RequestCoordinator {
     return chainStatus(chainId, this.deps.network()) === 'available' ? chainId : null;
   }
 
-  private answer(request: SessionRequest, outcome: SigningOutcome): Promise<void> {
+  private answer(
+    request: SessionRequest,
+    outcome: SigningOutcome,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (signal.aborted) {
+      return this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
+    }
     return this.reply(request, outcome.status === 'signed' ? { result: outcome.result } : rejected);
   }
 
-  private async sendTransaction(request: SessionRequest, session: SessionView): Promise<void> {
+  private async sendTransaction(
+    request: SessionRequest,
+    session: SessionView,
+    signal: AbortSignal,
+  ): Promise<void> {
     const transaction = singleObject(request.params);
     if (
       transaction === null ||
@@ -399,11 +425,16 @@ export class RequestCoordinator {
       account: session.account,
       chainId,
       transaction,
+      signal,
     });
-    return this.answer(request, outcome);
+    return this.answer(request, outcome, signal);
   }
 
-  private async personalSign(request: SessionRequest, session: SessionView): Promise<void> {
+  private async personalSign(
+    request: SessionRequest,
+    session: SessionView,
+    signal: AbortSignal,
+  ): Promise<void> {
     const params = request.params;
     if (!Array.isArray(params) || params.length < 2) return this.reply(request, invalidParams);
     const [message, address] = params as unknown[];
@@ -428,11 +459,16 @@ export class RequestCoordinator {
       account: session.account,
       chainId,
       messageHex,
+      signal,
     });
-    return this.answer(request, outcome);
+    return this.answer(request, outcome, signal);
   }
 
-  private async signTypedData(request: SessionRequest, session: SessionView): Promise<void> {
+  private async signTypedData(
+    request: SessionRequest,
+    session: SessionView,
+    signal: AbortSignal,
+  ): Promise<void> {
     const params = request.params;
     if (!Array.isArray(params) || params.length !== 2) return this.reply(request, invalidParams);
     const [address, data] = params as unknown[];
@@ -455,8 +491,9 @@ export class RequestCoordinator {
       account: session.account,
       chainId,
       json,
+      signal,
     });
-    return this.answer(request, outcome);
+    return this.answer(request, outcome, signal);
   }
 
   private async switchChain(request: SessionRequest, session: SessionView): Promise<void> {

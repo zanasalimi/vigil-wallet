@@ -775,3 +775,53 @@ describe('signing service, the head for typed data and messages', () => {
     expect(seen[0]).toBeNull();
   });
 });
+
+describe('signing service, a withdrawn request', () => {
+  // The native sheet cannot be closed from JavaScript, so what is enforced is that a request
+  // withdrawn while it was open never yields a signature to the dapp and is never broadcast.
+  const message = { requester, account, chainId: 11155111, messageHex: '68656c6c6f' };
+
+  it('does not ask for a signature once the signal is aborted', async () => {
+    const { native, requests } = signing();
+    const controller = new AbortController();
+    controller.abort();
+    const outcome = await createSigningService({ signing: native, access }).sendTransaction({
+      ...input({ to: recipient }),
+      signal: controller.signal,
+    });
+    expect(outcome).toEqual({ status: 'refused' });
+    expect(requests).toEqual([]);
+  });
+
+  it('does not broadcast a transaction signed after the signal was aborted', async () => {
+    const controller = new AbortController();
+    const { native } = signing({
+      requestSignature: () => {
+        controller.abort();
+        return Promise.resolve({ kind: 'signed', rawTransaction: '0x02ab' });
+      },
+    });
+    const outcome = await createSigningService({ signing: native, access }).sendTransaction({
+      ...input({ to: recipient }),
+      signal: controller.signal,
+    });
+    expect(outcome).toEqual({ status: 'refused' });
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('drops a message signature made after the signal was aborted', async () => {
+    const controller = new AbortController();
+    const { native } = signing({
+      signMessage: () => {
+        controller.abort();
+        return Promise.resolve({ kind: 'signed', signature: `0x${'ab'.repeat(65)}` });
+      },
+    });
+    expect(
+      await createSigningService({ signing: native, access }).signPersonalMessage({
+        ...message,
+        signal: controller.signal,
+      }),
+    ).toEqual({ status: 'refused' });
+  });
+});

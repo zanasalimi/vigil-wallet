@@ -322,6 +322,7 @@ export class WalletConnectManager {
   }
 
   private async forget(topic: string): Promise<void> {
+    this.coordinator?.sessionEnded(topic);
     if (!(topic in this.records)) return;
     this.records = Object.fromEntries(
       Object.entries(this.records).filter(([existing]) => existing !== topic),

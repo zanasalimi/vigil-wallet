@@ -253,6 +253,7 @@ describe('eth_sendTransaction', () => {
         account,
         chainId: 11155111,
         transaction: tx,
+        signal: expect.any(AbortSignal) as AbortSignal,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });
@@ -340,6 +341,7 @@ describe('personal_sign', () => {
         account,
         chainId: 11155111,
         messageHex: '48656c6c6f',
+        signal: expect.any(AbortSignal) as AbortSignal,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });
@@ -868,6 +870,7 @@ describe('eth_signTypedData_v4', () => {
         account,
         chainId: 11155111,
         json,
+        signal: expect.any(AbortSignal) as AbortSignal,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });
@@ -998,5 +1001,24 @@ describe('a request already open when its site is flagged', () => {
     expect(h.ended).toEqual([topic]);
 
     expect(h.txCalls[0]).toHaveProperty('signal.aborted', true);
+  });
+
+  it('answers the open request as flagged, even if the signer then reports a signature', async () => {
+    const h = new Harness();
+    let release: (outcome: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise<SigningOutcome>((resolve) => {
+      release = resolve;
+    });
+    const open = await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    await h.send({
+      method: 'personal_sign',
+      params: ['0x68656c6c6f', account],
+      verify: { validation: 'VALID', isScam: true },
+    });
+    release({ status: 'signed', result: '0xhash' });
+    await settle();
+    expect(h.responses.find((r) => r.id === open.id)?.response).toEqual({
+      error: { code: 4100, message: 'Site flagged' },
+    });
   });
 });

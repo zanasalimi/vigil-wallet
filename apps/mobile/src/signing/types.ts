@@ -28,6 +28,11 @@ export interface SendTransactionInput {
   chainId: number;
   /** The object exactly as the dapp sent it, for the core to decode. Untrusted. */
   transaction: Readonly<Record<string, unknown>>;
+  /**
+   * Aborted when the session the request came from is flagged or ended. The service checks it
+   * before it asks for a signature and again before it returns one or broadcasts.
+   */
+  signal?: AbortSignal;
 }
 
 export interface SignPersonalMessageInput {
@@ -36,6 +41,11 @@ export interface SignPersonalMessageInput {
   chainId: number;
   /** Lowercase hex without prefix. The core decides whether it is readable text. */
   messageHex: string;
+  /**
+   * Aborted when the session the request came from is flagged or ended. The service checks it
+   * before it asks for a signature and again before it returns one or broadcasts.
+   */
+  signal?: AbortSignal;
 }
 
 export interface SignTypedDataInput {
@@ -44,6 +54,11 @@ export interface SignTypedDataInput {
   chainId: number;
   /** The EIP-712 JSON exactly as the dapp sent it. Untrusted; the core parses it strictly. */
   json: string;
+  /**
+   * Aborted when the session the request came from is flagged or ended. The service checks it
+   * before it asks for a signature and again before it returns one or broadcasts.
+   */
+  signal?: AbortSignal;
 }
 
 export interface SigningService {
