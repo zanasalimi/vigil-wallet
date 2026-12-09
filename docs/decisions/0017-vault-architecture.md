@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-08
+- Amended 2026-12-09: the creation salt is chosen by the owner phone, signed into the vault plan and bound to the pairing, and the guardian and owner signers both hold it. See "Creation salt" below.
 
 ## Context
 
@@ -70,10 +71,30 @@ known in advance:
 The transaction is atomic, so the one-owner state never outlives it. The user confirms once;
 the core produces both signatures from the same inputs and JavaScript never supplies the Safe
 transaction. If someone front-runs a step by deploying the same contracts, they get exactly the
-same vault or make ours revert. The salt decides every address, so the app drops the salt the
-guardian joined with after a revert or a failed check and asks for a new pairing plan. Nothing
-is deposited before the check passes, so a half-configured Safe that someone else deployed is
-detected and never used.
+same vault or make ours revert. Nothing is deposited before the check passes, so a
+half-configured Safe that someone else deployed is detected and never used.
+
+**Creation salt.** The salt decides every address, and the guardian pins the vault it computes
+from the salt it was shown, so the vault that gets deployed must be the one the guardian joined.
+This is enforced in the signers, not in JavaScript:
+
+- The owner phone draws a 32-byte salt and hands it to the core, which signs the vault plan with
+  the owner's pairing key over a digest of the pairing transcript, chain, owner, guardian,
+  cooldown and salt. The owner, guardian, chain and cooldown come from the pairing record, so
+  the caller supplies only the salt. The guardian verifies the plan against the key it stored at
+  pairing and refuses a plan from another pairing, with a changed field, or an old plan replayed
+  with a fresh salt, before anything is shown.
+- The owner's native signer stores that salt in the sealed pairing section when it signs the
+  plan, and signs a creation only if the request carries exactly that salt. With none stored it
+  refuses. JavaScript can neither supply another salt nor clear the stored one.
+- If the creation reverts, for instance because someone deployed the same Safe first, or the
+  chain check fails, the app asks the native signer to drop the salt and the unchecked pin. A
+  retry with the same salt would revert again, so the next attempt needs a fresh plan from the
+  guardian pairing.
+- The owner signer pins the vault's addresses before it signs the creation, and a pin it cannot
+  keep stops the signature. Each pairing holds one provisional pin, which a new attempt replaces,
+  so abandoned setups do not fill the pin list. The pin becomes permanent, and the salt is
+  spent, only after the app's chain check passes.
 
 **Verification before use.** Both phones read the chain and the core compares, before the vault
 is shown as protected or accepts a deposit: Safe proxy code hash and singleton slot; owners
