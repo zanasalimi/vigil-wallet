@@ -57,7 +57,7 @@ export function RecoveryReview({
   const [index, setIndex] = useState(0);
   const [added, setAdded] = useState<readonly VaultCandidate[]>([]);
   const named = useMemo(() => [...candidates, ...added], [candidates, added]);
-  const vault = useVaultCheck(named, account.address);
+  const vault = useVaultCheck(named, account);
   const step = steps[index] ?? 'vault';
   const last = index === steps.length - 1;
 
@@ -120,12 +120,14 @@ type Found = Extract<VaultVerification, { kind: 'verified' }>;
 const sameVault = (a: VaultCandidate, b: VaultCandidate): boolean =>
   a.chainId === b.chainId && a.safe.toLowerCase() === b.safe.toLowerCase();
 
-function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) {
+function useVaultCheck(candidates: readonly VaultCandidate[], account: WalletAccount) {
   const wallet = useWallet();
   const { native, pairedGuardian } = wallet;
   const paired = useStore(pairedGuardian, (value) => value);
   const [verified, setVerified] = useState<{ found: Found; chainId: number } | null>(null);
   const [confirmed, setConfirmed] = useState<readonly Address[]>([]);
+  // The vault the signer pinned, which it only does after the core accepted the reads and the guardian was vouched for.
+  const [pinned, setPinned] = useState<Address | null>(null);
   const [outcome, setOutcome] = useState<'checking' | 'verified' | 'missing' | 'not-checked'>(
     'checking',
   );
@@ -145,7 +147,7 @@ function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) 
     void Promise.all(
       shuffled([...checked.keys()]).map(async (at) => {
         const candidate = checked[at];
-        if (candidate !== undefined) answers[at] = await verify(candidate, account);
+        if (candidate !== undefined) answers[at] = await verify(candidate, account.address);
       }),
     )
       .then(() => {
@@ -172,10 +174,37 @@ function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) 
   const guardian = verified?.found.guardian ?? null;
   const standing = guardian === null ? null : guardianStanding(guardian, { paired, confirmed });
 
-  // A recovered vault is only kept, and so only watched, once its guardian is vouched for.
+  // The signer pins the vault itself: it checks the reads with the core and, unless this phone is paired with the
+  // guardian already, asks the user in its own window. The tap on this screen does not vouch for anything.
+  const pin = useCallback(async (): Promise<boolean> => {
+    if (verified === null || account.signer.kind !== 'derived') return false;
+    const { found, chainId } = verified;
+    const result = await wallet.vault.pairRecover(
+      String(chainId),
+      account.signer.index,
+      {
+        safe: found.safe,
+        delay: found.delay,
+        canceller: found.canceller,
+        guardian: found.guardian,
+        cooldownSecs: found.cooldownSecs,
+      },
+      [...found.evidence],
+    );
+    if (result.status !== 'pinned') return false;
+    setPinned(found.safe);
+    return true;
+  }, [account, verified, wallet]);
+
+  useEffect(() => {
+    if (standing === 'paired' && pinned === null) void pin();
+  }, [pin, pinned, standing]);
+
+  // A recovered vault is only kept, and so only watched, once the signer pinned it.
   useEffect(() => {
     if (verified === null || standing === null || standing === 'unconfirmed') return;
     const { found, chainId } = verified;
+    if (pinned?.toLowerCase() !== found.safe.toLowerCase()) return;
     wallet.persona.set((data) => {
       const known = data.vaults.some(
         (record) =>
@@ -189,7 +218,7 @@ function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) 
           safe: found.safe,
           delay: found.delay,
           canceller: found.canceller,
-          owner: account,
+          owner: account.address,
           guardian: found.guardian,
           cooldownSecs: found.cooldownSecs,
           expirationSecs: recoveredExpirationSecs,
@@ -203,13 +232,16 @@ function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) 
         tested: false,
       });
     });
-  }, [account, paired, standing, verified, wallet]);
+  }, [account, paired, pinned, standing, verified, wallet]);
 
   const result: VaultResult =
-    outcome === 'verified' ? (standing === 'unconfirmed' ? 'unconfirmed' : 'found') : outcome;
+    outcome === 'verified' ? (pinned === null ? 'unconfirmed' : 'found') : outcome;
   const confirm = useCallback(() => {
-    if (guardian !== null) setConfirmed((list) => [...list, guardian]);
-  }, [guardian]);
+    if (guardian === null) return;
+    void pin().then((done) => {
+      if (done) setConfirmed((list) => [...list, guardian]);
+    });
+  }, [guardian, pin]);
   return { result, guardian, retry: run, confirm };
 }
 

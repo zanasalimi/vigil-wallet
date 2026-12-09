@@ -30,7 +30,7 @@ const paired: PairedState = {
     expirationSecs: 604_800,
     createdAt: '1765000000',
   },
-  vaults: [{ chainId: '84532', safe, delay, canceller }],
+  vaults: [{ chainId: '84532', safe, delay, canceller, guardian: own, owner: main }],
 };
 
 const safeTx = {

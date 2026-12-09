@@ -104,6 +104,10 @@ export interface PairedVault {
   safe: string;
   delay: string;
   canceller: string;
+  /** The guardian the vault was paired with. After a replacement it is the new one, on both phones. */
+  guardian: string;
+  /** The owner account the vault was paired for. */
+  owner: string;
 }
 
 export interface PairedState {
@@ -119,6 +123,18 @@ export type PairFramesResult = { status: 'ok'; parts: string[] } | PairFailed;
 export type PairCompareResult =
   { status: 'paired'; peer: PairedPeer } | { status: 'discarded' } | PairFailed;
 export type PairJoinResult = { status: 'joined'; vault: PairedVault } | PairFailed;
+/** `declined` when the user did not vouch for the guardian address in the signer's own window. */
+export type PairRecoverResult =
+  { status: 'pinned'; vault: PairedVault } | { status: 'declined' } | PairFailed;
+
+/** A vault found again from the seed, as the app read it from the chain. The owner is never part of it. */
+export interface RecoveredVault {
+  safe: string;
+  delay: string;
+  canceller: string;
+  guardian: string;
+  cooldownSecs: number;
+}
 /** A request that passed every check: the fields, and the hash the core computed from them. */
 export type ReleaseReadResult =
   { status: 'read'; chainId: string; safeTx: SafeTxInput; hash: string } | PairFailed;
@@ -351,19 +367,28 @@ interface SignerModule {
     parts: string[],
   ): Promise<ReleaseAcceptResult>;
   pairCancel(): Promise<void>;
-  /** The app's chain check passed for this vault; the signer keeps its pin for good. */
-  pairVerified(chainId: string, safe: string): Promise<PairStepResult>;
   /**
-   * The app's chain check shows this guardian and canceller on the vault after a replacement this phone
-   * signed. The signer applies the pin it staged when it signed, and only if it names exactly these two;
-   * otherwise it refuses and the stored pin stays as it was.
+   * The app's reads of this vault, as the raw results of the core's read list in order (hex). The signer
+   * keeps the pin for good only if the core accepts them as the vault it stored; the app's word is not enough.
    */
-  pairReplaced(
+  pairVerified(chainId: string, safe: string, snapshot: string[]): Promise<PairStepResult>;
+  /**
+   * The app's reads of the vault after a replacement this phone signed, in the same form. The signer
+   * applies the pin it staged when it signed, and only if the core accepts the reads as that pin and,
+   * on a main phone, the old guardian's signature has arrived; otherwise it refuses and the pin stays.
+   */
+  pairReplaced(chainId: string, safe: string, snapshot: string[]): Promise<PairStepResult>;
+  /**
+   * A vault found again from the seed. The signer checks the reads with the core against the account it
+   * derives itself, then has the user vouch for the guardian address in its own window unless this phone
+   * is paired with that guardian already, and only then pins the vault.
+   */
+  pairRecover(
     chainId: string,
-    safe: string,
-    guardian: string,
-    canceller: string,
-  ): Promise<PairStepResult>;
+    account: number,
+    vault: RecoveredVault,
+    snapshot: string[],
+  ): Promise<PairRecoverResult>;
   /**
    * A setup failed or was given up: the signer drops the plan salt and the unchecked pin, so the
    * next attempt needs a new plan. The salt cannot be dropped from JavaScript, which never holds it.
@@ -627,17 +652,29 @@ export function pairCancel(): Promise<void> {
   return signer().pairCancel();
 }
 
-export function pairVerified(chainId: string, safe: string): Promise<PairStepResult> {
-  return signer().pairVerified(chainId, safe);
+export function pairVerified(
+  chainId: string,
+  safe: string,
+  snapshot: string[],
+): Promise<PairStepResult> {
+  return signer().pairVerified(chainId, safe, snapshot);
 }
 
 export function pairReplaced(
   chainId: string,
   safe: string,
-  guardian: string,
-  canceller: string,
+  snapshot: string[],
 ): Promise<PairStepResult> {
-  return signer().pairReplaced(chainId, safe, guardian, canceller);
+  return signer().pairReplaced(chainId, safe, snapshot);
+}
+
+export function pairRecover(
+  chainId: string,
+  account: number,
+  vault: RecoveredVault,
+  snapshot: string[],
+): Promise<PairRecoverResult> {
+  return signer().pairRecover(chainId, account, vault, snapshot);
 }
 
 export function pairAbandon(): Promise<PairStepResult> {

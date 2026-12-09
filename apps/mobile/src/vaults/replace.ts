@@ -169,8 +169,8 @@ export function createReplaceController(deps: ReplaceDeps): ReplaceController {
     );
   }
 
-  function keepPin(chainId: string, safe: string, guardian: string, canceller: string) {
-    return deps.pairing.pairReplaced(chainId, safe, guardian, canceller);
+  function keepPin(chainId: string, safe: string, snapshot: string[]) {
+    return deps.pairing.pairReplaced(chainId, safe, snapshot);
   }
 
   async function settle(

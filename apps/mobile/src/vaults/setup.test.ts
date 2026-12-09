@@ -229,7 +229,7 @@ describe('checkSetup', () => {
     const { deps } = harness({ readers: [mined, mined] });
     expect(await checkSetup(deps, config, hash)).toEqual({
       kind: 'verified',
-      check: { kind: 'protected' },
+      check: { kind: 'protected', evidence: expect.any(Array) as unknown },
       createdBlock: 9n,
     });
   });
@@ -283,7 +283,7 @@ describe('checkDeployed', () => {
     const { deps } = harness({ readers: [codeAt(40n), codeAt(40n)] });
     expect(await checkDeployed(deps, config)).toEqual({
       kind: 'verified',
-      check: { kind: 'protected' },
+      check: { kind: 'protected', evidence: expect.any(Array) as unknown },
       createdBlock: 40n,
     });
   });
@@ -292,7 +292,7 @@ describe('checkDeployed', () => {
     const { deps } = harness({});
     expect(await checkDeployed(deps, config)).toEqual({
       kind: 'verified',
-      check: { kind: 'protected' },
+      check: { kind: 'protected', evidence: expect.any(Array) as unknown },
       createdBlock: 0n,
     });
   });

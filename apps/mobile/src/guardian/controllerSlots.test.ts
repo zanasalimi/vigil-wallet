@@ -34,7 +34,7 @@ const peer = {
 };
 const guarding: PairedState = {
   peer,
-  vaults: [{ chainId: '84532', safe, delay, canceller }],
+  vaults: [{ chainId: '84532', safe, delay, canceller, guardian: own, owner: main }],
 };
 const record: VaultRecord = {
   config: {

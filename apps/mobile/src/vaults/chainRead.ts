@@ -104,7 +104,14 @@ export async function readItemMeta(
     : { txHash: txHash as Hex, queuedAt: BigInt(queuedAt) };
 }
 
-export type VaultVerification = VaultCheck | { kind: 'unavailable' };
+/**
+ * `evidence` is the raw results the core accepted, in the order of its read list. The signer is handed the
+ * same bytes and asks the core again, so it never has to take the app's word that the chain shows a vault.
+ */
+export type VaultVerification =
+  | Exclude<VaultCheck, { kind: 'protected' | 'error' }>
+  | { kind: 'protected'; evidence: readonly Hex[] }
+  | { kind: 'unavailable' };
 
 /**
  * Reads everything the core wants to see, from two sources, and lets the core compare it
@@ -133,7 +140,8 @@ export async function verifyVault(
     config,
     results.map((hex) => hexToBytes(hex)),
   );
-  return check.kind === 'error' ? { kind: 'unavailable' } : check;
+  if (check.kind === 'error') return { kind: 'unavailable' };
+  return check.kind === 'protected' ? { kind: 'protected', evidence: results } : check;
 }
 
 /** How long the flows wait between two looks at a receipt. */

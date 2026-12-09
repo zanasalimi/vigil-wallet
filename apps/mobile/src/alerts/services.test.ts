@@ -27,6 +27,8 @@ const guardianPair: PairedState = {
       safe: '0x1111111111111111111111111111111111111111',
       delay: '0x2222222222222222222222222222222222222222',
       canceller: '0x3333333333333333333333333333333333333333',
+      guardian: '0x27b1fdb04752bbc536007a920d24acb045561c26',
+      owner: '0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a',
     },
   ],
 };
@@ -121,7 +123,14 @@ describe('createAlertServices', () => {
       paired: () => ({
         ...guardianPair,
         vaults: [
-          { chainId: 'x', safe: 'nope', delay: 'nope', canceller: 'nope' },
+          {
+            chainId: 'x',
+            safe: 'nope',
+            delay: 'nope',
+            canceller: 'nope',
+            guardian: 'nope',
+            owner: 'nope',
+          },
           ...guardianPair.vaults,
         ],
       }),

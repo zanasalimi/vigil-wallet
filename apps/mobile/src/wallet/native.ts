@@ -1,4 +1,4 @@
-import type { Address } from 'viem';
+import type { Address, Hex } from 'viem';
 
 /** A vault candidate the recovery review found and has not yet shown as a vault. */
 export interface VaultCandidate {
@@ -19,6 +19,8 @@ export type VaultVerification =
       canceller: Address;
       guardian: Address;
       cooldownSecs: number;
+      /** The raw reads the core accepted, which the signer checks again before it pins the vault. */
+      evidence: readonly Hex[];
     }
   | { kind: 'not-a-vault' }
   | { kind: 'unreadable' };

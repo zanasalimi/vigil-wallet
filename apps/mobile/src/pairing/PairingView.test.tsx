@@ -133,7 +133,14 @@ describe('PairingView', () => {
         kind: 'done',
         result: {
           role: 'guardian',
-          vault: { chainId: '84532', safe: '0x1', delay: '0x2', canceller: '0x3' },
+          vault: {
+            chainId: '84532',
+            safe: '0x1',
+            delay: '0x2',
+            canceller: '0x3',
+            guardian: '0x4',
+            owner: '0x5',
+          },
         },
       },
       { role: 'guardian' },

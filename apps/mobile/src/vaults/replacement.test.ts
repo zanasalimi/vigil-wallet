@@ -68,12 +68,8 @@ describe('confirming a guardian replacement', () => {
   it('moves the signer and then the app record to the new guardian once the chain shows it', async () => {
     const parts = setup({ check: { kind: 'protected' } });
     expect(await parts.run()).toBe('updated');
-    expect(parts.keepPin).toHaveBeenCalledWith(
-      '84532',
-      after.safe,
-      after.guardian,
-      after.canceller,
-    );
+    // The signer gets the reads the core accepted, so it checks the new guardian itself.
+    expect(parts.keepPin).toHaveBeenCalledWith('84532', after.safe, ['0x6080']);
     const stored = parts.persona.get().vaults[0];
     expect(stored?.config).toEqual(after);
     expect(stored?.guardianLabel).toBe('New phone');

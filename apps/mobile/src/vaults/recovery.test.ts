@@ -116,6 +116,7 @@ describe('verifyRecoveryCandidate', () => {
       canceller,
       guardian,
       cooldownSecs: 172_800,
+      evidence: expect.any(Array) as unknown,
     });
     expect(deps.verify).toHaveBeenCalledTimes(1);
     expect(deps.verify.mock.calls[0]?.[0]).toEqual({

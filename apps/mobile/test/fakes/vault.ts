@@ -9,6 +9,8 @@ import type {
   InstallMode,
   PairedState,
   PairFramesResult,
+  PairRecoverResult,
+  RecoveredVault,
   PickSeedResult,
   ProvisionResult,
   RecoveryPhraseResult,
@@ -32,11 +34,15 @@ export interface FakeVaultOptions {
   paired?: PairedState;
   /** What the handover frame request answers; it fails as unavailable when absent. */
   move?: PairFramesResult;
+  /** What the signer answers when asked to pin a recovered vault. */
+  recover?: PairRecoverResult;
 }
 
 export type FakeVault = Vault & {
   /** Every call, in order, with the name only: nothing a call returned or was given. */
   calls: string[];
+  /** What `pairRecover` was asked, since the screens must send reads and an account index but never an owner. */
+  recovered: { chainId: string; account: number; vault: RecoveredVault }[];
   sealed: string[];
   /** Tokens of the writes that were accepted, in order. */
   sealedTokens: string[];
@@ -67,10 +73,12 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
   const stores = options.stores ?? { A: '', B: '' };
   const slot = options.slot ?? 'A';
   const calls: string[] = [];
+  const recovered: FakeVault['recovered'] = [];
   let opens = 0;
   let token = '';
   const fake: FakeVault = {
     calls,
+    recovered,
     sealed: [],
     sealedTokens: [],
     unlocked: false,
@@ -176,6 +184,22 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     pairVerified: () => Promise.resolve({ status: 'ok' }),
     pairMove: () => Promise.resolve(options.move ?? { status: 'failed', reason: 'not_available' }),
     pairReplaced: () => Promise.resolve({ status: 'ok' }),
+    pairRecover: (chainId, account, vault) => {
+      recovered.push({ chainId, account, vault });
+      return Promise.resolve(
+        options.recover ?? {
+          status: 'pinned',
+          vault: {
+            chainId,
+            safe: vault.safe,
+            delay: vault.delay,
+            canceller: vault.canceller,
+            guardian: vault.guardian,
+            owner: '0x1111111111111111111111111111111111111111',
+          },
+        },
+      );
+    },
     pairAbandon: () => Promise.resolve({ status: 'ok' }),
     openStore: () => {
       calls.push('openStore');

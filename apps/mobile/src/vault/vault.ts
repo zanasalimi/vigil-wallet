@@ -43,6 +43,7 @@ export type Vault = Pick<
   | 'pairCancel'
   | 'pairVerified'
   | 'pairReplaced'
+  | 'pairRecover'
   | 'pairMove'
   | 'pairAbandon'
   | 'sealStore'

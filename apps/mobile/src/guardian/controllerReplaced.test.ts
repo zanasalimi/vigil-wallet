@@ -43,9 +43,14 @@ const peer = {
 } as const;
 const pinned: PairedState = {
   peer,
-  vaults: [{ chainId: '84532', safe, delay, canceller }],
+  vaults: [{ chainId: '84532', safe, delay, canceller, guardian: own, owner: main }],
 };
 const forgotten: PairedState = { peer, vaults: [] };
+// The signer keeps a handed-over vault with the new guardian on its pin, so it can refuse to sign for it.
+const handedOver: PairedState = {
+  peer,
+  vaults: [{ chainId: '84532', safe, delay, canceller, guardian: incoming, owner: main }],
+};
 
 const record: VaultRecord = {
   config: {
@@ -139,8 +144,8 @@ function make(
     vaultWatch: () => Promise.resolve(true),
     nowMs: () => 5_000,
     sleep: () => Promise.resolve(),
-    replaced: (chainId, safeAddress, guardian, cancellerAddress) => {
-      kept.push({ chainId, safe: safeAddress, guardian, canceller: cancellerAddress });
+    replaced: (chainId, safeAddress, snapshot) => {
+      kept.push({ chainId, safe: safeAddress, snapshot });
       return options.forget === undefined ? Promise.resolve({ status: 'ok' }) : options.forget();
     },
   });
@@ -152,14 +157,20 @@ describe('the guardian that was replaced', () => {
     const t = make();
     await t.controller.load();
     expect(t.controller.state.get().stage).toEqual({ kind: 'replaced' });
-    expect(t.kept).toEqual([
-      { chainId: '84532', safe, guardian: incoming, canceller: newCanceller },
-    ]);
+    // The signer is handed the reads, not a claim about who the guardian is: its core decides.
+    expect(t.kept).toEqual([{ chainId: '84532', safe, snapshot: expect.any(Array) as unknown }]);
     expect(t.controller.state.get().queue).toBeNull();
   });
 
   it('stays on that screen after the signer has dropped the vault, as long as the chain agrees', async () => {
     const t = make({ paired: forgotten });
+    await t.controller.load();
+    expect(t.controller.state.get().stage).toEqual({ kind: 'replaced' });
+    expect(t.kept).toEqual([]);
+  });
+
+  it('treats a pin that names another guardian as a vault this phone no longer guards', async () => {
+    const t = make({ paired: handedOver });
     await t.controller.load();
     expect(t.controller.state.get().stage).toEqual({ kind: 'replaced' });
     expect(t.kept).toEqual([]);

@@ -255,10 +255,10 @@ export async function verifyRecoveryCandidate(
         canceller: config.canceller,
         guardian: config.guardian,
         cooldownSecs: config.cooldownSecs,
+        evidence: check.evidence,
       };
     case 'mismatch':
       return { kind: 'not-a-vault' };
-    case 'error':
     case 'unavailable':
       return { kind: 'unreadable' };
   }

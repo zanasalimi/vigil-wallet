@@ -22,6 +22,8 @@ const vault = {
   safe: '0x52908400098527886E0F7030069857D2E4169EE7',
   delay: '0x8617E340B3D01FA5F11F306F4090FD50E238070D',
   canceller: '0xde709f2102306220921060314715629080e2fb77',
+  guardian: '0x27b1fdb04752bbc536007a920d24acb045561c26',
+  owner: '0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a',
 };
 const ok: PairStepResult = { status: 'ok' };
 

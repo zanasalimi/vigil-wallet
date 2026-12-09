@@ -76,15 +76,13 @@ export interface GuardianDeps {
   readDelay: (record: VaultRecord) => Promise<DelayState | null>;
   vaultWatch: (vault: { chainId: number; safe: Address; delay: Address }) => Promise<boolean>;
   nowMs: () => number;
-  /** The chain holds the vault as the plan said, so the signer keeps its pin for good. */
-  onVerified?: (config: VaultRecord['config']) => void;
-  /** The chain shows the guardian and canceller a replacement this phone approved was to install; the signer drops the vault. */
-  replaced: (
-    chainId: string,
-    safe: string,
-    guardian: string,
-    canceller: string,
-  ) => Promise<PairStepResult>;
+  /** The chain holds the vault as the plan said, so the signer keeps its pin for good. `evidence` is what the core accepted. */
+  onVerified?: (config: VaultRecord['config'], evidence: readonly Hex[]) => void;
+  /**
+   * The chain shows the vault with the guardian a replacement this phone approved was to install, which `snapshot`
+   * proves to the signer's own core; the signer then keeps the vault under that guardian and stops signing for it.
+   */
+  replaced: (chainId: string, safe: string, snapshot: string[]) => Promise<PairStepResult>;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -102,8 +100,18 @@ const confirmAttempts = 40;
 
 const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+/**
+ * A vault this phone still guards. After a replacement the signer keeps the pin with the new guardian, so
+ * it can refuse to sign for it; such a pin is not this phone's vault any more.
+ */
 function pinnedVault(paired: PairedState, chainId: number): PairedVault | null {
-  return paired.vaults.find((vault) => Number(vault.chainId) === chainId) ?? null;
+  const { peer } = paired;
+  if (peer === null) return null;
+  return (
+    paired.vaults.find(
+      (vault) => Number(vault.chainId) === chainId && sameAddress(vault.guardian, peer.own),
+    ) ?? null
+  );
 }
 
 function configOf(paired: PairedState, vault: PairedVault): VaultRecord['config'] | null {
@@ -114,8 +122,8 @@ function configOf(paired: PairedState, vault: PairedVault): VaultRecord['config'
     safe: getAddress(vault.safe),
     delay: getAddress(vault.delay),
     canceller: getAddress(vault.canceller),
-    owner: getAddress(peer.peer),
-    guardian: getAddress(peer.own),
+    owner: getAddress(vault.owner),
+    guardian: getAddress(vault.guardian),
     cooldownSecs: peer.cooldownSecs,
     expirationSecs: peer.expirationSecs,
   };
@@ -202,7 +210,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
   /** The vault as the chain shows it once another guardian holds it, or null when it is anything else. */
   async function replacementOf(
     config: VaultRecord['config'],
-  ): Promise<{ guardian: Address; canceller: Address } | null> {
+  ): Promise<{ guardian: Address; canceller: Address; evidence: readonly Hex[] } | null> {
     const found = await verifyRecoveryCandidate(
       {
         access: deps.access,
@@ -213,7 +221,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       config.owner,
     );
     if (found.kind !== 'verified' || sameAddress(found.guardian, deps.account.address)) return null;
-    return { guardian: found.guardian, canceller: found.canceller };
+    return { guardian: found.guardian, canceller: found.canceller, evidence: found.evidence };
   }
 
   async function load(): Promise<void> {
@@ -277,12 +285,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       // A replacement this phone approved looks like a mismatch until the signer is told the chain shows it.
       const next = await replacementOf(config);
       if (next !== null) {
-        const gone = await deps.replaced(
-          String(config.chainId),
-          config.safe,
-          next.guardian,
-          next.canceller,
-        );
+        const gone = await deps.replaced(String(config.chainId), config.safe, [...next.evidence]);
         if (gone.status === 'ok') {
           patch({ stage: { kind: 'replaced' }, loading: false, offline: false, queue: null });
           return;
@@ -302,11 +305,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       });
       return;
     }
-    if (check.kind !== 'protected') {
-      patch({ stage: { kind: 'waiting' }, loading: false, offline: true });
-      return;
-    }
-    deps.onVerified?.(config);
+    deps.onVerified?.(config, check.evidence);
     if (record.watchedAtMs === null) {
       const watched = await deps.vaultWatch({
         chainId: config.chainId,

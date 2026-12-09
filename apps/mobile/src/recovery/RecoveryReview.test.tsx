@@ -29,6 +29,7 @@ const safe = '0x52908400098527886E0F7030069857D2E4169EE7';
 const guardian = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
 const canceller = '0x3333333333333333333333333333333333333333';
 const cooldownSecs = 172_800;
+const evidence = ['0x0102'] as const;
 const planted = '0x4444444444444444444444444444444444444444';
 const candidate: VaultCandidate = { chainId: 1, safe };
 const account = {
@@ -120,7 +121,15 @@ describe('RecoveryReview', () => {
     services.native = {
       ...services.native,
       verifyVault: () =>
-        Promise.resolve({ kind: 'verified', safe, delay: safe, canceller, cooldownSecs, guardian }),
+        Promise.resolve({
+          kind: 'verified',
+          safe,
+          delay: safe,
+          canceller,
+          cooldownSecs,
+          guardian,
+          evidence,
+        }),
     };
     await show(services, [candidate]);
     expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
@@ -139,6 +148,7 @@ describe('RecoveryReview', () => {
             delay: safe,
             canceller,
             cooldownSecs,
+            evidence,
             guardian: planted,
           }),
       };
@@ -211,7 +221,15 @@ describe('RecoveryReview', () => {
       return Promise.resolve(
         tries === 1
           ? ({ kind: 'unreadable' } as const)
-          : ({ kind: 'verified', safe, delay: safe, canceller, cooldownSecs, guardian } as const),
+          : ({
+              kind: 'verified',
+              safe,
+              delay: safe,
+              canceller,
+              cooldownSecs,
+              evidence,
+              guardian,
+            } as const),
       );
     });
     services.native = { ...services.native, verifyVault };
@@ -255,6 +273,7 @@ describe('RecoveryReview', () => {
         delay: safe,
         canceller,
         cooldownSecs,
+        evidence,
         guardian,
       });
       await show(services);
@@ -270,6 +289,7 @@ describe('RecoveryReview', () => {
         delay: safe,
         canceller,
         cooldownSecs,
+        evidence,
         guardian: planted,
       });
       await show(services);
@@ -331,6 +351,7 @@ describe('RecoveryReview', () => {
           delay: safe,
           canceller,
           cooldownSecs,
+          evidence,
           guardian,
         } as const),
       );
@@ -366,6 +387,7 @@ describe('RecoveryReview', () => {
                   delay: safe,
                   canceller,
                   cooldownSecs,
+                  evidence,
                   guardian: guardianFound as typeof guardian,
                 }
               : { kind: 'not-a-vault' },
@@ -397,6 +419,42 @@ describe('RecoveryReview', () => {
       await fireEvent.press(await screen.findByText(recoveryCopy.vault.confirmGuardian));
       await screen.findByText(recoveryCopy.vault.found);
       expect(services.persona.get().vaults).toHaveLength(1);
+    });
+
+    it('is pinned by the signer from the reads and the account index, never from an owner the app names', async () => {
+      const vault = fakeVault();
+      const services = verifiedServices(planted);
+      services.vault = vault;
+      await show(services, [candidate]);
+      await fireEvent.press(await screen.findByText(recoveryCopy.vault.confirmGuardian));
+      await screen.findByText(recoveryCopy.vault.found);
+      expect(vault.recovered).toEqual([
+        {
+          chainId: '1',
+          account: 0,
+          vault: { safe, delay: safe, canceller, guardian: planted, cooldownSecs },
+        },
+      ]);
+    });
+
+    it('is not kept when the user does not vouch for the address in the signer window', async () => {
+      const services = verifiedServices(planted);
+      services.vault = fakeVault({ recover: { status: 'declined' } });
+      await show(services, [candidate]);
+      await fireEvent.press(await screen.findByText(recoveryCopy.vault.confirmGuardian));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText(recoveryCopy.vault.unconfirmedTitle)).toBeOnTheScreen();
+      expect(services.persona.get().vaults).toEqual([]);
+    });
+
+    it('is not kept when the signer refuses the reads, even for the guardian that was paired', async () => {
+      const services = verifiedServices(guardian);
+      services.vault = fakeVault({ recover: { status: 'failed', reason: 'plan_mismatch' } });
+      await show(services, [candidate]);
+      expect(await screen.findByText(recoveryCopy.vault.unconfirmedTitle)).toBeOnTheScreen();
+      expect(services.persona.get().vaults).toEqual([]);
     });
 
     it('stays out of the persona while unconfirmed', async () => {
@@ -437,7 +495,15 @@ describe('RecoveryReview', () => {
     services.native = {
       ...services.native,
       verifyVault: () =>
-        Promise.resolve({ kind: 'verified', safe, delay: safe, canceller, cooldownSecs, guardian }),
+        Promise.resolve({
+          kind: 'verified',
+          safe,
+          delay: safe,
+          canceller,
+          cooldownSecs,
+          guardian,
+          evidence,
+        }),
     };
     const { onGuardian } = await show(services, [candidate]);
     await screen.findByText(recoveryCopy.vault.found);

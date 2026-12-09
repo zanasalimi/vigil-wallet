@@ -222,8 +222,8 @@ function make(
         answered.push({ chainId, tx, parts });
         return Promise.resolve({ status: 'accepted', signature: guardianSignature });
       },
-      pairReplaced: (chainId, vaultSafe, newOne, newCancel) => {
-        kept.push({ chainId, vaultSafe, newOne, newCancel });
+      pairReplaced: (chainId, vaultSafe, snapshot) => {
+        kept.push({ chainId, vaultSafe, snapshot });
         return Promise.resolve({ status: 'ok' });
       },
       pairMove: () => Promise.resolve({ status: 'ok', parts: ['vgp1:1/1:MOVE'] }),
@@ -417,8 +417,9 @@ describe('finishing a replacement with the old guardian', () => {
         ],
       },
     ]);
+    // The signer gets the reads the core accepted, never a claim about the guardian or canceller.
     expect(t.kept).toEqual([
-      { chainId: '84532', vaultSafe: safe, newOne: newGuardian, newCancel: newCanceller },
+      { chainId: '84532', vaultSafe: safe, snapshot: expect.any(Array) as unknown },
     ]);
     expect(t.persona.get().vaults[0]).toMatchObject({
       config: after,
@@ -679,8 +680,9 @@ describe('a replacement that ran while the app was away', () => {
     });
     await t.controller.start();
     expect(t.signed).toEqual([]);
+    // The signer gets the reads the core accepted, never a claim about the guardian or canceller.
     expect(t.kept).toEqual([
-      { chainId: '84532', vaultSafe: safe, newOne: newGuardian, newCancel: newCanceller },
+      { chainId: '84532', vaultSafe: safe, snapshot: expect.any(Array) as unknown },
     ]);
     expect(t.persona.get().vaults[0]?.config.guardian).toBe(newGuardian);
     expect(t.controller.state.get().stage.kind).toBe('done');

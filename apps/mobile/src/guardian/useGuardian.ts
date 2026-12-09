@@ -43,8 +43,8 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
     },
     vaultWatch: wallet.backend.vaultWatch,
     nowMs: wallet.nowMs,
-    onVerified: (config) => {
-      void wallet.vault.pairVerified(String(config.chainId), config.safe);
+    onVerified: (config, evidence) => {
+      void wallet.vault.pairVerified(String(config.chainId), config.safe, [...evidence]);
     },
     replaced: wallet.vault.pairReplaced,
   });

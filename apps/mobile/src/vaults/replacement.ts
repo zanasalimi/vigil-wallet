@@ -25,24 +25,14 @@ export async function confirmGuardianReplacement(input: {
   /** The vault as it should read once the replacement has run. */
   after: VaultConfig;
   guardianLabel: string;
-  keepPin: (
-    chainId: string,
-    safe: string,
-    guardian: string,
-    canceller: string,
-  ) => Promise<PairStepResult>;
+  keepPin: (chainId: string, safe: string, snapshot: string[]) => Promise<PairStepResult>;
   persona: Store<PersonaData>;
 }): Promise<ReplacementOutcome> {
   const { after } = input;
   const check = await verifyVault(input.pair, input.vaultCore, after);
   if (check.kind === 'unavailable') return 'unavailable';
   if (check.kind === 'mismatch') return 'not-confirmed';
-  const kept = await input.keepPin(
-    String(after.chainId),
-    after.safe,
-    after.guardian,
-    after.canceller,
-  );
+  const kept = await input.keepPin(String(after.chainId), after.safe, [...check.evidence]);
   if (kept.status !== 'ok') return 'refused';
   input.persona.set((data) =>
     updateVault(data, after.safe, (record) => ({

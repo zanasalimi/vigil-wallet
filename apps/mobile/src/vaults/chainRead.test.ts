@@ -127,7 +127,7 @@ describe('verifyVault', () => {
   it('hands the core what both sources returned, in order, and says protected only on a pass', async () => {
     const pass = core({ kind: 'protected' });
     const result = await verifyVault(pairOf(reads('0x6080', '0x01')), pass, config);
-    expect(result).toEqual({ kind: 'protected' });
+    expect(result).toEqual({ kind: 'protected', evidence: ['0x6080', '0x01'] });
     expect(pass.verify).toHaveBeenCalledWith(config, [
       new Uint8Array([0x60, 0x80]),
       new Uint8Array([0x01]),
