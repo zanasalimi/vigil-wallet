@@ -48,6 +48,6 @@ describe('FloatingTabBar', () => {
   it('shows the open tab label in primary text and the rest quieter', async () => {
     await render(<FloatingTabBar items={items('home')} onSelect={jest.fn()} />);
     expect(screen.getByText('Home')).toHaveStyle({ color: theme.color.text.primary });
-    expect(screen.getByText('Settings')).toHaveStyle({ color: theme.color.text.tertiary });
+    expect(screen.getByText('Settings')).toHaveStyle({ color: theme.color.text.secondary });
   });
 });

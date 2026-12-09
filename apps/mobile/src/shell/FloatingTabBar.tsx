@@ -75,7 +75,7 @@ export function FloatingTabBar({ items, onSelect }: FloatingTabBarProps) {
             <AppText
               variant="caption"
               weight="600"
-              color={item.focused ? 'primary' : 'tertiary'}
+              color={item.focused ? 'primary' : 'secondary'}
               importantForAccessibility="no"
             >
               {item.label}

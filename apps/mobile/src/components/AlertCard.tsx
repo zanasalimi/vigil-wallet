@@ -97,7 +97,7 @@ export function AlertCard({
         <AppText variant="callout" weight="600" style={styles.title}>
           {title}
         </AppText>
-        <AppText variant="footnote" color="tertiary">
+        <AppText variant="footnote" color="secondary">
           {time}
         </AppText>
       </Pressable>
@@ -105,12 +105,12 @@ export function AlertCard({
         {body}
       </AppText>
       {repeats > 1 ? (
-        <AppText variant="footnote" color="tertiary" style={styles.body}>
+        <AppText variant="footnote" color="secondary" style={styles.body}>
           {alertsCopy.count(repeats)}
         </AppText>
       ) : null}
       {note === undefined ? null : (
-        <AppText variant="footnote" color="tertiary" style={styles.body}>
+        <AppText variant="footnote" color="secondary" style={styles.body}>
           {note}
         </AppText>
       )}

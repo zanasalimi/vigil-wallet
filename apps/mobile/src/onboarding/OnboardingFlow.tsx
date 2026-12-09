@@ -228,7 +228,7 @@ function Step({
               />
               <View style={styles.footnote}>
                 <Icon name="lock" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
-                <AppText variant="footnote" color="tertiary">
+                <AppText variant="footnote" color="secondary">
                   {text.welcomeFootnote}
                 </AppText>
               </View>
@@ -458,7 +458,7 @@ function Step({
           body={text.doneBody}
           actions={<Button label={text.openWallet} testID="open-wallet" onPress={onOpen} />}
         >
-          <AppText variant="footnote" color="tertiary" style={styles.center}>
+          <AppText variant="footnote" color="secondary" style={styles.center}>
             {text.doneNetwork}
           </AppText>
         </StepLayout>

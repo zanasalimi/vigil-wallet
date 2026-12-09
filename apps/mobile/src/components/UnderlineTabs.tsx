@@ -69,7 +69,7 @@ export function UnderlineTabs<K extends string>({
             }}
             style={styles.tab}
           >
-            <AppText variant="headline" color={selected ? 'primary' : 'tertiary'}>
+            <AppText variant="headline" color={selected ? 'primary' : 'secondary'}>
               {tab.label}
             </AppText>
           </Pressable>

@@ -126,7 +126,7 @@ export function TextField({
             value={value}
             onChangeText={onChangeText}
             placeholder={placeholder}
-            placeholderTextColor={theme.color.text.tertiary}
+            placeholderTextColor={theme.color.text.secondary}
             selectionColor={theme.color.text.primary}
             underlineColorAndroid="transparent"
             editable={!isDisabled}
@@ -149,7 +149,7 @@ export function TextField({
       {message === undefined ? null : (
         <AppText
           variant="footnote"
-          color="tertiary"
+          color="secondary"
           accessibilityLiveRegion="polite"
           style={showError ? { color: theme.color.status.danger } : null}
         >

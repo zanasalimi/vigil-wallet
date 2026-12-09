@@ -234,7 +234,7 @@ export function Row({
         <AppText
           testID="row-chevron"
           variant="title-3"
-          color="tertiary"
+          color="secondary"
           importantForAccessibility="no"
           accessibilityElementsHidden
         >
