@@ -6,6 +6,7 @@ import {
   type Hex,
 } from 'viem';
 
+import { decodeDelayCall } from '../../test/fakes/delay';
 import { fakeReader } from '../../test/fakes/reader';
 import type { ChainReader, QueueLog } from '../rpc/reader';
 import { delayAbi } from './delayAbi';
@@ -45,11 +46,8 @@ function chain(overrides: Partial<ChainReader> = {}, head = 1_300_000n): ChainRe
   return fakeReader('https://a.example', {
     head: () => Promise.resolve({ number: 500n, timestamp: head, baseFeePerGas: 1n }),
     call: (_to, data) => {
-      const decoded = decodeFunctionData({ abi: delayAbi, data });
-      // no-arg calls decode without args
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      const nonce = decoded.args?.[0] ?? 0n;
-      switch (decoded.functionName) {
+      const { functionName, nonce } = decodeDelayCall(data);
+      switch (functionName) {
         case 'txNonce':
           return Promise.resolve(word(5n));
         case 'queueNonce':
@@ -209,16 +207,11 @@ describe('loadQueue', () => {
   it('shows at most 500 items from the head of the queue', async () => {
     const reader = chain({
       call: (_to, data) => {
-        const decoded = decodeFunctionData({ abi: delayAbi, data });
-        // no-arg calls decode without args
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        const nonce = decoded.args?.[0] ?? 0n;
-        if (decoded.functionName === 'queueNonce') return Promise.resolve(word(1_000n));
-        if (decoded.functionName === 'txNonce') return Promise.resolve(word(0n));
-        if (decoded.functionName === 'txHash') return Promise.resolve(hashOf(nonce));
-        return Promise.resolve(
-          word(decoded.functionName === 'txCreatedAt' ? 1_000_000n : 172_800n),
-        );
+        const { functionName, nonce } = decodeDelayCall(data);
+        if (functionName === 'queueNonce') return Promise.resolve(word(1_000n));
+        if (functionName === 'txNonce') return Promise.resolve(word(0n));
+        if (functionName === 'txHash') return Promise.resolve(hashOf(nonce));
+        return Promise.resolve(word(functionName === 'txCreatedAt' ? 1_000_000n : 172_800n));
       },
       queueLogs: () =>
         Promise.resolve(Array.from({ length: 1000 }, (_, index) => logOf(BigInt(index)))),
