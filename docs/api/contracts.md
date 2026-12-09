@@ -153,24 +153,35 @@ Values of `checks.*` are `ok` or `fail`. No version, host or timing information.
 
 ### `POST /v1/push-tokens`
 
-Registers or refreshes a push token for broadcast wakes. Unsigned. Body limit 1 KiB.
+Registers or refreshes a push token for broadcast wakes. Unsigned, carries the request protection
+headers. Body limit 1 KiB. Configured at 10 requests a minute per client.
 
 ```json
 { "provider": "expo", "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]", "platform": "android" }
 ```
 
-`provider` is `expo`, `fcm` or `apns`; `token` is 1 to 512 bytes of printable ASCII. `platform` is
-optional, `android` or `ios`: Android gets a data-only wake, iOS a background push at normal priority, and a
-token with no platform the Android shape plus the background flag. Registering a token again without
-`platform` keeps the one it has. The wake carries `{"v":1}` and no text, never anything about a flag.
-Vault flags wake devices at most 3 times an hour per vault and 30 times an hour per chain; the flags
-themselves are always in the feed. Response `204`.
-Tokens not refreshed for 60 days are deleted, and so is a token the push service reports as gone.
+| Field | Rule |
+| --- | --- |
+| `provider` | required; only `expo` is supported. Every token is sent through the Expo push service, which refuses a whole request over one token it cannot route, so raw FCM and APNs tokens are refused |
+| `token` | required; 1 to 512 bytes, of the form `ExponentPushToken[` + one or more of `A-Z a-z 0-9 _ -` + `]` |
+| `platform` | optional; `android` or `ios`. Android gets a data-only wake, iOS a background push at normal priority, and a token with no platform the Android shape plus the background flag. Registering a token again without `platform` keeps the one it has |
+
+Response `204`, empty. Registering a token that exists refreshes it. Errors: `bad_request` for
+malformed JSON, unknown or duplicate fields; `validation_failed` with `provider` and
+`invalid_value` for any provider but `expo`, `token` and `required`, `too_short`, `too_long` or
+`invalid_format`, or `platform` and `invalid_value`; `unavailable` when the database is down; and
+the common request protection, size and rate errors.
+
+The wake carries `{"v":1}` and no text, never anything about a flag. Vault flags wake devices at
+most 3 times an hour per vault and 30 times an hour per chain; the flags themselves are always in
+the feed. Clients renew a registration 20 to 30 days after the last one. Tokens not refreshed for
+60 days are deleted, and so is a token the push service reports as gone or as having invalid
+credentials, or refuses on its own.
 
 ### `POST /v1/push-tokens/remove`
 
-Same body. Response `204` whether or not the token was registered, so the endpoint is not an
-oracle.
+Same body, limits and validation. Removes the token, if registered. Response `204` whether or
+not the token was registered, so the endpoint is not an oracle.
 
 ### `GET /v1/flags`
 
