@@ -45,6 +45,10 @@ pub struct ChainPins {
 pub const BASE_SEPOLIA: u64 = 84_532;
 pub const BASE: u64 = 8_453;
 
+/// Vaults one persona may hold. The same cap applies to the real and the decoy persona, so a
+/// count cannot tell them apart.
+pub const MAX_VAULTS: usize = 4;
+
 const GAS_RESERVE: U256 = U256::from_limbs([500_000_000_000_000, 0, 0, 0]);
 const SETUP_GAS_LIMIT: u64 = 1_500_000;
 const CANCEL_GAS_LIMIT: u64 = 150_000;

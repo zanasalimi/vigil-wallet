@@ -16,8 +16,8 @@ use vigil_core::policy::{
     SignError, SignRequest, Signer, VaultActionKind, VaultRef, prepare,
 };
 use vigil_core::vault::{
-    AdminTicket, DelayItem, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall, Operation, SafeTx,
-    VaultConfig, VaultParams, batch_tx, delay_execute_call, delay_queue_call,
+    AdminTicket, DelayItem, MAX_VAULTS, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall, Operation,
+    SafeTx, VaultConfig, VaultParams, batch_tx, delay_execute_call, delay_queue_call,
     replace_guardian_request, vault_plan,
 };
 
@@ -683,4 +683,41 @@ fn the_guardian_being_replaced_can_approve_its_own_replacement() {
         VaultActionKind::ReplaceGuardian
     );
     prepared.authorise(&prepared.confirm_digest).unwrap();
+}
+
+fn holding(count: usize) -> SignContext {
+    let mut context = held_vault();
+    let vault = context.vaults[0];
+    context.vaults = vec![vault; count];
+    context
+}
+
+fn run_with(request: &SignRequest, context: &SignContext) -> Result<Prepared, SignError> {
+    prepare(&PrepareInputs {
+        request,
+        verdicts: &[],
+        context,
+        from: OWNER,
+        anchor: &anchor(),
+        now: NOW,
+    })
+}
+
+#[test]
+fn a_persona_holds_at_most_four_vaults() {
+    let request = create(params());
+    assert!(run_with(&request, &holding(3)).is_ok());
+    assert!(matches!(
+        run_with(&request, &holding(4)),
+        Err(SignError::Refused { .. })
+    ));
+}
+
+#[test]
+fn a_context_with_more_than_four_vaults_is_refused_for_any_request() {
+    let request = safe_tx(plain(FRIEND, 0, Vec::new(), Operation::Call), None);
+    assert!(matches!(
+        run_with(&request, &holding(MAX_VAULTS + 1)),
+        Err(SignError::Refused { .. })
+    ));
 }
