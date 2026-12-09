@@ -43,6 +43,9 @@ class FakeKit implements WalletKitPort {
   pendingRequests() {
     return [];
   }
+  discardRequest() {
+    return Promise.resolve();
+  }
   onRelayConnected() {
     return () => undefined;
   }

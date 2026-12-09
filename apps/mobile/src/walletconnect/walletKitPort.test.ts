@@ -1,12 +1,17 @@
 import { EventEmitter } from 'node:events';
 
 import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
+import { SessionGoneError } from './errors';
 import type { SessionRequest } from './requests';
 import { createWalletKitPort, onRelayConnected } from './walletKitAdapter';
 
 jest.mock('@walletconnect/react-native-compat', () => ({}));
 
 const mockRespond = jest.fn();
+const mockCleanup = jest.fn();
+const mockPendingDelete = jest.fn(() => Promise.resolve());
+let mockHasPending = true;
+let mockCleanupAvailable = true;
 const mockOutgoing = {
   pair: jest.fn(() => Promise.resolve()),
   approveSession: jest.fn(() => Promise.resolve({ topic: 't', expiry: 1 })),
@@ -30,7 +35,10 @@ jest.mock('@reown/walletkit', () => ({
           mockKitEvents.on(event, listener),
         off: (event: string, listener: (...args: unknown[]) => void) =>
           mockKitEvents.off(event, listener),
-        engine: { signClient: { events: mockSignEvents } },
+        engine: {
+          signClient: { events: mockSignEvents, pendingRequest: { delete: mockPendingDelete } },
+          ...(mockCleanupAvailable ? { cleanupAfterResponse: mockCleanup } : {}),
+        },
         respondSessionRequest: mockRespond,
         getPendingSessionRequests: () => [
           {
@@ -38,6 +46,7 @@ jest.mock('@reown/walletkit', () => ({
             topic: 't1',
             params: { request: { method: 'personal_sign', params: ['secret'] } },
           },
+          ...(mockHasPending ? [{ id: 8, topic: 't9', params: { request: {} } }] : []),
         ],
         ...mockOutgoing,
         getActiveSessions: () => ({
@@ -99,7 +108,10 @@ describe('the port over the client', () => {
   });
 
   it('lists the requests the client holds by topic and id, without their contents', async () => {
-    expect((await port()).pendingRequests()).toEqual([{ topic: 't1', id: 5 }]);
+    expect((await port()).pendingRequests()).toEqual([
+      { topic: 't1', id: 5 },
+      { topic: 't9', id: 8 },
+    ]);
   });
 
   it('maps a request, keeping the expiry only when the dapp sent one', async () => {
@@ -221,6 +233,58 @@ describe('the port over the client', () => {
       expect(unsubscribe).not.toHaveBeenCalled();
       await p.destroy();
       expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a request whose session no longer exists', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockHasPending = true;
+      mockCleanupAvailable = true;
+    });
+
+    it('is reported as a gone session when the client says the topic does not exist', async () => {
+      mockRespond.mockRejectedValueOnce(
+        new Error("No matching key. session topic doesn't exist: t9"),
+      );
+      await expect((await port()).respond('t9', 8, { result: '0x' })).rejects.toBeInstanceOf(
+        SessionGoneError,
+      );
+    });
+
+    it('keeps any other failure as it was', async () => {
+      mockRespond.mockRejectedValueOnce(new Error('relay down'));
+      await expect((await port()).respond('t9', 8, { result: '0x' })).rejects.toThrow('relay down');
+    });
+
+    it('is removed through the client cleanup, which also lets the queue move on', async () => {
+      await (await port()).discardRequest('t9', 8);
+      expect(mockCleanup).toHaveBeenCalledWith({
+        topic: 't9',
+        response: expect.objectContaining({ id: 8 }) as unknown,
+      });
+      expect(mockPendingDelete).not.toHaveBeenCalled();
+    });
+
+    it('is removed from the client store directly when the cleanup is not there', async () => {
+      mockCleanupAvailable = false;
+      await (await port()).discardRequest('t9', 8);
+      expect(mockPendingDelete).toHaveBeenCalledWith(8, expect.objectContaining({ code: 6000 }));
+    });
+
+    it('does nothing when the client no longer holds it', async () => {
+      mockHasPending = false;
+      await (await port()).discardRequest('t9', 8);
+      expect(mockCleanup).not.toHaveBeenCalled();
+      expect(mockPendingDelete).not.toHaveBeenCalled();
+    });
+
+    it('is not touched after destroy', async () => {
+      const p = await port();
+      await p.destroy();
+      await p.discardRequest('t9', 8);
+      expect(mockCleanup).not.toHaveBeenCalled();
+      expect(mockPendingDelete).not.toHaveBeenCalled();
     });
   });
 

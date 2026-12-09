@@ -1,4 +1,4 @@
-import { ProjectIdMissingError } from './errors';
+import { ProjectIdMissingError, SessionGoneError } from './errors';
 import './polyfills';
 
 import { Core } from '@walletconnect/core';
@@ -27,6 +27,13 @@ export function isolateCore(): void {
     ?.env;
   if (env === undefined) throw new Error('core_isolation_unavailable');
   env['DISABLE_GLOBAL_CORE'] = 'true';
+}
+
+// The client answers an unknown session with this text and no error code.
+const sessionGone = /No matching key.*session topic doesn't exist/i;
+
+function isSessionGone(error: unknown): boolean {
+  return error instanceof Error && sessionGone.test(error.message);
 }
 
 const userRejected = { code: 5000, message: 'User rejected.' };
@@ -316,15 +323,32 @@ export async function createWalletKitPort(
       return { topic: session.topic, expiry: session.expiry };
     },
     rejectSession: unlessDestroyed((id: number) => kit.rejectSession({ id, reason: userRejected })),
-    respond: unlessDestroyed((topic: string, id: number, response: RpcResponse) =>
-      kit.respondSessionRequest({
-        topic,
-        response:
-          'result' in response
-            ? { id, jsonrpc: '2.0', result: response.result }
-            : { id, jsonrpc: '2.0', error: response.error },
-      }),
-    ),
+    respond: unlessDestroyed(async (topic: string, id: number, response: RpcResponse) => {
+      try {
+        await kit.respondSessionRequest({
+          topic,
+          response:
+            'result' in response
+              ? { id, jsonrpc: '2.0', result: response.result }
+              : { id, jsonrpc: '2.0', error: response.error },
+        });
+      } catch (error) {
+        throw isSessionGone(error) ? new SessionGoneError() : error;
+      }
+    }),
+    discardRequest: unlessDestroyed(async (topic: string, id: number) => {
+      if (!kit.getPendingSessionRequests().some((held) => held.id === id)) return;
+      // The client's own clean-up after an answer: it removes the request from its store and
+      // expirer and lets the queue move to the next one. It is not in the typed surface, so the
+      // store's public delete is the fallback, which frees the entry but not the queue.
+      const engine: unknown = kit.engine;
+      const cleanup: unknown = Reflect.get(Object(engine), 'cleanupAfterResponse');
+      if (typeof cleanup === 'function') {
+        cleanup.call(engine, { topic, response: { id, jsonrpc: '2.0', result: null } });
+        return;
+      }
+      await kit.engine.signClient.pendingRequest.delete(id, userDisconnected);
+    }),
     disconnect: unlessDestroyed((topic: string) =>
       kit.disconnectSession({ topic, reason: userDisconnected }),
     ),

@@ -8,6 +8,7 @@ import {
   type WalletKitPort,
 } from './manager';
 import type { ProposalAssessment, ProposalInput } from './proposal';
+import { SessionGoneError } from './errors';
 import type { RpcResponse } from './requests';
 
 const account = '0x52908400098527886E0F7030069857D2E4169EE7';
@@ -43,6 +44,7 @@ class FakeKit implements WalletKitPort {
   sessions: ActiveSession[] = [];
   pairError: Error | null = null;
   pending: { topic: string; id: number }[] = [];
+  discarded: { topic: string; id: number }[] = [];
   reconnects = new Set<() => void>();
 
   constructor(readonly storage: PersonaStorage) {}
@@ -75,6 +77,11 @@ class FakeKit implements WalletKitPort {
   }
   pendingRequests() {
     return this.pending;
+  }
+  discardRequest(topic: string, id: number) {
+    this.discarded.push({ topic, id });
+    this.pending = this.pending.filter((entry) => entry.topic !== topic || entry.id !== id);
+    return Promise.resolve();
   }
   onRelayConnected(handler: () => void) {
     this.reconnects.add(handler);
@@ -469,6 +476,101 @@ describe('lifecycle', () => {
       expect(kit.responses.map((r) => r.id)).toEqual([9, 9]);
       await manager.stop();
       expect(kit.reconnects.size).toBe(0);
+    });
+
+    it('removes a restored request whose session is gone, once, and never shows it', async () => {
+      const prompted: string[] = [];
+      const { manager, kits, section } = setup({
+        signing: {
+          ...hangingSigning,
+          sendTransaction: () => {
+            prompted.push('sheet');
+            return never();
+          },
+        },
+        createKit: (storage) => {
+          const created = new FakeKit(storage);
+          created.pending = [{ topic: 'topic-gone', id: 9 }];
+          created.respond = (topic, id, response) => {
+            created.responses.push({ topic, id, response });
+            return Promise.reject(new SessionGoneError());
+          };
+          kits.push(created);
+          return Promise.resolve(created);
+        },
+      });
+      await manager.start(section);
+      const kit = kits[0];
+      if (kit === undefined) throw new Error('missing kit');
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(kit.discarded).toEqual([{ topic: 'topic-gone', id: 9 }]);
+      kit.reconnects.forEach((handler) => {
+        handler();
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(kit.responses).toHaveLength(1);
+      kit.fire('request', { topic: 'topic-gone', id: 9, ...transfer });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(prompted).toEqual([]);
+    });
+
+    it('removes a request whose session is gone so the next one is delivered', async () => {
+      const { manager, kits, section } = setup({ signing: hangingSigning });
+      await manager.start(section);
+      const kit = kits[0];
+      if (kit === undefined) throw new Error('missing kit');
+      kit.respond = (topic, id, response) => {
+        kit.responses.push({ topic, id, response });
+        return topic === 'topic-gone' ? Promise.reject(new SessionGoneError()) : Promise.resolve();
+      };
+      kit.fire('request', { topic: 'topic-gone', id: 4, ...transfer });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(kit.discarded).toEqual([{ topic: 'topic-gone', id: 4 }]);
+      kit.fire('request', { topic: 'topic-other', id: 5, ...transfer });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(kit.responses.map((r) => r.id)).toEqual([4, 5]);
+      expect(kit.discarded).toHaveLength(1);
+    });
+
+    it('leaves a request in place when its answer failed for any other reason', async () => {
+      const { manager, kits, section } = setup({ signing: hangingSigning });
+      await manager.start(section);
+      const kit = kits[0];
+      if (kit === undefined) throw new Error('missing kit');
+      kit.respond = () => Promise.reject(new Error('offline'));
+      kit.fire('request', { topic: 'topic-new', id: 4, ...transfer });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(kit.discarded).toEqual([]);
+    });
+
+    it('drops the held requests of a session that ended, and only that session', async () => {
+      const { manager, kits, section } = setup();
+      await manager.start(section);
+      const kit = kits[0];
+      if (kit === undefined) throw new Error('missing kit');
+      kit.pending = [
+        { topic: 'topic-new', id: 3 },
+        { topic: 'topic-new', id: 4 },
+        { topic: 'topic-keep', id: 5 },
+      ];
+      kit.fire('ended', { topic: 'topic-new', reason: 'deleted' });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(kit.discarded).toEqual([
+        { topic: 'topic-new', id: 3 },
+        { topic: 'topic-new', id: 4 },
+      ]);
+    });
+
+    it('removes a held request whose session is gone when the wallet locks, without waiting', async () => {
+      const { manager, kits, section } = setup();
+      await manager.start(section);
+      const kit = kits[0];
+      if (kit === undefined) throw new Error('missing kit');
+      kit.pending = [{ topic: 'topic-gone', id: 6 }];
+      kit.respond = () => Promise.reject(new SessionGoneError());
+      await manager.stop();
+      await manager.released();
+      expect(kit.discarded).toEqual([{ topic: 'topic-gone', id: 6 }]);
     });
 
     it('tries again to decline a restored request the relay could not take', async () => {

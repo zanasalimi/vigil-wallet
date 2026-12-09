@@ -1,3 +1,4 @@
+import { SessionGoneError } from './errors';
 import type { SigningService } from '../signing/types';
 import type { NetworkContext } from './chains';
 import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
@@ -60,6 +61,11 @@ export interface WalletKitPort {
    * one before has been answered, and the ones it restored from storage.
    */
   pendingRequests(): { topic: string; id: number }[];
+  /**
+   * Removes a request from the client's own store without answering it, so the next one is
+   * delivered. Local only: nothing is sent to the relay.
+   */
+  discardRequest(topic: string, id: number): Promise<void>;
   /** Calls the handler each time the relay connects, until the returned function is called. */
   onRelayConnected(handler: () => void): () => void;
   emitChainChanged(topic: string, chainId: number): Promise<void>;
@@ -171,7 +177,7 @@ export class WalletConnectManager {
       network: () => this.deps.network(),
       phishing: () => this.deps.phishing(),
       endSession: (topic) => this.disconnect(topic),
-      respond: (topic, id, response) => kit.respond(topic, id, response),
+      respond: (topic, id, response) => this.answer(kit, topic, id, response),
       signing: this.deps.signing,
       presenter: this.deps.ui,
       tokens: this.deps.tokens,
@@ -285,9 +291,28 @@ export class WalletConnectManager {
       const domain = records[topic]?.domain;
       if (domain === undefined) unnamed += 1;
       else declined.push(domain);
-      if (kit !== null) replies.push(kit.respond(topic, id, lockDecline).catch(() => undefined));
+      if (kit !== null)
+        replies.push(this.answer(kit, topic, id, lockDecline).catch(() => undefined));
     }
     return { replies, unnamed };
+  }
+
+  /**
+   * Answers a request. When its session no longer exists there is nobody to answer and the client
+   * would keep the request forever, holding back every request after it, so it is removed instead.
+   */
+  private async answer(
+    kit: WalletKitPort,
+    topic: string,
+    id: number,
+    response: RpcResponse,
+  ): Promise<void> {
+    try {
+      await kit.respond(topic, id, response);
+    } catch (error) {
+      if (!(error instanceof SessionGoneError)) throw error;
+      await kit.discardRequest(topic, id).catch(() => undefined);
+    }
   }
 
   private async declineRestored(
@@ -297,7 +322,7 @@ export class WalletConnectManager {
     attempt: number,
   ): Promise<void> {
     try {
-      await kit.respond(topic, id, lockDecline);
+      await this.answer(kit, topic, id, lockDecline);
       this.undeclined.delete(requestKey(topic, id));
     } catch {
       // The relay may still be out of reach. The request stays in storage until it takes the answer.
@@ -443,6 +468,13 @@ export class WalletConnectManager {
 
   private async onEnded(topic: string): Promise<void> {
     const domain = this.records[topic]?.domain;
+    // The client drops these itself on a delete, but not on an expiry or after a restart, and a
+    // request left behind would block the queue.
+    const kit = this.kit;
+    for (const held of kit?.pendingRequests() ?? []) {
+      if (kit !== null && held.topic === topic)
+        void kit.discardRequest(topic, held.id).catch(() => undefined);
+    }
     await this.forget(topic);
     if (domain !== undefined) this.deps.ui.toast('session_disconnected', domain);
   }
