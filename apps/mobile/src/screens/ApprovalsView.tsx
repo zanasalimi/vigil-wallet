@@ -54,10 +54,21 @@ const filterOptions = [
   { key: 'unlimited', label: copy.approvals.filters.unlimited },
 ] as const;
 
+function revokedText(notice: Extract<Notice, { kind: 'revoked' }>): string {
+  const spender = shortAddress(notice.spender);
+  if (notice.permits === 'cancelled') {
+    return copy.approvals.revokedPermitsEnded(spender, notice.symbol);
+  }
+  if (notice.permits === 'not-cancelled') {
+    return copy.approvals.revokedPermitsLeft(spender, notice.symbol);
+  }
+  return copy.approvals.revokedToast(spender, notice.symbol);
+}
+
 export function noticeText(notice: Notice): string {
   switch (notice.kind) {
     case 'revoked':
-      return copy.approvals.revokedToast(shortAddress(notice.spender), notice.symbol);
+      return revokedText(notice);
     case 'revoke-failed':
       return copy.approvals.revokeFailed;
     case 'not-revocable':
@@ -418,6 +429,11 @@ function Detail({
         />
       )}
       {row.revocable ? null : <AppText variant="subhead">{copy.approvals.notRevocable}</AppText>}
+      {row.standard === 'permit2' ? (
+        <AppText variant="subhead" testID="permit-note">
+          {copy.approvals.permitNote}
+        </AppText>
+      ) : null}
 
       {row.risk.reasons.length === 0 ? null : (
         <View style={styles.reasons}>

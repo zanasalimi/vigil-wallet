@@ -97,7 +97,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     lifecycle: { lock: () => Promise.resolve(), reset: () => Promise.resolve(true) },
     access: accessWith([]),
     signer: fakeSigner({ kind: 'unavailable' }, [testAccount]),
-    revokeBuilder: { build: () => null },
+    revokeBuilder: { build: () => null, invalidatePermits: () => null },
     vaultCore: unavailableVaultCore,
     vaultSigner: unavailableVaultSigner,
     randomSalt: () => `0x${'09'.repeat(32)}`,

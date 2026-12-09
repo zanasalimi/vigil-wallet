@@ -9,7 +9,8 @@ import { prepareCall } from '../send/prepare';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import { recordSend, type PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
-import type { RevokeBuilder } from './coreRevoke';
+import type { RevokeBuilder, RevokeCallData } from './coreRevoke';
+import { readPermit2Nonce } from './permitNonce';
 import type { ApprovalRecord } from './types';
 
 export interface RevokeDeps {
@@ -32,7 +33,11 @@ export interface RevokeInput {
 }
 
 export type RevokeResult =
-  | { kind: 'sent'; hash: Hex }
+  /**
+   * `permits` is only there for a Permit2 grant: whether the permits already signed for it were
+   * ended too. A revoke alone leaves them usable, so `not-cancelled` is something to tell the user.
+   */
+  | { kind: 'sent'; hash: Hex; permits?: 'cancelled' | 'not-cancelled' }
   | { kind: 'cancelled' }
   | { kind: 'blocked'; reasons: readonly string[] }
   | { kind: 'locked' }
@@ -44,13 +49,15 @@ export type RevokeResult =
   | { kind: 'broadcast-failed'; reason: BroadcastFailure };
 
 /**
- * Builds a revoke from the chain up and hands it to the native sheet. The calldata comes only
+ * Builds one call from the chain up and hands it to the native sheet. The calldata comes only
  * from the core; this function adds the nonce, a high-priority fee and the optional simulation
  * verdict, and broadcasts only what the sheet returns signed.
  */
-export async function executeRevoke(deps: RevokeDeps, input: RevokeInput): Promise<RevokeResult> {
-  const call = deps.builder.build(input.record);
-  if (call === null) return { kind: 'unavailable' };
+async function sendCall(
+  deps: RevokeDeps,
+  input: RevokeInput,
+  call: RevokeCallData,
+): Promise<RevokeResult> {
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return { kind: 'unreachable' };
 
@@ -117,4 +124,33 @@ export async function executeRevoke(deps: RevokeDeps, input: RevokeInput): Promi
     }),
   );
   return { kind: 'sent', hash: sent.hash };
+}
+
+/**
+ * Revokes one grant. A Permit2 grant is a revoke followed by a second call: zeroing the
+ * allowance leaves every permit the owner signed and nobody used yet valid, and whoever holds
+ * one can submit it and set the allowance again. If that second call cannot be made or is
+ * declined the revoke still stands and the result says the permits are not ended.
+ */
+export async function executeRevoke(deps: RevokeDeps, input: RevokeInput): Promise<RevokeResult> {
+  const call = deps.builder.build(input.record);
+  if (call === null) return { kind: 'unavailable' };
+  const revoked = await sendCall(deps, input, call);
+  if (revoked.kind !== 'sent' || input.record.standard !== 'permit2') return revoked;
+  return { ...revoked, permits: await endSignedPermits(deps, input) };
+}
+
+async function endSignedPermits(
+  deps: RevokeDeps,
+  input: RevokeInput,
+): Promise<'cancelled' | 'not-cancelled'> {
+  const pair = deps.access.signingPair(input.chain);
+  if (pair === null) return 'not-cancelled';
+  const { record } = input;
+  const nonce = await readPermit2Nonce(pair, input.from, record.token, record.spender);
+  if (nonce === null) return 'not-cancelled';
+  const call = deps.builder.invalidatePermits(record, nonce);
+  if (call === null) return 'not-cancelled';
+  const result = await sendCall(deps, input, call);
+  return result.kind === 'sent' ? 'cancelled' : 'not-cancelled';
 }

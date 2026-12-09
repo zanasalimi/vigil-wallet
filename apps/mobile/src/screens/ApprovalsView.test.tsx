@@ -288,4 +288,45 @@ describe('ApprovalsView', () => {
       screen.getByText('Revoked. 0x3bFA…e48E can no longer move your USDC.'),
     ).toBeOnTheScreen();
   });
+
+  it('says on a Permit2 approval that revoking also cancels permits already signed', async () => {
+    const permit = row({ key: '11155111|permit2|usdc|router|', standard: 'permit2' });
+    await render(<ApprovalsView {...props([chain({ rows: [permit] })])} />);
+    await fireEvent.press(screen.getByTestId('approval-' + permit.key));
+    expect(screen.getByText(copy.approvals.permitNote)).toBeOnTheScreen();
+  });
+
+  it('says nothing about permits on other approvals', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    await fireEvent.press(screen.getByTestId('approval-' + row().key));
+    expect(screen.queryByText(copy.approvals.permitNote)).toBeNull();
+  });
+
+  it('tells the owner when permits they signed could not be cancelled', async () => {
+    const view = props([chain()]);
+    view.state.notice = {
+      kind: 'revoked',
+      spender: '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E',
+      symbol: 'USDC',
+      permits: 'not-cancelled',
+    };
+    await render(<ApprovalsView {...view} />);
+    expect(
+      screen.getByText(copy.approvals.revokedPermitsLeft('0x3bFA…e48E', 'USDC')),
+    ).toBeOnTheScreen();
+  });
+
+  it('says the signed permits stopped working when they were cancelled', async () => {
+    const view = props([chain()]);
+    view.state.notice = {
+      kind: 'revoked',
+      spender: '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E',
+      symbol: 'USDC',
+      permits: 'cancelled',
+    };
+    await render(<ApprovalsView {...view} />);
+    expect(
+      screen.getByText(copy.approvals.revokedPermitsEnded('0x3bFA…e48E', 'USDC')),
+    ).toBeOnTheScreen();
+  });
 });

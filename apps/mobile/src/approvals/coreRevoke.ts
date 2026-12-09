@@ -4,9 +4,19 @@ import { getAddress, toHex, type Address, type Hex } from 'viem';
 import { permit2 } from './confirm';
 import type { ApprovalRecord } from './types';
 
+export interface RevokeCallData {
+  to: Address;
+  data: Hex;
+}
+
 export interface RevokeBuilder {
   /** The call that removes one grant, built by the core. Null if the core refuses the target. */
-  build(record: ApprovalRecord): { to: Address; data: Hex } | null;
+  build(record: ApprovalRecord): RevokeCallData | null;
+  /**
+   * For a Permit2 grant, the call that also ends the permits already signed for it, given the
+   * nonce Permit2 reports. Null for any other standard, and when the core refuses.
+   */
+  invalidatePermits(record: ApprovalRecord, currentNonce: bigint): RevokeCallData | null;
 }
 
 /**
@@ -45,6 +55,20 @@ export function coreRevokeBuilder(): RevokeBuilder {
       if (target === null) return null;
       try {
         const call = core.revokeCall(target);
+        return { to: getAddress(call.to), data: toHex(new Uint8Array(call.data)) };
+      } catch {
+        return null;
+      }
+    },
+    invalidatePermits(record, currentNonce) {
+      if (record.standard !== 'permit2') return null;
+      try {
+        const call = core.permit2InvalidateCall(
+          permit2,
+          record.token,
+          record.spender,
+          currentNonce.toString(),
+        );
         return { to: getAddress(call.to), data: toHex(new Uint8Array(call.data)) };
       } catch {
         return null;

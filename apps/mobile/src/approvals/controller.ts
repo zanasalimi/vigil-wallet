@@ -45,7 +45,7 @@ export interface ChainView {
 }
 
 export type Notice =
-  | { kind: 'revoked'; spender: Address; symbol: string }
+  | { kind: 'revoked'; spender: Address; symbol: string; permits?: 'cancelled' | 'not-cancelled' }
   | { kind: 'revoke-failed' }
   | { kind: 'not-revocable' }
   | { kind: 'short-of-fee'; chainId: number; shortfall: bigint }
@@ -390,6 +390,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     hash: `0x${string}`,
     record: ApprovalRecord,
     symbol: string,
+    permits: 'cancelled' | 'not-cancelled' | undefined,
   ): Promise<void> {
     for (let poll = 0; poll < receiptPolls; poll += 1) {
       await deps.sleep(receiptPollMs);
@@ -412,7 +413,12 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       const result = entry.confirmations.get(`${String(chain.id)}|${recordKey(record)}`);
       if (result?.kind === 'gone') {
         persist(chain.id);
-        notify({ kind: 'revoked', spender: record.spender, symbol });
+        notify({
+          kind: 'revoked',
+          spender: record.spender,
+          symbol,
+          ...(permits === undefined ? {} : { permits }),
+        });
       } else {
         notify({ kind: 'revoke-failed' });
       }
@@ -444,7 +450,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       );
       switch (result.kind) {
         case 'sent':
-          await watchRevoke(chain, result.hash, record, row.symbol);
+          await watchRevoke(chain, result.hash, record, row.symbol, result.permits);
           break;
         case 'short-of-fee':
           notify({ kind: 'short-of-fee', chainId: chain.id, shortfall: result.shortfall });
