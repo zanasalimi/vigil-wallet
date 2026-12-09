@@ -213,6 +213,25 @@ impl Lookup {
         now: u64,
         budget: Duration,
     ) -> Result<Read, LookupError> {
+        self.read_account(chain, store, chain_id, address, head, now, budget, true)
+            .await
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is a distinct input of one read"
+    )]
+    async fn read_account(
+        &self,
+        chain: &dyn Chain,
+        store: &Store,
+        chain_id: u64,
+        address: Address,
+        head: u64,
+        now: u64,
+        budget: Duration,
+        follow_delegation: bool,
+    ) -> Result<Read, LookupError> {
         let started = Instant::now();
         let cached = store.contract_risk(chain_id, address).await.ok().flatten();
         let fresh_source = cached.and_then(|row| {
@@ -261,9 +280,7 @@ impl Lookup {
         observed
             .flags
             .retain(|flag: &HackFlag| flag.kind != HackFlagKind::HackedList);
-        // A delegated account is still an externally owned one: its key, not deployed code,
-        // authorises it, and it has no deployment age to speak of.
-        if code.is_empty() || is_delegation(&code) {
+        if code.is_empty() {
             if let Some(fetch) = fetch.take() {
                 fetch.abort();
             }
@@ -273,6 +290,29 @@ impl Lookup {
                 source: None,
                 implementation: None,
                 checked_at: now,
+            });
+        }
+        // An EIP-7702 account runs its delegate's code for whoever calls it, so it is judged
+        // as that code: its verification, age and upgradeability. A delegate that is itself a
+        // delegation is not followed, because the chain does not follow it either.
+        if follow_delegation && let Some(delegate) = delegate_of(&code) {
+            if let Some(fetch) = fetch.take() {
+                fetch.abort();
+            }
+            let followed = Box::pin(
+                self.read_account(chain, store, chain_id, delegate, head, now, budget, false),
+            )
+            .await?;
+            let mut judged = followed.observed;
+            judged.token = observed.token;
+            judged.flags = observed.flags;
+            judged.phishing_listed = observed.phishing_listed;
+            // Delegating to an account without code leaves a plain wallet.
+            return Ok(Read {
+                observed: judged,
+                source: followed.source,
+                implementation: followed.implementation,
+                checked_at: followed.checked_at,
             });
         }
         observed.kind = AccountKind::Contract;
@@ -426,7 +466,12 @@ impl Lookup {
 const DELEGATION_PREFIX: [u8; 3] = [0xef, 0x01, 0x00];
 
 fn is_delegation(code: &[u8]) -> bool {
-    code.starts_with(&DELEGATION_PREFIX) && code.len() == DELEGATION_PREFIX.len() + 20
+    delegate_of(code).is_some()
+}
+
+fn delegate_of(code: &[u8]) -> Option<Address> {
+    let target = code.strip_prefix(&DELEGATION_PREFIX)?;
+    (target.len() == 20).then(|| Address::from_slice(target))
 }
 
 async fn has_contract_code(
