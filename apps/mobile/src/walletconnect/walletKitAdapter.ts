@@ -9,7 +9,7 @@ import { parseEip155Chain } from './chains';
 import type { ActiveSession, ProposalEvent, WalletKitPort } from './manager';
 import { readProjectId } from './projectId';
 import type { PersonaStorage } from './personaStorage';
-import type { SessionRequest } from './requests';
+import type { RpcResponse, SessionRequest } from './requests';
 
 export interface WalletKitFactoryDeps {
   /** The project id from the Expo config. Never logged or put in an error. */
@@ -46,12 +46,41 @@ function eip155(session: SessionTypes.Struct): { chains: number[]; account: stri
   return account === null ? null : { chains, account };
 }
 
+// Every relayer entry point that can open the socket, directly or to send or receive something.
+// The relayer calls them on itself, so replacing them on the instance closes each path: the
+// network listener it registers with no way to remove it, the reconnect timers, and a late
+// publish, which would otherwise reconnect and clear the "explicitly closed" flag.
+const socketOpeners = [
+  'transportOpen',
+  'restartTransport',
+  'connect',
+  'toEstablishConnection',
+  'request',
+  'publish',
+  'subscribe',
+] as const;
+
+function sealRelayer(relayer: ICore['relayer']): void {
+  const refuse = (): Promise<never> => Promise.reject(new Error('core_shut_down'));
+  for (const name of socketOpeners) Reflect.set(relayer, name, refuse);
+  // A relayer that never connected has no provider to detach from.
+  const provider: unknown = Reflect.get(relayer, 'provider');
+  const unregister: unknown = Reflect.get(relayer, 'unregisterProviderListeners');
+  if (
+    typeof unregister === 'function' &&
+    typeof Reflect.get(Object(provider), 'off') === 'function'
+  )
+    unregister.call(relayer);
+}
+
 /**
- * Stops everything the core keeps running. Closing the socket alone is not enough: the heartbeat
- * goes on pulsing, and the relayer reopens the connection when the network comes back, so a
- * locked wallet would keep receiving messages it can no longer store.
+ * Stops everything the core keeps running, for good. Closing the socket alone is not enough: the
+ * heartbeat goes on pulsing, and the relayer reopens the connection when the network comes back,
+ * so a locked wallet would keep a second connection from this device and the old persona in
+ * memory. Nothing on this core can open the relay again once this has run.
  */
 export async function shutDownCore(core: Pick<ICore, 'relayer' | 'heartbeat'>): Promise<void> {
+  sealRelayer(core.relayer);
   try {
     await core.relayer.transportClose();
   } finally {
@@ -93,6 +122,14 @@ export async function createWalletKitPort(
       peerUrl: session.peer.metadata.url,
     };
   };
+
+  // Set first on destroy. A reply that finishes after the lock must not reach the relay, or it
+  // would reconnect for the old persona.
+  let destroyed = false;
+  const unlessDestroyed =
+    <Args extends unknown[]>(run: (...args: Args) => Promise<void>) =>
+    (...args: Args): Promise<void> =>
+      destroyed ? Promise.resolve() : run(...args);
 
   const port: WalletKitPort = {
     on(event: 'proposal' | 'request' | 'ended', handler: never): () => void {
@@ -155,13 +192,14 @@ export async function createWalletKitPort(
         kit.engine.signClient.events.off('session_expire', onExpire);
       };
     },
-    pair: (uri) => kit.pair({ uri }),
+    pair: unlessDestroyed((uri: string) => kit.pair({ uri })),
     approveSession: async ({ id, namespaces }) => {
+      if (destroyed) throw new Error('core_shut_down');
       const session = await kit.approveSession({ id, namespaces });
       return { topic: session.topic, expiry: session.expiry };
     },
-    rejectSession: (id) => kit.rejectSession({ id, reason: userRejected }),
-    respond: (topic, id, response) =>
+    rejectSession: unlessDestroyed((id: number) => kit.rejectSession({ id, reason: userRejected })),
+    respond: unlessDestroyed((topic: string, id: number, response: RpcResponse) =>
       kit.respondSessionRequest({
         topic,
         response:
@@ -169,16 +207,23 @@ export async function createWalletKitPort(
             ? { id, jsonrpc: '2.0', result: response.result }
             : { id, jsonrpc: '2.0', error: response.error },
       }),
-    disconnect: (topic) => kit.disconnectSession({ topic, reason: userDisconnected }),
+    ),
+    disconnect: unlessDestroyed((topic: string) =>
+      kit.disconnectSession({ topic, reason: userDisconnected }),
+    ),
     activeSessions: () =>
       Object.values(kit.getActiveSessions()).flatMap((session) => toSession(session) ?? []),
-    emitChainChanged: (topic, chainId) =>
+    emitChainChanged: unlessDestroyed((topic: string, chainId: number) =>
       kit.emitSessionEvent({
         topic,
         event: { name: 'chainChanged', data: chainId },
         chainId: `eip155:${String(chainId)}`,
       }),
-    destroy: () => shutDownCore(core),
+    ),
+    destroy: () => {
+      destroyed = true;
+      return shutDownCore(core);
+    },
   };
   return port;
 }

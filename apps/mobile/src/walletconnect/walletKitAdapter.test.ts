@@ -10,6 +10,14 @@ import {
 
 jest.mock('@walletconnect/react-native-compat', () => ({}));
 
+const mockNetwork: { notify: ((connected: boolean) => void) | null } = { notify: null };
+jest.mock('@walletconnect/utils', () => ({
+  ...jest.requireActual<object>('@walletconnect/utils'),
+  subscribeToNetworkChange: (notify: (connected: boolean) => void) => {
+    mockNetwork.notify = notify;
+  },
+}));
+
 const scheduler: Scheduler = { nowMs: () => 0, after: () => () => undefined };
 const section: PersonaSection = { read: () => ({}), write: () => Promise.resolve() };
 
@@ -107,5 +115,42 @@ describe('shutDownCore', () => {
     const stopped = jest.spyOn(core.heartbeat, 'stop');
     await expect(shutDownCore(core)).rejects.toThrow('socket');
     expect(stopped).toHaveBeenCalledTimes(1);
+  });
+
+  describe('once shut down', () => {
+    async function startedCore() {
+      const core = newCore(storage());
+      await core.relayer.init();
+      await new Promise((resolve) => setImmediate(resolve));
+      return core;
+    }
+
+    it('does not reopen the relay when the network comes back', async () => {
+      const core = await startedCore();
+      const open = jest.spyOn(core.relayer, 'transportOpen').mockResolvedValue();
+      const connect = jest.spyOn(
+        core.relayer as unknown as { connect(): Promise<void> },
+        'connect',
+      );
+      await shutDownCore(core);
+      mockNetwork.notify?.(false);
+      mockNetwork.notify?.(true);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(open).not.toHaveBeenCalled();
+      expect(connect).not.toHaveBeenCalled();
+    });
+
+    it('refuses a late publish instead of reconnecting for it', async () => {
+      const core = await startedCore();
+      const connect = jest.spyOn(
+        core.relayer as unknown as { connect(): Promise<void> },
+        'connect',
+      );
+      await shutDownCore(core);
+      await expect(core.relayer.publish('topic', 'message')).rejects.toThrow('core_shut_down');
+      await expect(core.relayer.transportOpen()).rejects.toThrow('core_shut_down');
+      expect(connect).not.toHaveBeenCalled();
+      expect(core.relayer.transportExplicitlyClosed).toBe(true);
+    });
   });
 });

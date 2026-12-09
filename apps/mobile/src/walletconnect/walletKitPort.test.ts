@@ -7,6 +7,13 @@ import { createWalletKitPort } from './walletKitAdapter';
 jest.mock('@walletconnect/react-native-compat', () => ({}));
 
 const mockRespond = jest.fn();
+const mockOutgoing = {
+  pair: jest.fn(() => Promise.resolve()),
+  approveSession: jest.fn(() => Promise.resolve({ topic: 't', expiry: 1 })),
+  rejectSession: jest.fn(() => Promise.resolve()),
+  disconnectSession: jest.fn(() => Promise.resolve()),
+  emitSessionEvent: jest.fn(() => Promise.resolve()),
+};
 const mockKitEvents = new EventEmitter();
 const mockSignEvents = new EventEmitter();
 const account = '0x52908400098527886E0F7030069857D2E4169EE7';
@@ -21,6 +28,7 @@ jest.mock('@reown/walletkit', () => ({
           mockKitEvents.off(event, listener),
         engine: { signClient: { events: mockSignEvents } },
         respondSessionRequest: mockRespond,
+        ...mockOutgoing,
         getActiveSessions: () => ({
           t1: {
             topic: 't1',
@@ -163,5 +171,37 @@ describe('the port over the client', () => {
         peerUrl: 'https://app.example.org',
       },
     ]);
+  });
+
+  describe('after destroy', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it('sends nothing to the relay: a late reply must not reconnect for the old persona', async () => {
+      const p = await port();
+      await p.destroy();
+      await p.respond('t1', 3, { result: '0xhash' });
+      await p.disconnect('t1');
+      await p.emitChainChanged('t1', 1);
+      await p.pair('wc:abc@2');
+      await p.rejectSession(7);
+      await expect(
+        p.approveSession({
+          id: 7,
+          namespaces: { eip155: { accounts: [], methods: [], events: [], chains: [] } },
+        }),
+      ).rejects.toThrow('core_shut_down');
+      expect(mockRespond).not.toHaveBeenCalled();
+      for (const call of Object.values(mockOutgoing)) expect(call).not.toHaveBeenCalled();
+    });
+
+    it('still sends before destroy', async () => {
+      const p = await port();
+      await p.respond('t1', 3, { result: '0xhash' });
+      await p.disconnect('t1');
+      expect(mockRespond).toHaveBeenCalledTimes(1);
+      expect(mockOutgoing.disconnectSession).toHaveBeenCalledTimes(1);
+    });
   });
 });
