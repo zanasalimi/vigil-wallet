@@ -91,6 +91,20 @@ describe('dapp prompt bus', () => {
     expect(bus.current()).toBeNull();
   });
 
+  it('clears the toast on lock and drops toasts raised while locked', () => {
+    const bus = createDappBus();
+    bus.releaseNotices('real');
+    bus.ui.toast('network_switched', 'app.example.org', 'Base Sepolia');
+    expect(bus.toast()).not.toBeNull();
+    bus.cancelAll();
+    expect(bus.toast()).toBeNull();
+    bus.ui.toast('network_switched', 'app.example.org', 'Base Sepolia');
+    expect(bus.toast()).toBeNull();
+    bus.releaseNotices('decoy');
+    bus.ui.toast('network_switched', 'app.example.org', 'Base Sepolia');
+    expect(bus.toast()).not.toBeNull();
+  });
+
   describe('requests declined by a lock', () => {
     it('holds the notice back until the wallet is unlocked again', () => {
       const bus = createDappBus();

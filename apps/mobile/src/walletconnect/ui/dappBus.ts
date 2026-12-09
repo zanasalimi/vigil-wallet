@@ -43,6 +43,8 @@ export function createDappBus(): DappBus {
   let toastText: string | null = null;
   let held: { persona: string | null; text: string } | null = null;
   let unlocked: string | null = null;
+  // Set by a lock, cleared by the next unlock; late toasts from withdrawn requests are dropped.
+  let locked = false;
   const changed = () => {
     listeners.forEach((listener) => {
       listener();
@@ -93,6 +95,7 @@ export function createDappBus(): DappBus {
         held = { persona: unlocked, text: lockNoticeCopy(domains) };
       },
       toast(code, domain, detail) {
+        if (locked) return;
         toastText = toastCopy(code, domain, detail);
         changed();
       },
@@ -107,6 +110,7 @@ export function createDappBus(): DappBus {
       const notice = held;
       held = null;
       unlocked = persona;
+      locked = false;
       if (notice === null || persona === null || notice.persona !== persona) return;
       toastText = notice.text;
       changed();
@@ -116,6 +120,9 @@ export function createDappBus(): DappBus {
       changed();
     },
     cancelAll() {
+      locked = true;
+      toastText = null;
+      changed();
       [...queue].forEach((entry) => {
         entry.cancel();
       });
