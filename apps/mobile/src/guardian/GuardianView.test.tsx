@@ -103,6 +103,7 @@ function props(
     symbol: 'ETH',
     decimals: 18,
     onPair: jest.fn(),
+    onRelease: jest.fn(),
     onRefresh: jest.fn(),
     onStop: jest.fn(),
     onDismissNotice: jest.fn(),
@@ -122,6 +123,15 @@ describe('guardian view vault code', () => {
   it('shows no code before the vault is known', async () => {
     await render(<GuardianView {...props(watching({ record: null }))} />);
     expect(screen.queryByText(copy.guardianMode.codeTitle)).toBeNull();
+  });
+});
+
+describe('guardian view withdrawal review', () => {
+  it('opens the request screen from the queue', async () => {
+    const onRelease = jest.fn();
+    await render(<GuardianView {...props(watching(), { onRelease })} />);
+    await fireEvent.press(screen.getByTestId('guardian-release'));
+    expect(onRelease).toHaveBeenCalledTimes(1);
   });
 });
 

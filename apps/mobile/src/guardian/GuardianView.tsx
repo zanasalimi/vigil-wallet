@@ -31,6 +31,8 @@ export interface GuardianViewProps {
   symbol: string;
   decimals: number;
   onPair: () => void;
+  /** Opens the screen that scans a withdrawal request from the main phone. */
+  onRelease: () => void;
   onRefresh: () => void;
   onStop: (target: StopTarget) => void;
   onDismissNotice: () => void;
@@ -202,6 +204,13 @@ export function GuardianView(props: GuardianViewProps) {
             testID="guardian-stop-all"
           />
         ) : null}
+        <Button
+          label={copy.release.guardianTitle}
+          variant="secondary"
+          width="full"
+          onPress={props.onRelease}
+          testID="guardian-release"
+        />
         <AppText variant="footnote" color="secondary">
           {text.noSend}
         </AppText>

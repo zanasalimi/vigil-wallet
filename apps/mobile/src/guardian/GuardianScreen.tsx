@@ -11,10 +11,12 @@ export interface GuardianScreenProps {
   account: WalletAccount;
   /** Opens the pairing screen as the joining phone. */
   onPair: () => void;
+  /** Opens the screen that co-signs a withdrawal. */
+  onRelease: () => void;
 }
 
 /** Guardian mode's only screen. The request on it is approved on a screen that blocks capture. */
-export function GuardianScreen({ account, onPair }: GuardianScreenProps) {
+export function GuardianScreen({ account, onPair, onRelease }: GuardianScreenProps) {
   const wallet = useWallet();
   const { state, controller } = useGuardian(account);
   useSecureScreen(wallet.vault);
@@ -27,6 +29,7 @@ export function GuardianScreen({ account, onPair }: GuardianScreenProps) {
       decimals={native.decimals}
       watchStatus={watchStatus}
       onPair={onPair}
+      onRelease={onRelease}
       onRefresh={() => {
         void controller.load();
       }}

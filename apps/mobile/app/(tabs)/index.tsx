@@ -66,6 +66,9 @@ function GuardianHomeRoute() {
           onPair={() => {
             router.push({ pathname: '/pair', params: { role: 'guardian' } });
           }}
+          onRelease={() => {
+            router.push('/release');
+          }}
         />
       )}
     </AccountGate>
