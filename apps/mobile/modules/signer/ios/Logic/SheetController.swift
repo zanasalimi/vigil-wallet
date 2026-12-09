@@ -30,10 +30,12 @@ enum SheetStep: Equatable {
 /// performed with a touch-exploration gesture.
 final class SheetController {
   static let presenceHelpAfter = 3
+  /// How long the armed second step stays live before it lapses.
+  static let armWindowMillis: Int64 = 5000
 
   private let outcome: OutcomeKind
   private let reverted: Bool
-  private let twoStepInsteadOfHold: Bool
+  private var twoStepInsteadOfHold: Bool
 
   private(set) var step: SheetStep = .blocked
   private(set) var cancelsInARow = 0
@@ -75,6 +77,34 @@ final class SheetController {
   func contentOverflows(_ value: Bool) { overflows = value }
 
   func scrolledToEnd() { reachedEnd = true }
+
+  /// VoiceOver, Switch Control or Voice Control started or stopped while the sheet is open. The
+  /// hold is swapped for the two-step control, or back, so the setting is never stale.
+  func assistiveTechChanged(_ active: Bool) {
+    if twoStepInsteadOfHold == active { return }
+    twoStepInsteadOfHold = active
+    if outcome == .safe { return }
+    switch step {
+    case .control(.hold): if active { step = .control(.twoStepSign) }
+    case .control(.twoStepSign), .control(.twoStepConfirm): if !active { step = .control(.hold) }
+    default: break
+    }
+  }
+
+  /// The "Sign" action offered on the hold control. It takes the same two steps as everyone who
+  /// cannot hold: this arms the control, and a second activation within `armWindowMillis` signs.
+  func armFromAction() {
+    if reviewPending { return }
+    switch step {
+    case .control(.hold), .control(.twoStepSign): step = .control(.twoStepConfirm)
+    default: break
+    }
+  }
+
+  /// The armed control timed out, so a stray second tap can no longer sign.
+  func disarm() {
+    if step == .control(.twoStepConfirm) && outcome != .safe { step = .control(.twoStepSign) }
+  }
 
   func signAnyway() {
     if reviewPending { return }

@@ -151,4 +151,53 @@ final class SheetControllerTests: XCTestCase {
     XCTAssertEqual(sheet.step, .control(.twoStepConfirm))
     XCTAssertTrue(sheet.tap())
   }
+
+  func testASwitchDeviceTurnedOnWhileOpenSwapsTheHoldForTwoSteps() {
+    let sheet = controller(.caution)
+    sheet.assistiveTechChanged(true)
+    XCTAssertEqual(sheet.step, .control(.twoStepSign))
+    XCTAssertFalse(sheet.holdCompleted())
+    sheet.assistiveTechChanged(false)
+    XCTAssertEqual(sheet.step, .control(.hold))
+  }
+
+  func testALiveChangeNeverDisturbsAnOpenPromptOrASafeTap() {
+    let sheet = controller(.caution)
+    _ = sheet.holdCompleted()
+    sheet.assistiveTechChanged(true)
+    XCTAssertEqual(sheet.step, .presence)
+    let safe = controller(.safe)
+    safe.assistiveTechChanged(true)
+    XCTAssertEqual(safe.step, .control(.tap))
+  }
+
+  func testTheSignActionArmsTheHoldAndASecondStepSigns() {
+    let sheet = controller(.caution)
+    sheet.armFromAction()
+    XCTAssertEqual(sheet.step, .control(.twoStepConfirm))
+    XCTAssertTrue(sheet.tap())
+    XCTAssertEqual(sheet.step, .presence)
+  }
+
+  func testTheSignActionAloneNeverReachesThePrompt() {
+    let sheet = controller(.guarded)
+    sheet.armFromAction()
+    XCTAssertFalse(sheet.holdCompleted())
+    XCTAssertEqual(sheet.step, .control(.twoStepConfirm))
+  }
+
+  func testAnArmedControlThatTimesOutGoesBackToTheFirstStep() {
+    let sheet = controller(.caution, twoStep: true)
+    _ = sheet.tap()
+    XCTAssertEqual(sheet.step, .control(.twoStepConfirm))
+    sheet.disarm()
+    XCTAssertEqual(sheet.step, .control(.twoStepSign))
+    XCTAssertFalse(sheet.tap(), "the first tap after the window only arms again")
+  }
+
+  func testDisarmingLeavesASafeTapAlone() {
+    let safe = controller(.safe)
+    safe.disarm()
+    XCTAssertEqual(safe.step, .control(.tap))
+  }
 }
