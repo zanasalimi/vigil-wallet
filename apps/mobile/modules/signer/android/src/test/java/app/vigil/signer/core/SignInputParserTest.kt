@@ -94,7 +94,7 @@ class SignInputParserTest {
     assertEquals(listOf("dapp_domain_unconfirmed"), cautionsFor(false))
     assertEquals(listOf("dapp_domain_unconfirmed"), cautionsFor(false, listOf("dapp_domain_unconfirmed")))
     assertEquals(emptyList<String>(), cautionsFor(true))
-    assertEquals(emptyList<String>(), cautionsFor(null))
+    assertEquals(listOf("dapp_domain_unconfirmed"), cautionsFor(null))
   }
 
   @Test

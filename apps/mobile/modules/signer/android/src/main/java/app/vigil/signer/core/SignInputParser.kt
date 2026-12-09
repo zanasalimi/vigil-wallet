@@ -87,8 +87,8 @@ object SignInputParser {
     val raised = (map["clientCautions"] as? List<*>)?.map { it as? String ?: throw InvalidSignInput("clientCautions") }
       ?: throw InvalidSignInput("clientCautions")
     if (raised.any { it !in ReasonCode.clientRaised }) throw InvalidSignInput("clientCautions")
-    // A dapp whose domain WalletConnect Verify did not confirm is a caution the app raises itself.
-    val unconfirmed = requesterMap["verified"] == false && requester is RequesterData.Dapp
+    // A dapp whose domain WalletConnect Verify did not confirm, or gave no answer for, is a caution the app raises itself.
+    val unconfirmed = requesterMap["verified"] != true && requester is RequesterData.Dapp
     val cautions = if (unconfirmed && DOMAIN_UNCONFIRMED !in raised) raised + DOMAIN_UNCONFIRMED else raised
     val assetMaps = map["assets"] as? List<*> ?: throw InvalidSignInput("assets")
     if (assetMaps.size > MAX_ASSETS) throw InvalidSignInput("assets")

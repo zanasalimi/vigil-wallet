@@ -43,7 +43,7 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertEqual(try cautions(verified: false), ["dapp_domain_unconfirmed"])
     XCTAssertEqual(try cautions(verified: false, raised: ["dapp_domain_unconfirmed"]), ["dapp_domain_unconfirmed"])
     XCTAssertEqual(try cautions(verified: true), [])
-    XCTAssertEqual(try cautions(verified: nil), [])
+    XCTAssertEqual(try cautions(verified: nil), ["dapp_domain_unconfirmed"])
   }
 
   func testImportedSignersAndDappRequestersAreParsed() throws {
