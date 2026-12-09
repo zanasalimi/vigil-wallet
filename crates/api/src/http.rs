@@ -77,6 +77,9 @@ const SIMULATE_LIMIT: Limit = Limit {
     global: 600,
     window: WINDOW,
 };
+/// Registering adds a row every later wake has to reach, so it asks for four times the work of a
+/// lookup, which makes holding the shared allowance down that much dearer.
+const PUSH_REGISTER_EXTRA_DIFFICULTY: u8 = 2;
 const PUSH_LIMIT: Limit = Limit {
     per_ip: 10,
     global: 600,
@@ -207,10 +210,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/v1/push-tokens",
-            protected(
+            protected_harder(
                 "push-tokens",
                 PUSH_LIMIT,
                 SMALL_BODY_BYTES,
+                PUSH_REGISTER_EXTRA_DIFFICULTY,
                 post(push::register),
             ),
         )

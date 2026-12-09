@@ -398,7 +398,7 @@ async fn push_tokens_register_and_remove_idempotently() {
 
     for _ in 0..2 {
         let (status, _) =
-            common::send_protected(&app, &Protected::post("/v1/push-tokens", body)).await;
+            common::send_protected(&app, &Protected::post_harder("/v1/push-tokens", body, 2)).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM push_tokens")
@@ -420,7 +420,7 @@ async fn push_tokens_register_and_remove_idempotently() {
 
     let (status, error) = common::call(
         &app,
-        &Protected::post("/v1/push-tokens", r#"{"provider":"sms","token":"x"}"#),
+        &Protected::post_harder("/v1/push-tokens", r#"{"provider":"sms","token":"x"}"#, 2),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -440,21 +440,23 @@ async fn a_push_token_may_name_its_platform_and_keeps_it_when_registered_again_w
     };
 
     let with = r#"{"provider":"expo","token":"ExponentPushToken[abcdef]","platform":"android"}"#;
-    let (status, _) = common::send_protected(&app, &Protected::post("/v1/push-tokens", with)).await;
+    let (status, _) =
+        common::send_protected(&app, &Protected::post_harder("/v1/push-tokens", with, 2)).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(platform().await.as_deref(), Some("android"));
 
     let without = r#"{"provider":"expo","token":"ExponentPushToken[abcdef]"}"#;
     let (status, _) =
-        common::send_protected(&app, &Protected::post("/v1/push-tokens", without)).await;
+        common::send_protected(&app, &Protected::post_harder("/v1/push-tokens", without, 2)).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(platform().await.as_deref(), Some("android"));
 
     let (status, error) = common::call(
         &app,
-        &Protected::post(
+        &Protected::post_harder(
             "/v1/push-tokens",
             r#"{"provider":"expo","token":"ExponentPushToken[abcdef]","platform":"windows"}"#,
+            2,
         ),
     )
     .await;
@@ -642,4 +644,24 @@ async fn prices_are_unavailable_without_a_source() {
 
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"]["code"], "unavailable");
+}
+
+#[tokio::test]
+async fn registering_a_push_token_costs_two_bits_more_than_a_lookup() {
+    let backend = common::start_migrated().await;
+    let app = common::app(&backend).await;
+    let body = r#"{"provider":"expo","token":"ExponentPushToken[abcdef]"}"#;
+    // A proof for the base difficulty meets this route's only one time in four, so some attempt
+    // in sixty-four is refused for its proof, and none can be refused for its body.
+    let mut refused = false;
+    for _ in 0..64 {
+        let response = common::send(&app, Protected::post("/v1/push-tokens", body).build()).await;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            let body = common::json_body(response).await;
+            assert_eq!(body["error"]["code"], "pow_insufficient");
+            refused = true;
+            break;
+        }
+    }
+    assert!(refused);
 }

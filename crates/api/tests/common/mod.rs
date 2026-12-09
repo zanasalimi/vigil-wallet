@@ -264,6 +264,13 @@ impl Protected {
         Self::new("POST", uri, Some(body))
     }
 
+    /// A request to a route that asks for more work than a lookup, by `extra` bits.
+    pub fn post_harder(uri: &str, body: &str, extra: u8) -> Self {
+        let mut request = Self::post(uri, body);
+        request.difficulty = TEST_DIFFICULTY + extra;
+        request
+    }
+
     /// The request hash the response must be bound to.
     pub fn hash(&self) -> [u8; 32] {
         let (path, query) = self.uri.split_once('?').unwrap_or((&self.uri, ""));
