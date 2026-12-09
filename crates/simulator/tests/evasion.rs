@@ -140,3 +140,45 @@ fn a_branch_on_the_environment_puts_the_read_on_the_value_path() {
     // A branch on something else leaves the read alone: NUMBER, POP, ADDRESS, JUMPI.
     assert_eq!(read_on_value_path("0x435030600757005b00"), Some(false));
 }
+
+/// A contract that wants to hide from simulation does not have to branch: it can let the
+/// environment pick, without a jump, which account it calls. In the run below the quiet
+/// account is picked and nothing moves, while on chain the other account is a token that pays
+/// the attacker. The value of the read decides the call, so the read is on the value path.
+#[test]
+fn a_call_whose_target_the_environment_picks_puts_the_read_on_the_value_path() {
+    // target = 0xc0ffee ^ ((NUMBER & 1) * (0xc0ffee ^ 0x00c10c)); CALL(gas, target, 0, 0, 0, 0, 0)
+    let code = "0x5f5f5f5f5f4360011662c03ee20262c0ffee185af15000";
+    assert_eq!(read_on_value_path(code), Some(true));
+}
+
+/// The environment value handed to another contract as call data, which branches on it. The
+/// callee's jump is decided by the caller's read as surely as a jump in the caller would be.
+#[test]
+fn an_environment_value_a_callee_branches_on_is_on_the_value_path() {
+    let mut doc: Value = serde_json::from_str(READS_TIMESTAMP).unwrap();
+    // NUMBER stored at 0 and passed as the call data of CALL(gas, 0xc0ffee, 0, 0, 32, 0, 0).
+    doc["accounts"][CLOCK.to_string().to_lowercase()]["code"] =
+        Value::from("0x435f525f5f60205f5f62c0ffee5af15000");
+    // calldataload(0) & 1, then JUMPI.
+    let callee = &mut doc["accounts"]["0x0000000000000000000000000000000000c0ffee"];
+    callee["code"] = Value::from("0x5f35600116600957005b00");
+    // The proxy check reads the implementation slot of every contract the run loaded.
+    callee["storage"] = serde_json::json!({
+        "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc": "0x0",
+    });
+    let fixture = Fixture::from_json(&doc.to_string()).unwrap();
+    let sim =
+        vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap();
+    assert_eq!(sim.status, Status::Success);
+    let on_path = sim
+        .env_reads
+        .iter()
+        .filter(|read| read.opcode == EnvOpcode::Number)
+        .any(|read| read.value_path);
+    assert!(
+        on_path,
+        "the block number decided a branch and is not on the value path: {:?}",
+        sim.env_reads
+    );
+}
