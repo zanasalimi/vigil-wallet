@@ -233,3 +233,5 @@ listing always shows what is given and received, and any Delay configuration cha
 | U2 | A layout property of the native confirmation sheet; tested in its component tests |
 | U3 | A product rule about how rarely red appears; no single input shows it |
 | U4 | The defence is drawing dapp text as untrusted with its origin, not a verdict; tested in confirmation sheet component tests |
+| D7 | The outcome is how the app locks while the relay is slow or unreachable, a timing property of the lock flow, not an input; tested in the mobile lock coordinator tests |
+| D8 | The outcome is that a shut-down WalletConnect client opens no socket, a property of the client lifecycle, not an input; tested in the mobile client shutdown tests |
