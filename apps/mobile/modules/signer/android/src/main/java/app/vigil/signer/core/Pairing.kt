@@ -372,6 +372,80 @@ class PairingFlow(
     return pin
   }
 
+  /**
+   * The guardian phone restored from its own words. This phone's derived account is the guardian; the owner is the
+   * other key of the vault, and the core must accept the reads as exactly that vault. The user then vouches for the
+   * owner's address in [confirm], because nothing else here can: the pairing with the main phone did not survive.
+   * What is stored is the pin and a pairing that carries the terms but no keys, so stopping a withdrawal works and
+   * anything that needs the main phone's signature stays closed. Returns null when the user did not confirm.
+   */
+  suspend fun recoveredAsGuardian(
+    chainId: ULong,
+    safe: String,
+    delay: String,
+    canceller: String,
+    owner: String,
+    cooldownSecs: UInt,
+    snapshot: List<ByteArray>,
+    confirm: suspend (String) -> Boolean,
+  ): VaultPin? {
+    val record = store.read()
+    val peer = record.peer
+    if (peer?.role == PairedRole.Main) throw PairFailure(PairFailureCode.NotAvailable)
+    val own = ownerOf(0u)
+    if (owner.equals(own, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
+    if (peer != null && (!peer.own.equals(own, ignoreCase = true) || !peer.peer.equals(owner, ignoreCase = true))) {
+      throw PairFailure(PairFailureCode.PlanMismatch)
+    }
+    val pin = VaultPin(chainId, safe, delay, canceller, own, owner)
+    val config = VaultConfigData(safe, delay, canceller, owner, own, cooldownSecs, RECOVERED_EXPIRATION_SECS)
+    if (!holds(chainId, config, snapshot)) throw PairFailure(PairFailureCode.PlanMismatch)
+    val known = record.vaults.firstOrNull { it.key.equals(pin.key, ignoreCase = true) }
+    if (known != null) {
+      if (!known.guardian.equals(own, ignoreCase = true) || !known.owner.equals(owner, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
+      return known
+    }
+    if (!confirm(owner)) return null
+    val pairing = peer ?: PairedPeer(
+      role = PairedRole.Guardian,
+      own = own,
+      peer = owner,
+      peerLabel = "",
+      chainId = chainId,
+      cooldownSecs = cooldownSecs,
+      expirationSecs = RECOVERED_EXPIRATION_SECS,
+      createdAt = (System.currentTimeMillis() / 1000).toULong(),
+      account = 0u,
+      peerPubkey = PairedPeer.RESTORED_PUBKEY,
+      transcript = PairedPeer.RESTORED_TRANSCRIPT,
+    )
+    store.write(record.copy(peer = pairing).withVault(pin))
+    return pin
+  }
+
+  /**
+   * This phone stops recognising a vault; the chain is not touched, and the vault still needs this phone's key. The
+   * user confirms in [confirm]. While this phone is the vault's guardian the PIN is asked as well in [authorize],
+   * because forgetting then removes the only means this phone has to stop a withdrawal. A vault already handed to a
+   * new guardian needs no PIN. Returns false when either answer was no and nothing changed.
+   */
+  suspend fun forgotten(
+    chainId: ULong,
+    safe: String,
+    confirm: suspend () -> Boolean,
+    authorize: suspend () -> Boolean,
+  ): Boolean {
+    val record = store.read()
+    val key = keyOf(chainId, safe)
+    val pin = record.vaults.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: throw PairFailure(PairFailureCode.NotAvailable)
+    if (!confirm()) return false
+    val peer = record.peer
+    val guarding = peer != null && peer.own.equals(pin.guardian, ignoreCase = true)
+    if (guarding && !authorize()) return false
+    store.write(store.read().forgotten(pin.key))
+    return true
+  }
+
   private fun configOf(pin: VaultPin, peer: PairedPeer?): VaultConfigData {
     if (peer == null) throw PairFailure(PairFailureCode.NotAvailable)
     return VaultConfigData(pin.safe, pin.delay, pin.canceller, pin.owner, pin.guardian, peer.cooldownSecs, peer.expirationSecs)

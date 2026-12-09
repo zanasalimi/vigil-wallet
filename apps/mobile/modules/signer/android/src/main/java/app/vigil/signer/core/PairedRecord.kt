@@ -55,7 +55,17 @@ data class PairedPeer(
    * the one the guardian joined.
    */
   val planSalt: String = "",
-)
+) {
+  companion object {
+    /**
+     * A guardian restored from its recovery words never exchanged keys with the main phone, so its pairing holds
+     * these all-zero values. No signature can be checked against them, which keeps every request that needs the
+     * main phone closed until the two phones pair again.
+     */
+    val RESTORED_PUBKEY = "02" + "00".repeat(32)
+    val RESTORED_TRANSCRIPT = "00".repeat(32)
+  }
+}
 
 /**
  * The part of a persona's sealed document that only native code writes: who this phone is paired
@@ -184,6 +194,15 @@ data class PairedRecord(
     if (!staged.key.equals(key, ignoreCase = true)) return this
     return copy(vaults = vaults.map { if (it.key == staged.key) staged else it }, replacement = null)
   }
+
+  /** This phone stops recognising the vault; the chain is not touched. A staged replacement of it goes too. */
+  fun forgotten(key: String): PairedRecord =
+    copy(
+      vaults = vaults.filter { !it.key.equals(key, ignoreCase = true) },
+      provisional = provisional.filter { !it.equals(key, ignoreCase = true) },
+      replacement = replacement?.takeIf { !it.key.equals(key, ignoreCase = true) },
+      cosigned = cosigned && replacement?.key?.equals(key, ignoreCase = true) != true,
+    )
 
   /** The setup failed or was abandoned on the main phone: the unchecked pin and the plan salt go, a checked pin never does. */
   fun abandoned(): PairedRecord {

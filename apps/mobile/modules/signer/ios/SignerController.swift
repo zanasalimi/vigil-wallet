@@ -664,7 +664,7 @@ final class SignerController {
     }
   }
 
-  func restoreBackup() async throws -> [String: Any] {
+  func restoreBackup(mode: InstallMode) async throws -> [String: Any] {
     let core = try requireCore()
     guard !storage.isProvisioned else { return ["status": "failed", "reason": "internal"] }
     guard EnclaveCrypto.isHardwareBacked || Self.isDebugBuild else {
@@ -722,7 +722,7 @@ final class SignerController {
       var pinData = Data(pin)
       defer { wipe(&pinData) }
       let blobs = try core.restore(
-        backup: restoring, pin: pinData, params: params, presenceKeyA: presenceA,
+        backup: restoring, mode: mode, pin: pinData, params: params, presenceKeyA: presenceA,
         presenceKeyB: presenceB, hardware: hardware)
       try storage.saveProvisioned(blobs, backupFile: file)
       try attempts.initialize()
@@ -964,6 +964,35 @@ final class SignerController {
         ConfirmGuardianView(guardian: address, finish: finish)
       } == .confirm
     }
+  }
+
+  /// A guardian restored from its words pins the vault after the user vouches for the main phone's address.
+  func pairRecoverGuardian(
+    chainId: UInt64, safe: String, delay: String, canceller: String, owner: String, cooldownSecs: UInt32,
+    snapshot: [Data]
+  ) async throws -> VaultPin? {
+    try await pairingFlow().recoveredAsGuardian(
+      chainId: chainId, safe: safe, delay: delay, canceller: canceller, owner: owner, cooldownSecs: cooldownSecs,
+      snapshot: snapshot
+    ) { [self] address in await askAbout(address, .owner) }
+  }
+
+  /// The guardian drops a vault after the dialog, and after the PIN while it is still the vault's guardian.
+  func pairForget(chainId: UInt64, safe: String) async throws -> Bool {
+    try await pairingFlow().forgotten(
+      chainId: chainId, safe: safe,
+      confirm: { [self] in await askAbout(safe, .forget) },
+      authorize: { [self] in
+        guard session != nil else { return false }
+        return await verifyPinPad(title: Copy.forgetPinTitle) == .accepted
+      })
+  }
+
+  /// A native window the app cannot answer. Locking while it is up closes it, which counts as "no".
+  private func askAbout(_ address: String, _ words: ConfirmGuardianView.Words) async -> Bool {
+    await presenter.run(cancelValue: GuardianOutcome.decline) { finish in
+      ConfirmGuardianView(guardian: address, words: words, finish: finish)
+    } == .confirm
   }
 
   /// The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan.

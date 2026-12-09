@@ -47,6 +47,12 @@ struct PairedPeer: Equatable {
   /// deployed is the one the guardian joined.
   var planSalt: String = ""
 
+  /// A guardian restored from its recovery words never exchanged keys with the main phone, so its pairing holds
+  /// these all-zero values. No signature can be checked against them, which keeps every request that needs the
+  /// main phone closed until the two phones pair again.
+  static let restoredPubkey = "02" + String(repeating: "00", count: 32)
+  static let restoredTranscript = String(repeating: "00", count: 32)
+
   func withPlanSalt(_ salt: String) -> PairedPeer {
     var copy = self
     copy.planSalt = salt
@@ -193,6 +199,18 @@ struct PairedRecord: Equatable {
     var next = self
     next.vaults = vaults.map { $0.key == staged.key ? staged : $0 }
     next.replacement = nil
+    return next
+  }
+
+  /// This phone stops recognising the vault; the chain is not touched. A staged replacement of it goes too.
+  func forgotten(_ key: String) -> PairedRecord {
+    var next = self
+    next.vaults = vaults.filter { $0.key.lowercased() != key.lowercased() }
+    next.provisional = provisional.filter { $0.lowercased() != key.lowercased() }
+    if replacement?.key.lowercased() == key.lowercased() {
+      next.replacement = nil
+      next.cosigned = false
+    }
     return next
   }
 

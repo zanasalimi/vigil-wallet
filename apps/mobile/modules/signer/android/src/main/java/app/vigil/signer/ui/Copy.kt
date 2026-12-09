@@ -94,6 +94,14 @@ internal object Copy {
   const val GUARDIAN_BODY = "Your vault names this address as its guardian. Open the guardian phone and check that it shows the same address. Confirm only if it does."
   const val GUARDIAN_CONFIRM = "It's my guardian phone"
   const val GUARDIAN_DECLINE = "I don't know this address"
+  const val OWNER_TITLE = "Is this your main phone?"
+  const val OWNER_BODY = "Your vault names this address as its other key. Open the main phone and check that it shows the same address. Confirm only if it does."
+  const val OWNER_CONFIRM = "It's my main phone"
+  const val FORGET_TITLE = "Forget this vault?"
+  const val FORGET_BODY = "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."
+  const val FORGET_CONFIRM = "Forget"
+  const val FORGET_DECLINE = "Keep"
+  const val FORGET_PIN_TITLE = "Enter your PIN to forget this vault"
 
   /** Two groups of three read faster and are harder to mix up when two people compare them. */
   fun groupedCode(digits: String) = if (digits.length == 6) "${digits.take(3)} ${digits.drop(3)}" else digits

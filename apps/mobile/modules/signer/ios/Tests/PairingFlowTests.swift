@@ -857,4 +857,180 @@ final class PairingFlowTests: XCTestCase {
     XCTAssertEqual(refused, .planMismatch)
     XCTAssertEqual(store.record.vaults, [pinned])
   }
+
+  // A guardian restored from its words ------------------------------------------------------
+
+  // In these tests this phone's derived account is the main address and the chain's other owner is the guardian one.
+  private func recoverGuardian(
+    _ store: MemoryStore, made: Made = Made(), owner: String = guardianAddress, holds: Bool = true,
+    answer: Bool = true, asked: Asked = Asked()
+  ) async throws -> VaultPin? {
+    try await flow(store, made: made, holds: holds).recoveredAsGuardian(
+      chainId: 84532, safe: plan().safe, delay: plan().delay, canceller: plan().canceller, owner: owner,
+      cooldownSecs: 86_400, snapshot: reads
+    ) { address in
+      asked.addresses.append(address)
+      return answer
+    }
+  }
+
+  private var restoredPin: VaultPin {
+    VaultPin(
+      chainId: 84532, safe: plan().safe, delay: plan().delay, canceller: plan().canceller, guardian: mainAddress,
+      owner: guardianAddress)
+  }
+
+  func testARestoredGuardianPinsTheVaultOnceTheUserVouchesForTheOwner() async throws {
+    let store = MemoryStore()
+    let asked = Asked()
+    let made = Made()
+    let pin = try await recoverGuardian(store, made: made, asked: asked)
+    XCTAssertEqual(pin, restoredPin)
+    XCTAssertEqual(store.record.vaults, [restoredPin])
+    XCTAssertEqual(store.record.provisional, [])
+    XCTAssertEqual(asked.addresses, [guardianAddress])
+    XCTAssertEqual(
+      made.checked.first?.1,
+      VaultConfigData(
+        safe: plan().safe, delay: plan().delay, canceller: plan().canceller, owner: guardianAddress,
+        guardian: mainAddress, cooldownSecs: 86_400, expirationSecs: 604_800))
+  }
+
+  func testARestoredGuardianHoldsAPairingThatNoSignatureCanBeCheckedAgainst() async throws {
+    let store = MemoryStore()
+    _ = try await recoverGuardian(store)
+    let peer = store.record.peer
+    XCTAssertEqual(peer?.role, .guardian)
+    XCTAssertEqual(peer?.own, mainAddress)
+    XCTAssertEqual(peer?.peer, guardianAddress)
+    XCTAssertEqual(peer?.cooldownSecs, 86_400)
+    XCTAssertEqual(peer?.expirationSecs, 604_800)
+    XCTAssertEqual(peer?.peerPubkey, PairedPeer.restoredPubkey)
+    XCTAssertEqual(peer?.transcript, PairedPeer.restoredTranscript)
+  }
+
+  func testARestoredGuardianIsNotPinnedWhenTheUserDoesNotVouch() async throws {
+    let store = MemoryStore()
+    let pin = try await recoverGuardian(store, answer: false)
+    XCTAssertNil(pin)
+    XCTAssertEqual(store.record, .empty)
+  }
+
+  func testARestoredGuardianIsRefusedBeforeTheQuestionWhenTheCoreDoesNotAcceptTheReads() async {
+    let store = MemoryStore()
+    let asked = Asked()
+    let refused = await codeAsync { _ = try await self.recoverGuardian(store, holds: false, asked: asked) }
+    XCTAssertEqual(refused, .planMismatch)
+    XCTAssertEqual(asked.addresses, [])
+    XCTAssertEqual(store.record, .empty)
+  }
+
+  func testARestoredGuardianRefusesAnOwnerThatIsThisPhoneItself() async {
+    let refused = await codeAsync { _ = try await self.recoverGuardian(MemoryStore(), owner: mainAddress) }
+    XCTAssertEqual(refused, .planMismatch)
+  }
+
+  func testAMainPhoneDoesNotTakeARestoredGuardianRole() async {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.main), vaults: []))
+    let refused = await codeAsync { _ = try await self.recoverGuardian(store) }
+    XCTAssertEqual(refused, .notAvailable)
+  }
+
+  func testARestoredGuardianKeepsThePairingItHasAndAsksNothingForAVaultItKnows() async throws {
+    let paired = PairedPeer(
+      role: .guardian, own: mainAddress, peer: guardianAddress, peerLabel: "iPhone 15", chainId: 84532,
+      cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000, account: 0,
+      peerPubkey: "02" + String(repeating: "11", count: 32), transcript: String(repeating: "ab", count: 32))
+    let store = MemoryStore(PairedRecord(peer: paired, vaults: [restoredPin]))
+    let asked = Asked()
+    let pin = try await recoverGuardian(store, asked: asked)
+    XCTAssertEqual(pin, restoredPin)
+    XCTAssertEqual(asked.addresses, [])
+    XCTAssertEqual(store.record.peer, paired)
+  }
+
+  func testARestoredGuardianDoesNotReplaceThePairingItHoldsWithAnotherMainPhone() async {
+    let other = PairedPeer(
+      role: .guardian, own: mainAddress, peer: newGuardianAddress, peerLabel: "iPhone 15", chainId: 84532,
+      cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000, account: 0,
+      peerPubkey: "02" + String(repeating: "11", count: 32), transcript: String(repeating: "ab", count: 32))
+    let store = MemoryStore(PairedRecord(peer: other, vaults: []))
+    let refused = await codeAsync { _ = try await self.recoverGuardian(store) }
+    XCTAssertEqual(refused, .planMismatch)
+    XCTAssertEqual(store.record.peer, other)
+  }
+
+  // Forgetting a vault ---------------------------------------------------------------------
+
+  private final class Steps { var names: [String] = [] }
+
+  private func forget(
+    _ store: MemoryStore, confirmed: Bool = true, authorized: Bool = true, steps: Steps = Steps()
+  ) async throws -> Bool {
+    try await flow(store).forgotten(
+      chainId: 84532, safe: plan().safe,
+      confirm: {
+        steps.names.append("confirm")
+        return confirmed
+      },
+      authorize: {
+        steps.names.append("authorize")
+        return authorized
+      })
+  }
+
+  private func guarding() -> PairedRecord { PairedRecord(peer: peerFor(.guardian), vaults: [plan().pin]) }
+
+  func testForgettingAVaultThisPhoneStillGuardsNeedsTheDialogAndThenThePin() async throws {
+    let store = MemoryStore(guarding())
+    let steps = Steps()
+    let done = try await forget(store, steps: steps)
+    XCTAssertTrue(done)
+    XCTAssertEqual(steps.names, ["confirm", "authorize"])
+    XCTAssertEqual(store.record.vaults, [])
+    XCTAssertEqual(store.record.peer?.role, .guardian)
+  }
+
+  func testAVaultIsKeptWhenTheDialogIsDeclinedOrThePinFails() async throws {
+    for (confirmed, authorized) in [(false, true), (true, false)] {
+      let store = MemoryStore(guarding())
+      let done = try await forget(store, confirmed: confirmed, authorized: authorized)
+      XCTAssertFalse(done)
+      XCTAssertEqual(store.record, guarding())
+    }
+  }
+
+  func testThePinIsNotAskedWhenTheDialogIsDeclined() async throws {
+    let steps = Steps()
+    _ = try await forget(MemoryStore(guarding()), confirmed: false, steps: steps)
+    XCTAssertEqual(steps.names, ["confirm"])
+  }
+
+  func testAVaultHandedToANewGuardianIsForgottenWithoutThePin() async throws {
+    let handed = plan().pin.moved(guardian: newGuardianAddress)
+    let store = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: [handed]))
+    let steps = Steps()
+    let done = try await forget(store, steps: steps)
+    XCTAssertTrue(done)
+    XCTAssertEqual(steps.names, ["confirm"])
+    XCTAssertEqual(store.record.vaults, [])
+  }
+
+  func testForgettingClearsTheUncheckedMarkAndAStagedReplacementOfThatVault() async throws {
+    let pin = plan().pin
+    var record = PairedRecord(peer: peerFor(.guardian), vaults: [pin])
+    record.provisional = [pin.key]
+    record.replacement = pin.moved(guardian: newGuardianAddress)
+    let store = MemoryStore(record)
+    let done = try await forget(store)
+    XCTAssertTrue(done)
+    XCTAssertEqual(store.record.provisional, [])
+    XCTAssertNil(store.record.replacement)
+  }
+
+  func testAVaultThisPhoneDoesNotRecogniseCannotBeForgotten() async {
+    let store = MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: []))
+    let refused = await codeAsync { _ = try await self.forget(store) }
+    XCTAssertEqual(refused, .notAvailable)
+  }
 }

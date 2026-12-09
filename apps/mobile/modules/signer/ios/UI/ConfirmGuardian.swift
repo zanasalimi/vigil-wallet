@@ -6,16 +6,45 @@ enum GuardianOutcome { case confirm, decline }
 /// is hosted in the secure container, so the app can neither change the address shown nor answer for the user.
 /// Closing it any other way counts as "no": a guardian nobody confirmed is not remembered.
 struct ConfirmGuardianView: View {
+  /// The same window asks three questions about an address: a guardian, the main phone, or the vault to forget.
+  enum Words {
+    case guardian, owner, forget
+
+    var title: String {
+      switch self {
+      case .guardian: return Copy.guardianTitle
+      case .owner: return Copy.ownerTitle
+      case .forget: return Copy.forgetTitle
+      }
+    }
+    var body: String {
+      switch self {
+      case .guardian: return Copy.guardianBody
+      case .owner: return Copy.ownerBody
+      case .forget: return Copy.forgetBody
+      }
+    }
+    var confirm: String {
+      switch self {
+      case .guardian: return Copy.guardianConfirm
+      case .owner: return Copy.ownerConfirm
+      case .forget: return Copy.forgetConfirm
+      }
+    }
+    var decline: String { self == .forget ? Copy.forgetDecline : Copy.guardianDecline }
+  }
+
   let guardian: String
+  var words: Words = .guardian
   let finish: (GuardianOutcome) -> Void
 
   @StateObject private var capture = CaptureMonitor()
 
   var body: some View {
     VStack(spacing: Space.s4) {
-      Text(Copy.guardianTitle).font(.title.weight(.semibold)).foregroundColor(Palette.textPrimary)
+      Text(words.title).font(.title.weight(.semibold)).foregroundColor(Palette.textPrimary)
         .accessibilityAddTraits(.isHeader)
-      Text(Copy.guardianBody).font(.body).foregroundColor(Palette.textSecondary)
+      Text(words.body).font(.body).foregroundColor(Palette.textSecondary)
         .multilineTextAlignment(.center)
       Spacer(minLength: Space.s4)
       Text(capture.isCaptured ? Copy.recordingHidden : guardian)
@@ -24,10 +53,10 @@ struct ConfirmGuardianView: View {
         // The whole address is read out, never a shortened form.
         .accessibilityLabel(guardian)
       Spacer(minLength: Space.s4)
-      Button(Copy.guardianConfirm) { finish(.confirm) }
+      Button(words.confirm) { finish(.confirm) }
         .buttonStyle(FilledButtonStyle(kind: .primary))
         .disabled(capture.isCaptured)
-      Button(Copy.guardianDecline) { finish(.decline) }.buttonStyle(GhostButtonStyle())
+      Button(words.decline) { finish(.decline) }.buttonStyle(GhostButtonStyle())
     }
     .padding(Space.gutter)
     .background(Palette.canvas.ignoresSafeArea())

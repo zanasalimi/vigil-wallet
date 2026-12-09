@@ -56,6 +56,16 @@ enum Copy {
     "Your vault names this address as its guardian. Open the guardian phone and check that it shows the same address. Confirm only if it does."
   static let guardianConfirm = "It's my guardian phone"
   static let guardianDecline = "I don't know this address"
+  static let ownerTitle = "Is this your main phone?"
+  static let ownerBody =
+    "Your vault names this address as its other key. Open the main phone and check that it shows the same address. Confirm only if it does."
+  static let ownerConfirm = "It's my main phone"
+  static let forgetTitle = "Forget this vault?"
+  static let forgetBody =
+    "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."
+  static let forgetConfirm = "Forget"
+  static let forgetDecline = "Keep"
+  static let forgetPinTitle = "Enter your PIN to forget this vault"
 
   /// Two groups of three read faster and are harder to mix up when two people compare them.
   static func groupedCode(_ digits: String) -> String {

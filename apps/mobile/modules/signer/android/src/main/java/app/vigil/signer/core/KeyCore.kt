@@ -39,6 +39,7 @@ interface KeyCore : WakeCore {
   /** Like [provision], from an opened backup instead of a fresh seed. */
   fun restore(
     backup: CoreBackup,
+    mode: InstallMode,
     pin: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,

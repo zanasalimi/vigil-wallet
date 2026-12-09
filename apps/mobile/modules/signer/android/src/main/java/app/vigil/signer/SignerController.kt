@@ -76,6 +76,7 @@ import app.vigil.signer.ui.SeedCheck
 import app.vigil.signer.ui.SeedEvent
 import app.vigil.signer.ui.CompareEvent
 import app.vigil.signer.ui.ConfirmGuardian
+import app.vigil.signer.ui.GuardianWords
 import app.vigil.signer.ui.GuardianEvent
 import app.vigil.signer.ui.PairCompare
 import app.vigil.signer.ui.SeedReveal
@@ -912,16 +913,48 @@ class SignerController(
     snapshot: List<ByteArray>,
   ): VaultPin? =
     pairingFlow().recovered(chainId, account, safe, delay, canceller, guardian, cooldownSecs, snapshot) { address ->
-      val screen = onMain { ConfirmGuardian(requireActivity(), address).also { it.show() } }
-      // Locking while the address is up counts as "no".
-      val unregister = register { screen.events.trySend(GuardianEvent.Decline) }
-      try {
-        screen.events.receive() == GuardianEvent.Confirm
-      } finally {
-        unregister()
-        onMain { screen.dismiss() }
-      }
+      askAboutAddress(address, GuardianWords.Guardian)
     }
+
+  /** A guardian restored from its words pins the vault after the user vouches for the main phone's address. */
+  suspend fun pairRecoverGuardian(
+    chainId: ULong,
+    safe: String,
+    delay: String,
+    canceller: String,
+    owner: String,
+    cooldownSecs: UInt,
+    snapshot: List<ByteArray>,
+  ): VaultPin? =
+    pairingFlow().recoveredAsGuardian(chainId, safe, delay, canceller, owner, cooldownSecs, snapshot) { address ->
+      askAboutAddress(address, GuardianWords.Owner)
+    }
+
+  /** The guardian drops a vault after the dialog, and after the PIN while it is still the vault's guardian. */
+  suspend fun pairForget(chainId: ULong, safe: String): Boolean =
+    flow.withLock {
+      pairingFlow().forgotten(
+        chainId,
+        safe,
+        confirm = { askAboutAddress(safe, GuardianWords.Forget) },
+        authorize = {
+          val slot = session?.slot() ?: return@forgotten false
+          confirmCurrentPin(slot, Copy.FORGET_PIN_TITLE)
+        },
+      )
+    }
+
+  /** A native window the app cannot answer. Locking while it is up counts as "no". */
+  private suspend fun askAboutAddress(address: String, words: GuardianWords): Boolean {
+    val screen = onMain { ConfirmGuardian(requireActivity(), address, words).also { it.show() } }
+    val unregister = register { screen.events.trySend(GuardianEvent.Decline) }
+    try {
+      return screen.events.receive() == GuardianEvent.Confirm
+    } finally {
+      unregister()
+      onMain { screen.dismiss() }
+    }
+  }
 
   /** The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan. */
   fun pairAbandon() = pairingFlow().abandon()
@@ -1008,9 +1041,9 @@ class SignerController(
     }
   }
 
-  suspend fun restoreBackup(): RestoreOutcome = flow.withLock { restoreBackupLocked() }
+  suspend fun restoreBackup(mode: InstallMode): RestoreOutcome = flow.withLock { restoreBackupLocked(mode) }
 
-  private suspend fun restoreBackupLocked(): RestoreOutcome {
+  private suspend fun restoreBackupLocked(mode: InstallMode): RestoreOutcome {
     if (runCatching { vault.isProvisioned() }.getOrDefault(true) || !keys.supported) return RestoreOutcome.Failed("internal")
     val file = when (val picked = documents.pick()) {
       Picked.Cancelled -> return RestoreOutcome.Cancelled
@@ -1034,7 +1067,7 @@ class SignerController(
       val entered = askNewPin() ?: return RestoreOutcome.Cancelled
       pin = entered
       return when (val outcome = installKeys(entered, backupFile = file) { params, presenceA, presenceB ->
-        core.restore(restoring, entered, params, presenceA, presenceB, keys)
+        core.restore(restoring, mode, entered, params, presenceA, presenceB, keys)
       }) {
         is ProvisionOutcome.Provisioned -> RestoreOutcome.Restored
         ProvisionOutcome.Cancelled -> RestoreOutcome.Cancelled

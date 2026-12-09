@@ -380,6 +380,66 @@ final class PairingFlow {
     return pin
   }
 
+  /// The guardian phone restored from its own words. This phone's derived account is the guardian; the owner is the
+  /// other key of the vault, and the core must accept the reads as exactly that vault. The user then vouches for the
+  /// owner's address in `confirm`, because nothing else here can: the pairing with the main phone did not survive.
+  /// What is stored is the pin and a pairing that carries the terms but no keys, so stopping a withdrawal works and
+  /// anything that needs the main phone's signature stays closed. Returns nil when the user did not confirm.
+  func recoveredAsGuardian(
+    chainId: UInt64, safe: String, delay: String, canceller: String, owner: String, cooldownSecs: UInt32,
+    snapshot: [Data], confirm: (String) async -> Bool
+  ) async throws -> VaultPin? {
+    let record = try store.read()
+    let peer = record.peer
+    if peer?.role == .main { throw PairFailure(code: .notAvailable) }
+    let own = try ownerOf(0)
+    if owner.lowercased() == own.lowercased() { throw PairFailure(code: .planMismatch) }
+    if let peer, peer.own.lowercased() != own.lowercased() || peer.peer.lowercased() != owner.lowercased() {
+      throw PairFailure(code: .planMismatch)
+    }
+    let pin = VaultPin(chainId: chainId, safe: safe, delay: delay, canceller: canceller, guardian: own, owner: owner)
+    let config = VaultConfigData(
+      safe: safe, delay: delay, canceller: canceller, owner: owner, guardian: own, cooldownSecs: cooldownSecs,
+      expirationSecs: Self.recoveredExpirationSecs)
+    guard holds(chainId, config, snapshot) else { throw PairFailure(code: .planMismatch) }
+    if let known = record.vaults.first(where: { $0.key.lowercased() == pin.key.lowercased() }) {
+      guard known.guardian.lowercased() == own.lowercased(), known.owner.lowercased() == owner.lowercased() else {
+        throw PairFailure(code: .planMismatch)
+      }
+      return known
+    }
+    if !(await confirm(owner)) { return nil }
+    let pairing =
+      peer
+      ?? PairedPeer(
+        role: .guardian, own: own, peer: owner, peerLabel: "", chainId: chainId, cooldownSecs: cooldownSecs,
+        expirationSecs: Self.recoveredExpirationSecs, createdAt: UInt64(Date().timeIntervalSince1970), account: 0,
+        peerPubkey: PairedPeer.restoredPubkey, transcript: PairedPeer.restoredTranscript)
+    var next = record
+    next.peer = pairing
+    try store.write(try next.withVault(pin))
+    return pin
+  }
+
+  /// This phone stops recognising a vault; the chain is not touched, and the vault still needs this phone's key. The
+  /// user confirms in `confirm`. While this phone is the vault's guardian the PIN is asked as well in `authorize`,
+  /// because forgetting then removes the only means this phone has to stop a withdrawal. A vault already handed to a
+  /// new guardian needs no PIN. Returns false when either answer was no and nothing changed.
+  func forgotten(
+    chainId: UInt64, safe: String, confirm: () async -> Bool, authorize: () async -> Bool
+  ) async throws -> Bool {
+    let record = try store.read()
+    let key = Self.keyOf(chainId, safe)
+    guard let pin = record.vaults.first(where: { $0.key.lowercased() == key.lowercased() }) else {
+      throw PairFailure(code: .notAvailable)
+    }
+    if !(await confirm()) { return false }
+    let guarding = record.peer.map { $0.own.lowercased() == pin.guardian.lowercased() } ?? false
+    if guarding, !(await authorize()) { return false }
+    try store.write(try store.read().forgotten(pin.key))
+    return true
+  }
+
   private func configOf(_ pin: VaultPin, _ peer: PairedPeer?) throws -> VaultConfigData {
     guard let peer else { throw PairFailure(code: .notAvailable) }
     return VaultConfigData(

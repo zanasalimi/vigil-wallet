@@ -55,7 +55,7 @@ protocol KeyCore: WakeCore {
   func openBackup(file: Data, passphrase: Data) throws -> CoreBackup
   /// Like `provision`, from an opened backup instead of a fresh seed.
   func restore(
-    backup: CoreBackup, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
+    backup: CoreBackup, mode: InstallMode, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
     hardware: HardwareDevice
   ) throws -> Provisioned
 }

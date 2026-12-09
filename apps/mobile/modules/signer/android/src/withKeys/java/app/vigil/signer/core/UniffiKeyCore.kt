@@ -121,6 +121,7 @@ class UniffiKeyCore : KeyCore {
 
   override fun restore(
     backup: CoreBackup,
+    mode: InstallMode,
     pin: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
@@ -130,7 +131,7 @@ class UniffiKeyCore : KeyCore {
     guardKey {
       val opened = backup as OpenedFile
       uniffi.vigil_core_ffi.restore(
-        opened.backup, uniffi.vigil_core_ffi.SlotMode.WALLET, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
+        opened.backup, if (mode == InstallMode.Guardian) uniffi.vigil_core_ffi.SlotMode.GUARDIAN else uniffi.vigil_core_ffi.SlotMode.WALLET, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
         presenceKeyA, presenceKeyB, Binding(hardware),
       ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
     }

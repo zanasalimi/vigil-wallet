@@ -78,7 +78,7 @@ final class CoreKeysAdapter: KeyCore {
   }
 
   func restore(
-    backup: CoreBackup, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
+    backup: CoreBackup, mode: InstallMode, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
     hardware: HardwareDevice
   ) throws -> Provisioned {
     guard let adapterBackup = backup as? AdapterBackup, let inner = adapterBackup.backup else {
@@ -86,7 +86,7 @@ final class CoreKeysAdapter: KeyCore {
     }
     do {
       let blobs = try CoreFfi.restore(
-        backup: inner, mode: .wallet, pin: pin,
+        backup: inner, mode: mode == .guardian ? .guardian : .wallet, pin: pin,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))

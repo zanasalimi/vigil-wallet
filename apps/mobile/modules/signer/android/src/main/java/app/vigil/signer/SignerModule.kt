@@ -246,6 +246,28 @@ class SignerModule : Module() {
       }
     }
 
+    // A guardian restored from its words. The guardian is this phone's own account; the app names only the other key,
+    // and the user vouches for it in a native window.
+    AsyncFunction("pairRecoverGuardian") Coroutine { chainId: String, vault: Map<String, Any?>, snapshot: List<String> ->
+      pairOutcome {
+        val chain = releaseChain(chainId)
+        val cooldown = (vault["cooldownSecs"] as? Number)?.toLong()?.takeIf { it in 1..UInt.MAX_VALUE.toLong() } ?: throw PairFailure(PairFailureCode.BadParams)
+        fun field(name: String) = vault[name] as? String ?: throw PairFailure(PairFailureCode.BadParams)
+        val pin = controller.pairRecoverGuardian(
+          chain, field("safe"), field("delay"), field("canceller"), field("owner"), cooldown.toUInt(), snapshotOf(snapshot),
+        )
+        pin?.let { mapOf("status" to "pinned", "vault" to vaultMap(it)) } ?: mapOf("status" to "declined")
+      }
+    }
+
+    // Drops a pin after the dialog and, while this phone is still the vault's guardian, the PIN.
+    AsyncFunction("pairForget") Coroutine { chainId: String, safe: String ->
+      pairOutcome {
+        val forgotten = controller.pairForget(releaseChain(chainId), safe)
+        mapOf("status" to if (forgotten) "forgotten" else "declined")
+      }
+    }
+
     // The creation failed or the chain holds something else: the plan salt and the unchecked pin are dropped.
     AsyncFunction("pairAbandon") { pairOutcome { controller.pairAbandon(); mapOf("status" to "ok") } }
 
@@ -290,8 +312,9 @@ class SignerModule : Module() {
 
     AsyncFunction("exportBackup") Coroutine { -> controller.exportBackup() }
 
-    AsyncFunction("restoreBackup") Coroutine { ->
-      when (val outcome = controller.restoreBackup()) {
+    AsyncFunction("restoreBackup") Coroutine { mode: String ->
+      val installMode = InstallMode.entries.firstOrNull { it.wire == mode } ?: return@Coroutine mapOf("status" to "failed", "reason" to "internal")
+      when (val outcome = controller.restoreBackup(installMode)) {
         RestoreOutcome.Restored -> mapOf("status" to "restored")
         RestoreOutcome.Cancelled -> mapOf("status" to "cancelled")
         is RestoreOutcome.Failed -> mapOf("status" to "failed", "reason" to outcome.reason)

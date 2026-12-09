@@ -412,6 +412,34 @@ public class SignerModule: Module {
       }
     }
 
+    // A guardian restored from its words. The guardian is this phone's own account; the app names only the other key,
+    // and the user vouches for it in a native window.
+    AsyncFunction("pairRecoverGuardian") { (chainId: String, vault: [String: Any], snapshot: [String]) -> [String: Any] in
+      try await self.pairCall { controller in
+        let chain = try releaseChain(chainId)
+        guard let cooldown = (vault["cooldownSecs"] as? Int).flatMap(UInt32.init(exactly:)), cooldown > 0 else {
+          throw PairFailure(code: .badParams)
+        }
+        func field(_ name: String) throws -> String {
+          guard let text = vault[name] as? String else { throw PairFailure(code: .badParams) }
+          return text
+        }
+        let pin = try await controller.pairRecoverGuardian(
+          chainId: chain, safe: try field("safe"), delay: try field("delay"), canceller: try field("canceller"),
+          owner: try field("owner"), cooldownSecs: cooldown, snapshot: try snapshotOf(snapshot))
+        guard let pin else { return ["status": "declined"] }
+        return ["status": "pinned", "vault": vaultMap(pin)]
+      }
+    }
+
+    // Drops a pin after the dialog and, while this phone is still the vault's guardian, the PIN.
+    AsyncFunction("pairForget") { (chainId: String, safe: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        let forgotten = try await controller.pairForget(chainId: try releaseChain(chainId), safe: safe)
+        return ["status": forgotten ? "forgotten" : "declined"]
+      }
+    }
+
     // The creation failed or the chain holds something else: the plan salt and the unchecked pin are dropped.
     AsyncFunction("pairAbandon") { () -> [String: Any] in
       try await self.pairCall { controller in
@@ -467,8 +495,9 @@ public class SignerModule: Module {
       try await self.call { try await $0.exportBackup() }
     }
 
-    AsyncFunction("restoreBackup") { () -> [String: Any] in
-      try await self.call { try await $0.restoreBackup() }
+    AsyncFunction("restoreBackup") { (mode: String) -> [String: Any] in
+      guard let installMode = InstallMode(rawValue: mode) else { return ["status": "failed", "reason": "internal"] }
+      return try await self.call { try await $0.restoreBackup(mode: installMode) }
     }
 
     AsyncFunction("erase") { (auth: String) -> String in
