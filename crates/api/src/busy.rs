@@ -1,0 +1,70 @@
+//! A cap on how many simulations run at once.
+//!
+//! Each one holds a blocking thread and a copy of forked state for up to the response budget,
+//! so the rate limits alone do not bound the server's work: many senders under their own limits
+//! still add up. At the cap a request is answered "unavailable" at once, which the app shows as
+//! "couldn't check", instead of queueing behind work that may never finish.
+
+use std::sync::Arc;
+
+use axum::extract::{Request, State};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use tokio::sync::Semaphore;
+
+use crate::error::ApiError;
+
+/// Simulations in flight across the whole server.
+pub(crate) const MAX_SIMULATIONS: usize = 16;
+
+pub(crate) async fn limit(
+    State(slots): State<Arc<Semaphore>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    // Held until the response is built, and released on every path, including a dropped request.
+    let Ok(_slot) = slots.try_acquire_owned() else {
+        return ApiError::Unavailable.into_response();
+    };
+    next.run(request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::StatusCode;
+    use axum::middleware;
+    use axum::routing::get;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    fn app(slots: &Arc<Semaphore>) -> Router {
+        Router::new()
+            .route("/", get(|| async { "done" }))
+            .layer(middleware::from_fn_with_state(Arc::clone(slots), limit))
+    }
+
+    async fn status(app: Router) -> StatusCode {
+        let request = Request::get("/").body(Body::empty()).unwrap();
+        app.oneshot(request).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn a_full_server_answers_unavailable_instead_of_waiting() {
+        let slots = Arc::new(Semaphore::new(1));
+        let taken = Arc::clone(&slots).try_acquire_owned().unwrap();
+        assert_eq!(status(app(&slots)).await, StatusCode::SERVICE_UNAVAILABLE);
+        drop(taken);
+        assert_eq!(status(app(&slots)).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_finished_request_gives_its_slot_back() {
+        let slots = Arc::new(Semaphore::new(1));
+        assert_eq!(status(app(&slots)).await, StatusCode::OK);
+        assert_eq!(status(app(&slots)).await, StatusCode::OK);
+        assert_eq!(slots.available_permits(), 1);
+    }
+}

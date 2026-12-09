@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, get, post};
 use uuid::Uuid;
 
+use crate::busy;
 use crate::error::{self, ApiError};
 use crate::protect::{self, POW_DIFFICULTY_HEADER, RouteGuard};
 use crate::rate_limit::{self, Limit, RouteLimiter};
@@ -174,7 +175,11 @@ pub fn router(state: AppState) -> Router {
                 "simulate",
                 SIMULATE_LIMIT,
                 SIMULATE_BODY_BYTES,
-                post(simulate::simulate),
+                // Inside the protection, so only requests that paid for their place count.
+                post(simulate::simulate).route_layer(middleware::from_fn_with_state(
+                    Arc::clone(&state.simulations),
+                    busy::limit,
+                )),
             ),
         )
         .route(

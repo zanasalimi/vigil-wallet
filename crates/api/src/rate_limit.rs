@@ -20,7 +20,14 @@ use crate::error::ApiError;
 
 const KEY_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Requests allowed per window, from one client network and from everyone together.
+/// A provider hands one customer a /48 of IPv6 or a /24 of IPv4, so one operator can spread
+/// across thousands of networks and reach every other bucket's limit. Their shared bucket
+/// allows this many times one network's figure: room for the few real users on a prefix, not
+/// for a flood.
+const PREFIX_FACTOR: u64 = 4;
+
+/// Requests allowed per window, from one client network and from everyone together. The
+/// prefix a network belongs to gets a few times `per_ip` between them.
 #[derive(Clone, Copy, Debug)]
 pub struct Limit {
     pub per_ip: u64,
@@ -60,13 +67,17 @@ pub(crate) async fn enforce(
 /// Counts one request from `ip` against both of the route's buckets in one round trip, so a
 /// Redis that does not answer costs one wait.
 pub(crate) async fn admit(limiter: &RouteLimiter, ip: IpAddr) -> Result<(), ApiError> {
-    let buckets = [client_bucket(limiter, ip)?, global_bucket(limiter)];
+    let buckets = [
+        client_bucket(limiter, ip)?,
+        prefix_bucket(limiter, ip)?,
+        global_bucket(limiter),
+    ];
     settle(limiter, count(limiter, &buckets).await)
 }
 
-/// Counts one request against the sender's own bucket only.
+/// Counts one request against the sender's own and its prefix's buckets only.
 pub(crate) async fn admit_client(limiter: &RouteLimiter, ip: IpAddr) -> Result<(), ApiError> {
-    let buckets = [client_bucket(limiter, ip)?];
+    let buckets = [client_bucket(limiter, ip)?, prefix_bucket(limiter, ip)?];
     settle(limiter, count(limiter, &buckets).await)
 }
 
@@ -90,6 +101,16 @@ fn client_bucket(limiter: &RouteLimiter, ip: IpAddr) -> Result<Bucket, ApiError>
     Ok(Bucket {
         key,
         max: limiter.limit.per_ip,
+    })
+}
+
+fn prefix_bucket(limiter: &RouteLimiter, ip: IpAddr) -> Result<Bucket, ApiError> {
+    let digest = limiter.hasher.prefix_digest(ip, Instant::now())?;
+    let mut key = format!("rl:{}:p:", limiter.route).into_bytes();
+    key.extend_from_slice(&digest);
+    Ok(Bucket {
+        key,
+        max: limiter.limit.per_ip.saturating_mul(PREFIX_FACTOR),
     })
 }
 
@@ -164,6 +185,14 @@ struct DailyKey {
 
 impl IpHasher {
     pub(crate) fn digest(&self, ip: IpAddr, now: Instant) -> Result<[u8; 32], ApiError> {
+        self.mac(&network_bytes(ip), now)
+    }
+
+    pub(crate) fn prefix_digest(&self, ip: IpAddr, now: Instant) -> Result<[u8; 32], ApiError> {
+        self.mac(&prefix_bytes(ip), now)
+    }
+
+    fn mac(&self, input: &[u8], now: Instant) -> Result<[u8; 32], ApiError> {
         let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
         let expired = current
             .as_ref()
@@ -179,7 +208,7 @@ impl IpHasher {
         let key = current.as_ref().ok_or(ApiError::Internal)?;
         let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key.secret.as_slice())
             .map_err(|_| ApiError::Internal)?;
-        mac.update(&network_bytes(ip));
+        mac.update(input);
         Ok(mac.finalize().into_bytes().into())
     }
 }
@@ -190,6 +219,17 @@ fn network_bytes(ip: IpAddr) -> Vec<u8> {
         IpAddr::V4(v4) => v4.octets().to_vec(),
         IpAddr::V6(v6) => v6.octets().iter().take(8).copied().collect(),
     }
+}
+
+/// The /24 of an IPv4 address and the /48 of an IPv6 one. The tag keeps a prefix from ever
+/// hashing like a network of the same bytes.
+fn prefix_bytes(ip: IpAddr) -> Vec<u8> {
+    let mut bytes = vec![b'p'];
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => bytes.extend(v4.octets().iter().take(3)),
+        IpAddr::V6(v6) => bytes.extend(v6.octets().iter().take(6)),
+    }
+    bytes
 }
 
 #[cfg(test)]
@@ -230,6 +270,21 @@ mod tests {
         assert_ne!(
             hasher.digest(ip("2001:db8:1:2::1"), now).unwrap(),
             hasher.digest(ip("2001:db8:1:3::1"), now).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_prefix_holds_every_network_inside_it_and_nothing_else() {
+        let hasher = IpHasher::default();
+        let now = Instant::now();
+        let prefix = |text: &str| hasher.prefix_digest(ip(text), now).unwrap();
+        assert_eq!(prefix("2001:db8:1:2::1"), prefix("2001:db8:1:ffff::9"));
+        assert_ne!(prefix("2001:db8:1:2::1"), prefix("2001:db8:2:2::1"));
+        assert_eq!(prefix("203.0.113.7"), prefix("::ffff:203.0.113.200"));
+        assert_ne!(prefix("203.0.113.7"), prefix("203.0.114.7"));
+        assert_ne!(
+            prefix("203.0.113.7"),
+            hasher.digest(ip("203.0.113.7"), now).unwrap()
         );
     }
 

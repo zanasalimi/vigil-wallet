@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod approvals;
+mod busy;
 pub mod chain;
 mod concurrent;
 pub mod config;
@@ -95,6 +96,7 @@ pub struct AppState {
     pool: PgPool,
     redis: ConnectionManager,
     ip_hasher: Arc<rate_limit::IpHasher>,
+    simulations: Arc<tokio::sync::Semaphore>,
     services: Arc<Services>,
 }
 
@@ -104,6 +106,7 @@ impl AppState {
             pool,
             redis,
             ip_hasher: Arc::default(),
+            simulations: Arc::new(tokio::sync::Semaphore::new(busy::MAX_SIMULATIONS)),
             services: Arc::new(services),
         }
     }
