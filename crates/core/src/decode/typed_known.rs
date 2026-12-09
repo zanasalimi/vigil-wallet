@@ -689,6 +689,14 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             ReasonCode::OrderNoPayment,
             "This order offers a token Vigil does not know, and an NFT contract accepts the same call: it can take an NFT",
         );
+    } else if !given.is_empty() && !is_purchase && given.iter().all(|i| i.is_fungible(chain)) {
+        // Whoever gives only money and gets no NFT back is not buying anything. An order for
+        // money has no business here, and the dust floor is no measure of what it gives away.
+        out.flag(
+            Severity::Red,
+            ReasonCode::OrderNoPayment,
+            "This order trades coin or tokens for coin or tokens, not for an NFT, and Vigil cannot tell whether the price is fair",
+        );
     } else if !given.is_empty() && !is_purchase && !received.iter().any(|r| r.is_payment(chain)) {
         out.flag(
             Severity::Red,
