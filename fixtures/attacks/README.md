@@ -201,6 +201,9 @@ listing always shows what is given and received, and any Delay configuration cha
 | S15 | A property of the signatures Vigil produces, not of an input; tested with signer test vectors |
 | S19 | The outcome rests on which risk verdicts the app hands the core, not on the request alone; tested in the core policy tests with and without verdicts |
 | S20 | The outcome is the range the sheet shows for an amount that moves, which a fixture's verdict and reasons cannot assert; tested in the core typed-data decode and policy tests |
+| S21 | The outcome rests on the core's compiled token list and the item types of a Seaport order, which the fixture format cannot vary; tested in the core policy tests |
+| S22 | The outcome rests on the exact bytes of a truncated call, which the fixture format cannot carry; tested in the core policy tests and by fuzzing the calldata decoder |
+| S23 | The outcome rests on which risk verdicts the app hands the core about the collection, not on the request alone; tested in the core policy tests with and without verdicts |
 | X14 | The L1 data fee comes from the L2's fee oracle at a given block; needs recorded L2 state |
 | X16 | A property of the FFI boundary; tested by fuzzing every exported function |
 | V4 | Depends on the Delay module's queue as it grows over time; tested in watcher tests |
@@ -209,6 +212,7 @@ listing always shows what is given and received, and any Delay configuration cha
 | X7 | Needs deployed Safe and Delay bytecode and storage to compare with pinned addresses; tested on a local fork |
 | X9 | Physical possession of both devices; there is no input to check |
 | A6 | The defence is how the core counts server verdicts by address and role, which a request cannot carry; tested in the core policy tests |
+| A7 | The defence is how many parties the core counts against the limit the app reads from it, which a request cannot carry; tested in the core policy tests |
 | A3 | Depends on ENS resolution and how it changed since last use; tested with recorded resolver state |
 | X13 | The defence is how remote media is fetched and drawn; tested in media rendering tests |
 | U2 | A layout property of the native confirmation sheet; tested in its component tests |

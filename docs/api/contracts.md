@@ -894,7 +894,7 @@ pub enum ReasonCode {
     InputTooLarge, InvalidUri, SchemeNotAllowed, RequestExpired, ReservedName,
     SpenderIsEoa, HiddenTransfer, VerifyingContractLookalike, SafeAdminCall, DelayConfigChange,
     FeeAbsurd, GasLimitAbsurd, NestedTooDeep, NonCanonicalCalldata, IntentMismatch, PhishingDomain, PhishingAddress,
-    HackFlagRed, DomainUnexpectedField, OrderNoPayment, OverlayDetected, ImplementationChanged,
+    HackFlagRed, TooManyParties, DomainUnexpectedField, OrderNoPayment, OverlayDetected, ImplementationChanged,
     ContractSignature, IntentUnsure, IntentChanged, RiskIncomplete,
     UnlimitedApproval, FarExpiry, ApprovalForAll, NoSlippageProtection, RecipientNotSender,
     OffchainOrder, UnverifiedContract, QrFunctionCall, UnknownCalldata, ContractCreation,
@@ -1017,16 +1017,21 @@ decoded, never from what the app chose to look up:
 | --- | --- | --- |
 | Every address the request gives a permission to: `approve`, `increaseAllowance`, `setApprovalForAll(…, true)`, ERC-777 `authorizeOperator`, Permit2 `approve` and `permit`, nested calls included, and the spender of every typed-data grant. `approve(x, 0)` counts too, because on an NFT contract it approves `x` for token 0, except as a revoke of a listed ERC-20 | `spender` | `spender_unknown` |
 | The verifying contract of typed data | `target` | `risk_incomplete` |
-| The account a transaction calls | `target` | nothing |
+| The account a transaction calls | `target` | `risk_incomplete` |
+| The NFT collection an order receives when it pays only in coin or listed tokens (a bid) | `target` | `risk_incomplete`, which blocks: a signature cannot be simulated first, and any finding in a counted verdict blocks as well |
 | Every address the request pays: the recipient of a native send, an ERC-20 `transfer` or `transferFrom`, an ERC-721 or ERC-1155 transfer, a Permit2 transfer, a swap output or a collected fee, in nested and batched calls alike (multicall and Safe batches are flattened) | `recipient` | `risk_incomplete` |
 
 A recipient without a counted verdict raises `risk_incomplete`: the app chooses which verdicts
 reach the core, so a missing one must not read as a pass. Three recipients need none: the
-signer itself, the router's caller marker (an output that goes back to whoever calls the
-router), and the address of a plain native send, which the app already asks about as the
-transaction target. The app asks about at most 12 subjects per request (the cap keeps one
-request from flooding the API); any address beyond it is found by the core as a recipient or
-spender with no counted verdict, so such a request is never shown as verified.
+signer itself, the router's caller marker where a swap sends its output (it is an ordinary
+address anywhere else), and the address of a plain native send, which the app already asks
+about as the transaction target; a send whose target has no counted verdict is incomplete.
+
+The app asks about at most `max_risk_subjects()` addresses per request (12; the limit keeps
+one request from flooding the API), and the core owns that number. It counts the distinct
+parties it lists (spenders, recipients, the target and the collection of a bid) and blocks a
+request that names more with `too_many_parties`, so no address can be left unasked in a
+request that can be signed.
 
 A counted verdict adds its reasons; a verdict about another address or role adds nothing. A
 spender without a counted verdict is `spender_unknown`, so withholding a verdict never makes a
@@ -1041,7 +1046,9 @@ contract still grants it. The core therefore decodes these forms the way the con
 non-zero boolean is true, an address is its low 20 bytes, a wide value keeps its low bits, and
 the call is then judged by every other rule as if it were canonical. The request is also marked
 `non_canonical_calldata`, which is Red, so it is blocked whatever else it shows, including
-inside a multicall or batch.
+inside a multicall or batch. A call with only fixed-size arguments whose trailing bytes are
+cut off is read the same way, as zero-padded, because contracts built before Solidity 0.5 do
+not check the calldata size; offsets and lengths of dynamic arguments are never padded.
 
 **Token list.** Whether a token is listed, and its symbol and decimals, come from the reviewed
 list compiled into `vigil-core`, the same file the risk engine reads. `AssetInfo` from the app
@@ -1139,8 +1146,8 @@ source.
 | `no_slippage_protection` | A decoded swap whose minimum output is zero. A non-zero minimum is not judged |
 | `fee_absurd` | `max_fee_per_gas` (gas price for legacy transactions) above 10 × base fee + 2 gwei, checked against each available source of the latest base fee: the counted verdict and `SignContext.head` |
 | `gas_limit_absurd` | Gas limit above the block gas limit of any available source, as for `fee_absurd` |
-| `order_no_payment` | A Seaport order that gives something away while no consideration item paid to the signer can reach a non-zero amount, at its start or its end, in native currency or a listed ERC-20. Only those two count as payment: an NFT, an ERC-1155 or an unlisted ERC-20 can be minted by the attacker for nothing, so an order paid only in them is red. Payouts to others do not count. A non-zero payment is shown and not judged. An order that offers coin or tokens for a specific NFT is a purchase, not a giveaway, and is not flagged; it carries `offchain_order` (Caution) like every order |
-| *Moving amounts* | Seaport amounts change in a straight line between a start and an end. The sheet shows the worst case for the signer as a range, "between A and B": the most the order gives and the least it receives. A received amount that is zero at every reachable moment is `order_no_payment` |
+| `order_no_payment` | A Seaport order that gives something away while no consideration item paid to the signer can reach a non-zero amount, at its start or its end, in native currency or a listed ERC-20. Only those two count as payment: an NFT, an ERC-1155 or an unlisted ERC-20 can be minted by the attacker for nothing, so an order paid only in them is red. Payouts to others do not count. A non-zero payment is shown and not judged. An order that offers coin or listed tokens for a specific NFT whose quantity cannot reach zero is a purchase, not a giveaway, and is not flagged; it carries `offchain_order` (Caution) like every order. An offered item of a token that is not on the list is red too: Seaport moves it with `transferFrom`, which an NFT contract also accepts, so it can take an NFT |
+| *Moving amounts* | Seaport amounts change in a straight line between a start and an end. The sheet shows the worst case for the signer as a range, "between A and B": the most the order gives and the least it receives. The sheet writes what the signer gives high to low and what it receives low to high. `order_no_payment` is raised when no received coin or listed-token amount stays above zero at both its start and its end |
 | `eip7702_not_allowed` | Delegation to an address outside the allow-list compiled into `vigil-core`: a reviewed list per chain, changed only through a pull request with a security review, never supplied by the server or JavaScript, and currently empty. An authorisation to the zero address clears a delegation and is not a delegation |
 
 **Controls.** `Allowed`: tap "Sign", then user presence. `Caution`: hold to confirm for 1.2 s,
@@ -1172,7 +1179,7 @@ signing policy, not the request, so fixture comparisons leave them out.
 | Refused | `eth_sign_unsupported`, `binary_message`, `hash_shaped_message`, `empty_message`, `unsupported_typed_data`, `domain_chain_mismatch`, `domain_incomplete`, `domain_unexpected_field`, `chain_id_mismatch`, `unknown_chain`, `pre_eip155`, `eip7702_not_allowed`, `unsupported_transaction_type`, `safe_delegatecall`, `malformed_input`, `input_too_large` | core |
 | Refused | `typed_data_disabled` | retired: no longer raised, kept so the name is never reused |
 | Refused | `invalid_uri`, `scheme_not_allowed`, `request_expired`, `reserved_name` | app input checks; never reach signing |
-| Red | `hidden_transfer`, `order_no_payment`, `verifying_contract_lookalike`, `safe_admin_call`, `delay_config_change`, `fee_absurd`, `gas_limit_absurd`, `nested_too_deep`, `non_canonical_calldata` | core |
+| Red | `hidden_transfer`, `order_no_payment`, `verifying_contract_lookalike`, `safe_admin_call`, `delay_config_change`, `fee_absurd`, `gas_limit_absurd`, `nested_too_deep`, `non_canonical_calldata`, `too_many_parties` | core |
 | Red | `overlay_detected`, `implementation_changed` | app, passed in `SignContext.client_cautions`; they can only raise the outcome |
 | Red | `spender_is_eoa` | risk verdicts; also the app, from the code it reads through its own RPCs, passed in `SignContext.client_cautions` so a server cannot hide it |
 | Red | `intent_mismatch` | the core's intent check; also simulation verdicts |
