@@ -87,7 +87,7 @@ fn salt_of(params: &VaultParams) -> Result<B256, VaultError> {
     B256::try_from(params.salt.as_slice()).map_err(|_| VaultError::BadSalt)
 }
 
-fn safe_initializer(owner: Address) -> Vec<u8> {
+pub(super) fn safe_initializer(owner: Address) -> Vec<u8> {
     abi::call(
         "setup(address[],uint256,address,bytes,address,address,uint256,address)",
         &[
@@ -103,7 +103,7 @@ fn safe_initializer(owner: Address) -> Vec<u8> {
     )
 }
 
-fn delay_initializer(safe: Address, cooldown: u32, expiration: u32) -> Vec<u8> {
+pub(super) fn delay_initializer(safe: Address, cooldown: u32, expiration: u32) -> Vec<u8> {
     let params = abi::encode(&[
         Token::Address(safe),
         Token::Address(safe),
@@ -143,7 +143,7 @@ fn factory_salt(initializer: &[u8], salt: B256) -> B256 {
     keccak256([keccak256(initializer).as_slice(), salt.as_slice()].concat())
 }
 
-fn safe_address(owner: Address, salt: B256) -> Address {
+pub(super) fn safe_address(owner: Address, salt: B256) -> Address {
     let mut deployment = SAFE_PROXY_CREATION_CODE.clone();
     deployment.extend_from_slice(SAFE_SINGLETON.into_word().as_slice());
     SAFE_PROXY_FACTORY.create2(
@@ -152,7 +152,7 @@ fn safe_address(owner: Address, salt: B256) -> Address {
     )
 }
 
-fn delay_address(safe: Address, cooldown: u32, salt: B256) -> Address {
+pub(super) fn delay_address(safe: Address, cooldown: u32, salt: B256) -> Address {
     let initializer = delay_initializer(safe, cooldown, DELAY_EXPIRATION_SECS);
     MODULE_PROXY_FACTORY.create2(
         factory_salt(&initializer, salt),

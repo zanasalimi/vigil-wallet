@@ -7,6 +7,7 @@ mod abi;
 mod admin;
 mod canceller;
 mod delay;
+mod pad;
 mod pins;
 mod plan;
 mod safe;
@@ -21,6 +22,7 @@ pub use delay::{
     DelayItem, DelayState, delay_execute_call, delay_item_hash, delay_queue_call,
     delay_release_request, delay_skip_expired_call, guardian_cancel_call,
 };
+pub use pad::{PAD_OWNER, PadVault, pad_vaults};
 pub use pins::*;
 pub use plan::{
     SetupStep, VaultConfig, VaultError, VaultField, VaultParams, VaultPlan, setup_batch,
