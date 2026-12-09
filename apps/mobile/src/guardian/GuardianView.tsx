@@ -36,8 +36,10 @@ export interface GuardianViewProps {
   onRefresh: () => void;
   onStop: (target: StopTarget) => void;
   onDismissNotice: () => void;
-  /** After a replacement: remove the vault from this phone. */
+  /** Drops the vault from this phone after the signer's own confirmation; the chain is unchanged. */
   onForget: () => void;
+  /** Opens the screen that scans the vault code from the main phone, for a phone restored from its words. */
+  onRestore: () => void;
   onLock: () => void;
   /** Whether the server is watching the paired vault; null or absent says nothing. */
   watchStatus?: WatchStatus | null;
@@ -62,14 +64,23 @@ export function GuardianView(props: GuardianViewProps) {
     const { stage } = state;
     if (stage.kind === 'not-paired') {
       return (
-        <EmptyState
-          mood="idle"
-          title={text.notPairedTitle}
-          body={text.notPairedBody}
-          actionLabel={text.pair}
-          onAction={props.onPair}
-          testID="guardian-not-paired"
-        />
+        <View style={styles.content}>
+          <EmptyState
+            mood="idle"
+            title={text.notPairedTitle}
+            body={text.notPairedBody}
+            actionLabel={text.pair}
+            onAction={props.onPair}
+            testID="guardian-not-paired"
+          />
+          <Button
+            label={text.restoreAction}
+            variant="secondary"
+            width="full"
+            onPress={props.onRestore}
+            testID="guardian-restore"
+          />
+        </View>
       );
     }
     if (stage.kind === 'replaced') {
@@ -228,6 +239,13 @@ export function GuardianView(props: GuardianViewProps) {
         <AppText variant="footnote" color="secondary">
           {text.noSend}
         </AppText>
+        <Button
+          label={text.forgetAction}
+          variant="ghost"
+          width="full"
+          onPress={props.onForget}
+          testID="guardian-forget"
+        />
       </ScrollView>
     );
   })();

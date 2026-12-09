@@ -48,7 +48,8 @@ export interface Onboarding {
   /** True once the native side holds the keys; the seed handle may still be open until then. */
   provisioned(): boolean;
   begin(entry: 'welcome' | 'restore'): void;
-  chooseImport(): void;
+  /** `guardian` restores this phone as the guardian of a vault, from its words or its file. */
+  chooseImport(mode?: InstallMode): void;
   /** `guardian` makes this phone watch one vault instead of holding a wallet. */
   create(mode?: InstallMode): Promise<void>;
   continueWith(choice: 'phrase' | 'file'): Promise<void>;
@@ -197,9 +198,11 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     outcome: () => ({ phrase, fileAtMs, duressSet, restored: source === 'restored' }),
     provisioned: () => isProvisioned,
     begin(entry) {
+      mode = 'wallet';
       go(entry === 'restore' ? 'import-choice' : 'welcome');
     },
-    chooseImport() {
+    chooseImport(chosen = 'wallet') {
+      mode = chosen;
       go('import-choice');
     },
     async create(chosen = 'wallet') {
@@ -248,7 +251,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     },
     async restoreFile() {
       retrying = 'restore';
-      const result = await vault.restoreBackup();
+      const result = await vault.restoreBackup(mode);
       if (result.status === 'cancelled') {
         go('import-choice');
         return;

@@ -47,6 +47,7 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
       void wallet.vault.pairVerified(String(config.chainId), config.safe, [...evidence]);
     },
     replaced: wallet.vault.pairReplaced,
+    forgetVault: wallet.vault.pairForget,
   });
   controllers.set(wallet, created);
   return created;

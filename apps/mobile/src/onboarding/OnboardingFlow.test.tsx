@@ -47,6 +47,13 @@ describe('OnboardingFlow', () => {
     expect(entry).toHaveProp('accessibilityHint', copy.guardianMode.welcomeNote);
   });
 
+  it('offers to restore a guardian phone and goes to the words or file choice for it', async () => {
+    const vault = fakeVault({ exists: false });
+    await renderFlow(vault);
+    await fireEvent.press(await screen.findByTestId('restore-as-guardian'));
+    expect(await screen.findByTestId('step-import')).toBeOnTheScreen();
+  });
+
   it('puts the guardian above the headline and smiles when tapped', async () => {
     jest.useFakeTimers();
     await renderFlow(fakeVault({ exists: false }));

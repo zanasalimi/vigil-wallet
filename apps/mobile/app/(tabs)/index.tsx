@@ -69,6 +69,9 @@ function GuardianHomeRoute() {
           onRelease={() => {
             router.push('/release');
           }}
+          onRestore={() => {
+            router.push('/guardian-restore');
+          }}
         />
       )}
     </AccountGate>

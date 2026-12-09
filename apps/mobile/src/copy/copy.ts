@@ -843,7 +843,8 @@ export const copy = {
     codeBody:
       'If you lose your main phone, scan this code on the new one after you restore it. It names the vault and holds no secret.',
     codeLabel: 'QR code that names this vault',
-    pairedHeadline: (name: string) => `Watching ${name}'s vault`,
+    pairedHeadline: (name: string) =>
+      name === '' ? 'Watching the vault' : `Watching ${name}'s vault`,
     pairedBody:
       'This phone can stop withdrawals on its own. Releasing one early also needs the main phone.',
     emptyTitle: 'Nothing waiting',
@@ -915,6 +916,35 @@ export const copy = {
     cancelled: 'Nothing was stopped.',
     locked: 'Unlock Vigil and try again.',
     blocked: 'Vigil refused to sign this.',
+    restoreEntry: 'Restore a guardian phone',
+    restoreEntryNote:
+      'Use your recovery words or backup file, then scan the vault code on the main phone.',
+    restoreAction: 'Scan the vault code',
+    restoreTitle: 'Find your vault',
+    restoreBody:
+      'On the main phone open Vault and show its vault code. Scan it here and Vigil checks the vault on the network.',
+    restoreChecking: 'Checking the vault on the network',
+    restoreNotVaultTitle: "This isn't a vault of this phone",
+    restoreNotVaultBody:
+      'The network does not show this phone as one of the two keys of that vault. Check the code on the main phone and try again.',
+    restoreUnreadableTitle: "Couldn't check the vault",
+    restoreUnreadableBody:
+      'The network did not answer the same way twice. Nothing was saved. Try again.',
+    restoreDeclinedTitle: 'Nothing was saved',
+    restoreDeclinedBody:
+      "You didn't confirm the main phone's address, so this phone does not watch the vault.",
+    restoreFullTitle: 'This phone watches as many vaults as it can',
+    restoreFullBody: 'Forget one of them first, then scan this code again.',
+    restoreRefusedTitle: 'Vigil refused this vault',
+    restoreRefusedBody:
+      'It does not match what the network shows. Nothing was saved. Ask the main phone to show its code again.',
+    restoreDone: 'This phone guards the vault again',
+    restoreDoneBody:
+      'It can stop withdrawals now. To release one early, pair with the main phone again.',
+    forgetAction: 'Forget this vault',
+    lostTitle: "Without the guardian you can't cancel",
+    lostBody:
+      'Only the guardian can stop a withdrawal. You can still withdraw everything through the delay to a new vault. Restoring the guardian from its recovery phrase is easier.',
     welcomeEntry: 'Use this phone as a guardian',
     welcomeNote:
       'This phone will hold no wallet. It can only watch one vault and stop withdrawals from it.',

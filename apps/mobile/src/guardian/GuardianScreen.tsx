@@ -13,10 +13,12 @@ export interface GuardianScreenProps {
   onPair: () => void;
   /** Opens the screen that co-signs a withdrawal. */
   onRelease: () => void;
+  /** Opens the screen that scans the vault code on a phone restored from its words. */
+  onRestore: () => void;
 }
 
 /** Guardian mode's only screen. The request on it is approved on a screen that blocks capture. */
-export function GuardianScreen({ account, onPair, onRelease }: GuardianScreenProps) {
+export function GuardianScreen({ account, onPair, onRelease, onRestore }: GuardianScreenProps) {
   const wallet = useWallet();
   const { state, controller } = useGuardian(account);
   useSecureScreen(wallet.vault);
@@ -37,7 +39,10 @@ export function GuardianScreen({ account, onPair, onRelease }: GuardianScreenPro
         void controller.stop(target);
       }}
       onDismissNotice={controller.dismissNotice}
-      onForget={controller.forget}
+      onForget={() => {
+        void controller.forget();
+      }}
+      onRestore={onRestore}
       onLock={() => {
         void wallet.lifecycle.lock();
       }}

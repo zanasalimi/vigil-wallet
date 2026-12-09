@@ -141,6 +141,13 @@ describe('vault view guardian replacement', () => {
     await fireEvent.press(screen.getByTestId('vault-replace'));
     expect(onReplace).toHaveBeenCalledTimes(1);
   });
+
+  it('says what a lost guardian means and where the way out is', async () => {
+    await render(<VaultView {...props(ready())} />);
+    expect(screen.getByTestId('vault-guardian-lost')).toHaveTextContent(
+      `${copy.guardianMode.lostTitle}. ${copy.guardianMode.lostBody}`,
+    );
+  });
 });
 
 describe('vault view with a guardian that has not joined', () => {

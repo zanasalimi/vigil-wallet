@@ -6,7 +6,7 @@ import {
   type Hex,
 } from 'viem';
 
-import type { PairedState, PairStepResult } from '../../modules/signer';
+import type { PairedState, PairForgetResult, PairStepResult } from '../../modules/signer';
 import { fakeReader } from '../../test/fakes/reader';
 import { fakeSigner } from '../../test/fakes/signer';
 import { accessWith, unavailableVaultCore } from '../../test/fakes/services';
@@ -119,12 +119,14 @@ function make(
     core?: Partial<VaultCore>;
     reader?: () => ChainReader;
     forget?: () => Promise<PairStepResult>;
+    forgetVault?: PairForgetResult;
   } = {},
 ) {
   const persona = createStore(
     options.stored === false ? emptyPersona : saveVault(emptyPersona, record),
   );
   const kept: unknown[] = [];
+  const dropped: { chainId: string; safe: string }[] = [];
   const read = options.reader ?? replacedChain();
   const controller = createGuardianController({
     chain: found,
@@ -144,12 +146,16 @@ function make(
     vaultWatch: () => Promise.resolve(true),
     nowMs: () => 5_000,
     sleep: () => Promise.resolve(),
+    forgetVault: (chainId, safeAddress) => {
+      dropped.push({ chainId, safe: safeAddress });
+      return Promise.resolve(options.forgetVault ?? { status: 'forgotten' });
+    },
     replaced: (chainId, safeAddress, snapshot) => {
       kept.push({ chainId, safe: safeAddress, snapshot });
       return options.forget === undefined ? Promise.resolve({ status: 'ok' }) : options.forget();
     },
   });
-  return { controller, persona, kept };
+  return { controller, persona, kept, dropped };
 }
 
 describe('the guardian that was replaced', () => {
@@ -214,8 +220,43 @@ describe('the guardian that was replaced', () => {
   it('forgets the vault when the user says so, and goes back to having nothing to watch', async () => {
     const t = make({ paired: forgotten });
     await t.controller.load();
-    t.controller.forget();
+    await t.controller.forget();
     expect(t.persona.get().vaults).toEqual([]);
     expect(t.controller.state.get().stage).toEqual({ kind: 'not-paired' });
+  });
+
+  it('asks the signer to drop its pin for the vault it holds, and only then clears the record', async () => {
+    const t = make({ paired: handedOver });
+    await t.controller.load();
+    await t.controller.forget();
+    expect(t.dropped).toEqual([{ chainId: '84532', safe }]);
+  });
+
+  it('keeps the vault when the user declines in the signer window or the PIN is refused', async () => {
+    const t = make({ paired: handedOver, forgetVault: { status: 'declined' } });
+    await t.controller.load();
+    await t.controller.forget();
+    expect(t.persona.get().vaults).toHaveLength(1);
+    expect(t.controller.state.get().stage).toEqual({ kind: 'replaced' });
+    expect(t.controller.state.get().notice).toBeNull();
+  });
+
+  it('says it failed and keeps the vault when the signer could not drop it', async () => {
+    const t = make({
+      paired: handedOver,
+      forgetVault: { status: 'failed', reason: 'locked' },
+    });
+    await t.controller.load();
+    await t.controller.forget();
+    expect(t.persona.get().vaults).toHaveLength(1);
+    expect(t.controller.state.get().notice).toEqual({ kind: 'failed' });
+  });
+
+  it('clears the record without asking the signer when it holds no pin for the vault', async () => {
+    const t = make({ paired: forgotten });
+    await t.controller.load();
+    await t.controller.forget();
+    expect(t.dropped).toEqual([]);
+    expect(t.persona.get().vaults).toEqual([]);
   });
 });

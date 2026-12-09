@@ -1,6 +1,11 @@
 import { getAddress, type Address, type Hex } from 'viem';
 
-import type { PairedState, PairedVault, PairStepResult } from '../../modules/signer';
+import type {
+  PairedState,
+  PairedVault,
+  PairForgetResult,
+  PairStepResult,
+} from '../../modules/signer';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readBalance, readFees } from '../rpc/crossCheck';
@@ -83,6 +88,11 @@ export interface GuardianDeps {
    * proves to the signer's own core; the signer then keeps the vault under that guardian and stops signing for it.
    */
   replaced: (chainId: string, safe: string, snapshot: string[]) => Promise<PairStepResult>;
+  /**
+   * The signer drops its pin for a vault after its own dialog and, while this phone still guards the vault, the
+   * PIN. The chain is not touched: the vault still needs this phone's key.
+   */
+  forgetVault: (chainId: string, safe: string) => Promise<PairForgetResult>;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -91,8 +101,8 @@ export interface GuardianController {
   /** Reads the pairing and the vault and brings the screen up to date. */
   load: () => Promise<void>;
   stop: (target: StopTarget) => Promise<void>;
-  /** After a replacement: the vault is no longer this phone's, so its record goes. The chain is unchanged. */
-  forget: () => void;
+  /** The signer drops its pin after the user confirms, then the record goes. The chain is unchanged. */
+  forget: () => Promise<void>;
   dismissNotice: () => void;
 }
 
@@ -437,7 +447,16 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     state,
     load,
     stop,
-    forget: () => {
+    forget: async () => {
+      const pin = deps.paired().vaults.find((entry) => Number(entry.chainId) === deps.chain.id);
+      if (pin !== undefined) {
+        const result = await deps.forgetVault(String(deps.chain.id), pin.safe);
+        if (result.status === 'declined') return;
+        if (result.status === 'failed') {
+          patch({ notice: { kind: 'failed' } });
+          return;
+        }
+      }
       const own = deps.account.address;
       deps.persona.set((persona) => ({
         ...persona,

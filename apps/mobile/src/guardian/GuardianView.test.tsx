@@ -108,6 +108,7 @@ function props(
     onStop: jest.fn(),
     onDismissNotice: jest.fn(),
     onForget: jest.fn(),
+    onRestore: jest.fn(),
     onLock: jest.fn(),
     ...overrides,
   };
@@ -124,6 +125,48 @@ describe('guardian view vault code', () => {
   it('shows no code before the vault is known', async () => {
     await render(<GuardianView {...props(watching({ record: null }))} />);
     expect(screen.queryByText(copy.guardianMode.codeTitle)).toBeNull();
+  });
+});
+
+describe('guardian view headline', () => {
+  it('names the main phone it is paired with', async () => {
+    await render(<GuardianView {...props(watching({ peerLabel: 'iPhone 15' }))} />);
+    expect(screen.getByText(copy.guardianMode.pairedHeadline('iPhone 15'))).toBeOnTheScreen();
+  });
+
+  it('does not leave a gap where a restored phone has no name for the main phone', async () => {
+    await render(<GuardianView {...props(watching({ peerLabel: '' }))} />);
+    expect(screen.getByText('Watching the vault')).toBeOnTheScreen();
+  });
+});
+
+describe('guardian view forgetting the vault', () => {
+  it('offers to forget a vault it is watching, and leaves the confirmation to the signer', async () => {
+    const onForget = jest.fn();
+    await render(<GuardianView {...props(watching(), { onForget })} />);
+    await fireEvent.press(screen.getByText(copy.guardianMode.forgetAction));
+    expect(onForget).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not offer it while nothing is paired', async () => {
+    await render(<GuardianView {...props(watching({ stage: { kind: 'not-paired' } }))} />);
+    expect(screen.queryByText(copy.guardianMode.forgetAction)).toBeNull();
+  });
+});
+
+describe('guardian view restoring the vault', () => {
+  it('offers to scan the vault code when nothing is paired', async () => {
+    const onRestore = jest.fn();
+    await render(
+      <GuardianView {...props(watching({ stage: { kind: 'not-paired' } }), { onRestore })} />,
+    );
+    await fireEvent.press(screen.getByText(copy.guardianMode.restoreAction));
+    expect(onRestore).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps pairing as the first choice', async () => {
+    await render(<GuardianView {...props(watching({ stage: { kind: 'not-paired' } }))} />);
+    expect(screen.getByText(copy.guardianMode.pair)).toBeOnTheScreen();
   });
 });
 

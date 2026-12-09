@@ -186,6 +186,9 @@ export function VaultDashboard({
       <AppText variant="footnote" color="secondary">
         {copy.replaceGuardian.openNote}
       </AppText>
+      <AppText variant="footnote" color="secondary" testID="vault-guardian-lost">
+        {copy.guardianMode.lostTitle}. {copy.guardianMode.lostBody}
+      </AppText>
 
       <SectionHeader title={copy.vault.queueTitle} />
       {state.loading && queue === null ? (

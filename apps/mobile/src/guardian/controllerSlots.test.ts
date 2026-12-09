@@ -119,6 +119,7 @@ async function load(paired: PairedState) {
     vaultWatch: () => Promise.resolve(true),
     nowMs: () => 5_000,
     replaced: () => Promise.resolve({ status: 'ok' }),
+    forgetVault: () => Promise.resolve({ status: 'forgotten' }),
   });
   await controller.load();
   return { sent: sent.sort(), reads: reads.sort(), stage: controller.state.get().stage.kind };

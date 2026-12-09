@@ -156,6 +156,7 @@ function make(
       verified.push(config);
     },
     replaced: () => Promise.resolve({ status: 'ok' }),
+    forgetVault: () => Promise.resolve({ status: 'forgotten' }),
   };
   return { controller: createGuardianController(deps), persona, watched, cancelled, verified };
 }

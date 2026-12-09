@@ -317,6 +317,52 @@ describe('onboarding, import', () => {
   });
 });
 
+describe('onboarding, a guardian restored from its words or file', () => {
+  it('provisions a guardian install from the imported words', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    onboarding.begin('welcome');
+    onboarding.chooseImport('guardian');
+    expect(state(onboarding).step).toBe('import-choice');
+    await onboarding.importPhrase();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'guardian');
+  });
+
+  it('asks the signer to restore a guardian install from the file', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.chooseImport('guardian');
+    await onboarding.restoreFile();
+    expect(vault.restoredAs).toEqual(['guardian']);
+  });
+
+  it('restores a wallet install unless the guardian entry was chosen', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.begin('restore');
+    await onboarding.restoreFile();
+    expect(vault.restoredAs).toEqual(['wallet']);
+  });
+
+  it('forgets the guardian choice when the user goes back to the welcome step', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    onboarding.chooseImport('guardian');
+    onboarding.begin('welcome');
+    onboarding.chooseImport();
+    await onboarding.importPhrase();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'wallet');
+  });
+
+  it('keeps the guardian choice when a failed restore is retried', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.chooseImport('guardian');
+    vault.results.restore = { status: 'failed', reason: 'unreadable' };
+    await onboarding.restoreFile();
+    vault.results.restore = { status: 'restored' };
+    await onboarding.retry();
+    expect(vault.restoredAs).toEqual(['guardian', 'guardian']);
+  });
+});
+
 describe('onboarding, restore from a file', () => {
   it('restores, then continues like any new wallet', async () => {
     const { onboarding, vault } = setup();
