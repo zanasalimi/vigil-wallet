@@ -316,7 +316,7 @@ fn is_on_value_path(code: &str, opcode: EnvOpcode) -> bool {
     sim.env_reads
         .iter()
         .find(|read| read.contract == CLOCK && read.opcode == opcode)
-        .unwrap_or_else(|| panic!("{opcode:?} was not reported for {code}"))
+        .unwrap()
         .value_path
 }
 
