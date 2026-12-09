@@ -171,7 +171,7 @@ fn facts_for(local: &Local, read: Option<&Read>, now: u64) -> ContractFacts {
 /// Wire names, most severe first, without duplicates. Empty unless the simulation succeeded:
 /// a failed or reverted run already carries its own reason in the signing policy.
 ///
-/// `env_differs` says the same transaction did something else fifty blocks later, which is
+/// `env_differs` says the same transaction did something else in a later block, which is
 /// what a contract that reads the clock to hide from simulation looks like.
 pub(super) fn reasons(
     call: &Call<'_>,

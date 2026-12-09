@@ -360,7 +360,7 @@ fn decode_tx(text: &str) -> Result<Vec<u8>, ApiError> {
 struct Run {
     body: Body,
     candidates: risk::Candidates,
-    /// The same transaction did something else fifty blocks later.
+    /// The same transaction did something else in a later block.
     env_differs: bool,
 }
 
@@ -400,15 +400,19 @@ impl StateSource for AtBlock<'_> {
     }
 }
 
-/// How far ahead the second run is placed.
-const LATER_BLOCKS: u64 = 50;
+/// How far past the first run the others are placed. Neighbouring blocks differ under any
+/// modulus, and the long steps reach a contract that keys on a window of a few hundred
+/// blocks. The first four are small and distinct so that no one modulus can hide all of them.
+const LATER_BLOCKS: [u64; 7] = [1, 2, 4, 7, 12, 49, 300];
+/// What the extra runs may spend together; past it the match is not shown.
+const LATER_BUDGET: Duration = Duration::from_millis(1_500);
 
 /// Simulates on a blocking thread, because the simulator is synchronous and its state reads
 /// block. The timeout ends the wait, and the reads' own deadline ends the thread.
 ///
 /// The first run is the block after the head, which is where the transaction would land. The
-/// second is fifty blocks later: a contract that pays out only after some block or time, or
-/// that keys on the gas or the origin, shows a different result there.
+/// others are later blocks: a contract that pays out only after some block or time, or that
+/// keys on the gas or the origin, shows a different result in one of them.
 async fn execute(
     state: PinnedState,
     transaction: Transaction,
@@ -448,8 +452,8 @@ async fn execute(
         .map_err(|_| ApiError::Unavailable)?
 }
 
-/// Whether the transaction, run again `LATER_BLOCKS` on, changes what it does. A run that
-/// cannot finish counts as different: what cannot be shown to match is not shown safe.
+/// Whether the transaction, run again at each of `LATER_BLOCKS`, changes what it does. A run
+/// that cannot finish counts as different: what cannot be shown to match is not shown safe.
 fn differs_later(
     state: &(dyn StateSource + Send + Sync),
     transaction: &Transaction,
@@ -457,15 +461,21 @@ fn differs_later(
     first: &Body,
     digest: [u8; 32],
 ) -> bool {
-    let later = AtBlock::new(state, LATER_BLOCKS, step);
-    let outcome = vigil_simulator::simulate(&later, transaction, &Config::default());
-    if outcome.is_err() {
-        return true;
-    }
-    let second = build_body(digest, transaction.from, &state.block(), outcome);
-    second.status != first.status
-        || second.deltas != first.deltas
-        || second.approvals != first.approvals
+    let started = Instant::now();
+    LATER_BLOCKS.iter().any(|ahead| {
+        if started.elapsed() > LATER_BUDGET {
+            return true;
+        }
+        let later = AtBlock::new(state, 1_u64.saturating_add(*ahead), step);
+        let outcome = vigil_simulator::simulate(&later, transaction, &Config::default());
+        if outcome.is_err() {
+            return true;
+        }
+        let second = build_body(digest, transaction.from, &state.block(), outcome);
+        second.status != first.status
+            || second.deltas != first.deltas
+            || second.approvals != first.approvals
+    })
 }
 
 /// The EIP-1967 implementation of every proxy the transaction loaded, for the app to compare
