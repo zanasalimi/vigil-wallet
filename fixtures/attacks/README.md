@@ -222,6 +222,8 @@ listing always shows what is given and received, and any Delay configuration cha
 | X9 | Physical possession of both devices; there is no input to check |
 | A6 | The defence is how the core counts server verdicts by address and role, which a request cannot carry; tested in the core policy tests |
 | A7 | The defence is how many parties the core counts against the limit the app reads from it, which a request cannot carry; tested in the core policy tests |
+| A8 | The outcome rests on the code the app reads at the recipient from two RPC sources, which a request cannot carry; tested in the mobile send tests |
+| A9 | The outcome rests on which tokens the wallet holds against the asset a payment code names, which a request cannot carry; tested in the mobile send tests |
 | A3 | Depends on ENS resolution and how it changed since last use; tested with recorded resolver state |
 | X13 | The defence is how remote media is fetched and drawn; tested in media rendering tests |
 | U2 | A layout property of the native confirmation sheet; tested in its component tests |
