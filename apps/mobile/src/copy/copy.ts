@@ -688,6 +688,28 @@ export const copy = {
       other: { title: "Pairing didn't work", body: 'Start again. Nothing was saved.' },
     },
   },
+  release: {
+    failure: {
+      unavailable: 'There is no vault to release from on this phone.',
+      offline: "Couldn't reach the network. Nothing was sent. Connect and try again.",
+      locked: 'Unlock Vigil to continue.',
+      cancelled: 'Cancelled. Nothing was sent.',
+      blocked: 'Vigil stopped this. The sheet said why. Nothing was sent.',
+      mismatch: "The vault on the network isn't set up as you agreed. Nothing was sent.",
+      // VLT-E08
+      stale: 'This request is out of date. The vault changed since it was sent. Start it again.',
+      expired: 'This request ran out of time. Nothing was sent. Start it again.',
+      tampered:
+        "This isn't the answer to your request, or it was changed on the way. Nothing was sent.",
+      unreadable: "That didn't scan as a whole code. Scan it again.",
+      wouldFail: 'The network would refuse this right now. Nothing was sent.',
+      shortOfFee: "You don't have enough to pay the network fee. Nothing was sent.",
+      failed: "That didn't go through. Nothing was lost; try again.",
+      wrongVault: "This request is for a vault this phone doesn't guard. Nothing was signed.",
+      wrongNetwork:
+        'This request is for a different network than this phone watches. Nothing was signed.',
+    },
+  },
   guardianMode: {
     badge: 'Guardian mode',
     codeTitle: 'Vault code',
