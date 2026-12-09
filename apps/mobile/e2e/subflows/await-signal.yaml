@@ -1,0 +1,8 @@
+# Holds this phone until the other one has sent the signal for SLOT. Pass SLOT and RELAY_URL.
+appId: app.vigil.wallet
+---
+- runFlow:
+    file: receive.yaml
+    env:
+      SLOT: ${SLOT}
+      RELAY_URL: ${RELAY_URL}

@@ -1,0 +1,15 @@
+# Hands this phone the text of the frame the other phone posted under SLOT, then taps the
+# control that reads it, the way a user without a camera pastes it. Pass SLOT, RELAY_URL and
+# PASTE_ID, the id of that control.
+# The paste control reads the system clipboard and Maestro cannot set it, so the text only
+# arrives if something else has put it there; the README names this as the open step.
+appId: app.vigil.wallet
+---
+- runFlow:
+    file: receive.yaml
+    env:
+      SLOT: ${SLOT}
+      RELAY_URL: ${RELAY_URL}
+- evalScript: ${maestro.copiedText = output.relay}
+- tapOn:
+    id: ${PASTE_ID}

@@ -1,0 +1,19 @@
+# Takes the text of the frame this phone is showing to the other phone. The text path is the
+# share sheet; its preview holds the whole text, which goes to the mailbox under SLOT.
+# Android only. Pass SLOT and RELAY_URL.
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: frame-qr-share
+- extendedWaitUntil:
+    visible:
+      id: android:id/content_preview_text
+- copyTextFrom:
+    id: android:id/content_preview_text
+- back
+- runScript:
+    file: ../scripts/relay.js
+    env:
+      RELAY_URL: ${RELAY_URL}
+      RELAY_SLOT: ${SLOT}
+      RELAY_BODY: ${maestro.copiedText}
