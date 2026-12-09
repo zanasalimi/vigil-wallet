@@ -11,6 +11,22 @@ describe('parseImplementations', () => {
     ]);
   });
 
+  it('keeps the mark of a delegation and ignores any other kind', () => {
+    expect(
+      parseImplementations(
+        body({
+          implementations: [
+            { proxy, implementation, kind: 'delegation' },
+            { proxy, implementation, kind: 'other' },
+          ],
+        }),
+      ),
+    ).toEqual([
+      { proxy, implementation, kind: 'delegation' },
+      { proxy, implementation },
+    ]);
+  });
+
   it('skips malformed entries and tolerates a missing field', () => {
     expect(
       parseImplementations(

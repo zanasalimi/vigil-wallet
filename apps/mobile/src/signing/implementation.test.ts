@@ -74,4 +74,31 @@ describe('implementationChanged', () => {
   it('is false with nothing to compare, without reading', async () => {
     expect(await implementationChanged(access([]), chain, [])).toBe(false);
   });
+
+  describe('an EIP-7702 delegation', () => {
+    const account = '0x3333333333333333333333333333333333333333' as const;
+    const delegated = [{ proxy: account, implementation, kind: 'delegation' }] as const;
+    const withCode = (code: string) =>
+      fakeReader('r', {
+        code: (address) => {
+          expect(address).toBe(account);
+          return Promise.resolve(code as `0x${string}`);
+        },
+      });
+    const pointing = (target: string) => `0xef0100${target.slice(2).toLowerCase()}`;
+
+    it('is unchanged while the account still points at the same code', async () => {
+      const same = withCode(pointing(implementation));
+      expect(await implementationChanged(access([same, same]), chain, delegated)).toBe(false);
+    });
+
+    it('is changed when it points elsewhere, was cleared, or is unreadable', async () => {
+      const moved = withCode(pointing(other));
+      const cleared = withCode('0x');
+      const down = fakeReader('r', { code: () => Promise.reject(new Error('down')) });
+      expect(await implementationChanged(access([moved, moved]), chain, delegated)).toBe(true);
+      expect(await implementationChanged(access([cleared, cleared]), chain, delegated)).toBe(true);
+      expect(await implementationChanged(access([down, down]), chain, delegated)).toBe(true);
+    });
+  });
 });

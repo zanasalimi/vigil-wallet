@@ -14,12 +14,18 @@ export function parseImplementations(body: Uint8Array): ProxyImplementation[] {
     const list = (parsed as { implementations?: unknown } | null)?.implementations;
     if (!Array.isArray(list)) return [];
     return list.slice(0, maxEntries).flatMap((entry: unknown) => {
-      const { proxy, implementation } = (entry ?? {}) as Record<string, unknown>;
+      const { proxy, implementation, kind } = (entry ?? {}) as Record<string, unknown>;
       return typeof proxy === 'string' &&
         typeof implementation === 'string' &&
         isAddress(proxy, { strict: false }) &&
         isAddress(implementation, { strict: false })
-        ? [{ proxy: getAddress(proxy), implementation: getAddress(implementation) }]
+        ? [
+            {
+              proxy: getAddress(proxy),
+              implementation: getAddress(implementation),
+              ...(kind === 'delegation' ? { kind } : {}),
+            },
+          ]
         : [];
     });
   } catch {
