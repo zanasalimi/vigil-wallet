@@ -151,7 +151,7 @@ struct SignFailure: Error, Equatable {
 }
 
 /// Decrypted slot contents. Every method throws `KeyFailure(.locked)` after `lock()`.
-protocol CoreSession: FilterSession {
+protocol CoreSession: FilterSession, ReleaseCore {
   func slot() -> SlotLetter
   func address(_ index: UInt32) throws -> String
   func installMode() throws -> InstallMode

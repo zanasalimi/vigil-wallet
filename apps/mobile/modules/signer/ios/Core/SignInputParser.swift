@@ -41,23 +41,27 @@ enum SignInputParser {
   static let maxAddressList = 16
   static let saltBytes = 32
 
+  /// A Safe transaction's fields as JavaScript names them; also the shape the frames between the phones are built from.
+  static func parseSafe(_ value: Any?) throws -> SafeTxData {
+    guard let map = value as? [String: Any] else { throw bad("safeTx") }
+    let data = try hex(map["data"], "safeTx.data")
+    guard data.count <= maxSafeData else { throw bad("safeTx.data") }
+    let operation: SafeOperationData
+    switch map["operation"] as? String {
+    case "call": operation = .call
+    case "delegate_call": operation = .delegateCall
+    default: throw bad("safeTx.operation")
+    }
+    return SafeTxData(
+      safe: try address(map["safe"], "safeTx.safe"), to: try address(map["to"], "safeTx.to"),
+      value: try amount(map["value"], "safeTx.value"), data: data, operation: operation,
+      nonce: try amount(map["nonce"], "safeTx.nonce"))
+  }
+
   private static func vaultRequest(_ kind: RequestKind, _ request: [String: Any]) throws -> VaultRequest? {
     switch kind {
     case .safeTx:
-      guard let map = request["safeTx"] as? [String: Any] else { throw bad("safeTx") }
-      let data = try hex(map["data"], "safeTx.data")
-      guard data.count <= maxSafeData else { throw bad("safeTx.data") }
-      let operation: SafeOperationData
-      switch map["operation"] as? String {
-      case "call": operation = .call
-      case "delegate_call": operation = .delegateCall
-      default: throw bad("safeTx.operation")
-      }
-      return .safe(
-        SafeTxData(
-          safe: try address(map["safe"], "safeTx.safe"), to: try address(map["to"], "safeTx.to"),
-          value: try amount(map["value"], "safeTx.value"), data: data, operation: operation,
-          nonce: try amount(map["nonce"], "safeTx.nonce")))
+      return .safe(try parseSafe(request["safeTx"]))
     case .vaultCreate:
       guard let map = request["vaultCreate"] as? [String: Any] else { throw bad("vaultCreate") }
       let salt = try hex(map["salt"], "vaultCreate.salt")

@@ -13,7 +13,11 @@ import uniffi.vigil_core_ffi.VaultException
 import uniffi.vigil_core_ffi.frameDecode
 import uniffi.vigil_core_ffi.frameEncode
 import uniffi.vigil_core_ffi.PairedRecord as FfiPairedRecord
+import uniffi.vigil_core_ffi.pairReleaseReply
 import uniffi.vigil_core_ffi.pairSignPlan
+import uniffi.vigil_core_ffi.pairSignReleaseRequest
+import uniffi.vigil_core_ffi.pairVerifyReleaseReply
+import uniffi.vigil_core_ffi.pairVerifyReleaseRequest
 import uniffi.vigil_core_ffi.pairVerifyPlan
 import uniffi.vigil_core_ffi.vaultPlan
 import uniffi.vigil_core_ffi.AssetInfo
@@ -188,6 +192,27 @@ class UniffiKeyCore : KeyCore {
 
     override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> =
       guardPair { frameEncode(pairSignPlan(session, peer.account, peer.record(), salt)) }
+
+    override fun signRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> =
+      guardPair { frameEncode(pairSignReleaseRequest(session, peer.account, peer.record(), tx.toFfi(chainId), ownerSignature)) }
+
+    override fun readRelease(peer: PairedPeer, parts: List<String>, vaults: List<VaultPin>): ReleasedRequest =
+      guardPair {
+        val frame = frameDecode(parts, System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong())
+        val refs = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller, it.guardian) }
+        val seen = pairVerifyReleaseRequest(peer.record(), frame, refs)
+        ReleasedRequest(seen.tx.chainId, seen.tx.toNative(), seen.safeTxHash)
+      }
+
+    override fun answerRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, signature: ByteArray): List<String> =
+      guardPair { frameEncode(pairReleaseReply(peer.record(), tx.toFfi(chainId), signature)) }
+
+    override fun readAnswer(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray =
+      guardPair {
+        // A signature carries no expiry, so the clock does not matter here.
+        val frame = frameDecode(parts, System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong())
+        pairVerifyReleaseReply(peer.record(), tx.toFfi(chainId), frame).signature
+      }
 
     override fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin =
       guardSign {
@@ -417,6 +442,16 @@ private fun VaultRequest.Safe.toFfi(chainId: ULong): FfiSafeTx =
     when (operation) {
       SafeOperationData.Call -> SafeOperation.CALL
       SafeOperationData.DelegateCall -> SafeOperation.DELEGATE_CALL
+    },
+    nonce,
+  )
+
+private fun FfiSafeTx.toNative(): VaultRequest.Safe =
+  VaultRequest.Safe(
+    safe, to, value, data,
+    when (operation) {
+      SafeOperation.CALL -> SafeOperationData.Call
+      SafeOperation.DELEGATE_CALL -> SafeOperationData.DelegateCall
     },
     nonce,
   )

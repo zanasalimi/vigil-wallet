@@ -13,6 +13,8 @@ import app.vigil.signer.core.PairedPeer
 import app.vigil.signer.core.PairedRecord
 import app.vigil.signer.core.PairedRole
 import app.vigil.signer.core.PairingSettings
+import app.vigil.signer.core.SafeOperationData
+import app.vigil.signer.core.VaultRequest
 import app.vigil.signer.core.VaultPin
 import app.vigil.signer.core.wire
 import app.vigil.signer.core.SignInputParser
@@ -166,6 +168,36 @@ class SignerModule : Module() {
 
     AsyncFunction("pairCancel") { controller.pairCancel() }
 
+    // The four steps of a transaction both owners sign. Each is checked against the stored pairing and
+    // pins, so the fields below are only what the frames are built from, never who or what to trust.
+    AsyncFunction("pairRelease") { chainId: String, tx: Map<String, Any?>, ownerSignature: String ->
+      pairOutcome {
+        val parts = controller.pairRelease(releaseChain(chainId), releaseTx(tx), releaseSignature(ownerSignature))
+        mapOf("status" to "ok", "parts" to parts)
+      }
+    }
+
+    AsyncFunction("pairReleaseRead") { parts: List<String> ->
+      pairOutcome {
+        val request = controller.pairReleaseRead(parts)
+        mapOf("status" to "read", "chainId" to request.chainId.toString(), "safeTx" to safeTxMap(request.tx), "hash" to Encoding.toHex(request.hash))
+      }
+    }
+
+    AsyncFunction("pairReleaseAnswer") { chainId: String, tx: Map<String, Any?>, signature: String ->
+      pairOutcome {
+        val parts = controller.pairReleaseAnswer(releaseChain(chainId), releaseTx(tx), releaseSignature(signature))
+        mapOf("status" to "ok", "parts" to parts)
+      }
+    }
+
+    AsyncFunction("pairReleaseAccept") { chainId: String, tx: Map<String, Any?>, parts: List<String> ->
+      pairOutcome {
+        val signature = controller.pairReleaseAccept(releaseChain(chainId), releaseTx(tx), parts)
+        mapOf("status" to "accepted", "signature" to Encoding.toHex(signature))
+      }
+    }
+
     // Called once the app's own chain check passed for the vault; the pin of that vault stops being provisional.
     AsyncFunction("pairVerified") { chainId: String, safe: String ->
       pairOutcome {
@@ -243,6 +275,7 @@ class SignerModule : Module() {
 
   private companion object {
     const val PLAN_SALT_BYTES = 32
+    const val RELEASE_SIGNATURE_BYTES = 65
   }
 
   private inline fun pairOutcome(block: () -> Map<String, Any?>): Map<String, Any?> =
@@ -253,6 +286,28 @@ class SignerModule : Module() {
     } catch (failure: KeyFailure) {
       mapOf("status" to "failed", "reason" to if (failure.code == KeyFailureCode.Locked) "locked" else "internal")
     }
+
+  private fun releaseChain(chainId: String): ULong =
+    chainId.takeIf { it.length <= 20 && it.all(Char::isDigit) }?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
+
+  private fun releaseTx(raw: Map<String, Any?>): VaultRequest.Safe =
+    try {
+      SignInputParser.parseSafe(raw)
+    } catch (invalid: InvalidSignInput) {
+      throw PairFailure(PairFailureCode.BadParams)
+    }
+
+  private fun releaseSignature(hex: String): ByteArray =
+    Encoding.hex(hex.removePrefix("0x"))?.takeIf { it.size == RELEASE_SIGNATURE_BYTES } ?: throw PairFailure(PairFailureCode.BadParams)
+
+  private fun safeTxMap(tx: VaultRequest.Safe) = mapOf(
+    "safe" to tx.safe,
+    "to" to tx.to,
+    "value" to tx.value,
+    "data" to Encoding.toHex(tx.data),
+    "operation" to if (tx.operation == SafeOperationData.Call) "call" else "delegate_call",
+    "nonce" to tx.nonce,
+  )
 
   private fun pairingSettings(raw: Map<String, Any?>): PairingSettings {
     val chain = (raw["chainId"] as? String)?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)

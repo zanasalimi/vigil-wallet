@@ -139,7 +139,7 @@ enum class UnlockFailureCode { WrongPin, Corrupted, UnsupportedVersion, Hardware
 class UnlockFailure(val code: UnlockFailureCode) : Exception(code.name)
 
 /** Decrypted slot contents. Every method throws [KeyFailure] with `Locked` after [lock]. */
-interface CoreSession : AutoCloseable, FilterSession {
+interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
   fun slot(): SlotLetter
 
   fun address(index: UInt): String

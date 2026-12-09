@@ -35,6 +35,32 @@ private func vaultMap(_ pin: VaultPin) -> [String: Any] {
   ["chainId": String(pin.chainId), "safe": pin.safe, "delay": pin.delay, "canceller": pin.canceller]
 }
 
+private func releaseChain(_ chainId: String) throws -> UInt64 {
+  guard chainId.count <= 20, chainId.allSatisfy({ $0 >= "0" && $0 <= "9" }), let id = UInt64(chainId) else {
+    throw PairFailure(code: .badParams)
+  }
+  return id
+}
+
+private func releaseTx(_ raw: [String: Any]) throws -> SafeTxData {
+  do { return try SignInputParser.parseSafe(raw) } catch { throw PairFailure(code: .badParams) }
+}
+
+private func releaseSignature(_ text: String) throws -> Data {
+  let hex = text.hasPrefix("0x") ? String(text.dropFirst(2)) : text
+  guard let bytes = try? SignInputParser.hex(hex, "signature"), bytes.count == 65 else {
+    throw PairFailure(code: .badParams)
+  }
+  return bytes
+}
+
+private func safeTxMap(_ tx: SafeTxData) -> [String: Any] {
+  [
+    "safe": tx.safe, "to": tx.to, "value": tx.value, "data": tx.data.hexString,
+    "operation": tx.operation == .call ? "call" : "delegate_call", "nonce": tx.nonce,
+  ]
+}
+
 private func pairedMap(_ record: PairedRecord) -> [String: Any?] {
   ["peer": record.peer.map(peerMap), "vaults": record.vaults.map(vaultMap)]
 }
@@ -268,6 +294,42 @@ public class SignerModule: Module {
 
     AsyncFunction("pairJoin") { (parts: [String]) -> [String: Any] in
       try await self.pairCall { ["status": "joined", "vault": vaultMap(try $0.pairJoin(parts))] }
+    }
+
+    // The four steps of a transaction both owners sign. Each is checked against the stored pairing and
+    // pins, so the fields below are only what the frames are built from, never who or what to trust.
+    AsyncFunction("pairRelease") { (chainId: String, tx: [String: Any], ownerSignature: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        let parts = try controller.pairRelease(
+          chainId: try releaseChain(chainId), tx: try releaseTx(tx), ownerSignature: try releaseSignature(ownerSignature))
+        return ["status": "ok", "parts": parts]
+      }
+    }
+
+    AsyncFunction("pairReleaseRead") { (parts: [String]) -> [String: Any] in
+      try await self.pairCall { controller in
+        let request = try controller.pairReleaseRead(parts)
+        return [
+          "status": "read", "chainId": String(request.chainId), "safeTx": safeTxMap(request.tx),
+          "hash": request.hash.hexString,
+        ]
+      }
+    }
+
+    AsyncFunction("pairReleaseAnswer") { (chainId: String, tx: [String: Any], signature: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        let parts = try controller.pairReleaseAnswer(
+          chainId: try releaseChain(chainId), tx: try releaseTx(tx), signature: try releaseSignature(signature))
+        return ["status": "ok", "parts": parts]
+      }
+    }
+
+    AsyncFunction("pairReleaseAccept") { (chainId: String, tx: [String: Any], parts: [String]) -> [String: Any] in
+      try await self.pairCall { controller in
+        let signature = try controller.pairReleaseAccept(
+          chainId: try releaseChain(chainId), tx: try releaseTx(tx), parts)
+        return ["status": "accepted", "signature": signature.hexString]
+      }
     }
 
     AsyncFunction("pairCancel") { () in

@@ -117,6 +117,10 @@ export type PairFramesResult = { status: 'ok'; parts: string[] } | PairFailed;
 export type PairCompareResult =
   { status: 'paired'; peer: PairedPeer } | { status: 'discarded' } | PairFailed;
 export type PairJoinResult = { status: 'joined'; vault: PairedVault } | PairFailed;
+/** A request that passed every check: the fields, and the hash the core computed from them. */
+export type ReleaseReadResult =
+  { status: 'read'; chainId: string; safeTx: SafeTxInput; hash: string } | PairFailed;
+export type ReleaseAcceptResult = { status: 'accepted'; signature: string } | PairFailed;
 
 /** Which key signs. Mirrors the contract's `Signer`. */
 export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
@@ -308,6 +312,30 @@ interface SignerModule {
    */
   pairPlan(salt: string): Promise<PairFramesResult>;
   pairJoin(parts: string[]): Promise<PairJoinResult>;
+  /**
+   * Main phone: the text parts that ask the guardian to co-sign a Safe transaction. `ownerSignature`
+   * is this phone's own signature over it, 65 bytes in hex. The pairing and the vault come from the
+   * signer's stored record, so a transaction for any other vault is refused.
+   */
+  pairRelease(
+    chainId: string,
+    safeTx: SafeTxInput,
+    ownerSignature: string,
+  ): Promise<PairFramesResult>;
+  /** Guardian: the request in the scanned parts, if it is fresh, from the paired main phone and for a vault this phone guards. */
+  pairReleaseRead(parts: string[]): Promise<ReleaseReadResult>;
+  /** Guardian: the text parts that carry its 65-byte signature over the transaction back. */
+  pairReleaseAnswer(
+    chainId: string,
+    safeTx: SafeTxInput,
+    signature: string,
+  ): Promise<PairFramesResult>;
+  /** Main phone: the guardian's signature in the scanned parts, if it is for exactly this transaction. */
+  pairReleaseAccept(
+    chainId: string,
+    safeTx: SafeTxInput,
+    parts: string[],
+  ): Promise<ReleaseAcceptResult>;
   pairCancel(): Promise<void>;
   /** The app's chain check passed for this vault; the signer keeps its pin for good. */
   pairVerified(chainId: string, safe: string): Promise<PairStepResult>;
@@ -539,6 +567,34 @@ export function pairCompare(): Promise<PairCompareResult> {
 
 export function pairJoin(parts: string[]): Promise<PairJoinResult> {
   return signer().pairJoin(parts);
+}
+
+export function pairRelease(
+  chainId: string,
+  safeTx: SafeTxInput,
+  ownerSignature: string,
+): Promise<PairFramesResult> {
+  return signer().pairRelease(chainId, safeTx, ownerSignature);
+}
+
+export function pairReleaseRead(parts: string[]): Promise<ReleaseReadResult> {
+  return signer().pairReleaseRead(parts);
+}
+
+export function pairReleaseAnswer(
+  chainId: string,
+  safeTx: SafeTxInput,
+  signature: string,
+): Promise<PairFramesResult> {
+  return signer().pairReleaseAnswer(chainId, safeTx, signature);
+}
+
+export function pairReleaseAccept(
+  chainId: string,
+  safeTx: SafeTxInput,
+  parts: string[],
+): Promise<ReleaseAcceptResult> {
+  return signer().pairReleaseAccept(chainId, safeTx, parts);
 }
 
 export function pairPlan(salt: string): Promise<PairFramesResult> {

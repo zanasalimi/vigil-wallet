@@ -185,6 +185,49 @@ private final class AdapterSession: CoreSession {
     } catch { throw pairFailure(error) }
   }
 
+  func signRelease(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, ownerSignature: Data) throws -> [String] {
+    do {
+      let frame = try CoreFfi.pairSignReleaseRequest(
+        session: session, account: peer.account, record: ffiRecord(peer),
+        tx: mapSafeTx(tx, chainId: chainId), ownerSignature: ownerSignature)
+      return try CoreFfi.frameEncode(frame: frame)
+    } catch { throw pairFailure(error) }
+  }
+
+  func readRelease(peer: PairedPeer, _ parts: [String], vaults: [VaultPin]) throws -> ReleasedRequest {
+    do {
+      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
+      let refs = vaults.map {
+        CoreFfi.VaultRef(chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian)
+      }
+      let seen = try CoreFfi.pairVerifyReleaseRequest(record: ffiRecord(peer), frame: frame, vaults: refs)
+      return ReleasedRequest(
+        chainId: seen.tx.chainId,
+        tx: SafeTxData(
+          safe: seen.tx.safe, to: seen.tx.to, value: seen.tx.value, data: seen.tx.data,
+          operation: seen.tx.operation == .call ? .call : .delegateCall, nonce: seen.tx.nonce),
+        hash: seen.safeTxHash)
+    } catch { throw pairFailure(error) }
+  }
+
+  func answerRelease(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, signature: Data) throws -> [String] {
+    do {
+      let frame = try CoreFfi.pairReleaseReply(
+        record: ffiRecord(peer), tx: mapSafeTx(tx, chainId: chainId), signature: signature)
+      return try CoreFfi.frameEncode(frame: frame)
+    } catch { throw pairFailure(error) }
+  }
+
+  func readAnswer(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data {
+    do {
+      // A signature carries no expiry, so the clock does not matter here.
+      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
+      return try CoreFfi.pairVerifyReleaseReply(
+        record: ffiRecord(peer), tx: mapSafeTx(tx, chainId: chainId), frame: frame
+      ).signature
+    } catch { throw pairFailure(error) }
+  }
+
   /// What the core needs of a stored pairing to check or sign a plan: the key and transcript native code kept.
   private func ffiRecord(_ peer: PairedPeer) -> CoreFfi.PairedRecord {
     CoreFfi.PairedRecord(

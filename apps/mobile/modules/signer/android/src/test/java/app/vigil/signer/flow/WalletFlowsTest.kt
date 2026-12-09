@@ -16,6 +16,7 @@ import app.vigil.signer.core.PlannedVault
 import app.vigil.signer.core.KeyFailure
 import app.vigil.signer.core.KeyFailureCode
 import app.vigil.signer.core.Prepared
+import app.vigil.signer.core.ReleasedRequest
 import app.vigil.signer.core.Provisioned
 import app.vigil.signer.core.SealedPersona
 import app.vigil.signer.core.SignInput
@@ -111,6 +112,14 @@ private class FakeSession(
   override fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault = error("unused")
 
   override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> = error("unused")
+
+  override fun signRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> = error("unused")
+
+  override fun readRelease(peer: PairedPeer, parts: List<String>, vaults: List<VaultPin>): ReleasedRequest = error("unused")
+
+  override fun answerRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, signature: ByteArray): List<String> = error("unused")
+
+  override fun readAnswer(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray = error("unused")
 
   override fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin = error("unused")
   override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault = error("unused")

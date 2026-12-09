@@ -29,6 +29,8 @@ import app.vigil.signer.core.PairingSettings
 import app.vigil.signer.core.VaultGuardian
 import app.vigil.signer.core.PairingRules
 import app.vigil.signer.core.Provisioned
+import app.vigil.signer.core.ReleaseFlow
+import app.vigil.signer.core.ReleasedRequest
 import app.vigil.signer.core.SignFailure
 import app.vigil.signer.core.SignFailureCode
 import app.vigil.signer.core.SignInput
@@ -855,6 +857,28 @@ class SignerController(
   fun pairCancel() {
     pairing?.cancel()
   }
+
+  // A transaction both owners sign, handed between the paired phones --------------------------
+
+  private fun releaseFlow(): ReleaseFlow {
+    val open = session ?: throw PairFailure(PairFailureCode.Locked)
+    return ReleaseFlow(pairedStore(open), open)
+  }
+
+  /** Main phone: the frame that asks the guardian to co-sign [tx], carrying this phone's own signature. */
+  fun pairRelease(chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> =
+    releaseFlow().request(chainId, tx, ownerSignature)
+
+  /** Guardian: the fields of a request that passed every check; the signing sheet shows what the core makes of them. */
+  fun pairReleaseRead(parts: List<String>): ReleasedRequest = releaseFlow().read(parts)
+
+  /** Guardian: the frame that carries its signature back. */
+  fun pairReleaseAnswer(chainId: ULong, tx: VaultRequest.Safe, signature: ByteArray): List<String> =
+    releaseFlow().answer(chainId, tx, signature)
+
+  /** Main phone: the guardian's signature over [tx], if the frame is for exactly that transaction. */
+  fun pairReleaseAccept(chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray =
+    releaseFlow().accept(chainId, tx, parts)
 
   /** The chain check passed for this vault; its provisional pin becomes permanent. */
   fun pairVerified(chainId: ULong, safe: String) = pairingFlow().verified(chainId, safe)

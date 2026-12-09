@@ -901,6 +901,31 @@ final class SignerController {
 
   func pairCancel() { pairing?.cancel() }
 
+  // A transaction both owners sign, handed between the paired phones -------------------------------
+
+  private func releaseFlow() throws -> ReleaseFlow {
+    guard let open = session else { throw PairFailure(code: .locked) }
+    return ReleaseFlow(store: SessionPairedStore(self, open), core: open)
+  }
+
+  /// Main phone: the frame that asks the guardian to co-sign `tx`, carrying this phone's own signature.
+  func pairRelease(chainId: UInt64, tx: SafeTxData, ownerSignature: Data) throws -> [String] {
+    try releaseFlow().request(chainId: chainId, tx: tx, ownerSignature: ownerSignature)
+  }
+
+  /// Guardian: the fields of a request that passed every check; the signing sheet shows what the core makes of them.
+  func pairReleaseRead(_ parts: [String]) throws -> ReleasedRequest { try releaseFlow().read(parts) }
+
+  /// Guardian: the frame that carries its signature back.
+  func pairReleaseAnswer(chainId: UInt64, tx: SafeTxData, signature: Data) throws -> [String] {
+    try releaseFlow().answer(chainId: chainId, tx: tx, signature: signature)
+  }
+
+  /// Main phone: the guardian's signature over `tx`, if the frame is for exactly that transaction.
+  func pairReleaseAccept(chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data {
+    try releaseFlow().accept(chainId: chainId, tx: tx, parts)
+  }
+
   /// The chain check passed for this vault; its provisional pin becomes permanent.
   func pairVerified(chainId: UInt64, safe: String) throws { try pairingFlow().verified(chainId: chainId, safe: safe) }
 

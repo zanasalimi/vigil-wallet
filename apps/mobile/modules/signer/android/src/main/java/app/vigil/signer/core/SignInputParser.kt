@@ -49,23 +49,7 @@ object SignInputParser {
 
   private fun vaultRequest(kind: RequestKind, request: Map<String, Any?>): VaultRequest? =
     when (kind) {
-      RequestKind.SafeTx -> {
-        val map = request["safeTx"].asMap() ?: throw InvalidSignInput("safeTx")
-        val data = hex(map["data"], "safeTx.data")
-        if (data.size > MAX_SAFE_DATA) throw InvalidSignInput("safeTx.data")
-        VaultRequest.Safe(
-          safe = address(map["safe"], "safeTx.safe"),
-          to = address(map["to"], "safeTx.to"),
-          value = amount(map["value"], "safeTx.value"),
-          data = data,
-          operation = when (map["operation"]) {
-            "call" -> SafeOperationData.Call
-            "delegate_call" -> SafeOperationData.DelegateCall
-            else -> throw InvalidSignInput("safeTx.operation")
-          },
-          nonce = amount(map["nonce"], "safeTx.nonce"),
-        )
-      }
+      RequestKind.SafeTx -> parseSafe(request["safeTx"])
       RequestKind.VaultCreate -> {
         val map = request["vaultCreate"].asMap() ?: throw InvalidSignInput("vaultCreate")
         val salt = hex(map["salt"], "vaultCreate.salt")
@@ -92,6 +76,25 @@ object SignInputParser {
       }
       else -> null
     }
+
+  /** A Safe transaction's fields as JavaScript names them; also the shape the frames between the phones are built from. */
+  fun parseSafe(value: Any?): VaultRequest.Safe {
+    val map = value.asMap() ?: throw InvalidSignInput("safeTx")
+    val data = hex(map["data"], "safeTx.data")
+    if (data.size > MAX_SAFE_DATA) throw InvalidSignInput("safeTx.data")
+    return VaultRequest.Safe(
+      safe = address(map["safe"], "safeTx.safe"),
+      to = address(map["to"], "safeTx.to"),
+      value = amount(map["value"], "safeTx.value"),
+      data = data,
+      operation = when (map["operation"]) {
+        "call" -> SafeOperationData.Call
+        "delegate_call" -> SafeOperationData.DelegateCall
+        else -> throw InvalidSignInput("safeTx.operation")
+      },
+      nonce = amount(map["nonce"], "safeTx.nonce"),
+    )
+  }
 
   private fun vaultConfig(value: Any?): VaultConfigData {
     val map = value.asMap() ?: throw InvalidSignInput("replaceGuardian.config")
