@@ -172,6 +172,13 @@ describe('coreVault', () => {
     expect(coreVault().guardianGasFloor(1, 1n)).toBeNull();
   });
 
+  it('treats a core that fails as a chain it cannot price', () => {
+    mockFfi.guardianGasFloor.mockImplementation(() => {
+      throw new Error('internal');
+    });
+    expect(coreVault().guardianGasFloor(84532, 1n)).toBeNull();
+  });
+
   it('builds the call that clears expired items', () => {
     mockFfi.delaySkipExpiredCall.mockReturnValue({ to: delay, data: buffer(9), value: '0' });
     expect(coreVault().skipExpiredCall(config)).toEqual({ to: delay, data: '0x09', value: 0n });

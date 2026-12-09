@@ -323,8 +323,13 @@ export function coreVault(): VaultCore {
     },
 
     guardianGasFloor(chainId, maxFeePerGas) {
-      const floor = core.guardianGasFloor(BigInt(chainId), maxFeePerGas.toString());
-      return floor === undefined ? null : BigInt(floor);
+      try {
+        const floor = core.guardianGasFloor(BigInt(chainId), maxFeePerGas.toString());
+        return floor === undefined ? null : BigInt(floor);
+      } catch {
+        // The core could not answer, which is the same as not being able to price the chain.
+        return null;
+      }
     },
 
     itemHash(item) {

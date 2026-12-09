@@ -112,6 +112,13 @@ describe('coreMatcher', () => {
     expect(cancels).toEqual([{ chainId: '84532', delay, nonce: '7' }]);
   });
 
+  it('lets a core failure through, so the watermark stays and nothing is dropped', () => {
+    mockMatch.mockImplementation(() => {
+      throw new Error('internal');
+    });
+    expect(() => coreMatcher()([flag({})], view, [])).toThrow();
+  });
+
   it('returns exactly the drafts the core made, with the flag facts the screens read', () => {
     mockMatch.mockReturnValue([draft({ count: 3 })]);
     const result = coreMatcher()([flag({})], view, []);
