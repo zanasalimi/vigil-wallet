@@ -25,6 +25,7 @@ export interface VaultViewProps
       | 'onRefresh'
       | 'onQueue'
       | 'onRelease'
+      | 'onReplace'
       | 'onExecute'
       | 'onClearExpired'
       | 'watchStatus'

@@ -98,6 +98,7 @@ function props(state: VaultState, overrides: Partial<VaultViewProps> = {}): Vaul
     onRefresh: jest.fn(),
     onQueue: jest.fn(),
     onRelease: jest.fn(),
+    onReplace: jest.fn(),
     onExecute: jest.fn(),
     onClearExpired: jest.fn(),
     onTopUp: jest.fn(),
@@ -128,6 +129,16 @@ describe('vault view withdrawal with the guardian', () => {
     expect(screen.getByText(copy.release.openNote)).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('vault-release'));
     expect(onRelease).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('vault view guardian replacement', () => {
+  it('offers it on the dashboard, says what it needs, and opens it', async () => {
+    const onReplace = jest.fn();
+    await render(<VaultView {...props(ready(), { onReplace })} />);
+    expect(screen.getByText(copy.replaceGuardian.openNote)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('vault-replace'));
+    expect(onReplace).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -35,6 +35,8 @@ export interface VaultDashboardProps {
   onQueue: (item: ItemFields) => void;
   /** Opens a withdrawal that the guardian phone approves, which leaves without the waiting time. */
   onRelease: () => void;
+  /** Opens the replacement of the guardian. */
+  onReplace: () => void;
   onExecute: (item: ItemFields) => void;
   onClearExpired: () => void;
   onTopUp: (amount: bigint) => void;
@@ -58,6 +60,7 @@ export function VaultDashboard({
   onRefresh,
   onQueue,
   onRelease,
+  onReplace,
   onExecute,
   onClearExpired,
   onTopUp,
@@ -151,6 +154,17 @@ export function VaultDashboard({
       />
       <AppText variant="footnote" color="secondary">
         {copy.release.openNote}
+      </AppText>
+      <Button
+        label={copy.replaceGuardian.open}
+        variant="secondary"
+        onPress={onReplace}
+        state={busy ? 'disabled' : 'default'}
+        width="full"
+        testID="vault-replace"
+      />
+      <AppText variant="footnote" color="secondary">
+        {copy.replaceGuardian.openNote}
       </AppText>
 
       <SectionHeader title={copy.vault.queueTitle} />

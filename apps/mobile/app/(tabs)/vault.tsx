@@ -18,6 +18,9 @@ export default function VaultRoute() {
           onRelease={() => {
             router.push('/withdraw');
           }}
+          onReplace={() => {
+            router.push('/replace');
+          }}
         />
       )}
     </AccountGate>
