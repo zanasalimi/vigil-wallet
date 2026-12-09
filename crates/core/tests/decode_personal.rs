@@ -82,6 +82,14 @@ fn bidi_and_zero_width_characters_are_escaped_and_flagged() {
     assert_eq!(summary.severity(), Severity::Caution);
 }
 
+// The blank braille cell is not a Default_Ignorable_Code_Point but draws as an empty space.
+#[test]
+fn the_blank_braille_cell_is_escaped() {
+    let summary = decode_personal_message("pay\u{2800}now".as_bytes()).unwrap();
+    assert!(summary.items[0].text.contains(r"\u{2800}"));
+    assert!(summary.reasons().contains(&ReasonCode::ControlCharacters));
+}
+
 #[test]
 fn oversized_messages_are_refused() {
     assert_eq!(
