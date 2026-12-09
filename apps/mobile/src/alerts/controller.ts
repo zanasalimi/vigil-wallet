@@ -10,8 +10,10 @@ import { hydrateInstallFlags, syncFlags, type InstallFlags, type InstallStorage 
 import { chainExposureDeps, readExposure, type ExposureDeps } from './exposure';
 import { watcherLag, watcherStatus, type FeedHealth, type WatcherStatus } from './freshness';
 import { matchPersona } from './persona';
+import { rescanVaults } from './vaultRescan';
 import {
   acknowledge as acknowledgeAlert,
+  applyDrafts,
   markExpected as markAlertExpected,
   openAlerts,
   resolveAlert,
@@ -85,6 +87,8 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     redOpen: 0,
   });
   let inflight: Promise<void> | null = null;
+  // Set when the cache could not cover what this persona missed; cleared once the chain has.
+  let rescanPending = false;
 
   function counts(): Pick<AlertsState, 'openCount' | 'redOpen'> {
     const open = openAlerts(deps.persona.get().alerts);
@@ -116,6 +120,30 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
       // refresh matches the same flags again.
       return { matched: false, ok: false };
     }
+  }
+
+  /**
+   * The cache keeps a bounded window, so a persona that was away, or a flood that overran it,
+   * can leave queued withdrawals with no flag behind them. The vaults' own Delay queues are
+   * read from the chain instead.
+   */
+  async function rescan(): Promise<boolean> {
+    const found = await rescanVaults({
+      vaults: deps.vaults(),
+      chains: deps.chains(),
+      access: deps.access,
+    });
+    const now = deps.nowMs();
+    const known = new Set(deps.persona.get().alerts.items.map((alert) => alert.key));
+    const drafts = found.drafts.filter((draft) => !known.has(draft.key));
+    if (drafts.length > 0) {
+      deps.persona.set((data) => ({
+        ...data,
+        alerts: applyDrafts(data.alerts, drafts, now).data,
+      }));
+    }
+    if (found.complete) rescanPending = false;
+    return drafts.length > 0;
   }
 
   async function readWatcher(): Promise<AlertsState['watcher']> {
@@ -168,7 +196,14 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
       return;
     }
     deps.health.succeeded(now);
-    const { matched, ok } = runMatch();
+    const alerts = deps.persona.get().alerts;
+    if (alerts.watermark > 0n && alerts.watermark < deps.install.get().droppedThrough) {
+      rescanPending = true;
+    }
+    const result = runMatch();
+    const { ok } = result;
+    let { matched } = result;
+    if (ok && rescanPending && (await rescan())) matched = true;
     if (reason === 'wake') remember(matched);
     if (!ok) {
       publish({ checking: false, feed: 'cant-check' });

@@ -5,6 +5,12 @@ import type { SignedFailure } from '../api/signedRequest';
 import type { Store } from '../store/store';
 
 export const maxCachedFlags = 500;
+/**
+ * Vault flags have their own room. One flag is published per queued withdrawal, so anyone who
+ * can queue cheap withdrawals on a vault of their own could otherwise push a victim's flag out
+ * of the newest-500 window before the victim's phone looks at it.
+ */
+export const maxCachedVaultFlags = 500;
 
 /**
  * The flag cache and feed cursor belong to the install, not to a persona: both personas read
@@ -13,7 +19,7 @@ export const maxCachedFlags = 500;
 export interface InstallFlags {
   /** The `next` of the last page fetched, or null before the first fetch. */
   cursor: string | null;
-  /** Newest flags by id, oldest first, at most 500. */
+  /** Newest flags by id, oldest first: at most 500, plus vault flags in their own room. */
   flags: readonly Flag[];
   /** The highest flag id the cache has had to let go of or never saw. */
   droppedThrough: bigint;
@@ -39,6 +45,52 @@ const byId = (a: Flag, b: Flag): number => {
   return left < right ? -1 : left > right ? 1 : 0;
 };
 
+const vaultKinds: ReadonlySet<FlagKind> = new Set([
+  'vault_tx_queued',
+  'vault_config_change',
+  'vault_no_expiry',
+]);
+
+const addressKey = (item: Flag): string => `${String(item.chainId)}|${item.address.toLowerCase()}`;
+
+/**
+ * Keeps at most `room` flags, giving each address the same share. The share is the largest
+ * per-address limit that fits, so a flood on one address costs only that address its oldest
+ * flags. Returns what stays and what went, both sorted by id.
+ */
+function shareRoom(sorted: readonly Flag[], room: number): { kept: Flag[]; dropped: Flag[] } {
+  if (sorted.length <= room) return { kept: [...sorted], dropped: [] };
+  const groups = new Map<string, Flag[]>();
+  for (const item of sorted) {
+    const group = groups.get(addressKey(item));
+    if (group === undefined) groups.set(addressKey(item), [item]);
+    else group.push(item);
+  }
+  const fits = (limit: number): boolean =>
+    [...groups.values()].reduce((sum, group) => sum + Math.min(group.length, limit), 0) <= room;
+  let low = 1;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle - 1;
+  }
+  const keep = new Set<string>();
+  for (const group of groups.values()) {
+    for (const item of group.slice(Math.max(0, group.length - low))) keep.add(item.id);
+  }
+  // With a limit of one a group still counts once, so more addresses than room remain: the
+  // newest ones win.
+  for (const item of sorted) {
+    if (keep.size <= room) break;
+    keep.delete(item.id);
+  }
+  return {
+    kept: sorted.filter((item) => keep.has(item.id)),
+    dropped: sorted.filter((item) => !keep.has(item.id)),
+  };
+}
+
 export function mergeFlags(
   state: InstallFlags,
   incoming: readonly Flag[],
@@ -48,14 +100,20 @@ export function mergeFlags(
   const known = new Map(state.flags.map((item) => [item.id, item]));
   for (const item of incoming) known.set(item.id, item);
   const sorted = [...known.values()].sort(byId);
-  const cut = Math.max(0, sorted.length - maxCachedFlags);
-  const dropped = sorted.slice(0, cut);
-  const last = dropped[dropped.length - 1];
-  const droppedThrough =
-    last !== undefined && BigInt(last.id) > state.droppedThrough
-      ? BigInt(last.id)
-      : state.droppedThrough;
-  return { cursor, flags: sorted.slice(cut), droppedThrough, watcherHead };
+  const others = sorted.filter((item) => !vaultKinds.has(item.kind));
+  const cut = Math.max(0, others.length - maxCachedFlags);
+  const vault = shareRoom(
+    sorted.filter((item) => vaultKinds.has(item.kind)),
+    maxCachedVaultFlags,
+  );
+  const dropped = [...others.slice(0, cut), ...vault.dropped];
+  const highest = dropped.reduce(
+    (top, item) => (BigInt(item.id) > top ? BigInt(item.id) : top),
+    0n,
+  );
+  const droppedThrough = highest > state.droppedThrough ? highest : state.droppedThrough;
+  const flags = [...others.slice(cut), ...vault.kept].sort(byId);
+  return { cursor, flags, droppedThrough, watcherHead };
 }
 
 interface StoredFlag {

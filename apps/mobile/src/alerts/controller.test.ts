@@ -1,3 +1,5 @@
+import { encodeAbiParameters, type Hex } from 'viem';
+
 import type { Flag, FlagsResult } from '../api/flags';
 import { createStore } from '../store/store';
 import { emptyPersona, type PersonaData } from '../store/persona';
@@ -5,6 +7,7 @@ import { fakeMatcher } from '../../test/fakes/matcher';
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith } from '../../test/fakes/services';
 import { chainById } from '../chains/chains';
+import type { ChainAccess } from '../rpc/access';
 import {
   emptyInstallFlags,
   encodeInstallFlags,
@@ -12,9 +15,11 @@ import {
   type InstallFlags,
   type InstallStorage,
 } from './cache';
+import { emptyAlerts } from './types';
 import { createAlertsController, type AlertsControllerDeps } from './controller';
 import { createFeedHealth } from './freshness';
 import type { ExposureDeps } from './exposure';
+import type { WatchedVault } from './types';
 
 const spender = '0x52908400098527886E0F7030069857D2E4169EE7' as const;
 const token = '0xdAC17F958D2ee523a2206206994597C13D831ec7' as const;
@@ -77,11 +82,14 @@ function setup(
     chainHead?: bigint | null;
     exposure?: ExposureDeps;
     storage?: InstallStorage;
+    vaults?: WatchedVault[];
+    install?: InstallFlags;
+    access?: ChainAccess;
   } = {},
 ) {
   const clock = { now: 1_000_000 };
   const persona = createStore(options.persona ?? withApproval);
-  const install = createStore<InstallFlags>(emptyInstallFlags);
+  const install = createStore<InstallFlags>(options.install ?? emptyInstallFlags);
   const queue = [...(options.feed ?? [])];
   const syncFilter = jest.fn(() => Promise.resolve());
   const down: FlagsResult = { ok: false, reason: 'unavailable' };
@@ -100,9 +108,9 @@ function setup(
     syncFilter,
     health: createFeedHealth(),
     fetch,
-    access: accessWith([reader]),
+    access: options.access ?? accessWith([reader]),
     chains: () => [chainById(11155111)],
-    vaults: () => [],
+    vaults: () => options.vaults ?? [],
     match: fakeMatcher,
     nowMs: () => clock.now,
     exposure: () =>
@@ -323,5 +331,119 @@ describe('polling', () => {
     const calls = parts.fetch.mock.calls.length;
     await jest.advanceTimersByTimeAsync(120_000);
     expect(parts.fetch).toHaveBeenCalledTimes(calls);
+  });
+});
+
+describe('a persona that is behind the cache', () => {
+  const safe = '0x52908400098527886E0F7030069857D2E4169EE7' as const;
+  const delay = '0xdAC17F958D2ee523a2206206994597C13D831ec7' as const;
+  const vault: WatchedVault = { chainId: 11155111, safe, delay };
+  const uint = (value: bigint): Hex => encodeAbiParameters([{ type: 'uint256' }], [value]);
+
+  // txNonce, queueNonce, cooldown and expiration in the order the Delay is asked.
+  function chain(txNonce: bigint, queueNonce: bigint, agree = () => true): ChainAccess {
+    const reader = (url: string, extra: () => bigint) =>
+      fakeReader(url, {
+        head: () => Promise.resolve({ number: 100n, timestamp: 1n, baseFeePerGas: 1n }),
+        call: (_to, data) => {
+          const answers: Record<string, bigint> = {
+            '0xc66323e5': txNonce,
+            '0xde8dd91d': queueNonce + extra(),
+          };
+          return Promise.resolve(uint(answers[data.slice(0, 10)] ?? 86_400n));
+        },
+      });
+    return accessWith([reader('a', () => 0n), reader('b', () => (agree() ? 0n : 1n))]);
+  }
+
+  const stale: InstallFlags = { ...emptyInstallFlags, cursor: '100', droppedThrough: 100n };
+  const behind: PersonaData = {
+    ...emptyPersona,
+    alerts: { ...emptyAlerts, watermark: 5n },
+  };
+
+  it('raises a Red alert for a withdrawal it finds waiting in the vault', async () => {
+    const parts = setup({
+      persona: behind,
+      install: stale,
+      vaults: [vault],
+      access: chain(3n, 5n),
+      feed: [ok([], '100')],
+    });
+    await parts.controller.refresh('start');
+    const found = parts.persona
+      .get()
+      .alerts.items.filter((alert) => alert.kind === 'vault_withdrawal_queued');
+    expect(found.map((alert) => [alert.level, alert.nonce])).toEqual([
+      ['red', '4'],
+      ['red', '3'],
+    ]);
+    expect(parts.controller.state.get().redOpen).toBe(2);
+  });
+
+  it('adds nothing when the queue is empty', async () => {
+    const parts = setup({
+      persona: behind,
+      install: stale,
+      vaults: [vault],
+      access: chain(5n, 5n),
+      feed: [ok([], '100')],
+    });
+    await parts.controller.refresh('start');
+    expect(parts.persona.get().alerts.items).toEqual([]);
+  });
+
+  it('leaves an alert it already has untouched', async () => {
+    const parts = setup({
+      persona: behind,
+      install: mergeFlags(
+        stale,
+        [
+          flag(50, {
+            address: safe,
+            kind: 'vault_tx_queued',
+            facts: { queue_nonce: '3' },
+          }),
+        ],
+        '100',
+      ),
+      vaults: [vault],
+      access: chain(3n, 4n),
+      feed: [ok([], '100')],
+    });
+    await parts.controller.refresh('start');
+    const items = parts.persona.get().alerts.items;
+    expect(items).toHaveLength(1);
+    expect(items[0]?.count).toBe(1);
+  });
+
+  it('does not read the chain for a persona that is up to date', async () => {
+    const head = jest.fn(() => Promise.reject(new Error('unexpected read')));
+    const parts = setup({
+      persona: { ...emptyPersona, alerts: { ...emptyAlerts, watermark: 100n } },
+      install: stale,
+      vaults: [vault],
+      access: accessWith([fakeReader('a', { call: head }), fakeReader('b', { call: head })]),
+      feed: [ok([], '100')],
+    });
+    await parts.controller.refresh('start');
+    expect(head).not.toHaveBeenCalled();
+  });
+
+  it('finds nothing when the two sources disagree, and looks again on the next refresh', async () => {
+    let agree = false;
+    const parts = setup({
+      persona: behind,
+      install: stale,
+      vaults: [vault],
+      access: chain(3n, 5n, () => agree),
+      feed: [ok([], '100'), ok([], '100')],
+    });
+    await parts.controller.refresh('start');
+    expect(parts.persona.get().alerts.items).toEqual([]);
+    expect(parts.persona.get().alerts.missed).toBe(true);
+    agree = true;
+    await parts.controller.refresh('poll');
+    expect(parts.persona.get().alerts.items).toHaveLength(2);
   });
 });

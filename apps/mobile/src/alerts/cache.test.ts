@@ -6,6 +6,7 @@ import {
   encodeInstallFlags,
   hydrateInstallFlags,
   maxCachedFlags,
+  maxCachedVaultFlags,
   mergeFlags,
   syncFlags,
   type InstallFlags,
@@ -40,6 +41,45 @@ describe('mergeFlags', () => {
     expect(merged.flags).toHaveLength(maxCachedFlags);
     expect(merged.flags[0]?.id).toBe('4');
     expect(merged.droppedThrough).toBe(3n);
+  });
+
+  describe('vault flags', () => {
+    const victim = '0x52908400098527886E0F7030069857D2E4169EE7';
+    const noisy = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+    const queued = (id: number, address: string): Flag =>
+      flag(id, {
+        address: address as Flag['address'],
+        kind: 'vault_tx_queued',
+        facts: { queue_nonce: String(id) },
+      });
+
+    it('are not pushed out by other flags', () => {
+      const first = mergeFlags(emptyInstallFlags, [queued(1, victim)], '1');
+      const many = Array.from({ length: maxCachedFlags + 50 }, (_unused, index) => flag(index + 2));
+      const merged = mergeFlags(first, many, '600');
+      expect(merged.flags.some((item) => item.id === '1')).toBe(true);
+    });
+
+    it('keep one address from crowding out another when the room runs out', () => {
+      const flood = Array.from({ length: maxCachedVaultFlags + 100 }, (_unused, index) =>
+        queued(index + 2, noisy),
+      );
+      const merged = mergeFlags(emptyInstallFlags, [queued(1, victim), ...flood], '700');
+      const vaultFlags = merged.flags.filter((item) => item.kind === 'vault_tx_queued');
+      expect(vaultFlags.length).toBeLessThanOrEqual(maxCachedVaultFlags);
+      expect(vaultFlags.some((item) => item.id === '1')).toBe(true);
+      // The cache let go of flags a persona may not have seen, so the gap is recorded.
+      expect(merged.droppedThrough).toBeGreaterThan(0n);
+    });
+
+    it('stay within the room when every address is different', () => {
+      const spread = Array.from({ length: maxCachedVaultFlags + 20 }, (_unused, index) =>
+        queued(index + 1, `0x${(index + 1).toString(16).padStart(40, '0')}`),
+      );
+      const merged = mergeFlags(emptyInstallFlags, spread, '600');
+      expect(merged.flags).toHaveLength(maxCachedVaultFlags);
+      expect(merged.flags[0]?.id).toBe('21');
+    });
   });
 });
 
