@@ -187,6 +187,11 @@ export const copy = {
     blocked: 'This send was stopped. Nothing was sent.',
     sending: 'Sending\u2026',
     networkDown: 'Sending is off on this network until it is reachable again.',
+    networkDownTitle: 'Network unreachable',
+    reviewNeedsAmount: 'Enter an amount first.',
+    reviewNeedsFee: 'Waiting for the network fee.',
+    continueNeedsRecipient: 'Enter or pick a recipient first.',
+    continueNeedsTick: 'Tick the box above first.',
     watchOnly: "This is a watch-only account. Vigil can show it, but can't send from it.",
   },
   receive: {

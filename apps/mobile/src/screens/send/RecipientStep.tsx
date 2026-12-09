@@ -136,6 +136,12 @@ export function RecipientStep({
   const similar = ready?.status.kind === 'similar' ? ready.status : null;
   const mismatch = ready?.status.kind === 'clipboard-mismatch' ? ready.status : null;
   const canContinue = ready !== null && ready.canContinue && (!ready.acknowledgement || checked);
+  const continueBlocker =
+    ready === null
+      ? copy.send.continueNeedsRecipient
+      : ready.acknowledgement && !checked
+        ? copy.send.continueNeedsTick
+        : (line?.text ?? copy.send.continueNeedsRecipient);
   // Only a failed two-source code check turns Continue off for an address that is not blocked.
   const unverified = ready !== null && !ready.canContinue && ready.status.kind !== 'blocked';
 
@@ -275,6 +281,7 @@ export function RecipientStep({
       <Button
         label={copy.send.continue}
         state={canContinue ? 'default' : 'disabled'}
+        {...(canContinue ? {} : { hint: continueBlocker })}
         onPress={onContinue}
         testID="send-continue"
       />
