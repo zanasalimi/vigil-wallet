@@ -69,7 +69,21 @@ fn the_server_calls_a_grant_broad_exactly_when_the_core_does() {
         U256::ONE << 128,
         U256::MAX,
     ];
+    // The server's facts give the decimals of a token the core does not list; the core draws the
+    // same line when it is told them.
+    let mut facts = Facts::default();
+    facts.insert(
+        other,
+        vigil_risk::facts::ContractFacts {
+            token: Some(vigil_risk::facts::TokenMeta {
+                symbol: "TKN".into(),
+                decimals: 6,
+            }),
+            ..vigil_risk::facts::ContractFacts::unknown()
+        },
+    );
     for token in [TOKEN, other] {
+        let decimals = (token == other).then_some(6);
         for amount in amounts {
             let grant = Grant {
                 token,
@@ -77,14 +91,17 @@ fn the_server_calls_a_grant_broad_exactly_when_the_core_does() {
                 amount,
                 kind: GrantKind::Allowance,
             };
-            let verdict = assess(&input(Action::Grant(grant)));
+            let verdict = assess(&RiskInput {
+                facts: facts.clone(),
+                ..input(Action::Grant(grant))
+            });
             let flagged = verdict
                 .reasons
                 .iter()
                 .any(|r| r.code == ReasonCode::UnlimitedApproval);
             assert_eq!(
                 flagged,
-                vigil_core::grants::is_broad_grant(1, token, amount),
+                vigil_core::grants::is_broad_grant_with_decimals(1, token, amount, decimals),
                 "{token} {amount}"
             );
         }

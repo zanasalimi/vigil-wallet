@@ -22,9 +22,28 @@ pub fn is_unlimited(amount: U256) -> bool {
 /// honest exact amount reaches. Whichever is lower applies.
 #[must_use]
 pub fn is_broad_grant(chain_id: u64, token: Address, amount: U256) -> bool {
+    is_broad_grant_with_decimals(chain_id, token, amount, None)
+}
+
+/// [`is_broad_grant`] for a caller that knows the decimals of a token the core does not list,
+/// such as the server's token facts. A trillion whole units of such a token is the line when it
+/// lies below 2^96, so a six-decimal token is judged at 10^18 and not at 79 quadrillion units.
+/// The decimals only ever lower the line, and the compiled list wins over them.
+#[must_use]
+pub fn is_broad_grant_with_decimals(
+    chain_id: u64,
+    token: Address,
+    amount: U256,
+    decimals: Option<u8>,
+) -> bool {
     let ceiling = U256::ONE << 96;
-    let threshold = tokens::lookup(chain_id, token).map_or(ceiling, |listed| {
-        let trillion_units = U256::from(10).pow(U256::from(u32::from(listed.decimals) + 12));
+    let known = tokens::lookup(chain_id, token)
+        .map(|listed| listed.decimals)
+        .or(decimals);
+    let threshold = known.map_or(ceiling, |decimals| {
+        let trillion_units = U256::from(10)
+            .checked_pow(U256::from(u32::from(decimals) + 12))
+            .unwrap_or(ceiling);
         trillion_units.min(ceiling)
     });
     is_unlimited(amount) || amount >= threshold
@@ -68,6 +87,54 @@ mod tests {
         assert!(!is_broad_grant(1, UNKNOWN, cap - U256::ONE));
         assert!(is_broad_grant(1, UNKNOWN, cap));
         assert!(is_broad_grant(1, UNKNOWN, U256::ONE << 127));
+    }
+
+    #[test]
+    fn known_decimals_lower_the_line_of_an_unlisted_token() {
+        let trillion_units = U256::from(10).pow(U256::from(18));
+        assert!(!is_broad_grant_with_decimals(
+            1,
+            UNKNOWN,
+            trillion_units - U256::ONE,
+            Some(6)
+        ));
+        assert!(is_broad_grant_with_decimals(
+            1,
+            UNKNOWN,
+            trillion_units,
+            Some(6)
+        ));
+        assert!(!is_broad_grant(1, UNKNOWN, trillion_units));
+    }
+
+    #[test]
+    fn decimals_never_raise_the_line_above_two_to_the_96() {
+        let cap = U256::ONE << 96;
+        for decimals in [18, 30, 255] {
+            assert!(is_broad_grant_with_decimals(
+                1,
+                UNKNOWN,
+                cap,
+                Some(decimals)
+            ));
+        }
+    }
+
+    #[test]
+    fn the_list_wins_over_claimed_decimals() {
+        let trillion_usdc = U256::from(10).pow(U256::from(18));
+        assert!(is_broad_grant_with_decimals(
+            1,
+            USDC,
+            trillion_usdc,
+            Some(18)
+        ));
+        assert!(!is_broad_grant_with_decimals(
+            1,
+            USDC,
+            trillion_usdc - U256::ONE,
+            Some(0)
+        ));
     }
 
     #[test]

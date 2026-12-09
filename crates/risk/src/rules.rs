@@ -167,9 +167,17 @@ fn is_unlimited(grant: &Grant) -> bool {
 
 /// Whether the grant gives the spender everything, which is what the rule judges. The core
 /// draws the same line for the same grant, so the app and the server cannot disagree on it.
-fn is_broad(grant: &Grant, chain_id: u64) -> bool {
+fn is_broad(grant: &Grant, chain_id: u64, facts: &Facts) -> bool {
     grant.kind == GrantKind::OperatorForAll
-        || vigil_core::grants::is_broad_grant(chain_id, grant.token, grant.amount)
+        || vigil_core::grants::is_broad_grant_with_decimals(
+            chain_id,
+            grant.token,
+            grant.amount,
+            facts
+                .get(&grant.token)
+                .and_then(|f| f.token.as_ref())
+                .map(|meta| meta.decimals),
+        )
 }
 
 fn grant_phrase(grant: &Grant, facts: &Facts) -> String {
@@ -544,7 +552,7 @@ fn unlimited_approval(ctx: &Context<'_>, out: &mut Vec<Finding>) {
     for grant in ctx
         .grants
         .iter()
-        .filter(|g| is_broad(g, ctx.input.chain_id))
+        .filter(|g| is_broad(g, ctx.input.chain_id, &ctx.input.facts))
     {
         // A phishing-listed spender already has its own, stronger reason.
         if classify(&ctx.input.facts, &grant.spender) != SpenderClass::Phishing {
@@ -789,8 +797,8 @@ mod tests {
     }
 
     #[test]
-    fn a_token_the_core_does_not_list_is_broad_from_two_to_the_96() {
-        let threshold = U256::ONE << 96;
+    fn a_token_the_core_does_not_list_is_broad_from_a_trillion_units_of_its_decimals() {
+        let threshold = U256::from(10u8).pow(U256::from(18u8));
         let below = assess(&base(
             vec![approve(threshold - U256::ONE)],
             Some(trusted_contract()),
@@ -801,8 +809,21 @@ mod tests {
     }
 
     #[test]
-    fn permit2_is_judged_by_the_same_line_as_an_allowance() {
+    fn a_token_of_unknown_decimals_is_broad_from_two_to_the_96() {
         let threshold = U256::ONE << 96;
+        let judge = |amount| {
+            let mut input = base(vec![approve(amount)], Some(trusted_contract()));
+            input.facts = Facts::default();
+            input.facts.insert(addr(SPENDER), trusted_contract());
+            codes(&assess(&input))
+        };
+        assert!(judge(threshold - U256::ONE).is_empty());
+        assert_eq!(judge(threshold), vec![ReasonCode::UnlimitedApproval]);
+    }
+
+    #[test]
+    fn permit2_is_judged_by_the_same_line_as_an_allowance() {
+        let threshold = U256::from(10u8).pow(U256::from(18u8));
         let permit2 = |amount| {
             Action::Grant(Grant {
                 token: addr(USDC),
