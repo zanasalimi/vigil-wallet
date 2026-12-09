@@ -1,6 +1,6 @@
-# A decoy wallet cannot be told from the real one. There is no duress PIN yet, so
-# this flow checks what already has to hold: the lock screen gives nothing away about slots.
-# Run with DURESS_PIN set once the duress slot ships, and the same checks run on both PINs.
+# A decoy wallet cannot be told from the real one. This flow checks that the lock screen,
+# the wrong-PIN refusal, Change PIN and Settings give nothing away about a second PIN.
+# Set DURESS_PIN to a configured duress PIN and the same checks also run after unlocking with it.
 appId: app.vigil.wallet
 tags:
   - duress
