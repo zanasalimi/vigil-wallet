@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { parseRecipient } from '../address/address';
+import { depositCode } from '../address/eip681';
 import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
@@ -140,7 +141,10 @@ export function VaultDashboard({
 
       <View style={styles.deposit}>
         <SectionHeader title={copy.vault.depositTitle} />
-        <QrCode value={record.config.safe} label={copy.vault.qrLabel} />
+        <QrCode
+          value={depositCode(record.config.safe, record.config.chainId)}
+          label={copy.vault.qrLabel}
+        />
         <AddressText address={record.config.safe} align="center" />
         <AppText variant="footnote" color="secondary" testID="vault-deposit-note">
           {copy.vault.depositNote(network)}
