@@ -1,0 +1,79 @@
+# Forgetting a vault on the guardian phone: the dialog says the phone is still one of the two
+# keys, Keep changes nothing, and Forget needs the PIN while the vault is live.
+# Needs the same environment as 17-guardian-restore; the restore is how the vault gets here.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - guardian
+env:
+  PIN: '739154'
+  WRONG_PIN: '951753'
+  GUARDIAN_MNEMONIC: ''
+  VAULT_ADDRESS: ''
+---
+- assertTrue:
+    condition: ${GUARDIAN_MNEMONIC != '' && VAULT_ADDRESS != ''}
+    label: Pass -e GUARDIAN_MNEMONIC=... and -e VAULT_ADDRESS=0x...
+- runFlow:
+    file: subflows/restore-guardian.yaml
+    env:
+      MNEMONIC: ${GUARDIAN_MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+- tapOn:
+    id: guardian-restore
+- runFlow:
+    file: subflows/find-vault-by-address.yaml
+    env:
+      VAULT_ADDRESS: ${VAULT_ADDRESS}
+- extendedWaitUntil:
+    visible: It's my main phone
+    timeout: 60000
+- tapOn: It's my main phone
+- extendedWaitUntil:
+    visible:
+      id: guardian-restore-done
+    timeout: 60000
+- tapOn: Done
+- extendedWaitUntil:
+    visible:
+      id: guardian-forget
+    timeout: 60000
+
+# The dialog does not pretend the vault stops needing this phone.
+- scrollUntilVisible:
+    element:
+      id: guardian-forget
+- tapOn:
+    id: guardian-forget
+- extendedWaitUntil:
+    visible: Forget this vault\?
+- assertVisible: This phone will stop watching it, but it is still one of the vault's two keys.*
+- assertVisible: To stop being a guardian, replace it from the main phone first.*
+- tapOn: Keep
+- assertVisible:
+    id: guardian-queue
+- assertNotVisible: Not paired yet
+
+# Forget asks for the PIN, a wrong one forgets nothing, the right one does.
+- tapOn:
+    id: guardian-forget
+- tapOn: Forget
+- extendedWaitUntil:
+    visible: Enter your PIN to forget this vault
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${WRONG_PIN}
+- assertVisible: Wrong PIN. Try again.
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: guardian-not-paired
+    timeout: 30000
+- assertVisible: Not paired yet
+- assertNotVisible:
+    id: guardian-vault-code
