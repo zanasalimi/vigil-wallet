@@ -58,11 +58,13 @@ const MAX_DATA_BYTES: usize = 4 * 1024;
 /// Requests one answer may make for logs, counting every split of an over-large range. A
 /// vault's queue is a few items, so a long scan means a Delay that is lying about its nonces.
 const MAX_LOG_REQUESTS: u32 = 16;
-/// The route's own allowance of log requests, charged before a scan starts. Kept apart from
-/// simulation so a burst of queue reads cannot use up the provider quota simulations need.
+/// The route's own allowance of upstream calls, charged for the calls a scan makes. Kept apart from
+/// simulation so a burst of queue reads cannot use up the provider quota simulations need. A
+/// full answer of 200 items costs about 450 calls, so one address can ask for a few of them a
+/// minute.
 pub(crate) const LOG_BUDGET: Limit = Limit {
-    per_ip: 64,
-    global: 2_000,
+    per_ip: 640,
+    global: 3_000,
     window: Duration::from_secs(60),
 };
 
@@ -139,7 +141,15 @@ pub(crate) async fn queue(
     let mut to_nonce = counters.queue_nonce.max(from_nonce);
     let mut has_more = false;
     if from_nonce < counters.queue_nonce {
-        charge(&budget.0, peer.ip(), u64::from(MAX_LOG_REQUESTS)).await?;
+        // The bisection reads one block time per halving of the chain's history, and the first
+        // read of the queue is one more call.
+        let bisection = u64::from(u64::BITS - head.leading_zeros()) + 1;
+        charge(
+            &budget.0,
+            peer.ip(),
+            u64::from(MAX_LOG_REQUESTS) + bisection + 1,
+        )
+        .await?;
         let found = find_items(
             chain,
             chain_id,
@@ -148,6 +158,26 @@ pub(crate) async fn queue(
             counters.queue_nonce,
             head,
             &state.services.scan,
+        )
+        .await?;
+        // One time per distinct block and one sender per distinct transaction, each a call of
+        // its own, are only known now.
+        let lookups: usize = found
+            .logs
+            .iter()
+            .map(|(_, log)| log.block_number)
+            .collect::<BTreeSet<_>>()
+            .len()
+            + found
+                .logs
+                .iter()
+                .map(|(_, log)| log.tx_hash)
+                .collect::<BTreeSet<_>>()
+                .len();
+        charge(
+            &budget.0,
+            peer.ip(),
+            u64::try_from(lookups).unwrap_or(u64::MAX),
         )
         .await?;
         let page = describe(&state, chain_id, found.logs).await?;

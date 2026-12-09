@@ -676,16 +676,22 @@ async fn a_network_that_keeps_asking_for_scans_runs_out_of_log_requests() {
     )
     .await;
 
-    // Each scan is charged sixteen requests against sixty-four a minute.
-    for _ in 0..4 {
+    // Each scan is charged for the calls it makes, never less than the sixteen log requests it
+    // may issue, against six hundred and forty a minute.
+    let mut answered = 0;
+    while answered < 40 {
         let (status, _) = common::call_bound(
             &app,
             &Protected::post("/v1/vaults/queue", &queue_body("0")),
             bound(),
         )
         .await;
-        assert_eq!(status, StatusCode::OK);
+        if status != StatusCode::OK {
+            break;
+        }
+        answered += 1;
     }
+    assert!(answered < 40, "{answered} scans were answered");
     let response = common::send(
         &app,
         Protected::post("/v1/vaults/queue", &queue_body("0")).build(),
