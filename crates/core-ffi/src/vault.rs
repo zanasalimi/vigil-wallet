@@ -361,8 +361,8 @@ impl From<vigil_core::policy::VaultSummary> for VaultSummary {
     }
 }
 
-/// Proof that the core built a Safe transaction for an admin change. It can only come from
-/// `replace_guardian_request`, so a request that carries one was made by the core.
+/// Proof that the core built a Safe transaction for an admin change. Only the core mints
+/// one, so a request that carries one was made by the core.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Object)]
 pub struct AdminTicket {
     pub(crate) inner: core::AdminTicket,
