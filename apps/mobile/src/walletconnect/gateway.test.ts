@@ -37,11 +37,29 @@ describe('WalletConnect gateway', () => {
   });
 
   it('forgets the manager on detach', async () => {
+    const pairAndWait = jest.fn(() => Promise.resolve({ ok: true } as const));
     const gateway = createWalletConnectGateway();
-    gateway.attach({ pairAndWait: () => Promise.resolve({ ok: true }) });
+    gateway.attach({ pairAndWait });
     gateway.attach(null);
-    const pending = gateway.pair('wc:x');
+    expect(await gateway.pair('wc:x')).toEqual({ ok: false, code: 'not_started' });
+    expect(pairAndWait).not.toHaveBeenCalled();
+  });
+
+  it('answers not_started at once after a detach instead of holding the link past the lock', async () => {
+    const gateway = createWalletConnectGateway();
     gateway.attach(null);
-    expect(await pending).toEqual({ ok: false, code: 'not_started' });
+    const pairAndWait = jest.fn(() => Promise.resolve({ ok: true } as const));
+    const answer = await gateway.pair('wc:late');
+    gateway.attach({ pairAndWait });
+    expect(answer).toEqual({ ok: false, code: 'not_started' });
+    expect(pairAndWait).not.toHaveBeenCalled();
+  });
+
+  it('holds a pairing again once a new manager has been attached and detached before the next start', async () => {
+    const gateway = createWalletConnectGateway();
+    gateway.attach(null);
+    const pairAndWait = jest.fn(() => Promise.resolve({ ok: true } as const));
+    gateway.attach({ pairAndWait });
+    expect(await gateway.pair('wc:x')).toEqual({ ok: true });
   });
 });
