@@ -625,3 +625,45 @@ fn an_order_selling_stablecoins_for_the_dust_floor_is_red() {
         p.outcome
     );
 }
+
+const MULTICALL3: Address = address!("cA11bde05977b3631167028862bE2a173976CA11");
+
+// A batch can forward coin as well as tokens. The decoder reads each entry's value and target,
+// so an entry that pays coin to an address is a payment like a token transfer in the batch,
+// and its recipient needs a verdict that counted before the sheet can call the request checked.
+#[test]
+fn coin_forwarded_by_a_batch_to_an_unchecked_address_is_incomplete() {
+    let one_ether = U256::from(10u64).pow(U256::from(18u64));
+    let mut entry = common::word_addr(JUNK);
+    entry.extend(common::word_u(0u64));
+    entry.extend(common::word_u(one_ether));
+    entry.extend(common::word_u(128u64));
+    entry.extend(common::abi_bytes(&[]));
+    let mut data = common::call(
+        common::selector("aggregate3Value((address,bool,uint256,bytes)[])"),
+        &[
+            common::word_u(32u64),
+            common::word_u(1u64),
+            common::word_u(32u64),
+        ],
+    );
+    data.extend(entry);
+    let request = SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(
+            CHAIN,
+            Some(MULTICALL3),
+            one_ether,
+            &data,
+            90_000,
+            3_000_000_000u64,
+        ),
+    };
+    let p = run(&request, &[target_with(MULTICALL3, &[])], &context()).unwrap();
+    assert!(
+        reasons(&p).contains(&R::RiskIncomplete),
+        "one ether forwarded to an address nobody was asked about: {:?}",
+        p.outcome
+    );
+}
