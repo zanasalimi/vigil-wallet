@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Amended 2026-12-09: vault Safes are in the union filter and a vault flag wakes only the installs that hit it, instead of waking every install. Each slot's list ends in a keyed tag, so 255 entries are content. Vault flags are kept in the install cache apart from other flags, and queues are re-read from the chain when the cache cannot cover them. Registration accepts only Expo tokens.
+- Amended 2026-12-10: a vault flag the hourly allowance refuses is deferred and sent when the window frees, at most an hour late, and ownership and upgrade flags have their own allowance of 12 an hour per chain, so vault traffic cannot starve them. Failed wake sends back off from 10 seconds to 5 minutes. Invalid provider credentials never delete a token; they raise an operator warning, and dead-token deletions share a cap of 100 per wake. A registered vault is never evicted from the watch set; when a chain's set is full the server refuses a new vault, and a sweep removes only entries that fail the vault check twice on a fresh head. See "Watch set" below.
 
 ## Context
 
@@ -90,6 +91,16 @@ still holds, the app reads each of its vaults' Delay queues from the chain throu
 sources and raises a red alert for every waiting item, whether or not a flag for it survived. The
 cache is a convenience that a flood can overrun; the chain holds the withdrawals.
 
+**Watch set.** Amended 2026-12-10. The backend watches a vault from a registration that carries no install,
+device or token identity, for 30 days, renewed at each unlock of a persona that owns it. A registered
+vault is never evicted to make room. Each chain holds at most 1,000 entries on a testnet and 10,000
+on a mainnet; beyond that a new vault is refused with `unavailable`, the server logs `watch_set_full`
+with the chain id only, and the app shows that alerts are not active. A lapsed entry is kept for 30
+days and re-registers without free room. A vault the set already holds answers `204` without a chain
+read, so timing does not depend on a check. Every ten minutes a sweep re-runs the full vault check on
+100 random entries and deletes one only after it fails twice on a fresh head; a node failure never
+removes an entry, and the inert pad vaults ([0017](0017-vault-architecture.md)) are never removed.
+
 **Self-hosted backends** cannot send to the official app. Their users rely on feed polling at
 app start and on background fetch, or build the app against their own Expo project.
 
@@ -111,12 +122,16 @@ app start and on background fetch, or build the app against their own Expo proje
   entries, can detect a rare spender or token that this persona does not use, which points to
   another persona. Common addresses are hidden by the padding, and the constant fill level
   reveals nothing on its own; (6) the hourly wake allowance per vault and per chain can be used
-  up by someone who deploys many vaults, so a real vault flag may not wake a phone. The flag
-  stays in the feed and the app reads vault queues from the chain whenever it opens;
+  up by someone who deploys many vaults, so the wake for a real vault flag may come up to an hour late
+  (a refused flag is deferred, not dropped). The flag stays in the feed and the app reads vault
+  queues from the chain whenever it opens;
   (7) a vault's watch entry on the backend is renewed only while a persona that owns the vault is
   unlocked, because renewing in the background would need vault addresses readable without the
   PIN and would make duress mode distinguishable. A long-unopened install can therefore stop
-  being watched, which the app shows.
+  being watched, which the app shows; (8) someone who deploys as many valid vaults as a chain's
+  watch set holds, and keeps renewing them, can lock new registrations out, because a registered
+  vault is never evicted and registration is not priced by proof of work alone. The app shows that
+  alerts are not active and reads the queue from the chain at unlock.
 
 ## Alternatives considered
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Amended 2026-12-09: the creation salt is chosen by the owner phone, signed into the vault plan and bound to the pairing, and the guardian and owner signers both hold it. See "Creation salt" below.
+- Amended 2026-12-10: a persona holds at most four vaults, and every persona has exactly four vault slots: a real vault, or one of four inert pad vaults for an empty slot. See "Vault slots and pad vaults" below. The backend's watch set never evicts a registered vault; see [0011](0011-push-notification-provider.md). The two-phone protocol is in [0021](0021-two-phone-pairing-and-frames.md).
 
 ## Context
 
@@ -104,6 +105,18 @@ no guard, cooldown and expiration as chosen, enabled modules exactly {owner}; ca
 code byte-equal to the pinned template with the three immutables inserted. Any difference means
 the vault is never used. Later Safe, Delay or module events reach the watcher as configuration
 changes and the app re-runs the check.
+
+**Vault slots and pad vaults.** Amended 2026-12-10. A persona holds at most four vaults, a limit enforced
+in the core and in the native pin store and tied by a test to the four vault read slots. Each
+persona reads and registers all four slots on every path (renewal, queue reads, rescan, recovery and
+the vault and guardian tabs), in random order and through one code path, so the count of vault
+requests does not show how many real vaults it has. A slot without a real vault holds a pad vault: a
+Safe 1.4.1 whose only owner is the dead address `0x...dEaD` with threshold 1, and a Delay as its only
+module with nothing enabled. A throwaway deployer creates the pads and hands each over, then holds no
+power. The server checks pads on chain like any vault, with no allow-list. Because the pad addresses
+are published, an operator that reads request bodies can recognise them; that residual is recorded in
+the threat model. Guardian slots pair and sign like the real guardian, so a decoy persona is not
+distinguishable by what it can do.
 
 **Guardian gas.** `cancel` must be sent by the guardian account, so the guardian keeps the small
 gas reserve above, never offers Receive, and warns when the reserve falls below three cancels.
