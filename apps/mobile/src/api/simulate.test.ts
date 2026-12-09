@@ -45,13 +45,17 @@ describe('requestVerdict', () => {
     });
   });
 
-  it('uses block 0 as the floor when the head is unknown or below the margin', async () => {
-    const unknown = recorder(verifiedBody('{}'));
-    await requestVerdict(unknown.send, { ...input, headBlock: null });
-    expect(unknown.requests[0]?.binding).toMatchObject({ minBlock: 0n });
+  it('uses block 0 as the floor when the head is below the margin', async () => {
     const low = recorder(verifiedBody('{}'));
     await requestVerdict(low.send, { ...input, headBlock: 10n });
     expect(low.requests[0]?.binding).toMatchObject({ minBlock: 0n });
+  });
+
+  it('asks nothing when the head is unknown, since a block-0 floor accepts any old verdict', async () => {
+    const unknown = recorder(verifiedBody('{}'));
+    const result = await requestVerdict(unknown.send, { ...input, headBlock: null });
+    expect(result).toEqual({ ok: false, reason: 'unavailable' });
+    expect(unknown.requests).toHaveLength(0);
   });
 
   it('hands the untouched envelope and request hash to the native verifier', async () => {

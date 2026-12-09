@@ -43,10 +43,10 @@ export async function requestVerdict(send: Send, input: VerdictInput): Promise<V
   if (bytes === null || bytes.length > maxTransactionBytes || !isAddress(input.from)) {
     return { ok: false, reason: 'rejected' };
   }
+  // Without a head the floor would be block 0, which accepts a verdict about any past state.
+  if (input.headBlock === null) return { ok: false, reason: 'unavailable' };
   const minBlock =
-    input.headBlock === null || input.headBlock < verdictMinBlockMargin
-      ? 0n
-      : input.headBlock - verdictMinBlockMargin;
+    input.headBlock < verdictMinBlockMargin ? 0n : input.headBlock - verdictMinBlockMargin;
 
   const result = await send({
     method: 'POST',
