@@ -3,6 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import { isAddress, type Address } from 'viem';
 
 import { diffAddresses } from '../../address/address';
+import { Announce } from '../../components/Announce';
+import { liveRegion } from '../../components/a11y';
 import { AddressText } from '../../components/AddressText';
 import { AppText } from '../../components/AppText';
 import { Badge } from '../../components/Badge';
@@ -173,7 +175,8 @@ export function RecipientStep({
       ) : null}
 
       {ready !== null && line !== null ? (
-        <View style={styles.status} accessibilityLiveRegion="polite">
+        <View style={styles.status} {...liveRegion('polite')}>
+          <Announce message={line.text} />
           <Badge
             variant={line.tone}
             label={line.tone === 'danger' ? 'Check this' : line.tone === 'safe' ? 'Known' : 'Note'}

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import { fakeVault, type FakeVault } from '../../test/fakes/vault';
 import { copy } from '../copy/copy';
@@ -36,6 +37,30 @@ async function setup(vault: FakeVault = fakeVault({ stores: { A: document, B: do
   await render(<LockScreen shell={shell} vault={vault} />);
   return { shell, vault };
 }
+
+describe('LockScreen announcements', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('speaks the status line on iOS', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    spoken.mockClear();
+    await setup();
+    expect(spoken).toHaveBeenCalled();
+    expect(screen.getByTestId('lock-message')).not.toHaveProp('accessibilityLiveRegion');
+  });
+
+  it('leaves it to the live region on Android', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    spoken.mockClear();
+    await setup();
+    expect(spoken).not.toHaveBeenCalled();
+    expect(screen.getByTestId('lock-message')).toHaveProp('accessibilityLiveRegion', 'polite');
+  });
+});
 
 describe('LockScreen', () => {
   it('shows only the greeting and opens the native PIN pad on its own', async () => {

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { Announce } from '../components/Announce';
+import { liveRegion } from '../components/a11y';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Chip } from '../components/Chip';
@@ -312,7 +314,12 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
             )}
           </>
         )}
-        {message === null ? null : <AppText accessibilityLiveRegion="polite">{message}</AppText>}
+        {message === null ? null : (
+          <>
+            <Announce message={message} />
+            <AppText {...liveRegion('polite')}>{message}</AppText>
+          </>
+        )}
       </Sheet>
     </Screen>
   );

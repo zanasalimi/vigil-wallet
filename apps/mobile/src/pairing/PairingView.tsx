@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { PairRole } from '../../modules/signer';
+import { Announce } from '../components/Announce';
+import { liveRegion } from '../components/a11y';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
@@ -199,10 +201,17 @@ function Scan(props: PairingViewProps & { state: Extract<PairingState, { kind: '
           {stepTitle(props.role, state)}
         </AppText>
         <View style={styles.camera}>{props.renderCamera(props.onCode)}</View>
+        <Announce
+          message={
+            state.total > 0
+              ? copy.pairing.scanProgress(state.have, state.total)
+              : copy.pairing.scanHint
+          }
+        />
         <AppText
           color="secondary"
           style={styles.hint}
-          accessibilityLiveRegion="polite"
+          {...liveRegion('polite')}
           testID="pair-scan-hint"
         >
           {state.total > 0

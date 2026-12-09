@@ -1,5 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
+import { Announce } from '../../components/Announce';
+import { liveRegion } from '../../components/a11y';
 import { AppText } from '../../components/AppText';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
@@ -156,9 +158,12 @@ export function AmountStep({
         </AppText>
       ) : null}
       {problem === null ? null : (
-        <AppText variant="footnote" accessibilityLiveRegion="polite" testID="send-problem">
-          {problem}
-        </AppText>
+        <>
+          <Announce message={problem} />
+          <AppText variant="footnote" {...liveRegion('polite')} testID="send-problem">
+            {problem}
+          </AppText>
+        </>
       )}
 
       <Button

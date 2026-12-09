@@ -80,7 +80,7 @@ export function Icon({ name, size = 22, color, testID }: IconProps) {
   const circle = circles[name];
   return (
     <Svg
-      testID={testID}
+      {...(testID === undefined ? {} : { testID })}
       width={size}
       height={size}
       viewBox="0 0 24 24"

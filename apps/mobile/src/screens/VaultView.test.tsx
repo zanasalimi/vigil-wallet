@@ -478,7 +478,11 @@ describe('vault dashboard', () => {
   });
 
   it('toasts a finished action', async () => {
-    await render(<VaultView {...props(ready({ notice: { kind: 'sent', what: 'queue' } }))} />);
+    await render(
+      <VaultView
+        {...props(ready({ notice: { kind: 'sent', what: 'queue', hash: `0x${'1'.repeat(64)}` } }))}
+      />,
+    );
     expect(screen.getByTestId('toast')).toBeTruthy();
     expect(screen.queryByTestId('vault-notice')).toBeNull();
   });

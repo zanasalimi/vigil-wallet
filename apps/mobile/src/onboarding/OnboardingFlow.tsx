@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 
+import { Announce } from '../components/Announce';
+import { liveRegion } from '../components/a11y';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
@@ -441,9 +443,12 @@ function Step({
           }
         >
           {duressFailed ? (
-            <AppText color="secondary" accessibilityLiveRegion="polite">
-              {text.secondPinFailed}
-            </AppText>
+            <>
+              <Announce message={text.secondPinFailed} />
+              <AppText color="secondary" {...liveRegion('polite')}>
+                {text.secondPinFailed}
+              </AppText>
+            </>
           ) : null}
         </StepLayout>
       );
