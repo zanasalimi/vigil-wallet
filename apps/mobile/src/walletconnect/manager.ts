@@ -132,7 +132,6 @@ export class WalletConnectManager {
 
   async start(section: PersonaSection): Promise<void> {
     if (this.kit !== null) throw new Error('already_started');
-    await this.shutdown;
     const storage = new PersonaStorage(section, this.deps.scheduler, () =>
       this.deps.storageClock(),
     );
