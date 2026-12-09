@@ -12,8 +12,8 @@ mod policy_support;
 use alloy_primitives::{Address, U256, address, keccak256};
 use policy_support::{anchor, context};
 use vigil_core::policy::{
-    ChainHead, PolicyOutcome, PrepareInputs, Prepared, ReasonCode, SignError, SignRequest, Signer,
-    VaultActionKind, prepare,
+    ChainHead, PolicyOutcome, PrepareInputs, Prepared, ReasonCode, SignContext, SignError,
+    SignRequest, Signer, VaultActionKind, VaultRef, prepare,
 };
 use vigil_core::vault::{
     AdminTicket, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall, Operation, SafeTx, VaultConfig,
@@ -59,11 +59,25 @@ fn safe_tx(tx: SafeTx, ticket: Option<AdminTicket>) -> SignRequest {
     }
 }
 
+/// The phone holds this vault, which the policy requires before it accepts a core-built change.
+fn held_vault() -> SignContext {
+    let c = config();
+    SignContext {
+        vaults: vec![VaultRef {
+            chain_id: 84_532,
+            safe: c.safe,
+            delay: c.delay,
+            canceller: c.canceller,
+        }],
+        ..context()
+    }
+}
+
 fn run(request: &SignRequest, from: Address) -> Result<Prepared, SignError> {
     prepare(&PrepareInputs {
         request,
         verdicts: &[],
-        context: &context(),
+        context: &held_vault(),
         from,
         anchor: &anchor(),
         now: NOW,

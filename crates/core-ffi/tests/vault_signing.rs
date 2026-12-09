@@ -15,8 +15,8 @@ use sha2::Sha256;
 use vigil_core_ffi::{
     Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome,
     Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId, SlotMode,
-    VaultActionKind, VaultConfig, VaultParams, provision, replace_guardian_request, unlock,
-    vault_plan,
+    VaultActionKind, VaultConfig, VaultParams, VaultRef, provision, replace_guardian_request,
+    unlock, vault_plan,
 };
 
 const PIN: &[u8] = b"123456";
@@ -92,6 +92,19 @@ fn context() -> SignContext {
     }
 }
 
+/// The install holds the vault, which the policy requires before it accepts a core-built change.
+fn holding(config: &VaultConfig) -> SignContext {
+    SignContext {
+        vaults: vec![VaultRef {
+            chain_id: config.chain_id,
+            safe: config.safe.clone(),
+            delay: config.delay.clone(),
+            canceller: config.canceller.clone(),
+        }],
+        ..context()
+    }
+}
+
 fn params(owner: String) -> VaultParams {
     VaultParams {
         chain_id: 84_532,
@@ -112,11 +125,16 @@ fn create(owner: String) -> SignRequest {
     }
 }
 
-fn sign(session: &Session, request: &SignRequest, confirmed: &[u8]) -> Result<Vec<u8>, SignError> {
+fn sign(
+    session: &Session,
+    request: &SignRequest,
+    context: SignContext,
+    confirmed: &[u8],
+) -> Result<Vec<u8>, SignError> {
     session.sign(
         request.clone(),
         vec![],
-        context(),
+        context,
         confirmed.to_vec(),
         Confirmation::Pin { pin: PIN.to_vec() },
         hardware(),
@@ -131,7 +149,7 @@ fn a_vault_creation_is_prepared_and_signed_with_the_pin() {
     assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
     let vault = prepared.summary.vault.unwrap();
     assert_eq!(vault.kind, VaultActionKind::Create);
-    let signed = sign(&session, &request, &prepared.confirm_digest).unwrap();
+    let signed = sign(&session, &request, context(), &prepared.confirm_digest).unwrap();
     assert_eq!(signed[0], 0x02);
 }
 
@@ -143,7 +161,7 @@ fn a_creation_for_another_owner_is_refused() {
         session.prepare(request.clone(), vec![], context()),
         Err(SignError::Refused { .. })
     ));
-    assert!(sign(&session, &request, &[0; 32]).is_err());
+    assert!(sign(&session, &request, context(), &[0; 32]).is_err());
 }
 
 #[test]
@@ -188,14 +206,20 @@ fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_pin() {
         ticket: Some(replacement.ticket.clone()),
     };
     let prepared = session
-        .prepare(with_ticket.clone(), vec![], context())
+        .prepare(with_ticket.clone(), vec![], holding(&config))
         .unwrap();
     assert!(matches!(prepared.outcome, PolicyOutcome::Guarded { .. }));
     assert_eq!(
         prepared.summary.vault.unwrap().kind,
         VaultActionKind::ReplaceGuardian
     );
-    let signature = sign(&session, &with_ticket, &prepared.confirm_digest).unwrap();
+    let signature = sign(
+        &session,
+        &with_ticket,
+        holding(&config),
+        &prepared.confirm_digest,
+    )
+    .unwrap();
     assert_eq!(signature.len(), 65);
 
     // The same transaction without the ticket is an admin call the policy refuses.
@@ -204,7 +228,7 @@ fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_pin() {
         tx: replacement.tx.clone(),
         ticket: None,
     };
-    match session.prepare(without, vec![], context()) {
+    match session.prepare(without, vec![], holding(&config)) {
         Ok(prepared) => assert!(!matches!(prepared.outcome, PolicyOutcome::Allowed)),
         Err(error) => assert!(matches!(error, SignError::Refused { .. })),
     }
@@ -217,7 +241,7 @@ fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_pin() {
         tx: changed,
         ticket: Some(replacement.ticket),
     };
-    let prepared = session.prepare(forged, vec![], context());
+    let prepared = session.prepare(forged, vec![], holding(&config));
     assert!(!matches!(
         prepared,
         Ok(vigil_core_ffi::Prepared {

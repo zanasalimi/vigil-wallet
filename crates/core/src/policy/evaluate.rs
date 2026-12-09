@@ -27,7 +27,8 @@ use crate::tokens;
 /// the addresses past the limit never checked.
 pub const MAX_RISK_SUBJECTS: usize = 12;
 use crate::vault::{
-    AdminTicket, MULTISEND_CALL_ONLY, Operation, SafeTx, VaultParams, setup_preview, setup_steps,
+    AdminIntent, AdminTicket, MULTISEND_CALL_ONLY, Operation, SafeTx, VaultParams, setup_preview,
+    setup_steps,
 };
 
 /// A fee cap above ten times the base fee plus this many wei is absurd.
@@ -504,7 +505,15 @@ impl<'a> Builder<'a> {
     /// it, so they need a ticket the core minted for exactly these bytes.
     fn safe_tx(&mut self, tx: &SafeTx, ticket: Option<&AdminTicket>) -> Result<(), SignError> {
         self.kind = SummaryKind::Transaction;
-        self.ticketed = ticket.is_some_and(|t| t.authorises(tx));
+        // The ticket comes from a configuration the app supplied, so it only counts for a vault
+        // this install holds and never for one that removes the owner that is signing it.
+        self.ticketed = ticket.is_some_and(|t| {
+            t.authorises(tx)
+                && self.vault_of(tx.chain_id, tx.safe).is_some()
+                && match t.intent() {
+                    AdminIntent::ReplaceGuardian { old, .. } => old != self.inputs.from,
+                }
+        });
         self.info(format!(
             "Safe transaction number {} of the vault at {}",
             tx.nonce, tx.safe

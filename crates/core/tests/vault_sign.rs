@@ -15,7 +15,9 @@ use alloy_primitives::{Address, U256};
 use keys_support::{PIN, PresenceDevice, TestHardware, entropy};
 use policy_support::{NOW, anchor, context};
 use vigil_core::keys::{Confirmation, DEVICE_FLOOR, Session, SlotMode, provision, unlock};
-use vigil_core::policy::{PolicyOutcome, PrepareInputs, SignError, SignRequest, Signer, prepare};
+use vigil_core::policy::{
+    PolicyOutcome, PrepareInputs, SignContext, SignError, SignRequest, Signer, VaultRef, prepare,
+};
 use vigil_core::signing::{PolicyGate, SignFailure};
 use vigil_core::vault::{
     SafeSignature, SafeTx, VaultParams, replace_guardian_request, safe_exec_call, safe_tx_hash,
@@ -76,12 +78,26 @@ fn pin() -> Confirmation {
     }
 }
 
+/// The phone holds the vault it owns, which the policy requires for a core-built change.
+fn held_vault(me: Address) -> SignContext {
+    let c = vault_plan(&params(me)).unwrap().config;
+    SignContext {
+        vaults: vec![VaultRef {
+            chain_id: c.chain_id,
+            safe: c.safe,
+            delay: c.delay,
+            canceller: c.canceller,
+        }],
+        ..context()
+    }
+}
+
 fn sign(
     f: &Fixture,
     request: &SignRequest,
     confirmation: impl FnOnce(&[u8; 32]) -> Confirmation,
 ) -> Result<Vec<u8>, SignFailure<SignError>> {
-    let ctx = context();
+    let ctx = held_vault(owner(f));
     let anchor = anchor();
     let from = owner(f);
     let prepared = prepare(&PrepareInputs {
@@ -240,7 +256,7 @@ fn an_admin_change_needs_the_pin_not_just_presence() {
         tx: result.tx,
         ticket: Some(result.ticket),
     };
-    let ctx = context();
+    let ctx = held_vault(me);
     let anchor = anchor();
     let prepared = prepare(&PrepareInputs {
         request: &request,
