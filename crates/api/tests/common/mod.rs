@@ -208,6 +208,14 @@ pub async fn container_logs(container: &ContainerAsync<GenericImage>) -> String 
     String::from_utf8_lossy(&logs).into_owned()
 }
 
+/// A recorded simulator state whose block is stamped with the present, because the server
+/// refuses a head that is not recent and the recordings are older than that.
+pub fn at_present(json: &str) -> vigil_simulator::Fixture {
+    let mut doc: serde_json::Value = serde_json::from_str(json).unwrap();
+    doc["block"]["timestamp"] = serde_json::Value::from(format!("{:#x}", now()));
+    vigil_simulator::Fixture::from_json(&doc.to_string()).unwrap()
+}
+
 pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

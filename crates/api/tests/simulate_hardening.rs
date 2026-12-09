@@ -93,7 +93,7 @@ fn old_chain(state: Fixture) -> FixtureChain {
 
 #[tokio::test]
 async fn an_unlimited_approval_names_the_proxy_to_recheck_and_judges_the_parties() {
-    let state = Fixture::from_json(APPROVE_MAX).unwrap();
+    let state = common::at_present(APPROVE_MAX);
     let chain = old_chain(state)
         .with_code(1, PROXY, 10, Bytes::from_static(&[0x60]))
         .with_code(1, SPENDER, 10, Bytes::from_static(&[0x60]))
@@ -138,7 +138,7 @@ async fn an_unlimited_approval_names_the_proxy_to_recheck_and_judges_the_parties
 
 #[tokio::test]
 async fn a_spender_that_is_a_wallet_or_unread_is_never_called_trusted() {
-    let state = Fixture::from_json(APPROVE_MAX).unwrap();
+    let state = common::at_present(APPROVE_MAX);
     let data = alloy_primitives::hex::decode(
         "095ea7b3000000000000000000000000000000000000000000000000000000000000c0de0000000000000000000000000000000000000000000000000000000000000005",
     )
@@ -176,6 +176,7 @@ fn gated_on_block_number(threshold: u64) -> Vec<u8> {
 
 fn clock_with(code: &[u8]) -> Fixture {
     let mut doc: Value = serde_json::from_str(READS_TIMESTAMP).unwrap();
+    doc["block"]["timestamp"] = Value::from(format!("{:#x}", common::now()));
     doc["accounts"][CLOCK.to_string().to_lowercase()]["code"] =
         Value::from(format!("0x{}", alloy_primitives::hex::encode(code)));
     Fixture::from_json(&doc.to_string()).unwrap()
@@ -225,7 +226,7 @@ async fn the_transaction_runs_one_block_after_the_head_and_a_stable_contract_is_
 
 #[tokio::test]
 async fn the_swap_intent_is_compared_with_the_simulation_and_checked_for_shape() {
-    let chain = old_chain(Fixture::from_json(ETH_TRANSFER).unwrap());
+    let chain = old_chain(common::at_present(ETH_TRANSFER));
     let backend = common::start_migrated().await;
     let app = common::app_with(
         &backend,

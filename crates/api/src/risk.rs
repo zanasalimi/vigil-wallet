@@ -16,7 +16,7 @@ use vigil_risk::facts::{AccountKind, contract_facts};
 use vigil_risk::reason::{Level, ReasonCode, Verdict};
 use vigil_risk::spender::assess_spender;
 
-use crate::chain::Chain;
+use crate::chain::{Chain, head_is_fresh};
 use crate::error::{ApiError, Reason};
 use crate::lookup::{Lookup, READ_BUDGET, Read};
 use crate::request::{invalid, no_body, supported_chain};
@@ -217,6 +217,13 @@ pub(crate) async fn risk(
             .head(chain_id)
             .await
             .map_err(|_| ApiError::Unavailable)?;
+        let head_time = node
+            .block_time(chain_id, head)
+            .await
+            .map_err(|_| ApiError::Unavailable)?;
+        if !head_is_fresh(chain_id, head_time, state.now()) {
+            return Err(ApiError::Unavailable);
+        }
         let assessed = assess(&state, node, chain_id, address, role, head).await?;
         Ok::<_, ApiError>((head, assessed))
     })

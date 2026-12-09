@@ -27,6 +27,22 @@ pub const fn block_time_secs(chain_id: u64) -> u64 {
     }
 }
 
+/// How old a head may be before nothing is simulated or judged against it: six block times,
+/// and never less than a minute, which rides out a slow block without trusting a node that is
+/// serving a snapshot.
+#[must_use]
+pub const fn max_head_age_secs(chain_id: u64) -> u64 {
+    let six_blocks = 6 * block_time_secs(chain_id);
+    if six_blocks < 60 { 60 } else { six_blocks }
+}
+
+/// Whether a head stamped `head_time` is recent enough at `now`. A head from the future is
+/// as suspect as an old one, within the same bound.
+#[must_use]
+pub fn head_is_fresh(chain_id: u64, head_time: u64, now: u64) -> bool {
+    now.abs_diff(head_time) <= max_head_age_secs(chain_id)
+}
+
 /// Testnets first, then mainnets, in the order of the contract's table.
 pub const SUPPORTED_CHAINS: [u64; 10] = [
     11_155_111, 84_532, 421_614, 11_155_420, 80_002, 1, 8_453, 42_161, 10, 137,

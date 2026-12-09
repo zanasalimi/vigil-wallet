@@ -17,7 +17,6 @@ use serde_json::{Value, json};
 use vigil_api::chain::{BoxFuture, ChainLog, FixtureChain};
 use vigil_api::prices::{HistoryPoint, PriceEntry, PriceError, PriceSource, Range};
 use vigil_core::signed_response::Binding;
-use vigil_simulator::Fixture;
 
 const ETH_TRANSFER: &str = include_str!("../../simulator/tests/fixtures/eth_transfer.json");
 const SENDER: Address = address!("00000000000000000000000000000000000a11ce");
@@ -48,7 +47,7 @@ fn eip1559(chain_id: u64, gas_limit: u64, to: Address, value: u128) -> Vec<u8> {
 }
 
 fn chain_with_transfer() -> Arc<FixtureChain> {
-    let state = Fixture::from_json(ETH_TRANSFER).unwrap();
+    let state = common::at_present(ETH_TRANSFER);
     Arc::new(FixtureChain::new().with_state(1, state))
 }
 
@@ -486,7 +485,7 @@ async fn nothing_the_user_sent_is_left_in_postgres_or_redis() {
                 log_index: 0,
             }],
         )
-        .with_state(1, Fixture::from_json(ETH_TRANSFER).unwrap());
+        .with_state(1, common::at_present(ETH_TRANSFER));
     let backend = common::start_migrated().await;
     let app = common::app_with(
         &backend,

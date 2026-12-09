@@ -29,7 +29,7 @@ use vigil_simulator::{
     Transaction,
 };
 
-use crate::chain::{PinnedState, block_time_secs};
+use crate::chain::{PinnedState, block_time_secs, head_is_fresh};
 use crate::error::{ApiError, Reason};
 use crate::request::{address, decimal_u256, invalid, json_body, required, supported_chain};
 use crate::respond::{self, Binding};
@@ -280,6 +280,10 @@ pub(crate) async fn simulate(
         .await
         .map_err(|_| ApiError::Unavailable)?;
     let block = pinned.block();
+    // A node that has fallen behind must not get its old state signed as the present.
+    if !head_is_fresh(chain_id, block.timestamp, state.now()) {
+        return Err(ApiError::Unavailable);
+    }
     let data = transaction.data.clone();
     let (to, now) = (
         transaction.to,
