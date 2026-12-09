@@ -1,5 +1,5 @@
 import type { ManagerUi, ReviewResult } from '../manager';
-import { toastCopy } from '../copy';
+import { lockNoticeCopy, toastCopy } from '../copy';
 import type { ProposalAssessment, ProposalInput } from '../proposal';
 import type { RefusalInfo, WatchAssetPrompt } from '../requests';
 
@@ -22,6 +22,8 @@ export interface DappBus {
   /** Shows a plain message in the toast, for what did not come from the manager. */
   notify(message: string): void;
   clearToast(): void;
+  /** Shows the notices held back while the wallet was locked. Called once it unlocks. */
+  releaseNotices(): void;
   /** Declines everything waiting: the wallet locked and nothing may stay open. */
   cancelAll(): void;
   subscribe(listener: () => void): () => void;
@@ -35,6 +37,7 @@ export function createDappBus(): DappBus {
   const queue: { prompt: DappPrompt; cancel: () => void }[] = [];
   const listeners = new Set<() => void>();
   let toastText: string | null = null;
+  let held: string | null = null;
   const changed = () => {
     listeners.forEach((listener) => {
       listener();
@@ -81,6 +84,9 @@ export function createDappBus(): DappBus {
         })),
       confirmWatchAsset: (prompt) =>
         enqueue<'add' | 'cancel'>('cancel', (answer) => ({ kind: 'watch', prompt, answer })),
+      declinedOnLock(domains) {
+        held = lockNoticeCopy(domains);
+      },
       toast(code, domain, detail) {
         toastText = toastCopy(code, domain, detail);
         changed();
@@ -90,6 +96,12 @@ export function createDappBus(): DappBus {
     toast: () => toastText,
     notify(message) {
       toastText = message;
+      changed();
+    },
+    releaseNotices() {
+      if (held === null) return;
+      toastText = held;
+      held = null;
       changed();
     },
     clearToast() {

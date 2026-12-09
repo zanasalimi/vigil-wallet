@@ -96,6 +96,7 @@ function setup(overrides: Partial<WalletConnectRuntimeDeps> = {}) {
     ui: {
       showRefusal: () => Promise.resolve(),
       confirmWatchAsset: () => Promise.resolve('cancel'),
+      declinedOnLock: () => undefined,
       toast: () => undefined,
       reviewProposal: (assessment) => {
         reviews.push([...assessment.signingAccounts]);

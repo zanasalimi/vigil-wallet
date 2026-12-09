@@ -137,6 +137,7 @@ function setup(blocked: { domains: string[] }) {
     ui: {
       showRefusal: () => Promise.resolve(),
       confirmWatchAsset: () => Promise.resolve('cancel'),
+      declinedOnLock: () => undefined,
       toast: () => undefined,
       reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
     },

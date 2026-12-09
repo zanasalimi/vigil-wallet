@@ -63,6 +63,8 @@ export type ReviewResult = { decision: 'approve'; account: string } | { decision
 export interface ManagerUi extends RequestPresenter {
   /** Resolves with the user's decision; a blocked assessment can only be closed. */
   reviewProposal(assessment: ProposalAssessment, proposal: ProposalInput): Promise<ReviewResult>;
+  /** Sites whose requests were still waiting when the wallet locked. Shown after the next unlock. */
+  declinedOnLock(domains: readonly string[]): void;
 }
 
 export type PairingFailure =
@@ -168,8 +170,9 @@ export class WalletConnectManager {
       off();
     });
     this.unsubscribe = [];
-    this.coordinator?.close();
+    const declined = this.coordinator?.close() ?? [];
     this.coordinator = null;
+    if (declined.length > 0) this.deps.ui.declinedOnLock(declined);
     try {
       await kit?.destroy();
     } catch {

@@ -90,4 +90,41 @@ describe('dapp prompt bus', () => {
     expect(await watch).toBe('cancel');
     expect(bus.current()).toBeNull();
   });
+
+  describe('requests declined by a lock', () => {
+    it('holds the notice back until the wallet is unlocked again', () => {
+      const bus = createDappBus();
+      bus.ui.declinedOnLock(['app.example.org']);
+      expect(bus.toast()).toBeNull();
+      bus.releaseNotices();
+      expect(bus.toast()).toBe(
+        'A request from app.example.org was declined because the app locked.',
+      );
+    });
+
+    it('names each site once and says how many when there are several', () => {
+      const bus = createDappBus();
+      bus.ui.declinedOnLock(['a.example.org', 'b.example.org']);
+      bus.releaseNotices();
+      expect(bus.toast()).toBe(
+        'Requests from a.example.org and b.example.org were declined because the app locked.',
+      );
+    });
+
+    it('shows a notice once', () => {
+      const bus = createDappBus();
+      bus.ui.declinedOnLock(['app.example.org']);
+      bus.releaseNotices();
+      bus.clearToast();
+      bus.releaseNotices();
+      expect(bus.toast()).toBeNull();
+    });
+
+    it('declines what is on screen when the wallet locks', async () => {
+      const bus = createDappBus();
+      const review = bus.ui.reviewProposal(assessment, proposal);
+      bus.cancelAll();
+      await expect(review).resolves.toEqual({ decision: 'cancel' });
+    });
+  });
 });

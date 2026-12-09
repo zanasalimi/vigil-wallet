@@ -180,6 +180,17 @@ export function toastCopy(code: ToastCode, domain: string, detail?: string): str
   }
 }
 
+/** Sites only, never addresses: the notice is read on a screen others may see. */
+export function lockNoticeCopy(domains: readonly string[]): string {
+  const [first, second] = domains;
+  if (first === undefined) return '';
+  if (second === undefined) return `A request from ${first} was declined because the app locked.`;
+  if (domains.length === 2) {
+    return `Requests from ${first} and ${second} were declined because the app locked.`;
+  }
+  return `Requests from ${String(domains.length)} sites were declined because the app locked.`;
+}
+
 export const pairingFailureCopy = {
   invalid_link: "This isn't a WalletConnect code Vigil can use.",
   dapp_no_response: "The app didn't respond. Refresh its code and scan again.",

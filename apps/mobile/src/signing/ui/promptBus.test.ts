@@ -52,4 +52,16 @@ describe('prompt bus', () => {
     head.answer('change');
     expect(await result).toBe('change');
   });
+
+  it('closes every open question when the wallet locks, as a refusal to answer', async () => {
+    const bus = createPromptBus();
+    const intent = bus.prompts.askIntent(question);
+    const mismatch = bus.prompts.mismatch({ requester, intent: { kind: 'sign_in' } });
+    const changed = bus.prompts.implementationChanged();
+    bus.cancelAll();
+    expect(await intent).toBeNull();
+    expect(await mismatch).toBe('close');
+    await changed;
+    expect(bus.current()).toBeNull();
+  });
 });

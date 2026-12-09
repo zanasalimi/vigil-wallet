@@ -17,6 +17,8 @@ export interface PromptBus {
   prompts: SigningPrompts;
   /** The question on screen, or null. Later questions wait their turn. */
   current(): PendingPrompt | null;
+  /** Closes every question without an answer: the wallet locked and nothing may stay open. */
+  cancelAll(): void;
   subscribe(listener: () => void): () => void;
 }
 
@@ -62,6 +64,22 @@ export function createPromptBus(): PromptBus {
         })).then(() => undefined),
     },
     current: () => queue[0] ?? null,
+    cancelAll() {
+      [...queue].forEach((prompt) => {
+        switch (prompt.kind) {
+          case 'intent':
+          case 'limit':
+            prompt.answer(null);
+            break;
+          case 'mismatch':
+            prompt.answer('close');
+            break;
+          case 'changed':
+            prompt.answer();
+            break;
+        }
+      });
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

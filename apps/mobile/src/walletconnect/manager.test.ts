@@ -117,6 +117,7 @@ function setup(overrides: Partial<ManagerDeps> = {}) {
     ui: {
       showRefusal: () => Promise.resolve(),
       confirmWatchAsset: () => Promise.resolve('cancel'),
+      declinedOnLock: () => undefined,
       toast: (code) => {
         toasts.push(code);
       },
@@ -171,6 +172,68 @@ describe('lifecycle', () => {
     expect(section.writes).toEqual([{ k: '1' }]);
     await expect(kits[0]?.storage.setItem('later', 1)).rejects.toThrow('disposed');
     await expect(manager.pair(uri)).resolves.toEqual({ ok: false, code: 'relay_unreachable' });
+  });
+
+  it('tells the user which sites were waiting when the wallet locked', async () => {
+    const declined: (readonly string[])[] = [];
+    const { manager, kits, section } = setup({
+      ui: {
+        showRefusal: () => Promise.resolve(),
+        confirmWatchAsset: () => Promise.resolve('cancel'),
+        toast: () => undefined,
+        reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
+        declinedOnLock: (domains) => {
+          declined.push(domains);
+        },
+      },
+      signing: {
+        sendTransaction: () => new Promise(() => undefined),
+        signPersonalMessage: () => new Promise(() => undefined),
+        signTypedData: () => new Promise(() => undefined),
+      },
+    });
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (kits[0] !== undefined) {
+      kits[0].sessions = [
+        {
+          topic: 'topic-new',
+          expiry: 9_999_999_999,
+          chains: [11155111],
+          account,
+          peerUrl: 'https://app.example.org',
+        },
+      ];
+    }
+    kits[0]?.fire('request', {
+      topic: 'topic-new',
+      id: 1,
+      chainId: 'eip155:11155111',
+      method: 'eth_sendTransaction',
+      params: [{ from: account, to: '0x000000000000000000000000000000000000dEaD', value: '0x0' }],
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    await manager.stop();
+    expect(declined).toEqual([['app.example.org']]);
+  });
+
+  it('says nothing on lock when no request was waiting', async () => {
+    const declined: (readonly string[])[] = [];
+    const { manager, section } = setup({
+      ui: {
+        showRefusal: () => Promise.resolve(),
+        confirmWatchAsset: () => Promise.resolve('cancel'),
+        toast: () => undefined,
+        reviewProposal: () => Promise.resolve({ decision: 'cancel' }),
+        declinedOnLock: (domains) => {
+          declined.push(domains);
+        },
+      },
+    });
+    await manager.start(section);
+    await manager.stop();
+    expect(declined).toEqual([]);
   });
 
   it('still releases storage when the client fails to shut down', async () => {
@@ -273,6 +336,7 @@ describe('proposals', () => {
       ui: {
         showRefusal: () => Promise.resolve(),
         confirmWatchAsset: () => Promise.resolve('cancel'),
+        declinedOnLock: () => undefined,
         toast: () => undefined,
         reviewProposal: () => Promise.resolve({ decision: 'cancel' }),
       },

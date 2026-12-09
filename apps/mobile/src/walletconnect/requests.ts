@@ -163,17 +163,30 @@ function singleObject(params: unknown): Record<string, unknown> | null {
  */
 export class RequestCoordinator {
   private readonly states = new Map<string, SessionState>();
-  private readonly queue: { request: SessionRequest; run: () => Promise<void> }[] = [];
+  private readonly queue: {
+    request: SessionRequest;
+    domain: string;
+    run: () => Promise<void>;
+  }[] = [];
   private readonly open = new Map<string, Set<AbortController>>();
+  /** The site whose request the user is looking at now. */
+  private active: string | null = null;
   private running = false;
   private closed = false;
 
   constructor(private readonly deps: CoordinatorDeps) {}
 
-  /** Stops accepting requests and drops the queue. The relay connection is gone with it. */
-  close(): void {
+  /**
+   * Stops accepting requests and drops the queue. The relay connection is gone with it, so the
+   * dapps cannot be answered; the sites whose requests were still waiting are returned so the
+   * user can be told.
+   */
+  close(): string[] {
     this.closed = true;
+    const waiting = new Set(this.queue.map((item) => item.domain));
+    if (this.active !== null) waiting.add(this.active);
     this.queue.length = 0;
+    return [...waiting];
   }
 
   /** Withdraws every request of a session that is gone: a prompt still on screen must not sign. */
@@ -193,7 +206,7 @@ export class RequestCoordinator {
       void this.deps.endSession(request.topic).catch(() => undefined);
       this.dropQueued(request.topic);
       this.sessionEnded(request.topic);
-      this.enqueue(request, () =>
+      this.enqueue(request, session.domain, () =>
         this.deps.presenter.showRefusal({
           code: 'site_flagged',
           method: request.method,
@@ -231,7 +244,7 @@ export class RequestCoordinator {
     const route = routeMethod(request.method);
     if (route.kind === 'refuse') {
       void this.reply(request, unsupported);
-      this.enqueue(request, () =>
+      this.enqueue(request, session.domain, () =>
         this.deps.presenter.showRefusal({
           code: route.code,
           method: request.method,
@@ -240,7 +253,7 @@ export class RequestCoordinator {
       );
       return;
     }
-    this.enqueue(request, async () => {
+    this.enqueue(request, session.domain, async () => {
       if (this.isExpired(request)) {
         this.expire(request, session, state);
         return;
@@ -305,9 +318,9 @@ export class RequestCoordinator {
     }
   }
 
-  private enqueue(request: SessionRequest, run: () => Promise<void>): void {
+  private enqueue(request: SessionRequest, domain: string, run: () => Promise<void>): void {
     this.stateOf(request.topic).queued += 1;
-    this.queue.push({ request, run });
+    this.queue.push({ request, domain, run });
     void this.pump();
   }
 
@@ -328,9 +341,12 @@ export class RequestCoordinator {
     try {
       for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) {
         this.stateOf(next.request.topic).queued -= 1;
+        this.active = next.domain;
         await next.run().catch(() => undefined);
+        this.active = null;
       }
     } finally {
+      this.active = null;
       this.running = false;
     }
   }

@@ -125,8 +125,13 @@ export function createApp(): App {
       }),
     walletConnect: {
       ...runtime,
+      start(session) {
+        dappPrompts.releaseNotices();
+        return runtime.start(session);
+      },
       async stop() {
         // Nothing may stay open on screen once the wallet locks.
+        prompts.cancelAll();
         dappPrompts.cancelAll();
         await runtime.stop();
       },

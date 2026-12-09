@@ -658,6 +658,22 @@ describe('request hygiene', () => {
     expect(h.last()).toEqual({ result: null });
   });
 
+  it('names the sites whose requests were still waiting when it closed', async () => {
+    const h = new Harness();
+    h.signingOutcome = new Promise(() => undefined);
+    h.coordinator.handle(h.request({ id: 1, method: 'eth_sendTransaction', params: [tx] }));
+    h.coordinator.handle(h.request({ id: 2, method: 'eth_sendTransaction', params: [tx] }));
+    await settle();
+    expect(h.coordinator.close()).toEqual(['app.example.org']);
+  });
+
+  it('names nothing when no request was waiting', async () => {
+    const h = new Harness();
+    h.coordinator.handle(h.request({ method: 'eth_sendTransaction', params: [tx] }));
+    await settle();
+    expect(h.coordinator.close()).toEqual([]);
+  });
+
   it('stops handling requests once closed', async () => {
     const h = new Harness();
     h.coordinator.close();
