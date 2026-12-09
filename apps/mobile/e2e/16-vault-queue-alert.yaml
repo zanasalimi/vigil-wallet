@@ -23,8 +23,7 @@ env:
       PIN: ${PIN}
 - tapOn:
     id: tab-vault
-- tapOn:
-    id: vault-set-up
+- runFlow: subflows/open-vault-setup.yaml
 - tapOn:
     id: vault-guardian-address
 - inputText: ${GUARDIAN_ADDRESS}

@@ -11,6 +11,7 @@ import { theme } from '../theme';
 import type { VaultState } from '../vaults/controller';
 import { noticeText, vaultNoticeIsPersistent } from '../vaults/notice';
 import { VaultDashboard, type VaultDashboardProps } from './VaultDashboard';
+import { VaultPrerequisites } from './VaultPrerequisites';
 import { VaultSetupForm, type VaultSetupFormProps } from './VaultSetupForm';
 import { Screen } from './Screen';
 
@@ -45,11 +46,20 @@ export interface VaultViewProps
   onReset: () => void;
   /** Reads an unfinished setup from the chain again. */
   onRecheck: () => void;
+  /** The backup banner is clear for this phone. */
+  backedUp: boolean;
+  /** This account has native coin to pay for creating the vault. */
+  hasFeeBalance: boolean;
+  onBackUp: () => void;
+  onReceive: () => void;
 }
 
 export function VaultView(props: VaultViewProps) {
   const { state, supported, symbol, network, decimals } = props;
-  const [setupOpen, setSetupOpen] = useState(props.paired !== undefined);
+  // A pairing that just finished has already passed the checks, so it returns to the form.
+  const [step, setStep] = useState<'explainer' | 'checks' | 'form'>(
+    props.paired === undefined ? 'explainer' : 'form',
+  );
   const { stage } = state;
 
   const body = (() => {
@@ -74,7 +84,7 @@ export function VaultView(props: VaultViewProps) {
           )}`}
           actionLabel={copy.vault.startAgain}
           onAction={() => {
-            setSetupOpen(false);
+            setStep('explainer');
             props.onReset();
           }}
           testID="vault-mismatch"
@@ -97,7 +107,7 @@ export function VaultView(props: VaultViewProps) {
             variant="secondary"
             width="full"
             onPress={() => {
-              setSetupOpen(false);
+              setStep('explainer');
               props.onReset();
             }}
             testID="vault-start-again"
@@ -115,7 +125,25 @@ export function VaultView(props: VaultViewProps) {
         />
       );
     }
-    if (setupOpen) {
+    if (step === 'checks') {
+      return (
+        <VaultPrerequisites
+          backedUp={props.backedUp}
+          hasFeeBalance={props.hasFeeBalance}
+          network={network}
+          symbol={symbol}
+          onBackUp={props.onBackUp}
+          onReceive={props.onReceive}
+          onContinue={() => {
+            setStep('form');
+          }}
+          {...(props.bottomClearance === undefined
+            ? {}
+            : { bottomClearance: props.bottomClearance })}
+        />
+      );
+    }
+    if (step === 'form') {
       return (
         <VaultSetupForm
           network={network}
@@ -154,7 +182,7 @@ export function VaultView(props: VaultViewProps) {
           label={copy.vault.setUp}
           width="full"
           onPress={() => {
-            setSetupOpen(true);
+            setStep('checks');
           }}
           testID="vault-set-up"
         />

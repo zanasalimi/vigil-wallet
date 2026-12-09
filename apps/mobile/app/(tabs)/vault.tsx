@@ -24,6 +24,12 @@ export default function VaultRoute() {
           onShowHandover={() => {
             router.push('/handover');
           }}
+          onBackUp={() => {
+            router.push('/backup');
+          }}
+          onReceive={() => {
+            router.push('/receive');
+          }}
         />
       )}
     </AccountGate>

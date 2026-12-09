@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { useWatchStatus } from '../alerts/useAlerts';
 import { chainById, nativeInfo } from '../chains/chains';
 import { useTabBarClearance } from '../shell/FloatingTabBar';
+import { balanceKey, isBackedUp } from '../store/persona';
 import { useStore } from '../store/store';
 import { useVault, vaultChainId } from '../vaults/useVault';
 import { useSettings, useWallet } from '../wallet/context';
@@ -20,6 +21,10 @@ export interface VaultScreenProps {
   onReplace: () => void;
   /** Shows the vault code to a guardian that replaced the old one and has not joined yet. */
   onShowHandover: () => void;
+  /** Opens the backup screen. */
+  onBackUp: () => void;
+  /** Opens the receive screen, for an account with nothing to pay the fee. */
+  onReceive: () => void;
 }
 
 /** The Vault tab. Everything a vault does goes through one controller shared across visits. */
@@ -29,11 +34,14 @@ export function VaultScreen({
   onRelease,
   onReplace,
   onShowHandover,
+  onBackUp,
+  onReceive,
 }: VaultScreenProps) {
   const wallet = useWallet();
   const { mode } = useSettings();
   const { state, controller } = useVault(account);
   const paired = useStore(wallet.pairedGuardian, (value) => value);
+  const persona = useStore(wallet.persona, (value) => value);
   const watchStatus = useWatchStatus();
   const clearance = useTabBarClearance();
   const created = state.stage.kind === 'ready';
@@ -46,6 +54,7 @@ export function VaultScreen({
   const topUpWei =
     state.record === null ? 0n : (controller.reserveFor(state.record.config.guardian, 24) ?? 0n);
   const native = nativeInfo(chain);
+  const feeBalance = persona.balances[balanceKey(chain.id, account.address)]?.native ?? 0n;
   return (
     <VaultView
       state={state}
@@ -66,6 +75,10 @@ export function VaultScreen({
       onRelease={onRelease}
       onReplace={onReplace}
       onShowHandover={onShowHandover}
+      backedUp={isBackedUp(persona.backup)}
+      hasFeeBalance={feeBalance > 0n}
+      onBackUp={onBackUp}
+      onReceive={onReceive}
       {...(paired === null ? {} : { paired })}
       onRefresh={() => {
         void controller.refresh();

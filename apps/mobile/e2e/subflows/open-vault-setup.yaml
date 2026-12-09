@@ -1,0 +1,16 @@
+# From the explainer to the setup form on a phone that is backed up and funded: the three
+# prerequisite rows pass once the user confirms the second phone, then Continue opens the form.
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: vault-set-up
+- extendedWaitUntil:
+    visible:
+      id: vault-prerequisites
+- tapOn:
+    id: vault-prereq-phone-confirm
+- tapOn:
+    id: vault-prereq-continue
+- extendedWaitUntil:
+    visible:
+      id: vault-setup

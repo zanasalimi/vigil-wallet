@@ -21,11 +21,7 @@ env:
       WORD_COUNT: '12'
       PIN: ${PIN}
 - runFlow: subflows/assert-vault-explainer.yaml
-- tapOn:
-    id: vault-set-up
-- extendedWaitUntil:
-    visible:
-      id: vault-setup
+- runFlow: subflows/open-vault-setup.yaml
 - assertVisible: Pair a guardian phone
 - assertVisible: Withdrawal delay
 - assertVisible: 24 hours

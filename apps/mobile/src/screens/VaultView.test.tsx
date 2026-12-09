@@ -108,6 +108,10 @@ function props(state: VaultState, overrides: Partial<VaultViewProps> = {}): Vaul
     onDismissNotice: jest.fn(),
     onReset: jest.fn(),
     onRecheck: jest.fn(),
+    backedUp: true,
+    hasFeeBalance: true,
+    onBackUp: jest.fn(),
+    onReceive: jest.fn(),
     ...overrides,
   };
 }
@@ -186,10 +190,29 @@ describe('vault view without a vault', () => {
     expect(screen.queryByTestId('vault-set-up')).toBeNull();
   });
 
+  it('shows the prerequisites before the form and holds the form back while one fails', async () => {
+    const onBackUp = jest.fn();
+    await render(<VaultView {...props(none, { backedUp: false, onBackUp })} />);
+    await fireEvent.press(screen.getByTestId('vault-set-up'));
+    expect(screen.getByTestId('vault-prerequisites')).toBeOnTheScreen();
+    expect(screen.queryByTestId('vault-setup')).toBeNull();
+    await fireEvent.press(screen.getByTestId('vault-prereq-phone-confirm'));
+    await fireEvent.press(screen.getByTestId('vault-prereq-continue'));
+    expect(screen.queryByTestId('vault-setup')).toBeNull();
+    await fireEvent.press(screen.getByTestId('vault-prereq-backup-fix'));
+    expect(onBackUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the form once every prerequisite passes', async () => {
+    await render(<VaultView {...props(none)} />);
+    await openSetup();
+    expect(screen.getByTestId('vault-setup')).toBeOnTheScreen();
+  });
+
   it('keeps Create off until the guardian address is valid and different from this account', async () => {
     const onCreate = jest.fn();
     await render(<VaultView {...props(none, { onCreate })} />);
-    await fireEvent.press(screen.getByTestId('vault-set-up'));
+    await openSetup();
     await fireEvent.press(screen.getByTestId('vault-create'));
     expect(onCreate).not.toHaveBeenCalled();
 
@@ -205,7 +228,7 @@ describe('vault view without a vault', () => {
   it('shows the guardian gas line and the warning, then creates with the chosen delay', async () => {
     const onCreate = jest.fn();
     await render(<VaultView {...props(none, { onCreate })} />);
-    await fireEvent.press(screen.getByTestId('vault-set-up'));
+    await openSetup();
     await fireEvent.changeText(screen.getByTestId('vault-guardian-address'), guardian);
     await fireEvent.changeText(screen.getByTestId('vault-guardian-name'), 'Sara');
     expect(screen.getByText(copy.vault.gasLine('0.0005 ETH'))).toBeTruthy();
@@ -222,7 +245,7 @@ describe('vault view without a vault', () => {
   it('opens the pairing screen with the chosen delay', async () => {
     const onPair = jest.fn();
     await render(<VaultView {...props(none, { onPair })} />);
-    await fireEvent.press(screen.getByTestId('vault-set-up'));
+    await openSetup();
     await fireEvent.press(screen.getByText(copy.vault.delayOption(24)));
     await fireEvent.press(screen.getByTestId('vault-pair'));
     expect(onPair).toHaveBeenCalledWith(24);
@@ -247,12 +270,18 @@ describe('vault view without a vault', () => {
   it('does not send a second create while one is in progress', async () => {
     const onCreate = jest.fn();
     await render(<VaultView {...props({ ...none, busy: true }, { onCreate })} />);
-    await fireEvent.press(screen.getByTestId('vault-set-up'));
+    await openSetup();
     await fireEvent.changeText(screen.getByTestId('vault-guardian-address'), guardian);
     await fireEvent.press(screen.getByTestId('vault-create'));
     expect(onCreate).not.toHaveBeenCalled();
   });
 });
+
+async function openSetup() {
+  await fireEvent.press(screen.getByTestId('vault-set-up'));
+  await fireEvent.press(screen.getByTestId('vault-prereq-phone-confirm'));
+  await fireEvent.press(screen.getByTestId('vault-prereq-continue'));
+}
 
 describe('vault view while creating', () => {
   it('shows progress while signing and while the network is checked', async () => {
