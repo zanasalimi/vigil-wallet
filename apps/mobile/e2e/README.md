@@ -44,7 +44,9 @@ environment, passed with `-e` and never committed:
 
 1. Start one emulator (API 34 or newer, no Google account needed) and install a debug build.
    The build must provide the test hooks listed below.
-2. For a development build, start Metro and pass its address: `-e METRO_URL=http://10.0.2.2:8081`.
+2. For a development build, start Metro, forward its port with `adb reverse tcp:8081 tcp:8081` and
+   pass its address: `-e METRO_URL=http://localhost:8081`. Metro listens on the loopback
+   interface only, so the emulator's `10.0.2.2` host alias does not reach it.
 3. For the WalletConnect, signing and send flows, start the test dapp and the backend:
    `just dev`, then the dapp, and pass `-e DAPP_URL=http://10.0.2.2:<port>`.
 4. Run:
