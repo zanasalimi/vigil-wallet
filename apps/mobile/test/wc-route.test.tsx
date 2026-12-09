@@ -23,7 +23,7 @@ describe('wc route', () => {
     mockParams = { uri: 'wc:abc@2?relay-protocol=irn&symKey=k' };
     await render(<WalletConnectLinkRoute />);
     expect(screen.getByText('redirect to /')).toBeOnTheScreen();
-    expect(linkInbox.take()).toBe('wc:abc@2?relay-protocol=irn&symKey=k');
+    expect(linkInbox.take()?.uri).toBe('wc:abc@2?relay-protocol=irn&symKey=k');
   });
 
   it('goes home without keeping anything when the code is not a WalletConnect one', async () => {

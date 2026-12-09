@@ -10,7 +10,7 @@ describe('links other apps open', () => {
 
   it('keeps a pairing code for the unlocked wallet and goes nowhere', () => {
     expect(redirectSystemPath({ path: 'vigil://wc?uri=wc%3Aabc%402', initial: true })).toBeNull();
-    expect(linkInbox.take()).toBe('wc:abc@2');
+    expect(linkInbox.take()?.uri).toBe('wc:abc@2');
   });
 
   // A page that opens this link would otherwise land the user on the wallet's own send screen

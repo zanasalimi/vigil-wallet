@@ -68,4 +68,37 @@ describe('usePairingLinks', () => {
     await mount(createLinkInbox(), pair, jest.fn());
     expect(pair).not.toHaveBeenCalled();
   });
+
+  it('puts a pairing back when the lock cut it short, for the next unlock', async () => {
+    const inbox = createLinkInbox();
+    inbox.put('wc:a');
+    let finish: (value: { ok: false; code: 'relay_unreachable' }) => void = () => undefined;
+    const pair = jest.fn(
+      () =>
+        new Promise<{ ok: false; code: 'relay_unreachable' }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const failure = jest.fn();
+    const view = await mount(inbox, pair, failure);
+    await view.unmount();
+    await act(() => {
+      finish({ ok: false, code: 'relay_unreachable' });
+    });
+    expect(failure).not.toHaveBeenCalled();
+    expect(inbox.take()?.uri).toBe('wc:a');
+  });
+
+  it('does not put a refused link back', async () => {
+    const inbox = createLinkInbox();
+    inbox.put('wc:bad');
+    const failure = jest.fn();
+    await mount(
+      inbox,
+      jest.fn(() => Promise.resolve({ ok: false as const, code: 'invalid_link' as const })),
+      failure,
+    );
+    expect(failure).toHaveBeenCalled();
+    expect(inbox.take()).toBeNull();
+  });
 });

@@ -1,4 +1,4 @@
-import { createLinkInbox, pairingUriFromLink } from './links';
+import { createLinkInbox, longestLinkWaitMs, pairingUriFromLink } from './links';
 
 const uri =
   'wc:7f6e504bfad60b485450578e05678ed3e8e8c4751d3c6160be17160d63ec90f9@2?relay-protocol=irn&symKey=587d5484ce2a2a6ee3ba1962fdd7e8588e06200c46823bd18fbd67def96ad303';
@@ -33,21 +33,65 @@ describe('pairingUriFromLink', () => {
 });
 
 describe('link inbox', () => {
+  const start = 1_700_000_000_000;
+  const clock = { now: start };
+  const make = () => createLinkInbox(() => clock.now);
+  beforeEach(() => {
+    clock.now = start;
+  });
+
   it('holds the latest code until it is taken, once', () => {
-    const inbox = createLinkInbox();
+    const inbox = make();
     inbox.put('wc:a');
     inbox.put('wc:b');
-    expect(inbox.take()).toBe('wc:b');
+    expect(inbox.take()?.uri).toBe('wc:b');
     expect(inbox.take()).toBeNull();
   });
 
   it('tells a listener when a code arrives', () => {
-    const inbox = createLinkInbox();
+    const inbox = make();
     const seen = jest.fn();
     const off = inbox.subscribe(seen);
     inbox.put('wc:a');
     off();
     inbox.put('wc:b');
     expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands over a code that waited less than the limit', () => {
+    const inbox = make();
+    inbox.put('wc:a');
+    clock.now += longestLinkWaitMs;
+    expect(inbox.take()?.uri).toBe('wc:a');
+  });
+
+  it('drops a code that waited longer than five minutes', () => {
+    const inbox = make();
+    inbox.put('wc:a');
+    clock.now += longestLinkWaitMs + 1;
+    expect(inbox.take()).toBeNull();
+  });
+
+  it('drops a code at its own expiry when that comes first', () => {
+    const inbox = make();
+    const expiry = Math.floor(start / 1000) + 60;
+    inbox.put(`wc:a@2?symKey=k&expiryTimestamp=${String(expiry)}`);
+    clock.now = expiry * 1000;
+    expect(inbox.take()).toBeNull();
+  });
+
+  it('keeps a code before its expiry', () => {
+    const inbox = make();
+    const expiry = Math.floor(start / 1000) + 60;
+    inbox.put(`wc:a@2?symKey=k&expiryTimestamp=${String(expiry)}`);
+    clock.now = expiry * 1000 - 1;
+    expect(inbox.take()).not.toBeNull();
+  });
+
+  it('counts the wait from the original arrival when a code is put back', () => {
+    const inbox = make();
+    inbox.put('wc:a', start - longestLinkWaitMs);
+    clock.now = start + 1;
+    expect(inbox.take()).toBeNull();
   });
 });

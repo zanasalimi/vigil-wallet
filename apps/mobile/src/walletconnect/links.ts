@@ -26,31 +26,55 @@ export function pairingUriFromLink(link: string): string | null {
   return candidate;
 }
 
+export interface WaitingLink {
+  uri: string;
+  receivedAtMs: number;
+}
+
 export interface LinkInbox {
-  put(uri: string): void;
-  /** The waiting code, which is then gone. */
-  take(): string | null;
+  /** `receivedAtMs` is only given when a code goes back after its pairing was cut short. */
+  put(uri: string, receivedAtMs?: number): void;
+  /** The waiting code, which is then gone. A code past its expiry or its wait limit is dropped. */
+  take(): WaitingLink | null;
   subscribe(listener: () => void): () => void;
+}
+
+/** A link that has waited this long is stale, even if the code itself says it is still valid. */
+export const longestLinkWaitMs = 5 * 60_000;
+
+function expiryMsOf(uri: string): number | null {
+  const query = uri.split('?')[1];
+  if (query === undefined) return null;
+  const part = query.split('&').find((item) => item.startsWith('expiryTimestamp='));
+  if (part === undefined) return null;
+  const seconds = Number(part.slice('expiryTimestamp='.length));
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds * 1000 : null;
 }
 
 /**
  * Where an opened link waits when the wallet is locked or still starting. Only the latest
- * code is kept, and it is never written anywhere.
+ * code is kept. It lives in memory alone and knows nothing of which persona unlocks, so a
+ * restart forgets it and either PIN sees the same behaviour.
  */
-export function createLinkInbox(): LinkInbox {
-  let waiting: string | null = null;
+export function createLinkInbox(now: () => number = Date.now): LinkInbox {
+  let waiting: WaitingLink | null = null;
   const listeners = new Set<() => void>();
   return {
-    put(uri) {
-      waiting = uri;
+    put(uri, receivedAtMs) {
+      waiting = { uri, receivedAtMs: receivedAtMs ?? now() };
       listeners.forEach((listener) => {
         listener();
       });
     },
     take() {
-      const uri = waiting;
+      const link = waiting;
       waiting = null;
-      return uri;
+      if (link === null) return null;
+      const expiry = expiryMsOf(link.uri);
+      const current = now();
+      if (expiry !== null && current >= expiry) return null;
+      if (current - link.receivedAtMs > longestLinkWaitMs) return null;
+      return link;
     },
     subscribe(listener) {
       listeners.add(listener);
