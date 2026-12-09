@@ -380,6 +380,7 @@ impl<'a> Builder<'a> {
         let call = decode_calldata(&fields.data);
         collect_recipients(
             &call,
+            fields.to,
             &mut self.nested_recipients,
             &mut self.swap_recipients,
         );
@@ -1137,8 +1138,14 @@ impl Send {
 
 /// Gathers every recipient the decoder read, however deeply a multicall or Safe batch nests
 /// it: token and NFT transfers, collected fees and swap outputs. A swap in a batch is as able
-/// to pay a stranger as the first one.
-fn collect_recipients(call: &Call, transfers: &mut Vec<Address>, swaps: &mut Vec<Address>) {
+/// to pay a stranger as the first one. Coin a batch entry forwards is a payment like any of them.
+fn collect_recipients(
+    call: &Call,
+    to: Option<Address>,
+    transfers: &mut Vec<Address>,
+    swaps: &mut Vec<Address>,
+) {
+    transfers.extend(decode::value_recipients(call, to));
     for leaf in decode::leaf_calls(call) {
         match leaf {
             Call::Transfer { to, .. }

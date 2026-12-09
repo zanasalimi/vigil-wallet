@@ -29,3 +29,23 @@ describe('recipients of NFT transfers', () => {
     },
   );
 });
+
+// A batch can forward coin as well as tokens. The core lists such an entry as `sendCoin` with
+// the address it pays, and that address needs a verdict like any other recipient.
+describe('recipients of coin a batch forwards', () => {
+  it('asks about the address a batch entry pays', () => {
+    const parts: SummaryParts = {
+      transaction: { to: collection },
+      calls: [
+        {
+          name: 'sendCoin',
+          args: [
+            { path: 'to', value: drainer },
+            { path: 'value', value: '1' },
+          ],
+        },
+      ],
+    };
+    expect(subjectsOfSummary(parts)).toContainEqual({ address: drainer, role: 'recipient' });
+  });
+});

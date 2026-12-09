@@ -19,7 +19,7 @@ pub use calldata::{
     Arg, Call, DelayFn, MultiSendTx, Nested, Permit2Details, SafeAdminFn, decode_calldata,
     describe_call, selectors,
 };
-pub(crate) use calldata::{ROUTER_MSG_SENDER, leaf_calls};
+pub(crate) use calldata::{ROUTER_MSG_SENDER, leaf_calls, value_recipients};
 pub use personal::{decode_personal_message, readable_message, refuse_eth_sign};
 pub use summary::{
     DecodedCall, Delegation, Item, ReasonCode, Refusal, Severity, Summary, SummaryKind, TypedData,

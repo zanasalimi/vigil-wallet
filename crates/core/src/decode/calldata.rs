@@ -932,6 +932,26 @@ fn hidden_transfer(ctx: &DecodeContext<'_>, call: &Call, out: &mut Summary, pref
     }
 }
 
+/// Coin a batch entry forwards, listed with its recipient so the app asks about that address.
+fn coin_entry(depth: u8, dest: Address, value: U256) -> DecodedCall {
+    DecodedCall {
+        depth,
+        to: Some(dest),
+        selector: [0; 4],
+        name: Some("sendCoin"),
+        args: vec![
+            TypedField {
+                path: "to".to_owned(),
+                value: dest.to_string(),
+            },
+            TypedField {
+                path: "value".to_owned(),
+                value: value.to_string(),
+            },
+        ],
+    }
+}
+
 /// The calls the sheet lists: the outer one and everything a multicall wraps, to depth three.
 /// Calls the decoder reads but does not list (Safe administration) are covered by the
 /// summary lines instead.
@@ -1136,13 +1156,20 @@ pub(super) fn list_calls(call: &Call, to: Option<Address>, depth: u8, out: &mut 
         Call::Multicall { calls } => {
             out.push(entry([0; 4], Some("multicall"), Vec::new()));
             for nested in calls {
-                list_calls(&nested.call, nested.target.or(to), depth + 1, out);
+                let target = nested.target.or(to);
+                if let (Some(dest), Some(value)) = (target, nested.value.filter(|v| !v.is_zero())) {
+                    out.push(coin_entry(depth + 1, dest, value));
+                }
+                list_calls(&nested.call, target, depth + 1, out);
             }
             None
         }
         Call::MultiSend { txs } => {
             out.push(entry(s::SAFE_MULTI_SEND, Some("multiSend"), Vec::new()));
             for tx in txs {
+                if !tx.value.is_zero() {
+                    out.push(coin_entry(depth + 1, tx.to, tx.value));
+                }
                 list_calls(&tx.call, Some(tx.to), depth + 1, out);
             }
             None
@@ -1180,6 +1207,40 @@ fn collect_leaves<'a>(call: &'a Call, out: &mut Vec<&'a Call>) {
             }
         }
         leaf => out.push(leaf),
+    }
+}
+
+/// Where a batch sends coin: the target of every nested entry that carries a value, however
+/// deep. An entry with no target of its own goes to the contract the batch was sent to.
+pub(crate) fn value_recipients(call: &Call, to: Option<Address>) -> Vec<Address> {
+    let mut out = Vec::new();
+    collect_value_recipients(call, to, &mut out);
+    out
+}
+
+fn collect_value_recipients(call: &Call, inherited: Option<Address>, out: &mut Vec<Address>) {
+    match call {
+        Call::NonCanonical(inner) => collect_value_recipients(inner, inherited, out),
+        Call::Multicall { calls } => {
+            for nested in calls {
+                let target = nested.target.or(inherited);
+                if let Some(to) = target
+                    && nested.value.is_some_and(|v| !v.is_zero())
+                {
+                    out.push(to);
+                }
+                collect_value_recipients(&nested.call, target, out);
+            }
+        }
+        Call::MultiSend { txs } => {
+            for tx in txs {
+                if !tx.value.is_zero() {
+                    out.push(tx.to);
+                }
+                collect_value_recipients(&tx.call, Some(tx.to), out);
+            }
+        }
+        _ => {}
     }
 }
 
