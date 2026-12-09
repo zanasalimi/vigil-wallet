@@ -546,3 +546,147 @@ async fn one_ipv6_allocation_cannot_lock_every_user_out_of_simulation() {
         "a user on another network was refused with {status}: {body}"
     );
 }
+
+// --- Rate-limit thresholds ---------------------------------------------------------------
+
+const SIMULATE_PER_IP: usize = 30;
+const SIMULATE_GLOBAL: usize = 600;
+
+async fn error_code(router: &Router, request: axum::http::Request<axum::body::Body>) -> String {
+    let response = common::send(router, request).await;
+    let body = common::json_body(response).await;
+    body["error"]["code"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn solved_simulate() -> axum::http::Request<axum::body::Body> {
+    Protected::post("/v1/simulate", "{}").build()
+}
+
+fn unsolved_simulate() -> axum::http::Request<axum::body::Body> {
+    unsolved(&Protected::post("/v1/simulate", "{}"))
+}
+
+fn from_host(state: &vigil_api::AppState, ip: &str) -> Router {
+    vigil_api::router(state.clone()).layer(MockConnectInfo(peer(ip)))
+}
+
+async fn send_many(router: &Router, count: usize) -> Vec<String> {
+    let mut codes = Vec::new();
+    for _ in 0..count {
+        codes.push(error_code(router, solved_simulate()).await);
+    }
+    codes
+}
+
+/// The per-sender check comes before the proof of work, so a sender that never solves one is
+/// still counted and cut off at its own figure, and not a request later.
+#[tokio::test]
+async fn a_sender_without_proof_of_work_is_cut_off_exactly_at_its_own_limit() {
+    let backend = common::start_migrated().await;
+    let state = common::state(&backend).await;
+    let host = from_host(&state, "198.51.100.7");
+
+    for attempt in 1..=SIMULATE_PER_IP {
+        let code = error_code(&host, unsolved_simulate()).await;
+        assert_eq!(code, "pow_insufficient", "request {attempt}");
+    }
+
+    assert_eq!(error_code(&host, unsolved_simulate()).await, "rate_limited");
+}
+
+#[tokio::test]
+async fn a_sender_that_pays_is_cut_off_exactly_at_its_own_limit() {
+    let backend = common::start_migrated().await;
+    let state = common::state(&backend).await;
+    let host = from_host(&state, "198.51.100.7");
+
+    let codes = send_many(&host, SIMULATE_PER_IP).await;
+    assert!(codes.iter().all(|code| code != "rate_limited"), "{codes:?}");
+
+    assert_eq!(error_code(&host, solved_simulate()).await, "rate_limited");
+}
+
+/// A /24 of IPv4 shares four times one host's figure, however its hosts spread the requests,
+/// and an IPv4-mapped IPv6 address belongs to the same /24.
+#[tokio::test]
+async fn an_ipv4_prefix_shares_four_times_one_hosts_limit() {
+    let backend = common::start_migrated().await;
+    let state = common::state(&backend).await;
+    for host in 1..=4 {
+        let router = from_host(&state, &format!("203.0.113.{host}"));
+        let codes = send_many(&router, SIMULATE_PER_IP).await;
+        assert!(codes.iter().all(|code| code != "rate_limited"), "{codes:?}");
+    }
+
+    for newcomer in ["203.0.113.5", "203.0.113.250", "[::ffff:203.0.113.9]"] {
+        let router = from_host(&state, newcomer);
+        assert_eq!(
+            error_code(&router, solved_simulate()).await,
+            "rate_limited",
+            "{newcomer}"
+        );
+    }
+    let next_prefix = from_host(&state, "203.0.114.1");
+    assert_ne!(
+        error_code(&next_prefix, solved_simulate()).await,
+        "rate_limited"
+    );
+}
+
+/// An IPv6 /48 holds 65,536 networks of a /64 each. Together they get the same four-fold
+/// share, and the neighbouring /48 is untouched.
+#[tokio::test]
+async fn an_ipv6_prefix_shares_four_times_one_networks_limit() {
+    let backend = common::start_migrated().await;
+    let state = common::state(&backend).await;
+    for network in 1..=4 {
+        let router = from_host(&state, &format!("[2001:db8:1:{network:x}::1]"));
+        let codes = send_many(&router, SIMULATE_PER_IP).await;
+        assert!(codes.iter().all(|code| code != "rate_limited"), "{codes:?}");
+    }
+
+    for newcomer in ["[2001:db8:1:5::1]", "[2001:db8:1:ffff::1]"] {
+        let router = from_host(&state, newcomer);
+        assert_eq!(
+            error_code(&router, solved_simulate()).await,
+            "rate_limited",
+            "{newcomer}"
+        );
+    }
+    let neighbour = from_host(&state, "[2001:db8:2:1::1]");
+    assert_ne!(
+        error_code(&neighbour, solved_simulate()).await,
+        "rate_limited"
+    );
+}
+
+/// Requests that never solve the proof of work do not count against the shared figure, and
+/// every request that does is counted: the route's whole figure is available, and not one
+/// more.
+#[tokio::test]
+async fn only_requests_that_solved_the_proof_count_against_the_shared_limit() {
+    let backend = common::start_migrated().await;
+    let state = common::state(&backend).await;
+    for network in 0..28 {
+        let router = from_host(&state, &format!("10.1.{network}.1"));
+        for _ in 0..25 {
+            let code = error_code(&router, unsolved_simulate()).await;
+            assert_eq!(code, "pow_insufficient");
+        }
+    }
+
+    for network in 0..SIMULATE_GLOBAL / SIMULATE_PER_IP {
+        let router = from_host(&state, &format!("10.2.{network}.1"));
+        let codes = send_many(&router, SIMULATE_PER_IP).await;
+        assert!(
+            codes.iter().all(|code| code != "rate_limited"),
+            "network {network}: {codes:?}"
+        );
+    }
+
+    let late = from_host(&state, "10.3.0.1");
+    assert_eq!(error_code(&late, solved_simulate()).await, "rate_limited");
+}

@@ -67,4 +67,35 @@ mod tests {
         assert_eq!(status(app(&slots)).await, StatusCode::OK);
         assert_eq!(slots.available_permits(), 1);
     }
+
+    #[tokio::test]
+    async fn exactly_the_cap_runs_at_once_and_the_next_is_told_to_retry_later() {
+        let slots = Arc::new(Semaphore::new(MAX_SIMULATIONS));
+        let running: Vec<_> = (0..MAX_SIMULATIONS)
+            .map(|_| Arc::clone(&slots).try_acquire_owned().unwrap())
+            .collect();
+
+        let response = app(&slots)
+            .oneshot(Request::get("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        drop(running);
+        assert_eq!(slots.available_permits(), MAX_SIMULATIONS);
+        assert_eq!(status(app(&slots)).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_request_dropped_before_it_finishes_gives_its_slot_back() {
+        let slots = Arc::new(Semaphore::new(1));
+        let hung = Router::new()
+            .route("/", get(std::future::pending::<&'static str>))
+            .layer(middleware::from_fn_with_state(Arc::clone(&slots), limit));
+        let request = Request::get("/").body(Body::empty()).unwrap();
+        let waited =
+            tokio::time::timeout(std::time::Duration::from_millis(50), hung.oneshot(request)).await;
+        assert!(waited.is_err());
+        assert_eq!(slots.available_permits(), 1);
+    }
 }

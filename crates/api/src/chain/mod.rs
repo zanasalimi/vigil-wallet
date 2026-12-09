@@ -199,6 +199,39 @@ impl Chain for NoChain {
 mod tests {
     use super::*;
 
+    const NOW: u64 = 1_800_000_000;
+
+    #[test]
+    fn a_head_may_be_a_minute_or_six_block_times_old_whichever_is_longer() {
+        assert_eq!(max_head_age_secs(1), 72);
+        assert_eq!(max_head_age_secs(11_155_111), 72);
+        assert_eq!(max_head_age_secs(42_161), 60);
+        assert_eq!(max_head_age_secs(421_614), 60);
+        assert_eq!(max_head_age_secs(8_453), 60);
+        assert_eq!(max_head_age_secs(137), 60);
+        assert_eq!(max_head_age_secs(0), 60);
+    }
+
+    #[test]
+    fn the_age_limit_is_inclusive_on_both_sides_of_now() {
+        for chain_id in [1, 42_161, 8_453, 137] {
+            let limit = max_head_age_secs(chain_id);
+            assert!(head_is_fresh(chain_id, NOW, NOW));
+            assert!(head_is_fresh(chain_id, NOW - limit, NOW), "{chain_id}");
+            assert!(!head_is_fresh(chain_id, NOW - limit - 1, NOW), "{chain_id}");
+            assert!(head_is_fresh(chain_id, NOW + limit, NOW), "{chain_id}");
+            assert!(!head_is_fresh(chain_id, NOW + limit + 1, NOW), "{chain_id}");
+        }
+    }
+
+    #[test]
+    fn the_extremes_of_time_are_not_fresh_and_do_not_overflow() {
+        assert!(!head_is_fresh(1, 0, u64::MAX));
+        assert!(!head_is_fresh(1, u64::MAX, 0));
+        assert!(!head_is_fresh(1, 0, NOW));
+        assert!(head_is_fresh(1, u64::MAX, u64::MAX));
+    }
+
     #[test]
     fn the_supported_list_is_the_contracts_table() {
         for id in [

@@ -282,3 +282,21 @@ async fn a_head_from_the_future_is_not_scanned_against() {
 
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
 }
+
+#[tokio::test]
+async fn a_head_a_few_seconds_either_side_of_now_is_scanned_against() {
+    for offset in [-30, 30] {
+        let (status, body) = page_with_head_off_by(offset).await;
+
+        assert_eq!(status, StatusCode::OK, "{offset}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn a_head_just_past_the_limit_either_side_is_not_scanned_against() {
+    for offset in [-90, 90] {
+        let (status, body) = page_with_head_off_by(offset).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{offset}: {body}");
+    }
+}

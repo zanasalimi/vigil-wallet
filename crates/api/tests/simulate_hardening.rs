@@ -303,3 +303,144 @@ async fn a_plain_send_and_a_token_transfer_look_the_same_in_every_rerun() {
         assert_eq!(body["risk_reasons"], json!([]), "{body}");
     }
 }
+
+async fn simulate_with_head_off_by(offset_secs: i64) -> (StatusCode, Value) {
+    let mut doc: Value = serde_json::from_str(ETH_TRANSFER).unwrap();
+    let stamped = common::now().saturating_add_signed(offset_secs);
+    doc["block"]["timestamp"] = Value::from(format!("{stamped:#x}"));
+    let state = Fixture::from_json(&doc.to_string()).unwrap();
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(old_chain(state)),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let recipient = address!("0000000000000000000000000000000000000b0b");
+    let raw = eip1559(1, 21_000, recipient, 1, &[]);
+    simulate(&app, &request(&raw, None)).await
+}
+
+#[tokio::test]
+async fn a_head_from_the_future_is_not_simulated() {
+    let (status, body) = simulate_with_head_off_by(3_600).await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["code"], "unavailable", "{body}");
+}
+
+#[tokio::test]
+async fn a_head_a_few_seconds_either_side_of_now_is_simulated() {
+    for offset in [-30, 30] {
+        let (status, body) = simulate_with_head_off_by(offset).await;
+
+        assert_eq!(status, StatusCode::OK, "{offset}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn a_head_just_past_the_limit_either_side_is_not_simulated() {
+    for offset in [-90, 90] {
+        let (status, body) = simulate_with_head_off_by(offset).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{offset}: {body}");
+    }
+}
+
+/// Runs `code` as an old, verified contract at the head's address `CLOCK`, called with `data`.
+async fn simulate_verified_contract(
+    code: &[u8],
+    data: &[u8],
+    edit: impl FnOnce(&mut Value),
+) -> Value {
+    let mut doc: Value = serde_json::from_str(READS_TIMESTAMP).unwrap();
+    doc["block"]["timestamp"] = Value::from(format!("{:#x}", common::now()));
+    doc["accounts"][CLOCK.to_string().to_lowercase()]["code"] =
+        Value::from(format!("0x{}", alloy_primitives::hex::encode(code)));
+    edit(&mut doc);
+    let chain = old_chain(Fixture::from_json(&doc.to_string()).unwrap()).with_code(
+        1,
+        CLOCK,
+        10,
+        Bytes::copy_from_slice(code),
+    );
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(chain),
+            sourcify: Arc::new(FixtureSourcify::new().with(1, CLOCK, SourceMatch::Full)),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let raw = eip1559(1, 100_000, CLOCK, 0, data);
+    let (status, body) = simulate(&app, &request(&raw, None)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+/// `if (block.timestamp > deadline) revert` with the deadline in the call data: what every
+/// swap router does. A verified router that has been on chain for a year reads the clock for
+/// this and nothing else, whatever deadline the user's wallet picks.
+fn deadline_check() -> Vec<u8> {
+    vec![
+        0x5f, 0x35, 0x42, 0x11, 0x60, 0x08, 0x57, 0x00, 0x5b, 0x5f, 0x5f, 0xfd,
+    ]
+}
+
+fn deadline_word(seconds_from_now: u64) -> [u8; 32] {
+    let mut word = [0_u8; 32];
+    word[24..].copy_from_slice(&(common::now() + seconds_from_now).to_be_bytes());
+    word
+}
+
+#[tokio::test]
+async fn a_swap_through_a_verified_aged_router_is_not_flagged_for_its_deadline() {
+    for minutes in [1, 10, 20, 30, 60] {
+        let deadline = deadline_word(minutes * 60);
+
+        let body = simulate_verified_contract(&deadline_check(), &deadline, |_| {}).await;
+
+        assert_eq!(body["status"], "success", "{minutes} minutes: {body}");
+        assert_eq!(
+            body["risk_reasons"],
+            json!([]),
+            "a {minutes} minute deadline on an established router was flagged: {body}"
+        );
+    }
+}
+
+/// Reads the made-up block producer of a re-run: `BALANCE(COINBASE)`, dropped.
+#[tokio::test]
+async fn the_made_up_producer_of_a_rerun_is_answered_without_asking_the_node() {
+    let body = simulate_verified_contract(&[0x41, 0x31, 0x50, 0x00], &[], |_| {}).await;
+
+    assert_eq!(body["status"], "success", "{body}");
+    assert_eq!(body["risk_reasons"], json!([]), "{body}");
+}
+
+/// `if (blockhash(HEAD) & 1) revert`. The head's hash is even, so the first run passes; a
+/// re-run with another hash does not, which shows what a contract keyed on hashes would do.
+#[tokio::test]
+async fn a_contract_keyed_on_a_block_hash_is_shown_to_differ_between_runs() {
+    let mut code = vec![0x63];
+    code.extend(u32::try_from(HEAD).unwrap().to_be_bytes());
+    code.extend([
+        0x40, 0x60, 0x01, 0x16, 0x60, 0x0d, 0x57, 0x00, 0x5b, 0x5f, 0x5f, 0xfd,
+    ]);
+
+    let body = simulate_verified_contract(&code, &[], |doc| {
+        doc["block_hashes"] = json!({ format!("{HEAD:#x}"): format!("0x{:064x}", 2) });
+    })
+    .await;
+
+    assert_eq!(body["status"], "success", "{body}");
+    assert_eq!(
+        body["risk_reasons"],
+        json!(["env_opcode_on_value_path"]),
+        "{body}"
+    );
+}

@@ -437,3 +437,41 @@ async fn a_served_risk_verdict_is_counted_by_the_core_for_its_own_address_only()
     assert!(other.contains(&ReasonCode::SpenderUnknown), "{other:?}");
     assert!(!other.contains(&ReasonCode::SpenderIsEoa), "{other:?}");
 }
+
+async fn ask_with_head_off_by(offset_secs: i64) -> (StatusCode, Value) {
+    let genesis = (common::now() - HEAD * STEP).saturating_add_signed(offset_secs);
+    let chain = FixtureChain::new()
+        .with_head(1, HEAD)
+        .with_clock(1, genesis, STEP)
+        .with_code(1, OLD, 10, code());
+    let backend = common::start_migrated().await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(chain),
+            sourcify: Arc::new(FixtureSourcify::new().with(1, OLD, SourceMatch::Full)),
+            ..Setup::default()
+        },
+    )
+    .await;
+    ask(&app, OLD, "").await
+}
+
+#[tokio::test]
+async fn a_head_that_is_not_recent_or_is_from_the_future_gives_no_verdict() {
+    for offset in [-3_600, -90, 90, 3_600] {
+        let (status, body) = ask_with_head_off_by(offset).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{offset}: {body}");
+        assert_eq!(body["error"]["code"], "unavailable", "{offset}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn a_head_a_few_seconds_either_side_of_now_gives_a_verdict() {
+    for offset in [-30, 30] {
+        let (status, body) = ask_with_head_off_by(offset).await;
+
+        assert_eq!(status, StatusCode::OK, "{offset}: {body}");
+    }
+}
