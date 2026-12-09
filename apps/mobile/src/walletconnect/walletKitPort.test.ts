@@ -88,11 +88,22 @@ describe('the port over the client', () => {
         chainId: 'eip155:1',
         request: { method: 'personal_sign', params: ['a'], expiryTimestamp: 50 },
       },
+      verifyContext: {
+        verified: { origin: 'https://app.example.org', validation: 'INVALID', verifyUrl: '' },
+      },
     });
     mockKitEvents.emit('session_request', {
       id: 4,
       topic: 't1',
       params: { chainId: 'eip155:1', request: { method: 'personal_sign', params: [] } },
+      verifyContext: {
+        verified: {
+          origin: 'https://app.example.org',
+          validation: 'VALID',
+          isScam: true,
+          verifyUrl: '',
+        },
+      },
     });
     expect(received).toHaveBeenNthCalledWith(1, {
       topic: 't1',
@@ -101,7 +112,9 @@ describe('the port over the client', () => {
       method: 'personal_sign',
       params: ['a'],
       expiryTimestamp: 50,
+      verify: { validation: 'INVALID', isScam: false },
     });
+    expect(received.mock.calls[1]?.[0]?.verify).toEqual({ validation: 'VALID', isScam: true });
     expect(received.mock.calls[1]?.[0]).toBeDefined();
     expect(received.mock.calls[1]?.[0] && 'expiryTimestamp' in received.mock.calls[1][0]).toBe(
       false,

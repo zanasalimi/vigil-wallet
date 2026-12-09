@@ -138,6 +138,8 @@ export class WalletConnectManager {
         switchChain: (topic, chainId) => this.switchChain(topic, chainId),
       },
       network: () => this.deps.network(),
+      phishing: () => this.deps.phishing(),
+      endSession: (topic) => this.disconnect(topic),
       respond: (topic, id, response) => kit.respond(topic, id, response),
       signing: this.deps.signing,
       presenter: this.deps.ui,

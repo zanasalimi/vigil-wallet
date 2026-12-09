@@ -37,6 +37,11 @@ const cases: [RefusalCode, string, string][] = [
     'Request not supported',
     "app.example.org asked for something Vigil doesn't support (wallet_sendCalls). Nothing was signed.",
   ],
+  [
+    'site_flagged',
+    'Site disconnected',
+    'app.example.org is now flagged as unsafe, so Vigil disconnected it. Nothing was signed.',
+  ],
 ];
 
 describe('RefusalSheet', () => {

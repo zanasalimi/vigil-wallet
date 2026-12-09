@@ -357,6 +357,9 @@ describe('WalletConnect session requests', () => {
         },
       },
       network: () => testnet,
+      phishing: () =>
+        PhishingList.fromSnapshot({ block: [], allow: [], cursor: '1', sourceUpdatedAt: 0 }),
+      endSession: () => Promise.resolve(),
       respond: (_topic, _id, response) => {
         result.responses.push(response);
         return Promise.resolve();

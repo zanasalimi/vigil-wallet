@@ -114,6 +114,11 @@ export function refusalCopy(
         title: 'Request not supported',
         message: `${domain} asked for something Vigil doesn't support (${method}). Nothing was signed.`,
       };
+    case 'site_flagged':
+      return {
+        title: 'Site disconnected',
+        message: `${domain} is now flagged as unsafe, so Vigil disconnected it. Nothing was signed.`,
+      };
   }
 }
 

@@ -5,6 +5,7 @@ import type {
   SigningOutcome,
   SigningService,
 } from '../signing/types';
+import { PhishingList } from './phishing';
 import {
   RequestCoordinator,
   type RequestPresenter,
@@ -43,6 +44,8 @@ class Harness {
   listed: { symbol: string } | null = { symbol: 'USDC' };
   sessions = new Map<string, SessionView>([[topic, session]]);
   mode: 'testnet' | 'mainnet' = 'testnet';
+  blockedHosts: string[] = [];
+  ended: string[] = [];
 
   readonly signing: SigningService = {
     sendTransaction: (input) => {
@@ -95,6 +98,17 @@ class Harness {
       mode: this.mode,
       enabledChainIds: new Set(this.mode === 'testnet' ? [11155111, 84532] : [1, 8453]),
     }),
+    phishing: () =>
+      PhishingList.fromSnapshot({
+        block: this.blockedHosts,
+        allow: [],
+        cursor: '1',
+        sourceUpdatedAt: 999,
+      }),
+    endSession: (t) => {
+      this.ended.push(t);
+      return Promise.resolve();
+    },
     respond: (t, id, response) => {
       this.responses.push({ topic: t, id, response });
       return Promise.resolve();
@@ -149,6 +163,46 @@ describe('verification status', () => {
       verified: false,
     });
     expect(h.messageCalls[0]?.requester.verified).toBe(false);
+  });
+});
+
+describe('a site flagged after the session began', () => {
+  async function flaggedRequest(setup: (h: Harness) => Partial<SessionRequest>) {
+    const h = new Harness();
+    const extra = setup(h);
+    await h.send({ method: 'eth_sendTransaction', params: [tx], ...extra });
+    return h;
+  }
+
+  it.each([
+    [
+      'its host is on the phishing list',
+      (h: Harness) => ((h.blockedHosts = ['app.example.org']), {}),
+    ],
+    [
+      'its registrable domain is on the phishing list',
+      (h: Harness) => ((h.blockedHosts = ['example.org']), {}),
+    ],
+    [
+      'Verify marks it as a scam',
+      () => ({ verify: { validation: 'VALID' as const, isScam: true } }),
+    ],
+    [
+      'Verify says the origin does not match',
+      () => ({ verify: { validation: 'INVALID' as const, isScam: false } }),
+    ],
+  ])('refuses, shows the sheet and ends the session when %s', async (_name, setup) => {
+    const h = await flaggedRequest(setup);
+    expect(h.txCalls).toEqual([]);
+    expect(h.refusals.map((entry) => entry.code)).toEqual(['site_flagged']);
+    expect(h.ended).toEqual([topic]);
+    expect(h.responses).toHaveLength(1);
+  });
+
+  it('leaves a site that Verify could not confirm alone', async () => {
+    const h = await flaggedRequest(() => ({ verify: { validation: 'UNKNOWN', isScam: false } }));
+    expect(h.txCalls).toHaveLength(1);
+    expect(h.ended).toEqual([]);
   });
 });
 

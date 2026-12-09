@@ -114,6 +114,10 @@ export async function createWalletKitPort(
             chainId,
             method: request.method,
             params: request.params as unknown,
+            verify: {
+              validation: args.verifyContext.verified.validation,
+              isScam: args.verifyContext.verified.isScam === true,
+            },
             ...(request.expiryTimestamp === undefined
               ? {}
               : { expiryTimestamp: request.expiryTimestamp }),

@@ -9,6 +9,7 @@ import {
   type ChainStatus,
   type NetworkContext,
 } from './chains';
+import type { PhishingList } from './phishing';
 import { routeMethod, rpcCodes } from './methods';
 
 export interface SessionRequest {
@@ -20,6 +21,8 @@ export interface SessionRequest {
   params: unknown;
   /** Unix seconds after which the dapp no longer waits for an answer. */
   expiryTimestamp?: number;
+  /** What Verify says about the dapp at the time of this request, when the client reports it. */
+  verify?: { validation: 'VALID' | 'INVALID' | 'UNKNOWN'; isScam: boolean };
 }
 
 export interface SessionView {
@@ -41,7 +44,8 @@ export type RefusalCode =
   | 'mainnet_off'
   | 'account_not_connected'
   | 'contract_creation_refused'
-  | 'method_unsupported';
+  | 'method_unsupported'
+  | 'site_flagged';
 
 export interface RefusalInfo {
   code: RefusalCode;
@@ -96,6 +100,10 @@ export interface CoordinatorDeps {
     switchChain(topic: string, chainId: number): Promise<void>;
   };
   network(): NetworkContext;
+  /** Read at each request: a site can be listed after the user connected. */
+  phishing(): PhishingList;
+  /** Ends the session on both sides and forgets it. */
+  endSession(topic: string): Promise<void>;
   respond(topic: string, id: number, response: RpcResponse): Promise<void>;
   signing: SigningService;
   presenter: RequestPresenter;
@@ -164,6 +172,18 @@ export class RequestCoordinator {
       void this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Session not found'));
       return;
     }
+    if (this.flagged(request, session)) {
+      void this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
+      void this.deps.endSession(request.topic).catch(() => undefined);
+      this.enqueue(request.topic, () =>
+        this.deps.presenter.showRefusal({
+          code: 'site_flagged',
+          method: request.method,
+          domain: session.domain,
+        }),
+      );
+      return;
+    }
     const state = this.stateOf(request.topic);
     if (state.seen.has(request.id)) return;
     state.seen.add(request.id);
@@ -214,6 +234,12 @@ export class RequestCoordinator {
         await this.reply(request, rejected);
       }
     });
+  }
+
+  /** Connect-time checks do not carry over: the lists and Verify are asked again every time. */
+  private flagged(request: SessionRequest, session: SessionView): boolean {
+    if (request.verify?.isScam === true || request.verify?.validation === 'INVALID') return true;
+    return this.deps.phishing().check(session.domain) === 'blocked';
   }
 
   private stateOf(topic: string): SessionState {
