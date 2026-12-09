@@ -642,3 +642,45 @@ fn every_revoke_the_core_builds_is_allowed_with_its_matching_verdict() {
         );
     }
 }
+
+// The user says they approve NFT #5 and the dapp sends `setApprovalForAll`. The simulated change
+// is on the same contract, so comparing the contract alone calls it a match: the intent check
+// passes a grant over the whole collection as the one item the user named.
+#[test]
+fn approving_one_nft_does_not_match_a_grant_over_the_whole_collection() {
+    let collection = address!("BC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
+    let data = common::call(
+        common::selector("setApprovalForAll(address,bool)"),
+        &[common::word_addr(BOB), common::word_u(1u64)],
+    );
+    let request = SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(
+            CHAIN,
+            Some(collection),
+            0u64,
+            &data,
+            90_000,
+            3_000_000_000u64,
+        ),
+    };
+    let mut body = body_for(&request, json!([]));
+    body["approvals"] = json!([{
+        "standard": "erc721_all", "token": collection.to_checksum(None),
+        "spender": BOB.to_checksum(None), "token_id": null, "amount": null, "granted": true
+    }]);
+    let intent = Intent::Approve {
+        asset: Asset::Erc721 {
+            token: collection,
+            token_id: U256::from(5u8),
+        },
+        amount: None,
+    };
+    let p = run(&request, &[verdict(&body)], &with_intent(intent)).unwrap();
+    assert!(
+        reasons(&p).contains(&R::IntentMismatch),
+        "the whole collection is not NFT #5: {:?}",
+        reasons(&p)
+    );
+}
