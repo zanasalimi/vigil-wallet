@@ -1,0 +1,84 @@
+# Two phones, this is the main one. Release funds at once with both keys: this phone starts it
+# and signs, the guardian reviews and signs, this phone sends the answer to the network and
+# shows the result. Run it with vault-2of2-release.guardian.yaml at the same time, on phones that
+# already hold the vault from vault-create.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - two-device
+env:
+  PIN: '482615'
+  RELAY_URL: http://127.0.0.1:8787
+  RUN: vault-2of2-release
+  RECIPIENT: '0x0000000000000000000000000000000000000B0b'
+---
+- runFlow:
+    file: ../subflows/unlock-if-locked.yaml
+    env:
+      PIN: ${PIN}
+- tapOn:
+    id: tab-vault
+- extendedWaitUntil:
+    visible:
+      id: vault-dashboard
+    timeout: 60000
+- tapOn:
+    id: vault-release
+- extendedWaitUntil:
+    visible:
+      id: release-form
+- assertVisible: Both phones sign this one transfer.*
+- assertVisible:
+    id: release-start
+    enabled: false
+- tapOn:
+    id: release-to
+- inputText: ${RECIPIENT}
+- tapOn:
+    id: release-amount
+- inputText: '0.0001'
+- hideKeyboard
+- tapOn:
+    id: release-start
+
+# This phone signs first. Skipping the waiting time is Caution, so it takes a hold.
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 60000
+- assertVisible:
+    id: sign-badge
+    text: Check this
+- assertVisible: Skip the vault's waiting time
+- runFlow:
+    file: ../subflows/confirm-hold.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: release-waiting
+    timeout: 60000
+- assertVisible: Waiting for your guardian
+- assertVisible:
+    id: release-time-left
+- runFlow:
+    file: ../subflows/frame-out.yaml
+    env:
+      SLOT: ${RUN}-request
+      RELAY_URL: ${RELAY_URL}
+
+# The guardian's answer comes back as a frame; only an answer to this request is accepted.
+- runFlow:
+    file: ../subflows/frame-in.yaml
+    env:
+      SLOT: ${RUN}-answer
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: release-scan-paste
+- extendedWaitUntil:
+    visible:
+      id: release-sent
+    timeout: 120000
+- assertVisible: Withdrawal sent
+- assertVisible: The network has it. Reference .*
+- tapOn:
+    id: release-done

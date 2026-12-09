@@ -1,0 +1,55 @@
+# Two phones, this is the main one. Protect the funds: set up the vault, pair the guardian
+# phone, create the vault, land on the protected dashboard. Run it with
+# vault-create.guardian.yaml at the same time; see "Running two-device flows" in the README.
+# Needs FUNDED_MNEMONIC (first account holds Base Sepolia ETH), the backend and the mailbox.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - two-device
+env:
+  PIN: '482615'
+  FUNDED_MNEMONIC: ''
+  RELAY_URL: http://127.0.0.1:8787
+  RUN: vault-create
+---
+- assertTrue:
+    condition: ${FUNDED_MNEMONIC != ''}
+    label: Pass -e FUNDED_MNEMONIC=...
+- runFlow:
+    file: ../subflows/import-wallet.yaml
+    env:
+      MNEMONIC: ${FUNDED_MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+- runFlow: ../subflows/assert-vault-explainer.yaml
+- tapOn:
+    id: vault-set-up
+- extendedWaitUntil:
+    visible:
+      id: vault-setup
+- assertVisible:
+    id: vault-create
+    enabled: false
+- runFlow:
+    file: ../subflows/pair-owner.yaml
+    env:
+      RUN: ${RUN}
+      RELAY_URL: ${RELAY_URL}
+
+# The pairing replaced the address field: the guardian is named, not typed, and the delay is
+# the one that was agreed.
+- assertVisible: Paired guardian phone
+- assertNotVisible:
+    id: vault-guardian-address
+- assertVisible:
+    id: vault-create
+    enabled: true
+- runFlow:
+    file: ../subflows/create-vault.yaml
+    env:
+      PIN: ${PIN}
+- runFlow:
+    file: ../subflows/signal.yaml
+    env:
+      SLOT: ${RUN}-created
+      RELAY_URL: ${RELAY_URL}

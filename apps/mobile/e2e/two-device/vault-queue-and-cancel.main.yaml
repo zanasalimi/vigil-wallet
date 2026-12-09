@@ -1,0 +1,99 @@
+# Two phones, this is the main one. Queue a withdrawal, hear that the guardian stopped it, and
+# see it gone. Run it with vault-queue-and-cancel.guardian.yaml at the same time, on phones that
+# already hold the vault from vault-create. Nothing is cleared, so the vault is still there.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - alerts
+  - two-device
+env:
+  PIN: '482615'
+  RELAY_URL: http://127.0.0.1:8787
+  RUN: vault-queue-and-cancel
+  RECIPIENT: '0x0000000000000000000000000000000000000B0b'
+---
+- runFlow:
+    file: ../subflows/unlock-if-locked.yaml
+    env:
+      PIN: ${PIN}
+- tapOn:
+    id: tab-vault
+- extendedWaitUntil:
+    visible:
+      id: vault-dashboard
+    timeout: 60000
+- tapOn:
+    id: vault-withdraw
+- extendedWaitUntil:
+    visible:
+      id: vault-withdraw-sheet
+- tapOn:
+    id: vault-withdraw-to
+- inputText: ${RECIPIENT}
+- tapOn:
+    id: vault-withdraw-amount
+- inputText: '0.0001'
+- hideKeyboard
+- tapOn:
+    id: vault-withdraw-confirm
+- runFlow:
+    file: ../subflows/confirm-hold.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: vault-item-0
+    timeout: 120000
+- assertVisible: Waiting
+- assertVisible: Queued from this phone
+- runFlow:
+    file: ../subflows/signal.yaml
+    env:
+      SLOT: ${RUN}-queued
+      RELAY_URL: ${RELAY_URL}
+
+# Cancel here only points to the guardian; the guardian's phone is where it is done.
+- tapOn:
+    id: vault-cancel-0
+- extendedWaitUntil:
+    visible:
+      id: vault-cancel-sheet
+- assertVisible: Cancel on your guardian phone
+- tapOn:
+    id: vault-cancel-ok
+- runFlow:
+    file: ../subflows/await-signal.yaml
+    env:
+      SLOT: ${RUN}-stopped
+      RELAY_URL: ${RELAY_URL}
+
+# After the guardian's transaction confirms the queue is empty and an alert says why.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: ../subflows/refresh-app.yaml
+          env:
+            PIN: ${PIN}
+      - tapOn:
+          id: tab-vault
+      - extendedWaitUntil:
+          visible:
+            id: vault-queue-empty
+          timeout: 60000
+- assertNotVisible:
+    id: vault-item-0
+- assertVisible: Nothing waiting
+- tapOn:
+    id: tab-home
+- extendedWaitUntil:
+    visible:
+      id: alerts-badge
+    timeout: 120000
+- tapOn:
+    id: alerts
+- extendedWaitUntil:
+    visible: A queued withdrawal was cancelled
+    timeout: 120000
+- tapOn: A queued withdrawal was cancelled
+- assertVisible: Your guardian stopped a withdrawal. Nothing left your vault.

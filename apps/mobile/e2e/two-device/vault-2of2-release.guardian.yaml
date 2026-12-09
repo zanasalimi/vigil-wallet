@@ -1,0 +1,71 @@
+# Two phones, this is the guardian. It receives the main phone's request, shows exactly what it
+# does, signs it after the guardian's own PIN and hands the answer back. Run it with
+# vault-2of2-release.main.yaml at the same time, on a phone that already guards the vault.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - guardian
+  - two-device
+env:
+  PIN: '739154'
+  RELAY_URL: http://127.0.0.1:8787
+  RUN: vault-2of2-release
+---
+- runFlow:
+    file: ../subflows/unlock-if-locked.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: guardian-queue
+    timeout: 60000
+- tapOn:
+    id: guardian-release
+- extendedWaitUntil:
+    visible:
+      id: guardian-release-scan
+- assertVisible: Scan the main phone's request
+- runFlow:
+    file: ../subflows/frame-in.yaml
+    env:
+      SLOT: ${RUN}-request
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: guardian-release-frame-paste
+
+# The request is checked against the vault on the network before anything is shown as signable.
+- extendedWaitUntil:
+    visible:
+      id: guardian-release-review
+    timeout: 60000
+- assertVisible: Withdrawal requested
+- assertVisible:
+    id: guardian-release-hash
+- tapOn:
+    id: guardian-release-approve
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 60000
+- assertVisible:
+    id: sign-badge
+    text: Check this
+- assertVisible: Skip the vault's waiting time
+- runFlow:
+    file: ../subflows/confirm-hold.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: guardian-release-answered
+    timeout: 60000
+- assertVisible: Approved
+- assertVisible: Show this code to the main phone. It is not a secret.
+- runFlow:
+    file: ../subflows/frame-out.yaml
+    env:
+      SLOT: ${RUN}-answer
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: guardian-release-done
+- assertVisible:
+    id: guardian-queue
