@@ -49,6 +49,21 @@ it, so it is only for a local server and a development build on your own machine
    (`pnpm --filter @vigil/core-ffi bindings:android`). The release gate scans the libraries
    in `apps/mobile/modules/core-ffi/android` and fails while the development key is in them.
 
+### Windows notes
+
+- The Android build can fail in CMake for `rngesturehandler` because the generated paths pass
+  Windows' 260-character limit. Point Gradle at the SDK's CMake 3.31.6 by adding this line to
+  `apps/mobile/android/local.properties`, which Git ignores, or enable long paths in Windows
+  (the `LongPathsEnabled` registry value) and restart:
+
+  ```properties
+  cmake.dir=C:/Users/<you>/AppData/Local/Android/Sdk/cmake/3.31.6
+  ```
+
+- `adb reverse` rules live in the adb daemon, so they are lost whenever it restarts (after
+  `adb kill-server`, an unplugged device or an emulator restart). Add them again for the API
+  and Metro before testing: `adb reverse tcp:8080 tcp:8080` and `adb reverse tcp:8081 tcp:8081`.
+
 The core can also trust a key the user confirms for a self-hosted backend, but the app has no
 screen to confirm one yet, so every build installs only the keys it was compiled with.
 
