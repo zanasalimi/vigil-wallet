@@ -549,6 +549,52 @@ pub fn delay_release_request(
     })
 }
 
+/// A guardian replacement as a Safe transaction, and the vault as it is once the transaction has run.
+/// It carries no ticket, so it cannot be signed through the policy; the screens use it to show and
+/// send the transaction the native signer builds the same way from the same reads.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GuardianReplacement {
+    pub tx: SafeTx,
+    pub config: VaultConfig,
+}
+
+/// Retires the guardian's canceller and installs one for `new_guardian`. `owners` and `modules` are
+/// fresh reads in the Safe's list order.
+///
+/// # Errors
+///
+/// `Refused` for reads that are not this vault's or an unusable new guardian.
+#[uniffi::export]
+pub fn replace_guardian_tx(
+    config: VaultConfig,
+    owners: Vec<String>,
+    modules: Vec<String>,
+    new_guardian: String,
+    safe_nonce: String,
+) -> Result<GuardianReplacement, SignError> {
+    guarded(|| {
+        let config = config.parse().map_err(|_| refused_malformed())?;
+        let list = |items: &[String]| {
+            items
+                .iter()
+                .map(|item| parse_address(item))
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let request = core::replace_guardian_request(
+            &config,
+            &list(&owners)?,
+            &list(&modules)?,
+            parse_address(&new_guardian)?,
+            parse_amount(&safe_nonce)?,
+        )
+        .map_err(refused)?;
+        Ok(GuardianReplacement {
+            tx: (&request.tx).into(),
+            config: (&request.config).into(),
+        })
+    })
+}
+
 #[cfg(feature = "signer")]
 mod admin {
     use std::sync::Arc;

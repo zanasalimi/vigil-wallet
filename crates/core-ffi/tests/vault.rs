@@ -12,7 +12,7 @@ use vigil_core_ffi::{
     ChainCall, DelayItem, DelayState, SafeOperation, SafeSignature, SafeTx, SignError, VaultConfig,
     VaultError, VaultParams, VaultSnapshot, delay_execute_call, delay_item_hash, delay_queue_call,
     delay_release_request, delay_skip_expired_call, guardian_cancel_call, guardian_gas_floor,
-    safe_exec_call, safe_tx_hash, vault_plan, vault_read_calls, vault_verify,
+    replace_guardian_tx, safe_exec_call, safe_tx_hash, vault_plan, vault_read_calls, vault_verify,
 };
 
 const OWNER: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
@@ -238,4 +238,67 @@ fn the_guardian_floor_is_decimal_text_and_none_when_it_cannot_be_priced() {
     assert!(guardian_gas_floor(1, "2000000000".into()).is_none());
     assert!(guardian_gas_floor(84_532, "-1".into()).is_none());
     assert!(guardian_gas_floor(84_532, "0x10".into()).is_none());
+}
+
+const NEW_GUARDIAN: &str = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+
+#[test]
+fn a_guardian_replacement_comes_with_the_vault_it_leaves_behind() {
+    let config = config();
+    let replaced = replace_guardian_tx(
+        config.clone(),
+        vec![GUARDIAN.into(), OWNER.into()],
+        vec![config.canceller.clone(), config.delay.clone()],
+        NEW_GUARDIAN.into(),
+        "4".into(),
+    )
+    .unwrap();
+    assert_eq!(replaced.tx.safe, config.safe);
+    assert_eq!(replaced.tx.nonce, "4");
+    assert_eq!(replaced.config.guardian, NEW_GUARDIAN);
+    assert_eq!(replaced.config.safe, config.safe);
+    assert_eq!(replaced.config.delay, config.delay);
+    assert_ne!(replaced.config.canceller, config.canceller);
+}
+
+#[test]
+fn a_guardian_replacement_for_other_owners_or_modules_is_refused() {
+    let config = config();
+    let modules = vec![config.canceller.clone(), config.delay.clone()];
+    for (owners, modules, new_guardian) in [
+        (vec![OWNER.into()], modules.clone(), NEW_GUARDIAN),
+        (
+            vec![GUARDIAN.into(), NEW_GUARDIAN.into()],
+            modules.clone(),
+            NEW_GUARDIAN,
+        ),
+        (
+            vec![GUARDIAN.into(), OWNER.into()],
+            vec![config.delay.clone()],
+            NEW_GUARDIAN,
+        ),
+        (
+            vec![GUARDIAN.into(), OWNER.into()],
+            modules.clone(),
+            GUARDIAN,
+        ),
+        (vec![GUARDIAN.into(), OWNER.into()], modules.clone(), OWNER),
+        (
+            vec![GUARDIAN.into(), OWNER.into()],
+            modules.clone(),
+            "not an address",
+        ),
+    ] {
+        let refused = replace_guardian_tx(
+            config.clone(),
+            owners,
+            modules,
+            new_guardian.into(),
+            "0".into(),
+        );
+        assert!(
+            matches!(refused, Err(SignError::Refused { .. })),
+            "{new_guardian}"
+        );
+    }
 }
