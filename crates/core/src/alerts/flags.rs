@@ -59,16 +59,6 @@ impl FlagKind {
             _ => Self::Unknown,
         }
     }
-
-    /// Flags about a Safe and its Delay. They concern only the persona that owns the vault, but
-    /// they wake every install, because the filter never holds a vault address.
-    #[must_use]
-    pub const fn is_vault(self) -> bool {
-        matches!(
-            self,
-            Self::VaultTxQueued | Self::VaultConfigChange | Self::VaultNoExpiry
-        )
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
