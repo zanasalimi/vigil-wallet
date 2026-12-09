@@ -368,8 +368,8 @@ describe('verification status', () => {
     ]);
   });
 
-  it('treats a session with no surviving record as unverified', async () => {
-    expect(await requesterFor('VALID', false)).toMatchObject([{ verified: false }]);
+  it('refuses a request from a session with no surviving record', async () => {
+    expect(await requesterFor('VALID', false)).toEqual([]);
   });
 });
 
@@ -402,7 +402,7 @@ describe('sessions', () => {
     ]);
   });
 
-  it('falls back to the URL the dapp gave when no record of the session survived', async () => {
+  it('never shows the URL the dapp gave when no record of the session survived', async () => {
     const { manager, kits, section } = setup();
     await manager.start(section);
     if (kits[0] !== undefined) {
@@ -416,7 +416,7 @@ describe('sessions', () => {
         },
       ];
     }
-    expect(manager.sessions()[0]).toMatchObject({ topic: 'orphan', domain: 'orphan.example' });
+    expect(manager.sessions()[0]).toMatchObject({ topic: 'orphan', domain: 'unknown' });
   });
 
   it('disconnects one session and all sessions', async () => {

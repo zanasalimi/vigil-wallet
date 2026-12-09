@@ -1,6 +1,5 @@
 import type { SigningService } from '../signing/types';
 import type { NetworkContext } from './chains';
-import { hostOf } from './domain';
 import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
 import type { PhishingList } from './phishing';
 import {
@@ -25,7 +24,7 @@ export interface ActiveSession {
   expiry: number;
   chains: number[];
   account: string;
-  /** What the dapp called its own URL. Untrusted; used only when no record of the session exists. */
+  /** What the dapp called its own URL. Untrusted: never shown or used to name the session. */
   peerUrl: string;
 }
 
@@ -223,7 +222,7 @@ export class WalletConnectManager {
       const record = this.records[session.topic];
       return {
         topic: session.topic,
-        domain: record?.domain ?? hostOf(session.peerUrl)?.host ?? 'unknown',
+        domain: record?.domain ?? 'unknown',
         account: session.account,
         chains: session.chains,
         connectedAt: record?.connectedAt ?? 0,
@@ -245,14 +244,16 @@ export class WalletConnectManager {
 
   private view(topic: string): SessionView | undefined {
     const session = this.kit?.activeSessions().find((candidate) => candidate.topic === topic);
-    if (session === undefined) return undefined;
+    // A session with no record was never confirmed by Verify. The URL the dapp claims for itself
+    // is not a substitute, so its requests are refused rather than shown under a name it chose.
+    const record = this.records[topic];
+    if (session === undefined || record === undefined) return undefined;
     return {
       topic,
-      domain: this.records[topic]?.domain ?? hostOf(session.peerUrl)?.host ?? 'unknown',
+      domain: record.domain,
       account: session.account,
       chains: session.chains,
-      // Without a record the origin was never confirmed, so the cautious reading applies.
-      verified: this.records[topic]?.verified ?? false,
+      verified: record.verified,
     };
   }
 
