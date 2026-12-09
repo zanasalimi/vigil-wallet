@@ -130,6 +130,9 @@ pub struct VaultRef {
     /// held to this one, so a plan the app supplied cannot swap it. The zero address means
     /// none is recorded, which matches nothing.
     pub guardian: Address,
+    /// The owner account recorded when the vault was paired. A guardian co-signs a release only
+    /// when this is the phone it is paired with, so a second pairing cannot reach this vault.
+    pub owner: Address,
 }
 
 /// What the app knows besides the bytes. Every field can only add reasons or display data.

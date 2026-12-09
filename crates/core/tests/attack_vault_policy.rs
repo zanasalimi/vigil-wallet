@@ -53,6 +53,7 @@ fn vault_context() -> SignContext {
             delay: c.delay,
             canceller: c.canceller,
             guardian: c.guardian,
+            owner: c.owner,
         }],
         ..context()
     }
@@ -336,5 +337,36 @@ fn a_batch_entry_addressed_to_zero_is_a_call_to_the_safe_itself() {
         reasons(&prepared.outcome).contains(&ReasonCode::SafeAdminCall),
         "{:?}",
         prepared.outcome
+    );
+}
+
+#[test]
+fn approving_a_hash_on_a_safe_this_phone_does_not_hold_is_red() {
+    // After a restore the vault is not pinned yet, but `approveHash` is still the owner's
+    // signature on whatever hash it names, so it is blocked whatever the target is.
+    let c = config();
+    let data = [sel("approveHash(bytes32)"), vec![0x42; 32]].concat();
+    let request = SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(c.safe), 0u64, &data, 80_000, 3_000_000_000u64),
+    };
+    let prepared = run_in(&request, OWNER, &context());
+    assert!(
+        matches!(&prepared.outcome, PolicyOutcome::Blocked { reasons } if reasons.contains(&ReasonCode::SafeAdminCall)),
+        "{:?}",
+        prepared.outcome
+    );
+}
+
+#[test]
+fn a_safe_transaction_for_a_safe_this_phone_does_not_hold_is_refused() {
+    // Without the pin the core cannot tell a Delay takeover from a transfer, so it signs
+    // nothing for that Safe instead of grading it as an ordinary move.
+    let takeover = delay_takeovers().remove(0).1;
+    let outcome = run_in(&safe_request(to_delay(takeover), None), OWNER, &context()).outcome;
+    assert!(
+        matches!(&outcome, PolicyOutcome::Blocked { reasons } if reasons.contains(&ReasonCode::SafeNotPaired)),
+        "{outcome:?}"
     );
 }

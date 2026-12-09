@@ -61,6 +61,7 @@ fn vault_of(setup: &Setup, safe: Address) -> VaultRef {
         delay: Address::repeat_byte(0xd1),
         canceller: Address::repeat_byte(0xc1),
         guardian: setup.guardian.own,
+        owner: setup.guardian.peer,
     }
 }
 
@@ -306,6 +307,23 @@ fn the_guardian_signs_only_for_a_vault_that_names_it() {
     assert_eq!(
         verify_release_request(&setup.guardian, &request, &[elsewhere], NOW),
         Err(PairError::BadParams)
+    );
+}
+
+#[test]
+fn the_guardian_refuses_a_vault_whose_owner_is_not_the_phone_it_is_paired_with() {
+    // A guardian talked into a second pairing must not co-sign for the vault of the first one:
+    // the owner recorded with the vault has to be the phone that signed this request.
+    let setup = paired(1, 2);
+    let request = over_the_wire(&request_for(&setup, &withdrawal()));
+    let mut another_owner = vault_of(&setup, SAFE);
+    another_owner.owner = Address::repeat_byte(0x66);
+    assert_eq!(
+        verify_release_request(&setup.guardian, &request, &[another_owner], NOW),
+        Err(PairError::BadParams)
+    );
+    assert!(
+        verify_release_request(&setup.guardian, &request, &[vault_of(&setup, SAFE)], NOW).is_ok()
     );
 }
 

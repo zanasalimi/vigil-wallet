@@ -32,6 +32,7 @@ fn paired(guardian: Address) -> VaultRef {
         delay: Address::from([3; 20]),
         canceller: Address::from(CANCELLER),
         guardian,
+        owner: Address::from([0x0a; 20]),
     }
 }
 

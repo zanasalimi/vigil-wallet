@@ -137,6 +137,7 @@ fn vault_ref(config: &VaultConfig) -> VaultRef {
         delay: config.delay.clone(),
         canceller: config.canceller.clone(),
         guardian: config.guardian.clone(),
+        owner: config.owner.clone(),
     }
 }
 

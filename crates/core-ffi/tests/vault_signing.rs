@@ -101,6 +101,7 @@ fn holding(config: &VaultConfig) -> SignContext {
             delay: config.delay.clone(),
             canceller: config.canceller.clone(),
             guardian: config.guardian.clone(),
+            owner: config.owner.clone(),
         }],
         ..context()
     }

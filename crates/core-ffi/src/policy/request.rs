@@ -232,6 +232,8 @@ pub struct VaultRef {
     pub canceller: String,
     /// The guardian recorded at pairing. The zero address when none is recorded.
     pub guardian: String,
+    /// The owner account recorded at pairing.
+    pub owner: String,
 }
 
 impl TryFrom<&VaultRef> for core::VaultRef {
@@ -244,6 +246,7 @@ impl TryFrom<&VaultRef> for core::VaultRef {
             delay: parse_address(&vault.delay)?,
             canceller: parse_address(&vault.canceller)?,
             guardian: parse_address(&vault.guardian)?,
+            owner: parse_address(&vault.owner)?,
         })
     }
 }

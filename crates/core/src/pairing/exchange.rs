@@ -133,7 +133,10 @@ pub fn verify_release_request(
     }
     let guarded = tx.chain_id == record.params.chain_id
         && vaults.iter().any(|vault| {
-            vault.chain_id == tx.chain_id && vault.safe == tx.safe && vault.guardian == record.own
+            vault.chain_id == tx.chain_id
+                && vault.safe == tx.safe
+                && vault.guardian == record.own
+                && vault.owner == record.peer
         });
     if !guarded {
         return Err(PairError::BadParams);

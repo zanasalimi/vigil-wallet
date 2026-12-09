@@ -88,6 +88,7 @@ fn held_vault(me: Address) -> SignContext {
             delay: c.delay,
             canceller: c.canceller,
             guardian: c.guardian,
+            owner: c.owner,
         }],
         ..context()
     }

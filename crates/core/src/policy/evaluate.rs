@@ -443,6 +443,14 @@ impl<'a> Builder<'a> {
             .iter()
             .find(|v| v.chain_id == fields.chain_id && (v.safe == to || v.delay == to))
         else {
+            // A Safe this phone has no pin for, for example one it has not paired again after a
+            // restore, still treats this call as the owner's signature on whatever hash it names.
+            if is_hash_approval(&fields.data) {
+                self.reasons.add(ReasonCode::SafeAdminCall);
+                self.info(format!(
+                    "Approves a Safe transaction in advance at {to}: it counts as this account's signature"
+                ));
+            }
             return;
         };
         if vault.safe == to {
@@ -569,6 +577,11 @@ impl<'a> Builder<'a> {
     /// it, so they need a ticket the core minted for exactly these bytes.
     fn safe_tx(&mut self, tx: &SafeTx, ticket: Option<&AdminTicket>) -> Result<(), SignError> {
         self.kind = SummaryKind::Transaction;
+        // Without the pin the core cannot tell a takeover of the Delay from a transfer, so a Safe
+        // this phone does not hold is refused instead of being graded.
+        if self.vault_of(tx.chain_id, tx.safe).is_none() {
+            self.reasons.add(ReasonCode::SafeNotPaired);
+        }
         // The ticket comes from a configuration the app supplied, so it only counts for a vault
         // this install holds and for the guardian that vault records. Either owner may sign it:
         // the guardian being replaced approves its own removal, which is why it is asked.
@@ -1342,6 +1355,12 @@ struct RevokeFacts {
     erc20_form: bool,
     permit2: bool,
     gas_limit: u64,
+}
+
+/// `approveHash(bytes32)` with its one argument.
+fn is_hash_approval(data: &[u8]) -> bool {
+    let [a, b, c, d, ..] = keccak256("approveHash(bytes32)").0;
+    data.len() == 4 + 32 && data.get(..4) == Some(&[a, b, c, d])
 }
 
 /// Delay calls that anyone may send and that cannot change the vault: executing the head item

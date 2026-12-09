@@ -70,6 +70,7 @@ fn held_vault() -> SignContext {
             delay: c.delay,
             canceller: c.canceller,
             guardian: c.guardian,
+            owner: c.owner,
         }],
         ..context()
     }
@@ -459,6 +460,7 @@ fn a_replacement_that_names_another_guardian_than_the_recorded_one_is_not_honour
                 delay: c.delay,
                 canceller: c.canceller,
                 guardian: recorded,
+                owner: c.owner,
             }],
             ..policy_support::context()
         };
