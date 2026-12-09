@@ -12,6 +12,8 @@ class InvalidSignInput(val field: String) : Exception("Invalid $field")
 object SignInputParser {
   private const val MAX_ASSETS = 64
   private const val MAX_VERDICTS = 8
+  private const val MAX_PERMIT2_READS = 64
+  private const val MAX_PERMIT2_RESULT_BYTES = 256
   private const val MAX_DOMAIN = 253
   private const val DOMAIN_UNCONFIRMED = "dapp_domain_unconfirmed"
   private const val MAX_DERIVED_INDEX = 0x7fff_ffff
@@ -185,7 +187,23 @@ object SignInputParser {
         u64(it["timestamp"], "head.timestamp"),
       )
     }
-    return ContextData(requester, cautions, assets, head, map["l1FeeEstimate"] as? String, intent(map["intent"]))
+    return ContextData(
+      requester, cautions, assets, head, map["l1FeeEstimate"] as? String, intent(map["intent"]),
+      permit2Reads(map["permit2Reads"]),
+    )
+  }
+
+  // Absent means no answers, which the core treats as a permit it cannot check and blocks.
+  private fun permit2Reads(value: Any?): List<Permit2ReadData> {
+    if (value == null) return emptyList()
+    val list = value as? List<*> ?: throw InvalidSignInput("permit2Reads")
+    if (list.size > MAX_PERMIT2_READS) throw InvalidSignInput("permit2Reads")
+    return list.map { item ->
+      val read = item.asMap() ?: throw InvalidSignInput("permit2Reads")
+      val result = hex(read["result"], "permit2Reads.result")
+      if (result.size > MAX_PERMIT2_RESULT_BYTES) throw InvalidSignInput("permit2Reads.result")
+      Permit2ReadData(address(read["token"], "permit2Reads.token"), address(read["spender"], "permit2Reads.spender"), result)
+    }
   }
 
   private fun intent(value: Any?): IntentData? {

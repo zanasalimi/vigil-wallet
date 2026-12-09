@@ -100,6 +100,7 @@ export function coreRiskSubjects(request: SubjectRequest): RiskSubject[] | null 
         clientCautions: [],
         assets: [],
         vaults: [],
+        permit2Reads: [],
       },
       request.from,
     );

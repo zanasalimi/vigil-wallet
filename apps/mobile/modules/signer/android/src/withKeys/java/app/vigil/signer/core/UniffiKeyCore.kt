@@ -29,6 +29,7 @@ import uniffi.vigil_core_ffi.ChainHead
 import uniffi.vigil_core_ffi.HardwareBinding
 import uniffi.vigil_core_ffi.HardwareException
 import uniffi.vigil_core_ffi.HardwareKind
+import uniffi.vigil_core_ffi.Permit2Read
 import uniffi.vigil_core_ffi.PolicyOutcome
 import uniffi.vigil_core_ffi.ReasonCode
 import uniffi.vigil_core_ffi.Requester
@@ -494,6 +495,7 @@ private fun SignInput.context(): SignContext =
     l1FeeEstimate = context.l1FeeEstimate,
     intent = context.intent?.let(::ffiIntent),
     vaults = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller, it.guardian, it.owner) },
+    permit2Reads = context.permit2Reads.map { Permit2Read(it.token, it.spender, it.result) },
   )
 
 private fun ffiAsset(asset: IntentAsset): Asset =

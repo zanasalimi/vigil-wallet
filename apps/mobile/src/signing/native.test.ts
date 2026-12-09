@@ -98,6 +98,7 @@ describe('native signing', () => {
           ],
           head: { baseFeePerGas: '15', gasLimit: '30000000', timestamp: '1700000000' },
           l1FeeEstimate: '123',
+          permit2Reads: [],
         },
       },
     ]);
@@ -323,6 +324,7 @@ describe('native typed data', () => {
       assets: [{ symbol: 'USDC', decimals: 6, listed: true }],
       head: null,
       l1FeeEstimate: null,
+      permit2Reads: [],
     });
   });
 

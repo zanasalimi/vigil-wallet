@@ -43,6 +43,7 @@ describe('reasons', () => {
     ['domain_unexpected_field', 'refused'],
     ['order_no_payment', 'red'],
     ['verifying_contract_lookalike', 'red'],
+    ['permit2_nonce_unverified', 'red'],
     ['overlay_detected', 'red'],
     ['implementation_changed', 'red'],
     ['contract_signature', 'caution'],

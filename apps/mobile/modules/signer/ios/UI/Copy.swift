@@ -270,6 +270,7 @@ enum Copy {
     "phishing_address": "Reported address. This address is on a published scam list. Vigil blocks it.",
     "hack_flag_red": "This contract has an active security warning. Vigil blocks it.",
     "too_many_parties": "Too many addresses. This involves more addresses than Vigil can check before you sign. Vigil blocks it.",
+    "permit2_nonce_unverified": "This permit isn't the one Permit2 would accept now, or Vigil couldn't check it. Vigil blocks it.",
     "far_expiry": "This lasts longer than 30 days. Prefer a shorter one.",
     "no_slippage_protection": "This swap accepts any price, so you could get far less than you expect.",
     "recipient_not_sender": "The result goes to an address that isn't yours.",

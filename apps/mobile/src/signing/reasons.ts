@@ -47,6 +47,7 @@ const red = [
   'phishing_address',
   'hack_flag_red',
   'too_many_parties',
+  'permit2_nonce_unverified',
   'vault_wrong_chain',
 ] as const;
 const caution = [

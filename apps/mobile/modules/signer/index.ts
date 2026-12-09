@@ -270,6 +270,12 @@ export interface SignContextInput {
   l1FeeEstimate: string | null;
   /** Absent for requests the wallet built itself, which carry their own intent. */
   intent?: IntentInput | null;
+  /**
+   * Permit2's answers to the reads the core listed for a Permit2 permit, `result` as lowercase
+   * hex without prefix. A permit whose nonce is not the one Permit2 holds is blocked, and so is
+   * one with no answer here.
+   */
+  permit2Reads: { token: string; spender: string; result: string }[];
 }
 
 export type SignResult =

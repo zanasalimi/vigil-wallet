@@ -594,7 +594,8 @@ private func mapContext(_ context: ContextData, vaults: [VaultPin]) throws -> Co
     l1FeeEstimate: context.l1FeeEstimate, intent: context.intent.map(ffiIntent),
     vaults: vaults.map { CoreFfi.VaultRef(
           chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian,
-          owner: $0.owner) })
+          owner: $0.owner) },
+    permit2Reads: context.permit2Reads.map { CoreFfi.Permit2Read(token: $0.token, spender: $0.spender, result: $0.result) })
 }
 
 // MARK: Intent

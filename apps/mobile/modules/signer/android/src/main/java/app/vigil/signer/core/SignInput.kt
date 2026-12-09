@@ -87,7 +87,11 @@ data class ContextData(
   val head: HeadData?,
   val l1FeeEstimate: String?,
   val intent: IntentData? = null,
+  /** Permit2's answers to the reads the core listed for a permit; the core judges them. */
+  val permit2Reads: List<Permit2ReadData> = emptyList(),
 )
+
+class Permit2ReadData(val token: String, val spender: String, val result: ByteArray)
 
 /** An asset as the user's answer names it. Token ids are decimal digits. */
 sealed interface IntentAsset {

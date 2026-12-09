@@ -9,6 +9,8 @@ enum SignInputError: Error, Equatable {
 enum SignInputParser {
   static let maxAssets = 64
   static let maxVerdicts = 8
+  static let maxPermit2Reads = 64
+  static let maxPermit2ResultBytes = 256
   static let maxAmountDigits = 78
 
   static func parse(
@@ -213,7 +215,21 @@ enum SignInputParser {
     }
     return ContextData(
       requester: requester, clientCautions: cautions, assets: assets, head: head,
-      l1FeeEstimate: map["l1FeeEstimate"] as? String, intent: try intent(map["intent"]))
+      l1FeeEstimate: map["l1FeeEstimate"] as? String, intent: try intent(map["intent"]),
+      permit2Reads: try permit2Reads(map["permit2Reads"]))
+  }
+
+  /// Absent means no answers, which the core treats as a permit it cannot check and blocks.
+  private static func permit2Reads(_ value: Any?) throws -> [Permit2ReadData] {
+    if value == nil || value is NSNull { return [] }
+    guard let maps = value as? [[String: Any]], maps.count <= maxPermit2Reads else { throw bad("permit2Reads") }
+    return try maps.map { read in
+      let result = try hex(read["result"], "permit2Reads.result")
+      guard result.count <= maxPermit2ResultBytes else { throw bad("permit2Reads.result") }
+      return Permit2ReadData(
+        token: try address(read["token"], "permit2Reads.token"),
+        spender: try address(read["spender"], "permit2Reads.spender"), result: result)
+    }
   }
 
   private static func intent(_ value: Any?) throws -> IntentData? {

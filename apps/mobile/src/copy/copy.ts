@@ -1149,6 +1149,10 @@ export const copy = {
       title: 'Too many addresses',
       body: 'This involves more addresses than Vigil can check before you sign. Vigil blocks it.',
     },
+    permit2_nonce_unverified: {
+      title: 'Permit is not the current one',
+      body: "This permit isn't the one Permit2 would accept now, or Vigil couldn't check it. Vigil blocks it.",
+    },
     unlimited_approval: {
       title: 'Unlimited access',
       body: 'This lets the spender use all of this token, now and later, without asking again.',

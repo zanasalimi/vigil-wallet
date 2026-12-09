@@ -57,6 +57,15 @@ export interface TypedDataRequest {
   cautions?: readonly ClientCaution[];
   verdicts?: readonly SigningVerdict[];
   head?: TransactionRequest['head'];
+  /** Permit2's answers to the reads the core listed for this permit, as the nodes sent them. */
+  permit2Reads?: readonly Permit2Answer[];
+}
+
+/** One answer to Permit2's `allowance(owner, token, spender)`, for the core to read. */
+export interface Permit2Answer {
+  token: Address;
+  spender: Address;
+  result: Hex;
 }
 
 export type MessageOutcome =
@@ -217,7 +226,9 @@ function sameTransaction(shown: Hex, signed: Hex): boolean {
 function contextOf(
   requester: Requester,
   request?: Partial<
-    Pick<TransactionRequest, 'cautions' | 'assets' | 'head' | 'l1FeeEstimate' | 'intent'>
+    Pick<TransactionRequest, 'cautions' | 'assets' | 'head' | 'l1FeeEstimate' | 'intent'> & {
+      permit2Reads: readonly Permit2Answer[];
+    }
   >,
 ): SignContextInput {
   return {
@@ -239,6 +250,11 @@ function contextOf(
             timestamp: request.head.timestamp.toString(),
           },
     l1FeeEstimate: request?.l1FeeEstimate?.toString() ?? null,
+    permit2Reads: (request?.permit2Reads ?? []).map((read) => ({
+      token: read.token,
+      spender: read.spender,
+      result: read.result.slice(2).toLowerCase(),
+    })),
   };
 }
 
@@ -443,6 +459,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
           cautions: request.cautions ?? [],
           head: request.head ?? null,
           l1FeeEstimate: null,
+          permit2Reads: request.permit2Reads ?? [],
           ...(request.intent === undefined ? {} : { intent: request.intent }),
         }),
         1,

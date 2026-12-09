@@ -8,6 +8,7 @@ import { chainById, nativeInfo } from '../chains/chains';
 import { coreIsBroadGrant, coreLimitApproval } from '../signing/coreLimit';
 import { createNativeSigning } from '../signing/native';
 import { createPromptBus, type PromptBus } from '../signing/ui/promptBus';
+import { corePermit2Reads } from '../signing/corePermit2';
 import { coreRiskSubjects } from '../signing/riskSubjects';
 import { createSigningService } from '../signing/service';
 import type { IntentAsset } from '../signing/intent';
@@ -80,6 +81,7 @@ export function createApp(): App {
     verdict: base.backend.verdict,
     risk: base.backend.risk,
     riskSubjects: coreRiskSubjects,
+    permit2Reads: corePermit2Reads,
   });
 
   const extra = Constants.expoConfig?.extra;

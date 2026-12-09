@@ -126,6 +126,28 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertNil(try intent(NSNull()))
   }
 
+  func testPermit2AnswersAreCarriedAsBytesAndBounded() throws {
+    let token = "0x" + String(repeating: "11", count: 20)
+    let spender = "0x" + String(repeating: "22", count: 20)
+    let read: [String: Any] = ["token": token, "spender": spender, "result": String(repeating: "00", count: 96)]
+    var withRead = context()
+    withRead["permit2Reads"] = [read]
+    let carried = try parse(request(kind: "typed_data", payload: "7b7d"), context: withRead).context.permit2Reads
+    XCTAssertEqual(carried.count, 1)
+    XCTAssertEqual(carried.first?.token, token)
+    XCTAssertEqual(carried.first?.result.count, 96)
+    XCTAssertTrue(try parse(request()).context.permit2Reads.isEmpty)
+    var tooLong = context()
+    tooLong["permit2Reads"] = [read.merging(["result": String(repeating: "00", count: 257)]) { $1 }]
+    XCTAssertThrowsError(try parse(request(), context: tooLong))
+    var badToken = context()
+    badToken["permit2Reads"] = [read.merging(["token": "0x1"]) { $1 }]
+    XCTAssertThrowsError(try parse(request(), context: badToken))
+    var notAList = context()
+    notAList["permit2Reads"] = "x"
+    XCTAssertThrowsError(try parse(request(), context: notAList))
+  }
+
   func testEveryIntentKindParsesToItsTypedForm() throws {
     XCTAssertEqual(
       try intent(["kind": "send", "asset": ["kind": "erc20", "token": token], "recipient": holder, "amount": "500000"]),

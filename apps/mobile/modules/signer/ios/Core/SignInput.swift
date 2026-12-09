@@ -100,6 +100,14 @@ struct ContextData {
   let head: HeadData?
   let l1FeeEstimate: String?
   var intent: IntentData?
+  /// Permit2's answers to the reads the core listed for a permit; the core judges them.
+  var permit2Reads: [Permit2ReadData] = []
+}
+
+struct Permit2ReadData {
+  let token: String
+  let spender: String
+  let result: Data
 }
 
 /// An asset as the user's answer names it. Token ids are decimal digits.

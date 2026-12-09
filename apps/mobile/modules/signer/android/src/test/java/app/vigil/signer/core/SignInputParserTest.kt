@@ -121,6 +121,29 @@ class SignInputParserTest {
   }
 
   @Test
+  fun `permit two answers are carried as bytes and bounded`() {
+    val token = "0x" + "11".repeat(20)
+    val spender = "0x" + "22".repeat(20)
+    val read = mapOf("token" to token, "spender" to spender, "result" to "00".repeat(96))
+    val parsed = SignInputParser.parse(
+      request(kind = "typed_data", payload = "7b7d"), emptyList(), context() + mapOf("permit2Reads" to listOf(read)),
+    )
+    val carried = parsed.context.permit2Reads.single()
+    assertEquals(token, carried.token)
+    assertEquals(96, carried.result.size)
+    assertEquals(emptyList<Permit2ReadData>(), SignInputParser.parse(request(), emptyList(), context()).context.permit2Reads)
+    assertEquals(
+      "permit2Reads.result",
+      invalid(context = context() + mapOf("permit2Reads" to listOf(read + mapOf("result" to "00".repeat(257))))),
+    )
+    assertEquals(
+      "permit2Reads.token",
+      invalid(context = context() + mapOf("permit2Reads" to listOf(read + mapOf("token" to "0x1")))),
+    )
+    assertEquals("permit2Reads", invalid(context = context() + mapOf("permit2Reads" to "x")))
+  }
+
+  @Test
   fun `a request without an intent carries none`() {
     assertEquals(null, parsedIntent(null))
   }
