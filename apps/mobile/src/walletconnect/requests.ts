@@ -166,32 +166,62 @@ export class RequestCoordinator {
   private readonly queue: {
     request: SessionRequest;
     domain: string;
+    /** A signing request still waiting for its answer, as opposed to a sheet that only informs. */
+    declinable: boolean;
     run: () => Promise<void>;
   }[] = [];
-  private readonly open = new Map<string, Set<AbortController>>();
-  /** The site whose request the user is looking at now. */
-  private active: string | null = null;
+  /** Requests being worked on, by session, with the site each came from. */
+  private readonly open = new Map<string, Map<AbortController, string>>();
+  /** Requests whose dapp already has its answer, so a lock no longer leaves them unanswered. */
+  private readonly answered = new WeakSet<AbortSignal>();
   private running = false;
   private closed = false;
 
   constructor(private readonly deps: CoordinatorDeps) {}
 
   /**
-   * Stops accepting requests and drops the queue. The relay connection is gone with it, so the
-   * dapps cannot be answered; the sites whose requests were still waiting are returned so the
-   * user can be told.
+   * Stops accepting requests, drops the queue and withdraws what is open, so nothing still
+   * waiting on the network can put a card in front of the next session. The relay connection is
+   * gone with it, so the dapps cannot be answered; the sites whose signing requests were still
+   * waiting are returned so the user can be told.
    */
   close(): string[] {
     this.closed = true;
-    const waiting = new Set(this.queue.map((item) => item.domain));
-    if (this.active !== null) waiting.add(this.active);
+    const waiting = new Set(
+      this.queue.filter((item) => item.declinable).map((item) => item.domain),
+    );
+    for (const requests of this.open.values()) {
+      for (const [controller, domain] of requests) {
+        if (!this.answered.has(controller.signal)) waiting.add(domain);
+        controller.abort('locked');
+      }
+    }
     this.queue.length = 0;
     return [...waiting];
   }
 
   /** Withdraws every request of a session that is gone: a prompt still on screen must not sign. */
   sessionEnded(topic: string): void {
-    for (const controller of this.open.get(topic) ?? []) controller.abort();
+    this.withdraw(topic, 'ended');
+  }
+
+  private withdraw(topic: string, reason: 'flagged' | 'ended'): void {
+    for (const controller of this.open.get(topic)?.keys() ?? []) controller.abort(reason);
+  }
+
+  private isWithdrawn(signal: AbortSignal): boolean {
+    return signal.aborted;
+  }
+
+  private withdrawnOrRejected(signal: AbortSignal): RpcResponse {
+    return signal.aborted ? this.withdrawnReply(signal) : rejected;
+  }
+
+  /** Only a flagged site is told why; a session that ended or a lock gets a neutral answer. */
+  private withdrawnReply(signal: AbortSignal): RpcResponse {
+    return signal.reason === 'flagged'
+      ? failure(rpcCodes.unauthorizedAccount, 'Site flagged')
+      : rejected;
   }
 
   handle(request: SessionRequest): void {
@@ -205,8 +235,8 @@ export class RequestCoordinator {
       void this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
       void this.deps.endSession(request.topic).catch(() => undefined);
       this.dropQueued(request.topic);
-      this.sessionEnded(request.topic);
-      this.enqueue(request, session.domain, () =>
+      this.withdraw(request.topic, 'flagged');
+      this.enqueue(request, session.domain, false, () =>
         this.deps.presenter.showRefusal({
           code: 'site_flagged',
           method: request.method,
@@ -244,7 +274,7 @@ export class RequestCoordinator {
     const route = routeMethod(request.method);
     if (route.kind === 'refuse') {
       void this.reply(request, unsupported);
-      this.enqueue(request, session.domain, () =>
+      this.enqueue(request, session.domain, false, () =>
         this.deps.presenter.showRefusal({
           code: route.code,
           method: request.method,
@@ -253,7 +283,7 @@ export class RequestCoordinator {
       );
       return;
     }
-    this.enqueue(request, session.domain, async () => {
+    this.enqueue(request, session.domain, true, async () => {
       if (this.isExpired(request)) {
         this.expire(request, session, state);
         return;
@@ -265,12 +295,16 @@ export class RequestCoordinator {
         return;
       }
       const controller = new AbortController();
-      const open = this.open.get(request.topic) ?? new Set<AbortController>();
-      open.add(controller);
+      const open = this.open.get(request.topic) ?? new Map<AbortController, string>();
+      open.set(controller, session.domain);
       this.open.set(request.topic, open);
       try {
         await this.dispatch(route.kind, request, session, controller.signal);
       } catch {
+        if (controller.signal.aborted) {
+          await this.reply(request, this.withdrawnReply(controller.signal));
+          return;
+        }
         // Anything unexpected answers as a rejection: nothing was signed and the dapp learns nothing more.
         await this.reply(request, rejected);
         await this.deps.presenter
@@ -278,6 +312,7 @@ export class RequestCoordinator {
           .catch(() => undefined);
       } finally {
         open.delete(controller);
+        this.answered.delete(controller.signal);
         if (open.size === 0) this.open.delete(request.topic);
       }
     });
@@ -318,9 +353,14 @@ export class RequestCoordinator {
     }
   }
 
-  private enqueue(request: SessionRequest, domain: string, run: () => Promise<void>): void {
+  private enqueue(
+    request: SessionRequest,
+    domain: string,
+    declinable: boolean,
+    run: () => Promise<void>,
+  ): void {
     this.stateOf(request.topic).queued += 1;
-    this.queue.push({ request, domain, run });
+    this.queue.push({ request, domain, declinable, run });
     void this.pump();
   }
 
@@ -341,12 +381,9 @@ export class RequestCoordinator {
     try {
       for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) {
         this.stateOf(next.request.topic).queued -= 1;
-        this.active = next.domain;
         await next.run().catch(() => undefined);
-        this.active = null;
       }
     } finally {
-      this.active = null;
       this.running = false;
     }
   }
@@ -394,7 +431,7 @@ export class RequestCoordinator {
       case 'add_chain':
         return this.switchChain(request, session);
       case 'watch_asset':
-        return this.watchAsset(request, session);
+        return this.watchAsset(request, session, signal);
     }
   }
 
@@ -412,9 +449,8 @@ export class RequestCoordinator {
     outcome: SigningOutcome,
     signal: AbortSignal,
   ): Promise<void> {
-    if (signal.aborted) {
-      return this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
-    }
+    this.answered.add(signal);
+    if (signal.aborted) return this.reply(request, this.withdrawnReply(signal));
     await this.reply(request, outcome.status === 'signed' ? { result: outcome.result } : rejected);
     if (outcome.status !== 'refused' || outcome.reason === undefined) return;
     await this.deps.presenter.showRefusal({
@@ -557,7 +593,11 @@ export class RequestCoordinator {
     await this.reply(request, { result: null });
   }
 
-  private async watchAsset(request: SessionRequest, session: SessionView): Promise<void> {
+  private async watchAsset(
+    request: SessionRequest,
+    session: SessionView,
+    signal: AbortSignal,
+  ): Promise<void> {
     const params = singleObject(request.params);
     if (params === null) return this.reply(request, invalidParams);
     if (params['type'] !== 'ERC20') return this.reply(request, unsupported);
@@ -593,8 +633,12 @@ export class RequestCoordinator {
     } else {
       prompt = { kind: 'symbol_mismatch', ...base, symbol: listed.symbol, claimedSymbol: symbol };
     }
+    // A lock or a flagged site while the token was being read must not open the card afterwards.
+    if (signal.aborted) return this.reply(request, this.withdrawnReply(signal));
     const decision = await this.deps.presenter.confirmWatchAsset(prompt);
-    if (decision === 'cancel') return this.reply(request, rejected);
+    if (decision === 'cancel' || this.isWithdrawn(signal)) {
+      return this.reply(request, this.withdrawnOrRejected(signal));
+    }
     await this.deps.tokens.add(chainId, token, prompt.kind === 'unlisted');
     await this.reply(request, { result: true });
   }

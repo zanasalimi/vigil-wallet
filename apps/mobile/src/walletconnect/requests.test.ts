@@ -894,6 +894,95 @@ describe('request timing boundaries', () => {
   });
 });
 
+describe('a request open when the wallet locks', () => {
+  it('withdraws the open request, and nothing it later reports reaches the screen', async () => {
+    const h = new Harness();
+    let release: (outcome: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise<SigningOutcome>((resolve) => {
+      release = resolve;
+    });
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    h.coordinator.close();
+    expect(h.txCalls[0]).toHaveProperty('signal.aborted', true);
+    release({ status: 'refused', reason: 'would_fail' });
+    await settle();
+    expect(h.refusals).toEqual([]);
+  });
+
+  it('shows no failure sheet when the request throws after it was withdrawn', async () => {
+    const h = new Harness();
+    let fail: (error: Error) => void = () => undefined;
+    h.signingOutcome = new Promise<SigningOutcome>((_resolve, reject) => {
+      fail = reject;
+    });
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    h.coordinator.close();
+    fail(new Error('native module gone'));
+    await settle();
+    expect(h.refusals).toEqual([]);
+  });
+
+  it('does not open the add-token card for a request withdrawn while the token was read', async () => {
+    const h = new Harness();
+    let release: (info: { symbol: string; decimals: number }) => void = () => undefined;
+    jest.spyOn(h.tokens, 'onChainInfo').mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    await h.send({
+      method: 'wallet_watchAsset',
+      params: [
+        {
+          type: 'ERC20',
+          options: {
+            address: '0x000000000000000000000000000000000000dEaD',
+            symbol: 'USDC',
+            decimals: 6,
+          },
+        },
+      ],
+    });
+    h.coordinator.close();
+    release({ symbol: 'USDC', decimals: 6 });
+    await settle();
+    expect(h.watchPrompts).toEqual([]);
+    expect(h.added).toEqual([]);
+  });
+
+  it('does not count a refusal sheet that was already answered', async () => {
+    const h = new Harness();
+    jest.spyOn(h.presenter, 'showRefusal').mockImplementation(() => new Promise(() => undefined));
+    await h.send({ method: 'eth_sign', params: [account, '0x00'] });
+    expect(h.coordinator.close()).toEqual([]);
+  });
+
+  it('does not count a request the dapp was already answered for', async () => {
+    const h = new Harness();
+    h.signingOutcome = Promise.resolve({ status: 'refused', reason: 'would_fail' });
+    jest.spyOn(h.presenter, 'showRefusal').mockImplementation(() => new Promise(() => undefined));
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.coordinator.close()).toEqual([]);
+  });
+});
+
+describe('a request withdrawn because its session ended', () => {
+  it('is not answered as a flagged site', async () => {
+    const h = new Harness();
+    let release: (outcome: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise<SigningOutcome>((resolve) => {
+      release = resolve;
+    });
+    const open = await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    h.coordinator.sessionEnded(topic);
+    release({ status: 'signed', result: '0xhash' });
+    await settle();
+    expect(h.responses.find((r) => r.id === open.id)?.response).toEqual({
+      error: { code: 4001, message: 'User rejected the request' },
+    });
+  });
+});
+
 describe('unexpected failures', () => {
   it('answers a rejection when the signing interface throws, and keeps serving', async () => {
     const h = new Harness();
