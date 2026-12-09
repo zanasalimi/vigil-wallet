@@ -80,7 +80,7 @@ async fn admit(guard: &RouteGuard, request: Request) -> Result<Request, ApiError
         return Err(ApiError::ClockSkew);
     }
 
-    rate_limit::admit(&guard.limiter, peer.ip()).await?;
+    rate_limit::admit_client(&guard.limiter, peer.ip()).await?;
 
     // The server cannot see the origin the client used. It rebuilds the string with its own,
     // so a request made for another backend fails here, indistinguishable from a bad proof.
@@ -97,6 +97,8 @@ async fn admit(guard: &RouteGuard, request: Request) -> Result<Request, ApiError
     if !verify_pow(&hash, &headers.pow, guard.difficulty) {
         return Err(ApiError::PowInsufficient);
     }
+    // After the proof of work, so unproven requests cannot use up the route's shared budget.
+    rate_limit::admit_global(&guard.limiter).await?;
 
     match nonce::remember(&guard.limiter.redis, headers.nonce).await {
         Ok(true) => {}

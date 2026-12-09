@@ -57,10 +57,35 @@ pub(crate) async fn enforce(
     next.run(Request::from_parts(parts, body)).await
 }
 
-/// Counts one request from `ip` against the route's buckets.
+/// Counts one request from `ip` against both of the route's buckets.
 pub(crate) async fn admit(limiter: &RouteLimiter, ip: IpAddr) -> Result<(), ApiError> {
+    admit_client(limiter, ip).await?;
+    admit_global(limiter).await
+}
+
+/// Counts one request against the sender's own bucket only.
+pub(crate) async fn admit_client(limiter: &RouteLimiter, ip: IpAddr) -> Result<(), ApiError> {
     let digest = limiter.hasher.digest(ip, Instant::now())?;
-    match count(limiter, &digest).await {
+    let mut client_key = limiter.prefix().into_bytes();
+    client_key.extend_from_slice(&digest);
+    settle(
+        limiter,
+        count(limiter, &client_key, limiter.limit.per_ip).await,
+    )
+}
+
+/// Counts one request against the route's shared bucket. Callers use it only for requests that
+/// have already paid for the work behind it, so a sender cannot spend the cap for free.
+pub(crate) async fn admit_global(limiter: &RouteLimiter) -> Result<(), ApiError> {
+    let key = format!("{}all", limiter.prefix());
+    settle(
+        limiter,
+        count(limiter, key.as_bytes(), limiter.limit.global).await,
+    )
+}
+
+fn settle(limiter: &RouteLimiter, counted: redis::RedisResult<Verdict>) -> Result<(), ApiError> {
+    match counted {
         Ok(Verdict::Allowed) => Ok(()),
         Ok(Verdict::Limited { retry_after_secs }) => {
             Err(ApiError::RateLimited { retry_after_secs })
@@ -75,41 +100,31 @@ enum Verdict {
     Limited { retry_after_secs: u64 },
 }
 
-async fn count(limiter: &RouteLimiter, digest: &[u8; 32]) -> redis::RedisResult<Verdict> {
-    let prefix = format!("rl:{}:", limiter.route);
-    let mut client_key = prefix.clone().into_bytes();
-    client_key.extend_from_slice(digest);
-    let global_key = format!("{prefix}all");
+impl RouteLimiter {
+    fn prefix(&self) -> String {
+        format!("rl:{}:", self.route)
+    }
+}
+
+async fn count(limiter: &RouteLimiter, key: &[u8], max: u64) -> redis::RedisResult<Verdict> {
     let window_secs = limiter.limit.window.as_secs().max(1);
 
     // Each window starts at a bucket's first request; NX keeps later requests from extending it.
-    let (client_count, client_ttl, global_count, global_ttl): (u64, i64, u64, i64) = redis::pipe()
+    let (used, ttl): (u64, i64) = redis::pipe()
         .atomic()
-        .incr(&client_key, 1)
+        .incr(key, 1)
         .cmd("EXPIRE")
-        .arg(&client_key)
+        .arg(key)
         .arg(window_secs)
         .arg("NX")
         .ignore()
-        .ttl(&client_key)
-        .incr(&global_key, 1)
-        .cmd("EXPIRE")
-        .arg(&global_key)
-        .arg(window_secs)
-        .arg("NX")
-        .ignore()
-        .ttl(&global_key)
+        .ttl(key)
         .query_async(&mut limiter.redis.clone())
         .await?;
 
-    let retry_after = |ttl: i64| u64::try_from(ttl).unwrap_or(window_secs).max(1);
-    Ok(if client_count > limiter.limit.per_ip {
+    Ok(if used > max {
         Verdict::Limited {
-            retry_after_secs: retry_after(client_ttl),
-        }
-    } else if global_count > limiter.limit.global {
-        Verdict::Limited {
-            retry_after_secs: retry_after(global_ttl),
+            retry_after_secs: u64::try_from(ttl).unwrap_or(window_secs).max(1),
         }
     } else {
         Verdict::Allowed
