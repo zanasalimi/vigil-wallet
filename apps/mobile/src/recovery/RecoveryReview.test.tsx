@@ -123,6 +123,7 @@ describe('RecoveryReview', () => {
       verifyVault: () =>
         Promise.resolve({
           kind: 'verified',
+          owner: account.address,
           safe,
           delay: safe,
           canceller,
@@ -144,6 +145,7 @@ describe('RecoveryReview', () => {
         verifyVault: () =>
           Promise.resolve({
             kind: 'verified',
+            owner: account.address,
             safe,
             delay: safe,
             canceller,
@@ -223,6 +225,7 @@ describe('RecoveryReview', () => {
           ? ({ kind: 'unreadable' } as const)
           : ({
               kind: 'verified',
+              owner: account.address,
               safe,
               delay: safe,
               canceller,
@@ -269,6 +272,7 @@ describe('RecoveryReview', () => {
     it('verifies a pasted address like any candidate, and shows the vault when it checks out', async () => {
       const services = servicesAnswering({
         kind: 'verified',
+        owner: account.address,
         safe,
         delay: safe,
         canceller,
@@ -285,6 +289,7 @@ describe('RecoveryReview', () => {
     it('asks the owner to confirm the guardian of a vault it found that way', async () => {
       const services = servicesAnswering({
         kind: 'verified',
+        owner: account.address,
         safe,
         delay: safe,
         canceller,
@@ -347,6 +352,7 @@ describe('RecoveryReview', () => {
       const verifyVault = jest.fn(() =>
         Promise.resolve({
           kind: 'verified',
+          owner: account.address,
           safe,
           delay: safe,
           canceller,
@@ -383,6 +389,7 @@ describe('RecoveryReview', () => {
             found.safe === safe
               ? {
                   kind: 'verified',
+                  owner: account.address,
                   safe,
                   delay: safe,
                   canceller,
@@ -497,6 +504,7 @@ describe('RecoveryReview', () => {
       verifyVault: () =>
         Promise.resolve({
           kind: 'verified',
+          owner: account.address,
           safe,
           delay: safe,
           canceller,

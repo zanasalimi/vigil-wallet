@@ -160,6 +160,8 @@ export async function verifyRecoveryCandidate(
   deps: RecoveryDeps,
   candidate: VaultCandidate,
   account: Address,
+  /** Which of the vault's two keys `account` is: the owner, or the guardian on a phone restored as one. */
+  role: 'owner' | 'guardian' = 'owner',
 ): Promise<VaultVerification> {
   const chain = deps.chainFor(candidate.chainId);
   if (chain === null) return { kind: 'not-a-vault' };
@@ -189,7 +191,7 @@ export async function verifyRecoveryCandidate(
   // A candidate that fails early still goes through every later read, against placeholders, and
   // the answers are dropped. Otherwise the number of requests would say whether a candidate is
   // a real vault, and a persona that holds none could be told from one that holds one.
-  const guardian = twoAndTwo?.owners.find((entry) => !isAddressEqual(entry, account));
+  const other = twoAndTwo?.owners.find((entry) => !isAddressEqual(entry, account));
   const ownsIt = twoAndTwo?.owners.some((entry) => isAddressEqual(entry, account)) === true;
 
   // The Safe does not say which module is which, so the one that answers like a Delay is the Delay.
@@ -210,23 +212,23 @@ export async function verifyRecoveryCandidate(
     entry.delay === 'none' ? [] : [{ module: entry.module, ...entry.delay }],
   );
   const found = delays[0];
-  const other = settings.find((entry) => entry.module !== found?.module);
+  const otherModule = settings.find((entry) => entry.module !== found?.module);
   const config: VaultConfig | null =
     twoAndTwo !== null &&
     ownsIt &&
-    guardian !== undefined &&
+    other !== undefined &&
     delays.length === 1 &&
     found !== undefined &&
-    other !== undefined &&
+    otherModule !== undefined &&
     cooldownIsOffered(found.cooldownSecs) &&
     found.expirationSecs === expirationSecs
       ? {
           chainId: candidate.chainId,
           safe: getAddress(candidate.safe),
           delay: getAddress(found.module),
-          canceller: getAddress(other.module),
-          owner: getAddress(account),
-          guardian: getAddress(guardian),
+          canceller: getAddress(otherModule.module),
+          owner: getAddress(role === 'owner' ? account : other),
+          guardian: getAddress(role === 'owner' ? other : account),
           cooldownSecs: found.cooldownSecs,
           expirationSecs,
         }
@@ -253,6 +255,7 @@ export async function verifyRecoveryCandidate(
         safe: config.safe,
         delay: config.delay,
         canceller: config.canceller,
+        owner: config.owner,
         guardian: config.guardian,
         cooldownSecs: config.cooldownSecs,
         evidence: check.evidence,

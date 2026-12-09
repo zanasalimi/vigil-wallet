@@ -18,6 +18,8 @@ export type VaultVerification =
       delay: Address;
       canceller: Address;
       guardian: Address;
+      /** The other key of the vault. On a restored guardian phone this is the main phone's address. */
+      owner: Address;
       cooldownSecs: number;
       /** The raw reads the core accepted, which the signer checks again before it pins the vault. */
       evidence: readonly Hex[];

@@ -9,7 +9,9 @@ import type {
   InstallMode,
   PairedState,
   PairFramesResult,
+  PairForgetResult,
   PairRecoverResult,
+  RecoveredGuardianVault,
   RecoveredVault,
   PickSeedResult,
   ProvisionResult,
@@ -36,6 +38,10 @@ export interface FakeVaultOptions {
   move?: PairFramesResult;
   /** What the signer answers when asked to pin a recovered vault. */
   recover?: PairRecoverResult;
+  /** What the signer answers when asked to pin a vault on a restored guardian. */
+  recoverGuardian?: PairRecoverResult;
+  /** What the signer answers when asked to forget a vault. */
+  forget?: PairForgetResult;
 }
 
 export type FakeVault = Vault & {
@@ -43,6 +49,12 @@ export type FakeVault = Vault & {
   calls: string[];
   /** What `pairRecover` was asked, since the screens must send reads and an account index but never an owner. */
   recovered: { chainId: string; account: number; vault: RecoveredVault }[];
+  /** What `pairRecoverGuardian` was asked: reads and the other key, never this phone's own address. */
+  recoveredGuardian: { chainId: string; vault: RecoveredGuardianVault }[];
+  /** The vaults `pairForget` was asked about, as chain id and Safe. */
+  forgotten: { chainId: string; safe: string }[];
+  /** The install mode each file restore asked for. */
+  restoredAs: InstallMode[];
   sealed: string[];
   /** Tokens of the writes that were accepted, in order. */
   sealedTokens: string[];
@@ -74,11 +86,17 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
   const slot = options.slot ?? 'A';
   const calls: string[] = [];
   const recovered: FakeVault['recovered'] = [];
+  const recoveredGuardian: FakeVault['recoveredGuardian'] = [];
+  const forgotten: FakeVault['forgotten'] = [];
+  const restoredAs: FakeVault['restoredAs'] = [];
   let opens = 0;
   let token = '';
   const fake: FakeVault = {
     calls,
     recovered,
+    recoveredGuardian,
+    forgotten,
+    restoredAs,
     sealed: [],
     sealedTokens: [],
     unlocked: false,
@@ -200,6 +218,26 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
         },
       );
     },
+    pairRecoverGuardian: (chainId, vault) => {
+      recoveredGuardian.push({ chainId, vault });
+      return Promise.resolve(
+        options.recoverGuardian ?? {
+          status: 'pinned',
+          vault: {
+            chainId,
+            safe: vault.safe,
+            delay: vault.delay,
+            canceller: vault.canceller,
+            guardian: '0x1111111111111111111111111111111111111111',
+            owner: vault.owner,
+          },
+        },
+      );
+    },
+    pairForget: (chainId, safe) => {
+      forgotten.push({ chainId, safe });
+      return Promise.resolve(options.forget ?? { status: 'forgotten' });
+    },
     pairAbandon: () => Promise.resolve({ status: 'ok' }),
     openStore: () => {
       calls.push('openStore');
@@ -222,8 +260,9 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       calls.push('exportBackup');
       return Promise.resolve(fake.results.exportBackup);
     },
-    restoreBackup: () => {
+    restoreBackup: (mode) => {
       calls.push('restoreBackup');
+      restoredAs.push(mode);
       if (fake.results.restore.status === 'restored') {
         fake.exists = true;
         fake.unlocked = true;

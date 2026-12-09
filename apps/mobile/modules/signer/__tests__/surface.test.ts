@@ -67,6 +67,8 @@ describe('signer JavaScript surface', () => {
         'pairMove',
         'pairPlan',
         'pairRecover',
+        'pairRecoverGuardian',
+        'pairForget',
         'pairRelease',
         'pairReleaseAccept',
         'pairReleaseAnswer',

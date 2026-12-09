@@ -135,6 +135,18 @@ export interface RecoveredVault {
   guardian: string;
   cooldownSecs: number;
 }
+/** A vault found again on a guardian phone restored from its words. The guardian is this phone's own account. */
+export interface RecoveredGuardianVault {
+  safe: string;
+  delay: string;
+  canceller: string;
+  /** The vault's other key, which the user vouches for in the signer's own window. */
+  owner: string;
+  cooldownSecs: number;
+}
+/** `declined` when the user said no in the signer's own window; the signer changed nothing. */
+export type PairForgetResult = { status: 'forgotten' } | { status: 'declined' } | PairFailed;
+
 /** A request that passed every check: the fields, and the hash the core computed from them. */
 export type ReleaseReadResult =
   { status: 'read'; chainId: string; safeTx: SafeTxInput; hash: string } | PairFailed;
@@ -390,6 +402,21 @@ interface SignerModule {
     snapshot: string[],
   ): Promise<PairRecoverResult>;
   /**
+   * A guardian phone restored from its words. The signer checks the reads with the core against the account it
+   * derives itself as the guardian, has the user vouch for the owner's address in its own window, and only then pins
+   * the vault. Stopping a withdrawal works afterwards; anything that needs the main phone waits for a new pairing.
+   */
+  pairRecoverGuardian(
+    chainId: string,
+    vault: RecoveredGuardianVault,
+    snapshot: string[],
+  ): Promise<PairRecoverResult>;
+  /**
+   * The guardian drops a vault after a native dialog, and after the PIN while it is still the vault's guardian. The
+   * chain is not touched: the vault still needs this phone's key.
+   */
+  pairForget(chainId: string, safe: string): Promise<PairForgetResult>;
+  /**
    * A setup failed or was given up: the signer drops the plan salt and the unchecked pin, so the
    * next attempt needs a new plan. The salt cannot be dropped from JavaScript, which never holds it.
    */
@@ -420,7 +447,7 @@ interface FlowsModule {
   /** Hands the sealed file to the platform share sheet or document picker. */
   exportBackup(): Promise<BackupExportResult>;
   /** Document picker, native password field and PIN creation; restores and unlocks. */
-  restoreBackup(): Promise<RestoreResult>;
+  restoreBackup(mode: InstallMode): Promise<RestoreResult>;
 }
 
 /** One fetched page of the signed flag feed, kept exactly as the server sent it. */
@@ -677,6 +704,18 @@ export function pairRecover(
   return signer().pairRecover(chainId, account, vault, snapshot);
 }
 
+export function pairRecoverGuardian(
+  chainId: string,
+  vault: RecoveredGuardianVault,
+  snapshot: string[],
+): Promise<PairRecoverResult> {
+  return signer().pairRecoverGuardian(chainId, vault, snapshot);
+}
+
+export function pairForget(chainId: string, safe: string): Promise<PairForgetResult> {
+  return signer().pairForget(chainId, safe);
+}
+
 export function pairAbandon(): Promise<PairStepResult> {
   return signer().pairAbandon();
 }
@@ -721,8 +760,8 @@ export function exportBackup(): Promise<BackupExportResult> {
   return flows().exportBackup();
 }
 
-export function restoreBackup(): Promise<RestoreResult> {
-  return flows().restoreBackup();
+export function restoreBackup(mode: InstallMode): Promise<RestoreResult> {
+  return flows().restoreBackup(mode);
 }
 
 export function installFlagsLoad(): Promise<string | null> {

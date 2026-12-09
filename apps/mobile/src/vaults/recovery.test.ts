@@ -114,6 +114,7 @@ describe('verifyRecoveryCandidate', () => {
       safe,
       delay,
       canceller,
+      owner,
       guardian,
       cooldownSecs: 172_800,
       evidence: expect.any(Array) as unknown,
@@ -129,6 +130,30 @@ describe('verifyRecoveryCandidate', () => {
       cooldownSecs: 172_800,
       expirationSecs: 604_800,
     });
+  });
+
+  it('builds the vault with this account as the guardian when asked to restore a guardian', async () => {
+    const deps = depsOf(pairOf(goodWorld));
+    const result = await verifyRecoveryCandidate(deps, candidate, guardian, 'guardian');
+    expect(result).toMatchObject({ kind: 'verified', owner, guardian, delay, canceller });
+    expect(deps.verify.mock.calls[0]?.[0]).toEqual({
+      chainId: 84532,
+      safe,
+      delay,
+      canceller,
+      owner,
+      guardian,
+      cooldownSecs: 172_800,
+      expirationSecs: 604_800,
+    });
+  });
+
+  it('is not a vault of a restored guardian when the account is not an owner', async () => {
+    const deps = depsOf(pairOf({ ...goodWorld, owners: [owner, delay] }));
+    expect(await verifyRecoveryCandidate(deps, candidate, guardian, 'guardian')).toEqual({
+      kind: 'not-a-vault',
+    });
+    expect(deps.verify).not.toHaveBeenCalled();
   });
 
   it('finds the Delay whichever way the Safe lists its two modules', async () => {
