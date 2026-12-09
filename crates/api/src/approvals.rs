@@ -16,7 +16,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use vigil_risk::tokens::TokenLists;
 
-use crate::chain::{Chain, ChainError, ChainLog, LogFilter};
+use crate::chain::{Chain, ChainError, ChainLog, LogFilter, head_is_fresh};
 use crate::error::ApiError;
 use crate::request::{address as parse_address, decimal_u64, json_body, required, supported_chain};
 use crate::respond::{self, Binding};
@@ -129,6 +129,14 @@ pub(crate) async fn approvals(
 
     let chain = state.services.chain.as_ref();
     let head = chain.head(chain_id).await.map_err(unavailable)?;
+    // A node serving an old snapshot would let the server sign a list that misses recent grants.
+    let head_time = chain
+        .block_time(chain_id, head)
+        .await
+        .map_err(unavailable)?;
+    if !head_is_fresh(chain_id, head_time, state.now()) {
+        return Err(ApiError::Unavailable);
+    }
     let mut approvals = Vec::new();
     let mut risk = Vec::new();
     let mut risk_complete = true;

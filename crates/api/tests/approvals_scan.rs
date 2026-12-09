@@ -250,3 +250,35 @@ async fn an_owner_past_the_head_has_nothing_and_nothing_more() {
     assert_eq!(body["risk_complete"], true);
     assert_eq!(body["has_more"], false);
 }
+
+async fn page_with_head_off_by(offset_secs: i64) -> (StatusCode, Value) {
+    let backend = common::start_migrated().await;
+    let genesis = (common::now() - HEAD * STEP).saturating_add_signed(offset_secs);
+    let chain = FixtureChain::new()
+        .with_head(1, HEAD)
+        .with_clock(1, genesis, STEP)
+        .with_logs(1, vec![approval(WALLET, 7, 2_500)]);
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(chain),
+            ..Setup::default()
+        },
+    )
+    .await;
+    page(&app, 0).await
+}
+
+#[tokio::test]
+async fn a_head_that_is_not_recent_is_not_scanned_against() {
+    let (status, body) = page_with_head_off_by(-3_600).await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+}
+
+#[tokio::test]
+async fn a_head_from_the_future_is_not_scanned_against() {
+    let (status, body) = page_with_head_off_by(3_600).await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+}

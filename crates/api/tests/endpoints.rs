@@ -243,6 +243,7 @@ async fn approvals_fold_the_owners_logs_and_leave_no_trace_of_the_owner() {
     };
     let chain = FixtureChain::new()
         .with_head(1, 100)
+        .with_clock(1, common::now() - 100 * 12, 12)
         .with_logs(1, vec![log(5, 10), log(7, 20)]);
     let backend = common::start_migrated().await;
     let app = common::app_with(
