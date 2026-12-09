@@ -166,6 +166,8 @@ class PairingFlow(
   private val plan: (PairedPeer, List<String>) -> PlannedVault,
   /** The plan frame for the stored pairing, signed by the account that made it. */
   private val signPlan: (PairedPeer, ByteArray) -> List<String>,
+  /** The frame that hands a vault to the guardian of the stored pairing, signed by the account that made it. */
+  private val signMove: (PairedPeer, VaultPin) -> List<String> = { _, _ -> throw PairFailure(PairFailureCode.NotAvailable) },
 ) {
   private var current: CorePairing? = null
 
@@ -249,6 +251,22 @@ class PairingFlow(
     val record = store.read()
     store.write(record.copy(peer = peer.copy(planSalt = Encoding.toHex(salt))))
     return frames
+  }
+
+  /**
+   * Main side, after a guardian replacement: the frame that puts the vault in front of the new guardian. Only a
+   * vault whose checked pin names the guardian this phone is now paired with is handed over, so the frame cannot
+   * carry a vault the pin does not record or a guardian other than the paired one.
+   */
+  fun moveFrame(chainId: ULong, safe: String): List<String> {
+    val record = store.read()
+    val peer = record.peer
+    if (peer == null || peer.role != PairedRole.Main || peer.chainId != chainId) throw PairFailure(PairFailureCode.NotAvailable)
+    val key = VaultPin(chainId, safe, "", "").key
+    val pin = record.vaults.firstOrNull { it.key.equals(key, ignoreCase = true) && !it.key.equals(record.provisional, ignoreCase = true) }
+      ?: throw PairFailure(PairFailureCode.PlanMismatch)
+    if (!pin.guardian.equals(peer.peer, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
+    return signMove(peer, pin)
   }
 
   /**

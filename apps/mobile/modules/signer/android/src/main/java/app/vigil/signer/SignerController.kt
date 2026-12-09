@@ -823,6 +823,7 @@ class SignerController(
       store = pairedStore(open),
       plan = open::readPlan,
       signPlan = open::signPlan,
+      signMove = open::signMove,
     ).also { pairing = it }
   }
 
@@ -856,6 +857,9 @@ class SignerController(
   fun pairJoin(parts: List<String>): VaultPin = pairingFlow().join(parts)
 
   fun pairPlan(salt: ByteArray): List<String> = pairingFlow().plan(salt)
+
+  /** Main phone: hands the vault to the guardian that has just replaced the old one. */
+  fun pairMove(chainId: ULong, safe: String): List<String> = pairingFlow().moveFrame(chainId, safe)
 
   fun pairCancel() {
     pairing?.cancel()

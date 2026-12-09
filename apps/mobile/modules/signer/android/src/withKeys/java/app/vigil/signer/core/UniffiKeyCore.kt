@@ -14,11 +14,13 @@ import uniffi.vigil_core_ffi.frameDecode
 import uniffi.vigil_core_ffi.frameEncode
 import uniffi.vigil_core_ffi.PairedRecord as FfiPairedRecord
 import uniffi.vigil_core_ffi.pairReleaseReply
+import uniffi.vigil_core_ffi.pairSignMove
 import uniffi.vigil_core_ffi.pairSignPlan
 import uniffi.vigil_core_ffi.pairSignReleaseRequest
+import uniffi.vigil_core_ffi.pairVerifyMove
+import uniffi.vigil_core_ffi.pairVerifyPlan
 import uniffi.vigil_core_ffi.pairVerifyReleaseReply
 import uniffi.vigil_core_ffi.pairVerifyReleaseRequest
-import uniffi.vigil_core_ffi.pairVerifyPlan
 import uniffi.vigil_core_ffi.vaultPlan
 import uniffi.vigil_core_ffi.AssetInfo
 import uniffi.vigil_core_ffi.ChainHead
@@ -187,8 +189,16 @@ class UniffiKeyCore : KeyCore {
     override fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault =
       guardPair {
         val frame = frameDecode(parts, System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong())
-        planned(pairVerifyPlan(peer.record(), frame))
+        if (frame is Frame.VaultMove) {
+          val moved = pairVerifyMove(peer.record(), frame)
+          PlannedVault(moved.chainId, moved.owner, moved.guardian, peer.cooldownSecs, peer.expirationSecs, moved.safe, moved.delay, moved.canceller)
+        } else {
+          planned(pairVerifyPlan(peer.record(), frame))
+        }
       }
+
+    override fun signMove(peer: PairedPeer, pin: VaultPin): List<String> =
+      guardPair { frameEncode(pairSignMove(session, peer.account, peer.record(), pin.safe, pin.delay, pin.canceller)) }
 
     override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> =
       guardPair { frameEncode(pairSignPlan(session, peer.account, peer.record(), salt)) }

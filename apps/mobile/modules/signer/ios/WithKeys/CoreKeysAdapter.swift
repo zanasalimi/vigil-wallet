@@ -173,7 +173,22 @@ private final class AdapterSession: CoreSession {
   func readPlan(peer: PairedPeer, _ parts: [String]) throws -> PlannedVault {
     do {
       let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
+      if case .vaultMove = frame {
+        let moved = try CoreFfi.pairVerifyMove(record: ffiRecord(peer), frame: frame)
+        return PlannedVault(
+          chainId: moved.chainId, owner: moved.owner, guardian: moved.guardian, cooldownSecs: peer.cooldownSecs,
+          expirationSecs: peer.expirationSecs, safe: moved.safe, delay: moved.delay, canceller: moved.canceller)
+      }
       return try plannedVault(try CoreFfi.pairVerifyPlan(record: ffiRecord(peer), frame: frame))
+    } catch { throw pairFailure(error) }
+  }
+
+  func signMove(peer: PairedPeer, pin: VaultPin) throws -> [String] {
+    do {
+      let frame = try CoreFfi.pairSignMove(
+        session: session, account: peer.account, record: ffiRecord(peer), safe: pin.safe, delay: pin.delay,
+        canceller: pin.canceller)
+      return try CoreFfi.frameEncode(frame: frame)
     } catch { throw pairFailure(error) }
   }
 

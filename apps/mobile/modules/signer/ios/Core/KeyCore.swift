@@ -163,6 +163,8 @@ protocol CoreSession: FilterSession, ReleaseCore {
   func readPlan(peer: PairedPeer, _ parts: [String]) throws -> PlannedVault
   /// The text parts of the signed plan frame for the peer's pairing and a 32-byte salt.
   func signPlan(peer: PairedPeer, salt: Data) throws -> [String]
+  /// The text parts of the signed frame that hands the pin's vault to the guardian of the peer's pairing.
+  func signMove(peer: PairedPeer, pin: VaultPin) throws -> [String]
   /// The addresses the core computes for the vault a creation request asks for.
   func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
     -> PlannedVault

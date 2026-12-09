@@ -109,6 +109,8 @@ export interface PairedVault {
 export interface PairedState {
   peer: PairedPeer | null;
   vaults: PairedVault[];
+  /** On a main phone: the guardian paired to take over, held beside `peer` until the chain shows the change. */
+  successor?: PairedPeer | null;
 }
 
 export type PairStepResult = { status: 'ok' } | PairFailed;
@@ -297,6 +299,12 @@ interface SignerModule {
     account: number,
     settings: PairSettings | null,
   ): Promise<PairStepResult>;
+  /**
+   * Main phone: pairs the guardian that is to take over a vault. The account and the vault terms come from
+   * the pairing in force, so the app chooses nothing but this phone's label. The result is kept beside that
+   * pairing, which stays until the chain shows the change.
+   */
+  pairBeginReplacement(label: string): Promise<PairStepResult>;
   /** The text parts of the frame to show next, as the core encoded them. */
   pairFrames(): Promise<PairFramesResult>;
   pairAccept(parts: string[]): Promise<PairStepResult>;
@@ -322,6 +330,12 @@ interface SignerModule {
     safeTx: SafeTxInput,
     ownerSignature: string,
   ): Promise<PairFramesResult>;
+  /**
+   * Main phone: the frame that hands a vault whose guardian was just replaced to the new guardian. It is
+   * built from the pin and the pairing the signer stored, and only for a vault whose pinned guardian is
+   * the one this phone is now paired with.
+   */
+  pairMove(chainId: string, safe: string): Promise<PairFramesResult>;
   /** Guardian: the request in the scanned parts, if it is fresh, from the paired main phone and for a vault this phone guards. */
   pairReleaseRead(parts: string[]): Promise<ReleaseReadResult>;
   /** Guardian: the text parts that carry its 65-byte signature over the transaction back. */
@@ -551,6 +565,14 @@ export function pairBegin(
   settings: PairSettings | null,
 ): Promise<PairStepResult> {
   return signer().pairBegin(role, label, account, settings);
+}
+
+export function pairBeginReplacement(label: string): Promise<PairStepResult> {
+  return signer().pairBeginReplacement(label);
+}
+
+export function pairMove(chainId: string, safe: string): Promise<PairFramesResult> {
+  return signer().pairMove(chainId, safe);
 }
 
 export function pairFrames(): Promise<PairFramesResult> {

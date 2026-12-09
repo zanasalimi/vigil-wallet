@@ -870,7 +870,8 @@ final class SignerController {
         try open.beginPairing(role: role, account: account, label: label, settings: settings)
       },
       store: SessionPairedStore(self, open), plan: { peer, parts in try open.readPlan(peer: peer, parts) },
-      signPlan: { peer, salt in try open.signPlan(peer: peer, salt: salt) })
+      signPlan: { peer, salt in try open.signPlan(peer: peer, salt: salt) },
+      signMove: { peer, pin in try open.signMove(peer: peer, pin: pin) })
     pairing = flow
     return flow
   }
@@ -903,6 +904,11 @@ final class SignerController {
   func pairJoin(_ parts: [String]) throws -> VaultPin { try pairingFlow().join(parts) }
 
   func pairPlan(salt: Data) throws -> [String] { try pairingFlow().plan(salt: salt) }
+
+  /// Main phone: hands the vault to the guardian that has just replaced the old one.
+  func pairMove(chainId: UInt64, safe: String) throws -> [String] {
+    try pairingFlow().moveFrame(chainId: chainId, safe: safe)
+  }
 
   func pairCancel() { pairing?.cancel() }
 

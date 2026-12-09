@@ -159,6 +159,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       calls.push(`setScreenSecure:${String(secure)}`);
     },
     pairBegin: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairBeginReplacement: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairFrames: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairAccept: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairCompare: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
@@ -170,6 +171,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     pairReleaseAccept: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairCancel: () => Promise.resolve(),
     pairVerified: () => Promise.resolve({ status: 'ok' }),
+    pairMove: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairReplaced: () => Promise.resolve({ status: 'ok' }),
     pairAbandon: () => Promise.resolve({ status: 'ok' }),
     openStore: () => {

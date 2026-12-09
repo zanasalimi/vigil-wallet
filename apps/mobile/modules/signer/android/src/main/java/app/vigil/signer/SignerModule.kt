@@ -169,6 +169,14 @@ class SignerModule : Module() {
       }
     }
 
+    // The vault comes from the stored pin; the app only says which one, and it must name the paired guardian.
+    AsyncFunction("pairMove") { chainId: String, safe: String ->
+      pairOutcome {
+        val chain = chainId.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
+        mapOf("status" to "ok", "parts" to controller.pairMove(chain, safe))
+      }
+    }
+
     AsyncFunction("pairJoin") { parts: List<String> ->
       pairOutcome { mapOf("status" to "joined", "vault" to vaultMap(controller.pairJoin(parts))) }
     }
@@ -343,6 +351,7 @@ class SignerModule : Module() {
 
   private fun pairedMap(record: PairedRecord) = mapOf(
     "peer" to record.peer?.let(::peerMap),
+    "successor" to record.successor?.let(::peerMap),
     "vaults" to record.vaults.map(::vaultMap),
   )
 

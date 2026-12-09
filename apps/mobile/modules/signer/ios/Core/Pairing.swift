@@ -174,6 +174,8 @@ final class PairingFlow {
   private let plan: (PairedPeer, [String]) throws -> PlannedVault
   /// The plan frame for the stored pairing, signed by the account that made it.
   private let signPlan: (PairedPeer, Data) throws -> [String]
+  /// The frame that hands a vault to the guardian of the stored pairing, signed by the account that made it.
+  private let signMove: (PairedPeer, VaultPin) throws -> [String]
   private var current: CorePairing?
   /// The exchange in progress pairs the guardian that is to take over, not the first guardian.
   private var replacing = false
@@ -181,12 +183,14 @@ final class PairingFlow {
   init(
     begin: @escaping (PairedRole, UInt32, String, PairingSettings?) throws -> CorePairing,
     store: PairedStore, plan: @escaping (PairedPeer, [String]) throws -> PlannedVault,
-    signPlan: @escaping (PairedPeer, Data) throws -> [String]
+    signPlan: @escaping (PairedPeer, Data) throws -> [String],
+    signMove: @escaping (PairedPeer, VaultPin) throws -> [String] = { _, _ in throw PairFailure(code: .notAvailable) }
   ) {
     self.start = begin
     self.store = store
     self.plan = plan
     self.signPlan = signPlan
+    self.signMove = signMove
   }
 
   func begin(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws {
@@ -259,6 +263,21 @@ final class PairingFlow {
     record.peer = peer.withPlanSalt(salt.hexString)
     try store.write(record)
     return frames
+  }
+
+  /// Main side, after a guardian replacement: the frame that puts the vault in front of the new guardian. Only a
+  /// vault whose checked pin names the guardian this phone is now paired with is handed over, so the frame cannot
+  /// carry a vault the pin does not record or a guardian other than the paired one.
+  func moveFrame(chainId: UInt64, safe: String) throws -> [String] {
+    let record = try store.read()
+    guard let peer = record.peer, peer.role == .main, peer.chainId == chainId else {
+      throw PairFailure(code: .notAvailable)
+    }
+    let key = VaultPin(chainId: chainId, safe: safe, delay: "", canceller: "").key
+    guard let pin = record.vaults.first(where: { $0.key.lowercased() == key.lowercased() && $0.key.lowercased() != record.provisional.lowercased() }),
+      pin.guardian.lowercased() == peer.peer.lowercased()
+    else { throw PairFailure(code: .planMismatch) }
+    return try signMove(peer, pin)
   }
 
   /// Main side: the vault this phone is about to sign the creation of is one it must recognise, but

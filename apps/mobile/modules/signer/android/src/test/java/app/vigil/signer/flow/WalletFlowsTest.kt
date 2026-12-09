@@ -112,6 +112,7 @@ private class FakeSession(
   override fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault = error("unused")
 
   override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> = error("unused")
+  override fun signMove(peer: PairedPeer, pin: VaultPin): List<String> = error("unused")
 
   override fun signRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> = error("unused")
 

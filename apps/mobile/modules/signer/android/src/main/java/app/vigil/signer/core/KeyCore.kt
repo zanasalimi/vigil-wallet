@@ -158,6 +158,9 @@ interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
   /** The text parts of the signed plan frame for [peer]'s pairing and a 32-byte [salt]. Throws [PairFailure]. */
   fun signPlan(peer: PairedPeer, salt: ByteArray): List<String>
 
+  /** The text parts of the signed frame that hands [pin]'s vault to the guardian of [peer]'s pairing. Throws [PairFailure]. */
+  fun signMove(peer: PairedPeer, pin: VaultPin): List<String>
+
   /** The addresses the core computes for the vault a creation request asks for. Throws [SignFailure]. */
   fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault
 

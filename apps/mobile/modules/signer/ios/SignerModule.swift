@@ -62,7 +62,10 @@ private func safeTxMap(_ tx: SafeTxData) -> [String: Any] {
 }
 
 private func pairedMap(_ record: PairedRecord) -> [String: Any?] {
-  ["peer": record.peer.map(peerMap), "vaults": record.vaults.map(vaultMap)]
+  [
+    "peer": record.peer.map(peerMap), "successor": record.successor.map(peerMap),
+    "vaults": record.vaults.map(vaultMap),
+  ]
 }
 
 public class SignerModule: Module {
@@ -296,6 +299,14 @@ public class SignerModule: Module {
           throw PairFailure(code: .badParams)
         }
         return ["status": "ok", "parts": try controller.pairPlan(salt: bytes)]
+      }
+    }
+
+    // The vault comes from the stored pin; the app only says which one, and it must name the paired guardian.
+    AsyncFunction("pairMove") { (chainId: String, safe: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        guard let chain = UInt64(chainId) else { throw PairFailure(code: .badParams) }
+        return ["status": "ok", "parts": try controller.pairMove(chainId: chain, safe: safe)]
       }
     }
 

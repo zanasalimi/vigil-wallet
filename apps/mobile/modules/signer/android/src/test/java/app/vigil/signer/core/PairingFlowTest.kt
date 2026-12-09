@@ -581,6 +581,55 @@ class PairingFlowTest {
     assertNull(main.record.successor)
   }
 
+  private fun moved(record: PairedRecord, signed: MutableList<VaultPin> = mutableListOf()): PairingFlow =
+    PairingFlow(
+      begin = { role, _, _, _ -> FakePairing(role) },
+      store = MemoryStore(record),
+      plan = { _, _ -> plan() },
+      signPlan = { _, _ -> emptyList() },
+      signMove = { _, pin ->
+        signed += pin
+        listOf("vgp1:1/1:MOVED")
+      },
+    )
+
+  private fun afterReplacement() = PairedRecord(
+    peerFor(PairedRole.Main).copy(peer = NEW_GUARDIAN, peerLabel = "Pixel 9"),
+    listOf(plan().pin().copy(guardian = NEW_GUARDIAN)),
+  )
+
+  @Test
+  fun `the vault is handed to the guardian the pin and the pairing both name`() {
+    val signed = mutableListOf<VaultPin>()
+    assertEquals(listOf("vgp1:1/1:MOVED"), moved(afterReplacement(), signed).moveFrame(84532uL, plan().safe.lowercase()))
+    assertEquals(listOf(plan().pin().copy(guardian = NEW_GUARDIAN)), signed)
+  }
+
+  @Test
+  fun `a vault is not handed over while its pin still names another guardian`() {
+    val signed = mutableListOf<VaultPin>()
+    val before = PairedRecord(peerFor(PairedRole.Main).copy(peer = NEW_GUARDIAN), listOf(plan().pin()))
+    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { moved(before, signed).moveFrame(84532uL, plan().safe) }.code)
+    assertEquals(emptyList<VaultPin>(), signed)
+  }
+
+  @Test
+  fun `only the main phone hands over a vault it has checked, on its own network`() {
+    val guardian = PairedRecord(peerFor(PairedRole.Guardian), listOf(plan().pin()))
+    val unchecked = afterReplacement().copy(provisional = plan().pin().key)
+    for ((record, chain, safe) in listOf(
+      Triple(guardian, 84532uL, plan().safe),
+      Triple(afterReplacement(), 1uL, plan().safe),
+      Triple(afterReplacement(), 84532uL, "0x" + "99".repeat(20)),
+      Triple(unchecked, 84532uL, plan().safe),
+      Triple(PairedRecord.empty, 84532uL, plan().safe),
+    )) {
+      val signed = mutableListOf<VaultPin>()
+      assertThrows(PairFailure::class.java) { moved(record, signed).moveFrame(chain, safe) }
+      assertEquals(emptyList<VaultPin>(), signed)
+    }
+  }
+
   private fun create(
     owner: String = MAIN,
     guardian: String = GUARDIAN,

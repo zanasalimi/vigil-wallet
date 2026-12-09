@@ -70,6 +70,7 @@ private final class FakePairing: CorePairing {
 private final class Made {
   var all: [FakePairing] = []
   var began: [(PairedRole, UInt32, PairingSettings?)] = []
+  var pins: [VaultPin] = []
 }
 
 final class PairingFlowTests: XCTestCase {
@@ -583,6 +584,56 @@ final class PairingFlowTests: XCTestCase {
     VaultCreateData(
       owner: owner, guardian: guardian, cooldownSecs: cooldown, salt: Data(count: 32), nonce: 0,
       maxFeePerGas: "1", maxPriorityFeePerGas: "1")
+  }
+
+  private func moved(_ record: PairedRecord, _ signed: Made = Made()) -> PairingFlow {
+    PairingFlow(
+      begin: { role, _, _, _ in FakePairing(role) }, store: MemoryStore(record), plan: { _, _ in plan() },
+      signPlan: { _, _ in [] },
+      signMove: { _, pin in
+        signed.pins.append(pin)
+        return ["vgp1:1/1:MOVED"]
+      })
+  }
+
+  private func afterReplacement() -> PairedRecord {
+    var pin = plan().pin
+    pin.guardian = newGuardianAddress
+    let peer = PairedPeer(
+      role: .main, own: mainAddress, peer: newGuardianAddress, peerLabel: "Pixel 9", chainId: 84532,
+      cooldownSecs: 86_400, expirationSecs: 604_800, createdAt: 1_765_000_000, account: 0,
+      peerPubkey: "02" + String(repeating: "11", count: 32), transcript: String(repeating: "ab", count: 32))
+    return PairedRecord(peer: peer, vaults: [pin])
+  }
+
+  func testTheVaultIsHandedToTheGuardianThePinAndThePairingBothName() throws {
+    let signed = Made()
+    XCTAssertEqual(try moved(afterReplacement(), signed).moveFrame(chainId: 84532, safe: plan().safe.lowercased()), ["vgp1:1/1:MOVED"])
+    XCTAssertEqual(signed.pins, [afterReplacement().vaults[0]])
+  }
+
+  func testAVaultIsNotHandedOverWhileItsPinStillNamesAnotherGuardian() {
+    let signed = Made()
+    var before = afterReplacement()
+    before.vaults = [plan().pin]
+    XCTAssertEqual(code { _ = try moved(before, signed).moveFrame(chainId: 84532, safe: plan().safe) }, .planMismatch)
+    XCTAssertTrue(signed.pins.isEmpty)
+  }
+
+  func testOnlyTheMainPhoneHandsOverAVaultItHasCheckedOnItsOwnNetwork() {
+    var unchecked = afterReplacement()
+    unchecked.provisional = plan().pin.key
+    let other = "0x" + String(repeating: "99", count: 20)
+    let cases: [(PairedRecord, UInt64, String)] = [
+      (PairedRecord(peer: peerFor(.guardian), vaults: [plan().pin]), 84532, plan().safe),
+      (afterReplacement(), 1, plan().safe), (afterReplacement(), 84532, other), (unchecked, 84532, plan().safe),
+      (PairedRecord(peer: nil, vaults: []), 84532, plan().safe),
+    ]
+    for (record, chain, safe) in cases {
+      let signed = Made()
+      XCTAssertNotNil(code { _ = try moved(record, signed).moveFrame(chainId: chain, safe: safe) })
+      XCTAssertTrue(signed.pins.isEmpty)
+    }
   }
 
   func testTheMainPhoneCreatesOnlyTheVaultItsPairingAgreedOnInAnyLetterCase() throws {
