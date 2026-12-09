@@ -102,6 +102,22 @@ describe('LockScreen', () => {
     expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(1);
   });
 
+  it('does not ask for the PIN again while setup opens a wallet that is already unlocked', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.unlocked = true;
+    vault.openStore = () => new Promise(() => undefined);
+    const shell = createShell({
+      vault,
+      clock: () => ({ wallMs: Date.now(), monotonicMs: Date.now() }),
+      sleep: () => Promise.resolve(),
+      walletConnect: null,
+      onSaveError: jest.fn(),
+    });
+    void shell.finishSetup();
+    await render(<LockScreen shell={shell} vault={vault} />);
+    expect(vault.calls).not.toContain('unlock');
+  });
+
   it('shows the unlocking state while the pad checks the PIN', async () => {
     const vault = fakeVault({ stores: { A: document, B: document } });
     let finish: (() => void) | undefined;

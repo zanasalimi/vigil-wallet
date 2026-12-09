@@ -42,7 +42,9 @@ export function LockScreen({ shell, vault }: LockScreenProps) {
 
   useEffect(() => {
     // Opens the PIN pad (and the biometric prompt inside it) as soon as the screen appears.
-    if (!lockedOut) void shell.unlock();
+    // Setup that finishes with the wallet already open shows this screen while it loads the
+    // store, and asking for the PIN again there would make the new user type it twice.
+    if (!lockedOut && phase !== 'unlocking') void shell.unlock();
     // Only on appearing: a dismissed pad must not reopen itself in a loop.
   }, []);
 
