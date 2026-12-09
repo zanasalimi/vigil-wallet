@@ -55,6 +55,8 @@ export interface RowProps {
   surface?: 'canvas' | 'card';
   /** Forces a state for previews. A live press shows the pressed treatment on its own. */
   state?: RowState;
+  /** For a row that opens or closes more rows below it; read out as expanded or collapsed. */
+  expanded?: boolean;
   testID?: string;
 }
 
@@ -91,6 +93,7 @@ export function Row({
   onPress,
   onRevoke,
   state = 'default',
+  expanded,
   surface = 'canvas',
   testID = 'row',
 }: RowProps) {
@@ -248,7 +251,12 @@ export function Row({
   const shared = {
     testID,
     style: rowStyle,
-    accessibilityState: { disabled, busy: loading, checked: asSwitch ? checked : undefined },
+    accessibilityState: {
+      disabled,
+      busy: loading,
+      checked: asSwitch ? checked : undefined,
+      expanded,
+    },
   };
 
   const body = pressable ? (

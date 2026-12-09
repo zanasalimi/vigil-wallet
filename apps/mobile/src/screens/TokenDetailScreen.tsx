@@ -121,7 +121,11 @@ export function TokenDetailScreen({
             ) : (
               <EmptyState title={copy.home.noPriceHistory} body="" testID="chart-empty" />
             )}
-            <View style={styles.ranges}>
+            <View
+              style={styles.ranges}
+              accessibilityRole="radiogroup"
+              accessibilityLabel={copy.common.priceRange}
+            >
               {ranges.map((entry) => (
                 <Chip
                   key={entry}

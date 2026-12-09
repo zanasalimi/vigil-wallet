@@ -111,6 +111,15 @@ describe('Row content by variant', () => {
     );
   });
 
+  it('reads out whether the rows it controls are shown', async () => {
+    const { rerender } = await render(
+      <Row variant="navigation" title="Hidden" onPress={jest.fn()} expanded={false} />,
+    );
+    expect(screen.getByRole('button')).toBeCollapsed();
+    await rerender(<Row variant="navigation" title="Hidden" onPress={jest.fn()} expanded />);
+    expect(screen.getByRole('button')).toBeExpanded();
+  });
+
   it('reports a switch that is on', async () => {
     await render(
       <Row variant="setting" title="Alerts" control="switch" checked onCheckedChange={jest.fn()} />,

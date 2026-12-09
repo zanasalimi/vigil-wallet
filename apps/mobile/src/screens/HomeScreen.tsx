@@ -264,6 +264,8 @@ export function HomeScreen({
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.chips}
+                accessibilityRole="radiogroup"
+                accessibilityLabel={copy.common.network}
               >
                 <Chip
                   label={copy.home.allNetworks}
@@ -332,6 +334,7 @@ export function HomeScreen({
                 <Row
                   variant="navigation"
                   title={copy.home.hidden(model.hidden.length)}
+                  expanded={showHidden}
                   subtitle={copy.home.hiddenSub}
                   control="chevron"
                   onPress={() => {

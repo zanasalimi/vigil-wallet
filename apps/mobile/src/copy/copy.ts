@@ -629,9 +629,6 @@ export const copy = {
     pause: 'Pause',
     resume: 'Resume',
     shareFrames: 'Share as text',
-    pause: 'Pause',
-    resume: 'Resume',
-    shareFrames: 'Share as text',
     qrLabel: (index: number, total: number) =>
       `Pairing code, part ${String(index)} of ${String(total)}`,
     next: 'Next',

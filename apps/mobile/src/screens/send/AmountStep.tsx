@@ -108,7 +108,11 @@ export function AmountStep({
         </AppText>
       </View>
       {assets.length > 1 ? (
-        <View style={styles.chips}>
+        <View
+          style={styles.chips}
+          accessibilityRole="radiogroup"
+          accessibilityLabel={copy.common.asset}
+        >
           {assets.map((row) => (
             <Chip
               key={row.key}
