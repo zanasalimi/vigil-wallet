@@ -337,7 +337,9 @@ export async function createWalletKitPort(
       }
     }),
     discardRequest: unlessDestroyed(async (topic: string, id: number) => {
-      if (!kit.getPendingSessionRequests().some((held) => held.id === id)) return;
+      // Ids are chosen by each dapp, so only the pair names one request.
+      const held = kit.getPendingSessionRequests();
+      if (!held.some((request) => request.topic === topic && request.id === id)) return;
       // The client's own clean-up after an answer: it removes the request from its store and
       // expirer and lets the queue move to the next one. It is not in the typed surface, so the
       // store's public delete is the fallback, which frees the entry but not the queue.

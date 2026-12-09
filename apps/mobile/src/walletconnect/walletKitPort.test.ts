@@ -279,6 +279,12 @@ describe('the port over the client', () => {
       expect(mockPendingDelete).not.toHaveBeenCalled();
     });
 
+    it('leaves a request with the same id on another session alone', async () => {
+      await (await port()).discardRequest('t-other', 8);
+      expect(mockCleanup).not.toHaveBeenCalled();
+      expect(mockPendingDelete).not.toHaveBeenCalled();
+    });
+
     it('is not touched after destroy', async () => {
       const p = await port();
       await p.destroy();
