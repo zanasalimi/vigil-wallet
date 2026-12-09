@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import { theme } from '../theme';
 import { Banner, bannerVariants, type BannerVariant } from './Banner';
@@ -29,7 +30,7 @@ describe('Banner variants', () => {
 
   it.each(bannerVariants)('%s names its kind in words, not colour alone', async (variant) => {
     await render(<Banner variant={variant} title="Title here" message="Detail." />);
-    expect(screen.getByLabelText(names[variant])).toBeOnTheScreen();
+    expect(screen.getByLabelText(`${names[variant]}. Title here. Detail.`)).toBeOnTheScreen();
   });
 
   it.each(['danger', 'limited-protection'] as const)(
@@ -37,13 +38,49 @@ describe('Banner variants', () => {
     async (variant) => {
       await render(<Banner variant={variant} title="Title here" message="Detail." />);
       expect(screen.getByTestId('banner')).toHaveProp('accessibilityRole', 'alert');
+    },
+  );
+});
+
+describe('Banner announcements', () => {
+  let spoken: jest.SpyInstance;
+  beforeEach(() => {
+    spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    spoken.mockClear();
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each(['danger', 'limited-protection'] as const)(
+    '%s uses an assertive live region on Android and does not announce twice',
+    async (variant) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      await render(<Banner variant={variant} title="Title here" message="Detail." />);
       expect(screen.getByTestId('banner')).toHaveProp('accessibilityLiveRegion', 'assertive');
+      expect(spoken).not.toHaveBeenCalled();
     },
   );
 
-  it.each(['info', 'warning', 'backup'] as const)('%s is announced politely', async (variant) => {
-    await render(<Banner variant={variant} title="Title here" message="Detail." />);
-    expect(screen.getByTestId('banner')).toHaveProp('accessibilityLiveRegion', 'polite');
+  it.each(['info', 'warning', 'backup'] as const)(
+    '%s uses a polite live region on Android',
+    async (variant) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      await render(<Banner variant={variant} title="Title here" message="Detail." />);
+      expect(screen.getByTestId('banner')).toHaveProp('accessibilityLiveRegion', 'polite');
+    },
+  );
+
+  it('speaks its kind, title and text on iOS, where live regions do nothing', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    await render(<Banner variant="warning" title="Title here" message="Detail." />);
+    expect(screen.getByTestId('banner')).not.toHaveProp('accessibilityLiveRegion');
+    expect(spoken).toHaveBeenCalledWith('Warning. Title here. Detail.');
+  });
+
+  it('reads the icon, title and text as one element', async () => {
+    await render(<Banner variant="warning" title="Title here" message="Detail." />);
+    expect(screen.getByLabelText('Warning. Title here. Detail.')).toHaveProp('accessible', true);
   });
 });
 
@@ -84,7 +121,7 @@ describe('Banner action', () => {
     );
     expect(screen.getByTestId('banner-action')).toHaveProp(
       'accessibilityLabel',
-      'Fix it. Title here. Detail.',
+      'Fix it. Backup needed. Title here. Detail.',
     );
     expect(screen.getByText('Title here')).toBeOnTheScreen();
   });

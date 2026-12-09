@@ -72,13 +72,15 @@ export interface IconProps {
   name: IconName;
   size?: number;
   color: string;
+  testID?: string;
 }
 
 /** Decorative: the control or text beside an icon carries the accessible name. */
-export function Icon({ name, size = 22, color }: IconProps) {
+export function Icon({ name, size = 22, color, testID }: IconProps) {
   const circle = circles[name];
   return (
     <Svg
+      testID={testID}
       width={size}
       height={size}
       viewBox="0 0 24 24"

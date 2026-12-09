@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { AccessibilityInfo, Platform, Text } from 'react-native';
 import * as Reanimated from 'react-native-reanimated';
 
 import { theme } from '../theme';
@@ -81,31 +81,52 @@ describe('TextField anatomy', () => {
   });
 });
 
+describe('TextField error announcements', () => {
+  it('speaks a new error on iOS, where live regions do nothing', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    spoken.mockClear();
+    const { rerender } = await render(<TextField label="L" value="" onChangeText={noop} />);
+    expect(spoken).not.toHaveBeenCalled();
+    await rerender(<TextField label="L" value="" error="Required." onChangeText={noop} />);
+    expect(spoken).toHaveBeenCalledWith('Error: Required.');
+  });
+
+  it('uses a polite live region on Android and stays silent otherwise', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    spoken.mockClear();
+    await render(<TextField label="L" value="" error="Required." onChangeText={noop} />);
+    expect(spoken).not.toHaveBeenCalled();
+    expect(screen.getByText('Required.').parent).toHaveProp('accessibilityLiveRegion', 'polite');
+  });
+});
+
 describe('TextField states', () => {
-  it('default sits on the lowest surface with a hairline', async () => {
+  it('default sits on the lowest surface with a 3:1 outline', async () => {
     await render(<TextField label="L" value="" onChangeText={noop} />);
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
       backgroundColor: theme.color.background['surface-1'],
-      borderColor: theme.color.border.hairline,
+      borderColor: theme.color.border.control,
     });
   });
 
-  it('focused brightens the hairline', async () => {
+  it('focused brightens the outline', async () => {
     await render(<TextField label="L" value="" onChangeText={noop} />);
     await fireEvent(screen.getByLabelText('L'), 'focus');
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
-      borderColor: theme.color.text.tertiary,
+      borderColor: theme.color.text.primary,
     });
     await fireEvent(screen.getByLabelText('L'), 'blur');
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
-      borderColor: theme.color.border.hairline,
+      borderColor: theme.color.border.control,
     });
   });
 
   it('filled keeps the default look and the value', async () => {
     await render(<TextField label="L" value="abc" onChangeText={noop} />);
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
-      borderColor: theme.color.border.hairline,
+      borderColor: theme.color.border.control,
     });
   });
 
@@ -118,7 +139,9 @@ describe('TextField states', () => {
     });
     const message = screen.getByText('That is not a valid address.');
     expect(message).toHaveStyle({ color: theme.color.status.danger });
-    expect(message).toHaveProp('accessibilityLiveRegion', 'polite');
+    expect(
+      screen.getByTestId('text-field-error-icon', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
     expect(screen.getByLabelText('L')).toHaveProp(
       'accessibilityHint',
       'Error: That is not a valid address.',
