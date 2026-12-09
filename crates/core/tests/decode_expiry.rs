@@ -124,3 +124,61 @@ fn permit2_approve_calldata_boundary() {
         );
     }
 }
+
+// Far beyond any real calendar the sheet says there is no expiry, in words, and the far-expiry
+// reason stays: a raw 78-digit number reads as noise and hides that the grant never lapses.
+#[test]
+fn a_deadline_no_calendar_reaches_reads_as_never_expiring() {
+    for deadline in [
+        U256::MAX,
+        U256::from((1u64 << 48) - 1),
+        U256::from(32_503_680_001u64),
+    ] {
+        let summary = typed("eip2612_permit.json", deadline, NOW);
+        assert!(
+            texts(&summary).contains("This signature never expires"),
+            "{deadline}"
+        );
+        assert!(!texts(&summary).contains("unix time"), "{deadline}");
+        assert!(far(&summary), "{deadline}");
+    }
+}
+
+#[test]
+fn a_real_far_deadline_still_shows_its_date() {
+    let summary = typed("eip2612_permit.json", 32_503_680_000u64, NOW);
+    assert!(texts(&summary).contains("valid until unix time 32503680000"));
+}
+
+#[test]
+fn permit2_that_never_expires_says_so_for_the_allowance_and_the_signature() {
+    let mut v: Value = serde_json::from_str(&json_fixture("permit2_single.json")).unwrap();
+    v["message"]["details"]["expiration"] = json!(((1u64 << 48) - 1).to_string());
+    v["message"]["sigDeadline"] = json!(U256::MAX.to_string());
+    let summary = decode_typed_data(&ctx_at(NOW), v.to_string().as_bytes()).unwrap();
+    assert!(texts(&summary).contains("The allowance never expires"));
+    assert!(texts(&summary).contains("This signature never expires"));
+    assert!(!texts(&summary).contains("unix time"));
+}
+
+#[test]
+fn a_permit2_call_with_no_deadline_says_so_in_words() {
+    let mut data = call(
+        s::PERMIT2_PERMIT_SINGLE,
+        &[
+            word_addr(VITALIK),
+            word_addr(USDC),
+            word_u(5u64),
+            word_u((1u64 << 48) - 1),
+            word_u(0u64),
+            word_addr(ROUTER),
+            word_u(U256::MAX),
+            word_u(256u64),
+        ],
+    );
+    data.extend(abi_bytes(&[0xaa; 65]));
+    let summary = describe_at(NOW, &data);
+    assert!(texts(&summary).contains("signature never expires"));
+    assert!(texts(&summary).contains("with no expiry"));
+    assert!(!texts(&summary).contains("until unix"));
+}

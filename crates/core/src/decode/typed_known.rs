@@ -9,7 +9,7 @@ use super::summary::{
     ReasonCode, Refusal, Severity, Summary, TypedDataKind, TypedGrant, TypedOrder, TypedOrderItem,
 };
 use super::text::{
-    amount_or_unlimited, broad_grant_warning, is_far_future, is_unlimited, resembles,
+    amount_or_unlimited, broad_grant_warning, is_far_future, is_never, is_unlimited, resembles,
 };
 use super::typed_data::{Request, matches_shape, parse_address, parse_bytes, parse_uint};
 use crate::grants::is_broad_grant;
@@ -180,13 +180,19 @@ pub(super) fn label(contract: Address) -> Option<&'static str> {
 
 const SEAPORT_NAMES: [&str; 4] = ["Seaport 1.1", "Seaport 1.4", "Seaport 1.5", "Seaport 1.6"];
 
-fn expiry(now: u64, out: &mut Summary, label: &str, ts: U256) {
-    out.info(format!("{label} until unix time {ts}"));
+/// `(subject, verb)` is the subject and its verb ("This signature", "is valid"), so the sheet can say either
+/// when the deadline is or that there is none.
+fn expiry(now: u64, out: &mut Summary, (subject, verb): (&str, &str), ts: U256) {
+    if is_never(ts) {
+        out.info(format!("{subject} never expires"));
+    } else {
+        out.info(format!("{subject} {verb} until unix time {ts}"));
+    }
     if is_far_future(ts, now) {
         out.flag(
             Severity::Caution,
             ReasonCode::FarExpiry,
-            format!("{label} for more than 30 days"),
+            format!("{subject} {verb} for more than 30 days"),
         );
     }
 }
@@ -229,7 +235,7 @@ fn eip2612(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         (req.ctx.chain_id, req.verifying_contract),
         value,
     );
-    expiry(req.ctx.now, out, "This signature is valid", deadline);
+    expiry(req.ctx.now, out, ("This signature", "is valid"), deadline);
     push_grant(
         out,
         TypedGrant {
@@ -279,7 +285,7 @@ fn dai_permit(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         );
         u64::MAX
     } else {
-        expiry(req.ctx.now, out, "This signature is valid", expiry_ts);
+        expiry(req.ctx.now, out, ("This signature", "is valid"), expiry_ts);
         saturate(expiry_ts)
     };
     push_grant(
@@ -349,7 +355,7 @@ fn permit_details_item(
         (chain_id, token),
         amount,
     );
-    expiry(now, out, "The allowance lasts", expiration);
+    expiry(now, out, ("The allowance", "lasts"), expiration);
     push_grant(
         out,
         TypedGrant {
@@ -384,7 +390,12 @@ fn permit2_allowance(req: &Request<'_>, out: &mut Summary, batch: bool) -> Resul
             field(m, "details")?,
         )?;
     }
-    expiry(req.ctx.now, out, "This signature is valid", sig_deadline);
+    expiry(
+        req.ctx.now,
+        out,
+        ("This signature", "is valid"),
+        sig_deadline,
+    );
     Ok(())
 }
 
@@ -456,7 +467,7 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
             },
         );
     }
-    expiry(req.ctx.now, out, "This signature is valid", deadline);
+    expiry(req.ctx.now, out, ("This signature", "is valid"), deadline);
     Ok(())
 }
 
@@ -735,7 +746,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         ReasonCode::OffchainOrder,
         "This signs an order that anyone can fill later, until it expires",
     );
-    expiry(req.ctx.now, out, "The order stays fillable", end_time);
+    expiry(req.ctx.now, out, ("The order", "stays fillable"), end_time);
     let zone = addr(m, "zone")?;
     if !zone.is_zero() {
         out.info(format!("Restricted by {zone}"));

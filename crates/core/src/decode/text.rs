@@ -61,6 +61,14 @@ pub(crate) fn sanitize(input: &str) -> Option<(String, bool)> {
 /// A permit that stays valid longer than this after `now` is a standing offer to an attacker.
 pub(crate) const FAR_EXPIRY_SECS: u64 = 2_592_000;
 
+/// Year 3000. A deadline past it is a sentinel, such as the largest value the field can hold, not
+/// a date anyone chose, and shown as a number it only hides that the grant never lapses.
+const NEVER_AFTER_SECS: u64 = 32_503_680_000;
+
+pub(crate) fn is_never(timestamp: U256) -> bool {
+    timestamp > U256::from(NEVER_AFTER_SECS)
+}
+
 /// True when `timestamp` lies more than 30 days after `now`. Exactly 30 days is not far.
 pub(crate) fn is_far_future(timestamp: U256, now: u64) -> bool {
     timestamp > U256::from(now).saturating_add(U256::from(FAR_EXPIRY_SECS))

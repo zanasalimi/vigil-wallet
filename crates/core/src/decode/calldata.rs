@@ -4,7 +4,7 @@ use alloy_primitives::{Address, U256};
 
 use super::abi::Args;
 use super::summary::{DecodedCall, ReasonCode, Severity, Summary, TypedField};
-use super::text::{amount_or_unlimited, broad_grant_warning, is_far_future, raw_preview};
+use super::text::{amount_or_unlimited, broad_grant_warning, is_far_future, is_never, raw_preview};
 use super::{DecodeContext, MAX_CALL_DEPTH};
 use crate::grants::is_broad_grant;
 use crate::tokens;
@@ -703,13 +703,22 @@ fn describe_inner(
             expiry_flag(*expiration, ctx.now, out, prefix);
         }
         Call::Permit2Permit { owner, details, spender, sig_deadline } => {
-            out.info(format!("{prefix}Applies a signed Permit2 allowance of {owner} to {spender} (signature valid until unix {sig_deadline})"));
+            let signature = if is_never(*sig_deadline) {
+                "signature never expires".to_owned()
+            } else {
+                format!("signature valid until unix {sig_deadline}")
+            };
+            out.info(format!("{prefix}Applies a signed Permit2 allowance of {owner} to {spender} ({signature})"));
             for d in details {
+                let lasts = if is_never(U256::from(d.expiration)) {
+                    "with no expiry".to_owned()
+                } else {
+                    format!("until unix {}", d.expiration)
+                };
                 out.info(format!(
-                    "{prefix}  {} of token {} until unix {}",
+                    "{prefix}  {} of token {} {lasts}",
                     amount_or_unlimited(d.amount),
-                    d.token,
-                    d.expiration
+                    d.token
                 ));
                 unlimited_flag((ctx.chain_id, Some(d.token)), d.amount, out);
                 expiry_flag(d.expiration, ctx.now, out, prefix);
