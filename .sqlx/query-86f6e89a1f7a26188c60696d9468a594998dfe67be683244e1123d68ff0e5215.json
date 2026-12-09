@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM vault_watch WHERE chain_id = $1 AND safe = $2 AND delay_module = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "86f6e89a1f7a26188c60696d9468a594998dfe67be683244e1123d68ff0e5215"
+}

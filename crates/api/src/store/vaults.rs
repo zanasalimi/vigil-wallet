@@ -65,6 +65,89 @@ impl Store {
     }
 }
 
+impl Store {
+    /// True when the vault has an entry, live or lapsed within the grace period.
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the database fails.
+    pub async fn is_watched(
+        &self,
+        chain_id: u64,
+        safe: Address,
+        delay_module: Address,
+    ) -> Result<bool, StoreError> {
+        let found = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM vault_watch
+                   WHERE chain_id = $1 AND safe = $2 AND delay_module = $3
+               ) AS "found!""#,
+            to_i64(chain_id)?,
+            safe.as_slice(),
+            delay_module.as_slice()
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(found)
+    }
+
+    /// A random sample of live entries for the sweep. Random, so no entry can time its way
+    /// past the check, and stateless, so replicas need no coordination.
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the database fails, `OutOfRange` for a stored value this release
+    /// cannot read.
+    pub async fn sample_watched(
+        &self,
+        now: u64,
+        limit: u32,
+    ) -> Result<Vec<(u64, Address, Address)>, StoreError> {
+        let rows = sqlx::query!(
+            "SELECT chain_id, safe, delay_module FROM vault_watch
+             WHERE expires_at > to_timestamp($1::bigint::double precision)
+             ORDER BY random() LIMIT $2::bigint",
+            to_i64(now)?,
+            i64::from(limit)
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                let address =
+                    |bytes: &[u8]| Address::try_from(bytes).map_err(|_| StoreError::OutOfRange);
+                Ok((
+                    super::to_u64(row.chain_id)?,
+                    address(&row.safe)?,
+                    address(&row.delay_module)?,
+                ))
+            })
+            .collect()
+    }
+
+    /// Removes one entry. Not an error when it is already gone.
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the database fails.
+    pub async fn unwatch_vault(
+        &self,
+        chain_id: u64,
+        safe: Address,
+        delay_module: Address,
+    ) -> Result<bool, StoreError> {
+        let done = sqlx::query!(
+            "DELETE FROM vault_watch WHERE chain_id = $1 AND safe = $2 AND delay_module = $3",
+            to_i64(chain_id)?,
+            safe.as_slice(),
+            delay_module.as_slice()
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+}
+
 /// Drops entries that lapsed more than the grace period ago.
 pub(super) async fn prune(pool: &PgPool, now: u64) -> Result<(), StoreError> {
     sqlx::query!(

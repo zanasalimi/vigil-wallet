@@ -363,6 +363,14 @@ async fn contracts_that_only_answer_the_right_questions_are_not_watched() {
             },
         ),
         (
+            "a Safe that needs only one of its two owners",
+            "delay_module",
+            vault::Parts {
+                threshold: 1,
+                ..vault::Parts::default()
+            },
+        ),
+        (
             "a Safe with three owners",
             "delay_module",
             vault::Parts {
@@ -700,4 +708,74 @@ async fn a_network_that_keeps_asking_for_scans_runs_out_of_log_requests() {
 
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(response.headers().contains_key("retry-after"));
+}
+
+#[tokio::test]
+async fn a_pad_vault_is_watched_without_any_chain_reads_and_looks_like_a_real_vault() {
+    let pad = &vigil_core::vault::pad_vaults(CHAIN)[0];
+    let backend = common::start_migrated().await;
+    let pool = common::api_pool(&backend).await;
+    // A node that knows only the head: a pad that had to pass the vault checks would fail them.
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(FixtureChain::new().with_head(CHAIN, 50)),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let body = json!({
+        "chain_id": CHAIN.to_string(),
+        "safe": format!("{:#x}", pad.safe),
+        "delay_module": format!("{:#x}", pad.delay),
+    })
+    .to_string();
+    let mut request = Protected::post("/v1/vaults/watch", &body);
+    request.difficulty = common::TEST_DIFFICULTY + 2;
+
+    let (status, _) = common::send_protected(&app, &request).await;
+
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM vault_watch")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 1);
+}
+
+#[tokio::test]
+async fn a_vault_already_in_the_set_is_answered_without_reading_the_chain() {
+    let backend = common::start_migrated().await;
+    let pool = common::api_pool(&backend).await;
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(vault::chain(50)),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let (status, _) = common::send_protected(&app, &watch_request(CHAIN)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // The same vault again, against a node that cannot answer anything: it is already known, so
+    // the answer is the same and the time does not depend on whether the node responds.
+    let silent = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(FixtureChain::new()),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let (status, _) = common::send_protected(&silent, &watch_request(CHAIN)).await;
+
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let secs: i64 = sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM (expires_at - now()))::bigint FROM vault_watch",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(secs > 29 * 86_400, "{secs}");
 }

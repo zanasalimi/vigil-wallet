@@ -35,6 +35,7 @@ pub mod store;
 pub mod telemetry;
 mod time;
 mod vault_queue;
+pub mod vault_sweep;
 mod vaults;
 mod well_known;
 

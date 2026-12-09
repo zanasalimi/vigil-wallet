@@ -10,6 +10,7 @@ use serde::Deserialize;
 use crate::AppState;
 use vigil_core::vault::{
     SAFE_PROXY_RUNTIME_HASH, SAFE_SINGLETON, canceller_guardian, chain_pins, is_delay_code,
+    pad_vaults,
 };
 
 use crate::chain::{Chain, ChainError};
@@ -28,6 +29,7 @@ sol! {
     function getModulesPaginated(address start, uint256 pageSize)
         external view returns (address[] array, address next);
     function getOwners() external view returns (address[]);
+    function getThreshold() external view returns (uint256);
 }
 
 #[derive(Deserialize)]
@@ -51,9 +53,20 @@ pub(crate) async fn watch(
         "delay_module",
     )?;
 
-    let chain = state.services.chain.as_ref();
-    let head = chain.head(chain_id).await.map_err(unavailable)?;
-    verify_vault(chain, chain_id, safe, module, head).await?;
+    // A vault already in the set is answered the same way without asking the node: the answer
+    // and its timing then do not depend on whether a check ran, and the many installs that
+    // register the same shared pad vaults cost one node read, not one each. The sweep is what
+    // keeps entries honest after this.
+    let known = state
+        .store()
+        .is_watched(chain_id, safe, module)
+        .await
+        .map_err(|_| ApiError::Unavailable)?;
+    if !known {
+        let chain = state.services.chain.as_ref();
+        let head = chain.head(chain_id).await.map_err(unavailable)?;
+        verify_vault(chain, chain_id, safe, module, head).await?;
+    }
 
     state
         .store()
@@ -99,18 +112,34 @@ pub(crate) async fn verify_vault(
     delay: Address,
     block: u64,
 ) -> Result<(), ApiError> {
+    // The pad vaults are inert stand-ins that every install lists; they are not full vaults, but
+    // must be answered like one.
+    if pad_vaults(chain_id)
+        .iter()
+        .any(|pad| pad.safe == safe && pad.delay == delay)
+    {
+        return Ok(());
+    }
     let modules_call = getModulesPaginatedCall {
         start: SENTINEL,
         pageSize: U256::from(MODULE_PAGE),
     }
     .abi_encode();
     let owners_call = getOwnersCall {}.abi_encode();
-    let (safe_code, delay_code, singleton, modules, owners, guarded) = tokio::try_join!(
+    let threshold_call = getThresholdCall {}.abi_encode();
+    let (safe_code, delay_code, singleton, modules, owners, threshold, guarded) = tokio::try_join!(
         async { soft(chain.code(chain_id, safe, block).await) },
         async { soft(chain.code(chain_id, delay, block).await) },
         async { soft(chain.storage(chain_id, safe, B256::ZERO, block).await) },
         async { soft(chain.call(chain_id, safe, modules_call.into(), block).await) },
         async { soft(chain.call(chain_id, safe, owners_call.into(), block).await) },
+        async {
+            soft(
+                chain
+                    .call(chain_id, safe, threshold_call.into(), block)
+                    .await,
+            )
+        },
         guards_only(chain, chain_id, delay, safe, block),
     )?;
 
@@ -135,8 +164,14 @@ pub(crate) async fn verify_vault(
     let canceller_code = soft(chain.code(chain_id, canceller, block).await)?;
     let guardian = canceller_code.and_then(|code| canceller_guardian(&code, safe, delay));
     let owners = owners.and_then(|data| getOwnersCall::abi_decode_returns(&data).ok());
+    // Both phones must agree to a change, so a Safe that one owner can move alone is not a vault.
+    let both_needed = threshold
+        .and_then(|data| getThresholdCall::abi_decode_returns(&data).ok())
+        .is_some_and(|threshold| threshold == U256::from(2));
     let bound = match (guardian, owners) {
-        (Some(guardian), Some(owners)) => owners.len() == 2 && owners.contains(&guardian),
+        (Some(guardian), Some(owners)) => {
+            both_needed && owners.len() == 2 && owners.contains(&guardian)
+        }
         _ => false,
     };
     if bound {

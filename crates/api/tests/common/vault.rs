@@ -12,6 +12,7 @@ sol! {
     function getModulesPaginated(address start, uint256 pageSize)
         external view returns (address[] array, address next);
     function getOwners() external view returns (address[]);
+    function getThreshold() external view returns (uint256);
 }
 
 pub const CHAIN: u64 = 84_532;
@@ -35,6 +36,14 @@ pub fn delay_code() -> Vec<u8> {
     .concat()
 }
 
+pub fn address_word_u64(value: u64) -> Bytes {
+    Bytes::from(
+        alloy_primitives::U256::from(value)
+            .to_be_bytes::<32>()
+            .to_vec(),
+    )
+}
+
 pub fn address_word(value: Address) -> Bytes {
     Bytes::from(value.into_word().to_vec())
 }
@@ -48,6 +57,7 @@ pub struct Parts {
     pub delay_code: Vec<u8>,
     pub modules: Vec<Address>,
     pub owners: Vec<Address>,
+    pub threshold: u64,
     pub canceller_code: Vec<u8>,
     pub avatar: Address,
     pub target: Address,
@@ -61,6 +71,7 @@ impl Default for Parts {
             delay_code: delay_code(),
             modules: vec![CANCELLER, DELAY],
             owners: vec![OWNER, GUARDIAN],
+            threshold: 2,
             canceller_code: expected_canceller_code(SAFE, DELAY, GUARDIAN),
             avatar: SAFE,
             target: SAFE,
@@ -96,6 +107,12 @@ impl Parts {
                 SAFE,
                 getOwnersCall {}.abi_encode().into(),
                 getOwnersCall::abi_encode_returns(&self.owners).into(),
+            )
+            .with_call(
+                chain_id,
+                SAFE,
+                getThresholdCall {}.abi_encode().into(),
+                address_word_u64(self.threshold),
             )
             .with_call(
                 chain_id,

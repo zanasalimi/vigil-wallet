@@ -163,7 +163,7 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
             origin: config.public_origin.clone(),
             pow_difficulty: config.pow_difficulty,
             signer,
-            chain,
+            chain: Arc::clone(&chain),
             prices: Prices::new(price_source, list),
             clock: Arc::clone(&clock),
             nonce_epoch,
@@ -177,6 +177,11 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
             },
         },
     );
+    tokio::spawn(sweep_forever(
+        Store::new(pool.clone()),
+        chain,
+        Arc::clone(&clock),
+    ));
     tokio::spawn(prune_forever(Store::new(pool.clone()), clock));
     let listener = TcpListener::bind(config.listen_addr)
         .await
@@ -221,6 +226,24 @@ async fn prune_forever(store: Store, clock: vigil_api::Clock) {
         ticker.tick().await;
         if store::prune(&store, clock()).await.is_err() {
             tracing::warn!(event = "prune_failed", "could not drop expired rows");
+        }
+    }
+}
+
+/// Re-reads a few watched vaults every ten minutes and drops those that stopped being vaults, so
+/// a place in the full watch set cannot be held by a vault that was taken apart.
+async fn sweep_forever(store: Store, chain: Arc<dyn Chain>, clock: vigil_api::Clock) {
+    const SAMPLE: u32 = 100;
+    let mut ticker = tokio::time::interval(Duration::from_secs(600));
+    loop {
+        ticker.tick().await;
+        match vigil_api::vault_sweep::sweep_watch_set(&store, chain.as_ref(), clock(), SAMPLE).await
+        {
+            Ok(0) => {}
+            Ok(removed) => {
+                tracing::info!(event = "watch_set_swept", removed, "dropped dead vaults")
+            }
+            Err(_) => tracing::warn!(event = "sweep_failed", "could not sweep the watch set"),
         }
     }
 }
