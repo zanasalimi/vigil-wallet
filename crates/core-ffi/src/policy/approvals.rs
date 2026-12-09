@@ -87,8 +87,36 @@ pub fn revoke_call(target: RevokeTarget) -> Result<RevokeCall, SignError> {
 }
 
 /// Replaces the amount of an exact, unlimited ERC-20 `approve(spender, amount)` transaction
-/// that carries no value. The caller has to simulate and prepare the result again.
+/// that carries no value. `decimals` are the token's, from the server's facts, for a token the
+/// core does not list. The caller has to simulate and prepare the result again.
 #[uniffi::export]
-pub fn limit_approval(tx: Vec<u8>, amount: String) -> Result<Vec<u8>, SignError> {
-    guarded(|| core::limit_approval(&tx, parse_amount(&amount)?).map_err(|_| malformed()))
+pub fn limit_approval(
+    tx: Vec<u8>,
+    amount: String,
+    decimals: Option<u8>,
+) -> Result<Vec<u8>, SignError> {
+    guarded(|| {
+        core::limit_approval_with_decimals(&tx, parse_amount(&amount)?, decimals)
+            .map_err(|_| malformed())
+    })
+}
+
+/// Whether an allowance is broad enough that the wallet offers to narrow it. The same line the
+/// server's risk rules draw, so an offer and a red verdict agree.
+#[uniffi::export]
+pub fn is_broad_grant(
+    chain_id: u64,
+    token: String,
+    amount: String,
+    decimals: Option<u8>,
+) -> Result<bool, SignError> {
+    guarded(|| {
+        let token = parse_address(&token)?;
+        Ok(vigil_core::grants::is_broad_grant_with_decimals(
+            chain_id,
+            token,
+            parse_amount(&amount)?,
+            decimals,
+        ))
+    })
 }

@@ -78,6 +78,7 @@ void test('exported functions are exactly the TypeScript surface built so far', 
   assert.deepEqual(functions, [
     'canonicalRequest',
     'checkPairingUri',
+    'isBroadGrant',
     'limitApproval',
     'maxRiskSubjects',
     'revokeCall',

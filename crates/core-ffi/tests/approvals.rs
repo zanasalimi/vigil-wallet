@@ -4,7 +4,9 @@
     reason = "test code asserts by panicking"
 )]
 
-use vigil_core_ffi::{ReasonCode, RevokeTarget, SignError, limit_approval, revoke_call};
+use vigil_core_ffi::{
+    ReasonCode, RevokeTarget, SignError, is_broad_grant, limit_approval, revoke_call,
+};
 
 const TOKEN: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const SPENDER: &str = "0x00000000000000000000000000000000000b0b00";
@@ -80,10 +82,25 @@ fn limit_approval_refuses_what_is_not_an_unlimited_approve() {
         (vec![0x02, 0xc0], "x"),
     ] {
         assert_eq!(
-            limit_approval(tx, amount.into()).unwrap_err(),
+            limit_approval(tx, amount.into(), None).unwrap_err(),
             SignError::Refused {
                 reasons: vec![ReasonCode::MalformedInput]
             }
         );
     }
+}
+
+#[test]
+fn is_broad_grant_uses_the_decimals_it_is_given() {
+    let token = "0x00000000000000000000000000000000DeaDBeef";
+    let trillion_units = "1000000000000000000";
+    assert_eq!(
+        is_broad_grant(1, token.into(), trillion_units.into(), None),
+        Ok(false)
+    );
+    assert_eq!(
+        is_broad_grant(1, token.into(), trillion_units.into(), Some(6)),
+        Ok(true)
+    );
+    assert!(is_broad_grant(1, "nope".into(), "1".into(), None).is_err());
 }
