@@ -67,6 +67,8 @@ fn samples() -> Vec<Frame> {
             tx: safe_tx(vec![0xab; 100]),
             origin: PairRole::Guardian,
             expires_at: NOW + 300,
+            owner_signature: [27; 65],
+            signature: [28; 65],
         },
         Frame::Signature {
             safe_tx_hash: [6; 32],
@@ -136,6 +138,8 @@ fn the_largest_request_fits_in_four_parts_and_parts_arrive_in_any_order() {
         tx: safe_tx(vec![0x5a; MAX_CALL_DATA]),
         origin: PairRole::Main,
         expires_at: NOW + 300,
+        owner_signature: [27; 65],
+        signature: [28; 65],
     };
     let mut parts = frame_encode(&frame).unwrap();
     assert!(parts.len() > 1 && parts.len() <= MAX_PARTS);
@@ -151,6 +155,8 @@ fn call_data_over_the_limit_is_refused_both_ways() {
         tx: safe_tx(vec![0; MAX_CALL_DATA + 1]),
         origin: PairRole::Main,
         expires_at: NOW,
+        owner_signature: [27; 65],
+        signature: [28; 65],
     };
     assert_eq!(frame_encode(&frame), Err(FrameError::TooLarge));
     // The same fields written by hand, as another build might send them.
@@ -252,6 +258,8 @@ fn parts_must_be_complete_unique_and_from_one_frame() {
         tx: safe_tx(vec![1; 1_200]),
         origin: PairRole::Main,
         expires_at: NOW,
+        owner_signature: [27; 65],
+        signature: [28; 65],
     };
     let parts = frame_encode(&big).unwrap();
     assert!(parts.len() >= 2);
@@ -266,6 +274,8 @@ fn parts_must_be_complete_unique_and_from_one_frame() {
         tx: safe_tx(vec![2; 1_500]),
         origin: PairRole::Main,
         expires_at: NOW,
+        owner_signature: [27; 65],
+        signature: [28; 65],
     })
     .unwrap();
     if other.len() != parts.len() {
@@ -350,6 +360,8 @@ fn a_request_with_an_unknown_operation_or_origin_is_refused() {
         tx: safe_tx(Vec::new()),
         origin: PairRole::Main,
         expires_at: NOW,
+        owner_signature: [27; 65],
+        signature: [28; 65],
     };
     let text: String = frame_encode(&frame)
         .unwrap()
@@ -358,7 +370,7 @@ fn a_request_with_an_unknown_operation_or_origin_is_refused() {
         .collect();
     let payload = URL_SAFE_NO_PAD.decode(text).unwrap();
     let operation_at = 2 + 8 + 20 + 20 + 32;
-    let origin_at = payload.len() - 8 - 1;
+    let origin_at = payload.len() - 65 - 65 - 8 - 1;
     for (at, value) in [(operation_at, 2u8), (origin_at, 2u8)] {
         let mut changed = payload.clone();
         changed[at] = value;
@@ -414,6 +426,8 @@ fn request_expiring(expires_at: u64) -> Frame {
         tx: safe_tx(vec![1; 4]),
         origin: PairRole::Main,
         expires_at,
+        owner_signature: [27; 65],
+        signature: [28; 65],
     }
 }
 

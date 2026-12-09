@@ -138,6 +138,10 @@ pub enum Frame {
         origin: PairRole,
         /// Unix seconds.
         expires_at: u64,
+        /// 65 bytes: the sender's Safe signature over the transaction.
+        owner_signature: Vec<u8>,
+        /// 65 bytes: the sender's pairing signature over the request.
+        signature: Vec<u8>,
     },
     Signature {
         /// 32 bytes.
@@ -197,10 +201,14 @@ impl TryFrom<&Frame> for core::Frame {
                 tx,
                 origin,
                 expires_at,
+                owner_signature,
+                signature,
             } => Self::SafeTxRequest {
                 tx: tx.try_into().map_err(malformed)?,
                 origin: (*origin).into(),
                 expires_at: *expires_at,
+                owner_signature: fixed(owner_signature)?,
+                signature: fixed(signature)?,
             },
             Frame::Signature {
                 safe_tx_hash,
@@ -256,10 +264,14 @@ impl From<core::Frame> for Frame {
                 tx,
                 origin,
                 expires_at,
+                owner_signature,
+                signature,
             } => Self::SafeTxRequest {
                 tx: (&tx).into(),
                 origin: origin.into(),
                 expires_at,
+                owner_signature: owner_signature.to_vec(),
+                signature: signature.to_vec(),
             },
             core::Frame::Signature {
                 safe_tx_hash,

@@ -28,6 +28,8 @@ fn request(data: Vec<u8>) -> Frame {
         },
         origin: PairRole::Main,
         expires_at: 1_800_000_300,
+        owner_signature: vec![27; 65],
+        signature: vec![28; 65],
     }
 }
 

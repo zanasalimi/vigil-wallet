@@ -198,6 +198,8 @@ proptest! {
                 },
                 origin: PairRole::Guardian,
                 expires_at,
+                owner_signature: [27; 65],
+                signature: [28; 65],
             },
         ];
         for frame in frames {

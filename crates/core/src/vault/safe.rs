@@ -79,7 +79,7 @@ pub struct SafeSignature {
 }
 
 /// The address that signed `hash`, for a signature whose `v` is 27 or 28.
-fn recover(hash: &B256, signature: &[u8; 65]) -> Option<Address> {
+pub(crate) fn recover(hash: &B256, signature: &[u8; 65]) -> Option<Address> {
     let (rs, v) = signature.split_at(64);
     let recovery = RecoveryId::from_byte(v.first()?.checked_sub(27)?)?;
     let parsed = Signature::from_slice(rs).ok()?;

@@ -78,11 +78,15 @@ pub enum Frame {
         signature: [u8; 65],
     },
     /// The raw fields of a Safe transaction, never a hash, so the signing phone decodes and
-    /// hashes them itself.
+    /// hashes them itself. `owner_signature` is the sender's own Safe signature over that hash;
+    /// `signature` binds the request, its expiry and the pairing it belongs to to the sender's
+    /// pairing key.
     SafeTxRequest {
         tx: SafeTx,
         origin: PairRole,
         expires_at: u64,
+        owner_signature: [u8; 65],
+        signature: [u8; 65],
     },
     Signature {
         safe_tx_hash: [u8; 32],
@@ -286,6 +290,8 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
             tx,
             origin,
             expires_at,
+            owner_signature,
+            signature,
         } => {
             out.u8(kind::REQUEST);
             out.u64(tx.chain_id);
@@ -301,6 +307,8 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
             out.bytes(&tx.data);
             out.u8(origin.code());
             out.u64(*expires_at);
+            out.signature(owner_signature)?;
+            out.signature(signature)?;
         }
         Frame::Signature {
             safe_tx_hash,
@@ -392,6 +400,8 @@ fn from_bytes(payload: &[u8]) -> Result<Frame, FrameError> {
                 },
                 origin,
                 expires_at: input.u64()?,
+                owner_signature: input.signature()?,
+                signature: input.signature()?,
             }
         }
         kind::SIGNATURE => Frame::Signature {

@@ -20,12 +20,16 @@
 //! The state machine here does no I/O and keeps no clock: every call that depends on time
 //! takes `now`. Any error, wrong order or timeout discards the session for good.
 
+mod exchange;
 mod frame;
 
 use alloy_primitives::{Address, keccak256};
 use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
+pub use exchange::{
+    ReleaseRequest, release_reply, release_request, verify_release_reply, verify_release_request,
+};
 pub use frame::{
     Frame, FrameError, MAX_CALL_DATA, MAX_PART_LEN, MAX_PARTS, MAX_PAYLOAD, REQUEST_LIFETIME_SECS,
     frame_decode, frame_decode_at, frame_encode,

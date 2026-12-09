@@ -14,6 +14,8 @@ mod verify;
 
 use alloy_primitives::{Address, U256};
 
+pub(crate) use safe::recover;
+
 pub use admin::{AdminIntent, AdminTicket, ReplaceGuardian, replace_guardian_request};
 pub use delay::{
     DelayItem, DelayState, delay_execute_call, delay_item_hash, delay_queue_call,
