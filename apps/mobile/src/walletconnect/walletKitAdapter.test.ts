@@ -1,7 +1,12 @@
 import { Core } from '@walletconnect/core';
 
 import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
-import { createWalletKitPort, isolateCore, type WalletKitFactoryDeps } from './walletKitAdapter';
+import {
+  createWalletKitPort,
+  isolateCore,
+  shutDownCore,
+  type WalletKitFactoryDeps,
+} from './walletKitAdapter';
 
 jest.mock('@walletconnect/react-native-compat', () => ({}));
 
@@ -75,5 +80,32 @@ describe('createWalletKitPort', () => {
     const deps: WalletKitFactoryDeps = { projectId: 'not-valid-id', metadata };
     await expect(createWalletKitPort(storage(), deps)).rejects.toThrow('project_id_missing');
     await expect(createWalletKitPort(storage(), deps)).rejects.not.toThrow('not-valid-id');
+  });
+});
+
+describe('shutDownCore', () => {
+  beforeAll(() => {
+    isolateCore();
+  });
+
+  it('closes the socket, stops the heartbeat and drops the relayer listeners', async () => {
+    const core = newCore(storage());
+    const closed = jest.spyOn(core.relayer, 'transportClose').mockResolvedValue();
+    const stopped = jest.spyOn(core.heartbeat, 'stop');
+    const message = jest.fn();
+    core.relayer.events.on('relayer_message', message);
+    await shutDownCore(core);
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(stopped).toHaveBeenCalledTimes(1);
+    core.relayer.events.emit('relayer_message', {});
+    expect(message).not.toHaveBeenCalled();
+  });
+
+  it('still stops the heartbeat when the socket will not close', async () => {
+    const core = newCore(storage());
+    jest.spyOn(core.relayer, 'transportClose').mockRejectedValue(new Error('socket'));
+    const stopped = jest.spyOn(core.heartbeat, 'stop');
+    await expect(shutDownCore(core)).rejects.toThrow('socket');
+    expect(stopped).toHaveBeenCalledTimes(1);
   });
 });

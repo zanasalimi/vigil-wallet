@@ -47,6 +47,20 @@ function eip155(session: SessionTypes.Struct): { chains: number[]; account: stri
 }
 
 /**
+ * Stops everything the core keeps running. Closing the socket alone is not enough: the heartbeat
+ * goes on pulsing, and the relayer reopens the connection when the network comes back, so a
+ * locked wallet would keep receiving messages it can no longer store.
+ */
+export async function shutDownCore(core: Pick<ICore, 'relayer' | 'heartbeat'>): Promise<void> {
+  try {
+    await core.relayer.transportClose();
+  } finally {
+    core.heartbeat.stop();
+    core.relayer.events.removeAllListeners();
+  }
+}
+
+/**
  * Builds the WalletConnect client on the persona's own storage. `storage` is always passed
  * to the core, so the client's default storage is never constructed.
  */
@@ -164,7 +178,7 @@ export async function createWalletKitPort(
         event: { name: 'chainChanged', data: chainId },
         chainId: `eip155:${String(chainId)}`,
       }),
-    destroy: () => core.relayer.transportClose(),
+    destroy: () => shutDownCore(core),
   };
   return port;
 }
