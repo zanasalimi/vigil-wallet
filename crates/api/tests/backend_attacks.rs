@@ -373,6 +373,43 @@ async fn calling_an_account_delegated_to_unverified_code_is_not_judged_as_a_wall
     );
 }
 
+/// The app reads the delegation again right before it submits, which needs to be told which
+/// contract the account ran when it was simulated.
+#[tokio::test]
+async fn a_delegated_account_is_returned_with_the_contract_it_ran() {
+    let mut delegation = vec![0xef, 0x01, 0x00];
+    delegation.extend_from_slice(DELEGATE.as_slice());
+    let state = fixture(READS_TIMESTAMP, |doc| {
+        with_code(doc, CLOCK, &delegation);
+        with_code(doc, DELEGATE, &[0x00]);
+    });
+    let chain = old_chain(state)
+        .with_code(1, CLOCK, 10, Bytes::from(delegation.clone()))
+        .with_code(1, DELEGATE, HEAD - 1, Bytes::from_static(&[0x00]));
+    let backend = common::start_migrated().await;
+    let app = app_on(&backend, chain, FixtureSourcify::new()).await;
+    let raw = eip1559(
+        100_000,
+        CLOCK,
+        0,
+        &[0x12, 0x34, 0x56, 0x78],
+        &REALISTIC,
+        &[],
+    );
+
+    let (status, body) = simulate(&app, &raw).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["implementations"],
+        json!([{
+            "kind": "delegation",
+            "proxy": CLOCK.to_checksum(None),
+            "implementation": DELEGATE.to_checksum(None),
+        }])
+    );
+}
+
 /// A node that has fallen behind, or one an attacker serves from an old snapshot, answers
 /// with a head from the past. The server must not sign a verdict about that state as current.
 #[tokio::test]

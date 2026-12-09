@@ -31,6 +31,7 @@ use vigil_simulator::{
 
 use crate::chain::{PinnedState, block_time_secs, head_is_fresh};
 use crate::error::{ApiError, Reason};
+use crate::lookup::Read;
 use crate::request::{address, decimal_u256, invalid, json_body, required, supported_chain};
 use crate::respond::{self, Binding};
 use crate::{AppState, RequestHash};
@@ -199,6 +200,9 @@ struct Body {
 
 #[derive(Serialize)]
 struct ImplementationJson {
+    /// `proxy` for an EIP-1967 proxy, `delegation` for an account that runs another contract's
+    /// code, so the app knows which of the two to read again.
+    kind: &'static str,
     proxy: String,
     implementation: String,
 }
@@ -332,6 +336,10 @@ pub(crate) async fn simulate(
         &reads,
         run.env_differs,
     );
+    run.body.implementations.extend(delegations(
+        &reads,
+        MAX_ITEMS.saturating_sub(run.body.implementations.len()),
+    ));
     let body = run.body;
     respond::signed(
         &state,
@@ -536,11 +544,28 @@ fn implementations(proxies: &[ProxyImplementation]) -> Vec<ImplementationJson> {
                 .iter()
                 .all(|byte| *byte == 0)
                 .then(|| ImplementationJson {
+                    kind: "proxy",
                     proxy: proxy.proxy.to_checksum(None),
                     implementation: Address::from_slice(tail).to_checksum(None),
                 })
         })
         .take(MAX_ITEMS)
+        .collect()
+}
+
+/// The contract each delegated account runs, for the app to read again right before it submits:
+/// a delegation can be pointed elsewhere at any time.
+fn delegations(reads: &BTreeMap<Address, Read>, room: usize) -> Vec<ImplementationJson> {
+    reads
+        .iter()
+        .filter_map(|(account, read)| {
+            read.delegation.map(|delegate| ImplementationJson {
+                kind: "delegation",
+                proxy: account.to_checksum(None),
+                implementation: delegate.to_checksum(None),
+            })
+        })
+        .take(room)
         .collect()
 }
 

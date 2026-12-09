@@ -125,6 +125,7 @@ async fn an_unlimited_approval_names_the_proxy_to_recheck_and_judges_the_parties
     assert_eq!(
         body["implementations"],
         json!([{
+            "kind": "proxy",
             "proxy": PROXY.to_checksum(None),
             "implementation": IMPLEMENTATION.to_checksum(None),
         }])

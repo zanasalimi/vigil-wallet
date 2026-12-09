@@ -398,7 +398,7 @@ Signed body:
   }],
   "risk_reasons": ["spender_unknown", "unlimited_approval"],
   "implementations": [
-    { "proxy": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", "implementation": "0x7b79995e5f793A07Bc00c21412e50Ecae098E7f9" }
+    { "kind": "proxy", "proxy": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", "implementation": "0x7b79995e5f793A07Bc00c21412e50Ecae098E7f9" }
   ]
 }
 ```
@@ -414,7 +414,7 @@ Signed body:
 | `deltas` | net balance changes of `from`, excluding the transaction fee; zero changes are omitted; at most 128 |
 | `approvals` | allowance and operator changes where `from` is the owner; at most 128 |
 | `risk_reasons` | wire names from the [reason code registry](#reason-codes), most severe first, at most 32. Always present: a body without it does not count as a verdict. Raised by the server's risk engine on a `success` simulation, plus `intent_mismatch` when the request's `intent` disagrees with it; empty for any other `status` |
-| `implementations` | the EIP-1967 implementation address of every proxy the transaction loaded, at most 128, so the app can read the same slots again right before it submits and treat a change as an upgrade between simulation and inclusion (`implementation_changed`). A slot word that is not an address is left out; the field is always present |
+| `implementations` | what the app reads again right before it submits, at most 128 entries, always present. `kind` `proxy`: the EIP-1967 implementation of a proxy the transaction loaded, read from the same slot; a change is an upgrade between simulation and inclusion (`implementation_changed`). A slot word that is not an address is left out. `kind` `delegation`: `proxy` is an account that runs another contract's code through an EIP-7702 delegation and `implementation` is the contract it delegated to; a different delegate is a change of the same kind. Proxies come first |
 
 Delta `standard` is `native`, `erc20`, `erc721` or `erc1155`; `token` is `null` for `native`;
 `token_id` is a decimal string for `erc721` and `erc1155`, else `null`. Delta `amount` is the
