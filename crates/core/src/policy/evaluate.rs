@@ -550,9 +550,12 @@ impl<'a> Builder<'a> {
     fn check_vault_calls(&mut self, tx: &SafeTx, batch: bool) {
         let delay = self.vault_of(tx.chain_id, tx.safe).map(|v| v.delay);
         let calls: Vec<(Address, U256, Call)> = match decode_calldata(&tx.data) {
-            Call::MultiSend { txs } if batch => {
-                txs.into_iter().map(|t| (t.to, t.value, t.call)).collect()
-            }
+            // The batch contract reads a zero address as itself, which under a delegate call
+            // is the Safe.
+            Call::MultiSend { txs } if batch => txs
+                .into_iter()
+                .map(|t| (if t.to.is_zero() { tx.safe } else { t.to }, t.value, t.call))
+                .collect(),
             call => vec![(tx.to, tx.value, call)],
         };
         let mut moves = false;
