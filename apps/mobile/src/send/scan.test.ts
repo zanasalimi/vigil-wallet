@@ -92,3 +92,23 @@ describe('interpretScan amounts', () => {
     expect(result.kind === 'send' && result.prefill.token?.toLowerCase()).toBe(usdc);
   });
 });
+
+describe('interpretScan keeps a token code bound to its token', () => {
+  const usdc = '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238';
+
+  // A token code that loses its token lands on the send screen with the native coin selected
+  // and the recipient filled in, so the amount the person types is paid in the wrong asset.
+  function boundToToken(raw: string): boolean {
+    const result = interpretScan(raw, 'testnet');
+    if (result.kind !== 'send') return result.kind === 'error';
+    return result.prefill.token?.toLowerCase() === usdc;
+  }
+
+  it('keeps a listed token when the code names no amount', () => {
+    expect(boundToToken(`ethereum:${usdc}@11155111/transfer?address=${to}`)).toBe(true);
+  });
+
+  it('does not drop a token code that names no network', () => {
+    expect(boundToToken(`ethereum:${usdc}/transfer?address=${to}&uint256=1500000`)).toBe(true);
+  });
+});
