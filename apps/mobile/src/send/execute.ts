@@ -1,6 +1,7 @@
 import type { Hex } from 'viem';
 
 import type { ChainAccess } from '../rpc/access';
+import { implementationChanged } from '../signing/implementation';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import { recordSend, rememberResolution, type PersonaData, type SentKind } from '../store/persona';
 import type { Store } from '../store/store';
@@ -58,6 +59,15 @@ export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promi
     verdicts: verdict?.ok === true ? [verdict.verdict] : [],
   });
   if (outcome.kind !== 'signed') return outcome;
+
+  // An upgrade between simulation and inclusion is the attack the simulation cannot see, so a
+  // proxy that now points elsewhere stops the broadcast.
+  if (
+    verdict?.ok === true &&
+    (await implementationChanged(deps.access, input.draft.chain, verdict.implementations))
+  ) {
+    return { kind: 'blocked', reasons: ['implementation_changed'] };
+  }
 
   const sent = await broadcastTransaction(deps.access, input.draft.chain, outcome.rawTransaction);
   if (!sent.ok) return { kind: 'broadcast-failed', reason: sent.reason };
