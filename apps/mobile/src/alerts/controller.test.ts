@@ -456,6 +456,25 @@ describe('a persona that is behind the cache', () => {
       expect([...duress.calls].sort()).toEqual([...real.calls].sort());
     });
 
+    it('reads the same for a persona with none, one or several vaults', async () => {
+      const logs: string[][] = [];
+      for (const count of [0, 1, 3]) {
+        const reads = recordedReads();
+        const vaults = Array.from({ length: count }, () => vault);
+        await setup({
+          persona: behind,
+          install: stale,
+          vaults,
+          access: reads.access,
+          feed: [ok([], '100')],
+        }).controller.refresh('start');
+        logs.push([...reads.calls].sort());
+      }
+      expect(logs[0]?.length).toBeGreaterThan(0);
+      expect(logs[1]).toEqual(logs[0]);
+      expect(logs[2]).toEqual(logs[0]);
+    });
+
     it('raises no alert from the reads made for a persona with no vault', async () => {
       const parts = setup({
         persona: behind,

@@ -6,6 +6,15 @@ export type CooldownHours = (typeof cooldownChoices)[number];
 
 export const secondsPerHour = 3600;
 
+/**
+ * How many vaults' worth of chain reads every persona makes when it looks at its vaults or
+ * looks for them. A vault is one per account on the one vault network, and a persona holds a
+ * handful of accounts. Padding every persona to this count keeps the number of reads the same
+ * whatever it really holds, so the duress persona cannot be told apart by its silence. Only
+ * the reads are padded: a vault past this count is still watched, never dropped.
+ */
+export const vaultReadSlots = 4;
+
 export interface VaultConfig {
   chainId: number;
   safe: Address;

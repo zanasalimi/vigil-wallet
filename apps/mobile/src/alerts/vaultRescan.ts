@@ -3,6 +3,8 @@ import { zeroAddress } from 'viem';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readDelayState } from '../vaults/chainRead';
+import { vaultReadSlots } from '../vaults/types';
+import { vaultChainId } from '../vaults/useVault';
 import type { AlertDraft, WatchedVault } from './types';
 
 /** The most waiting items one vault turns into alerts; the newest are the ones kept. */
@@ -21,9 +23,11 @@ export interface Rescan {
  * whether or not a flag for it survived. The key matches the one the core gives the flag, so
  * an alert that already exists is the same alert.
  *
- * A persona with no vault still reads one Delay's worth of state, from an address nobody owns,
- * and throws the answer away. Otherwise the duress persona would go quiet exactly where the
- * real one talks to its RPC providers, and the pause would tell an observer which is open.
+ * Every persona reads the same number of Delay states, `vaultReadSlots`, however many vaults it
+ * has: the missing ones are read from an address nobody owns and the answer is thrown away.
+ * Otherwise the duress persona would go quiet exactly where the real one talks to its RPC
+ * providers, and the number of reads would tell an observer how many vaults a persona holds.
+ * The padding goes to the network vaults run on, where a real vault's reads go.
  */
 export async function rescanVaults(input: {
   vaults: readonly WatchedVault[];
@@ -32,10 +36,12 @@ export async function rescanVaults(input: {
 }): Promise<Rescan> {
   const drafts: AlertDraft[] = [];
   let complete = true;
-  const firstChain = input.chains[0];
-  if (input.vaults.length === 0 && firstChain !== undefined) {
-    const pair = input.access.signingPair(firstChain);
-    if (pair !== null) await readDelayState(pair, zeroAddress);
+  const padChain = input.chains.find((item) => item.id === vaultChainId) ?? input.chains[0];
+  const padPair = padChain === undefined ? null : input.access.signingPair(padChain);
+  if (padPair !== null) {
+    for (let read = input.vaults.length; read < vaultReadSlots; read += 1) {
+      await readDelayState(padPair, zeroAddress);
+    }
   }
   for (const vault of input.vaults) {
     const chain = input.chains.find((item) => item.id === vault.chainId);
