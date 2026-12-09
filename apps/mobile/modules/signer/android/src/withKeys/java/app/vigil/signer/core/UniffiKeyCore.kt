@@ -585,6 +585,7 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
           VaultActionKind.CREATE -> VaultKind.Create
           VaultActionKind.REPLACE_GUARDIAN -> VaultKind.ReplaceGuardian
           VaultActionKind.TRANSFER -> VaultKind.Transfer
+          VaultActionKind.QUEUE -> VaultKind.Queue
           VaultActionKind.OTHER -> VaultKind.Other
         },
       )

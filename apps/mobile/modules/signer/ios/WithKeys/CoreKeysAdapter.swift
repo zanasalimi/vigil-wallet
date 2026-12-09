@@ -617,6 +617,7 @@ private func mapVaultKind(_ kind: CoreFfi.VaultActionKind) -> VaultKind {
   case .create: return .create
   case .replaceGuardian: return .replaceGuardian
   case .transfer: return .transfer
+  case .queue: return .queue
   case .other: return .other
   }
 }

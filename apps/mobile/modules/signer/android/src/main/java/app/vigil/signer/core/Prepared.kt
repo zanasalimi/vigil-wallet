@@ -109,7 +109,7 @@ data class TypedDataView(
   val fields: List<SheetField>,
 )
 
-enum class VaultKind { Create, ReplaceGuardian, Transfer, Other }
+enum class VaultKind { Create, ReplaceGuardian, Transfer, Queue, Other }
 
 /** What a vault request is for, as the core classified it, and the vault it touches. */
 data class VaultView(val safe: String, val kind: VaultKind, val guardian: VaultGuardian? = null)

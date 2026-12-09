@@ -275,6 +275,15 @@ final class IntentTextTests: XCTestCase {
     XCTAssertNil(prepared(nil).withGuardian(guardian).sheet.vault)
   }
 
+  func testAQueuedVaultWithdrawalIsNamedAndKeepsTheWaitingTimeInView() {
+    var queued = model(nil)
+    queued.vault = VaultView(safe: vault, kind: .queue)
+    let section = SheetFacts.sections(queued).first
+    XCTAssertEqual(section?.title, Copy.vaultQueueTitle)
+    XCTAssertEqual(section?.tone, .caution)
+    XCTAssertEqual(section?.rows, [SheetField(path: Copy.vault, value: vault)])
+  }
+
   func testAVaultTransferIsMarkedAsSkippingTheDelay() {
     var transfer = model(nil)
     transfer.vault = VaultView(safe: vault, kind: .transfer)

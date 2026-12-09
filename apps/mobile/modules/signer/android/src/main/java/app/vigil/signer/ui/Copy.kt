@@ -152,6 +152,7 @@ internal object Copy {
   const val VAULT_CREATE_TITLE = "Create a vault"
   const val VAULT_REPLACE_TITLE = "Replace the guardian"
   const val VAULT_TRANSFER_TITLE = "Skip the vault's waiting time"
+  const val VAULT_QUEUE_TITLE = "Queue a withdrawal"
   const val VAULT_OTHER_TITLE = "Vault transaction"
   const val GUARDED_HOLD = "Hold to confirm"
   const val GUARDED_PIN_TITLE = "Enter your PIN to confirm"

@@ -136,6 +136,7 @@ enum Copy {
   static let vaultCreateTitle = "Create a vault"
   static let vaultReplaceTitle = "Replace the guardian"
   static let vaultTransferTitle = "Skip the vault's waiting time"
+  static let vaultQueueTitle = "Queue a withdrawal"
   static let vaultOtherTitle = "Vault transaction"
   static let guardedHold = "Hold to confirm"
   static let guardedPinTitle = "Enter your PIN to confirm"

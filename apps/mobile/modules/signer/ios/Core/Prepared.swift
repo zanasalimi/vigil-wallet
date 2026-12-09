@@ -65,7 +65,7 @@ struct TransactionView: Equatable {
   let dataHex: String
 }
 
-enum VaultKind { case create, replaceGuardian, transfer, other }
+enum VaultKind { case create, replaceGuardian, transfer, queue, other }
 
 /// What a vault request is for, as the core classified it, and the vault it touches.
 struct VaultView: Equatable {

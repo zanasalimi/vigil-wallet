@@ -124,6 +124,7 @@ enum SheetFacts {
     case .create: title = Copy.vaultCreateTitle
     case .replaceGuardian: title = Copy.vaultReplaceTitle
     case .transfer: title = Copy.vaultTransferTitle
+    case .queue: title = Copy.vaultQueueTitle
     case .other: title = Copy.vaultOtherTitle
     }
     // Skipping the waiting time is the one vault action that removes the protection, so it is drawn in red.

@@ -127,6 +127,7 @@ object SheetFacts {
       VaultKind.Create -> Copy.VAULT_CREATE_TITLE
       VaultKind.ReplaceGuardian -> Copy.VAULT_REPLACE_TITLE
       VaultKind.Transfer -> Copy.VAULT_TRANSFER_TITLE
+      VaultKind.Queue -> Copy.VAULT_QUEUE_TITLE
       VaultKind.Other -> Copy.VAULT_OTHER_TITLE
     }
     // Skipping the waiting time is the one vault action that removes the protection, so it is drawn in red.

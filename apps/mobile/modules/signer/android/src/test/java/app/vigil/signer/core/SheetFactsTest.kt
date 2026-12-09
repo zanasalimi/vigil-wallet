@@ -322,6 +322,14 @@ class SheetFactsTest {
   }
 
   @Test
+  fun `a queued vault withdrawal is named and keeps the waiting time in view`() {
+    val section = SheetFacts.sections(model(null).copy(vault = VaultView(vault, VaultKind.Queue))).first()
+    assertEquals(Copy.VAULT_QUEUE_TITLE, section.title)
+    assertEquals(Tone.Caution, section.tone)
+    assertEquals(listOf(SheetField(Copy.VAULT, vault)), section.rows)
+  }
+
+  @Test
   fun `a request with no vault adds no vault section`() {
     assertTrue(SheetFacts.sections(model(null)).isEmpty())
   }
