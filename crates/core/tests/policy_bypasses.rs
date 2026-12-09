@@ -577,3 +577,21 @@ fn a_bid_for_an_nft_of_a_listed_token_pays_for_dust() {
         p.outcome
     );
 }
+
+// The 2^128 line only says where a number stops being a plausible exact amount; it is not
+// where an approval stops being broad. 2^127 base units is more than the whole supply of every
+// listed token, so to a spender nobody vouched for it drains the balance exactly as `max` does
+// and must be judged the same way.
+#[test]
+fn an_approval_just_under_the_unlimited_line_to_an_unknown_spender_is_red() {
+    let data = common::call(
+        common::selector("approve(address,uint256)"),
+        &[common::word_addr(BOB), common::word_u(U256::ONE << 127)],
+    );
+    let p = run(&tx_to(USDC, &data), &[], &context()).unwrap();
+    assert!(
+        blocked(&p),
+        "approve(BOB, 2^127) on USDC gives an unvouched spender every USDC there is: {:?}",
+        p.outcome
+    );
+}
