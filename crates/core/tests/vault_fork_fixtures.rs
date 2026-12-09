@@ -32,6 +32,8 @@ use vigil_core::vault::{
 
 const CHAIN: u64 = vault::BASE_SEPOLIA;
 const NOW: u64 = 1_796_688_000;
+/// Fixed in place of the random bytes a real replacement draws, so the file is reproducible.
+const FRESH: [u8; 32] = [0x5a; 32];
 const ETHER: u64 = 1_000_000_000_000_000_000;
 
 fn key(seed: u8) -> SigningKey {
@@ -245,9 +247,15 @@ fn lifecycle(
     )
     .unwrap();
 
-    let replacement =
-        vault::replace_guardian_request(&c, &owners, &modules, next_guardian, U256::from(2))
-            .unwrap();
+    let replacement = vault::replace_guardian_request_with(
+        &c,
+        &owners,
+        &modules,
+        next_guardian,
+        U256::from(2),
+        &FRESH,
+    )
+    .unwrap();
     let after = &replacement.config;
     let replaced = vault::guardian_cancel_call(after, &state(3, 4, after), U256::from(4)).unwrap();
     let stale = vault::guardian_cancel_call(&c, &state(3, 4, &c), U256::from(4)).unwrap();
@@ -401,20 +409,6 @@ fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contracts/fixtures/vault-lifecycle.json")
 }
 
-/// A guardian replacement mixes fresh random bytes into the new canceller's salt, so every build
-/// of it differs. What depends on it is left out of the comparison; the Foundry tests run the
-/// committed copy on the real contracts, and the test below checks the core's verdict on a fresh
-/// one.
-fn without_random_parts(mut fixture: Value) -> Value {
-    for vault in fixture["vaults"].as_array_mut().unwrap() {
-        let lifecycle = vault["lifecycle"].as_object_mut().unwrap();
-        for key in ["replacement", "attacks", "cancel_d_new"] {
-            lifecycle.remove(key);
-        }
-    }
-    fixture
-}
-
 #[test]
 fn the_committed_fixture_is_what_the_core_produces() {
     let fresh = build();
@@ -432,7 +426,7 @@ fn the_committed_fixture_is_what_the_core_produces() {
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
             .unwrap_or(Value::Null);
     assert!(
-        without_random_parts(committed) == without_random_parts(fresh),
+        committed == fresh,
         "contracts/fixtures/vault-lifecycle.json is stale: run `just fork-fixtures`"
     );
 }

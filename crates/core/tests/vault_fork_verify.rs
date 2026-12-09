@@ -13,7 +13,7 @@
 
 use std::path::PathBuf;
 
-use alloy_primitives::{Address, hex, keccak256};
+use alloy_primitives::{Address, U256, hex, keccak256};
 use k256::ecdsa::SigningKey;
 use serde_json::Value;
 use vigil_core::vault::{
@@ -38,22 +38,18 @@ fn config(cooldown_secs: u32, seed: u8) -> VaultConfig {
     .config
 }
 
-/// The vault once the replacement in the committed fixture has run. The new canceller's address
-/// depends on random bytes the core mixes in, so it is read from the fixture the Foundry test ran.
-fn replaced(before: &VaultConfig, index: usize) -> VaultConfig {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../contracts/fixtures/vault-lifecycle.json");
-    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let canceller = fixture["vaults"][index]["lifecycle"]["replacement"]["new_canceller"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
-    VaultConfig {
-        guardian: address_of(3),
-        canceller,
-        ..before.clone()
-    }
+/// The vault once the replacement in the fixture has run, built with the fixture's fixed bytes.
+fn replaced(before: &VaultConfig) -> VaultConfig {
+    vault::replace_guardian_request_with(
+        before,
+        &[before.guardian, before.owner],
+        &[before.canceller, before.delay],
+        address_of(3),
+        U256::from(2),
+        &[0x5a; 32],
+    )
+    .unwrap()
+    .config
 }
 
 fn snapshot(name: &str) -> VaultSnapshot {
@@ -75,7 +71,7 @@ fn snapshot(name: &str) -> VaultSnapshot {
 fn the_verifier_accepts_a_real_vault_and_the_vault_after_a_replacement() {
     for (index, (cooldown, seed)) in [(86_400, 1), (172_800, 2)].into_iter().enumerate() {
         let before = config(cooldown, seed);
-        let after = replaced(&before, index);
+        let after = replaced(&before);
         assert_eq!(
             vault_verify(&before, &snapshot(&format!("setup-{index}"))),
             Ok(())
@@ -91,7 +87,7 @@ fn the_verifier_accepts_a_real_vault_and_the_vault_after_a_replacement() {
 #[ignore = "needs the snapshots `forge test` writes; `just contracts` runs it"]
 fn the_verifier_sees_the_difference_a_replacement_makes() {
     let before = config(86_400, 1);
-    let after = replaced(&before, 0);
+    let after = replaced(&before);
     assert_eq!(
         vault_verify(&before, &snapshot("replaced-0")),
         Err(VaultError::Mismatch {
