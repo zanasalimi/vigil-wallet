@@ -106,7 +106,12 @@ export function AlertsScreen({ onBack, onOpenAlert, onReviewApprovals }: AlertsS
             testID="alerts-cant-check"
           />
         ) : !state.loaded && state.checking && data.items.length === 0 ? (
-          <View style={styles.skeletons} accessibilityLabel={alertsCopy.checking}>
+          <View
+            style={styles.skeletons}
+            accessible
+            accessibilityState={{ busy: true }}
+            accessibilityLabel={alertsCopy.checking}
+          >
             <Skeleton width="100%" height={theme.size['row-min']} radius="md" />
             <Skeleton width="100%" height={theme.size['row-min']} radius="md" />
           </View>

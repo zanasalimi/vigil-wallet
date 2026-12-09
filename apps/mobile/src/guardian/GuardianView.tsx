@@ -296,6 +296,8 @@ function Loading() {
   return (
     <View
       style={styles.content}
+      accessible
+      accessibilityState={{ busy: true }}
       accessibilityLabel={copy.guardianMode.loading}
       testID="guardian-loading"
     >

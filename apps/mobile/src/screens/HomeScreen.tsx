@@ -20,7 +20,7 @@ import { ActionTile } from '../components/ActionTile';
 import { haptic } from '../components/haptics';
 import { Row } from '../components/Row';
 import { Sheet } from '../components/Sheet';
-import { Skeleton } from '../components/Skeleton';
+import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { TokenAvatar } from '../components/TokenAvatar';
 import { UnderlineTabs } from '../components/UnderlineTabs';
 import { copy } from '../copy/copy';
@@ -131,7 +131,9 @@ export function HomeScreen({
 
         <View style={styles.hero} testID="home-balance">
           {!model.loaded ? (
-            <Skeleton width={180} height={44} radius="md" />
+            <SkeletonGroup label={copy.common.loading}>
+              <Skeleton width={180} height={44} radius="md" />
+            </SkeletonGroup>
           ) : model.hero.kind === 'native' ? (
             <>
               <BalanceText text={model.hero.text} />
@@ -284,7 +286,12 @@ export function HomeScreen({
             ) : null}
 
             {!model.loaded ? (
-              <View style={styles.skeletons} accessibilityLabel={copy.home.checking(chains.length)}>
+              <View
+                style={styles.skeletons}
+                accessible
+                accessibilityState={{ busy: true }}
+                accessibilityLabel={copy.home.checking(chains.length)}
+              >
                 {[0, 1, 2].map((key) => (
                   <Skeleton key={key} width="100%" height={theme.size['row-min']} radius="md" />
                 ))}

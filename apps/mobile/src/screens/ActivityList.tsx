@@ -62,7 +62,12 @@ function describe(entry: HistoryEntry, chainName: string): { title: string; subt
 export function ActivityList({ activity, nowMs, onOpen, onRetry }: ActivityListProps) {
   if (activity.status === 'loading') {
     return (
-      <View style={styles.skeletons} accessibilityLabel={copy.common.loading}>
+      <View
+        style={styles.skeletons}
+        accessible
+        accessibilityState={{ busy: true }}
+        accessibilityLabel={copy.common.loading}
+      >
         {[0, 1, 2].map((key) => (
           <Skeleton key={key} width="100%" height={theme.size['row-min']} radius="md" />
         ))}

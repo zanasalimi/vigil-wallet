@@ -141,7 +141,12 @@ export function VaultDashboard({
 
       <SectionHeader title={copy.vault.queueTitle} />
       {state.loading && queue === null ? (
-        <View style={styles.skeletons} accessibilityLabel={copy.vault.queueLoading}>
+        <View
+          style={styles.skeletons}
+          accessible
+          accessibilityState={{ busy: true }}
+          accessibilityLabel={copy.vault.queueLoading}
+        >
           {[0, 1].map((key) => (
             <Skeleton key={key} width="100%" height={theme.size['row-min']} radius="md" />
           ))}
