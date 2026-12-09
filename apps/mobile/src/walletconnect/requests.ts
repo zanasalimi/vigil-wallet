@@ -154,7 +154,7 @@ function singleObject(params: unknown): Record<string, unknown> | null {
  */
 export class RequestCoordinator {
   private readonly states = new Map<string, SessionState>();
-  private readonly queue: { topic: string; run: () => Promise<void> }[] = [];
+  private readonly queue: { request: SessionRequest; run: () => Promise<void> }[] = [];
   private running = false;
   private closed = false;
 
@@ -176,7 +176,8 @@ export class RequestCoordinator {
     if (this.flagged(request, session)) {
       void this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
       void this.deps.endSession(request.topic).catch(() => undefined);
-      this.enqueue(request.topic, () =>
+      this.dropQueued(request.topic);
+      this.enqueue(request, () =>
         this.deps.presenter.showRefusal({
           code: 'site_flagged',
           method: request.method,
@@ -214,7 +215,7 @@ export class RequestCoordinator {
     const route = routeMethod(request.method);
     if (route.kind === 'refuse') {
       void this.reply(request, unsupported);
-      this.enqueue(request.topic, () =>
+      this.enqueue(request, () =>
         this.deps.presenter.showRefusal({
           code: route.code,
           method: request.method,
@@ -223,9 +224,15 @@ export class RequestCoordinator {
       );
       return;
     }
-    this.enqueue(request.topic, async () => {
+    this.enqueue(request, async () => {
       if (this.isExpired(request)) {
         this.expire(request, session, state);
+        return;
+      }
+      // What was true on arrival may not be true by the time the request reaches the front.
+      const current = this.deps.sessions.get(request.topic);
+      if (current === undefined || this.flagged(request, current)) {
+        await this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
         return;
       }
       try {
@@ -271,10 +278,21 @@ export class RequestCoordinator {
     }
   }
 
-  private enqueue(topic: string, run: () => Promise<void>): void {
-    this.stateOf(topic).queued += 1;
-    this.queue.push({ topic, run });
+  private enqueue(request: SessionRequest, run: () => Promise<void>): void {
+    this.stateOf(request.topic).queued += 1;
+    this.queue.push({ request, run });
     void this.pump();
+  }
+
+  /** Rejects everything from a site that was just flagged and has not been shown yet. */
+  private dropQueued(topic: string): void {
+    for (let index = this.queue.length - 1; index >= 0; index -= 1) {
+      const item = this.queue[index];
+      if (item?.request.topic !== topic) continue;
+      this.queue.splice(index, 1);
+      this.stateOf(topic).queued -= 1;
+      void this.reply(item.request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
+    }
   }
 
   private async pump(): Promise<void> {
@@ -282,7 +300,7 @@ export class RequestCoordinator {
     this.running = true;
     try {
       for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) {
-        this.stateOf(next.topic).queued -= 1;
+        this.stateOf(next.request.topic).queued -= 1;
         await next.run().catch(() => undefined);
       }
     } finally {
