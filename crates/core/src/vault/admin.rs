@@ -94,14 +94,19 @@ pub fn replace_guardian_request(
     let prev_owner = previous(owners, config.guardian).ok_or_else(bad)?;
     let prev_module = previous(modules, config.canceller).ok_or_else(bad)?;
 
-    // A new salt for every replacement keeps a canceller address from ever being reused for the
-    // same guardian, and ties the deployment to this Safe transaction.
+    // A new salt for every attempt keeps a canceller address from ever being reused for the same
+    // guardian, and ties the deployment to this Safe transaction. The random part matters for a
+    // retry: the deployer refuses code that already exists, so anyone who deploys the canceller
+    // first makes the batch revert, and a retry with the same salt would revert the same way.
+    let mut fresh = [0u8; 32];
+    getrandom::fill(&mut fresh).map_err(|_| refused(ReasonCode::MalformedInput))?;
     let salt: B256 = keccak256(
         [
             b"vigil-guardian-replacement-v1".as_slice(),
             config.safe.as_slice(),
             new_guardian.as_slice(),
             &safe_nonce.to_be_bytes::<32>(),
+            &fresh,
         ]
         .concat(),
     );

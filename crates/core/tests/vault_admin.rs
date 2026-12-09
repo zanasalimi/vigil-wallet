@@ -197,7 +197,6 @@ fn a_different_nonce_gives_a_different_canceller() {
         .canceller
     };
     assert_ne!(make(1), make(2));
-    assert_eq!(make(1), make(1));
 }
 
 fn refused(error: SignError) -> bool {
@@ -262,4 +261,20 @@ fn what_is_not_this_vault_is_refused() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_retry_deploys_a_canceller_at_another_address() {
+    // The deployer refuses code that is already there. Anyone who sees the transaction can
+    // deploy the same canceller first and make it fail, and a retry that was identical would
+    // fail the same way for ever.
+    let c = config();
+    let owners = [GUARDIAN, OWNER];
+    let modules = [c.canceller, c.delay];
+    let first =
+        replace_guardian_request(&c, &owners, &modules, NEW_GUARDIAN, U256::from(3)).unwrap();
+    let again =
+        replace_guardian_request(&c, &owners, &modules, NEW_GUARDIAN, U256::from(3)).unwrap();
+    assert_ne!(first.config.canceller, again.config.canceller);
+    assert_ne!(first.tx.data, again.tx.data);
 }
