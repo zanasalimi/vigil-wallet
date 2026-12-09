@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 
 import { useStore } from '../store/store';
-import { createPushRegistrar, type PushRegistrar } from '../push/schedule';
+import { createPushRegistrar, watchKey, type PushRegistrar } from '../push/schedule';
+import { findCreationBlock } from '../vaults/creationBlock';
 import { useWallet } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { chainById } from '../chains/chains';
@@ -97,6 +98,10 @@ export function useAlertsRefresh(): void {
       watch: wallet.backend.watchVault,
       nowMs: wallet.nowMs(),
       random: secureRandom,
+      findBlock: async (vault) => {
+        const pair = wallet.access.signingPair(chain);
+        return pair === null ? null : findCreationBlock(pair, vault.safe);
+      },
       rescan: () => controller.rescanNow(),
       prefetch: async () => {
         const pair = wallet.access.signingPair(chain);
@@ -112,7 +117,18 @@ export function useAlertsRefresh(): void {
     }).then((watches) => {
       const before = wallet.persona.get().alerts.watches;
       if (JSON.stringify(before) !== JSON.stringify(watches)) {
-        wallet.persona.set((data) => ({ ...data, alerts: { ...data.alerts, watches } }));
+        wallet.persona.set((data) => ({
+          ...data,
+          alerts: { ...data.alerts, watches },
+          // A vault whose creation block was unknown starts its log scan from the one just found.
+          vaults: data.vaults.map((record) => {
+            const found = watches.find((entry) => entry.key === watchKey(record.config));
+            const block = BigInt(found?.creationBlock ?? '0');
+            return record.createdBlock === 0n && block > 0n
+              ? { ...record, createdBlock: block }
+              : record;
+          }),
+        }));
       }
     });
     return () => {

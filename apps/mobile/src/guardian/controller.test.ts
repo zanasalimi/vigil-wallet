@@ -229,18 +229,6 @@ describe('guardian controller', () => {
   });
 
   describe('creation block', () => {
-    const created = (block: bigint) =>
-      reader({
-        codeAt: (_address, at) => Promise.resolve(at >= block ? '0x6001' : '0x'),
-      });
-
-    it('finds the block the vault appeared in once it is accepted, and stores it', async () => {
-      const { controller, persona } = make({ readers: [created(60n), created(60n)] });
-      await controller.load();
-      expect(persona.get().vaults[0]?.createdBlock).toBe(60n);
-      expect(controller.state.get().record?.createdBlock).toBe(60n);
-    });
-
     it('does not search again once the block is known', async () => {
       const codeAt = jest.fn(() => Promise.resolve('0x6001' as const));
       const { controller, persona } = make({
@@ -269,15 +257,17 @@ describe('guardian controller', () => {
       expect(codeAt).not.toHaveBeenCalled();
     });
 
-    it('reads the queue from the found block', async () => {
+    it('leaves the search to the slot plan and reads from the stored block', async () => {
+      const codeAt = jest.fn(() => Promise.resolve('0x6001' as const));
       const seen: bigint[] = [];
       const { controller } = make({
-        readers: [created(60n), created(60n)],
+        persona: saveVault(emptyPersona, record),
+        readers: [reader({ codeAt }), reader({ codeAt })],
         onQueueRecord: (stored) => seen.push(stored.createdBlock),
       });
       await controller.load();
-      // Pad vaults are read too, in a random order, so the found block is among what was read.
-      expect(seen).toContain(60n);
+      expect(codeAt).not.toHaveBeenCalled();
+      expect(seen).toContain(95n);
     });
   });
 

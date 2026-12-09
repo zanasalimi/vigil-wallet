@@ -10,7 +10,6 @@ import { saveVault, updateVault, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { WalletAccount } from '../wallet/services';
 import { awaitReceipt, verifyVault } from '../vaults/chainRead';
-import { findCreationBlock } from '../vaults/creationBlock';
 import { verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultCore } from '../vaults/core';
 import { sendGuardianCancel } from '../vaults/operations';
@@ -153,8 +152,6 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       new Promise<void>((resolve) => {
         setTimeout(resolve, ms);
       }));
-  // One search per unlock: a failed one costs about sixty reads, so it is not repeated on every load.
-  let creationSearched = false;
   const patch = (change: Partial<GuardianState>): void => {
     state.set((previous) => ({ ...previous, ...change }));
   };
@@ -254,7 +251,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       const created: VaultRecord = {
         config,
         guardianLabel: peer.peerLabel,
-        // Zero until the vault is on the chain and its creation block is found; reading from the
+        // Zero until the vault is on the chain and its creation block is found by the slot plan; reading from the
         // start finds every item in the meantime.
         createdBlock: 0n,
         createdAtMs: deps.nowMs(),
@@ -322,16 +319,6 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
           updateVault(persona, config.safe, (entry) => ({ ...entry, watchedAtMs: at })),
         );
         record = { ...record, watchedAtMs: at };
-      }
-    }
-    if (record.createdBlock === 0n && !creationSearched) {
-      creationSearched = true;
-      const block = await findCreationBlock(pair, config.safe);
-      if (block !== null && block > 0n) {
-        deps.persona.set((persona) =>
-          updateVault(persona, config.safe, (entry) => ({ ...entry, createdBlock: block })),
-        );
-        record = { ...record, createdBlock: block };
       }
     }
     const [read] = await readEachSlot(deps.chain.id, [record], readOne);

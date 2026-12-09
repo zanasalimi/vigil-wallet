@@ -67,6 +67,11 @@ export interface VaultWatchState {
   nextAtMs: number;
   /** When the server last accepted it. Absent until it has. */
   registeredAtMs?: number;
+  /**
+   * The block the slot's contract first had code in, as a decimal string, found once per slot by
+   * the slot plan. "0" means the search found nothing yet and runs again. Real and pad slots alike.
+   */
+  creationBlock?: string;
   /** The last attempt failed, so the server may not be watching this vault. */
   failed?: boolean;
 }

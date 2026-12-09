@@ -6,6 +6,7 @@ import type { Send, SignedRequest } from '../api/signedRequest';
 import { chainById } from '../chains/chains';
 import { watchVault } from '../push/registration';
 import { vaultReadSlots } from '../vaults/types';
+import { findCreationBlock } from '../vaults/creationBlock';
 import { requestVaultQueue } from '../vaults/serverQueue';
 import { readSlots, recordFor } from '../vaults/slots';
 import { runVaultSlotPlan } from './slotPlan';
@@ -43,6 +44,10 @@ async function run(count: number, kind: 'wallet' | 'guardian') {
         reads.push('balance');
         return Promise.resolve(0n);
       },
+      codeAt: (_address, at) => {
+        reads.push('codeAt');
+        return Promise.resolve(at >= 60n ? '0x6001' : '0x');
+      },
       priorityFee: () => {
         reads.push('priorityFee');
         return Promise.resolve(1n);
@@ -64,6 +69,11 @@ async function run(count: number, kind: 'wallet' | 'guardian') {
     },
     nowMs: 1,
     random: () => 0.5,
+    findBlock: async (vault) => {
+      steps += 1;
+      const found = await findCreationBlock(pair, vault.safe);
+      return found;
+    },
     rescan: async () => {
       steps += 1;
       await rescanVaults({ vaults, chains: [chain], access });
@@ -117,4 +127,47 @@ describe('the vault slot plan', () => {
       expect(other.steps).toBe(none.steps);
     },
   );
+
+  it('finds the creation block of each slot once, real and pad alike, and keeps it in the same place', async () => {
+    const searched: string[] = [];
+    const base = {
+      vaults: [vaultAt(1)],
+      chainId: 84532,
+      nowMs: 1,
+      random: () => 0.5,
+      watch: () => Promise.resolve({ ok: true } as const),
+      findBlock: (vault: WatchedVault) => {
+        searched.push(vault.safe);
+        return Promise.resolve(60n);
+      },
+      rescan: () => Promise.resolve(),
+      prefetch: () => Promise.resolve(),
+    };
+    const first = await runVaultSlotPlan({ ...base, watches: [] });
+    expect(searched).toHaveLength(vaultReadSlots);
+    expect(first).toHaveLength(vaultReadSlots);
+    expect(first.every((entry) => entry.creationBlock === '60')).toBe(true);
+    await runVaultSlotPlan({ ...base, watches: first });
+    expect(searched).toHaveLength(vaultReadSlots);
+  });
+
+  it('searches again for a slot where nothing was found, and registers each slot at the same point', async () => {
+    const watched: string[] = [];
+    const next = await runVaultSlotPlan({
+      vaults: [],
+      chainId: 84532,
+      nowMs: 1,
+      random: () => 0.5,
+      watches: [],
+      watch: (vault) => {
+        watched.push(vault.safe);
+        return Promise.resolve({ ok: true });
+      },
+      findBlock: () => Promise.resolve(null),
+      rescan: () => Promise.resolve(),
+      prefetch: () => Promise.resolve(),
+    });
+    expect(watched).toHaveLength(vaultReadSlots);
+    expect(next.every((entry) => entry.creationBlock === '0')).toBe(true);
+  });
 });
