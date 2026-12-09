@@ -81,4 +81,68 @@ describe('createChainAccess', () => {
     const { access } = setup();
     expect(access.ensPair('testnet')?.every((reader) => reader.url.includes('sepolia'))).toBe(true);
   });
+
+  describe('when the connection changes', () => {
+    function withConnectivity() {
+      let emit: (online: boolean) => void = () => undefined;
+      const access = createChainAccess({
+        now: () => 0,
+        connectivity: {
+          subscribe(listener) {
+            emit = listener;
+            return () => undefined;
+          },
+        },
+        makeReader: (_chain, url) =>
+          fakeReader(url, { head: () => Promise.reject(new Error('HTTP request failed')) }),
+      });
+      const failAll = async () => {
+        for (let i = 0; i < 3; i += 1) {
+          for (const reader of access.signingPair(sepolia) ?? [])
+            await reader.head().catch(() => undefined);
+        }
+      };
+      return {
+        access,
+        emit: (online: boolean) => {
+          emit(online);
+        },
+        failAll,
+      };
+    }
+
+    it('retries at once when the device goes from offline to online', async () => {
+      const { access, emit, failAll } = withConnectivity();
+      await failAll();
+      expect(access.allDown(sepolia)).toBe(true);
+      emit(false);
+      emit(true);
+      expect(access.allDown(sepolia)).toBe(false);
+      expect(access.signingPair(sepolia)).not.toBeNull();
+    });
+
+    it('leaves the rest alone while the device stays online', async () => {
+      const { access, emit, failAll } = withConnectivity();
+      await failAll();
+      emit(true);
+      emit(true);
+      expect(access.allDown(sepolia)).toBe(true);
+    });
+
+    it('leaves the rest alone when the device goes offline', async () => {
+      const { access, emit, failAll } = withConnectivity();
+      await failAll();
+      emit(false);
+      expect(access.allDown(sepolia)).toBe(true);
+    });
+
+    it('still rests an endpoint that fails while online', async () => {
+      const { access, emit, failAll } = withConnectivity();
+      emit(false);
+      emit(true);
+      await failAll();
+      expect(access.allDown(sepolia)).toBe(true);
+      expect(access.signingPair(sepolia)).toBeNull();
+    });
+  });
 });

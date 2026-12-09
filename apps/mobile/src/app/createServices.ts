@@ -6,6 +6,7 @@ import { readBackendConfig } from '../api/config';
 import { nativeProtection } from '../api/nativeProtection';
 import { coreRevokeBuilder } from '../approvals/coreRevoke';
 import { createChainAccess } from '../rpc/access';
+import { netInfoConnectivity } from '../rpc/netInfoConnectivity';
 import { createReader } from '../rpc/viemReader';
 import type { Shell, ShellSession } from '../shell/controller';
 import type { Vault } from '../vault/vault';
@@ -38,6 +39,7 @@ export function createBaseServices(
     access: createChainAccess({
       makeReader: (chain, url) => createReader(chain, url),
       now: Date.now,
+      connectivity: netInfoConnectivity,
     }),
     signer,
     revokeBuilder: coreRevokeBuilder(),

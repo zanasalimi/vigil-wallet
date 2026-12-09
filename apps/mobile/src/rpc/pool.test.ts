@@ -87,4 +87,29 @@ describe('EndpointPool', () => {
     pool.disable('https://mine.example');
     expect(pool.pick(1)[0]).not.toBe('https://mine.example');
   });
+
+  it('brings every rested endpoint back at once when the backoff is reset', () => {
+    const { pool } = makePool();
+    for (const url of urls) for (let i = 0; i < 3; i += 1) pool.recordFailure(url);
+    expect(pool.allDown()).toBe(true);
+    pool.resetBackoff();
+    expect(pool.allDown()).toBe(false);
+  });
+
+  it('starts the pauses over after a reset', () => {
+    const { pool, advance } = makePool();
+    const url = urls[0];
+    for (let i = 0; i < 6; i += 1) pool.recordFailure(url);
+    pool.resetBackoff();
+    for (let i = 0; i < 3; i += 1) pool.recordFailure(url);
+    advance(60_000);
+    expect(pool.isDown(url)).toBe(false);
+  });
+
+  it('keeps an endpoint that was taken out for good', () => {
+    const { pool } = makePool();
+    pool.disable(urls[0]);
+    pool.resetBackoff();
+    expect(pool.isDown(urls[0])).toBe(true);
+  });
 });

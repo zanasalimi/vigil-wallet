@@ -72,6 +72,11 @@ export class EndpointPool {
     this.disabled.add(url);
   }
 
+  /** Forgets every rest and failure count, for when the network itself was the problem. */
+  resetBackoff(): void {
+    this.health.clear();
+  }
+
   private rotate(urls: readonly string[]): string[] {
     const live = urls.filter((url) => !this.isDown(url));
     if (live.length === 0) return [];

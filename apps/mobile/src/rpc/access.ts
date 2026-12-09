@@ -15,9 +15,18 @@ export interface ChainAccess {
   allDown(chain: SupportedChain): boolean;
 }
 
+export interface ConnectivitySource {
+  subscribe(listener: (online: boolean) => void): () => void;
+}
+
 export interface AccessOptions {
   makeReader: (chain: SupportedChain, url: string) => ChainReader;
   now: () => number;
+  /**
+   * Reports whether the device has a connection. A move from offline to online clears every
+   * endpoint's rest, since failures during an outage say nothing about the endpoints.
+   */
+  connectivity?: ConnectivitySource;
   /** Endpoints the user added, per chain id. */
   userUrls?: Readonly<Record<number, readonly string[]>>;
 }
@@ -66,6 +75,15 @@ function monitored(reader: ChainReader, pool: EndpointPool): ChainReader {
 export function createChainAccess(options: AccessOptions): ChainAccess {
   const pools = new Map<number, EndpointPool>();
   const readers = new Map<string, ChainReader>();
+  let online = true;
+  options.connectivity?.subscribe((next) => {
+    const returned = !online && next;
+    online = next;
+    if (returned)
+      pools.forEach((pool) => {
+        pool.resetBackoff();
+      });
+  });
 
   function poolFor(chain: SupportedChain): EndpointPool {
     let pool = pools.get(chain.id);
