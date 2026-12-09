@@ -595,3 +595,33 @@ fn an_approval_just_under_the_unlimited_line_to_an_unknown_spender_is_red() {
         p.outcome
     );
 }
+
+// The dust floor is a fixed thousandth of a whole unit, not a share of what the order gives
+// away. Stablecoins have no business in a Seaport listing, and an order that hands over a
+// million USDC for a thousandth of an ether clears the floor while paying three dollars.
+#[test]
+fn an_order_selling_stablecoins_for_the_dust_floor_is_red() {
+    let request = seaport(
+        json!([{
+            "itemType": "1",
+            "token": USDC.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": "1000000000000",
+            "endAmount": "1000000000000"
+        }]),
+        json!([{
+            "itemType": "0",
+            "token": Address::ZERO.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": "1000000000000000",
+            "endAmount": "1000000000000000",
+            "recipient": ALICE.to_string()
+        }]),
+    );
+    let p = run_unasked(&request, &[target_with(SEAPORT, &[])], &context()).unwrap();
+    assert!(
+        blocked(&p),
+        "1,000,000 USDC for 0.001 ETH is a gift with a number on it: {:?}",
+        p.outcome
+    );
+}
