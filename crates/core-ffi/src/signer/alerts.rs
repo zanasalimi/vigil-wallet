@@ -18,9 +18,9 @@ use crate::{VerifyError, guarded};
 const MAX_ENTRIES: usize = 10_000;
 
 /// Push handler, app locked: verifies a flag-feed response against the installed trust anchor
-/// and reports whether it deserves the fixed notification. Every vault flag counts, and so does
-/// a flag of a kind this build does not know; any other flag counts when its chain and address
-/// may be in the install's union filter, which has false positives.
+/// and reports whether it deserves the fixed notification. A flag of a kind this build does not
+/// know counts; any other flag, vault flags included, counts when its chain and address may be
+/// in the install's union filter, which has false positives.
 ///
 /// The filter and salt are install-level and identical for both personas, so this needs no
 /// persona to be open and reveals nothing about either.

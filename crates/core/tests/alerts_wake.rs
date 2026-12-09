@@ -109,14 +109,15 @@ fn the_same_address_on_another_chain_stays_quiet() {
 }
 
 #[test]
-fn every_vault_flag_wakes_every_install() {
+fn a_vault_flag_wakes_only_the_install_that_watches_that_vault() {
     let install = install();
     for kind in [
         FlagKind::VaultTxQueued,
         FlagKind::VaultConfigChange,
         FlagKind::VaultNoExpiry,
     ] {
-        assert!(wakes(&install, vec![flag(STRANGER, kind)]), "{kind:?}");
+        assert!(wakes(&install, vec![flag(WATCHED, kind)]), "{kind:?}");
+        assert!(!wakes(&install, vec![flag(STRANGER, kind)]), "{kind:?}");
     }
 }
 

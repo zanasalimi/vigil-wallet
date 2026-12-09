@@ -1444,8 +1444,8 @@ pub fn restore(
 ) -> Result<Provisioned, KeyError>;
 
 /// Push handler, app locked: verifies a flag-feed response against the installed trust anchor
-/// and reports whether any flag hits the install's union filter. Every vault flag and every flag
-/// of an unknown kind counts as a hit.
+/// and reports whether any flag hits the install's union filter, which holds the Safes of the
+/// personas' vaults too. Every flag of an unknown kind counts as a hit.
 #[uniffi::export]
 pub fn wake_matches(
     envelope: Vec<u8>,

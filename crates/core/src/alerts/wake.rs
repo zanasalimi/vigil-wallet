@@ -6,8 +6,11 @@
 //! includes a random per-install salt. A reader of the filter therefore sees neither which
 //! addresses are watched nor how many personas there are; only code that already knows a
 //! candidate address and the salt can test it, and the common contracts every slot includes
-//! make a hit on those mean nothing. Vault addresses are never in the filter: every vault flag
-//! wakes every install, so a wake carries no sign of who owns a vault.
+//! make a hit on those mean nothing. A persona's vault Safes are in the filter like any other
+//! address, so the fixed fill does not change and a reader cannot tell a vault from a spender.
+//! A vault flag therefore wakes only the installs that watch that Safe: anyone can queue
+//! withdrawals on a vault of their own for a few cents, and a notification that fires for
+//! strangers' vaults teaches users to switch the real one off.
 
 use super::flags::{FlagKind, FlagPage};
 use crate::keys::filter::{FILTER_LEN, contains_any};
@@ -20,8 +23,9 @@ pub enum WakeError {
     BadFilter,
 }
 
-/// Whether anything in `page` should raise the fixed notification: any vault flag, any flag of
-/// a kind this build does not know, and any flag whose chain and address may be in the filter.
+/// Whether anything in `page` should raise the fixed notification: any flag of a kind this
+/// build does not know, and any flag whose chain and address may be in the filter, a vault's
+/// Safe included.
 /// A filter hit is only likely, about one in a hundred for an unrelated address, so a wake can
 /// lead to no alert; the match against the open persona decides what the user sees.
 ///
@@ -38,8 +42,7 @@ pub fn wake_matches_page(
         return Err(WakeError::BadFilter);
     }
     Ok(page.flags.iter().any(|flag| {
-        flag.kind.is_vault()
-            || flag.kind == FlagKind::Unknown
+        flag.kind == FlagKind::Unknown
             || contains_any(salt, filter, [(flag.chain_id, &flag.address)])
     }))
 }

@@ -4,16 +4,21 @@ import type { PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
 import type { FilterPort } from './installNative';
 import { watchViewOf } from './persona';
-import type { ChainAddress } from './types';
+import type { ChainAddress, WatchedVault } from './types';
 
 /**
- * What the persona wants a wake for: contracts it approved or sent to and tokens it holds. Vaults
- * are left out on purpose, because every vault flag wakes every install and a vault address in a
- * filter readable at rest would say who owns one.
+ * What the persona wants a wake for: contracts it approved or sent to, tokens it holds and the
+ * Safes of its vaults. Vaults come last because the core keeps the newest entries when they do
+ * not all fit, and a queued withdrawal is the alert the user can least afford to lose. The
+ * filter hashes every entry with a per-install salt, so a Safe in it reads like any spender.
  */
-export function filterEntriesOf(persona: PersonaData): readonly ChainAddress[] {
+export function filterEntriesOf(
+  persona: PersonaData,
+  vaults: readonly WatchedVault[],
+): readonly ChainAddress[] {
   const view = watchViewOf(persona, []);
-  return [...view.spenders, ...view.tokens].filter(
+  const safes = vaults.map((vault) => ({ chainId: vault.chainId, address: vault.safe }));
+  return [...view.spenders, ...view.tokens, ...safes].filter(
     (entry, at, all) =>
       all.findIndex(
         (other) => other.chainId === entry.chainId && isAddressEqual(other.address, entry.address),
@@ -29,6 +34,8 @@ function keyOf(entries: readonly ChainAddress[]): string {
 
 export interface FilterSyncDeps {
   persona: Store<PersonaData>;
+  /** The vaults this persona owns, from its own store. */
+  vaults: () => readonly WatchedVault[];
   /** Null in a build without the native signer; the filter then stays as setup made it. */
   port: FilterPort | null;
 }
@@ -37,7 +44,7 @@ const running = new WeakMap<Store<PersonaData>, Promise<void>>();
 
 async function run(deps: FilterSyncDeps & { port: FilterPort }): Promise<void> {
   const before = deps.persona.get();
-  const entries = filterEntriesOf(before);
+  const entries = filterEntriesOf(before, deps.vaults());
   const key = keyOf(entries);
   if (key === before.filterKey) return;
   try {

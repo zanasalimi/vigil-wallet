@@ -27,6 +27,11 @@ const SAFE: &str = "0x52908400098527886E0F7030069857D2E4169EE7";
 const DELAY: &str = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
 const SPENDER: &str = "0x1111111111111111111111111111111111111111";
 const WATCHED: [u8; 20] = [0x11; 20];
+// `SAFE` as bytes.
+const SAFE_BYTES: [u8; 20] = [
+    0x52, 0x90, 0x84, 0x00, 0x09, 0x85, 0x27, 0x88, 0x6E, 0x0F, 0x70, 0x30, 0x06, 0x98, 0x57, 0xD2,
+    0xE4, 0x16, 0x9E, 0xE7,
+];
 const REQUEST: [u8; 32] = [3; 32];
 const FLOOR: KdfParams = KdfParams {
     memory_kib: 65_536,
@@ -276,18 +281,19 @@ fn install_state() -> (Vec<u8>, Vec<u8>) {
 }
 
 #[test]
-fn the_push_handler_wakes_for_a_watched_address_and_any_vault_flag() {
+fn the_push_handler_wakes_for_a_watched_address_and_a_watched_vault_only() {
     install();
     let (salt, filter) = install_state();
-    let wake = |flags: &[serde_json::Value]| {
+    let wake_with = |filter: &[u8], flags: &[serde_json::Value]| {
         wake_matches(
             signed_page(flags),
             REQUEST.to_vec(),
             salt.clone(),
-            filter.clone(),
+            filter.to_vec(),
         )
         .unwrap()
     };
+    let wake = |flags: &[serde_json::Value]| wake_with(&filter, flags);
     assert!(wake(&[flag(
         1,
         SPENDER,
@@ -301,12 +307,20 @@ fn the_push_handler_wakes_for_a_watched_address_and_any_vault_flag() {
         json!({"reference": "x"})
     )]));
     assert!(!wake(&[]));
-    assert!(wake(&[flag(
-        1,
-        SAFE,
-        "vault_no_expiry",
-        json!({"delay_module": DELAY})
-    )]));
+    let vault_flag = flag(1, SAFE, "vault_no_expiry", json!({"delay_module": DELAY}));
+    // A vault nobody here owns stays quiet; the install that owns it is woken.
+    assert!(!wake(std::slice::from_ref(&vault_flag)));
+    let mut owner_filter = filter.clone();
+    insert(
+        &mut owner_filter,
+        &entry_hash(&salt_bytes(), 84_532, &SAFE_BYTES),
+    )
+    .unwrap();
+    assert!(wake_with(&owner_filter, &[vault_flag]));
+}
+
+fn salt_bytes() -> [u8; 32] {
+    [5u8; 32]
 }
 
 #[test]

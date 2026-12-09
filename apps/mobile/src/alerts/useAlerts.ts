@@ -21,7 +21,12 @@ export function alertsController(wallet: WalletServices): AlertsController {
     persona: wallet.persona,
     install: wallet.alerts.install,
     storage: wallet.alerts.storage,
-    syncFilter: () => syncFilter({ persona: wallet.persona, port: wallet.alerts.filter }),
+    syncFilter: () =>
+      syncFilter({
+        persona: wallet.persona,
+        vaults: () => wallet.alerts.vaultsOf(wallet.persona.get()),
+        port: wallet.alerts.filter,
+      }),
     health: wallet.alerts.health,
     fetch: wallet.backend.flags,
     access: wallet.access,
