@@ -545,3 +545,35 @@ fn the_router_caller_marker_is_exempt_only_as_a_swap_recipient() {
     .unwrap();
     assert!(reasons(&p).contains(&R::RiskIncomplete), "{:?}", p.outcome);
 }
+
+// Seaport moves an ERC-721 item with `transferFrom(from, to, id)`, which a listed ERC-20 also
+// answers: "NFT #1 of USDC" is one base unit of USDC. A bid that pays a real stablecoin for
+// such an item gives the money away for dust, and a clean verdict about the token, which any
+// well-known token earns, must not pass it off as a checked collection.
+#[test]
+fn a_bid_for_an_nft_of_a_listed_token_pays_for_dust() {
+    let request = seaport(
+        json!([{
+            "itemType": "1",
+            "token": USDC.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": "1000000000",
+            "endAmount": "1000000000"
+        }]),
+        json!([{
+            "itemType": "2",
+            "token": USDC.to_string(),
+            "identifierOrCriteria": "1",
+            "startAmount": "1",
+            "endAmount": "1",
+            "recipient": ALICE.to_string()
+        }]),
+    );
+    let verdicts = [target_with(SEAPORT, &[]), target_with(USDC, &[])];
+    let p = run_unasked(&request, &verdicts, &context()).unwrap();
+    assert!(
+        blocked(&p),
+        "1000 USDC offered for one base unit of USDC dressed as an NFT: {:?}",
+        p.outcome
+    );
+}
