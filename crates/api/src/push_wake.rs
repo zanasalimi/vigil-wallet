@@ -475,7 +475,9 @@ impl PushGateway for ExpoGateway {
                 {
                     Delivery::DeviceNotRegistered
                 }
-                (_, Some(TicketDetails { error: Some(error) })) if error == "InvalidCredentials" => {
+                (_, Some(TicketDetails { error: Some(error) }))
+                    if error == "InvalidCredentials" =>
+                {
                     Delivery::InvalidCredentials
                 }
                 _ => Delivery::Refused,
@@ -685,7 +687,13 @@ mod tests {
             .wake()
             .await
             .unwrap();
-        let sizes: Vec<usize> = recorder.sent.lock().unwrap().iter().map(|(_, n)| *n).collect();
+        let sizes: Vec<usize> = recorder
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, n)| *n)
+            .collect();
         assert_eq!(sizes, [100, 50, 50, 50]);
     }
 
@@ -779,8 +787,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_retry_continues_after_the_last_page_handed_over() {
         let recorder = Recorder::default();
-        let wake = PushWake::new(recorder.clone(), Targets::with(350))
-            .with_pacing(Duration::from_secs(8));
+        let wake =
+            PushWake::new(recorder.clone(), Targets::with(350)).with_pacing(Duration::from_secs(8));
         assert_eq!(wake.wake().await, Err(WakeError::Delivery));
         assert_eq!(recorder.sent.lock().unwrap().len(), 3);
         wake.wake().await.unwrap();

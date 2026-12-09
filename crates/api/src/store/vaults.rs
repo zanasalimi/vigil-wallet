@@ -10,33 +10,47 @@ use crate::chain::is_testnet;
 impl Store {
     /// Adds a vault to the watch set for 30 days, or extends the entry it already has.
     ///
-    /// Returns `false` without writing when the chain already holds its limit of live entries
-    /// and this vault is not one of them, so extending never fails but growing does. Each chain
-    /// counts alone, so filling one cannot lock another out.
+    /// When the chain already holds its limit of live entries, a new vault takes the place of
+    /// the entry that was renewed longest ago. Refusing instead would let whoever fills the set
+    /// once, with vaults of their own that cost a few cents each, keep every later user out for
+    /// as long as they pay a proof of work a month. Each chain counts alone, so filling one
+    /// cannot crowd out another.
     pub async fn watch_vault(
         &self,
         chain_id: u64,
         safe: Address,
         delay_module: Address,
         now: u64,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<(), StoreError> {
         let limit = if is_testnet(chain_id) {
             VAULT_WATCH_LIMIT_TESTNET
         } else {
             VAULT_WATCH_LIMIT_MAINNET
         };
-        let accepted = sqlx::query_scalar!(
-            r#"INSERT INTO vault_watch (chain_id, safe, delay_module, expires_at)
-               SELECT $1::bigint, $2::bytea, $3::bytea,
-                      to_timestamp($4::bigint::double precision)
-               WHERE EXISTS (SELECT 1 FROM vault_watch
-                             WHERE chain_id = $1 AND safe = $2 AND delay_module = $3)
-                  OR (SELECT count(*) FROM vault_watch
-                      WHERE chain_id = $1
-                        AND expires_at > to_timestamp($5::bigint::double precision)) < $6::bigint
+        sqlx::query!(
+            r#"WITH live AS (
+                   SELECT count(*) AS n FROM vault_watch
+                   WHERE chain_id = $1
+                     AND expires_at > to_timestamp($5::bigint::double precision)
+               ),
+               known AS (
+                   SELECT 1 FROM vault_watch
+                   WHERE chain_id = $1 AND safe = $2 AND delay_module = $3
+               ),
+               evicted AS (
+                   DELETE FROM vault_watch
+                   WHERE (chain_id, safe, delay_module) IN (
+                       SELECT chain_id, safe, delay_module FROM vault_watch
+                       WHERE chain_id = $1
+                       ORDER BY expires_at
+                       LIMIT GREATEST((SELECT n FROM live) - $6::bigint + 1, 0)
+                   )
+                   AND NOT EXISTS (SELECT 1 FROM known)
+               )
+               INSERT INTO vault_watch (chain_id, safe, delay_module, expires_at)
+               VALUES ($1, $2, $3, to_timestamp($4::bigint::double precision))
                ON CONFLICT (chain_id, safe, delay_module)
-               DO UPDATE SET expires_at = EXCLUDED.expires_at
-               RETURNING 1 AS "accepted!""#,
+               DO UPDATE SET expires_at = EXCLUDED.expires_at"#,
             to_i64(chain_id)?,
             safe.as_slice(),
             delay_module.as_slice(),
@@ -44,9 +58,9 @@ impl Store {
             to_i64(now)?,
             to_i64(limit)?
         )
-        .fetch_optional(&self.pool)
+        .execute(&self.pool)
         .await?;
-        Ok(accepted.is_some())
+        Ok(())
     }
 }
 

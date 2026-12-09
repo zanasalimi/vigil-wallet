@@ -441,7 +441,7 @@ async fn vault_watch_costs_two_bits_more_than_other_routes() {
 }
 
 #[tokio::test]
-async fn a_full_testnet_does_not_take_room_from_the_mainnet() {
+async fn a_full_testnet_makes_room_for_a_new_vault_and_leaves_the_mainnet_alone() {
     let backend = common::start_migrated().await;
     let pool = common::api_pool(&backend).await;
     let testnet_cap = i64::try_from(vigil_api::store::VAULT_WATCH_LIMIT_TESTNET).unwrap();
@@ -467,9 +467,14 @@ async fn a_full_testnet_does_not_take_room_from_the_mainnet() {
         },
     )
     .await;
-    let response = common::send(&app, watch_request(CHAIN).build()).await;
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert!(response.headers().contains_key("retry-after"));
+    let (status, _) = common::send_protected(&app, &watch_request(CHAIN)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM vault_watch WHERE chain_id = $1")
+        .bind(i64::try_from(CHAIN).unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(held, testnet_cap);
 
     let app = common::app_with(
         &backend,
@@ -481,6 +486,13 @@ async fn a_full_testnet_does_not_take_room_from_the_mainnet() {
     .await;
     let (status, _) = common::send_protected(&app, &watch_request(mainnet)).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    let on_testnet: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM vault_watch WHERE chain_id = $1")
+            .bind(i64::try_from(CHAIN).unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(on_testnet, testnet_cap);
 }
 
 #[tokio::test]
@@ -682,4 +694,41 @@ async fn a_network_that_keeps_asking_for_scans_runs_out_of_log_requests() {
 
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(response.headers().contains_key("retry-after"));
+}
+
+#[tokio::test]
+async fn a_full_set_gives_up_the_entry_renewed_longest_ago() {
+    let backend = common::start_migrated().await;
+    let pool = common::api_pool(&backend).await;
+    let testnet_cap = i64::try_from(vigil_api::store::VAULT_WATCH_LIMIT_TESTNET).unwrap();
+    sqlx::query(
+        "INSERT INTO vault_watch (chain_id, safe, delay_module, expires_at)
+         SELECT $1, decode(lpad(to_hex(n), 40, '0'), 'hex'), decode(lpad(to_hex(n), 40, '0'), 'hex'),
+                now() + interval '10 days' + n * interval '1 minute'
+         FROM generate_series(1000, 1000 + $2 - 1) AS n",
+    )
+    .bind(i64::try_from(CHAIN).unwrap())
+    .bind(testnet_cap)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = common::app_with(
+        &backend,
+        Setup {
+            chain: Arc::new(vault::chain(50)),
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let (status, _) = common::send_protected(&app, &watch_request(CHAIN)).await;
+
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let oldest: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM vault_watch WHERE safe = decode(lpad(to_hex(1000), 40, '0'), 'hex')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(oldest, 0);
 }

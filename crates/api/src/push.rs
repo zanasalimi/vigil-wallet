@@ -116,8 +116,7 @@ mod tests {
     #[test]
     fn refuses_providers_and_tokens_expo_cannot_route() {
         for provider in ["fcm", "apns"] {
-            let body =
-                format!(r#"{{"provider":"{provider}","token":"ExponentPushToken[abc]"}}"#);
+            let body = format!(r#"{{"provider":"{provider}","token":"ExponentPushToken[abc]"}}"#);
             assert_eq!(
                 parse_json(&body).err(),
                 Some(invalid("provider", Reason::InvalidValue)),

@@ -16,9 +16,6 @@ use crate::chain::{Chain, ChainError};
 use crate::error::{ApiError, Reason};
 use crate::request::{self, invalid, json_body, required, supported_chain};
 
-/// Seconds a client waits before asking again when a chain's watch set is full. Entries
-/// expire daily at the earliest, so an hour is a polite floor.
-const FULL_RETRY_AFTER_SECS: u64 = 3_600;
 /// The Safe's list of modules starts after this address.
 const SENTINEL: Address = address!("0000000000000000000000000000000000000001");
 /// A vault has two modules, so a page this size also shows a third.
@@ -57,16 +54,11 @@ pub(crate) async fn watch(
     let head = chain.head(chain_id).await.map_err(unavailable)?;
     verify_vault(chain, chain_id, safe, module, head).await?;
 
-    let accepted = state
+    state
         .store()
         .watch_vault(chain_id, safe, module, state.now())
         .await
         .map_err(|_| ApiError::Unavailable)?;
-    if !accepted {
-        return Err(ApiError::RateLimited {
-            retry_after_secs: FULL_RETRY_AFTER_SECS,
-        });
-    }
     Ok(StatusCode::NO_CONTENT)
 }
 
