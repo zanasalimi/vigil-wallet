@@ -16,6 +16,7 @@ import { filterEntries, type HistoryEntry, type HistoryFilter } from '../history
 import { useActivity } from '../history/useActivity';
 import { formatTokenDetail } from '../money/amount';
 import { executeSend } from '../send/execute';
+import { reasonSummary } from '../signing/reasons';
 import type { PreparedSend, SendDraft } from '../send/prepare';
 import { planReplacement, type ReplaceKind, type ReplacementPlan } from '../send/replace';
 import { useStore } from '../store/store';
@@ -124,9 +125,11 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
       setMessage(
         result.kind === 'unavailable'
           ? copy.send.signerUnavailable
-          : result.kind === 'implementation-changed'
-            ? copy.send.implementationChanged
-            : copy.send.broadcastUnreachable,
+          : result.kind === 'blocked'
+            ? (reasonSummary(result.reasons) ?? copy.send.blocked)
+            : result.kind === 'locked'
+              ? copy.send.locked
+              : copy.send.broadcastUnreachable,
       );
     }
   }
