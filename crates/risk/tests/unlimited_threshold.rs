@@ -13,6 +13,17 @@ const TOKEN: Address = address!("A0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const SPENDER: Address = address!("00000000000000000000000000000000DeaDBeef");
 const NOW: u64 = 1_796_688_000;
 
+fn input(action: Action) -> RiskInput {
+    RiskInput {
+        chain_id: 1,
+        now: NOW,
+        actions: vec![action],
+        simulation: Simulation::Succeeded(Effects::default()),
+        origin: None,
+        facts: Facts::default(),
+    }
+}
+
 fn assess_grant(amount: U256, kind: GrantKind) -> Vec<ReasonCode> {
     let grant = Grant {
         token: TOKEN,
@@ -20,14 +31,7 @@ fn assess_grant(amount: U256, kind: GrantKind) -> Vec<ReasonCode> {
         amount,
         kind,
     };
-    let verdict = assess(&RiskInput {
-        chain_id: 1,
-        now: NOW,
-        actions: vec![Action::Grant(grant)],
-        simulation: Simulation::Succeeded(Effects::default()),
-        origin: None,
-        facts: Facts::default(),
-    });
+    let verdict = assess(&input(Action::Grant(grant)));
     verdict.reasons.iter().map(|r| r.code).collect()
 }
 
@@ -46,4 +50,43 @@ fn an_allowance_from_two_to_the_128_is_unlimited() {
 fn a_permit2_amount_from_two_to_the_128_is_unlimited() {
     let codes = assess_grant(U256::ONE << 140, GrantKind::Permit2 { expiry: NOW + 60 });
     assert!(codes.contains(&ReasonCode::UnlimitedApproval), "{codes:?}");
+}
+
+// The server and the core draw the line from one function, so the code the server returns and
+// the level the core rebuilds from it cannot disagree about the same grant.
+#[test]
+fn the_server_calls_a_grant_broad_exactly_when_the_core_does() {
+    let trillion_usdc = U256::from(10u64).pow(U256::from(18u64));
+    let other = address!("00000000000000000000000000000000C0FFEE00");
+    let amounts = [
+        U256::ZERO,
+        U256::from(1_000_000u64),
+        trillion_usdc - U256::ONE,
+        trillion_usdc,
+        (U256::ONE << 96) - U256::ONE,
+        U256::ONE << 96,
+        U256::ONE << 127,
+        U256::ONE << 128,
+        U256::MAX,
+    ];
+    for token in [TOKEN, other] {
+        for amount in amounts {
+            let grant = Grant {
+                token,
+                spender: SPENDER,
+                amount,
+                kind: GrantKind::Allowance,
+            };
+            let verdict = assess(&input(Action::Grant(grant)));
+            let flagged = verdict
+                .reasons
+                .iter()
+                .any(|r| r.code == ReasonCode::UnlimitedApproval);
+            assert_eq!(
+                flagged,
+                vigil_core::grants::is_broad_grant(1, token, amount),
+                "{token} {amount}"
+            );
+        }
+    }
 }

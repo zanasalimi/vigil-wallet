@@ -160,14 +160,16 @@ fn classify(facts: &Facts, address: &Address) -> SpenderClass {
     SpenderClass::Trusted
 }
 
+/// Wording only: an amount no supply reaches is called unlimited.
 fn is_unlimited(grant: &Grant) -> bool {
-    let threshold = match grant.kind {
-        GrantKind::OperatorForAll => return true,
-        // Permit2 amounts are a uint160, so "unlimited" starts lower.
-        GrantKind::Permit2 { .. } => U256::ONE.wrapping_shl(159),
-        GrantKind::Allowance | GrantKind::Permit { .. } => U256::ONE.wrapping_shl(255),
-    };
-    grant.amount >= threshold
+    grant.kind == GrantKind::OperatorForAll || vigil_core::grants::is_unlimited(grant.amount)
+}
+
+/// Whether the grant gives the spender everything, which is what the rule judges. The core
+/// draws the same line for the same grant, so the app and the server cannot disagree on it.
+fn is_broad(grant: &Grant, chain_id: u64) -> bool {
+    grant.kind == GrantKind::OperatorForAll
+        || vigil_core::grants::is_broad_grant(chain_id, grant.token, grant.amount)
 }
 
 fn grant_phrase(grant: &Grant, facts: &Facts) -> String {
@@ -539,7 +541,11 @@ fn spender_young(ctx: &Context<'_>, out: &mut Vec<Finding>) {
 }
 
 fn unlimited_approval(ctx: &Context<'_>, out: &mut Vec<Finding>) {
-    for grant in ctx.grants.iter().filter(|g| is_unlimited(g)) {
+    for grant in ctx
+        .grants
+        .iter()
+        .filter(|g| is_broad(g, ctx.input.chain_id))
+    {
         // A phishing-listed spender already has its own, stronger reason.
         if classify(&ctx.input.facts, &grant.spender) != SpenderClass::Phishing {
             push(
@@ -783,8 +789,8 @@ mod tests {
     }
 
     #[test]
-    fn unlimited_threshold_is_two_to_the_255() {
-        let threshold = U256::ONE.wrapping_shl(255);
+    fn a_token_the_core_does_not_list_is_broad_from_two_to_the_96() {
+        let threshold = U256::ONE << 96;
         let below = assess(&base(
             vec![approve(threshold - U256::ONE)],
             Some(trusted_contract()),
@@ -795,8 +801,8 @@ mod tests {
     }
 
     #[test]
-    fn permit2_unlimited_threshold_is_two_to_the_159() {
-        let threshold = U256::ONE.wrapping_shl(159);
+    fn permit2_is_judged_by_the_same_line_as_an_allowance() {
+        let threshold = U256::ONE << 96;
         let permit2 = |amount| {
             Action::Grant(Grant {
                 token: addr(USDC),
@@ -812,6 +818,20 @@ mod tests {
         assert!(codes(&below).is_empty());
         let at = assess(&base(vec![permit2(threshold)], Some(trusted_contract())));
         assert_eq!(codes(&at), vec![ReasonCode::UnlimitedApproval]);
+    }
+
+    #[test]
+    fn a_broad_amount_below_the_unlimited_wording_is_named_as_a_number() {
+        let v = assess(&base(
+            vec![approve(U256::ONE << 127)],
+            Some(trusted_contract()),
+        ));
+        assert_eq!(codes(&v), vec![ReasonCode::UnlimitedApproval]);
+        assert!(
+            !v.reasons[0].text.contains("unlimited amount"),
+            "{}",
+            v.reasons[0].text
+        );
     }
 
     #[test]
