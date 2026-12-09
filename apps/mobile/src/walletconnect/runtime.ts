@@ -30,7 +30,11 @@ export interface WalletConnectRuntimeDeps {
  * scanner uses, and takes it away again on lock. Nothing of one persona stays for the next.
  */
 export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): WalletConnectHooks {
-  let current: { manager: WalletConnectManager; ready: Promise<void> } | null = null;
+  let current: {
+    manager: WalletConnectManager;
+    ready: Promise<void>;
+    state: { stopped: boolean; settled: boolean };
+  } | null = null;
   // The previous persona's client may still be shutting down; the next one starts after it.
   let previous: Promise<void> = Promise.resolve();
 
@@ -56,12 +60,15 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
         ui: deps.ui,
         pairingTimeoutMs: deps.pairingTimeoutMs,
       });
+      const state = { stopped: false, settled: false };
       let usable = false;
       let notConfigured = false;
       const ready = (async () => {
         try {
           accounts = await deps.accounts();
           await previous;
+          // Locked while waiting for the last client to go: no client is built at all.
+          if (state.stopped) return;
           await manager.start(createPersonaSection(session.persona, () => session.flush()));
           usable = true;
         } catch (error) {
@@ -77,7 +84,10 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
           return { ok: false, code: notConfigured ? 'chain_unsupported' : 'relay_unreachable' };
         },
       });
-      current = { manager, ready };
+      void ready.then(() => {
+        state.settled = true;
+      });
+      current = { manager, ready, state };
       return ready;
     },
     async flush() {
@@ -88,9 +98,18 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
       current = null;
       deps.gateway.attach(null);
       if (running === null) return;
-      await running.ready;
-      await running.manager.stop();
-      previous = running.manager.released();
+      running.state.stopped = true;
+      if (running.state.settled) {
+        await running.manager.stop();
+        previous = running.manager.released();
+        return;
+      }
+      // The client is still being built, which can reach the network. The lock does not wait for
+      // it: the client is stopped and destroyed the moment it exists, and nothing sees it before.
+      previous = running.ready
+        .then(() => running.manager.stop())
+        .then(() => running.manager.released())
+        .catch(() => undefined);
     },
   };
 }

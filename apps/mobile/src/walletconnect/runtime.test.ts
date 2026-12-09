@@ -233,6 +233,30 @@ describe('WalletConnect runtime', () => {
     expect(created).toHaveLength(2);
   });
 
+  it('returns from stop at once while the client is still being built, then destroys it unseen', async () => {
+    let built: (kit: FakeKit) => void = () => undefined;
+    const created: FakeKit[] = [];
+    const { runtime, gateway } = setup({
+      createKit: (storage) => {
+        const kit = new FakeKit(storage);
+        created.push(kit);
+        return new Promise<FakeKit>((resolve) => {
+          built = resolve;
+        });
+      },
+    });
+    const starting = runtime.start(session());
+    await new Promise((resolve) => setImmediate(resolve));
+    await runtime.stop();
+    const kit = created[0];
+    if (kit === undefined) throw new Error('client was never requested');
+    built(kit);
+    await starting;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(kit.destroyed).toBe(true);
+    expect(await gateway.pair(uri)).toEqual({ ok: false, code: 'relay_unreachable' });
+  });
+
   it('can start again for the next persona after a stop', async () => {
     const { runtime, kits } = setup();
     await runtime.start(session());
