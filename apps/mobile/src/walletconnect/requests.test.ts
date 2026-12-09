@@ -978,3 +978,25 @@ describe('a request waiting behind another prompt', () => {
     expect(h.txCalls).toEqual([]);
   });
 });
+
+describe('a request already open when its site is flagged', () => {
+  // Draining the queue leaves the prompt that is on screen. Without a way to withdraw it, the
+  // person can still approve a transaction from a site the wallet has just disconnected as
+  // unsafe, and the signing service broadcasts it.
+  it('withdraws the open prompt once a later request flags the site', async () => {
+    const h = new Harness();
+    h.signingOutcome = new Promise<SigningOutcome>(() => undefined);
+    await h.send({ id: 1, method: 'eth_sendTransaction', params: [tx] });
+    expect(h.txCalls).toHaveLength(1);
+
+    await h.send({
+      id: 2,
+      method: 'personal_sign',
+      params: ['0x68656c6c6f', account],
+      verify: { validation: 'VALID', isScam: true },
+    });
+    expect(h.ended).toEqual([topic]);
+
+    expect(h.txCalls[0]).toHaveProperty('signal.aborted', true);
+  });
+});
