@@ -4,6 +4,7 @@ import type { Address } from 'viem';
 import { parseRecipient } from '../address/address';
 import { readCode } from '../rpc/crossCheck';
 import { useStore } from '../store/store';
+import { listedTokensFor } from '../tokens/lists';
 import { useActiveChain, useSettings, useWallet } from '../wallet/context';
 import { analyzeRecipient, type RecipientAnalysis } from './recipient';
 import { resolveName, type NameResult } from './ens';
@@ -24,7 +25,11 @@ export type RecipientState =
     } & RecipientAnalysis);
 
 /** Turns what the user typed into a checked recipient: format, name, code and trust status. */
-export function useRecipient(text: string, ownAddresses: readonly Address[]) {
+export function useRecipient(
+  text: string,
+  ownAddresses: readonly Address[],
+  selectedToken?: string | null,
+) {
   const wallet = useWallet();
   const chain = useActiveChain();
   const settings = useSettings();
@@ -79,7 +84,10 @@ export function useRecipient(text: string, ownAddresses: readonly Address[]) {
           name: `Account ${String(at + 1)}`,
           address: entry,
         })),
-        tokenContracts: [],
+        tokenContracts: [
+          ...listedTokensFor(chain.id).map((token) => token.address),
+          ...(selectedToken === undefined || selectedToken === null ? [] : [selectedToken]),
+        ],
         code,
         ens:
           name === null
@@ -109,6 +117,7 @@ export function useRecipient(text: string, ownAddresses: readonly Address[]) {
     persona.sent,
     persona.ensLast,
     ownKey,
+    selectedToken,
     round,
   ]);
 

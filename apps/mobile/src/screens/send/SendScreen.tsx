@@ -76,7 +76,6 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
   const [assetKey, setAssetKey] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const { state, recheck } = useRecipient(text, [account.address]);
 
   // A scan that returns to this screen updates the fields instead of opening a second send.
   useEffect(() => {
@@ -92,6 +91,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
     assets.find((row) => row.key === assetKey) ??
     assets.find((row) => wantedToken !== undefined && row.token?.toLowerCase() === wantedToken) ??
     assets.find((row) => row.token === null);
+  const { state, recheck } = useRecipient(text, [account.address], asset?.token);
   const fee = useFeeEstimate(chain, asset?.token === null);
   const native = nativeInfo(chain);
   const nativeBalance = persona.balances[balanceKey(chain.id, account.address)]?.native ?? 0n;

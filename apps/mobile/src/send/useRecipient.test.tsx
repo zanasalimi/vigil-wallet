@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
-import { WalletProvider } from '../wallet/context';
+import { listedTokensFor } from '../tokens/lists';
+import { useActiveChain, WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { useRecipient } from './useRecipient';
 
@@ -76,5 +77,35 @@ describe('useRecipient', () => {
     });
     await settleAll();
     expect(result.current.state).toMatchObject({ kind: 'ready', canContinue: false });
+  });
+
+  it('blocks a send to the contract of a token on the list for the chain', async () => {
+    const services = testServices({ access: accessWith([node(), node()]) });
+    const { result } = await renderHook(
+      () => ({
+        chainId: useActiveChain().id,
+        recipient: useRecipient(listedTokensFor(11155111)[0]?.address ?? other, []),
+      }),
+      { wrapper: wrapper(services) },
+    );
+    await settleAll();
+    expect(result.current.chainId).toBe(11155111);
+    expect(result.current.recipient.state).toMatchObject({
+      kind: 'ready',
+      status: { kind: 'blocked', reason: 'token-contract' },
+      canContinue: false,
+    });
+  });
+
+  it('blocks a send to the contract of the selected token even when it is not listed', async () => {
+    const services = testServices({ access: accessWith([node(), node()]) });
+    const { result } = await renderHook(() => useRecipient(other, [], other), {
+      wrapper: wrapper(services),
+    });
+    await settleAll();
+    expect(result.current.state).toMatchObject({
+      kind: 'ready',
+      status: { kind: 'blocked', reason: 'token-contract' },
+    });
   });
 });
