@@ -846,8 +846,8 @@ fn approval(
     unlimited_flag((chain_id, target), value, out);
 }
 
-/// A grant on a call whose target is unknown is judged as for an unlisted token, which has the
-/// lowest line.
+/// A grant on a call whose target is unknown is judged as for an unlisted token, at 2^96. That is
+/// the highest line any token has, so a listed token's lower line may flag a grant this misses.
 fn unlimited_flag((chain_id, token): (u64, Option<Address>), value: U256, out: &mut Summary) {
     if is_broad_grant(chain_id, token.unwrap_or(Address::ZERO), value) {
         out.flag(
