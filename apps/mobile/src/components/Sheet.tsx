@@ -79,7 +79,8 @@ export function Sheet({
   const shown = useRef({ title: titleProp, children: childrenProp, actions: actionsProp });
   if (visible) shown.current = { title: titleProp, children: childrenProp, actions: actionsProp };
   const { title, children, actions } = shown.current;
-  useFocusOnChange(titleRef, visible ? step : null);
+  // A new step inside an open sheet changes the title, and the reader should start there.
+  useFocusOnChange(titleRef, visible ? `${String(step)}|${title}` : null);
 
   useEffect(() => {
     if (visible) {

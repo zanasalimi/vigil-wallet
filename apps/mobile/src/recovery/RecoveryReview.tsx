@@ -6,6 +6,8 @@ import { flaggedRows } from '../approvals/banner';
 import { useApprovals } from '../approvals/useApprovals';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
+import { FocusedHeading } from '../components/FocusedHeading';
+import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { recoveryCopy } from '../copy/recovery';
 import { DuressSetup } from '../duress/DuressSetup';
 import { Screen } from '../screens/Screen';
@@ -153,7 +155,15 @@ function VaultStep({
 }) {
   return (
     <View style={styles.block}>
-      <AppText variant="headline">{recoveryCopy.vault.title}</AppText>
+      <FocusedHeading variant="headline">{recoveryCopy.vault.title}</FocusedHeading>
+      {result === 'checking' ? (
+        <SkeletonGroup label={recoveryCopy.vault.checking} testID="vault-checking">
+          <AppText variant="body" color="secondary">
+            {recoveryCopy.vault.checking}
+          </AppText>
+          <Skeleton width="100%" height={theme.size['row-min']} radius="md" />
+        </SkeletonGroup>
+      ) : null}
       {result === 'found' ? (
         <>
           <AppText variant="body">{recoveryCopy.vault.found}</AppText>
@@ -225,7 +235,7 @@ function ApprovalsStep({ account, onOpen }: { account: WalletAccount; onOpen: ()
   );
   return (
     <View style={styles.block}>
-      <AppText variant="headline">{recoveryCopy.approvals.title}</AppText>
+      <FocusedHeading variant="headline">{recoveryCopy.approvals.title}</FocusedHeading>
       {unchecked && flagged === 0 ? (
         <NotChecked
           retry={() => {
@@ -249,7 +259,7 @@ function ApprovalsStep({ account, onOpen }: { account: WalletAccount; onOpen: ()
 function QueueStep({ hasVault, onGuardian }: { hasVault: boolean; onGuardian: () => void }) {
   return (
     <View style={styles.block}>
-      <AppText variant="headline">{recoveryCopy.queue.title}</AppText>
+      <FocusedHeading variant="headline">{recoveryCopy.queue.title}</FocusedHeading>
       {hasVault ? (
         <>
           <AppText variant="body">{recoveryCopy.queue.wasntQueuedHere}</AppText>
@@ -277,7 +287,7 @@ function ProtectionsStep() {
   const [later, setLater] = useState(false);
   return (
     <View style={styles.block}>
-      <AppText variant="headline">{recoveryCopy.protections.title}</AppText>
+      <FocusedHeading variant="headline">{recoveryCopy.protections.title}</FocusedHeading>
       <AppText variant="body" color="secondary">
         {recoveryCopy.protections.alertsBody}
       </AppText>

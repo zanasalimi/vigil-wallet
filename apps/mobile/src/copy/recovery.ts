@@ -9,6 +9,7 @@ export const recoveryCopy = {
   step: (index: number, total: number) => `Step ${String(index)} of ${String(total)}`,
   vault: {
     title: 'Your vault',
+    checking: 'Checking…',
     found: 'Vault found',
     foundBody: 'It is verified on the chain: this account is an owner and the delay is on.',
     gasNote:

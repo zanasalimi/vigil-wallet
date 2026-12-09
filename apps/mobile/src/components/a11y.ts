@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useState } from 'react';
-import { AccessibilityInfo, Platform, type HostInstance } from 'react-native';
+import { AccessibilityInfo, Platform, useWindowDimensions, type HostInstance } from 'react-native';
 
 export type Politeness = 'polite' | 'assertive';
 
@@ -82,4 +82,11 @@ export function useAssistiveTechnology(): boolean {
     };
   }, []);
   return screenReader || service;
+}
+
+/** Past this system font scale, fixed footers start to crowd out the content above them. */
+export const largeTextScale = 1.3;
+
+export function useLargeText(): boolean {
+  return useWindowDimensions().fontScale > largeTextScale;
 }

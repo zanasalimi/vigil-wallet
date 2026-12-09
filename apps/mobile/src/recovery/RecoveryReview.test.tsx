@@ -65,6 +65,30 @@ describe('RecoveryReview', () => {
     expect(screen.getByText(recoveryCopy.step(1, 4))).toBeOnTheScreen();
   });
 
+  it('says Checking… and is busy while the vault is being verified', async () => {
+    const services = testServices();
+    services.native = {
+      ...services.native,
+      verifyVault: () => new Promise(() => undefined),
+    };
+    await show(services, [candidate]);
+    const group = screen.getByTestId('vault-checking');
+    expect(group).toBeBusy();
+    expect(group).toHaveProp('accessibilityLabel', recoveryCopy.vault.checking);
+    expect(screen.getByText(recoveryCopy.vault.checking)).toBeOnTheScreen();
+  });
+
+  it('gives every step a header for the screen reader to land on', async () => {
+    await show();
+    expect(screen.getByRole('header', { name: recoveryCopy.vault.title })).toBeOnTheScreen();
+    await next();
+    expect(screen.getByRole('header', { name: recoveryCopy.approvals.title })).toBeOnTheScreen();
+    await next();
+    expect(screen.getByRole('header', { name: recoveryCopy.queue.title })).toBeOnTheScreen();
+    await next();
+    expect(screen.getByRole('header', { name: recoveryCopy.protections.title })).toBeOnTheScreen();
+  });
+
   it('says it could not find a vault when there is nothing to verify', async () => {
     await show();
     expect(await screen.findByText(recoveryCopy.vault.missingTitle)).toBeOnTheScreen();

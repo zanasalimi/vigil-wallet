@@ -244,6 +244,31 @@ describe('Sheet accessibility', () => {
     jest.useRealTimers();
   });
 
+  it('moves focus to the new title when a step inside the open sheet changes it', async () => {
+    jest.useFakeTimers();
+    const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation();
+    focus.mockClear();
+    const { rerender } = await render(
+      <Sheet visible title="First" onDismiss={noop}>
+        <Text>One</Text>
+      </Sheet>,
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    const afterOpen = focus.mock.calls.length;
+    await rerender(
+      <Sheet visible title="Second" onDismiss={noop}>
+        <Text>Two</Text>
+      </Sheet>,
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(focus.mock.calls.length).toBe(afterOpen + 1);
+    jest.useRealTimers();
+  });
+
   it('gives the handle a full touch target', async () => {
     await render(<Basic />);
     expect(screen.getByTestId('sheet-handle')).toHaveStyle({

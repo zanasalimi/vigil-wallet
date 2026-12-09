@@ -1,0 +1,45 @@
+import { render, screen } from '@testing-library/react-native';
+import { Dimensions, Text } from 'react-native';
+
+import { StepLayout } from './StepLayout';
+
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
+function setFontScale(fontScale: number) {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 390, height: 844, scale: 3, fontScale });
+}
+
+describe('StepLayout', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('marks the step title as a header', async () => {
+    setFontScale(1);
+    await render(<StepLayout title="Make your keys" actions={<Text>Continue</Text>} />);
+    expect(screen.getByRole('header')).toHaveTextContent('Make your keys');
+  });
+
+  it('pins actions below the content at normal text size', async () => {
+    setFontScale(1);
+    await render(
+      <StepLayout testID="step" title="T" actions={<Text testID="act">Continue</Text>}>
+        <Text>Body</Text>
+      </StepLayout>,
+    );
+    expect(screen.getByTestId('step-scroll')).not.toContainElement(screen.getByTestId('act'));
+  });
+
+  it('moves actions into the scrolling content at large text sizes', async () => {
+    setFontScale(1.6);
+    await render(
+      <StepLayout testID="step" title="T" actions={<Text testID="act">Continue</Text>}>
+        <Text>Body</Text>
+      </StepLayout>,
+    );
+    expect(screen.getByTestId('step-scroll')).toContainElement(screen.getByTestId('act'));
+  });
+});
