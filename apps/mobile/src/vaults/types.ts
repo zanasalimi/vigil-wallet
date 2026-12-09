@@ -39,6 +39,11 @@ export interface VaultRecord {
   queuedHere: readonly Hex[];
   /** The test deposit and cancel the setup recommends; false keeps the "Test your vault" banner. */
   tested: boolean;
+  /**
+   * True after a guardian replacement until the user confirms the new guardian shows the vault.
+   * The new phone cannot stop a withdrawal before it has taken the vault on.
+   */
+  handoverPending?: boolean;
 }
 
 /**

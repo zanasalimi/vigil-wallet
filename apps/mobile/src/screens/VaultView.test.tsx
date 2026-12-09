@@ -99,6 +99,7 @@ function props(state: VaultState, overrides: Partial<VaultViewProps> = {}): Vaul
     onQueue: jest.fn(),
     onRelease: jest.fn(),
     onReplace: jest.fn(),
+    onShowHandover: jest.fn(),
     onExecute: jest.fn(),
     onClearExpired: jest.fn(),
     onTopUp: jest.fn(),
@@ -139,6 +140,28 @@ describe('vault view guardian replacement', () => {
     expect(screen.getByText(copy.replaceGuardian.openNote)).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('vault-replace'));
     expect(onReplace).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('vault view with a guardian that has not joined', () => {
+  const pending = (): VaultState => ready({ record: { ...record, handoverPending: true } });
+
+  it('offers the vault code and does not call the vault protected', async () => {
+    const onShowHandover = jest.fn();
+    await render(<VaultView {...props(pending(), { onShowHandover })} />);
+    expect(screen.getByText(copy.replaceGuardian.handoverPendingBody('Sara'))).toBeOnTheScreen();
+    expect(screen.getByText(copy.replaceGuardian.handoverPendingLabel('Sara'))).toBeOnTheScreen();
+    expect(screen.queryByText(copy.vault.protectedLabel(48))).toBeNull();
+    await fireEvent.press(screen.getByText(copy.replaceGuardian.showHandover));
+    expect(onShowHandover).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing about it once the guardian has joined', async () => {
+    await render(
+      <VaultView {...props(ready({ record: { ...record, handoverPending: false } }))} />,
+    );
+    expect(screen.queryByTestId('vault-handover-pending')).toBeNull();
+    expect(screen.getByText(copy.vault.protectedLabel(48))).toBeOnTheScreen();
   });
 });
 

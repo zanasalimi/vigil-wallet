@@ -8,6 +8,7 @@ import type {
   EraseResult,
   InstallMode,
   PairedState,
+  PairFramesResult,
   PickSeedResult,
   ProvisionResult,
   RecoveryPhraseResult,
@@ -29,6 +30,8 @@ export interface FakeVaultOptions {
   capabilities?: SignerCapabilities;
   mode?: InstallMode;
   paired?: PairedState;
+  /** What the handover frame request answers; it fails as unavailable when absent. */
+  move?: PairFramesResult;
 }
 
 export type FakeVault = Vault & {
@@ -171,7 +174,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     pairReleaseAccept: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
     pairCancel: () => Promise.resolve(),
     pairVerified: () => Promise.resolve({ status: 'ok' }),
-    pairMove: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairMove: () => Promise.resolve(options.move ?? { status: 'failed', reason: 'not_available' }),
     pairReplaced: () => Promise.resolve({ status: 'ok' }),
     pairAbandon: () => Promise.resolve({ status: 'ok' }),
     openStore: () => {

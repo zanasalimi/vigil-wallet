@@ -21,6 +21,9 @@ export default function VaultRoute() {
           onReplace={() => {
             router.push('/replace');
           }}
+          onShowHandover={() => {
+            router.push('/handover');
+          }}
         />
       )}
     </AccountGate>

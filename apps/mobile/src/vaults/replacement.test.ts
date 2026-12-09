@@ -78,6 +78,7 @@ describe('confirming a guardian replacement', () => {
     expect(stored?.config).toEqual(after);
     expect(stored?.guardianLabel).toBe('New phone');
     expect(stored?.createdBlock).toBe(10n);
+    expect(stored?.handoverPending).toBe(true);
   });
 
   it('leaves both records alone while the chain still differs from the new vault', async () => {

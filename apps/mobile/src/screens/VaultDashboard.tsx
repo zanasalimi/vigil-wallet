@@ -37,6 +37,8 @@ export interface VaultDashboardProps {
   onRelease: () => void;
   /** Opens the replacement of the guardian. */
   onReplace: () => void;
+  /** Opens the vault code for a guardian that has not joined yet. */
+  onShowHandover: () => void;
   onExecute: (item: ItemFields) => void;
   onClearExpired: () => void;
   onTopUp: (amount: bigint) => void;
@@ -61,6 +63,7 @@ export function VaultDashboard({
   onQueue,
   onRelease,
   onReplace,
+  onShowHandover,
   onExecute,
   onClearExpired,
   onTopUp,
@@ -92,7 +95,24 @@ export function VaultDashboard({
       contentContainerStyle={[styles.content, { paddingBottom: bottomClearance }]}
       testID="vault-dashboard"
     >
-      <GuardPill tone="safe" label={copy.vault.protectedLabel(hours)} />
+      <GuardPill
+        tone={record.handoverPending === true ? 'warning' : 'safe'}
+        label={
+          record.handoverPending === true
+            ? copy.replaceGuardian.handoverPendingLabel(record.guardianLabel)
+            : copy.vault.protectedLabel(hours)
+        }
+      />
+      {record.handoverPending === true ? (
+        <Banner
+          variant="warning"
+          title={copy.replaceGuardian.handoverPendingTitle}
+          message={copy.replaceGuardian.handoverPendingBody(record.guardianLabel)}
+          actionLabel={copy.replaceGuardian.showHandover}
+          onAction={onShowHandover}
+          testID="vault-handover-pending"
+        />
+      ) : null}
       <WatchStatusLine status={watchStatus} />
 
       {guardianLow ? (

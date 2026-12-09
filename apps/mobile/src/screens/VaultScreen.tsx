@@ -18,10 +18,18 @@ export interface VaultScreenProps {
   onRelease: () => void;
   /** Opens the replacement of the guardian. */
   onReplace: () => void;
+  /** Shows the vault code to a guardian that replaced the old one and has not joined yet. */
+  onShowHandover: () => void;
 }
 
 /** The Vault tab. Everything a vault does goes through one controller shared across visits. */
-export function VaultScreen({ account, onPair, onRelease, onReplace }: VaultScreenProps) {
+export function VaultScreen({
+  account,
+  onPair,
+  onRelease,
+  onReplace,
+  onShowHandover,
+}: VaultScreenProps) {
   const wallet = useWallet();
   const { mode } = useSettings();
   const { state, controller } = useVault(account);
@@ -57,6 +65,7 @@ export function VaultScreen({ account, onPair, onRelease, onReplace }: VaultScre
       onPair={onPair}
       onRelease={onRelease}
       onReplace={onReplace}
+      onShowHandover={onShowHandover}
       {...(paired === null ? {} : { paired })}
       onRefresh={() => {
         void controller.refresh();

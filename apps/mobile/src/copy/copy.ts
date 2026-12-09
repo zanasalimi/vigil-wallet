@@ -783,13 +783,24 @@ export const copy = {
     confirmingBody:
       'The change is on its way. Vigil records the new guardian only after the network shows it.',
     doneTitle: 'Guardian replaced',
-    doneBody: (newLabel: string) => `${newLabel} now guards your vault.`,
+    doneBody: (newLabel: string) =>
+      `${newLabel} is recorded as your guardian. It can't stop a withdrawal until it has scanned the vault code.`,
     handoverTitle: 'Show this to the new guardian',
     handoverBody:
       'On the new guardian, scan this code in the step that asks for the vault. It names the vault and holds no secret.',
     handoverUnavailable:
-      'The vault code could not be made. Start again from the new guardian, or scan the vault code it shows.',
+      "The vault code couldn't be made just now. Open the Vault tab and choose Show the vault code to try again.",
     done: 'Done',
+    showHandover: 'Show the vault code',
+    handoverPendingLabel: (label: string) => `Waiting for ${label} to join`,
+    handoverPendingTitle: "The new guardian hasn't joined yet",
+    handoverPendingBody: (label: string) =>
+      `${label} can't stop a withdrawal until it has scanned the vault code.`,
+    handoverConfirm: 'The guardian shows the vault',
+    handoverConfirmNote: "Choose this only once the new guardian's screen shows this vault.",
+    handoverRetry: 'Try again',
+    handoverLoading: 'Making the vault code',
+    handoverLoadingBody: 'This takes a moment.',
     cancel: 'Stop waiting',
     startAgain: 'Try again',
     checkAgain: 'Check again',

@@ -49,6 +49,7 @@ export async function confirmGuardianReplacement(input: {
       ...record,
       config: after,
       guardianLabel: input.guardianLabel,
+      handoverPending: true,
     })),
   );
   return 'updated';

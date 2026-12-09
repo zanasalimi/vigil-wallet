@@ -431,7 +431,7 @@ describe('finishing a replacement with the old guardian', () => {
     });
   });
 
-  it('is done without a handover frame when the signer cannot make one, and says so', async () => {
+  it('is done without a handover frame when the signer cannot make one, and keeps the vault code pending', async () => {
     let state: World = before();
     const t = make({
       world: () => state,
@@ -448,6 +448,8 @@ describe('finishing a replacement with the old guardian', () => {
       handover: null,
     });
     expect(t.persona.get().vaults[0]?.config.guardian).toBe(newGuardian);
+    // The Vault screen shows the code again from this flag, so a failure here is not a dead end.
+    expect(t.persona.get().vaults[0]?.handoverPending).toBe(true);
   });
 
   it.each(['bad_signature', 'commit_mismatch'] as const)(
