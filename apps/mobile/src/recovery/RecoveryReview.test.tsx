@@ -8,8 +8,9 @@ import { vaultReadSlots } from '../vaults/types';
 import { emptyPersona } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
-import type { VaultCandidate } from '../wallet/native';
+import type { VaultCandidate, VaultVerification } from '../wallet/native';
 import { RecoveryReview } from './RecoveryReview';
+import type { CameraAccess } from './VaultSources';
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
@@ -35,12 +36,16 @@ const account = {
   name: 'Main',
 } as const;
 
-async function show(services: WalletServices = testServices(), candidates: VaultCandidate[] = []) {
+async function show(
+  services: WalletServices = testServices(),
+  candidates: VaultCandidate[] = [],
+  camera: CameraAccess | null = null,
+) {
   services.persona.set(() => ({ ...emptyPersona, recoveryPending: true }));
   const handlers = { onFinish: jest.fn(), onApprovals: jest.fn(), onGuardian: jest.fn() };
   await render(
     <WalletProvider services={services}>
-      <RecoveryReview account={account} candidates={candidates} {...handlers} />
+      <RecoveryReview account={account} candidates={candidates} camera={camera} {...handlers} />
     </WalletProvider>,
   );
   return { services, ...handlers };
@@ -210,6 +215,90 @@ describe('RecoveryReview', () => {
     expect(await screen.findByText(recoveryCopy.notChecked)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText(recoveryCopy.retry));
     expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
+  });
+
+  describe('naming a vault by hand', () => {
+    const typed = '0x52908400098527886e0f7030069857d2e4169ee7';
+    const pasteAndCheck = async () => {
+      await fireEvent.press(await screen.findByText(recoveryCopy.vault.pasteAddress));
+      await fireEvent.changeText(screen.getByLabelText(recoveryCopy.vault.addressLabel), typed);
+      await fireEvent.press(screen.getByText(recoveryCopy.vault.checkAddress));
+    };
+    const servicesAnswering = (answer: VaultVerification): WalletServices => {
+      const services = pairedServices();
+      services.native = {
+        ...services.native,
+        verifyVault: (found) =>
+          Promise.resolve(found.safe.toLowerCase() === typed ? answer : { kind: 'not-a-vault' }),
+      };
+      return services;
+    };
+
+    it('offers the scan and the paste when no vault was found', async () => {
+      await show(servicesAnswering({ kind: 'not-a-vault' }), [], {
+        permission: 'granted',
+        onRequestPermission: jest.fn(),
+        renderCamera: () => null,
+      });
+      expect(await screen.findByText(recoveryCopy.vault.scanCode)).toBeOnTheScreen();
+      expect(screen.getByText(recoveryCopy.vault.pasteAddress)).toBeOnTheScreen();
+    });
+
+    it('verifies a pasted address like any candidate, and shows the vault when it checks out', async () => {
+      const services = servicesAnswering({
+        kind: 'verified',
+        safe,
+        delay: safe,
+        canceller,
+        cooldownSecs,
+        guardian,
+      });
+      await show(services);
+      await pasteAndCheck();
+      expect(await screen.findByText(recoveryCopy.vault.found)).toBeOnTheScreen();
+      expect(services.persona.get().vaults).toHaveLength(1);
+    });
+
+    it('asks the owner to confirm the guardian of a vault it found that way', async () => {
+      const services = servicesAnswering({
+        kind: 'verified',
+        safe,
+        delay: safe,
+        canceller,
+        cooldownSecs,
+        guardian: planted,
+      });
+      await show(services);
+      await pasteAndCheck();
+      expect(await screen.findByText(recoveryCopy.vault.unconfirmedTitle)).toBeOnTheScreen();
+      expect(services.persona.get().vaults).toEqual([]);
+    });
+
+    it('stays at "not found" for an address that is not a vault of this account', async () => {
+      const services = servicesAnswering({ kind: 'not-a-vault' });
+      await show(services);
+      await pasteAndCheck();
+      await screen.findByText(recoveryCopy.vault.missingTitle);
+      expect(services.persona.get().vaults).toEqual([]);
+    });
+
+    it('says not checked, with Retry, when the chain cannot be reached', async () => {
+      await show(servicesAnswering({ kind: 'unreadable' }));
+      await pasteAndCheck();
+      await screen.findByText(recoveryCopy.notChecked);
+    });
+
+    it('still checks the same number of addresses with one added', async () => {
+      const services = pairedServices();
+      const verifyVault = jest.fn(() => Promise.resolve({ kind: 'not-a-vault' } as const));
+      services.native = { ...services.native, verifyVault };
+      await show(services);
+      await screen.findByText(recoveryCopy.vault.missingTitle);
+      verifyVault.mockClear();
+      await pasteAndCheck();
+      await screen.findByText(recoveryCopy.vault.missingTitle);
+      expect(verifyVault.mock.calls.length).toBe(vaultReadSlots);
+    });
   });
 
   describe('discovery reads', () => {

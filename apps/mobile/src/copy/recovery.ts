@@ -22,6 +22,17 @@ export const recoveryCopy = {
     confirmGuardian: 'This is my guardian phone',
     missingTitle: "Couldn't find your vault",
     missingBody: 'Ask your guardian phone for the vault code, or paste the vault address.',
+    scanCode: 'Scan the guardian code',
+    pasteAddress: 'Paste the vault address',
+    addressLabel: 'Vault address',
+    pasteButton: 'Paste',
+    checkAddress: 'Check this vault',
+    invalidAddress: 'That is not a vault address. Check it and try again.',
+    invalidCode:
+      'That code is not from a Vigil guardian phone. Ask the guardian phone to show it again.',
+    wrongChain: 'That vault is on another network. Vaults here run on Base Sepolia.',
+    cameraHint: 'Point the camera at the code on your guardian phone.',
+    backToChoices: 'Back',
   },
   approvals: {
     title: 'Your approvals',

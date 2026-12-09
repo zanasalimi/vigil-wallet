@@ -1,5 +1,5 @@
 import type { Address } from 'viem';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { flaggedRows } from '../approvals/banner';
@@ -23,12 +23,15 @@ import {
   withDecoyCandidates,
 } from '../vaults/recovery';
 import { vaultChainId } from '../vaults/useVault';
+import { VaultSources, type CameraAccess } from './VaultSources';
 import { AddressText } from '../components/AddressText';
 
 export interface RecoveryReviewProps {
   account: WalletAccount;
   /** Vaults the backup listed, a guardian code gave or the user pasted; each is verified before it shows. */
   candidates: readonly VaultCandidate[];
+  /** Null in a build with no camera; the vault step then only takes a pasted address. */
+  camera?: CameraAccess | null;
   onApprovals: () => void;
   onGuardian: () => void;
   onFinish: () => void;
@@ -44,13 +47,16 @@ type VaultResult = 'checking' | 'found' | 'unconfirmed' | 'missing' | 'not-check
 export function RecoveryReview({
   account,
   candidates,
+  camera = null,
   onApprovals,
   onGuardian,
   onFinish,
 }: RecoveryReviewProps) {
   const wallet = useWallet();
   const [index, setIndex] = useState(0);
-  const vault = useVaultCheck(candidates, account.address);
+  const [added, setAdded] = useState<readonly VaultCandidate[]>([]);
+  const named = useMemo(() => [...candidates, ...added], [candidates, added]);
+  const vault = useVaultCheck(named, account.address);
   const step = steps[index] ?? 'vault';
   const last = index === steps.length - 1;
 
@@ -75,6 +81,12 @@ export function RecoveryReview({
             guardian={vault.guardian}
             retry={vault.retry}
             onConfirm={vault.confirm}
+            camera={camera}
+            onAdd={(candidate) => {
+              setAdded((list) =>
+                list.some((entry) => sameVault(entry, candidate)) ? list : [...list, candidate],
+              );
+            }}
           />
         ) : null}
         {step === 'approvals' ? <ApprovalsStep account={account} onOpen={onApprovals} /> : null}
@@ -103,6 +115,9 @@ export function RecoveryReview({
 }
 
 type Found = Extract<VaultVerification, { kind: 'verified' }>;
+
+const sameVault = (a: VaultCandidate, b: VaultCandidate): boolean =>
+  a.chainId === b.chainId && a.safe.toLowerCase() === b.safe.toLowerCase();
 
 function useVaultCheck(candidates: readonly VaultCandidate[], account: Address) {
   const wallet = useWallet();
@@ -195,11 +210,15 @@ function VaultStep({
   guardian,
   retry,
   onConfirm,
+  camera,
+  onAdd,
 }: {
   result: VaultResult;
   guardian: Address | null;
   retry: () => void;
   onConfirm: () => void;
+  camera: CameraAccess | null;
+  onAdd: (candidate: VaultCandidate) => void;
 }) {
   return (
     <View style={styles.block}>
@@ -249,6 +268,7 @@ function VaultStep({
           <AppText variant="body" color="secondary">
             {recoveryCopy.vault.missingBody}
           </AppText>
+          <VaultSources camera={camera} onAdd={onAdd} />
         </>
       ) : null}
       {result === 'not-checked' ? <NotChecked retry={retry} /> : null}
