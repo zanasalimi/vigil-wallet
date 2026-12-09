@@ -139,12 +139,12 @@ export function VaultView(props: VaultViewProps) {
         testID="vault-explainer"
       >
         {copy.vault.explainer.map((card) => (
-          <View key={card.id} style={styles.card} testID={card.id}>
+          <View key={card.id} style={styles.card} testID={`vault-explainer-${card.id}`}>
             <AppText variant="headline">{card.title}</AppText>
             <AppText variant="body" color="secondary">
-              {card.id === 'VLT-X2'
+              {card.id === 'delay'
                 ? card.body(props.defaultHours)
-                : card.id === 'VLT-X3'
+                : card.id === 'guardian'
                   ? card.body(symbol)
                   : card.body}
             </AppText>

@@ -19,13 +19,13 @@ import type { DelayState, VaultField, VaultRecord } from '../vaults/types';
 import { gasStatus, type GasStatus } from './gas';
 
 export type GuardianStage =
-  /** GRD-E01: no pairing, or paired but the vault plan has not been scanned. */
+  /** No pairing, or paired but the vault plan has not been scanned. */
   | { kind: 'not-paired' }
-  /** GRD-W1: the vault is not on the network yet, or the chain cannot be read. */
+  /** The vault is not on the network yet, or the chain cannot be read. */
   | { kind: 'waiting' }
   /** The chain holds something other than the vault the two phones agreed on. */
   | { kind: 'mismatch'; field: VaultField }
-  /** GRD-S1: the chain shows another guardian, and this phone's signer let the vault go. */
+  /** The chain shows another guardian, and this phone's signer let the vault go. */
   | { kind: 'replaced' }
   | { kind: 'watching' };
 
@@ -39,9 +39,9 @@ export type GuardianNotice =
   | { kind: 'locked' }
   | { kind: 'offline' }
   | { kind: 'no-gas' }
-  /** VLT-E07: the item ran before the stop reached the chain. */
+  /** The item ran before the stop reached the chain. */
   | { kind: 'executed-first' }
-  /** VLT-E09: the stop was dropped or reverted. Nothing is resent. */
+  /** The stop was dropped or reverted. Nothing is resent. */
   | { kind: 'reverted' }
   | { kind: 'failed' };
 
@@ -92,7 +92,7 @@ export interface GuardianController {
   /** Reads the pairing and the vault and brings the screen up to date. */
   load: () => Promise<void>;
   stop: (target: StopTarget) => Promise<void>;
-  /** After GRD-S1: the vault is no longer this phone's, so its record goes. The chain is unchanged. */
+  /** After a replacement: the vault is no longer this phone's, so its record goes. The chain is unchanged. */
   forget: () => void;
   dismissNotice: () => void;
 }
@@ -211,7 +211,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     const config = vault === null ? null : configOf(paired, vault);
     if (config === null) {
       // The signer lets a vault go when this phone was replaced; the record stays until the user clears it,
-      // so GRD-S1 is still there after a restart, but only while the chain keeps saying so.
+      // so the replaced state is still there after a restart, but only while the chain keeps saying so.
       const left = deps.persona
         .get()
         .vaults.find(

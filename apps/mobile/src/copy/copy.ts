@@ -463,18 +463,18 @@ export const copy = {
     settingsRow: 'Vault',
     explainer: [
       {
-        id: 'VLT-X1',
+        id: 'safer',
         title: 'A safer place for most of your money',
         body: 'A vault holds your funds in a shared account that needs two phones to control.',
       },
       {
-        id: 'VLT-X2',
+        id: 'delay',
         title: 'Taking money out takes time',
         body: (hours: number) =>
           `A withdrawal waits ${String(hours)} hours before it can leave. That gives you time to stop it if it wasn't you.`,
       },
       {
-        id: 'VLT-X3',
+        id: 'guardian',
         title: 'You need a second phone',
         body: (symbol: string) =>
           `It's called the guardian. It can stop a withdrawal on its own, and it must approve releasing one early. It holds only a little ${symbol} to pay for stopping.`,
@@ -750,7 +750,6 @@ export const copy = {
       cancelled: 'Cancelled. Nothing was sent.',
       blocked: 'Vigil stopped this. The sheet said why. Nothing was sent.',
       mismatch: "The vault on the network isn't set up as you agreed. Nothing was sent.",
-      // VLT-E08
       stale: 'This request is out of date. The vault changed since it was sent. Start it again.',
       expired: 'This request ran out of time. Nothing was sent. Start it again.',
       tampered:
@@ -819,7 +818,7 @@ export const copy = {
       blocked: 'Vigil stopped this. The sheet said why. Nothing changed.',
       mismatch: "The vault on the network isn't set up as you agreed. Nothing changed.",
       stale: 'The vault changed since the request was made. Nothing changed. Start again.',
-      // GRD-L1: the old guardian is needed. Declined, away and lost all end here, so nothing says which.
+      // The old guardian is needed. Declined, away and lost all end here, so nothing says which.
       expired:
         "Only the current guardian can approve this, and it didn't in time. If that phone is lost, restore it from its recovery words, or withdraw everything through the waiting time to a new vault. Nothing changed.",
       tampered:

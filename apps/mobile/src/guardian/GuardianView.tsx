@@ -36,7 +36,7 @@ export interface GuardianViewProps {
   onRefresh: () => void;
   onStop: (target: StopTarget) => void;
   onDismissNotice: () => void;
-  /** After GRD-S1: remove the vault from this phone. */
+  /** After a replacement: remove the vault from this phone. */
   onForget: () => void;
   onLock: () => void;
   /** Whether the server is watching the paired vault; null or absent says nothing. */
