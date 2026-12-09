@@ -1,0 +1,20 @@
+# Signs what the native sheet shows when the sheet is Allowed: a tap, then presence. On a phone
+# with no screen lock the native PIN pad stands in for the prompt. Pass PIN.
+appId: app.vigil.wallet
+---
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 30000
+- tapOn:
+    id: sign-confirm
+- extendedWaitUntil:
+    visible: Enter your PIN
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    notVisible:
+      id: sign-sheet
+    timeout: 60000

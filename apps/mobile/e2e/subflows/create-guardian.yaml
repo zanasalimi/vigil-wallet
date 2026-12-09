@@ -1,0 +1,34 @@
+# Welcome to the guardian screen through "Use this phone as a guardian", skipping the backup.
+# Pass PIN. The phone ends on "Not paired yet" with no wallet behind it.
+appId: app.vigil.wallet
+---
+- runFlow: launch.yaml
+- tapOn:
+    id: use-as-guardian
+- extendedWaitUntil:
+    visible: Create a PIN
+    timeout: 20000
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Enter it again
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- runFlow:
+    when:
+      visible: Not now
+    commands:
+      - tapOn: Not now
+- extendedWaitUntil:
+    visible: Back up your wallet
+- tapOn: Do it later
+- extendedWaitUntil:
+    visible: You're protected
+- tapOn: Open wallet
+- extendedWaitUntil:
+    visible:
+      id: guardian-not-paired

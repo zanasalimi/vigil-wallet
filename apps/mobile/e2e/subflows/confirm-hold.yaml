@@ -1,0 +1,20 @@
+# Signs what the native sheet shows when the sheet is Caution: a deliberate hold, then presence.
+# Pass PIN.
+appId: app.vigil.wallet
+---
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 30000
+- longPressOn:
+    id: sign-hold
+- extendedWaitUntil:
+    visible: Enter your PIN
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    notVisible:
+      id: sign-sheet
+    timeout: 60000

@@ -1,0 +1,42 @@
+# The guardian phone's side of the first three frames and the digit check, from the pairing
+# screen to the signer's own "codes match" answer. The other phone runs pair-exchange-owner.yaml.
+# Pass RUN (the prefix of the mailbox slots) and RELAY_URL.
+appId: app.vigil.wallet
+---
+- extendedWaitUntil:
+    visible:
+      id: pair-scan
+    timeout: 30000
+- assertVisible: Scan the main phone's code
+- runFlow:
+    file: frame-in.yaml
+    env:
+      SLOT: ${RUN}-commit
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: pair-paste
+- extendedWaitUntil:
+    visible:
+      id: pair-show
+- assertVisible: Show this to the main phone
+- runFlow:
+    file: frame-out.yaml
+    env:
+      SLOT: ${RUN}-reply
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: pair-next
+- extendedWaitUntil:
+    visible:
+      id: pair-scan
+- assertVisible: Scan the main phone's second code
+- runFlow:
+    file: frame-in.yaml
+    env:
+      SLOT: ${RUN}-reveal
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: pair-paste
+- extendedWaitUntil:
+    visible: Compare the codes
+    timeout: 30000
+- assertVisible: Both phones must show the same six digits.
+- tapOn: The codes match

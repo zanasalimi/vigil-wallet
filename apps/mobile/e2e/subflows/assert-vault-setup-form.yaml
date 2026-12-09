@@ -1,0 +1,19 @@
+# The first setup screen, as every phone with no vault sees it. Opens it from the explainer.
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: vault-set-up
+- extendedWaitUntil:
+    visible:
+      id: vault-setup
+- assertVisible: Pair a guardian phone
+- assertVisible: Guardian name
+- assertVisible: Withdrawal delay
+- assertVisible: 24 hours
+- assertVisible: 48 hours
+- assertVisible: Create vault on Base Sepolia
+- assertVisible:
+    id: vault-create
+    enabled: false
+- assertNotVisible:
+    id: vault-dashboard

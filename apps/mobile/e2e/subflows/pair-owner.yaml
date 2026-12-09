@@ -1,0 +1,32 @@
+# The main phone's half of pairing for a new vault, from the "Pair a guardian phone" button on
+# the setup form to the form again with the guardian recorded. The other phone runs
+# pair-guardian.yaml. Pass RUN (the prefix of the mailbox slots) and RELAY_URL.
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: vault-pair
+- runFlow:
+    file: pair-exchange-owner.yaml
+    env:
+      RUN: ${RUN}
+      RELAY_URL: ${RELAY_URL}
+- extendedWaitUntil:
+    visible:
+      id: pair-plan
+    timeout: 30000
+- assertVisible: Show the vault to the guardian
+- runFlow:
+    file: frame-out.yaml
+    env:
+      SLOT: ${RUN}-plan
+      RELAY_URL: ${RELAY_URL}
+- runFlow:
+    file: await-signal.yaml
+    env:
+      SLOT: ${RUN}-joined
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: pair-finish
+- extendedWaitUntil:
+    visible:
+      id: vault-paired-guardian

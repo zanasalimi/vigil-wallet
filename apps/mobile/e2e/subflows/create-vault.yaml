@@ -1,0 +1,43 @@
+# From the filled setup form to the protected dashboard: the one signing sheet, the check of
+# what the network built, and the dashboard that only shows once the check passed.
+# Pass PIN.
+appId: app.vigil.wallet
+---
+- assertVisible: Keep the guardian apart
+- assertVisible: Keep the guardian phone somewhere else.*
+- assertVisible:
+    id: vault-gas-line
+- assertVisible: Gas for your guardian:.*
+- assertVisible: Sent to the guardian so it can stop withdrawals.
+- tapOn:
+    id: vault-create
+- extendedWaitUntil:
+    visible:
+      id: vault-progress
+- assertVisible: Creating your vault
+
+# One transaction creates the Safe, the delay and the canceller. It is Caution, so it takes a hold.
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 60000
+- assertVisible:
+    id: sign-badge
+    text: Check this
+- assertVisible: Create a vault
+- runFlow:
+    file: confirm-hold.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Checking your vault on the network
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: vault-dashboard
+    timeout: 120000
+- assertVisible: Protected, 48 hour delay
+- assertVisible:
+    id: vault-test-banner
+- assertVisible: Send only on Base Sepolia. This address has no vault on other networks.
+- assertVisible: Nothing waiting

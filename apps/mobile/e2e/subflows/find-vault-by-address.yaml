@@ -1,0 +1,10 @@
+# On the screen that finds a vault, names it by its address, the text path the camera has no
+# need of. Pass VAULT_ADDRESS.
+appId: app.vigil.wallet
+---
+- tapOn: Paste the vault address
+- tapOn:
+    id: vault-address-input
+- inputText: ${VAULT_ADDRESS}
+- hideKeyboard
+- tapOn: Check this vault

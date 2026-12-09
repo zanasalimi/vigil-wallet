@@ -1,0 +1,47 @@
+# The main phone's side of the first three frames and the digit check, from the first frame on
+# screen to the signer's own "codes match" answer. Used by setting up a vault and by replacing
+# its guardian. The other phone runs pair-exchange-guardian.yaml.
+# Pass RUN (the prefix of the mailbox slots) and RELAY_URL.
+appId: app.vigil.wallet
+---
+- extendedWaitUntil:
+    visible:
+      id: pair-show
+    timeout: 30000
+- assertVisible: Show this to the guardian phone
+- runFlow:
+    file: frame-out.yaml
+    env:
+      SLOT: ${RUN}-commit
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: pair-next
+- extendedWaitUntil:
+    visible:
+      id: pair-scan
+- assertVisible: Scan the guardian phone's code
+- runFlow:
+    file: frame-in.yaml
+    env:
+      SLOT: ${RUN}-reply
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: pair-paste
+- extendedWaitUntil:
+    notVisible:
+      id: pair-scan
+- extendedWaitUntil:
+    visible:
+      id: pair-show
+- runFlow:
+    file: frame-out.yaml
+    env:
+      SLOT: ${RUN}-reveal
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: pair-next
+
+# The six digits are in the signer's own window, which holds the only answer this phone accepts.
+- extendedWaitUntil:
+    visible: Compare the codes
+- assertVisible: Both phones must show the same six digits.
+- tapOn: The codes match

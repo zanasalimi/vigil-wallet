@@ -1,0 +1,33 @@
+# The guardian phone's half of pairing for a new vault, from "Not paired yet" to the vault being
+# named on this phone. The other phone runs pair-owner.yaml.
+# Pass RUN (the prefix of the mailbox slots) and RELAY_URL.
+appId: app.vigil.wallet
+---
+- tapOn: Pair with the main phone
+- runFlow:
+    file: pair-exchange-guardian.yaml
+    env:
+      RUN: ${RUN}
+      RELAY_URL: ${RELAY_URL}
+- extendedWaitUntil:
+    visible:
+      id: pair-scan
+- assertVisible: Scan the vault details
+- runFlow:
+    file: frame-in.yaml
+    env:
+      SLOT: ${RUN}-plan
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: pair-paste
+- extendedWaitUntil:
+    visible:
+      id: pair-done
+    timeout: 30000
+- assertVisible: Joined
+- runFlow:
+    file: signal.yaml
+    env:
+      SLOT: ${RUN}-joined
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: pair-close

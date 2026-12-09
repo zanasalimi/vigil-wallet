@@ -1,0 +1,14 @@
+# Brings an existing install back to where it was, whether or not it locked itself meanwhile.
+# Nothing is cleared, so a vault or a pairing made by an earlier flow is still there. Pass PIN.
+appId: app.vigil.wallet
+---
+- launchApp:
+    stopApp: false
+- runFlow:
+    when:
+      visible: Welcome back
+    commands:
+      - runFlow:
+          file: enter-pin.yaml
+          env:
+            PIN: ${PIN}
