@@ -89,7 +89,6 @@ mirror! {
     UnknownCalldata,
     ContractCreation,
     UnknownVerifyingContract,
-    WitnessPayload,
     Eip7702Delegation,
     Eip7702AnyChain,
     UnknownTokenOutflow,

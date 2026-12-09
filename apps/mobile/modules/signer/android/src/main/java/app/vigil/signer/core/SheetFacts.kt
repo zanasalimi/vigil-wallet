@@ -126,9 +126,6 @@ object SheetFacts {
       }
       typed.grants.forEach { add(grant(typed.kind, it)) }
       typed.order?.let { addAll(order(it)) }
-      if (typed.witness.isNotEmpty()) {
-        add(SheetSection(Copy.WITNESS_TITLE, Copy.witnessBody(typed.witness.joinToString(", ") { it.path }), typed.witness))
-      }
     }
 
   private fun grant(kind: TypedKind, grant: GrantView): SheetSection {

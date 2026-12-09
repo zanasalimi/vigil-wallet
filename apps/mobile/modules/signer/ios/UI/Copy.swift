@@ -119,7 +119,6 @@ enum Copy {
   static let signingWhat = "What you're signing"
   static let contractSignatureTitle = "Contract signature"
   static let contractSignatureBody = "A smart contract account will check this signature, not only your address."
-  static let witnessTitle = "Extra data attached"
   static let transferBody = "This signature is single use."
   static let youGive = "You give"
   static let youGet = "You get"
@@ -163,7 +162,6 @@ enum Copy {
     "Let \(spender) take up to \(amount) once"
   }
   static func unknownTokenBody(_ token: String) -> String { "\(token). Vigil can't show a readable amount." }
-  static func witnessBody(_ fields: String) -> String { "This signature also carries: \(fields). Check each one." }
   static func restrictedBy(_ zone: String) -> String { "Restricted by \(zone)" }
   static func anyFromCollection(_ collection: String) -> String { "Any item from \(collection)" }
   static func delegationBody(_ delegate: String) -> String {
@@ -239,7 +237,6 @@ enum Copy {
     "unknown_calldata": "Part of this can't be read. Vigil can't explain one of the steps.",
     "contract_creation": "This deploys a new contract from your account.",
     "unknown_verifying_contract": "Unfamiliar contract. Vigil doesn't recognise the contract that will use this signature.",
-    "witness_payload": "Extra data attached. This signature also carries more fields. Check each one.",
     "eip7702_delegation": "This lets another contract act for your account. Only continue if you started this.",
     "eip7702_any_chain": "This delegation works on every network, not only this one.",
     "unverified_contract": "Its code isn't published. No one can read what this contract does.",

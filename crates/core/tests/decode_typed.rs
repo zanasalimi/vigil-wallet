@@ -204,7 +204,6 @@ fn permit2_permit_transfer_from_without_witness() {
     ]);
     v["message"].as_object_mut().unwrap().remove("witness");
     let summary = run(1, &v).unwrap();
-    assert!(!summary.reasons().contains(&ReasonCode::WitnessPayload));
     assert!(texts(&summary).contains("pull up to 250000000"));
 }
 

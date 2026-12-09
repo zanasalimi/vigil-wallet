@@ -59,7 +59,6 @@ const CAUTION: &[&str] = &[
     "unknown_calldata",
     "contract_creation",
     "unknown_verifying_contract",
-    "witness_payload",
     "eip7702_delegation",
     "eip7702_any_chain",
     "unverified_contract",

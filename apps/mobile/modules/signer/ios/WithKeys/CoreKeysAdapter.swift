@@ -419,7 +419,7 @@ private func mapTypedData(_ typed: CoreFfi.TypedDataSummary) -> TypedDataView {
         gives: $0.gives.map(mapOrderItem), gets: $0.gets.map(mapOrderItem), othersGet: $0.othersGet.map(mapOrderItem),
         expiresAt: $0.expiresAt, zone: $0.zone)
     },
-    witness: typed.witness.map(mapField), fields: typed.fields.map(mapField))
+    fields: typed.fields.map(mapField))
 }
 
 // MARK: Summary

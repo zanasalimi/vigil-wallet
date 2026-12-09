@@ -85,7 +85,6 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::UnknownCalldata => "Vigil does not recognise what this call does",
         R::ContractCreation => "This deploys a new contract",
         R::UnknownVerifyingContract => "The request is addressed to a contract Vigil does not know",
-        R::WitnessPayload => "The request carries extra data Vigil cannot describe",
         R::Eip7702Delegation => "This lets another contract's code run as your account",
         R::Eip7702AnyChain => "This permission is valid on every network",
         R::UnknownTokenOutflow => "The token is not on a list Vigil trusts",

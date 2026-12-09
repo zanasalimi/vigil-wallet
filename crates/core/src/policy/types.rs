@@ -267,7 +267,6 @@ pub struct TypedDataSummary {
     pub domain: DomainSummary,
     pub grants: Vec<Grant>,
     pub order: Option<OrderSummary>,
-    pub witness: Vec<TypedField>,
     pub fields: Vec<TypedField>,
 }
 

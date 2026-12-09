@@ -33,13 +33,13 @@ final class SheetFactsTests: XCTestCase {
   }
 
   private func typed(
-    _ kind: TypedKind, grants: [GrantView] = [], order: OrderView? = nil, witness: [SheetField] = []
+    _ kind: TypedKind, grants: [GrantView] = [], order: OrderView? = nil
   ) -> SheetModel {
     var sheet = model(nil, kind: .typedData)
     sheet.typedData = TypedDataView(
       kind: kind, primaryType: "Permit",
       domain: DomainView(name: "USD Coin", version: "2", chainId: "1", verifyingContract: token, label: nil),
-      grants: grants, order: order, witness: witness, fields: [SheetField(path: "owner", value: recipient)])
+      grants: grants, order: order, fields: [SheetField(path: "owner", value: recipient)])
     return sheet
   }
 
@@ -98,12 +98,10 @@ final class SheetFactsTests: XCTestCase {
     XCTAssertTrue(sections[3].rows.contains { $0.value == "8 Dec 2026, 14:03 UTC" })
   }
 
-  func testAContractSignatureAndExtraDataAreCalledOut() {
-    let sections = SheetFacts.sections(
-      typed(.contractAccountMessage, witness: [SheetField(path: "witness.note", value: "hello")]))
+  func testAContractSignatureIsCalledOut() {
+    let sections = SheetFacts.sections(typed(.contractAccountMessage))
+    XCTAssertEqual(sections.count, 1)
     XCTAssertEqual(sections[0].title, "Contract signature")
-    XCTAssertEqual(sections[1].title, "Extra data attached")
-    XCTAssertTrue((sections[1].body ?? "").contains("witness.note"))
   }
 
   func testADelegationIsRedAndNamesTheDelegateTheNetworkAndTheNonce() {

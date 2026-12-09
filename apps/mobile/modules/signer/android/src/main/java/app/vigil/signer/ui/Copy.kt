@@ -138,7 +138,6 @@ internal object Copy {
   const val SIGNING_WHAT = "What you're signing"
   const val CONTRACT_SIGNATURE_TITLE = "Contract signature"
   const val CONTRACT_SIGNATURE_BODY = "A smart contract account will check this signature, not only your address."
-  const val WITNESS_TITLE = "Extra data attached"
   const val TRANSFER_BODY = "This signature is single use."
   const val YOU_GIVE = "You give"
   const val YOU_GET = "You get"
@@ -177,7 +176,6 @@ internal object Copy {
   fun permit2Body(date: String) = "Access lasts until $date."
   fun transferTitle(spender: String, amount: String) = "Let $spender take up to $amount once"
   fun unknownTokenBody(token: String) = "$token. Vigil can't show a readable amount."
-  fun witnessBody(fields: String) = "This signature also carries: $fields. Check each one."
   fun restrictedBy(zone: String) = "Restricted by $zone"
   fun anyFromCollection(collection: String) = "Any item from $collection"
   fun delegationBody(delegate: String) = "This would hand control of your account to $delegate. Vigil blocks it."
@@ -243,7 +241,6 @@ internal object Copy {
     "unknown_calldata" to "Part of this can't be read. Vigil can't explain one of the steps.",
     "contract_creation" to "This deploys a new contract from your account.",
     "unknown_verifying_contract" to "Unfamiliar contract. Vigil doesn't recognise the contract that will use this signature.",
-    "witness_payload" to "Extra data attached. This signature also carries more fields. Check each one.",
     "eip7702_delegation" to "This lets another contract act for your account. Only continue if you started this.",
     "eip7702_any_chain" to "This delegation works on every network, not only this one.",
     "unverified_contract" to "Its code isn't published. No one can read what this contract does.",

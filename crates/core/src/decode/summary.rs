@@ -113,7 +113,6 @@ pub struct TypedData {
     pub domain: TypedDomain,
     pub grants: Vec<TypedGrant>,
     pub order: Option<TypedOrder>,
-    pub witness: Vec<TypedField>,
     pub fields: Vec<TypedField>,
 }
 

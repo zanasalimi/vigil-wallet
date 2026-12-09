@@ -143,12 +143,6 @@ enum SheetFacts {
     }
     out += typed.grants.map { grant(typed.kind, $0) }
     if let order = typed.order { out += orderSections(order) }
-    if !typed.witness.isEmpty {
-      out.append(
-        SheetSection(
-          title: Copy.witnessTitle, body: Copy.witnessBody(typed.witness.map(\.path).joined(separator: ", ")),
-          rows: typed.witness))
-    }
     return out
   }
 

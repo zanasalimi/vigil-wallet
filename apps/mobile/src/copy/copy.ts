@@ -674,10 +674,6 @@ export const copy = {
       title: 'Unfamiliar contract',
       body: "Vigil doesn't recognise the contract that will use this signature.",
     },
-    witness_payload: {
-      title: 'Extra data attached',
-      body: 'This signature also carries more fields. Check each one.',
-    },
     eip7702_delegation: {
       title: 'Account delegation',
       body: 'This lets a contract act for your account.',

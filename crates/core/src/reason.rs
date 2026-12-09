@@ -111,7 +111,6 @@ registry! {
     UnknownCalldata => "unknown_calldata", Caution, false;
     ContractCreation => "contract_creation", Caution, false;
     UnknownVerifyingContract => "unknown_verifying_contract", Caution, false;
-    WitnessPayload => "witness_payload", Caution, false;
     Eip7702Delegation => "eip7702_delegation", Caution, false;
     Eip7702AnyChain => "eip7702_any_chain", Caution, false;
     UnknownTokenOutflow => "unknown_token_outflow", Caution, false;

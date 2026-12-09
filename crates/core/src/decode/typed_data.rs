@@ -225,7 +225,6 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
         },
         grants: Vec::new(),
         order: None,
-        witness: Vec::new(),
         fields: fields.clone(),
     });
     if !typed_known::describe(&request, &mut summary)? {
@@ -242,8 +241,7 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
     Ok(summary)
 }
 
-/// Shared with the known decoders, which flatten a witness of their own.
-pub(super) fn flag_hidden_characters(summary: &mut Summary) {
+fn flag_hidden_characters(summary: &mut Summary) {
     summary.flag(
         Severity::Caution,
         ReasonCode::ControlCharacters,

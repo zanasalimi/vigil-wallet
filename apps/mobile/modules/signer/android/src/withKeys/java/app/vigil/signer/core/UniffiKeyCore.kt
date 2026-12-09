@@ -395,7 +395,6 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
             order.expiresAt, order.zone,
           )
         },
-        witness = typed.witness.map(::field),
         fields = typed.fields.map(::field),
       )
     },

@@ -89,8 +89,8 @@ class SheetFactsTest {
   private fun grant(amount: SheetAmount = SheetAmount("1,000 USDC", true), unlimited: Boolean = false, expires: ULong? = 1_796_738_580uL, singleUse: Boolean = false) =
     GrantView(token, spender, amount, unlimited, expires, singleUse)
 
-  private fun typed(kind: TypedKind, grants: List<GrantView> = emptyList(), order: OrderView? = null, witness: List<SheetField> = emptyList()) =
-    TypedDataView(kind, "Permit", DomainView("USD Coin", "2", "1", token, null), grants, order, witness, listOf(SheetField("owner", recipient)))
+  private fun typed(kind: TypedKind, grants: List<GrantView> = emptyList(), order: OrderView? = null) =
+    TypedDataView(kind, "Permit", DomainView("USD Coin", "2", "1", token, null), grants, order, listOf(SheetField("owner", recipient)))
 
   private fun typedModel(typedData: TypedDataView, codes: List<String> = emptyList()) =
     model(null).copy(kind = RequestKind.TypedData, typedData = typedData, codes = codes)
@@ -184,13 +184,9 @@ class SheetFactsTest {
   }
 
   @Test
-  fun `a contract signature and extra data are called out`() {
-    val sections = SheetFacts.sections(
-      typedModel(typed(TypedKind.ContractAccountMessage, witness = listOf(SheetField("witness.note", "hello")))),
-    )
-    assertEquals("Contract signature", sections[0].title)
-    assertEquals("Extra data attached", sections[1].title)
-    assertTrue(sections[1].body.orEmpty().contains("witness.note"))
+  fun `a contract signature is called out`() {
+    val sections = SheetFacts.sections(typedModel(typed(TypedKind.ContractAccountMessage)))
+    assertEquals("Contract signature", sections.single().title)
   }
 
   @Test

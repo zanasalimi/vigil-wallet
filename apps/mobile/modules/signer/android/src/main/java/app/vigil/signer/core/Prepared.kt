@@ -99,7 +99,6 @@ data class TypedDataView(
   val domain: DomainView,
   val grants: List<GrantView>,
   val order: OrderView?,
-  val witness: List<SheetField>,
   val fields: List<SheetField>,
 )
 

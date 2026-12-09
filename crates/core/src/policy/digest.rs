@@ -319,7 +319,6 @@ impl Encoder {
             e.u64(o.expires_at);
             e.option(o.zone.as_ref(), |e, z| e.address(*z));
         });
-        self.list(&typed.witness, Self::field);
         self.list(&typed.fields, Self::field);
     }
 

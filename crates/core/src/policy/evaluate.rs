@@ -933,7 +933,6 @@ impl<'a> Builder<'a> {
                 expires_at: o.expires_at,
                 zone: o.zone,
             }),
-            witness: typed.witness.clone(),
             fields: typed.fields.clone(),
         }
     }

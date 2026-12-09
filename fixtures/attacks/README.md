@@ -128,7 +128,6 @@ Codes are stable. Renaming or removing one is a schema version bump. Codes marke
 | `unverified_contract` | | Call to a contract whose source is not verified |
 | `url_in_text` | | Token name or symbol contains a link |
 | `verifying_contract_lookalike` | | EIP-712 `verifyingContract` resembles a known contract but is not it |
-| `witness_payload` | | Permit2 signature transfer carries an extra witness struct that the wallet shows as listed fields |
 
 ## Adding a fixture
 

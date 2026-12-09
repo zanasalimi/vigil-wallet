@@ -137,7 +137,6 @@ struct TypedDataView: Equatable {
   let domain: DomainView
   let grants: [GrantView]
   let order: OrderView?
-  let witness: [SheetField]
   let fields: [SheetField]
 }
 

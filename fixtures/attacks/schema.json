@@ -545,8 +545,7 @@
         "unsupported_typed_data",
         "unverified_contract",
         "url_in_text",
-        "verifying_contract_lookalike",
-        "witness_payload"
+        "verifying_contract_lookalike"
       ]
     }
   }

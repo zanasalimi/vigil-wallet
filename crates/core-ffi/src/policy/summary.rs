@@ -441,7 +441,6 @@ pub struct TypedDataSummary {
     /// At most 64.
     pub grants: Vec<Grant>,
     pub order: Option<OrderSummary>,
-    pub witness: Vec<TypedField>,
     /// The raw view.
     pub fields: Vec<TypedField>,
 }
@@ -477,7 +476,6 @@ impl From<core::TypedDataSummary> for TypedDataSummary {
                 expires_at: o.expires_at,
                 zone: o.zone.map(|z| z.to_string()),
             }),
-            witness: t.witness.into_iter().map(Into::into).collect(),
             fields: t.fields.into_iter().map(Into::into).collect(),
         }
     }
