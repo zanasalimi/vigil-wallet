@@ -189,6 +189,9 @@ export async function createWalletKitPort(
     storage,
     // The SDK reports usage to a third-party service unless told not to.
     telemetryEnabled: false,
+    // The SDK writes its own errors to the console, such as a lost connection, and its messages
+    // can carry request details. Nothing it logs is wanted in any build.
+    logger: 'silent',
   });
   // Core declares an optional property without `| undefined`, which strict optional typing rejects.
   const network = await trackNetworkListeners(() =>
