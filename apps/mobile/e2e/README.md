@@ -19,8 +19,26 @@ the Rust core agree with each other and with the expected behaviour.
 | `12-walletconnect-request`                           | Chain switch, watch asset, expiry, queue, rate limit                    |
 | `13-walletconnect-refusal`                           | `eth_sign`, typed data and other refused requests                       |
 | `14-settings-network-mode`                           | Settings and the mainnet switch                                         |
+| `15-vault-create` | Vault explainer, setup with a typed guardian, one signing sheet, protected dashboard |
+| `16-vault-queue-alert` | Queue a withdrawal, Cancel points to the guardian, the vault alert opens to its detail |
+| `17-guardian-restore` | A guardian restored from its words finds its vault by address and vouches for the main phone |
+| `18-guardian-forget` | Forget this vault: the dialog, Keep, and the PIN while the vault is live |
+| `19-recovery-discovery` | Finding a vault from text: invalid input, not a vault, the way into the camera |
+| `20-vault-duress-parity` | The Vault tab and the second-PIN rows read the same in the decoy wallet |
+| `21-permit2-revoke` | Revoking a Permit2 allowance also invalidates the signed permits |
 
 Flows that need something from outside say so in their first lines and fail early without it.
+
+The flows from 15 on cover the vault, the guardian phone, recovery and alerts. Their extra
+environment, passed with `-e` and never committed:
+
+| Variable            | Used by             | What it is                                                              |
+| ------------------- | ------------------- | ----------------------------------------------------------------------- |
+| `FUNDED_MNEMONIC`   | 15, 16, two-device  | Phrase whose first account holds Base Sepolia ETH                       |
+| `GUARDIAN_ADDRESS`  | 15, 16              | Any other account, typed in as the guardian                             |
+| `GUARDIAN_MNEMONIC` | 17, 18              | Phrase of the guardian key of an existing vault                         |
+| `VAULT_ADDRESS`     | 17, 18              | That vault, on Base Sepolia                                             |
+| `PERMIT2_MNEMONIC`  | 21                  | Phrase whose first account has one Permit2 allowance and nothing else   |
 
 ## Running on Android
 
@@ -92,6 +110,13 @@ matched by their real copy; the ids below are for everything that has no unique 
 | Signing sheet  | `sign-sheet`, `sign-requester`, `sign-origin-label`, `sign-badge`, `sign-confirm`, `sign-hold`, `sign-reject`, `sign-close`, `sign-anyway`                            |
 | WalletConnect  | `wc-connect-sheet`, `wc-domain`, `wc-connect`, `wc-connect-anyway`, `wc-cancel`, `wc-close`, `wc-refusal-sheet`, `watch-asset-sheet`                                  |
 | Settings       | `settings-mainnet-switch`, `network-turn-on`, `network-toggle-<chainId>`                                                                                              |
+| Vault          | `tab-vault`, `vault-set-up`, `vault-setup`, `vault-pair`, `vault-guardian-address`, `vault-create`, `vault-dashboard`, `vault-withdraw`, `vault-item-<nonce>`, `vault-cancel-<nonce>`, `vault-release`, `vault-replace`, `vault-handover-pending`, `handover-ready`, `handover-confirm` |
+| Pairing        | `pair-show`, `pair-scan`, `pair-paste`, `pair-next`, `pair-plan`, `pair-finish`, `pair-done`, `pair-close`, `frame-qr-share`                                           |
+| Release        | `release-form`, `release-start`, `release-waiting`, `release-scan-paste`, `release-sent`, `guardian-release`, `guardian-release-frame-paste`, `guardian-release-approve`, `guardian-release-answered` |
+| Guardian       | `guardian-not-paired`, `guardian-queue`, `guardian-item-<nonce>`, `guardian-detail`, `guardian-stop-one`, `guardian-restore`, `guardian-forget`, `vault-address-input`          |
+| Alerts         | `alerts`, `alerts-badge`, `alert-card-<key>`, `alert-handle`, `alerts-tab-handled`                                                                                             |
+| Approvals      | `tab-approvals`, `approvals-list`, `approval-<key>`, `permit-note`, `approval-revoke`, `approvals-empty`                                                                    |
+| Second PIN     | `settings-second-pin`, `settings-second-wallet`, `duress-sheet`, `decoy-address`                                                                                              |
 
 ## The test dapp
 
@@ -105,3 +130,62 @@ that CI starts next to the emulator. It answers:
 | `GET /last-response`                                                         | The wallet's latest answer as `{result}` or `{error: {code}}`, and `proposalRejected` after a rejected proposal                                                                                                                                 |
 
 Everything the flows assert about what the dapp received goes through `/last-response`.
+
+## Two-device flows
+
+A vault has two keys on two phones, so the flows in `two-device/` come in pairs, one file per
+phone, that run at the same time. They are never part of `just e2e`, which only runs the
+top-level files, and each one is named after the phone it drives.
+
+| Flow                       | Phones                              | What it checks                                                     |
+| -------------------------- | ----------------------------------- | ------------------------------------------------------------------ |
+| `vault-create`             | `.main`, `.guardian`                | Pair, create the vault, protected dashboard, guardian joins        |
+| `vault-queue-and-cancel`   | `.main`, `.guardian`                | Queue, the guardian sees it and stops it, the main phone shows it  |
+| `vault-2of2-release`       | `.main`, `.guardian`                | Both phones sign an early release, the main phone shows the result |
+| `guardian-replace`         | `.main`, `.old-guardian`, `.new-guardian` | Replace the guardian, show the vault code until the new one joins  |
+
+The flows keep state: run them in this order and do not clear either install in between.
+`vault-create` makes the vault and the pairing the others use, `guardian-replace` goes last
+because it changes who the guardian is.
+
+### Running two-device flows
+
+1. Start one emulator per phone (three for `guardian-replace`), each with a debug build, and note
+   their serials from `adb devices`.
+2. Start the mailbox on the host. It is how the phones hand each other the text of a frame,
+   because Maestro drives one device per run and has no channel between runs:
+
+```
+node apps/mobile/e2e/scripts/relay-server.mjs
+```
+
+3. In one terminal per phone, start that phone's file against its own serial. Start them within
+   a minute of each other; each waits for the other at the points where it needs it:
+
+```
+maestro --device emulator-5554 test -e FUNDED_MNEMONIC="..." apps/mobile/e2e/two-device/vault-create.main.yaml
+maestro --device emulator-5556 test apps/mobile/e2e/two-device/vault-create.guardian.yaml
+```
+
+Both files take `-e RELAY_URL=...` if the mailbox is not on `http://127.0.0.1:8787`.
+
+How a frame crosses: the sending phone opens the system share sheet from "Share as text", the
+flow copies the text from its preview and posts it to a slot named after the flow and the step;
+the receiving phone fetches it and taps the control that pastes it, the same text path a user
+without a camera takes. Android only. Two things here have not met a real device yet and are the
+first place to look if a pair stalls. One is the share sheet's preview id,
+`android:id/content_preview_text`. The other is the receiving phone's clipboard: the paste
+control reads the system clipboard, and Maestro has no command that sets it, so the receiving
+side only works if the text can be put there some other way (see `subflows/frame-in.yaml`).
+
+## Checking the flows without a device
+
+```
+node apps/mobile/e2e/scripts/check-flows.mjs
+```
+
+It parses every YAML file when `js-yaml` can be resolved (otherwise it only scans them), checks
+that every flow and script a flow runs exists, and checks that every element id a flow taps or
+asserts is defined by the app. Ids the native signer owns (`sign-`, `pin-key-`, `word-`) are not in
+the JavaScript, so the script looks for them in the native sources and warns when it finds none.
+It exits non-zero on a missing file or id.
