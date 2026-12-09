@@ -140,6 +140,55 @@ describe('shutDownCore', () => {
       expect(connect).not.toHaveBeenCalled();
     });
 
+    it('closes a connection that was still being made when it shut down', async () => {
+      const core = await startedCore();
+      const socket = { readyState: 0 };
+      const disconnect = jest.fn(() => Promise.resolve());
+      Reflect.set(core.relayer, 'provider', {
+        connection: { socket },
+        disconnect,
+        on: jest.fn(),
+        off: jest.fn(),
+      });
+      let finishConnecting: () => void = () => undefined;
+      Reflect.set(
+        core.relayer,
+        'connectPromise',
+        new Promise<void>((resolve) => {
+          finishConnecting = resolve;
+        }),
+      );
+      const closing = shutDownCore(core);
+      await new Promise((resolve) => setImmediate(resolve));
+      // The socket opens after the close was asked for, which is the case being guarded.
+      socket.readyState = 1;
+      finishConnecting();
+      await closing;
+      expect(disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not wait for a connection that never finishes', async () => {
+      const core = await startedCore();
+      jest.useFakeTimers();
+      try {
+        Reflect.set(core.relayer, 'connectPromise', new Promise<void>(() => undefined));
+        const closing = shutDownCore(core);
+        await jest.advanceTimersByTimeAsync(2_000);
+        await expect(closing).resolves.toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('forgets the keys and subscriptions it held', async () => {
+      const core = await startedCore();
+      core.crypto.keychain.keychain.set('key', 'secret');
+      core.relayer.subscriber.subscriptions.set('id', {} as never);
+      await shutDownCore(core);
+      expect(core.crypto.keychain.keychain.size).toBe(0);
+      expect(core.relayer.subscriber.subscriptions.size).toBe(0);
+    });
+
     it('refuses a late publish instead of reconnecting for it', async () => {
       const core = await startedCore();
       const connect = jest.spyOn(

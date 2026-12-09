@@ -58,6 +58,7 @@ const socketOpeners = [
   'request',
   'publish',
   'subscribe',
+  'createProvider',
 ] as const;
 
 function sealRelayer(relayer: ICore['relayer']): void {
@@ -73,19 +74,100 @@ function sealRelayer(relayer: ICore['relayer']): void {
     unregister.call(relayer);
 }
 
+// How long a connection attempt that was under way at shutdown gets to finish so it can be closed.
+const pendingConnectBoundMs = 2_000;
+
+async function within(work: Promise<unknown>): Promise<void> {
+  let cancel: () => void = () => undefined;
+  const bound = new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, pendingConnectBoundMs);
+    cancel = () => {
+      clearTimeout(timer);
+    };
+  });
+  try {
+    await Promise.race([work.catch(() => undefined), bound]);
+  } finally {
+    cancel();
+  }
+}
+
+// A connection attempt checks "explicitly closed" only at the start of each try, and a socket that
+// is still opening is skipped by the close. So the attempt is awaited, and whatever is open after
+// it is closed.
+async function closeConnectionInFlight(relayer: ICore['relayer']): Promise<void> {
+  const pending: unknown = Reflect.get(relayer, 'connectPromise');
+  if (pending instanceof Promise) await within(pending);
+  if (relayer.connected || relayer.connecting)
+    await within(Promise.resolve().then(() => relayer.provider.disconnect()));
+}
+
+function forgetCoreState(core: Pick<ICore, 'relayer' | 'crypto'>): void {
+  core.crypto.keychain.keychain.clear();
+  const { subscriber } = core.relayer;
+  subscriber.subscriptions.clear();
+  subscriber.pending.clear();
+  const topics: unknown = Reflect.get(subscriber.topicMap, 'map');
+  if (topics instanceof Map) topics.clear();
+  Reflect.set(subscriber, 'cached', []);
+}
+
 /**
  * Stops everything the core keeps running, for good. Closing the socket alone is not enough: the
  * heartbeat goes on pulsing, and the relayer reopens the connection when the network comes back,
  * so a locked wallet would keep a second connection from this device and the old persona in
  * memory. Nothing on this core can open the relay again once this has run.
  */
-export async function shutDownCore(core: Pick<ICore, 'relayer' | 'heartbeat'>): Promise<void> {
+export async function shutDownCore(
+  core: Pick<ICore, 'relayer' | 'heartbeat' | 'crypto'>,
+  stopNetworkListeners: () => void = () => undefined,
+): Promise<void> {
   sealRelayer(core.relayer);
   try {
     await core.relayer.transportClose();
+    await closeConnectionInFlight(core.relayer);
   } finally {
     core.heartbeat.stop();
     core.relayer.events.removeAllListeners();
+    stopNetworkListeners();
+    forgetCoreState(core);
+  }
+}
+
+interface NetInfoGlobal {
+  addEventListener: (listener: (state: unknown) => void) => () => void;
+}
+
+/**
+ * The relayer subscribes to the network through a global and throws the unsubscribe function
+ * away, which would keep the whole old core reachable. The subscriptions made while `work` runs
+ * are collected so shutdown can end them. The app has no other network listener of its own.
+ */
+export async function trackNetworkListeners<T>(
+  work: () => Promise<T>,
+): Promise<{ value: T; stop: () => void }> {
+  const unsubscribes: (() => void)[] = [];
+  const holder = (globalThis as { NetInfo?: NetInfoGlobal }).NetInfo;
+  const original = holder?.addEventListener;
+  if (holder !== undefined && original !== undefined) {
+    holder.addEventListener = (listener) => {
+      const off = original.call(holder, listener);
+      unsubscribes.push(off);
+      return off;
+    };
+  }
+  try {
+    const value = await work();
+    return {
+      value,
+      stop: () => {
+        unsubscribes.splice(0).forEach((off) => {
+          off();
+        });
+      },
+    };
+  } finally {
+    if (holder !== undefined && original !== undefined) holder.addEventListener = original;
   }
 }
 
@@ -109,7 +191,10 @@ export async function createWalletKitPort(
     telemetryEnabled: false,
   });
   // Core declares an optional property without `| undefined`, which strict optional typing rejects.
-  const kit = await WalletKit.init({ core: core as ICore, metadata: deps.metadata });
+  const network = await trackNetworkListeners(() =>
+    WalletKit.init({ core: core as ICore, metadata: deps.metadata }),
+  );
+  const kit = network.value;
 
   const toSession = (session: SessionTypes.Struct): ActiveSession | null => {
     const parsed = eip155(session);
@@ -222,7 +307,7 @@ export async function createWalletKitPort(
     ),
     destroy: () => {
       destroyed = true;
-      return shutDownCore(core);
+      return shutDownCore(core, network.stop);
     },
   };
   return port;

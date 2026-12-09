@@ -20,8 +20,12 @@ const account = '0x52908400098527886E0F7030069857D2E4169EE7';
 
 jest.mock('@reown/walletkit', () => ({
   WalletKit: {
-    init: () =>
-      Promise.resolve({
+    init: () => {
+      // The relayer subscribes to the network through this global while the client starts.
+      (
+        globalThis as { NetInfo?: { addEventListener(l: () => void): () => void } }
+      ).NetInfo?.addEventListener(() => undefined);
+      return Promise.resolve({
         on: (event: string, listener: (...args: unknown[]) => void) =>
           mockKitEvents.on(event, listener),
         off: (event: string, listener: (...args: unknown[]) => void) =>
@@ -45,7 +49,8 @@ jest.mock('@reown/walletkit', () => ({
             peer: { metadata: { url: 'https://x.example' } },
           },
         }),
-      }),
+      });
+    },
   },
 }));
 
@@ -171,6 +176,26 @@ describe('the port over the client', () => {
         peerUrl: 'https://app.example.org',
       },
     ]);
+  });
+
+  describe('the network listener the relayer registers', () => {
+    afterEach(() => {
+      Reflect.deleteProperty(globalThis, 'NetInfo');
+    });
+
+    it('is removed on destroy, and the global is left as it was found', async () => {
+      const unsubscribe = jest.fn();
+      const addEventListener = jest.fn(() => unsubscribe);
+      Reflect.set(globalThis, 'NetInfo', { addEventListener });
+      const p = await port();
+      expect(addEventListener).toHaveBeenCalledTimes(1);
+      expect(Reflect.get(Reflect.get(globalThis, 'NetInfo') as object, 'addEventListener')).toBe(
+        addEventListener,
+      );
+      expect(unsubscribe).not.toHaveBeenCalled();
+      await p.destroy();
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('after destroy', () => {
