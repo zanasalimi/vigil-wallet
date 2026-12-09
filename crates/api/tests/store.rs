@@ -172,7 +172,7 @@ async fn pruning_removes_what_outlived_its_retention() {
         .append_flags(vec![flag(FlagKind::ProxyUpgrade, 6, 2)], now)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO vault_watch (chain_id, safe, delay_module, expires_at) VALUES (1, $1, $2, now() - interval '1 hour')")
+    sqlx::query("INSERT INTO vault_watch (chain_id, safe, delay_module, expires_at) VALUES (1, $1, $2, now() - interval '61 days')")
         .bind([1_u8; 20].as_slice())
         .bind([2_u8; 20].as_slice())
         .execute(&pool)

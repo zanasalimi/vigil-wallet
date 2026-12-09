@@ -15,6 +15,7 @@ use vigil_core::vault::{
 use crate::chain::{Chain, ChainError};
 use crate::error::{ApiError, Reason};
 use crate::request::{self, invalid, json_body, required, supported_chain};
+use crate::store::StoreError;
 
 /// The Safe's list of modules starts after this address.
 const SENTINEL: Address = address!("0000000000000000000000000000000000000001");
@@ -58,7 +59,17 @@ pub(crate) async fn watch(
         .store()
         .watch_vault(chain_id, safe, module, state.now())
         .await
-        .map_err(|_| ApiError::Unavailable)?;
+        .map_err(|e| {
+            if e == StoreError::WatchSetFull {
+                // The chain id is public and the only thing logged; an operator has to see this.
+                tracing::warn!(
+                    event = "watch_set_full",
+                    chain_id,
+                    "vault watch set is full"
+                );
+            }
+            ApiError::Unavailable
+        })?;
     Ok(StatusCode::NO_CONTENT)
 }
 

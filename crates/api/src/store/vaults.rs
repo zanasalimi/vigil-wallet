@@ -2,19 +2,26 @@ use alloy_primitives::Address;
 use sqlx::PgPool;
 
 use super::{
-    Store, StoreError, VAULT_WATCH_LIMIT_MAINNET, VAULT_WATCH_LIMIT_TESTNET, VAULT_WATCH_SECS,
-    to_i64,
+    Store, StoreError, VAULT_WATCH_GRACE_SECS, VAULT_WATCH_LIMIT_MAINNET,
+    VAULT_WATCH_LIMIT_TESTNET, VAULT_WATCH_SECS, to_i64,
 };
 use crate::chain::is_testnet;
 
 impl Store {
     /// Adds a vault to the watch set for 30 days, or extends the entry it already has.
     ///
-    /// When the chain already holds its limit of live entries, a new vault takes the place of
-    /// the entry that was renewed longest ago. Refusing instead would let whoever fills the set
-    /// once, with vaults of their own that cost a few cents each, keep every later user out for
-    /// as long as they pay a proof of work a month. Each chain counts alone, so filling one
-    /// cannot crowd out another.
+    /// A registered vault is never pushed out by a newcomer. Vaults that pass the server's checks
+    /// cost a few cents each, so anyone can register thousands; if a full set gave up its oldest
+    /// entry to each of them, a thief holding a stolen owner key could evict the victim's vault,
+    /// queue a withdrawal and never be seen. Once a chain holds its limit of live entries, a new
+    /// vault is turned away instead, which the app shows as alerts that are not active. Each chain
+    /// counts alone, so filling one cannot crowd out another. A vault already known, even one
+    /// whose entry has lapsed, is extended without needing free room.
+    ///
+    /// # Errors
+    ///
+    /// `WatchSetFull` when the chain is at its limit and the vault is not known, and
+    /// `Unavailable` when the database fails.
     pub async fn watch_vault(
         &self,
         chain_id: u64,
@@ -27,7 +34,7 @@ impl Store {
         } else {
             VAULT_WATCH_LIMIT_MAINNET
         };
-        sqlx::query!(
+        let done = sqlx::query!(
             r#"WITH live AS (
                    SELECT count(*) AS n FROM vault_watch
                    WHERE chain_id = $1
@@ -36,19 +43,10 @@ impl Store {
                known AS (
                    SELECT 1 FROM vault_watch
                    WHERE chain_id = $1 AND safe = $2 AND delay_module = $3
-               ),
-               evicted AS (
-                   DELETE FROM vault_watch
-                   WHERE (chain_id, safe, delay_module) IN (
-                       SELECT chain_id, safe, delay_module FROM vault_watch
-                       WHERE chain_id = $1
-                       ORDER BY expires_at
-                       LIMIT GREATEST((SELECT n FROM live) - $6::bigint + 1, 0)
-                   )
-                   AND NOT EXISTS (SELECT 1 FROM known)
                )
                INSERT INTO vault_watch (chain_id, safe, delay_module, expires_at)
-               VALUES ($1, $2, $3, to_timestamp($4::bigint::double precision))
+               SELECT $1, $2, $3, to_timestamp($4::bigint::double precision)
+               WHERE EXISTS (SELECT 1 FROM known) OR (SELECT n FROM live) < $6::bigint
                ON CONFLICT (chain_id, safe, delay_module)
                DO UPDATE SET expires_at = EXCLUDED.expires_at"#,
             to_i64(chain_id)?,
@@ -60,14 +58,18 @@ impl Store {
         )
         .execute(&self.pool)
         .await?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::WatchSetFull);
+        }
         Ok(())
     }
 }
 
+/// Drops entries that lapsed more than the grace period ago.
 pub(super) async fn prune(pool: &PgPool, now: u64) -> Result<(), StoreError> {
     sqlx::query!(
         "DELETE FROM vault_watch WHERE expires_at < to_timestamp($1::bigint::double precision)",
-        to_i64(now)?
+        to_i64(now.saturating_sub(VAULT_WATCH_GRACE_SECS))?
     )
     .execute(pool)
     .await?;

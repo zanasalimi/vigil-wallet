@@ -21,6 +21,9 @@ pub const RETENTION_SECS: u64 = 90 * 24 * 60 * 60;
 pub const PUSH_TOKEN_TTL_SECS: u64 = 60 * 24 * 60 * 60;
 /// How long a vault stays in the watch set unless it is added again.
 pub const VAULT_WATCH_SECS: u64 = 30 * 24 * 60 * 60;
+/// How long a lapsed entry is kept after it expires. Registering it again then needs no free room,
+/// so an owner who was away for a month can still come back to a set that others have filled.
+pub const VAULT_WATCH_GRACE_SECS: u64 = 30 * 24 * 60 * 60;
 /// Live watch entries the server accepts on one mainnet. Each one adds a log query per tick.
 pub const VAULT_WATCH_LIMIT_MAINNET: u64 = 10_000;
 /// The same for one testnet. Testnet contracts cost nothing to deploy, so a testnet fills up
@@ -33,6 +36,8 @@ pub enum StoreError {
     Unavailable,
     #[error("a stored value is outside the range this release handles")]
     OutOfRange,
+    #[error("the watch set of the chain is full")]
+    WatchSetFull,
 }
 
 impl From<sqlx::Error> for StoreError {
