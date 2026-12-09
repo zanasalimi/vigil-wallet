@@ -1,4 +1,4 @@
-import type { Address } from 'viem';
+import { getAddress, isAddressEqual, zeroAddress, type Address, type Hex } from 'viem';
 
 import type { PairedState, PairFailureReason, SafeTxInput } from '../../modules/signer';
 import type { SupportedChain } from '../chains/chains';
@@ -7,6 +7,7 @@ import type { SafeTxFields, VaultSigner } from '../signing/native';
 import { createStore, type Store } from '../store/store';
 import { readSafeNonce, verifyVault } from '../vaults/chainRead';
 import type { VaultCore } from '../vaults/core';
+import { readSafeLists } from '../vaults/recovery';
 import { releaseFailureOf, safeTxInput } from '../vaults/release';
 import type { VaultConfig } from '../vaults/types';
 import type { Vault } from '../vault/vault';
@@ -36,7 +37,13 @@ export type GuardianReleaseStage =
   | { kind: 'idle' }
   | { kind: 'checking' }
   /** The request passed every check. The native sheet shows what the core reads from the same bytes. */
-  | { kind: 'review'; peerLabel: string; hash: string }
+  | {
+      kind: 'review';
+      peerLabel: string;
+      hash: string;
+      /** Set when the request replaces this phone as the guardian: who takes its place. */
+      replacement?: { newGuardian: Address };
+    }
   | { kind: 'signing' }
   /** The signature frame for the main phone to scan. */
   | { kind: 'answered'; parts: readonly string[] }
@@ -54,7 +61,7 @@ export interface GuardianReleaseDeps {
   account: WalletAccount;
   access: ChainAccess;
   vaultCore: VaultCore;
-  vaultSigner: Pick<VaultSigner, 'signSafeTx'>;
+  vaultSigner: Pick<VaultSigner, 'signSafeTx' | 'signReplaceGuardian'>;
   /** What the native side recognises. The app never writes it. */
   paired: () => PairedState;
   pairing: Pick<Vault, 'pairReleaseRead' | 'pairReleaseAnswer'>;
@@ -70,11 +77,52 @@ export interface GuardianRelease {
   reset: () => void;
 }
 
+interface Replacement {
+  newGuardian: Address;
+  owners: readonly Address[];
+  modules: readonly Address[];
+}
+
 interface Pending {
   input: SafeTxInput;
   tx: SafeTxFields;
   config: VaultConfig;
+  replacement: Replacement | null;
 }
+
+/** swapOwner(address,address,address): the replacement is the one admin call a guardian is asked to approve. */
+const swapOwnerSelector = 'e318b52b';
+
+/**
+ * The owner a batch swaps in, if it holds exactly one swapOwner call with a clean address. More than one,
+ * or none, is not a replacement this phone can read, so it is not one it approves.
+ */
+function swappedIn(data: Hex): Address | null {
+  const body = data.slice(2).toLowerCase();
+  const found: number[] = [];
+  for (
+    let at = body.indexOf(swapOwnerSelector);
+    at !== -1;
+    at = body.indexOf(swapOwnerSelector, at + 1)
+  ) {
+    if (at % 2 === 0) found.push(at);
+  }
+  const [only] = found;
+  if (found.length !== 1 || only === undefined) return null;
+  const start = only + swapOwnerSelector.length + 2 * 64;
+  const word = body.slice(start, start + 64);
+  if (word.length !== 64 || !/^0{24}[0-9a-f]{40}$/.test(word)) return null;
+  return getAddress(`0x${word.slice(24)}`);
+}
+
+const sameTx = (a: SafeTxFields, b: SafeTxFields): boolean =>
+  a.chainId === b.chainId &&
+  isAddressEqual(a.safe, b.safe) &&
+  isAddressEqual(a.to, b.to) &&
+  a.value === b.value &&
+  a.data.toLowerCase() === b.data.toLowerCase() &&
+  a.operation === b.operation &&
+  a.nonce === b.nonce;
 
 /** Why the signer refused to read a request. A vault it does not guard is the main phone's mistake or an attack, never a transient fault. */
 function readFailure(reason: PairFailureReason): GuardianReleaseFailure {
@@ -136,6 +184,39 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
     return onChain === nonce ? null : 'stale';
   }
 
+  /**
+   * A batch the main phone asks this phone to sign is a replacement only if it is exactly the one the core
+   * builds from fresh reads of the vault for the guardian it names. Anything more or less, such as an extra
+   * owner or a changed threshold, is not what the two phones agreed and is refused.
+   */
+  async function readReplacement(
+    tx: SafeTxFields,
+    config: VaultConfig,
+  ): Promise<Replacement | GuardianReleaseFailure> {
+    const pair = deps.access.signingPair(deps.chain);
+    if (pair === null) return 'offline';
+    const lists = await readSafeLists(pair, config.safe);
+    if (lists === null) return 'offline';
+    const newGuardian = swappedIn(tx.data);
+    if (
+      newGuardian === null ||
+      isAddressEqual(newGuardian, zeroAddress) ||
+      isAddressEqual(newGuardian, config.owner) ||
+      isAddressEqual(newGuardian, deps.account.address)
+    ) {
+      return 'tampered';
+    }
+    const built = deps.vaultCore.replaceGuardian(
+      config,
+      lists.owners,
+      lists.modules,
+      newGuardian,
+      tx.nonce,
+    );
+    if (built === null || !sameTx(built.tx, tx)) return 'tampered';
+    return { newGuardian, owners: lists.owners, modules: lists.modules };
+  }
+
   async function receive(parts: string[]): Promise<void> {
     const { stage } = state.get();
     if (stage.kind === 'checking' || stage.kind === 'signing') return;
@@ -168,8 +249,26 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
       fail(refusal);
       return;
     }
-    pending = { input: request.safeTx, tx, config };
-    set({ kind: 'review', peerLabel: paired.peer.peerLabel, hash: `0x${request.hash}` });
+    let replacement: Replacement | null = null;
+    if (tx.operation === 'delegate_call') {
+      const read = await readReplacement(tx, config);
+      if (typeof read === 'string') {
+        fail(read);
+        return;
+      }
+      replacement = read;
+    }
+    pending = { input: request.safeTx, tx, config, replacement };
+    const shown = {
+      kind: 'review',
+      peerLabel: paired.peer.peerLabel,
+      hash: `0x${request.hash}`,
+    } as const;
+    set(
+      replacement === null
+        ? shown
+        : { ...shown, replacement: { newGuardian: replacement.newGuardian } },
+    );
   }
 
   async function approve(): Promise<void> {
@@ -182,10 +281,34 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
       fail(refusal);
       return;
     }
-    const signed = await deps.vaultSigner.signSafeTx({
-      signer: deps.account.signer,
-      tx: waiting.tx,
-    });
+    const { replacement } = waiting;
+    if (replacement !== null) {
+      // The lists the request was checked against must still be the chain's, or the signature would be for a vault that moved.
+      const pair = deps.access.signingPair(deps.chain);
+      const lists = pair === null ? null : await readSafeLists(pair, waiting.config.safe);
+      if (lists === null) {
+        fail('offline');
+        return;
+      }
+      if (
+        lists.owners.join() !== replacement.owners.join() ||
+        lists.modules.join() !== replacement.modules.join()
+      ) {
+        fail('stale');
+        return;
+      }
+    }
+    const signed =
+      replacement === null
+        ? await deps.vaultSigner.signSafeTx({ signer: deps.account.signer, tx: waiting.tx })
+        : await deps.vaultSigner.signReplaceGuardian({
+            signer: deps.account.signer,
+            config: waiting.config,
+            owners: replacement.owners,
+            modules: replacement.modules,
+            newGuardian: replacement.newGuardian,
+            safeNonce: waiting.tx.nonce,
+          });
     switch (signed.kind) {
       case 'cancelled':
         pending = null;

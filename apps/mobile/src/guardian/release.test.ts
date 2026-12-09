@@ -89,6 +89,7 @@ function make(
         signed.push(request);
         return Promise.resolve(options.sheet ?? { kind: 'signed', signature: guardianSignature });
       },
+      signReplaceGuardian: () => Promise.resolve({ kind: 'unavailable' }),
     },
     paired: () => options.paired ?? paired,
     pairing: {
