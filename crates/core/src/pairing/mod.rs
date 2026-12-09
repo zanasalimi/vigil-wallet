@@ -32,7 +32,7 @@ pub use exchange::{
 };
 pub use frame::{
     Frame, FrameError, MAX_CALL_DATA, MAX_PART_LEN, MAX_PARTS, MAX_PAYLOAD, REQUEST_LIFETIME_SECS,
-    frame_decode, frame_decode_at, frame_encode,
+    VaultMove, frame_decode, frame_decode_at, frame_encode,
 };
 
 use crate::vault::{COOLDOWNS_SECS, DELAY_EXPIRATION_SECS, VaultParams, chain_pins};
@@ -46,6 +46,7 @@ const COMMIT_DOMAIN: &[u8] = b"VIGIL-PAIR-COMMIT-V1";
 const CODE_DOMAIN: &[u8] = b"VIGIL-PAIR-SAS-V1";
 const STATEMENT_DOMAIN: &[u8] = b"VIGIL-PAIR-STATEMENT-V1";
 const PLAN_DOMAIN: &[u8] = b"VIGIL-PAIR-PLAN-V1";
+const MOVE_DOMAIN: &[u8] = b"VIGIL-PAIR-MOVE-V1";
 const SALT_LEN: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -349,6 +350,89 @@ pub fn verify_plan(record: &PairedRecord, frame: &Frame) -> Result<VaultParams, 
         return Err(PairError::BadParams);
     }
     Ok(params.clone())
+}
+
+/// What the main phone signs for a vault it hands to a new guardian: the pairing it belongs to and
+/// every address the guardian will pin.
+fn move_statement(transcript: &[u8; 32], moved: &VaultMove) -> [u8; 32] {
+    let mut data = MOVE_DOMAIN.to_vec();
+    data.extend_from_slice(transcript);
+    data.extend_from_slice(&moved.chain_id.to_be_bytes());
+    for address in [
+        moved.safe,
+        moved.delay,
+        moved.canceller,
+        moved.owner,
+        moved.guardian,
+    ] {
+        data.extend_from_slice(address.as_slice());
+    }
+    keccak256(data).0
+}
+
+/// The frame that hands a vault to the guardian paired for it, after the guardian was replaced.
+/// The owner, the guardian and the network come from the pairing record, so the caller names only
+/// the three contracts, which the signer takes from the pin it stored.
+///
+/// # Errors
+///
+/// `NotAvailable` on the guardian's record or when `signer` is not the account this record was
+/// made for.
+pub fn move_frame(
+    signer: &dyn PairSigner,
+    record: &PairedRecord,
+    safe: Address,
+    delay: Address,
+    canceller: Address,
+) -> Result<Frame, PairError> {
+    if record.role != PairRole::Main {
+        return Err(PairError::NotAvailable);
+    }
+    let own = address_of(&signer.public_key()?).ok_or(PairError::BadFrame)?;
+    if own != record.own {
+        return Err(PairError::NotAvailable);
+    }
+    let moved = VaultMove {
+        chain_id: record.params.chain_id,
+        safe,
+        delay,
+        canceller,
+        owner: record.own,
+        guardian: record.peer,
+    };
+    let signature = signer.sign(&move_statement(&record.transcript, &moved))?;
+    Ok(Frame::VaultMove { moved, signature })
+}
+
+/// The vault in a move frame, if the main phone this guardian paired with signed it over this
+/// pairing and it names this guardian as the vault's guardian. The caller still checks the chain.
+///
+/// # Errors
+///
+/// `NotAvailable` on the main phone's record, `BadFrame` for any other kind of frame,
+/// `BadSignature` when the signature does not match, `BadParams` when the vault is not between
+/// this guardian and the main phone it paired with, on the network they agreed on.
+pub fn verify_move(record: &PairedRecord, frame: &Frame) -> Result<VaultMove, PairError> {
+    if record.role != PairRole::Guardian {
+        return Err(PairError::NotAvailable);
+    }
+    let Frame::VaultMove { moved, signature } = frame else {
+        return Err(PairError::BadFrame);
+    };
+    if !signed_by(
+        &record.peer_pubkey,
+        &move_statement(&record.transcript, moved),
+        signature,
+    ) {
+        return Err(PairError::BadSignature);
+    }
+    if moved.guardian != record.own
+        || moved.owner != record.peer
+        || moved.chain_id != record.params.chain_id
+    {
+        return Err(PairError::BadParams);
+    }
+    Ok(*moved)
 }
 
 /// The six digits both users compare, from the whole transcript.

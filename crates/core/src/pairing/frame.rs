@@ -51,6 +51,18 @@ pub enum FrameError {
     Expired,
 }
 
+/// A vault the main phone hands to the guardian that took over: the contracts the guardian pins,
+/// and the two accounts and the network they belong to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VaultMove {
+    pub chain_id: u64,
+    pub safe: Address,
+    pub delay: Address,
+    pub canceller: Address,
+    pub owner: Address,
+    pub guardian: Address,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Frame {
     /// Step 1, shown by the main phone.
@@ -96,6 +108,11 @@ pub enum Frame {
     VaultDescriptor {
         config: VaultConfig,
     },
+    /// A vault handed to the guardian that replaced the old one, signed over the pairing.
+    VaultMove {
+        moved: VaultMove,
+        signature: [u8; 65],
+    },
 }
 
 mod kind {
@@ -106,6 +123,7 @@ mod kind {
     pub const REQUEST: u8 = 5;
     pub const SIGNATURE: u8 = 6;
     pub const DESCRIPTOR: u8 = 7;
+    pub const MOVE: u8 = 8;
 }
 
 /// The text parts for `frame`.
@@ -335,6 +353,20 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
             out.u32(config.cooldown_secs);
             out.u32(config.expiration_secs);
         }
+        Frame::VaultMove { moved, signature } => {
+            out.u8(kind::MOVE);
+            out.u64(moved.chain_id);
+            for address in [
+                moved.safe,
+                moved.delay,
+                moved.canceller,
+                moved.owner,
+                moved.guardian,
+            ] {
+                out.bytes(address.as_slice());
+            }
+            out.signature(signature)?;
+        }
     }
     Ok(out.0)
 }
@@ -420,6 +452,17 @@ fn from_bytes(payload: &[u8]) -> Result<Frame, FrameError> {
                 cooldown_secs: input.u32()?,
                 expiration_secs: input.u32()?,
             },
+        },
+        kind::MOVE => Frame::VaultMove {
+            moved: VaultMove {
+                chain_id: input.u64()?,
+                safe: input.address()?,
+                delay: input.address()?,
+                canceller: input.address()?,
+                owner: input.address()?,
+                guardian: input.address()?,
+            },
+            signature: input.signature()?,
         },
         _ => return Err(FrameError::UnknownKind),
     };

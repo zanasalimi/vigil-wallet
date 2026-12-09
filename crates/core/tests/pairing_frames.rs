@@ -14,7 +14,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use pairing_support::*;
 use vigil_core::pairing::{
     Frame, FrameError, MAX_CALL_DATA, MAX_PART_LEN, MAX_PARTS, PairParams, PairRole, PairSigner,
-    frame_decode, frame_decode_at, frame_encode,
+    VaultMove, frame_decode, frame_decode_at, frame_encode,
 };
 use vigil_core::vault::{Operation, SafeTx, VaultConfig, VaultParams};
 
@@ -86,6 +86,17 @@ fn samples() -> Vec<Frame> {
                 cooldown_secs: 86_400,
                 expiration_secs: 604_800,
             },
+        },
+        Frame::VaultMove {
+            moved: VaultMove {
+                chain_id: 84_532,
+                safe: address(1),
+                delay: address(2),
+                canceller: address(3),
+                owner: address(4),
+                guardian: address(5),
+            },
+            signature: [27; 65],
         },
     ]
 }
@@ -190,7 +201,7 @@ fn an_unknown_version_or_kind_is_refused() {
     let mut payload = commit_payload();
     payload[1] = 0;
     assert_eq!(frame_decode(&part(&payload)), Err(FrameError::UnknownKind));
-    payload[1] = 8;
+    payload[1] = 9;
     assert_eq!(frame_decode(&part(&payload)), Err(FrameError::UnknownKind));
 }
 
