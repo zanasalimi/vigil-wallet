@@ -189,7 +189,13 @@ export function toastCopy(code: ToastCode, domain: string, detail?: string): str
  * One entry per declined request. Sites only, never addresses: the notice is read on a screen
  * others may see.
  */
-export function lockNoticeCopy(requestDomains: readonly string[]): string {
+export function lockNoticeCopy(requestDomains: readonly string[], unnamed = 0): string {
+  if (unnamed > 0) {
+    const total = requestDomains.length + unnamed;
+    return total === 1
+      ? 'A request was declined because the app locked.'
+      : `${String(total)} requests were declined because the app locked.`;
+  }
   const [first, second] = [...new Set(requestDomains)];
   const sites = new Set(requestDomains).size;
   if (first === undefined) return '';

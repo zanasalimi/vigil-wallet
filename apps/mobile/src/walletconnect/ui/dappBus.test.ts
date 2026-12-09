@@ -145,6 +145,18 @@ describe('dapp prompt bus', () => {
       expect(bus.toast()).toBe('Requests from 3 sites were declined because the app locked.');
     });
 
+    it('counts requests from sites it cannot name without naming anyone', () => {
+      const bus = createDappBus();
+      bus.releaseNotices('real');
+      bus.ui.declinedOnLock([], 1);
+      bus.releaseNotices('real');
+      expect(bus.toast()).toBe('A request was declined because the app locked.');
+      bus.clearToast();
+      bus.ui.declinedOnLock(['a.example.org'], 2);
+      bus.releaseNotices('real');
+      expect(bus.toast()).toBe('3 requests were declined because the app locked.');
+    });
+
     it('shows a notice once', () => {
       const bus = createDappBus();
       bus.releaseNotices('real');

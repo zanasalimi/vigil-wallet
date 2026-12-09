@@ -154,6 +154,14 @@ function silenceLoggers(root: unknown, depth = 3, seen = new Set<unknown>()): vo
   }
 }
 
+/** Calls `handler` every time the relay connects, which is the moment a decline can get through. */
+export function onRelayConnected(core: Pick<ICore, 'relayer'>, handler: () => void): () => void {
+  core.relayer.events.on('relayer_connect', handler);
+  return () => {
+    core.relayer.events.off('relayer_connect', handler);
+  };
+}
+
 interface NetInfoGlobal {
   addEventListener: (listener: (state: unknown) => void) => () => void;
 }
@@ -322,6 +330,7 @@ export async function createWalletKitPort(
     ),
     activeSessions: () =>
       Object.values(kit.getActiveSessions()).flatMap((session) => toSession(session) ?? []),
+    onRelayConnected: (handler) => onRelayConnected(core, handler),
     pendingRequests: () => kit.getPendingSessionRequests().map(({ topic, id }) => ({ topic, id })),
     emitChainChanged: unlessDestroyed((topic: string, chainId: number) =>
       kit.emitSessionEvent({

@@ -60,6 +60,8 @@ export interface WalletKitPort {
    * one before has been answered, and the ones it restored from storage.
    */
   pendingRequests(): { topic: string; id: number }[];
+  /** Calls the handler each time the relay connects, until the returned function is called. */
+  onRelayConnected(handler: () => void): () => void;
   emitChainChanged(topic: string, chainId: number): Promise<void>;
   destroy(): Promise<void>;
 }
@@ -70,7 +72,7 @@ export interface ManagerUi extends RequestPresenter {
   /** Resolves with the user's decision; a blocked assessment can only be closed. */
   reviewProposal(assessment: ProposalAssessment, proposal: ProposalInput): Promise<ReviewResult>;
   /** Sites whose requests were still waiting when the wallet locked. Shown after the next unlock. */
-  declinedOnLock(domains: readonly string[]): void;
+  declinedOnLock(domains: readonly string[], unnamed?: number): void;
 }
 
 export type PairingFailure =
@@ -141,6 +143,8 @@ export class WalletConnectManager {
   private shutdown: Promise<void> = Promise.resolve();
   /** Requests the client restored from storage: the wallet locked while they were waiting. */
   private restored = new Set<string>();
+  /** The restored requests whose decline has not gone through yet. */
+  private undeclined = new Map<string, { topic: string; id: number }>();
 
   constructor(private readonly deps: ManagerDeps) {}
 
@@ -167,13 +171,26 @@ export class WalletConnectManager {
       presenter: this.deps.ui,
       tokens: this.deps.tokens,
     });
-    // Taken before any event can arrive. Whatever the client already holds was waiting when the
-    // wallet last locked, and its dapp was told no then or is told no now.
+    // The client's own list, read before it can hand any request to the app. Whatever it holds
+    // here was waiting when the wallet last locked, and its dapp was told no then or is told no
+    // now. A request that reached the client during start-up could land in this list as well: the
+    // client does not process relay messages until it has finished starting, and checking the
+    // dapp's origin takes a network round trip, so this is not expected. If it does, the dapp
+    // gets a refusal, nothing is signed and no notice is raised, which is the safe way to be wrong.
     for (const { topic, id } of kit.pendingRequests()) {
       this.restored.add(requestKey(topic, id));
+      this.undeclined.set(requestKey(topic, id), { topic, id });
       void this.declineRestored(kit, topic, id, 1);
     }
+    // A request that could not be declined offline would hold up the client's one-at-a-time
+    // queue, and with it every later request, so each connection tries again.
+    const stopWatching = kit.onRelayConnected(() => {
+      for (const { topic, id } of [...this.undeclined.values()]) {
+        void this.declineRestored(kit, topic, id, restoredAttempts);
+      }
+    });
     this.unsubscribe = [
+      stopWatching,
       kit.on('proposal', (event) => void this.onProposal(kit, event)),
       kit.on('request', (request) => {
         if (this.restored.has(requestKey(request.topic, request.id))) return;
@@ -196,6 +213,7 @@ export class WalletConnectManager {
     this.records = {};
     this.proposalWaiters = [];
     this.restored = new Set();
+    this.undeclined = new Map();
     this.unsubscribe.forEach((off) => {
       off();
     });
@@ -206,12 +224,12 @@ export class WalletConnectManager {
     // coordinator never saw them. They are declined too, or the dapp is left waiting.
     const held = this.declineHeld(kit, coordinator, declined, restored, records);
     this.coordinator = null;
-    if (declined.length > 0) this.deps.ui.declinedOnLock(declined);
+    if (declined.length + held.unnamed > 0) this.deps.ui.declinedOnLock(declined, held.unnamed);
     // Whatever the client writes while it shuts down is dropped: the vault locks right after
     // this, and the next unlock fetches anything that was missed again from the relay. That
     // includes the client's note that a request was answered, so the request comes back on the
     // next start and is declined again, which is also what covers an answer that never left.
-    this.shutdown = this.shutDownClient(coordinator, kit, held);
+    this.shutdown = this.shutDownClient(coordinator, kit, held.replies);
     try {
       await storage?.flush();
     } finally {
@@ -251,15 +269,20 @@ export class WalletConnectManager {
     declined: string[],
     restored: ReadonlySet<string>,
     records: Readonly<Record<string, SessionRecord>>,
-  ): Promise<void>[] {
+  ): { replies: Promise<void>[]; unnamed: number } {
     const replies: Promise<void>[] = [];
+    let unnamed = 0;
     for (const { topic, id } of kit?.pendingRequests() ?? []) {
       if (coordinator === null || coordinator.hasReceived(topic, id)) continue;
       if (restored.has(requestKey(topic, id))) continue;
-      declined.push(records[topic]?.domain ?? 'unknown');
+      // A session with no record has no host the wallet vouches for, so the request is counted
+      // and nobody is named.
+      const domain = records[topic]?.domain;
+      if (domain === undefined) unnamed += 1;
+      else declined.push(domain);
       if (kit !== null) replies.push(kit.respond(topic, id, lockDecline).catch(() => undefined));
     }
-    return replies;
+    return { replies, unnamed };
   }
 
   private async declineRestored(
@@ -270,6 +293,7 @@ export class WalletConnectManager {
   ): Promise<void> {
     try {
       await kit.respond(topic, id, lockDecline);
+      this.undeclined.delete(requestKey(topic, id));
     } catch {
       // The relay may still be out of reach. The request stays in storage until it takes the answer.
       if (attempt >= restoredAttempts) return;

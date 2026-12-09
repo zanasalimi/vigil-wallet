@@ -61,6 +61,9 @@ class Kit implements WalletKitPort {
   pendingRequests() {
     return [];
   }
+  onRelayConnected() {
+    return () => undefined;
+  }
   activeSessions() {
     return this.sessions;
   }

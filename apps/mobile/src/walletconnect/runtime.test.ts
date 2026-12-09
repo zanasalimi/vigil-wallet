@@ -43,6 +43,9 @@ class FakeKit implements WalletKitPort {
   pendingRequests() {
     return [];
   }
+  onRelayConnected() {
+    return () => undefined;
+  }
   activeSessions(): ActiveSession[] {
     return [];
   }

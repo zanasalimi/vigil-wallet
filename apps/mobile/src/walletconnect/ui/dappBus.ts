@@ -91,8 +91,8 @@ export function createDappBus(): DappBus {
         })),
       confirmWatchAsset: (prompt) =>
         enqueue<'add' | 'cancel'>('cancel', (answer) => ({ kind: 'watch', prompt, answer })),
-      declinedOnLock(domains) {
-        held = { persona: unlocked, text: lockNoticeCopy(domains) };
+      declinedOnLock(domains, unnamed = 0) {
+        held = { persona: unlocked, text: lockNoticeCopy(domains, unnamed) };
       },
       toast(code, domain, detail) {
         if (locked) return;

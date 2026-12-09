@@ -43,6 +43,7 @@ class FakeKit implements WalletKitPort {
   sessions: ActiveSession[] = [];
   pairError: Error | null = null;
   pending: { topic: string; id: number }[] = [];
+  reconnects = new Set<() => void>();
 
   constructor(readonly storage: PersonaStorage) {}
 
@@ -74,6 +75,12 @@ class FakeKit implements WalletKitPort {
   }
   pendingRequests() {
     return this.pending;
+  }
+  onRelayConnected(handler: () => void) {
+    this.reconnects.add(handler);
+    return () => {
+      this.reconnects.delete(handler);
+    };
   }
   activeSessions() {
     return this.sessions;
@@ -301,6 +308,7 @@ describe('lifecycle', () => {
 
     async function connected(overrides: Partial<ManagerDeps> = {}) {
       const declined: (readonly string[])[] = [];
+      const unnamed: number[] = [];
       const shown: string[] = [];
       const harness = setup({
         signing: hangingSigning,
@@ -312,8 +320,9 @@ describe('lifecycle', () => {
           confirmWatchAsset: () => Promise.resolve('cancel'),
           toast: () => undefined,
           reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
-          declinedOnLock: (domains) => {
+          declinedOnLock: (domains, count = 0) => {
             declined.push(domains);
+            unnamed.push(count);
           },
         },
         ...overrides,
@@ -332,7 +341,7 @@ describe('lifecycle', () => {
           peerUrl: 'https://app.example.org',
         },
       ];
-      return { ...harness, kit, declined, shown };
+      return { ...harness, kit, declined, unnamed, shown };
     }
 
     it('declines a request that waits in the client queue, never delivered, when the wallet locks', async () => {
@@ -351,6 +360,15 @@ describe('lifecycle', () => {
         error: { code: 4001, message: 'User rejected the request' },
       });
       expect(declined).toEqual([['app.example.org', 'app.example.org']]);
+    });
+
+    it('counts a held request from a session it has no record of, without naming a site', async () => {
+      const { manager, kit, declined, unnamed } = await connected();
+      kit.pending = [{ topic: 'orphan', id: 3 }];
+      await manager.stop();
+      expect(kit.responses.map((r) => r.id)).toEqual([3]);
+      expect(declined).toEqual([[]]);
+      expect(unnamed).toEqual([1]);
     });
 
     it('lets the client destroy wait for the declines of requests it held', async () => {
@@ -422,6 +440,35 @@ describe('lifecycle', () => {
       await manager.start(section);
       await manager.stop();
       expect(lockNotices).toEqual([]);
+    });
+
+    it('declines a restored request again whenever the relay connects, after the timed tries are used up', async () => {
+      const { manager, kits, section } = setup({
+        createKit: (storage) => {
+          const created = new FakeKit(storage);
+          created.pending = [{ topic: 'topic-old', id: 9 }];
+          created.respond = (topic, id, response) => {
+            created.responses.push({ topic, id, response });
+            return created.responses.length < 6
+              ? Promise.reject(new Error('offline'))
+              : Promise.resolve();
+          };
+          kits.push(created);
+          return Promise.resolve(created);
+        },
+      });
+      await manager.start(section);
+      const kit = kits[0];
+      if (kit === undefined) throw new Error('missing kit');
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(kit.responses).toHaveLength(1);
+      kit.reconnects.forEach((handler) => {
+        handler();
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(kit.responses.map((r) => r.id)).toEqual([9, 9]);
+      await manager.stop();
+      expect(kit.reconnects.size).toBe(0);
     });
 
     it('tries again to decline a restored request the relay could not take', async () => {

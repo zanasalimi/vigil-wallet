@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 
 import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
 import type { SessionRequest } from './requests';
-import { createWalletKitPort } from './walletKitAdapter';
+import { createWalletKitPort, onRelayConnected } from './walletKitAdapter';
 
 jest.mock('@walletconnect/react-native-compat', () => ({}));
 
@@ -187,6 +187,21 @@ describe('the port over the client', () => {
         peerUrl: 'https://app.example.org',
       },
     ]);
+  });
+
+  describe('the relay connection', () => {
+    it('tells a listener each time the relay connects, until it is removed', () => {
+      const events = new EventEmitter();
+      const handler = jest.fn();
+      const off = onRelayConnected({ relayer: { events } } as never, handler);
+      events.emit('relayer_connect');
+      events.emit('relayer_disconnect');
+      events.emit('relayer_connect');
+      expect(handler).toHaveBeenCalledTimes(2);
+      off();
+      events.emit('relayer_connect');
+      expect(handler).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('the network listener the relayer registers', () => {
