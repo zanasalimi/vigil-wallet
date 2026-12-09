@@ -209,26 +209,28 @@ class PairedRecordTest {
     assertEquals(PairedRecord.empty, PairedRecord.read(badSalt.toByteArray()))
   }
 
+  private fun staged() = PairedRecord(main, listOf(vault)).withSuccessor(successor).withReplacement(after)
+
   private val newGuardian = "0x1111111111111111111111111111111111111111"
   private val after = vault.copy(guardian = newGuardian, canceller = "0x2222222222222222222222222222222222222222")
 
   @Test
   fun `a staged replacement leaves the recorded pin as it is until the chain has confirmed it`() {
-    val record = PairedRecord(peer, listOf(vault)).withReplacement(after)
+    val record = staged()
     assertEquals(listOf(vault), record.vaults)
     assertEquals(after, record.replacement)
   }
 
   @Test
   fun `a confirmed replacement swaps the guardian and the canceller and clears the stage`() {
-    val record = PairedRecord(peer, listOf(vault)).withReplacement(after).replaced(vault.key, newGuardian, after.canceller)
+    val record = staged().replaced(vault.key, newGuardian, after.canceller)
     assertEquals(listOf(after), record.vaults)
     assertNull(record.replacement)
   }
 
   @Test
   fun `a confirmation for another guardian or another vault changes nothing`() {
-    val staged = PairedRecord(peer, listOf(vault)).withReplacement(after)
+    val staged = staged()
     assertEquals(staged, staged.replaced(vault.key, "0x3333333333333333333333333333333333333333", after.canceller))
     assertEquals(staged, staged.replaced(vault.key, newGuardian, vault.canceller))
     assertEquals(staged, staged.replaced(vault.copy(chainId = 1uL).key, newGuardian, after.canceller))
@@ -245,7 +247,7 @@ class PairedRecordTest {
 
   @Test
   fun `a staged replacement survives a write and a read, and one for no vault reads as nothing paired`() {
-    val record = PairedRecord(peer, listOf(vault)).withReplacement(after)
+    val record = staged()
     assertEquals(record, PairedRecord.read(PairedRecord.write(null, record)))
     val written = text(PairedRecord.write(null, PairedRecord(peer, emptyList())))
     val orphan = written.replace(""""vaults":[]""", """"vaults":[],"replacement":{"chainId":"1","safe":"${vault.safe}","delay":"${vault.delay}","canceller":"${vault.canceller}","guardian":"$newGuardian"}""")
@@ -266,5 +268,56 @@ class PairedRecordTest {
     assertEquals(8, second.vaults.size)
     assertEquals(vault.copy(chainId = 51uL), second.vaults.last())
     assertEquals(PairFailureCode.VaultsFull, assertThrows(PairFailure::class.java) { second.promoted(vault.copy(chainId = 51uL).key).withProvisional(vault.copy(chainId = 52uL)) }.code)
+  }
+
+  private val main = peer.copy(role = PairedRole.Main, own = peer.peer, peer = peer.own, peerLabel = "iPhone 15", planSalt = "")
+  private val successor = main.copy(peer = newGuardian, peerLabel = "Pixel 9", peerPubkey = "03" + "22".repeat(32), transcript = "cd".repeat(32))
+
+  @Test
+  fun `a pairing made for a replacement is kept beside the one in force`() {
+    val record = PairedRecord(main, listOf(vault)).withSuccessor(successor)
+    assertEquals(main, record.peer)
+    assertEquals(successor, record.successor)
+    assertEquals(record, PairedRecord.read(PairedRecord.write(null, record)))
+  }
+
+  @Test
+  fun `a newer replacement pairing takes the place of an older one`() {
+    val other = successor.copy(peer = "0x3333333333333333333333333333333333333333")
+    assertEquals(other, PairedRecord(main, listOf(vault)).withSuccessor(successor).withSuccessor(other).successor)
+  }
+
+  @Test
+  fun `a confirmed replacement makes the new guardian's pairing the one in force`() {
+    val record = PairedRecord(main, listOf(vault)).withSuccessor(successor).withReplacement(after)
+      .replaced(vault.key, newGuardian, after.canceller)
+    assertEquals(successor, record.peer)
+    assertNull(record.successor)
+    assertEquals(listOf(after), record.vaults)
+  }
+
+  @Test
+  fun `a replacement with no pairing for that guardian leaves the old pairing and pin`() {
+    val unpaired = PairedRecord(main, listOf(vault)).withReplacement(after)
+    assertEquals(unpaired, unpaired.replaced(vault.key, newGuardian, after.canceller))
+    val other = PairedRecord(main, listOf(vault)).withSuccessor(successor.copy(peer = "0x3333333333333333333333333333333333333333")).withReplacement(after)
+    assertEquals(other, other.replaced(vault.key, newGuardian, after.canceller))
+  }
+
+  @Test
+  fun `the guardian that was replaced forgets the vault once the chain shows the new one`() {
+    val record = PairedRecord(peer, listOf(vault)).withReplacement(after)
+    val gone = record.handedOver(vault.key, newGuardian, after.canceller)
+    assertEquals(emptyList<VaultPin>(), gone.vaults)
+    assertNull(gone.replacement)
+    assertEquals(record, record.handedOver(vault.key, "0x3333333333333333333333333333333333333333", after.canceller))
+    assertEquals(record, record.handedOver(vault.key, newGuardian, vault.canceller))
+  }
+
+  @Test
+  fun `a successor that cannot be read makes the whole record read as nothing paired`() {
+    val written = text(PairedRecord.write(null, PairedRecord(main, listOf(vault)).withSuccessor(successor)))
+    val bad = written.replace("cd".repeat(32), "zz")
+    assertEquals(PairedRecord.empty, PairedRecord.read(bad.toByteArray()))
   }
 }

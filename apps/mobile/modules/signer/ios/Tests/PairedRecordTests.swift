@@ -123,6 +123,21 @@ final class PairedRecordTests: XCTestCase {
   }
 
   private let newGuardian = "0x1111111111111111111111111111111111111111"
+  private var main: PairedPeer {
+    PairedPeer(
+      role: .main, own: peer.peer, peer: peer.own, peerLabel: "iPhone 15", chainId: peer.chainId,
+      cooldownSecs: peer.cooldownSecs, expirationSecs: peer.expirationSecs, createdAt: peer.createdAt, account: 0,
+      peerPubkey: peer.peerPubkey, transcript: peer.transcript)
+  }
+  private var successor: PairedPeer {
+    PairedPeer(
+      role: .main, own: main.own, peer: newGuardian, peerLabel: "Pixel 9", chainId: main.chainId,
+      cooldownSecs: main.cooldownSecs, expirationSecs: main.expirationSecs, createdAt: main.createdAt, account: 0,
+      peerPubkey: "03" + String(repeating: "22", count: 32), transcript: String(repeating: "cd", count: 32))
+  }
+  private func staged() throws -> PairedRecord {
+    try PairedRecord(peer: main, vaults: [vault]).withSuccessor(successor).withReplacement(after)
+  }
   private var after: VaultPin {
     VaultPin(
       chainId: vault.chainId, safe: vault.safe, delay: vault.delay,
@@ -130,20 +145,19 @@ final class PairedRecordTests: XCTestCase {
   }
 
   func testAStagedReplacementLeavesTheRecordedPinAsItIsUntilTheChainHasConfirmedIt() throws {
-    let record = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
+    let record = try staged()
     XCTAssertEqual(record.vaults, [vault])
     XCTAssertEqual(record.replacement, after)
   }
 
   func testAConfirmedReplacementSwapsTheGuardianAndTheCancellerAndClearsTheStage() throws {
-    let record = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
-      .replaced(vault.key, guardian: newGuardian, canceller: after.canceller)
+    let record = try staged().replaced(vault.key, guardian: newGuardian, canceller: after.canceller)
     XCTAssertEqual(record.vaults, [after])
     XCTAssertNil(record.replacement)
   }
 
   func testAConfirmationForAnotherGuardianCancellerOrVaultChangesNothing() throws {
-    let staged = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
+    let staged = try staged()
     let other = "0x3333333333333333333333333333333333333333"
     XCTAssertEqual(staged.replaced(vault.key, guardian: other, canceller: after.canceller), staged)
     XCTAssertEqual(staged.replaced(vault.key, guardian: newGuardian, canceller: vault.canceller), staged)
@@ -163,7 +177,7 @@ final class PairedRecordTests: XCTestCase {
   }
 
   func testAStagedReplacementSurvivesAWriteAndARead() throws {
-    let record = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
+    let record = try staged()
     XCTAssertEqual(PairedRecord.read(PairedRecord.write(nil, record)), record)
   }
 
@@ -252,5 +266,54 @@ final class PairedRecordTests: XCTestCase {
       peerPubkey: peer.peerPubkey, transcript: peer.transcript)
     let record = PairedRecord(peer: other, vaults: [])
     XCTAssertEqual(PairedRecord.read(PairedRecord.write(nil, record)), record)
+  }
+
+  func testAPairingMadeForAReplacementIsKeptBesideTheOneInForce() {
+    let record = PairedRecord(peer: main, vaults: [vault]).withSuccessor(successor)
+    XCTAssertEqual(record.peer, main)
+    XCTAssertEqual(record.successor, successor)
+    XCTAssertEqual(PairedRecord.read(PairedRecord.write(nil, record)), record)
+  }
+
+  func testANewerReplacementPairingTakesThePlaceOfAnOlderOne() {
+    let other = PairedPeer(
+      role: .main, own: successor.own, peer: "0x3333333333333333333333333333333333333333", peerLabel: "Pixel 9",
+      chainId: successor.chainId, cooldownSecs: successor.cooldownSecs, expirationSecs: successor.expirationSecs,
+      createdAt: successor.createdAt, account: 0, peerPubkey: successor.peerPubkey, transcript: successor.transcript)
+    XCTAssertEqual(PairedRecord(peer: main, vaults: [vault]).withSuccessor(successor).withSuccessor(other).successor, other)
+  }
+
+  func testAConfirmedReplacementMakesTheNewGuardiansPairingTheOneInForce() throws {
+    let record = try staged().replaced(vault.key, guardian: newGuardian, canceller: after.canceller)
+    XCTAssertEqual(record.peer, successor)
+    XCTAssertNil(record.successor)
+    XCTAssertEqual(record.vaults, [after])
+  }
+
+  func testAReplacementWithNoPairingForThatGuardianLeavesTheOldPairingAndPin() throws {
+    let unpaired = try PairedRecord(peer: main, vaults: [vault]).withReplacement(after)
+    XCTAssertEqual(unpaired.replaced(vault.key, guardian: newGuardian, canceller: after.canceller), unpaired)
+    let otherSuccessor = PairedPeer(
+      role: .main, own: successor.own, peer: "0x3333333333333333333333333333333333333333", peerLabel: "Pixel 9",
+      chainId: successor.chainId, cooldownSecs: successor.cooldownSecs, expirationSecs: successor.expirationSecs,
+      createdAt: successor.createdAt, account: 0, peerPubkey: successor.peerPubkey, transcript: successor.transcript)
+    let other = try PairedRecord(peer: main, vaults: [vault]).withSuccessor(otherSuccessor).withReplacement(after)
+    XCTAssertEqual(other.replaced(vault.key, guardian: newGuardian, canceller: after.canceller), other)
+  }
+
+  func testTheGuardianThatWasReplacedForgetsTheVaultOnceTheChainShowsTheNewOne() throws {
+    let record = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
+    let gone = record.handedOver(vault.key, guardian: newGuardian, canceller: after.canceller)
+    XCTAssertEqual(gone.vaults, [])
+    XCTAssertNil(gone.replacement)
+    let other = "0x3333333333333333333333333333333333333333"
+    XCTAssertEqual(record.handedOver(vault.key, guardian: other, canceller: after.canceller), record)
+    XCTAssertEqual(record.handedOver(vault.key, guardian: newGuardian, canceller: vault.canceller), record)
+  }
+
+  func testASuccessorThatCannotBeReadMakesTheWholeRecordReadAsNothingPaired() {
+    let written = text(PairedRecord.write(nil, PairedRecord(peer: main, vaults: [vault]).withSuccessor(successor)))
+    let bad = written.replacingOccurrences(of: String(repeating: "cd", count: 32), with: "zz")
+    XCTAssertEqual(PairedRecord.read(Data(bad.utf8)), .empty)
   }
 }

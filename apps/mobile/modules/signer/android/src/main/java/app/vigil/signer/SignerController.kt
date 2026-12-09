@@ -829,6 +829,9 @@ class SignerController(
   fun pairBegin(role: PairedRole, account: UInt, label: String, settings: PairingSettings?) =
     pairingFlow().begin(role, account, label, settings)
 
+  /** Main phone: pairs the guardian that is to take over; the pairing in force stays until the chain shows the change. */
+  fun pairBeginReplacement(label: String) = pairingFlow().beginReplacement(label)
+
   fun pairFrames(): List<String> = pairingFlow().frames()
 
   fun pairAccept(parts: List<String>) = pairingFlow().accept(parts)

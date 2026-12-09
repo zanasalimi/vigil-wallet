@@ -77,7 +77,16 @@ data class PairedRecord(
    * that was never confirmed leaves the old guardian in place.
    */
   val replacement: VaultPin? = null,
+  /**
+   * The pairing made with the guardian that is to take over, on a main phone. The pairing in force stays
+   * [peer] until [replaced] confirms the chain holds the new guardian, because the old guardian is still
+   * the one that has to co-sign the replacement itself.
+   */
+  val successor: PairedPeer? = null,
 ) {
+  /** A pairing for the next guardian; a newer one takes the place of an older one that was never used. */
+  fun withSuccessor(pairing: PairedPeer): PairedRecord = copy(successor = pairing)
+
   /**
    * A full list takes no new pin. Dropping an old one to make room would silently stop this phone
    * recognising a vault that may still hold funds, so the new one is refused instead.
@@ -122,12 +131,32 @@ data class PairedRecord(
    */
   fun replaced(key: String, guardian: String, canceller: String): PairedRecord {
     val staged = replacement ?: return this
-    val same = staged.key.equals(key, ignoreCase = true) &&
+    if (!matches(staged, key, guardian, canceller)) return this
+    // The pairing with the new guardian takes over with the pin; without one this phone could not
+    // reach the guardian the vault now needs.
+    val next = successor?.takeIf { it.peer.equals(guardian, ignoreCase = true) } ?: return this
+    return copy(
+      vaults = vaults.map { if (it.key == staged.key) staged else it },
+      replacement = null,
+      peer = next.copy(planSalt = ""),
+      successor = null,
+    )
+  }
+
+  /**
+   * On the guardian that was replaced: the chain shows the new guardian and canceller the staged pin
+   * names, so this phone no longer guards the vault and forgets it. Anything else changes nothing.
+   */
+  fun handedOver(key: String, guardian: String, canceller: String): PairedRecord {
+    val staged = replacement ?: return this
+    if (!matches(staged, key, guardian, canceller)) return this
+    return copy(vaults = vaults.filter { it.key != staged.key }, replacement = null)
+  }
+
+  private fun matches(staged: VaultPin, key: String, guardian: String, canceller: String) =
+    staged.key.equals(key, ignoreCase = true) &&
       staged.guardian.equals(guardian, ignoreCase = true) &&
       staged.canceller.equals(canceller, ignoreCase = true)
-    if (!same) return this
-    return copy(vaults = vaults.map { if (it.key == staged.key) staged else it }, replacement = null)
-  }
 
   /** The setup failed or was abandoned: the unchecked pin and the plan salt go, a checked pin never does. */
   fun abandoned(): PairedRecord =
@@ -223,30 +252,46 @@ data class PairedRecord(
       val list = section.optJSONArray("vaults") ?: JSONArray()
       require(list.length() <= MAX_VAULTS)
       val vaults = (0 until list.length()).map { index -> pinOf(list.getJSONObject(index)) }
-      val peer = section.optJSONObject("peer")?.let { entry ->
-        PairedPeer(
-          role = PairedRole.entries.first { it.wire == entry.getString("role") },
-          own = addressOf(entry.getString("own")),
-          peer = addressOf(entry.getString("peer")),
-          peerLabel = entry.getString("peerLabel"),
-          chainId = number(entry.getString("chainId")),
-          cooldownSecs = number(entry.getString("cooldownSecs")).toUInt(),
-          expirationSecs = number(entry.getString("expirationSecs")).toUInt(),
-          createdAt = number(entry.getString("createdAt")),
-          account = number(entry.getString("account")).also { require(it <= MAX_ACCOUNT.toULong()) }.toUInt(),
-          peerPubkey = entry.getString("peerPubkey").also { require(publicKey.matches(it)) },
-          transcript = entry.getString("transcript").also { require(hash.matches(it)) },
-          planSalt = entry.optString("planSalt", "").also { require(optionalHash.matches(it)) },
-        )
-      }
+      val peer = section.optJSONObject("peer")?.let(::peerOf)
+      val successor = section.optJSONObject("successor")?.let(::peerOf)
       val inserts = section.optString("filterInserts", "")
       require(inserts.length <= MAX_INSERTS_CHARS && base64.matches(inserts))
       val provisional = section.optString("provisional", "")
       require(provisional.isEmpty() || vaults.any { it.key == provisional })
       val replacement = section.optJSONObject("replacement")?.let(::pinOf)
       require(replacement == null || vaults.any { it.key == replacement.key })
-      return PairedRecord(peer, vaults, inserts, provisional, replacement)
+      return PairedRecord(peer, vaults, inserts, provisional, replacement, successor)
     }
+
+    private fun peerOf(entry: JSONObject) = PairedPeer(
+      role = PairedRole.entries.first { it.wire == entry.getString("role") },
+      own = addressOf(entry.getString("own")),
+      peer = addressOf(entry.getString("peer")),
+      peerLabel = entry.getString("peerLabel"),
+      chainId = number(entry.getString("chainId")),
+      cooldownSecs = number(entry.getString("cooldownSecs")).toUInt(),
+      expirationSecs = number(entry.getString("expirationSecs")).toUInt(),
+      createdAt = number(entry.getString("createdAt")),
+      account = number(entry.getString("account")).also { require(it <= MAX_ACCOUNT.toULong()) }.toUInt(),
+      peerPubkey = entry.getString("peerPubkey").also { require(publicKey.matches(it)) },
+      transcript = entry.getString("transcript").also { require(hash.matches(it)) },
+      planSalt = entry.optString("planSalt", "").also { require(optionalHash.matches(it)) },
+    )
+
+    private fun peerJson(it: PairedPeer): JSONObject =
+      JSONObject()
+        .put("role", it.role.wire)
+        .put("own", it.own)
+        .put("peer", it.peer)
+        .put("peerLabel", it.peerLabel)
+        .put("chainId", it.chainId.toString())
+        .put("cooldownSecs", it.cooldownSecs.toString())
+        .put("expirationSecs", it.expirationSecs.toString())
+        .put("createdAt", it.createdAt.toString())
+        .put("account", it.account.toString())
+        .put("peerPubkey", it.peerPubkey)
+        .put("transcript", it.transcript)
+        .apply { if (it.planSalt.isNotEmpty()) put("planSalt", it.planSalt) }
 
     private fun pinOf(entry: JSONObject) = VaultPin(
       chainId = number(entry.getString("chainId")),
@@ -271,24 +316,8 @@ data class PairedRecord(
       record.replacement?.let { section.put("replacement", pinJson(it)) }
       if (record.filterInserts.isNotEmpty()) section.put("filterInserts", record.filterInserts)
       if (record.provisional.isNotEmpty()) section.put("provisional", record.provisional)
-      record.peer?.let {
-        section.put(
-          "peer",
-          JSONObject()
-            .put("role", it.role.wire)
-            .put("own", it.own)
-            .put("peer", it.peer)
-            .put("peerLabel", it.peerLabel)
-            .put("chainId", it.chainId.toString())
-            .put("cooldownSecs", it.cooldownSecs.toString())
-            .put("expirationSecs", it.expirationSecs.toString())
-            .put("createdAt", it.createdAt.toString())
-            .put("account", it.account.toString())
-            .put("peerPubkey", it.peerPubkey)
-            .put("transcript", it.transcript)
-            .apply { if (it.planSalt.isNotEmpty()) put("planSalt", it.planSalt) },
-        )
-      }
+      record.peer?.let { section.put("peer", peerJson(it)) }
+      record.successor?.let { section.put("successor", peerJson(it)) }
       return section
     }
 

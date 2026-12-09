@@ -138,6 +138,13 @@ class SignerModule : Module() {
       }
     }
 
+    AsyncFunction("pairBeginReplacement") { label: String ->
+      pairOutcome {
+        controller.pairBeginReplacement(label)
+        mapOf("status" to "ok")
+      }
+    }
+
     AsyncFunction("pairFrames") { pairOutcome { mapOf("status" to "ok", "parts" to controller.pairFrames()) } }
 
     AsyncFunction("pairAccept") { parts: List<String> ->

@@ -84,8 +84,19 @@ struct PairedRecord: Equatable {
   /// on the chain, or nil. It is written before signing and applied only by `replaced`, so a replacement
   /// that was never confirmed leaves the old guardian in place.
   var replacement: VaultPin?
+  /// The pairing made with the guardian that is to take over, on a main phone. The pairing in force stays `peer`
+  /// until `replaced` confirms the chain holds the new guardian, because the old guardian is still the one that
+  /// has to co-sign the replacement itself.
+  var successor: PairedPeer?
 
   static let empty = PairedRecord(peer: nil, vaults: [])
+
+  /// A pairing for the next guardian; a newer one takes the place of an older one that was never used.
+  func withSuccessor(_ pairing: PairedPeer) -> PairedRecord {
+    var next = self
+    next.successor = pairing
+    return next
+  }
 
   /// A full list takes no new pin. Dropping an old one to make room would silently stop this phone
   /// recognising a vault that may still hold funds, so the new one is refused instead.
@@ -134,14 +145,32 @@ struct PairedRecord: Equatable {
   /// The chain shows `guardian` and `canceller` on the vault. The staged pin is applied only when it is for
   /// this vault and names exactly these two; anything else leaves the record untouched.
   func replaced(_ key: String, guardian: String, canceller: String) -> PairedRecord {
-    guard let staged = replacement, staged.key.lowercased() == key.lowercased(),
-      staged.guardian.lowercased() == guardian.lowercased(),
-      staged.canceller.lowercased() == canceller.lowercased()
+    guard let staged = replacement, matches(staged, key, guardian, canceller),
+      // The pairing with the new guardian takes over with the pin; without one this phone could not
+      // reach the guardian the vault now needs.
+      let taking = successor, taking.peer.lowercased() == guardian.lowercased()
     else { return self }
     var next = self
     next.vaults = vaults.map { $0.key == staged.key ? staged : $0 }
     next.replacement = nil
+    next.peer = taking.withPlanSalt("")
+    next.successor = nil
     return next
+  }
+
+  /// On the guardian that was replaced: the chain shows the new guardian and canceller the staged pin names, so
+  /// this phone no longer guards the vault and forgets it. Anything else changes nothing.
+  func handedOver(_ key: String, guardian: String, canceller: String) -> PairedRecord {
+    guard let staged = replacement, matches(staged, key, guardian, canceller) else { return self }
+    var next = self
+    next.vaults = vaults.filter { $0.key != staged.key }
+    next.replacement = nil
+    return next
+  }
+
+  private func matches(_ staged: VaultPin, _ key: String, _ guardian: String, _ canceller: String) -> Bool {
+    staged.key.lowercased() == key.lowercased() && staged.guardian.lowercased() == guardian.lowercased()
+      && staged.canceller.lowercased() == canceller.lowercased()
   }
 
   /// The setup failed or was abandoned: the unchecked pin and the plan salt go, a checked pin never does.
@@ -233,21 +262,13 @@ struct PairedRecord: Equatable {
     }
     var peer: PairedPeer?
     if let raw = native["peer"] {
-      guard let entry = raw as? [String: Any], let role = (entry["role"] as? String).flatMap(PairedRole.init(rawValue:)),
-        let own = address(entry["own"]), let other = address(entry["peer"]),
-        let label = entry["peerLabel"] as? String, let chain = number(entry["chainId"]),
-        let cooldown = number(entry["cooldownSecs"]).flatMap({ UInt32(exactly: $0) }),
-        let expiration = number(entry["expirationSecs"]).flatMap({ UInt32(exactly: $0) }),
-        let created = number(entry["createdAt"]),
-        let account = number(entry["account"]).flatMap({ UInt32(exactly: $0) }), account < 0x8000_0000,
-        let pubkey = (entry["peerPubkey"] as? String).flatMap({ matches($0, publicKeyPattern) }),
-        let transcript = (entry["transcript"] as? String).flatMap({ matches($0, hashPattern) }),
-        let planSalt = optionalHash(entry["planSalt"])
-      else { return nil }
-      peer = PairedPeer(
-        role: role, own: own, peer: other, peerLabel: label, chainId: chain, cooldownSecs: cooldown,
-        expirationSecs: expiration, createdAt: created, account: account, peerPubkey: pubkey,
-        transcript: transcript, planSalt: planSalt)
+      guard let entry = raw as? [String: Any], let decoded = peerOf(entry) else { return nil }
+      peer = decoded
+    }
+    var successor: PairedPeer?
+    if let raw = native["successor"] {
+      guard let entry = raw as? [String: Any], let decoded = peerOf(entry) else { return nil }
+      successor = decoded
     }
     let inserts = native["filterInserts"] as? String ?? ""
     guard native["filterInserts"] == nil || native["filterInserts"] is String, isBase64(inserts) else { return nil }
@@ -262,7 +283,38 @@ struct PairedRecord: Equatable {
       else { return nil }
       staged = decoded
     }
-    return PairedRecord(peer: peer, vaults: vaults, filterInserts: inserts, provisional: provisional, replacement: staged)
+    return PairedRecord(
+      peer: peer, vaults: vaults, filterInserts: inserts, provisional: provisional, replacement: staged,
+      successor: successor)
+  }
+
+  private static func peerOf(_ entry: [String: Any]) -> PairedPeer? {
+    guard let role = (entry["role"] as? String).flatMap(PairedRole.init(rawValue:)),
+      let own = address(entry["own"]), let other = address(entry["peer"]),
+      let label = entry["peerLabel"] as? String, let chain = number(entry["chainId"]),
+      let cooldown = number(entry["cooldownSecs"]).flatMap({ UInt32(exactly: $0) }),
+      let expiration = number(entry["expirationSecs"]).flatMap({ UInt32(exactly: $0) }),
+      let created = number(entry["createdAt"]),
+      let account = number(entry["account"]).flatMap({ UInt32(exactly: $0) }), account < 0x8000_0000,
+      let pubkey = (entry["peerPubkey"] as? String).flatMap({ matches($0, publicKeyPattern) }),
+      let transcript = (entry["transcript"] as? String).flatMap({ matches($0, hashPattern) }),
+      let planSalt = optionalHash(entry["planSalt"])
+    else { return nil }
+    return PairedPeer(
+      role: role, own: own, peer: other, peerLabel: label, chainId: chain, cooldownSecs: cooldown,
+      expirationSecs: expiration, createdAt: created, account: account, peerPubkey: pubkey,
+      transcript: transcript, planSalt: planSalt)
+  }
+
+  private static func peerJson(_ peer: PairedPeer) -> [String: Any] {
+    var entry: [String: Any] = [
+      "role": peer.role.rawValue, "own": peer.own, "peer": peer.peer, "peerLabel": peer.peerLabel,
+      "chainId": String(peer.chainId), "cooldownSecs": String(peer.cooldownSecs),
+      "expirationSecs": String(peer.expirationSecs), "createdAt": String(peer.createdAt),
+      "account": String(peer.account), "peerPubkey": peer.peerPubkey, "transcript": peer.transcript,
+    ]
+    if !peer.planSalt.isEmpty { entry["planSalt"] = peer.planSalt }
+    return entry
   }
 
   private static func vaultPin(_ entry: [String: Any]) -> VaultPin? {
@@ -282,16 +334,8 @@ struct PairedRecord: Equatable {
       "vaults": record.vaults.map(pinJson)
     ]
     if let staged = record.replacement { native["replacement"] = pinJson(staged) }
-    if let peer = record.peer {
-      var entry: [String: Any] = [
-        "role": peer.role.rawValue, "own": peer.own, "peer": peer.peer, "peerLabel": peer.peerLabel,
-        "chainId": String(peer.chainId), "cooldownSecs": String(peer.cooldownSecs),
-        "expirationSecs": String(peer.expirationSecs), "createdAt": String(peer.createdAt),
-        "account": String(peer.account), "peerPubkey": peer.peerPubkey, "transcript": peer.transcript,
-      ]
-      if !peer.planSalt.isEmpty { entry["planSalt"] = peer.planSalt }
-      native["peer"] = entry
-    }
+    if let peer = record.peer { native["peer"] = peerJson(peer) }
+    if let successor = record.successor { native["successor"] = peerJson(successor) }
     if !record.filterInserts.isEmpty { native["filterInserts"] = record.filterInserts }
     if !record.provisional.isEmpty { native["provisional"] = record.provisional }
     return native

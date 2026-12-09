@@ -85,24 +85,57 @@ object PairingRules {
   }
 
   /**
-   * The guardian replacement this phone may sign: the vault, its owners and its modules come from
-   * the pin and the pairing native code stored, so the app can only choose the new guardian, and
-   * the order the Safe lists owners and modules in, which a stored record cannot know. A pin that
-   * has not passed the chain check is not a vault to change.
+   * The guardian replacement this phone may sign, on either side of it. The vault, its owners and its modules
+   * come from the pin and the pairings native code stored, so the app can only name the new guardian and the
+   * order the Safe lists owners and modules in, which a stored record cannot know. A pin that has not passed
+   * the chain check is not a vault to change.
+   *
+   * The old owner set is the main account and the guardian the pin recorded, never what the newest pairing says:
+   * the new guardian pairs first, and its pairing must not stand in for the one being replaced.
    */
   fun replaceable(replace: VaultRequest.ReplaceGuardian, chainId: ULong, record: PairedRecord): VaultRequest.ReplaceGuardian {
     val peer = record.peer
-    if (peer == null || peer.role != PairedRole.Main || chainId != peer.chainId) throw PairFailure(PairFailureCode.NotAvailable)
+    if (peer == null || chainId != peer.chainId) throw PairFailure(PairFailureCode.NotAvailable)
     val pin = record.vaults.firstOrNull {
       it.chainId == chainId && it.safe.equals(replace.config.safe, ignoreCase = true) && !it.key.equals(record.provisional, ignoreCase = true)
     } ?: throw PairFailure(PairFailureCode.PlanMismatch)
-    if (replace.newGuardian.equals(peer.own, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
-    val owners = inOrderOf(replace.owners, listOf(peer.own, peer.peer))
+    val (owner, guardian) = when (peer.role) {
+      PairedRole.Main -> peer.own to mainReplacing(replace, peer, record.successor, pin)
+      PairedRole.Guardian -> peer.peer to guardianReplacing(replace, peer, pin)
+    }
+    val owners = inOrderOf(replace.owners, listOf(owner, guardian))
     val modules = inOrderOf(replace.modules, listOf(pin.delay, pin.canceller))
-    val config = VaultConfigData(
-      pin.safe, pin.delay, pin.canceller, peer.own, peer.peer, peer.cooldownSecs, peer.expirationSecs,
-    )
+    val config = VaultConfigData(pin.safe, pin.delay, pin.canceller, owner, guardian, peer.cooldownSecs, peer.expirationSecs)
     return VaultRequest.ReplaceGuardian(config, owners, modules, replace.newGuardian, replace.safeNonce)
+  }
+
+  /** Main phone: the guardian in force, which the pin must record, and the new one must be the one that paired for it. */
+  private fun mainReplacing(replace: VaultRequest.ReplaceGuardian, peer: PairedPeer, successor: PairedPeer?, pin: VaultPin): String {
+    if (successor == null) throw PairFailure(PairFailureCode.NotAvailable)
+    val sameAccount = successor.role == PairedRole.Main &&
+      successor.account == peer.account &&
+      successor.own.equals(peer.own, ignoreCase = true) &&
+      successor.chainId == peer.chainId &&
+      successor.cooldownSecs == peer.cooldownSecs &&
+      successor.expirationSecs == peer.expirationSecs
+    val recorded = pin.guardian.equals(peer.peer, ignoreCase = true) && !pin.guardian.equals(VaultPin.NO_GUARDIAN, ignoreCase = true)
+    val newOne = replace.newGuardian
+    val fresh = newOne.equals(successor.peer, ignoreCase = true) &&
+      !newOne.equals(pin.guardian, ignoreCase = true) &&
+      !newOne.equals(peer.own, ignoreCase = true)
+    if (!sameAccount || !recorded || !fresh) throw PairFailure(PairFailureCode.PlanMismatch)
+    return pin.guardian
+  }
+
+  /** Guardian being replaced: it must be the guardian the pin records, and the new one cannot be itself or the owner. */
+  private fun guardianReplacing(replace: VaultRequest.ReplaceGuardian, peer: PairedPeer, pin: VaultPin): String {
+    val newOne = replace.newGuardian
+    val ok = pin.guardian.equals(peer.own, ignoreCase = true) &&
+      !newOne.equals(peer.own, ignoreCase = true) &&
+      !newOne.equals(peer.peer, ignoreCase = true) &&
+      !newOne.equals(VaultPin.NO_GUARDIAN, ignoreCase = true)
+    if (!ok) throw PairFailure(PairFailureCode.PlanMismatch)
+    return peer.own
   }
 
   /** The stored addresses, listed as [theirs] lists them; anything that is not the same set is refused. */
@@ -136,9 +169,27 @@ class PairingFlow(
 ) {
   private var current: CorePairing? = null
 
+  /** The exchange in progress pairs the guardian that is to take over, not the first guardian. */
+  private var replacing = false
+
   fun begin(role: PairedRole, account: UInt, label: String, settings: PairingSettings?) {
     cancel()
     current = begin.invoke(role, account, label, settings)
+  }
+
+  /**
+   * Main phone: pairs the guardian that is to take over a vault. The account and the settings are those of the pairing
+   * in force, which the app cannot change, so the new guardian is paired for the same vault terms. The result is kept
+   * beside that pairing; the old guardian is still the one to co-sign the replacement.
+   */
+  fun beginReplacement(label: String) {
+    val record = store.read()
+    val peer = record.peer
+    val hasCheckedVault = record.vaults.any { !it.key.equals(record.provisional, ignoreCase = true) }
+    if (peer == null || peer.role != PairedRole.Main || !hasCheckedVault) throw PairFailure(PairFailureCode.NotAvailable)
+    cancel()
+    current = begin.invoke(PairedRole.Main, peer.account, label, PairingSettings(peer.chainId, peer.cooldownSecs, peer.expirationSecs))
+    replacing = true
   }
 
   fun frames(): List<String> = step { it.frames() }
@@ -162,9 +213,18 @@ class PairingFlow(
   }
 
   private fun confirm(matches: Boolean): PairedPeer? {
+    val forSuccessor = replacing
     val peer = step { it.confirm(matches) }
     cancel()
-    if (peer != null) store.write(store.read().copy(peer = peer))
+    if (peer == null) return null
+    val record = store.read()
+    if (!forSuccessor) {
+      store.write(record.copy(peer = peer))
+      return peer
+    }
+    // The same phone again is no replacement; saying so now spares the user the rest of the flow.
+    if (peer.peer.equals(record.peer?.peer, ignoreCase = true)) throw PairFailure(PairFailureCode.SameKey)
+    store.write(record.withSuccessor(peer))
     return peer
   }
 
@@ -219,13 +279,18 @@ class PairingFlow(
   fun replaced(chainId: ULong, safe: String, guardian: String, canceller: String) {
     val record = store.read()
     val key = VaultPin(chainId, safe, "", "").key
-    val next = record.replaced(key, guardian, canceller)
+    // The guardian that was replaced no longer guards the vault; the main phone takes the new pairing with the pin.
+    val next = if (record.peer?.role == PairedRole.Guardian) record.handedOver(key, guardian, canceller) else record.replaced(key, guardian, canceller)
     if (next != record) {
       store.write(next)
       return
     }
-    val applied = record.vaults.any {
-      it.key.equals(key, ignoreCase = true) && it.guardian.equals(guardian, ignoreCase = true) && it.canceller.equals(canceller, ignoreCase = true)
+    val applied = if (record.peer?.role == PairedRole.Guardian) {
+      record.vaults.none { it.key.equals(key, ignoreCase = true) } && record.replacement == null
+    } else {
+      record.vaults.any {
+        it.key.equals(key, ignoreCase = true) && it.guardian.equals(guardian, ignoreCase = true) && it.canceller.equals(canceller, ignoreCase = true)
+      }
     }
     if (!applied) throw PairFailure(PairFailureCode.PlanMismatch)
   }
@@ -238,6 +303,7 @@ class PairingFlow(
   fun cancel() {
     current?.close()
     current = null
+    replacing = false
   }
 
   private fun <T> step(call: (CorePairing) -> T): T {

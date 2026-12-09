@@ -262,6 +262,13 @@ public class SignerModule: Module {
       }
     }
 
+    AsyncFunction("pairBeginReplacement") { (label: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        try controller.pairBeginReplacement(label: label)
+        return ["status": "ok"]
+      }
+    }
+
     AsyncFunction("pairFrames") { () -> [String: Any] in
       try await self.pairCall { ["status": "ok", "parts": try $0.pairFrames()] }
     }

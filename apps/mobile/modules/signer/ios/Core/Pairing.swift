@@ -86,28 +86,66 @@ enum PairingRules {
     return peer
   }
 
-  /// The guardian replacement this phone may sign: the vault, its owners and its modules come from
-  /// the pin and the pairing native code stored, so the app can only choose the new guardian, and
-  /// the order the Safe lists owners and modules in, which a stored record cannot know. A pin that
-  /// has not passed the chain check is not a vault to change.
+  /// The guardian replacement this phone may sign, on either side of it. The vault, its owners and its modules
+  /// come from the pin and the pairings native code stored, so the app can only name the new guardian and the
+  /// order the Safe lists owners and modules in, which a stored record cannot know. A pin that has not passed
+  /// the chain check is not a vault to change.
+  ///
+  /// The old owner set is the main account and the guardian the pin recorded, never what the newest pairing says:
+  /// the new guardian pairs first, and its pairing must not stand in for the one being replaced.
   static func replaceable(_ replace: ReplaceGuardianData, chainId: UInt64, record: PairedRecord) throws -> ReplaceGuardianData {
-    guard let peer = record.peer, peer.role == .main, chainId == peer.chainId else {
-      throw PairFailure(code: .notAvailable)
-    }
+    guard let peer = record.peer, chainId == peer.chainId else { throw PairFailure(code: .notAvailable) }
     guard
       let pin = record.vaults.first(where: {
         $0.chainId == chainId && $0.safe.lowercased() == replace.config.safe.lowercased()
           && $0.key.lowercased() != record.provisional.lowercased()
       })
     else { throw PairFailure(code: .planMismatch) }
-    guard replace.newGuardian.lowercased() != peer.own.lowercased() else { throw PairFailure(code: .planMismatch) }
+    let owner: String
+    let guardian: String
+    switch peer.role {
+    case .main:
+      owner = peer.own
+      guardian = try mainReplacing(replace, peer: peer, successor: record.successor, pin: pin)
+    case .guardian:
+      owner = peer.peer
+      guardian = try guardianReplacing(replace, peer: peer, pin: pin)
+    }
     let config = VaultConfigData(
-      safe: pin.safe, delay: pin.delay, canceller: pin.canceller, owner: peer.own, guardian: peer.peer,
+      safe: pin.safe, delay: pin.delay, canceller: pin.canceller, owner: owner, guardian: guardian,
       cooldownSecs: peer.cooldownSecs, expirationSecs: peer.expirationSecs)
     return ReplaceGuardianData(
-      config: config, owners: try inOrderOf(replace.owners, stored: [peer.own, peer.peer]),
+      config: config, owners: try inOrderOf(replace.owners, stored: [owner, guardian]),
       modules: try inOrderOf(replace.modules, stored: [pin.delay, pin.canceller]),
       newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+  }
+
+  /// Main phone: the guardian in force, which the pin must record, and the new one must be the one that paired for it.
+  private static func mainReplacing(
+    _ replace: ReplaceGuardianData, peer: PairedPeer, successor: PairedPeer?, pin: VaultPin
+  ) throws -> String {
+    guard let successor else { throw PairFailure(code: .notAvailable) }
+    let sameAccount =
+      successor.role == .main && successor.account == peer.account
+      && successor.own.lowercased() == peer.own.lowercased() && successor.chainId == peer.chainId
+      && successor.cooldownSecs == peer.cooldownSecs && successor.expirationSecs == peer.expirationSecs
+    let recorded =
+      pin.guardian.lowercased() == peer.peer.lowercased() && pin.guardian.lowercased() != VaultPin.noGuardian
+    let newOne = replace.newGuardian.lowercased()
+    let fresh =
+      newOne == successor.peer.lowercased() && newOne != pin.guardian.lowercased()
+      && newOne != peer.own.lowercased()
+    guard sameAccount, recorded, fresh else { throw PairFailure(code: .planMismatch) }
+    return pin.guardian
+  }
+
+  /// Guardian being replaced: it must be the guardian the pin records, and the new one cannot be itself or the owner.
+  private static func guardianReplacing(_ replace: ReplaceGuardianData, peer: PairedPeer, pin: VaultPin) throws -> String {
+    let newOne = replace.newGuardian.lowercased()
+    guard pin.guardian.lowercased() == peer.own.lowercased(), newOne != peer.own.lowercased(),
+      newOne != peer.peer.lowercased(), newOne != VaultPin.noGuardian
+    else { throw PairFailure(code: .planMismatch) }
+    return peer.own
   }
 
   /// The stored addresses, listed as `theirs` lists them; anything that is not the same set is refused.
@@ -137,6 +175,8 @@ final class PairingFlow {
   /// The plan frame for the stored pairing, signed by the account that made it.
   private let signPlan: (PairedPeer, Data) throws -> [String]
   private var current: CorePairing?
+  /// The exchange in progress pairs the guardian that is to take over, not the first guardian.
+  private var replacing = false
 
   init(
     begin: @escaping (PairedRole, UInt32, String, PairingSettings?) throws -> CorePairing,
@@ -154,6 +194,20 @@ final class PairingFlow {
     current = try start(role, account, label, settings)
   }
 
+  /// Main phone: pairs the guardian that is to take over a vault. The account and the settings are those of the pairing
+  /// in force, which the app cannot change, so the new guardian is paired for the same vault terms. The result is kept
+  /// beside that pairing; the old guardian is still the one to co-sign the replacement.
+  func beginReplacement(label: String) throws {
+    let record = try store.read()
+    let hasCheckedVault = record.vaults.contains { $0.key.lowercased() != record.provisional.lowercased() }
+    guard let peer = record.peer, peer.role == .main, hasCheckedVault else { throw PairFailure(code: .notAvailable) }
+    cancel()
+    current = try start(
+      .main, peer.account, label,
+      PairingSettings(chainId: peer.chainId, cooldownSecs: peer.cooldownSecs, expirationSecs: peer.expirationSecs))
+    replacing = true
+  }
+
   func frames() throws -> [String] { try step { try $0.frames() } }
 
   func accept(_ parts: [String]) throws { try step { try $0.accept(parts) } }
@@ -169,13 +223,20 @@ final class PairingFlow {
   }
 
   private func confirm(_ matches: Bool) throws -> PairedPeer? {
+    let forSuccessor = replacing
     let peer = try step { try $0.confirm(matches) }
     cancel()
-    if let peer {
-      var record = try store.read()
-      record.peer = peer
-      try store.write(record)
+    guard let peer else { return nil }
+    let record = try store.read()
+    if !forSuccessor {
+      var next = record
+      next.peer = peer
+      try store.write(next)
+      return peer
     }
+    // The same phone again is no replacement; saying so now spares the user the rest of the flow.
+    if peer.peer.lowercased() == record.peer?.peer.lowercased() { throw PairFailure(code: .sameKey) }
+    try store.write(record.withSuccessor(peer))
     return peer
   }
 
@@ -224,15 +285,23 @@ final class PairingFlow {
   func replaced(chainId: UInt64, safe: String, guardian: String, canceller: String) throws {
     let record = try store.read()
     let key = VaultPin(chainId: chainId, safe: safe, delay: "", canceller: "").key
-    let next = record.replaced(key, guardian: guardian, canceller: canceller)
+    // The guardian that was replaced no longer guards the vault; the main phone takes the new pairing with the pin.
+    let guardianSide = record.peer?.role == .guardian
+    let next =
+      guardianSide
+      ? record.handedOver(key, guardian: guardian, canceller: canceller)
+      : record.replaced(key, guardian: guardian, canceller: canceller)
     if next != record {
       try store.write(next)
       return
     }
-    let applied = record.vaults.contains {
-      $0.key.lowercased() == key.lowercased() && $0.guardian.lowercased() == guardian.lowercased()
-        && $0.canceller.lowercased() == canceller.lowercased()
-    }
+    let applied =
+      guardianSide
+      ? !record.vaults.contains { $0.key.lowercased() == key.lowercased() } && record.replacement == nil
+      : record.vaults.contains {
+        $0.key.lowercased() == key.lowercased() && $0.guardian.lowercased() == guardian.lowercased()
+          && $0.canceller.lowercased() == canceller.lowercased()
+      }
     if !applied { throw PairFailure(code: .planMismatch) }
   }
 
@@ -244,6 +313,7 @@ final class PairingFlow {
   func cancel() {
     current?.close()
     current = nil
+    replacing = false
   }
 
   private func step<T>(_ call: (CorePairing) throws -> T) throws -> T {

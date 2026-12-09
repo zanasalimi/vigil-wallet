@@ -879,6 +879,11 @@ final class SignerController {
     try pairingFlow().begin(role: role, account: account, label: label, settings: settings)
   }
 
+  /// Main phone: pairs the guardian that is to take over; the pairing in force stays until the chain shows the change.
+  func pairBeginReplacement(label: String) throws {
+    try pairingFlow().beginReplacement(label: label)
+  }
+
   func pairFrames() throws -> [String] { try pairingFlow().frames() }
 
   func pairAccept(_ parts: [String]) throws { try pairingFlow().accept(parts) }
