@@ -111,7 +111,7 @@ matched by their real copy; the ids below are for everything that has no unique 
 | WalletConnect  | `wc-connect-sheet`, `wc-domain`, `wc-connect`, `wc-connect-anyway`, `wc-cancel`, `wc-close`, `wc-refusal-sheet`, `watch-asset-sheet`                                  |
 | Settings       | `settings-mainnet-switch`, `network-turn-on`, `network-toggle-<chainId>`                                                                                              |
 | Vault          | `tab-vault`, `vault-set-up`, `vault-prerequisites`, `vault-prereq-phone-confirm`, `vault-prereq-continue`, `vault-setup`, `vault-pair`, `vault-guardian-address`, `vault-create`, `vault-dashboard`, `vault-withdraw`, `vault-item-<nonce>`, `vault-cancel-<nonce>`, `vault-release`, `vault-replace`, `vault-handover-pending`, `handover-ready`, `handover-confirm` |
-| Pairing        | `pair-show`, `pair-scan`, `pair-paste`, `pair-next`, `pair-plan`, `pair-finish`, `pair-done`, `pair-close`, `frame-qr-share`                                           |
+| Pairing        | `pair-show`, `pair-scan`, `pair-paste`, `pair-paste-submit`, `pair-next`, `pair-plan`, `pair-finish`, `pair-done`, `pair-close`, `frame-qr-share`                                           |
 | Release        | `release-form`, `release-start`, `release-waiting`, `release-scan-paste`, `release-sent`, `guardian-release`, `guardian-release-frame-paste`, `guardian-release-approve`, `guardian-release-answered` |
 | Guardian       | `guardian-not-paired`, `guardian-queue`, `guardian-item-<nonce>`, `guardian-detail`, `guardian-stop-one`, `guardian-restore`, `guardian-forget`, `vault-address-input`          |
 | Alerts         | `alerts`, `alerts-badge`, `alert-card-<key>`, `alert-handle`, `alerts-tab-handled`                                                                                             |
@@ -171,12 +171,10 @@ Both files take `-e RELAY_URL=...` if the mailbox is not on `http://127.0.0.1:87
 
 How a frame crosses: the sending phone opens the system share sheet from "Share as text", the
 flow copies the text from its preview and posts it to a slot named after the flow and the step;
-the receiving phone fetches it and taps the control that pastes it, the same text path a user
-without a camera takes. Android only. Two things here have not met a real device yet and are the
-first place to look if a pair stalls. One is the share sheet's preview id,
-`android:id/content_preview_text`. The other is the receiving phone's clipboard: the paste
-control reads the system clipboard, and Maestro has no command that sets it, so the receiving
-side only works if the text can be put there some other way (see `subflows/frame-in.yaml`).
+the receiving phone fetches it and types it into the text field next to the camera, then taps
+"Use text", the same text path a user without a camera takes (`subflows/frame-in.yaml`). Android
+only. One thing here has not met a real device yet and is the first place to look if a pair
+stalls: the share sheet's preview id, `android:id/content_preview_text`.
 
 ## Checking the flows without a device
 

@@ -4,11 +4,11 @@ import { StyleSheet, View } from 'react-native';
 import { Announce } from '../components/Announce';
 import { liveRegion } from '../components/a11y';
 import { AppText } from '../components/AppText';
-import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { copy } from '../copy/copy';
 import { theme } from '../theme';
 import { createCollector } from './collector';
+import { FrameTextField } from './FrameTextField';
 import type { CameraPermission } from './PairingView';
 
 export interface FrameScanProps {
@@ -18,7 +18,7 @@ export interface FrameScanProps {
   onOpenSettings: () => void;
   /** The live preview; the route supplies the camera so this view stays testable. */
   renderCamera: (onCode: (data: string) => void) => ReactNode;
-  /** The text of the clipboard, for a phone whose camera is denied or a user who cannot aim it. */
+  /** The system clipboard, read only when the user presses Paste in the text field. */
   readText: () => Promise<string>;
   /** Every part of one frame, in order. */
   onFrame: (parts: string[]) => void;
@@ -44,16 +44,12 @@ export function FrameScan(props: FrameScanProps) {
     }
   };
   const paste = (
-    <Button
-      label={copy.pairing.paste}
-      variant="secondary"
-      width="full"
-      onPress={() => {
-        void props.readText().then((text) => {
-          for (const part of text.split(/\s+/)) feed(part);
-        });
-      }}
+    <FrameTextField
       testID={`${testID}-paste`}
+      readText={props.readText}
+      onParts={(parts) => {
+        for (const part of parts) feed(part);
+      }}
     />
   );
 

@@ -81,10 +81,9 @@ export function PairingScreen(props: PairingScreenProps) {
     if (state.kind === 'done') finished.current(state.result);
   }, [state]);
 
-  async function paste(): Promise<void> {
-    const text = await wallet.platform.readText();
-    // A frame is several lines or words; each is one part and the collector checks its shape.
-    for (const part of text.split(/\s+/)) await controller.feed(part);
+  // A frame is several lines or words; each is one part and the controller checks its shape.
+  async function feedParts(parts: string[]): Promise<void> {
+    for (const part of parts) await controller.feed(part);
   }
 
   return (
@@ -104,9 +103,10 @@ export function PairingScreen(props: PairingScreenProps) {
       onShareFrames={(text) => {
         void wallet.platform.shareText(text);
       }}
-      onPaste={() => {
-        void paste();
+      onParts={(parts) => {
+        void feedParts(parts);
       }}
+      readText={wallet.platform.readText}
       onFinish={controller.finish}
       onRetry={() => {
         void controller.start();

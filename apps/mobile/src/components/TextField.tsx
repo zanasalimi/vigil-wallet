@@ -41,6 +41,7 @@ export interface TextFieldProps extends Pick<
   | 'secureTextEntry'
   | 'returnKeyType'
   | 'onSubmitEditing'
+  | 'multiline'
 > {
   label: string;
   value: string;

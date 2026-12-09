@@ -652,8 +652,11 @@ export const copy = {
       'Allow the camera in Settings to scan the other phone, or paste the text the other phone shows.',
     cameraAsk: 'Allow camera',
     openSettings: 'Open Settings',
-    paste: 'Paste text instead',
-    pasteEmpty: 'Nothing to paste. Copy the text from the other phone first.',
+    paste: 'Paste',
+    pasteEmpty: 'Nothing to use yet. Type or paste the text from the other phone first.',
+    fieldLabel: 'Text from the other phone',
+    fieldHelper: 'Type it or paste it. Use this when the camera is off or you cannot aim it.',
+    useText: 'Use text',
     compareWaiting: 'Compare the digits',
     compareWaitingBody:
       'Vigil shows the six digits in its own window. Check that both phones show the same ones.',

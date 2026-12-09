@@ -48,11 +48,23 @@ describe('FrameScan', () => {
     expect(screen.getByText(copy.pairing.scanHint)).toBeOnTheScreen();
   });
 
-  it('takes a frame from the clipboard, one part per word', async () => {
-    const props = setup({ readText: jest.fn().mockResolvedValue('vgp1:1/2:AAAA\nvgp1:2/2:BBBB') });
+  it('takes a frame typed or pasted into its field, one part per word', async () => {
+    const props = setup();
     await render(<FrameScan {...props} />);
-    await fireEvent.press(screen.getByTestId('frame-scan-paste'));
+    await fireEvent.changeText(
+      screen.getByTestId('frame-scan-paste'),
+      'vgp1:1/2:AAAA\nvgp1:2/2:BBBB',
+    );
+    await fireEvent.press(screen.getByTestId('frame-scan-paste-submit'));
     expect(props.onFrame).toHaveBeenCalledWith(['vgp1:1/2:AAAA', 'vgp1:2/2:BBBB']);
+  });
+
+  it('ignores typed text that is not part of a frame', async () => {
+    const props = setup();
+    await render(<FrameScan {...props} />);
+    await fireEvent.changeText(screen.getByTestId('frame-scan-paste'), 'https://example.com');
+    await fireEvent.press(screen.getByTestId('frame-scan-paste-submit'));
+    expect(props.onFrame).not.toHaveBeenCalled();
   });
 
   it('asks for the camera and still offers paste while undecided', async () => {

@@ -20,7 +20,8 @@ function props(state: PairingState, overrides: Partial<PairingViewProps> = {}): 
     onOpenSettings: jest.fn(),
     onNext: jest.fn(),
     onCode: jest.fn(),
-    onPaste: jest.fn(),
+    onParts: jest.fn(),
+    readText: jest.fn().mockResolvedValue(''),
     onShareFrames: jest.fn(),
     onFinish: jest.fn(),
     onRetry: jest.fn(),
@@ -58,8 +59,9 @@ describe('PairingView', () => {
   it('offers the text path next to the camera', async () => {
     const view = props({ kind: 'scan', step: 'commit', have: 0, total: 0 }, { role: 'guardian' });
     await render(<PairingView {...view} />);
-    await fireEvent.press(screen.getByTestId('pair-paste'));
-    expect(view.onPaste).toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId('pair-paste'), 'vgp1:1/1:COMMIT');
+    await fireEvent.press(screen.getByTestId('pair-paste-submit'));
+    expect(view.onParts).toHaveBeenCalledWith(['vgp1:1/1:COMMIT']);
   });
 
   it('explains a denied camera and keeps the text path', async () => {
@@ -72,8 +74,9 @@ describe('PairingView', () => {
     expect(screen.getByText(copy.pairing.cameraDeniedTitle)).toBeTruthy();
     await fireEvent.press(screen.getByText(copy.pairing.openSettings));
     expect(view.onOpenSettings).toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('pair-paste'));
-    expect(view.onPaste).toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId('pair-paste'), 'vgp1:1/1:COMMIT');
+    await fireEvent.press(screen.getByTestId('pair-paste-submit'));
+    expect(view.onParts).toHaveBeenCalledWith(['vgp1:1/1:COMMIT']);
   });
 
   it('asks for the camera when permission is not decided yet', async () => {

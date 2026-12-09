@@ -135,17 +135,22 @@ describe('PairingScreen', () => {
     });
   });
 
-  it('feeds text from the clipboard when the camera is off', async () => {
-    const { vault } = await show(
-      { role: 'guardian', permission: 'denied' },
-      undefined,
-      'vgp1:1/1:COMMIT\n',
-    );
+  it('feeds text typed into the field when the camera is off', async () => {
+    const { vault } = await show({ role: 'guardian', permission: 'denied' });
     expect(await screen.findByText(copy.pairing.cameraDeniedTitle)).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('pair-paste'), 'vgp1:1/1:COMMIT\n');
     await act(async () => {
-      await fireEvent.press(screen.getByTestId('pair-paste'));
+      await fireEvent.press(screen.getByTestId('pair-paste-submit'));
     });
     expect(vault.pairAccept).toHaveBeenCalledWith(['vgp1:1/1:COMMIT']);
+  });
+
+  it('takes the clipboard into the field only when Paste is pressed', async () => {
+    await show({ role: 'guardian', permission: 'denied' }, undefined, 'vgp1:1/1:COMMIT\n');
+    await act(async () => {
+      await fireEvent.press(await screen.findByTestId('pair-paste-clipboard'));
+    });
+    expect(screen.getByTestId('pair-paste')).toHaveDisplayValue('vgp1:1/1:COMMIT\n');
   });
 
   it('backs out through the header and tells the signer to drop the exchange', async () => {

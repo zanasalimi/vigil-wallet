@@ -13,6 +13,7 @@ import { Screen } from '../screens/Screen';
 import { theme } from '../theme';
 import type { PairingState } from './controller';
 import { FrameQr } from './FrameQr';
+import { FrameTextField } from './FrameTextField';
 import { failureCopy, showBody, stepTitle } from './present';
 
 export type CameraPermission = 'undetermined' | 'granted' | 'denied';
@@ -28,7 +29,10 @@ export interface PairingViewProps {
   onNext: () => void;
   /** One scanned text from the camera. */
   onCode: (text: string) => void;
-  onPaste: () => void;
+  /** The parts of text typed or pasted into the field; they are checked like scanned ones. */
+  onParts: (parts: string[]) => void;
+  /** The system clipboard, read only when the user presses Paste. */
+  readText: () => Promise<string>;
   onShareFrames: (text: string) => void;
   onFinish: () => void;
   onRetry: () => void;
@@ -187,13 +191,7 @@ function Body(props: PairingViewProps) {
 function Scan(props: PairingViewProps & { state: Extract<PairingState, { kind: 'scan' }> }) {
   const { state, permission } = props;
   const paste = (
-    <Button
-      label={copy.pairing.paste}
-      variant="secondary"
-      width="full"
-      onPress={props.onPaste}
-      testID="pair-paste"
-    />
+    <FrameTextField testID="pair-paste" onParts={props.onParts} readText={props.readText} />
   );
   if (permission === 'granted') {
     return (
