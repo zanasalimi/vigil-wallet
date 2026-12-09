@@ -58,7 +58,7 @@ struct Frame {
     memory: Taint,
     /// Taint this frame and its callees read, which is what their caller can learn from them.
     seen: Taint,
-    /// Taint of every jump condition and destination.
+    /// Taint of every jump condition and destination, and of every call's operands.
     branched_on: Taint,
 }
 
@@ -108,12 +108,18 @@ impl Frame {
             opcode::SLOAD | opcode::TLOAD => taint |= *stored,
             // The result of a call is settled when it returns, and the data it hands back is
             // what the callee read.
+            // Which account is called, with what value and data, is decided here, so an
+            // environment value behind any of them decides what moves as surely as a jump.
+            // Memory holds the call data, or the code a create deploys.
             opcode::CALL
             | opcode::CALLCODE
             | opcode::DELEGATECALL
             | opcode::STATICCALL
             | opcode::CREATE
-            | opcode::CREATE2 => taint = 0,
+            | opcode::CREATE2 => {
+                self.branched_on |= taint | self.memory;
+                taint = 0;
+            }
             opcode::RETURNDATASIZE | opcode::RETURNDATACOPY => taint |= self.memory,
             _ => {}
         }
