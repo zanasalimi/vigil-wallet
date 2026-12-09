@@ -23,14 +23,23 @@ describe('AlertCard variants', () => {
 
   it.each(alertCardVariants)('%s names its level in words, not colour alone', async (variant) => {
     await render(<AlertCard variant={variant} {...base} />);
-    const label = screen.getByTestId('alert-card').props['accessibilityLabel'] as string;
+    const label = screen.getByRole('button').props['accessibilityLabel'] as string;
     expect(label).toContain('Title here');
     expect(label).toMatch(/Critical|Warning|Handled|Expected/);
   });
 
-  it('fades a handled card but keeps it readable', async () => {
-    await render(<AlertCard variant="acknowledged" {...base} />);
-    expect(screen.getByTestId('alert-card')).toHaveStyle({ opacity: 0.6 });
+  it.each(['acknowledged', 'expected'] as const)(
+    '%s dims only its icon, never the text',
+    async (variant) => {
+      await render(<AlertCard variant={variant} {...base} />);
+      expect(screen.getByTestId('alert-card')).not.toHaveStyle({ opacity: 0.6 });
+      expect(screen.getByText('Body here.')).toHaveStyle({ color: theme.color.text.secondary });
+    },
+  );
+
+  it('reads the body once, as text, not again inside the button name', async () => {
+    await render(<AlertCard variant="warning" {...base} />);
+    expect(screen.getByRole('button').props['accessibilityLabel']).not.toContain('Body here.');
   });
 });
 

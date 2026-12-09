@@ -33,16 +33,36 @@ describe('AddressText', () => {
   });
 });
 
+describe('AddressText differences', () => {
+  it('says which groups differ, in words and in the accessible label', async () => {
+    await render(<AddressDiff known={{ label: 'Sara', address: a }} candidate={b} />);
+    const candidate = screen.getByTestId('address-diff-candidate');
+    expect(candidate.props['accessibilityLabel']).toContain('Differs in group 10');
+    expect(screen.getAllByText('Differs in group 10')).toHaveLength(2);
+  });
+
+  it('lists several groups', async () => {
+    const marks = Array.from({ length: 40 }, (_, at) => at < 4 || (at >= 8 && at < 12));
+    await render(<AddressText address={a} marks={marks} />);
+    expect(screen.getByText('Differs in groups 1 and 3')).toBeOnTheScreen();
+  });
+
+  it('adds nothing when no marks are given', async () => {
+    await render(<AddressText address={a} />);
+    expect(screen.queryByTestId('address-difference')).toBeNull();
+  });
+});
+
 describe('AddressText alignment', () => {
   const address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 
   it('starts at the leading edge by default', async () => {
     await render(<AddressText address={address} />);
-    expect(screen.getByTestId('address-text')).not.toHaveStyle({ justifyContent: 'center' });
+    expect(screen.getByTestId('address-text-groups')).not.toHaveStyle({ justifyContent: 'center' });
   });
 
   it('centres the groups when asked, for a centred heading', async () => {
     await render(<AddressText address={address} align="center" />);
-    expect(screen.getByTestId('address-text')).toHaveStyle({ justifyContent: 'center' });
+    expect(screen.getByTestId('address-text-groups')).toHaveStyle({ justifyContent: 'center' });
   });
 });

@@ -33,7 +33,7 @@ export function Screen({ title, onBack, trailing, heading = 'bar', children }: S
             <AppText
               variant="headline"
               accessibilityRole="header"
-              numberOfLines={1}
+              numberOfLines={2}
               style={styles.title}
             >
               {title}

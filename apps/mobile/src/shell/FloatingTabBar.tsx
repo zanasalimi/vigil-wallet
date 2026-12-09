@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.color.background['surface-2'],
     borderRadius: theme.radius.full,
     flexDirection: 'row',
-    height: theme.size['tab-bar'],
+    minHeight: theme.size['tab-bar'],
     padding: theme.space['1.5'],
   },
   thumb: {

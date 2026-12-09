@@ -41,7 +41,7 @@ describe('FloatingTabBar', () => {
 
   it('floats above the system inset, with a thumb under the open tab', async () => {
     await render(<FloatingTabBar items={items('settings')} onSelect={jest.fn()} />);
-    expect(screen.getByTestId('tab-bar')).toHaveStyle({ height: theme.size['tab-bar'] });
+    expect(screen.getByTestId('tab-bar')).toHaveStyle({ minHeight: theme.size['tab-bar'] });
     expect(screen.getByTestId('tab-thumb')).toBeOnTheScreen();
   });
 

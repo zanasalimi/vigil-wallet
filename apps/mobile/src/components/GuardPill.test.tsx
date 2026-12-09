@@ -28,6 +28,16 @@ describe('GuardPill', () => {
 
   it('is as tall as the pill token', async () => {
     await render(<GuardPill label="Protected" />);
-    expect(screen.getByTestId('guard-pill')).toHaveStyle({ height: theme.size['guard-pill'] });
+    expect(screen.getByTestId('guard-pill')).toHaveStyle({ minHeight: theme.size['guard-pill'] });
+  });
+
+  it('can be described apart from its label, with the tone as a spoken value', async () => {
+    await render(
+      <GuardPill tone="danger" label="3 approvals" description="3 approvals, 1 risky" />,
+    );
+    const pill = screen.getByTestId('guard-pill');
+    expect(pill).toHaveProp('accessibilityLabel', '3 approvals, 1 risky');
+    expect(pill).toHaveProp('accessibilityValue', { text: 'Danger' });
+    expect(screen.getByText('3 approvals')).toBeOnTheScreen();
   });
 });

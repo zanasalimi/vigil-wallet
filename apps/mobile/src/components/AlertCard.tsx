@@ -76,18 +76,14 @@ export function AlertCard({
 }: AlertCardProps) {
   const look = looks[variant];
   return (
-    <View
-      testID={testID}
-      accessibilityLabel={`${look.name}. ${title}`}
-      style={[styles.card, { backgroundColor: look.background, opacity: look.opacity }]}
-    >
+    <View testID={testID} style={[styles.card, { backgroundColor: look.background }]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${look.name}. ${title}. ${body}`}
+        accessibilityLabel={`${look.name}. ${title}. ${time}`}
         onPress={onOpen}
         style={styles.header}
       >
-        <View style={[styles.icon, { backgroundColor: look.icon }]}>
+        <View style={[styles.icon, { backgroundColor: look.icon, opacity: look.opacity }]}>
           <Icon
             name={variant === 'critical' || variant === 'warning' ? 'warning' : 'check'}
             size={theme.size['icon-md']}
