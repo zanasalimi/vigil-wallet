@@ -55,8 +55,9 @@ export type RevokeResult =
  */
 async function sendCall(
   deps: RevokeDeps,
-  input: RevokeInput,
+  input: Omit<RevokeInput, 'record'>,
   call: RevokeCallData,
+  target: { spender: Address; token: Address },
 ): Promise<RevokeResult> {
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return { kind: 'unreachable' };
@@ -104,9 +105,9 @@ async function sendCall(
       hash: sent.hash,
       chainId: input.chain.id,
       from: input.from,
-      to: input.record.spender,
+      to: target.spender,
       recipientName: null,
-      token: input.record.token,
+      token: target.token,
       amount: 0n,
       symbol: input.symbol,
       decimals: 0,
@@ -135,7 +136,7 @@ async function sendCall(
 export async function executeRevoke(deps: RevokeDeps, input: RevokeInput): Promise<RevokeResult> {
   const call = deps.builder.build(input.record);
   if (call === null) return { kind: 'unavailable' };
-  const revoked = await sendCall(deps, input, call);
+  const revoked = await sendCall(deps, input, call, input.record);
   if (revoked.kind !== 'sent' || input.record.standard !== 'permit2') return revoked;
   return { ...revoked, permits: await endSignedPermits(deps, input) };
 }
@@ -151,6 +152,6 @@ async function endSignedPermits(
   if (nonce === null) return 'not-cancelled';
   const call = deps.builder.invalidatePermits(record, nonce);
   if (call === null) return 'not-cancelled';
-  const result = await sendCall(deps, input, call);
+  const result = await sendCall(deps, input, call, record);
   return result.kind === 'sent' ? 'cancelled' : 'not-cancelled';
 }
