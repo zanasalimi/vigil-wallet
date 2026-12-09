@@ -67,6 +67,11 @@ struct PairedPeer: Equatable {
   private static func bytes(_ hex: String) -> Data { Hex.decode(hex) ?? Data() }
 }
 
+/// Vault keys are normalised to lower case, but callers may hand one back in any case.
+private func sameKey(_ a: String, _ b: String) -> Bool {
+  a.lowercased() == b.lowercased()
+}
+
 /// The part of a persona's sealed document that only native code writes: who this phone is
 /// paired with and which vaults it recognises. The signing context is filled from here, never
 /// from anything JavaScript sends, so a compromised app cannot add a vault the core would then
@@ -104,7 +109,7 @@ struct PairedRecord: Equatable {
   /// A full list takes no new pin. Dropping an old one to make room would silently stop this phone
   /// recognising a vault that may still hold funds, so the new one is refused instead.
   func withVault(_ pin: VaultPin) throws -> PairedRecord {
-    if vaults.contains(where: { $0.key == pin.key }) { return self }
+    if vaults.contains(where: { sameKey($0.key, pin.key) }) { return self }
     guard vaults.count < Self.maxVaults else { throw PairFailure(code: .vaultsFull) }
     var next = self
     next.vaults = vaults + [pin]
@@ -112,7 +117,7 @@ struct PairedRecord: Equatable {
   }
 
   func isProvisional(_ key: String) -> Bool {
-    provisional.contains { $0.lowercased() == key.lowercased() }
+    provisional.contains { sameKey($0, key) }
   }
 
   /// A pin for a vault that has not been checked on the chain yet. The main phone keeps one: a new attempt takes
@@ -122,7 +127,7 @@ struct PairedRecord: Equatable {
   /// oldest unchecked pin make room, so a few abandoned setups cannot lock the guardian out. A pin that already
   /// passed is never replaced, and a list full of such pins refuses a new one.
   func withProvisional(_ pin: VaultPin) throws -> PairedRecord {
-    if vaults.contains(where: { $0.key == pin.key }) { return self }
+    if vaults.contains(where: { sameKey($0.key, pin.key) }) { return self }
     var next = self
     if peer?.role != .guardian {
       let kept = vaults.filter { !isProvisional($0.key) }
@@ -135,7 +140,7 @@ struct PairedRecord: Equatable {
     var marks = provisional
     while kept.count >= Self.maxVaults {
       guard let oldest = marks.first else { throw PairFailure(code: .vaultsFull) }
-      kept = kept.filter { $0.key.lowercased() != oldest.lowercased() }
+      kept = kept.filter { !sameKey($0.key, oldest) }
       marks.removeFirst()
     }
     next.vaults = kept + [pin]
@@ -147,14 +152,14 @@ struct PairedRecord: Equatable {
   func promoted(_ key: String) -> PairedRecord {
     guard isProvisional(key) else { return self }
     var next = self
-    next.provisional = provisional.filter { $0.lowercased() != key.lowercased() }
+    next.provisional = provisional.filter { !sameKey($0, key) }
     next.peer = peer?.withPlanSalt("")
     return next
   }
 
   /// Stages the pin a vault takes after a guardian replacement; only a vault that passed the chain check qualifies.
   func withReplacement(_ pin: VaultPin) throws -> PairedRecord {
-    guard let current = vaults.first(where: { $0.key == pin.key && !isProvisional($0.key) }),
+    guard let current = vaults.first(where: { sameKey($0.key, pin.key) && !isProvisional($0.key) }),
       current.delay.lowercased() == pin.delay.lowercased(), current.owner.lowercased() == pin.owner.lowercased()
     else { throw PairFailure(code: .planMismatch) }
     var next = self
@@ -167,7 +172,7 @@ struct PairedRecord: Equatable {
 
   /// The old guardian's signature for the transaction of `key` arrived; it counts only for the staged replacement's vault.
   func withCosigned(_ key: String) -> PairedRecord {
-    guard let staged = replacement, staged.key.lowercased() == key.lowercased() else { return self }
+    guard let staged = replacement, sameKey(staged.key, key) else { return self }
     var next = self
     next.cosigned = true
     return next
@@ -177,13 +182,13 @@ struct PairedRecord: Equatable {
   /// staged pin itself. Applied only when the old guardian co-signed and the pairing with the new guardian is the
   /// one this phone holds beside the pairing in force; anything else changes nothing.
   func replaced(_ key: String) -> PairedRecord {
-    guard let staged = replacement, staged.key.lowercased() == key.lowercased(), cosigned,
+    guard let staged = replacement, sameKey(staged.key, key), cosigned,
       // The pairing with the new guardian takes over with the pin; without one this phone could not
       // reach the guardian the vault now needs.
       let taking = successor, taking.peer.lowercased() == staged.guardian.lowercased()
     else { return self }
     var next = self
-    next.vaults = vaults.map { $0.key == staged.key ? staged : $0 }
+    next.vaults = vaults.map { sameKey($0.key, staged.key) ? staged : $0 }
     next.replacement = nil
     next.peer = taking.withPlanSalt("")
     next.successor = nil
@@ -195,9 +200,9 @@ struct PairedRecord: Equatable {
   /// kept with that guardian, so this phone no longer guards the vault and the core refuses to sign for it, while a
   /// claim that it was replaced cannot make this phone forget a vault it still guards.
   func handedOver(_ key: String) -> PairedRecord {
-    guard let staged = replacement, staged.key.lowercased() == key.lowercased() else { return self }
+    guard let staged = replacement, sameKey(staged.key, key) else { return self }
     var next = self
-    next.vaults = vaults.map { $0.key == staged.key ? staged : $0 }
+    next.vaults = vaults.map { sameKey($0.key, staged.key) ? staged : $0 }
     next.replacement = nil
     return next
   }
@@ -205,9 +210,9 @@ struct PairedRecord: Equatable {
   /// This phone stops recognising the vault; the chain is not touched. A staged replacement of it goes too.
   func forgotten(_ key: String) -> PairedRecord {
     var next = self
-    next.vaults = vaults.filter { $0.key.lowercased() != key.lowercased() }
-    next.provisional = provisional.filter { $0.lowercased() != key.lowercased() }
-    if replacement?.key.lowercased() == key.lowercased() {
+    next.vaults = vaults.filter { !sameKey($0.key, key) }
+    next.provisional = provisional.filter { !sameKey($0, key) }
+    if replacement.map { sameKey($0.key, key) } == true {
       next.replacement = nil
       next.cosigned = false
     }

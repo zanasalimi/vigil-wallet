@@ -67,6 +67,9 @@ data class PairedPeer(
   }
 }
 
+/** Vault keys are normalised to lower case, but callers may hand one back in any case. */
+private fun sameKey(a: String, b: String): Boolean = a.equals(b, ignoreCase = true)
+
 /**
  * The part of a persona's sealed document that only native code writes: who this phone is paired
  * with and which vaults it recognises. The signing context is filled from here, never from
@@ -101,7 +104,7 @@ data class PairedRecord(
    */
   val cosigned: Boolean = false,
 ) {
-  fun isProvisional(key: String): Boolean = provisional.any { it.equals(key, ignoreCase = true) }
+  fun isProvisional(key: String): Boolean = provisional.any { sameKey(it, key) }
 
   /** A pairing for the next guardian; a newer one takes the place of an older one that was never used. */
   fun withSuccessor(pairing: PairedPeer): PairedRecord = copy(successor = pairing)
@@ -112,7 +115,7 @@ data class PairedRecord(
    */
   fun withVault(pin: VaultPin): PairedRecord =
     when {
-      vaults.any { it.key == pin.key } -> this
+      vaults.any { sameKey(it.key, pin.key) } -> this
       vaults.size >= MAX_VAULTS -> throw PairFailure(PairFailureCode.VaultsFull)
       else -> copy(vaults = vaults + pin)
     }
@@ -126,7 +129,7 @@ data class PairedRecord(
    * A pin that already passed is never replaced, and a list full of such pins refuses a new one.
    */
   fun withProvisional(pin: VaultPin): PairedRecord {
-    if (vaults.any { it.key == pin.key }) return this
+    if (vaults.any { sameKey(it.key, pin.key) }) return this
     if (peer?.role != PairedRole.Guardian) {
       val kept = vaults.filter { !isProvisional(it.key) }
       if (kept.size >= MAX_VAULTS) throw PairFailure(PairFailureCode.VaultsFull)
@@ -136,7 +139,7 @@ data class PairedRecord(
     var marks = provisional
     while (kept.size >= MAX_VAULTS) {
       val oldest = marks.firstOrNull() ?: throw PairFailure(PairFailureCode.VaultsFull)
-      kept = kept.filter { !it.key.equals(oldest, ignoreCase = true) }
+      kept = kept.filter { !sameKey(it.key, oldest) }
       marks = marks.drop(1)
     }
     return copy(vaults = kept + pin, provisional = marks + pin.key)
@@ -145,12 +148,12 @@ data class PairedRecord(
   /** The vault passed the chain check, so its pin stays for good and its plan salt is spent. */
   fun promoted(key: String): PairedRecord {
     if (!isProvisional(key)) return this
-    return copy(provisional = provisional.filter { !it.equals(key, ignoreCase = true) }, peer = peer?.copy(planSalt = ""))
+    return copy(provisional = provisional.filter { !sameKey(it, key) }, peer = peer?.copy(planSalt = ""))
   }
 
   /** Stages the pin a vault takes after a guardian replacement; only a vault that passed the chain check qualifies. */
   fun withReplacement(pin: VaultPin): PairedRecord {
-    val current = vaults.firstOrNull { it.key == pin.key && !isProvisional(it.key) }
+    val current = vaults.firstOrNull { sameKey(it.key, pin.key) && !isProvisional(it.key) }
       ?: throw PairFailure(PairFailureCode.PlanMismatch)
     if (!pin.delay.equals(current.delay, ignoreCase = true) || !pin.owner.equals(current.owner, ignoreCase = true)) {
       throw PairFailure(PairFailureCode.PlanMismatch)
@@ -161,7 +164,7 @@ data class PairedRecord(
   /** The old guardian's signature for the transaction of [key] arrived; it counts only for the staged replacement's vault. */
   fun withCosigned(key: String): PairedRecord {
     val staged = replacement ?: return this
-    return if (staged.key.equals(key, ignoreCase = true)) copy(cosigned = true) else this
+    return if (sameKey(staged.key, key)) copy(cosigned = true) else this
   }
 
   /**
@@ -171,12 +174,12 @@ data class PairedRecord(
    */
   fun replaced(key: String): PairedRecord {
     val staged = replacement ?: return this
-    if (!staged.key.equals(key, ignoreCase = true) || !cosigned) return this
+    if (!sameKey(staged.key, key) || !cosigned) return this
     // The pairing with the new guardian takes over with the pin; without one this phone could not
     // reach the guardian the vault now needs.
     val next = successor?.takeIf { it.peer.equals(staged.guardian, ignoreCase = true) } ?: return this
     return copy(
-      vaults = vaults.map { if (it.key == staged.key) staged else it },
+      vaults = vaults.map { if (sameKey(it.key, staged.key)) staged else it },
       replacement = null,
       peer = next.copy(planSalt = ""),
       successor = null,
@@ -191,17 +194,17 @@ data class PairedRecord(
    */
   fun handedOver(key: String): PairedRecord {
     val staged = replacement ?: return this
-    if (!staged.key.equals(key, ignoreCase = true)) return this
-    return copy(vaults = vaults.map { if (it.key == staged.key) staged else it }, replacement = null)
+    if (!sameKey(staged.key, key)) return this
+    return copy(vaults = vaults.map { if (sameKey(it.key, staged.key)) staged else it }, replacement = null)
   }
 
   /** This phone stops recognising the vault; the chain is not touched. A staged replacement of it goes too. */
   fun forgotten(key: String): PairedRecord =
     copy(
-      vaults = vaults.filter { !it.key.equals(key, ignoreCase = true) },
-      provisional = provisional.filter { !it.equals(key, ignoreCase = true) },
-      replacement = replacement?.takeIf { !it.key.equals(key, ignoreCase = true) },
-      cosigned = cosigned && replacement?.key?.equals(key, ignoreCase = true) != true,
+      vaults = vaults.filter { !sameKey(it.key, key) },
+      provisional = provisional.filter { !sameKey(it, key) },
+      replacement = replacement?.takeIf { !sameKey(it.key, key) },
+      cosigned = cosigned && replacement?.key?.let { sameKey(it, key) } != true,
     )
 
   /** The setup failed or was abandoned on the main phone: the unchecked pin and the plan salt go, a checked pin never does. */
