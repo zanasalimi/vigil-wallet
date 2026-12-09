@@ -435,6 +435,7 @@ impl<'a> Builder<'a> {
     /// and executing, so any other call is the first half of taking the vault over. A queued
     /// item runs later with the Safe's authority and is judged as if the Safe sent it now.
     fn vault_contact(&mut self, fields: &TransactionFields) {
+        self.vault_on_another_chain(fields);
         let Some(to) = fields.to else { return };
         let Some(vault) = self
             .inputs
@@ -487,6 +488,26 @@ impl<'a> Builder<'a> {
                 ..
             } if delay_open_calls().contains(&selector) => {}
             _ => self.reasons.add(ReasonCode::DelayConfigChange),
+        }
+    }
+
+    /// A vault exists only on the chain it was created on. Funds sent to its address on another
+    /// chain land where no Safe stands and cannot be moved until one is deployed there.
+    fn vault_on_another_chain(&mut self, fields: &TransactionFields) {
+        let targets = fields
+            .to
+            .into_iter()
+            .chain(self.transfer_to)
+            .chain(self.nested_recipients.iter().copied());
+        let mut wrong = false;
+        for target in targets {
+            wrong |=
+                self.inputs.context.vaults.iter().any(|v| {
+                    v.chain_id != fields.chain_id && (v.safe == target || v.delay == target)
+                });
+        }
+        if wrong {
+            self.reasons.add(ReasonCode::VaultWrongChain);
         }
     }
 
