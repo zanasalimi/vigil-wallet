@@ -106,7 +106,7 @@ export const tokens = {
       confirm: '#34D35A',
       destructive: '#FF4D4D',
       'on-confirm': '#000000',
-      'on-destructive': '#FFFFFF',
+      'on-destructive': '#000000',
       'on-primary': '#000000',
       'on-secondary': '#FFFFFF',
       primary: '#FFFFFF',
@@ -121,6 +121,7 @@ export const tokens = {
       'surface-4': '#323232',
     },
     border: {
+      control: '#6E6E75',
       hairline: '#FFFFFF12',
     },
     status: {
