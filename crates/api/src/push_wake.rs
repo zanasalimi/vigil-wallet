@@ -21,7 +21,7 @@ use vigil_watcher::error::{SourceError, WakeError};
 use vigil_watcher::provider::{RetryPolicy, with_retry};
 use vigil_watcher::wake::WakeSink;
 
-use crate::store::{PushPlatform, PushProvider, PushToken, Store, StoreError};
+use crate::store::{PushPlatform, PushToken, Store, StoreError};
 
 /// Seconds a wake stays worth delivering. A wake that arrives after the next one is noise.
 const TTL_SECS: u32 = 120;
@@ -85,12 +85,7 @@ impl Message {
     /// other platform ignores.
     #[must_use]
     pub fn wake(device: &PushToken) -> Self {
-        let platform = match (device.provider, device.platform) {
-            (_, Some(platform)) => Some(platform),
-            (PushProvider::Fcm, None) => Some(PushPlatform::Android),
-            (PushProvider::Apns, None) => Some(PushPlatform::Ios),
-            (PushProvider::Expo, None) => None,
-        };
+        let platform = device.platform;
         let ios = platform == Some(PushPlatform::Ios);
         Self {
             to: device.token.clone(),
@@ -493,6 +488,7 @@ mod tests {
     use tokio::time::Instant;
 
     use super::*;
+    use crate::store::PushProvider;
 
     fn token(provider: PushProvider, value: &str, platform: Option<PushPlatform>) -> PushToken {
         PushToken {
@@ -530,11 +526,9 @@ mod tests {
     #[test]
     fn no_wake_carries_text_a_lock_screen_could_show() {
         for platform in [None, Some(PushPlatform::Ios), Some(PushPlatform::Android)] {
-            for provider in [PushProvider::Expo, PushProvider::Fcm, PushProvider::Apns] {
-                let value = json(&Message::wake(&token(provider, "t", platform)));
-                for field in ["title", "body", "mutableContent", "sound", "badge"] {
-                    assert!(value.get(field).is_none(), "{provider:?} {platform:?}");
-                }
+            let value = json(&Message::wake(&token(PushProvider::Expo, "t", platform)));
+            for field in ["title", "body", "mutableContent", "sound", "badge"] {
+                assert!(value.get(field).is_none(), "{platform:?}");
             }
         }
     }
@@ -544,11 +538,6 @@ mod tests {
         let wake = json(&Message::wake(&token(PushProvider::Expo, "t", None)));
         assert_eq!(wake["priority"], "high");
         assert_eq!(wake["_contentAvailable"], true);
-        let fcm = json(&Message::wake(&token(PushProvider::Fcm, "t", None)));
-        assert!(fcm.get("_contentAvailable").is_none());
-        let apns = json(&Message::wake(&token(PushProvider::Apns, "t", None)));
-        assert_eq!(apns["_contentAvailable"], true);
-        assert_eq!(apns["priority"], "normal");
     }
 
     #[test]

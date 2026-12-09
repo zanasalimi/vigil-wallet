@@ -5,24 +5,18 @@ use super::{PUSH_TOKEN_TTL_SECS, Store, StoreError, to_i64};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushProvider {
     Expo,
-    Fcm,
-    Apns,
 }
 
 impl PushProvider {
     fn as_str(self) -> &'static str {
         match self {
             Self::Expo => "expo",
-            Self::Fcm => "fcm",
-            Self::Apns => "apns",
         }
     }
 
     fn from_str(text: &str) -> Option<Self> {
         Some(match text {
             "expo" => Self::Expo,
-            "fcm" => Self::Fcm,
-            "apns" => Self::Apns,
             _ => return None,
         })
     }
