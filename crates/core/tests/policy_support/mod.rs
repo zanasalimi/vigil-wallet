@@ -218,3 +218,18 @@ pub fn clean_target(address: Address) -> Verdict {
         "checked_at": "2026-12-08T10:00:00Z"
     }))
 }
+
+/// A counted answer about `address` as the contract a transaction or signature calls.
+pub fn target_with(address: Address, reasons: &[&str]) -> Verdict {
+    verdict(&json!({
+        "verdict": "risk",
+        "chain_id": CHAIN.to_string(),
+        "address": address.to_checksum(None),
+        "role": "target",
+        "level": if reasons.is_empty() { "green" } else { "caution" },
+        "kind": "contract",
+        "reasons": reasons,
+        "facts": {},
+        "checked_at": "2026-12-08T10:00:00Z"
+    }))
+}

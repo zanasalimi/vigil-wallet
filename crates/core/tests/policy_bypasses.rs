@@ -409,3 +409,82 @@ fn a_bid_paid_in_an_nft_collection_posing_as_a_token_is_red() {
         p.outcome
     );
 }
+
+const COLLECTION: Address = address!("BC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
+const SEAPORT: Address = address!("0000000000000068F116a894984e2DB1123eB395");
+
+/// A bid: ALICE pays `wei` of native currency for NFT #7 of `COLLECTION`.
+fn bid(wei: &str) -> SignRequest {
+    seaport(
+        json!([{
+            "itemType": "0",
+            "token": Address::ZERO.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": wei,
+            "endAmount": wei
+        }]),
+        json!([{
+            "itemType": "2",
+            "token": COLLECTION.to_string(),
+            "identifierOrCriteria": "7",
+            "startAmount": "1",
+            "endAmount": "1",
+            "recipient": ALICE.to_string()
+        }]),
+    )
+}
+
+// A bid pays coin out of the holder's balance, and nothing about the collection it names is
+// simulated. A look-alike or freshly deployed collection makes the payment a loss, so the
+// collection has to be established before the order is signed, like the spender of a permit.
+#[test]
+fn a_bid_for_a_collection_nobody_checked_is_blocked() {
+    let p = run(&bid("1000"), &[target_with(SEAPORT, &[])], &context()).unwrap();
+    assert!(
+        reasons(&p).contains(&R::RiskIncomplete) && blocked(&p),
+        "{:?}",
+        p.outcome
+    );
+}
+
+#[test]
+fn a_bid_for_a_collection_with_findings_is_blocked() {
+    let verdicts = [
+        target_with(SEAPORT, &[]),
+        target_with(COLLECTION, &["unverified_contract"]),
+    ];
+    let p = run(&bid("1000"), &verdicts, &context()).unwrap();
+    assert!(
+        reasons(&p).contains(&R::UnverifiedContract) && blocked(&p),
+        "{:?}",
+        p.outcome
+    );
+}
+
+#[test]
+fn a_bid_for_a_checked_collection_is_only_an_offchain_order() {
+    let verdicts = [target_with(SEAPORT, &[]), target_with(COLLECTION, &[])];
+    let p = run(&bid("1000"), &verdicts, &context()).unwrap();
+    assert!(
+        !blocked(&p) && reasons(&p).contains(&R::OffchainOrder),
+        "{:?}",
+        p.outcome
+    );
+}
+
+#[test]
+fn a_listing_needs_no_verdict_about_the_collection_it_gives_away() {
+    let request = seaport(
+        valuable_nft(),
+        json!([{
+            "itemType": "0",
+            "token": Address::ZERO.to_string(),
+            "identifierOrCriteria": "0",
+            "startAmount": "1000",
+            "endAmount": "1000",
+            "recipient": ALICE.to_string()
+        }]),
+    );
+    let p = run(&request, &[target_with(SEAPORT, &[])], &context()).unwrap();
+    assert!(!reasons(&p).contains(&R::RiskIncomplete), "{:?}", p.outcome);
+}

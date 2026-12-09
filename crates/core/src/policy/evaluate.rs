@@ -197,6 +197,9 @@ struct Builder<'a> {
     /// Where tokens in the calldata, nested calls included, are sent.
     nested_recipients: Vec<Address>,
     swap_recipients: Vec<Address>,
+    /// The NFT collections a bid or purchase pays for. A signature cannot be simulated, so the
+    /// collection is all there is to check the payment against.
+    bid_collections: Vec<Address>,
 }
 
 impl<'a> Builder<'a> {
@@ -230,6 +233,7 @@ impl<'a> Builder<'a> {
             native_to: None,
             nested_recipients: Vec::new(),
             swap_recipients: Vec::new(),
+            bid_collections: Vec::new(),
         }
     }
 
@@ -266,6 +270,11 @@ impl<'a> Builder<'a> {
                 if let Some(typed) = &summary.typed_data {
                     self.typed_grants.clone_from(&typed.grants);
                     self.check_permit_token(typed);
+                    self.bid_collections = typed
+                        .order
+                        .as_ref()
+                        .map(bid_collections)
+                        .unwrap_or_default();
                 }
                 self.delegations.extend(summary.delegations);
                 self.calls.extend(summary.calls);
@@ -673,6 +682,19 @@ impl<'a> Builder<'a> {
                 self.reasons.add(ReasonCode::RiskIncomplete);
             }
         }
+        // Nothing of a bid is simulated and the signature stays fillable, so what the payment
+        // buys has to be established first, like the spender of a permit. A collection that is
+        // new, unverified or unknown is a payment for nothing.
+        for collection in self.bid_collections.clone() {
+            match found(collection, RiskRole::Target) {
+                Some(verdict) => {
+                    for reason in &verdict.reasons {
+                        self.reasons.block(*reason);
+                    }
+                }
+                None => self.reasons.block(ReasonCode::RiskIncomplete),
+            }
+        }
     }
 
     /// Whether paying `recipient` is something a verdict should vouch for.
@@ -948,6 +970,28 @@ impl<'a> Builder<'a> {
         };
         (summary, outcome)
     }
+}
+
+/// The collections an order pays coin or tokens for. An order that gives an NFT away is judged
+/// by what it is paid, not by who made the collection.
+fn bid_collections(order: &decode::TypedOrder) -> Vec<Address> {
+    let pays_in_money = !order.gives.is_empty()
+        && order
+            .gives
+            .iter()
+            .all(|item| matches!(item.asset, Asset::Native | Asset::Erc20 { .. }));
+    if !pays_in_money {
+        return Vec::new();
+    }
+    let mut collections = Vec::new();
+    for item in &order.gets {
+        if let Asset::Erc721 { token, .. } | Asset::Erc1155 { token, .. } = item.asset
+            && !collections.contains(&token)
+        {
+            collections.push(token);
+        }
+    }
+    collections
 }
 
 /// Gas a plain `approve` or `setApprovalForAll` to zero or false needs is well under this;
