@@ -17,6 +17,9 @@ crates/simulator/   Transaction simulation on revm
 crates/risk/        Risk engine and intent check
 crates/core/        Shared core: decoders, key derivation, signing, response checks
 crates/core-ffi/    Thin uniffi layer exposing core to the app
+fuzz/               cargo-fuzz targets for the decoders
+fixtures/           Shared test data, including the attack scenario cases
+docker/             Postgres and Redis configuration and the sqlx query check script
 docs/decisions/     Architecture decision records (ADRs)
 design-system/      Brand, tokens, components and motion guidelines
 ```
