@@ -949,6 +949,40 @@ describe('a request open when the wallet locks', () => {
     expect(h.refusals).toEqual([]);
   });
 
+  it('answers the open request with a rejection at once, and only once', async () => {
+    const h = new Harness();
+    let release: (outcome: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise<SigningOutcome>((resolve) => {
+      release = resolve;
+    });
+    const open = await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    h.coordinator.close();
+    expect(h.responses).toEqual([
+      {
+        topic,
+        id: open.id,
+        response: { error: { code: 4001, message: 'User rejected the request' } },
+      },
+    ]);
+    release({ status: 'signed', result: '0xhash' });
+    await settle();
+    await h.coordinator.drain();
+    expect(h.responses).toHaveLength(1);
+  });
+
+  it('does not answer an open request twice when it throws after the lock', async () => {
+    const h = new Harness();
+    let fail: (error: Error) => void = () => undefined;
+    h.signingOutcome = new Promise<SigningOutcome>((_resolve, reject) => {
+      fail = reject;
+    });
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    h.coordinator.close();
+    fail(new Error('native module gone'));
+    await settle();
+    expect(h.responses).toHaveLength(1);
+  });
+
   it('shows no failure sheet when the request throws after it was withdrawn', async () => {
     const h = new Harness();
     let fail: (error: Error) => void = () => undefined;

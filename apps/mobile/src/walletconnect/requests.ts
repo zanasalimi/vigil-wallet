@@ -157,6 +157,11 @@ function singleObject(params: unknown): Record<string, unknown> | null {
   return isRecord(params) ? params : null;
 }
 
+interface OpenRequest {
+  domain: string;
+  request: SessionRequest;
+}
+
 /**
  * Takes requests from every session and runs them one prompt at a time. It decides what each
  * method means and what the dapp is told; the signing interface decides everything about
@@ -172,7 +177,9 @@ export class RequestCoordinator {
     run: () => Promise<void>;
   }[] = [];
   /** Requests being worked on, by session, with the site each came from. */
-  private readonly open = new Map<string, Map<AbortController, string>>();
+  private readonly open = new Map<string, Map<AbortController, OpenRequest>>();
+  /** Requests answered by `close`, so a path that settles later does not answer them again. */
+  private readonly declinedOnClose = new WeakSet<SessionRequest>();
   /** Requests whose dapp already has its answer, so a lock no longer leaves them unanswered. */
   private readonly answered = new WeakSet<AbortSignal>();
   private readonly sending = new Set<Promise<void>>();
@@ -183,11 +190,11 @@ export class RequestCoordinator {
 
   /**
    * Stops accepting requests, drops the queue and withdraws what is open, so nothing still
-   * waiting on the network can put a card in front of the next session. The relay connection is
-   * gone with it, so the dapps cannot be answered; the sites whose signing requests were still
-   * waiting are returned, one entry per request, so the user can be told. Requests still in the
-   * queue are declined to their dapps, or the relay would hand them back after the next unlock;
-   * `drain` waits for those answers to leave.
+   * waiting on the network can put a card in front of the next session. Every request that has
+   * no answer yet, queued or open, is declined to its dapp, or the relay would hand it back
+   * after the next unlock; the declines are started here and `drain` waits for them to leave.
+   * The sites whose signing requests were still waiting are returned, one entry per request,
+   * so the user can be told.
    */
   close(): string[] {
     this.closed = true;
@@ -198,8 +205,12 @@ export class RequestCoordinator {
       void this.reply(item.request, rejected);
     }
     for (const requests of this.open.values()) {
-      for (const [controller, domain] of requests) {
-        if (!this.answered.has(controller.signal)) waiting.push(domain);
+      for (const [controller, { domain, request }] of requests) {
+        if (!this.answered.has(controller.signal)) {
+          waiting.push(domain);
+          void this.reply(request, rejected);
+          this.declinedOnClose.add(request);
+        }
         controller.abort('locked');
       }
     }
@@ -307,8 +318,8 @@ export class RequestCoordinator {
         return;
       }
       const controller = new AbortController();
-      const open = this.open.get(request.topic) ?? new Map<AbortController, string>();
-      open.set(controller, session.domain);
+      const open = this.open.get(request.topic) ?? new Map<AbortController, OpenRequest>();
+      open.set(controller, { domain: session.domain, request });
       this.open.set(request.topic, open);
       try {
         await this.dispatch(route.kind, request, session, controller.signal);
@@ -402,6 +413,7 @@ export class RequestCoordinator {
   }
 
   private reply(request: SessionRequest, response: RpcResponse): Promise<void> {
+    if (this.declinedOnClose.has(request)) return Promise.resolve();
     const sent = this.deps.respond(request.topic, request.id, response).catch(() => undefined);
     this.sending.add(sent);
     void sent.then(() => this.sending.delete(sent));
