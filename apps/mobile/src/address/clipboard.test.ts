@@ -54,7 +54,7 @@ describe('clipboard guard', () => {
     const { guard: g } = guard();
     g.remember(copied);
     g.notePaste(swapped);
-    g.notePaste('not an address');
+    g.notePaste(copied);
     expect(g.mismatchFor(swapped)).toBeNull();
   });
 

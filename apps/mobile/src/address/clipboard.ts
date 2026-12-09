@@ -10,7 +10,7 @@ export interface ClipboardGuard {
   notePaste(text: string): void;
   /**
    * The address Vigil copied, if the user pasted something else within the memory window and
-   * that pasted address is `recipient`. Derived from the recipient so it holds at signing time.
+   * that pasted address, or the name that resolved to `recipient`, is not it. Derived from the recipient so it holds at signing time.
    */
   mismatchFor(recipient: string): string | null;
   clear(): void;
@@ -42,15 +42,15 @@ export function createClipboardGuard(nowMs: () => number): ClipboardGuard {
     },
     notePaste(text) {
       const candidate = text.trim();
-      pasted = isAnyAddress(candidate) ? candidate : null;
+      pasted = candidate === '' ? null : candidate;
     },
     mismatchFor(recipient) {
       const known = fresh();
       if (known === null || pasted === null) return null;
-      if (!isAnyAddress(recipient)) return null;
-      return sameAddress(recipient, pasted) && !sameAddress(recipient, known.address)
-        ? known.address
-        : null;
+      if (!isAnyAddress(recipient) || sameAddress(recipient, known.address)) return null;
+      // A pasted name is swapped the same way as a pasted address: what it resolved to is not
+      // what Vigil copied. Other text, such as a partial edit, resolves to nothing and never gets here.
+      return isAnyAddress(pasted) && !sameAddress(recipient, pasted) ? null : known.address;
     },
     clear() {
       copied = null;
