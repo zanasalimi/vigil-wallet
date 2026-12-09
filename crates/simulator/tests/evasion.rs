@@ -205,3 +205,192 @@ fn a_callee_branching_on_its_call_data_records_the_decision() {
         sim.env_reads
     );
 }
+
+const GAS_LIMIT_BEFORE_ACCESS_LIST: u64 = 100_000;
+
+fn transfer_with_access_list(access_list: Vec<AccessListItem>) -> u64 {
+    let fixture = transfer();
+    let mut tx = fixture.transaction().clone();
+    tx.gas_limit = GAS_LIMIT_BEFORE_ACCESS_LIST;
+    tx.access_list = access_list;
+    vigil_simulator::simulate(&fixture, &tx, &Config::default())
+        .unwrap()
+        .gas_used
+}
+
+#[test]
+fn every_access_list_entry_and_key_is_charged_and_an_empty_list_costs_nothing() {
+    let to = transfer().transaction().to.unwrap();
+    let entry = |keys: Vec<B256>| AccessListItem {
+        address: to,
+        storage_keys: keys,
+    };
+    assert_eq!(transfer_with_access_list(Vec::new()), 21_000);
+    assert_eq!(transfer_with_access_list(vec![entry(Vec::new())]), 23_400);
+    assert_eq!(
+        transfer_with_access_list(vec![entry(vec![B256::ZERO, B256::repeat_byte(1)])]),
+        21_000 + 2_400 + 2 * 1_900
+    );
+    assert_eq!(
+        transfer_with_access_list(vec![entry(Vec::new()), entry(Vec::new())]),
+        21_000 + 2 * 2_400
+    );
+}
+
+#[test]
+fn a_fee_cap_exactly_at_the_base_fee_pays_the_base_fee_whatever_the_tip() {
+    let fixture = transfer();
+    let mut tx = fixture.transaction().clone();
+    tx.max_fee_per_gas = u128::from(BASEFEE);
+    for tip in [0, 1, u128::from(BASEFEE)] {
+        tx.max_priority_fee_per_gas = Some(tip);
+        let sim = vigil_simulator::simulate(&fixture, &tx, &Config::default()).unwrap();
+        assert_eq!(sim.fee, U256::from(sim.gas_used) * U256::from(BASEFEE));
+    }
+}
+
+#[test]
+fn a_transaction_with_one_gas_price_pays_that_price_in_full() {
+    let fixture = transfer();
+    let mut tx = fixture.transaction().clone();
+    tx.max_priority_fee_per_gas = None;
+    tx.max_fee_per_gas = u128::from(BASEFEE) * 3;
+    let sim = vigil_simulator::simulate(&fixture, &tx, &Config::default()).unwrap();
+    assert_eq!(
+        sim.fee,
+        U256::from(sim.gas_used) * U256::from(BASEFEE) * U256::from(3)
+    );
+}
+
+#[test]
+fn the_next_base_fee_saturates_and_never_moves_a_quiet_chain() {
+    use vigil_simulator::next_base_fee;
+    assert_eq!(next_base_fee(u64::MAX, 30_000_000, 30_000_000), u64::MAX);
+    assert_eq!(next_base_fee(0, 0, 30_000_000), 0);
+    assert_eq!(next_base_fee(0, 30_000_000, 30_000_000), 1);
+    // A limit of one has a target of zero, so there is nothing to compare with.
+    assert_eq!(next_base_fee(1_000, 1, 1), 1_000);
+    assert_eq!(next_base_fee(1_000, u64::MAX, 2), u64::MAX);
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 512,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x0056_4947_494c),
+        failure_persistence: None,
+        ..proptest::test_runner::Config::default()
+    })]
+
+    /// One block moves the base fee by at most an eighth, and the direction follows the fullness.
+    #[test]
+    fn the_next_base_fee_stays_within_an_eighth_of_the_parents(
+        base in 0_u64..=u64::MAX / 2,
+        used in 0_u64..=30_000_000,
+    ) {
+        let limit = 30_000_000;
+        let next = vigil_simulator::next_base_fee(base, used, limit);
+        let eighth = base / 8 + 1;
+        proptest::prop_assert!(next <= base.saturating_add(eighth));
+        proptest::prop_assert!(next >= base.saturating_sub(eighth));
+        proptest::prop_assert_eq!(next > base, used > limit / 2);
+    }
+}
+
+/// Opcode bytes of every environment value that takes no operand, with the name the report uses.
+const ENVIRONMENT_READS: [(u8, EnvOpcode); 8] = [
+    (0x42, EnvOpcode::Timestamp),
+    (0x43, EnvOpcode::Number),
+    (0x41, EnvOpcode::Coinbase),
+    (0x44, EnvOpcode::Prevrandao),
+    (0x45, EnvOpcode::GasLimit),
+    (0x48, EnvOpcode::BaseFee),
+    (0x4a, EnvOpcode::BlobBaseFee),
+    (0x3a, EnvOpcode::GasPrice),
+];
+
+fn is_on_value_path(code: &str, opcode: EnvOpcode) -> bool {
+    let fixture = with_code(code);
+    let sim =
+        vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap();
+    assert_eq!(sim.status, Status::Success, "{code}");
+    sim.env_reads
+        .iter()
+        .find(|read| read.contract == CLOCK && read.opcode == opcode)
+        .unwrap_or_else(|| panic!("{opcode:?} was not reported for {code}"))
+        .value_path
+}
+
+fn hex_byte(byte: u8) -> String {
+    format!("{byte:02x}")
+}
+
+#[test]
+fn every_environment_value_that_picks_a_call_target_is_on_the_value_path() {
+    for (byte, opcode) in ENVIRONMENT_READS {
+        // CALL(gas, 0xc0ffee | (<environment word> & 0), 0, 0, 0, 0, 0): the word never changes
+        // the address, but it is an operand of it.
+        let code = format!("0x5f5f5f5f5f{}5f1662c0ffee175af15000", hex_byte(byte));
+        assert!(is_on_value_path(&code, opcode), "{opcode:?}");
+    }
+}
+
+#[test]
+fn every_environment_value_that_sets_a_call_value_is_on_the_value_path() {
+    for (byte, opcode) in ENVIRONMENT_READS {
+        // CALL(gas, 0xc0ffee, <environment word> & 0, 0, 0, 0, 0): the value operand derives
+        // from the read.
+        let code = format!("0x5f5f5f5f{}5f1662c0ffee5af15000", hex_byte(byte));
+        assert!(is_on_value_path(&code, opcode), "{opcode:?}");
+    }
+}
+
+#[test]
+fn every_environment_value_written_to_memory_and_sent_as_call_data_is_on_the_value_path() {
+    for (byte, opcode) in ENVIRONMENT_READS {
+        // MSTORE(0, <environment word>), then CALL(gas, 0xc0ffee, 0, 0, 32, 0, 0).
+        let code = format!("0x{}5f525f5f60205f5f62c0ffee5af15000", hex_byte(byte));
+        assert!(is_on_value_path(&code, opcode), "{opcode:?}");
+    }
+}
+
+#[test]
+fn every_environment_value_a_branch_depends_on_is_on_the_value_path() {
+    for (byte, opcode) in ENVIRONMENT_READS {
+        // <environment word> & 1, JUMPI over a STOP.
+        let code = format!("0x{}600116600857005b00", hex_byte(byte));
+        assert!(is_on_value_path(&code, opcode), "{opcode:?}");
+    }
+}
+
+#[test]
+fn an_environment_value_that_is_read_and_dropped_before_an_unrelated_call_stays_off_the_path() {
+    for (byte, opcode) in ENVIRONMENT_READS {
+        // <environment word> POP, then CALL(gas, 0xc0ffee, 0, 0, 0, 0, 0) with constants only.
+        let code = format!("0x{}505f5f5f5f5f62c0ffee5af15000", hex_byte(byte));
+        assert!(!is_on_value_path(&code, opcode), "{opcode:?}");
+    }
+}
+
+/// A router that refuses an expired deadline: `if (block.timestamp > deadline) revert`. This is
+/// what every swap does, so the read is reported; whether it matters is for the caller to judge
+/// from the router's age and source.
+#[test]
+fn a_deadline_check_is_reported_as_a_branch_on_the_timestamp() {
+    // CALLDATALOAD(0) TIMESTAMP GT JUMPI(revert) STOP JUMPDEST REVERT
+    let fixture = {
+        let mut doc: Value = serde_json::from_str(READS_TIMESTAMP).unwrap();
+        doc["accounts"][CLOCK.to_string().to_lowercase()]["code"] =
+            Value::from("0x5f354211600857005b5f5ffd");
+        let deadline = format!("{:064x}", u64::MAX);
+        doc["transaction"]["data"] = Value::from(format!("0x{deadline}"));
+        Fixture::from_json(&doc.to_string()).unwrap()
+    };
+    let sim =
+        vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap();
+    assert_eq!(sim.status, Status::Success);
+    assert!(
+        sim.env_reads
+            .iter()
+            .any(|read| read.opcode == EnvOpcode::Timestamp && read.value_path)
+    );
+}
