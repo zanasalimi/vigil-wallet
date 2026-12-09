@@ -11,7 +11,7 @@ use vigil_core::decode::{Call, decode_calldata};
 use vigil_core::policy::{ReasonCode, SignError};
 use vigil_core::vault::{
     AdminIntent, MULTISEND_CALL_ONLY, Operation, SINGLETON_FACTORY, SafeTx, VaultConfig,
-    VaultParams, replace_guardian_request, vault_plan,
+    VaultParams, replace_guardian_request, replace_guardian_request_with, vault_plan,
 };
 
 const OWNER: Address = address!("f39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -277,4 +277,20 @@ fn a_retry_deploys_a_canceller_at_another_address() {
         replace_guardian_request(&c, &owners, &modules, NEW_GUARDIAN, U256::from(3)).unwrap();
     assert_ne!(first.config.canceller, again.config.canceller);
     assert_ne!(first.tx.data, again.tx.data);
+}
+
+#[test]
+fn given_bytes_make_the_same_replacement_and_other_bytes_another() {
+    let c = config();
+    let owners = [GUARDIAN, OWNER];
+    let modules = [c.canceller, c.delay];
+    let build = |bytes: [u8; 32]| {
+        replace_guardian_request_with(&c, &owners, &modules, NEW_GUARDIAN, U256::from(3), &bytes)
+            .unwrap()
+    };
+    assert_eq!(build([1; 32]).tx, build([1; 32]).tx);
+    assert_ne!(
+        build([1; 32]).config.canceller,
+        build([2; 32]).config.canceller
+    );
 }
