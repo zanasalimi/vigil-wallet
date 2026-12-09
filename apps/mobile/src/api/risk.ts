@@ -27,10 +27,10 @@ const riskTimeoutMs = 4000;
  */
 export async function requestRisk(send: Send, query: RiskQuery): Promise<RiskResult> {
   if (!isAddress(query.address, { strict: false })) return { ok: false, reason: 'rejected' };
+  // Without a head the floor would be block 0, which accepts a verdict about any past state.
+  if (query.headBlock === null) return { ok: false, reason: 'unavailable' };
   const minBlock =
-    query.headBlock === null || query.headBlock < verdictMinBlockMargin
-      ? 0n
-      : query.headBlock - verdictMinBlockMargin;
+    query.headBlock < verdictMinBlockMargin ? 0n : query.headBlock - verdictMinBlockMargin;
   const result = await send({
     method: 'GET',
     path: `/v1/risk/${String(query.chainId)}/${getAddress(query.address)}`,

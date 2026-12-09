@@ -40,9 +40,13 @@ describe('requestRisk', () => {
       chainId: 11155111n,
       minBlock: 7_311_925n - 64n,
     });
+  });
+
+  it('asks nothing when the head is unknown, since a block-0 floor accepts any old verdict', async () => {
     const unknown = recorder(verifiedBody('{}'));
-    await requestRisk(unknown.send, { ...query, headBlock: null });
-    expect(unknown.requests[0]?.binding).toMatchObject({ minBlock: 0n });
+    const result = await requestRisk(unknown.send, { ...query, headBlock: null });
+    expect(result).toEqual({ ok: false, reason: 'unavailable' });
+    expect(unknown.requests).toHaveLength(0);
   });
 
   it('hands the untouched envelope and request hash on for the core to verify again', async () => {
