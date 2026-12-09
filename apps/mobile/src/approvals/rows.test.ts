@@ -101,11 +101,11 @@ function row(overrides: Partial<ApprovalRow>): ApprovalRow {
 }
 
 describe('isUnlimited', () => {
-  it('uses 2^255 for tokens and 2^159 for Permit2', () => {
-    expect(isUnlimited(row({ amount: 2n ** 255n }))).toBe(true);
-    expect(isUnlimited(row({ amount: 2n ** 255n - 1n }))).toBe(false);
-    expect(isUnlimited(row({ standard: 'permit2', amount: 2n ** 159n }))).toBe(true);
-    expect(isUnlimited(row({ standard: 'permit2', amount: 2n ** 159n - 1n }))).toBe(false);
+  it('uses 2^128 for tokens and Permit2 alike', () => {
+    expect(isUnlimited(row({ amount: 2n ** 128n }))).toBe(true);
+    expect(isUnlimited(row({ amount: 2n ** 128n - 1n }))).toBe(false);
+    expect(isUnlimited(row({ standard: 'permit2', amount: 2n ** 128n }))).toBe(true);
+    expect(isUnlimited(row({ standard: 'permit2', amount: 2n ** 128n - 1n }))).toBe(false);
   });
 
   it('never calls an operator grant or an unconfirmed amount unlimited', () => {

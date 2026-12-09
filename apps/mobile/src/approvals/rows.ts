@@ -2,6 +2,7 @@ import type { Address } from 'viem';
 
 import type { BadgeVariant } from '../components/Badge';
 import { formatTokenDetail, isReadableDecimals } from '../money/amount';
+import { isUnlimitedAmount } from '../money/unlimited';
 import type { ApprovalRecord, ApprovalStandard, SpenderRisk } from './types';
 
 export type BadgeKind =
@@ -54,8 +55,6 @@ export type ApprovalFilter = 'all' | 'risky' | 'unlimited';
 const day = 86_400_000;
 const oldAfterMs = 90 * day;
 const staleAfterMs = 7 * day;
-const tokenUnlimited = 2n ** 255n;
-const permit2Unlimited = 2n ** 159n;
 
 // Most severe first, so the single badge of a row is the first match.
 const badgeByReason: readonly (readonly [string, BadgeKind, RowLevel])[] = [
@@ -95,8 +94,7 @@ export function riskOf(
 
 export function isUnlimited(row: ApprovalRow): boolean {
   if (row.amount === null) return false;
-  if (row.standard === 'permit2') return row.amount >= permit2Unlimited;
-  return row.standard === 'erc20' && row.amount >= tokenUnlimited;
+  return (row.standard === 'permit2' || row.standard === 'erc20') && isUnlimitedAmount(row.amount);
 }
 
 function rank(row: ApprovalRow): number {
