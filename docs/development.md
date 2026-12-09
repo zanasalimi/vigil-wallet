@@ -33,7 +33,9 @@ it, so it is only for a local server and a development build on your own machine
 
 2. In `.env`, set `VIGIL_PUBLIC_ORIGIN=http://localhost:8080` and leave
    `EXPO_PUBLIC_VIGIL_API_URL` empty, so the server and the app agree on the origin requests
-   are signed for. Then start the backend with `just dev`.
+   are signed for. Also set `VIGIL_ALLOW_DEV_KEY=1`: the API refuses to start with the
+   development key without it, and logs a warning when it is allowed. Then start the backend
+   with `just dev`.
 
 3. Build and install the app with the development features, and forward the port to the
    emulator or a USB device:

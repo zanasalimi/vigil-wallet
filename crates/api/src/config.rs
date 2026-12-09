@@ -30,6 +30,8 @@ pub struct ServeConfig {
     pub public_origin: String,
     /// File holding the base64url Ed25519 seed that signs responses.
     pub signing_key_file: PathBuf,
+    /// Lets the API start with the public development key. Only for a local server.
+    pub allow_dev_key: bool,
     /// Without a key the API has no chain access and answers /// chain endpoints as unavailable.
     pub alchemy_api_key: Option<SecretString>,
     /// Without a key the API has no price source and answers price endpoints as unavailable.
@@ -60,6 +62,7 @@ impl ServeConfig {
             redis_url: url(&lookup, "REDIS_URL", &["redis://", "rediss://"])?,
             public_origin: public_origin(&lookup)?,
             signing_key_file: PathBuf::from(required(&lookup, "VIGIL_SIGNING_KEY_FILE")?),
+            allow_dev_key: allow_dev_key(&lookup)?,
             alchemy_api_key: api_key(&lookup, "ALCHEMY_API_KEY")?,
             coingecko_api_key: api_key(&lookup, "COINGECKO_API_KEY")?,
             pow_difficulty: pow_difficulty(&lookup)?,
@@ -188,6 +191,16 @@ fn log_chunk_blocks(lookup: &impl Fn(&str) -> Option<String>) -> Result<u64, Con
     }
 }
 
+/// An explicit opt-in: only `1` allows it, and an unset or empty value does not.
+fn allow_dev_key(lookup: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
+    const NAME: &str = "VIGIL_ALLOW_DEV_KEY";
+    match lookup(NAME).as_deref() {
+        None | Some("" | "0") => Ok(false),
+        Some("1") => Ok(true),
+        Some(_) => Err(ConfigError::Invalid(NAME)),
+    }
+}
+
 fn log_level(lookup: &impl Fn(&str) -> Option<String>) -> Result<LevelFilter, ConfigError> {
     const NAME: &str = "VIGIL_LOG_LEVEL";
     match lookup(NAME).as_deref() {
@@ -253,6 +266,25 @@ mod tests {
         assert_eq!(config.listen_addr, "0.0.0.0:8080".parse().unwrap());
         assert_eq!(config.log_level, LevelFilter::INFO);
         assert!(config.redis_url.expose_secret().starts_with("redis://"));
+    }
+
+    #[test]
+    fn the_development_key_is_refused_unless_opted_in() {
+        assert!(!serve(&complete()).unwrap().allow_dev_key);
+        assert!(
+            !serve(&with("VIGIL_ALLOW_DEV_KEY", ""))
+                .unwrap()
+                .allow_dev_key
+        );
+        assert!(
+            serve(&with("VIGIL_ALLOW_DEV_KEY", "1"))
+                .unwrap()
+                .allow_dev_key
+        );
+        assert_eq!(
+            serve(&with("VIGIL_ALLOW_DEV_KEY", "yes")).unwrap_err(),
+            ConfigError::Invalid("VIGIL_ALLOW_DEV_KEY")
+        );
     }
 
     #[test]

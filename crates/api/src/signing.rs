@@ -10,7 +10,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use sha2::{Digest as _, Sha256};
-use vigil_core::signed_response::{ResponseHeader, key_id, sign_response};
+use vigil_core::signed_response::{ResponseHeader, is_dev_public_key, key_id, sign_response};
 use zeroize::Zeroizing;
 
 /// A seed file is 43 characters of base64url plus an optional newline.
@@ -24,6 +24,10 @@ pub enum SignerError {
     Malformed,
     #[error("the signing key file could not be created")]
     NotCreated,
+    #[error(
+        "the signing key is the public development key; set VIGIL_ALLOW_DEV_KEY=1 for a local server only"
+    )]
+    DevKey,
 }
 
 pub struct Signer {
@@ -71,6 +75,20 @@ impl Signer {
             .try_into()
             .map_err(|_| SignerError::Malformed)?;
         Ok(Self::from_seed(seed))
+    }
+
+    /// Refuses the development key, whose seed is public, unless `allow` is set. Returns
+    /// whether it is in use so the caller can warn.
+    ///
+    /// # Errors
+    ///
+    /// `DevKey` when this is the development key and `allow` is false.
+    pub fn check_not_dev_key(&self, allow: bool) -> Result<bool, SignerError> {
+        let is_dev = is_dev_public_key(self.key.verifying_key().as_bytes());
+        if is_dev && !allow {
+            return Err(SignerError::DevKey);
+        }
+        Ok(is_dev)
     }
 
     #[must_use]
@@ -165,6 +183,36 @@ mod tests {
             public_key: signer.verifying_key(),
             not_after: u64::MAX,
         }])
+    }
+
+    // The committed development seed, public by design; see docs/development.md.
+    const DEV_SEED: &str = "loCZ4hNu0yo1-99VB53uDsyeKcRlOBPrmoWZnc3omys";
+
+    fn dev_signer() -> Signer {
+        let seed = URL_SAFE_NO_PAD.decode(DEV_SEED).unwrap();
+        Signer::from_seed(seed.as_slice().try_into().unwrap())
+    }
+
+    #[test]
+    fn the_development_key_is_refused_without_the_opt_in() {
+        let signer = dev_signer();
+        assert_eq!(signer.kid(), "428e02c6bfc0ce1c");
+        assert!(matches!(
+            signer.check_not_dev_key(false),
+            Err(SignerError::DevKey)
+        ));
+    }
+
+    #[test]
+    fn the_development_key_is_reported_when_opted_in() {
+        assert!(matches!(dev_signer().check_not_dev_key(true), Ok(true)));
+    }
+
+    #[test]
+    fn another_key_starts_either_way() {
+        let signer = Signer::from_seed(&SEED);
+        assert!(matches!(signer.check_not_dev_key(false), Ok(false)));
+        assert!(matches!(signer.check_not_dev_key(true), Ok(false)));
     }
 
     #[test]

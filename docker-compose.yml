@@ -86,6 +86,8 @@ services:
       VIGIL_LOG_LEVEL: ${VIGIL_LOG_LEVEL:-info}
       VIGIL_PUBLIC_ORIGIN: ${VIGIL_PUBLIC_ORIGIN:?set VIGIL_PUBLIC_ORIGIN in .env}
       VIGIL_SIGNING_KEY_FILE: /run/secrets/vigil_signing_key
+      # Only for a local server that uses the public development key; see docs/development.md.
+      VIGIL_ALLOW_DEV_KEY: ${VIGIL_ALLOW_DEV_KEY:-}
       VIGIL_POW_DIFFICULTY: ${VIGIL_POW_DIFFICULTY:-20}
       VIGIL_LOG_CHUNK_BLOCKS: ${VIGIL_LOG_CHUNK_BLOCKS:-2000}
       # Optional: without them simulation, approvals and prices answer `unavailable`.

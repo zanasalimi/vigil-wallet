@@ -121,6 +121,12 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
     db::check_schema(&pool).await?;
     let redis = redis_store::connect(&config.redis_url).await?;
     let signer = Signer::from_file(&config.signing_key_file)?;
+    if signer.check_not_dev_key(config.allow_dev_key)? {
+        tracing::warn!(
+            event = "dev_signing_key",
+            "the public development signing key is in use; never expose this server"
+        );
+    }
     let clock = system_clock();
     // The epoch refresh has its own connection. Sharing one would queue it behind requests
     // while Redis is down, and requests behind it, which stalls health past its time limit.

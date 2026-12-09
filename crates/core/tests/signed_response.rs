@@ -879,6 +879,14 @@ mod bundled_anchor {
     }
 
     #[test]
+    fn recognises_the_development_key_in_every_build() {
+        assert!(vigil_core::signed_response::is_dev_public_key(
+            &DEV_PUBLIC_KEY
+        ));
+        assert!(!vigil_core::signed_response::is_dev_public_key(&[7; 32]));
+    }
+
+    #[test]
     fn development_key_id_is_stable() {
         let dev = VerifyingKey::from_bytes(&DEV_PUBLIC_KEY).unwrap();
         assert_eq!(key_id(&dev), "428e02c6bfc0ce1c");
