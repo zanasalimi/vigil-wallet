@@ -287,7 +287,7 @@ fn seaport_order_for_zero_wei_is_red() {
 fn seaport_offer_of_tokens_for_an_nft_is_a_purchase_and_still_an_order() {
     let mut v = fixture("seaport_listing.json");
     v["message"]["offer"] = json!([{"itemType": "1", "token": USDC.to_string(), "identifierOrCriteria": "0", "startAmount": "100", "endAmount": "100"}]);
-    v["message"]["consideration"] = json!([{"itemType": "2", "token": WETH.to_string(), "identifierOrCriteria": "5", "startAmount": "1", "endAmount": "1", "recipient": VITALIK.to_string()}]);
+    v["message"]["consideration"] = json!([{"itemType": "2", "token": COLLECTION, "identifierOrCriteria": "5", "startAmount": "1", "endAmount": "1", "recipient": VITALIK.to_string()}]);
     let summary = run(1, &v).unwrap();
     assert!(texts(&summary).contains("gives away 100 base units of token"));
     assert_eq!(summary.reasons(), vec![ReasonCode::OffchainOrder]);
@@ -612,6 +612,8 @@ fn eip2612_owner_must_be_the_signer() {
     assert_eq!(run(1, &v).unwrap_err(), vec![ReasonCode::MalformedInput]);
 }
 
+// Not in the token list, as a real collection is not.
+const COLLECTION: &str = "0x00000000000000000000000000000000C011EC71";
 const BOB_ADDRESS: &str = "0x0000000000000000000000000000000000000B0b";
 
 fn safe_message(bytes: &[u8]) -> Value {
@@ -774,7 +776,7 @@ fn seaport_bid_for_a_quantity_that_decays_to_zero_is_not_a_purchase() {
     let usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
     let mut v = fixture("seaport_listing.json");
     v["message"]["offer"] = json!([{"itemType": "1", "token": usdc, "identifierOrCriteria": "0", "startAmount": "100", "endAmount": "100"}]);
-    v["message"]["consideration"] = json!([{"itemType": "3", "token": WETH.to_string(), "identifierOrCriteria": "5", "startAmount": "1", "endAmount": "0", "recipient": VITALIK.to_string()}]);
+    v["message"]["consideration"] = json!([{"itemType": "3", "token": COLLECTION, "identifierOrCriteria": "5", "startAmount": "1", "endAmount": "0", "recipient": VITALIK.to_string()}]);
     assert!(pays_nothing(&v));
     v["message"]["consideration"][0]["endAmount"] = json!("1");
     assert!(!pays_nothing(&v));

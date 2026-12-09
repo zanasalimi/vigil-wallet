@@ -512,8 +512,13 @@ impl SeaportItem {
         }
     }
 
-    fn is_nft(&self) -> bool {
-        matches!(self.asset, Asset::Erc721 { .. } | Asset::Erc1155 { .. })
+    /// An NFT contract that is coin or a listed token is no NFT: Seaport's `transferFrom` call
+    /// also fits an ERC-20, so "NFT #1 of USDC" is one base unit of USDC.
+    fn is_nft(&self, chain_id: u64) -> bool {
+        let (Asset::Erc721 { token, .. } | Asset::Erc1155 { token, .. }) = self.asset else {
+            return false;
+        };
+        !token.is_zero() && tokens::lookup(chain_id, token).is_none()
     }
 
     fn has_amount(&self) -> bool {
@@ -672,7 +677,9 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
     // user means to do; it is not an order that gives value away for nothing.
     let chain = req.ctx.chain_id;
     let is_purchase = given.iter().all(|i| i.is_fungible(chain))
-        && received.iter().any(|r| r.is_nft() && !r.lowest().is_zero());
+        && received
+            .iter()
+            .any(|r| r.is_nft(chain) && !r.lowest().is_zero());
     if given
         .iter()
         .any(|i| matches!(i.asset, Asset::Erc20 { .. }) && !i.is_fungible(chain))

@@ -271,10 +271,11 @@ impl<'a> Builder<'a> {
                 if let Some(typed) = &summary.typed_data {
                     self.typed_grants.clone_from(&typed.grants);
                     self.check_permit_token(typed);
+                    let chain_id = self.inputs.request.chain_id();
                     self.bid_collections = typed
                         .order
                         .as_ref()
-                        .map(bid_collections)
+                        .map(|order| bid_collections(order, chain_id))
                         .unwrap_or_default();
                 }
                 self.delegations.extend(summary.delegations);
@@ -996,8 +997,10 @@ impl<'a> Builder<'a> {
 }
 
 /// The collections an order pays coin or tokens for. An order that gives an NFT away is judged
-/// by what it is paid, not by who made the collection.
-fn bid_collections(order: &decode::TypedOrder) -> Vec<Address> {
+/// by what it is paid, not by who made the collection. An "NFT" whose contract is coin or a
+/// listed token is no collection: a clean verdict about USDC says nothing about what the
+/// payment buys, so it is never taken for one (the decoder already calls such an order red).
+fn bid_collections(order: &decode::TypedOrder, chain_id: u64) -> Vec<Address> {
     let pays_in_money = !order.gives.is_empty()
         && order
             .gives
@@ -1009,6 +1012,8 @@ fn bid_collections(order: &decode::TypedOrder) -> Vec<Address> {
     let mut collections = Vec::new();
     for item in &order.gets {
         if let Asset::Erc721 { token, .. } | Asset::Erc1155 { token, .. } = item.asset
+            && !token.is_zero()
+            && tokens::lookup(chain_id, token).is_none()
             && !collections.contains(&token)
         {
             collections.push(token);
