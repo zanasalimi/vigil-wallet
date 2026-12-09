@@ -155,6 +155,18 @@ fn the_new_amount_cannot_itself_be_unlimited() {
     assert!(limit_approval(&tx, U256::from(1u8) << 255usize).is_err());
 }
 
+// The wallet shows a grant as unlimited from the broad-grant line, not only from 2^128, so
+// the offer to limit it covers the same grants.
+#[test]
+fn a_broad_approve_under_two_to_the_128_is_narrowed_too() {
+    let trillion_usdc = U256::from(10u8).pow(U256::from(18u8));
+    let tx = approve_tx(trillion_usdc, 0, false);
+    assert!(limit_approval(&tx, U256::from(5_000_000u64)).is_ok());
+    assert!(limit_approval(&tx, trillion_usdc).is_err());
+    let below = approve_tx(trillion_usdc - U256::ONE, 0, false);
+    assert!(limit_approval(&below, U256::from(5_000_000u64)).is_err());
+}
+
 #[test]
 fn a_transfer_is_never_rewritten() {
     let data = transfer_data(SPENDER, 5);
