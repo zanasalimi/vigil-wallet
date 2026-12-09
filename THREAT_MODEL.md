@@ -97,7 +97,7 @@ Derived properties the design relies on:
 
 ## 6. Threats and mitigations
 
-IDs are stable and referenced from specifications and tests. Gaps in numbering are
+IDs are stable and referenced from tests and attack fixtures. Gaps in numbering are
 intentional.
 
 ### S. Signing and transactions
@@ -181,7 +181,7 @@ else is blocked; one that fails the token or gas condition needs the hold.
 
 | ID | Threat | Mitigation | Status |
 | --- | --- | --- | --- |
-| A1 | Address poisoning (lookalike prefix and suffix, zero-value and fake `transferFrom` entries) | Similarity check against history and address book; poisoned entries hidden; full-address confirmation | Planned |
+| A1 | Address poisoning (lookalike prefix and suffix, zero-value and fake `transferFrom` entries) | Similarity check against history and address book; poisoned entries hidden; full-address confirmation Tested (fixture `a1-poisoned-lookalike` in the app tests, `same_ends_different_middle_is_lookalike_with_positions`) |
 | A2 | Clipboard hijack | Pasted address compared to the last copied one, from the Paste button and the system menu alike; checked on paste and again before signing | Tested |
 | A3 | ENS spoofing: homoglyph names, changed resolution | Resolved address always shown; warning if resolution changed since last use | Planned |
 | A4 | Fake tokens: same symbol or logo, Unicode names, URLs in token names | Token-list match; spam hidden by default; names sanitised and length-capped; links never rendered | Planned |
@@ -204,18 +204,18 @@ else is blocked; one that fails the token or gas condition needs the hold.
 | ID | Threat | Mitigation | Status |
 | --- | --- | --- | --- |
 | M1 | Stolen phone, PIN brute force | Slot key derived from Argon2id(PIN) (calibrated to at least 500 ms, 64 MiB floor) combined with a per-slot hardware key usable only while the device is unlocked, so every guess needs this device; one attempt counter for both slots, persisted before each attempt; five free attempts, then 30 s rising to 1 h per attempt on a boot-monotonic clock; no auto-wipe; optional alphanumeric passcode Residual risk: the counter lives in app-sandbox storage on Android and in the keychain on iOS, so an attacker who can roll back the sandbox or restore a device image can reset it. The hardware key and Argon2id still bound every guess to this device, but the delay schedule is not tamper-proof against that attacker. A missing or unreadable record counts as the longest delay, never as zero attempts. | Planned |
-| M2 | Coercion | Duress PIN opens a decoy persona whose seed is one-way derived from the real one. Two slots and two fixed-size persona stores always exist, with or without a duress PIN; unlock runs both derivations concurrently in equal time; no code path branches on persona; no plaintext record of the last opened slot; footprint and unlock timing tested identical Residual risk: biometrics are not a secret, so a coerced fingerprint or face opens whichever persona is enrolled for them. The duress PIN is the only protection under coercion; keep biometrics off for the persona that must be deniable. | Planned |
-| M3 | Screenshots, screen recording, app-switcher snapshot | `FLAG_SECURE` on Android; capture blocking and snapshot blur on iOS for seed and signing screens | Planned |
+| M2 | Coercion | Duress PIN opens a decoy persona whose seed is one-way derived from the real one. Two slots and two fixed-size persona stores always exist, with or without a duress PIN; unlock runs both derivations concurrently in equal time; no code path branches on persona; no plaintext record of the last opened slot; footprint and unlock timing tested identical Residual risk: biometrics are not a secret, so a coerced fingerprint or face opens whichever persona is enrolled for them. The duress PIN is the only protection under coercion; keep biometrics off for the persona that must be deniable. Implemented |
+| M3 | Screenshots, screen recording, app-switcher snapshot | `FLAG_SECURE` on Android; capture blocking and snapshot blur on iOS for seed and signing screens Implemented |
 | M4 | Overlay and tapjacking (Android) | `filterTouchesWhenObscured` on critical controls; overlay windows hidden from Android 12; an overlay detected during signing blocks it | Implemented |
 | M5 | Accessibility-service malware, third-party keyboards reading seed entry | Secure text entry, no personalised learning, in-app word picker for seed import | Planned |
-| M6 | Backup extraction (adb backup, iTunes, device transfer) | `allowBackup=false`; keychain items restricted to this device; nothing secret in MMKV or AsyncStorage | Planned |
+| M6 | Backup extraction (adb backup, iTunes, device transfer) | `allowBackup=false`; keychain items restricted to this device; nothing secret in MMKV or AsyncStorage Implemented |
 | M7 | Secrets in logs, crash reports, JS heap, navigation params | Keys, PINs and slots handled only in native code and Rust; secret-handling FFI items excluded from the TypeScript bindings, enforced by a required CI check; zeroize on drop; no crash reporter or remote logging Residual risk: uniffi copies arguments and return values through buffers that are not zeroized, so seed and key bytes can linger in native memory after a call until the allocator reuses it. Neither reaches JavaScript or storage. | Planned |
 | M8 | Rooted or jailbroken device, hooking, repackaged APK | Permanent warning; installed APK signature check; no claim of safety on such devices | Planned |
 | M9 | Deep link and intent hijacking (Android) | A link from another app can carry only a WalletConnect pairing code; every other link opens the home screen with nothing filled in; explicit intents. The custom scheme is not verified: another app can register it too, so the pairing code is the only thing a link can carry and the connect sheet still decides | Tested |
 | M10 | Lock-screen leakage | Notifications show only a fixed string, never amounts or addresses | Planned |
 | M11 | Biometric enrolment change | Biometric key invalidated on enrolment change; the PIN still unlocks | Planned |
 | X1 | Backend URL or pinned key swapped through social engineering or a link | Custom backend set only in a native flow behind the PIN, with fingerprint confirmation; never settable from JS, a deep link, QR or WalletConnect; tamper-evident storage reverts to the bundled backend; persistent "Custom backend" banner The same release gate keeps the development key out of builds, where it would let anyone with the public seed forge verdicts or be confirmed as a custom backend key. | Planned |
-| X12 | Duress leak via WalletConnect sessions, address book, push history, backup file or OS traces | Every such store lives in a per-persona, fixed 1 MiB sealed store; every write rewrites both stores and both slots, so snapshots always show both changing. The backup file is fixed-size with two sections, the unused one random; the section index is chosen at random and recorded only inside the slots; opening always runs both KDFs to completion; earlier cloud revisions are deleted after each write | Planned |
+| X12 | Duress leak via WalletConnect sessions, address book, push history, backup file or OS traces | Every such store lives in a per-persona, fixed 1 MiB sealed store; every write rewrites both stores and both slots, so snapshots always show both changing. The backup file is fixed-size with two sections, the unused one random; the section index is chosen at random and recorded only inside the slots; opening always runs both KDFs to completion; earlier cloud revisions are deleted after each write Implemented |
 
 ### B. Backups and keys
 
@@ -303,6 +303,7 @@ Known, recorded, and not mitigated further in this version.
 | R30 | Simulation sends the unsigned transaction (`eth_createAccessList`) to the RPC provider before the user decides | The provider is already trusted for state; the request is not broadcast, and no key material is involved |
 | R31 | A site is listed as phishing, or flagged by Verify, after the user connected, while its session stays open | Every request asks the phishing list and the Verify result again; a hit refuses the request, shows why and ends the session. A list that is stale or unavailable cannot flag a site, so a site missing from an old list is still judged only at connect time |
 | R32 | A compromised server answers "no reasons" for a permit or Permit2 signature whose spender is an EOA | Same defence as R22: the app reads the code at the decoded spender through both signing RPC sources and raises `spender_is_eoa` itself, so the red does not depend on the server |
+| R33 | The recipient of a send is read from the transaction calldata, not from a `Transfer` log in the simulation | The core accepts a send only when the simulation shows the sender losing exactly the sent asset and amount and nothing else (`verified_send`), so value cannot leave by another route. Where it went is judged by the recipient's risk verdict, which counts only for that address and role (A6) |
 
 ## 8. Out of scope
 
