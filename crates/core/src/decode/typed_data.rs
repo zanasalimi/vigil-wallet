@@ -205,12 +205,20 @@ pub fn decode_typed_data(ctx: &DecodeContext<'_>, json: &[u8]) -> Result<Summary
         document.verifying_contract,
         document.chain_id
     ));
+    let name = domain_text(&document, "name");
+    let version = domain_text(&document, "version");
+    if [&name, &version]
+        .into_iter()
+        .any(|text| text.as_ref().is_some_and(|(_, hidden)| *hidden))
+    {
+        flag_hidden_characters(&mut summary);
+    }
     summary.typed_data = Some(TypedData {
         kind: TypedDataKind::Eip2612Permit,
         primary_type: printable(primary),
         domain: TypedDomain {
-            name: domain_text(&document, "name"),
-            version: domain_text(&document, "version"),
+            name: name.map(|(text, _)| text),
+            version: version.map(|(text, _)| text),
             chain_id: document.chain_id,
             verifying_contract: document.verifying_contract,
             label: typed_known::label(document.verifying_contract),
@@ -243,13 +251,14 @@ pub(super) fn flag_hidden_characters(summary: &mut Summary) {
     );
 }
 
-fn domain_text(document: &Document, key: &str) -> Option<String> {
-    document
-        .root
-        .get("domain")?
-        .get(key)?
-        .as_str()
-        .map(printable)
+/// The domain's `name` or `version` as shown, and whether it held characters that had to be
+/// escaped or could not be shown at all.
+fn domain_text(document: &Document, key: &str) -> Option<(String, bool)> {
+    let text = document.root.get("domain")?.get(key)?.as_str()?;
+    Some(match sanitize(text) {
+        Some((shown, escaped)) => (shown, escaped),
+        None => ("(unprintable)".to_owned(), true),
+    })
 }
 
 fn printable(text: &str) -> String {
