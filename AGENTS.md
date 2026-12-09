@@ -86,7 +86,7 @@ Direct pushes to `main` are blocked. Force-pushes to shared branches are not all
 - No `unwrap`, `expect` or `panic!` outside tests and provably infallible startup code.
 - Errors: `thiserror` in libraries, `anyhow` only at binary edges.
 - Secrets are wrapped in `secrecy` / `zeroize` types and never implement `Debug` or `Display`.
-- Constant-time comparison for anything secret. Randomness from `OsRng` only.
+- Constant-time comparison for anything secret. Randomness comes from the operating system's CSPRNG only (`OsRng` or `getrandom`).
 - Database access through `sqlx` with compile-time checked queries. No string-built SQL.
 - Every external call has a timeout. Every public endpoint has a rate limit and a body size limit.
 
