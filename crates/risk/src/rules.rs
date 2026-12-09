@@ -166,7 +166,8 @@ fn is_unlimited(grant: &Grant) -> bool {
 }
 
 /// Whether the grant gives the spender everything, which is what the rule judges. The core
-/// draws the same line for the same grant, so the app and the server cannot disagree on it.
+/// draws the same line when it is given the same decimals. Without them it uses 2^96, so for an
+/// unlisted token whose decimals the facts know, the server is the stricter of the two.
 fn is_broad(grant: &Grant, chain_id: u64, facts: &Facts) -> bool {
     grant.kind == GrantKind::OperatorForAll
         || vigil_core::grants::is_broad_grant_with_decimals(
