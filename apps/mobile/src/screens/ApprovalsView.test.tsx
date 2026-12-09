@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
-import { copy } from '../copy/copy';
 import type { ApprovalsState, ChainView } from '../approvals/controller';
 import type { ApprovalRow } from '../approvals/rows';
 import { copy } from '../copy/copy';

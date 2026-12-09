@@ -233,6 +233,7 @@ describe('HomeScreen approvals warning', () => {
           name: 'Sepolia',
           status: 'ready',
           cached: false,
+          riskComplete: true,
           updatedAtMs: 1,
           rows: [
             {
@@ -244,6 +245,8 @@ describe('HomeScreen approvals warning', () => {
               tokenId: null,
               amount: 5_000_000n,
               confirmed: true,
+              revocable: true,
+              tokenListed: true,
               approvedAtMs: null,
               risk: { level: 'red', badge: 'hacked', reasons: [] },
               symbol: 'USDC',

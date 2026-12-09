@@ -17,6 +17,8 @@ function row(token: `0x${string}`, overrides: Partial<ApprovalRow> = {}): Approv
     tokenId: null,
     amount: null,
     confirmed: true,
+    revocable: true,
+    tokenListed: true,
     approvedAtMs: null,
     risk: { level: 'red', badge: 'hacked', reasons: [] },
     symbol: 'USDC',
