@@ -9,12 +9,15 @@ test/                 canceller unit and invariant tests against small stand-ins
 test/vault/           the vault against the pinned Safe, Delay and factories
 lib/                  vendored Safe v1.4.1 and Zodiac Delay v1.0.1 sources, with their licences
 fixtures/             pinned-code.json (code of the pinned contracts) and vault-lifecycle.json
-scripts/              lock.mjs (bytecode lock) and pinned-code.mjs (refreshes pinned-code.json)
+scripts/              lock.mjs (bytecode lock), pinned-code.mjs (refreshes pinned-code.json) and
+                      safe-rebuild.mjs (rebuilds the Safe contracts with solc 0.7.6)
 canceller.*           the bytecode lock the Rust core embeds
 ```
 
 Run everything with `just contracts`. It needs Foundry at the version pinned in
-`.github/workflows/ci.yml`; the compiler is pinned in `foundry.toml` and never fetched.
+`.github/workflows/ci.yml`; the compiler is pinned in `foundry.toml` and never fetched. The Safe
+rebuild needs solc 0.7.6 (`~/.local/share/svm/0.7.6/solc-0.7.6`, `%APPDATA%\svm\0.7.6\solc-0.7.6` on
+Windows, or `SOLC_0_7_6`); it is skipped without it locally and fails in CI.
 
 ## What the vault tests run
 
@@ -47,7 +50,11 @@ directory's README names the upstream commit.
   code yields the runtime code found on chain.
 - Safe proxy: a proxy made by the pinned factory has the runtime hash `SAFE_PROXY_RUNTIME_HASH`,
   and the factory's `proxyCreationCode` hashes to the creation code the core embeds.
-- Safe singleton, factories, fallback handler, multisend: the deployments were built with solc
-  0.7.6, which this build does not fetch, so their bytecode cannot be rebuilt here. Their code is
-  read from both chains, which must agree, and the tests check that each exposes the same set of
-  functions as the vendored v1.4.1 sources.
+- Safe singleton (`SafeL2`), proxy factory, fallback handler, multisend: `scripts/safe-rebuild.mjs`
+  rebuilds them from the vendored v1.4.1 sources with solc 0.7.6 (SHA-256 checked in CI), the
+  compiler Safe used, with the optimiser off as in Safe's own build. The runtime code equals the
+  code on chain except for the 32-byte IPFS hash in each metadata trailer (two in the factory,
+  which embeds the proxy code). That hash covers the build tool's source paths and settings, and
+  Safe's deployment build is not published, so it could not be reproduced. The code is also read
+  from both chains, which must agree, and is what the tests run; they check that each contract
+  exposes the same functions as the vendored source.

@@ -3,7 +3,7 @@ pragma solidity 0.8.26;
 
 import {VaultFork} from "./support/VaultFork.sol";
 // Imported so the vendored sources are compiled and their artifacts can be read below.
-import {Safe} from "safe/Safe.sol";
+import {SafeL2} from "safe/SafeL2.sol";
 import {SafeProxyFactory} from "safe/proxies/SafeProxyFactory.sol";
 import {CompatibilityFallbackHandler} from "safe/handler/CompatibilityFallbackHandler.sol";
 import {MultiSendCallOnly} from "safe/libraries/MultiSendCallOnly.sol";
@@ -19,9 +19,10 @@ interface IProxyFactory {
 /// What ties the code the vault tests run to the deployments the app is pinned to.
 ///
 /// The Delay master copy is rebuilt from its audited creation code and must land on the pinned
-/// address. The Safe contracts were compiled with solc 0.7.6, which this build does not fetch,
-/// so their runtime code comes from the chains themselves (identical on Base Sepolia and Base)
-/// and is held against the vendored v1.4.1 sources by function selector.
+/// address. The Safe contracts are built with solc 0.7.6, which this project does not use, so the
+/// tests run their code as read from the chains (identical on Base Sepolia and Base) and hold it
+/// against the vendored v1.4.1 sources by function selector. `scripts/safe-rebuild.mjs` also
+/// rebuilds them with solc 0.7.6 and compares the code.
 contract PinnedCodeTest is VaultFork {
     function setUp() public {
         setUpFork();
@@ -92,7 +93,7 @@ contract PinnedCodeTest is VaultFork {
     }
 
     function test_theChainCodeExposesTheFunctionsOfTheVendoredSources() public view {
-        assertSameSelectors("Safe.sol:Safe", "SAFE_SINGLETON");
+        assertSameSelectors("SafeL2.sol:SafeL2", "SAFE_SINGLETON");
         assertSameSelectors("SafeProxyFactory.sol:SafeProxyFactory", "SAFE_PROXY_FACTORY");
         assertSameSelectors("CompatibilityFallbackHandler.sol:CompatibilityFallbackHandler", "FALLBACK_HANDLER");
         assertSameSelectors("MultiSendCallOnly.sol:MultiSendCallOnly", "MULTISEND_CALL_ONLY");
