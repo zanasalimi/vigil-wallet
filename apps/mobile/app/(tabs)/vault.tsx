@@ -15,6 +15,9 @@ export default function VaultRoute() {
             cooldownHandoff.put(hours);
             router.push({ pathname: '/pair', params: { role: 'main' } });
           }}
+          onRelease={() => {
+            router.push('/withdraw');
+          }}
         />
       )}
     </AccountGate>

@@ -97,6 +97,7 @@ function props(state: VaultState, overrides: Partial<VaultViewProps> = {}): Vaul
     onPair: jest.fn(),
     onRefresh: jest.fn(),
     onQueue: jest.fn(),
+    onRelease: jest.fn(),
     onExecute: jest.fn(),
     onClearExpired: jest.fn(),
     onTopUp: jest.fn(),
@@ -119,6 +120,16 @@ const none: VaultState = {
   guardianGasFloor: null,
   notice: null,
 };
+
+describe('vault view withdrawal with the guardian', () => {
+  it('opens it from the dashboard and says what it does', async () => {
+    const onRelease = jest.fn();
+    await render(<VaultView {...props(ready(), { onRelease })} />);
+    expect(screen.getByText(copy.release.openNote)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('vault-release'));
+    expect(onRelease).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('vault view without a vault', () => {
   it('explains the vault in three steps before asking for anything', async () => {

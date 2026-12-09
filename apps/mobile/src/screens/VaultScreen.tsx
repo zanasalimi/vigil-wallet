@@ -14,10 +14,12 @@ export interface VaultScreenProps {
   account: WalletAccount;
   /** Opens the pairing screen for the chosen delay. */
   onPair: (hours: CooldownHours) => void;
+  /** Opens a withdrawal with the guardian. */
+  onRelease: () => void;
 }
 
 /** The Vault tab. Everything a vault does goes through one controller shared across visits. */
-export function VaultScreen({ account, onPair }: VaultScreenProps) {
+export function VaultScreen({ account, onPair, onRelease }: VaultScreenProps) {
   const wallet = useWallet();
   const { mode } = useSettings();
   const { state, controller } = useVault(account);
@@ -51,6 +53,7 @@ export function VaultScreen({ account, onPair }: VaultScreenProps) {
         void controller.setup(input);
       }}
       onPair={onPair}
+      onRelease={onRelease}
       {...(paired === null ? {} : { paired })}
       onRefresh={() => {
         void controller.refresh();

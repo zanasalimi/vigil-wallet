@@ -33,6 +33,8 @@ export interface VaultDashboardProps {
   topUpWei: bigint;
   onRefresh: () => void;
   onQueue: (item: ItemFields) => void;
+  /** Opens a withdrawal that the guardian phone approves, which leaves without the waiting time. */
+  onRelease: () => void;
   onExecute: (item: ItemFields) => void;
   onClearExpired: () => void;
   onTopUp: (amount: bigint) => void;
@@ -55,6 +57,7 @@ export function VaultDashboard({
   topUpWei,
   onRefresh,
   onQueue,
+  onRelease,
   onExecute,
   onClearExpired,
   onTopUp,
@@ -138,6 +141,17 @@ export function VaultDashboard({
         width="full"
         testID="vault-withdraw"
       />
+      <Button
+        label={copy.release.open}
+        variant="secondary"
+        onPress={onRelease}
+        state={busy ? 'disabled' : 'default'}
+        width="full"
+        testID="vault-release"
+      />
+      <AppText variant="footnote" color="secondary">
+        {copy.release.openNote}
+      </AppText>
 
       <SectionHeader title={copy.vault.queueTitle} />
       {state.loading && queue === null ? (

@@ -24,6 +24,7 @@ export interface VaultViewProps
       | 'topUpWei'
       | 'onRefresh'
       | 'onQueue'
+      | 'onRelease'
       | 'onExecute'
       | 'onClearExpired'
       | 'watchStatus'
