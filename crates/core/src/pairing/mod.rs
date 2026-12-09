@@ -168,7 +168,14 @@ pub(crate) fn label_is_plain(label: &str) -> bool {
             || matches!(c,
                 '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
                 | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
-                | '\u{fff9}'..='\u{fffb}')
+                | '\u{fff9}'..='\u{fffb}'
+                // Characters that render as nothing or as a blank: Unicode's default
+                // ignorable set, the Hangul fillers, variation selectors, tag characters and
+                // the braille blank.
+                | '\u{034f}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+                | '\u{180b}'..='\u{180f}' | '\u{2800}' | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
     };
     !label.is_empty()
         && label.len() <= MAX_LABEL_BYTES
