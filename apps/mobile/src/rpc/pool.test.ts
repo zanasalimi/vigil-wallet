@@ -79,7 +79,43 @@ describe('EndpointPool', () => {
     const { pool } = makePool();
     for (const url of urls) for (let i = 0; i < 3; i += 1) pool.recordFailure(url);
     expect(pool.allDown()).toBe(true);
-    expect(pool.pick(2)).toEqual([]);
+  });
+
+  it('still offers the endpoint that recovers first when every endpoint is down', () => {
+    const { pool, advance } = makePool();
+    for (let i = 0; i < 3; i += 1) pool.recordFailure(urls[1]);
+    advance(1_000);
+    for (const url of [urls[0], urls[2]]) for (let i = 0; i < 3; i += 1) pool.recordFailure(url);
+    expect(pool.pick(2)).toEqual([urls[1]]);
+  });
+
+  it('keeps resting endpoints out of display reads while another one is live', () => {
+    const { pool } = makePool();
+    for (const url of [urls[0], urls[1]]) for (let i = 0; i < 3; i += 1) pool.recordFailure(url);
+    expect(pool.pick(3)).toEqual([urls[2]]);
+  });
+
+  it('tries rested endpoints for a signing pair rather than giving up, soonest first', () => {
+    const { pool, advance } = makePool();
+    for (let i = 0; i < 3; i += 1) pool.recordFailure(urls[2]);
+    advance(1_000);
+    for (const url of [urls[0], urls[1]]) for (let i = 0; i < 3; i += 1) pool.recordFailure(url);
+    expect(pool.pickForSigning()).toEqual([urls[2], urls[0]]);
+  });
+
+  it('pairs a live endpoint with a rested one before giving up on signing', () => {
+    const { pool } = makePool({ userUrls: [] });
+    for (const url of [urls[1], urls[2]]) for (let i = 0; i < 3; i += 1) pool.recordFailure(url);
+    const picked = pool.pickForSigning();
+    expect(picked).toHaveLength(2);
+    expect(picked[0]).toBe(urls[0]);
+  });
+
+  it('never offers an endpoint that was taken out for good', () => {
+    const { pool } = makePool();
+    pool.disable(urls[0]);
+    for (const url of [urls[1], urls[2]]) for (let i = 0; i < 3; i += 1) pool.recordFailure(url);
+    expect(pool.pickForSigning().sort()).toEqual([urls[1], urls[2]]);
   });
 
   it('disables a user endpoint that reports another chain', () => {

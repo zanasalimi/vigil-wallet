@@ -39,15 +39,23 @@ describe('createChainAccess', () => {
     expect(made).toHaveLength(2);
   });
 
-  it('takes an endpoint out after three failed calls and then has no signing pair', async () => {
+  it('takes an endpoint out of display reads after three failed calls', async () => {
     const { access } = setup();
     const failing = access
       .signingPair(sepolia)
       ?.find((reader) => reader.url.includes('ethpandaops'));
     for (let i = 0; i < 3; i += 1) await failing?.head().catch(() => undefined);
-    expect(access.signingPair(sepolia)).toBeNull();
     expect(access.display(sepolia, 2)).toHaveLength(1);
     expect(access.allDown(sepolia)).toBe(false);
+  });
+
+  it('still tries a rested endpoint for signing, so a recovered network is noticed at once', async () => {
+    const { access } = setup();
+    const failing = access
+      .signingPair(sepolia)
+      ?.find((reader) => reader.url.includes('ethpandaops'));
+    for (let i = 0; i < 3; i += 1) await failing?.head().catch(() => undefined);
+    expect(access.signingPair(sepolia)).toHaveLength(2);
   });
 
   it('does not rest an endpoint that only refuses a method it does not serve', async () => {
@@ -142,7 +150,7 @@ describe('createChainAccess', () => {
       emit(true);
       await failAll();
       expect(access.allDown(sepolia)).toBe(true);
-      expect(access.signingPair(sepolia)).toBeNull();
+      expect(access.display(sepolia, 2)).toHaveLength(1);
     });
   });
 });

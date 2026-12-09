@@ -84,21 +84,45 @@ export class EndpointPool {
     return [...live.slice(start), ...live.slice(0, start)];
   }
 
-  /** Up to `count` live endpoints for a display read: the user's own first, then built-ins. */
+  /** Rested endpoints, the one that comes back soonest first. Endpoints taken out for good are left out. */
+  private rested(urls: readonly string[]): string[] {
+    return urls
+      .filter((url) => !this.disabled.has(url) && this.isDown(url))
+      .sort((a, b) => this.stateOf(a).downUntil - this.stateOf(b).downUntil);
+  }
+
+  /**
+   * Up to `count` live endpoints for a display read: the user's own first, then built-ins.
+   * When every endpoint is resting, the one that returns soonest is tried anyway, so a screen
+   * does not stay empty for the length of the pause after the network came back.
+   */
   pick(count: number): string[] {
     const picked = [...this.rotate(this.user), ...this.rotate(this.builtIn)].slice(0, count);
     this.turn += 1;
-    return picked;
+    if (picked.length > 0) return picked;
+    const [soonest] = this.rested([...this.user, ...this.builtIn]);
+    return soonest === undefined || count < 1 ? [] : [soonest];
   }
 
-  /** Two live endpoints, at least one built-in, for reads that decide a signature. */
+  /**
+   * Two endpoints, at least one built-in, for reads that decide a signature. A resting endpoint
+   * fills a place a live one cannot: refusing to ask would not be safer, since a source that
+   * still fails leaves the two-source check without an answer and signing is refused anyway,
+   * while a source that has recovered lets the request through at once.
+   */
   pickForSigning(): string[] {
-    const builtIn = this.rotate(this.builtIn);
-    const user = this.rotate(this.user);
+    const liveBuiltIn = this.rotate(this.builtIn);
+    const liveUser = this.rotate(this.user);
     this.turn += 1;
-    const first = builtIn[0];
+    const first = liveBuiltIn[0] ?? this.rested(this.builtIn)[0];
     if (first === undefined) return [];
-    const second = builtIn[1] ?? user[0];
+    const ordered = [
+      ...liveBuiltIn,
+      ...liveUser,
+      ...this.rested(this.builtIn),
+      ...this.rested(this.user),
+    ];
+    const second = ordered.find((url) => url !== first);
     return second === undefined ? [first] : [first, second];
   }
 }
