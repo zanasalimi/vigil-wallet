@@ -139,6 +139,23 @@ impl Cooldown {
     }
 }
 
+/// What a search that finished should leave behind when another search of the same contract
+/// kept its own result meanwhile. A gap seen by either is a gap, and only a narrower window
+/// that lies inside the kept one replaces it: a result that contradicts the kept one is not
+/// trusted over it.
+fn merge_window(kept: Option<Window>, found: Window) -> Window {
+    let Some(kept) = kept else {
+        return found;
+    };
+    let gap = kept.gap || found.gap;
+    let inside = found.low >= kept.low && found.high <= kept.high;
+    if inside {
+        Window { gap, ..found }
+    } else {
+        Window { gap, ..kept }
+    }
+}
+
 impl Window {
     fn found(self, head: u64) -> Found {
         if self.gap {
@@ -367,6 +384,8 @@ impl Lookup {
         )
         .await;
         if let Ok(mut kept) = self.windows.lock() {
+            // Another search of this contract may have stored its result while this one ran.
+            window = merge_window(kept.get(&key).copied(), window);
             if kept.len() >= KEPT_WINDOWS {
                 kept.clear();
             }
@@ -753,6 +772,42 @@ mod tests {
             }
         }
         assert_eq!(stored, Some(4_848_135));
+    }
+
+    fn window(low: u64, high: u64, gap: bool) -> Window {
+        Window { low, high, gap }
+    }
+
+    #[test]
+    fn a_narrower_window_that_agrees_replaces_the_kept_one() {
+        let kept = window(10, 900, false);
+        assert_eq!(
+            merge_window(Some(kept), window(400, 500, false)),
+            window(400, 500, false)
+        );
+        assert_eq!(
+            merge_window(None, window(400, 500, false)),
+            window(400, 500, false)
+        );
+    }
+
+    #[test]
+    fn a_wider_window_never_widens_the_kept_one() {
+        let kept = window(400, 500, false);
+        assert_eq!(merge_window(Some(kept), window(10, 900, false)), kept);
+    }
+
+    #[test]
+    fn a_window_that_disagrees_with_the_kept_one_does_not_replace_it() {
+        let kept = window(400, 500, false);
+        assert_eq!(merge_window(Some(kept), window(600, 700, false)), kept);
+    }
+
+    #[test]
+    fn a_gap_seen_by_either_search_is_kept() {
+        let with_gap = window(400, 500, true);
+        assert!(merge_window(Some(window(10, 900, false)), with_gap).gap);
+        assert!(merge_window(Some(with_gap), window(450, 460, false)).gap);
     }
 
     #[test]
