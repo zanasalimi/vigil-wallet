@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getAddress } from 'viem';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { AddressText } from '../components/AddressText';
@@ -6,6 +7,7 @@ import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { QrCode } from '../components/QrCode';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { Sheet } from '../components/Sheet';
@@ -17,6 +19,7 @@ import { copy } from '../copy/copy';
 import { formatTokenDetail } from '../money/amount';
 import { Screen } from '../screens/Screen';
 import { theme } from '../theme';
+import { encodeDescriptor } from '../vaults/descriptor';
 import { formatCountdown } from '../vaults/format';
 import type { QueueItem } from '../vaults/queue';
 import { countdownSeconds } from '../vaults/status';
@@ -114,6 +117,22 @@ export function GuardianView(props: GuardianViewProps) {
           surface="card"
         />
         <WatchStatusLine status={props.watchStatus ?? null} />
+        {state.record === null ? null : (
+          <View style={styles.code}>
+            <SectionHeader title={text.codeTitle} />
+            <AppText variant="footnote" color="secondary">
+              {text.codeBody}
+            </AppText>
+            <QrCode
+              value={encodeDescriptor({
+                chainId: state.record.config.chainId,
+                safe: getAddress(state.record.config.safe),
+              })}
+              label={text.codeLabel}
+              testID="guardian-vault-code"
+            />
+          </View>
+        )}
         {state.gas.kind === 'none' ? (
           <Banner
             variant="danger"
@@ -323,6 +342,7 @@ function Loading() {
 const styles = StyleSheet.create({
   notice: { paddingBottom: theme.space['3'], paddingHorizontal: theme.space['screen-gutter'] },
   content: { gap: theme.space['4'], paddingHorizontal: theme.space['screen-gutter'] },
+  code: { gap: theme.space['2'] },
   detail: { gap: theme.space['4'] },
   field: { gap: theme.space['1'] },
 });

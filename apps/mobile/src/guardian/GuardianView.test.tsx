@@ -111,6 +111,20 @@ function props(
   };
 }
 
+describe('guardian view vault code', () => {
+  it('shows the vault descriptor as a QR beside the queue, with what it is for', async () => {
+    await render(<GuardianView {...props(watching())} />);
+    expect(screen.getByText(copy.guardianMode.codeTitle)).toBeOnTheScreen();
+    expect(screen.getByText(copy.guardianMode.codeBody)).toBeOnTheScreen();
+    expect(screen.getByLabelText(copy.guardianMode.codeLabel)).toBeOnTheScreen();
+  });
+
+  it('shows no code before the vault is known', async () => {
+    await render(<GuardianView {...props(watching({ record: null }))} />);
+    expect(screen.queryByText(copy.guardianMode.codeTitle)).toBeNull();
+  });
+});
+
 describe('guardian view', () => {
   it('offers pairing when nothing is paired', async () => {
     const onPair = jest.fn();

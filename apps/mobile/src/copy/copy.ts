@@ -690,6 +690,10 @@ export const copy = {
   },
   guardianMode: {
     badge: 'Guardian mode',
+    codeTitle: 'Vault code',
+    codeBody:
+      'If you lose your main phone, scan this code on the new one after you restore it. It names the vault and holds no secret.',
+    codeLabel: 'QR code that names this vault',
     pairedHeadline: (name: string) => `Watching ${name}'s vault`,
     pairedBody:
       'This phone can stop withdrawals on its own. Releasing one early also needs the main phone.',
