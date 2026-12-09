@@ -109,6 +109,12 @@ function configOf(paired: PairedState, vault: PairedVault): VaultRecord['config'
   };
 }
 
+/** The vault this phone guards on `chainId`, as its stored pairing and pin describe it. */
+export function guardedVault(paired: PairedState, chainId: number): VaultRecord['config'] | null {
+  const vault = pinnedVault(paired, chainId);
+  return vault === null ? null : configOf(paired, vault);
+}
+
 /**
  * Everything the guardian's one screen does. The vault is shown as watched only after the core
  * accepted what two chain sources returned for it, and a stop is built by the core from a fresh

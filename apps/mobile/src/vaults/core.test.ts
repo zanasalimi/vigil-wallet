@@ -8,11 +8,13 @@ jest.mock('@vigil/core-ffi', () => ({
   delayItemHash: jest.fn(),
   guardianCancelCall: jest.fn(),
   guardianGasFloor: jest.fn(),
+  safeExecCall: jest.fn(),
   VaultField: { Singleton: 0, Owners: 3, CancellerCode: 15, NotDeployed: 16 },
   SafeOperation: { Call: 0, DelegateCall: 1 },
 }));
 
 import * as ffi from '@vigil/core-ffi';
+import { getAddress } from 'viem';
 
 import { coreVault } from './core';
 import type { VaultConfig } from './types';
@@ -48,6 +50,7 @@ const mockFfi = {
   delaySkipExpiredCall: jest.mocked(ffi.delaySkipExpiredCall),
   delayItemHash: jest.mocked(ffi.delayItemHash),
   guardianCancelCall: jest.mocked(ffi.guardianCancelCall),
+  safeExecCall: jest.mocked(ffi.safeExecCall),
   guardianGasFloor: jest.mocked(ffi.guardianGasFloor),
 };
 
@@ -218,5 +221,53 @@ describe('coreVault', () => {
       throw ffiError('Refused', { reasons: [] });
     });
     expect(coreVault().itemHash(item)).toBeNull();
+  });
+
+  describe('execCall', () => {
+    const tx = {
+      chainId: 84532,
+      safe,
+      to: owner,
+      value: 5n,
+      data: '0xabcd',
+      operation: 'call',
+      nonce: 4n,
+    } as const;
+    const signatures = [
+      { signer: owner, signature: `0x${'11'.repeat(65)}` },
+      { signer: guardian, signature: `0x${'22'.repeat(65)}` },
+    ] as const;
+
+    it('asks the core to assemble the Safe call for both owners', () => {
+      mockFfi.safeExecCall.mockReturnValue({ to: safe, data: buffer(1, 2), value: '0' });
+      expect(coreVault().execCall(tx, [owner, guardian], signatures)).toEqual({
+        to: getAddress(safe),
+        data: '0x0102',
+        value: 0n,
+      });
+      const [sent, owners, threshold, sigs] = mockFfi.safeExecCall.mock.calls[0] ?? [];
+      expect(sent).toMatchObject({
+        chainId: 84532n,
+        safe,
+        to: owner,
+        value: '5',
+        nonce: '4',
+        operation: ffi.SafeOperation.Call,
+      });
+      expect(new Uint8Array(sent?.data ?? new ArrayBuffer(0))).toEqual(Uint8Array.of(0xab, 0xcd));
+      expect(owners).toEqual([owner, guardian]);
+      expect(threshold).toBe(2);
+      expect(sigs).toHaveLength(2);
+      expect(new Uint8Array(sigs?.[1]?.signature ?? new ArrayBuffer(0))).toEqual(
+        new Uint8Array(65).fill(0x22),
+      );
+    });
+
+    it('returns null when the core refuses the signatures', () => {
+      mockFfi.safeExecCall.mockImplementation(() => {
+        throw ffiError('Refused');
+      });
+      expect(coreVault().execCall(tx, [owner, guardian], signatures)).toBeNull();
+    });
   });
 });

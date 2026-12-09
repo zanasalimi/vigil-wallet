@@ -118,6 +118,17 @@ export function sendGuardianCancel(
   deps: Pick<OperationDeps, 'access' | 'signer'>,
   input: { chain: SupportedChain; from: Address; signer: SignerRef; call: Call },
 ): Promise<OperationResult> {
+  return sendCall(deps, input);
+}
+
+/**
+ * Sends a call the core built, from one of this phone's accounts. The nonce and fees are read
+ * from the chain and the native sheet shows the call before it is signed.
+ */
+export function sendCall(
+  deps: Pick<OperationDeps, 'access' | 'signer'>,
+  input: { chain: SupportedChain; from: Address; signer: SignerRef; call: Call },
+): Promise<OperationResult> {
   return send(deps, { ...input, plainRecipient: false });
 }
 

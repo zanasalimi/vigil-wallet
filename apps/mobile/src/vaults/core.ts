@@ -1,6 +1,7 @@
 import * as core from '@vigil/core-ffi';
 import { getAddress, hexToBytes, toHex, type Address, type Hex } from 'viem';
 
+import type { SafeTxFields } from '../signing/native';
 import {
   secondsPerHour,
   type DelayState,
@@ -33,6 +34,12 @@ export interface ReadCall {
   data: Hex | null;
 }
 
+/** One owner's 65-byte signature over a Safe transaction, hex. */
+export interface OwnerSignature {
+  signer: Address;
+  signature: Hex;
+}
+
 export type VaultCheck =
   | { kind: 'protected' }
   /** The vault on chain differs from the plan; `field` is the first difference the core found. */
@@ -60,11 +67,24 @@ export interface VaultCore {
    */
   cancelCall(config: VaultConfig, state: DelayState, newTxNonce: bigint): BuiltCall | null;
   /**
+   * `execTransaction` for a transaction both owners signed, with the signatures in the order the Safe
+   * needs. Null when the core refuses the set: a signature that does not recover to its owner, a
+   * repeated owner, or a count other than two.
+   */
+  execCall(
+    tx: SafeTxFields,
+    owners: readonly Address[],
+    signatures: readonly OwnerSignature[],
+  ): BuiltCall | null;
+  /**
    * Wei the guardian account needs to pay for the cancels the core wants it to be able to make,
    * at `maxFeePerGas`. Null when the core cannot price the chain.
    */
   guardianGasFloor(chainId: number, maxFeePerGas: bigint): bigint | null;
 }
+
+/** A vault always has two owners and needs both. */
+const safeThreshold = 2;
 
 const planFailures: Readonly<Record<string, PlanFailure>> = {
   UnsupportedChain: 'unsupported-chain',
@@ -223,6 +243,33 @@ export function coreVault(): VaultCore {
               headTimestamp: state.headTimestamp,
             },
             newTxNonce.toString(),
+          ),
+        );
+      } catch {
+        return null;
+      }
+    },
+
+    execCall(tx, owners, signatures) {
+      try {
+        return builtCall(
+          core.safeExecCall(
+            {
+              chainId: BigInt(tx.chainId),
+              safe: tx.safe,
+              to: tx.to,
+              value: tx.value.toString(),
+              data: buffer(hexToBytes(tx.data)),
+              operation:
+                tx.operation === 'call' ? core.SafeOperation.Call : core.SafeOperation.DelegateCall,
+              nonce: tx.nonce.toString(),
+            },
+            [...owners],
+            safeThreshold,
+            signatures.map((entry) => ({
+              signer: entry.signer,
+              signature: buffer(hexToBytes(entry.signature)),
+            })),
           ),
         );
       } catch {

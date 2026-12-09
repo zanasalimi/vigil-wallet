@@ -1,8 +1,9 @@
 import { parseAbi } from 'viem';
 
-/** The read side of the pinned Safe that recovery needs to find a vault's owners and modules. */
+/** The read side of the pinned Safe: its owners and modules for recovery, and the nonce a transaction is signed for. */
 export const safeAbi = parseAbi([
   'function getOwners() view returns (address[])',
+  'function nonce() view returns (uint256)',
   'function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)',
 ]);
 

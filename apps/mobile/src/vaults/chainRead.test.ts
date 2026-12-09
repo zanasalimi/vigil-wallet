@@ -4,8 +4,9 @@ import { fakeReader } from '../../test/fakes/reader';
 import type { ReaderPair } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
 import type { ReadCall, VaultCore } from './core';
-import { readDelayState, readItemMeta, verifyVault } from './chainRead';
+import { readDelayState, readItemMeta, readSafeNonce, verifyVault } from './chainRead';
 import { delayAbi } from './delayAbi';
+import { safeAbi } from './safeAbi';
 import type { VaultConfig } from './types';
 
 const owner = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
@@ -164,5 +165,34 @@ describe('verifyVault', () => {
     );
     expect(result).toEqual({ kind: 'mismatch', field: 'notDeployed' });
     expect(toHex(new Uint8Array())).toBe('0x');
+  });
+});
+
+describe('readSafeNonce', () => {
+  const nonceReader = (answer: () => Promise<Hex>): ChainReader =>
+    fakeReader('https://a.example', {
+      call: (to, data) => {
+        expect(to).toBe(safe);
+        expect(data).toBe(encodeFunctionData({ abi: safeAbi, functionName: 'nonce' }));
+        return answer();
+      },
+    });
+
+  it('returns the nonce when both sources agree', async () => {
+    const pair: ReaderPair = [
+      nonceReader(() => Promise.resolve(word(7n))),
+      nonceReader(() => Promise.resolve(word(7n))),
+    ];
+    expect(await readSafeNonce(pair, safe)).toBe(7n);
+  });
+
+  it('is unavailable when the sources disagree, one fails, or the answer is not a number', async () => {
+    const ok = (value: bigint) => nonceReader(() => Promise.resolve(word(value)));
+    expect(await readSafeNonce([ok(7n), ok(8n)], safe)).toBeNull();
+    expect(
+      await readSafeNonce([ok(7n), nonceReader(() => Promise.reject(new Error('down')))], safe),
+    ).toBeNull();
+    const junk = nonceReader(() => Promise.resolve('0x12'));
+    expect(await readSafeNonce([junk, junk], safe)).toBeNull();
   });
 });

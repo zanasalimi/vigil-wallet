@@ -3,6 +3,7 @@ import { decodeFunctionResult, encodeFunctionData, hexToBytes, type Address, typ
 import type { ReaderPair } from '../rpc/access';
 import type { VaultCore, VaultCheck } from './core';
 import { delayAbi } from './delayAbi';
+import { safeAbi } from './safeAbi';
 import type { DelayState, VaultConfig } from './types';
 
 /** Runs one read on both sources and keeps the answer only when they agree exactly. */
@@ -51,6 +52,17 @@ export async function readDelayState(pair: ReaderPair, delay: Address): Promise<
     return null;
   }
   return { txNonce, queueNonce, cooldown, expiration, headTimestamp };
+}
+
+/** The Safe's next transaction number, from two sources that must agree. It is what a signed Safe transaction is bound to. */
+export async function readSafeNonce(pair: ReaderPair, safe: Address): Promise<bigint | null> {
+  const read = async (reader: ReaderPair[number]): Promise<bigint> =>
+    decodeFunctionResult({
+      abi: safeAbi,
+      functionName: 'nonce',
+      data: await reader.call(safe, encodeFunctionData({ abi: safeAbi, functionName: 'nonce' })),
+    });
+  return agreed(pair, read, (a, b) => a === b);
 }
 
 export interface ItemMeta {
