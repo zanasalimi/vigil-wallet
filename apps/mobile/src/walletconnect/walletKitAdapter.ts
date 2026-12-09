@@ -134,6 +134,26 @@ export async function shutDownCore(
   }
 }
 
+// The sign client builds its own logger, at error level, and no option reaches it: its stores
+// and engine would still write to the console, some of them with request details. A logger set
+// to "silent" also silences the children made from it afterwards, so the root and the loggers
+// the client has already handed to its stores are enough.
+function silenceLoggers(root: unknown, depth = 3, seen = new Set<unknown>()): void {
+  if (typeof root !== 'object' || root === null || seen.has(root) || depth < 0) return;
+  seen.add(root);
+  const logger: unknown = Reflect.get(root, 'logger');
+  if (
+    typeof logger === 'object' &&
+    logger !== null &&
+    typeof Reflect.get(logger, 'level') === 'string'
+  ) {
+    Reflect.set(logger, 'level', 'silent');
+  }
+  for (const key of Object.keys(root)) {
+    if (key !== 'core' && key !== 'logger') silenceLoggers(Reflect.get(root, key), depth - 1, seen);
+  }
+}
+
 interface NetInfoGlobal {
   addEventListener: (listener: (state: unknown) => void) => () => void;
 }
@@ -198,6 +218,7 @@ export async function createWalletKitPort(
     WalletKit.init({ core: core as ICore, metadata: deps.metadata }),
   );
   const kit = network.value;
+  silenceLoggers(kit.engine.signClient);
 
   const toSession = (session: SessionTypes.Struct): ActiveSession | null => {
     const parsed = eip155(session);
