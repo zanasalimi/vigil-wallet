@@ -1,0 +1,51 @@
+# Development
+
+How to run the backend and a development build of the app against each other on one machine.
+Everything here is for local work only; none of it applies to a release build or a hosted server.
+
+## A development build that trusts the local API
+
+The app accepts a signed answer only from a server key it pins. No build pins a production key
+yet, and development builds pin exactly one: the committed development server key, whose seed
+is in `crates/core/src/signed_response.rs`. A server signed with a key from
+`vigil-api key generate` is therefore trusted by no build, and every signed answer it gives
+reads as unavailable.
+
+That seed is public test material, like the well-known test mnemonics. Anyone can sign with
+it, so it is only for a local server and a development build on your own machine:
+
+- Release builds do not pin it and refuse it as a custom server key.
+- `just release-gate`, part of `just check`, fails when the release configuration enables the
+  development features or when a generated binding or native library contains the key.
+- Never use it for a server anyone else's app talks to.
+
+1. Write the development seed to the file Compose reads as the signing key. The value is the
+   seed from `signed_response.rs` in unpadded base64url:
+
+   ```sh
+   mkdir -p secrets
+   printf '%s\n' 'loCZ4hNu0yo1-99VB53uDsyeKcRlOBPrmoWZnc3omys' > secrets/signing.key
+   ```
+
+   `secrets/` is ignored by Git. Check the result with
+   `VIGIL_SIGNING_KEY_FILE=secrets/signing.key cargo run -p vigil-api --bin vigil-api -- key show`; the key
+   id must be `428e02c6bfc0ce1c`.
+
+2. In `.env`, set `VIGIL_PUBLIC_ORIGIN=http://localhost:8080` and leave
+   `EXPO_PUBLIC_VIGIL_API_URL` empty, so the server and the app agree on the origin requests
+   are signed for. Then start the backend with `just dev`.
+
+3. Build and install the app with the development features, and forward the port to the
+   emulator or a USB device:
+
+   ```sh
+   VIGIL_DEV_FIXTURES=1 pnpm --filter @vigil/mobile android
+   adb reverse tcp:8080 tcp:8080
+   ```
+
+4. Before `just check`, rebuild the native libraries without the development features
+   (`pnpm --filter @vigil/core-ffi bindings:android`). The release gate scans the libraries
+   in `apps/mobile/modules/core-ffi/android` and fails while the development key is in them.
+
+The core can also trust a key the user confirms for a self-hosted backend, but the app has no
+screen to confirm one yet, so every build installs only the keys it was compiled with.
