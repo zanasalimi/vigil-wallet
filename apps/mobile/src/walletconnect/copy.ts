@@ -141,6 +141,11 @@ export function refusalCopy(
         title: 'This transaction would fail',
         message: `The network says this transaction from ${domain} would fail, for example because your balance is too low. Vigil can't show a failing transaction for signing. Nothing was signed.`,
       };
+    case 'limit_failed':
+      return {
+        title: "Couldn't limit this approval",
+        message: `Vigil couldn't set the amount you chose for the request from ${domain}. Nothing was signed. Ask the app to try again, or choose a smaller amount.`,
+      };
     case 'signing_unavailable':
       return {
         title: "Can't sign right now",

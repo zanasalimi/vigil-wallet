@@ -272,6 +272,7 @@ describe('eth_sendTransaction', () => {
     ['request_invalid'],
     ['network_unreachable'],
     ['would_fail'],
+    ['limit_failed'],
     ['signing_unavailable'],
     ['send_failed'],
   ] as const)('tells the user why when the request ended with %s', async (reason) => {

@@ -53,6 +53,7 @@ export type RefusalCode =
   | 'request_invalid'
   | 'network_unreachable'
   | 'would_fail'
+  | 'limit_failed'
   | 'signing_unavailable'
   | 'send_failed'
   | 'request_failed';

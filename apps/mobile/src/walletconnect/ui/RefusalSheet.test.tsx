@@ -62,6 +62,11 @@ const cases: [RefusalCode, string, string][] = [
     'This transaction would fail',
     'The network says this transaction from app.example.org would fail',
   ],
+  [
+    'limit_failed',
+    "Couldn't limit this approval",
+    "Vigil couldn't set the amount you chose for the request from app.example.org. Nothing was signed.",
+  ],
   ['signing_unavailable', "Can't sign right now", 'Nothing was signed. Try again.'],
   ['send_failed', "Couldn't send the transaction", "so it isn't sent twice."],
   [

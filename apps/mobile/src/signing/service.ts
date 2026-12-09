@@ -286,7 +286,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           if (choice === null) return rejected;
           if (choice.kind === 'exact') {
             const limited = limitApproval(unsigned, choice.amount, decimals);
-            if (limited === null) return refusedFor('signing_unavailable');
+            if (limited === null) return refusedFor('limit_failed');
             unsigned = limited;
           }
         }

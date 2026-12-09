@@ -476,7 +476,7 @@ describe('signing service, exact amount', () => {
       limitApproval: () => null,
       isBroadGrant: () => true,
     }).sendTransaction(input({ to: token, data: unlimited }));
-    expect(outcome).toEqual({ status: 'refused', reason: 'signing_unavailable' });
+    expect(outcome).toEqual({ status: 'refused', reason: 'limit_failed' });
     expect(requests).toEqual([]);
   });
 
@@ -1076,5 +1076,63 @@ describe('signing service, a withdrawn request', () => {
         signal: controller.signal,
       }),
     ).toEqual({ status: 'refused' });
+  });
+});
+
+// The attack fixture s1-approve-max-to-eoa: an unlimited approve of a known token to an address
+// with no code, sent with the gas and fee fields a dapp likes to add.
+describe('signing service, unlimited approve of a known token to a personal account', () => {
+  const usdc = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
+  const eoaSpender = '0x00000000000000000000000000000000BaD0C0DE';
+  const maxApprove = encodeFunctionData({
+    abi: parseAbi(['function approve(address spender, uint256 amount)']),
+    functionName: 'approve',
+    args: [eoaSpender, 2n ** 256n - 1n],
+  });
+  const fixture = input({
+    from: account,
+    to: usdc,
+    data: maxApprove,
+    gas: '0x186a0',
+    maxFeePerGas: '0x6fc23ac00',
+    maxPriorityFeePerGas: '0x3b9aca00',
+  });
+  const noCode = () => Promise.resolve('0x' as const);
+  const chain: ChainAccess = {
+    ...access,
+    signingPair: () => [
+      fakeReader('https://a.example', { code: noCode }),
+      fakeReader('https://b.example', { code: noCode }),
+    ],
+  };
+
+  it('reaches the sheet with the spender caution and the call as sent', async () => {
+    const { native, requests } = signing();
+    const outcome = await createSigningService({
+      signing: native,
+      access: chain,
+      knownAssets: () => [{ token: usdc, symbol: 'USDC', decimals: 6, listed: true }],
+      prompts: prompts(),
+      limitApproval: () => null,
+      isBroadGrant: () => true,
+      riskSubjects: () => [{ address: eoaSpender, role: 'spender' }],
+    }).sendTransaction(fixture);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.cautions).toEqual(['spender_is_eoa']);
+    expect(outcome).toEqual({ status: 'signed', result: '0xhash' });
+  });
+
+  it('shows the blocked sheet rather than a refusal when the core blocks it', async () => {
+    const { native } = signing({
+      requestSignature: () =>
+        Promise.resolve({ kind: 'blocked', reasons: ['unlimited_approval', 'spender_is_eoa'] }),
+    });
+    const outcome = await createSigningService({
+      signing: native,
+      access: chain,
+      prompts: prompts(),
+      riskSubjects: () => [{ address: eoaSpender, role: 'spender' }],
+    }).sendTransaction(fixture);
+    expect(outcome).toEqual({ status: 'refused' });
   });
 });

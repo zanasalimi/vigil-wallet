@@ -19,7 +19,12 @@ export interface DappRequester {
  * the block, or the app locked, which is announced when it unlocks.
  */
 export type RefusedReason =
-  'request_invalid' | 'network_unreachable' | 'would_fail' | 'signing_unavailable' | 'send_failed';
+  | 'request_invalid'
+  | 'network_unreachable'
+  | 'would_fail'
+  | 'limit_failed'
+  | 'signing_unavailable'
+  | 'send_failed';
 
 export type SigningOutcome =
   /** `result` is the transaction hash after broadcast, or the 0x-prefixed signature. */
