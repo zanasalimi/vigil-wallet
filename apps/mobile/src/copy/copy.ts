@@ -678,7 +678,7 @@ export const copy = {
       },
       full: {
         title: 'This phone is watching as many vaults as it can',
-        body: 'It keeps up to 8. Nothing was saved. Forget a vault you no longer use, then try again.',
+        body: 'A phone can guard up to 8 vaults. Nothing was saved. Use another phone to guard this one.',
       },
       same: {
         title: 'Both phones show the same account',
