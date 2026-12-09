@@ -5,6 +5,16 @@ import Foundation
 enum Units {
   private static let group = 3
 
+  /// Base units followed by the asset they are in, for an amount the core had no metadata to
+  /// format. An NFT shows its contract and token id so two different tokens never read alike.
+  static func unreadable(raw: String, asset: IntentAsset) -> String {
+    switch asset {
+    case .native: return "\(raw) (native units)"
+    case let .erc20(token): return "\(raw) (\(token))"
+    case let .nft(_, token, tokenId): return "\(raw) (\(token) #\(tokenId))"
+    }
+  }
+
   /// "1,234.5 USDC" from base units, or nil when `raw` is not a decimal integer.
   static func format(_ raw: String, decimals: Int, symbol: String) -> String? {
     var digits = Substring(raw)

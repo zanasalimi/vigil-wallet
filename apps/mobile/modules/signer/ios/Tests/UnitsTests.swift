@@ -42,4 +42,17 @@ final class UnitsTests: XCTestCase {
   func testASaturatedExpiryIsNoDateAtAll() {
     XCTAssertNil(DateText.format(UInt64.max))
   }
+
+  func testAnUnreadableAmountNamesItsAsset() {
+    let token = "0x" + String(repeating: "22", count: 20)
+    XCTAssertEqual(Units.unreadable(raw: "5", asset: .native), "5 (native units)")
+    XCTAssertEqual(Units.unreadable(raw: "5", asset: .erc20(token: token)), "5 (\(token))")
+  }
+
+  func testAnUnreadableNftAmountShowsContractAndTokenId() {
+    let token = "0x" + String(repeating: "22", count: 20)
+    let text = Units.unreadable(raw: "-1", asset: .nft(standard: .erc721, token: token, tokenId: "4242"))
+    XCTAssertTrue(text.contains(token))
+    XCTAssertTrue(text.contains("#4242"))
+  }
 }

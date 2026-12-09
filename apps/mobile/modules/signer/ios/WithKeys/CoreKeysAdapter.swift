@@ -428,8 +428,8 @@ private func mapAmount(_ amount: CoreFfi.Amount) -> SheetAmount {
   if let display = amount.display {
     return SheetAmount(text: display, readable: true, verified: amount.metadataVerified)
   }
-  // No readable metadata: the raw base units are shown, labelled as unreadable by the sheet.
-  return SheetAmount(text: amount.raw, readable: false)
+  // No readable metadata: base units are shown with their asset, labelled as unreadable by the sheet.
+  return SheetAmount(text: Units.unreadable(raw: amount.raw, asset: viewAsset(amount.asset)), readable: false)
 }
 
 private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> Prepared {
