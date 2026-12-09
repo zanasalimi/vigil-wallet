@@ -1,0 +1,394 @@
+//! Attacks on the backend's own defences: the shared rate-limit budget, and simulations that a
+//! contract can tell apart from the transaction the chain will actually run.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "helpers outside #[test] functions should fail the test on any setup error"
+)]
+
+mod common;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use alloy_primitives::{Address, B256, Bytes, address, b256};
+use alloy_rlp::{Encodable, Header};
+use axum::Router;
+use axum::extract::connect_info::MockConnectInfo;
+use axum::http::{HeaderValue, StatusCode};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use common::{Protected, Setup};
+use serde_json::{Value, json};
+use vigil_api::chain::FixtureChain;
+use vigil_api::lookup::FixtureSourcify;
+use vigil_api::store::SourceMatch;
+use vigil_core::request::{POW_LEN, encode_pow, verify_pow};
+use vigil_core::signed_response::Binding;
+use vigil_simulator::Fixture;
+
+const READS_TIMESTAMP: &str = include_str!("../../simulator/tests/fixtures/reads_timestamp.json");
+const ETH_TRANSFER: &str = include_str!("../../simulator/tests/fixtures/eth_transfer.json");
+
+const SENDER: Address = address!("00000000000000000000000000000000000a11ce");
+const RECIPIENT: Address = address!("0000000000000000000000000000000000000b0b");
+const CLOCK: Address = address!("000000000000000000000000000000000000c10c");
+const DELEGATE: Address = address!("000000000000000000000000000000000000beef");
+const TRANSFER_TOPIC: B256 =
+    b256!("ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef");
+/// Block number of every fixture here.
+const HEAD: u64 = 0x0140_6f40;
+const ONE_ETHER: u128 = 1_000_000_000_000_000_000;
+const GWEI: u64 = 1_000_000_000;
+
+struct Fees {
+    priority: u64,
+    max: u64,
+}
+
+/// What a wallet signs on mainnet today: a tip above zero and headroom over the base fee.
+const REALISTIC: Fees = Fees {
+    priority: 2 * GWEI,
+    max: 100 * GWEI,
+};
+
+fn encoded<T: Encodable + ?Sized>(value: &T) -> Vec<u8> {
+    let mut out = Vec::new();
+    value.encode(&mut out);
+    out
+}
+
+fn list(items: &[Vec<u8>]) -> Vec<u8> {
+    let payload = items.concat();
+    let mut out = Vec::new();
+    Header {
+        list: true,
+        payload_length: payload.len(),
+    }
+    .encode(&mut out);
+    out.extend(payload);
+    out
+}
+
+/// An unsigned EIP-1559 transaction from `SENDER`'s point of view.
+fn eip1559(
+    gas_limit: u64,
+    to: Address,
+    value: u128,
+    data: &[u8],
+    fees: &Fees,
+    access_list: &[(Address, Vec<B256>)],
+) -> Vec<u8> {
+    let entries: Vec<Vec<u8>> = access_list
+        .iter()
+        .map(|(address, keys)| {
+            let keys: Vec<Vec<u8>> = keys.iter().map(|key| encoded(key.as_slice())).collect();
+            list(&[encoded(address.as_slice()), list(&keys)])
+        })
+        .collect();
+    let payload = list(&[
+        encoded(&1_u64),
+        encoded(&7_u64),
+        encoded(&fees.priority),
+        encoded(&fees.max),
+        encoded(&gas_limit),
+        encoded(to.as_slice()),
+        encoded(&value),
+        encoded(data),
+        list(&entries),
+    ]);
+    let mut raw = vec![0x02];
+    raw.extend(payload);
+    raw
+}
+
+fn simulate_request(raw: &[u8]) -> Protected {
+    let body = json!({
+        "chain_id": "1",
+        "from": format!("{SENDER:#x}"),
+        "tx": URL_SAFE_NO_PAD.encode(raw),
+    });
+    Protected::post("/v1/simulate", &body.to_string())
+}
+
+async fn simulate(app: &Router, raw: &[u8]) -> (StatusCode, Value) {
+    common::call_bound(
+        app,
+        &simulate_request(raw),
+        Binding::Chain {
+            chain_id: 1,
+            min_block: HEAD,
+        },
+    )
+    .await
+}
+
+/// A pinned state whose head is the present, so freshness is never the reason for an answer.
+fn fixture(json: &str, edit: impl FnOnce(&mut Value)) -> Fixture {
+    let mut doc: Value = serde_json::from_str(json).unwrap();
+    doc["block"]["timestamp"] = Value::from(format!("{:#x}", common::now()));
+    edit(&mut doc);
+    Fixture::from_json(&doc.to_string()).unwrap()
+}
+
+fn with_code(doc: &mut Value, account: Address, code: &[u8]) {
+    doc["accounts"][account.to_string().to_lowercase()] = json!({
+        "balance": "0x0",
+        "code": format!("0x{}", alloy_primitives::hex::encode(code)),
+        "nonce": "0x1",
+        // A fixture answers only the slots it lists; the proxy check reads the second.
+        "storage": {
+            "0x0000000000000000000000000000000000000000000000000000000000000000": "0x0",
+            "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc": "0x0",
+        },
+    });
+}
+
+/// Contracts old enough to be established: block N is 12 seconds after block N-1 and the
+/// head is the present.
+fn old_chain(state: Fixture) -> FixtureChain {
+    let genesis = common::now() - HEAD * 12;
+    FixtureChain::new()
+        .with_head(1, HEAD)
+        .with_clock(1, genesis, 12)
+        .with_state(1, state)
+}
+
+async fn app_on(
+    backend: &common::Backend,
+    chain: FixtureChain,
+    sourcify: FixtureSourcify,
+) -> Router {
+    common::app_with(
+        backend,
+        Setup {
+            chain: Arc::new(chain),
+            sourcify: Arc::new(sourcify),
+            ..Setup::default()
+        },
+    )
+    .await
+}
+
+fn reasons(body: &Value) -> Vec<String> {
+    body["risk_reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|reason| reason.as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn shows_native_loss(body: &Value, amount: u128) -> bool {
+    body["deltas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|delta| delta["standard"] == "native" && delta["amount"] == format!("-{amount}"))
+}
+
+// --- Rate limits -------------------------------------------------------------------------
+
+fn peer(ip: &str) -> SocketAddr {
+    format!("{ip}:40000").parse().unwrap()
+}
+
+/// The request with a proof of work that does not meet the difficulty, which costs the sender
+/// nothing to produce.
+fn unsolved(request: &Protected) -> axum::http::Request<axum::body::Body> {
+    let hash = request.hash();
+    let failing = (0_u64..)
+        .map(u64::to_be_bytes)
+        .find(|pow: &[u8; POW_LEN]| !verify_pow(&hash, pow, common::TEST_DIFFICULTY))
+        .unwrap();
+    let mut built = request.build();
+    built.headers_mut().insert(
+        "vigil-pow",
+        HeaderValue::from_str(&encode_pow(&failing)).unwrap(),
+    );
+    built
+}
+
+/// The global cap exists so the server can afford its upstream calls. Requests that never get
+/// that far, because their sender is over its own limit or never solved the proof of work,
+/// must not spend it, or one client turns the cap into an outage for everyone.
+#[tokio::test]
+async fn one_client_cannot_spend_everyone_elses_simulation_budget_without_proof_of_work() {
+    let backend = common::start_migrated().await;
+    let state = common::state(&backend).await;
+    let attacker = vigil_api::router(state.clone()).layer(MockConnectInfo(peer("198.51.100.7")));
+    let user = vigil_api::router(state).layer(MockConnectInfo(peer("203.0.113.9")));
+
+    // The simulate route's global figure is 600 a minute; one address sends that many
+    // unsolved requests, and is itself limited after the first 30.
+    for _ in 0..600 {
+        let flood = Protected::post("/v1/simulate", "{}");
+        let status = common::send(&attacker, unsolved(&flood)).await.status();
+        assert_ne!(status, StatusCode::OK);
+    }
+
+    let raw = eip1559(21_000, RECIPIENT, 1, &[], &REALISTIC, &[]);
+    let response = common::send(&user, simulate_request(&raw).build()).await;
+    let status = response.status();
+    let body = common::json_body(response).await;
+    assert_ne!(
+        body["error"]["code"], "rate_limited",
+        "a different client was refused with {status}: {body}"
+    );
+}
+
+// --- Simulation evasion ------------------------------------------------------------------
+
+/// `if (tx.gasprice == block.basefee) refund msg.value to the caller; else keep it`.
+///
+/// A real transaction pays a tip, so the price is above the base fee and the value is kept.
+/// A simulation that prices the transaction at exactly the base fee sees the refund.
+const GAS_PRICE_TELL: [u8; 18] = [
+    0x3a, 0x48, 0x14, 0x60, 0x07, 0x57, 0x00, // GASPRICE BASEFEE EQ PUSH1 7 JUMPI STOP
+    0x5b, 0x5f, 0x5f, 0x5f, 0x5f, 0x34, 0x33, 0x5a, 0xf1, 0x50,
+    0x00, // JUMPDEST, CALL(gas, caller, callvalue, 0, 0, 0, 0), POP, STOP
+];
+
+#[tokio::test]
+async fn a_contract_that_keeps_the_value_only_when_a_tip_is_paid_is_not_shown_safe() {
+    let state = fixture(READS_TIMESTAMP, |doc| {
+        with_code(doc, CLOCK, &GAS_PRICE_TELL);
+    });
+    let chain = old_chain(state).with_code(1, CLOCK, 10, Bytes::from_static(&GAS_PRICE_TELL));
+    let backend = common::start_migrated().await;
+    let app = app_on(
+        &backend,
+        chain,
+        FixtureSourcify::new().with(1, CLOCK, SourceMatch::Full),
+    )
+    .await;
+    let raw = eip1559(100_000, CLOCK, ONE_ETHER, &[], &REALISTIC, &[]);
+
+    let (status, body) = simulate(&app, &raw).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        shows_native_loss(&body, ONE_ETHER)
+            || reasons(&body).contains(&"env_opcode_on_value_path".to_owned()),
+        "the chain keeps one ether, the signed answer shows neither the loss nor a warning: {body}"
+    );
+}
+
+/// `if (block.number % 7 == 1) stop; else emit Transfer(caller -> 0xdead, 100)`.
+///
+/// The simulation runs at the head plus one and again at the head plus fifty. Those differ by
+/// forty-nine, so for a modulus of seven (or forty-nine) both runs land on the same residue and
+/// take the quiet branch, while six blocks in seven on chain take the other one.
+fn quiet_one_block_in_seven() -> Vec<u8> {
+    let mut code = vec![
+        0x43, 0x60, 0x07, 0x90, 0x06, // NUMBER % 7
+        0x60, 0x01, 0x14, 0x60, 0x39, 0x57, // == 1 ? jump 57
+        0x60, 0x64, 0x5f, 0x52, // mstore(0, 100)
+        0x61, 0xde, 0xad, // topic 2: 0xdead
+        0x33, // topic 1: caller
+        0x7f, // topic 0: Transfer
+    ];
+    code.extend_from_slice(TRANSFER_TOPIC.as_slice());
+    code.extend([0x60, 0x20, 0x5f, 0xa3, 0x00, 0x5b, 0x00]); // LOG3(0, 32) STOP JUMPDEST STOP
+    assert_eq!(code[57], 0x5b);
+    code
+}
+
+#[tokio::test]
+async fn a_contract_that_moves_tokens_on_six_blocks_in_seven_is_flagged() {
+    assert_eq!((HEAD + 1) % 7, 1);
+    assert_eq!((HEAD + 50) % 7, 1);
+    let code = quiet_one_block_in_seven();
+    let state = fixture(READS_TIMESTAMP, |doc| with_code(doc, CLOCK, &code));
+    let chain = old_chain(state).with_code(1, CLOCK, 10, Bytes::from(code.clone()));
+    let backend = common::start_migrated().await;
+    let app = app_on(
+        &backend,
+        chain,
+        FixtureSourcify::new().with(1, CLOCK, SourceMatch::Full),
+    )
+    .await;
+    let raw = eip1559(100_000, CLOCK, 0, &[], &REALISTIC, &[]);
+
+    let (status, body) = simulate(&app, &raw).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "success", "{body}");
+    assert!(
+        reasons(&body).contains(&"env_opcode_on_value_path".to_owned()),
+        "a branch on the block number decides whether tokens move, and nothing says so: {body}"
+    );
+}
+
+/// Every warm address and slot the signed bytes list changes the gas the chain charges and
+/// leaves inside the call, so a contract can pick its branch on gas the simulation never had.
+#[tokio::test]
+async fn the_access_list_in_the_signed_bytes_is_part_of_the_simulation() {
+    let state = fixture(ETH_TRANSFER, |_| {});
+    let backend = common::start_migrated().await;
+    let app = app_on(&backend, old_chain(state), FixtureSourcify::new()).await;
+    let access_list = vec![(RECIPIENT, vec![B256::ZERO])];
+    let raw = eip1559(30_000, RECIPIENT, 1, &[], &REALISTIC, &access_list);
+
+    let (status, body) = simulate(&app, &raw).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // 21,000 for the transfer, 2,400 for the listed address and 1,900 for its key.
+    assert_eq!(body["gas_used"], "25300", "{body}");
+}
+
+/// An account delegated with EIP-7702 runs its delegate's code for whoever calls it. Judging
+/// it as a wallet skips every check a contract would get.
+#[tokio::test]
+async fn calling_an_account_delegated_to_unverified_code_is_not_judged_as_a_wallet() {
+    let mut delegation = vec![0xef, 0x01, 0x00];
+    delegation.extend_from_slice(DELEGATE.as_slice());
+    let state = fixture(READS_TIMESTAMP, |doc| {
+        with_code(doc, CLOCK, &delegation);
+        with_code(doc, DELEGATE, &[0x00]);
+    });
+    let chain = old_chain(state)
+        .with_code(1, CLOCK, 10, Bytes::from(delegation.clone()))
+        .with_code(1, DELEGATE, HEAD - 1, Bytes::from_static(&[0x00]));
+    let backend = common::start_migrated().await;
+    // Neither the account nor its delegate has verified source.
+    let app = app_on(&backend, chain, FixtureSourcify::new()).await;
+    let raw = eip1559(
+        100_000,
+        CLOCK,
+        0,
+        &[0x12, 0x34, 0x56, 0x78],
+        &REALISTIC,
+        &[],
+    );
+
+    let (status, body) = simulate(&app, &raw).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "success", "{body}");
+    assert!(
+        reasons(&body).contains(&"unverified_contract".to_owned()),
+        "the code that runs is unverified and a block old, and nothing says so: {body}"
+    );
+}
+
+/// A node that has fallen behind, or one an attacker serves from an old snapshot, answers
+/// with a head from the past. The server must not sign a verdict about that state as current.
+#[tokio::test]
+async fn a_head_an_hour_old_is_not_simulated_and_signed_as_current() {
+    let stale = fixture(ETH_TRANSFER, |doc| {
+        doc["block"]["timestamp"] = Value::from(format!("{:#x}", common::now() - 3_600));
+    });
+    let backend = common::start_migrated().await;
+    let app = app_on(&backend, old_chain(stale), FixtureSourcify::new()).await;
+    let raw = eip1559(21_000, RECIPIENT, 1, &[], &REALISTIC, &[]);
+
+    let (status, body) = simulate(&app, &raw).await;
+
+    assert_ne!(
+        status,
+        StatusCode::OK,
+        "signed a verdict on hour-old state: {body}"
+    );
+}
