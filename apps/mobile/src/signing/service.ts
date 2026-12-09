@@ -52,6 +52,8 @@ const rejected: SigningOutcome = { status: 'rejected' };
 const maxTypedDataBytes = 65_536;
 const intentMismatch = 'intent_mismatch';
 const delegatedPrefix = '0xef0100';
+/** A 7702 designator is exactly the prefix and a 20-byte address: 23 bytes. */
+const delegatedLength = 2 + 23 * 2;
 
 function quantity(raw: unknown): bigint | null {
   if (raw === undefined) return 0n;
@@ -142,35 +144,44 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
   }
 
   /**
-   * True when every reader sees no contract at the address: empty code or a 7702 delegation.
-   * A failed read or two answers that disagree about having code say nothing, because this
-   * only ever adds a caution and the core already treats a missing one as unknown.
+   * What both readers agree the address holds: no contract (empty code or a 7702 delegation) or
+   * a contract. A failed read, readers that disagree and a missing pair are all 'unconfirmed',
+   * because treating a spender nobody could check as fine would fail open.
    */
-  async function hasNoContract(chainId: number, address: string): Promise<boolean> {
+  async function codeOf(
+    chainId: number,
+    address: string,
+  ): Promise<'none' | 'contract' | 'unconfirmed'> {
     try {
       const pair = access.signingPair(chainById(chainId));
-      if (pair === null || !isAddress(address, { strict: false })) return false;
+      if (pair === null || !isAddress(address, { strict: false })) return 'unconfirmed';
       const reads = await Promise.allSettled(pair.map((reader) => reader.code(address)));
-      return reads.every(
-        (read) =>
-          read.status === 'fulfilled' &&
-          (read.value === '0x' || read.value.toLowerCase().startsWith(delegatedPrefix)),
-      );
+      const kinds = reads.map((read) => {
+        if (read.status !== 'fulfilled') return 'unconfirmed';
+        const delegated =
+          read.value.length === delegatedLength &&
+          read.value.toLowerCase().startsWith(delegatedPrefix);
+        const empty = read.value === '0x' || delegated;
+        return empty ? 'none' : 'contract';
+      });
+      const [first] = kinds;
+      return first !== undefined && kinds.every((kind) => kind === first) ? first : 'unconfirmed';
     } catch {
-      return false;
+      return 'unconfirmed';
     }
   }
 
-  /** Spenders and operators the core decoded from the exact bytes that have no contract code. */
-  async function spendersWithoutCode(
+  /** Cautions for the spenders and operators the core decoded from the exact bytes. */
+  async function spenderCodeCautions(
     chainId: number,
     subjects: readonly RiskSubject[],
-  ): Promise<boolean> {
+  ): Promise<ClientCaution[]> {
     const spenders = subjects.filter((subject) => subject.role === 'spender');
-    const found = await Promise.all(
-      spenders.map((subject) => hasNoContract(chainId, subject.address)),
-    );
-    return found.includes(true);
+    const found = await Promise.all(spenders.map((subject) => codeOf(chainId, subject.address)));
+    return [
+      ...(found.includes('none') ? ['spender_is_eoa' as const] : []),
+      ...(found.includes('unconfirmed') ? ['sources_disagree' as const] : []),
+    ];
   }
 
   /**
@@ -265,7 +276,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         unsignedTransaction: unsigned,
       };
       const subjects = deps.riskSubjects?.(spenderRequest) ?? [];
-      if (await spendersWithoutCode(chain.id, subjects)) cautions.add('spender_is_eoa');
+      for (const caution of await spenderCodeCautions(chain.id, subjects)) cautions.add(caution);
       verdicts = [
         ...verdicts,
         ...(await riskVerdicts(chain.id, subjects, prepared.prepared.headBlock ?? null)),
@@ -332,7 +343,8 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       };
       // Same two-reader check as an on-chain approve: a permit hands the spender the same right.
       const subjects = deps.riskSubjects?.(subject) ?? [];
-      if (await spendersWithoutCode(input.chainId, subjects)) cautions.add('spender_is_eoa');
+      for (const caution of await spenderCodeCautions(input.chainId, subjects))
+        cautions.add(caution);
       const verdicts = await riskVerdicts(input.chainId, subjects, null);
       const head = await readSigningHead(access, input.chainId);
 

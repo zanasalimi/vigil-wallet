@@ -671,6 +671,16 @@ describe('signing service, spenders that are not contracts', () => {
     expect(await cautionsFor(pairWith(delegated, empty))).toContain('spender_is_eoa');
   });
 
+  it('counts a delegation designator seen by both readers as a personal account', async () => {
+    const delegated = () => Promise.resolve(delegation);
+    expect(await cautionsFor(pairWith(delegated, delegated))).toContain('spender_is_eoa');
+  });
+
+  it('does not count code that merely starts like a designator', async () => {
+    const longer = () => Promise.resolve(`${delegation}00` as const);
+    expect(await cautionsFor(pairWith(longer, longer))).not.toContain('spender_is_eoa');
+  });
+
   it('raises nothing when either reader sees contract code', async () => {
     const empty = () => Promise.resolve('0x' as const);
     const contract = () => Promise.resolve('0x6080' as const);
@@ -678,14 +688,29 @@ describe('signing service, spenders that are not contracts', () => {
     expect(await cautionsFor(pairWith(contract, contract))).not.toContain('spender_is_eoa');
   });
 
-  it('raises nothing when a read fails', async () => {
+  it('cannot call the spender a personal account when a read fails, and says so', async () => {
     const empty = () => Promise.resolve('0x' as const);
     const failing = () => Promise.reject(new Error('down'));
-    expect(await cautionsFor(pairWith(empty, failing))).not.toContain('spender_is_eoa');
+    const cautions = await cautionsFor(pairWith(empty, failing));
+    expect(cautions).not.toContain('spender_is_eoa');
+    expect(cautions).toContain('sources_disagree');
   });
 
-  it('raises nothing without two readers', async () => {
-    expect(await cautionsFor(access)).not.toContain('spender_is_eoa');
+  it('raises a caution when the readers disagree about having code', async () => {
+    const empty = () => Promise.resolve('0x' as const);
+    const contract = () => Promise.resolve('0x6080' as const);
+    expect(await cautionsFor(pairWith(empty, contract))).toContain('sources_disagree');
+  });
+
+  it('raises a caution without two readers', async () => {
+    const cautions = await cautionsFor(access);
+    expect(cautions).not.toContain('spender_is_eoa');
+    expect(cautions).toContain('sources_disagree');
+  });
+
+  it('stays quiet when both readers see the same contract code', async () => {
+    const contract = () => Promise.resolve('0x6080' as const);
+    expect(await cautionsFor(pairWith(contract, contract))).not.toContain('sources_disagree');
   });
 
   it('only reads the code of spenders, not of other subjects', async () => {
