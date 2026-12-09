@@ -102,6 +102,25 @@ describe('signing service, transactions', () => {
     ).not.toMatch(/ffffff/);
   });
 
+  it('never lets the dapp gas and fees reach the draft or the request sent to the signer', async () => {
+    const { native, requests } = signing();
+    await createSigningService({ signing: native, access }).sendTransaction(
+      input({
+        to: recipient,
+        gas: '0xabcde1',
+        gasPrice: '0xabcde2',
+        maxFeePerGas: '0xabcde3',
+        maxPriorityFeePerGas: '0xabcde4',
+        chainId: '0xabcde5',
+      }),
+    );
+    const seen = JSON.stringify([prepare.mock.calls[0]?.[1], requests], (_k, v: unknown) =>
+      typeof v === 'bigint' ? String(v) : v,
+    );
+    expect(requests).toHaveLength(1);
+    expect(seen).not.toMatch(/abcde/i);
+  });
+
   it('reads the data from `input` when `data` is absent', async () => {
     const { native } = signing();
     await createSigningService({ signing: native, access }).sendTransaction(

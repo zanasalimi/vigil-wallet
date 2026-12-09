@@ -338,6 +338,34 @@ describe('eth_sendTransaction', () => {
     expect(h.txCalls).toHaveLength(0);
   });
 
+  it('sends a transaction whose own chain matches the request, in any of the usual spellings', async () => {
+    for (const chainId of ['0xaa36a7', 11155111, '11155111']) {
+      const h = new Harness();
+      await h.send({ method: 'eth_sendTransaction', params: [{ ...tx, chainId }] });
+      expect(h.txCalls).toHaveLength(1);
+    }
+  });
+
+  it.each([['0x1'], [1], ['1'], ['mainnet'], ['0x0'], [{}], [true]])(
+    'refuses a transaction that names another chain (%j) without opening the sheet',
+    async (chainId) => {
+      const h = new Harness();
+      await h.send({ method: 'eth_sendTransaction', params: [{ ...tx, chainId }] });
+      expect(h.last()).toEqual({
+        error: { code: -32602, message: 'Transaction chain does not match the request' },
+      });
+      expect(h.refusals).toEqual([
+        {
+          code: 'chain_mismatch',
+          method: 'eth_sendTransaction',
+          domain: 'app.example.org',
+          chainId: 11155111,
+        },
+      ]);
+      expect(h.txCalls).toHaveLength(0);
+    },
+  );
+
   it('rejects a request on a chain the session does not hold', async () => {
     const h = new Harness();
     await h.send({ method: 'eth_sendTransaction', params: [tx], chainId: 'eip155:421614' });

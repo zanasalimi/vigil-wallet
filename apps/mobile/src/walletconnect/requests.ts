@@ -47,6 +47,7 @@ export type RefusalCode =
   | 'mainnet_off'
   | 'account_not_connected'
   | 'contract_creation_refused'
+  | 'chain_mismatch'
   | 'method_unsupported'
   | 'site_flagged'
   | 'chain_not_in_session'
@@ -136,6 +137,10 @@ const rejected = failure(rpcCodes.userRejected, 'User rejected the request');
 export const lockDecline: RpcResponse = rejected;
 const invalidParams = failure(rpcCodes.invalidParams, 'Invalid params');
 const unsupported = failure(rpcCodes.unsupportedMethod, 'Method not supported');
+const chainMismatch = failure(
+  rpcCodes.invalidParams,
+  'Transaction chain does not match the request',
+);
 const accountNotConnected = failure(rpcCodes.unauthorizedAccount, 'Account not connected');
 const chainNotApproved = failure(rpcCodes.unsupportedChain, 'Chain not approved');
 const expired = failure(rpcCodes.expired, 'Request expired');
@@ -146,6 +151,15 @@ interface SessionState {
   blockedUntil: number;
   queued: number;
   expiryToasted: boolean;
+}
+
+/** Dapps write the chain as a hex quantity, a number or a decimal string; absent means the request's own. */
+function transactionChainMatches(encoded: unknown, requestChain: number): boolean {
+  if (encoded === undefined || encoded === null) return true;
+  if (typeof encoded === 'number') return encoded === requestChain;
+  if (typeof encoded !== 'string') return false;
+  if (/^[1-9][0-9]{0,15}$/.test(encoded)) return Number(encoded) === requestChain;
+  return parseHexChainId(encoded) === requestChain;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -525,6 +539,14 @@ export class RequestCoordinator {
     }
     const chainId = this.requestChain(request, session);
     if (chainId === null) return this.reply(request, chainNotApproved);
+    // A chain inside the transaction that differs from the request's is a replay attempt; an
+    // unreadable one is treated the same way.
+    if (!transactionChainMatches(transaction['chainId'], chainId)) {
+      return this.refuse(request, session, signal, chainMismatch, {
+        code: 'chain_mismatch',
+        chainId,
+      });
+    }
     const to = transaction['to'];
     if (to === undefined || to === null || to === '') {
       return this.refuse(

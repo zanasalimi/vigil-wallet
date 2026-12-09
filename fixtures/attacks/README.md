@@ -193,6 +193,10 @@ without a fixture are in the next table.
 S4, V3 and X8 have no control because every input of that shape is flagged: a marketplace
 listing always shows what is given and received, and any Delay configuration change is blocked.
 
+The S12 fixtures carry a gas limit and a max fee a dapp chose. On the WalletConnect path the
+app ignores both and rebuilds the transaction with its own gas and fees, so the dapp values are
+never shown or signed.
+
 ## Not fixture-testable
 
 | Threat | Why it has no fixture, and where it is tested |

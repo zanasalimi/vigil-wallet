@@ -43,6 +43,11 @@ const cases: [RefusalCode, string, string][] = [
     'app.example.org asked to add a network to its connection. Disconnect it and connect again to choose networks. Nothing changed.',
   ],
   [
+    'chain_mismatch',
+    'Network mismatch',
+    'app.example.org sent a transaction for a different network than the one it asked on. Nothing was signed.',
+  ],
+  [
     'site_flagged',
     'Site disconnected',
     'app.example.org is now flagged as unsafe, so Vigil disconnected it. Nothing was signed.',

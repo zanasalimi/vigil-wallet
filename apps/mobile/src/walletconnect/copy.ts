@@ -113,6 +113,11 @@ export function refusalCopy(
         title: "Contracts can't be deployed",
         message: "Vigil doesn't deploy contracts. Nothing was signed.",
       };
+    case 'chain_mismatch':
+      return {
+        title: 'Network mismatch',
+        message: `${domain} sent a transaction for a different network than the one it asked on. Nothing was signed.`,
+      };
     case 'method_unsupported':
       return {
         title: 'Request not supported',
