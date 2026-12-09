@@ -147,7 +147,22 @@ describe('PersonaStorage writes', () => {
     storage.dispose();
     await scheduler.advance(5_000);
     expect(section.writes).toHaveLength(0);
-    await expect(storage.setItem('b', 1)).rejects.toThrow('disposed');
+  });
+
+  // The client keeps writing for a moment after the lock; a rejection there would surface as an
+  // unhandled one, and a write that stuck would carry this persona's data into the next unlock.
+  it('ignores writes and removals after dispose, without a rejection or a trace', async () => {
+    const { storage, section, scheduler } = create({ keep: '"1"' });
+    storage.dispose();
+    await expect(storage.setItem('late', 1)).resolves.toBeUndefined();
+    await expect(storage.removeItem('keep')).resolves.toBeUndefined();
+    await scheduler.advance(5_000);
+    await storage.flush();
+    expect(section.writes).toHaveLength(0);
+    expect(await storage.getKeys()).toEqual([]);
+    expect(await storage.getEntries()).toEqual([]);
+    expect(await storage.getItem('late')).toBeUndefined();
+    expect(await storage.getItem('keep')).toBeUndefined();
   });
 
   it('round-trips values that JSON cannot hold, such as bigint', async () => {

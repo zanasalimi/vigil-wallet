@@ -170,7 +170,9 @@ describe('lifecycle', () => {
     await manager.stop();
     expect(kits[0]?.destroyed).toBe(true);
     expect(section.writes).toEqual([{ k: '1' }]);
-    await expect(kits[0]?.storage.setItem('later', 1)).rejects.toThrow('disposed');
+    await expect(kits[0]?.storage.setItem('later', 1)).resolves.toBeUndefined();
+    expect(await kits[0]?.storage.getItem('later')).toBeUndefined();
+    expect(section.writes).toEqual([{ k: '1' }]);
     await expect(manager.pair(uri)).resolves.toEqual({ ok: false, code: 'relay_unreachable' });
   });
 
@@ -304,6 +306,22 @@ describe('lifecycle', () => {
     await kit.storage.setItem('k', 1);
     await expect(manager.stop()).resolves.toBeUndefined();
     expect(section.writes).toEqual([{ k: '1' }]);
+  });
+
+  // The client restores its relay subscriptions from this storage, so what the first client saved
+  // is what the second one subscribes to; and the first client, if it lingers, cannot alter it.
+  it('hands the next unlock what the last one saved and ignores the old client afterwards', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    await kits[0]?.storage.setItem('wc@2:core:0.3//subscription', ['topic-a']);
+    await manager.stop();
+    await manager.start(section);
+    expect(await kits[1]?.storage.getItem('wc@2:core:0.3//subscription')).toEqual(['topic-a']);
+    await kits[0]?.storage.setItem('wc@2:core:0.3//messages', 'stale');
+    await kits[0]?.storage.removeItem('wc@2:core:0.3//subscription');
+    await manager.flush();
+    expect(await kits[1]?.storage.getKeys()).toEqual(['wc@2:core:0.3//subscription']);
+    expect(section.read()).toEqual({ 'wc@2:core:0.3//subscription': '["topic-a"]' });
   });
 
   it('starts a separate client with separate storage for a second persona', async () => {

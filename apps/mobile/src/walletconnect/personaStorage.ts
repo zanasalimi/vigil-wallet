@@ -121,7 +121,9 @@ export class PersonaStorage implements KeyValueStorage {
   // The client declares these methods generic, so the signatures must match.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
   setItem<T = unknown>(key: string, value: T): Promise<void> {
-    if (this.disposed) return Promise.reject(new Error('disposed'));
+    // The client's timers can still fire after a lock. Their writes are dropped, not rejected, so
+    // nothing surfaces as an unhandled rejection and nothing reaches the next persona's store.
+    if (this.disposed) return Promise.resolve();
     const next = { ...this.entries, [key]: encode(value) };
     const fitted = this.fit(next);
     if (fitted === null) return Promise.reject(new StorageBudgetError());
@@ -131,7 +133,7 @@ export class PersonaStorage implements KeyValueStorage {
   }
 
   removeItem(key: string): Promise<void> {
-    if (this.disposed) return Promise.reject(new Error('disposed'));
+    if (this.disposed) return Promise.resolve();
     if (key in this.entries) {
       this.entries = Object.fromEntries(
         Object.entries(this.entries).filter(([existing]) => existing !== key),
@@ -147,7 +149,7 @@ export class PersonaStorage implements KeyValueStorage {
     await this.persist();
   }
 
-  /** Stops all future writes. The caller flushes first if it wants pending changes kept. */
+  /** Stops all future writes and empties the reads. The caller flushes first to keep pending changes. */
   dispose(): void {
     this.disposed = true;
     this.cancelPending();
