@@ -78,6 +78,8 @@ class PairingFlowTest {
     planned: PlannedVault = plan(),
     confirmed: (PairedRole) -> PairedPeer = ::peerFor,
     began: MutableList<Triple<PairedRole, UInt, PairingSettings?>> = mutableListOf(),
+    holds: (ULong, VaultConfigData, List<ByteArray>) -> Boolean = { _, _, _ -> true },
+    checked: MutableList<Pair<ULong, VaultConfigData>> = mutableListOf(),
   ) = PairingFlow(
     begin = { role, account, _, settings ->
       began.add(Triple(role, account, settings))
@@ -86,7 +88,11 @@ class PairingFlowTest {
     store = store,
     plan = { _, _ -> planned },
     signPlan = { _, salt -> listOf("vgp1:1/1:SIGNED" + salt.size) },
+    holds = { chain, config, snapshot -> checked += chain to config; holds(chain, config, snapshot) },
+    ownerOf = { MAIN },
   )
+
+  private val reads = listOf(ByteArray(1))
 
   @Test
   fun `an unreadable record is never written over`() {
@@ -107,7 +113,7 @@ class PairingFlowTest {
 
   @Test
   fun `a vault is refused when the list is full and nothing is written`() {
-    val full = (1..8).fold(PairedRecord(peerFor(PairedRole.Guardian), emptyList())) { record, id ->
+    val full = (1..PairedRecord.MAX_VAULTS).fold(PairedRecord(peerFor(PairedRole.Guardian), emptyList())) { record, id ->
       record.withVault(plan().pin().copy(chainId = id.toULong() + 1000uL))
     }
     val store = MemoryStore(full)
@@ -280,19 +286,19 @@ class PairingFlowTest {
     val next = plan().pin().copy(safe = "0x" + "12".repeat(20))
     flow.pinOwn(PlannedVault(84532uL, MAIN, GUARDIAN, 86_400u, 604_800u, next.safe, next.delay, next.canceller))
     assertEquals(listOf(next), store.record.vaults)
-    assertEquals(next.key, store.record.provisional)
+    assertEquals(listOf(next.key), store.record.provisional)
   }
 
   @Test
   fun `a checked vault keeps its pin when the next attempt starts`() {
-    val store = MemoryStore()
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), emptyList()))
     val flow = flow(store)
     flow.pinOwn(plan())
-    flow.verified(84532uL, plan().safe)
+    flow.verified(84532uL, plan().safe, reads)
     val next = plan().pin().copy(safe = "0x" + "12".repeat(20))
     flow.pinOwn(PlannedVault(84532uL, MAIN, GUARDIAN, 86_400u, 604_800u, next.safe, next.delay, next.canceller))
     assertEquals(listOf(plan().pin(), next), store.record.vaults)
-    assertEquals(next.key, store.record.provisional)
+    assertEquals(listOf(next.key), store.record.provisional)
   }
 
   @Test
@@ -300,45 +306,110 @@ class PairingFlowTest {
     val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), emptyList()))
     val flow = flow(store)
     flow.pinOwn(plan())
-    flow.verified(84532uL, plan().safe.lowercase())
-    assertEquals("", store.record.provisional)
+    flow.verified(84532uL, plan().safe.lowercase(), reads)
+    assertEquals(emptyList<String>(), store.record.provisional)
     assertEquals("", store.record.peer?.planSalt)
     assertEquals(listOf(plan().pin()), store.record.vaults)
   }
 
   @Test
-  fun `verifying a vault that was never pinned changes nothing`() {
+  fun `verifying a vault that was never pinned is refused and changes nothing`() {
     val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), emptyList()))
     val before = store.record
-    flow(store).verified(84532uL, plan().safe)
+    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { flow(store).verified(84532uL, plan().safe, reads) }.code)
     assertEquals(before, store.record)
   }
 
   @Test
-  fun `a replacement signed here is staged, and only the chain check makes it the pin`() {
-    val checked = plan().pin()
-    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)).withSuccessor(successorPeer()))
-    val flow = flow(store)
-    val after = checked.copy(guardian = "0x1111111111111111111111111111111111111111", canceller = "0x2222222222222222222222222222222222222222")
-    flow.stageReplacement(after)
-    assertEquals(listOf(checked), store.record.vaults)
-    flow.replaced(84532uL, checked.safe.lowercase(), after.guardian, after.canceller)
-    assertEquals(listOf(after), store.record.vaults)
-    assertNull(store.record.replacement)
+  fun `a vault is promoted only when the core accepts the reads as the pinned vault`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), emptyList()))
+    val checked = mutableListOf<Pair<ULong, VaultConfigData>>()
+    flow(store, holds = { _, _, _ -> false }, checked = checked).apply {
+      pinOwn(plan())
+      assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { verified(84532uL, plan().safe, reads) }.code)
+    }
+    assertEquals(listOf(plan().pin().key), store.record.provisional)
+    assertEquals("00".repeat(32), store.record.peer?.planSalt)
+    // What the core is asked is the pin this phone stored and the settings it paired with, never what the app says.
+    assertEquals(
+      listOf(84532uL to VaultConfigData(plan().safe, plan().delay, plan().canceller, MAIN, GUARDIAN, 86_400u, 604_800u)),
+      checked,
+    )
   }
 
   @Test
-  fun `a replacement that the chain did not confirm leaves the old pin`() {
+  fun `a guardian checks the vault against the owner its pin records`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), emptyList()))
+    val checked = mutableListOf<Pair<ULong, VaultConfigData>>()
+    flow(store, checked = checked).apply {
+      join(listOf("vgp1:1/1:plan"))
+      verified(84532uL, plan().safe, reads)
+    }
+    assertEquals(MAIN, checked.single().second.owner)
+    assertEquals(GUARDIAN, checked.single().second.guardian)
+    assertEquals(emptyList<String>(), store.record.provisional)
+  }
+
+  @Test
+  fun `a later plan does not take the place of a guardian's unchecked pin`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), emptyList()))
+    var next = 0
+    val flow = PairingFlow(
+      begin = { role, _, _, _ -> FakePairing(role) },
+      store = store,
+      plan = { _, _ -> plan().copy(safe = "0x" + "%040x".format(0x1000 + next++)) },
+      signPlan = { _, _ -> emptyList() },
+    )
+    flow.join(listOf("p"))
+    flow.join(listOf("p"))
+    assertEquals(2, store.record.vaults.size)
+    assertEquals(store.record.vaults.map { it.key }, store.record.provisional)
+  }
+
+  private val newCanceller = "0x2222222222222222222222222222222222222222"
+
+  private fun afterOf(pin: VaultPin) = pin.copy(guardian = NEW_GUARDIAN, canceller = newCanceller)
+
+  @Test
+  fun `a replacement signed here is staged, and the pin changes only once the old guardian signed and the core accepts the reads`() {
+    val checked = plan().pin()
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)).withSuccessor(successorPeer()))
+    val seen = mutableListOf<Pair<ULong, VaultConfigData>>()
+    val flow = flow(store, checked = seen)
+    flow.stageReplacement(afterOf(checked))
+    assertEquals(listOf(checked), store.record.vaults)
+    store.record = store.record.withCosigned(checked.key)
+    flow.replaced(84532uL, checked.safe.lowercase(), reads)
+    assertEquals(listOf(afterOf(checked)), store.record.vaults)
+    assertNull(store.record.replacement)
+    // The reads are held against the staged pin, so the app cannot name another guardian or canceller.
+    assertEquals(NEW_GUARDIAN, seen.single().second.guardian)
+    assertEquals(newCanceller, seen.single().second.canceller)
+  }
+
+  @Test
+  fun `the app saying the chain shows a replacement is not enough without the old guardian's signature`() {
     val checked = plan().pin()
     val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)).withSuccessor(successorPeer()))
     val flow = flow(store)
-    val after = checked.copy(guardian = "0x1111111111111111111111111111111111111111")
-    flow.stageReplacement(after)
-    val refused = assertThrows(PairFailure::class.java) {
-      flow.replaced(84532uL, checked.safe, "0x4444444444444444444444444444444444444444", after.canceller)
-    }
+    flow.stageReplacement(afterOf(checked))
+    val refused = assertThrows(PairFailure::class.java) { flow.replaced(84532uL, checked.safe, reads) }
     assertEquals(PairFailureCode.PlanMismatch, refused.code)
     assertEquals(listOf(checked), store.record.vaults)
+    assertEquals(peerFor(PairedRole.Main), store.record.peer)
+  }
+
+  @Test
+  fun `a replacement the core does not recognise on the chain leaves the old pin`() {
+    val checked = plan().pin()
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)).withSuccessor(successorPeer()))
+    val flow = flow(store, holds = { _, _, _ -> false })
+    flow.stageReplacement(afterOf(checked))
+    store.record = store.record.withCosigned(checked.key)
+    val refused = assertThrows(PairFailure::class.java) { flow.replaced(84532uL, checked.safe, reads) }
+    assertEquals(PairFailureCode.PlanMismatch, refused.code)
+    assertEquals(listOf(checked), store.record.vaults)
+    assertEquals(checked.guardian, store.record.peer?.peer)
   }
 
   @Test
@@ -346,11 +417,22 @@ class PairingFlowTest {
     val checked = plan().pin()
     val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)).withSuccessor(successorPeer()))
     val flow = flow(store)
-    val after = checked.copy(guardian = "0x1111111111111111111111111111111111111111", canceller = "0x2222222222222222222222222222222222222222")
-    flow.stageReplacement(after)
-    flow.replaced(84532uL, checked.safe, after.guardian, after.canceller)
-    flow.replaced(84532uL, checked.safe, after.guardian, after.canceller)
-    assertEquals(listOf(after), store.record.vaults)
+    flow.stageReplacement(afterOf(checked))
+    store.record = store.record.withCosigned(checked.key)
+    flow.replaced(84532uL, checked.safe, reads)
+    flow.replaced(84532uL, checked.safe, reads)
+    assertEquals(listOf(afterOf(checked)), store.record.vaults)
+  }
+
+  @Test
+  fun `reads of the old vault do not confirm a replacement that was applied`() {
+    val checked = plan().pin()
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(checked)).withSuccessor(successorPeer()))
+    val seen = mutableListOf<Pair<ULong, VaultConfigData>>()
+    val flow = flow(store, holds = { _, config, _ -> config.guardian == checked.guardian }, checked = seen)
+    flow.stageReplacement(afterOf(checked))
+    store.record = store.record.withCosigned(checked.key)
+    assertThrows(PairFailure::class.java) { flow.replaced(84532uL, checked.safe, reads) }
   }
 
   @Test
@@ -361,7 +443,7 @@ class PairingFlowTest {
     flow.pinOwn(plan())
     flow.abandon()
     assertEquals(listOf(checked), store.record.vaults)
-    assertEquals("", store.record.provisional)
+    assertEquals(emptyList<String>(), store.record.provisional)
     assertEquals("", store.record.peer?.planSalt)
   }
 
@@ -554,31 +636,73 @@ class PairingFlowTest {
   }
 
   @Test
-  fun `a plain pairing after a replacement pairing is a plain pairing`() {
+  fun `a plain pairing after a cancelled replacement pairing is a plain pairing`() {
     val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), listOf(plan().pin())))
-    val flow = flow(store, confirmed = { successorPeer() })
+    val flow = flow(store)
     flow.beginReplacement("iPhone 15")
     flow.cancel()
     flow.begin(PairedRole.Main, 0u, "iPhone 15", settings)
     runBlocking { flow.compare { true } }
-    assertEquals(NEW_GUARDIAN, store.record.peer?.peer)
+    assertEquals(GUARDIAN, store.record.peer?.peer)
     assertNull(store.record.successor)
   }
 
   @Test
-  fun `the guardian that was replaced forgets the vault, and the main phone takes the new pairing`() {
+  fun `a pairing with someone else is refused while a checked vault depends on the one in force`() {
+    for (role in PairedRole.entries) {
+      val record = PairedRecord(peerFor(role), listOf(plan().pin()))
+      val store = MemoryStore(record)
+      val flow = flow(store, confirmed = { peerFor(it).copy(peer = "0x" + "77".repeat(20), peerPubkey = "03" + "33".repeat(32)) })
+      flow.begin(role, 0u, "Other phone", if (role == PairedRole.Main) settings else null)
+      val refused = assertThrows(PairFailure::class.java) { runBlocking { flow.compare { true } } }
+      assertEquals(PairFailureCode.NotAvailable, refused.code)
+      assertEquals(record, store.record)
+    }
+  }
+
+  @Test
+  fun `pairing again with the same phone is fine, and so is a first pairing change before any vault is checked`() {
+    val checked = MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), listOf(plan().pin())))
+    val again = peerFor(PairedRole.Guardian).copy(peerPubkey = "03" + "44".repeat(32), transcript = "ef".repeat(32))
+    flow(checked, confirmed = { again }).apply {
+      begin(PairedRole.Guardian, 0u, "Pixel 8", null)
+      runBlocking { compare { true } }
+    }
+    assertEquals(again, checked.record.peer)
+    assertEquals(listOf(plan().pin()), checked.record.vaults)
+
+    val none = MemoryStore(PairedRecord(peerFor(PairedRole.Main), emptyList()).withProvisional(plan().pin()))
+    flow(none, confirmed = { successorPeer() }).apply {
+      begin(PairedRole.Main, 0u, "iPhone 15", settings)
+      runBlocking { compare { true } }
+    }
+    assertEquals(NEW_GUARDIAN, none.record.peer?.peer)
+  }
+
+  @Test
+  fun `the guardian that was replaced keeps the vault naming the new guardian, and the main phone takes the new pairing`() {
     val guardian = MemoryStore(guardianRecord())
     val guardianFlow = flow(guardian)
-    guardianFlow.stageReplacement(plan().pin().copy(guardian = NEW_GUARDIAN, canceller = "0x2222222222222222222222222222222222222222"))
-    guardianFlow.replaced(84532uL, plan().safe, NEW_GUARDIAN, "0x2222222222222222222222222222222222222222")
-    assertEquals(emptyList<VaultPin>(), guardian.record.vaults)
+    guardianFlow.stageReplacement(afterOf(plan().pin()))
+    guardianFlow.replaced(84532uL, plan().safe, reads)
+    assertEquals(listOf(afterOf(plan().pin())), guardian.record.vaults)
+    assertNull(guardian.record.replacement)
 
     val main = MemoryStore(checkedRecord())
     val mainFlow = flow(main)
-    mainFlow.stageReplacement(plan().pin().copy(guardian = NEW_GUARDIAN, canceller = "0x2222222222222222222222222222222222222222"))
-    mainFlow.replaced(84532uL, plan().safe, NEW_GUARDIAN, "0x2222222222222222222222222222222222222222")
+    mainFlow.stageReplacement(afterOf(plan().pin()))
+    main.record = main.record.withCosigned(plan().pin().key)
+    mainFlow.replaced(84532uL, plan().safe, reads)
     assertEquals(NEW_GUARDIAN, main.record.peer?.peer)
     assertNull(main.record.successor)
+  }
+
+  @Test
+  fun `a guardian claimed to be replaced without having signed a replacement keeps its pin`() {
+    val guardian = MemoryStore(guardianRecord())
+    val refused = assertThrows(PairFailure::class.java) { flow(guardian).replaced(84532uL, plan().safe, reads) }
+    assertEquals(PairFailureCode.PlanMismatch, refused.code)
+    assertEquals(listOf(plan().pin()), guardian.record.vaults)
   }
 
   private fun moved(record: PairedRecord, signed: MutableList<VaultPin> = mutableListOf()): PairingFlow =
@@ -616,7 +740,7 @@ class PairingFlowTest {
   @Test
   fun `only the main phone hands over a vault it has checked, on its own network`() {
     val guardian = PairedRecord(peerFor(PairedRole.Guardian), listOf(plan().pin()))
-    val unchecked = afterReplacement().copy(provisional = plan().pin().key)
+    val unchecked = afterReplacement().copy(provisional = listOf(plan().pin().key))
     for ((record, chain, safe) in listOf(
       Triple(guardian, 84532uL, plan().safe),
       Triple(afterReplacement(), 1uL, plan().safe),
@@ -670,5 +794,81 @@ class PairingFlowTest {
     for (peer in listOf(null, peerFor(PairedRole.Guardian))) {
       assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { PairingRules.creatable(create(), 84532uL, peer) }.code)
     }
+  }
+
+  private suspend fun recover(
+    store: MemoryStore,
+    guardian: String = GUARDIAN,
+    holds: Boolean = true,
+    answer: Boolean = true,
+    asked: MutableList<String> = mutableListOf(),
+  ): VaultPin? =
+    flow(store, holds = { _, _, _ -> holds }).recovered(
+      84532uL, 0u, plan().safe, plan().delay, plan().canceller, guardian, 86_400u, reads,
+    ) { address ->
+      asked += address
+      answer
+    }
+
+  @Test
+  fun `a recovered vault is pinned natively once the user vouches for its guardian`() {
+    val store = MemoryStore()
+    val asked = mutableListOf<String>()
+    val pin = runBlocking { recover(store, asked = asked) }
+    assertEquals(plan().pin(), pin)
+    assertEquals(listOf(plan().pin()), store.record.vaults)
+    assertEquals(emptyList<String>(), store.record.provisional)
+    assertEquals(listOf(GUARDIAN), asked)
+  }
+
+  @Test
+  fun `a recovered vault is checked against the owner this phone derives, not one the app names`() {
+    val checked = mutableListOf<Pair<ULong, VaultConfigData>>()
+    val store = MemoryStore()
+    runBlocking {
+      flow(store, checked = checked).recovered(84532uL, 0u, plan().safe, plan().delay, plan().canceller, GUARDIAN, 86_400u, reads) { true }
+    }
+    assertEquals(VaultConfigData(plan().safe, plan().delay, plan().canceller, MAIN, GUARDIAN, 86_400u, 604_800u), checked.single().second)
+  }
+
+  @Test
+  fun `a recovered vault the user does not vouch for is not pinned`() {
+    val store = MemoryStore()
+    assertNull(runBlocking { recover(store, answer = false) })
+    assertEquals(PairedRecord.empty, store.record)
+  }
+
+  @Test
+  fun `a recovered vault the core does not accept is refused before the user is asked`() {
+    val store = MemoryStore()
+    val asked = mutableListOf<String>()
+    val refused = assertThrows(PairFailure::class.java) { runBlocking { recover(store, holds = false, asked = asked) } }
+    assertEquals(PairFailureCode.PlanMismatch, refused.code)
+    assertEquals(emptyList<String>(), asked)
+    assertEquals(PairedRecord.empty, store.record)
+  }
+
+  @Test
+  fun `a recovered vault with the guardian this phone is paired with needs no question`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Main), emptyList()))
+    val asked = mutableListOf<String>()
+    assertEquals(plan().pin(), runBlocking { recover(store, asked = asked) })
+    assertEquals(emptyList<String>(), asked)
+  }
+
+  @Test
+  fun `a recovered vault is not taken by a guardian install`() {
+    val store = MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), emptyList()))
+    val refused = assertThrows(PairFailure::class.java) { runBlocking { recover(store) } }
+    assertEquals(PairFailureCode.NotAvailable, refused.code)
+  }
+
+  @Test
+  fun `a vault that is already pinned with another guardian is not overwritten by a recovery`() {
+    val pinned = plan().pin().copy(guardian = "0x" + "55".repeat(20))
+    val store = MemoryStore(PairedRecord(null, listOf(pinned)))
+    val refused = assertThrows(PairFailure::class.java) { runBlocking { recover(store) } }
+    assertEquals(PairFailureCode.PlanMismatch, refused.code)
+    assertEquals(listOf(pinned), store.record.vaults)
   }
 }

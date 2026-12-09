@@ -45,7 +45,7 @@ data class PlannedVault(
   val delay: String,
   val canceller: String,
 ) {
-  fun pin() = VaultPin(chainId, safe, delay, canceller, guardian)
+  fun pin() = VaultPin(chainId, safe, delay, canceller, guardian, owner)
 }
 
 object PairingRules {
@@ -97,7 +97,7 @@ object PairingRules {
     val peer = record.peer
     if (peer == null || chainId != peer.chainId) throw PairFailure(PairFailureCode.NotAvailable)
     val pin = record.vaults.firstOrNull {
-      it.chainId == chainId && it.safe.equals(replace.config.safe, ignoreCase = true) && !it.key.equals(record.provisional, ignoreCase = true)
+      it.chainId == chainId && it.safe.equals(replace.config.safe, ignoreCase = true) && !record.isProvisional(it.key)
     } ?: throw PairFailure(PairFailureCode.PlanMismatch)
     val (owner, guardian) = when (peer.role) {
       PairedRole.Main -> peer.own to mainReplacing(replace, peer, record.successor, pin)
@@ -168,6 +168,13 @@ class PairingFlow(
   private val signPlan: (PairedPeer, ByteArray) -> List<String>,
   /** The frame that hands a vault to the guardian of the stored pairing, signed by the account that made it. */
   private val signMove: (PairedPeer, VaultPin) -> List<String> = { _, _ -> throw PairFailure(PairFailureCode.NotAvailable) },
+  /**
+   * Whether the core accepts [snapshot], the raw results of its reads, as the vault [config] on [chainId]. The
+   * app only carries the bytes; the verdict is the core's. Without a core nothing holds.
+   */
+  private val holds: (ULong, VaultConfigData, List<ByteArray>) -> Boolean = { _, _, _ -> false },
+  /** The address of this phone's derived account, which a recovered vault must name as its owner. */
+  private val ownerOf: (UInt) -> String = { throw PairFailure(PairFailureCode.NotAvailable) },
 ) {
   private var current: CorePairing? = null
 
@@ -187,7 +194,7 @@ class PairingFlow(
   fun beginReplacement(label: String) {
     val record = store.read()
     val peer = record.peer
-    val hasCheckedVault = record.vaults.any { !it.key.equals(record.provisional, ignoreCase = true) }
+    val hasCheckedVault = record.vaults.any { !record.isProvisional(it.key) }
     if (peer == null || peer.role != PairedRole.Main || !hasCheckedVault) throw PairFailure(PairFailureCode.NotAvailable)
     cancel()
     current = begin.invoke(PairedRole.Main, peer.account, label, PairingSettings(peer.chainId, peer.cooldownSecs, peer.expirationSecs))
@@ -221,6 +228,14 @@ class PairingFlow(
     if (peer == null) return null
     val record = store.read()
     if (!forSuccessor) {
+      // A pairing with someone else would strand every checked vault: the guardian refuses releases for an owner it
+      // is not paired with, and the main phone has no way left to reach the guardian its pins name. The way to change
+      // guardian is the replacement; the same counterparty pairing again, for example on a restored phone, is fine.
+      val current = record.peer
+      val strands = current != null &&
+        !current.peer.equals(peer.peer, ignoreCase = true) &&
+        record.vaults.any { !record.isProvisional(it.key) }
+      if (strands) throw PairFailure(PairFailureCode.NotAvailable)
       store.write(record.copy(peer = peer))
       return peer
     }
@@ -262,8 +277,8 @@ class PairingFlow(
     val record = store.read()
     val peer = record.peer
     if (peer == null || peer.role != PairedRole.Main || peer.chainId != chainId) throw PairFailure(PairFailureCode.NotAvailable)
-    val key = VaultPin(chainId, safe, "", "").key
-    val pin = record.vaults.firstOrNull { it.key.equals(key, ignoreCase = true) && !it.key.equals(record.provisional, ignoreCase = true) }
+    val key = keyOf(chainId, safe)
+    val pin = record.vaults.firstOrNull { it.key.equals(key, ignoreCase = true) && !record.isProvisional(it.key) }
       ?: throw PairFailure(PairFailureCode.PlanMismatch)
     if (!pin.guardian.equals(peer.peer, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
     return signMove(peer, pin)
@@ -277,10 +292,17 @@ class PairingFlow(
     store.write(store.read().withProvisional(planned.pin()))
   }
 
-  /** The vault passed the chain check on this phone: its pin is kept for good. */
-  fun verified(chainId: ULong, safe: String) {
+  /**
+   * The app's reads of the vault show it as planned; the pin is kept for good only if the core agrees. What the app
+   * claims about the chain is never enough: the core checks the bytes against the pin this phone stored. A vault
+   * that is no longer unchecked passes again without a change, so a retry is harmless.
+   */
+  fun verified(chainId: ULong, safe: String, snapshot: List<ByteArray>) {
     val record = store.read()
-    val next = record.promoted(VaultPin(chainId, safe, "", "").key)
+    val key = keyOf(chainId, safe)
+    val pin = record.vaults.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: throw PairFailure(PairFailureCode.PlanMismatch)
+    if (!holds(chainId, configOf(pin, record.peer), snapshot)) throw PairFailure(PairFailureCode.PlanMismatch)
+    val next = record.promoted(key)
     if (next != record) store.write(next)
   }
 
@@ -290,27 +312,74 @@ class PairingFlow(
   }
 
   /**
-   * The app's chain check shows [guardian] and [canceller] on the vault; the staged pin, if it names them, is
-   * applied. Anything else is refused, so the app never believes a record changed that did not. A retry after
-   * the pin was already applied succeeds.
+   * The app's reads show the vault as the staged pin says it will be once the replacement has run; the core
+   * confirms that against the staged pin, and the staged pin is applied. On the main phone the old guardian's
+   * signature must have arrived as well, because without it the replacement cannot have run. A retry after the
+   * pin was applied succeeds when the reads match the pin now held.
    */
-  fun replaced(chainId: ULong, safe: String, guardian: String, canceller: String) {
+  fun replaced(chainId: ULong, safe: String, snapshot: List<ByteArray>) {
     val record = store.read()
-    val key = VaultPin(chainId, safe, "", "").key
-    // The guardian that was replaced no longer guards the vault; the main phone takes the new pairing with the pin.
-    val next = if (record.peer?.role == PairedRole.Guardian) record.handedOver(key, guardian, canceller) else record.replaced(key, guardian, canceller)
-    if (next != record) {
-      store.write(next)
+    val key = keyOf(chainId, safe)
+    val staged = record.replacement?.takeIf { it.key.equals(key, ignoreCase = true) }
+    val target = staged ?: record.vaults.firstOrNull { it.key.equals(key, ignoreCase = true) && !record.isProvisional(it.key) }
+      ?: throw PairFailure(PairFailureCode.PlanMismatch)
+    if (!holds(chainId, configOf(target, record.peer), snapshot)) throw PairFailure(PairFailureCode.PlanMismatch)
+    if (staged == null) {
+      // A guardian whose own address the pin still names has not been replaced, whatever the reads show.
+      if (record.peer?.role == PairedRole.Guardian && target.guardian.equals(record.peer.own, ignoreCase = true)) {
+        throw PairFailure(PairFailureCode.PlanMismatch)
+      }
       return
     }
-    val applied = if (record.peer?.role == PairedRole.Guardian) {
-      record.vaults.none { it.key.equals(key, ignoreCase = true) } && record.replacement == null
-    } else {
-      record.vaults.any {
-        it.key.equals(key, ignoreCase = true) && it.guardian.equals(guardian, ignoreCase = true) && it.canceller.equals(canceller, ignoreCase = true)
-      }
+    // The guardian that was replaced no longer guards the vault; the main phone takes the new pairing with the pin.
+    val next = if (record.peer?.role == PairedRole.Guardian) record.handedOver(key) else record.replaced(key)
+    if (next == record) throw PairFailure(PairFailureCode.PlanMismatch)
+    store.write(next)
+  }
+
+  /**
+   * A vault found again from the seed alone. The core must accept the reads as exactly this vault with [owner] and
+   * [guardian]; then the guardian is vouched for, either by the pairing this phone holds with it or by the user in
+   * [confirm], a window the app cannot answer. Only then is it pinned, so the core applies its vault rules to it.
+   * Returns null when the user did not confirm.
+   */
+  suspend fun recovered(
+    chainId: ULong,
+    account: UInt,
+    safe: String,
+    delay: String,
+    canceller: String,
+    guardian: String,
+    cooldownSecs: UInt,
+    snapshot: List<ByteArray>,
+    confirm: suspend (String) -> Boolean,
+  ): VaultPin? {
+    val record = store.read()
+    val peer = record.peer
+    if (peer?.role == PairedRole.Guardian) throw PairFailure(PairFailureCode.NotAvailable)
+    val owner = ownerOf(account)
+    val pin = VaultPin(chainId, safe, delay, canceller, guardian, owner)
+    val config = VaultConfigData(safe, delay, canceller, owner, guardian, cooldownSecs, RECOVERED_EXPIRATION_SECS)
+    if (!holds(chainId, config, snapshot)) throw PairFailure(PairFailureCode.PlanMismatch)
+    val known = record.vaults.firstOrNull { it.key.equals(pin.key, ignoreCase = true) }
+    if (known != null) {
+      if (!known.guardian.equals(guardian, ignoreCase = true) || !known.owner.equals(owner, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
+      return known
     }
-    if (!applied) throw PairFailure(PairFailureCode.PlanMismatch)
+    val paired = peer != null && peer.peer.equals(guardian, ignoreCase = true) && peer.own.equals(owner, ignoreCase = true)
+    if (!paired && !confirm(guardian)) return null
+    store.write(store.read().withVault(pin))
+    return pin
+  }
+
+  private fun configOf(pin: VaultPin, peer: PairedPeer?): VaultConfigData {
+    if (peer == null) throw PairFailure(PairFailureCode.NotAvailable)
+    return VaultConfigData(pin.safe, pin.delay, pin.canceller, pin.owner, pin.guardian, peer.cooldownSecs, peer.expirationSecs)
+  }
+
+  companion object {
+    /** The expiration every vault of this app is built with; a vault found again from the chain is read against it. */
+    const val RECOVERED_EXPIRATION_SECS = 604_800u
   }
 
   /** The setup failed or was given up: the unchecked pin and the plan salt are dropped. */
@@ -334,6 +403,8 @@ class PairingFlow(
     }
   }
 }
+
+private fun keyOf(chainId: ULong, safe: String) = "$chainId:${safe.lowercase()}"
 
 /** The code as the app sees it: snake case, like every other reason that crosses to JavaScript. */
 val PairFailureCode.wire: String

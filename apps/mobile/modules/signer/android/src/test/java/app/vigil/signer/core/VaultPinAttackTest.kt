@@ -77,10 +77,11 @@ class VaultSaltAttackTest {
 }
 
 /**
- * Every setup attempt pins a vault on both phones before anything is deployed, and a pin is never
- * removed. A creation that reverts (a front-run of the predicted addresses, a fee spike, a dropped
- * transaction) leaves its pin behind and the app asks for a new salt. After eight such attempts the
- * guardian refuses every further plan and the user cannot finish a vault without erasing the app.
+ * Every setup attempt pins a vault on both phones before anything is deployed. A creation that reverts
+ * (a front-run of the predicted addresses, a fee spike, a dropped transaction) leaves its pin behind and
+ * the app asks for a new salt. The guardian keeps every pin it was given, because any of them may be a
+ * vault that did get deployed, but a few abandoned attempts must not lock it out of the next plan either:
+ * once the list is full the oldest unchecked pin makes room, and a checked pin never does.
  */
 class StalePinAttackTest {
   private fun guardianPeer() = mainPeer.copy(role = PairedRole.Guardian, own = GUARDIAN, peer = OWNER)
@@ -104,8 +105,39 @@ class StalePinAttackTest {
     )
     repeat(PairedRecord.MAX_VAULTS) { flow.join(listOf("vgp1:1/1:plan")) }
 
-    // None of the eight was ever deployed; the ninth plan is the one the user is finishing now.
+    // None of them was ever deployed; the next plan is the one the user is finishing now.
     flow.join(listOf("vgp1:1/1:plan"))
     assertEquals(planned(PairedRecord.MAX_VAULTS).pin(), store.read().vaults.last())
+    assertEquals(PairedRecord.MAX_VAULTS, store.read().vaults.size)
+  }
+
+  @Test
+  fun `a vault that was deployed before the next plan arrived is still one the guardian can cancel for`() {
+    val store = SaltStore(PairedRecord(guardianPeer(), emptyList()))
+    var next = 0
+    val flow = PairingFlow(
+      begin = { _, _, _, _ -> throw PairFailure(PairFailureCode.NotAvailable) },
+      store = store,
+      plan = { _, _ -> planned(next++) },
+      signPlan = { _, _ -> emptyList() },
+    )
+    // The guardian never opened its vault screen between the two plans, so the first was never marked checked.
+    flow.join(listOf("vgp1:1/1:plan"))
+    flow.join(listOf("vgp1:1/1:plan"))
+    assertEquals(listOf(planned(0).pin(), planned(1).pin()), store.read().vaults)
+  }
+
+  @Test
+  fun `a checked pin is never given up to make room for a plan`() {
+    val checked = (0 until PairedRecord.MAX_VAULTS).map { planned(it).pin() }
+    val store = SaltStore(checked.fold(PairedRecord(guardianPeer(), emptyList())) { record, pin -> record.withVault(pin) })
+    val flow = PairingFlow(
+      begin = { _, _, _, _ -> throw PairFailure(PairFailureCode.NotAvailable) },
+      store = store,
+      plan = { _, _ -> planned(99) },
+      signPlan = { _, _ -> emptyList() },
+    )
+    assertEquals(PairFailureCode.VaultsFull, assertThrows(PairFailure::class.java) { flow.join(listOf("vgp1:1/1:plan")) }.code)
+    assertEquals(checked, store.read().vaults)
   }
 }

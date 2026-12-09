@@ -5,16 +5,18 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * A vault the core may recognise when it decides what this slot is allowed to sign. [guardian] is the
- * guardian recorded when the vault was paired; the zero address stands for none, which the core
- * matches against nothing, so a pin without one refuses guardian requests instead of allowing them.
+ * A vault the core may recognise when it decides what this slot is allowed to sign. [guardian] and [owner]
+ * are the two accounts recorded when the vault was paired. The zero address stands for no guardian, which
+ * the core matches against nothing, so such a pin refuses guardian requests instead of allowing them. A
+ * guardian co-signs a release only for the owner it is paired with.
  */
 data class VaultPin(
   val chainId: ULong,
   val safe: String,
   val delay: String,
   val canceller: String,
-  val guardian: String = NO_GUARDIAN,
+  val guardian: String,
+  val owner: String,
 ) {
   val key: String get() = "$chainId:${safe.lowercase()}"
 
@@ -69,8 +71,8 @@ data class PairedRecord(
   val peer: PairedPeer?,
   val vaults: List<VaultPin>,
   val filterInserts: String = "",
-  /** The [VaultPin.key] of the one pin whose vault has not been checked on the chain yet, or empty. */
-  val provisional: String = "",
+  /** The [VaultPin.key]s of the pins whose vault has not been checked on the chain yet. */
+  val provisional: List<String> = emptyList(),
   /**
    * What the pin of one checked vault becomes once the guardian replacement this phone signed has run
    * on the chain, or null. It is written before signing and applied only by [replaced], so a replacement
@@ -83,7 +85,14 @@ data class PairedRecord(
    * the one that has to co-sign the replacement itself.
    */
   val successor: PairedPeer? = null,
+  /**
+   * Main phone: the old guardian's signature for the staged replacement has been accepted. Without it
+   * the chain cannot show the replacement, so nothing that claims it did is believed.
+   */
+  val cosigned: Boolean = false,
 ) {
+  fun isProvisional(key: String): Boolean = provisional.any { it.equals(key, ignoreCase = true) }
+
   /** A pairing for the next guardian; a newer one takes the place of an older one that was never used. */
   fun withSuccessor(pairing: PairedPeer): PairedRecord = copy(successor = pairing)
 
@@ -99,78 +108,102 @@ data class PairedRecord(
     }
 
   /**
-   * A pin for a vault that has not been checked on the chain yet. There is one per pairing: a new
-   * attempt takes the place of the one before it, because only a vault that never passed the check
-   * is replaced, so abandoned setups cannot fill the list. A pin that already passed is never
-   * replaced, and a full list of such pins still refuses a new one.
+   * A pin for a vault that has not been checked on the chain yet. The main phone keeps one: a new attempt
+   * takes the place of the one before it, so abandoned setups cannot fill the list. A guardian keeps every
+   * one it was given, because each came in a plan the paired main phone signed and the vault may be deployed
+   * already; dropping it would leave a vault the guardian can no longer cancel for. Only when the list is
+   * full does the oldest unchecked pin make room, so a few abandoned setups cannot lock the guardian out.
+   * A pin that already passed is never replaced, and a list full of such pins refuses a new one.
    */
   fun withProvisional(pin: VaultPin): PairedRecord {
     if (vaults.any { it.key == pin.key }) return this
-    val kept = if (provisional.isEmpty()) vaults else vaults.filter { it.key != provisional }
-    if (kept.size >= MAX_VAULTS) throw PairFailure(PairFailureCode.VaultsFull)
-    return copy(vaults = kept + pin, provisional = pin.key)
+    if (peer?.role != PairedRole.Guardian) {
+      val kept = vaults.filter { !isProvisional(it.key) }
+      if (kept.size >= MAX_VAULTS) throw PairFailure(PairFailureCode.VaultsFull)
+      return copy(vaults = kept + pin, provisional = listOf(pin.key))
+    }
+    var kept = vaults
+    var marks = provisional
+    while (kept.size >= MAX_VAULTS) {
+      val oldest = marks.firstOrNull() ?: throw PairFailure(PairFailureCode.VaultsFull)
+      kept = kept.filter { !it.key.equals(oldest, ignoreCase = true) }
+      marks = marks.drop(1)
+    }
+    return copy(vaults = kept + pin, provisional = marks + pin.key)
   }
 
   /** The vault passed the chain check, so its pin stays for good and its plan salt is spent. */
   fun promoted(key: String): PairedRecord {
-    if (provisional.isEmpty() || !provisional.equals(key, ignoreCase = true)) return this
-    return copy(provisional = "", peer = peer?.copy(planSalt = ""))
+    if (!isProvisional(key)) return this
+    return copy(provisional = provisional.filter { !it.equals(key, ignoreCase = true) }, peer = peer?.copy(planSalt = ""))
   }
 
   /** Stages the pin a vault takes after a guardian replacement; only a vault that passed the chain check qualifies. */
   fun withReplacement(pin: VaultPin): PairedRecord {
-    val current = vaults.firstOrNull { it.key == pin.key && !it.key.equals(provisional, ignoreCase = true) }
+    val current = vaults.firstOrNull { it.key == pin.key && !isProvisional(it.key) }
       ?: throw PairFailure(PairFailureCode.PlanMismatch)
-    if (!pin.delay.equals(current.delay, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
-    return copy(replacement = pin.copy(safe = current.safe))
+    if (!pin.delay.equals(current.delay, ignoreCase = true) || !pin.owner.equals(current.owner, ignoreCase = true)) {
+      throw PairFailure(PairFailureCode.PlanMismatch)
+    }
+    return copy(replacement = pin.copy(safe = current.safe), cosigned = false)
+  }
+
+  /** The old guardian's signature for the transaction of [key] arrived; it counts only for the staged replacement's vault. */
+  fun withCosigned(key: String): PairedRecord {
+    val staged = replacement ?: return this
+    return if (staged.key.equals(key, ignoreCase = true)) copy(cosigned = true) else this
   }
 
   /**
-   * The chain shows [guardian] and [canceller] on the vault. The staged pin is applied only when it is for
-   * this vault and names exactly these two; anything else leaves the record untouched.
+   * The chain shows the staged pin's guardian and canceller on the vault, which the caller has checked
+   * against the staged pin itself. Applied only when the old guardian co-signed and the pairing with the
+   * new guardian is the one this phone holds beside the pairing in force; anything else changes nothing.
    */
-  fun replaced(key: String, guardian: String, canceller: String): PairedRecord {
+  fun replaced(key: String): PairedRecord {
     val staged = replacement ?: return this
-    if (!matches(staged, key, guardian, canceller)) return this
+    if (!staged.key.equals(key, ignoreCase = true) || !cosigned) return this
     // The pairing with the new guardian takes over with the pin; without one this phone could not
     // reach the guardian the vault now needs.
-    val next = successor?.takeIf { it.peer.equals(guardian, ignoreCase = true) } ?: return this
+    val next = successor?.takeIf { it.peer.equals(staged.guardian, ignoreCase = true) } ?: return this
     return copy(
       vaults = vaults.map { if (it.key == staged.key) staged else it },
       replacement = null,
       peer = next.copy(planSalt = ""),
       successor = null,
+      cosigned = false,
     )
   }
 
   /**
-   * On the guardian that was replaced: the chain shows the new guardian and canceller the staged pin
-   * names, so this phone no longer guards the vault and forgets it. Anything else changes nothing.
+   * On the guardian that was replaced: the chain shows the staged pin, which names the new guardian. The pin
+   * is kept with that guardian, so this phone no longer guards the vault and the core refuses to sign for it,
+   * while a claim that it was replaced cannot make this phone forget a vault it still guards.
    */
-  fun handedOver(key: String, guardian: String, canceller: String): PairedRecord {
+  fun handedOver(key: String): PairedRecord {
     val staged = replacement ?: return this
-    if (!matches(staged, key, guardian, canceller)) return this
-    return copy(vaults = vaults.filter { it.key != staged.key }, replacement = null)
+    if (!staged.key.equals(key, ignoreCase = true)) return this
+    return copy(vaults = vaults.map { if (it.key == staged.key) staged else it }, replacement = null)
   }
 
-  private fun matches(staged: VaultPin, key: String, guardian: String, canceller: String) =
-    staged.key.equals(key, ignoreCase = true) &&
-      staged.guardian.equals(guardian, ignoreCase = true) &&
-      staged.canceller.equals(canceller, ignoreCase = true)
-
-  /** The setup failed or was abandoned: the unchecked pin and the plan salt go, a checked pin never does. */
-  fun abandoned(): PairedRecord =
-    copy(
-      vaults = if (provisional.isEmpty()) vaults else vaults.filter { it.key != provisional },
-      provisional = "",
+  /** The setup failed or was abandoned on the main phone: the unchecked pin and the plan salt go, a checked pin never does. */
+  fun abandoned(): PairedRecord {
+    if (peer?.role == PairedRole.Guardian) return this
+    return copy(
+      vaults = vaults.filter { !isProvisional(it.key) },
+      provisional = emptyList(),
       peer = peer?.copy(planSalt = ""),
     )
+  }
 
   companion object {
     val empty = PairedRecord(null, emptyList())
 
     private const val KEY = "native"
-    const val MAX_VAULTS = 8
+    /**
+     * One pairing serves a few vaults, and the app rescans exactly this many addresses when it restores a
+     * phone, so a longer list would be a list the restore cannot find again.
+     */
+    const val MAX_VAULTS = 4
 
     /** 256 hashes of 32 bytes in base64 is 10 924 characters; a little room, no more. */
     const val MAX_INSERTS_CHARS = 11_000
@@ -226,17 +259,10 @@ data class PairedRecord(
       return root.toString().toByteArray(Charsets.UTF_8)
     }
 
-    /**
-     * The base64 inserts to take out of the filter. The sealed ones win. A store from before they
-     * moved here still has them among the app's own fields, and those are read once, by this side
-     * from the stored document, so a later request from the app cannot choose them.
-     */
+    /** The base64 inserts to take out of the filter, from the sealed section only: the app's own fields never choose them. */
     fun previousInserts(document: ByteArray?): String {
       val root = parse(document) ?: return ""
-      val sealed = root.optJSONObject(KEY)?.optString("filterInserts", "").orEmpty()
-      if (sealed.isNotEmpty()) return sealed
-      val legacy = root.optJSONObject("persona")?.optString("filterInserts", "").orEmpty()
-      return if (legacy.length <= MAX_INSERTS_CHARS && base64.matches(legacy)) legacy else ""
+      return root.optJSONObject(KEY)?.optString("filterInserts", "").orEmpty()
     }
 
     private fun parse(document: ByteArray?): JSONObject? {
@@ -249,33 +275,38 @@ data class PairedRecord(
     }
 
     private fun decode(section: JSONObject): PairedRecord {
-      val list = section.optJSONArray("vaults") ?: JSONArray()
+      val list = array(section, "vaults") ?: JSONArray()
       require(list.length() <= MAX_VAULTS)
-      val vaults = (0 until list.length()).map { index -> pinOf(list.getJSONObject(index)) }
-      val peer = section.optJSONObject("peer")?.let(::peerOf)
-      val successor = section.optJSONObject("successor")?.let(::peerOf)
-      val inserts = section.optString("filterInserts", "")
+      val vaults = (0 until list.length()).map { index -> pinOf(entryAt(list, index)) }
+      val peer = child(section, "peer")?.let(::peerOf)
+      val successor = child(section, "successor")?.let(::peerOf)
+      val inserts = optionalText(section, "filterInserts") ?: ""
       require(inserts.length <= MAX_INSERTS_CHARS && base64.matches(inserts))
-      val provisional = section.optString("provisional", "")
-      require(provisional.isEmpty() || vaults.any { it.key == provisional })
-      val replacement = section.optJSONObject("replacement")?.let(::pinOf)
+      val unchecked = array(section, "provisional")
+      val provisional = (0 until (unchecked?.length() ?: 0)).map { index ->
+        (unchecked?.opt(index) as? String).also { require(it != null) }.orEmpty()
+      }
+      require(provisional.toSet().size == provisional.size && provisional.all { key -> vaults.any { it.key == key } })
+      val replacement = child(section, "replacement")?.let(::pinOf)
       require(replacement == null || vaults.any { it.key == replacement.key })
-      return PairedRecord(peer, vaults, inserts, provisional, replacement, successor)
+      val cosigned = section.opt("cosigned")?.let { it as? Boolean ?: throw IllegalArgumentException() } ?: false
+      require(!cosigned || replacement != null)
+      return PairedRecord(peer, vaults, inserts, provisional, replacement, successor, cosigned)
     }
 
     private fun peerOf(entry: JSONObject) = PairedPeer(
-      role = PairedRole.entries.first { it.wire == entry.getString("role") },
-      own = addressOf(entry.getString("own")),
-      peer = addressOf(entry.getString("peer")),
-      peerLabel = entry.getString("peerLabel"),
-      chainId = number(entry.getString("chainId")),
-      cooldownSecs = number(entry.getString("cooldownSecs")).toUInt(),
-      expirationSecs = number(entry.getString("expirationSecs")).toUInt(),
-      createdAt = number(entry.getString("createdAt")),
-      account = number(entry.getString("account")).also { require(it <= MAX_ACCOUNT.toULong()) }.toUInt(),
-      peerPubkey = entry.getString("peerPubkey").also { require(publicKey.matches(it)) },
-      transcript = entry.getString("transcript").also { require(hash.matches(it)) },
-      planSalt = entry.optString("planSalt", "").also { require(optionalHash.matches(it)) },
+      role = PairedRole.entries.firstOrNull { it.wire == text(entry, "role") } ?: throw IllegalArgumentException(),
+      own = addressOf(text(entry, "own")),
+      peer = addressOf(text(entry, "peer")),
+      peerLabel = text(entry, "peerLabel"),
+      chainId = number(text(entry, "chainId")),
+      cooldownSecs = seconds(text(entry, "cooldownSecs")),
+      expirationSecs = seconds(text(entry, "expirationSecs")),
+      createdAt = number(text(entry, "createdAt")),
+      account = number(text(entry, "account")).also { require(it <= MAX_ACCOUNT.toULong()) }.toUInt(),
+      peerPubkey = text(entry, "peerPubkey").also { require(publicKey.matches(it)) },
+      transcript = text(entry, "transcript").also { require(hash.matches(it)) },
+      planSalt = (optionalText(entry, "planSalt") ?: "").also { require(optionalHash.matches(it)) },
     )
 
     private fun peerJson(it: PairedPeer): JSONObject =
@@ -294,11 +325,12 @@ data class PairedRecord(
         .apply { if (it.planSalt.isNotEmpty()) put("planSalt", it.planSalt) }
 
     private fun pinOf(entry: JSONObject) = VaultPin(
-      chainId = number(entry.getString("chainId")),
-      safe = addressOf(entry.getString("safe")),
-      delay = addressOf(entry.getString("delay")),
-      canceller = addressOf(entry.getString("canceller")),
-      guardian = addressOf(entry.optString("guardian", VaultPin.NO_GUARDIAN)),
+      chainId = number(text(entry, "chainId")),
+      safe = addressOf(text(entry, "safe")),
+      delay = addressOf(text(entry, "delay")),
+      canceller = addressOf(text(entry, "canceller")),
+      guardian = addressOf(text(entry, "guardian")),
+      owner = addressOf(text(entry, "owner")),
     )
 
     private fun pinJson(pin: VaultPin): JSONObject =
@@ -308,18 +340,40 @@ data class PairedRecord(
         .put("delay", pin.delay)
         .put("canceller", pin.canceller)
         .put("guardian", pin.guardian)
+        .put("owner", pin.owner)
 
     private fun encode(record: PairedRecord): JSONObject {
       val vaults = JSONArray()
       record.vaults.forEach { vaults.put(pinJson(it)) }
       val section = JSONObject().put("vaults", vaults)
       record.replacement?.let { section.put("replacement", pinJson(it)) }
+      if (record.cosigned) section.put("cosigned", true)
       if (record.filterInserts.isNotEmpty()) section.put("filterInserts", record.filterInserts)
-      if (record.provisional.isNotEmpty()) section.put("provisional", record.provisional)
+      if (record.provisional.isNotEmpty()) section.put("provisional", JSONArray(record.provisional))
       record.peer?.let { section.put("peer", peerJson(it)) }
       record.successor?.let { section.put("successor", peerJson(it)) }
       return section
     }
+
+    // The readers below take a value only in the type it is written in. The platform's own accessors
+    // coerce (a number becomes text, a wrong type becomes absent), and both phones must agree on what is valid.
+    private fun text(entry: JSONObject, name: String): String =
+      entry.opt(name) as? String ?: throw IllegalArgumentException()
+
+    private fun optionalText(entry: JSONObject, name: String): String? =
+      if (entry.has(name)) text(entry, name) else null
+
+    private fun child(entry: JSONObject, name: String): JSONObject? =
+      if (entry.has(name)) entry.opt(name) as? JSONObject ?: throw IllegalArgumentException() else null
+
+    private fun array(entry: JSONObject, name: String): JSONArray? =
+      if (entry.has(name)) entry.opt(name) as? JSONArray ?: throw IllegalArgumentException() else null
+
+    private fun entryAt(list: JSONArray, index: Int): JSONObject =
+      list.opt(index) as? JSONObject ?: throw IllegalArgumentException()
+
+    private fun seconds(text: String): UInt =
+      number(text).takeIf { it <= UInt.MAX_VALUE.toULong() }?.toUInt() ?: throw IllegalArgumentException()
 
     // Amounts and ids travel as decimal strings so no value ever passes through a double.
     private fun number(text: String): ULong {

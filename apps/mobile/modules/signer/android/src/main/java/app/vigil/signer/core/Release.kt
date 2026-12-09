@@ -36,7 +36,8 @@ class ReleaseFlow(private val store: PairedStore, private val core: ReleaseCore)
 
   fun read(parts: List<String>): ReleasedRequest {
     val peer = peerIn(PairedRole.Guardian)
-    val request = core.readRelease(peer, parts, checkedPins())
+    // Only the vaults of the owner this phone is paired with: another pairing must not reach them.
+    val request = core.readRelease(peer, parts, checkedPins().filter { it.owner.equals(peer.peer, ignoreCase = true) })
     // The core has already refused a request for another network; this keeps that true of any core.
     if (request.chainId != peer.chainId) throw PairFailure(PairFailureCode.PlanMismatch)
     return request
@@ -51,8 +52,13 @@ class ReleaseFlow(private val store: PairedStore, private val core: ReleaseCore)
 
   fun accept(chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray {
     val peer = peerIn(PairedRole.Main)
-    pinFor(chainId, tx, peer)
-    return core.readAnswer(peer, chainId, tx, parts)
+    val pin = pinFor(chainId, tx, peer)
+    val signature = core.readAnswer(peer, chainId, tx, parts)
+    // The guardian's signature for a vault whose replacement is staged is what lets the chain show it.
+    val record = store.read()
+    val next = record.withCosigned(pin.key)
+    if (next != record) store.write(next)
+    return signature
   }
 
   private fun peerIn(role: PairedRole): PairedPeer {
@@ -63,12 +69,16 @@ class ReleaseFlow(private val store: PairedStore, private val core: ReleaseCore)
 
   private fun checkedPins(): List<VaultPin> {
     val record = store.read()
-    return record.vaults.filter { !it.key.equals(record.provisional, ignoreCase = true) }
+    return record.vaults.filter { !record.isProvisional(it.key) }
   }
 
   private fun pinFor(chainId: ULong, tx: VaultRequest.Safe, peer: PairedPeer): VaultPin {
     if (chainId != peer.chainId) throw PairFailure(PairFailureCode.PlanMismatch)
-    return checkedPins().firstOrNull { it.chainId == chainId && it.safe.equals(tx.safe, ignoreCase = true) }
+    val pin = checkedPins().firstOrNull { it.chainId == chainId && it.safe.equals(tx.safe, ignoreCase = true) }
       ?: throw PairFailure(PairFailureCode.PlanMismatch)
+    // The owner the vault was paired for is the phone this pairing is with; any other pairing is not its owner's.
+    val owner = if (peer.role == PairedRole.Main) peer.own else peer.peer
+    if (!pin.owner.equals(owner, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
+    return pin
   }
 }

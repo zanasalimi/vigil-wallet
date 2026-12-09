@@ -90,6 +90,10 @@ internal object Copy {
   const val COMPARE_BODY = "Look at the other phone. Both phones must show the same six digits."
   const val CODES_MATCH = "The codes match"
   const val CODES_DIFFER = "They're different"
+  const val GUARDIAN_TITLE = "Is this your guardian phone?"
+  const val GUARDIAN_BODY = "Your vault names this address as its guardian. Open the guardian phone and check that it shows the same address. Confirm only if it does."
+  const val GUARDIAN_CONFIRM = "It's my guardian phone"
+  const val GUARDIAN_DECLINE = "I don't know this address"
 
   /** Two groups of three read faster and are harder to mix up when two people compare them. */
   fun groupedCode(digits: String) = if (digits.length == 6) "${digits.take(3)} ${digits.drop(3)}" else digits

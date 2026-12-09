@@ -75,6 +75,8 @@ import app.vigil.signer.ui.PinPadSpec
 import app.vigil.signer.ui.SeedCheck
 import app.vigil.signer.ui.SeedEvent
 import app.vigil.signer.ui.CompareEvent
+import app.vigil.signer.ui.ConfirmGuardian
+import app.vigil.signer.ui.GuardianEvent
 import app.vigil.signer.ui.PairCompare
 import app.vigil.signer.ui.SeedReveal
 import app.vigil.signer.ui.SheetEvent
@@ -824,6 +826,8 @@ class SignerController(
       plan = open::readPlan,
       signPlan = open::signPlan,
       signMove = open::signMove,
+      holds = open::vaultHolds,
+      ownerOf = open::address,
     ).also { pairing = it }
   }
 
@@ -887,12 +891,37 @@ class SignerController(
   fun pairReleaseAccept(chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray =
     releaseFlow().accept(chainId, tx, parts)
 
-  /** The chain check passed for this vault; its provisional pin becomes permanent. */
-  fun pairVerified(chainId: ULong, safe: String) = pairingFlow().verified(chainId, safe)
+  /** The app's reads show this vault as pinned and the core agrees: its provisional pin becomes permanent. */
+  fun pairVerified(chainId: ULong, safe: String, snapshot: List<ByteArray>) = pairingFlow().verified(chainId, safe, snapshot)
 
-  /** The chain shows [guardian] and [canceller] on this vault: the replacement this phone staged becomes its pin. */
-  fun pairReplaced(chainId: ULong, safe: String, guardian: String, canceller: String) =
-    pairingFlow().replaced(chainId, safe, guardian, canceller)
+  /** The app's reads show this vault with the guardian this phone staged and the core agrees: the staged pin takes over. */
+  fun pairReplaced(chainId: ULong, safe: String, snapshot: List<ByteArray>) = pairingFlow().replaced(chainId, safe, snapshot)
+
+  /**
+   * A vault found again from the seed is pinned, so the core applies its vault rules to it. The user vouches for
+   * the guardian in a native window the app cannot answer, unless this phone is paired with that guardian already.
+   */
+  suspend fun pairRecover(
+    chainId: ULong,
+    account: UInt,
+    safe: String,
+    delay: String,
+    canceller: String,
+    guardian: String,
+    cooldownSecs: UInt,
+    snapshot: List<ByteArray>,
+  ): VaultPin? =
+    pairingFlow().recovered(chainId, account, safe, delay, canceller, guardian, cooldownSecs, snapshot) { address ->
+      val screen = onMain { ConfirmGuardian(requireActivity(), address).also { it.show() } }
+      // Locking while the address is up counts as "no".
+      val unregister = register { screen.events.trySend(GuardianEvent.Decline) }
+      try {
+        screen.events.receive() == GuardianEvent.Confirm
+      } finally {
+        unregister()
+        onMain { screen.dismiss() }
+      }
+    }
 
   /** The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan. */
   fun pairAbandon() = pairingFlow().abandon()

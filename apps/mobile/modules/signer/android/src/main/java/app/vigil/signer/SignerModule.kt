@@ -172,7 +172,7 @@ class SignerModule : Module() {
     // The vault comes from the stored pin; the app only says which one, and it must name the paired guardian.
     AsyncFunction("pairMove") { chainId: String, safe: String ->
       pairOutcome {
-        val chain = chainId.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
+        val chain = releaseChain(chainId)
         mapOf("status" to "ok", "parts" to controller.pairMove(chain, safe))
       }
     }
@@ -213,21 +213,36 @@ class SignerModule : Module() {
       }
     }
 
-    // Called once the app's own chain check passed for the vault; the pin of that vault stops being provisional.
-    AsyncFunction("pairVerified") { chainId: String, safe: String ->
+    // The app's reads of the vault, as raw bytes: the core decides whether they show the vault as pinned. What the
+    // app says about the chain is never taken on its word.
+    AsyncFunction("pairVerified") { chainId: String, safe: String, snapshot: List<String> ->
       pairOutcome {
-        val id = chainId.takeIf { it.length <= 20 && it.all(Char::isDigit) }?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
-        controller.pairVerified(id, safe)
+        controller.pairVerified(releaseChain(chainId), safe, snapshotOf(snapshot))
         mapOf("status" to "ok")
       }
     }
 
-    // Called once the app's chain check passed for the vault with its new guardian; the pin this phone staged when it signed the replacement takes over.
-    AsyncFunction("pairReplaced") { chainId: String, safe: String, guardian: String, canceller: String ->
+    // The reads show the vault with its new guardian; the pin this phone staged when it signed the replacement takes
+    // over only if the core agrees they match it.
+    AsyncFunction("pairReplaced") { chainId: String, safe: String, snapshot: List<String> ->
       pairOutcome {
-        val id = chainId.takeIf { it.length <= 20 && it.all(Char::isDigit) }?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
-        controller.pairReplaced(id, safe, guardian, canceller)
+        controller.pairReplaced(releaseChain(chainId), safe, snapshotOf(snapshot))
         mapOf("status" to "ok")
+      }
+    }
+
+    // A vault found again from the seed. The owner comes from the derived account, never from the app, and the user
+    // vouches for the guardian in a native window unless this phone is paired with it already.
+    AsyncFunction("pairRecover") Coroutine { chainId: String, account: Int, vault: Map<String, Any?>, snapshot: List<String> ->
+      pairOutcome {
+        val chain = releaseChain(chainId)
+        val index = account.takeIf { it >= 0 }?.toUInt() ?: throw PairFailure(PairFailureCode.BadParams)
+        val cooldown = (vault["cooldownSecs"] as? Number)?.toLong()?.takeIf { it in 1..UInt.MAX_VALUE.toLong() } ?: throw PairFailure(PairFailureCode.BadParams)
+        fun field(name: String) = vault[name] as? String ?: throw PairFailure(PairFailureCode.BadParams)
+        val pin = controller.pairRecover(
+          chain, index, field("safe"), field("delay"), field("canceller"), field("guardian"), cooldown.toUInt(), snapshotOf(snapshot),
+        )
+        pin?.let { mapOf("status" to "pinned", "vault" to vaultMap(it)) } ?: mapOf("status" to "declined")
       }
     }
 
@@ -290,6 +305,11 @@ class SignerModule : Module() {
 
   private companion object {
     const val PLAN_SALT_BYTES = 32
+    const val MAX_DECIMAL_CHARS = 20
+
+    /** `vault_read_calls` asks for 16 reads; a list past this is not one of them. */
+    const val MAX_SNAPSHOT_READS = 16
+    const val MAX_SNAPSHOT_READ_BYTES = 32 * 1024
     const val RELEASE_SIGNATURE_BYTES = 65
   }
 
@@ -302,8 +322,9 @@ class SignerModule : Module() {
       mapOf("status" to "failed", "reason" to if (failure.code == KeyFailureCode.Locked) "locked" else "internal")
     }
 
+  // ASCII digits only: the platform's own digit test also takes digits of other scripts, which iOS refuses.
   private fun releaseChain(chainId: String): ULong =
-    chainId.takeIf { it.length <= 20 && it.all(Char::isDigit) }?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
+    chainId.takeIf { it.length <= MAX_DECIMAL_CHARS && it.all { char -> char in '0'..'9' } }?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
 
   private fun releaseTx(raw: Map<String, Any?>): VaultRequest.Safe =
     try {
@@ -325,7 +346,7 @@ class SignerModule : Module() {
   )
 
   private fun pairingSettings(raw: Map<String, Any?>): PairingSettings {
-    val chain = (raw["chainId"] as? String)?.toULongOrNull() ?: throw PairFailure(PairFailureCode.BadParams)
+    val chain = (raw["chainId"] as? String)?.let(::releaseChain) ?: throw PairFailure(PairFailureCode.BadParams)
     val cooldown = (raw["cooldownSecs"] as? Number)?.toInt()?.takeIf { it > 0 } ?: throw PairFailure(PairFailureCode.BadParams)
     val expiration = (raw["expirationSecs"] as? Number)?.toInt()?.takeIf { it > 0 } ?: throw PairFailure(PairFailureCode.BadParams)
     return PairingSettings(chain, cooldown.toUInt(), expiration.toUInt())
@@ -347,7 +368,17 @@ class SignerModule : Module() {
     "safe" to pin.safe,
     "delay" to pin.delay,
     "canceller" to pin.canceller,
+    "guardian" to pin.guardian,
+    "owner" to pin.owner,
   )
+
+  /** The reads as bytes. A list that is long, has an odd or non-hex entry, or is too big is not a snapshot. */
+  private fun snapshotOf(entries: List<String>): List<ByteArray> {
+    if (entries.size > MAX_SNAPSHOT_READS) throw PairFailure(PairFailureCode.BadParams)
+    return entries.map { entry ->
+      entry.removePrefix("0x").takeIf { it.length <= MAX_SNAPSHOT_READ_BYTES * 2 }?.let(Encoding::hex) ?: throw PairFailure(PairFailureCode.BadParams)
+    }
+  }
 
   private fun pairedMap(record: PairedRecord) = mapOf(
     "peer" to record.peer?.let(::peerMap),

@@ -161,6 +161,12 @@ interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
   /** The text parts of the signed frame that hands [pin]'s vault to the guardian of [peer]'s pairing. Throws [PairFailure]. */
   fun signMove(peer: PairedPeer, pin: VaultPin): List<String>
 
+  /**
+   * Whether the core accepts [snapshot], the raw results of the reads it asked for, as the vault [config] on
+   * [chainId]. A core that cannot check says no.
+   */
+  fun vaultHolds(chainId: ULong, config: VaultConfigData, snapshot: List<ByteArray>): Boolean = false
+
   /** The addresses the core computes for the vault a creation request asks for. Throws [SignFailure]. */
   fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault
 

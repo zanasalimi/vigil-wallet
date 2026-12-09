@@ -24,8 +24,8 @@ private fun peer(role: PairedRole) = PairedPeer(
   transcript = "ab".repeat(32),
 )
 
-private fun pin(safe: String = SAFE, guardian: String = GUARDIAN, chainId: ULong = CHAIN) =
-  VaultPin(chainId, safe, "0x8617E340B3D01FA5F11F306F4090FD50E238070D", "0xde709f2102306220921060314715629080e2fb77", guardian)
+private fun pin(safe: String = SAFE, guardian: String = GUARDIAN, chainId: ULong = CHAIN, owner: String = MAIN) =
+  VaultPin(chainId, safe, "0x8617E340B3D01FA5F11F306F4090FD50E238070D", "0xde709f2102306220921060314715629080e2fb77", guardian, owner)
 
 private fun tx(safe: String = SAFE) =
   VaultRequest.Safe(safe, "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", "1", ByteArray(0), SafeOperationData.Call, "4")
@@ -65,7 +65,7 @@ private class FakeCore : ReleaseCore {
 }
 
 class ReleaseFlowTest {
-  private fun flow(role: PairedRole?, vaults: List<VaultPin> = listOf(pin()), provisional: String = "", core: FakeCore = FakeCore()) =
+  private fun flow(role: PairedRole?, vaults: List<VaultPin> = listOf(pin()), provisional: List<String> = emptyList(), core: FakeCore = FakeCore()) =
     ReleaseFlow(Store(PairedRecord(role?.let(::peer), vaults, provisional = provisional)), core) to core
 
   private fun failure(block: () -> Unit): PairFailureCode = assertThrows(PairFailure::class.java, block).code
@@ -112,9 +112,9 @@ class ReleaseFlowTest {
 
   @Test
   fun `a vault that has not passed the chain check is not one to release from`() {
-    val (main, core) = flow(PairedRole.Main, provisional = pin().key)
+    val (main, core) = flow(PairedRole.Main, provisional = listOf(pin().key))
     assertEquals(PairFailureCode.PlanMismatch, failure { main.request(CHAIN, tx(), ByteArray(65)) })
-    val (guardian, guardianCore) = flow(PairedRole.Guardian, provisional = pin().key)
+    val (guardian, guardianCore) = flow(PairedRole.Guardian, provisional = listOf(pin().key))
     assertEquals(PairFailureCode.PlanMismatch, failure { guardian.answer(CHAIN, tx(), ByteArray(65)) })
     assertEquals(emptyList<String>(), core.calls + guardianCore.calls)
   }
@@ -127,9 +127,35 @@ class ReleaseFlowTest {
   }
 
   @Test
+  fun `a vault of another owner is not released from, on either phone`() {
+    val stranger = "0x1111111111111111111111111111111111111111"
+    val (guardian, guardianCore) = flow(PairedRole.Guardian, vaults = listOf(pin(owner = stranger)))
+    assertEquals(PairFailureCode.PlanMismatch, failure { guardian.answer(CHAIN, tx(), ByteArray(65)) })
+    guardian.read(listOf("x"))
+    assertEquals(emptyList<VaultPin>(), guardianCore.vaultsSeen)
+    val (main, mainCore) = flow(PairedRole.Main, vaults = listOf(pin(owner = stranger)))
+    assertEquals(PairFailureCode.PlanMismatch, failure { main.request(CHAIN, tx(), ByteArray(65)) })
+    assertEquals(PairFailureCode.PlanMismatch, failure { main.accept(CHAIN, tx(), listOf("x")) })
+    assertEquals(emptyList<String>(), mainCore.calls + guardianCore.calls.filter { it != "read" })
+  }
+
+  @Test
+  fun `the guardian's signature for the vault whose replacement is staged is remembered`() {
+    val after = pin(guardian = "0x1111111111111111111111111111111111111111")
+    val record = PairedRecord(peer(PairedRole.Main), listOf(pin())).withReplacement(after)
+    val store = Store(record)
+    val flow = ReleaseFlow(store, FakeCore())
+    flow.accept(CHAIN, tx(), listOf("x"))
+    assertEquals(true, store.record.cosigned)
+    val plain = Store(PairedRecord(peer(PairedRole.Main), listOf(pin())))
+    ReleaseFlow(plain, FakeCore()).accept(CHAIN, tx(), listOf("x"))
+    assertEquals(false, plain.record.cosigned)
+  }
+
+  @Test
   fun `the core is told about the pinned vaults only`() {
     val unchecked = pin(OTHER_SAFE)
-    val (guardian, core) = flow(PairedRole.Guardian, vaults = listOf(pin(), unchecked), provisional = unchecked.key)
+    val (guardian, core) = flow(PairedRole.Guardian, vaults = listOf(pin(), unchecked), provisional = listOf(unchecked.key))
     guardian.read(listOf("x"))
     assertEquals(listOf(pin()), core.vaultsSeen)
   }

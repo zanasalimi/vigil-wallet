@@ -22,6 +22,8 @@ import uniffi.vigil_core_ffi.pairVerifyPlan
 import uniffi.vigil_core_ffi.pairVerifyReleaseReply
 import uniffi.vigil_core_ffi.pairVerifyReleaseRequest
 import uniffi.vigil_core_ffi.vaultPlan
+import uniffi.vigil_core_ffi.vaultVerify
+import uniffi.vigil_core_ffi.VaultSnapshot
 import uniffi.vigil_core_ffi.AssetInfo
 import uniffi.vigil_core_ffi.ChainHead
 import uniffi.vigil_core_ffi.HardwareBinding
@@ -209,7 +211,7 @@ class UniffiKeyCore : KeyCore {
     override fun readRelease(peer: PairedPeer, parts: List<String>, vaults: List<VaultPin>): ReleasedRequest =
       guardPair {
         val frame = frameDecode(parts, System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong())
-        val refs = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller, it.guardian) }
+        val refs = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller, it.guardian, it.owner) }
         val seen = pairVerifyReleaseRequest(peer.record(), frame, refs)
         ReleasedRequest(seen.tx.chainId, seen.tx.toNative(), seen.safeTxHash)
       }
@@ -227,7 +229,15 @@ class UniffiKeyCore : KeyCore {
     override fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin =
       guardSign {
         val built = replaceGuardianRequest(replace.config.toFfi(chainId), replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
-        VaultPin(chainId, built.config.safe, built.config.delay, built.config.canceller, built.config.guardian)
+        VaultPin(chainId, built.config.safe, built.config.delay, built.config.canceller, built.config.guardian, built.config.owner)
+      }
+
+    override fun vaultHolds(chainId: ULong, config: VaultConfigData, snapshot: List<ByteArray>): Boolean =
+      try {
+        vaultVerify(config.toFfi(chainId), VaultSnapshot(snapshot))
+        true
+      } catch (_: VaultException) {
+        false
       }
 
     override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault =
@@ -482,7 +492,7 @@ private fun SignInput.context(): SignContext =
     head = context.head?.let { ChainHead(it.baseFeePerGas, it.gasLimit, it.timestamp) },
     l1FeeEstimate = context.l1FeeEstimate,
     intent = context.intent?.let(::ffiIntent),
-    vaults = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller, it.guardian) },
+    vaults = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller, it.guardian, it.owner) },
   )
 
 private fun ffiAsset(asset: IntentAsset): Asset =
