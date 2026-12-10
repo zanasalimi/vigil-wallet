@@ -59,6 +59,7 @@ function make(
     balanceWei?: bigint;
     readers?: ChainReader[];
     vaultQueue?: VaultControllerDeps['vaultQueue'];
+    signer?: Parameters<typeof fakeSigner>[0];
   } = {},
 ) {
   const spent: string[] = [];
@@ -96,7 +97,7 @@ function make(
         return Promise.resolve(options.outcome ?? { kind: 'signed', rawTransaction: '0x02aa' });
       },
     },
-    signer: fakeSigner({ kind: 'cancelled' }),
+    signer: fakeSigner(options.signer ?? { kind: 'cancelled' }),
     persona,
     vaultQueue: options.vaultQueue ?? (() => Promise.resolve({ ok: false, reason: 'unavailable' })),
     vaultWatch: (vault) => {
@@ -236,6 +237,34 @@ describe('vault controller', () => {
     controller.markTested();
     expect(persona.get().vaults[0]?.tested).toBe(true);
     expect(controller.state.get().record?.tested).toBe(true);
+  });
+});
+
+describe('vault operations', () => {
+  it('reads the vault again once a queued withdrawal is mined, so it shows up', async () => {
+    let reads = 0;
+    const { controller } = make({
+      persona: saveVault(emptyPersona, record),
+      signer: { kind: 'signed', rawTransaction: '0x02aa' },
+      readers: [0, 1].map(() =>
+        reader({
+          estimateGas: () => Promise.resolve(100_000n),
+          feeHistory: () => Promise.resolve({ nextBaseFee: 1_000n, tips: [10n, 10n] }),
+          l1Fee: () => Promise.resolve(1n),
+          call: () => {
+            reads += 1;
+            return Promise.reject(new Error('not needed here'));
+          },
+        }),
+      ),
+      core: {
+        queueCall: () => ({ to: config.delay, data: '0xabcd', value: 0n }),
+        itemHash: () => `0x${'ab'.repeat(32)}`,
+      },
+    });
+    await controller.queue({ to: owner, value: 1n, data: '0x', operation: 0 });
+    expect(controller.state.get().notice).toMatchObject({ kind: 'sent', what: 'queue' });
+    expect(reads).toBeGreaterThan(0);
   });
 });
 

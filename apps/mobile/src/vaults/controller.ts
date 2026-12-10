@@ -14,7 +14,7 @@ import {
 } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { WalletAccount } from '../wallet/services';
-import { receiptPollMs } from './chainRead';
+import { awaitReceipt, receiptPollMs } from './chainRead';
 import type { VaultCore } from './core';
 import {
   sendTopUp,
@@ -402,6 +402,12 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
         patch({ record: recordOf(deps) });
       }
       patch({ busy: false, notice: { kind: 'sent', what, hash: result.hash } });
+      // The queue only changes once the transaction is mined, so read it again then.
+      const pair = deps.access.signingPair(deps.chain);
+      if (pair !== null) {
+        const look = await awaitReceipt(pair, result.hash, confirmAttempts, sleep);
+        if (look.kind !== 'pending') await refresh();
+      }
       return;
     }
     patch({ busy: false, notice: noticeOf(result) });
