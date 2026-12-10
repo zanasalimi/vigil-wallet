@@ -10,10 +10,10 @@ mod common;
 mod policy_support;
 
 use alloy_primitives::{Address, U256, address, keccak256};
-use policy_support::{anchor, context};
+use policy_support::{REQUEST_HASH, anchor, body_for, context, header, native_delta, verdict_with};
 use vigil_core::policy::{
     ChainHead, PolicyOutcome, PrepareInputs, Prepared, ReasonCode, Requester, SignContext,
-    SignError, SignRequest, Signer, VaultActionKind, VaultRef, prepare,
+    SignError, SignRequest, Signer, VaultActionKind, VaultRef, Verdict, prepare,
 };
 use vigil_core::vault::{
     AdminTicket, DelayItem, MAX_VAULTS, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall, Operation,
@@ -727,4 +727,87 @@ fn a_context_with_more_than_four_vaults_is_refused_for_any_request() {
         run_with(&request, &holding(MAX_VAULTS + 1)),
         Err(SignError::Refused { .. })
     ));
+}
+
+fn cancel_data(nonce: u64) -> Vec<u8> {
+    let mut data = sel("cancel(uint256)");
+    data.extend(U256::from(nonce).to_be_bytes::<32>());
+    data
+}
+
+fn guardian_tx(to: Address, value: u64, data: &[u8]) -> SignRequest {
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: 84_532,
+        tx: common::eip1559_tx(84_532, Some(to), value, data, 90_000, 3_000_000_000u64),
+    }
+}
+
+/// A signed simulation of `request` sent by `from` that moved and granted nothing.
+fn quiet_simulation(request: &SignRequest, from: Address) -> Verdict {
+    let mut body = body_for(request, serde_json::json!([]));
+    body["from"] = serde_json::json!(from.to_checksum(None));
+    verdict_with(&body, &header(84_532), REQUEST_HASH)
+}
+
+fn prepared_by(request: &SignRequest, from: Address, verdicts: &[Verdict]) -> Prepared {
+    prepare(&PrepareInputs {
+        request,
+        verdicts,
+        context: &held_vault(),
+        from,
+        anchor: &anchor(),
+        now: NOW,
+    })
+    .unwrap()
+}
+
+#[test]
+fn the_guardian_stopping_a_withdrawal_is_allowed_with_a_tap() {
+    let c = config();
+    let request = guardian_tx(c.canceller, 0, &cancel_data(1));
+    let prepared = prepared_by(&request, GUARDIAN, &[quiet_simulation(&request, GUARDIAN)]);
+    assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
+    assert!(
+        prepared
+            .summary
+            .lines
+            .iter()
+            .any(|l| l.text.starts_with("Stops"))
+    );
+}
+
+#[test]
+fn a_stop_is_allowed_only_when_it_is_exactly_the_guardians_cancel() {
+    let c = config();
+    let mut padded = cancel_data(1);
+    padded.push(0);
+    let cases = [
+        // Another account of this phone is not the recorded guardian.
+        (guardian_tx(c.canceller, 0, &cancel_data(1)), OWNER),
+        (guardian_tx(c.canceller, 1, &cancel_data(1)), GUARDIAN),
+        (guardian_tx(c.canceller, 0, &padded), GUARDIAN),
+        (
+            guardian_tx(c.canceller, 0, &sel("cancel(uint128)")),
+            GUARDIAN,
+        ),
+        (guardian_tx(FRIEND, 0, &cancel_data(1)), GUARDIAN),
+    ];
+    for (request, from) in cases {
+        let prepared = prepared_by(&request, from, &[quiet_simulation(&request, from)]);
+        assert_ne!(prepared.outcome, PolicyOutcome::Allowed, "{from}");
+    }
+}
+
+#[test]
+fn a_stop_that_moves_anything_or_is_not_simulated_is_not_allowed() {
+    let c = config();
+    let request = guardian_tx(c.canceller, 0, &cancel_data(1));
+    let unsimulated = prepared_by(&request, GUARDIAN, &[]);
+    assert_ne!(unsimulated.outcome, PolicyOutcome::Allowed);
+    let mut body = body_for(&request, serde_json::json!([native_delta("-1")]));
+    body["from"] = serde_json::json!(GUARDIAN.to_checksum(None));
+    let moving = verdict_with(&body, &header(84_532), REQUEST_HASH);
+    let prepared = prepared_by(&request, GUARDIAN, &[moving]);
+    assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
 }

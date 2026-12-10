@@ -194,6 +194,8 @@ struct Builder<'a> {
     /// Set for a plain native or exact ERC-20 send, or an exact revoke, whose result matched
     /// its simulation.
     verified_send: bool,
+    /// Set for the guardian's exact cancel to its paired canceller.
+    stop: bool,
     typed_data: Option<TypedDataSummary>,
     /// The grants as decoded, so the intent check compares integers and not display text.
     typed_grants: Vec<decode::TypedGrant>,
@@ -240,6 +242,7 @@ impl<'a> Builder<'a> {
             message: None,
             simulation: None,
             verified_send: false,
+            stop: false,
             typed_data: None,
             typed_grants: Vec::new(),
             revoke: None,
@@ -386,16 +389,36 @@ impl<'a> Builder<'a> {
     fn transaction(&mut self, tx: &[u8]) -> Result<(), SignError> {
         self.kind = SummaryKind::Transaction;
         let fields = decode::transaction_fields(tx);
-        self.absorb(decode::decode_transaction(&self.decode_ctx, tx))?;
+        let stop = fields.as_ref().ok().and_then(|f| self.paired_stop(f));
+        let mut decoded = decode::decode_transaction(&self.decode_ctx, tx);
+        if stop.is_some()
+            && let Ok(summary) = &mut decoded
+        {
+            // The decoder does not know the canceller; the policy has just recognised the call.
+            summary
+                .items
+                .retain(|item| item.reason != Some(ReasonCode::UnknownCalldata));
+        }
+        self.absorb(decoded)?;
         let Ok(fields) = fields else {
             return Ok(());
         };
-        let send = Send::of(&fields);
+        let send = match stop {
+            Some(nonce) => {
+                self.info(format!(
+                    "Stops the vault's waiting withdrawals up to number {nonce}: nothing leaves the vault"
+                ));
+                self.stop = true;
+                Send::Stop
+            }
+            None => Send::of(&fields),
+        };
         self.transaction = Some(self.transaction_summary(&fields, &send));
         match send {
             Send::Contract => {
                 self.reasons.add(ReasonCode::ContractCall);
             }
+            Send::Stop => {}
             Send::Revoke {
                 standards,
                 token,
@@ -726,6 +749,29 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// The queue nonce a wallet-built stop names, when the transaction is exactly the recorded
+    /// guardian's `cancel` to the canceller of a vault this phone is paired for. The canceller's
+    /// code was checked at pairing and the app read the Delay before building the call, so the
+    /// canceller needs no risk verdict.
+    fn paired_stop(&self, fields: &TransactionFields) -> Option<U256> {
+        const CANCEL_CALL_LEN: usize = 4 + 32;
+        let to = fields.to?;
+        let guards = self.inputs.context.vaults.iter().any(|vault| {
+            vault.chain_id == fields.chain_id
+                && vault.canceller == to
+                && vault.guardian == self.inputs.from
+        });
+        let exact = self.inputs.context.requester == Requester::Wallet
+            && fields.value == U256::ZERO
+            && !fields.has_authorizations
+            && fields.data.len() == CANCEL_CALL_LEN
+            && fields.data.get(..4) == keccak256("cancel(uint256)").get(..4);
+        if !(guards && exact) {
+            return None;
+        }
+        fields.data.get(4..).map(U256::from_be_slice)
+    }
+
     fn creates_vault(&self) -> bool {
         self.vault
             .as_ref()
@@ -871,7 +917,7 @@ impl<'a> Builder<'a> {
                         // shape of a disguised drain, not a risky choice for the user.
                         self.reasons.block(ReasonCode::DeltaMismatch);
                     }
-                } else if let Send::Invalidate { .. } = *send {
+                } else if matches!(*send, Send::Invalidate { .. } | Send::Stop) {
                     if sim.deltas.is_empty() && sim.approvals.is_empty() {
                         self.verified_send = true;
                     } else {
@@ -903,7 +949,7 @@ impl<'a> Builder<'a> {
                 negative: true,
                 magnitude: amount,
             }),
-            Send::Contract | Send::Revoke { .. } | Send::Invalidate { .. } => None,
+            Send::Contract | Send::Revoke { .. } | Send::Invalidate { .. } | Send::Stop => None,
         }
     }
 
@@ -1007,8 +1053,9 @@ impl<'a> Builder<'a> {
             // The contract that receives a signature or a call is the one that acts on it, and the
             // recipient exemption of a plain native send rests on this check having happened.
             // A vault creation is built by the core from the owner's own plan and names only
-            // contracts the core pins, so there is no verdict to ask for.
-            None if target.is_some() && !self.creates_vault() => {
+            // contracts the core pins, so there is no verdict to ask for. Nor is there for a
+            // stop, whose canceller was checked when the vault was paired.
+            None if target.is_some() && !self.creates_vault() && !self.stop => {
                 self.reasons.add(ReasonCode::RiskIncomplete);
             }
             None => {}
@@ -1463,6 +1510,10 @@ enum Send {
     /// permits and grant nothing. The simulation reports no approval for them, so they are
     /// checked by the absence of any. The ordered form names a token; the unordered one does not.
     Invalidate { token: Option<Address> },
+    /// Exactly `cancel(uint256)` from the recorded guardian to its paired vault's canceller,
+    /// with no value. It moves the Delay's nonce and grants nothing, so it is checked, like
+    /// `Invalidate`, by the absence of any change in its simulation.
+    Stop,
     /// Anything else, including contract creation.
     Contract,
 }
