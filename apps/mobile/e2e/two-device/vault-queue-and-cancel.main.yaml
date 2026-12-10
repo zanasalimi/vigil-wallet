@@ -58,7 +58,7 @@ env:
       PIN: ${PIN}
 - scrollUntilVisible:
     element:
-      id: vault-item-0
+      id: vault-item-[0-9]+
     direction: DOWN
     timeout: 120000
 - assertVisible: Waiting
@@ -99,7 +99,7 @@ env:
             id: vault-queue-empty
           timeout: 60000
 - assertNotVisible:
-    id: vault-item-0
+    id: vault-item-[0-9]+
 - assertVisible: Nothing waiting
 - tapOn:
     id: tab-home

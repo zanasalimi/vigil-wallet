@@ -42,14 +42,14 @@ env:
             PIN: ${PIN}
       - extendedWaitUntil:
           visible:
-            id: guardian-item-0
+            id: guardian-item-[0-9]+
           timeout: 120000
 - assertVisible: Withdrawal requested
 - assertVisible: .*0\.0001 ETH to .*
 
 # The detail shows everything that will leave, from the chain, before anything is signed.
 - tapOn:
-    id: guardian-item-0
+    id: guardian-item-[0-9]+
 - extendedWaitUntil:
     visible:
       id: guardian-detail

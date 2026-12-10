@@ -79,7 +79,7 @@ env:
       PIN: ${PIN}
 - scrollUntilVisible:
     element:
-      id: vault-item-0
+      id: vault-item-[0-9]+
     direction: DOWN
     timeout: 120000
 - assertVisible: Withdrawal started. It will wait before it can leave.
@@ -104,7 +104,7 @@ env:
 - tapOn:
     id: vault-cancel-ok
 - assertVisible:
-    id: vault-item-0
+    id: vault-item-[0-9]+
 
 # The watcher flags the queued withdrawal. The alert opens to its own detail, in plain words.
 - tapOn:
