@@ -4,6 +4,7 @@ Pod::Spec.new do |s|
   s.summary        = 'Native signer surface of the Vigil core'
   s.license        = 'MIT'
   s.author         = 'Vigil'
+  s.homepage       = 'https://github.com/zanasalimi/vigil-wallet'
   s.platforms      = { :ios => '16.4' }
   s.source         = { :path => '.' }
   s.static_framework = true
