@@ -17,6 +17,7 @@ env:
     id: tab-settings
 - tapOn: Auto-lock
 - tapOn: Immediately
+- tapOn: Done
 
 # The real wallet, before any second PIN exists.
 - runFlow: subflows/assert-vault-explainer.yaml
