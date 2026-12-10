@@ -9,6 +9,12 @@ appId: app.vigil.wallet
       id: vault-prerequisites
 - tapOn:
     id: vault-prereq-phone-confirm
+# The fee row passes once the balance has been read.
+- extendedWaitUntil:
+    visible:
+      id: vault-prereq-continue
+      enabled: true
+    timeout: 60000
 - tapOn:
     id: vault-prereq-continue
 - extendedWaitUntil:
