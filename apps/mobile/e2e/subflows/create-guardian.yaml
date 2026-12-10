@@ -5,6 +5,11 @@ appId: app.vigil.wallet
 - runFlow: launch.yaml
 - tapOn:
     id: use-as-guardian
+# The backup choice comes first, as in every new install; the PIN seals the keys after it.
+- extendedWaitUntil:
+    visible: Back up your wallet
+    timeout: 30000
+- tapOn: Do it later
 - extendedWaitUntil:
     visible: Create a PIN
     timeout: 20000
@@ -18,16 +23,29 @@ appId: app.vigil.wallet
     file: enter-pin.yaml
     env:
       PIN: ${PIN}
+# What follows the PIN depends on the phone: the biometric offer, the no-screen-lock notice
+# and the second PIN only appear where they apply.
+- extendedWaitUntil:
+    visible: Not now|Set a screen lock first|Add a second PIN\?|You're protected
+    timeout: 30000
 - runFlow:
     when:
       visible: Not now
     commands:
       - tapOn: Not now
-- extendedWaitUntil:
-    visible: Back up your wallet
-- tapOn: Do it later
+- runFlow:
+    when:
+      visible: Set a screen lock first
+    commands:
+      - tapOn: Continue
+- runFlow:
+    when:
+      visible: Add a second PIN\?
+    commands:
+      - tapOn: Skip
 - extendedWaitUntil:
     visible: You're protected
+    timeout: 30000
 - tapOn: Open wallet
 - extendedWaitUntil:
     visible:

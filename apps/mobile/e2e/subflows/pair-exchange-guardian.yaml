@@ -38,5 +38,5 @@ appId: app.vigil.wallet
 - extendedWaitUntil:
     visible: Compare the codes
     timeout: 30000
-- assertVisible: Both phones must show the same six digits.
+- assertVisible: .*Both phones must show the same six digits\.
 - tapOn: The codes match

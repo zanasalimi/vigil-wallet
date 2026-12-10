@@ -152,7 +152,9 @@ because it changes who the guardian is.
 ### Running two-device flows
 
 1. Start one emulator per phone (three for `guardian-replace`), each with a debug build, and note
-   their serials from `adb devices`.
+   their serials from `adb devices`. On a fresh emulator, turn off stylus handwriting first
+   (`adb -s <serial> shell settings put secure stylus_handwriting_enabled 0`): the keyboard's
+   one-time stylus tutorial otherwise swallows the first text a flow types.
 2. Start the mailbox on the host. It is how the phones hand each other the text of a frame,
    because Maestro drives one device per run and has no channel between runs:
 

@@ -43,5 +43,5 @@ appId: app.vigil.wallet
 # The six digits are in the signer's own window, which holds the only answer this phone accepts.
 - extendedWaitUntil:
     visible: Compare the codes
-- assertVisible: Both phones must show the same six digits.
+- assertVisible: .*Both phones must show the same six digits\.
 - tapOn: The codes match

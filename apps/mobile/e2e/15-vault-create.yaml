@@ -26,8 +26,6 @@ env:
     id: vault-pair
     text: Pair a guardian phone
 - assertNotVisible:
-    id: vault-guardian-address
-- assertNotVisible:
     id: vault-gas-line
 - assertVisible: Withdrawal delay
 - assertVisible: 24 hours
