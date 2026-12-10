@@ -180,8 +180,8 @@ final class SignerController {
           first = entered
           kindUsed = kind
           return .accepted
-        case .weak, .badCharacters: return .rejected(kind == .digits ? Copy.weakPin : Copy.passcodeChars)
-        case .tooShort: return .rejected(Copy.passcodeShort)
+        case .weak, .badCharacters: return .rejected(message: kind == .digits ? Copy.weakPin : Copy.passcodeChars)
+        case .tooShort: return .rejected(message: Copy.passcodeShort)
         }
       }
       guard created == .accepted, var firstEntry = first else { return nil }
