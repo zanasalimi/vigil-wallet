@@ -4,10 +4,11 @@ appId: app.vigil.wallet
 ---
 - launchApp:
     stopApp: false
-# A cold start loads the bundle first; the lock screen or the app has to be up before it is read.
+# A cold start loads the bundle and then always locks; a warm one may already be open.
 - extendedWaitUntil:
-    visible: Welcome back|Guardian mode|Home
-    timeout: 90000
+    visible: Welcome back
+    timeout: 20000
+    optional: true
 - runFlow:
     when:
       visible: Welcome back
