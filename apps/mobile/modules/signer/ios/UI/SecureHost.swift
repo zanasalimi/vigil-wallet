@@ -25,12 +25,28 @@ final class CaptureMonitor: ObservableObject {
   deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 }
 
+/// The secure field is only a capture-protected canvas. Left alone, its tap-to-edit and loupe
+/// recognizers see every touch on the hosted content and cancel the SwiftUI button taps, so
+/// the field must never edit, take focus or begin a gesture of its own.
+final class InertSecureField: UITextField {
+  override var canBecomeFirstResponder: Bool { false }
+
+  override func addGestureRecognizer(_ gestureRecognizer: UIGestureRecognizer) {
+    super.addGestureRecognizer(gestureRecognizer)
+    gestureRecognizer.isEnabled = false
+  }
+
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    false
+  }
+}
+
 /// A view whose content the system leaves out of screenshots and recordings. A secure text
 /// field draws its text in a layer the capture pipeline skips; hosting content in that layer
 /// gives the same protection. If the layer is ever not found the content is added to the
 /// plain view, and `CaptureMonitor` still hides it while a recording is running.
 final class SecureContainerView: UIView {
-  private let field = UITextField()
+  private let field = InertSecureField()
   let contentView = UIView()
 
   override init(frame: CGRect) {
