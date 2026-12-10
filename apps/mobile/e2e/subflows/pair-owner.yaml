@@ -3,6 +3,13 @@
 # pair-guardian.yaml. Pass RUN (the prefix of the mailbox slots) and RELAY_URL.
 appId: app.vigil.wallet
 ---
+# A pairing code lasts five minutes from the moment either phone opens pairing, so the guardian
+# waits for this signal before it opens its side.
+- runFlow:
+    file: signal.yaml
+    env:
+      SLOT: ${RUN}-pairing
+      RELAY_URL: ${RELAY_URL}
 - tapOn:
     id: vault-pair
 - runFlow:

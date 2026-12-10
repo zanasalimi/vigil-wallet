@@ -6,6 +6,11 @@ appId: app.vigil.wallet
     visible:
       id: sign-sheet
     timeout: 30000
+# A sheet longer than the screen shows its control only once it has been read to the end.
+- scrollUntilVisible:
+    element:
+      id: sign-hold
+    direction: DOWN
 - longPressOn:
     id: sign-hold
 - extendedWaitUntil:
