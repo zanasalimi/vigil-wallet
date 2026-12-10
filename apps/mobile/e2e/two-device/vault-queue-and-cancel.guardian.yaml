@@ -15,10 +15,18 @@ env:
     file: ../subflows/unlock-if-locked.yaml
     env:
       PIN: ${PIN}
-- extendedWaitUntil:
-    visible:
-      id: guardian-queue
-    timeout: 60000
+# A dropped read shows "You're offline"; reopening the app reads again.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: ../subflows/refresh-app.yaml
+          env:
+            PIN: ${PIN}
+      - extendedWaitUntil:
+          visible:
+            id: guardian-queue
+          timeout: 60000
 - assertVisible: Nothing waiting
 - runFlow:
     file: ../subflows/await-signal.yaml

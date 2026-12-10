@@ -34,9 +34,11 @@ env:
     enabled: false
 - tapOn:
     id: vault-withdraw-to
+- eraseText: 100
 - inputText: ${RECIPIENT}
 - tapOn:
     id: vault-withdraw-amount
+- eraseText: 100
 - inputText: '0'
 - assertVisible: Enter an amount above zero.
 - assertVisible:
@@ -46,7 +48,8 @@ env:
     id: vault-withdraw-amount
 - eraseText: 100
 - inputText: '0.0001'
-- hideKeyboard
+# Back would close the sheet, so the keyboard is put away by tapping the sheet's heading.
+- tapOn: Start a withdrawal
 - assertVisible: It can leave after 48 hours.
 - tapOn:
     id: vault-withdraw-confirm

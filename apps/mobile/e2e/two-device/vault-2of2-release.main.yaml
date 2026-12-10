@@ -12,6 +12,8 @@ env:
   RUN: vault-2of2-release
   RECIPIENT: '0x0000000000000000000000000000000000000B0b'
 ---
+# A fresh start, so nothing an earlier run typed is still in a form.
+- stopApp
 - runFlow:
     file: ../subflows/unlock-if-locked.yaml
     env:
@@ -33,11 +35,14 @@ env:
     enabled: false
 - tapOn:
     id: release-to
+- eraseText: 100
 - inputText: ${RECIPIENT}
 - tapOn:
     id: release-amount
+- eraseText: 100
 - inputText: '0.0001'
-- hideKeyboard
+# Back would close the sheet, so the keyboard is put away by tapping the sheet's heading.
+- tapOn: Both phones sign this one transfer.*
 - tapOn:
     id: release-start
 
