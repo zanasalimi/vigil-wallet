@@ -8,7 +8,8 @@ tags:
 env:
   PIN: '482615'
   FRIEND: '0x0000000000000000000000000000000000000B0b'
-  FRIEND_TYPO: '0x0000000000000000000000000000000000000B0B'
+  # Mixed case with a wrong checksum; an all-upper-case address would count as unchecked.
+  FRIEND_TYPO: '0x0000000000000000000000000000000000000b0B'
   FRIEND_LOOKALIKE: '0x00000000000000000000000000000000bAD00B0B'
   BURN: '0x0000000000000000000000000000000000000000'
 ---
@@ -23,8 +24,8 @@ env:
       PIN: ${PIN}
 - tapOn: Send
 - assertVisible: Address or ENS name
-- assertVisible: Address book
-- assertVisible: Recent
+# A new wallet has no contacts, so the address book section is not shown.
+- assertNotVisible: Address book
 
 # Recipient checks, strongest first.
 - tapOn:
@@ -34,6 +35,8 @@ env:
 - assertVisible: That's not an address or a name.
 - tapOn:
     id: send-recipient-input
+    # The cursor must sit at the end for the erase to take everything.
+    point: 99%,50%
 - eraseText: 100
 - inputText: ${FRIEND_TYPO}
 - assertVisible: This address has a typo. Check it and try again.
@@ -42,6 +45,7 @@ env:
     enabled: false
 - tapOn:
     id: send-recipient-input
+    point: 99%,50%
 - eraseText: 100
 - inputText: ${BURN}
 - assertVisible: Nobody controls this address. Anything sent here is gone for good.
@@ -50,6 +54,7 @@ env:
     enabled: false
 - tapOn:
     id: send-recipient-input
+    point: 99%,50%
 - eraseText: 100
 - inputText: ${FRIEND}
 - assertVisible: You haven't sent to this address before. Check it with the person you're paying.
