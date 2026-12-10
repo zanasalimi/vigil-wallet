@@ -15,8 +15,9 @@ env:
 - extendedWaitUntil:
     visible: Back up your wallet
     timeout: 30000
-- assertVisible: Encrypted backup file
-- assertVisible: Write down 12 words
+# Each card reads out as one element, title first, so the titles are matched as prefixes.
+- assertVisible: Encrypted backup file.*
+- assertVisible: Write down 12 words.*
 - assertVisible:
     id: backup-continue
     enabled: false
