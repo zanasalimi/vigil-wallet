@@ -96,12 +96,19 @@ The repository has no example configuration file. A minimal one for the recorded
     {
       "chain_id": 1,
       "confirmations": 12,
+      "block_time_secs": 12,
       "max_log_range": 2000,
       "max_blocks_per_tick": 5000,
       "start_block": 900
     }
   ],
-  "burst": { "min_distinct_holders": 10, "window_blocks": 50, "max_tracked_pairs": 10000 },
+  "burst": {
+    "min_distinct_holders": 10,
+    "window_secs": 600,
+    "max_recipients": 3,
+    "min_holder_age_secs": 1200,
+    "max_tracked_pairs": 10000
+  },
   "wake_interval_secs": 10,
   "poll_interval_secs": 4,
   "hacked_list_path": "crates/watcher/tests/fixtures/hacked.json"
