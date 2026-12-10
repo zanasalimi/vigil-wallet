@@ -72,7 +72,7 @@ function hidePodHeaders() {
   }
   const patched = source.replace(
     /^(\s*)s\.vendored_frameworks/m,
-    '$1s.private_header_files = "ios/**/*.h", "cpp/**/*.h"\n$1s.vendored_frameworks',
+    '$1s.private_header_files = "ios/**/*.h", "cpp/**/*.{h,hpp}"\n$1s.vendored_frameworks',
   );
   if (patched === source) {
     throw new Error('Could not mark the C++ headers private in the generated podspec');
