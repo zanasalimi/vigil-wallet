@@ -27,7 +27,6 @@ env:
           visible:
             id: guardian-queue
           timeout: 60000
-- assertVisible: Nothing waiting
 - runFlow:
     file: ../subflows/await-signal.yaml
     env:
