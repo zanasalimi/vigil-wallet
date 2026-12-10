@@ -18,12 +18,19 @@ env:
     file: ../subflows/unlock-if-locked.yaml
     env:
       PIN: ${PIN}
+      COLD: 'true'
 - tapOn:
     id: tab-vault
 - extendedWaitUntil:
     visible:
       id: vault-dashboard
     timeout: 60000
+# The button sits below the tab bar.
+- scrollUntilVisible:
+    element:
+      id: vault-release
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: vault-release
 - extendedWaitUntil:

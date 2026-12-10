@@ -23,11 +23,21 @@ env:
     timeout: 60000
 
 # A withdrawal needs a real amount and a real address before the button wakes up.
-- tapOn:
-    id: vault-withdraw
-- extendedWaitUntil:
-    visible:
-      id: vault-withdraw-sheet
+# The button sits below the tab bar, and the dashboard redraws as its reads land.
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: vault-withdraw
+          direction: DOWN
+          centerElement: true
+      - tapOn:
+          id: vault-withdraw
+      - extendedWaitUntil:
+          visible:
+            id: vault-withdraw-sheet
+          timeout: 10000
 - assertVisible: Start a withdrawal
 - assertVisible:
     id: vault-withdraw-confirm

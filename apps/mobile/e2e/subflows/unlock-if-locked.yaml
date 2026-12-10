@@ -1,10 +1,19 @@
 # Brings an existing install back to where it was, whether or not it locked itself meanwhile.
-# Nothing is cleared, so a vault or a pairing made by an earlier flow is still there. Pass PIN.
+# Nothing is cleared, so a vault or a pairing made by an earlier flow is still there. Pass PIN,
+# and COLD: 'true' right after a stopApp.
 appId: app.vigil.wallet
 ---
 - launchApp:
     stopApp: false
 # A cold start loads the bundle and then always locks; a warm one may already be open.
+# After a stopApp the caller passes COLD: the bundle download alone can outlast the wait below.
+- runFlow:
+    when:
+      true: ${COLD == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: Welcome back
+          timeout: 120000
 - extendedWaitUntil:
     visible: Welcome back
     timeout: 20000

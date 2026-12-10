@@ -18,17 +18,28 @@ env:
     file: ../subflows/unlock-if-locked.yaml
     env:
       PIN: ${PIN}
+      COLD: 'true'
 - tapOn:
     id: tab-vault
 - extendedWaitUntil:
     visible:
       id: vault-dashboard
     timeout: 60000
-- tapOn:
-    id: vault-withdraw
-- extendedWaitUntil:
-    visible:
-      id: vault-withdraw-sheet
+# The button sits below the tab bar, and the dashboard redraws as its reads land.
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: vault-withdraw
+          direction: DOWN
+          centerElement: true
+      - tapOn:
+          id: vault-withdraw
+      - extendedWaitUntil:
+          visible:
+            id: vault-withdraw-sheet
+          timeout: 10000
 - tapOn:
     id: vault-withdraw-to
 - eraseText: 100
