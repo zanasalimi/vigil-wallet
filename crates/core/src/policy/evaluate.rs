@@ -999,8 +999,12 @@ impl<'a> Builder<'a> {
         for caution in &self.inputs.context.client_cautions {
             self.reasons.add(*caution);
         }
-        for reason in self.inputs.risk {
-            self.reasons.add(*reason);
+        // What the server says about a stop's `to` is about the canceller, whose address the core
+        // derived from code it pins; the simulation's changes are still checked.
+        if !self.stop {
+            for reason in self.inputs.risk {
+                self.reasons.add(*reason);
+            }
         }
         self.address_risk();
         self.compare_intent();

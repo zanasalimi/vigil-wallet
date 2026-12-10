@@ -828,8 +828,11 @@ fn a_stop_is_not_held_up_by_what_the_risk_engine_says_about_the_canceller() {
         "facts": {},
         "checked_at": "2026-12-08T10:00:00Z"
     });
+    let mut simulation = body_for(&request, serde_json::json!([]));
+    simulation["from"] = serde_json::json!(GUARDIAN.to_checksum(None));
+    simulation["risk_reasons"] = serde_json::json!(["unverified_contract", "spender_young"]);
     let verdicts = [
-        quiet_simulation(&request, GUARDIAN),
+        verdict_with(&simulation, &header(84_532), REQUEST_HASH),
         verdict_with(&unverified, &header(84_532), REQUEST_HASH),
     ];
     let prepared = prepared_by(&request, GUARDIAN, &verdicts);
