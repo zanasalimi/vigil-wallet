@@ -172,4 +172,40 @@ describe('sendGuardianCancel', () => {
     expect(result.kind).toBe('sent');
     expect(d.requests).toHaveLength(1);
   });
+
+  it('hands the simulation verdict to the sheet, so a verified stop needs only a tap', async () => {
+    const d = deps({});
+    const queries: string[] = [];
+    d.verdict = (query) => {
+      queries.push(query.from);
+      return Promise.resolve({
+        ok: true,
+        verdict: { envelope: 'AA==', requestHash: '00', minBlock: '100' },
+        implementations: [],
+      });
+    };
+    await sendGuardianCancel(d, {
+      chain,
+      from: guardian,
+      signer: base.signer,
+      call: { to: config.canceller, data: '0xc0de', value: 0n },
+    });
+    expect(queries).toEqual([guardian]);
+    expect(d.requests[0]?.verdicts).toEqual([
+      { envelope: 'AA==', requestHash: '00', minBlock: '100' },
+    ]);
+  });
+
+  it('still asks for the stop when the backend cannot simulate it', async () => {
+    const d = deps({});
+    d.verdict = () => Promise.reject(new Error('down'));
+    const result = await sendGuardianCancel(d, {
+      chain,
+      from: guardian,
+      signer: base.signer,
+      call: { to: config.canceller, data: '0xc0de', value: 0n },
+    });
+    expect(result.kind).toBe('sent');
+    expect(d.requests[0]?.verdicts).toEqual([]);
+  });
 });

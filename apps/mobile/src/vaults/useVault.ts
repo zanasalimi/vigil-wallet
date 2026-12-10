@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 
 import { chainById } from '../chains/chains';
+import { coreRiskSubjects } from '../signing/riskSubjects';
 import { useStore } from '../store/store';
 import { useWallet } from '../wallet/context';
 import type { WalletAccount, WalletServices } from '../wallet/services';
@@ -28,6 +29,9 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): VaultCon
     vaultCore: wallet.vaultCore,
     vaultSigner: wallet.vaultSigner,
     signer: wallet.signer,
+    verdict: wallet.backend.verdict,
+    risk: wallet.backend.risk,
+    riskSubjects: coreRiskSubjects,
     persona: wallet.persona,
     vaultQueue: wallet.backend.vaultQueue,
     vaultWatch: wallet.backend.vaultWatch,

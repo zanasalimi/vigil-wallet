@@ -17,7 +17,7 @@ import type { WalletAccount } from '../wallet/services';
 import { awaitReceipt, verifyVault } from '../vaults/chainRead';
 import { verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultCore } from '../vaults/core';
-import { sendGuardianCancel } from '../vaults/operations';
+import { sendGuardianCancel, type OperationDeps } from '../vaults/operations';
 import { padVaults } from '../vaults/padding';
 import type { QueueLoad } from '../vaults/queue';
 import { readEachSlot, recordFor } from '../vaults/slots';
@@ -74,6 +74,10 @@ export interface GuardianDeps {
   access: ChainAccess;
   vaultCore: VaultCore;
   signer: TransactionSigner;
+  /** Asks the backend to simulate a call. Without a verdict the core holds the sheet. */
+  verdict?: NonNullable<OperationDeps['verdict']>;
+  risk?: NonNullable<OperationDeps['risk']>;
+  riskSubjects?: NonNullable<OperationDeps['riskSubjects']>;
   persona: Store<PersonaData>;
   /** What the native side recognises. The app never writes it. */
   paired: () => PairedState;

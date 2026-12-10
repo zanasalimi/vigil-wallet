@@ -1,11 +1,17 @@
 import type { Address, Hex } from 'viem';
 
+import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readBalance } from '../rpc/crossCheck';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
 import type { Call } from '../send/transaction';
+import {
+  transactionRiskVerdicts,
+  type RiskLookup,
+  type SubjectLookup,
+} from '../signing/riskVerdicts';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import type { VaultCore } from './core';
 import type { ItemFields, VaultConfig } from './types';
@@ -14,7 +20,13 @@ export interface OperationDeps {
   access: ChainAccess;
   vaultCore: VaultCore;
   signer: TransactionSigner;
+  /** Asks the backend to simulate the call. Without a verdict the core holds the sheet. */
+  verdict?: (query: VerdictInput) => Promise<VerdictResult>;
+  risk?: RiskLookup;
+  riskSubjects?: SubjectLookup;
 }
+
+type SendDeps = Pick<OperationDeps, 'access' | 'signer' | 'verdict' | 'risk' | 'riskSubjects'>;
 
 export type VaultOperation =
   | { kind: 'queue'; item: ItemFields }
@@ -42,10 +54,7 @@ interface SendInput {
   plainRecipient: boolean;
 }
 
-async function send(
-  deps: Pick<OperationDeps, 'access' | 'signer'>,
-  input: SendInput,
-): Promise<OperationResult> {
+async function send(deps: SendDeps, input: SendInput): Promise<OperationResult> {
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return { kind: 'unreachable' };
   const prepared = await prepareCall(deps.access, {
@@ -66,9 +75,21 @@ async function send(
   const needed = prepared.prepared.maxTotalFee + input.call.value;
   if (balance.value < needed) return { kind: 'short-of-fee', shortfall: needed - balance.value };
 
+  // A missing verdict is not an error: the core then asks the user for a hold instead.
+  const query = {
+    chainId: input.chain.id,
+    from: input.from,
+    unsignedTransaction: prepared.prepared.unsignedTransaction,
+    headBlock: prepared.prepared.headBlock ?? null,
+  };
+  const [verdict, riskVerdicts] = await Promise.all([
+    deps.verdict?.(query).catch(() => null),
+    transactionRiskVerdicts(deps, query),
+  ]);
   const outcome = await deps.signer.requestSignature({
     ...prepared.prepared.request,
     signer: input.signer,
+    verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;
   const sent = await broadcastTransaction(deps.access, input.chain, outcome.rawTransaction);
@@ -115,7 +136,7 @@ export async function sendVaultOperation(
  * fees and sends what the native sheet returns signed, from the guardian's own account.
  */
 export function sendGuardianCancel(
-  deps: Pick<OperationDeps, 'access' | 'signer'>,
+  deps: SendDeps,
   input: { chain: SupportedChain; from: Address; signer: SignerRef; call: Call },
 ): Promise<OperationResult> {
   return sendCall(deps, input);
@@ -126,7 +147,7 @@ export function sendGuardianCancel(
  * from the chain and the native sheet shows the call before it is signed.
  */
 export function sendCall(
-  deps: Pick<OperationDeps, 'access' | 'signer'>,
+  deps: SendDeps,
   input: { chain: SupportedChain; from: Address; signer: SignerRef; call: Call },
 ): Promise<OperationResult> {
   return send(deps, { ...input, plainRecipient: false });
@@ -134,7 +155,7 @@ export function sendCall(
 
 /** Sends native coin from the owner account to the guardian so it can keep cancelling. */
 export function sendTopUp(
-  deps: Pick<OperationDeps, 'access' | 'signer'>,
+  deps: SendDeps,
   input: {
     chain: SupportedChain;
     from: Address;

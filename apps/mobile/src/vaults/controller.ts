@@ -19,6 +19,7 @@ import type { VaultCore } from './core';
 import {
   sendTopUp,
   sendVaultOperation,
+  type OperationDeps,
   type OperationResult,
   type VaultOperation,
 } from './operations';
@@ -83,6 +84,10 @@ export interface VaultControllerDeps {
   vaultCore: VaultCore;
   vaultSigner: VaultSigner;
   signer: TransactionSigner;
+  /** Asks the backend to simulate a call. Without a verdict the core holds the sheet. */
+  verdict?: NonNullable<OperationDeps['verdict']>;
+  risk?: NonNullable<OperationDeps['risk']>;
+  riskSubjects?: NonNullable<OperationDeps['riskSubjects']>;
   persona: Store<PersonaData>;
   vaultQueue: (query: VaultQueueQuery) => Promise<VaultQueueResult>;
   vaultWatch: (vault: { chainId: number; safe: Address; delay: Address }) => Promise<boolean>;

@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 import { chainById } from '../chains/chains';
 import { loadQueue } from '../vaults/queue';
 import { readDelayState } from '../vaults/chainRead';
+import { coreRiskSubjects } from '../signing/riskSubjects';
 import { vaultChainId } from '../vaults/useVault';
 import { useStore } from '../store/store';
 import { useWallet } from '../wallet/context';
@@ -27,6 +28,9 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
     access: wallet.access,
     vaultCore: wallet.vaultCore,
     signer: wallet.signer,
+    verdict: wallet.backend.verdict,
+    risk: wallet.backend.risk,
+    riskSubjects: coreRiskSubjects,
     persona: wallet.persona,
     paired: wallet.vault.paired,
     loadQueue: async (record) => {
