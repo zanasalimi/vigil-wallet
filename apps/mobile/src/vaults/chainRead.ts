@@ -11,6 +11,17 @@ export const logChunkBlocks = 10_000n;
 export const maxLogChunks = 400;
 
 /** Runs one read on both sources and keeps the answer only when they agree exactly. */
+async function bothRead<T>(
+  pair: ReaderPair,
+  read: (reader: ReaderPair[number]) => Promise<T>,
+): Promise<[T, T] | null> {
+  try {
+    return await Promise.all([read(pair[0]), read(pair[1])]);
+  } catch {
+    return null;
+  }
+}
+
 export async function agreed<T>(
   pair: ReaderPair,
   read: (reader: ReaderPair[number]) => Promise<T>,
@@ -26,9 +37,9 @@ export async function agreed<T>(
 
 const sameText = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-/** The Delay's nonces, timing and the chain clock, from two sources that must agree. */
+/** The Delay's nonces and timing, which two sources must agree on, and the chain clock. */
 export async function readDelayState(pair: ReaderPair, delay: Address): Promise<DelayState | null> {
-  const read = async (reader: ReaderPair[number]): Promise<string> => {
+  const read = async (reader: ReaderPair[number]): Promise<{ state: string; clock: bigint }> => {
     const call = async (functionName: 'txNonce' | 'queueNonce' | 'txCooldown' | 'txExpiration') => {
       const data = await reader.call(delay, encodeFunctionData({ abi: delayAbi, functionName }));
       return decodeFunctionResult({ abi: delayAbi, functionName, data }).toString();
@@ -40,17 +51,19 @@ export async function readDelayState(pair: ReaderPair, delay: Address): Promise<
       call('txCooldown'),
       call('txExpiration'),
     ]);
-    return [txNonce, queueNonce, cooldown, expiration, head.timestamp.toString()].join(',');
+    return { state: [txNonce, queueNonce, cooldown, expiration].join(','), clock: head.timestamp };
   };
-  const answer = await agreed(pair, read, (a, b) => a === b);
-  if (answer === null) return null;
-  const [txNonce, queueNonce, cooldown, expiration, headTimestamp] = answer.split(',').map(BigInt);
+  // Two nodes are rarely at the same block, so only the Delay's values must match. The earlier
+  // clock is kept: an item then looks ready no sooner than the slower node says.
+  const answers = await bothRead(pair, read);
+  if (answers === null || answers[0].state !== answers[1].state) return null;
+  const headTimestamp = answers[0].clock < answers[1].clock ? answers[0].clock : answers[1].clock;
+  const [txNonce, queueNonce, cooldown, expiration] = answers[0].state.split(',').map(BigInt);
   if (
     txNonce === undefined ||
     queueNonce === undefined ||
     cooldown === undefined ||
     expiration === undefined ||
-    headTimestamp === undefined ||
     queueNonce < txNonce
   ) {
     return null;

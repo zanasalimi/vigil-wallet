@@ -61,6 +61,17 @@ describe('readDelayState', () => {
     });
   });
 
+  it('agrees across sources a block apart and keeps the earlier clock', async () => {
+    const ahead = delayReader(values, 1_200_002n);
+    expect(await readDelayState(pairOf(ahead, delayReader(values)), delay)).toMatchObject({
+      txNonce: 5n,
+      headTimestamp: 1_200_000n,
+    });
+    expect(await readDelayState(pairOf(delayReader(values), ahead), delay)).toMatchObject({
+      headTimestamp: 1_200_000n,
+    });
+  });
+
   it('is unavailable when the two sources disagree', async () => {
     const other = delayReader({ ...values, queueNonce: 9n });
     expect(await readDelayState(pairOf(delayReader(values), other), delay)).toBeNull();
