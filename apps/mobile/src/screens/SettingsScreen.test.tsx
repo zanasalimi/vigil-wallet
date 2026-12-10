@@ -4,6 +4,8 @@ import { testServices } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
 import { copy } from '../copy/copy';
 import { duressCopy } from '../copy/duress';
+import { emptyPersona } from '../store/persona';
+import { createStore } from '../store/store';
 import { WalletProvider } from '../wallet/context';
 import { SettingsScreen, type SettingsScreenProps } from './SettingsScreen';
 
@@ -132,6 +134,22 @@ describe('SettingsScreen', () => {
       const { vault } = await mount();
       await fireEvent.press(screen.getByTestId('settings-phrase'));
       expect(vault.calls).toEqual(['showRecoveryPhrase']);
+    });
+
+    it('records the phrase as checked only after a passed check', async () => {
+      const vault = fakeVault();
+      const persona = createStore(emptyPersona);
+      vault.results.phrase = 'done';
+      await mount({}, vault, testServices({ vault, persona }));
+      await fireEvent.press(screen.getByTestId('settings-phrase'));
+      await act(() => Promise.resolve());
+      expect(persona.get().backup.phrase.state).toBe('none');
+
+      vault.results.phrase = 'checked';
+      await fireEvent.press(screen.getByTestId('settings-phrase'));
+      await waitFor(() => {
+        expect(persona.get().backup.phrase.state).toBe('checked');
+      });
     });
 
     it('opens the second wallet screen', async () => {

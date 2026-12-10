@@ -19,6 +19,7 @@ import { duressCopy } from '../copy/duress';
 import { DuressSetup } from '../duress/DuressSetup';
 import { theme } from '../theme';
 import { useAccounts, useSettings, useWallet } from '../wallet/context';
+import { useShowRecoveryPhrase } from '../wallet/useShowRecoveryPhrase';
 import { autoLockChoices, type AutoLock } from '../wallet/settings';
 import { useTabBarClearance } from '../shell/FloatingTabBar';
 import { Screen } from './Screen';
@@ -43,6 +44,7 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const wallet = useWallet();
   const { vault, settings: store } = wallet;
+  const showPhrase = useShowRecoveryPhrase();
   const clearance = useTabBarClearance();
   const { mode, autoLock } = useSettings();
   const [picking, setPicking] = useState(false);
@@ -121,9 +123,7 @@ export function SettingsScreen({
             control="chevron"
             leading={glyph('key')}
             title={copy.security.recoveryPhrase}
-            onPress={() => {
-              void vault.showRecoveryPhrase();
-            }}
+            onPress={showPhrase}
             testID="settings-phrase"
           />
           <Row

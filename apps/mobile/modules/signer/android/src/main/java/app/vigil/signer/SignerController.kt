@@ -621,12 +621,14 @@ class SignerController(
         packed?.wipe()
       }
       val phrase = indices ?: return "failed"
+      // Only a passed check counts; a failed or dismissed one leaves the phrase unchecked.
+      var checked = false
       var event: SeedEvent
       do {
         event = showReveal(phrase, finishLabel = Copy.DONE, offerCheck = true, autoHideMillis = AUTO_HIDE_MILLIS)
-        if (event == SeedEvent.CheckMyWords) runSeedCheck(phrase)
+        if (event == SeedEvent.CheckMyWords && runSeedCheck(phrase) == "passed") checked = true
       } while (event == SeedEvent.CheckMyWords)
-      if (event == SeedEvent.Done) "done" else "cancelled"
+      if (checked) "checked" else if (event == SeedEvent.Done) "done" else "cancelled"
     } catch (failure: KeyFailure) {
       "failed"
     } catch (locked: LockedOutException) {

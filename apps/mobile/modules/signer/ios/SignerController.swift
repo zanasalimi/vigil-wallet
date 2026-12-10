@@ -529,13 +529,16 @@ final class SignerController {
         indices: shown, lookup: words, doneTitle: Copy.done, offerCheck: true, expiresAfter: 60,
         finish: finish)
     }
+    // Only a passed check counts; a failed or dismissed one leaves the phrase unchecked.
+    var checked = false
     while next == .checkRequested {
-      _ = await presenter.run(cancelValue: SeedCheckOutcome.dismissed) { finish in
+      let result = await presenter.run(cancelValue: SeedCheckOutcome.dismissed) { finish in
         WordCheckView(phrase: shown, lookup: words, finish: finish)
       }
+      if result == .passed { checked = true }
       next = .done
     }
-    return "done"
+    return checked ? "checked" : "done"
   }
 
   // MARK: Second PIN, backup file and restore

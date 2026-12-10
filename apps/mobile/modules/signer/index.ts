@@ -41,7 +41,8 @@ export type InstallMode = 'wallet' | 'guardian';
 export type UnlockResult = { status: 'unlocked' } | { status: 'cancelled' };
 export type BiometricEnrolResult = 'enrolled' | 'cancelled' | 'unavailable' | 'pin_rejected';
 export type ChangePinResult = 'changed' | 'cancelled' | 'failed';
-export type RecoveryPhraseResult = 'done' | 'cancelled' | 'failed';
+/** 'checked' means the 3-word check passed during this reveal; viewing alone is only 'done'. */
+export type RecoveryPhraseResult = 'checked' | 'done' | 'cancelled' | 'failed';
 export type EraseAuth = 'pin' | 'device';
 export type EraseResult = 'erased' | 'cancelled';
 

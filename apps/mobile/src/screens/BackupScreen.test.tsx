@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { testServices } from '../../test/fakes/services';
 import { fakeVault, type FakeVault } from '../../test/fakes/vault';
@@ -81,4 +81,27 @@ describe('BackupScreen', () => {
     await fireEvent.press(screen.getByTestId('backup-phrase'));
     expect(vault.calls).toEqual(['showRecoveryPhrase']);
   });
+
+  it('records the phrase as checked once the 3-word check passes', async () => {
+    const vault = fakeVault();
+    vault.results.phrase = 'checked';
+    const { persona } = await mount(vault);
+    await fireEvent.press(screen.getByTestId('backup-phrase'));
+    await waitFor(() => {
+      expect(persona.get().backup.phrase.state).toBe('checked');
+    });
+    expect(screen.queryByText(copy.backup.phraseNone)).toBeNull();
+  });
+
+  it.each(['done', 'cancelled', 'failed'] as const)(
+    'does not record the phrase as checked when the result is %s',
+    async (result) => {
+      const vault = fakeVault();
+      vault.results.phrase = result;
+      const { persona } = await mount(vault);
+      await fireEvent.press(screen.getByTestId('backup-phrase'));
+      await act(() => Promise.resolve());
+      expect(persona.get().backup.phrase.state).toBe('none');
+    },
+  );
 });
