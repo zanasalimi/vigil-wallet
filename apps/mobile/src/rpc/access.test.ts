@@ -85,6 +85,45 @@ describe('createChainAccess', () => {
     expect(broken.display(sepolia, 2)).toHaveLength(1);
   });
 
+  it('asks again when a node turns a burst away, and stays healthy', async () => {
+    let calls = 0;
+    const access = createChainAccess({
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          head: () => {
+            calls += 1;
+            return calls % 2 === 1
+              ? Promise.reject(Object.assign(new Error('rate limit exceeded'), { code: -32005 }))
+              : Promise.resolve({ number: 1n, timestamp: 1n, baseFeePerGas: 1n });
+          },
+        }),
+    });
+    const [reader] = access.signingPair(sepolia) ?? [];
+    for (let i = 0; i < 3; i += 1)
+      await expect(reader?.head()).resolves.toMatchObject({ number: 1n });
+    expect(access.display(sepolia, 2)).toHaveLength(2);
+  });
+
+  it('does not ask again after an ordinary failure', async () => {
+    let calls = 0;
+    const access = createChainAccess({
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          head: () => {
+            calls += 1;
+            return Promise.reject(new Error('fetch failed'));
+          },
+        }),
+    });
+    const [reader] = access.signingPair(sepolia) ?? [];
+    await expect(reader?.head()).rejects.toThrow('fetch failed');
+    expect(calls).toBe(1);
+  });
+
   it('uses the registry chain of the mode for names', () => {
     const { access } = setup();
     expect(access.ensPair('testnet')?.every((reader) => reader.url.includes('sepolia'))).toBe(true);
