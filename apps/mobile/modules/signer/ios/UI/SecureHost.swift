@@ -52,8 +52,8 @@ final class SecureContainerView: UIView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     field.isSecureTextEntry = true
-    // Left interactive: a disabled field would also disable the content hosted inside its layer.
-    // The content view covers the field, so taps never reach it.
+    // Left enabled, since a disabled field would also disable the content hosted inside its
+    // layer. The field itself is inert: it takes no focus and its own gestures never begin.
     field.translatesAutoresizingMaskIntoConstraints = false
     addSubview(field)
     NSLayoutConstraint.activate([
