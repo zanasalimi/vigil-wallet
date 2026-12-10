@@ -5,10 +5,11 @@ import XCTest
 @testable import VigilSigner
 
 final class SecureHostTests: XCTestCase {
-  func testTheContentIsAnOrdinarySubviewSoAccessibilityFindsIt() {
+  func testVoiceOverIsPointedAtTheContent() {
     let container = SecureContainerView(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
-    XCTAssertTrue(container.contentView.superview === container)
-    XCTAssertNil(container.accessibilityElements)
+    XCTAssertTrue(container.contentView.isDescendant(of: container))
+    XCTAssertEqual(container.accessibilityElements?.count, 1)
+    XCTAssertTrue(container.accessibilityElements?.first as AnyObject === container.contentView)
   }
 
   private func windowWithContainer() -> (UIWindow, SecureContainerView) {

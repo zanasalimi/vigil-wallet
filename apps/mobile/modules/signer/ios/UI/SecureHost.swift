@@ -43,10 +43,11 @@ final class InertSecureField: UITextField {
 
 /// A view whose content the system leaves out of screenshots and recordings. A secure text
 /// field draws its text in a layer the capture pipeline skips; moving the content's layer into
-/// that layer gives the same protection. Only the layer moves: the content stays an ordinary
-/// subview, so UIKit hit-testing, touches and accessibility work as on any other screen. If the
-/// secure layer is ever not found the layer stays in place, and `CaptureMonitor` still hides
-/// the content while a recording is running.
+/// that layer gives the same protection. UIKit follows the layer, so the content then sits under
+/// the field's canvas, where a text field keeps touches and accessibility to itself. This view
+/// therefore routes both to the content directly. If the secure layer is ever not found the
+/// layer stays in place, and `CaptureMonitor` still hides the content while a recording is
+/// running.
 final class SecureContainerView: UIView {
   private let field = InertSecureField()
   let contentView = UIView()
@@ -74,10 +75,18 @@ final class SecureContainerView: UIView {
       contentView.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
     secureContentLayer()
+    accessibilityElements = [contentView]
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  // The text field would claim any touch inside its bounds, so touches go to the content first.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard isUserInteractionEnabled, !isHidden, alpha > 0.01, self.point(inside: point, with: event)
+    else { return nil }
+    return contentView.hitTest(contentView.convert(point, from: self), with: event) ?? self
+  }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
