@@ -1,14 +1,55 @@
+import SwiftUI
 import UIKit
 import XCTest
 
 @testable import VigilSigner
 
 final class SecureHostTests: XCTestCase {
-  func testTheSecureContainerLeadsAccessibilityToItsContent() {
+  func testTheContentIsAnOrdinarySubviewSoAccessibilityFindsIt() {
     let container = SecureContainerView(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
-    let elements = container.accessibilityElements as? [UIView]
-    XCTAssertEqual(elements?.count, 1)
-    XCTAssertTrue(elements?.first === container.contentView)
+    XCTAssertTrue(container.contentView.superview === container)
+    XCTAssertNil(container.accessibilityElements)
+  }
+
+  private func windowWithContainer() -> (UIWindow, SecureContainerView) {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+    let container = SecureContainerView(frame: window.bounds)
+    window.addSubview(container)
+    window.isHidden = false
+    container.layoutIfNeeded()
+    return (window, container)
+  }
+
+  func testATouchOnAButtonInTheContentReachesTheButton() {
+    let (window, container) = windowWithContainer()
+    let button = UIButton(type: .system)
+    button.frame = CGRect(x: 100, y: 200, width: 120, height: 48)
+    container.contentView.addSubview(button)
+    container.layoutIfNeeded()
+    var taps = 0
+    button.addAction(UIAction { _ in taps += 1 }, for: .touchUpInside)
+    let point = window.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), from: button)
+    XCTAssertTrue(window.hitTest(point, with: nil) === button)
+    button.sendActions(for: .touchUpInside)
+    XCTAssertEqual(taps, 1)
+  }
+
+  func testATouchOnHostedSwiftUIContentLandsInTheHostingView() {
+    let (window, container) = windowWithContainer()
+    let hosting = UIHostingController(
+      rootView: Button("Tap") {}.frame(maxWidth: .infinity, maxHeight: .infinity))
+    hosting.view.translatesAutoresizingMaskIntoConstraints = false
+    container.contentView.addSubview(hosting.view)
+    NSLayoutConstraint.activate([
+      hosting.view.topAnchor.constraint(equalTo: container.contentView.topAnchor),
+      hosting.view.bottomAnchor.constraint(equalTo: container.contentView.bottomAnchor),
+      hosting.view.leadingAnchor.constraint(equalTo: container.contentView.leadingAnchor),
+      hosting.view.trailingAnchor.constraint(equalTo: container.contentView.trailingAnchor),
+    ])
+    container.layoutIfNeeded()
+    let hit = window.hitTest(CGPoint(x: 160, y: 320), with: nil)
+    XCTAssertNotNil(hit)
+    XCTAssertTrue(hit?.isDescendant(of: hosting.view) ?? false)
   }
 
   func testTheSecureFieldNeverTakesFocusOrBeginsGestures() {

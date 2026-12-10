@@ -42,19 +42,21 @@ final class InertSecureField: UITextField {
 }
 
 /// A view whose content the system leaves out of screenshots and recordings. A secure text
-/// field draws its text in a layer the capture pipeline skips; hosting content in that layer
-/// gives the same protection. If the layer is ever not found the content is added to the
-/// plain view, and `CaptureMonitor` still hides it while a recording is running.
+/// field draws its text in a layer the capture pipeline skips; moving the content's layer into
+/// that layer gives the same protection. Only the layer moves: the content stays an ordinary
+/// subview, so UIKit hit-testing, touches and accessibility work as on any other screen. If the
+/// secure layer is ever not found the layer stays in place, and `CaptureMonitor` still hides
+/// the content while a recording is running.
 final class SecureContainerView: UIView {
   private let field = InertSecureField()
   let contentView = UIView()
+  private(set) var isLayerSecured = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     field.isSecureTextEntry = true
-    // Left enabled, since a disabled field would also disable the content hosted inside its
-    // layer. The field itself is inert: it takes no focus and its own gestures never begin.
     field.translatesAutoresizingMaskIntoConstraints = false
+    field.isUserInteractionEnabled = false
     addSubview(field)
     NSLayoutConstraint.activate([
       field.topAnchor.constraint(equalTo: topAnchor),
@@ -62,25 +64,34 @@ final class SecureContainerView: UIView {
       field.leadingAnchor.constraint(equalTo: leadingAnchor),
       field.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
-    layoutIfNeeded()
-    let host: UIView = field.subviews.first ?? self
+    // Added after the field so it sits above it for touches.
     contentView.translatesAutoresizingMaskIntoConstraints = false
-    host.addSubview(contentView)
+    addSubview(contentView)
     NSLayoutConstraint.activate([
       contentView.topAnchor.constraint(equalTo: topAnchor),
       contentView.bottomAnchor.constraint(equalTo: bottomAnchor),
       contentView.leadingAnchor.constraint(equalTo: leadingAnchor),
       contentView.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
-    // The canvas view of the field is interactive only if we say so; touches must reach SwiftUI.
-    host.isUserInteractionEnabled = true
-    // A secure field hides everything inside it from accessibility, so VoiceOver would find an
-    // empty screen. Pointing the container at the content keeps the screen readable.
-    accessibilityElements = [contentView]
+    secureContentLayer()
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil { secureContentLayer() }
+  }
+
+  /// The field builds its secure layer lazily, so this is tried again once the view is on screen.
+  private func secureContentLayer() {
+    guard !isLayerSecured else { return }
+    field.layoutIfNeeded()
+    guard let secureLayer = field.layer.sublayers?.first else { return }
+    secureLayer.addSublayer(contentView.layer)
+    isLayerSecured = true
+  }
 }
 
 /// Hosts SwiftUI content inside the secure container and presents it modally. Every native
