@@ -1,0 +1,13 @@
+# A restored wallet opens on the review of what happened while the phone was away. This skips
+# its first three steps and finishes it, which lands on Home.
+appId: app.vigil.wallet
+---
+- extendedWaitUntil:
+    visible: Check what happened while you were away
+    timeout: 30000
+- repeat:
+    times: 3
+    commands:
+      - tapOn:
+          id: recovery-skip
+- tapOn: Done

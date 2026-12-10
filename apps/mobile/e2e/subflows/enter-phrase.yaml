@@ -1,5 +1,7 @@
 # Fills the native word picker one word at a time from the first four letters and its suggestion,
 # tapping the picker's own keys, so the system keyboard and the clipboard are never involved.
+# With 24 slots the keys sit below the fold, so each word scrolls down to them and back up to
+# the slots.
 # Pass MNEMONIC and WORD_COUNT.
 appId: app.vigil.wallet
 ---
@@ -10,6 +12,11 @@ appId: app.vigil.wallet
     commands:
       - tapOn:
           id: word-slot-${output.at + 1}
+      - runFlow:
+          when:
+            true: ${WORD_COUNT > 12}
+          commands:
+            - scroll
       - tapOn:
           id: word-key-${output.words[output.at].charAt(0)}
       - tapOn:
@@ -25,4 +32,16 @@ appId: app.vigil.wallet
                 id: word-key-${output.words[output.at].charAt(3)}
       - tapOn:
           id: word-suggestion-${output.words[output.at]}
+      - runFlow:
+          when:
+            true: ${WORD_COUNT > 12}
+          commands:
+            - swipe:
+                direction: DOWN
       - evalScript: ${output.at = output.at + 1}
+# The Import button is under the keys.
+- runFlow:
+    when:
+      true: ${WORD_COUNT > 12}
+    commands:
+      - scroll
