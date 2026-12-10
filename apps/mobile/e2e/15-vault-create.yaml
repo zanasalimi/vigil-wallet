@@ -1,8 +1,10 @@
-# Protect the funds: explainer, setup with a guardian address, the one signing sheet, the check
-# of what the network built, and the protected dashboard. The guardian here is an address typed
-# in; pairing a real second phone is the two-device flow in two-device/vault-create.
+# Protect the funds, up to the pairing: the explainer, the prerequisites and a setup form that
+# offers nothing but pairing a guardian phone. The signer creates a vault only for the guardian
+# of a stored pairing, so there is no address to type and Create stays off until a phone is
+# paired. Pairing, creating and the protected dashboard are the two-device flow in
+# two-device/vault-create.
 # Needs FUNDED_MNEMONIC (a phrase whose first account holds Base Sepolia ETH, passed with -e,
-# never committed), GUARDIAN_ADDRESS (any other account) and the backend from `just dev`.
+# never committed) so the fee prerequisite passes.
 appId: app.vigil.wallet
 tags:
   - vault
@@ -10,8 +12,8 @@ env:
   PIN: '482615'
 ---
 - assertTrue:
-    condition: ${FUNDED_MNEMONIC != undefined && FUNDED_MNEMONIC != '' && GUARDIAN_ADDRESS != undefined && GUARDIAN_ADDRESS != ''}
-    label: Pass -e FUNDED_MNEMONIC=... and -e GUARDIAN_ADDRESS=0x...
+    condition: ${FUNDED_MNEMONIC != undefined && FUNDED_MNEMONIC != ''}
+    label: Pass -e FUNDED_MNEMONIC=...
 - runFlow:
     file: subflows/import-wallet.yaml
     env:
@@ -20,47 +22,16 @@ env:
       PIN: ${PIN}
 - runFlow: subflows/assert-vault-explainer.yaml
 - runFlow: subflows/open-vault-setup.yaml
-- assertVisible: Pair a guardian phone
+- assertVisible:
+    id: vault-pair
+    text: Pair a guardian phone
+- assertNotVisible:
+    id: vault-guardian-address
+- assertNotVisible:
+    id: vault-gas-line
 - assertVisible: Withdrawal delay
 - assertVisible: 24 hours
 - assertVisible: 48 hours
-
-# Nothing can be created until the guardian is a valid, different account.
 - assertVisible:
     id: vault-create
     enabled: false
-- tapOn:
-    id: vault-guardian-address
-- inputText: not an address
-- hideKeyboard
-- assertVisible: That is not a valid address.
-- assertVisible:
-    id: vault-create
-    enabled: false
-- tapOn:
-    id: vault-guardian-address
-- eraseText: 100
-- inputText: ${GUARDIAN_ADDRESS}
-- hideKeyboard
-- assertNotVisible: That is not a valid address.
-- tapOn:
-    id: vault-guardian-name
-- inputText: Spare phone
-- hideKeyboard
-- assertVisible:
-    id: vault-create
-    enabled: true
-- assertVisible: Create vault on Base Sepolia
-- runFlow:
-    file: subflows/create-vault.yaml
-    env:
-      PIN: ${PIN}
-- assertVisible: Your vault is ready.
-
-# The dashboard offers the vault's own address only with the network it works on.
-- assertVisible:
-    id: vault-copy
-- assertVisible: Withdraw
-- assertVisible: Withdraw with your guardian
-- assertVisible: Replace guardian
-- assertVisible: Waiting to leave

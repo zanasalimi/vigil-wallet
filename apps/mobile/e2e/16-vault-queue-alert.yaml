@@ -1,7 +1,8 @@
 # Queue a withdrawal, see it wait, learn that this phone cannot cancel it, and open the alert
 # the watcher raises for it. The guardian that stops it is the two-device flow in
 # two-device/vault-queue-and-cancel.
-# Needs the same environment as 15-vault-create, and a backend with the watcher running.
+# Runs on the main phone after two-device/vault-create, which leaves it holding a vault, with a
+# backend that has the watcher running.
 appId: app.vigil.wallet
 tags:
   - vault
@@ -10,26 +11,16 @@ env:
   PIN: '482615'
   RECIPIENT: '0x0000000000000000000000000000000000000B0b'
 ---
-- assertTrue:
-    condition: ${FUNDED_MNEMONIC != undefined && FUNDED_MNEMONIC != '' && GUARDIAN_ADDRESS != undefined && GUARDIAN_ADDRESS != ''}
-    label: Pass -e FUNDED_MNEMONIC=... and -e GUARDIAN_ADDRESS=0x...
 - runFlow:
-    file: subflows/import-wallet.yaml
+    file: subflows/unlock-if-locked.yaml
     env:
-      MNEMONIC: ${FUNDED_MNEMONIC}
-      WORD_COUNT: '12'
       PIN: ${PIN}
 - tapOn:
     id: tab-vault
-- runFlow: subflows/open-vault-setup.yaml
-- tapOn:
-    id: vault-guardian-address
-- inputText: ${GUARDIAN_ADDRESS}
-- hideKeyboard
-- runFlow:
-    file: subflows/create-vault.yaml
-    env:
-      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: vault-dashboard
+    timeout: 60000
 
 # A withdrawal needs a real amount and a real address before the button wakes up.
 - tapOn:
