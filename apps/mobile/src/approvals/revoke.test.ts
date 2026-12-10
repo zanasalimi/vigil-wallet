@@ -158,6 +158,30 @@ describe('executeRevoke', () => {
     ]);
   });
 
+  it('adds a risk answer for each address the core names', async () => {
+    const { deps, signer } = build({ kind: 'cancelled' });
+    const roles: string[] = [];
+    deps.riskSubjects = () => [{ address: record.token, role: 'target' }];
+    deps.risk = (query) => {
+      roles.push(query.role);
+      return Promise.resolve({
+        ok: true,
+        verdict: { envelope: 'AQ==', requestHash: '01', minBlock: '36' },
+      });
+    };
+    await executeRevoke(deps, {
+      chain,
+      from: testAccount.address,
+      signer: testAccount.signer,
+      record,
+      symbol: 'TKN',
+    });
+    expect(roles).toEqual(['target']);
+    expect(signer.requests[0]?.verdicts).toEqual([
+      { envelope: 'AQ==', requestHash: '01', minBlock: '36' },
+    ]);
+  });
+
   it('still revokes when the backend is down, with no verdict', async () => {
     const { deps, signer } = build({ kind: 'cancelled' });
     deps.verdict = () => Promise.resolve({ ok: false, reason: 'unavailable' });

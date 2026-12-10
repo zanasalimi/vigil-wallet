@@ -1,17 +1,15 @@
 import type { Address } from 'viem';
 
-import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { SignerRef } from '../signing/signer';
 import { balanceKey, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import { findListedToken } from '../tokens/lists';
 import { confirmApprovals, type Confirmation } from './confirm';
-import type { RevokeBuilder } from './coreRevoke';
 import type { ApprovalsQuery, ApprovalsResult } from './request';
-import { executeRevoke } from './revoke';
+import { executeRevoke, type RevokeDeps } from './revoke';
 import { riskOf, rowFromRecord, type ApprovalRow } from './rows';
 import {
   maxStoredRecords,
@@ -76,11 +74,7 @@ export interface ApprovalsControllerDeps {
   persona: Store<PersonaData>;
   nowMs: () => number;
   sleep: (ms: number) => Promise<void>;
-  revoke: {
-    builder: RevokeBuilder;
-    signer: TransactionSigner;
-    verdict?: (query: VerdictInput) => Promise<VerdictResult>;
-  };
+  revoke: Pick<RevokeDeps, 'builder' | 'signer' | 'verdict' | 'risk' | 'riskSubjects'>;
 }
 
 interface ChainData {

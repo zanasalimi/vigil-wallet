@@ -5,6 +5,7 @@ import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readBalance } from '../rpc/crossCheck';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
+import { transactionRiskVerdicts, type RiskVerdictDeps } from '../send/execute';
 import { prepareCall } from '../send/prepare';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import { recordSend, type PersonaData } from '../store/persona';
@@ -21,6 +22,8 @@ export interface RevokeDeps {
   nowMs: () => number;
   /** Asks the backend to simulate the revoke. Its absence only means the core holds the sheet. */
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
+  risk?: RiskVerdictDeps['risk'];
+  riskSubjects?: RiskVerdictDeps['riskSubjects'];
 }
 
 export interface RevokeInput {
@@ -80,18 +83,20 @@ async function sendCall(
   }
 
   // A missing verdict is not an error: the core then asks the user for a hold instead.
-  const verdict = await deps
-    .verdict?.({
-      chainId: input.chain.id,
-      from: input.from,
-      unsignedTransaction: prepared.prepared.unsignedTransaction,
-      headBlock: prepared.prepared.headBlock ?? null,
-    })
-    .catch(() => null);
+  const query = {
+    chainId: input.chain.id,
+    from: input.from,
+    unsignedTransaction: prepared.prepared.unsignedTransaction,
+    headBlock: prepared.prepared.headBlock ?? null,
+  };
+  const [verdict, riskVerdicts] = await Promise.all([
+    deps.verdict?.(query).catch(() => null),
+    transactionRiskVerdicts(deps, query),
+  ]);
   const outcome = await deps.signer.requestSignature({
     ...prepared.prepared.request,
     signer: input.signer,
-    verdicts: verdict?.ok === true ? [verdict.verdict] : [],
+    verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;
 
