@@ -58,6 +58,9 @@ final class SecureContainerView: UIView {
     ])
     // The canvas view of the field is interactive only if we say so; touches must reach SwiftUI.
     host.isUserInteractionEnabled = true
+    // A secure field hides everything inside it from accessibility, so VoiceOver would find an
+    // empty screen. Pointing the container at the content keeps the screen readable.
+    accessibilityElements = [contentView]
   }
 
   @available(*, unavailable)
