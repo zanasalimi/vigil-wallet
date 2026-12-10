@@ -67,6 +67,18 @@ describe('vault prerequisites', () => {
     expect(onReceive).toHaveBeenCalledTimes(1);
   });
 
+  it('says the balance is being checked before it is read, with no fix and Continue held', async () => {
+    const onContinue = jest.fn();
+    await render(<VaultPrerequisites {...props({ hasFeeBalance: null, onContinue })} />);
+    expect(screen.getByTestId('vault-prereq-balance')).toHaveAccessibilityValue({
+      text: 'Checking',
+    });
+    expect(screen.queryByTestId('vault-prereq-balance-fix')).toBeNull();
+    await fireEvent.press(screen.getByTestId('vault-prereq-phone-confirm'));
+    await fireEvent.press(screen.getByTestId('vault-prereq-continue'));
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
   it('shows no fix for rows that pass', async () => {
     await render(<VaultPrerequisites {...props()} />);
     expect(screen.queryByText(copy.vault.prereqBackupFix)).toBeNull();

@@ -49,7 +49,7 @@ export interface VaultViewProps
   /** The backup banner is clear for this phone. */
   backedUp: boolean;
   /** This account has native coin to pay for creating the vault. */
-  hasFeeBalance: boolean;
+  hasFeeBalance: boolean | null;
   onBackUp: () => void;
   onReceive: () => void;
 }

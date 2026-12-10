@@ -54,7 +54,7 @@ export function VaultScreen({
   const topUpWei =
     state.record === null ? 0n : (controller.reserveFor(state.record.config.guardian, 24) ?? 0n);
   const native = nativeInfo(chain);
-  const feeBalance = persona.balances[balanceKey(chain.id, account.address)]?.native ?? 0n;
+  const feeBalance = persona.balances[balanceKey(chain.id, account.address)]?.native;
   return (
     <VaultView
       state={state}
@@ -76,7 +76,7 @@ export function VaultScreen({
       onReplace={onReplace}
       onShowHandover={onShowHandover}
       backedUp={isBackedUp(persona.backup)}
-      hasFeeBalance={feeBalance > 0n}
+      hasFeeBalance={feeBalance === undefined ? null : feeBalance > 0n}
       onBackUp={onBackUp}
       onReceive={onReceive}
       {...(paired === null ? {} : { paired })}

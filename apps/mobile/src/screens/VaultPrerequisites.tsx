@@ -11,8 +11,8 @@ import { theme } from '../theme';
 export interface VaultPrerequisitesProps {
   /** The backup banner is clear for this phone. */
   backedUp: boolean;
-  /** The account holds some native coin to pay for creating the vault. */
-  hasFeeBalance: boolean;
+  /** The account holds some native coin to pay for creating the vault; null until it is read. */
+  hasFeeBalance: boolean | null;
   network: string;
   symbol: string;
   onBackUp: () => void;
@@ -34,7 +34,7 @@ export function VaultPrerequisites({
 }: VaultPrerequisitesProps) {
   // Nothing on this phone can see the second phone, so the user says it is there.
   const [hasPhone, setHasPhone] = useState(false);
-  const ready = backedUp && hasFeeBalance && hasPhone;
+  const ready = backedUp && hasFeeBalance === true && hasPhone;
   return (
     <ScrollView
       contentContainerStyle={[styles.content, { paddingBottom: bottomClearance }]}
@@ -69,10 +69,10 @@ export function VaultPrerequisites({
       <View style={styles.group}>
         <CheckRow
           label={copy.vault.prereqBalance(symbol)}
-          state={hasFeeBalance ? 'pass' : 'fail'}
+          state={hasFeeBalance === null ? 'loading' : hasFeeBalance ? 'pass' : 'fail'}
           testID="vault-prereq-balance"
         />
-        {hasFeeBalance ? null : (
+        {hasFeeBalance !== false ? null : (
           <>
             <AppText variant="footnote" color="secondary">
               {copy.vault.prereqBalanceFix(symbol, network)}
