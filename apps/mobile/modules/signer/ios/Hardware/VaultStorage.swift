@@ -17,6 +17,9 @@ final class VaultStorage {
     /// The sealed backup file, shared by both personas.
     case backup = "backup.file"
     case marker = "install.marker"
+
+    /// The store a persona keeps its documents in.
+    static func store(of slot: SlotLetter) -> Name { slot == .b ? .storeB : .storeA }
   }
 
   private let crypto: EnclaveCrypto

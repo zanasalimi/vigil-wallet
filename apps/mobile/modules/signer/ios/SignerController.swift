@@ -742,7 +742,7 @@ final class SignerController {
   }
 
   private var storeName: VaultStorage.Name {
-    session?.slot() == .b ? .storeB : .storeA
+    session.map { VaultStorage.Name.store(of: $0.slot()) } ?? .storeA
   }
 
   // Names the open session for store writes. A write presenting an older name is refused, so a
@@ -771,8 +771,7 @@ final class SignerController {
   }
 
   private func openOwnStore(_ open: CoreSession) throws -> Data {
-    guard let sealed = try storage.read(storeName) else { throw SignerError.notProvisioned }
-    return try open.storeOpen(sealed)
+    try openPersonaStore(open, from: storage, as: storeName)
   }
 
   // MARK: Install alerts
@@ -838,27 +837,31 @@ final class SignerController {
     return PairedRecord.read(document)
   }
 
+  // The pairing flow is plain synchronous code, so its store cannot be bound to the main actor.
+  // It takes what it needs from the session and storage instead of reaching back into the controller.
   private final class SessionPairedStore: PairedStore {
-    private unowned let controller: SignerController
     private let open: CoreSession
+    private let storage: VaultStorage
+    private let name: VaultStorage.Name
 
-    init(_ controller: SignerController, _ open: CoreSession) {
-      self.controller = controller
+    init(_ open: CoreSession, storage: VaultStorage) {
       self.open = open
+      self.storage = storage
+      name = VaultStorage.Name.store(of: open.slot())
     }
 
     func read() throws -> PairedRecord {
-      guard var document = try? controller.openOwnStore(open) else { throw PairFailure(code: .internal) }
+      guard var document = try? openPersonaStore(open, from: storage, as: name) else { throw PairFailure(code: .internal) }
       defer { wipe(&document) }
       do { return try PairedRecord.readStrict(document) } catch { throw PairFailure(code: .internal) }
     }
 
     func write(_ record: PairedRecord) throws {
-      var document = try controller.openOwnStore(open)
+      var document = try openPersonaStore(open, from: storage, as: name)
       defer { wipe(&document) }
       var updated = PairedRecord.write(document, record)
       defer { wipe(&updated) }
-      try controller.storage.update([controller.storeName: try open.storeSeal(updated)])
+      try storage.update([name: try open.storeSeal(updated)])
     }
   }
 
@@ -869,7 +872,7 @@ final class SignerController {
       begin: { role, account, label, settings in
         try open.beginPairing(role: role, account: account, label: label, settings: settings)
       },
-      store: SessionPairedStore(self, open), plan: { peer, parts in try open.readPlan(peer: peer, parts) },
+      store: SessionPairedStore(open, storage: storage), plan: { peer, parts in try open.readPlan(peer: peer, parts) },
       signPlan: { peer, salt in try open.signPlan(peer: peer, salt: salt) },
       signMove: { peer, pin in try open.signMove(peer: peer, pin: pin) },
       holds: { chainId, config, snapshot in open.vaultHolds(chainId: chainId, config: config, snapshot: snapshot) },
@@ -918,7 +921,7 @@ final class SignerController {
 
   private func releaseFlow() throws -> ReleaseFlow {
     guard let open = session else { throw PairFailure(code: .locked) }
-    return ReleaseFlow(store: SessionPairedStore(self, open), core: open)
+    return ReleaseFlow(store: SessionPairedStore(open, storage: storage), core: open)
   }
 
   /// Main phone: the frame that asks the guardian to co-sign `tx`, carrying this phone's own signature.
@@ -1207,4 +1210,11 @@ final class SignerController {
     storage.eraseEverything()
     return "erased"
   }
+}
+
+/// Opens the persona store a session owns. Free of the controller so the pairing store can use it
+/// off the main actor.
+private func openPersonaStore(_ open: CoreSession, from storage: VaultStorage, as name: VaultStorage.Name) throws -> Data {
+  guard let sealed = try storage.read(name) else { throw SignerError.notProvisioned }
+  return try open.storeOpen(sealed)
 }
