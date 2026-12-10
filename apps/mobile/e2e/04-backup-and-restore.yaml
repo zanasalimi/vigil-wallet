@@ -16,7 +16,16 @@ env:
 # Without a backup the banner shows and the first Receive warns once.
 - assertVisible:
     id: home-banner-backup
-- tapOn: Receive
+- tapOn:
+    id: tile-receive
+# A tap on a Home that has only just appeared can be dropped, so ask once more if nothing opened.
+- runFlow:
+    when:
+      notVisible: Back up before you receive
+    commands:
+      - tapOn:
+          id: tile-receive
+          optional: true
 - assertVisible: Back up before you receive
 - assertVisible: If this phone is lost before you back up, anything you receive is gone for good.
 - tapOn: Show my address anyway
@@ -29,14 +38,17 @@ env:
 - tapOn:
     id: nav-back
 
-# Manual backup from the banner.
+# The banner opens the backup screen; the phrase row starts the reveal and the check.
 - tapOn:
     id: home-banner-backup
 - tapOn:
-    id: backup-option-manual
-- tapOn:
-    id: backup-continue
-- assertVisible: Your 12 words
+    id: backup-phrase
+# Showing the phrase asks for the PIN first.
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- assertVisible: Your recovery phrase
 - assertVisible: Hidden · screenshots blocked
 - assertNotVisible:
     id: seed-word-1
@@ -49,7 +61,7 @@ env:
       - copyTextFrom:
           id: seed-word-${output.at}
       - evalScript: ${output.words.push(maestro.copiedText.replace(/^(Word )?[0-9]+[, ]+/, '')); output.at = output.at + 1}
-- tapOn: I wrote them down
+- tapOn: Check my words
 
 # The check names three positions in ascending order, different on every attempt. The flow
 # reads them from the prompt and taps the matching words from what it saw.
@@ -64,9 +76,13 @@ env:
     id: check-chip-${output.words[output.positions[1] - 1]}
 - tapOn:
     id: check-chip-${output.words[output.positions[2] - 1]}
+# A right answer returns to the words; Done leaves them, and the backup screen records the check.
 - extendedWaitUntil:
-    visible: You're protected
-- tapOn: Open wallet
+    visible: Done
+- tapOn: Done
+- assertVisible: Checked.*
+- tapOn:
+    id: nav-back
 - assertNotVisible:
     id: home-banner-backup
 
