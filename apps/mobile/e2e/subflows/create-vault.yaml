@@ -40,4 +40,6 @@ appId: app.vigil.wallet
 - assertVisible:
     id: vault-test-banner
 - assertVisible: Send only on Base Sepolia. This address has no vault on other networks.
-- assertVisible: Nothing waiting
+- scrollUntilVisible:
+    element: Nothing waiting
+    direction: DOWN
