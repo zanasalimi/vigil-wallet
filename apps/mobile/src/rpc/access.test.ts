@@ -106,6 +106,29 @@ describe('createChainAccess', () => {
     expect(access.display(sepolia, 2)).toHaveLength(2);
   });
 
+  it('keeps at most four requests in flight per endpoint, so a burst is not turned away', async () => {
+    let inFlight = 0;
+    let most = 0;
+    const access = createChainAccess({
+      now: () => 0,
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          head: async () => {
+            inFlight += 1;
+            most = Math.max(most, inFlight);
+            await Promise.resolve();
+            await Promise.resolve();
+            inFlight -= 1;
+            return { number: 1n, timestamp: 1n, baseFeePerGas: 1n };
+          },
+        }),
+    });
+    const reader = access.signingPair(sepolia)?.[0];
+    if (reader === undefined) throw new Error('expected a reader');
+    await Promise.all(Array.from({ length: 12 }, () => reader.head()));
+    expect(most).toBe(4);
+  });
+
   it('does not ask again after an ordinary failure', async () => {
     let calls = 0;
     const access = createChainAccess({

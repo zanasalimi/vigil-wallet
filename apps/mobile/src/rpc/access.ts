@@ -36,6 +36,8 @@ export interface AccessOptions {
 const registryChain: Readonly<Record<NetworkMode, number>> = { testnet: 11155111, mainnet: 1 };
 
 const rateLimitRetries = 2;
+// Public nodes start turning requests away above about six at once from one client.
+const maxInFlight = 4;
 const rateLimitPauseMs = 400;
 
 /** Runs `call` again, after a short pause, while the endpoint only turned it away for its limits. */
@@ -60,9 +62,21 @@ function monitored(
   sleep: (ms: number) => Promise<void>,
 ): ChainReader {
   const url = reader.url;
+  let inFlight = 0;
+  const waiting: (() => void)[] = [];
+  async function limited<T>(call: () => Promise<T>): Promise<T> {
+    if (inFlight >= maxInFlight) await new Promise<void>((resolve) => waiting.push(resolve));
+    inFlight += 1;
+    try {
+      return await call();
+    } finally {
+      inFlight -= 1;
+      waiting.shift()?.();
+    }
+  }
   async function track<T>(call: () => Promise<T>): Promise<T> {
     try {
-      const value = await withRetry(call, sleep);
+      const value = await withRetry(() => limited(call), sleep);
       pool.recordSuccess(url);
       return value;
     } catch (error) {
