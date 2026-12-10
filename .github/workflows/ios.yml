@@ -157,6 +157,9 @@ jobs:
       # the signer blanks its screens while the screen is captured, as it would for a user.
       - name: Run the flows
         working-directory: apps/mobile
+        # A cold runner can take minutes to start the XCTest driver on a fresh simulator.
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '180000'
         run: |
           mkdir -p "$RUNNER_TEMP/maestro"
           maestro --device "$SIMULATOR_ID" test \
