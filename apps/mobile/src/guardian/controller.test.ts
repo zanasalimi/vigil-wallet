@@ -189,6 +189,16 @@ describe('guardian controller', () => {
     expect(watched).toEqual([]);
   });
 
+  it('leaves "not paired" as soon as the vault is pinned, before the chain answers', async () => {
+    const never = () => new Promise<never>(() => undefined);
+    const slow = reader({ code: never, call: never });
+    const { controller } = make({ readers: [slow, slow] });
+    void controller.load();
+    await Promise.resolve();
+    expect(controller.state.get().stage).toEqual({ kind: 'waiting' });
+    expect(controller.state.get().loading).toBe(true);
+  });
+
   it('shows the vault as watched only after the core accepts what the chain holds', async () => {
     const { controller, watched, persona } = make();
     await controller.load();

@@ -280,7 +280,13 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       record = created;
       deps.persona.set((persona) => saveVault(persona, created));
     }
-    patch({ record, loading: true });
+    // A pinned vault means the pairing is done, so "not paired" must not linger while the chain
+    // is read, which can take a while on a slow network.
+    patch({
+      record,
+      loading: true,
+      ...(state.get().stage.kind === 'not-paired' ? { stage: { kind: 'waiting' } as const } : {}),
+    });
     const pair = deps.access.signingPair(deps.chain);
     if (pair === null) {
       patch({ stage: { kind: 'waiting' }, loading: false, offline: true });
