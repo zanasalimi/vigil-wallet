@@ -2,12 +2,11 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import type { Address, Hex } from 'viem';
 
-import { parseRecipient, sameAddress } from '../address/address';
+import { sameAddress } from '../address/address';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { TextField } from '../components/TextField';
 import { copy } from '../copy/copy';
 import { formatTokenDetail } from '../money/amount';
 import { theme } from '../theme';
@@ -53,24 +52,13 @@ export function VaultSetupForm({
   onPair,
   bottomClearance = 0,
 }: VaultSetupFormProps) {
-  const [address, setAddress] = useState(paired?.guardian ?? '');
-  const [label, setLabel] = useState(paired?.label ?? '');
   const [chosenHours, setHours] = useState<CooldownHours>(48);
   const hours = paired?.hours ?? chosenHours;
-
-  const parsed = parseRecipient(address);
-  const guardian = parsed.kind === 'address' ? parsed.address : null;
-  const own = guardian !== null && sameAddress(guardian, ownAddress);
-  const error =
-    address.trim() === ''
-      ? undefined
-      : own
-        ? copy.vault.guardianSame
-        : guardian === null
-          ? copy.vault.guardianInvalid
-          : undefined;
-  const ready = guardian !== null && !own;
-  const reserve = ready ? reserveFor(guardian, hours) : null;
+  // The signer only creates a vault for the guardian of a stored pairing, so there is no typed
+  // address to offer here: an unpaired form waits for the pairing screen.
+  const guardian =
+    paired !== undefined && !sameAddress(paired.guardian, ownAddress) ? paired.guardian : null;
+  const reserve = guardian === null ? null : reserveFor(guardian, hours);
 
   return (
     <ScrollView
@@ -79,33 +67,15 @@ export function VaultSetupForm({
       testID="vault-setup"
     >
       {paired === undefined ? (
-        <>
-          <Button
-            label={copy.vault.pairGuardian}
-            variant="secondary"
-            width="full"
-            onPress={() => {
-              onPair(hours);
-            }}
-            testID="vault-pair"
-          />
-          <TextField
-            label={copy.vault.guardianAddress}
-            value={address}
-            onChangeText={setAddress}
-            helper={copy.vault.guardianAddressHelper}
-            {...(error === undefined ? {} : { error })}
-            autoCapitalize="none"
-            autoCorrect={false}
-            testID="vault-guardian-address"
-          />
-          <TextField
-            label={copy.vault.guardianName}
-            value={label}
-            onChangeText={setLabel}
-            testID="vault-guardian-name"
-          />
-        </>
+        <Button
+          label={copy.vault.pairGuardian}
+          variant="secondary"
+          width="full"
+          onPress={() => {
+            onPair(hours);
+          }}
+          testID="vault-pair"
+        />
       ) : (
         <View style={styles.group} testID="vault-paired-guardian">
           <AppText variant="footnote" color="secondary">
@@ -142,15 +112,15 @@ export function VaultSetupForm({
       <Banner variant="warning" title={copy.vault.keepApartTitle} message={copy.vault.keepApart} />
       <Button
         label={copy.vault.create(network)}
-        state={ready && !busy ? 'default' : busy ? 'loading' : 'disabled'}
+        state={guardian !== null && !busy ? 'default' : busy ? 'loading' : 'disabled'}
         width="full"
         onPress={() => {
-          if (guardian !== null && ready) {
+          if (paired !== undefined && guardian !== null) {
             onCreate({
               guardian,
-              guardianLabel: label.trim() === '' ? copy.vault.defaultGuardianName : label.trim(),
+              guardianLabel: paired.label,
               cooldownHours: hours,
-              ...(paired === undefined ? {} : { salt: paired.salt }),
+              salt: paired.salt,
             });
           }
         }}

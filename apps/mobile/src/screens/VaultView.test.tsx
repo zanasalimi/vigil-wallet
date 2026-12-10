@@ -211,37 +211,28 @@ describe('vault view without a vault', () => {
     expect(screen.getByTestId('vault-setup')).toBeOnTheScreen();
   });
 
-  it('keeps Create off until the guardian address is valid and different from this account', async () => {
+  it('offers only pairing before a guardian phone is paired, with Create off', async () => {
     const onCreate = jest.fn();
     await render(<VaultView {...props(none, { onCreate })} />);
     await openSetup();
+    expect(screen.getByTestId('vault-pair')).toBeOnTheScreen();
+    expect(screen.queryByTestId('vault-guardian-address')).toBeNull();
+    expect(screen.queryByTestId('vault-gas-line')).toBeNull();
     await fireEvent.press(screen.getByTestId('vault-create'));
     expect(onCreate).not.toHaveBeenCalled();
-
-    await fireEvent.changeText(screen.getByTestId('vault-guardian-address'), own);
-    expect(screen.getByText(copy.vault.guardianSame)).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('vault-create'));
-    expect(onCreate).not.toHaveBeenCalled();
-
-    await fireEvent.changeText(screen.getByTestId('vault-guardian-address'), '0x1234');
-    expect(screen.getByText(copy.vault.guardianInvalid)).toBeTruthy();
   });
 
-  it('shows the guardian gas line and the warning, then creates with the chosen delay', async () => {
+  it('keeps Create off when the pairing names this account as its own guardian', async () => {
     const onCreate = jest.fn();
-    await render(<VaultView {...props(none, { onCreate })} />);
-    await openSetup();
-    await fireEvent.changeText(screen.getByTestId('vault-guardian-address'), guardian);
-    await fireEvent.changeText(screen.getByTestId('vault-guardian-name'), 'Sara');
-    expect(screen.getByText(copy.vault.gasLine('0.0005 ETH'))).toBeTruthy();
-    expect(screen.getByText(copy.vault.keepApart)).toBeTruthy();
-    await fireEvent.press(screen.getByText(copy.vault.delayOption(24)));
+    const paired = {
+      guardian: own,
+      label: 'Pixel 8',
+      salt: `0x${'ab'.repeat(32)}` as const,
+      hours: 48 as const,
+    };
+    await render(<VaultView {...props(none, { onCreate, paired })} />);
     await fireEvent.press(screen.getByTestId('vault-create'));
-    expect(onCreate).toHaveBeenCalledWith({
-      guardian,
-      guardianLabel: 'Sara',
-      cooldownHours: 24,
-    });
+    expect(onCreate).not.toHaveBeenCalled();
   });
 
   it('opens the pairing screen with the chosen delay', async () => {
@@ -253,13 +244,14 @@ describe('vault view without a vault', () => {
     expect(onPair).toHaveBeenCalledWith(24);
   });
 
-  it('creates with the paired guardian and the salt it joined with, and no typed address', async () => {
+  it('shows the gas line and the warning, then creates with the paired guardian and its salt', async () => {
     const onCreate = jest.fn();
     const salt = `0x${'ab'.repeat(32)}` as const;
     const paired = { guardian, label: 'Pixel 8', salt, hours: 24 as const };
     await render(<VaultView {...props(none, { onCreate, paired })} />);
     expect(screen.getByTestId('vault-paired-guardian')).toBeTruthy();
-    expect(screen.queryByTestId('vault-guardian-address')).toBeNull();
+    expect(screen.getByText(copy.vault.gasLine('0.0005 ETH'))).toBeTruthy();
+    expect(screen.getByText(copy.vault.keepApart)).toBeTruthy();
     await fireEvent.press(screen.getByTestId('vault-create'));
     expect(onCreate).toHaveBeenCalledWith({
       guardian,
@@ -271,9 +263,13 @@ describe('vault view without a vault', () => {
 
   it('does not send a second create while one is in progress', async () => {
     const onCreate = jest.fn();
-    await render(<VaultView {...props({ ...none, busy: true }, { onCreate })} />);
-    await openSetup();
-    await fireEvent.changeText(screen.getByTestId('vault-guardian-address'), guardian);
+    const paired = {
+      guardian,
+      label: 'Pixel 8',
+      salt: `0x${'ab'.repeat(32)}` as const,
+      hours: 48 as const,
+    };
+    await render(<VaultView {...props({ ...none, busy: true }, { onCreate, paired })} />);
     await fireEvent.press(screen.getByTestId('vault-create'));
     expect(onCreate).not.toHaveBeenCalled();
   });
