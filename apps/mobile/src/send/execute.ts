@@ -1,11 +1,13 @@
 import type { Hex } from 'viem';
 
-import type { RiskQuery, RiskResult } from '../api/risk';
-
 import type { ChainAccess } from '../rpc/access';
 import { implementationChanged } from '../signing/implementation';
-import type { RiskSubject, SubjectRequest } from '../signing/riskSubjects';
-import type { SignerRef, SigningVerdict, TransactionSigner } from '../signing/signer';
+import {
+  transactionRiskVerdicts,
+  type RiskLookup,
+  type SubjectLookup,
+} from '../signing/riskVerdicts';
+import type { SignerRef, TransactionSigner } from '../signing/signer';
 import { recordSend, rememberResolution, type PersonaData, type SentKind } from '../store/persona';
 import type { Store } from '../store/store';
 import { broadcastTransaction, type BroadcastFailure } from './broadcast';
@@ -20,40 +22,9 @@ export interface ExecuteDeps {
   /** Asks the backend to simulate the transaction. Absent when no backend is configured. */
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
   /** Asks the backend about one address. Absent when no backend is configured. */
-  risk?: (query: RiskQuery) => Promise<RiskResult>;
+  risk?: RiskLookup;
   /** The addresses the core says the transaction touches, and in what role. */
-  riskSubjects?: (request: SubjectRequest) => RiskSubject[] | null;
-}
-
-export interface RiskVerdictDeps {
-  risk?: ExecuteDeps['risk'];
-  riskSubjects?: ExecuteDeps['riskSubjects'];
-}
-
-/**
- * Signed risk answers for every address the core says the transaction touches. The core treats
- * a target or recipient without one as unchecked, so a plain send needs them to look safe. A
- * failed lookup is left out, which only makes signing harder.
- */
-export async function transactionRiskVerdicts(
-  deps: RiskVerdictDeps,
-  query: { chainId: number; from: string; unsignedTransaction: Hex; headBlock: bigint | null },
-): Promise<SigningVerdict[]> {
-  const { risk, riskSubjects } = deps;
-  if (risk === undefined || riskSubjects === undefined) return [];
-  const subjects = riskSubjects({
-    kind: 'transaction',
-    chainId: query.chainId,
-    from: query.from,
-    unsignedTransaction: query.unsignedTransaction,
-  });
-  if (subjects === null || subjects.length === 0) return [];
-  const answers = await Promise.all(
-    subjects.map((subject) =>
-      risk({ chainId: query.chainId, ...subject, headBlock: query.headBlock }).catch(() => null),
-    ),
-  );
-  return answers.flatMap((answer) => (answer?.ok === true ? [answer.verdict] : []));
+  riskSubjects?: SubjectLookup;
 }
 
 export interface ExecuteInput {

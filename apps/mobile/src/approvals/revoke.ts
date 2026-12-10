@@ -5,8 +5,12 @@ import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readBalance } from '../rpc/crossCheck';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
-import { transactionRiskVerdicts, type RiskVerdictDeps } from '../send/execute';
 import { prepareCall } from '../send/prepare';
+import {
+  transactionRiskVerdicts,
+  type RiskLookup,
+  type SubjectLookup,
+} from '../signing/riskVerdicts';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import { recordSend, type PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
@@ -22,8 +26,8 @@ export interface RevokeDeps {
   nowMs: () => number;
   /** Asks the backend to simulate the revoke. Its absence only means the core holds the sheet. */
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
-  risk?: RiskVerdictDeps['risk'];
-  riskSubjects?: RiskVerdictDeps['riskSubjects'];
+  risk?: RiskLookup;
+  riskSubjects?: SubjectLookup;
 }
 
 export interface RevokeInput {

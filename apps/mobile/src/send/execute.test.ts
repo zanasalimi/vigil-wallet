@@ -157,6 +157,26 @@ describe('executeSend', () => {
   });
 
   describe('risk verdicts', () => {
+    it('opens the signer with no risk answers when the core cannot name the subjects', async () => {
+      const { access, persona } = setup(() => Promise.resolve('0x1'));
+      const fake = fakeSigner({ kind: 'cancelled' });
+      const result = await executeSend(
+        {
+          access,
+          signer: fake,
+          persona,
+          nowMs: () => 0,
+          riskSubjects: () => {
+            throw new Error('core');
+          },
+          risk: () => Promise.reject(new Error('not asked')),
+        },
+        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      );
+      expect(result.kind).toBe('cancelled');
+      expect(fake.requests[0]?.verdicts).toEqual([]);
+    });
+
     const simulation = { envelope: 'c2lt', requestHash: '01', minBlock: '100' };
     const target = { envelope: 'dGFy', requestHash: '02', minBlock: '100' };
 

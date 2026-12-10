@@ -13,6 +13,7 @@ import { approveOf } from './approveCall';
 import { readSigningHead } from './head';
 import { implementationChanged, type ProxyImplementation } from './implementation';
 import type { RiskSubject, SubjectRequest } from './riskSubjects';
+import { signedRiskVerdicts } from './riskVerdicts';
 import type { IntentAsset } from './intent';
 import type { DappSigning, MessageOutcome, Permit2Answer } from './native';
 import type { SigningPrompts } from './prompts';
@@ -243,24 +244,6 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
     ];
   }
 
-  /**
-   * Signed risk answers for the addresses the request touches. A missing answer is left out
-   * on purpose: the core then treats that address as unknown, which only makes signing harder.
-   */
-  async function riskVerdicts(
-    chainId: number,
-    subjects: readonly RiskSubject[],
-    headBlock: bigint | null,
-  ): Promise<SigningVerdict[]> {
-    if (deps.risk === undefined || subjects.length === 0) return [];
-    const { risk } = deps;
-    const head = headBlock ?? (await headOf(chainId));
-    const answers = await Promise.all(
-      subjects.map((subject) => risk({ chainId, ...subject, headBlock: head })),
-    );
-    return answers.flatMap((answer) => (answer.ok ? [answer.verdict] : []));
-  }
-
   return {
     async sendTransaction(input: SendTransactionInput): Promise<SigningOutcome> {
       const call = callOf(input.transaction);
@@ -356,7 +339,12 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       for (const caution of await spenderCodeCautions(chain.id, subjects)) cautions.add(caution);
       verdicts = [
         ...verdicts,
-        ...(await riskVerdicts(chain.id, subjects, prepared.prepared.headBlock ?? null)),
+        ...(await signedRiskVerdicts(
+          deps.risk,
+          chain.id,
+          subjects,
+          async () => prepared.prepared.headBlock ?? (await headOf(chain.id)),
+        )),
       ];
 
       let outcome;
@@ -445,7 +433,9 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       const subjects = deps.riskSubjects?.(subject) ?? [];
       for (const caution of await spenderCodeCautions(input.chainId, subjects))
         cautions.add(caution);
-      const verdicts = await riskVerdicts(input.chainId, subjects, null);
+      const verdicts = await signedRiskVerdicts(deps.risk, input.chainId, subjects, () =>
+        headOf(input.chainId),
+      );
       const head = await readSigningHead(access, input.chainId);
       const permit2Reads = await readPermit2(input.chainId, input.json, input.account);
 
