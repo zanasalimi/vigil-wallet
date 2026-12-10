@@ -3,7 +3,7 @@ import XCTest
 @testable import VigilSigner
 
 final class SignInputParserTests: XCTestCase {
-  private let hash = String(repeating: "ab", count: 32)
+  private let requestHash = String(repeating: "ab", count: 32)
 
   private func request(
     kind: String = "transaction", signer: [String: Any] = ["kind": "derived", "index": 0],
@@ -77,7 +77,7 @@ final class SignInputParserTests: XCTestCase {
   }
 
   func testVerdictsNeedBase64AndA32ByteRequestHash() throws {
-    let good: [String: Any] = ["envelope": Data("{}".utf8).base64EncodedString(), "requestHash": hash, "minBlock": "42"]
+    let good: [String: Any] = ["envelope": Data("{}".utf8).base64EncodedString(), "requestHash": requestHash, "minBlock": "42"]
     XCTAssertEqual(try parse(request(), verdicts: [good]).verdicts.first?.minBlock, 42)
     var badHash = good
     badHash["requestHash"] = "abcd"

@@ -15,14 +15,6 @@ final class SheetFactsTests: XCTestCase {
       l1FeeEstimate: amount("0.00001 ETH"), dataHex: "a9059cbb")
   }
 
-  private func model(
-    _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction
-  ) -> SheetModel {
-    SheetModel(
-      kind: kind, requester: nil, from: "0x" + String(repeating: "33", count: 20), chainId: 1, chainName: "Ethereum",
-      lines: lines, reasons: [], simulation: .none, transaction: transaction, message: nil, verdictExpiresAt: nil)
-  }
-
   private func grant(
     _ text: String = "1,000 USDC", readable: Bool = true, unlimited: Bool = false, expires: UInt64? = 1_796_738_580,
     singleUse: Bool = false
@@ -205,6 +197,15 @@ final class SheetFactsTests: XCTestCase {
       XCTAssertTrue(rendered.contains { $0.contains(field) }, "\(field) is not rendered")
     }
   }
+}
+
+/// A plain sheet for one request, shared by the sheet and intent tests.
+private func model(
+  _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction
+) -> SheetModel {
+  SheetModel(
+    kind: kind, requester: nil, from: "0x" + String(repeating: "33", count: 20), chainId: 1, chainName: "Ethereum",
+    lines: lines, reasons: [], simulation: .none, transaction: transaction, message: nil, verdictExpiresAt: nil)
 }
 
 final class IntentTextTests: XCTestCase {
