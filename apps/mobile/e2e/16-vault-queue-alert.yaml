@@ -93,7 +93,7 @@ env:
 
 # Only the guardian can cancel. This phone says so and signs nothing.
 - tapOn:
-    id: vault-cancel-0
+    id: vault-cancel-[0-9]+
 - extendedWaitUntil:
     visible:
       id: vault-cancel-sheet

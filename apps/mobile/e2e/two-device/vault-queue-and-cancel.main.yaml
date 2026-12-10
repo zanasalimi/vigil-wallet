@@ -71,7 +71,7 @@ env:
 
 # Cancel here only points to the guardian; the guardian's phone is where it is done.
 - tapOn:
-    id: vault-cancel-0
+    id: vault-cancel-[0-9]+
 - extendedWaitUntil:
     visible:
       id: vault-cancel-sheet
