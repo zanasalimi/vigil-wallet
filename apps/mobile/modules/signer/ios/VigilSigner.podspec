@@ -6,6 +6,9 @@ Pod::Spec.new do |s|
   s.author         = 'Vigil'
   s.homepage       = 'https://github.com/zanasalimi/vigil-wallet'
   s.platforms      = { :ios => '16.4' }
+  # The module hands non-Sendable sessions and controllers between the main actor and the core's
+  # threads, which Swift 6 mode rejects; the language mode is set instead of left to the toolchain.
+  s.swift_version  = '5.9'
   s.source         = { :path => '.' }
   s.static_framework = true
 
