@@ -96,6 +96,7 @@ export async function startSetup(
     nonce: nonce.value,
     maxFeePerGas,
     maxPriorityFeePerGas: fees.value.priorityFee,
+    gasReserve: plan.gasReserve,
   });
   if (outcome.kind !== 'signed') return outcome;
   hooks.onSigned?.(plan.config);

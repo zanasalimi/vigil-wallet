@@ -434,11 +434,12 @@ describe('vault signing', () => {
     nonce: 7,
     maxFeePerGas: 30n,
     maxPriorityFeePerGas: 2n,
+    gasReserve: 500_000_000_000_000n,
   } as const;
   const createUnsigned = buildUnsignedTransaction({
     chainId: 84532,
     nonce: 7,
-    call: { to: safe, value: 0n, data: '0x1234' },
+    call: { to: safe, value: 500_000_000_000_000n, data: '0x1234' },
     gas: 2_000_000n,
     fees: { maxFeePerGas: 30n, maxPriorityFeePerGas: 2n },
   });
@@ -476,6 +477,24 @@ describe('vault signing', () => {
     );
     const { native } = deps([{ status: 'signed', signature: other }]);
     expect(await createNativeSigning(native).createVault(create)).toEqual({ kind: 'unavailable' });
+  });
+
+  it('refuses a creation that sends the guardian anything but the planned reserve', async () => {
+    for (const value of [0n, 500_000_000_000_001n]) {
+      const other = await signedHex(
+        buildUnsignedTransaction({
+          chainId: 84532,
+          nonce: 7,
+          call: { to: safe, value, data: '0x1234' },
+          gas: 2_000_000n,
+          fees: { maxFeePerGas: 30n, maxPriorityFeePerGas: 2n },
+        }),
+      );
+      const { native } = deps([{ status: 'signed', signature: other }]);
+      expect(await createNativeSigning(native).createVault(create)).toEqual({
+        kind: 'unavailable',
+      });
+    }
   });
 
   it('refuses a salt that is not 32 bytes before the signer is asked', async () => {

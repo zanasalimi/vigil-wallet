@@ -134,6 +134,8 @@ export interface VaultCreateRequest {
   nonce: number;
   maxFeePerGas: bigint;
   maxPriorityFeePerGas: bigint;
+  /** Wei the creation sends on to the guardian, as the core planned it. */
+  gasReserve: bigint;
 }
 
 /** The vault requests, each confirmed on the native sheet the core's summary fills in. */
@@ -195,7 +197,7 @@ async function isCreationAsked(raw: Hex, request: VaultCreateRequest): Promise<b
       parsed.nonce === request.nonce &&
       parsed.maxFeePerGas === request.maxFeePerGas &&
       parsed.maxPriorityFeePerGas === request.maxPriorityFeePerGas &&
-      (parsed.value ?? 0n) === 0n
+      (parsed.value ?? 0n) === request.gasReserve
     );
   } catch {
     return false;

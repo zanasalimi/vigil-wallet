@@ -116,6 +116,7 @@ describe('startSetup', () => {
         nonce: 3,
         maxFeePerGas: 2n * 1_000n + 10n,
         maxPriorityFeePerGas: 10n,
+        gasReserve: reserve,
       },
     ]);
     expect(sent).toEqual([rawTransaction]);
