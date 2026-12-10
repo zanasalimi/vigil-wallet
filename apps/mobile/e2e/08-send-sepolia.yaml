@@ -122,7 +122,7 @@ env:
 
 # Presence: on a phone with no screen lock the native PIN pad stands in for the prompt.
 - extendedWaitUntil:
-    visible: Enter your PIN
+    visible: (Confirm with|Enter) your PIN
 - runFlow:
     file: subflows/enter-pin.yaml
     env:
@@ -133,7 +133,7 @@ env:
     timeout: 60000
 - tapOn:
     id: home-tab-activity
-- assertVisible: Pending
+- assertVisible: Pending · .*
 
 # The first send makes the friend a recent address. A lookalike of it now needs a deliberate tick.
 - tapOn:

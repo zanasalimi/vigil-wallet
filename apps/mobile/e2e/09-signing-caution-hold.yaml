@@ -49,7 +49,7 @@ env:
 - longPressOn:
     id: sign-hold
 - extendedWaitUntil:
-    visible: Enter your PIN
+    visible: (Confirm with|Enter) your PIN
 - tapOn: Cancel
 - assertVisible:
     id: sign-sheet
@@ -60,7 +60,7 @@ env:
 - longPressOn:
     id: sign-hold
 - extendedWaitUntil:
-    visible: Enter your PIN
+    visible: (Confirm with|Enter) your PIN
 - runFlow:
     file: subflows/enter-pin.yaml
     env:
