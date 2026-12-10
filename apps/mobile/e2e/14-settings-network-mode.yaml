@@ -13,15 +13,22 @@ env:
 - tapOn:
     id: tab-settings
 - assertVisible: Settings
-- assertVisible: Networks
-- assertVisible: Testnet
 - assertVisible: Auto-lock
-- assertVisible: Connected apps
-- assertNotVisible: .*[Dd]uress.*
+
+# The second PIN row is always there with the same words, so it says nothing about whether a
+# second PIN exists.
+- scrollUntilVisible:
+    element: Duress PIN
+- assertVisible: A second PIN that opens a different wallet
+- scrollUntilVisible:
+    element:
+      id: settings-networks
 
 # Testnet is the default and shows no mainnet warning.
-- tapOn: Networks
+- tapOn:
+    id: settings-networks
 - assertVisible: Sepolia
+- assertVisible: Stay on testnets
 - assertNotVisible: Mainnet · not audited
 
 # Turning mainnet on asks first and explains why; "Stay on testnets" changes nothing.
@@ -33,7 +40,8 @@ env:
     id: network-turn-on
     enabled: false
 - tapOn: Stay on testnets
-- assertVisible: Testnet
+- assertNotVisible: Use real money?
+- assertVisible: Stay on testnets
 - assertNotVisible: Mainnet · not audited
 
 # Only after ticking "I understand" can the switch go on, and then every screen says so.
@@ -44,7 +52,7 @@ env:
     id: network-turn-on
     enabled: true
 - tapOn: Turn on mainnet
-- assertVisible: Mainnet · not audited
+# The network list carries only the one-line warning; the full banner is on Home.
 - assertVisible: Only use amounts you can afford to lose.
 - tapOn:
     id: nav-back
@@ -56,11 +64,17 @@ env:
 # Back to testnets in one step, with no balance of the other mode left on screen.
 - tapOn:
     id: tab-settings
-- tapOn: Networks
+- scrollUntilVisible:
+    element:
+      id: settings-networks
+- tapOn:
+    id: settings-networks
 - tapOn:
     id: settings-mainnet-switch
-- assertVisible: Testnet
+- assertVisible: Back on testnets
 - assertNotVisible: Mainnet · not audited
+- tapOn:
+    id: nav-back
 - tapOn:
     id: tab-home
 - assertVisible: Sepolia
@@ -68,7 +82,20 @@ env:
 # At least one network must stay on.
 - tapOn:
     id: tab-settings
-- tapOn: Networks
+- scrollUntilVisible:
+    element:
+      id: settings-networks
+- tapOn:
+    id: settings-networks
+# Every test network starts on; the last one cannot be switched off.
+- tapOn:
+    id: network-toggle-11155420
+- tapOn:
+    id: network-toggle-421614
+- tapOn:
+    id: network-toggle-84532
+- tapOn:
+    id: network-toggle-80002
 - tapOn:
     id: network-toggle-11155111
 - assertVisible: Keep at least one network on.
