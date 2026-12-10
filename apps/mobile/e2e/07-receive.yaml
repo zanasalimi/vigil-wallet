@@ -20,15 +20,17 @@ env:
 - assertVisible: Works on every network
 - assertVisible: Ask the sender to choose Sepolia. Tokens sent on another network still arrive, just there.
 
-# The address is shown whole, in groups, and checksummed.
+# The address is shown whole, in groups, and checksummed; the label reads it out the same way.
 - assertVisible:
     id: receive-address
-    text: 0x9858 EfFD 232B 4033 E47d 9000 3D41 EC34 EcaE da94
+    text: Address 9858 EfFD 232B 4033 E47d 9000 3D41 EC34 EcaE da94
 - assertVisible:
     id: receive-network-picker
 
-# Copy puts exactly the address on the clipboard and says so. Pasting it back into Send shows
-# the wallet recognises it as its own account.
+# Copy puts exactly the address on the clipboard and says so. Pasting it back into Send fills
+# the field with that address and nothing else. The status line is not asserted by wording: the
+# public test account carries contract code on Sepolia, and a contract warning outranks the
+# "your own account" note.
 - tapOn:
     id: receive-copy
 - assertVisible: Address copied
@@ -38,7 +40,9 @@ env:
 - tapOn:
     id: send-recipient-input
 - tapOn: Paste
-- assertVisible: This is your account, .*
+- assertVisible: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
+- assertVisible:
+    id: recipient-status
 - tapOn:
     id: nav-back
 
@@ -48,5 +52,5 @@ env:
     id: receive-share
 - extendedWaitUntil:
     visible: Share
-- assertVisible: 0x9858EfFD232B4033E47d90003D41EC34EcaEda94
+- assertVisible: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
 - assertNotVisible: .*https?://.*
