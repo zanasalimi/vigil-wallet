@@ -1045,6 +1045,9 @@ impl<'a> Builder<'a> {
             .verifying_contract
             .or_else(|| self.transaction.as_ref().and_then(|t| t.to));
         match target.and_then(|t| found(t, RiskRole::Target)) {
+            // A canceller is never published for verification: its code was pinned when the
+            // vault was paired, which is a stronger check than any verdict about it.
+            Some(_) if self.stop => {}
             Some(verdict) => {
                 for reason in &verdict.reasons {
                     self.reasons.add(*reason);

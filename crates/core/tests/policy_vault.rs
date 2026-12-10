@@ -811,3 +811,27 @@ fn a_stop_that_moves_anything_or_is_not_simulated_is_not_allowed() {
     let prepared = prepared_by(&request, GUARDIAN, &[moving]);
     assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
 }
+
+#[test]
+fn a_stop_is_not_held_up_by_what_the_risk_engine_says_about_the_canceller() {
+    // The canceller is never on Sourcify: the core pins its code when the vault is paired.
+    let c = config();
+    let request = guardian_tx(c.canceller, 0, &cancel_data(1));
+    let unverified = serde_json::json!({
+        "verdict": "risk",
+        "chain_id": "84532",
+        "address": c.canceller.to_checksum(None),
+        "role": "target",
+        "level": "yellow",
+        "kind": "contract",
+        "reasons": ["unverified_contract"],
+        "facts": {},
+        "checked_at": "2026-12-08T10:00:00Z"
+    });
+    let verdicts = [
+        quiet_simulation(&request, GUARDIAN),
+        verdict_with(&unverified, &header(84_532), REQUEST_HASH),
+    ];
+    let prepared = prepared_by(&request, GUARDIAN, &verdicts);
+    assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
+}
