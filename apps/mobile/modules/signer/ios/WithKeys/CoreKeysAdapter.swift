@@ -56,14 +56,14 @@ final class CoreKeysAdapter: KeyCore {
 
   func unlock(pin: Data, slotA: Data, slotB: Data, hardware: HardwareDevice) throws -> CoreSession {
     do {
-      return AdapterSession(
-        try CoreFfi.unlock(pin: pin, slotA: slotA, slotB: slotB, hardware: HardwareBridge(hardware)))
+      return try AdapterSession(
+        CoreFfi.unlock(pin: pin, slotA: slotA, slotB: slotB, hardware: HardwareBridge(hardware)))
     } catch { throw unlockFailure(error) }
   }
 
   func unlockWithKeys(keyA: Data, keyB: Data, slotA: Data, slotB: Data) throws -> CoreSession {
     do {
-      return AdapterSession(try CoreFfi.unlockWithKeys(keyA: keyA, keyB: keyB, slotA: slotA, slotB: slotB))
+      return try AdapterSession(CoreFfi.unlockWithKeys(keyA: keyA, keyB: keyB, slotA: slotA, slotB: slotB))
     } catch { throw unlockFailure(error) }
   }
 
@@ -121,10 +121,16 @@ private final class AdapterSeed: CoreSeed {
 
 private final class AdapterSession: CoreSession {
   private let session: CoreFfi.Session
+  // The core's `slot` throws once the session is locked, but a session never changes slot, so it
+  // is read once here while the session is certainly open.
+  private let letter: SlotLetter
 
-  init(_ session: CoreFfi.Session) { self.session = session }
+  init(_ session: CoreFfi.Session) throws {
+    self.session = session
+    letter = try session.slot() == .a ? .a : .b
+  }
 
-  func slot() -> SlotLetter { session.slot() == .a ? .a : .b }
+  func slot() -> SlotLetter { letter }
 
   func address(_ index: UInt32) throws -> String {
     do { return try session.address(index: index) } catch { throw keyFailure(error) }
@@ -375,10 +381,13 @@ private final class HardwareBridge: CoreFfi.HardwareBinding, @unchecked Sendable
       return try device.derive(slot: slot == .a ? .a : .b, input: input)
     } catch let failure as HardwareFailure {
       switch failure.code {
-      case .unavailable: throw CoreFfi.HardwareError.unavailable
-      case .invalidated: throw CoreFfi.HardwareError.invalidated
-      case .failed: throw CoreFfi.HardwareError.failed
+      case .unavailable: throw CoreFfi.HardwareError.Unavailable
+      case .invalidated: throw CoreFfi.HardwareError.Invalidated
+      case .failed: throw CoreFfi.HardwareError.Failed
       }
+    } catch {
+      // The core only understands its own error type, so anything else is a plain failure.
+      throw CoreFfi.HardwareError.Failed
     }
   }
 }
@@ -445,68 +454,109 @@ private final class AdapterExchange: CorePairing {
 
 private func pairFailure(_ error: Error) -> PairFailure {
   if let failure = error as? PairFailure { return failure }
-  // Pairing and frame errors share names with the codes, so a renamed case cannot map wrongly.
-  let codes: [String: PairFailureCode] = [
-    "notAvailable": .notAvailable, "wrongOrder": .wrongOrder, "expired": .expired, "failed": .failed,
-    "badLabel": .badLabel, "badParams": .badParams, "sameKey": .sameKey, "badFrame": .badFrame,
-    "commitMismatch": .commitMismatch, "badSignature": .badSignature, "randomness": .randomness,
-    "locked": .locked, "badPart": .badPart, "tooLarge": .tooLarge, "incomplete": .incomplete,
-    "inconsistent": .inconsistent, "unknownVersion": .unknownVersion, "unknownKind": .unknownKind,
-    "malformed": .malformed, "trailingData": .trailingData,
-  ]
-  return PairFailure(code: codes[caseName(error)] ?? .internal)
+  let code: PairFailureCode
+  if let mapped = error as? CoreFfi.PairError {
+    switch mapped {
+    case .NotAvailable: code = .notAvailable
+    case .WrongOrder: code = .wrongOrder
+    case .Expired: code = .expired
+    case .Failed: code = .failed
+    case .BadLabel: code = .badLabel
+    case .BadParams: code = .badParams
+    case .SameKey: code = .sameKey
+    case .BadFrame: code = .badFrame
+    case .CommitMismatch: code = .commitMismatch
+    case .BadSignature: code = .badSignature
+    case .Randomness: code = .randomness
+    case .Locked: code = .locked
+    case .Internal: code = .internal
+    }
+  } else if let mapped = error as? CoreFfi.FrameError {
+    switch mapped {
+    case .BadPart: code = .badPart
+    case .TooLarge: code = .tooLarge
+    case .Incomplete: code = .incomplete
+    case .Inconsistent: code = .inconsistent
+    case .UnknownVersion: code = .unknownVersion
+    case .UnknownKind: code = .unknownKind
+    case .Malformed: code = .malformed
+    case .TrailingData: code = .trailingData
+    case .Expired: code = .expired
+    case .Internal: code = .internal
+    }
+  } else {
+    code = .internal
+  }
+  return PairFailure(code: code)
 }
 
 // MARK: Errors
 
-/// Variant names come from `String(describing:)`, so a renamed Swift case cannot silently map
-/// to the wrong code; anything unknown is an internal failure.
-private func caseName(_ value: Any) -> String {
-  let text = String(describing: value)
-  return String(text.prefix { $0 != "(" })
-}
-
+/// Each generated error enum is switched exhaustively, so a variant the core adds or renames stops
+/// this file compiling instead of silently becoming an internal failure.
 private func keyFailure(_ error: Error) -> KeyFailure {
-  let codes: [String: KeyFailureCode] = [
-    "invalidEntropy": .invalidEntropy, "invalidPin": .invalidPin, "wrongPin": .wrongPin,
-    "pinsEqual": .pinsEqual, "indexOutOfRange": .indexOutOfRange, "invalidWordCount": .invalidWordCount,
-    "invalidChecksum": .invalidChecksum, "invalidKey": .invalidKey, "duplicateKey": .duplicateKey,
-    "importSlotsFull": .importSlotsFull, "invalidPresenceKey": .invalidPresenceKey,
-    "weakPassphrase": .weakPassphrase, "passphraseInUse": .passphraseInUse,
-    "backupTooLarge": .backupTooLarge, "insufficientMemory": .insufficientMemory,
-    "hardware": .hardware, "locked": .locked, "notAvailable": .notAvailable,
-  ]
-  return KeyFailure(code: codes[caseName(error)] ?? .internal)
+  guard let mapped = error as? CoreFfi.KeyError else { return KeyFailure(code: .internal) }
+  let code: KeyFailureCode
+  switch mapped {
+  case .InvalidEntropy: code = .invalidEntropy
+  case .InvalidPin: code = .invalidPin
+  case .WrongPin: code = .wrongPin
+  case .PinsEqual: code = .pinsEqual
+  case .IndexOutOfRange: code = .indexOutOfRange
+  case .InvalidWordCount: code = .invalidWordCount
+  case .InvalidChecksum: code = .invalidChecksum
+  case .InvalidKey: code = .invalidKey
+  case .DuplicateKey: code = .duplicateKey
+  case .ImportSlotsFull: code = .importSlotsFull
+  case .InvalidPresenceKey: code = .invalidPresenceKey
+  case .WeakPassphrase: code = .weakPassphrase
+  case .PassphraseInUse: code = .passphraseInUse
+  case .BackupTooLarge: code = .backupTooLarge
+  case .InsufficientMemory: code = .insufficientMemory
+  case .Hardware: code = .hardware
+  case .Locked: code = .locked
+  case .NotAvailable: code = .notAvailable
+  case .Internal: code = .internal
+  }
+  return KeyFailure(code: code)
 }
 
 private func backupFailure(_ error: Error) -> BackupFailure {
-  let codes: [String: BackupFailureCode] = [
-    "unreadable": .unreadable, "insufficientMemory": .insufficientMemory,
-  ]
-  return BackupFailure(code: codes[caseName(error)] ?? .internal)
+  guard let mapped = error as? CoreFfi.BackupError else { return BackupFailure(code: .internal) }
+  switch mapped {
+  case .Unreadable: return BackupFailure(code: .unreadable)
+  case .InsufficientMemory: return BackupFailure(code: .insufficientMemory)
+  case .Internal: return BackupFailure(code: .internal)
+  }
 }
 
 private func unlockFailure(_ error: Error) -> UnlockFailure {
-  let codes: [String: UnlockFailureCode] = [
-    "wrongPin": .wrongPin, "corrupted": .corrupted, "unsupportedVersion": .unsupportedVersion,
-    "hardware": .hardware,
-  ]
-  return UnlockFailure(code: codes[caseName(error)] ?? .internal)
+  guard let mapped = error as? CoreFfi.UnlockError else { return UnlockFailure(code: .internal) }
+  switch mapped {
+  case .WrongPin: return UnlockFailure(code: .wrongPin)
+  case .Corrupted: return UnlockFailure(code: .corrupted)
+  case .UnsupportedVersion: return UnlockFailure(code: .unsupportedVersion)
+  case .Hardware: return UnlockFailure(code: .hardware)
+  case .Internal: return UnlockFailure(code: .internal)
+  }
 }
 
 private func signFailure(_ error: Error) -> SignFailure {
   if let mapped = error as? CoreFfi.SignError {
     switch mapped {
-    case let .refused(reasons): return SignFailure(code: .refused, reasons: reasons.map(wireName))
-    case let .blocked(reasons): return SignFailure(code: .blocked, reasons: reasons.map(wireName))
-    case .confirmationInvalid: return SignFailure(code: .confirmationInvalid)
-    case .locked: return SignFailure(code: .locked)
-    default: return SignFailure(code: .internal)
+    case let .Refused(reasons): return SignFailure(code: .refused, reasons: reasons.map(wireName))
+    case let .Blocked(reasons): return SignFailure(code: .blocked, reasons: reasons.map(wireName))
+    case .ConfirmationInvalid: return SignFailure(code: .confirmationInvalid)
+    case .Locked: return SignFailure(code: .locked)
+    case .Internal: return SignFailure(code: .internal)
     }
   }
   if let failure = error as? SignFailure { return failure }
   return SignFailure(code: .internal)
 }
+
+/// Reason codes carry no data, so their description is the bare case name.
+private func caseName(_ value: Any) -> String { String(describing: value) }
 
 private func wireName(_ reason: CoreFfi.ReasonCode) -> String { ReasonCode.wireName(caseName(reason)) }
 
