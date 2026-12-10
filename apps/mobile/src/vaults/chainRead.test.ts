@@ -72,9 +72,33 @@ describe('readDelayState', () => {
     });
   });
 
-  it('is unavailable when the two sources disagree', async () => {
+  it('is unavailable when the two sources keep disagreeing', async () => {
     const other = delayReader({ ...values, queueNonce: 9n });
-    expect(await readDelayState(pairOf(delayReader(values), other), delay)).toBeNull();
+    const waits: number[] = [];
+    const wait = (ms: number) => {
+      waits.push(ms);
+      return Promise.resolve();
+    };
+    expect(await readDelayState(pairOf(delayReader(values), other), delay, wait)).toBeNull();
+    expect(waits.length).toBeGreaterThan(0);
+  });
+
+  it('reads again when one source has not seen the newest block yet', async () => {
+    let reads = 0;
+    const behind = delayReader(values);
+    const catchingUp: ChainReader = {
+      ...behind,
+      call: (to, data) => {
+        if (data === encodeFunctionData({ abi: delayAbi, functionName: 'txNonce' })) reads += 1;
+        return reads === 1
+          ? delayReader({ ...values, txNonce: 4n }).call(to, data)
+          : behind.call(to, data);
+      },
+    };
+    const state = await readDelayState(pairOf(delayReader(values), catchingUp), delay, () =>
+      Promise.resolve(),
+    );
+    expect(state).toMatchObject({ txNonce: 5n });
   });
 
   it('is unavailable when a source fails', async () => {

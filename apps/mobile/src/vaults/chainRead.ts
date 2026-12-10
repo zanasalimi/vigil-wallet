@@ -9,6 +9,7 @@ import type { DelayState, VaultConfig } from './types';
 /** How far one log request reaches, and how many of them a scan may make before it gives up. */
 export const logChunkBlocks = 10_000n;
 export const maxLogChunks = 400;
+const stateRetries = 3;
 
 /** Runs one read on both sources and keeps the answer only when they agree exactly. */
 async function bothRead<T>(
@@ -38,7 +39,11 @@ export async function agreed<T>(
 const sameText = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** The Delay's nonces and timing, which two sources must agree on, and the chain clock. */
-export async function readDelayState(pair: ReaderPair, delay: Address): Promise<DelayState | null> {
+export async function readDelayState(
+  pair: ReaderPair,
+  delay: Address,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<DelayState | null> {
   const read = async (reader: ReaderPair[number]): Promise<{ state: string; clock: bigint }> => {
     const call = async (functionName: 'txNonce' | 'queueNonce' | 'txCooldown' | 'txExpiration') => {
       const data = await reader.call(delay, encodeFunctionData({ abi: delayAbi, functionName }));
@@ -55,7 +60,14 @@ export async function readDelayState(pair: ReaderPair, delay: Address): Promise<
   };
   // Two nodes are rarely at the same block, so only the Delay's values must match. The earlier
   // clock is kept: an item then looks ready no sooner than the slower node says.
-  const answers = await bothRead(pair, read);
+  // Right after a queue or a stop one node can still be a block behind; it catches up within
+  // seconds, so only a disagreement that lasts is treated as no answer.
+  let answers = await bothRead(pair, read);
+  for (let retry = 0; retry < stateRetries && answers !== null; retry += 1) {
+    if (answers[0].state === answers[1].state) break;
+    await wait(receiptPollMs);
+    answers = await bothRead(pair, read);
+  }
   if (answers === null || answers[0].state !== answers[1].state) return null;
   const headTimestamp = answers[0].clock < answers[1].clock ? answers[0].clock : answers[1].clock;
   const [txNonce, queueNonce, cooldown, expiration] = answers[0].state.split(',').map(BigInt);
