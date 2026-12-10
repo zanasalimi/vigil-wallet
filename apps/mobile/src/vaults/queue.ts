@@ -282,6 +282,9 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
     chosen = logs === null ? null : wanted(logs);
     from = logs ?? new Map<bigint, Candidate>();
   }
+  // With nothing waiting the counters alone prove the queue empty; only the history is then
+  // incomplete, which readHistory reports.
+  if (chosen === null && metas.length === 0) chosen = [];
   if (chosen === null) return { kind: 'items-failed', state };
 
   const here = new Set(record.queuedHere.map((hash) => hash.toLowerCase()));

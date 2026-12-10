@@ -313,6 +313,23 @@ describe('loadQueue history', () => {
     ]);
   });
 
+  it('still proves an empty queue from the counters when no list of past items can be read', async () => {
+    const reader = chain({
+      call: (_to, data) => {
+        const { functionName } = decodeFunctionData({ abi: delayAbi, data });
+        if (functionName === 'txCooldown') return Promise.resolve(word(172_800n));
+        if (functionName === 'txExpiration') return Promise.resolve(word(604_800n));
+        return Promise.resolve(word(2n));
+      },
+      queueLogs: () => Promise.reject(new Error('range too large')),
+    });
+    const result = await loadQueue(deps(reader, down), record);
+    if (result.kind !== 'ok') throw new Error('expected a queue');
+    expect(result.items).toEqual([]);
+    expect(result.closed).toEqual([]);
+    expect(result.historyComplete).toBe(false);
+  });
+
   it('shares the 500 with the waiting items and takes the newest history', async () => {
     const reader = chain({
       call: (_to, data) => {
