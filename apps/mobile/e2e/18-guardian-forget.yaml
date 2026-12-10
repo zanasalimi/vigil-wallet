@@ -8,11 +8,9 @@ tags:
 env:
   PIN: '739154'
   WRONG_PIN: '951753'
-  GUARDIAN_MNEMONIC: ''
-  VAULT_ADDRESS: ''
 ---
 - assertTrue:
-    condition: ${GUARDIAN_MNEMONIC != '' && VAULT_ADDRESS != ''}
+    condition: ${GUARDIAN_MNEMONIC != undefined && GUARDIAN_MNEMONIC != '' && VAULT_ADDRESS != undefined && VAULT_ADDRESS != ''}
     label: Pass -e GUARDIAN_MNEMONIC=... and -e VAULT_ADDRESS=0x...
 - runFlow:
     file: subflows/restore-guardian.yaml

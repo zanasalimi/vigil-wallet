@@ -7,7 +7,6 @@ tags:
 env:
   PIN: '482615'
   UNSET_PIN: '951753'
-  DURESS_PIN: ''
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
@@ -59,7 +58,7 @@ env:
 # With a duress PIN configured, both PINs reach a Home with identical chrome and timing.
 - runFlow:
     when:
-      true: ${DURESS_PIN != ''}
+      true: ${DURESS_PIN != undefined && DURESS_PIN != ''}
     commands:
       - pressKey: home
       - launchApp

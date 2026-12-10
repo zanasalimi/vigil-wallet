@@ -8,11 +8,9 @@ tags:
   - vault
 env:
   PIN: '482615'
-  FUNDED_MNEMONIC: ''
-  GUARDIAN_ADDRESS: ''
 ---
 - assertTrue:
-    condition: ${FUNDED_MNEMONIC != '' && GUARDIAN_ADDRESS != ''}
+    condition: ${FUNDED_MNEMONIC != undefined && FUNDED_MNEMONIC != '' && GUARDIAN_ADDRESS != undefined && GUARDIAN_ADDRESS != ''}
     label: Pass -e FUNDED_MNEMONIC=... and -e GUARDIAN_ADDRESS=0x...
 - runFlow:
     file: subflows/import-wallet.yaml
