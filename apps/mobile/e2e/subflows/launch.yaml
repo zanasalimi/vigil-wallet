@@ -4,6 +4,9 @@ appId: app.vigil.wallet
 - launchApp:
     clearState: true
     stopApp: true
+    # The emulator image grants the camera at install; a new user has not been asked yet.
+    permissions:
+      camera: unset
 - runFlow:
     when:
       true: ${METRO_URL != undefined && METRO_URL != ''}
