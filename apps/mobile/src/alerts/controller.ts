@@ -40,6 +40,8 @@ export interface AlertsState {
 export type AcknowledgeResult = 'acknowledged' | 'resolved' | 'still-active';
 
 export interface AlertsControllerDeps {
+  /** Pause between reads of a Delay the two nodes disagree on; defaults to a real timer. */
+  sleep?: (ms: number) => Promise<void>;
   persona: Store<PersonaData>;
   install: Store<InstallFlags>;
   storage: InstallStorage | null;
@@ -134,6 +136,7 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
       vaults: deps.vaults(),
       chains: deps.chains(),
       access: deps.access,
+      ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
     });
     const now = deps.nowMs();
     const known = new Set(deps.persona.get().alerts.items.map((alert) => alert.key));

@@ -30,6 +30,8 @@ export async function rescanVaults(input: {
   chains: readonly SupportedChain[];
   access: ChainAccess;
   random?: () => number;
+  /** Pause between reads of a Delay the two nodes disagree on; defaults to a real timer. */
+  sleep?: (ms: number) => Promise<void>;
 }): Promise<Rescan> {
   const drafts: AlertDraft[] = [];
   let complete = true;
@@ -40,7 +42,7 @@ export async function rescanVaults(input: {
       input.chains.find((item) => item.id === vault.chainId) ??
       (slot.real ? undefined : chainById(vault.chainId));
     const pair = chain === undefined ? null : input.access.signingPair(chain);
-    const state = pair === null ? null : await readDelayState(pair, vault.delay);
+    const state = pair === null ? null : await readDelayState(pair, vault.delay, input.sleep);
     if (!slot.real) continue;
     if (state === null) {
       complete = false;

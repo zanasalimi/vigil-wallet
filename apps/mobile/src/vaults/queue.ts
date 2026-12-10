@@ -70,6 +70,8 @@ export interface QueueDeps {
   pair: ReaderPair;
   core: Pick<VaultCore, 'itemHash'>;
   vaultQueue: (query: VaultQueueQuery) => Promise<VaultQueueResult>;
+  /** Pause between reads of a Delay the two nodes disagree on; defaults to a real timer. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 interface Candidate {
@@ -229,7 +231,7 @@ async function readHistory(
  * own endpoints. Statuses and countdowns use the chain's clock.
  */
 export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<QueueLoad> {
-  const state = await readDelayState(deps.pair, record.config.delay);
+  const state = await readDelayState(deps.pair, record.config.delay, deps.sleep);
   if (state === null) return { kind: 'unavailable' };
   const waiting = state.queueNonce - state.txNonce;
   const to =

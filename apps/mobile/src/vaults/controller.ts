@@ -226,7 +226,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
     // when the last one has answered. What this persona holds is not visible in what it sends.
     const own = deps.persona.get().vaults.filter((entry) => entry.config.chainId === deps.chain.id);
     const reads = await readSlots(
-      { pair, core: deps.vaultCore, vaultQueue: deps.vaultQueue },
+      { pair, core: deps.vaultCore, vaultQueue: deps.vaultQueue, sleep },
       pair,
       deps.chain.id,
       record === null ? own : [record, ...own.filter((entry) => entry !== record)],

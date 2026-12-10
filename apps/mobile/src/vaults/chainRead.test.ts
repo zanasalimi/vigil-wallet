@@ -101,9 +101,25 @@ describe('readDelayState', () => {
     expect(state).toMatchObject({ txNonce: 5n });
   });
 
-  it('is unavailable when a source fails', async () => {
+  it('is unavailable when a source keeps failing', async () => {
     const broken = fakeReader('https://b.example');
-    expect(await readDelayState(pairOf(delayReader(values), broken), delay)).toBeNull();
+    expect(
+      await readDelayState(pairOf(delayReader(values), broken), delay, () => Promise.resolve()),
+    ).toBeNull();
+  });
+
+  it('reads again when a source turns one request away', async () => {
+    let calls = 0;
+    const good = delayReader(values);
+    const limited: ChainReader = {
+      ...good,
+      call: (to, data) => {
+        calls += 1;
+        return calls === 1 ? Promise.reject(new Error('rate limit exceeded')) : good.call(to, data);
+      },
+    };
+    const state = await readDelayState(pairOf(good, limited), delay, () => Promise.resolve());
+    expect(state).toMatchObject({ txNonce: 5n });
   });
 
   it('is unavailable when the queue is behind the executed count', async () => {

@@ -60,11 +60,11 @@ export async function readDelayState(
   };
   // Two nodes are rarely at the same block, so only the Delay's values must match. The earlier
   // clock is kept: an item then looks ready no sooner than the slower node says.
-  // Right after a queue or a stop one node can still be a block behind; it catches up within
-  // seconds, so only a disagreement that lasts is treated as no answer.
+  // Right after a queue or a stop one node can still be a block behind, and public nodes turn
+  // away bursts; both pass within seconds, so only a failure that lasts is treated as no answer.
   let answers = await bothRead(pair, read);
-  for (let retry = 0; retry < stateRetries && answers !== null; retry += 1) {
-    if (answers[0].state === answers[1].state) break;
+  for (let retry = 0; retry < stateRetries; retry += 1) {
+    if (answers !== null && answers[0].state === answers[1].state) break;
     await wait(receiptPollMs);
     answers = await bothRead(pair, read);
   }

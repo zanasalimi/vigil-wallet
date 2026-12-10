@@ -102,6 +102,7 @@ function setup(
         : Promise.resolve({ number: head, timestamp: 1n, baseFeePerGas: 1n }),
   });
   const deps: AlertsControllerDeps = {
+    sleep: () => Promise.resolve(),
     persona,
     install,
     storage: options.storage ?? null,

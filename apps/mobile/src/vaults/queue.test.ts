@@ -109,6 +109,7 @@ function deps(reader: ChainReader, vaultQueue: (query: unknown) => Promise<unkno
     pair: [reader, reader] as const,
     core,
     vaultQueue: vaultQueue as never,
+    sleep: () => Promise.resolve(),
   };
 }
 const ok = (queue: ServerQueue) => () => Promise.resolve({ ok: true, page: queue });
