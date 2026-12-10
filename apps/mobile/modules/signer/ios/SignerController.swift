@@ -155,7 +155,8 @@ final class SignerController {
     await presenter.run(cancelValue: PinPadOutcome.cancelled) { finish in
       PinPadView(
         model: PinPadModel(
-          config: config, gate: { [attempts = self.attempts] in attempts.gate() }, submit: submit, finish: finish))
+          config: config, gate: config.gate { [attempts = self.attempts] in attempts.gate() }, submit: submit,
+          finish: finish))
     }
   }
 
@@ -171,6 +172,7 @@ final class SignerController {
       createConfig.allowKindToggle = true
       createConfig.cancellable = true
       createConfig.initialMessage = notice
+      createConfig.countsAttempts = false
       let created = await runPad(createConfig) { entered in
         // The pad does not know which kind it is on; the length tells.
         let kind: PinKind = entered.count == PinRules.digitCount && entered.allSatisfy { $0 >= 48 && $0 <= 57 }
@@ -193,6 +195,7 @@ final class SignerController {
         passcode: .init(title: Copy.confirmPinTitle, subtitle: Copy.confirmPinSubtitle))
       confirmConfig.initialKind = kindUsed
       confirmConfig.cancellable = true
+      confirmConfig.countsAttempts = false
       let confirmed = await runPad(confirmConfig) { entered in
         second = entered
         return .accepted
@@ -587,6 +590,7 @@ final class SignerController {
       createConfig.cancellable = true
       createConfig.initialMessage = notice
       createConfig.busyText = Copy.opening
+      createConfig.countsAttempts = false
       let created = await runPad(createConfig) { entered in
         guard !entered.isEmpty, core.passphraseAcceptable(Data(entered)) else {
           return .rejected(message: Copy.backupWeak)
@@ -602,6 +606,7 @@ final class SignerController {
       var confirmConfig = PinPadConfig(digits: confirmTexts, passcode: confirmTexts)
       confirmConfig.initialKind = .passcode
       confirmConfig.cancellable = true
+      confirmConfig.countsAttempts = false
       let confirmed = await runPad(confirmConfig) { entered in
         second = entered
         return .accepted

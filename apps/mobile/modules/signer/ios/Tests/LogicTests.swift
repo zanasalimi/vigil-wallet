@@ -215,3 +215,21 @@ final class ReasonCodeTests: XCTestCase {
     XCTAssertFalse(ReasonCode.clientRaised.contains("hack_flag_red"))
   }
 }
+
+final class PinPadGateTests: XCTestCase {
+  private let texts = PinPadConfig.Texts(title: "t", subtitle: "s")
+  private let locked: () -> AttemptGate = { .lockedOut(remainingMillis: 3_600_000) }
+
+  func testAPadThatChecksAnExistingPinWaitsOutTheLockout() {
+    let config = PinPadConfig(digits: texts, passcode: texts)
+    XCTAssertEqual(config.gate(locked)(), .lockedOut(remainingMillis: 3_600_000))
+  }
+
+  // A fresh install has no attempt record, which reads as locked out; choosing the first PIN
+  // must still be possible.
+  func testAPadThatChoosesANewSecretIsNeverLockedOut() {
+    var config = PinPadConfig(digits: texts, passcode: texts)
+    config.countsAttempts = false
+    XCTAssertEqual(config.gate(locked)(), .open)
+  }
+}

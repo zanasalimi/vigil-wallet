@@ -27,6 +27,14 @@ struct PinPadConfig {
   var busyText = Copy.unlocking
   /// Shown before anything is typed, for example after the two entries of a new PIN differed.
   var initialMessage: String?
+  /// Whether the pad waits out the unlock lockout. Choosing a new PIN or passphrase is not an
+  /// attempt at an existing one, and before the wallet exists there is no record to wait on.
+  var countsAttempts = true
+
+  /// The gate this pad uses: the unlock lockout, or always open when nothing is being guessed.
+  func gate(_ unlock: @escaping () -> AttemptGate) -> () -> AttemptGate {
+    countsAttempts ? unlock : { .open }
+  }
 }
 
 final class PinPadModel: ObservableObject {
