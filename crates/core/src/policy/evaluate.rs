@@ -609,6 +609,9 @@ impl<'a> Builder<'a> {
             })
             .collect();
         self.transaction = Some(self.transaction_summary(&fields, &Send::Contract));
+        // The batch deploys and wires contracts; clean answers for its targets do not make that
+        // something the check can vouch for, so it takes the contract-call hold.
+        self.reasons.add(ReasonCode::ContractCall);
         self.info(format!(
             "Network fee: at most {} (gas limit {} at up to {} per gas); transaction number {}",
             decode::native_amount(

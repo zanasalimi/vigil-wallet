@@ -117,10 +117,17 @@ fn word(a: Address) -> Vec<u8> {
 }
 
 #[test]
-fn creating_a_vault_is_allowed_for_its_owner_and_says_what_it_does() {
+fn creating_a_vault_is_a_contract_call_caution_for_its_owner_and_says_what_it_does() {
     let request = create(params());
     let prepared = run(&request, OWNER).unwrap();
-    assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
+    // The batch deploys and wires contracts, so it takes the same hold as any contract call,
+    // however clean the risk answers for its targets are.
+    assert!(
+        matches!(prepared.outcome, PolicyOutcome::Caution { .. }),
+        "{:?}",
+        prepared.outcome
+    );
+    assert_eq!(reasons(&prepared.outcome), vec![ReasonCode::ContractCall]);
     let plan = vault_plan(&params()).unwrap();
     let vault = prepared.summary.vault.as_ref().unwrap();
     assert_eq!(vault.kind, VaultActionKind::Create);
