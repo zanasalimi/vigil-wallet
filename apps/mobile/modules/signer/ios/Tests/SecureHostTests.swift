@@ -20,6 +20,14 @@ final class SecureHostTests: XCTestCase {
     return (window, container)
   }
 
+  func testOnScreenTheContentDrawsInTheSecureLayerNotThePlainView() {
+    let (_, container) = windowWithContainer()
+    XCTAssertTrue(container.isLayerSecured)
+    let drawnIn = container.contentView.layer.superlayer
+    XCTAssertNotNil(drawnIn)
+    XCTAssertFalse(drawnIn === container.layer)
+  }
+
   func testATouchOnAButtonInTheContentReachesTheButton() {
     let (window, container) = windowWithContainer()
     let button = UIButton(type: .system)
