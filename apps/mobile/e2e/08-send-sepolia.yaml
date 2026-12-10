@@ -88,6 +88,11 @@ env:
     id: send-max
 - assertVisible:
     id: send-fee-row
+# The full balance is wider than half the field, so the first tap lands inside it and leaves
+# the digits right of the cursor. The second tap lands past what is left.
+- tapOn:
+    id: send-amount-input
+- eraseText: 100
 - tapOn:
     id: send-amount-input
 - eraseText: 100
@@ -102,7 +107,9 @@ env:
     visible:
       id: sign-sheet
     timeout: 15000
-- assertVisible: Sending from .*
+- assertVisible:
+    id: sign-requester
+    text: You
 - assertVisible:
     id: sign-badge
     text: Looks safe
