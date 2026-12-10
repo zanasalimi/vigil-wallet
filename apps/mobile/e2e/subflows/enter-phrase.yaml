@@ -2,6 +2,7 @@
 # tapping the picker's own keys, so the system keyboard and the clipboard are never involved.
 # With 24 slots the keys sit below the fold, so each word scrolls down to them and back up to
 # the slots.
+# The short settle wait on the taps keeps a 24 word phrase fast; the picker does not animate.
 # Pass MNEMONIC and WORD_COUNT.
 appId: app.vigil.wallet
 ---
@@ -12,6 +13,7 @@ appId: app.vigil.wallet
     commands:
       - tapOn:
           id: word-slot-${output.at + 1}
+          waitToSettleTimeoutMs: 200
       - runFlow:
           when:
             true: ${WORD_COUNT > 12}
@@ -19,10 +21,13 @@ appId: app.vigil.wallet
             - scroll
       - tapOn:
           id: word-key-${output.words[output.at].charAt(0)}
+          waitToSettleTimeoutMs: 200
       - tapOn:
           id: word-key-${output.words[output.at].charAt(1)}
+          waitToSettleTimeoutMs: 200
       - tapOn:
           id: word-key-${output.words[output.at].charAt(2)}
+          waitToSettleTimeoutMs: 200
       # Three-letter words have no fourth key to press.
       - runFlow:
           when:
@@ -30,8 +35,10 @@ appId: app.vigil.wallet
           commands:
             - tapOn:
                 id: word-key-${output.words[output.at].charAt(3)}
+                waitToSettleTimeoutMs: 200
       - tapOn:
           id: word-suggestion-${output.words[output.at]}
+          waitToSettleTimeoutMs: 200
       - runFlow:
           when:
             true: ${WORD_COUNT > 12}
