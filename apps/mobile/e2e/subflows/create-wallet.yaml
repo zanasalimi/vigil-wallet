@@ -1,8 +1,13 @@
-# Welcome to Home on Sepolia through "Create a new wallet", skipping the backup. Pass PIN.
+# Welcome to Home on Sepolia through "Create a new wallet", skipping the backup and the second PIN. Pass PIN.
 appId: app.vigil.wallet
 ---
 - runFlow: launch.yaml
 - tapOn: Create a new wallet
+# The backup choice comes before the PIN: the new keys are made first and sealed by the PIN.
+- extendedWaitUntil:
+    visible: Back up your wallet
+    timeout: 30000
+- tapOn: Do it later
 - extendedWaitUntil:
     visible: Create a PIN
     timeout: 20000
@@ -16,14 +21,24 @@ appId: app.vigil.wallet
     file: enter-pin.yaml
     env:
       PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Not now|Set a screen lock first|Add a second PIN?
+    timeout: 30000
 - runFlow:
     when:
       visible: Not now
     commands:
       - tapOn: Not now
+# A phone with no screen lock gets a one-time notice and carries on with the PIN alone.
+- runFlow:
+    when:
+      visible: Set a screen lock first
+    commands:
+      - tapOn: Continue
 - extendedWaitUntil:
-    visible: Back up your wallet
-- tapOn: Do it later
+    visible: Add a second PIN?
+    timeout: 30000
+- tapOn: Skip
 - extendedWaitUntil:
     visible: You're protected
 - tapOn: Open wallet
