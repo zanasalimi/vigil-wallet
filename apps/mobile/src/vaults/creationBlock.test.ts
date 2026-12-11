@@ -50,6 +50,27 @@ describe('findCreationBlock', () => {
     await expect(findCreationBlock([pruned, chain(5n, 100n)], safe)).resolves.toBe(5n);
   });
 
+  /** A source that only keeps state from block 50 on. */
+  const recent = (created: bigint): ChainReader =>
+    fakeReader('https://d.example', {
+      head: () => Promise.resolve({ number: 100n, timestamp: 0n, baseFeePerGas: null }),
+      codeAt: (_address, block) =>
+        block < 50n
+          ? Promise.reject(new Error('pruned history unavailable'))
+          : Promise.resolve(block >= created ? '0x6001' : '0x'),
+    });
+  const down = fakeReader('https://c.example');
+
+  it('finds a contract made after the oldest state a pruned source keeps', async () => {
+    await expect(findCreationBlock([recent(70n), down], safe)).resolves.toBe(70n);
+    await expect(findCreationBlock([recent(51n), down], safe)).resolves.toBe(51n);
+  });
+
+  it('is null when a pruned source cannot see the block before the contract', async () => {
+    await expect(findCreationBlock([recent(30n), down], safe)).resolves.toBeNull();
+    await expect(findCreationBlock([recent(50n), down], safe)).resolves.toBeNull();
+  });
+
   it('is null when both sources have pruned the old state', async () => {
     await expect(findCreationBlock([pruned, pruned], safe)).resolves.toBeNull();
   });
