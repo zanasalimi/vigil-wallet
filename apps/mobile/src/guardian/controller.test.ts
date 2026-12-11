@@ -351,6 +351,37 @@ describe('stopping a withdrawal', () => {
     expect(controller.state.get().queue).toEqual(emptied);
   });
 
+  it('shows a read that ends while a newer one is still running', async () => {
+    const emptied: QueueLoad = { ...okQueue, state: { ...delayState, txNonce: 7n }, items: [] };
+    const gates = {
+      first: Promise.withResolvers<undefined>(),
+      second: Promise.withResolvers<undefined>(),
+    };
+    let phase: keyof typeof gates = 'first';
+    const seen = { first: 0, second: 0 };
+    const { controller } = make({
+      persona: saveVault(emptyPersona, record),
+      loadQueue: () => {
+        const now = phase;
+        seen[now] += 1;
+        return gates[now].promise.then(() => (now === 'first' ? emptied : okQueue));
+      },
+    });
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const first = controller.load();
+    while (seen.first === 0) await tick();
+    phase = 'second';
+    const second = controller.load();
+    while (seen.second === 0) await tick();
+    // Whatever the older read asks from now on is answered at once.
+    phase = 'first';
+    gates.first.resolve(undefined);
+    await first;
+    expect(controller.state.get().queue).toEqual(emptied);
+    gates.second.resolve(undefined);
+    await second;
+  });
+
   it('keeps the newest list when an older read answers after it', async () => {
     const emptied: QueueLoad = { ...okQueue, state: { ...delayState, txNonce: 7n }, items: [] };
     let phase: 'old' | 'new' = 'old';
