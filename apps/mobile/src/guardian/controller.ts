@@ -240,7 +240,12 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     return { guardian: found.guardian, canceller: found.canceller, evidence: found.evidence };
   }
 
+  // Reads can take long on public nodes; one that a newer read overtook must not undo it.
+  let latestRead = 0;
+
   async function load(): Promise<void> {
+    latestRead += 1;
+    const current = latestRead;
     const paired = deps.paired();
     const { peer } = paired;
     const vault = pinnedVault(paired, deps.chain.id);
@@ -343,6 +348,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       }
     }
     const [read] = await readEachSlot(deps.chain.id, [record], readOne);
+    if (current !== latestRead) return;
     const queue: QueueLoad = read?.queue ?? { kind: 'unavailable' };
     const gas: GasStatus = read?.gas ?? { kind: 'unknown' };
     patch({

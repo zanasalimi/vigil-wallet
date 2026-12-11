@@ -305,6 +305,47 @@ describe('vault operations', () => {
   });
 });
 
+describe('reading the vault', () => {
+  it('keeps the newest read when an older one answers after it', async () => {
+    let phase: 'old' | 'new' = 'old';
+    let staleCalls = 0;
+    let open = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const word = (value: bigint): `0x${string}` => `0x${value.toString(16).padStart(64, '0')}`;
+    const { controller } = make({
+      persona: saveVault(emptyPersona, record),
+      readers: [0, 1].map(() =>
+        reader({
+          call: (_to, data) => {
+            const { functionName } = decodeDelayCall(data);
+            const stale = phase === 'old';
+            if (stale) staleCalls += 1;
+            const value =
+              functionName === 'queueNonce'
+                ? word(stale ? 5n : 6n)
+                : functionName === 'txNonce'
+                  ? word(5n)
+                  : word(172_800n);
+            return stale ? gate.then(() => value) : Promise.resolve(value);
+          },
+        }),
+      ),
+    });
+    const older = controller.refresh();
+    // Let the older read reach the chain before the newer one starts.
+    while (staleCalls === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    phase = 'new';
+    await controller.refresh();
+    // Whatever the older read asks from now on still comes from before the withdrawal.
+    phase = 'old';
+    open();
+    await older;
+    expect(controller.state.get().queue).toMatchObject({ state: { queueNonce: 6n } });
+  });
+});
+
 describe('restart-safe setup', () => {
   const hash = `0x${'ab'.repeat(32)}` as const;
   const pending = (overrides: Partial<PendingVault> = {}): PendingVault => ({

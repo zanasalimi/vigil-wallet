@@ -221,7 +221,12 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
     deps.persona.set((persona) => clearPendingVault(persona, safe));
   };
 
+  // Reads can take long on public nodes; one that a newer read overtook must not undo it.
+  let latestRead = 0;
+
   async function refresh(): Promise<void> {
+    latestRead += 1;
+    const read = latestRead;
     const record = state.get().record;
     if (record === null && state.get().stage.kind !== 'none') return;
     const pair = deps.access.signingPair(deps.chain);
@@ -239,8 +244,8 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
       deps.chain.id,
       record === null ? own : [record, ...own.filter((entry) => entry !== record)],
     );
-    if (record === null) return;
-    const mine = reads.find((read) => read.record === record);
+    if (record === null || read !== latestRead) return;
+    const mine = reads.find((entry) => entry.record === record);
     if (mine === undefined) {
       patch({ loading: false });
       return;

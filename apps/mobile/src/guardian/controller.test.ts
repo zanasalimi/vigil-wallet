@@ -110,6 +110,7 @@ function make(
     queue?: QueueLoad;
     /** Successive answers of the queue read, the last one repeated. */
     queues?: QueueLoad[];
+    loadQueue?: GuardianDeps['loadQueue'];
     onQueueRecord?: (record: VaultRecord) => void;
     signer?: ReturnType<typeof fakeSigner>;
     state?: typeof delayState | null;
@@ -141,6 +142,7 @@ function make(
     persona,
     paired: () => options.paired ?? paired,
     loadQueue: (stored) => {
+      if (options.loadQueue !== undefined) return options.loadQueue(stored);
       options.onQueueRecord?.(stored);
       const next = options.queues?.length === 1 ? options.queues[0] : options.queues?.shift();
       return Promise.resolve(next ?? options.queue ?? okQueue);
@@ -346,6 +348,33 @@ describe('stopping a withdrawal', () => {
       queues: [...Array<QueueLoad>(12).fill(okQueue), emptied],
     });
     await controller.stop({ kind: 'all' });
+    expect(controller.state.get().queue).toEqual(emptied);
+  });
+
+  it('keeps the newest list when an older read answers after it', async () => {
+    const emptied: QueueLoad = { ...okQueue, state: { ...delayState, txNonce: 7n }, items: [] };
+    let phase: 'old' | 'new' = 'old';
+    let staleCalls = 0;
+    let open = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { controller } = make({
+      persona: saveVault(emptyPersona, record),
+      loadQueue: () => {
+        if (phase === 'new') return Promise.resolve(emptied);
+        staleCalls += 1;
+        return gate.then(() => okQueue);
+      },
+    });
+    const older = controller.load();
+    // Let the older read reach the chain before the newer one starts.
+    while (staleCalls === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    phase = 'new';
+    await controller.load();
+    phase = 'old';
+    open();
+    await older;
     expect(controller.state.get().queue).toEqual(emptied);
   });
 
