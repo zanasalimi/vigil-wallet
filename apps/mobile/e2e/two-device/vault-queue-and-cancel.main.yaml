@@ -61,6 +61,7 @@ env:
       id: vault-item-[0-9]+
     direction: DOWN
     timeout: 120000
+    centerElement: true
 - assertVisible: .*, Waiting
 - assertVisible: Queued from this phone
 - runFlow:

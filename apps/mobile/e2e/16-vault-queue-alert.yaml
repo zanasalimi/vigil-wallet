@@ -82,6 +82,7 @@ env:
       id: vault-item-[0-9]+
     direction: DOWN
     timeout: 120000
+    centerElement: true
 - assertVisible: Withdrawal started. It will wait before it can leave.
 - assertVisible: .*, Waiting
 - assertVisible: Queued from this phone
