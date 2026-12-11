@@ -24,24 +24,23 @@ async function firstBlockWithCode(reader: ChainReader, address: Address): Promis
 }
 
 /**
- * The block a contract first has code in, found by bisecting `eth_getCode` on both sources.
+ * The block a contract first has code in, found by bisecting `eth_getCode` on each source.
  * It only decides where a log scan starts, so when the two disagree the earlier answer wins:
- * starting too early costs time, starting too late would hide a queued withdrawal. A source
- * that has pruned old state, or any failure, gives null and the caller scans from the start.
+ * starting too early costs time. A source that has pruned old state, or fails, is left out and
+ * the other one decides; a start that is too late cannot hide a withdrawal, because every
+ * waiting item must be found against the Delay's own counters or the queue is not shown at all.
+ * With no answer from either the result is null and the caller scans from the start.
  */
 export async function findCreationBlock(
   pair: ReaderPair,
   address: Address,
 ): Promise<bigint | null> {
-  try {
-    const [first, second] = await Promise.all(
-      pair.map((reader) => firstBlockWithCode(reader, address)),
-    );
-    if (first === null || first === undefined || second === null || second === undefined) {
-      return null;
-    }
-    return first < second ? first : second;
-  } catch {
-    return null;
-  }
+  const answers = await Promise.all(
+    pair.map((reader) => firstBlockWithCode(reader, address).catch(() => null)),
+  );
+  return answers.reduce<bigint | null>(
+    (earliest, block) =>
+      block === null ? earliest : earliest === null || block < earliest ? block : earliest,
+    null,
+  );
 }

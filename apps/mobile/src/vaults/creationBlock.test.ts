@@ -39,13 +39,19 @@ describe('findCreationBlock', () => {
     await expect(findCreationBlock(pair, safe)).resolves.toBeNull();
   });
 
-  it('is null when an endpoint has pruned the old state', async () => {
-    const pruned = fakeReader('https://b.example', {
-      head: () => Promise.resolve({ number: 100n, timestamp: 0n, baseFeePerGas: null }),
-      codeAt: (_address, block) =>
-        block < 100n ? Promise.reject(new Error('missing trie node')) : Promise.resolve('0x6001'),
-    });
-    await expect(findCreationBlock([chain(5n, 100n), pruned], safe)).resolves.toBeNull();
+  const pruned = fakeReader('https://b.example', {
+    head: () => Promise.resolve({ number: 100n, timestamp: 0n, baseFeePerGas: null }),
+    codeAt: (_address, block) =>
+      block < 100n ? Promise.reject(new Error('missing trie node')) : Promise.resolve('0x6001'),
+  });
+
+  it('takes the other source when one has pruned the old state', async () => {
+    await expect(findCreationBlock([chain(5n, 100n), pruned], safe)).resolves.toBe(5n);
+    await expect(findCreationBlock([pruned, chain(5n, 100n)], safe)).resolves.toBe(5n);
+  });
+
+  it('is null when both sources have pruned the old state', async () => {
+    await expect(findCreationBlock([pruned, pruned], safe)).resolves.toBeNull();
   });
 
   it('takes the earlier block when the two sources disagree, so no item can be skipped', async () => {
