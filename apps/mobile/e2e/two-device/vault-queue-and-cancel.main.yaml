@@ -61,7 +61,7 @@ env:
       id: vault-item-[0-9]+
     direction: DOWN
     timeout: 120000
-- assertVisible: Waiting
+- assertVisible: .*, Waiting
 - assertVisible: Queued from this phone
 - runFlow:
     file: ../subflows/signal.yaml
