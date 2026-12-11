@@ -68,8 +68,11 @@ env:
 - extendedWaitUntil:
     visible: .*won't go out\..*
     timeout: 120000
-- assertVisible:
-    id: guardian-empty
+# The list is read again from the chain once the stop is mined.
+- extendedWaitUntil:
+    visible:
+      id: guardian-empty
+    timeout: 60000
 - runFlow:
     file: ../subflows/signal.yaml
     env:
