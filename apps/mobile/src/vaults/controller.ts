@@ -132,6 +132,8 @@ export interface VaultController {
 }
 
 const confirmAttempts = 60;
+// Reads of the vault after a mined change, until the Delay's counters show it.
+const settleAttempts = 5;
 // After a restart the transaction is either mined by now or most likely lost, so a short wait is enough.
 const resumeAttempts = 10;
 
@@ -179,6 +181,12 @@ function noticeOf(result: SetupStart | OperationResult): VaultNotice | null {
  * Everything the vault tab does, one step at a time. A vault is only stored, and only shown
  * as protected, after the core accepted what two chain sources returned for it.
  */
+/** The Delay's two counters, which every queue, release and cancel changes. */
+function counters(queue: QueueLoad | null): string | null {
+  if (queue === null || queue.kind === 'unavailable') return null;
+  return `${queue.state.queueNonce.toString()}:${queue.state.txNonce.toString()}`;
+}
+
 export function createVaultController(deps: VaultControllerDeps): VaultController {
   const initial = recordOf(deps);
   const interrupted = initial === null ? pendingOf(deps) : null;
@@ -406,7 +414,16 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
       const pair = deps.access.signingPair(deps.chain);
       if (pair !== null) {
         const look = await awaitReceipt(pair, result.hash, confirmAttempts, sleep);
-        if (look.kind !== 'pending') await refresh();
+        if (look.kind !== 'pending') {
+          // The node that answers the next read can still be a block behind the receipt.
+          const before = counters(state.get().queue);
+          for (let attempt = 0; attempt < settleAttempts; attempt += 1) {
+            if (attempt > 0) await sleep(receiptPollMs);
+            await refresh();
+            const after = counters(state.get().queue);
+            if (before === null || (after !== null && after !== before)) break;
+          }
+        }
       }
       return;
     }

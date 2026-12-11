@@ -1,5 +1,6 @@
 import type { Address } from 'viem';
 
+import { decodeDelayCall } from '../../test/fakes/delay';
 import { fakeReader } from '../../test/fakes/reader';
 import { fakeSigner } from '../../test/fakes/signer';
 import { accessWith, unavailableVaultCore } from '../../test/fakes/services';
@@ -60,6 +61,7 @@ function make(
     readers?: ChainReader[];
     vaultQueue?: VaultControllerDeps['vaultQueue'];
     signer?: Parameters<typeof fakeSigner>[0];
+    sleep?: (ms: number) => Promise<void>;
   } = {},
 ) {
   const spent: string[] = [];
@@ -106,7 +108,7 @@ function make(
     },
     randomSalt: () => `0x${'01'.repeat(32)}`,
     nowMs: () => 5_000,
-    sleep: () => Promise.resolve(),
+    sleep: options.sleep ?? (() => Promise.resolve()),
     onSetupFailed: () => {
       spent.push('failed');
     },
@@ -265,6 +267,41 @@ describe('vault operations', () => {
     await controller.queue({ to: owner, value: 1n, data: '0x', operation: 0 });
     expect(controller.state.get().notice).toMatchObject({ kind: 'sent', what: 'queue' });
     expect(reads).toBeGreaterThan(0);
+  });
+
+  it('reads again while the nodes still answer from before the withdrawal was mined', async () => {
+    // The node behind the receipt is not always the one that answers the next read.
+    let mined = false;
+    const word = (value: bigint): `0x${string}` => `0x${value.toString(16).padStart(64, '0')}`;
+    const { controller } = make({
+      persona: saveVault(emptyPersona, record),
+      signer: { kind: 'signed', rawTransaction: '0x02aa' },
+      sleep: () => {
+        mined = true;
+        return Promise.resolve();
+      },
+      readers: [0, 1].map(() =>
+        reader({
+          estimateGas: () => Promise.resolve(100_000n),
+          feeHistory: () => Promise.resolve({ nextBaseFee: 1_000n, tips: [10n, 10n] }),
+          l1Fee: () => Promise.resolve(1n),
+          call: (_to, data) => {
+            const { functionName } = decodeDelayCall(data);
+            if (functionName === 'queueNonce') return Promise.resolve(word(mined ? 6n : 5n));
+            if (functionName === 'txNonce') return Promise.resolve(word(5n));
+            return Promise.resolve(word(172_800n));
+          },
+        }),
+      ),
+      core: {
+        queueCall: () => ({ to: config.delay, data: '0xabcd', value: 0n }),
+        itemHash: () => `0x${'ab'.repeat(32)}`,
+      },
+    });
+    await controller.refresh();
+    expect(controller.state.get().queue).toMatchObject({ state: { queueNonce: 5n } });
+    await controller.queue({ to: owner, value: 1n, data: '0x', operation: 0 });
+    expect(controller.state.get().queue).toMatchObject({ state: { queueNonce: 6n } });
   });
 });
 

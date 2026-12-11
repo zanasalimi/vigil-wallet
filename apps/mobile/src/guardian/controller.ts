@@ -14,7 +14,7 @@ import type { TransactionSigner } from '../signing/signer';
 import { saveVault, updateVault, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { WalletAccount } from '../wallet/services';
-import { awaitReceipt, verifyVault } from '../vaults/chainRead';
+import { awaitReceipt, receiptPollMs, verifyVault } from '../vaults/chainRead';
 import { verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultCore } from '../vaults/core';
 import { sendGuardianCancel, type OperationDeps } from '../vaults/operations';
@@ -111,6 +111,8 @@ export interface GuardianController {
 }
 
 const confirmAttempts = 40;
+// Reads of the list after a mined stop, until the Delay's head shows it.
+const settleAttempts = 5;
 
 const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
@@ -427,7 +429,19 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       switch (result.kind) {
         case 'sent':
           await confirmStop(result.hash, record, newTxNonce, describe);
-          await load();
+          // The node that answers the next read can still be a block behind the receipt.
+          for (let attempt = 0; attempt < settleAttempts; attempt += 1) {
+            if (attempt > 0) await sleep(receiptPollMs);
+            await load();
+            const queue = state.get().queue;
+            if (
+              queue !== null &&
+              queue.kind !== 'unavailable' &&
+              queue.state.txNonce >= newTxNonce
+            ) {
+              break;
+            }
+          }
           return;
         case 'cancelled':
         case 'locked':

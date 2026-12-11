@@ -108,6 +108,8 @@ function make(
     core?: Partial<VaultCore>;
     readers?: ChainReader[] | null;
     queue?: QueueLoad;
+    /** Successive answers of the queue read, the last one repeated. */
+    queues?: QueueLoad[];
     onQueueRecord?: (record: VaultRecord) => void;
     signer?: ReturnType<typeof fakeSigner>;
     state?: typeof delayState | null;
@@ -140,7 +142,8 @@ function make(
     paired: () => options.paired ?? paired,
     loadQueue: (stored) => {
       options.onQueueRecord?.(stored);
-      return Promise.resolve(options.queue ?? okQueue);
+      const next = options.queues?.length === 1 ? options.queues[0] : options.queues?.shift();
+      return Promise.resolve(next ?? options.queue ?? okQueue);
     },
     readDelay: () => {
       reads += 1;
@@ -335,6 +338,15 @@ describe('stopping a withdrawal', () => {
     expect(cancelled).toEqual([{ state: delayState, newTxNonce: 7n }]);
     const notice = controller.state.get().notice;
     expect(notice).toEqual({ kind: 'stopped', earlier: 1, to: main, value: 2n * 10n ** 18n });
+  });
+
+  it('reads the list again while the nodes still answer from before the stop was mined', async () => {
+    const emptied: QueueLoad = { ...okQueue, state: { ...delayState, txNonce: 7n }, items: [] };
+    const { controller } = await ready({
+      queues: [...Array<QueueLoad>(12).fill(okQueue), emptied],
+    });
+    await controller.stop({ kind: 'all' });
+    expect(controller.state.get().queue).toEqual(emptied);
   });
 
   it('stops everything by moving the head to the queue nonce', async () => {
