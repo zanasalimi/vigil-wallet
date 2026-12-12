@@ -9,7 +9,6 @@ import {
   View,
   useWindowDimensions,
   type HostInstance,
-  Platform,
 } from 'react-native';
 import Animated, {
   FadeIn,
@@ -156,11 +155,9 @@ export function Sheet({
       navigationBarTranslucent
       onRequestClose={onDismiss}
     >
-      <KeyboardAvoidingView
-        testID="sheet-keyboard-avoider"
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.fill}
-      >
+      {/* Padding on both platforms. With `height` the view shrinks, measures no overlap with
+          the keyboard any more, grows back and shrinks again, so the sheet jumps up and down. */}
+      <KeyboardAvoidingView testID="sheet-keyboard-avoider" behavior="padding" style={styles.fill}>
         <Animated.View
           style={[
             StyleSheet.absoluteFill,

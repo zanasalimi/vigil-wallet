@@ -2,12 +2,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import {
   AccessibilityInfo,
   Dimensions,
+  Platform,
   StyleSheet,
   Text,
   type StyleProp,
   type ViewStyle,
+  View,
 } from 'react-native';
 
+import type { KeyboardAvoidingViewProps } from 'react-native';
 import { theme } from '../theme';
 import {
   minTouchTarget,
@@ -226,10 +229,26 @@ describe('Sheet accessibility', () => {
     },
   );
 
-  it('lifts the sheet above the keyboard', async () => {
-    await render(<Basic />);
-    expect(screen.getByTestId('sheet-keyboard-avoider')).toBeOnTheScreen();
-  });
+  it.each(['ios', 'android'] as const)(
+    'lifts the sheet above the keyboard with padding on %s, which cannot feed back into its own size',
+    async (os) => {
+      jest.replaceProperty(Platform, 'OS', os);
+      const behaviors: unknown[] = [];
+      function Recorder(props: KeyboardAvoidingViewProps) {
+        behaviors.push(props.behavior);
+        return <View testID={props.testID}>{props.children}</View>;
+      }
+      // The same module object the sheet reads its components from.
+      const native = jest.requireActual<typeof import('react-native')>('react-native');
+      const avoider = jest
+        .spyOn(native, 'KeyboardAvoidingView', 'get')
+        .mockReturnValue(Recorder as unknown as typeof native.KeyboardAvoidingView);
+      await render(<Basic />);
+      expect(screen.getByTestId('sheet-keyboard-avoider')).toBeOnTheScreen();
+      expect(new Set(behaviors)).toEqual(new Set(['padding']));
+      avoider.mockRestore();
+    },
+  );
 
   it('moves screen reader focus to the title when it opens', async () => {
     jest.useFakeTimers();
