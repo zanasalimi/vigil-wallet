@@ -62,7 +62,9 @@ env:
     direction: DOWN
     timeout: 120000
     centerElement: true
-- assertVisible: .*, Waiting
+# Only a waiting item can be cancelled.
+- assertVisible:
+    id: vault-cancel-[0-9]+
 - assertVisible: Queued from this phone
 - runFlow:
     file: ../subflows/signal.yaml
