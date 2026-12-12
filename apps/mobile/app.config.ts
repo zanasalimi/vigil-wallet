@@ -42,10 +42,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const eas: Record<string, unknown> =
     typeof extra['eas'] === 'object' && extra['eas'] !== null ? { ...extra['eas'] } : {};
   const projectId = fromEnvironment('EAS_PROJECT_ID');
+  // Android push needs the Firebase file. It stays outside the repo and is named by the build.
+  const googleServicesFile = fromEnvironment('GOOGLE_SERVICES_JSON');
   return {
     name: 'Vigil',
     slug: 'vigil',
     ...config,
+    ...(config.android === undefined && googleServicesFile === null
+      ? {}
+      : { android: { ...config.android, ...presentValues({ googleServicesFile }) } }),
     extra: {
       ...extra,
       ...presentValues({
