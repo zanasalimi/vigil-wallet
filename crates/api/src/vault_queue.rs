@@ -360,7 +360,8 @@ async fn read_created_at(
 }
 
 /// The first block whose time is at or after `time`, one block earlier to be safe. Block times
-/// never decrease, so a binary search over the chain's history finds it.
+/// never decrease, so a binary search over the chain's history finds it. Blocks the node no
+/// longer keeps count as earlier than any time.
 async fn first_block_at_or_after(
     chain: &dyn Chain,
     chain_id: u64,
@@ -370,10 +371,16 @@ async fn first_block_at_or_after(
     let (mut low, mut high) = (0, head);
     while low < high {
         let middle = low + (high - low) / 2;
-        let stamp = chain
-            .block_time(chain_id, middle)
-            .await
-            .map_err(unavailable)?;
+        let stamp = match chain.block_time(chain_id, middle).await {
+            Ok(stamp) => stamp,
+            // A node that pruned its early history refuses those blocks. Their logs cannot be
+            // read either, so the search goes on above them.
+            Err(ChainError::Rejected) => {
+                low = middle + 1;
+                continue;
+            }
+            Err(error) => return Err(unavailable(error)),
+        };
         if stamp < time {
             low = middle + 1;
         } else {
@@ -502,6 +509,19 @@ mod tests {
                 .unwrap(),
             9_999
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_pruned_history_is_searched_from_the_first_kept_block() {
+        let chain = FixtureChain::new()
+            .with_head(1, 10_000)
+            .with_clock(1, 1_000_000, 12)
+            .pruned_below(1, 6_000);
+        // Block 8000 is at 1_096_000; the search must not stop at the refused early half.
+        let found = first_block_at_or_after(&chain, 1, 1_096_000, 10_000)
+            .await
+            .unwrap();
+        assert_eq!(found, 7_999);
     }
 
     #[tokio::test(flavor = "current_thread")]
