@@ -1,3 +1,4 @@
+import { zeroAddress } from 'viem';
 import { chainById } from '../chains/chains';
 import { fakeReader } from '../../test/fakes/reader';
 import { createChainAccess } from './access';
@@ -128,6 +129,28 @@ describe('createChainAccess', () => {
     const [reader] = access.signingPair(sepolia) ?? [];
     await expect(reader?.head()).resolves.toMatchObject({ number: 1n });
     expect(pauses.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThanOrEqual(3_000);
+  });
+
+  it('asks a gas estimate again when the node only turned a burst away, but not a revert', async () => {
+    let calls = 0;
+    const access = createChainAccess({
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          estimateGas: () => {
+            calls += 1;
+            if (calls === 1) return Promise.reject(new Error('Request exceeds defined limit.'));
+            if (calls === 2) return Promise.resolve(21_000n);
+            return Promise.reject(new Error('execution reverted'));
+          },
+        }),
+    });
+    const [reader] = access.signingPair(sepolia) ?? [];
+    const call = { from: zeroAddress, to: zeroAddress, data: '0x' as const, value: 0n };
+    await expect(reader?.estimateGas(call)).resolves.toBe(21_000n);
+    await expect(reader?.estimateGas(call)).rejects.toThrow('execution reverted');
+    expect(calls).toBe(3);
   });
 
   it('keeps at most four requests in flight per endpoint, so a burst is not turned away', async () => {

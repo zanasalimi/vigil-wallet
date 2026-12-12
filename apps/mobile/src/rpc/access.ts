@@ -111,8 +111,9 @@ function monitored(
     call: (to, data) => track(() => reader.call(to, data)),
     storageAt: (address, slot) => track(() => reader.storageAt(address, slot)),
     feeHistory: (blocks, percentile) => track(() => reader.feeHistory(blocks, percentile)),
-    // A revert or a rejected broadcast is an answer, not a sign the endpoint is unhealthy.
-    estimateGas: (call) => reader.estimateGas(call),
+    // A revert or a rejected broadcast is an answer, not a sign the endpoint is unhealthy, but
+    // an estimate turned away for the node's limits is asked again like any other read.
+    estimateGas: (call) => withRetry(() => limited(() => reader.estimateGas(call)), sleep),
     broadcast: (raw) => reader.broadcast(raw),
   };
 }
