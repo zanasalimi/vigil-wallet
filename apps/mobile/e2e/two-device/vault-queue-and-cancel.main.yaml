@@ -107,8 +107,10 @@ env:
     timeout: 120000
 - tapOn:
     id: alerts
-- extendedWaitUntil:
-    visible: A queued withdrawal was cancelled
+# Notes sort below the critical alerts, so the list is scrolled to find it.
+- scrollUntilVisible:
+    element: A queued withdrawal was cancelled
+    direction: DOWN
     timeout: 120000
 - tapOn: A queued withdrawal was cancelled
 - assertVisible: Your guardian stopped a withdrawal. Nothing left your vault.
