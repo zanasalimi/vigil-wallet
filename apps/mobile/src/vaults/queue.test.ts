@@ -10,7 +10,7 @@ import { decodeDelayCall } from '../../test/fakes/delay';
 import { fakeReader } from '../../test/fakes/reader';
 import type { ChainReader, ModuleExecutionLog, QueueLog } from '../rpc/reader';
 import { delayAbi } from './delayAbi';
-import { loadQueue } from './queue';
+import { keepReadable, loadQueue, type QueueLoad } from './queue';
 import type { ServerQueue, ServerQueueItem } from './serverQueue';
 import type { VaultRecord } from './types';
 
@@ -355,5 +355,45 @@ describe('loadQueue history', () => {
     expect(result.closed).toHaveLength(300);
     expect(result.closed[0]?.nonce).toBe(799n);
     expect(result.closed[299]?.nonce).toBe(500n);
+  });
+});
+
+describe('keepReadable', () => {
+  const state = {
+    txNonce: 1n,
+    queueNonce: 2n,
+    cooldown: 10n,
+    expiration: 20n,
+    headTimestamp: 5n,
+  };
+  const shown: QueueLoad = {
+    kind: 'ok',
+    state,
+    items: [],
+    source: 'chain',
+    serverIgnored: false,
+    truncated: false,
+    closed: [],
+    historyComplete: true,
+  };
+
+  it('keeps the list on screen when a later read fails', () => {
+    expect(keepReadable(shown, { kind: 'unavailable' })).toBe(shown);
+    expect(keepReadable(shown, { kind: 'items-failed', state })).toBe(shown);
+  });
+
+  it('shows a failed read whose counters moved, so a new withdrawal is not hidden', () => {
+    const moved: QueueLoad = { kind: 'items-failed', state: { ...state, queueNonce: 3n } };
+    expect(keepReadable(shown, moved)).toBe(moved);
+    const done: QueueLoad = { kind: 'items-failed', state: { ...state, txNonce: 2n } };
+    expect(keepReadable(shown, done)).toBe(done);
+  });
+
+  it('shows a failed read when nothing was read before, and any full read', () => {
+    expect(keepReadable(null, { kind: 'unavailable' })).toEqual({ kind: 'unavailable' });
+    const failed: QueueLoad = { kind: 'items-failed', state };
+    expect(keepReadable(failed, { kind: 'unavailable' })).toEqual({ kind: 'unavailable' });
+    const next: QueueLoad = { ...shown, state: { ...state, txNonce: 2n } };
+    expect(keepReadable(shown, next)).toBe(next);
   });
 });

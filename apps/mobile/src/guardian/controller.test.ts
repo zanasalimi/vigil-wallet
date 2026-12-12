@@ -361,6 +361,17 @@ describe('stopping a withdrawal', () => {
     expect(controller.state.get().queue).toEqual(queue);
   });
 
+  it('keeps the list on screen when a later read fails, and says it is offline', async () => {
+    let failing = false;
+    const { controller } = await ready({
+      loadQueue: () => Promise.resolve(failing ? { kind: 'unavailable' } : okQueue),
+    });
+    failing = true;
+    await controller.load();
+    expect(controller.state.get().queue).toEqual(okQueue);
+    expect(controller.state.get().offline).toBe(true);
+  });
+
   it('shows a read that ends while a newer one is still running', async () => {
     const emptied: QueueLoad = { ...okQueue, state: { ...delayState, txNonce: 7n }, items: [] };
     const gates = {

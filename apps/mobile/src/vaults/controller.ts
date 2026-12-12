@@ -23,7 +23,7 @@ import {
   type OperationResult,
   type VaultOperation,
 } from './operations';
-import type { QueueLoad } from './queue';
+import { keepReadable, type QueueLoad } from './queue';
 import { readSlots } from './slots';
 import type { VaultQueueQuery, VaultQueueResult } from './serverQueue';
 import { checkDeployed, checkSetup, startSetup, type SetupStart } from './setup';
@@ -258,7 +258,7 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
       fees.kind === 'unavailable' ? null : feeCap(fees.value.baseFee, fees.value.priorityFee);
     patch({
       loading: false,
-      queue,
+      queue: state.get().record === record ? keepReadable(state.get().queue, queue) : queue,
       guardianBalance:
         balance.kind === 'agree' || balance.kind === 'disagree' ? balance.value : null,
       guardianGasFloor: fee === null ? null : deps.vaultCore.guardianGasFloor(deps.chain.id, fee),

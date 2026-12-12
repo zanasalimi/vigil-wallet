@@ -19,7 +19,7 @@ import { verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultCore } from '../vaults/core';
 import { sendGuardianCancel, type OperationDeps } from '../vaults/operations';
 import { padVaults } from '../vaults/padding';
-import type { QueueLoad } from '../vaults/queue';
+import { keepReadable, type QueueLoad } from '../vaults/queue';
 import { readEachSlot, recordFor } from '../vaults/slots';
 import type { DelayState, VaultField, VaultRecord } from '../vaults/types';
 import { gasStatus, type GasStatus } from './gas';
@@ -354,7 +354,8 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     }
     const [read] = await readEachSlot(deps.chain.id, [record], readOne);
     if (current < shownRead) return;
-    const queue: QueueLoad = read?.queue ?? { kind: 'unavailable' };
+    const fresh: QueueLoad = read?.queue ?? { kind: 'unavailable' };
+    const queue = keepReadable(state.get().queue, fresh);
     const behind =
       mined !== null &&
       sameAddress(mined.delay, record.config.delay) &&
@@ -369,7 +370,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       queue,
       gas,
       loading: false,
-      offline: queue.kind === 'unavailable',
+      offline: fresh.kind === 'unavailable',
     });
   }
 

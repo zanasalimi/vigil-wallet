@@ -225,6 +225,19 @@ async function readHistory(
 }
 
 /**
+ * What to show after a read. A read that failed leaves the last full list in place when it
+ * proves nothing moved, since a stop, cancel or release reads the chain again before anything
+ * is signed. Counters that moved are shown, so a new withdrawal is never hidden behind old items.
+ */
+export function keepReadable(shown: QueueLoad | null, next: QueueLoad): QueueLoad {
+  if (shown?.kind !== 'ok' || next.kind === 'ok') return next;
+  if (next.kind === 'unavailable') return shown;
+  const same =
+    next.state.txNonce === shown.state.txNonce && next.state.queueNonce === shown.state.queueNonce;
+  return same ? shown : next;
+}
+
+/**
  * The queue of a vault, as the chain proves it. The server list is only a shortcut: every
  * item is accepted only when the core's hash of its fields equals the hash the Delay stores
  * for that slot. A list that fails this is dropped and the logs are read through the app's
