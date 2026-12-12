@@ -7,8 +7,21 @@ import { safeAbi } from './safeAbi';
 import type { DelayState, VaultConfig } from './types';
 
 /** How far one log request reaches, and how many of them a scan may make before it gives up. */
-export const logChunkBlocks = 10_000n;
+const logChunkBlocks = 10_000n;
 export const maxLogChunks = 400;
+
+/**
+ * The log ranges from `from` to `to`, in chain order. They are asked for together: each reader
+ * holds back what is over its own limit, so a long history costs rounds, not one request each.
+ */
+export function logChunks(from: bigint, to: bigint): [bigint, bigint][] {
+  const chunks: [bigint, bigint][] = [];
+  for (let start = from; start <= to; start += logChunkBlocks) {
+    const end = start + logChunkBlocks - 1n;
+    chunks.push([start, end > to ? to : end]);
+  }
+  return chunks;
+}
 const stateRetries = 3;
 
 /** Runs one read on both sources and keeps the answer only when they agree exactly. */

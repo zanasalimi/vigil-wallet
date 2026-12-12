@@ -135,6 +135,31 @@ describe('readClosures', () => {
     expect([...result.values()]).toEqual(['unknown', 'unknown']);
   });
 
+  it('asks for the chunks of a long range together, and keeps them in chain order', async () => {
+    const long = { ...record, createdBlock: 0n };
+    let inFlight = 0;
+    let most = 0;
+    const result = await readClosures(
+      depsFor({
+        moduleExecutions: async (_safe, _module, from) => {
+          inFlight += 1;
+          most = Math.max(most, inFlight);
+          // The first chunk answers last, so an answer in arrival order would be out of order.
+          await new Promise((resolve) => setTimeout(resolve, from === 0n ? 20 : 1));
+          inFlight -= 1;
+          return from === 0n ? [logAt(1)] : from === 10_000n ? [logAt(2)] : [];
+        },
+      }),
+      long,
+      29_999n,
+      2n,
+      [slot(0n), slot(1n)],
+    );
+    // Both nodes are read side by side, so one chunk at a time would be two in flight.
+    expect(most).toBeGreaterThan(2);
+    expect([...result.values()]).toEqual(['executed', 'executed']);
+  });
+
   it('gives up on a range too long to cover', async () => {
     const far = { ...record, createdBlock: 0n };
     const result = await readClosures(

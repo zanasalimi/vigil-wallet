@@ -3,13 +3,7 @@ import type { Hex } from 'viem';
 import type { VaultQueueQuery, VaultQueueResult } from './serverQueue';
 import type { ReaderPair } from '../rpc/access';
 import type { QueueLog } from '../rpc/reader';
-import {
-  logChunkBlocks,
-  maxLogChunks,
-  readDelayState,
-  readItemMeta,
-  type ItemMeta,
-} from './chainRead';
+import { logChunks, maxLogChunks, readDelayState, readItemMeta, type ItemMeta } from './chainRead';
 import type { VaultCore } from './core';
 import { readClosures, type Closure } from './executions';
 import { itemStatus, itemTimes, nextExecutable, type ItemStatus } from './status';
@@ -184,18 +178,16 @@ async function fromLogs(
 ): Promise<Map<bigint, Candidate> | null> {
   const found = new Map<bigint, Candidate>();
   try {
-    let from = record.createdBlock;
-    for (let chunk = 0; from <= headBlock && chunk < maxLogChunks; chunk += 1) {
-      const to = from + logChunkBlocks - 1n > headBlock ? headBlock : from + logChunkBlocks - 1n;
-      const logs: QueueLog[] = await pair[0].queueLogs(record.config.delay, from, to);
-      for (const log of logs) {
-        if (log.operation !== 0 && log.operation !== 1) continue;
-        found.set(log.nonce, {
-          txHash: log.txHash,
-          fields: { to: log.to, value: log.value, data: log.data, operation: log.operation },
-        });
-      }
-      from = to + 1n;
+    const chunks = logChunks(record.createdBlock, headBlock).slice(0, maxLogChunks);
+    const read: QueueLog[][] = await Promise.all(
+      chunks.map(([from, to]) => pair[0].queueLogs(record.config.delay, from, to)),
+    );
+    for (const log of read.flat()) {
+      if (log.operation !== 0 && log.operation !== 1) continue;
+      found.set(log.nonce, {
+        txHash: log.txHash,
+        fields: { to: log.to, value: log.value, data: log.data, operation: log.operation },
+      });
     }
   } catch {
     return null;

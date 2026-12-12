@@ -2,7 +2,7 @@ import { decodeFunctionData, parseAbi, type Hex } from 'viem';
 
 import type { ReaderPair } from '../rpc/access';
 import type { ModuleExecutionLog, TransactionCall } from '../rpc/reader';
-import { agreed, logChunkBlocks, maxLogChunks } from './chainRead';
+import { agreed, logChunks, maxLogChunks } from './chainRead';
 import type { VaultCore } from './core';
 import type { VaultRecord } from './types';
 
@@ -59,17 +59,14 @@ async function readExecutionLogs(
   record: VaultRecord,
   headBlock: bigint,
 ): Promise<ModuleExecutionLog[] | null> {
-  const found: ModuleExecutionLog[] = [];
-  let from = record.createdBlock;
-  for (let chunk = 0; from <= headBlock; chunk += 1) {
-    if (chunk === maxLogChunks) return null;
-    const to = from + logChunkBlocks - 1n > headBlock ? headBlock : from + logChunkBlocks - 1n;
-    found.push(
-      ...(await reader.moduleExecutions(record.config.safe, record.config.delay, from, to)),
-    );
-    from = to + 1n;
-  }
-  return found;
+  const chunks = logChunks(record.createdBlock, headBlock);
+  if (chunks.length > maxLogChunks) return null;
+  const found = await Promise.all(
+    chunks.map(([from, to]) =>
+      reader.moduleExecutions(record.config.safe, record.config.delay, from, to),
+    ),
+  );
+  return found.flat();
 }
 
 const logKey = (log: ModuleExecutionLog): string =>
