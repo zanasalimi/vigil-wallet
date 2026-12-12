@@ -351,6 +351,16 @@ describe('stopping a withdrawal', () => {
     expect(controller.state.get().queue).toEqual(emptied);
   });
 
+  it('drops a stopped item as soon as the chain counts it, even while the list reads stale', async () => {
+    const { controller } = await ready({ queue: okQueue, after: 6n });
+    await controller.stop({ kind: 'item', nonce: 5n });
+    const queue = controller.state.get().queue;
+    expect(queue?.kind === 'ok' && queue.state.txNonce).toBe(6n);
+    expect(queue?.kind === 'ok' && queue.items.map((entry) => entry.nonce)).toEqual([6n]);
+    await controller.load();
+    expect(controller.state.get().queue).toEqual(queue);
+  });
+
   it('shows a read that ends while a newer one is still running', async () => {
     const emptied: QueueLoad = { ...okQueue, state: { ...delayState, txNonce: 7n }, items: [] };
     const gates = {

@@ -244,6 +244,9 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
   // started after it has already shown.
   let startedReads = 0;
   let shownRead = 0;
+  // The Delay's txNonce once a stop from this phone is mined, read from both nodes. A list read
+  // from a node still behind it would show a stopped withdrawal as waiting again.
+  let mined: { delay: Address; txNonce: bigint } | null = null;
 
   async function load(): Promise<void> {
     startedReads += 1;
@@ -351,8 +354,14 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     }
     const [read] = await readEachSlot(deps.chain.id, [record], readOne);
     if (current < shownRead) return;
-    shownRead = current;
     const queue: QueueLoad = read?.queue ?? { kind: 'unavailable' };
+    const behind =
+      mined !== null &&
+      sameAddress(mined.delay, record.config.delay) &&
+      queue.kind !== 'unavailable' &&
+      queue.state.txNonce < mined.txNonce;
+    if (behind) return;
+    shownRead = current;
     const gas: GasStatus = read?.gas ?? { kind: 'unknown' };
     patch({
       stage: { kind: 'watching' },
@@ -361,6 +370,27 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
       gas,
       loading: false,
       offline: queue.kind === 'unavailable',
+    });
+  }
+
+  /** Takes the items the chain now counts as done off the list until the next read shows it. */
+  function showMined(delay: Address, after: DelayState): void {
+    if (mined === null || !sameAddress(mined.delay, delay) || after.txNonce > mined.txNonce) {
+      mined = { delay, txNonce: after.txNonce };
+    }
+    const queue = state.get().queue;
+    if (queue === null || queue.kind === 'unavailable' || queue.state.txNonce >= after.txNonce)
+      return;
+    const counted = { ...queue.state, txNonce: after.txNonce, queueNonce: after.queueNonce };
+    patch({
+      queue:
+        queue.kind === 'ok'
+          ? {
+              ...queue,
+              state: counted,
+              items: queue.items.filter((entry) => entry.nonce >= after.txNonce),
+            }
+          : { ...queue, state: counted },
     });
   }
 
@@ -378,6 +408,7 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     if (look.kind !== 'pending') {
       const after = await deps.readDelay(record);
       const reached = after !== null && after.txNonce >= newTxNonce;
+      if (reached) showMined(record.config.delay, after);
       if (look.kind === 'reverted') {
         patch({ notice: reached ? { kind: 'executed-first' } : { kind: 'reverted' } });
         return;
