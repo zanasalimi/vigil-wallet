@@ -81,7 +81,7 @@ export interface GuardianDeps {
   persona: Store<PersonaData>;
   /** What the native side recognises. The app never writes it. */
   paired: () => PairedState;
-  loadQueue: (record: VaultRecord) => Promise<QueueLoad>;
+  loadQueue: (record: VaultRecord, onWaiting?: (load: QueueLoad) => void) => Promise<QueueLoad>;
   readDelay: (record: VaultRecord) => Promise<DelayState | null>;
   vaultWatch: (vault: { chainId: number; safe: Address; delay: Address }) => Promise<boolean>;
   nowMs: () => number;
@@ -205,8 +205,11 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
     return gasStatus(wei, floor);
   }
 
-  async function readOne(record: VaultRecord): Promise<{ queue: QueueLoad; gas: GasStatus }> {
-    const [queue, gas] = await Promise.all([deps.loadQueue(record), readGas(record)]);
+  async function readOne(
+    record: VaultRecord,
+    onWaiting?: (load: QueueLoad) => void,
+  ): Promise<{ queue: QueueLoad; gas: GasStatus }> {
+    const [queue, gas] = await Promise.all([deps.loadQueue(record, onWaiting), readGas(record)]);
     return { queue, gas };
   }
 
@@ -352,16 +355,30 @@ export function createGuardianController(deps: GuardianDeps): GuardianController
         record = { ...record, watchedAtMs: at };
       }
     }
-    const [read] = await readEachSlot(deps.chain.id, [record], readOne);
-    if (current < shownRead) return;
-    const fresh: QueueLoad = read?.queue ?? { kind: 'unavailable' };
-    const queue = keepReadable(state.get().queue, fresh);
-    const behind =
+    const behind = (queue: QueueLoad): boolean =>
       mined !== null &&
       sameAddress(mined.delay, record.config.delay) &&
       queue.kind !== 'unavailable' &&
       queue.state.txNonce < mined.txNonce;
-    if (behind) return;
+    // What is waiting is what a guardian acts on, so it shows before the past is proven.
+    const showWaiting = (load: QueueLoad): void => {
+      if (current < shownRead || startedReads !== current || behind(load)) return;
+      patch({
+        stage: { kind: 'watching' },
+        record,
+        queue: keepReadable(state.get().queue, load),
+        loading: false,
+        offline: false,
+      });
+    };
+    const real = record;
+    const [read] = await readEachSlot(deps.chain.id, [record], (slot) =>
+      readOne(slot, slot === real ? showWaiting : undefined),
+    );
+    if (current < shownRead) return;
+    const fresh: QueueLoad = read?.queue ?? { kind: 'unavailable' };
+    const queue = keepReadable(state.get().queue, fresh);
+    if (behind(queue)) return;
     shownRead = current;
     const gas: GasStatus = read?.gas ?? { kind: 'unknown' };
     patch({

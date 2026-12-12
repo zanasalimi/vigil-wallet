@@ -277,6 +277,38 @@ describe('loadQueue history', () => {
     expect(scans.length).toBeGreaterThan(scansBefore);
   });
 
+  it('hands over the waiting items before it proves the past ones', async () => {
+    const executions = Promise.withResolvers<ModuleExecutionLog[]>();
+    const reader = chain({ queueLogs: allLogs, moduleExecutions: () => executions.promise });
+    const early: QueueLoad[] = [];
+    const reading = loadQueue(deps(reader, down), record, (load) => early.push(load));
+    while (early.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    const first = early[0];
+    if (first?.kind !== 'ok') throw new Error('expected the waiting items');
+    expect(first.items.map((item) => item.nonce)).toEqual([5n, 6n]);
+    expect(first.closed).toEqual([]);
+    expect(first.historyComplete).toBe(false);
+    executions.resolve([]);
+    const done = await reading;
+    if (done.kind !== 'ok') throw new Error('expected a queue');
+    expect(done.closed).toHaveLength(5);
+    expect(early).toHaveLength(1);
+  });
+
+  it('hands the waiting items to a screen that joins a read already under way', async () => {
+    const executions = Promise.withResolvers<ModuleExecutionLog[]>();
+    const reader = chain({ queueLogs: allLogs, moduleExecutions: () => executions.promise });
+    const shared = { ...deps(reader, down), memory: emptyQueueMemory() };
+    const first = loadQueue(shared, record);
+    const early: QueueLoad[] = [];
+    while (shared.memory.reading.size === 0) await new Promise((r) => setTimeout(r, 0));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const second = loadQueue(shared, record, (load) => early.push(load));
+    while (early.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    executions.resolve([]);
+    expect(await second).toBe(await first);
+  });
+
   it('shares one read between screens that ask for the same vault at once', async () => {
     let asked = 0;
     const reader = chain({ queueLogs: allLogs, moduleExecutions: () => Promise.resolve([]) });

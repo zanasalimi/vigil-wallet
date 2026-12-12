@@ -141,8 +141,8 @@ function make(
     signer: options.signer ?? fakeSigner({ kind: 'signed', rawTransaction: '0x02aa' }),
     persona,
     paired: () => options.paired ?? paired,
-    loadQueue: (stored) => {
-      if (options.loadQueue !== undefined) return options.loadQueue(stored);
+    loadQueue: (stored, onWaiting) => {
+      if (options.loadQueue !== undefined) return options.loadQueue(stored, onWaiting);
       options.onQueueRecord?.(stored);
       const next = options.queues?.length === 1 ? options.queues[0] : options.queues?.shift();
       return Promise.resolve(next ?? options.queue ?? okQueue);
@@ -401,6 +401,31 @@ describe('stopping a withdrawal', () => {
     expect(controller.state.get().queue).toEqual(emptied);
     gates.second.resolve(undefined);
     await second;
+  });
+
+  it('shows the waiting withdrawals first and the past ones once they are proven', async () => {
+    const quick: QueueLoad = { ...okQueue, historyComplete: false };
+    const past = { ...item, nonce: 4n, status: 'cancelled' as const, foreign: false };
+    const full: QueueLoad = { ...okQueue, closed: [past] };
+    const history = Promise.withResolvers<QueueLoad>();
+    const { controller } = make({
+      persona: saveVault(emptyPersona, record),
+      loadQueue: (_stored, onWaiting) => {
+        // Pad vaults answer at once; only the real one has a past to prove.
+        if (onWaiting === undefined) return Promise.resolve(okQueue);
+        onWaiting(quick);
+        return history.promise;
+      },
+    });
+    const loading = controller.load();
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    for (let i = 0; i < 200 && controller.state.get().queue === null; i += 1) await tick();
+    expect(controller.state.get().queue).toEqual(quick);
+    expect(controller.state.get().stage.kind).toBe('watching');
+    expect(controller.state.get().loading).toBe(false);
+    history.resolve(full);
+    await loading;
+    expect(controller.state.get().queue).toEqual(full);
   });
 
   it('keeps the newest list when an older read answers after it', async () => {

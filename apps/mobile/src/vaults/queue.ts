@@ -76,7 +76,14 @@ export interface QueueDeps {
  */
 export interface QueueMemory {
   closed: Map<string, ClosedItem>;
-  reading: Map<string, Promise<QueueLoad>>;
+  reading: Map<string, SharedRead>;
+}
+
+interface SharedRead {
+  done: Promise<QueueLoad>;
+  /** The waiting items, once handed over, for a screen that joins later. */
+  waiting: QueueLoad | null;
+  listeners: ((load: QueueLoad) => void)[];
 }
 
 export const emptyQueueMemory = (): QueueMemory => ({ closed: new Map(), reading: new Map() });
@@ -269,18 +276,45 @@ export function keepReadable(shown: QueueLoad | null, next: QueueLoad): QueueLoa
  * for that slot. A list that fails this is dropped and the logs are read through the app's
  * own endpoints. Statuses and countdowns use the chain's clock.
  */
-export function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<QueueLoad> {
+export function loadQueue(
+  deps: QueueDeps,
+  record: VaultRecord,
+  onWaiting?: (load: QueueLoad) => void,
+): Promise<QueueLoad> {
   const memory = deps.memory;
-  if (memory === undefined) return readQueue(deps, record);
+  if (memory === undefined) return readQueue(deps, record, onWaiting);
   const key = record.config.delay.toLowerCase();
   const running = memory.reading.get(key);
-  if (running !== undefined) return running;
-  const read = readQueue(deps, record).finally(() => memory.reading.delete(key));
-  memory.reading.set(key, read);
-  return read;
+  if (running !== undefined) {
+    if (onWaiting !== undefined) {
+      if (running.waiting === null) running.listeners.push(onWaiting);
+      else onWaiting(running.waiting);
+    }
+    return running.done;
+  }
+  const listeners = onWaiting === undefined ? [] : [onWaiting];
+  const shared: SharedRead = {
+    done: Promise.resolve({ kind: 'unavailable' }),
+    waiting: null,
+    listeners,
+  };
+  shared.done = readQueue(deps, record, (load) => {
+    shared.waiting = load;
+    for (const listener of shared.listeners) listener(load);
+  }).finally(() => memory.reading.delete(key));
+  memory.reading.set(key, shared);
+  return shared.done;
 }
 
-async function readQueue(deps: QueueDeps, record: VaultRecord): Promise<QueueLoad> {
+/**
+ * `onWaiting` gets the waiting items as soon as they are proven, before the past ones, whose
+ * proof can take a minute on public nodes the first time.
+ */
+async function readQueue(
+  deps: QueueDeps,
+  record: VaultRecord,
+  onWaiting?: (load: QueueLoad) => void,
+): Promise<QueueLoad> {
   const state = await readDelayState(deps.pair, record.config.delay, deps.sleep);
   if (state === null) return { kind: 'unavailable' };
   const waiting = state.queueNonce - state.txNonce;
@@ -370,6 +404,18 @@ async function readQueue(deps: QueueDeps, record: VaultRecord): Promise<QueueLoa
   });
   // A server that answered with a list that did not stand up is told to the user once.
   const serverIgnored = source === 'chain' && server.answered;
+  if (lowest < state.txNonce) {
+    onWaiting?.({
+      kind: 'ok',
+      state,
+      items,
+      source,
+      serverIgnored,
+      truncated,
+      closed: remembered,
+      historyComplete: false,
+    });
+  }
   const history = await readHistory(deps, record, state, lowest, headBlock, from, here);
   return {
     kind: 'ok',

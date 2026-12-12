@@ -33,7 +33,7 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
     riskSubjects: coreRiskSubjects,
     persona: wallet.persona,
     paired: wallet.vault.paired,
-    loadQueue: async (record) => {
+    loadQueue: async (record, onWaiting) => {
       const pair = wallet.access.signingPair(chain);
       if (pair === null) return { kind: 'unavailable' };
       return loadQueue(
@@ -44,6 +44,7 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
           memory: queueMemoryFor(wallet),
         },
         record,
+        onWaiting,
       );
     },
     readDelay: async (record) => {
