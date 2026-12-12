@@ -95,6 +95,16 @@ impl RpcChain {
         Self { clients, settings }
     }
 
+    /// Puts the given endpoints in place of the ones for their chains.
+    #[must_use]
+    pub fn with_overrides(mut self, endpoints: impl IntoIterator<Item = (u64, Url)>) -> Self {
+        for (chain_id, url) in endpoints {
+            self.clients
+                .insert(chain_id, ClientBuilder::default().http(url));
+        }
+        self
+    }
+
     fn client(&self, chain_id: u64) -> Result<&RpcClient, ChainError> {
         self.clients
             .get(&chain_id)

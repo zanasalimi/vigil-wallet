@@ -136,7 +136,9 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
         .map_err(|_| StartupError::NonceStore)?;
     let chain: Arc<dyn Chain> = match &config.alchemy_api_key {
         Some(key) => Arc::new(
-            RpcChain::alchemy(key, RpcSettings::default()).map_err(|_| StartupError::Source)?,
+            RpcChain::alchemy(key, RpcSettings::default())
+                .map_err(|_| StartupError::Source)?
+                .with_overrides(config.rpc_urls.clone()),
         ),
         None => {
             tracing::warn!(
