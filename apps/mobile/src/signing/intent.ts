@@ -1,6 +1,5 @@
-import { getAddress, isAddress } from 'viem';
-
 import type { IntentAssetInput, IntentInput } from '../../modules/signer';
+import { parseRecipient } from '../address/address';
 import { parseUnits } from '../money/amount';
 
 /** A choice in the asset picker. The key is local to the card. */
@@ -66,11 +65,18 @@ export function buildIntent(draft: IntentDraft, assets: readonly IntentAsset[]):
     case 'send': {
       const asset = find(draft.asset);
       if (asset === undefined) errors.asset = 'missing';
-      const valid = isAddress(draft.recipient.trim());
+      const recipient = parseRecipient(draft.recipient);
+      const valid = recipient.kind === 'address';
       if (!valid) errors.recipient = 'invalid';
       const amount = asset === undefined ? null : amountOf(draft.amount, asset.decimals, false);
       if (amount !== null && amount !== 'empty' && !amount.ok) errors.amount = amount.error;
-      if (asset === undefined || !valid || amount === null || amount === 'empty' || !amount.ok) {
+      if (
+        asset === undefined ||
+        recipient.kind !== 'address' ||
+        amount === null ||
+        amount === 'empty' ||
+        !amount.ok
+      ) {
         return { ok: false, errors };
       }
       return {
@@ -78,7 +84,7 @@ export function buildIntent(draft: IntentDraft, assets: readonly IntentAsset[]):
         intent: {
           kind: 'send',
           asset: asset.ref,
-          recipient: getAddress(draft.recipient.trim()),
+          recipient: recipient.address,
           amount: amount.value.toString(),
         },
       };
