@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
-use alloy_primitives::{Address, B256};
+use alloy_primitives::{Address, B256, U256};
 use alloy_sol_types::SolEvent;
 use tracing::{info, warn};
 
@@ -15,9 +15,9 @@ use crate::burst::{BurstDetector, Candidate, TransferObservation, verify};
 use crate::config::{ChainConfig, WatcherConfig};
 use crate::error::{ConfigError, SourceError, WatcherError};
 use crate::events::{
-    GlobalEvent, IMPLEMENTATION_SLOT, Lookups, TransactionAdded, Upgraded, VaultEntry, VaultIndex,
-    VaultRole, decode_expiration, decode_global, decode_vault, expiration_call_data, global_topics,
-    vault_topics,
+    ExecutionFromModuleSuccess, GlobalEvent, IMPLEMENTATION_SLOT, Lookups, TransactionAdded,
+    Upgraded, VaultEntry, VaultIndex, VaultRole, decode_expiration, decode_global, decode_vault,
+    expiration_call_data, global_topics, tx_nonce_call_data, vault_topics,
 };
 use crate::facts::{FlagFacts, NoExpiryFacts};
 use crate::hacked::HackedList;
@@ -178,7 +178,7 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             let end = to.min(start.saturating_add(state.chunk - 1));
             match scan_chunk(&self.source, chain_id, start, end, &watched).await {
                 Ok(logs) => {
-                    let lookups = prefetch(&self.source, chain_id, &logs).await?;
+                    let lookups = prefetch(&self.source, chain_id, &index, &logs).await?;
                     let candidates = process_logs(
                         chain_id,
                         &index,
@@ -405,6 +405,7 @@ async fn scan_chunk<S: ChainSource>(
 async fn prefetch<S: ChainSource>(
     source: &S,
     chain_id: ChainId,
+    index: &VaultIndex,
     logs: &[(bool, RawLog)],
 ) -> Result<Lookups, SourceError> {
     let mut lookups = Lookups::default();
@@ -425,6 +426,17 @@ async fn prefetch<S: ChainSource>(
                 Err(e) if e.is_transient() => return Err(e),
                 Err(_) => {}
             }
+        } else if *is_vault && *topic0 == ExecutionFromModuleSuccess::SIGNATURE_HASH {
+            let Some(delay) = cancelling_module_delay(index, log) else {
+                continue;
+            };
+            let key = (delay, log.block_number);
+            if lookups.raised_tx_nonces.contains_key(&key) {
+                continue;
+            }
+            if let Some(nonce) = raised_tx_nonce(source, chain_id, delay, log.block_number).await? {
+                lookups.raised_tx_nonces.insert(key, nonce);
+            }
         } else if !*is_vault
             && *topic0 == Upgraded::SIGNATURE_HASH
             && implementation_reads < MAX_IMPLEMENTATION_READS
@@ -443,6 +455,40 @@ async fn prefetch<S: ChainSource>(
         }
     }
     Ok(lookups)
+}
+
+/// The Delay of the watched Safe that logged a module call, unless the module is that Delay:
+/// the Delay running an item also moves `txNonce`, and that is an execution, not a cancel.
+fn cancelling_module_delay(index: &VaultIndex, log: &RawLog) -> Option<Address> {
+    let entry = index.get(&log.address)?;
+    let module = log.topics.get(1)?;
+    let (padding, module) = module.as_slice().split_at(12);
+    let module = Address::from_slice(module);
+    (entry.role == VaultRole::Safe
+        && padding.iter().all(|b| *b == 0)
+        && module != entry.delay_module)
+        .then_some(entry.delay_module)
+}
+
+/// The Delay's `txNonce` after `block`, when it is higher than before it. A transient failure
+/// stops the scan so the range is read again; a cancel is what the vault owner is told about.
+async fn raised_tx_nonce<S: ChainSource>(
+    source: &S,
+    chain_id: ChainId,
+    delay: Address,
+    block: u64,
+) -> Result<Option<U256>, SourceError> {
+    let read = |at: u64| source.call_at(chain_id, delay, tx_nonce_call_data(), at);
+    let (before, after) = match (read(block.saturating_sub(1)).await, read(block).await) {
+        (Ok(before), Ok(after)) => (before, after),
+        (Err(e), _) | (_, Err(e)) if e.is_transient() => return Err(e),
+        _ => return Ok(None),
+    };
+    let word = |ret: &[u8]| (ret.len() == 32).then(|| U256::from_be_slice(ret));
+    Ok(match (word(&before), word(&after)) {
+        (Some(before), Some(after)) if after > before => Some(after),
+        _ => None,
+    })
 }
 
 fn implementation_from_word(word: B256) -> Option<Address> {

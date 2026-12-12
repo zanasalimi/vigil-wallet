@@ -33,6 +33,9 @@ sol! {
     event TxCooldownSet(uint256 cooldown);
     event TxExpirationSet(uint256 expiration);
     event TxNonceSet(uint256 nonce);
+    // The Safe reports every module call; the Zodiac Delay's own setTxNonce emits nothing, so a
+    // cancel through the canceller module is seen only here.
+    event ExecutionFromModuleSuccess(address indexed module);
 
     // Safe 1.4.1 indexes these arguments and the Zodiac modifier does not. The signature, and so
     // the topic, is the same either way; `single_address` reads both spellings.
@@ -45,6 +48,7 @@ sol! {
     event ChangedFallbackHandler(address handler);
 
     function txExpiration() external view returns (uint256);
+    function txNonce() external view returns (uint256);
 }
 
 pub use txExpirationCall as TxExpirationCall;
@@ -61,6 +65,8 @@ pub struct Lookups {
     pub block_times: HashMap<u64, u64>,
     /// The implementation a proxy had before the block that upgraded it.
     pub previous_implementations: HashMap<(Address, u64), Address>,
+    /// A Delay's `txNonce` after a block in which another module raised it.
+    pub raised_tx_nonces: HashMap<(Address, u64), U256>,
 }
 
 /// Topics of the chain-wide query.
@@ -81,6 +87,7 @@ pub fn vault_topics() -> Vec<B256> {
         TxCooldownSet::SIGNATURE_HASH,
         TxExpirationSet::SIGNATURE_HASH,
         TxNonceSet::SIGNATURE_HASH,
+        ExecutionFromModuleSuccess::SIGNATURE_HASH,
         EnabledModule::SIGNATURE_HASH,
         DisabledModule::SIGNATURE_HASH,
         OwnershipTransferred::SIGNATURE_HASH,
@@ -313,7 +320,14 @@ pub fn decode_vault(
                 single_address(log)
                     .map_or_else(Vec::new, |a| config(change, Some(a.to_checksum(None))))
             };
-            if topic0 == EnabledModule::SIGNATURE_HASH {
+            if topic0 == ExecutionFromModuleSuccess::SIGNATURE_HASH {
+                lookups
+                    .raised_tx_nonces
+                    .get(&(delay_module, log.block_number))
+                    .map_or_else(Vec::new, |nonce| {
+                        config(VaultChange::DelayNonceSet, Some(nonce.to_string()))
+                    })
+            } else if topic0 == EnabledModule::SIGNATURE_HASH {
                 address_change(VaultChange::SafeModuleEnabled)
             } else if topic0 == DisabledModule::SIGNATURE_HASH {
                 address_change(VaultChange::SafeModuleDisabled)
@@ -338,6 +352,10 @@ pub fn decode_vault(
 
 pub fn expiration_call_data() -> alloy_primitives::Bytes {
     txExpirationCall {}.abi_encode().into()
+}
+
+pub fn tx_nonce_call_data() -> alloy_primitives::Bytes {
+    txNonceCall {}.abi_encode().into()
 }
 
 /// `None` when the return data is not a single word.
@@ -398,6 +416,7 @@ mod tests {
         Lookups {
             block_times: HashMap::from([(10, 1_765_000_000)]),
             previous_implementations: HashMap::from([((CONTRACT, 10), Address::repeat_byte(0x31))]),
+            raised_tx_nonces: HashMap::new(),
         }
     }
 

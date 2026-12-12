@@ -14,8 +14,8 @@ use vigil_watcher::Watcher;
 use vigil_watcher::config::{BurstSettings, ChainConfig, WatcherConfig};
 use vigil_watcher::error::{SourceError, WakeError};
 use vigil_watcher::events::{
-    DisabledModule, TransactionAdded, TxCooldownSet, TxExpirationSet, Upgraded,
-    expiration_call_data,
+    DisabledModule, ExecutionFromModuleSuccess, TransactionAdded, TxCooldownSet, TxExpirationSet,
+    Upgraded, expiration_call_data, tx_nonce_call_data,
 };
 use vigil_watcher::facts::{BurstFacts, FlagFacts, UpgradeFacts, VaultChange};
 use vigil_watcher::fixture::{FixtureCall, FixtureChain, FixtureSource, derived_block_hash};
@@ -848,4 +848,59 @@ async fn a_chain_with_no_cursor_and_no_start_begins_at_the_confirmed_head() {
     // Without a stored cursor every later tick would start past the head and never move.
     let cursor = w.store().cursor(1).await.unwrap().unwrap();
     assert_eq!(cursor.block_number, 988);
+}
+
+#[tokio::test]
+async fn a_cancel_through_another_module_is_flagged_from_the_delay_counter() {
+    let (mut w, _) = watcher(&config(12, 100), vault_source(Some(U256::from(86_400))));
+    watch_vault(&w);
+    let src = w.source();
+    let nonce_at = |block: u64, nonce: u64| FixtureCall {
+        to: MODULE,
+        data: tx_nonce_call_data(),
+        returns: Bytes::from(U256::from(nonce).abi_encode()),
+        block: Some(block),
+    };
+    // The Delay emits nothing when its txNonce is set; only the Safe reports the module call.
+    let canceller = rep(7);
+    for (block, nonce) in [(959, 3), (960, 5), (969, 5), (970, 6)] {
+        src.push_call(1, nonce_at(block, nonce));
+    }
+    src.push_log(
+        1,
+        vault_log(
+            SAFE,
+            vec![
+                ExecutionFromModuleSuccess::SIGNATURE_HASH,
+                B256::left_padding_from(canceller.as_slice()),
+            ],
+            Vec::new(),
+            960,
+            0,
+        ),
+    );
+    // The Delay running an item also moves txNonce; that is an execution, not a cancel.
+    src.push_log(
+        1,
+        vault_log(
+            SAFE,
+            vec![
+                ExecutionFromModuleSuccess::SIGNATURE_HASH,
+                B256::left_padding_from(MODULE.as_slice()),
+            ],
+            Vec::new(),
+            970,
+            1,
+        ),
+    );
+
+    w.tick(1, 1).await.unwrap();
+    let flags = all_flags(&w).await;
+    assert_eq!(flags.len(), 1);
+    let FlagFacts::VaultConfigChange(change) = &flags[0].flag.facts else {
+        panic!("not a config change");
+    };
+    assert_eq!(change.change, VaultChange::DelayNonceSet);
+    assert_eq!(change.value.as_deref(), Some("5"));
+    assert_eq!(flags[0].flag.block_number, 960);
 }
