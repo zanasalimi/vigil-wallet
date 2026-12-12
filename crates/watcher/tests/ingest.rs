@@ -49,6 +49,7 @@ fn config(confirmations: u64, max_log_range: u64) -> WatcherConfig {
             max_log_range,
             max_blocks_per_tick: 10_000,
             start_block: Some(900),
+            rpc_url: None,
             fallback_rpc_url: None,
         }],
         burst: BurstSettings {

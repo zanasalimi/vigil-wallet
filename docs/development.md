@@ -81,7 +81,8 @@ It reads:
 - `VIGIL_WATCHER_CONFIG`, required: a JSON file with the chains to scan, the burst detection
   settings, the poll and wake intervals, and optionally `hacked_list_path`.
 - `ALCHEMY_API_KEY`: when set, the watcher reads live chains through Alchemy, falling back to
-  each chain's `fallback_rpc_url`.
+  each chain's `fallback_rpc_url`. A chain with `rpc_url` set reads that endpoint instead of
+  Alchemy, for a plan whose `eth_getLogs` range is too small to keep up.
 - `VIGIL_WATCHER_FIXTURE`: when `ALCHEMY_API_KEY` is not set, the recorded chain data to
   replay instead. Required in that case.
 - `DATABASE_URL`: when set, flags go to Postgres where the API reads them; otherwise they are

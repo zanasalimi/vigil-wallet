@@ -23,6 +23,10 @@ pub struct ChainConfig {
     /// Where to begin on a chain with no stored cursor; default is the confirmed head.
     #[serde(default)]
     pub start_block: Option<u64>,
+    /// Endpoint read in place of Alchemy, for a chain whose Alchemy plan cannot serve the
+    /// log ranges the watcher needs.
+    #[serde(default)]
+    pub rpc_url: Option<String>,
     /// Public endpoint used when the primary provider fails.
     #[serde(default)]
     pub fallback_rpc_url: Option<String>,

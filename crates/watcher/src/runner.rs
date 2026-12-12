@@ -11,6 +11,7 @@ use crate::ingest::Watcher;
 use crate::provider::{AlloyChainSource, RetryPolicy, alchemy_url};
 use crate::source::FallbackSource;
 use crate::store::FlagStore;
+use crate::types::ChainId;
 use crate::wake::WakeSink;
 use anyhow::{Context, bail};
 use url::Url;
@@ -46,6 +47,21 @@ fn read_env_path(name: &str) -> anyhow::Result<PathBuf> {
         .with_context(|| format!("{name} is not set"))
 }
 
+/// An endpoint from the configuration file: https only, with a host and no credentials,
+/// which would otherwise reach the logs with the URL.
+fn public_endpoint(raw: &str, field: &str, chain_id: ChainId) -> anyhow::Result<Url> {
+    let url =
+        Url::parse(raw).with_context(|| format!("{field} for chain {chain_id} is not a URL"))?;
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        bail!("{field} for chain {chain_id} must be https, with a host and no credentials");
+    }
+    Ok(url)
+}
+
 /// Reads `VIGIL_WATCHER_CONFIG` and runs until Ctrl-C, keeping flags in `store` and sending `wake` when new ones appear.
 ///
 /// # Errors
@@ -67,22 +83,21 @@ pub async fn run<T: FlagStore, W: WakeSink>(store: T, wake: W) -> anyhow::Result
             let mut primary = Vec::new();
             let mut fallback = Vec::new();
             for chain in &config.chains {
-                let url = alchemy_url(chain.chain_id, &key).with_context(|| {
-                    format!(
-                        "chain {} has no Alchemy endpoint or the key is malformed",
-                        chain.chain_id
-                    )
-                })?;
+                let url = match &chain.rpc_url {
+                    Some(raw) => public_endpoint(raw, "rpc_url", chain.chain_id)?,
+                    None => alchemy_url(chain.chain_id, &key).with_context(|| {
+                        format!(
+                            "chain {} has no Alchemy endpoint or the key is malformed",
+                            chain.chain_id
+                        )
+                    })?,
+                };
                 primary.push((chain.chain_id, url));
                 if let Some(raw) = &chain.fallback_rpc_url {
-                    let url = Url::parse(raw).context("fallback_rpc_url is not a URL")?;
-                    if url.scheme() != "https" {
-                        bail!(
-                            "fallback_rpc_url for chain {} must be https",
-                            chain.chain_id
-                        );
-                    }
-                    fallback.push((chain.chain_id, url));
+                    fallback.push((
+                        chain.chain_id,
+                        public_endpoint(raw, "fallback_rpc_url", chain.chain_id)?,
+                    ));
                 }
             }
             let source = FallbackSource::new(
@@ -109,6 +124,22 @@ pub async fn run<T: FlagStore, W: WakeSink>(store: T, wake: W) -> anyhow::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_endpoint_from_the_file_is_https_with_a_host_and_no_credentials() {
+        let url =
+            public_endpoint("https://base-sepolia-rpc.publicnode.com", "rpc_url", 84532).unwrap();
+        assert_eq!(url.host_str(), Some("base-sepolia-rpc.publicnode.com"));
+        for raw in [
+            "http://base-sepolia-rpc.publicnode.com",
+            "https://user:pass@rpc.example.org",
+            "https://user@rpc.example.org",
+            "file:///etc/passwd",
+            "not a url",
+        ] {
+            assert!(public_endpoint(raw, "rpc_url", 84532).is_err(), "{raw}");
+        }
+    }
 
     #[test]
     fn a_failure_is_named_by_kind_and_never_by_its_text() {
