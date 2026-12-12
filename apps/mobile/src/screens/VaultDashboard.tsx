@@ -6,7 +6,7 @@ import { depositCode } from '../address/eip681';
 import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
-import { Button } from '../components/Button';
+import { actionState, Button, type ButtonState } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { GuardPill } from '../components/GuardPill';
 import { QrCode } from '../components/QrCode';
@@ -76,6 +76,7 @@ export function VaultDashboard({
 }: VaultDashboardProps) {
   const [cancelSheet, setCancelSheet] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [started, setStarted] = useState<string | null>(null);
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
   const { record, queue, guardianBalance, busy } = state;
@@ -89,6 +90,7 @@ export function VaultDashboard({
 
   const recipient = parseRecipient(to);
   const parsedAmount = parseUnits(amount, decimals);
+  const stateOf = (action: string) => actionState(busy, started === action);
   const canQueue =
     recipient.kind === 'address' && parsedAmount.ok && parsedAmount.value > 0n && !busy;
 
@@ -165,7 +167,7 @@ export function VaultDashboard({
         onPress={() => {
           setWithdrawing(true);
         }}
-        state={busy ? 'disabled' : 'default'}
+        state={stateOf('withdraw')}
         width="full"
         testID="vault-withdraw"
       />
@@ -173,7 +175,7 @@ export function VaultDashboard({
         label={copy.release.open}
         variant="secondary"
         onPress={onRelease}
-        state={busy ? 'disabled' : 'default'}
+        state={stateOf('release')}
         width="full"
         testID="vault-release"
       />
@@ -184,7 +186,7 @@ export function VaultDashboard({
         label={copy.replaceGuardian.open}
         variant="secondary"
         onPress={onReplace}
-        state={busy ? 'disabled' : 'default'}
+        state={stateOf('replace')}
         width="full"
         testID="vault-replace"
       />
@@ -251,8 +253,9 @@ export function VaultDashboard({
           headTimestamp={queue?.kind === 'ok' ? queue.state.headTimestamp : 0n}
           decimals={decimals}
           symbol={symbol}
-          busy={busy}
+          executeState={stateOf(`execute-${item.nonce.toString()}`)}
           onExecute={() => {
+            setStarted(`execute-${item.nonce.toString()}`);
             onExecute(item.fields);
           }}
           onCancel={() => {
@@ -279,8 +282,11 @@ export function VaultDashboard({
         <Button
           label={copy.vault.clearExpired}
           variant="secondary"
-          state={busy ? 'disabled' : 'default'}
-          onPress={onClearExpired}
+          state={stateOf('clear')}
+          onPress={() => {
+            setStarted('clear');
+            onClearExpired();
+          }}
           testID="vault-clear-expired"
         />
       ) : null}
@@ -332,6 +338,7 @@ export function VaultDashboard({
             onPress={() => {
               if (recipient.kind === 'address' && parsedAmount.ok) {
                 setWithdrawing(false);
+                setStarted('withdraw');
                 onQueue({
                   to: recipient.address,
                   value: parsedAmount.value,
@@ -381,7 +388,7 @@ interface QueueRowProps {
   headTimestamp: bigint;
   decimals: number;
   symbol: string;
-  busy: boolean;
+  executeState: ButtonState;
   onExecute: () => void;
   onCancel: () => void;
 }
@@ -391,7 +398,7 @@ function QueueRow({
   headTimestamp,
   decimals,
   symbol,
-  busy,
+  executeState,
   onExecute,
   onCancel,
 }: QueueRowProps) {
@@ -433,7 +440,7 @@ function QueueRow({
           <Button
             label={copy.vault.execute}
             size="md"
-            state={busy ? 'disabled' : 'default'}
+            state={executeState}
             onPress={onExecute}
             testID={`vault-execute-${item.nonce.toString()}`}
           />

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import type { Address } from 'viem';
 
 import { copy } from '../copy/copy';
@@ -319,6 +319,27 @@ describe('guardian view', () => {
     expect(screen.getByText(copy.guardianMode.earlier(1))).toBeTruthy();
     await fireEvent.press(screen.getByTestId('guardian-stop-one'));
     expect(onStop).toHaveBeenCalledWith({ kind: 'item', nonce: 6n });
+  });
+
+  it('keeps the stop on screen as under way until the chain answers', async () => {
+    const items = queue([item(5n), item(6n)]);
+    const { rerender } = await render(<GuardianView {...props(watching({ queue: items }))} />);
+    await fireEvent.press(screen.getByTestId('guardian-item-6'));
+    await fireEvent.press(screen.getByTestId('guardian-stop-one'));
+    await rerender(<GuardianView {...props(watching({ busy: true, queue: items }))} />);
+    expect(screen.getByTestId('guardian-stop-one')).toBeBusy();
+    await rerender(<GuardianView {...props(watching({ queue: items }))} />);
+    await waitFor(() => {
+      expect(screen.queryByTestId('guardian-stop-one')).toBeNull();
+    });
+  });
+
+  it('shows stop-all under way while it runs', async () => {
+    const items = queue([item(5n), item(6n)]);
+    const { rerender } = await render(<GuardianView {...props(watching({ queue: items }))} />);
+    await fireEvent.press(screen.getByTestId('guardian-stop-all'));
+    await rerender(<GuardianView {...props(watching({ busy: true, queue: items }))} />);
+    expect(screen.getByTestId('guardian-stop-all')).toBeBusy();
   });
 
   it('offers no stop for an expired withdrawal', async () => {

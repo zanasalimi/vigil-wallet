@@ -612,6 +612,18 @@ describe('vault dashboard', () => {
     });
   });
 
+  it('shows the withdrawal under way on the button that started it', async () => {
+    const { rerender } = await render(<VaultView {...props(ready())} />);
+    await fireEvent.press(screen.getByTestId('vault-withdraw'));
+    await fireEvent.changeText(screen.getByTestId('vault-withdraw-to'), guardian);
+    await fireEvent.changeText(screen.getByTestId('vault-withdraw-amount'), '0.25');
+    await fireEvent.press(screen.getByTestId('vault-withdraw-confirm'));
+    await rerender(<VaultView {...props(ready({ busy: true }))} />);
+    expect(screen.getByTestId('vault-withdraw')).toBeBusy();
+    expect(screen.getByTestId('vault-release')).toBeDisabled();
+    expect(screen.getByTestId('vault-release')).not.toBeBusy();
+  });
+
   it('keeps a failure on screen as a banner with a way to dismiss it', async () => {
     const onDismissNotice = jest.fn();
     await render(

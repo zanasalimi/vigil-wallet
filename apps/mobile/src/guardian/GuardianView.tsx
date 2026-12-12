@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
-import { Button } from '../components/Button';
+import { actionState, Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { QrCode } from '../components/QrCode';
 import { Row } from '../components/Row';
@@ -53,6 +53,16 @@ const short = (address: string): string => `${address.slice(0, 6)}…${address.s
 export function GuardianView(props: GuardianViewProps) {
   const { state, symbol, decimals } = props;
   const [openNonce, setOpenNonce] = useState<bigint | null>(null);
+  const [stopping, setStopping] = useState<'one' | 'all' | null>(null);
+  const [wasBusy, setWasBusy] = useState(state.busy);
+  // The detail stays open while its stop runs, then closes once the chain has answered.
+  if (wasBusy !== state.busy) {
+    setWasBusy(state.busy);
+    if (!state.busy && stopping !== null) {
+      if (stopping === 'one') setOpenNonce(null);
+      setStopping(null);
+    }
+  }
   const text = copy.guardianMode;
   const items = state.queue?.kind === 'ok' ? state.queue.items : [];
   const closed = state.queue?.kind === 'ok' ? state.queue.closed : [];
@@ -224,8 +234,9 @@ export function GuardianView(props: GuardianViewProps) {
           <Button
             label={text.stopAllCount(items.length)}
             variant="destructive-soft"
-            state={state.busy ? 'disabled' : 'default'}
+            state={actionState(state.busy, stopping === 'all')}
             onPress={() => {
+              setStopping('all');
               props.onStop({ kind: 'all' });
             }}
             testID="guardian-stop-all"
@@ -291,10 +302,10 @@ export function GuardianView(props: GuardianViewProps) {
               <Button
                 label={text.stopOne}
                 variant="destructive"
-                state={state.busy ? 'disabled' : 'default'}
+                state={actionState(state.busy, stopping === 'one')}
                 onPress={() => {
+                  setStopping('one');
                   props.onStop({ kind: 'item', nonce: open.nonce });
-                  setOpenNonce(null);
                 }}
                 testID="guardian-stop-one"
               />
