@@ -106,6 +106,30 @@ describe('createChainAccess', () => {
     expect(access.display(sepolia, 2)).toHaveLength(2);
   });
 
+  it('waits out a limit that lasts a few seconds before giving up', async () => {
+    let calls = 0;
+    const pauses: number[] = [];
+    const access = createChainAccess({
+      now: () => 0,
+      sleep: (ms) => {
+        pauses.push(ms);
+        return Promise.resolve();
+      },
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          head: () => {
+            calls += 1;
+            return calls <= 4
+              ? Promise.reject(Object.assign(new Error('rate limit exceeded'), { code: -32005 }))
+              : Promise.resolve({ number: 1n, timestamp: 1n, baseFeePerGas: 1n });
+          },
+        }),
+    });
+    const [reader] = access.signingPair(sepolia) ?? [];
+    await expect(reader?.head()).resolves.toMatchObject({ number: 1n });
+    expect(pauses.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThanOrEqual(3_000);
+  });
+
   it('keeps at most four requests in flight per endpoint, so a burst is not turned away', async () => {
     let inFlight = 0;
     let most = 0;

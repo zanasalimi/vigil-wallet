@@ -35,7 +35,8 @@ export interface AccessOptions {
 
 const registryChain: Readonly<Record<NetworkMode, number>> = { testnet: 11155111, mainnet: 1 };
 
-const rateLimitRetries = 2;
+// Some free gateways hold a limit for a few seconds; four pauses of 0.4 to 1.6 s wait it out.
+const rateLimitRetries = 4;
 // Public nodes start turning requests away above about six at once from one client.
 const maxInFlight = 4;
 const rateLimitPauseMs = 400;
