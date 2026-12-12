@@ -13,6 +13,7 @@ import type { Vault } from '../vault/vault';
 import { WalletProvider } from '../wallet/context';
 import type { AppActivity, Shell } from './controller';
 import { LockScreen } from './LockScreen';
+import { isOwnSheet } from './ownSheet';
 import { PrivacyCover } from './PrivacyCover';
 import { Splash } from './Splash';
 
@@ -37,7 +38,9 @@ export function AppRoot({ shell, vault, base, openSystemSettings, children }: Ap
   useEffect(() => {
     shell.start();
     const subscription = AppState.addEventListener('change', (next) => {
-      setForeground(next === 'active');
+      // A pause caused by the app's own share sheet keeps the screen as it is until return.
+      if (next === 'active') setForeground(true);
+      else if (!isOwnSheet()) setForeground(false);
       const activity = activityOf(next);
       if (activity !== null) void shell.appState(activity);
     });

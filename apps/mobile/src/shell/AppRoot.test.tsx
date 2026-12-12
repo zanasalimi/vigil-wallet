@@ -12,6 +12,7 @@ import { useWallet } from '../wallet/context';
 import { defaultSettings } from '../wallet/settings';
 import { AppRoot } from './AppRoot';
 import { createShell } from './controller';
+import { markOwnSheet } from './ownSheet';
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
@@ -109,6 +110,30 @@ describe('AppRoot', () => {
       changeAppState?.('active');
     });
     expect(screen.queryByTestId('privacy-cover', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('keeps the screen in view behind a share sheet the app opened itself', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    await mount(vault);
+    await screen.findByTestId('wallet');
+    await act(() => {
+      changeAppState?.('active');
+    });
+    markOwnSheet();
+    await act(() => {
+      changeAppState?.('background');
+    });
+    expect(screen.queryByTestId('privacy-cover', { includeHiddenElements: true })).toBeNull();
+    await act(() => {
+      changeAppState?.('active');
+    });
+    now.mockReturnValue(1_000_000 + 60_000);
+    await act(() => {
+      changeAppState?.('background');
+    });
+    expect(screen.getByTestId('privacy-cover', { includeHiddenElements: true })).toBeOnTheScreen();
+    now.mockRestore();
   });
 
   it('locks after the delay, tears down WalletConnect and shows the lock screen', async () => {
