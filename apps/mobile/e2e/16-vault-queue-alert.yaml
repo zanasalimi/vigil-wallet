@@ -77,12 +77,7 @@ env:
     file: subflows/confirm-hold.yaml
     env:
       PIN: ${PIN}
-- scrollUntilVisible:
-    element:
-      id: vault-item-[0-9]+
-    direction: DOWN
-    timeout: 120000
-    centerElement: true
+- runFlow: subflows/find-vault-item.yaml
 - assertVisible: Withdrawal started. It will wait before it can leave.
 # Only a waiting item can be cancelled.
 - assertVisible:
