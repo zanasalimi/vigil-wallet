@@ -838,3 +838,62 @@ fn a_stop_is_not_held_up_by_what_the_risk_engine_says_about_the_canceller() {
     let prepared = prepared_by(&request, GUARDIAN, &verdicts);
     assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
 }
+
+/// `execTransaction` calldata for a Safe transaction whose signatures the policy does not read.
+fn exec_data(to: Address, op: u8, inner: &[u8], gas_price: u64, refund: Address) -> Vec<u8> {
+    let mut out = sel(
+        "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)",
+    );
+    let padded = inner.len().div_ceil(32) * 32;
+    let num = |n: u64| U256::from(n).to_be_bytes::<32>().to_vec();
+    out.extend(word(to));
+    out.extend(num(1));
+    out.extend(num(320));
+    out.extend(num(u64::from(op)));
+    out.extend(num(0));
+    out.extend(num(0));
+    out.extend(num(gas_price));
+    out.extend(word(Address::ZERO));
+    out.extend(word(refund));
+    out.extend(num(320 + 32 + padded as u64));
+    out.extend(num(inner.len() as u64));
+    out.extend(inner);
+    out.extend(vec![0u8; padded - inner.len()]);
+    out.extend(num(0));
+    out
+}
+
+#[test]
+fn sending_a_release_both_phones_signed_is_a_transfer_out_of_the_vault() {
+    let c = config();
+    let prepared = run(
+        &owner_tx(c.safe, &exec_data(FRIEND, 0, &[], 0, Address::ZERO)),
+        OWNER,
+    )
+    .unwrap();
+    assert!(
+        !matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
+        "{:?}",
+        prepared.outcome
+    );
+    assert_eq!(
+        prepared.summary.vault.as_ref().unwrap().kind,
+        VaultActionKind::Transfer
+    );
+}
+
+#[test]
+fn a_signed_safe_transaction_that_changes_the_vault_or_pays_out_gas_stays_blocked() {
+    let c = config();
+    let cases = [
+        exec_data(c.safe, 0, &[0xde, 0xad], 0, Address::ZERO),
+        exec_data(c.delay, 0, &[0xde, 0xad], 0, Address::ZERO),
+        exec_data(FRIEND, 1, &[], 0, Address::ZERO),
+        exec_data(FRIEND, 0, &[], 1, Address::ZERO),
+        exec_data(FRIEND, 0, &[], 0, FRIEND),
+    ];
+    for data in cases {
+        let prepared = run(&owner_tx(c.safe, &data), OWNER).unwrap();
+        assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+    }
+}

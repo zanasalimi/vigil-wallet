@@ -56,6 +56,9 @@ pub mod selectors {
     /// `execTransactionFromModule(address,uint256,bytes,uint8)`: how a withdrawal is queued in
     /// the Delay, and how any enabled module acts for a Safe.
     pub const MODULE_EXEC_TRANSACTION: [u8; 4] = [0x46, 0x87, 0x21, 0xa7];
+    /// Safe `execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)`:
+    /// runs a transaction the Safe's owners signed.
+    pub const SAFE_EXEC_TRANSACTION: [u8; 4] = [0x6a, 0x76, 0x12, 0x02];
     pub const SWAP_ROUTER02_EXACT_INPUT_SINGLE: [u8; 4] = [0x04, 0xe4, 0x5a, 0xaf];
     /// Uniswap v3 position manager `collect((uint256,address,uint128,uint128))`.
     pub const POSITION_MANAGER_COLLECT: [u8; 4] = [0xfc, 0x6f, 0x78, 0x65];
@@ -317,6 +320,17 @@ pub enum Call {
         data: Vec<u8>,
         operation: u8,
     },
+    /// Safe `execTransaction`: a transaction the Safe's owners signed, sent by anyone. The
+    /// signatures are left to the Safe; a gas refund pays `refund_receiver` from the Safe.
+    SafeExec {
+        to: Address,
+        value: U256,
+        data: Vec<u8>,
+        operation: u8,
+        gas_price: U256,
+        gas_token: Address,
+        refund_receiver: Address,
+    },
     /// Uniswap v3 `exactInputSingle` on SwapRouter02.
     Swap {
         token_in: Address,
@@ -515,6 +529,15 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
             value: a.uint(1)?,
             data: a.bytes(2)?.to_vec(),
             operation: u8::try_from(a.small(3, 8)?).ok()?,
+        },
+        s::SAFE_EXEC_TRANSACTION => Call::SafeExec {
+            to: a.address(0)?,
+            value: a.uint(1)?,
+            data: a.bytes(2)?.to_vec(),
+            operation: u8::try_from(a.small(3, 8)?).ok()?,
+            gas_price: a.uint(6)?,
+            gas_token: a.address(7)?,
+            refund_receiver: a.address(8)?,
         },
         s::SWAP_ROUTER02_EXACT_INPUT_SINGLE => Call::Swap {
             token_in: a.address(0)?,
@@ -918,6 +941,12 @@ fn describe_inner(
         )),
         Call::ModuleExec { to, value, data, operation } => out.info(format!(
             "{prefix}Makes a {} to {to} with {} and {} bytes of data through a module",
+            if *operation == 0 { "call" } else { "delegate call" },
+            super::native_amount(ctx.chain_id, *value),
+            data.len()
+        )),
+        Call::SafeExec { to, value, data, operation, .. } => out.info(format!(
+            "{prefix}Runs a Safe transaction its owners signed: a {} to {to} with {} and {} bytes of data",
             if *operation == 0 { "call" } else { "delegate call" },
             super::native_amount(ctx.chain_id, *value),
             data.len()

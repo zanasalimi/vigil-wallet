@@ -512,6 +512,31 @@ impl<'a> Builder<'a> {
             if fields.data.is_empty() {
                 return;
             }
+            // Sending a transaction both phones already signed: the signatures were judged when
+            // they were made, so only a plain call that pays no gas refund goes through here.
+            if let Call::SafeExec {
+                to: item_to,
+                operation: 0,
+                gas_price,
+                gas_token,
+                refund_receiver,
+                ..
+            } = decode_calldata(&fields.data)
+                && item_to != vault.safe
+                && item_to != vault.delay
+                && gas_price.is_zero()
+                && gas_token == Address::ZERO
+                && refund_receiver == Address::ZERO
+            {
+                if self.inputs.context.requester != Requester::Wallet {
+                    self.reasons.add(ReasonCode::VaultRequestExternal);
+                }
+                self.vault = Some(VaultSummary {
+                    safe: vault.safe,
+                    kind: VaultActionKind::Transfer,
+                });
+                return;
+            }
             self.reasons.add(ReasonCode::SafeAdminCall);
             self.info(format!(
                 "Calls the vault's own Safe at {to} directly: only the vault screens may do that"
