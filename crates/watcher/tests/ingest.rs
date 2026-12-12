@@ -828,3 +828,15 @@ async fn an_upgrade_names_the_implementation_it_replaced() {
         })
     );
 }
+
+#[tokio::test]
+async fn a_chain_with_no_cursor_and_no_start_begins_at_the_confirmed_head() {
+    let mut cfg = config(12, 100);
+    cfg.chains[0].start_block = None;
+    let (mut w, _) = watcher(&cfg, FixtureSource::from_json(GLOBAL).unwrap());
+    let report = w.tick(1, 1_000).await.unwrap();
+    assert_eq!((report.from_block, report.to_block), (988, 988));
+    // Without a stored cursor every later tick would start past the head and never move.
+    let cursor = w.store().cursor(1).await.unwrap().unwrap();
+    assert_eq!(cursor.block_number, 988);
+}

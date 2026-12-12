@@ -140,10 +140,9 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
                     cursor.block_number.saturating_sub(rewind).saturating_add(1)
                 }
             }
-            None => state
-                .config
-                .start_block
-                .unwrap_or_else(|| safe_head.saturating_add(1)),
+            // Starting past the head would return before a cursor is ever saved, and the
+            // next tick would start past the new head again, so the head block is read.
+            None => state.config.start_block.unwrap_or(safe_head),
         };
         if resume > safe_head {
             return Ok(TickReport {
