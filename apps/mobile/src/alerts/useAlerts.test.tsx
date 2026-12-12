@@ -65,6 +65,32 @@ describe('useAlertsRefresh', () => {
     });
   });
 
+  it('tries the push token again while it is mounted when the first try fails', async () => {
+    const services = testServices();
+    const registerPush = jest
+      .spyOn(services.backend, 'registerPush')
+      .mockResolvedValueOnce({ ok: false, reason: 'rejected' })
+      .mockResolvedValue({ ok: true });
+    services.alerts.notifications = {
+      platform: 'android',
+      permission: () => Promise.resolve('granted'),
+      request: () => Promise.resolve('granted'),
+      token: () => Promise.resolve('ExponentPushToken[abc]'),
+      openSettings: () => undefined,
+      showAlertNotification: () => Promise.resolve(),
+    };
+    await render(mount(services));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(registerPush).toHaveBeenCalledTimes(1);
+    services.clock.now += 120_000;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(120_000);
+    });
+    expect(registerPush).toHaveBeenCalledTimes(2);
+  });
+
   it('checks the feed again when a push wakes the app, and stops listening on unmount', async () => {
     const services = testServices();
     let wake: (() => void) | null = null;

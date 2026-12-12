@@ -79,13 +79,26 @@ export function useAlerts(): {
  * start and every 30 seconds, then the push token and vault watch renewals. The same code
  * and schedule run in both personas.
  */
+const pushCheckMs = 60_000;
+
 export function useAlertsRefresh(): void {
   const wallet = useWallet();
   useEffect(() => {
     const controller = alertsController(wallet);
     const stop = controller.startPolling();
     const registrar = pushRegistrar(wallet);
-    if (registrar !== null) void registrar.ensure();
+    // Checked again every minute: a first try that failed is retried on the registrar's backoff,
+    // and a permission granted later in Settings is picked up without a restart.
+    let ensuring = false;
+    const ensure = () => {
+      if (registrar === null || ensuring) return;
+      ensuring = true;
+      void registrar.ensure().finally(() => {
+        ensuring = false;
+      });
+    };
+    ensure();
+    const ensureTimer = setInterval(ensure, pushCheckMs);
     // A push only wakes the app: the feed is fetched and matched here, never read from the push.
     const stopWake =
       wallet.alerts.wakes?.onWake(() => {
@@ -142,6 +155,7 @@ export function useAlertsRefresh(): void {
     });
     return () => {
       stop();
+      clearInterval(ensureTimer);
       stopWake?.();
     };
   }, [wallet]);

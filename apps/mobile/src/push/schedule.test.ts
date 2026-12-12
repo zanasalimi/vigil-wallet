@@ -76,6 +76,29 @@ describe('createPushRegistrar', () => {
     expect(schedule.get().nextAtMs).toBeNull();
   });
 
+  it('tries again after a minute, then waits twice as long after each failure', async () => {
+    const { registrar, register, clock } = setup('granted', false);
+    expect(await registrar.ensure()).toBe('failed');
+    expect(await registrar.ensure()).toBe('not-due');
+    clock.now += 60_000;
+    expect(await registrar.ensure()).toBe('failed');
+    clock.now += 60_000;
+    expect(await registrar.ensure()).toBe('not-due');
+    clock.now += 60_000;
+    expect(await registrar.ensure()).toBe('failed');
+    expect(register).toHaveBeenCalledTimes(3);
+  });
+
+  it('never waits more than half an hour between tries', async () => {
+    const { registrar, register, clock } = setup('granted', true, null);
+    for (let i = 0; i < 12; i += 1) {
+      await registrar.ensure();
+      clock.now += 30 * 60_000;
+    }
+    expect(await registrar.ensure()).toBe('failed');
+    expect(register).not.toHaveBeenCalled();
+  });
+
   it('does not register when the service has no token', async () => {
     const { registrar, register } = setup('granted', true, null);
     expect(await registrar.ensure()).toBe('failed');

@@ -18,6 +18,12 @@ export interface PushSchedule {
   nextAtMs: number | null;
 }
 
+// A token fetch or a registration can fail for a moment: the push service is busy, or the
+// server asks for more proof of work. Without a retry the phone would go without wakes until
+// the app is next opened, so it tries again soon and backs off while the failure lasts.
+const firstRetryMs = 60_000;
+const longestRetryMs = 30 * 60_000;
+
 export type EnsureResult = 'registered' | 'not-due' | 'no-permission' | 'failed';
 
 export interface PushRegistrar {
@@ -32,15 +38,25 @@ export function createPushRegistrar(deps: {
   nowMs: () => number;
   random: () => number;
 }): PushRegistrar {
+  let failures = 0;
+  let retryAtMs = 0;
+  const failed = (): EnsureResult => {
+    retryAtMs = deps.nowMs() + Math.min(firstRetryMs * 2 ** failures, longestRetryMs);
+    failures += 1;
+    return 'failed';
+  };
   return {
     async ensure() {
       if ((await deps.port.permission()) !== 'granted') return 'no-permission';
       const due = deps.schedule.get().nextAtMs;
       if (due !== null && deps.nowMs() < due) return 'not-due';
+      if (deps.nowMs() < retryAtMs) return 'not-due';
       const token = await deps.port.token().catch(() => null);
-      if (token === null) return 'failed';
+      if (token === null) return failed();
       const result = await deps.register({ token, platform: deps.port.platform });
-      if (!result.ok) return 'failed';
+      if (!result.ok) return failed();
+      failures = 0;
+      retryAtMs = 0;
       deps.schedule.set({ nextAtMs: nextRenewalMs(deps.nowMs(), deps.random) });
       return 'registered';
     },
