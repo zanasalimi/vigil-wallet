@@ -7,7 +7,7 @@ import { useWallet } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { chainById } from '../chains/chains';
 import { secureRandom } from '../vaults/padding';
-import { readSlots, recordFor } from '../vaults/slots';
+import { readSlots, storedOrRecordFor } from '../vaults/slots';
 import { vaultChainId } from '../vaults/useVault';
 import { enabledChains } from '../wallet/settings';
 import { syncFilter } from './filterSync';
@@ -106,7 +106,10 @@ export function useAlertsRefresh(): void {
       prefetch: async () => {
         const pair = wallet.access.signingPair(chain);
         if (pair === null) return;
-        const own = wallet.alerts.vaultsOf(wallet.persona.get()).map(recordFor);
+        const persona = wallet.persona.get();
+        const own = wallet.alerts
+          .vaultsOf(persona)
+          .map((vault) => storedOrRecordFor(persona.vaults, vault));
         await readSlots(
           { pair, core: wallet.vaultCore, vaultQueue: wallet.backend.vaultQueue },
           pair,

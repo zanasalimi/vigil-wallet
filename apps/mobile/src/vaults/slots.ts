@@ -35,6 +35,19 @@ export function recordFor(vault: WatchedVault): VaultRecord {
   };
 }
 
+/** The phone's own record of a vault when it keeps one, which knows the block the vault began in. */
+export function storedOrRecordFor(
+  stored: readonly VaultRecord[],
+  vault: WatchedVault,
+): VaultRecord {
+  const own = stored.find(
+    (record) =>
+      record.config.chainId === vault.chainId &&
+      record.config.safe.toLowerCase() === vault.safe.toLowerCase(),
+  );
+  return own ?? recordFor(vault);
+}
+
 /**
  * Reads a vault's queue, the guardian's balance and the fees for every vault slot, in a random order, the same way for a real vault and
  * a pad vault, and returns only what the real ones answered. It settles once every slot has, so a
