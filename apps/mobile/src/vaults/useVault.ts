@@ -6,6 +6,7 @@ import { useStore } from '../store/store';
 import { useWallet } from '../wallet/context';
 import type { WalletAccount, WalletServices } from '../wallet/services';
 import { createVaultController, type VaultController, type VaultState } from './controller';
+import { useReread } from './useReread';
 
 /** The one network vaults run on while the contracts are only deployed for the demo. */
 export const vaultChainId = 84532;
@@ -66,5 +67,9 @@ export function useVault(account: WalletAccount): {
   useEffect(() => {
     if (ready || idle) void controller.refresh();
   }, [controller, ready, idle]);
+  useReread(async () => {
+    const kind = controller.state.get().stage.kind;
+    if (kind === 'ready' || kind === 'none') await controller.refresh();
+  });
   return { state, controller };
 }

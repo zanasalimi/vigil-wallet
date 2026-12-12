@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import { AppState } from 'react-native';
 
 import { chainById } from '../chains/chains';
 import { loadQueue } from '../vaults/queue';
+import { useReread } from '../vaults/useReread';
 import { readDelayState } from '../vaults/chainRead';
 import { coreRiskSubjects } from '../signing/riskSubjects';
 import { vaultChainId } from '../vaults/useVault';
@@ -58,8 +58,8 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
 }
 
 /**
- * Brings the guardian screen up to date when it opens, when the app returns to the foreground
- * and when the alert feed changes, which is also what a push wake leads to.
+ * Brings the guardian screen up to date when it opens, on a fixed beat while it is open and in
+ * front, and when the alert feed changes, which is also what a push wake leads to.
  */
 export function useGuardian(account: WalletAccount): {
   state: GuardianState;
@@ -69,14 +69,7 @@ export function useGuardian(account: WalletAccount): {
   const controller = controllerFor(wallet, account);
   const state = useStore(controller.state, (value) => value);
   const alerts = useStore(wallet.persona, (persona) => persona.alerts);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void controller.load();
-    });
-    return () => {
-      subscription.remove();
-    };
-  }, [controller]);
+  useReread(controller.load);
   useEffect(() => {
     void controller.load();
   }, [controller, alerts]);
