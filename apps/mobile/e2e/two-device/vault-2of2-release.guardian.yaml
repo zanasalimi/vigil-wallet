@@ -25,7 +25,6 @@ env:
     element:
       id: guardian-release
     direction: DOWN
-    centerElement: true
 - tapOn:
     id: guardian-release
 - extendedWaitUntil:

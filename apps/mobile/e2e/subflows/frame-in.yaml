@@ -23,5 +23,4 @@ appId: app.vigil.wallet
 - scrollUntilVisible:
     element: Use text
     direction: DOWN
-    centerElement: true
 - tapOn: Use text
