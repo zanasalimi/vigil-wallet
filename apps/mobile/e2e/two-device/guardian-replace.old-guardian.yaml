@@ -19,6 +19,12 @@ env:
     visible:
       id: guardian-queue
     timeout: 60000
+# Earlier withdrawals are listed above the button.
+- scrollUntilVisible:
+    element:
+      id: guardian-release
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: guardian-release
 - extendedWaitUntil:

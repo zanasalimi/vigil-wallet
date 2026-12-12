@@ -15,10 +15,17 @@ env:
     file: ../subflows/unlock-if-locked.yaml
     env:
       PIN: ${PIN}
+# A cold start proves the vault's past items on public nodes, which takes about a minute.
 - extendedWaitUntil:
     visible:
       id: guardian-queue
-    timeout: 60000
+    timeout: 120000
+# Earlier withdrawals are listed above the button.
+- scrollUntilVisible:
+    element:
+      id: guardian-release
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: guardian-release
 - extendedWaitUntil:
