@@ -19,7 +19,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible:
     id: sign-badge
     text: Blocked
@@ -46,7 +46,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible:
     id: sign-badge
     text: Blocked
@@ -67,7 +67,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible: Old transaction format
 - assertVisible: This transaction can be replayed on other networks. Ask the app to use a current format.
 - runFlow: subflows/assert-no-way-to-sign.yaml

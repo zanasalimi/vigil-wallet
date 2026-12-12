@@ -46,8 +46,9 @@ environment, passed with `-e` and never committed:
 2. For a development build, start Metro, forward its port with `adb reverse tcp:8081 tcp:8081` and
    pass its address: `-e METRO_URL=http://localhost:8081`. Metro listens on the loopback
    interface only, so the emulator's `10.0.2.2` host alias does not reach it.
-3. For the WalletConnect, signing and send flows, start the test dapp and the backend:
-   `just dev`, then the dapp, and pass `-e DAPP_URL=http://10.0.2.2:<port>`.
+3. For the WalletConnect, signing and send flows, start the backend with `just dev` and the test
+   dapp below, and pass `-e DAPP_URL=http://localhost:8790`. Maestro runs the dapp calls on the
+   computer, so the dapp is reached on the loopback interface.
 4. Run:
 
 ```
@@ -121,12 +122,20 @@ matched by their real copy; the ids below are for everything that has no unique 
 
 ## The test dapp
 
-Maestro cannot speak the relay protocol, so `scripts/dapp.js` calls a small WalletConnect client
-that CI starts next to the emulator. It answers:
+Maestro cannot speak the relay protocol, so `scripts/dapp.js` calls a small WalletConnect client,
+`scripts/test-dapp.mjs`, that runs next to the emulator:
+
+```
+EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID=... node apps/mobile/e2e/scripts/test-dapp.mjs 8790
+```
+
+and the flows get `-e DAPP_URL=http://localhost:8790`. WalletConnect's Verify only vouches for a
+page in a browser, so every proposal from it is Caution; the connect sheet tests cover the Safe
+and the Verify-blocked sheets. It answers:
 
 | Call                                                                         | Effect                                                                                                                                                                                                                                          |
 | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /pair` with `{name, url, verify?}`                                     | New pairing link in `uri`; the proposal carries that metadata and Verify result (`VALID`, `UNKNOWN`, `INVALID`)                                                                                                                                 |
+| `POST /pair` with `{name, url}`                                              | New pairing link in `uri`; the proposal carries that metadata                                                                                                                                                                                   |
 | `POST /request` with `{method, params, chainId?, expiryTimestamp?, repeat?}` | Sends the request to the connected session; `fixture` names a file from `fixtures/attacks/cases` to send as is; the connected account is filled in where an address is needed unless `omitTo`, `omitChainId` or `addressFirst` change the shape |
 | `GET /last-response`                                                         | The wallet's latest answer as `{result}` or `{error: {code}}`, and `proposalRejected` after a rejected proposal                                                                                                                                 |
 

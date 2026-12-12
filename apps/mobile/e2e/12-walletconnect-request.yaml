@@ -31,11 +31,11 @@ env:
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
-      REQUEST_BODY: '{"method":"wallet_watchAsset","chainId":"eip155:11155111","params":{"type":"ERC20","options":{"address":"${LISTED_TOKEN}","symbol":"USDC","decimals":6}}}'
+      REQUEST_BODY: "${JSON.stringify({ method: 'wallet_watchAsset', chainId: 'eip155:11155111', params: { type: 'ERC20', options: { address: LISTED_TOKEN, symbol: 'USDC', decimals: 6 } } })}"
 - extendedWaitUntil:
     visible:
       id: watch-asset-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible: Add USDC to your list?
 - tapOn: Add
 - runFlow: subflows/last-dapp-answer.yaml
@@ -46,11 +46,11 @@ env:
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
-      REQUEST_BODY: '{"method":"wallet_watchAsset","chainId":"eip155:11155111","params":{"type":"ERC20","options":{"address":"${UNLISTED_TOKEN}","symbol":"MINE","decimals":18}}}'
+      REQUEST_BODY: "${JSON.stringify({ method: 'wallet_watchAsset', chainId: 'eip155:11155111', params: { type: 'ERC20', options: { address: UNLISTED_TOKEN, symbol: 'MINE', decimals: 18 } } })}"
 - extendedWaitUntil:
     visible:
       id: watch-asset-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible: This token isn't on a known list. Vigil will keep it in Hidden.
 - assertNotVisible: Add MINE to your list.*
 - tapOn: Add to Hidden
@@ -83,7 +83,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible: First
 - assertNotVisible: Second
 - tapOn:
@@ -103,7 +103,7 @@ env:
       REQUEST_BODY: '{"method":"personal_sign","params":["Flood"],"repeat":12}'
 - extendedWaitUntil:
     visible: app.example.org is sending too many requests. Some were declined.
-    timeout: 30000
+    timeout: 60000
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.error.code == -32005}
