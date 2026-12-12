@@ -117,18 +117,16 @@ function Body(props: ReleaseViewProps): ReactNode {
               />
             </>
           )}
-          <View style={styles.scan}>
-            <FrameScan
-              title={text.scanTitle}
-              permission={props.permission}
-              onRequestPermission={props.onRequestPermission}
-              onOpenSettings={props.onOpenSettings}
-              renderCamera={props.renderCamera}
-              readText={props.readText}
-              onFrame={props.onAnswer}
-              testID="release-scan"
-            />
-          </View>
+          <FrameScan
+            title={text.scanTitle}
+            permission={props.permission}
+            onRequestPermission={props.onRequestPermission}
+            onOpenSettings={props.onOpenSettings}
+            renderCamera={props.renderCamera}
+            readText={props.readText}
+            onFrame={props.onAnswer}
+            testID="release-scan"
+          />
           <Button
             label={text.cancel}
             variant="secondary"
@@ -242,5 +240,4 @@ const styles = StyleSheet.create({
     gap: theme.space['4'],
     padding: theme.space['screen-gutter'],
   },
-  scan: { height: theme.size['qr-code'] },
 });

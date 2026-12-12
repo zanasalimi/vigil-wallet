@@ -94,11 +94,11 @@ export function FrameScan(props: FrameScanProps) {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, gap: theme.space['3'] },
+  fill: { gap: theme.space['3'] },
   denied: { gap: theme.space['4'] },
+  // Only the preview has a set height, so the text field below it is never cut off.
   camera: {
-    flex: 1,
-    flexGrow: 1,
+    height: theme.size['qr-code'],
     borderRadius: theme.radius.md,
     overflow: 'hidden',
   },

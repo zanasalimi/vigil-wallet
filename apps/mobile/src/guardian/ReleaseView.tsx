@@ -61,18 +61,16 @@ function Body(props: GuardianReleaseViewProps): ReactNode {
             {text.guardianScanTitle}
           </AppText>
           <AppText color="secondary">{text.guardianScanBody}</AppText>
-          <View style={styles.scan}>
-            <FrameScan
-              title={text.guardianScanTitle}
-              permission={props.permission}
-              onRequestPermission={props.onRequestPermission}
-              onOpenSettings={props.onOpenSettings}
-              renderCamera={props.renderCamera}
-              readText={props.readText}
-              onFrame={props.onRequest}
-              testID="guardian-release-frame"
-            />
-          </View>
+          <FrameScan
+            title={text.guardianScanTitle}
+            permission={props.permission}
+            onRequestPermission={props.onRequestPermission}
+            onOpenSettings={props.onOpenSettings}
+            renderCamera={props.renderCamera}
+            readText={props.readText}
+            onFrame={props.onRequest}
+            testID="guardian-release-frame"
+          />
         </ScrollView>
       );
     case 'checking':
@@ -213,5 +211,4 @@ const styles = StyleSheet.create({
     gap: theme.space['4'],
     padding: theme.space['screen-gutter'],
   },
-  scan: { height: theme.size['qr-code'] },
 });
