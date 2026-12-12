@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
-/** How often an open vault screen reads the chain again. A read takes tens of seconds. */
-export const rereadMs = 60_000;
+/**
+ * How often an open vault screen reads the chain again. A read asks only for history not seen
+ * yet, so it is cheap, and a stop from the other phone shows within seconds of being mined.
+ */
+export const rereadMs = 20_000;
 
 /**
  * Reads again on a fixed beat while the screen is open and the app is in front, so a change
