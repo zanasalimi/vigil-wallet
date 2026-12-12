@@ -6,6 +6,7 @@ import {
   openAlerts,
   resolveAlert,
   undoExpected,
+  vaultNews,
 } from './state';
 import { emptyAlerts, maxAlerts, type AlertDraft, type AlertsData } from './types';
 
@@ -162,5 +163,20 @@ describe('openAlerts', () => {
     data = applyDrafts(data, [draft({ key: 'x|1|0x9|', flagId: '2' })], 2000).data;
     data = applyDrafts(data, [draft({ key: 'x|1|0x8|', flagId: '3' })], 3000).data;
     expect(openAlerts(data).map((alert) => alert.flagId)).toEqual(['3', '2', '1']);
+  });
+});
+
+describe('vaultNews', () => {
+  it('changes with the vault alerts and with nothing else', () => {
+    const withSpender = applyDrafts(emptyAlerts, [draft()], 0).data;
+    expect(vaultNews(withSpender)).toBe(vaultNews(emptyAlerts));
+    const stopped = draft({
+      key: 'vault_config_changed|84532|0xd|delay_nonce_set:6',
+      kind: 'vault_config_changed',
+      role: 'vault',
+    });
+    const withStop = applyDrafts(withSpender, [stopped], 0).data;
+    expect(vaultNews(withStop)).not.toBe(vaultNews(withSpender));
+    expect(vaultNews(acknowledge(withStop, stopped.key, 1))).toBe(vaultNews(withStop));
   });
 });

@@ -160,3 +160,14 @@ export function handledAlerts(data: AlertsData): Alert[] {
     .filter((alert) => alert.state !== 'open')
     .sort((a, b) => (b.handledAtMs ?? b.lastSeenMs) - (a.handledAtMs ?? a.lastSeenMs));
 }
+
+/**
+ * Changes only when an alert about one of the persona's vaults comes or goes, such as a
+ * withdrawal queued or stopped from the other phone. Vault screens read the chain again on it.
+ */
+export function vaultNews(data: AlertsData): string {
+  return data.items
+    .filter((alert) => alert.role === 'vault')
+    .map((alert) => alert.key)
+    .join(',');
+}

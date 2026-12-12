@@ -6,6 +6,7 @@ import type { PairedState } from '../../modules/signer';
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith, testServices, unavailableVaultCore } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
+import type { Alert } from '../alerts/types';
 import { WalletProvider } from '../wallet/context';
 import type { WalletAccount, WalletServices } from '../wallet/services';
 import type { GuardianController } from './controller';
@@ -74,6 +75,27 @@ function setup(pairing: PairedState = paired) {
   return { services, read };
 }
 
+function vaultAlert(key: string): Alert {
+  return {
+    key,
+    kind: 'vault_withdrawal_queued',
+    level: 'caution',
+    chainId: 84532,
+    address: '0x2222222222222222222222222222222222222222',
+    role: 'vault',
+    nonce: '6',
+    flagId: '1',
+    blockNumber: 1n,
+    facts: {},
+    state: 'open',
+    count: 1,
+    firstSeenMs: 0,
+    lastSeenMs: 0,
+    handledAtMs: null,
+    expectedUntilMs: null,
+  };
+}
+
 function mount(services: WalletServices) {
   return render(
     <WalletProvider services={services}>
@@ -130,13 +152,20 @@ describe('useGuardian', () => {
     expect(removed).toHaveBeenCalled();
   });
 
-  it('reads again when the alert feed changes, which is what a push wake leads to', async () => {
+  it('reads again when news about a vault arrives, which is what a push wake leads to', async () => {
     const { services, read } = setup();
     await mount(services);
     await act(() => undefined);
     const before = read.mock.calls.length;
     await act(() => {
       services.persona.set((data) => ({ ...data, alerts: { ...data.alerts, missed: true } }));
+    });
+    expect(read.mock.calls.length).toBe(before);
+    await act(() => {
+      services.persona.set((data) => ({
+        ...data,
+        alerts: { ...data.alerts, items: [vaultAlert('vault_withdrawal_queued|84532|0xd|6')] },
+      }));
     });
     expect(read.mock.calls.length).toBe(before + 1);
   });

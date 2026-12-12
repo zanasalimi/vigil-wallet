@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { vaultNews } from '../alerts/state';
 import { chainById } from '../chains/chains';
 import { coreRiskSubjects } from '../signing/riskSubjects';
 import { useStore } from '../store/store';
@@ -69,9 +70,11 @@ export function useVault(account: WalletAccount): {
   useEffect(() => {
     if (ready || idle) void controller.refresh();
   }, [controller, ready, idle]);
+  // A stop from the guardian phone reaches this phone as an alert, by push or by the feed's poll.
+  const news = useStore(wallet.persona, (persona) => vaultNews(persona.alerts));
   useReread(async () => {
     const kind = controller.state.get().stage.kind;
     if (kind === 'ready' || kind === 'none') await controller.refresh();
-  });
+  }, news);
   return { state, controller };
 }

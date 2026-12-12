@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { vaultNews } from '../alerts/state';
 import { chainById } from '../chains/chains';
 import { loadQueue, queueMemoryFor } from '../vaults/queue';
 import { useReread } from '../vaults/useReread';
@@ -65,7 +66,7 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
 
 /**
  * Brings the guardian screen up to date when it opens, on a fixed beat while it is open and in
- * front, and when the alert feed changes, which is also what a push wake leads to.
+ * front, and at once when news about the vault arrives, which is what a push wake leads to.
  */
 export function useGuardian(account: WalletAccount): {
   state: GuardianState;
@@ -74,10 +75,10 @@ export function useGuardian(account: WalletAccount): {
   const wallet = useWallet();
   const controller = controllerFor(wallet, account);
   const state = useStore(controller.state, (value) => value);
-  const alerts = useStore(wallet.persona, (persona) => persona.alerts);
-  useReread(controller.load);
+  const news = useStore(wallet.persona, (persona) => vaultNews(persona.alerts));
+  useReread(controller.load, news);
   useEffect(() => {
     void controller.load();
-  }, [controller, alerts]);
+  }, [controller]);
   return { state, controller };
 }

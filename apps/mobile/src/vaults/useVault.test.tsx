@@ -1,10 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 import type { Address } from 'viem';
 
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith, testServices, unavailableVaultCore } from '../../test/fakes/services';
-import { emptyPersona, setPendingVault } from '../store/persona';
+import { emptyPersona, saveVault, setPendingVault } from '../store/persona';
 import { createStore } from '../store/store';
 import { WalletProvider } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
@@ -72,5 +72,74 @@ describe('useVault', () => {
       </WalletProvider>,
     );
     expect(screen.getByTestId('stage')).toHaveTextContent('none');
+  });
+
+  it('reads the chain again at once when a stop from the guardian phone arrives as an alert', async () => {
+    const persona = createStore(
+      saveVault(emptyPersona, {
+        config,
+        guardianLabel: 'Sara',
+        createdBlock: 95n,
+        createdAtMs: 1,
+        watchedAtMs: null,
+        queuedHere: [],
+        tested: true,
+      }),
+    );
+    const heads = jest.fn(() =>
+      Promise.resolve({ number: 100n, timestamp: 1_000n, baseFeePerGas: 1_000n }),
+    );
+    const counted = () =>
+      fakeReader('https://a.example', {
+        head: heads,
+        balance: () => Promise.resolve(10n ** 18n),
+        call: () => Promise.reject(new Error('not read in this test')),
+      });
+    const services = testServices({ persona, access: accessWith([counted(), counted()]) });
+    await render(
+      <WalletProvider services={services}>
+        <Probe />
+      </WalletProvider>,
+    );
+    await act(() => undefined);
+    const before = heads.mock.calls.length;
+    await act(() => {
+      persona.set((data) => ({
+        ...data,
+        alerts: { ...data.alerts, missed: true },
+      }));
+    });
+    expect(heads.mock.calls.length).toBe(before);
+    await act(() => {
+      persona.set((data) => ({
+        ...data,
+        alerts: {
+          ...data.alerts,
+          items: [
+            {
+              key: `vault_config_changed|84532|${config.delay}|delay_nonce_set:6`,
+              kind: 'vault_config_changed',
+              level: 'caution',
+              chainId: 84532,
+              address: config.delay,
+              role: 'vault',
+              nonce: 'delay_nonce_set:6',
+              flagId: '1',
+              blockNumber: 1n,
+              facts: {},
+              state: 'open',
+              count: 1,
+              firstSeenMs: 0,
+              lastSeenMs: 0,
+              handledAtMs: null,
+              expectedUntilMs: null,
+            },
+          ],
+        },
+      }));
+    });
+    await waitFor(() => {
+      expect(heads.mock.calls.length).toBeGreaterThan(before);
+    });
   });
 });
