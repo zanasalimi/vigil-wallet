@@ -493,7 +493,7 @@ describe('vault dashboard', () => {
           source: 'chain',
           serverIgnored: false,
           truncated: false,
-          closed: [],
+          closed: [gone()],
           historyComplete: true,
         },
       });
@@ -501,6 +501,9 @@ describe('vault dashboard', () => {
     expect(screen.queryByTestId('vault-cancel-all')).toBeNull();
     await rerender(<VaultView {...props(many(4))} />);
     expect(screen.getByText(copy.vault.cancelAll(4))).toBeTruthy();
+    // A long history must not push the action off screen, so it comes after it.
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('"vault-cancel-all"')).toBeLessThan(tree.indexOf('"vault-closed-4"'));
   });
 
   it('offers to clear an expired item and gives it no Cancel', async () => {

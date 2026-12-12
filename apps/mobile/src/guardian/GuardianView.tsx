@@ -220,7 +220,6 @@ export function GuardianView(props: GuardianViewProps) {
             );
           })
         )}
-        <ClosedItems items={closed} decimals={decimals} symbol={symbol} />
         {items.length > 1 ? (
           <Button
             label={text.stopAllCount(items.length)}
@@ -242,6 +241,8 @@ export function GuardianView(props: GuardianViewProps) {
         <AppText variant="footnote" color="secondary">
           {text.noSend}
         </AppText>
+        {/* Past withdrawals go after the actions, which a long history would push off screen. */}
+        <ClosedItems items={closed} decimals={decimals} symbol={symbol} />
         <Button
           label={text.forgetAction}
           variant="ghost"

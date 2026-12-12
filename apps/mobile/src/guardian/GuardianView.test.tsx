@@ -153,6 +153,10 @@ describe('guardian view history', () => {
     await render(<GuardianView {...props(watching({ queue: stopped }))} />);
     expect(screen.getByText(copy.vault.closedStatus.cancelled)).toBeOnTheScreen();
     expect(screen.getByTestId('guardian-empty')).toBeOnTheScreen();
+    // A long history must not push the actions off screen, so it comes after them.
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('"guardian-release"')).toBeGreaterThan(-1);
+    expect(tree.indexOf('"guardian-release"')).toBeLessThan(tree.indexOf('"vault-closed-4"'));
   });
 });
 

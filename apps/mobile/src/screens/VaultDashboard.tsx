@@ -265,17 +265,6 @@ export function VaultDashboard({
           {copy.vault.queueTruncated(items.length)}
         </AppText>
       ) : null}
-      {queue?.kind === 'ok' ? (
-        <ClosedItems items={queue.closed} decimals={decimals} symbol={symbol} />
-      ) : null}
-      {queue?.kind === 'ok' && !queue.historyComplete ? (
-        <Banner
-          variant="info"
-          title={copy.vault.historyIncompleteTitle}
-          message={copy.vault.historyIncompleteBody}
-          testID="vault-history-incomplete"
-        />
-      ) : null}
       {items.length > 3 ? (
         <Button
           label={copy.vault.cancelAll(items.length)}
@@ -293,6 +282,18 @@ export function VaultDashboard({
           state={busy ? 'disabled' : 'default'}
           onPress={onClearExpired}
           testID="vault-clear-expired"
+        />
+      ) : null}
+      {/* Past withdrawals go after the actions, which a long history would push off screen. */}
+      {queue?.kind === 'ok' ? (
+        <ClosedItems items={queue.closed} decimals={decimals} symbol={symbol} />
+      ) : null}
+      {queue?.kind === 'ok' && !queue.historyComplete ? (
+        <Banner
+          variant="info"
+          title={copy.vault.historyIncompleteTitle}
+          message={copy.vault.historyIncompleteBody}
+          testID="vault-history-incomplete"
         />
       ) : null}
 
