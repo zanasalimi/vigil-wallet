@@ -10,6 +10,8 @@ import type { VaultSigner } from '../signing/native';
 import { emptyPersona, saveVault, setPendingVault, type PersonaData } from '../store/persona';
 import { createStore } from '../store/store';
 import { createVaultController, type VaultControllerDeps } from './controller';
+import type { QueueLoad } from './queue';
+import * as slots from './slots';
 import type { VaultCore } from './core';
 import type { PendingVault, VaultRecord } from './types';
 
@@ -62,6 +64,7 @@ function make(
     vaultQueue?: VaultControllerDeps['vaultQueue'];
     signer?: Parameters<typeof fakeSigner>[0];
     sleep?: (ms: number) => Promise<void>;
+    random?: () => number;
   } = {},
 ) {
   const spent: string[] = [];
@@ -109,6 +112,7 @@ function make(
     randomSalt: () => `0x${'01'.repeat(32)}`,
     nowMs: () => 5_000,
     sleep: options.sleep ?? (() => Promise.resolve()),
+    ...(options.random === undefined ? {} : { random: options.random }),
     onSetupFailed: () => {
       spent.push('failed');
     },
@@ -218,6 +222,74 @@ describe('vault controller', () => {
       asked.push(count);
     }
     expect(asked).toEqual([4, 4]);
+  });
+
+  it('shows its own vault as soon as it is read, while the pad vaults after it are still read', async () => {
+    const padReads = Promise.withResolvers<`0x${string}`>();
+    const slotReader = reader({
+      call: (to) =>
+        to.toLowerCase() === config.delay.toLowerCase()
+          ? Promise.reject(new Error('not needed here'))
+          : padReads.promise,
+    });
+    const { controller } = make({
+      persona: saveVault(emptyPersona, record),
+      readers: [slotReader, slotReader],
+      // Keeps the shuffled order as given, so the own vault is read first.
+      random: () => 0.999,
+    });
+    const done = controller.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(controller.state.get()).toMatchObject({
+      loading: false,
+      queue: { kind: 'unavailable' },
+    });
+    padReads.resolve(`0x${'0'.repeat(64)}`);
+    await done;
+  });
+
+  it('shows what is waiting while the past withdrawals are still proven, keeping the shown past', async () => {
+    const state = { txNonce: 6n, queueNonce: 6n, cooldown: 1n, expiration: 1n, headTimestamp: 1n };
+    const shown: QueueLoad = {
+      kind: 'ok',
+      state: { ...state, txNonce: 5n },
+      items: [],
+      source: 'chain',
+      serverIgnored: false,
+      truncated: false,
+      closed: [],
+      historyComplete: true,
+    };
+    const waiting: QueueLoad = { ...shown, state, historyComplete: false };
+    const history = Promise.withResolvers<slots.SlotRead[]>();
+    const spy = jest
+      .spyOn(slots, 'readSlots')
+      .mockImplementationOnce((_deps, _pair, _chain, _real, _random, onReal) => {
+        const first: slots.SlotRead = {
+          record,
+          queue: shown,
+          balance: { kind: 'unavailable' },
+          fees: { kind: 'unavailable' },
+        };
+        onReal?.(first);
+        return Promise.resolve([first]);
+      })
+      .mockImplementationOnce((_deps, _pair, _chain, _real, _random, _onReal, onWaiting) => {
+        onWaiting?.(record, waiting);
+        return history.promise;
+      });
+    const { controller } = make({ persona: saveVault(emptyPersona, record) });
+    await controller.refresh();
+    const next = controller.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(controller.state.get().queue).toMatchObject({
+      kind: 'ok',
+      state: { txNonce: 6n },
+      historyComplete: true,
+    });
+    history.resolve([]);
+    await next;
+    spy.mockRestore();
   });
 
   it('refuses a vault beyond the slots a phone has', async () => {

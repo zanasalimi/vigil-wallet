@@ -59,19 +59,29 @@ export async function readSlots(
   chainId: number,
   real: readonly VaultRecord[],
   random: () => number = secureRandom,
+  onReal?: (read: SlotRead) => void,
+  onWaiting?: (record: VaultRecord, load: QueueLoad) => void,
 ): Promise<SlotRead[]> {
   const reads = await readEachSlot(
     chainId,
     real,
     async (record) => {
+      // Only an own vault hands over its waiting items early; the requests are the same for all.
+      const waiting =
+        onWaiting !== undefined && real.includes(record)
+          ? (load: QueueLoad) => {
+              onWaiting(record, load);
+            }
+          : undefined;
       const [queue, balance, fees] = await Promise.all([
-        loadQueue(deps, record),
+        loadQueue(deps, record, waiting),
         readBalance(pair, record.config.guardian),
         readFees(pair),
       ]);
       return { record, queue, balance, fees };
     },
     random,
+    onReal,
   );
   return reads;
 }
@@ -79,12 +89,15 @@ export async function readSlots(
 /**
  * The loop every screen reads its vaults with: all the slots one after the other in a random
  * order, the same `read` for a real vault and a pad vault, and only the real answers returned.
+ * `onReal` hands each real answer over the moment it arrives, so a screen can show it while the
+ * pads after it are still read; what goes out on the network is the same either way.
  */
 export async function readEachSlot<T>(
   chainId: number,
   real: readonly VaultRecord[],
   read: (record: VaultRecord) => Promise<T>,
   random: () => number = secureRandom,
+  onReal?: (answer: T) => void,
 ): Promise<T[]> {
   const own = real.map((record) => ({ record, real: true }));
   const pads = padVaults(chainId)
@@ -93,7 +106,10 @@ export async function readEachSlot<T>(
   const answers: T[] = [];
   for (const slot of shuffled([...own, ...pads], random)) {
     const answer = await read(slot.record);
-    if (slot.real) answers.push(answer);
+    if (slot.real) {
+      answers.push(answer);
+      onReal?.(answer);
+    }
   }
   return answers;
 }

@@ -24,7 +24,7 @@ import {
   type VaultOperation,
 } from './operations';
 import { keepReadable, type QueueLoad, type QueueMemory } from './queue';
-import { readSlots } from './slots';
+import { readSlots, type SlotRead } from './slots';
 import type { VaultQueueQuery, VaultQueueResult } from './serverQueue';
 import { checkDeployed, checkSetup, startSetup, type SetupStart } from './setup';
 import {
@@ -93,6 +93,8 @@ export interface VaultControllerDeps {
   queueMemory?: QueueMemory;
   vaultWatch: (vault: { chainId: number; safe: Address; delay: Address }) => Promise<boolean>;
   randomSalt: () => Hex;
+  /** Order of the vault slot reads; a secure shuffle unless a test fixes it. */
+  random?: () => number;
   nowMs: () => number;
   /** Delay between receipt checks; defaults to a real timer. */
   sleep?: (ms: number) => Promise<void>;
@@ -241,6 +243,35 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
     // Every persona reads all its vault slots, the empty ones from pad vaults, and settles only
     // when the last one has answered. What this persona holds is not visible in what it sends.
     const own = deps.persona.get().vaults.filter((entry) => entry.config.chainId === deps.chain.id);
+    // The open vault is shown the moment its own slot is read; the pads read after it do not
+    // hold it back. A newer read that already showed wins over an older one that answers late.
+    const show = (mine: SlotRead) => {
+      if (record === null || mine.record !== record || read < shownRead) return;
+      shownRead = read;
+      const { fees, balance, queue } = mine;
+      const fee =
+        fees.kind === 'unavailable' ? null : feeCap(fees.value.baseFee, fees.value.priorityFee);
+      patch({
+        loading: false,
+        queue: state.get().record === record ? keepReadable(state.get().queue, queue) : queue,
+        guardianBalance:
+          balance.kind === 'agree' || balance.kind === 'disagree' ? balance.value : null,
+        guardianGasFloor: fee === null ? null : deps.vaultCore.guardianGasFloor(deps.chain.id, fee),
+      });
+    };
+    // What is waiting shows before the past is proven, which can take many reads. The past
+    // already on screen stays until the full read replaces it, so it does not flicker away.
+    const showWaiting = (vault: VaultRecord, load: QueueLoad) => {
+      if (record === null || vault !== record || read < shownRead) return;
+      const shown = state.get().queue;
+      patch({
+        loading: false,
+        queue:
+          shown?.kind === 'ok' && load.kind === 'ok'
+            ? { ...load, closed: shown.closed, historyComplete: shown.historyComplete }
+            : keepReadable(shown, load),
+      });
+    };
     const reads = await readSlots(
       {
         pair,
@@ -252,24 +283,12 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
       pair,
       deps.chain.id,
       record === null ? own : [record, ...own.filter((entry) => entry !== record)],
+      deps.random,
+      show,
+      showWaiting,
     );
     if (record === null || read < shownRead) return;
-    shownRead = read;
-    const mine = reads.find((entry) => entry.record === record);
-    if (mine === undefined) {
-      patch({ loading: false });
-      return;
-    }
-    const { fees, balance, queue } = mine;
-    const fee =
-      fees.kind === 'unavailable' ? null : feeCap(fees.value.baseFee, fees.value.priorityFee);
-    patch({
-      loading: false,
-      queue: state.get().record === record ? keepReadable(state.get().queue, queue) : queue,
-      guardianBalance:
-        balance.kind === 'agree' || balance.kind === 'disagree' ? balance.value : null,
-      guardianGasFloor: fee === null ? null : deps.vaultCore.guardianGasFloor(deps.chain.id, fee),
-    });
+    if (!reads.some((entry) => entry.record === record)) patch({ loading: false });
   }
 
   /**
