@@ -240,6 +240,7 @@ async fn approvals_fold_the_owners_logs_and_leave_no_trace_of_the_owner() {
         data: Bytes::from(B256::left_padding_from(&amount.to_be_bytes()).to_vec()),
         block_number: block,
         log_index: 0,
+        tx_hash: B256::ZERO,
     };
     let chain = FixtureChain::new()
         .with_head(1, 100)
@@ -296,8 +297,9 @@ async fn flags_page_with_a_cursor_and_report_watcher_heads() {
     let pool = common::api_pool(&backend).await;
     for (index, address) in [[1_u8; 20], [2; 20], [3; 20]].iter().enumerate() {
         sqlx::query(
-            "INSERT INTO flags (chain_id, address, kind, severity, block_number, tx_hash, log_index, published_at)
-             VALUES (1, $1, 'proxy_upgrade', 'caution', $2, $3, 0, now())",
+            "INSERT INTO flags (chain_id, address, kind, severity, block_number, tx_hash, log_index, published_at, facts)
+             VALUES (1, $1, 'proxy_upgrade', 'caution', $2, $3, 0, now(),
+                     '{\"previous_implementation\":null,\"new_implementation\":\"0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed\"}'::jsonb)",
         )
         .bind(address.as_slice())
         .bind(i64::try_from(index).unwrap())
@@ -321,6 +323,13 @@ async fn flags_page_with_a_cursor_and_report_watcher_heads() {
     assert_eq!(flags.len(), 3);
     assert_eq!(flags[0]["kind"], "proxy_upgrade");
     assert_eq!(flags[0]["severity"], "caution");
+    assert_eq!(
+        flags[0]["facts"],
+        json!({
+            "previous_implementation": null,
+            "new_implementation": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+        })
+    );
     assert_eq!(all["has_more"], false);
     assert_eq!(
         all["watcher_head"],
@@ -389,7 +398,7 @@ async fn push_tokens_register_and_remove_idempotently() {
 
     for _ in 0..2 {
         let (status, _) =
-            common::send_protected(&app, &Protected::post("/v1/push-tokens", body)).await;
+            common::send_protected(&app, &Protected::post_harder("/v1/push-tokens", body, 2)).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM push_tokens")
@@ -411,7 +420,7 @@ async fn push_tokens_register_and_remove_idempotently() {
 
     let (status, error) = common::call(
         &app,
-        &Protected::post("/v1/push-tokens", r#"{"provider":"sms","token":"x"}"#),
+        &Protected::post_harder("/v1/push-tokens", r#"{"provider":"sms","token":"x"}"#, 2),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -419,50 +428,40 @@ async fn push_tokens_register_and_remove_idempotently() {
 }
 
 #[tokio::test]
-async fn vault_watch_needs_an_enabled_module_and_expires() {
-    let safe = address!("4444444444444444444444444444444444444444");
-    let module = address!("5555555555555555555555555555555555555555");
-    let mut call = vec![0x2d, 0x9a, 0xd5, 0x3d];
-    call.extend_from_slice(&[0; 12]);
-    call.extend_from_slice(module.as_slice());
-    let mut yes = vec![0_u8; 32];
-    yes[31] = 1;
-    let chain = FixtureChain::new().with_head(1, 50).with_call(
-        1,
-        safe,
-        Bytes::from(call),
-        Bytes::from(yes),
-    );
+async fn a_push_token_may_name_its_platform_and_keeps_it_when_registered_again_without() {
     let backend = common::start_migrated().await;
     let pool = common::api_pool(&backend).await;
-    let app = common::app_with(
-        &backend,
-        Setup {
-            chain: Arc::new(chain),
-            ..Setup::default()
-        },
-    )
-    .await;
-    let body = |module: Address| {
-        json!({"chain_id": "1", "safe": format!("{safe:#x}"), "delay_module": format!("{module:#x}")}).to_string()
+    let app = common::app(&backend).await;
+    let platform = || async {
+        sqlx::query_scalar::<_, Option<String>>("SELECT platform FROM push_tokens")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
     };
 
+    let with = r#"{"provider":"expo","token":"ExponentPushToken[abcdef]","platform":"android"}"#;
     let (status, _) =
-        common::send_protected(&app, &Protected::post("/v1/vaults/watch", &body(module))).await;
+        common::send_protected(&app, &Protected::post_harder("/v1/push-tokens", with, 2)).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let secs: i64 = sqlx::query_scalar(
-        "SELECT EXTRACT(EPOCH FROM (expires_at - now()))::bigint FROM vault_watch",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert!((29 * 86_400..=30 * 86_400).contains(&secs), "{secs}");
+    assert_eq!(platform().await.as_deref(), Some("android"));
 
-    let other = address!("6666666666666666666666666666666666666666");
-    let (status, error) =
-        common::call(&app, &Protected::post("/v1/vaults/watch", &body(other))).await;
+    let without = r#"{"provider":"expo","token":"ExponentPushToken[abcdef]"}"#;
+    let (status, _) =
+        common::send_protected(&app, &Protected::post_harder("/v1/push-tokens", without, 2)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(platform().await.as_deref(), Some("android"));
+
+    let (status, error) = common::call(
+        &app,
+        &Protected::post_harder(
+            "/v1/push-tokens",
+            r#"{"provider":"expo","token":"ExponentPushToken[abcdef]","platform":"windows"}"#,
+            2,
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(error["error"]["code"], "validation_failed");
+    assert_eq!(error["error"]["details"][0]["field"], "platform");
 }
 
 #[tokio::test]
@@ -484,6 +483,7 @@ async fn nothing_the_user_sent_is_left_in_postgres_or_redis() {
                 data: Bytes::from(vec![0_u8; 32]),
                 block_number: 5,
                 log_index: 0,
+                tx_hash: B256::ZERO,
             }],
         )
         .with_state(1, common::at_present(ETH_TRANSFER));
@@ -644,4 +644,24 @@ async fn prices_are_unavailable_without_a_source() {
 
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"]["code"], "unavailable");
+}
+
+#[tokio::test]
+async fn registering_a_push_token_costs_two_bits_more_than_a_lookup() {
+    let backend = common::start_migrated().await;
+    let app = common::app(&backend).await;
+    let body = r#"{"provider":"expo","token":"ExponentPushToken[abcdef]"}"#;
+    // A proof for the base difficulty meets this route's only one time in four, so some attempt
+    // in sixty-four is refused for its proof, and none can be refused for its body.
+    let mut refused = false;
+    for _ in 0..64 {
+        let response = common::send(&app, Protected::post("/v1/push-tokens", body).build()).await;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            let body = common::json_body(response).await;
+            assert_eq!(body["error"]["code"], "pow_insufficient");
+            refused = true;
+            break;
+        }
+    }
+    assert!(refused);
 }

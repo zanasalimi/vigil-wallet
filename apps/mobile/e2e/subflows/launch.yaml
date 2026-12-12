@@ -4,8 +4,31 @@ appId: app.vigil.wallet
 - launchApp:
     clearState: true
     stopApp: true
+    # The emulator image grants the camera at install; a new user has not been asked yet.
+    permissions:
+      camera: unset
 - runFlow:
     when:
       true: ${METRO_URL != undefined && METRO_URL != ''}
     commands:
+      # The launcher drops a link that arrives before it has finished starting.
+      - extendedWaitUntil:
+          visible: Development Build
+          timeout: 60000
       - openLink: exp+vigil://expo-development-client/?url=${encodeURIComponent(METRO_URL)}
+      # The first load of a development build opens the developer menu; close it.
+      - extendedWaitUntil:
+          visible: This is the developer menu.*
+          timeout: 90000
+          optional: true
+      - runFlow:
+          when:
+            visible: This is the developer menu.*
+          commands:
+            - tapOn: Continue
+            - pressKey: back
+# A cleared install always opens on the welcome screen; a development build first loads its
+# bundle from Metro, which takes a while on an emulator.
+- extendedWaitUntil:
+    visible: "Hi, I'm Vigil."
+    timeout: 90000

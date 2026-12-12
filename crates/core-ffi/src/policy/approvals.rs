@@ -4,7 +4,8 @@
 use vigil_core::approvals as core;
 
 use super::request::{parse_address, parse_amount};
-use super::{ReasonCode, SignError, guarded};
+use super::{ReasonCode, SignError};
+use crate::guard::guarded;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum RevokeTarget {
@@ -83,6 +84,66 @@ pub fn revoke_call(target: RevokeTarget) -> Result<RevokeCall, SignError> {
             to: call.to.to_string(),
             data: call.data,
         })
+    })
+}
+
+/// The call that moves the owner's Permit2 nonce forward by a random distance, which kills the
+/// permits signed for the nonces it passes and that a Permit2 revoke leaves valid. A permit for
+/// the nonce it lands on stays usable. `current_nonce` is what Permit2 reports for the owner, token and
+/// spender; the caller reads it from the chain.
+#[uniffi::export]
+pub fn permit2_invalidate_call(
+    permit2: String,
+    token: String,
+    spender: String,
+    current_nonce: String,
+) -> Result<RevokeCall, SignError> {
+    guarded(|| {
+        let call = core::permit2_invalidate_call(
+            parse_address(&permit2)?,
+            parse_address(&token)?,
+            parse_address(&spender)?,
+            parse_amount(&current_nonce)?,
+        )
+        .map_err(|_| malformed())?;
+        Ok(RevokeCall {
+            to: call.to.to_string(),
+            data: call.data,
+        })
+    })
+}
+
+/// One read the app makes of Permit2 before a permit is signed.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Permit2Query {
+    pub token: String,
+    pub spender: String,
+    /// The contract to call.
+    pub to: String,
+    pub data: Vec<u8>,
+}
+
+/// The reads a Permit2 allowance permit needs: one `allowance` call per token it names, for the
+/// account that would sign. Empty for any other request. The app sends them and hands the raw
+/// answers back in the sign context; it does not read them.
+#[uniffi::export]
+pub fn permit2_allowance_reads(
+    json: Vec<u8>,
+    chain_id: u64,
+    owner: String,
+) -> Result<Vec<Permit2Query>, SignError> {
+    guarded(|| {
+        let reads = core::permit2_allowance_reads(&json, chain_id, parse_address(&owner)?)
+            .map_err(|_| malformed())?;
+        Ok(reads
+            .into_iter()
+            .map(|read| Permit2Query {
+                token: read.token.to_string(),
+                spender: read.spender.to_string(),
+                to: read.to.to_string(),
+                data: read.data,
+            })
+            .collect())
     })
 }
 

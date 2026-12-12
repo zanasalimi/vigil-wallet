@@ -4,15 +4,48 @@ import Foundation
 /// against this protocol; one small adapter maps it onto the generated uniffi bindings. That
 /// keeps every rule that is not cryptography testable without the Rust library, and keeps the
 /// generated types out of the views.
-protocol KeyCore: AnyObject {
+/// One page of the signed flag feed exactly as the server sent it, with the hash of its request.
+struct FeedPage: Equatable {
+  let envelope: Data
+  let requestHash: Data
+}
+
+/// A contract or token on one chain that a persona wants a wake for. `chainId` is decimal.
+struct FilterEntry: Equatable {
+  let chainId: String
+  let address: String
+}
+
+/// The install's new union filter and the persona's 256 inserts to keep in its own store.
+struct FilterUpdate: Equatable {
+  let filter: Data
+  let inserts: Data
+}
+
+/// The install-level half of the core: what the push handler needs with no persona open.
+protocol WakeCore: AnyObject {
+  /// Whether anything on the page deserves the fixed notification. Throws `KeyFailure` when the
+  /// page does not verify against the pinned key or the install state has the wrong size.
+  func wakeMatches(_ page: FeedPage, installSalt: Data, filter: Data) throws -> Bool
+}
+
+/// What an open persona contributes to the install's union filter.
+protocol FilterSession: AnyObject {
+  func updateFilter(installSalt: Data, filter: Data, previousInserts: Data, own: [FilterEntry]) throws
+    -> FilterUpdate
+  /// The account address the core derives from the open slot's own entropy.
+  func decoyAddress(_ index: UInt32) throws -> String
+}
+
+protocol KeyCore: WakeCore {
   func bip39Words() -> [String]
   func generateSeed(_ wordCount: WordCount) throws -> CoreSeed
   /// Throws `KeyFailure` with `.invalidChecksum` for a phrase that is not valid.
   func seedFromWordIndices(_ packed: Data) throws -> CoreSeed
   func calibrateKdf() throws -> KdfParams
   func provision(
-    seed: CoreSeed, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
-    hardware: HardwareDevice
+    seed: CoreSeed, mode: InstallMode, pin: Data, params: KdfParams, presenceKeyA: Data?,
+    presenceKeyB: Data?, hardware: HardwareDevice
   ) throws -> Provisioned
   func unlock(pin: Data, slotA: Data, slotB: Data, hardware: HardwareDevice) throws -> CoreSession
   func unlockWithKeys(keyA: Data, keyB: Data, slotA: Data, slotB: Data) throws -> CoreSession
@@ -22,7 +55,7 @@ protocol KeyCore: AnyObject {
   func openBackup(file: Data, passphrase: Data) throws -> CoreBackup
   /// Like `provision`, from an opened backup instead of a fresh seed.
   func restore(
-    backup: CoreBackup, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
+    backup: CoreBackup, mode: InstallMode, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
     hardware: HardwareDevice
   ) throws -> Provisioned
 }
@@ -47,6 +80,9 @@ struct SealedPersona {
   let slot: Data
   let store: Data
 }
+
+/// What the install is for. Both personas of one install share it and it never changes.
+enum InstallMode: String { case wallet, guardian }
 
 enum WordCount: Int {
   case twelve = 12
@@ -115,9 +151,29 @@ struct SignFailure: Error, Equatable {
 }
 
 /// Decrypted slot contents. Every method throws `KeyFailure(.locked)` after `lock()`.
-protocol CoreSession: AnyObject {
+protocol CoreSession: FilterSession, ReleaseCore {
   func slot() -> SlotLetter
   func address(_ index: UInt32) throws -> String
+  func installMode() throws -> InstallMode
+  /// Starts the exchange that makes this phone the main phone or the guardian of a vault.
+  func beginPairing(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws
+    -> CorePairing
+  /// The vault a plan frame describes, with the addresses the core computes for it, once the frame's
+  /// signature checks out against the peer's key and the pairing's transcript.
+  func readPlan(peer: PairedPeer, _ parts: [String]) throws -> PlannedVault
+  /// The text parts of the signed plan frame for the peer's pairing and a 32-byte salt.
+  func signPlan(peer: PairedPeer, salt: Data) throws -> [String]
+  /// The text parts of the signed frame that hands the pin's vault to the guardian of the peer's pairing.
+  func signMove(peer: PairedPeer, pin: VaultPin) throws -> [String]
+  /// Whether the core accepts `snapshot`, the raw results of the reads it asked for, as the vault `config` on
+  /// `chainId`. A core that cannot check says no.
+  func vaultHolds(chainId: UInt64, config: VaultConfigData, snapshot: [Data]) -> Bool
+  /// The addresses the core computes for the vault a creation request asks for.
+  func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
+    -> PlannedVault
+  /// The pin the vault of a guardian replacement has once it has run: the new guardian and the canceller the
+  /// core installs for it. Throws `SignFailure`.
+  func replacedPin(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> VaultPin
   /// Throws `SignFailure` only for requests that cannot be decoded at all.
   func prepare(_ input: SignInput) throws -> Prepared
   /// Throws `SignFailure`. Returns the signed transaction or the signature.
@@ -139,4 +195,8 @@ protocol CoreSession: AnyObject {
   /// Slot A only: seals the decoy persona under `duressPin`.
   func sealDecoy(duressPin: Data, presenceKeyB: Data?, hardware: HardwareDevice) throws -> SealedPersona
   func lock()
+}
+
+extension CoreSession {
+  func vaultHolds(chainId: UInt64, config: VaultConfigData, snapshot: [Data]) -> Bool { false }
 }

@@ -9,6 +9,19 @@ env:
 - assertVisible: Hi, I'm Vigil.
 - assertVisible: Your keys never leave this phone
 - tapOn: Create a new wallet
+
+# The backup choice comes first: the keys exist before the PIN seals them. Continue stays off
+# until a card is picked, and "Do it later" skips the backup.
+- extendedWaitUntil:
+    visible: Back up your wallet
+    timeout: 30000
+# Each card reads out as one element, title first, so the titles are matched as prefixes.
+- assertVisible: Encrypted backup file.*
+- assertVisible: Write down 12 words.*
+- assertVisible:
+    id: backup-continue
+    enabled: false
+- tapOn: Do it later
 - extendedWaitUntil:
     visible: Create a PIN
     timeout: 20000
@@ -34,15 +47,22 @@ env:
 - assertVisible: Those PINs don't match. Try again.
 - assertVisible: Create a PIN
 
-# Going back from the first PIN screen asks before discarding the new wallet (Android).
+# Back from the first PIN screen returns to the backup choice, where leaving asks before it
+# discards the new wallet (Android).
 - runFlow:
     when:
       platform: Android
     commands:
       - back
+      - extendedWaitUntil:
+          visible: Back up your wallet
+      - back
       - assertVisible: Start over?
       - tapOn: Keep going
-      - assertVisible: Create a PIN
+      - assertVisible: Back up your wallet
+      - tapOn: Do it later
+      - extendedWaitUntil:
+          visible: Create a PIN
 
 - runFlow:
     file: subflows/enter-pin.yaml
@@ -56,21 +76,26 @@ env:
       PIN: ${PIN}
 
 # The biometric offer only appears when something is enrolled.
+- extendedWaitUntil:
+    visible: Not now|Set a screen lock first|Add a second PIN?
+    timeout: 30000
 - runFlow:
     when:
       visible: Not now
     commands:
       - tapOn: Not now
+# A phone with no screen lock gets a one-time notice and carries on with the PIN alone.
+- runFlow:
+    when:
+      visible: Set a screen lock first
+    commands:
+      - tapOn: Continue
 
-# Backup choice: Continue stays off until a card is picked.
+# The second PIN is offered once; the duress parity flow covers setting it.
 - extendedWaitUntil:
-    visible: Back up your wallet
-- assertVisible: Cloud backup
-- assertVisible: Write down 12 words
-- assertVisible:
-    id: backup-continue
-    enabled: false
-- tapOn: Do it later
+    visible: Add a second PIN?
+    timeout: 30000
+- tapOn: Skip
 - extendedWaitUntil:
     visible: You're protected
 - assertVisible: Your wallet is ready on Sepolia, a test network.

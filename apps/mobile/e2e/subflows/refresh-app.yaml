@@ -1,0 +1,9 @@
+# Leaves the app and comes back, which is what makes it read the chain again, then unlocks it
+# if it locked itself meanwhile. Pass PIN.
+appId: app.vigil.wallet
+---
+- pressKey: home
+- runFlow:
+    file: unlock-if-locked.yaml
+    env:
+      PIN: ${PIN}

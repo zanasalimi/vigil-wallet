@@ -1,0 +1,12 @@
+{
+  "solc": "0.8.26",
+  "evm_version": "paris",
+  "optimizer_runs": 200,
+  "immutables": {
+    "safe": [146],
+    "delay": [193],
+    "guardian": [80]
+  },
+  "creation_code_keccak256": "0xe3644b8f57a6763e659aa1b9602af925ef34776c5980120e312949db36c11a47",
+  "runtime_template_keccak256": "0xe415d0df2f9f9c3f305c343ed15c84552111aad3c261badb02e4b901aca2367c"
+}

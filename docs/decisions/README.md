@@ -26,6 +26,7 @@ supersedes the old one.
 | [0018](0018-shared-flag-cache-and-install-mode.md) | Shared flag cache and install mode | Accepted |
 | [0019](0019-per-address-risk-verdicts-and-local-intent.md) | Per-address risk verdicts and the local intent check | Accepted |
 | [0020](0020-ci-coverage-and-backend-without-provider-keys.md) | What CI runs and the backend without provider keys | Accepted |
+| [0021](0021-two-phone-pairing-and-frames.md) | Two-phone pairing, signed frames and the 2-of-2 release | Accepted |
 
 Format: Status, Context, Decision, Consequences, Alternatives considered. New records take the
 next number and a short kebab-case title.

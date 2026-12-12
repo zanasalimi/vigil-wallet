@@ -18,6 +18,7 @@ status colours that carry meaning and are never used for decoration.
 | `semantic.background.surface-3` | `#262626` | Pressed and nested surfaces |
 | `semantic.background.surface-4` | `#323232` | Tracks, inactive switches |
 | `semantic.border.hairline` | `#FFFFFF` at 7% | Dividers inside surfaces |
+| `semantic.border.control` | `#6E6E75` | Outline of inputs and inactive switches, 4.2 : 1 on black |
 
 Elevation is expressed by lighter surfaces, not shadows. Surfaces never sit more than
 two steps above their parent.
@@ -28,7 +29,7 @@ two steps above their parent.
 | --- | --- | --- | --- |
 | `semantic.text.primary` | `#FFFFFF` | 21 : 1 | Titles, values, primary content |
 | `semantic.text.secondary` | `#A1A1A8` | 8.2 : 1 | Supporting text, labels |
-| `semantic.text.tertiary` | `#6E6E75` | 4.2 : 1 | Metadata at 15 px and above, icons |
+| `semantic.text.tertiary` | `#6E6E75` | 4.2 : 1 | Icons and decoration. Text that informs uses secondary |
 | `semantic.text.disabled` | `#4A4A50` | 2.4 : 1 | Disabled controls only, never information |
 
 ### Status

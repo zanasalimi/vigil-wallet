@@ -100,6 +100,23 @@ describe('HistoryScreen', () => {
     expect(wallet.persona.get().historyNoteSeen).toBe(true);
   });
 
+  it('lists a revoke by what it removed, with no amount', async () => {
+    const { wallet } = build(false);
+    wallet.persona.set((data) =>
+      recordSend(data, {
+        ...pending(wallet.nowMs()),
+        kind: 'revoke',
+        token: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+        amount: 0n,
+        symbol: 'TKN',
+        decimals: 0,
+      }),
+    );
+    await show(wallet);
+    expect(screen.getByText(/^Revoked TKN access for 0x2222/)).toBeOnTheScreen();
+    expect(screen.queryByText(/^[-−]0 TKN$/)).toBeNull();
+  });
+
   it('lists a pending send with its status', async () => {
     await show(build(true).wallet);
     expect(screen.getByText(/Pending/)).toBeOnTheScreen();

@@ -29,7 +29,7 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.full,
     flexDirection: 'row',
     gap: theme.space['2'],
-    height: theme.size['touch-min-ios'],
+    minHeight: theme.size['touch-min-ios'],
     maxWidth: '70%',
     paddingLeft: theme.space['1.5'],
     paddingRight: theme.space['3'],

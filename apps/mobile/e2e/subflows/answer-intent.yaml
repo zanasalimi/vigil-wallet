@@ -1,0 +1,12 @@
+# A dapp transaction first asks what the user expects. Answers "Not sure", so Vigil shows what
+# the request does without comparing it to an answer.
+appId: app.vigil.wallet
+---
+- extendedWaitUntil:
+    visible:
+      id: intent-sheet
+    timeout: 60000
+- tapOn:
+    id: intent-chip-not_sure
+- tapOn:
+    id: intent-continue

@@ -6,6 +6,8 @@
     reason = "each test binary uses a different subset of these helpers"
 )]
 
+pub mod vault;
+
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -212,7 +214,8 @@ pub async fn container_logs(container: &ContainerAsync<GenericImage>) -> String 
 /// refuses a head that is not recent and the recordings are older than that.
 pub fn at_present(json: &str) -> vigil_simulator::Fixture {
     let mut doc: serde_json::Value = serde_json::from_str(json).unwrap();
-    doc["block"]["timestamp"] = serde_json::Value::from(format!("{:#x}", now()));
+    *doc.pointer_mut("/block/timestamp").unwrap() =
+        serde_json::Value::from(format!("{:#x}", now()));
     vigil_simulator::Fixture::from_json(&doc.to_string()).unwrap()
 }
 
@@ -259,6 +262,13 @@ impl Protected {
 
     pub fn post(uri: &str, body: &str) -> Self {
         Self::new("POST", uri, Some(body))
+    }
+
+    /// A request to a route that asks for more work than a lookup, by `extra` bits.
+    pub fn post_harder(uri: &str, body: &str, extra: u8) -> Self {
+        let mut request = Self::post(uri, body);
+        request.difficulty = TEST_DIFFICULTY + extra;
+        request
     }
 
     /// The request hash the response must be bound to.

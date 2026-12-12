@@ -12,16 +12,21 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import app.vigil.signer.logic.AssistiveTech
 import app.vigil.signer.logic.Overlay
 
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -29,6 +34,94 @@ internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.den
 /** The system "remove animations" setting, which turns every spring into a short fade. */
 internal fun Context.reducedMotion(): Boolean =
   Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+/**
+ * True while a screen reader, Switch Access or Voice Access is running. None of them can press
+ * and hold, so controls that need a hold offer two steps instead.
+ */
+internal fun Context.holdUnavailable(): Boolean {
+  val manager = getSystemService(AccessibilityManager::class.java) ?: return false
+  val services = manager.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+  return AssistiveTech.needsTwoStep(manager.isTouchExplorationEnabled, services.map { it.resolveInfo.serviceInfo.packageName })
+}
+
+/** Calls [onChange] whenever an accessibility service starts or stops, until the returned handle is run. */
+internal fun Context.watchAssistiveTech(onChange: () -> Unit): () -> Unit {
+  val manager = getSystemService(AccessibilityManager::class.java) ?: return { }
+  val state = AccessibilityManager.AccessibilityStateChangeListener { onChange() }
+  val touch = AccessibilityManager.TouchExplorationStateChangeListener { onChange() }
+  manager.addAccessibilityStateChangeListener(state)
+  manager.addTouchExplorationStateChangeListener(touch)
+  return {
+    manager.removeAccessibilityStateChangeListener(state)
+    manager.removeTouchExplorationStateChangeListener(touch)
+  }
+}
+
+/** Gives a clickable view the Button role, which a bare TextView does not announce. */
+internal fun <T : View> T.asButton(): T {
+  ViewCompat.setAccessibilityDelegate(
+    this,
+    object : AccessibilityDelegateCompat() {
+      override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+        super.onInitializeAccessibilityNodeInfo(host, info)
+        info.className = android.widget.Button::class.java.name
+      }
+    },
+  )
+  return this
+}
+
+/** A button that opens and closes something, so a screen reader says which it is now. */
+internal fun <T : View> T.asToggleButton(expanded: () -> Boolean): T {
+  ViewCompat.setAccessibilityDelegate(
+    this,
+    object : AccessibilityDelegateCompat() {
+      override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+        super.onInitializeAccessibilityNodeInfo(host, info)
+        info.className = android.widget.Button::class.java.name
+        info.addAction(if (expanded()) AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_COLLAPSE else AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_EXPAND)
+      }
+    },
+  )
+  return this
+}
+
+/**
+ * Names a view for the end-to-end flows, which find elements by resource id and cannot see a
+ * programmatic view otherwise. The id is read each time the system describes the view, so a
+ * view can lose its id while it is not meant to be found. It adds nothing a user hears.
+ */
+internal fun <T : View> T.testId(id: () -> String?): T {
+  val previous = ViewCompat.getAccessibilityDelegate(this)
+  ViewCompat.setAccessibilityDelegate(
+    this,
+    object : AccessibilityDelegateCompat() {
+      override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+        if (previous != null) previous.onInitializeAccessibilityNodeInfo(host, info) else super.onInitializeAccessibilityNodeInfo(host, info)
+        info.viewIdResourceName = id()
+      }
+    },
+  )
+  return this
+}
+
+internal fun <T : View> T.testId(id: String): T = testId { id }
+
+/** True only in a build that can be debugged, which is where the flows may see more than a user does. */
+internal fun Context.isDebuggableBuild(): Boolean =
+  applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+internal fun <T : View> T.asHeading(): T {
+  ViewCompat.setAccessibilityHeading(this, true)
+  return this
+}
+
+/** Moves screen-reader focus to this view, for when a control is replaced under the user's finger. */
+internal fun View.focusForAccessibility() {
+  sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
+  performAccessibilityAction(AccessibilityNodeInfoCompat.ACTION_ACCESSIBILITY_FOCUS, null)
+}
 
 internal fun Context.text(
   value: CharSequence,
@@ -104,7 +197,9 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
       // are dropped while anything covers the window, and from Android 12 overlays are hidden.
       window.decorView.filterTouchesWhenObscured = true
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
-      // Only accessibility tools such as a screen reader may read this window's content.
+      // Only services flagged isAccessibilityTool may read this window. TalkBack, Switch Access and
+      // Voice Access are, so they keep working; other services that merely ask for the accessibility
+      // permission, such as autofill or a password manager overlay, are kept out.
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
       }
@@ -140,8 +235,11 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
     return super.dispatchTouchEvent(ev)
   }
 
-  fun setScreen(content: View) {
+  /** [paneTitle] is what a screen reader says when the window opens, before it reads the content. */
+  fun setScreen(content: View, paneTitle: String) {
     content.filterTouchesWhenObscured = true
+    ViewCompat.setAccessibilityPaneTitle(content, paneTitle)
+    window?.setTitle(paneTitle)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)

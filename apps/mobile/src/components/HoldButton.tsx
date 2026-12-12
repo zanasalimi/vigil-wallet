@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import {
+  type AccessibilityActionEvent,
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -13,7 +19,8 @@ import { buttonColors } from './Button';
 import { haptic } from './haptics';
 import { hitSlopFor, holdDurationMs, holdFillOpacity, holdPreviewProgress } from './metrics';
 import { settle, usePressPhysics } from './motion';
-import { useReducedMotion, useScreenReaderEnabled } from './useReducedMotion';
+import { announce, useAssistiveTechnology } from './a11y';
+import { useReducedMotion } from './useReducedMotion';
 
 export const holdButtonVariants = ['primary', 'destructive'] as const;
 export const holdButtonSizes = ['lg', 'md'] as const;
@@ -44,6 +51,12 @@ const dimensions: Readonly<
 };
 
 const armWindowMs = 5000;
+// An activation can arrive as both an accessibility action and a press; one gesture must
+// never arm and sign.
+const advanceGapMs = 300;
+const armedAnnouncement = `Tap again to sign, within ${String(armWindowMs / 1000)} seconds`;
+const expiredAnnouncement = 'Signing was not confirmed. Start again to sign.';
+const signAction = [{ name: 'activate', label: 'Sign' }];
 const seconds = String(holdDurationMs / 1000);
 
 type Phase = 'idle' | 'holding' | 'confirmed';
@@ -59,12 +72,13 @@ export function HoldButton({
   testID,
 }: HoldButtonProps) {
   const reduced = useReducedMotion();
-  const screenReader = useScreenReaderEnabled();
+  const assistive = useAssistiveTechnology();
   const physics = usePressPhysics(size === 'lg' ? 'large' : 'medium');
   const [phase, setPhase] = useState<Phase>('idle');
   const [armed, setArmed] = useState(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAdvance = useRef(0);
   // The timer outlives the render that started it, so it must call the latest handler.
   const onConfirmRef = useRef(onConfirm);
   useEffect(() => {
@@ -111,18 +125,32 @@ export function HoldButton({
     progress.value = settle(0, 'smooth', reduced);
   }
 
-  function handlePress() {
-    // Touch users commit by holding. Only a screen reader's activation gesture comes here,
-    // because it cannot hold, so it gets an explicit second step instead.
-    if (!screenReader || inert || phase !== 'idle') return;
+  // The two-step path for anyone who cannot hold: screen reader, switch and voice control.
+  function advance() {
+    if (inert || phase !== 'idle') return;
+    const now = Date.now();
+    if (now - lastAdvance.current < advanceGapMs) return;
+    lastAdvance.current = now;
     if (!armed) {
       setArmed(true);
+      announce(armedAnnouncement);
       armTimer.current = setTimeout(() => {
         setArmed(false);
+        announce(expiredAnnouncement);
       }, armWindowMs);
       return;
     }
     confirm();
+  }
+
+  function handlePress() {
+    // Touch users commit by holding, so a plain press only counts when something other than
+    // a finger is driving the screen.
+    if (assistive) advance();
+  }
+
+  function handleAction(event: AccessibilityActionEvent) {
+    if (event.nativeEvent.actionName === 'activate') advance();
   }
 
   const visibleLabel =
@@ -134,7 +162,7 @@ export function HoldButton({
           ? 'Tap again to sign'
           : label;
 
-  const hint = screenReader
+  const hint = assistive
     ? 'Double tap to arm, then double tap again to sign.'
     : `Press and hold for ${seconds} seconds to sign.`;
 
@@ -144,6 +172,8 @@ export function HoldButton({
       accessibilityRole="button"
       accessibilityLabel={visibleLabel}
       accessibilityHint={hint}
+      accessibilityActions={signAction}
+      onAccessibilityAction={handleAction}
       accessibilityState={{ disabled: inert, busy: state === 'loading' || phase === 'confirmed' }}
       disabled={inert}
       hitSlop={hitSlopFor(height)}

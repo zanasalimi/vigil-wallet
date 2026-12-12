@@ -3,7 +3,9 @@ import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'rea
 import Animated, { useAnimatedStyle, useSharedValue, withSequence } from 'react-native-reanimated';
 
 import { theme } from '../theme';
+import { liveRegion, useAnnounceChange } from './a11y';
 import { AppText } from './AppText';
+import { Icon } from './Icon';
 import { settle } from './motion';
 import { shakeDistance } from './metrics';
 import { useReducedMotion } from './useReducedMotion';
@@ -39,6 +41,7 @@ export interface TextFieldProps extends Pick<
   | 'secureTextEntry'
   | 'returnKeyType'
   | 'onSubmitEditing'
+  | 'multiline'
 > {
   label: string;
   value: string;
@@ -55,10 +58,10 @@ export interface TextFieldProps extends Pick<
 }
 
 const borderColors: Readonly<Record<TextFieldState, string>> = {
-  default: theme.color.border.hairline,
-  filled: theme.color.border.hairline,
+  default: theme.color.border.control,
+  filled: theme.color.border.control,
   disabled: theme.color.border.hairline,
-  focused: theme.color.text.tertiary,
+  focused: theme.color.text.primary,
   error: theme.color.status.danger,
 };
 
@@ -98,6 +101,7 @@ export function TextField({
   const isDisabled = state === 'disabled';
   const message = state === 'error' ? error : helper;
   const showError = state === 'error' && error !== undefined;
+  useAnnounceChange(showError ? `Error: ${error}` : null);
 
   return (
     <View style={styles.container}>
@@ -126,7 +130,7 @@ export function TextField({
             value={value}
             onChangeText={onChangeText}
             placeholder={placeholder}
-            placeholderTextColor={theme.color.text.tertiary}
+            placeholderTextColor={theme.color.text.secondary}
             selectionColor={theme.color.text.primary}
             underlineColorAndroid="transparent"
             editable={!isDisabled}
@@ -147,14 +151,23 @@ export function TextField({
         </Pressable>
       </Animated.View>
       {message === undefined ? null : (
-        <AppText
-          variant="footnote"
-          color="tertiary"
-          accessibilityLiveRegion="polite"
-          style={showError ? { color: theme.color.status.danger } : null}
-        >
-          {message}
-        </AppText>
+        <View {...liveRegion('polite')} style={styles.message}>
+          {showError ? (
+            <Icon
+              testID="text-field-error-icon"
+              name="warning"
+              size={theme.size['icon-sm']}
+              color={theme.color.status.danger}
+            />
+          ) : null}
+          <AppText
+            variant="footnote"
+            color="secondary"
+            style={[styles.messageText, showError ? { color: theme.color.status.danger } : null]}
+          >
+            {message}
+          </AppText>
+        </View>
       )}
     </View>
   );
@@ -171,5 +184,7 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  message: { flexDirection: 'row', alignItems: 'center', gap: theme.space['1.5'] },
+  messageText: { flex: 1 },
   input: { flex: 1, minWidth: 0, paddingVertical: theme.space['3'] },
 });

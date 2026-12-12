@@ -23,7 +23,7 @@ use vigil_core::signed_response::{ResponseHeader, sign_response};
 use vigil_core_ffi::{
     Asset, Confirmation, HardwareBinding, HardwareError, HardwareKind, Intent, IntentResult,
     KdfParams, PolicyOutcome, Prepared, ReasonCode, Requester, Seed, Session, SignContext,
-    SignError, SignRequest, Signer, SlotId, SummaryKind, TrustAnchor, Verdict,
+    SignError, SignRequest, Signer, SlotId, SlotMode, SummaryKind, TrustAnchor, Verdict,
     install_trust_anchor, max_risk_subjects, provision, summarize, unlock,
 };
 
@@ -116,6 +116,7 @@ fn wallet() -> Wallet {
     let decoy_presence = Presence::new(2);
     let provisioned = provision(
         Seed::from_entropy(vec![0x7f; 16]).unwrap(),
+        SlotMode::Wallet,
         PIN.to_vec(),
         FLOOR,
         Some(presence.public()),
@@ -187,6 +188,8 @@ fn context() -> SignContext {
         head: None,
         l1_fee_estimate: None,
         intent: None,
+        vaults: vec![],
+        permit2_reads: vec![],
     }
 }
 
@@ -332,7 +335,9 @@ fn signer_of(signed: &[u8], unsigned: &[u8]) -> Address {
 fn reasons(outcome: &PolicyOutcome) -> &[ReasonCode] {
     match outcome {
         PolicyOutcome::Allowed => &[],
-        PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => reasons,
+        PolicyOutcome::Caution { reasons }
+        | PolicyOutcome::Blocked { reasons }
+        | PolicyOutcome::Guarded { reasons } => reasons,
     }
 }
 

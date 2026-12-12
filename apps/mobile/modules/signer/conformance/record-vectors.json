@@ -1,0 +1,1871 @@
+{
+  "maxVaults": 4,
+  "defs": {
+    "pin0": {
+      "chainId": "84532",
+      "safe": "0x0000000000000000000000000000000000001000",
+      "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+      "canceller": "0xde709f2102306220921060314715629080e2fb77",
+      "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+      "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+    },
+    "pin1": {
+      "chainId": "84532",
+      "safe": "0x0000000000000000000000000000000000001001",
+      "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+      "canceller": "0xde709f2102306220921060314715629080e2fb77",
+      "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+      "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+    },
+    "pin2": {
+      "chainId": "84532",
+      "safe": "0x0000000000000000000000000000000000001002",
+      "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+      "canceller": "0xde709f2102306220921060314715629080e2fb77",
+      "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+      "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+    },
+    "pin3": {
+      "chainId": "84532",
+      "safe": "0x0000000000000000000000000000000000001003",
+      "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+      "canceller": "0xde709f2102306220921060314715629080e2fb77",
+      "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+      "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+    },
+    "pin4": {
+      "chainId": "84532",
+      "safe": "0x0000000000000000000000000000000000001004",
+      "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+      "canceller": "0xde709f2102306220921060314715629080e2fb77",
+      "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+      "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+    },
+    "stagedPin": {
+      "chainId": "84532",
+      "safe": "0x0000000000000000000000000000000000001000",
+      "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+      "canceller": "0x2222222222222222222222222222222222222222",
+      "guardian": "0x1111111111111111111111111111111111111111",
+      "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+    },
+    "mainPeer": {
+      "role": "main",
+      "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+      "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+      "peerLabel": "Phone",
+      "chainId": "84532",
+      "cooldownSecs": "86400",
+      "expirationSecs": "604800",
+      "createdAt": "1765000000",
+      "account": "0",
+      "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+      "transcript": "abababababababababababababababababababababababababababababababab"
+    },
+    "mainPeerWithSalt": {
+      "role": "main",
+      "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+      "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+      "peerLabel": "Phone",
+      "chainId": "84532",
+      "cooldownSecs": "86400",
+      "expirationSecs": "604800",
+      "createdAt": "1765000000",
+      "account": "0",
+      "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+      "transcript": "abababababababababababababababababababababababababababababababab",
+      "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "guardianPeer": {
+      "role": "guardian",
+      "own": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+      "peer": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+      "peerLabel": "Phone",
+      "chainId": "84532",
+      "cooldownSecs": "86400",
+      "expirationSecs": "604800",
+      "createdAt": "1765000000",
+      "account": "0",
+      "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+      "transcript": "abababababababababababababababababababababababababababababababab"
+    },
+    "successor": {
+      "role": "main",
+      "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+      "peer": "0x1111111111111111111111111111111111111111",
+      "peerLabel": "Other",
+      "chainId": "84532",
+      "cooldownSecs": "86400",
+      "expirationSecs": "604800",
+      "createdAt": "1765000000",
+      "account": "0",
+      "peerPubkey": "032222222222222222222222222222222222222222222222222222222222222222",
+      "transcript": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+  },
+  "records": [
+    {
+      "name": "an empty section is a phone paired with nobody",
+      "valid": true,
+      "section": {}
+    },
+    {
+      "name": "every field of a main phone's section",
+      "valid": true,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a guardian with two unchecked pins",
+      "valid": true,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        },
+        "provisional": [
+          "84532:0x0000000000000000000000000000000000001000",
+          "84532:0x0000000000000000000000000000000000001001"
+        ]
+      }
+    },
+    {
+      "name": "a pin names its owner and its guardian",
+      "valid": true,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "vaults that is not a list",
+      "valid": false,
+      "section": {
+        "vaults": 5,
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a vault entry that is not an object",
+      "valid": false,
+      "section": {
+        "vaults": ["x"],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a null vault entry",
+      "valid": false,
+      "section": {
+        "vaults": [null],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "one bad entry among good ones",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "chainId": "84532",
+            "safe": "nope",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a chain id written as a number",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": 84532,
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a chain id of '+1'",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": "+1",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a chain id of '-1'",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": "-1",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a chain id of '1.5'",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": "1.5",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a chain id of ''",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": "",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a chain id of ' 1'",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": " 1",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a chain id of '1 '",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": "1 ",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a chain id of '٣'",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": "٣",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a pin with no guardian",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a pin with no owner",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x27b1fdb04752bbc536007a920d24acb045561c26"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a pin whose guardian is not an address",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0xde709f2102306220921060314715629080e2fb77",
+            "guardian": "0x12",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "more pins than the limit",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          },
+          {
+            "$ref": "pin2"
+          },
+          {
+            "$ref": "pin3"
+          },
+          {
+            "$ref": "pin4"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a peer that is a list",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": [],
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a successor that is a string",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": "x",
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a replacement that is a number",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": 7,
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a replacement for no pinned vault",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "chainId": "84532",
+          "safe": "0x0000000000000000000000000000000000001009",
+          "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+          "canceller": "0xde709f2102306220921060314715629080e2fb77",
+          "guardian": "0x1111111111111111111111111111111111111111",
+          "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "an unknown role",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "stranger",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": "86400",
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a cooldown written as a number",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": 86400,
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a cooldown past 32 bits",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": "4294967296",
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "an expiration past 32 bits",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": "86400",
+          "expirationSecs": "4294967296",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a cooldown with a plus sign",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": "+86400",
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "an account past 31 bits",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": "86400",
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "2147483648",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a public key of the wrong shape",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": "86400",
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "02zz",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a transcript in capitals",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": "86400",
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+          "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a plan salt that is not text",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": "86400",
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": 5
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a plan salt that is not a hash",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": "Phone",
+          "chainId": "84532",
+          "cooldownSecs": "86400",
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": "zz"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "a label that is not text",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "role": "main",
+          "own": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+          "peer": "0x27b1fdb04752bbc536007a920d24acb045561c26",
+          "peerLabel": 3,
+          "chainId": "84532",
+          "cooldownSecs": "86400",
+          "expirationSecs": "604800",
+          "createdAt": "1765000000",
+          "account": "0",
+          "peerPubkey": "021111111111111111111111111111111111111111111111111111111111111111",
+          "transcript": "abababababababababababababababababababababababababababababababab",
+          "planSalt": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "provisional written as one string",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": "84532:0x0000000000000000000000000000000000001001",
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "provisional naming no pin",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0xabc"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "provisional naming a pin twice",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": [
+          "84532:0x0000000000000000000000000000000000001001",
+          "84532:0x0000000000000000000000000000000000001001"
+        ],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "provisional with a number in it",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": [1],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "cosigned that is not a boolean",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": "yes",
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "cosigned with nothing staged",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "aW5zZXJ0cw=="
+      }
+    },
+    {
+      "name": "inserts that are not base64",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": "not base64!"
+      }
+    },
+    {
+      "name": "inserts that are not text",
+      "valid": false,
+      "section": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"],
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true,
+        "filterInserts": 5
+      }
+    }
+  ],
+  "transitions": [
+    {
+      "name": "the main phone's new attempt takes the place of its unchecked pin",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001000"]
+      },
+      "op": "withProvisional",
+      "args": {
+        "pin": {
+          "$ref": "pin1"
+        }
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"]
+      }
+    },
+    {
+      "name": "a pin the main phone has already is not added twice",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001000"]
+      },
+      "op": "withProvisional",
+      "args": {
+        "pin": {
+          "$ref": "pin0"
+        }
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001000"]
+      }
+    },
+    {
+      "name": "a guardian keeps its unchecked pin when the next plan arrives",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001000"]
+      },
+      "op": "withProvisional",
+      "args": {
+        "pin": {
+          "$ref": "pin1"
+        }
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        },
+        "provisional": [
+          "84532:0x0000000000000000000000000000000000001000",
+          "84532:0x0000000000000000000000000000000000001001"
+        ]
+      }
+    },
+    {
+      "name": "a full guardian list makes room from the oldest unchecked pin",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          },
+          {
+            "$ref": "pin2"
+          },
+          {
+            "$ref": "pin3"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        },
+        "provisional": [
+          "84532:0x0000000000000000000000000000000000001001",
+          "84532:0x0000000000000000000000000000000000001002"
+        ]
+      },
+      "op": "withProvisional",
+      "args": {
+        "pin": {
+          "$ref": "pin4"
+        }
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin2"
+          },
+          {
+            "$ref": "pin3"
+          },
+          {
+            "$ref": "pin4"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        },
+        "provisional": [
+          "84532:0x0000000000000000000000000000000000001002",
+          "84532:0x0000000000000000000000000000000000001004"
+        ]
+      }
+    },
+    {
+      "name": "a list of checked pins refuses a new one",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          },
+          {
+            "$ref": "pin2"
+          },
+          {
+            "$ref": "pin3"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        }
+      },
+      "op": "withProvisional",
+      "args": {
+        "pin": {
+          "$ref": "pin4"
+        }
+      },
+      "expect": {
+        "failure": "VaultsFull"
+      }
+    },
+    {
+      "name": "a promoted pin stays and the plan salt is spent",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"]
+      },
+      "op": "promoted",
+      "args": {
+        "key": "84532:0x0000000000000000000000000000000000001001"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        }
+      }
+    },
+    {
+      "name": "promoting a pin that is not unchecked changes nothing",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        }
+      },
+      "op": "promoted",
+      "args": {
+        "key": "84532:0x0000000000000000000000000000000000001000"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        }
+      }
+    },
+    {
+      "name": "a replacement is staged for a checked vault",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        }
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "$ref": "stagedPin"
+        }
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        }
+      }
+    },
+    {
+      "name": "a replacement for an unchecked vault is refused",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001000"]
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "$ref": "stagedPin"
+        }
+      },
+      "expect": {
+        "failure": "PlanMismatch"
+      }
+    },
+    {
+      "name": "a replacement for a vault that is not pinned is refused",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        }
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "$ref": "stagedPin"
+        }
+      },
+      "expect": {
+        "failure": "PlanMismatch"
+      }
+    },
+    {
+      "name": "a replacement that changes the owner is refused",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        }
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "chainId": "84532",
+          "safe": "0x0000000000000000000000000000000000001000",
+          "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+          "canceller": "0x2222222222222222222222222222222222222222",
+          "guardian": "0x1111111111111111111111111111111111111111",
+          "owner": "0x1111111111111111111111111111111111111111"
+        }
+      },
+      "expect": {
+        "failure": "PlanMismatch"
+      }
+    },
+    {
+      "name": "a replacement that changes the delay is refused",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        }
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "chainId": "84532",
+          "safe": "0x0000000000000000000000000000000000001000",
+          "delay": "0x2222222222222222222222222222222222222222",
+          "canceller": "0x2222222222222222222222222222222222222222",
+          "guardian": "0x1111111111111111111111111111111111111111",
+          "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+        }
+      },
+      "expect": {
+        "failure": "PlanMismatch"
+      }
+    },
+    {
+      "name": "staging again forgets the signature of the earlier replacement",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "cosigned": true
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "$ref": "stagedPin"
+        }
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        }
+      }
+    },
+    {
+      "name": "the old guardian's signature counts for the staged vault",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        }
+      },
+      "op": "withCosigned",
+      "args": {
+        "key": "84532:0x0000000000000000000000000000000000001000"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "cosigned": true
+      }
+    },
+    {
+      "name": "a signature for another vault does not count",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        }
+      },
+      "op": "withCosigned",
+      "args": {
+        "key": "84532:0x0000000000000000000000000000000000001001"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        }
+      }
+    },
+    {
+      "name": "a replacement is not applied without the old guardian's signature",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        }
+      },
+      "op": "replaced",
+      "args": {
+        "key": "84532:0x0000000000000000000000000000000000001000"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        }
+      }
+    },
+    {
+      "name": "a replacement without the new guardian's pairing is not applied",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "cosigned": true
+      },
+      "op": "replaced",
+      "args": {
+        "key": "84532:0x0000000000000000000000000000000000001000"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "cosigned": true
+      }
+    },
+    {
+      "name": "a signed replacement takes the new pin and the new pairing",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "successor": {
+          "$ref": "successor"
+        },
+        "cosigned": true
+      },
+      "op": "replaced",
+      "args": {
+        "key": "84532:0x0000000000000000000000000000000000001000"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "stagedPin"
+          }
+        ],
+        "peer": {
+          "$ref": "successor"
+        }
+      }
+    },
+    {
+      "name": "the guardian that was replaced keeps the vault under the new guardian",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        }
+      },
+      "op": "handedOver",
+      "args": {
+        "key": "84532:0x0000000000000000000000000000000000001000"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "stagedPin"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        }
+      }
+    },
+    {
+      "name": "handing over a vault that was never staged changes nothing",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        }
+      },
+      "op": "handedOver",
+      "args": {
+        "key": "84532:0x0000000000000000000000000000000000001000"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        }
+      }
+    },
+    {
+      "name": "abandoning drops the main phone's unchecked pin and its salt",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          },
+          {
+            "$ref": "pin1"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeerWithSalt"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001001"]
+      },
+      "op": "abandoned",
+      "args": {},
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        }
+      }
+    },
+    {
+      "name": "a guardian's abandon call changes nothing",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001000"]
+      },
+      "op": "abandoned",
+      "args": {},
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "guardianPeer"
+        },
+        "provisional": ["84532:0x0000000000000000000000000000000000001000"]
+      }
+    }
+  ]
+}

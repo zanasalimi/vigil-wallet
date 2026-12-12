@@ -35,12 +35,17 @@ internal class SeedReveal(
   val events = Channel<SeedEvent>(Channel.UNLIMITED)
 
   private val cells = phrase.indices.map { context.text("", 15f) }
-  private val status = context.text(Copy.HIDDEN_STATUS, 13f, Palette.textTertiary, gravity = Gravity.CENTER)
+  private val status = context.text(Copy.HIDDEN_STATUS, 13f, Palette.textSecondary, gravity = Gravity.CENTER)
   private var revealed = false
+  private val debuggable = context.isDebuggableBuild()
 
   init {
+    cells.forEachIndexed { position, cell ->
+      // The words carry ids only while shown, and only in a debuggable build.
+      cell.testId { if (revealed && debuggable) "seed-word-${position + 1}" else null }
+    }
     hideWords()
-    setScreen(layout())
+    setScreen(layout(), Copy.REVEAL_TITLE)
     onBackPressedDispatcher.addCallback(
       this,
       object : androidx.activity.OnBackPressedCallback(true) {
@@ -97,6 +102,7 @@ internal class SeedReveal(
       minHeight = context.dp(Sizes.BUTTON_LG)
       isClickable = true
       isFocusable = true
+      asButton()
       contentDescription = Copy.REVEAL
       if (reader) {
         // A screen reader cannot hold, so activating the control toggles instead.
@@ -114,12 +120,14 @@ internal class SeedReveal(
     val content = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S6), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(Copy.REVEAL_TITLE, 28f, bold = true))
+      addView(context.text(Copy.REVEAL_TITLE, 28f, bold = true).asHeading())
       addView(context.text(Copy.REVEAL_BODY, 16f, Palette.textSecondary).spaced(top = Space.S2, bottom = Space.S4))
       if (reader) addView(context.text(Copy.SCREEN_READER_TITLE + " " + Copy.SCREEN_READER_BODY, 14f, Palette.warning).spaced(bottom = Space.S3))
       addView(grid)
       addView(status.spaced(top = Space.S3, bottom = Space.S3))
       addView(revealControl)
+      // A held touch ends before a flow could read the words, so a debuggable build adds a latch.
+      if (debuggable) addView(latchControl().spaced(top = Space.S2))
       if (offerCheck) {
         addView(context.primaryButton(Copy.CHECK_MY_WORDS, Palette.surface2, Palette.textPrimary) { events.trySend(SeedEvent.CheckMyWords) }.spaced(top = Space.S2))
       }
@@ -130,7 +138,18 @@ internal class SeedReveal(
     }
   }
 
+  private fun latchControl(): View =
+    context.text(LATCH_LABEL, 14f, Palette.textSecondary, gravity = Gravity.CENTER).apply {
+      minHeight = context.dp(Sizes.TOUCH_MIN)
+      isClickable = true
+      isFocusable = true
+      asButton()
+      testId("seed-reveal-latch")
+      setOnClickListener { if (revealed) hideWords() else showWords() }
+    }
+
   private companion object {
+    const val LATCH_LABEL = "Keep words shown (debug build only)"
     const val LARGE_FONT = 1.5f
     const val SEED_CELL_HEIGHT = 44
   }
@@ -154,12 +173,12 @@ internal class SeedCheck(
   val events = Channel<CheckEvent>(Channel.UNLIMITED)
 
   private val session = WordCheckSession(phrase, check)
-  private val prompt = context.text("", 15f, Palette.textSecondary)
+  private val prompt = context.text("", 15f, Palette.textSecondary).testId("check-prompt")
   private val error = context.text("", 14f, Palette.danger)
   private val chips = HashMap<Int, TextView>()
 
   init {
-    setScreen(layout())
+    setScreen(layout(), Copy.CHECK_TITLE)
     refreshPrompt()
     onBackPressedDispatcher.addCallback(
       this,
@@ -184,6 +203,8 @@ internal class SeedCheck(
         minHeight = context.dp(Sizes.BUTTON_MD)
         isClickable = true
         isFocusable = true
+        asButton()
+        testId("check-chip-${lookup.word(word)}")
         setOnClickListener { tapped(word, this) }
       }
       chips[word] = chip
@@ -195,7 +216,7 @@ internal class SeedCheck(
     return LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S6), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(Copy.CHECK_TITLE, 28f, bold = true))
+      addView(context.text(Copy.CHECK_TITLE, 28f, bold = true).asHeading())
       addView(prompt.spaced(top = Space.S2, bottom = Space.S4))
       addView(grid)
       addView(error.spaced(top = Space.S3))

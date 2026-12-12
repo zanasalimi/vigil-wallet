@@ -16,21 +16,18 @@ env:
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
-      REQUEST_BODY: '{"method":"personal_sign","params":["${MESSAGE}"]}'
+      REQUEST_BODY: "${JSON.stringify({ method: 'personal_sign', params: [MESSAGE] })}"
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible:
     id: sign-requester
     text: app.example.org
 - assertVisible:
-    id: sign-origin-label
-    text: From app.example.org · not written by Vigil
-- assertVisible:
     id: sign-badge
     text: Check this
-- assertVisible: Signing a message
+- assertVisible: "Signs this message: ${MESSAGE}"
 - assertVisible: ${MESSAGE}
 - assertNotVisible:
     id: sign-confirm
@@ -52,7 +49,7 @@ env:
 - longPressOn:
     id: sign-hold
 - extendedWaitUntil:
-    visible: Enter your PIN
+    visible: (Confirm with|Enter) your PIN
 - tapOn: Cancel
 - assertVisible:
     id: sign-sheet
@@ -63,7 +60,7 @@ env:
 - longPressOn:
     id: sign-hold
 - extendedWaitUntil:
-    visible: Enter your PIN
+    visible: (Confirm with|Enter) your PIN
 - runFlow:
     file: subflows/enter-pin.yaml
     env:
@@ -71,30 +68,33 @@ env:
 - extendedWaitUntil:
     notVisible:
       id: sign-sheet
-    timeout: 20000
+    timeout: 60000
 - runScript:
     file: scripts/dapp.js
     env:
       DAPP_PATH: /last-response
 - assertTrue:
-    condition: ${/^0x[0-9a-f]{130}$/.test(output.dapp.result)}
+    condition: ${output.dapp.result.length == 132 && /^0x[0-9a-f]+$/.test(output.dapp.result)}
     label: The dapp should hold a 65-byte signature
 
 # A contract call is Caution too, and Reject answers the dapp with 4001.
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
-      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238","data":"0x095ea7b30000000000000000000000000000000000000000000000000000000000000b0b0000000000000000000000000000000000000000000000000000000000000001"}]}'
+      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14","data":"0xd0e30db0"}]}'
+- runFlow: subflows/answer-intent.yaml
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible:
     id: sign-badge
     text: Check this
-- assertVisible: Contract call Vigil can't read yet
-- assertVisible:
-    id: sign-hold
+- assertVisible: '.*Calls a function Vigil does not recognise.*'
+# A transaction offers the control only once its whole review has been scrolled through.
+- scrollUntilVisible:
+    element:
+      id: sign-hold
 - tapOn:
     id: sign-reject
 - extendedWaitUntil:

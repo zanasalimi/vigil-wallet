@@ -155,7 +155,8 @@ final class SignerController {
     await presenter.run(cancelValue: PinPadOutcome.cancelled) { finish in
       PinPadView(
         model: PinPadModel(
-          config: config, gate: { [attempts = self.attempts] in attempts.gate() }, submit: submit, finish: finish))
+          config: config, gate: config.gate { [attempts = self.attempts] in attempts.gate() }, submit: submit,
+          finish: finish))
     }
   }
 
@@ -171,6 +172,7 @@ final class SignerController {
       createConfig.allowKindToggle = true
       createConfig.cancellable = true
       createConfig.initialMessage = notice
+      createConfig.countsAttempts = false
       let created = await runPad(createConfig) { entered in
         // The pad does not know which kind it is on; the length tells.
         let kind: PinKind = entered.count == PinRules.digitCount && entered.allSatisfy { $0 >= 48 && $0 <= 57 }
@@ -180,8 +182,8 @@ final class SignerController {
           first = entered
           kindUsed = kind
           return .accepted
-        case .weak, .badCharacters: return .rejected(kind == .digits ? Copy.weakPin : Copy.passcodeChars)
-        case .tooShort: return .rejected(Copy.passcodeShort)
+        case .weak, .badCharacters: return .rejected(message: kind == .digits ? Copy.weakPin : Copy.passcodeChars)
+        case .tooShort: return .rejected(message: Copy.passcodeShort)
         }
       }
       guard created == .accepted, var firstEntry = first else { return nil }
@@ -193,6 +195,7 @@ final class SignerController {
         passcode: .init(title: Copy.confirmPinTitle, subtitle: Copy.confirmPinSubtitle))
       confirmConfig.initialKind = kindUsed
       confirmConfig.cancellable = true
+      confirmConfig.countsAttempts = false
       let confirmed = await runPad(confirmConfig) { entered in
         second = entered
         return .accepted
@@ -211,7 +214,7 @@ final class SignerController {
 
   // MARK: Provisioning
 
-  func provision(handle: String) async throws -> [String: Any] {
+  func provision(handle: String, mode: InstallMode) async throws -> [String: Any] {
     let core = try requireCore()
     let seed = try self.seed(handle)
     // Provisioning replaces the key slots. Over a live wallet it would destroy it, so the
@@ -237,7 +240,7 @@ final class SignerController {
       var pinData = Data(pin)
       defer { wipe(&pinData) }
       let blobs = try core.provision(
-        seed: seed, pin: pinData, params: params, presenceKeyA: presenceA,
+        seed: seed, mode: mode, pin: pinData, params: params, presenceKeyA: presenceA,
         presenceKeyB: presenceB, hardware: hardware)
       try storage.saveProvisioned(blobs)
       try attempts.initialize()
@@ -263,7 +266,7 @@ final class SignerController {
   /// Software keys are allowed in debug builds and in simulator builds made for the end-to-end
   /// flows, which the build enables with the `E2E_SIMULATOR` flag. The simulator condition
   /// keeps the flag inert in any build for a physical device.
-  private static var isDebugBuild: Bool {
+  static var isDebugBuild: Bool {
     #if DEBUG || (E2E_SIMULATOR && targetEnvironment(simulator))
       return true
     #else
@@ -360,6 +363,8 @@ final class SignerController {
     session?.lock()
     session = nil
     storeToken = nil
+    pairing?.cancel()
+    pairing = nil
     presenter.dismissAll()
   }
 
@@ -527,13 +532,16 @@ final class SignerController {
         indices: shown, lookup: words, doneTitle: Copy.done, offerCheck: true, expiresAfter: 60,
         finish: finish)
     }
+    // Only a passed check counts; a failed or dismissed one leaves the phrase unchecked.
+    var checked = false
     while next == .checkRequested {
-      _ = await presenter.run(cancelValue: SeedCheckOutcome.dismissed) { finish in
+      let result = await presenter.run(cancelValue: SeedCheckOutcome.dismissed) { finish in
         WordCheckView(phrase: shown, lookup: words, finish: finish)
       }
+      if result == .passed { checked = true }
       next = .done
     }
-    return "done"
+    return checked ? "checked" : "done"
   }
 
   // MARK: Second PIN, backup file and restore
@@ -582,6 +590,7 @@ final class SignerController {
       createConfig.cancellable = true
       createConfig.initialMessage = notice
       createConfig.busyText = Copy.opening
+      createConfig.countsAttempts = false
       let created = await runPad(createConfig) { entered in
         guard !entered.isEmpty, core.passphraseAcceptable(Data(entered)) else {
           return .rejected(message: Copy.backupWeak)
@@ -597,6 +606,7 @@ final class SignerController {
       var confirmConfig = PinPadConfig(digits: confirmTexts, passcode: confirmTexts)
       confirmConfig.initialKind = .passcode
       confirmConfig.cancellable = true
+      confirmConfig.countsAttempts = false
       let confirmed = await runPad(confirmConfig) { entered in
         second = entered
         return .accepted
@@ -662,7 +672,7 @@ final class SignerController {
     }
   }
 
-  func restoreBackup() async throws -> [String: Any] {
+  func restoreBackup(mode: InstallMode) async throws -> [String: Any] {
     let core = try requireCore()
     guard !storage.isProvisioned else { return ["status": "failed", "reason": "internal"] }
     guard EnclaveCrypto.isHardwareBacked || Self.isDebugBuild else {
@@ -720,7 +730,7 @@ final class SignerController {
       var pinData = Data(pin)
       defer { wipe(&pinData) }
       let blobs = try core.restore(
-        backup: restoring, pin: pinData, params: params, presenceKeyA: presenceA,
+        backup: restoring, mode: mode, pin: pinData, params: params, presenceKeyA: presenceA,
         presenceKeyB: presenceB, hardware: hardware)
       try storage.saveProvisioned(blobs, backupFile: file)
       try attempts.initialize()
@@ -740,7 +750,7 @@ final class SignerController {
   }
 
   private var storeName: VaultStorage.Name {
-    session?.slot() == .b ? .storeB : .storeA
+    session.map { VaultStorage.Name.store(of: $0.slot()) } ?? .storeA
   }
 
   // Names the open session for store writes. A write presenting an older name is refused, so a
@@ -758,18 +768,298 @@ final class SignerController {
   func sealStore(token: String, document: String) throws {
     let open = try requireSession()
     guard let current = storeToken, current == token else { throw SignerError.locked }
-    guard var data = Data(base64Encoded: document) else { throw SignerError.invalid }
-    defer { wipe(&data) }
-    try storage.update([storeName: try open.storeSeal(data)])
+    guard var incoming = Data(base64Encoded: document) else { throw SignerError.invalid }
+    defer { wipe(&incoming) }
+    var stored = try openOwnStore(open)
+    defer { wipe(&stored) }
+    // What the app sends never decides who this phone is paired with or which vaults it recognises.
+    guard var merged = try? PairedRecord.carryOver(stored: stored, incoming: incoming) else { throw SignerError.invalid }
+    defer { wipe(&merged) }
+    try storage.update([storeName: try open.storeSeal(merged)])
+  }
+
+  private func openOwnStore(_ open: CoreSession) throws -> Data {
+    try openPersonaStore(open, from: storage, as: storeName)
+  }
+
+  // MARK: Install alerts
+
+  private lazy var installAlerts: InstallAlerts? = core.map { InstallAlerts(storage: storage, core: $0) }
+
+  private func requireAlerts() throws -> InstallAlerts {
+    guard let installAlerts else { throw SignerError.keysUnavailable }
+    return installAlerts
+  }
+
+  /// The public flag cache, readable with no persona open so the push handler can use it.
+  func installFlagsLoad() throws -> String? { try requireAlerts().loadFlags() }
+
+  func installFlagsSave(_ text: String) throws { try requireAlerts().saveFlags(text) }
+
+  func wakeMatches(_ pages: [[String: Any]]) throws -> Bool {
+    try requireAlerts().wakeMatches(InstallAlerts.pages(from: pages))
+  }
+
+  /// Swaps the open persona's share of the union filter. The entries it replaces are the ones this
+  /// side sealed last time, not a list from the app, which could otherwise name another persona's.
+  func updateFilter(entries: [[String: Any]]) throws {
+    let open = try requireSession()
+    var document = try openOwnStore(open)
+    defer { wipe(&document) }
+    guard var previous = Data(base64Encoded: PairedRecord.previousInserts(document)) else { throw SignerError.invalid }
+    defer { wipe(&previous) }
+    let own = entries.compactMap { entry -> FilterEntry? in
+      guard let chainId = entry["chainId"] as? String, let address = entry["address"] as? String
+      else { return nil }
+      return FilterEntry(chainId: chainId, address: address)
+    }
+    var inserts = try requireAlerts().updateFilter(session: open, previousInserts: previous, own: own)
+    defer { wipe(&inserts) }
+    guard var record = try? PairedRecord.readStrict(document) else { throw SignerError.invalid }
+    record.filterInserts = inserts.base64EncodedString()
+    var updated = PairedRecord.write(document, record)
+    defer { wipe(&updated) }
+    try storage.update([storeName: try open.storeSeal(updated)])
+  }
+
+  func decoyAddress(index: Int) throws -> String {
+    guard index >= 0 && index < 0x8000_0000 else { throw SignerError.invalid }
+    return try requireSession().decoyAddress(UInt32(index))
+  }
+
+  // MARK: Pairing and the vaults this phone recognises
+
+  private var pairing: PairingFlow?
+
+  func installMode() throws -> String { try requireSession().installMode().rawValue }
+
+  /// What the sealed store says this phone is paired with. Unreadable reads as nothing, which is the safe side.
+  func paired() -> PairedRecord {
+    guard let open = session else { return .empty }
+    return readPaired(open)
+  }
+
+  private func readPaired(_ open: CoreSession) -> PairedRecord {
+    guard var document = try? openOwnStore(open) else { return .empty }
+    defer { wipe(&document) }
+    return PairedRecord.read(document)
+  }
+
+  // The pairing flow is plain synchronous code, so its store cannot be bound to the main actor.
+  // It takes what it needs from the session and storage instead of reaching back into the controller.
+  private final class SessionPairedStore: PairedStore {
+    private let open: CoreSession
+    private let storage: VaultStorage
+    private let name: VaultStorage.Name
+
+    init(_ open: CoreSession, storage: VaultStorage) {
+      self.open = open
+      self.storage = storage
+      name = VaultStorage.Name.store(of: open.slot())
+    }
+
+    func read() throws -> PairedRecord {
+      guard var document = try? openPersonaStore(open, from: storage, as: name) else { throw PairFailure(code: .internal) }
+      defer { wipe(&document) }
+      do { return try PairedRecord.readStrict(document) } catch { throw PairFailure(code: .internal) }
+    }
+
+    func write(_ record: PairedRecord) throws {
+      var document = try openPersonaStore(open, from: storage, as: name)
+      defer { wipe(&document) }
+      var updated = PairedRecord.write(document, record)
+      defer { wipe(&updated) }
+      try storage.update([name: try open.storeSeal(updated)])
+    }
+  }
+
+  private func pairingFlow() throws -> PairingFlow {
+    guard let open = session else { throw PairFailure(code: .locked) }
+    if let pairing { return pairing }
+    let flow = PairingFlow(
+      begin: { role, account, label, settings in
+        try open.beginPairing(role: role, account: account, label: label, settings: settings)
+      },
+      store: SessionPairedStore(open, storage: storage), plan: { peer, parts in try open.readPlan(peer: peer, parts) },
+      signPlan: { peer, salt in try open.signPlan(peer: peer, salt: salt) },
+      signMove: { peer, pin in try open.signMove(peer: peer, pin: pin) },
+      holds: { chainId, config, snapshot in open.vaultHolds(chainId: chainId, config: config, snapshot: snapshot) },
+      ownerOf: { account in try open.address(account) })
+    pairing = flow
+    return flow
+  }
+
+  func pairBegin(role: PairedRole, label: String, account: UInt32, settings: PairingSettings?) throws {
+    try pairingFlow().begin(role: role, account: account, label: label, settings: settings)
+  }
+
+  /// Main phone: pairs the guardian that is to take over; the pairing in force stays until the chain shows the change.
+  func pairBeginReplacement(label: String) throws {
+    try pairingFlow().beginReplacement(label: label)
+  }
+
+  func pairFrames() throws -> [String] { try pairingFlow().frames() }
+
+  func pairAccept(_ parts: [String]) throws { try pairingFlow().accept(parts) }
+
+  /// Shows the six digits in a native window and returns what the user decided. The digits never
+  /// reach JavaScript, and neither does a way to confirm: only a tap in the window can.
+  func pairCompare() async throws -> PairedPeer? {
+    let flow = try pairingFlow()
+    return try await flow.compare { [presenter] digits in
+      // Locking while the digits are up closes the window, which counts as "different".
+      await presenter.run(cancelValue: CompareOutcome.differ) { finish in
+        PairCompareView(digits: digits, finish: finish)
+      } == .match
+    }
+  }
+
+  func pairJoin(_ parts: [String]) throws -> VaultPin { try pairingFlow().join(parts) }
+
+  func pairPlan(salt: Data) throws -> [String] { try pairingFlow().plan(salt: salt) }
+
+  /// Main phone: hands the vault to the guardian that has just replaced the old one.
+  func pairMove(chainId: UInt64, safe: String) throws -> [String] {
+    try pairingFlow().moveFrame(chainId: chainId, safe: safe)
+  }
+
+  func pairCancel() { pairing?.cancel() }
+
+  // A transaction both owners sign, handed between the paired phones -------------------------------
+
+  private func releaseFlow() throws -> ReleaseFlow {
+    guard let open = session else { throw PairFailure(code: .locked) }
+    return ReleaseFlow(store: SessionPairedStore(open, storage: storage), core: open)
+  }
+
+  /// Main phone: the frame that asks the guardian to co-sign `tx`, carrying this phone's own signature.
+  func pairRelease(chainId: UInt64, tx: SafeTxData, ownerSignature: Data) throws -> [String] {
+    try releaseFlow().request(chainId: chainId, tx: tx, ownerSignature: ownerSignature)
+  }
+
+  /// Guardian: the fields of a request that passed every check; the signing sheet shows what the core makes of them.
+  func pairReleaseRead(_ parts: [String]) throws -> ReleasedRequest { try releaseFlow().read(parts) }
+
+  /// Guardian: the frame that carries its signature back.
+  func pairReleaseAnswer(chainId: UInt64, tx: SafeTxData, signature: Data) throws -> [String] {
+    try releaseFlow().answer(chainId: chainId, tx: tx, signature: signature)
+  }
+
+  /// Main phone: the guardian's signature over `tx`, if the frame is for exactly that transaction.
+  func pairReleaseAccept(chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data {
+    try releaseFlow().accept(chainId: chainId, tx: tx, parts)
+  }
+
+  /// The app's reads of this vault, which the core checks against the stored pin; if it agrees the pin is permanent.
+  func pairVerified(chainId: UInt64, safe: String, snapshot: [Data]) throws {
+    try pairingFlow().verified(chainId: chainId, safe: safe, snapshot: snapshot)
+  }
+
+  /// The reads show the vault with its new guardian: the replacement this phone staged becomes its pin if the core agrees.
+  func pairReplaced(chainId: UInt64, safe: String, snapshot: [Data]) throws {
+    try pairingFlow().replaced(chainId: chainId, safe: safe, snapshot: snapshot)
+  }
+
+  /// A vault found again from the seed is pinned, so the core applies its vault rules to it. The user vouches for
+  /// the guardian in a native window the app cannot answer, unless this phone is paired with that guardian already.
+  func pairRecover(
+    chainId: UInt64, account: UInt32, safe: String, delay: String, canceller: String, guardian: String,
+    cooldownSecs: UInt32, snapshot: [Data]
+  ) async throws -> VaultPin? {
+    try await pairingFlow().recovered(
+      chainId: chainId, account: account, safe: safe, delay: delay, canceller: canceller, guardian: guardian,
+      cooldownSecs: cooldownSecs, snapshot: snapshot
+    ) { [presenter] address in
+      // Locking while the address is up closes the window, which counts as "no".
+      await presenter.run(cancelValue: GuardianOutcome.decline) { finish in
+        ConfirmGuardianView(guardian: address, finish: finish)
+      } == .confirm
+    }
+  }
+
+  /// A guardian restored from its words pins the vault after the user vouches for the main phone's address.
+  func pairRecoverGuardian(
+    chainId: UInt64, safe: String, delay: String, canceller: String, owner: String, cooldownSecs: UInt32,
+    snapshot: [Data]
+  ) async throws -> VaultPin? {
+    try await pairingFlow().recoveredAsGuardian(
+      chainId: chainId, safe: safe, delay: delay, canceller: canceller, owner: owner, cooldownSecs: cooldownSecs,
+      snapshot: snapshot
+    ) { [self] address in await askAbout(address, .owner) }
+  }
+
+  /// The guardian drops a vault after the dialog, and after the PIN while it is still the vault's guardian.
+  func pairForget(chainId: UInt64, safe: String) async throws -> Bool {
+    try await pairingFlow().forgotten(
+      chainId: chainId, safe: safe,
+      confirm: { [self] in await askAbout(safe, .forget) },
+      authorize: { [self] in
+        guard session != nil else { return false }
+        return await verifyPinPad(title: Copy.forgetPinTitle) == .accepted
+      })
+  }
+
+  /// A native window the app cannot answer. Locking while it is up closes it, which counts as "no".
+  private func askAbout(_ address: String, _ words: ConfirmGuardianView.Words) async -> Bool {
+    await presenter.run(cancelValue: GuardianOutcome.decline) { finish in
+      ConfirmGuardianView(guardian: address, words: words, finish: finish)
+    } == .confirm
+  }
+
+  /// The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan.
+  func pairAbandon() throws { try pairingFlow().abandon() }
+
+  /// A vault this phone is about to sign the creation of is one it must recognise, with the
+  /// addresses the core computes from the same request, until the chain check settles it. Nothing
+  /// is swallowed: a pin that cannot be kept stops the signature instead of following it.
+  private func pinCreatedVault(_ open: CoreSession, _ input: SignInput) throws {
+    guard case let .create(create)? = input.vault else { return }
+    let planned = try open.planVault(
+      chainId: input.chainId, owner: create.owner, guardian: create.guardian,
+      cooldownSecs: create.cooldownSecs, salt: create.salt)
+    try pairingFlow().pinOwn(planned)
+  }
+
+  /// What the record must hold before this signature exists: a pin that cannot be kept (a full list) stops the
+  /// signing instead of following it.
+  private func keepVaultRecord(_ open: CoreSession, _ input: SignInput) throws {
+    try pinCreatedVault(open, input)
+    try stageReplacement(open, input)
+  }
+
+  /// The pin the vault takes after a guardian replacement is staged before signing, and applied only once
+  /// the chain shows it; a pin that cannot be staged stops the signature instead of following it.
+  private func stageReplacement(_ open: CoreSession, _ input: SignInput) throws {
+    guard case let .replaceGuardian(replace)? = input.vault else { return }
+    try pairingFlow().stageReplacement(try open.replacedPin(chainId: input.chainId, replace))
   }
 
   // MARK: Signing
 
-  func sign(_ input: SignInput) async -> [String: Any] {
+  func sign(_ request: SignInput) async -> [String: Any] {
     guard let open = session else { return ["status": "error"] }
+    var input = request
+    let paired = readPaired(open)
+    input.vaults = paired.vaults
+    // Which guardian goes into a new vault is decided here, from the pairing this phone stored,
+    // and never by what the app sent.
+    var guardian: VaultGuardian?
+    if case let .create(create)? = input.vault {
+      guard let peer = try? PairingRules.creatable(create, chainId: input.chainId, peer: paired.peer) else {
+        return ["status": "blocked", "reasons": ["safe_not_paired"]]
+      }
+      guardian = VaultGuardian(label: peer.peerLabel, address: peer.peer)
+    }
+    // A guardian replacement is rebuilt from the stored pairing and pin; the app names only the new guardian.
+    if case let .replaceGuardian(replace)? = input.vault {
+      guard let rebuilt = try? PairingRules.replaceable(replace, chainId: input.chainId, record: paired) else {
+        return ["status": "blocked", "reasons": ["safe_not_paired"]]
+      }
+      input.vault = .replaceGuardian(rebuilt)
+    }
     let prepared: Prepared
     do {
-      prepared = try open.prepare(input)
+      prepared = try open.prepare(input).withGuardian(guardian)
     } catch let failure as SignFailure where failure.code == .refused || failure.code == .blocked {
       return ["status": "blocked", "reasons": failure.reasons]
     } catch {
@@ -800,7 +1090,9 @@ final class SignerController {
           },
           finish: finish))
     }
-    if signed, let bytes = signature { return ["status": "signed", "signature": hex(bytes)] }
+    if signed, let bytes = signature {
+      return ["status": "signed", "signature": hex(bytes)]
+    }
     if stale { return ["status": "stale"] }
     return ["status": "rejected"]
   }
@@ -836,7 +1128,8 @@ final class SignerController {
 
   private func confirmAndSign(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
     let slot = open.slot()
-    let hasPresence = (try? open.presenceKey()) != nil && crypto.exists(.presence(slot))
+    // A guarded change is confirmed with the PIN; the core rejects presence alone for it.
+    let hasPresence = prepared.outcome != .guarded && (try? open.presenceKey()) != nil && crypto.exists(.presence(slot))
     if hasPresence {
       let message = presenceMessage(prepared.confirmDigest)
       let reason = reason(for: prepared)
@@ -848,6 +1141,8 @@ final class SignerController {
       }.value
       switch result {
       case let .success(der):
+        // Written only now that the user has confirmed, so a prompt that is cancelled leaves the record as it was.
+        do { try keepVaultRecord(open, input) } catch { return .failed }
         do {
           let signed = try open.sign(
             input, confirmDigest: prepared.confirmDigest, confirmation: .presence(signature: der),
@@ -877,6 +1172,8 @@ final class SignerController {
       var pin = Data(entered)
       defer { wipe(&pin) }
       do { try self.attempts.begin() } catch { return .lockedOut }
+      // Written only after the PIN was entered, so a cancelled pad leaves the record as it was.
+      do { try self.keepVaultRecord(open, input) } catch { return .accepted }
       do {
         signature = try open.sign(
           input, confirmDigest: prepared.confirmDigest, confirmation: .pin(pin), hardware: self.hardware)
@@ -921,4 +1218,11 @@ final class SignerController {
     storage.eraseEverything()
     return "erased"
   }
+}
+
+/// Opens the persona store a session owns. Free of the controller so the pairing store can use it
+/// off the main actor.
+private func openPersonaStore(_ open: CoreSession, from storage: VaultStorage, as name: VaultStorage.Name) throws -> Data {
+  guard let sealed = try storage.read(name) else { throw SignerError.notProvisioned }
+  return try open.storeOpen(sealed)
 }

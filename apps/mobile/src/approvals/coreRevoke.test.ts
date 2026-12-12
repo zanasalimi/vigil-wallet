@@ -8,16 +8,18 @@ jest.mock('@vigil/core-ffi', () => {
       Permit2: make('Permit2'),
     },
     revokeCall: jest.fn(),
+    permit2InvalidateCall: jest.fn(),
   };
 });
 
-import { revokeCall } from '@vigil/core-ffi';
+import { permit2InvalidateCall, revokeCall } from '@vigil/core-ffi';
 
 import { permit2 } from './confirm';
 import { coreRevokeBuilder } from './coreRevoke';
 import type { ApprovalRecord } from './types';
 
 const mockRevoke = jest.mocked(revokeCall);
+const mockInvalidate = jest.mocked(permit2InvalidateCall);
 const token = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
 const spender = '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E';
 const record: ApprovalRecord = {
@@ -71,5 +73,34 @@ describe('coreRevokeBuilder', () => {
     });
     expect(coreRevokeBuilder().build(record)).toBeNull();
     expect(coreRevokeBuilder().build({ ...record, standard: 'erc721', tokenId: null })).toBeNull();
+  });
+});
+
+describe('invalidatePermits', () => {
+  const permitRecord: ApprovalRecord = { ...record, standard: 'permit2' };
+
+  beforeEach(() => {
+    mockInvalidate.mockReset();
+    mockInvalidate.mockReturnValue({ to: permit2, data: new Uint8Array([0x65, 0xd9]).buffer });
+  });
+
+  it('asks the core for the invalidation with the nonce the chain reported', () => {
+    expect(coreRevokeBuilder().invalidatePermits(permitRecord, 41n)).toEqual({
+      to: permit2,
+      data: '0x65d9',
+    });
+    expect(mockInvalidate).toHaveBeenCalledWith(permit2, token, spender, '41');
+  });
+
+  it('has nothing to invalidate for any other standard', () => {
+    expect(coreRevokeBuilder().invalidatePermits(record, 41n)).toBeNull();
+    expect(mockInvalidate).not.toHaveBeenCalled();
+  });
+
+  it('returns null when the core refuses', () => {
+    mockInvalidate.mockImplementation(() => {
+      throw new Error('refused');
+    });
+    expect(coreRevokeBuilder().invalidatePermits(permitRecord, 41n)).toBeNull();
   });
 });

@@ -3,15 +3,26 @@ package app.vigil.signer.flow
 import app.vigil.signer.core.BackupWritten
 import app.vigil.signer.core.CoreSession
 import app.vigil.signer.core.Confirmation
+import app.vigil.signer.core.FilterEntry
+import app.vigil.signer.core.FilterUpdate
 import app.vigil.signer.core.HardwareDevice
+import app.vigil.signer.core.CorePairing
+import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.KdfParams
+import app.vigil.signer.core.PairedPeer
+import app.vigil.signer.core.PairedRole
+import app.vigil.signer.core.PairingSettings
+import app.vigil.signer.core.PlannedVault
 import app.vigil.signer.core.KeyFailure
 import app.vigil.signer.core.KeyFailureCode
 import app.vigil.signer.core.Prepared
+import app.vigil.signer.core.ReleasedRequest
 import app.vigil.signer.core.Provisioned
 import app.vigil.signer.core.SealedPersona
 import app.vigil.signer.core.SignInput
 import app.vigil.signer.core.SlotLetter
+import app.vigil.signer.core.VaultPin
+import app.vigil.signer.core.VaultRequest
 import app.vigil.signer.hardware.BlobFiles
 import app.vigil.signer.hardware.Vault
 import app.vigil.signer.hardware.Wrapper
@@ -88,6 +99,31 @@ private class FakeSession(
   override fun sealDecoy(duressPin: ByteArray, presenceKeyB: ByteArray?, hardware: HardwareDevice) = onDecoy()
 
   override fun address(index: UInt): String = error("unused")
+
+  override fun installMode(): InstallMode = error("unused")
+
+  override fun updateFilter(installSalt: ByteArray, filter: ByteArray, previousInserts: ByteArray, own: List<FilterEntry>): FilterUpdate =
+    error("unused")
+
+  override fun decoyAddress(index: UInt): String = error("unused")
+
+  override fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing = error("unused")
+
+  override fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault = error("unused")
+
+  override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> = error("unused")
+  override fun signMove(peer: PairedPeer, pin: VaultPin): List<String> = error("unused")
+
+  override fun signRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> = error("unused")
+
+  override fun readRelease(peer: PairedPeer, parts: List<String>, vaults: List<VaultPin>): ReleasedRequest = error("unused")
+
+  override fun answerRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, signature: ByteArray): List<String> = error("unused")
+
+  override fun readAnswer(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray = error("unused")
+
+  override fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin = error("unused")
+  override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault = error("unused")
 
   override fun prepare(input: SignInput): Prepared = error("unused")
 

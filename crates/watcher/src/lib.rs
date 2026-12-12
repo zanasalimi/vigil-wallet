@@ -9,6 +9,7 @@ pub mod burst;
 pub mod config;
 pub mod error;
 pub mod events;
+pub mod facts;
 pub mod fixture;
 pub mod hacked;
 pub mod ingest;
@@ -18,6 +19,7 @@ pub mod source;
 pub mod store;
 pub mod types;
 pub mod wake;
+pub mod wake_cap;
 
 pub use config::WatcherConfig;
 pub use ingest::Watcher;

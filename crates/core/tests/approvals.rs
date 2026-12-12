@@ -11,7 +11,10 @@ mod common;
 
 use alloy_primitives::{Address, U256, address};
 use common::*;
-use vigil_core::approvals::{RevokeTarget, limit_approval, revoke_call};
+use vigil_core::approvals::{
+    PERMIT2_MAX_JUMP, PERMIT2_MIN_JUMP, PERMIT2_NONCE_JUMP, RevokeTarget, limit_approval,
+    permit2_invalidate_call, revoke_call,
+};
 use vigil_core::decode::{Call, ReasonCode, decode_calldata, selectors};
 
 const SPENDER: Address = address!("00000000000000000000000000000000000b0b00");
@@ -103,6 +106,73 @@ fn a_permit2_revoke_to_any_other_contract_is_refused() {
     })
     .unwrap_err();
     assert_eq!(err.reasons, vec![ReasonCode::MalformedInput]);
+}
+
+// A revoke zeroes the allowance but not the signatures the owner already made: anyone who holds
+// a signed PermitSingle can still submit it and set the allowance again, until the permit's
+// nonce is used or invalidated. Permit2 lets the owner jump the nonce forward in one call.
+fn new_nonce(call: &vigil_core::approvals::RevokeCall) -> u64 {
+    // invalidateNonces(address token, address spender, uint48 newNonce)
+    assert_eq!(&call.data[..4], &[0x65, 0xd9, 0x72, 0x3c]);
+    assert_eq!(call.data.len(), 4 + 3 * 32);
+    assert_eq!(&call.data[4..4 + 12], &[0u8; 12]);
+    assert_eq!(&call.data[4 + 32 + 12..4 + 64], SPENDER.as_slice());
+    assert_eq!(&call.data[4 + 64..4 + 64 + 26], &[0u8; 26]);
+    let mut tail = [0u8; 8];
+    tail[2..].copy_from_slice(&call.data[4 + 64 + 26..]);
+    u64::from_be_bytes(tail)
+}
+
+#[test]
+fn a_permit2_nonce_invalidation_jumps_past_the_current_nonce() {
+    let current = 41u64;
+    let call = permit2_invalidate_call(PERMIT2, USDC, SPENDER, U256::from(current)).unwrap();
+    assert_eq!(call.to, PERMIT2);
+    assert_eq!(&call.data[4 + 12..4 + 32], USDC.as_slice());
+    let jump = new_nonce(&call) - current;
+    assert!(
+        (PERMIT2_MIN_JUMP..=PERMIT2_MAX_JUMP).contains(&jump),
+        "{jump}"
+    );
+}
+
+#[test]
+fn the_nonce_a_permit_is_left_at_cannot_be_predicted() {
+    // A fixed landing nonce, such as the largest jump Permit2 allows, is one a phisher can sign
+    // a dormant permit for ahead of time, and the invalidation would then make it valid.
+    let landed: std::collections::HashSet<u64> = (0..64)
+        .map(|_| new_nonce(&permit2_invalidate_call(PERMIT2, USDC, SPENDER, U256::ZERO).unwrap()))
+        .collect();
+    assert!(landed.len() > 32, "{} distinct of 64", landed.len());
+    assert!(!landed.contains(&1));
+    assert!(!landed.contains(&PERMIT2_NONCE_JUMP));
+}
+
+#[test]
+fn the_jump_never_exceeds_what_permit2_allows() {
+    // Permit2 refuses a jump over 65 535.
+    assert_eq!(PERMIT2_NONCE_JUMP, u64::from(u16::MAX));
+    const { assert!(PERMIT2_MAX_JUMP < PERMIT2_NONCE_JUMP) };
+}
+
+#[test]
+fn a_nonce_invalidation_to_any_other_contract_is_refused() {
+    let err = permit2_invalidate_call(VITALIK, USDC, SPENDER, U256::ZERO).unwrap_err();
+    assert_eq!(err.reasons, vec![ReasonCode::MalformedInput]);
+}
+
+#[test]
+fn a_nonce_near_the_48_bit_limit_jumps_only_as_far_as_it_fits() {
+    let top = (U256::from(1u8) << 48) - U256::from(1u8);
+    assert!(permit2_invalidate_call(PERMIT2, USDC, SPENDER, top).is_err());
+    assert!(permit2_invalidate_call(PERMIT2, USDC, SPENDER, U256::MAX).is_err());
+    let near = top - U256::from(5u8);
+    for _ in 0..16 {
+        let call = permit2_invalidate_call(PERMIT2, USDC, SPENDER, near).unwrap();
+        let landed = new_nonce(&call);
+        assert!(landed > u64::try_from(near).unwrap());
+        assert!(landed <= u64::try_from(top).unwrap());
+    }
 }
 
 fn approve_tx(amount: U256, value: u64, extra: bool) -> Vec<u8> {

@@ -86,12 +86,38 @@ internal object Copy {
   fun wordSlot(position: Int) = "Word $position"
   const val EMPTY_SLOT = "empty"
 
+  const val COMPARE_TITLE = "Compare the codes"
+  const val COMPARE_BODY = "Look at the other phone. Both phones must show the same six digits."
+  const val CODES_MATCH = "The codes match"
+  const val CODES_DIFFER = "They're different"
+  const val GUARDIAN_TITLE = "Is this your guardian phone?"
+  const val GUARDIAN_BODY = "Your vault names this address as its guardian. Open the guardian phone and check that it shows the same address. Confirm only if it does."
+  const val GUARDIAN_CONFIRM = "It's my guardian phone"
+  const val GUARDIAN_DECLINE = "I don't know this address"
+  const val OWNER_TITLE = "Is this your main phone?"
+  const val OWNER_BODY = "Your vault names this address as its other key. Open the main phone and check that it shows the same address. Confirm only if it does."
+  const val OWNER_CONFIRM = "It's my main phone"
+  const val FORGET_TITLE = "Forget this vault?"
+  const val FORGET_BODY = "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."
+  const val FORGET_CONFIRM = "Forget"
+  const val FORGET_DECLINE = "Keep"
+  const val FORGET_PIN_TITLE = "Enter your PIN to forget this vault"
+
+  /** Two groups of three read faster and are harder to mix up when two people compare them. */
+  fun groupedCode(digits: String) = if (digits.length == 6) "${digits.take(3)} ${digits.drop(3)}" else digits
+
+  fun spokenCode(digits: String) = groupedCode(digits).map { if (it == ' ') "," else it.toString() }.joinToString(" ")
+
   const val BADGE_SAFE = "Looks safe"
   const val BADGE_CAUTION = "Check this"
   const val BADGE_BLOCKED = "Blocked"
+  const val BADGE_GUARDED = "Vault change"
   const val SIGN = "Sign"
   const val HOLD_TO_SIGN = "Hold to sign"
   const val CONFIRM_SIGN = "Confirm sign"
+  const val SIGN_ARMED = "Tap again to sign, within 5 seconds"
+  const val SIGN_EXPIRED = "Sign request expired. Tap Sign to start again."
+  const val REVIEW_TRANSACTION = "Review transaction"
   const val SIGNING = "Signing"
   const val REJECT = "Reject"
   const val CLOSE = "Close"
@@ -132,6 +158,17 @@ internal object Copy {
   const val DELEGATE = "Delegate"
   const val ANY_NETWORK = "Any network"
   const val CALLS_TITLE = "Steps inside this transaction"
+  const val VAULT = "Vault"
+  const val GUARDIAN = "Guardian"
+  const val GUARDIAN_ACCOUNT = "Guardian account"
+  const val VAULT_CREATE_TITLE = "Create a vault"
+  const val VAULT_REPLACE_TITLE = "Replace the guardian"
+  const val VAULT_TRANSFER_TITLE = "Skip the vault's waiting time"
+  const val VAULT_QUEUE_TITLE = "Queue a withdrawal"
+  const val VAULT_OTHER_TITLE = "Vault transaction"
+  const val GUARDED_HOLD = "Hold to confirm"
+  const val GUARDED_PIN_TITLE = "Enter your PIN to confirm"
+  const val GUARDED_PIN_BODY = "Changing a vault needs your PIN, not only a tap."
   const val UNKNOWN_TOKEN = "Unknown token"
   const val UNVERIFIED_TOKEN = "unverified token"
   const val TYPED_CAPTION = "Signatures aren't simulated. This is exactly what the data says."
@@ -231,6 +268,7 @@ internal object Copy {
     "phishing_address" to "Reported address. This address is on a published scam list. Vigil blocks it.",
     "hack_flag_red" to "This contract has an active security warning. Vigil blocks it.",
     "too_many_parties" to "Too many addresses. This involves more addresses than Vigil can check before you sign. Vigil blocks it.",
+    "permit2_nonce_unverified" to "This permit isn't the one Permit2 would accept now, or Vigil couldn't check it. Vigil blocks it.",
     "far_expiry" to "This lasts longer than 30 days. Prefer a shorter one.",
     "no_slippage_protection" to "This swap accepts any price, so you could get far less than you expect.",
     "recipient_not_sender" to "The result goes to an address that isn't yours.",
@@ -262,9 +300,23 @@ internal object Copy {
     "replaces_pending" to "This replaces a transaction that is still pending.",
     "dapp_domain_unconfirmed" to "Vigil couldn't confirm which site is asking. Only continue if you started this.",
     "intent_changed" to "You changed your answer. Is it what you meant?",
+    "safe_refund_params" to "This would pay out of the vault as a refund to someone else. Vigil refuses it.",
+    "vault_request_external" to "An app asked for a signature on your vault. Vault changes happen inside Vigil, so Vigil won't sign it.",
+    "safe_not_paired" to "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
+    "vault_wrong_chain" to "This address has no vault on this network. Money sent here may be lost. Vigil blocks it.",
+    "delay_bypass" to "This skips the vault's waiting time. Only continue if you started it and both phones are yours.",
+    "vault_state_unverified" to "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",
   )
   const val GENERIC_CAUTION = "Vigil can't fully check this. Review it carefully."
   const val GENERIC_BLOCKED = "Vigil won't sign this."
 
   fun reason(code: String): String? = reasons[code]
+
+  // The reasons of a guarded request are about a change the user started, so "Vigil blocks it" would be wrong.
+  private val guardedReasons = mapOf(
+    "safe_admin_call" to "This changes who controls your vault. Only confirm if you started it.",
+    "delay_config_change" to "This changes the safety delay on your vault. Only confirm if you started it.",
+  )
+
+  fun guardedReason(code: String): String = guardedReasons[code] ?: reason(code) ?: GENERIC_CAUTION
 }

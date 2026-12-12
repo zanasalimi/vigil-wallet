@@ -9,6 +9,8 @@ enum SignInputError: Error, Equatable {
 enum SignInputParser {
   static let maxAssets = 64
   static let maxVerdicts = 8
+  static let maxPermit2Reads = 64
+  static let maxPermit2ResultBytes = 256
   static let maxAmountDigits = 78
 
   static func parse(
@@ -20,16 +22,87 @@ enum SignInputParser {
     case "transaction": kind = .transaction
     case "personal_message": kind = .personalMessage
     case "typed_data": kind = .typedData
+    case "safe_tx": kind = .safeTx
+    case "vault_create": kind = .vaultCreate
+    case "replace_guardian": kind = .replaceGuardian
     default: throw bad("kind")
     }
     guard verdicts.count <= maxVerdicts else { throw bad("verdicts") }
+    let vault = try vaultRequest(kind, request)
     return SignInput(
       kind: kind,
       signer: try signer(request["signer"]),
       chainId: try decimal(request["chainId"], "chainId"),
-      payload: try hex(request["payload"], "payload"),
+      payload: try vault == nil ? hex(request["payload"], "payload") : Data(),
       verdicts: try verdicts.map(verdict),
-      context: try parseContext(context))
+      context: try parseContext(context),
+      vault: vault)
+  }
+
+  static let maxSafeData = 8_192
+  static let maxAddressList = 16
+  static let saltBytes = 32
+
+  /// A Safe transaction's fields as JavaScript names them; also the shape the frames between the phones are built from.
+  static func parseSafe(_ value: Any?) throws -> SafeTxData {
+    guard let map = value as? [String: Any] else { throw bad("safeTx") }
+    let data = try hex(map["data"], "safeTx.data")
+    guard data.count <= maxSafeData else { throw bad("safeTx.data") }
+    let operation: SafeOperationData
+    switch map["operation"] as? String {
+    case "call": operation = .call
+    case "delegate_call": operation = .delegateCall
+    default: throw bad("safeTx.operation")
+    }
+    return SafeTxData(
+      safe: try address(map["safe"], "safeTx.safe"), to: try address(map["to"], "safeTx.to"),
+      value: try amount(map["value"], "safeTx.value"), data: data, operation: operation,
+      nonce: try amount(map["nonce"], "safeTx.nonce"))
+  }
+
+  private static func vaultRequest(_ kind: RequestKind, _ request: [String: Any]) throws -> VaultRequest? {
+    switch kind {
+    case .safeTx:
+      return .safe(try parseSafe(request["safeTx"]))
+    case .vaultCreate:
+      guard let map = request["vaultCreate"] as? [String: Any] else { throw bad("vaultCreate") }
+      let salt = try hex(map["salt"], "vaultCreate.salt")
+      guard salt.count == saltBytes else { throw bad("vaultCreate.salt") }
+      return .create(
+        VaultCreateData(
+          owner: try address(map["owner"], "vaultCreate.owner"),
+          guardian: try address(map["guardian"], "vaultCreate.guardian"),
+          cooldownSecs: UInt32(try integer(map["cooldownSecs"], "vaultCreate.cooldownSecs", max: Int(Int32.max))),
+          salt: salt, nonce: try decimal(map["nonce"], "vaultCreate.nonce"),
+          maxFeePerGas: try amount(map["maxFeePerGas"], "vaultCreate.maxFeePerGas"),
+          maxPriorityFeePerGas: try amount(map["maxPriorityFeePerGas"], "vaultCreate.maxPriorityFeePerGas")))
+    case .replaceGuardian:
+      guard let map = request["replaceGuardian"] as? [String: Any] else { throw bad("replaceGuardian") }
+      return .replaceGuardian(
+        ReplaceGuardianData(
+          config: try vaultConfig(map["config"]),
+          owners: try addresses(map["owners"], "replaceGuardian.owners"),
+          modules: try addresses(map["modules"], "replaceGuardian.modules"),
+          newGuardian: try address(map["newGuardian"], "replaceGuardian.newGuardian"),
+          safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce")))
+    default: return nil
+    }
+  }
+
+  private static func vaultConfig(_ value: Any?) throws -> VaultConfigData {
+    guard let map = value as? [String: Any] else { throw bad("replaceGuardian.config") }
+    func field(_ name: String) -> String { "replaceGuardian.config.\(name)" }
+    return VaultConfigData(
+      safe: try address(map["safe"], field("safe")), delay: try address(map["delay"], field("delay")),
+      canceller: try address(map["canceller"], field("canceller")),
+      owner: try address(map["owner"], field("owner")), guardian: try address(map["guardian"], field("guardian")),
+      cooldownSecs: UInt32(try integer(map["cooldownSecs"], field("cooldownSecs"), max: Int(Int32.max))),
+      expirationSecs: UInt32(try integer(map["expirationSecs"], field("expirationSecs"), max: Int(Int32.max))))
+  }
+
+  private static func addresses(_ value: Any?, _ field: String) throws -> [String] {
+    guard let list = value as? [Any], !list.isEmpty, list.count <= maxAddressList else { throw bad(field) }
+    return try list.map { try address($0, field) }
   }
 
   private static func bad(_ field: String) -> SignInputError { .invalid(field) }
@@ -142,7 +215,21 @@ enum SignInputParser {
     }
     return ContextData(
       requester: requester, clientCautions: cautions, assets: assets, head: head,
-      l1FeeEstimate: map["l1FeeEstimate"] as? String, intent: try intent(map["intent"]))
+      l1FeeEstimate: map["l1FeeEstimate"] as? String, intent: try intent(map["intent"]),
+      permit2Reads: try permit2Reads(map["permit2Reads"]))
+  }
+
+  /// Absent means no answers, which the core treats as a permit it cannot check and blocks.
+  private static func permit2Reads(_ value: Any?) throws -> [Permit2ReadData] {
+    if value == nil || value is NSNull { return [] }
+    guard let maps = value as? [[String: Any]], maps.count <= maxPermit2Reads else { throw bad("permit2Reads") }
+    return try maps.map { read in
+      let result = try hex(read["result"], "permit2Reads.result")
+      guard result.count <= maxPermit2ResultBytes else { throw bad("permit2Reads.result") }
+      return Permit2ReadData(
+        token: try address(read["token"], "permit2Reads.token"),
+        spender: try address(read["spender"], "permit2Reads.spender"), result: result)
+    }
   }
 
   private static func intent(_ value: Any?) throws -> IntentData? {

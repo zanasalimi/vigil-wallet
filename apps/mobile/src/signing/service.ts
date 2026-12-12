@@ -1,8 +1,9 @@
-import { isAddress, isAddressEqual, isHex, type Hex } from 'viem';
+import { isAddress, isAddressEqual, isHex, type Address, type Hex } from 'viem';
 
 import type { IntentInput } from '../../modules/signer';
 import type { RiskQuery, RiskResult } from '../api/risk';
 import type { VerdictInput, VerdictResult } from '../api/simulate';
+import { readPermit2Allowance } from '../approvals/permitNonce';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { broadcastTransaction } from '../send/broadcast';
@@ -12,8 +13,9 @@ import { approveOf } from './approveCall';
 import { readSigningHead } from './head';
 import { implementationChanged, type ProxyImplementation } from './implementation';
 import type { RiskSubject, SubjectRequest } from './riskSubjects';
+import { signedRiskVerdicts } from './riskVerdicts';
 import type { IntentAsset } from './intent';
-import type { MessageOutcome, NativeSigning } from './native';
+import type { DappSigning, MessageOutcome, Permit2Answer } from './native';
 import type { SigningPrompts } from './prompts';
 import type { ClientCaution, SignerRef, SigningAsset, SigningVerdict } from './signer';
 import { readTokenDecimals } from './tokenDecimals';
@@ -28,7 +30,7 @@ import type {
 } from './types';
 
 export interface SigningServiceDeps {
-  signing: NativeSigning;
+  signing: DappSigning;
   access: ChainAccess;
   /** Tokens the app knows on a chain: the core checks what typed data is addressed to against them. */
   knownAssets?: (chainId: number) => readonly SigningAsset[];
@@ -54,8 +56,22 @@ export interface SigningServiceDeps {
   risk?: (query: RiskQuery) => Promise<RiskResult>;
   /** Whom to ask `risk` about, read by the core from the exact bytes to sign. Null if unreadable. */
   riskSubjects?: (request: SubjectRequest) => RiskSubject[] | null;
+  /**
+   * The core's list of Permit2 reads a permit needs before it can be signed: `allowance` calls
+   * for the signing account. Empty for anything but a Permit2 allowance permit, null when the
+   * core cannot read the request. Without it a Permit2 permit goes to the core with no answers,
+   * and the core blocks it.
+   */
+  permit2Reads?: (json: string, chainId: number, owner: string) => Permit2Query[] | null;
   /** The user's balance of a token, to cap the exact amount offered. Null when unknown. */
   balanceOf?: (chainId: number, token: string, holder: string) => Promise<bigint | null>;
+}
+
+/** One read of Permit2, built by the core. */
+export interface Permit2Query {
+  token: Address;
+  spender: Address;
+  data: Hex;
 }
 
 const refused: SigningOutcome = { status: 'refused' };
@@ -192,6 +208,29 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
     }
   }
 
+  /**
+   * Permit2's answers for a permit, each from two sources that agree. A read that cannot be
+   * made, or whose sources differ, is left out rather than guessed, and the core blocks a permit
+   * that has no answer for one of its tokens.
+   */
+  async function readPermit2(
+    chainId: number,
+    json: string,
+    owner: string,
+  ): Promise<Permit2Answer[]> {
+    const queries = deps.permit2Reads?.(json, chainId, owner) ?? [];
+    if (queries.length === 0) return [];
+    const pair = access.signingPair(chainById(chainId));
+    if (pair === null) return [];
+    const answers = await Promise.all(
+      queries.map(async (query) => {
+        const result = await readPermit2Allowance(pair, query.data);
+        return result === null ? null : { token: query.token, spender: query.spender, result };
+      }),
+    );
+    return answers.filter((answer) => answer !== null);
+  }
+
   /** Cautions for the spenders and operators the core decoded from the exact bytes. */
   async function spenderCodeCautions(
     chainId: number,
@@ -203,24 +242,6 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       ...(found.includes('none') ? ['spender_is_eoa' as const] : []),
       ...(found.includes('unconfirmed') ? ['sources_disagree' as const] : []),
     ];
-  }
-
-  /**
-   * Signed risk answers for the addresses the request touches. A missing answer is left out
-   * on purpose: the core then treats that address as unknown, which only makes signing harder.
-   */
-  async function riskVerdicts(
-    chainId: number,
-    subjects: readonly RiskSubject[],
-    headBlock: bigint | null,
-  ): Promise<SigningVerdict[]> {
-    if (deps.risk === undefined || subjects.length === 0) return [];
-    const { risk } = deps;
-    const head = headBlock ?? (await headOf(chainId));
-    const answers = await Promise.all(
-      subjects.map((subject) => risk({ chainId, ...subject, headBlock: head })),
-    );
-    return answers.flatMap((answer) => (answer.ok ? [answer.verdict] : []));
   }
 
   return {
@@ -318,7 +339,12 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       for (const caution of await spenderCodeCautions(chain.id, subjects)) cautions.add(caution);
       verdicts = [
         ...verdicts,
-        ...(await riskVerdicts(chain.id, subjects, prepared.prepared.headBlock ?? null)),
+        ...(await signedRiskVerdicts(
+          deps.risk,
+          chain.id,
+          subjects,
+          async () => prepared.prepared.headBlock ?? (await headOf(chain.id)),
+        )),
       ];
 
       let outcome;
@@ -407,8 +433,11 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       const subjects = deps.riskSubjects?.(subject) ?? [];
       for (const caution of await spenderCodeCautions(input.chainId, subjects))
         cautions.add(caution);
-      const verdicts = await riskVerdicts(input.chainId, subjects, null);
+      const verdicts = await signedRiskVerdicts(deps.risk, input.chainId, subjects, () =>
+        headOf(input.chainId),
+      );
       const head = await readSigningHead(access, input.chainId);
+      const permit2Reads = await readPermit2(input.chainId, input.json, input.account);
 
       let outcome;
       for (;;) {
@@ -422,6 +451,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           cautions: [...cautions],
           verdicts,
           head,
+          permit2Reads,
           ...(intent === undefined ? {} : { intent }),
         });
         const mismatch = outcome.kind === 'blocked' && outcome.reasons.includes(intentMismatch);

@@ -4,7 +4,7 @@ import { theme } from '../theme';
 import { AppText } from './AppText';
 import { haptic } from './haptics';
 import { Icon } from './Icon';
-import { hitSlopFor } from './metrics';
+import { minTouchTarget } from './metrics';
 
 export const checkboxStates = ['default', 'disabled', 'error'] as const;
 export type CheckboxState = (typeof checkboxStates)[number];
@@ -14,6 +14,8 @@ export interface CheckboxProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   state?: CheckboxState;
+  /** Said in words beside a warning icon when the state is error, so red is never the only cue. */
+  error?: string;
   testID?: string;
 }
 
@@ -23,50 +25,67 @@ export function Checkbox({
   checked,
   onChange,
   state = 'default',
+  error = 'This is required.',
   testID = 'checkbox',
 }: CheckboxProps) {
   const disabled = state === 'disabled';
+  const failed = state === 'error';
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="checkbox"
-      accessibilityLabel={label}
-      accessibilityState={{ checked, disabled }}
-      disabled={disabled}
-      hitSlop={hitSlopFor(theme.size.checkbox)}
-      onPress={() => {
-        haptic('selection');
-        onChange(!checked);
-      }}
-      style={[styles.row, { opacity: disabled ? theme.opacity.disabled : 1 }]}
-    >
-      <View
-        testID={`${testID}-box`}
-        style={[
-          styles.box,
-          {
-            backgroundColor: checked ? theme.color.action.primary : 'transparent',
-            borderColor:
-              state === 'error'
-                ? theme.color.status.danger
-                : checked
-                  ? theme.color.action.primary
-                  : theme.color.text.tertiary,
-          },
-        ]}
+    <View>
+      <Pressable
+        testID={testID}
+        accessibilityRole="checkbox"
+        accessibilityLabel={label}
+        accessibilityHint={failed ? `Error: ${error}` : undefined}
+        accessibilityState={{ checked, disabled }}
+        disabled={disabled}
+        onPress={() => {
+          haptic('selection');
+          onChange(!checked);
+        }}
+        style={[styles.row, { opacity: disabled ? theme.opacity.disabled : 1 }]}
       >
-        {checked ? (
+        <View
+          testID={`${testID}-box`}
+          style={[
+            styles.box,
+            {
+              backgroundColor: checked ? theme.color.action.primary : 'transparent',
+              borderColor:
+                state === 'error'
+                  ? theme.color.status.danger
+                  : checked
+                    ? theme.color.action.primary
+                    : theme.color.border.control,
+            },
+          ]}
+        >
+          {checked ? (
+            <Icon
+              name="check"
+              size={theme.size['icon-sm']}
+              color={theme.color.action['on-primary']}
+            />
+          ) : null}
+        </View>
+        <AppText variant="callout" style={styles.label}>
+          {label}
+        </AppText>
+      </Pressable>
+      {failed ? (
+        <View style={styles.error}>
           <Icon
-            name="check"
+            testID={`${testID}-error-icon`}
+            name="warning"
             size={theme.size['icon-sm']}
-            color={theme.color.action['on-primary']}
+            color={theme.color.status.danger}
           />
-        ) : null}
-      </View>
-      <AppText variant="callout" style={styles.label}>
-        {label}
-      </AppText>
-    </Pressable>
+          <AppText variant="footnote" style={[styles.label, { color: theme.color.status.danger }]}>
+            {error}
+          </AppText>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -75,7 +94,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     gap: theme.space['3'],
-    minHeight: theme.size['touch-min-ios'],
+    minHeight: minTouchTarget(),
+  },
+  error: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.space['2'],
+    paddingLeft: theme.size.checkbox + theme.space['3'],
   },
   box: {
     alignItems: 'center',

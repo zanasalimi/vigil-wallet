@@ -11,6 +11,7 @@ cargo-fuzz = true
 libfuzzer-sys = "=0.4.13"
 vigil-core = { path = "../crates/core" }
 alloy-primitives = { version = "=1.7.3", default-features = false }
+base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
 
 # Keeps the fuzz crate out of the main workspace and its lockfile.
 [workspace]
@@ -67,6 +68,20 @@ bench = false
 [[bin]]
 name = "personal_message"
 path = "fuzz_targets/personal_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frame_decode"
+path = "fuzz_targets/frame_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "flags"
+path = "fuzz_targets/flags.rs"
 test = false
 doc = false
 bench = false

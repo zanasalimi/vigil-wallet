@@ -57,14 +57,18 @@ env:
 - stopApp
 - launchApp
 - assertVisible: Too many tries
+# After a restart the native pad stays closed during the wait, so the unlock button carries it.
 - assertVisible:
-    id: pin-key-1
+    id: unlock
     enabled: false
 
 # When the countdown ends the right PIN opens the wallet: nothing was erased.
 - extendedWaitUntil:
     notVisible: Too many tries
     timeout: 45000
+# The pad does not reopen by itself after a restart, so the unlock button brings it back.
+- tapOn:
+    id: unlock
 - runFlow:
     file: subflows/unlock.yaml
     env:

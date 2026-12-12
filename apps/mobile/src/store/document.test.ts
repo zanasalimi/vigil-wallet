@@ -17,6 +17,22 @@ describe('session document', () => {
     expect(decodeDocument(emptyCborMap)).toEqual(fresh);
   });
 
+  it('drops the filter inserts an older version kept in the persona, which the signer owns now', () => {
+    const stored = base64(
+      JSON.stringify({
+        v: 1,
+        persona: { filterKey: 'k', filterInserts: 'bGVnYWN5' },
+        settings: {},
+      }),
+    );
+    const { persona } = decodeDocument(stored);
+    expect(persona.filterKey).toBe('k');
+    expect(Object.keys(persona)).not.toContain('filterInserts');
+    expect(atob(encodeDocument({ persona, settings: defaultSettings }))).not.toContain(
+      'filterInserts',
+    );
+  });
+
   it('round-trips amounts above 2^53 without loss', () => {
     fc.assert(
       fc.property(fc.bigInt({ min: 0n, max: 2n ** 256n - 1n }), (amount) => {
@@ -83,5 +99,65 @@ describe('session document', () => {
     ['unknown mode', base64('{"v":1,"persona":{},"settings":{"mode":"devnet"}}')],
   ])('refuses %s', (_name, input) => {
     expect(() => decodeDocument(input)).toThrow(DocumentError);
+  });
+
+  it('keeps a vault record with its block number as a bigint', () => {
+    const vaults: PersonaData['vaults'] = [
+      {
+        config: {
+          chainId: 84532,
+          safe: '0x00000000000000000000000000000000000000a1',
+          delay: '0x00000000000000000000000000000000000000b1',
+          canceller: '0x00000000000000000000000000000000000000c1',
+          owner: '0x00000000000000000000000000000000000000d1',
+          guardian: '0x00000000000000000000000000000000000000e1',
+          cooldownSecs: 86_400,
+          expirationSecs: 604_800,
+        },
+        guardianLabel: 'Sara',
+        createdBlock: 2n ** 60n,
+        createdAtMs: 1,
+        watchedAtMs: null,
+        queuedHere: [],
+        tested: false,
+      },
+    ];
+    const document = { persona: { ...emptyPersona, vaults }, settings: defaultSettings };
+    expect(decodeDocument(encodeDocument(document))).toEqual(document);
+  });
+
+  it('reads a stored document from before vaults existed as having none', () => {
+    const stored = JSON.parse(atob(encodeDocument(fresh))) as { persona: Partial<PersonaData> };
+    delete stored.persona.vaults;
+    const encoded = btoa(JSON.stringify(stored));
+    expect(decodeDocument(encoded).persona.vaults).toEqual([]);
+  });
+
+  it('keeps a pending vault with its hash through a restart', () => {
+    const pendingVaults: PersonaData['pendingVaults'] = [
+      {
+        config: {
+          chainId: 84532,
+          safe: '0x00000000000000000000000000000000000000a1',
+          delay: '0x00000000000000000000000000000000000000b1',
+          canceller: '0x00000000000000000000000000000000000000c1',
+          owner: '0x00000000000000000000000000000000000000d1',
+          guardian: '0x00000000000000000000000000000000000000e1',
+          cooldownSecs: 86_400,
+          expirationSecs: 604_800,
+        },
+        guardianLabel: 'Sara',
+        hash: `0x${'ab'.repeat(32)}`,
+        startedAtMs: 7,
+      },
+    ];
+    const document = { persona: { ...emptyPersona, pendingVaults }, settings: defaultSettings };
+    expect(decodeDocument(encodeDocument(document))).toEqual(document);
+  });
+
+  it('reads a stored document from before pending vaults existed as having none', () => {
+    const stored = JSON.parse(atob(encodeDocument(fresh))) as { persona: Partial<PersonaData> };
+    delete stored.persona.pendingVaults;
+    expect(decodeDocument(btoa(JSON.stringify(stored))).persona.pendingVaults).toEqual([]);
   });
 });

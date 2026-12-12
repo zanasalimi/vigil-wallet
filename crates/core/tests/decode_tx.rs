@@ -43,7 +43,7 @@ fn eip155_spec_example_decodes() {
     let summary = decode_transaction(&ctx(1), &hex_fixture("eip155_spec_example.hex")).unwrap();
     let text = texts(&summary);
     assert!(text.contains("chain 1"));
-    assert!(text.contains("1000000000000000000 wei"));
+    assert!(text.contains("Sends 1 ETH to"));
     assert!(text.contains(&address!("3535353535353535353535353535353535353535").to_string()));
     assert!(text.contains("21000"));
     assert_eq!(summary.severity(), Severity::Info);
@@ -88,7 +88,8 @@ fn eip1559_transfer_to_contract_shows_the_decoded_call() {
     assert!(text.contains("1000000 base units"));
     assert!(text.contains(&VITALIK.to_string()));
     assert!(text.contains(&USDC.to_string()));
-    assert!(text.contains("at most 3000000000000000 wei"));
+    assert!(text.contains("at most 0.003 ETH"));
+    assert!(text.contains("at up to 30 gwei per gas"));
     assert_eq!(summary.severity(), Severity::Info);
 }
 
@@ -96,7 +97,7 @@ fn eip1559_transfer_to_contract_shows_the_decoded_call() {
 fn eip1559_native_transfer() {
     let tx = eip1559(10, Some(VITALIK), 5, &[]);
     let text = texts(&decode_transaction(&ctx(10), &tx).unwrap());
-    assert!(text.contains("Sends 5 wei"));
+    assert!(text.contains("Sends 0.000000000000000005 ETH"));
     assert!(text.contains(&VITALIK.to_string()));
 }
 
@@ -329,4 +330,15 @@ fn fee_overflow_is_malformed_not_a_panic() {
         refused(decode_transaction(&ctx(1), &[vec![0x02], body].concat())),
         vec![ReasonCode::MalformedInput]
     );
+}
+
+#[test]
+fn native_amounts_use_the_chain_symbol_and_keep_every_digit() {
+    let tx = eip1559(137, Some(VITALIK), 1_234_567_890_123_456_789, &[]);
+    let text = texts(&decode_transaction(&ctx(137), &tx).unwrap());
+    assert!(text.contains("Sends 1.234567890123456789 POL to"));
+    // A network without a known symbol keeps the raw amount rather than guessing a unit.
+    let tx = eip1559(999_999, Some(VITALIK), 7, &[]);
+    let text = texts(&decode_transaction(&ctx(999_999), &tx).unwrap());
+    assert!(text.contains("Sends 7 wei to"));
 }

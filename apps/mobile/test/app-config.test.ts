@@ -35,3 +35,22 @@ describe('architecture', () => {
     expect(appJson.expo['newArchEnabled']).not.toBe(false);
   });
 });
+
+describe('background notifications', () => {
+  it('turns on the iOS remote-notification background mode', () => {
+    const plugins = appJson.expo['plugins'] as unknown[];
+    expect(plugins).toContainEqual([
+      'expo-notifications',
+      { enableBackgroundRemoteNotifications: true },
+    ]);
+  });
+
+  it('starts from an entry file that defines the wake task before the router', () => {
+    const main = (
+      JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8')) as { main: string }
+    ).main;
+    const entry = readFileSync(join(appRoot, main), 'utf8');
+    expect(entry.indexOf('./src/push/wakeTask')).toBeGreaterThanOrEqual(0);
+    expect(entry.indexOf('./src/push/wakeTask')).toBeLessThan(entry.indexOf('expo-router/entry'));
+  });
+});

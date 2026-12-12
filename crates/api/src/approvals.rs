@@ -691,6 +691,7 @@ mod tests {
             data: data.into(),
             block_number: block,
             log_index: index,
+            tx_hash: B256::ZERO,
         }
     }
 

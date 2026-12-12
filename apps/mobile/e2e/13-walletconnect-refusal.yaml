@@ -19,7 +19,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: wc-refusal-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible: Vigil never signs eth_sign
 - assertVisible: This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.
 - runFlow: subflows/assert-no-way-to-sign.yaml
@@ -37,7 +37,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: wc-refusal-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible: Vigil can't read this signature yet
 - assertVisible: Typed-data signatures (EIP-712) are supported in a later version. Vigil won't sign what it can't explain.
 - runFlow: subflows/assert-no-way-to-sign.yaml

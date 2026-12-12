@@ -1,0 +1,134 @@
+# Queue a withdrawal, see it wait, learn that this phone cannot cancel it, and open the alert
+# the watcher raises for it. The guardian that stops it is the two-device flow in
+# two-device/vault-queue-and-cancel.
+# Runs on the main phone after two-device/vault-create, which leaves it holding a vault, with a
+# backend that has the watcher running.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - alerts
+env:
+  PIN: '482615'
+  RECIPIENT: '0x0000000000000000000000000000000000000B0b'
+---
+- runFlow:
+    file: subflows/unlock-if-locked.yaml
+    env:
+      PIN: ${PIN}
+- tapOn:
+    id: tab-vault
+- extendedWaitUntil:
+    visible:
+      id: vault-dashboard
+    timeout: 60000
+
+# A withdrawal needs a real amount and a real address before the button wakes up.
+# The button sits below the tab bar, and the dashboard redraws as its reads land.
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: vault-withdraw
+          direction: DOWN
+          centerElement: true
+      - tapOn:
+          id: vault-withdraw
+      - extendedWaitUntil:
+          visible:
+            id: vault-withdraw-sheet
+          timeout: 10000
+- assertVisible: Start a withdrawal
+- assertVisible:
+    id: vault-withdraw-confirm
+    enabled: false
+- tapOn:
+    id: vault-withdraw-to
+- eraseText: 100
+- inputText: ${RECIPIENT}
+- tapOn:
+    id: vault-withdraw-amount
+- eraseText: 100
+- inputText: '0'
+- assertVisible: Enter an amount above zero.
+- assertVisible:
+    id: vault-withdraw-confirm
+    enabled: false
+- tapOn:
+    id: vault-withdraw-amount
+- eraseText: 100
+- inputText: '0.0001'
+# Back would close the sheet, so the keyboard is put away by tapping the sheet's heading.
+- tapOn: Start a withdrawal
+- assertVisible: It can leave after 48 hours.
+- tapOn:
+    id: vault-withdraw-confirm
+
+# Queueing is Caution: the sheet says what leaves and where, and it takes a hold.
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 60000
+- assertVisible:
+    id: sign-badge
+    text: Check this
+- assertVisible: 0x0000.*0B0b
+- runFlow:
+    file: subflows/confirm-hold.yaml
+    env:
+      PIN: ${PIN}
+- runFlow: subflows/find-vault-item.yaml
+- assertVisible: Withdrawal started. It will wait before it can leave.
+# Only a waiting item can be cancelled.
+- assertVisible:
+    id: vault-cancel-[0-9]+
+- assertVisible: Queued from this phone
+- assertVisible: Ready in .*
+- assertNotVisible:
+    id: vault-foreign-0
+- assertNotVisible:
+    id: vault-execute-0
+
+# Only the guardian can cancel. This phone says so and signs nothing.
+- tapOn:
+    id: vault-cancel-[0-9]+
+- extendedWaitUntil:
+    visible:
+      id: vault-cancel-sheet
+- assertVisible: Cancel on your guardian phone
+- assertVisible: Only the guardian can stop a withdrawal.*
+- assertNotVisible:
+    id: sign-sheet
+- tapOn:
+    id: vault-cancel-ok
+- assertVisible:
+    id: vault-item-[0-9]+
+
+# The watcher flags the queued withdrawal. The alert opens to its own detail, in plain words.
+- tapOn:
+    id: tab-home
+- extendedWaitUntil:
+    visible:
+      id: alerts-badge
+    timeout: 120000
+- tapOn:
+    id: alerts
+- extendedWaitUntil:
+    visible:
+      id: alert-card-.*
+    timeout: 60000
+- assertVisible: Withdrawal queued
+- tapOn:
+    id: alert-card-.*
+- assertVisible: Withdrawal queued
+- assertVisible: A withdrawal was queued from your vault. Not you\? Cancel it with your guardian phone.
+- assertNotVisible:
+    id: alert-revoke
+- assertNotVisible:
+    id: alert-expected
+- tapOn:
+    id: alert-handle
+- tapOn:
+    id: alerts-tab-handled
+- assertVisible:
+    id: alert-card-.*

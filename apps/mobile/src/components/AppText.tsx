@@ -2,6 +2,7 @@ import { Text, type TextProps } from 'react-native';
 
 import { theme } from '../theme';
 import { fontFamilyFor, type FontWeight } from '../theme/fonts';
+import { boldened, useBoldText } from './boldText';
 
 export type TextVariant = keyof typeof theme.typography;
 export type TextColor = keyof typeof theme.color.text;
@@ -21,6 +22,8 @@ export function AppText({
   ...rest
 }: AppTextProps) {
   const token = theme.typography[variant];
+  const bold = useBoldText();
+  const requested = weight ?? token.fontWeight;
   return (
     <Text
       {...rest}
@@ -28,7 +31,7 @@ export function AppText({
         token,
         {
           color: theme.color.text[color],
-          fontFamily: fontFamilyFor(token.fontFamily, weight ?? token.fontWeight),
+          fontFamily: fontFamilyFor(token.fontFamily, bold ? boldened(requested) : requested),
           // The weight lives in the family name; a second weight on top would be synthesised.
           fontWeight: 'normal',
         },

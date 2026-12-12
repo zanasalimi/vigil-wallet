@@ -3,7 +3,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use super::kdf::{self, KdfParams, Kek};
-use super::slot::{self, BackupLink, SecretKey, SlotContents};
+use super::slot::{self, BackupLink, SecretKey, SlotContents, SlotMode};
 use super::store::{self, EMPTY_DOCUMENT};
 use super::{Hardware, KeyError, SlotId, fill_random, validate_pin};
 use crate::derivation::{DerivationError, Entropy};
@@ -84,6 +84,11 @@ impl Session {
 
     pub fn slot(&self) -> SlotId {
         self.slot
+    }
+
+    /// Fixed when the install was provisioned; the decoy always has its real persona's mode.
+    pub fn mode(&self) -> SlotMode {
+        self.contents.mode
     }
 
     pub(crate) fn entropy(&self) -> Result<Entropy, KeyError> {
@@ -197,7 +202,7 @@ impl Session {
             return Err(KeyError::PinsEqual);
         }
         let decoy = self.entropy()?.decoy().map_err(derivation_error)?;
-        let mut contents = new_contents(decoy.as_bytes(), presence_key)?;
+        let mut contents = new_contents(decoy.as_bytes(), presence_key, self.contents.mode)?;
         // The decoy's backup section is the one this slot does not use, so the two personas
         // can share a file without ever writing the same section.
         let own = self.contents.backup.as_ref().ok_or(KeyError::Internal)?;
@@ -248,14 +253,24 @@ impl Session {
 
     /// A 32-byte secp256k1 scalar; at most eight per slot.
     pub fn import_key(&mut self, private_key: &[u8]) -> Result<KeyImported, KeyError> {
+        self.require_wallet()?;
         let key: [u8; 32] = private_key.try_into().map_err(|_| KeyError::InvalidKey)?;
         self.insert_key(Zeroizing::new(key))
     }
 
     /// Imports only the key at `m/44'/60'/0'/0/0` of another recovery phrase.
     pub fn import_key_from_seed(&mut self, seed: &Entropy) -> Result<KeyImported, KeyError> {
+        self.require_wallet()?;
         let key = seed.wallet().private_key(0).map_err(derivation_error)?;
         self.insert_key(key)
+    }
+
+    /// A guardian holds exactly one key, the one it was provisioned with.
+    fn require_wallet(&self) -> Result<(), KeyError> {
+        if self.contents.mode == SlotMode::Guardian {
+            return Err(KeyError::NotAvailable);
+        }
+        Ok(())
     }
 
     fn insert_key(&mut self, key: SecretKey) -> Result<KeyImported, KeyError> {
@@ -313,6 +328,7 @@ impl Session {
 pub(crate) fn new_contents(
     entropy: &[u8],
     presence_key: Option<[u8; 65]>,
+    mode: SlotMode,
 ) -> Result<SlotContents, KeyError> {
     let mut persona_key = Zeroizing::new([0u8; 32]);
     fill_random(&mut *persona_key)?;
@@ -322,5 +338,6 @@ pub(crate) fn new_contents(
         presence_key,
         imported: Default::default(),
         backup: None,
+        mode,
     })
 }

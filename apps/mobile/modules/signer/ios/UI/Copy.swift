@@ -47,6 +47,35 @@ enum Copy {
   static let erasePrompt = "Erase Vigil from this phone"
 
   // Seed
+  static let compareTitle = "Compare the codes"
+  static let compareBody = "Look at the other phone. Both phones must show the same six digits."
+  static let codesMatch = "The codes match"
+  static let codesDiffer = "They're different"
+  static let guardianTitle = "Is this your guardian phone?"
+  static let guardianBody =
+    "Your vault names this address as its guardian. Open the guardian phone and check that it shows the same address. Confirm only if it does."
+  static let guardianConfirm = "It's my guardian phone"
+  static let guardianDecline = "I don't know this address"
+  static let ownerTitle = "Is this your main phone?"
+  static let ownerBody =
+    "Your vault names this address as its other key. Open the main phone and check that it shows the same address. Confirm only if it does."
+  static let ownerConfirm = "It's my main phone"
+  static let forgetTitle = "Forget this vault?"
+  static let forgetBody =
+    "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."
+  static let forgetConfirm = "Forget"
+  static let forgetDecline = "Keep"
+  static let forgetPinTitle = "Enter your PIN to forget this vault"
+
+  /// Two groups of three read faster and are harder to mix up when two people compare them.
+  static func groupedCode(_ digits: String) -> String {
+    digits.count == 6 ? "\(digits.prefix(3)) \(digits.dropFirst(3))" : digits
+  }
+
+  static func spokenCode(_ digits: String) -> String {
+    groupedCode(digits).map { $0 == " " ? "," : String($0) }.joined(separator: " ")
+  }
+
   static let revealTitle = "Your recovery phrase"
   static let revealBody = "Write them down in order. Anyone who has them can take everything."
   static let holdToReveal = "Hold to reveal"
@@ -85,6 +114,9 @@ enum Copy {
   static let sign = "Sign"
   static let holdToSign = "Hold to sign"
   static let confirmSign = "Confirm sign"
+  static func entered(_ count: Int, _ total: Int) -> String { "\(count) of \(total) digits entered" }
+  static let signArmed = "Tap again to sign, within 5 seconds"
+  static let signExpired = "Sign request expired. Tap Sign to start again."
   static let signing = "Signing"
   static let reject = "Reject"
   static let close = "Close"
@@ -113,6 +145,17 @@ enum Copy {
   static let delegate = "Delegate"
   static let anyNetwork = "Any network"
   static let callsTitle = "Steps inside this transaction"
+  static let vault = "Vault"
+  static let guardian = "Guardian"
+  static let guardianAccount = "Guardian account"
+  static let vaultCreateTitle = "Create a vault"
+  static let vaultReplaceTitle = "Replace the guardian"
+  static let vaultTransferTitle = "Skip the vault's waiting time"
+  static let vaultQueueTitle = "Queue a withdrawal"
+  static let vaultOtherTitle = "Vault transaction"
+  static let guardedHold = "Hold to confirm"
+  static let guardedPinTitle = "Enter your PIN to confirm"
+  static let badgeGuarded = "Vault change"
   static let unknownToken = "Unknown token"
   static let unverifiedToken = "unverified token"
   static let typedCaption = "Signatures aren't simulated. This is exactly what the data says."
@@ -227,6 +270,7 @@ enum Copy {
     "phishing_address": "Reported address. This address is on a published scam list. Vigil blocks it.",
     "hack_flag_red": "This contract has an active security warning. Vigil blocks it.",
     "too_many_parties": "Too many addresses. This involves more addresses than Vigil can check before you sign. Vigil blocks it.",
+    "permit2_nonce_unverified": "This permit isn't the one Permit2 would accept now, or Vigil couldn't check it. Vigil blocks it.",
     "far_expiry": "This lasts longer than 30 days. Prefer a shorter one.",
     "no_slippage_protection": "This swap accepts any price, so you could get far less than you expect.",
     "recipient_not_sender": "The result goes to an address that isn't yours.",
@@ -258,6 +302,22 @@ enum Copy {
     "replaces_pending": "This replaces a transaction that is still pending.",
     "dapp_domain_unconfirmed": "Vigil couldn't confirm which site is asking. Only continue if you started this.",
     "intent_changed": "You changed your answer. Is it what you meant?",
+    "safe_refund_params": "This would pay out of the vault as a refund to someone else. Vigil refuses it.",
+    "vault_request_external": "An app asked for a signature on your vault. Vault changes happen inside Vigil, so Vigil won't sign it.",
+    "safe_not_paired": "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
+    "vault_wrong_chain": "This address has no vault on this network. Money sent here may be lost. Vigil blocks it.",
+    "delay_bypass": "This skips the vault's waiting time. Only continue if you started it and both phones are yours.",
+    "vault_state_unverified": "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",
   ]
   static let genericCaution = "Vigil can't fully check this. Review it carefully."
+
+  // The reasons of a guarded request are about a change the user started, so "Vigil blocks it" would be wrong.
+  private static let guardedReasons: [String: String] = [
+    "safe_admin_call": "This changes who controls your vault. Only confirm if you started it.",
+    "delay_config_change": "This changes the safety delay on your vault. Only confirm if you started it.",
+  ]
+
+  static func guardedReason(_ code: String) -> String {
+    guardedReasons[code] ?? reasonCopy[code] ?? genericCaution
+  }
 }

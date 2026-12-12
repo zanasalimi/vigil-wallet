@@ -39,7 +39,7 @@ final class Presenter {
         complete(cancelValue)
         return
       }
-      top.present(controller, animated: true)
+      top.present(controller, animated: true) { Announce.screenChanged() }
     }
   }
 

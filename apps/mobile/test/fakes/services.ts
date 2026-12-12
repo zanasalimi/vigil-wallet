@@ -7,11 +7,38 @@ import type { PriceSnapshot } from '../../src/prices/prices';
 import type { ConnectivityState, PriceClient, WalletServices } from '../../src/wallet/services';
 import type { SignerAccount } from '../../src/signing/signer';
 import { createClipboardGuard } from '../../src/address/clipboard';
+import { noPendingNative } from '../../src/wallet/native';
+import { createAlertServices } from '../../src/alerts/services';
 import { createBackend } from '../../src/api/backend';
 import { createWalletConnectGateway } from '../../src/walletconnect/gateway';
 import { PhishingList } from '../../src/walletconnect/phishing';
+import { fakeMatcher } from './matcher';
 import { fakeSigner } from './signer';
 import { fakeVault } from './vault';
+
+import type { VaultCore } from '../../src/vaults/core';
+import type { PairedGuardian } from '../../src/vaults/types';
+import type { VaultSigner } from '../../src/signing/native';
+
+export const unavailableVaultCore: VaultCore = {
+  plan: () => ({ ok: false, reason: 'internal' }),
+  readCalls: () => [],
+  verify: () => ({ kind: 'error' }),
+  queueCall: () => null,
+  executeCall: () => null,
+  skipExpiredCall: () => null,
+  itemHash: () => null,
+  cancelCall: () => null,
+  execCall: () => null,
+  replaceGuardian: () => null,
+  guardianGasFloor: () => null,
+};
+
+export const unavailableVaultSigner: VaultSigner = {
+  signSafeTx: () => Promise.resolve({ kind: 'unavailable' }),
+  signReplaceGuardian: () => Promise.resolve({ kind: 'unavailable' }),
+  createVault: () => Promise.resolve({ kind: 'unavailable' }),
+};
 
 export const testAccount: SignerAccount = {
   signer: { kind: 'derived', index: 0 },
@@ -72,13 +99,19 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     lifecycle: { lock: () => Promise.resolve(), reset: () => Promise.resolve(true) },
     access: accessWith([]),
     signer: fakeSigner({ kind: 'unavailable' }, [testAccount]),
-    revokeBuilder: { build: () => null },
+    revokeBuilder: { build: () => null, invalidatePermits: () => null },
+    vaultCore: unavailableVaultCore,
+    vaultSigner: unavailableVaultSigner,
+    randomSalt: () => `0x${'09'.repeat(32)}`,
+    pairedGuardian: createStore<PairedGuardian | null>(null),
     persona: createStore(emptyPersona),
     settings: createStore(defaultSettings),
     prices: createStore<PriceSnapshot | null>(null),
     priceClient: unavailablePrices,
     backend: absentBackend(),
     walletConnect: createWalletConnectGateway(),
+    alerts: createAlertServices({ matcher: fakeMatcher }),
+    native: noPendingNative,
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: {
       copyText: (text) => {

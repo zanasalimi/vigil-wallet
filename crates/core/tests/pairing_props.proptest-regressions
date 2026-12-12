@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 9c38dcf5ee19ea85177703920ac7f8d0f3b797aeaf7a6d5f3b1be8d9efa23ec6 # shrinks to seed = 255, byte = 0, value = 0
+cc 1fcca94979a2165eb2a690bdc5cfb10e563db2bb600143ee4a992dfaddc8f6f6 # shrinks to seeds = (255, 1), main_label = "A0", guardian_label = "00", params = PairParams { chain_id: 84532, cooldown_secs: 86400, expiration_secs: 604800 }
+cc ed3df73279326d8114fdff0d743fdbeb600a5e2fcf00de4d5056b6242794cf9b # shrinks to seeds = (255, 1), other_label = "0a", other_params = PairParams { chain_id: 84532, cooldown_secs: 86400, expiration_secs: 604800 }
+cc a6917122dc94ee7868789d972f9f779dfc0e4e386e23a0e9db87ef734bb3bd66 # shrinks to seeds = (1, 255), which = 0

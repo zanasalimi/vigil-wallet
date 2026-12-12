@@ -38,9 +38,12 @@ export function ConnectedApps({
           Connected apps
         </AppText>
         {state === 'reconnecting' ? (
-          <AppText variant="footnote" color="secondary" accessibilityLiveRegion="polite">
-            Reconnecting…
-          </AppText>
+          <>
+            <Announce message="Reconnecting…" />
+            <AppText variant="footnote" color="secondary" {...liveRegion('polite')}>
+              Reconnecting…
+            </AppText>
+          </>
         ) : null}
         {sessions.length === 0 ? (
           <View style={styles.empty}>
@@ -174,3 +177,5 @@ const styles = StyleSheet.create({
   detail: { gap: theme.space['2'] },
   detailRow: { gap: theme.space['0.5'] },
 });
+import { Announce } from '../../components/Announce';
+import { liveRegion } from '../../components/a11y';

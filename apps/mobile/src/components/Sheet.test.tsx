@@ -1,8 +1,23 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Dimensions, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  AccessibilityInfo,
+  Dimensions,
+  Platform,
+  StyleSheet,
+  Text,
+  type StyleProp,
+  type ViewStyle,
+  View,
+} from 'react-native';
 
+import type { KeyboardAvoidingViewProps } from 'react-native';
 import { theme } from '../theme';
-import { sheetDismissFraction, sheetFlingVelocity, sheetMediumFraction } from './metrics';
+import {
+  minTouchTarget,
+  sheetDismissFraction,
+  sheetFlingVelocity,
+  sheetMediumFraction,
+} from './metrics';
 import { Sheet, sheetDetents, sheetDismissed } from './Sheet';
 import * as reduced from './useReducedMotion';
 
@@ -194,5 +209,89 @@ describe('sheetDismissed', () => {
 
   it('never dismisses on an upward drag', () => {
     expect(sheetDismissed(-300, -2, 800)).toBe(false);
+  });
+});
+
+describe('Sheet accessibility', () => {
+  it.each(sheetDetents)(
+    '%s detent scrolls its body so large type is never clipped',
+    async (detent) => {
+      await render(
+        <Sheet visible title="T" onDismiss={noop} detent={detent} actions={<Text>Go</Text>}>
+          <Text>Body</Text>
+        </Sheet>,
+      );
+      expect(screen.getByTestId('sheet-scroll')).toBeOnTheScreen();
+      expect(screen.getByTestId('sheet-actions')).toBeOnTheScreen();
+      expect(screen.getByTestId('sheet-scroll')).not.toContainElement(
+        screen.getByTestId('sheet-actions'),
+      );
+    },
+  );
+
+  it.each(['ios', 'android'] as const)(
+    'lifts the sheet above the keyboard with padding on %s, which cannot feed back into its own size',
+    async (os) => {
+      jest.replaceProperty(Platform, 'OS', os);
+      const behaviors: unknown[] = [];
+      function Recorder(props: KeyboardAvoidingViewProps) {
+        behaviors.push(props.behavior);
+        return <View testID={props.testID}>{props.children}</View>;
+      }
+      // The same module object the sheet reads its components from.
+      const native = jest.requireActual<typeof import('react-native')>('react-native');
+      const avoider = jest
+        .spyOn(native, 'KeyboardAvoidingView', 'get')
+        .mockReturnValue(Recorder as unknown as typeof native.KeyboardAvoidingView);
+      await render(<Basic />);
+      expect(screen.getByTestId('sheet-keyboard-avoider')).toBeOnTheScreen();
+      expect(new Set(behaviors)).toEqual(new Set(['padding']));
+      avoider.mockRestore();
+    },
+  );
+
+  it('moves screen reader focus to the title when it opens', async () => {
+    jest.useFakeTimers();
+    const focus = jest
+      .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+      .mockImplementation(() => undefined);
+    await render(<Basic />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(focus).toHaveBeenCalledWith(expect.anything(), 'focus');
+    jest.useRealTimers();
+  });
+
+  it('moves focus to the new title when a step inside the open sheet changes it', async () => {
+    jest.useFakeTimers();
+    const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation();
+    focus.mockClear();
+    const { rerender } = await render(
+      <Sheet visible title="First" onDismiss={noop}>
+        <Text>One</Text>
+      </Sheet>,
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    const afterOpen = focus.mock.calls.length;
+    await rerender(
+      <Sheet visible title="Second" onDismiss={noop}>
+        <Text>Two</Text>
+      </Sheet>,
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(focus.mock.calls.length).toBe(afterOpen + 1);
+    jest.useRealTimers();
+  });
+
+  it('gives the handle a full touch target', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle')).toHaveStyle({
+      minHeight: minTouchTarget(),
+    });
   });
 });

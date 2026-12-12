@@ -250,8 +250,12 @@ fn permit2_type_with_extra_field_is_not_trusted_as_permit2() {
 fn seaport_listing_reads_gives_away_for() {
     let summary = decode(1, &json_fixture("seaport_listing.json")).unwrap();
     let text = texts(&summary);
-    assert!(text.contains("gives away NFT #1234 of 0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D for 1000000000000000000 wei of native currency"));
-    assert!(text.contains("Also pays out: 25000000000000000 wei"));
+    assert!(
+        text.contains(
+            "gives away NFT #1234 of 0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D for 1 ETH"
+        )
+    );
+    assert!(text.contains("Also pays out: 0.025 ETH"));
     // Any marketplace order is a standing offer that anyone can fill later.
     assert_eq!(summary.reasons(), vec![ReasonCode::OffchainOrder]);
     assert_eq!(summary.severity(), Severity::Caution);
@@ -452,7 +456,7 @@ fn seaport_listing_for_one_wei_is_blocked_as_dust() {
     let zero = alloy_primitives::Address::ZERO.to_string();
     let v = seaport_paying("0", &zero, "1", "1");
     assert!(pays_nothing(&v));
-    assert!(texts(&run(1, &v).unwrap()).contains("1 wei of native currency"));
+    assert!(texts(&run(1, &v).unwrap()).contains("0.000000000000000001 ETH"));
 }
 
 #[test]
@@ -521,7 +525,7 @@ fn seaport_amounts_that_move_are_shown_as_a_range_with_the_worst_case_first() {
     let summary = run(1, &v).unwrap();
     let text = texts(&summary);
     assert!(
-        text.contains("between 7 and 1000 wei of native currency"),
+        text.contains("between 0.000000000000000007 ETH and 0.000000000000001 ETH"),
         "{text}"
     );
     assert!(

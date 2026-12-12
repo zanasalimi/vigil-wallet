@@ -13,6 +13,20 @@ export interface AddressTextProps {
   testID?: string;
 }
 
+/** "3", "3 and 7" or "3, 7 and 9", for saying which groups of four differ. */
+function listGroups(numbers: readonly number[]): string {
+  const words = numbers.map(String);
+  const last = words.pop();
+  if (last === undefined) return '';
+  return words.length === 0 ? last : `${words.join(', ')} and ${last}`;
+}
+
+function differingGroups(address: string, marks: readonly boolean[] | undefined): number[] {
+  return chunkAddress(address).flatMap((_group, at) =>
+    [0, 1, 2, 3].some((offset) => marks?.[at * 4 + offset] === true) ? [at + 1] : [],
+  );
+}
+
 function groupsWithMarks(address: string, marks: readonly boolean[] | undefined) {
   return chunkAddress(address).map((group, at) =>
     Array.from(group).map((char, offset) => ({
@@ -33,31 +47,50 @@ export function AddressText({
   testID = 'address-text',
 }: AddressTextProps) {
   const groups = groupsWithMarks(address, marks);
+  const differing = differingGroups(address, marks);
+  const difference =
+    differing.length === 0
+      ? undefined
+      : `Differs in ${differing.length === 1 ? 'group' : 'groups'} ${listGroups(differing)}`;
   return (
     <View
       testID={testID}
       accessible
-      accessibilityLabel={`Address ${chunkAddress(address).join(' ')}`}
-      style={[styles.wrap, align === 'center' ? styles.centered : null]}
+      accessibilityLabel={`Address ${chunkAddress(address).join(' ')}${difference === undefined ? '' : `. ${difference}`}`}
     >
-      <AppText variant="callout" style={styles.mono}>
-        0x
-      </AppText>
-      {groups.map((group, at) => (
-        <AppText key={at} variant="callout" style={styles.mono}>
-          {group.map((entry, index) => (
-            <AppText
-              key={index}
-              variant="callout"
-              testID={entry.marked ? 'address-mark' : undefined}
-              {...(entry.marked ? { weight: '600' as const } : {})}
-              style={[styles.mono, entry.marked ? styles.marked : null]}
-            >
-              {entry.char}
-            </AppText>
-          ))}
+      <View
+        testID={`${testID}-groups`}
+        style={[styles.wrap, align === 'center' ? styles.centered : null]}
+      >
+        <AppText variant="callout" style={styles.mono}>
+          0x
         </AppText>
-      ))}
+        {groups.map((group, at) => (
+          <AppText key={at} variant="callout" style={styles.mono}>
+            {group.map((entry, index) => (
+              <AppText
+                key={index}
+                variant="callout"
+                testID={entry.marked ? 'address-mark' : undefined}
+                {...(entry.marked ? { weight: '600' as const } : {})}
+                style={[styles.mono, entry.marked ? styles.marked : null]}
+              >
+                {entry.char}
+              </AppText>
+            ))}
+          </AppText>
+        ))}
+      </View>
+      {difference === undefined ? null : (
+        <AppText
+          testID="address-difference"
+          variant="footnote"
+          color="secondary"
+          style={align === 'center' ? styles.centeredText : null}
+        >
+          {difference}
+        </AppText>
+      )}
     </View>
   );
 }
@@ -92,6 +125,7 @@ const styles = StyleSheet.create({
     rowGap: theme.space['0.5'],
   },
   centered: { justifyContent: 'center' },
+  centeredText: { textAlign: 'center' },
   mono: { fontVariant: ['tabular-nums'] },
   marked: { textDecorationLine: 'underline' },
   diff: { gap: theme.space['1.5'] },

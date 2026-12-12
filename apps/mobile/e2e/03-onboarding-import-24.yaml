@@ -5,16 +5,15 @@ tags:
 env:
   PIN: '482615'
   MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art
-  EXPECTED_ADDRESS_START: 0xF278
-  EXPECTED_ADDRESS_END: C1cdb
+  EXPECTED_ADDRESS_START: F278
+  EXPECTED_ADDRESS_END: 1cdb
 ---
 - runFlow: subflows/launch.yaml
 - tapOn: I already have a wallet
 - tapOn: Recovery phrase
 - assertVisible: 12 words
 - assertVisible: 24 words
-- tapOn:
-    id: word-count-24
+- tapOn: 24 words
 - assertVisible:
     id: word-slot-24
 - assertNotVisible:
@@ -40,4 +39,5 @@ env:
 - tapOn: Receive
 - assertVisible:
     id: receive-address
-    text: ${EXPECTED_ADDRESS_START}.*${EXPECTED_ADDRESS_END}
+    # The address is read out in groups of four, and that is what the element's label holds.
+    text: Address ${EXPECTED_ADDRESS_START} .* ${EXPECTED_ADDRESS_END}

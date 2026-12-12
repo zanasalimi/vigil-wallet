@@ -12,6 +12,8 @@ class InvalidSignInput(val field: String) : Exception("Invalid $field")
 object SignInputParser {
   private const val MAX_ASSETS = 64
   private const val MAX_VERDICTS = 8
+  private const val MAX_PERMIT2_READS = 64
+  private const val MAX_PERMIT2_RESULT_BYTES = 256
   private const val MAX_DOMAIN = 253
   private const val DOMAIN_UNCONFIRMED = "dapp_domain_unconfirmed"
   private const val MAX_DERIVED_INDEX = 0x7fff_ffff
@@ -20,23 +22,100 @@ object SignInputParser {
   private const val REQUEST_HASH_BYTES = 32
   private const val ADDRESS_LENGTH = 42
   private const val MAX_AMOUNT_DIGITS = 78
+  private const val MAX_SAFE_DATA = 8_192
+  private const val MAX_ADDRESS_LIST = 16
+  private const val SALT_BYTES = 32
 
   fun parse(request: Map<String, Any?>, verdicts: List<Map<String, Any?>>, context: Map<String, Any?>): SignInput {
     val kind = when (request["kind"]) {
       "transaction" -> RequestKind.Transaction
       "personal_message" -> RequestKind.PersonalMessage
       "typed_data" -> RequestKind.TypedData
+      "safe_tx" -> RequestKind.SafeTx
+      "vault_create" -> RequestKind.VaultCreate
+      "replace_guardian" -> RequestKind.ReplaceGuardian
       else -> throw InvalidSignInput("kind")
     }
     if (verdicts.size > MAX_VERDICTS) throw InvalidSignInput("verdicts")
+    val vault = vaultRequest(kind, request)
     return SignInput(
       kind = kind,
       signer = signer(request["signer"]),
       chainId = u64(request["chainId"], "chainId"),
-      payload = hex(request["payload"], "payload"),
+      payload = if (vault == null) hex(request["payload"], "payload") else ByteArray(0),
       verdicts = verdicts.map(::verdict),
       context = parseContext(context),
+      vault = vault,
     )
+  }
+
+  private fun vaultRequest(kind: RequestKind, request: Map<String, Any?>): VaultRequest? =
+    when (kind) {
+      RequestKind.SafeTx -> parseSafe(request["safeTx"])
+      RequestKind.VaultCreate -> {
+        val map = request["vaultCreate"].asMap() ?: throw InvalidSignInput("vaultCreate")
+        val salt = hex(map["salt"], "vaultCreate.salt")
+        if (salt.size != SALT_BYTES) throw InvalidSignInput("vaultCreate.salt")
+        VaultRequest.Create(
+          owner = address(map["owner"], "vaultCreate.owner"),
+          guardian = address(map["guardian"], "vaultCreate.guardian"),
+          cooldownSecs = integer(map["cooldownSecs"], "vaultCreate.cooldownSecs", Int.MAX_VALUE).toUInt(),
+          salt = salt,
+          nonce = u64(map["nonce"], "vaultCreate.nonce"),
+          maxFeePerGas = amount(map["maxFeePerGas"], "vaultCreate.maxFeePerGas"),
+          maxPriorityFeePerGas = amount(map["maxPriorityFeePerGas"], "vaultCreate.maxPriorityFeePerGas"),
+        )
+      }
+      RequestKind.ReplaceGuardian -> {
+        val map = request["replaceGuardian"].asMap() ?: throw InvalidSignInput("replaceGuardian")
+        VaultRequest.ReplaceGuardian(
+          config = vaultConfig(map["config"]),
+          owners = addresses(map["owners"], "replaceGuardian.owners"),
+          modules = addresses(map["modules"], "replaceGuardian.modules"),
+          newGuardian = address(map["newGuardian"], "replaceGuardian.newGuardian"),
+          safeNonce = amount(map["safeNonce"], "replaceGuardian.safeNonce"),
+        )
+      }
+      else -> null
+    }
+
+  /** A Safe transaction's fields as JavaScript names them; also the shape the frames between the phones are built from. */
+  fun parseSafe(value: Any?): VaultRequest.Safe {
+    val map = value.asMap() ?: throw InvalidSignInput("safeTx")
+    val data = hex(map["data"], "safeTx.data")
+    if (data.size > MAX_SAFE_DATA) throw InvalidSignInput("safeTx.data")
+    return VaultRequest.Safe(
+      safe = address(map["safe"], "safeTx.safe"),
+      to = address(map["to"], "safeTx.to"),
+      value = amount(map["value"], "safeTx.value"),
+      data = data,
+      operation = when (map["operation"]) {
+        "call" -> SafeOperationData.Call
+        "delegate_call" -> SafeOperationData.DelegateCall
+        else -> throw InvalidSignInput("safeTx.operation")
+      },
+      nonce = amount(map["nonce"], "safeTx.nonce"),
+    )
+  }
+
+  private fun vaultConfig(value: Any?): VaultConfigData {
+    val map = value.asMap() ?: throw InvalidSignInput("replaceGuardian.config")
+    val field = { name: String -> "replaceGuardian.config.$name" }
+    return VaultConfigData(
+      safe = address(map["safe"], field("safe")),
+      delay = address(map["delay"], field("delay")),
+      canceller = address(map["canceller"], field("canceller")),
+      owner = address(map["owner"], field("owner")),
+      guardian = address(map["guardian"], field("guardian")),
+      cooldownSecs = integer(map["cooldownSecs"], field("cooldownSecs"), Int.MAX_VALUE).toUInt(),
+      expirationSecs = integer(map["expirationSecs"], field("expirationSecs"), Int.MAX_VALUE).toUInt(),
+    )
+  }
+
+  private fun addresses(value: Any?, field: String): List<String> {
+    val list = value as? List<*> ?: throw InvalidSignInput(field)
+    if (list.isEmpty() || list.size > MAX_ADDRESS_LIST) throw InvalidSignInput(field)
+    return list.map { address(it, field) }
   }
 
   private fun u64(value: Any?, field: String): ULong =
@@ -108,7 +187,23 @@ object SignInputParser {
         u64(it["timestamp"], "head.timestamp"),
       )
     }
-    return ContextData(requester, cautions, assets, head, map["l1FeeEstimate"] as? String, intent(map["intent"]))
+    return ContextData(
+      requester, cautions, assets, head, map["l1FeeEstimate"] as? String, intent(map["intent"]),
+      permit2Reads(map["permit2Reads"]),
+    )
+  }
+
+  // Absent means no answers, which the core treats as a permit it cannot check and blocks.
+  private fun permit2Reads(value: Any?): List<Permit2ReadData> {
+    if (value == null) return emptyList()
+    val list = value as? List<*> ?: throw InvalidSignInput("permit2Reads")
+    if (list.size > MAX_PERMIT2_READS) throw InvalidSignInput("permit2Reads")
+    return list.map { item ->
+      val read = item.asMap() ?: throw InvalidSignInput("permit2Reads")
+      val result = hex(read["result"], "permit2Reads.result")
+      if (result.size > MAX_PERMIT2_RESULT_BYTES) throw InvalidSignInput("permit2Reads.result")
+      Permit2ReadData(address(read["token"], "permit2Reads.token"), address(read["spender"], "permit2Reads.spender"), result)
+    }
   }
 
   private fun intent(value: Any?): IntentData? {

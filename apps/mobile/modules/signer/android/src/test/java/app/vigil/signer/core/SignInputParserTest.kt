@@ -121,6 +121,29 @@ class SignInputParserTest {
   }
 
   @Test
+  fun `permit two answers are carried as bytes and bounded`() {
+    val token = "0x" + "11".repeat(20)
+    val spender = "0x" + "22".repeat(20)
+    val read = mapOf("token" to token, "spender" to spender, "result" to "00".repeat(96))
+    val parsed = SignInputParser.parse(
+      request(kind = "typed_data", payload = "7b7d"), emptyList(), context() + mapOf("permit2Reads" to listOf(read)),
+    )
+    val carried = parsed.context.permit2Reads.single()
+    assertEquals(token, carried.token)
+    assertEquals(96, carried.result.size)
+    assertEquals(emptyList<Permit2ReadData>(), SignInputParser.parse(request(), emptyList(), context()).context.permit2Reads)
+    assertEquals(
+      "permit2Reads.result",
+      invalid(context = context() + mapOf("permit2Reads" to listOf(read + mapOf("result" to "00".repeat(257))))),
+    )
+    assertEquals(
+      "permit2Reads.token",
+      invalid(context = context() + mapOf("permit2Reads" to listOf(read + mapOf("token" to "0x1")))),
+    )
+    assertEquals("permit2Reads", invalid(context = context() + mapOf("permit2Reads" to "x")))
+  }
+
+  @Test
   fun `a request without an intent carries none`() {
     assertEquals(null, parsedIntent(null))
   }
@@ -162,5 +185,110 @@ class SignInputParserTest {
       mapOf("kind" to "swap", "sell" to mapOf("kind" to "native"), "sellAmount" to "1", "buy" to mapOf("kind" to "native"), "buyMin" to "-1"),
     )
     bad.forEach { assertThrows(InvalidSignInput::class.java) { parsedIntent(it) } }
+  }
+
+  private val safe = "0x" + "33".repeat(20)
+
+  private fun vaultRequest(kind: String, key: String, body: Any?) = mapOf(
+    "kind" to kind, "signer" to mapOf("kind" to "derived", "index" to 0), "chainId" to "84532", key to body,
+  )
+
+  private fun safeTxBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =
+    mapOf(
+      "safe" to safe, "to" to token, "value" to "0", "data" to "a9059cbb", "operation" to "call", "nonce" to "4",
+    ) + overrides
+
+  private fun parseVault(request: Map<String, Any?>) = SignInputParser.parse(request, emptyList(), context())
+
+  private fun invalidVault(request: Map<String, Any?>): String =
+    assertThrows(InvalidSignInput::class.java) { parseVault(request) }.field
+
+  @Test
+  fun `a safe transaction carries its fields and no payload`() {
+    val parsed = parseVault(vaultRequest("safe_tx", "safeTx", safeTxBody()))
+    assertEquals(RequestKind.SafeTx, parsed.kind)
+    assertEquals(0, parsed.payload.size)
+    val tx = parsed.vault as VaultRequest.Safe
+    assertEquals(safe, tx.safe)
+    assertEquals(SafeOperationData.Call, tx.operation)
+    assertEquals("4", tx.nonce)
+    assertEquals(4, tx.data.size)
+  }
+
+  @Test
+  fun `a safe transaction cannot smuggle refund fields or a ticket`() {
+    val parsed = parseVault(
+      vaultRequest("safe_tx", "safeTx", safeTxBody(mapOf("ticket" to "x", "gasPrice" to "1", "refundReceiver" to holder))),
+    )
+    val tx = parsed.vault as VaultRequest.Safe
+    assertEquals("0", tx.value)
+  }
+
+  @Test
+  fun `malformed safe transactions are named and refused`() {
+    assertEquals("safeTx", invalidVault(vaultRequest("safe_tx", "safeTx", "x")))
+    assertEquals("safeTx.operation", invalidVault(vaultRequest("safe_tx", "safeTx", safeTxBody(mapOf("operation" to "call2")))))
+    assertEquals("safeTx.value", invalidVault(vaultRequest("safe_tx", "safeTx", safeTxBody(mapOf("value" to "1.5")))))
+    assertEquals("safeTx.nonce", invalidVault(vaultRequest("safe_tx", "safeTx", safeTxBody(mapOf("nonce" to "-1")))))
+    assertEquals("safeTx.to", invalidVault(vaultRequest("safe_tx", "safeTx", safeTxBody(mapOf("to" to "vault.eth")))))
+    assertEquals("safeTx.data", invalidVault(vaultRequest("safe_tx", "safeTx", safeTxBody(mapOf("data" to "0x12")))))
+    assertEquals("safeTx.data", invalidVault(vaultRequest("safe_tx", "safeTx", safeTxBody(mapOf("data" to "ab".repeat(8_193))))))
+  }
+
+  private fun createBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =
+    mapOf(
+      "owner" to holder, "guardian" to token, "cooldownSecs" to 172_800, "salt" to "cd".repeat(32), "nonce" to "7",
+      "maxFeePerGas" to "2000000000", "maxPriorityFeePerGas" to "1000000",
+    ) + overrides
+
+  @Test
+  fun `a vault creation parses to typed parameters`() {
+    val parsed = parseVault(vaultRequest("vault_create", "vaultCreate", createBody()))
+    assertEquals(RequestKind.VaultCreate, parsed.kind)
+    val create = parsed.vault as VaultRequest.Create
+    assertEquals(172_800u, create.cooldownSecs)
+    assertEquals(32, create.salt.size)
+    assertEquals(7uL, create.nonce)
+    assertEquals("2000000000", create.maxFeePerGas)
+  }
+
+  @Test
+  fun `a vault creation with a short salt or a float fee is refused`() {
+    assertEquals("vaultCreate.salt", invalidVault(vaultRequest("vault_create", "vaultCreate", createBody(mapOf("salt" to "cd".repeat(31))))))
+    assertEquals("vaultCreate.maxFeePerGas", invalidVault(vaultRequest("vault_create", "vaultCreate", createBody(mapOf("maxFeePerGas" to "1e9")))))
+    assertEquals("vaultCreate.nonce", invalidVault(vaultRequest("vault_create", "vaultCreate", createBody(mapOf("nonce" to "x")))))
+    assertEquals("vaultCreate.guardian", invalidVault(vaultRequest("vault_create", "vaultCreate", createBody(mapOf("guardian" to "0x12")))))
+    assertEquals("vaultCreate", invalidVault(vaultRequest("vault_create", "vaultCreate", null)))
+  }
+
+  private fun configBody(): Map<String, Any?> =
+    mapOf(
+      "safe" to safe, "delay" to token, "canceller" to holder, "owner" to holder, "guardian" to token,
+      "cooldownSecs" to 86_400, "expirationSecs" to 604_800,
+    )
+
+  private fun replaceBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =
+    mapOf(
+      "config" to configBody(), "owners" to listOf(holder, token), "modules" to listOf(token, holder),
+      "newGuardian" to safe, "safeNonce" to "9",
+    ) + overrides
+
+  @Test
+  fun `a guardian replacement carries fresh reads and never a ticket`() {
+    val parsed = parseVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody()))
+    assertEquals(RequestKind.ReplaceGuardian, parsed.kind)
+    val replace = parsed.vault as VaultRequest.ReplaceGuardian
+    assertEquals(listOf(holder, token), replace.owners)
+    assertEquals(604_800u, replace.config.expirationSecs)
+    assertEquals("9", replace.safeNonce)
+  }
+
+  @Test
+  fun `a malformed guardian replacement is refused`() {
+    assertEquals("replaceGuardian.owners", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("owners" to emptyList<String>())))))
+    assertEquals("replaceGuardian.modules", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("modules" to List(17) { token })))))
+    assertEquals("replaceGuardian.newGuardian", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("newGuardian" to "x")))))
+    assertEquals("replaceGuardian.config.safe", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("config" to configBody() + ("safe" to 1))))))
+    assertEquals("replaceGuardian.safeNonce", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("safeNonce" to "1.0")))))
   }
 }

@@ -55,6 +55,8 @@ export interface RowProps {
   surface?: 'canvas' | 'card';
   /** Forces a state for previews. A live press shows the pressed treatment on its own. */
   state?: RowState;
+  /** For a row that opens or closes more rows below it; read out as expanded or collapsed. */
+  expanded?: boolean;
   testID?: string;
 }
 
@@ -91,6 +93,7 @@ export function Row({
   onPress,
   onRevoke,
   state = 'default',
+  expanded,
   surface = 'canvas',
   testID = 'row',
 }: RowProps) {
@@ -219,22 +222,23 @@ export function Row({
       )}
       {asSwitch ? (
         <Switch
+          testID={`${testID}-switch`}
           value={checked}
           pointerEvents="none"
           importantForAccessibility="no-hide-descendants"
           trackColor={{
-            false: theme.color.background['surface-3'],
+            false: theme.color.border.control,
             true: theme.color.action.confirm,
           }}
           thumbColor={theme.color.text.primary}
-          ios_backgroundColor={theme.color.background['surface-3']}
+          ios_backgroundColor={theme.color.border.control}
         />
       ) : null}
       {showChevron ? (
         <AppText
           testID="row-chevron"
           variant="title-3"
-          color="tertiary"
+          color="secondary"
           importantForAccessibility="no"
           accessibilityElementsHidden
         >
@@ -247,7 +251,12 @@ export function Row({
   const shared = {
     testID,
     style: rowStyle,
-    accessibilityState: { disabled, busy: loading, checked: asSwitch ? checked : undefined },
+    accessibilityState: {
+      disabled,
+      busy: loading,
+      checked: asSwitch ? checked : undefined,
+      expanded,
+    },
   };
 
   const body = pressable ? (

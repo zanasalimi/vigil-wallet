@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Amends: [0004](0004-key-storage-and-persona-partitioning.md)
+- Amended 2026-12-09: the mode byte sits at plaintext offset 439, the first byte not already in use. The backup section salt occupies 423 to 438, so the first reserved byte named below is not free. Layout otherwise as decided.
 
 ## Context
 

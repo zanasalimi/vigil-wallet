@@ -1,5 +1,5 @@
-# Welcome to Home through "I already have a wallet" with a recovery phrase.
-# Pass MNEMONIC, WORD_COUNT (12 or 24) and PIN.
+# Welcome to Home through "I already have a wallet" with a recovery phrase, skipping the backup,
+# the second PIN and the recovery review. Pass MNEMONIC, WORD_COUNT (12 or 24) and PIN.
 appId: app.vigil.wallet
 ---
 - runFlow: launch.yaml
@@ -26,14 +26,31 @@ appId: app.vigil.wallet
     file: enter-pin.yaml
     env:
       PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Not now|Set a screen lock first|Add a backup file?
+    timeout: 30000
 - runFlow:
     when:
       visible: Not now
     commands:
       - tapOn: Not now
+# A phone with no screen lock gets a one-time notice and carries on with the PIN alone.
+- runFlow:
+    when:
+      visible: Set a screen lock first
+    commands:
+      - tapOn: Continue
 - extendedWaitUntil:
-    visible: Add a cloud backup?
+    visible: Add a backup file?
 - tapOn: Skip
+- extendedWaitUntil:
+    visible: Add a second PIN?
+    timeout: 30000
+- tapOn: Skip
+- extendedWaitUntil:
+    visible: You're protected
+- tapOn: Open wallet
+- runFlow: skip-recovery-review.yaml
 - extendedWaitUntil:
     visible:
       id: home-balance

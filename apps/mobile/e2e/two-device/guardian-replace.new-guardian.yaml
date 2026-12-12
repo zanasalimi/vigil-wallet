@@ -1,0 +1,59 @@
+# Three phones, this is the new guardian. It pairs with the main phone, then waits for the vault
+# code and joins the vault only once the network shows it as one of the two keys. Run it with
+# guardian-replace.main.yaml and guardian-replace.old-guardian.yaml at the same time.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - guardian
+  - two-device
+env:
+  PIN: '159357'
+  RELAY_URL: http://127.0.0.1:8787
+  RUN: guardian-replace
+---
+- runFlow:
+    file: ../subflows/create-guardian.yaml
+    env:
+      PIN: ${PIN}
+- tapOn: Pair with the main phone
+- runFlow:
+    file: ../subflows/pair-exchange-guardian.yaml
+    env:
+      RUN: ${RUN}
+      RELAY_URL: ${RELAY_URL}
+
+# After the digits match this phone asks for the vault. The code is only shown once the old
+# guardian approved, so this waits, and the main phone can show the code again meanwhile.
+- extendedWaitUntil:
+    visible:
+      id: pair-scan
+- assertVisible: Scan the vault details
+- runFlow:
+    file: ../subflows/await-signal.yaml
+    env:
+      SLOT: ${RUN}-handover-shown
+      RELAY_URL: ${RELAY_URL}
+- runFlow:
+    file: ../subflows/frame-in.yaml
+    env:
+      SLOT: ${RUN}-handover
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: pair-paste
+- extendedWaitUntil:
+    visible:
+      id: pair-done
+    timeout: 60000
+- assertVisible: Joined
+- runFlow:
+    file: ../subflows/signal.yaml
+    env:
+      SLOT: ${RUN}-joined
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: pair-close
+- extendedWaitUntil:
+    visible:
+      id: guardian-queue
+    timeout: 60000
+- assertVisible:
+    id: guardian-vault-code

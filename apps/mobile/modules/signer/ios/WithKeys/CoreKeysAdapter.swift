@@ -29,15 +29,15 @@ final class CoreKeysAdapter: KeyCore {
   }
 
   func provision(
-    seed: CoreSeed, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
-    hardware: HardwareDevice
+    seed: CoreSeed, mode: InstallMode, pin: Data, params: KdfParams, presenceKeyA: Data?,
+    presenceKeyB: Data?, hardware: HardwareDevice
   ) throws -> Provisioned {
     guard let adapterSeed = seed as? AdapterSeed, let inner = adapterSeed.seed else {
       throw KeyFailure(code: .internal)
     }
     do {
       let blobs = try CoreFfi.provision(
-        seed: inner, pin: pin,
+        seed: inner, mode: mode == .guardian ? .guardian : .wallet, pin: pin,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
@@ -47,16 +47,23 @@ final class CoreKeysAdapter: KeyCore {
     } catch { throw keyFailure(error) }
   }
 
+  func wakeMatches(_ page: FeedPage, installSalt: Data, filter: Data) throws -> Bool {
+    do {
+      return try CoreFfi.wakeMatches(
+        envelope: page.envelope, requestHash: page.requestHash, installSalt: installSalt, filter: filter)
+    } catch { throw KeyFailure(code: .internal) }
+  }
+
   func unlock(pin: Data, slotA: Data, slotB: Data, hardware: HardwareDevice) throws -> CoreSession {
     do {
-      return AdapterSession(
-        try CoreFfi.unlock(pin: pin, slotA: slotA, slotB: slotB, hardware: HardwareBridge(hardware)))
+      return try AdapterSession(
+        CoreFfi.unlock(pin: pin, slotA: slotA, slotB: slotB, hardware: HardwareBridge(hardware)))
     } catch { throw unlockFailure(error) }
   }
 
   func unlockWithKeys(keyA: Data, keyB: Data, slotA: Data, slotB: Data) throws -> CoreSession {
     do {
-      return AdapterSession(try CoreFfi.unlockWithKeys(keyA: keyA, keyB: keyB, slotA: slotA, slotB: slotB))
+      return try AdapterSession(CoreFfi.unlockWithKeys(keyA: keyA, keyB: keyB, slotA: slotA, slotB: slotB))
     } catch { throw unlockFailure(error) }
   }
 
@@ -71,7 +78,7 @@ final class CoreKeysAdapter: KeyCore {
   }
 
   func restore(
-    backup: CoreBackup, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
+    backup: CoreBackup, mode: InstallMode, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
     hardware: HardwareDevice
   ) throws -> Provisioned {
     guard let adapterBackup = backup as? AdapterBackup, let inner = adapterBackup.backup else {
@@ -79,7 +86,7 @@ final class CoreKeysAdapter: KeyCore {
     }
     do {
       let blobs = try CoreFfi.restore(
-        backup: inner, pin: pin,
+        backup: inner, mode: mode == .guardian ? .guardian : .wallet, pin: pin,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
@@ -114,19 +121,178 @@ private final class AdapterSeed: CoreSeed {
 
 private final class AdapterSession: CoreSession {
   private let session: CoreFfi.Session
+  // The core's `slot` throws once the session is locked, but a session never changes slot, so it
+  // is read once here while the session is certainly open.
+  private let letter: SlotLetter
 
-  init(_ session: CoreFfi.Session) { self.session = session }
+  init(_ session: CoreFfi.Session) throws {
+    self.session = session
+    letter = try session.slot() == .a ? .a : .b
+  }
 
-  func slot() -> SlotLetter { session.slot() == .a ? .a : .b }
+  func slot() -> SlotLetter { letter }
 
   func address(_ index: UInt32) throws -> String {
     do { return try session.address(index: index) } catch { throw keyFailure(error) }
   }
 
+  func installMode() throws -> InstallMode {
+    do { return try session.slotMode() == .guardian ? .guardian : .wallet } catch { throw keyFailure(error) }
+  }
+
+  func updateFilter(installSalt: Data, filter: Data, previousInserts: Data, own: [FilterEntry]) throws
+    -> FilterUpdate
+  {
+    do {
+      let updated = try session.updateFilter(
+        installSalt: installSalt, filter: filter, previousInserts: previousInserts,
+        own: own.map { CoreFfi.FilterEntry(chainId: $0.chainId, address: $0.address) })
+      return FilterUpdate(filter: updated.filter, inserts: updated.inserts)
+    } catch { throw keyFailure(error) }
+  }
+
+  func decoyAddress(_ index: UInt32) throws -> String {
+    do { return try session.decoyAddress(accountIndex: index) } catch { throw keyFailure(error) }
+  }
+
+  func beginPairing(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws
+    -> CorePairing
+  {
+    do {
+      switch role {
+      case .main:
+        guard let settings else { throw PairFailure(code: .badParams) }
+        return AdapterExchange(
+          try CoreFfi.Pairing.beginMain(
+            session: session, account: account, label: label,
+            params: CoreFfi.PairParams(
+              chainId: settings.chainId, cooldownSecs: settings.cooldownSecs,
+              expirationSecs: settings.expirationSecs)),
+          session: session, account: account)
+      case .guardian:
+        return AdapterExchange(
+          try CoreFfi.Pairing.beginGuardian(session: session, label: label), session: session, account: 0)
+      }
+    } catch { throw pairFailure(error) }
+  }
+
+  func readPlan(peer: PairedPeer, _ parts: [String]) throws -> PlannedVault {
+    do {
+      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
+      if case .vaultMove = frame {
+        let moved = try CoreFfi.pairVerifyMove(record: ffiRecord(peer), frame: frame)
+        return PlannedVault(
+          chainId: moved.chainId, owner: moved.owner, guardian: moved.guardian, cooldownSecs: peer.cooldownSecs,
+          expirationSecs: peer.expirationSecs, safe: moved.safe, delay: moved.delay, canceller: moved.canceller)
+      }
+      return try plannedVault(try CoreFfi.pairVerifyPlan(record: ffiRecord(peer), frame: frame))
+    } catch { throw pairFailure(error) }
+  }
+
+  func signMove(peer: PairedPeer, pin: VaultPin) throws -> [String] {
+    do {
+      let frame = try CoreFfi.pairSignMove(
+        session: session, account: peer.account, record: ffiRecord(peer), safe: pin.safe, delay: pin.delay,
+        canceller: pin.canceller)
+      return try CoreFfi.frameEncode(frame: frame)
+    } catch { throw pairFailure(error) }
+  }
+
+  func signPlan(peer: PairedPeer, salt: Data) throws -> [String] {
+    do {
+      let frame = try CoreFfi.pairSignPlan(
+        session: session, account: peer.account, record: ffiRecord(peer), salt: salt)
+      return try CoreFfi.frameEncode(frame: frame)
+    } catch { throw pairFailure(error) }
+  }
+
+  func signRelease(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, ownerSignature: Data) throws -> [String] {
+    do {
+      let frame = try CoreFfi.pairSignReleaseRequest(
+        session: session, account: peer.account, record: ffiRecord(peer),
+        tx: mapSafeTx(tx, chainId: chainId), ownerSignature: ownerSignature)
+      return try CoreFfi.frameEncode(frame: frame)
+    } catch { throw pairFailure(error) }
+  }
+
+  func readRelease(peer: PairedPeer, _ parts: [String], vaults: [VaultPin]) throws -> ReleasedRequest {
+    do {
+      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
+      let refs = vaults.map {
+        CoreFfi.VaultRef(
+          chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian,
+          owner: $0.owner)
+      }
+      let seen = try CoreFfi.pairVerifyReleaseRequest(record: ffiRecord(peer), frame: frame, vaults: refs)
+      return ReleasedRequest(
+        chainId: seen.tx.chainId,
+        tx: SafeTxData(
+          safe: seen.tx.safe, to: seen.tx.to, value: seen.tx.value, data: seen.tx.data,
+          operation: seen.tx.operation == .call ? .call : .delegateCall, nonce: seen.tx.nonce),
+        hash: seen.safeTxHash)
+    } catch { throw pairFailure(error) }
+  }
+
+  func answerRelease(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, signature: Data) throws -> [String] {
+    do {
+      let frame = try CoreFfi.pairReleaseReply(
+        record: ffiRecord(peer), tx: mapSafeTx(tx, chainId: chainId), signature: signature)
+      return try CoreFfi.frameEncode(frame: frame)
+    } catch { throw pairFailure(error) }
+  }
+
+  func readAnswer(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data {
+    do {
+      // A signature carries no expiry, so the clock does not matter here.
+      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
+      return try CoreFfi.pairVerifyReleaseReply(
+        record: ffiRecord(peer), tx: mapSafeTx(tx, chainId: chainId), frame: frame
+      ).signature
+    } catch { throw pairFailure(error) }
+  }
+
+  /// What the core needs of a stored pairing to check or sign a plan: the key and transcript native code kept.
+  private func ffiRecord(_ peer: PairedPeer) -> CoreFfi.PairedRecord {
+    CoreFfi.PairedRecord(
+      role: peer.role == .main ? .main : .guardian, own: peer.own, peer: peer.peer,
+      peerPubkey: peer.peerPubkeyBytes, peerLabel: peer.peerLabel,
+      params: CoreFfi.PairParams(
+        chainId: peer.chainId, cooldownSecs: peer.cooldownSecs, expirationSecs: peer.expirationSecs),
+      createdAt: peer.createdAt, transcript: peer.transcriptBytes)
+  }
+
+  func vaultHolds(chainId: UInt64, config: VaultConfigData, snapshot: [Data]) -> Bool {
+    do {
+      try CoreFfi.vaultVerify(config: mapVaultConfig(config, chainId: chainId), snapshot: CoreFfi.VaultSnapshot(results: snapshot))
+      return true
+    } catch { return false }
+  }
+
+  func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
+    -> PlannedVault
+  {
+    do {
+      return try plannedVault(
+        CoreFfi.VaultParams(
+          chainId: chainId, owner: owner, guardian: guardian, cooldownSecs: cooldownSecs, salt: salt))
+    } catch { throw SignFailure(code: .refused) }
+  }
+
+  func replacedPin(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> VaultPin {
+    do {
+      let built = try CoreFfi.replaceGuardianRequest(
+        config: mapVaultConfig(replace.config, chainId: chainId), owners: replace.owners,
+        modules: replace.modules, newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+      return VaultPin(
+        chainId: chainId, safe: built.config.safe, delay: built.config.delay,
+        canceller: built.config.canceller, guardian: built.config.guardian, owner: built.config.owner)
+    } catch { throw SignFailure(code: .refused) }
+  }
+
   func prepare(_ input: SignInput) throws -> Prepared {
     do {
       let prepared = try session.prepare(
-        request: mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context))
+        request: try mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults))
       return mapPrepared(prepared, context: input.context)
     } catch { throw signFailure(error) }
   }
@@ -141,7 +307,7 @@ private final class AdapterSession: CoreSession {
     }
     do {
       return try session.sign(
-        request: mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context),
+        request: try mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults),
         confirmed: confirmDigest, confirmation: mapped, hardware: HardwareBridge(hardware))
     } catch { throw signFailure(error) }
   }
@@ -215,64 +381,182 @@ private final class HardwareBridge: CoreFfi.HardwareBinding, @unchecked Sendable
       return try device.derive(slot: slot == .a ? .a : .b, input: input)
     } catch let failure as HardwareFailure {
       switch failure.code {
-      case .unavailable: throw CoreFfi.HardwareError.unavailable
-      case .invalidated: throw CoreFfi.HardwareError.invalidated
-      case .failed: throw CoreFfi.HardwareError.failed
+      case .unavailable: throw CoreFfi.HardwareError.Unavailable
+      case .invalidated: throw CoreFfi.HardwareError.Invalidated
+      case .failed: throw CoreFfi.HardwareError.Failed
       }
+    } catch {
+      // The core only understands its own error type, so anything else is a plain failure.
+      throw CoreFfi.HardwareError.Failed
     }
   }
 }
 
-// MARK: Errors
+// MARK: Pairing
 
-/// Variant names come from `String(describing:)`, so a renamed Swift case cannot silently map
-/// to the wrong code; anything unknown is an internal failure.
-private func caseName(_ value: Any) -> String {
-  let text = String(describing: value)
-  return String(text.prefix { $0 != "(" })
+private func plannedVault(_ params: CoreFfi.VaultParams) throws -> PlannedVault {
+  do {
+    let config = try CoreFfi.vaultPlan(params: params).config
+    return PlannedVault(
+      chainId: config.chainId, owner: config.owner, guardian: config.guardian,
+      cooldownSecs: config.cooldownSecs, expirationSecs: config.expirationSecs, safe: config.safe,
+      delay: config.delay, canceller: config.canceller)
+  } catch { throw PairFailure(code: .badParams) }
 }
 
+/// The core's exchange object and the session whose key signs its statements, behind plain types.
+private final class AdapterExchange: CorePairing {
+  private var pairing: CoreFfi.Pairing?
+  private let session: CoreFfi.Session
+  private let account: UInt32
+
+  init(_ pairing: CoreFfi.Pairing, session: CoreFfi.Session, account: UInt32) {
+    self.pairing = pairing
+    self.session = session
+    self.account = account
+  }
+
+  private func open() throws -> CoreFfi.Pairing {
+    guard let pairing else { throw PairFailure(code: .notAvailable) }
+    return pairing
+  }
+
+  func frames() throws -> [String] {
+    do { return try CoreFfi.frameEncode(frame: try open().frame(session: session)) } catch { throw pairFailure(error) }
+  }
+
+  func accept(_ parts: [String]) throws {
+    do {
+      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
+      try open().accept(frame: frame)
+    } catch { throw pairFailure(error) }
+  }
+
+  func code() throws -> String {
+    do { return try open().code() } catch { throw pairFailure(error) }
+  }
+
+  func confirm(_ matches: Bool) throws -> PairedPeer? {
+    do {
+      guard let record = try open().confirm(matches: matches) else { return nil }
+      return PairedPeer(
+        role: record.role == .main ? .main : .guardian, own: record.own, peer: record.peer,
+        peerLabel: record.peerLabel, chainId: record.params.chainId,
+        cooldownSecs: record.params.cooldownSecs, expirationSecs: record.params.expirationSecs,
+        createdAt: record.createdAt, account: account,
+        peerPubkey: record.peerPubkey.map { String(format: "%02x", $0) }.joined(),
+        transcript: record.transcript.map { String(format: "%02x", $0) }.joined())
+    } catch { throw pairFailure(error) }
+  }
+
+  func close() { pairing = nil }
+}
+
+private func pairFailure(_ error: Error) -> PairFailure {
+  if let failure = error as? PairFailure { return failure }
+  let code: PairFailureCode
+  if let mapped = error as? CoreFfi.PairError {
+    switch mapped {
+    case .NotAvailable: code = .notAvailable
+    case .WrongOrder: code = .wrongOrder
+    case .Expired: code = .expired
+    case .Failed: code = .failed
+    case .BadLabel: code = .badLabel
+    case .BadParams: code = .badParams
+    case .SameKey: code = .sameKey
+    case .BadFrame: code = .badFrame
+    case .CommitMismatch: code = .commitMismatch
+    case .BadSignature: code = .badSignature
+    case .Randomness: code = .randomness
+    case .Locked: code = .locked
+    case .Internal: code = .internal
+    }
+  } else if let mapped = error as? CoreFfi.FrameError {
+    switch mapped {
+    case .BadPart: code = .badPart
+    case .TooLarge: code = .tooLarge
+    case .Incomplete: code = .incomplete
+    case .Inconsistent: code = .inconsistent
+    case .UnknownVersion: code = .unknownVersion
+    case .UnknownKind: code = .unknownKind
+    case .Malformed: code = .malformed
+    case .TrailingData: code = .trailingData
+    case .Expired: code = .expired
+    case .Internal: code = .internal
+    }
+  } else {
+    code = .internal
+  }
+  return PairFailure(code: code)
+}
+
+// MARK: Errors
+
+/// Each generated error enum is switched exhaustively, so a variant the core adds or renames stops
+/// this file compiling instead of silently becoming an internal failure.
 private func keyFailure(_ error: Error) -> KeyFailure {
-  let codes: [String: KeyFailureCode] = [
-    "invalidEntropy": .invalidEntropy, "invalidPin": .invalidPin, "wrongPin": .wrongPin,
-    "pinsEqual": .pinsEqual, "indexOutOfRange": .indexOutOfRange, "invalidWordCount": .invalidWordCount,
-    "invalidChecksum": .invalidChecksum, "invalidKey": .invalidKey, "duplicateKey": .duplicateKey,
-    "importSlotsFull": .importSlotsFull, "invalidPresenceKey": .invalidPresenceKey,
-    "weakPassphrase": .weakPassphrase, "passphraseInUse": .passphraseInUse,
-    "backupTooLarge": .backupTooLarge, "insufficientMemory": .insufficientMemory,
-    "hardware": .hardware, "locked": .locked, "notAvailable": .notAvailable,
-  ]
-  return KeyFailure(code: codes[caseName(error)] ?? .internal)
+  guard let mapped = error as? CoreFfi.KeyError else { return KeyFailure(code: .internal) }
+  let code: KeyFailureCode
+  switch mapped {
+  case .InvalidEntropy: code = .invalidEntropy
+  case .InvalidPin: code = .invalidPin
+  case .WrongPin: code = .wrongPin
+  case .PinsEqual: code = .pinsEqual
+  case .IndexOutOfRange: code = .indexOutOfRange
+  case .InvalidWordCount: code = .invalidWordCount
+  case .InvalidChecksum: code = .invalidChecksum
+  case .InvalidKey: code = .invalidKey
+  case .DuplicateKey: code = .duplicateKey
+  case .ImportSlotsFull: code = .importSlotsFull
+  case .InvalidPresenceKey: code = .invalidPresenceKey
+  case .WeakPassphrase: code = .weakPassphrase
+  case .PassphraseInUse: code = .passphraseInUse
+  case .BackupTooLarge: code = .backupTooLarge
+  case .InsufficientMemory: code = .insufficientMemory
+  case .Hardware: code = .hardware
+  case .Locked: code = .locked
+  case .NotAvailable: code = .notAvailable
+  case .Internal: code = .internal
+  }
+  return KeyFailure(code: code)
 }
 
 private func backupFailure(_ error: Error) -> BackupFailure {
-  let codes: [String: BackupFailureCode] = [
-    "unreadable": .unreadable, "insufficientMemory": .insufficientMemory,
-  ]
-  return BackupFailure(code: codes[caseName(error)] ?? .internal)
+  guard let mapped = error as? CoreFfi.BackupError else { return BackupFailure(code: .internal) }
+  switch mapped {
+  case .Unreadable: return BackupFailure(code: .unreadable)
+  case .InsufficientMemory: return BackupFailure(code: .insufficientMemory)
+  case .Internal: return BackupFailure(code: .internal)
+  }
 }
 
 private func unlockFailure(_ error: Error) -> UnlockFailure {
-  let codes: [String: UnlockFailureCode] = [
-    "wrongPin": .wrongPin, "corrupted": .corrupted, "unsupportedVersion": .unsupportedVersion,
-    "hardware": .hardware,
-  ]
-  return UnlockFailure(code: codes[caseName(error)] ?? .internal)
+  guard let mapped = error as? CoreFfi.UnlockError else { return UnlockFailure(code: .internal) }
+  switch mapped {
+  case .WrongPin: return UnlockFailure(code: .wrongPin)
+  case .Corrupted: return UnlockFailure(code: .corrupted)
+  case .UnsupportedVersion: return UnlockFailure(code: .unsupportedVersion)
+  case .Hardware: return UnlockFailure(code: .hardware)
+  case .Internal: return UnlockFailure(code: .internal)
+  }
 }
 
 private func signFailure(_ error: Error) -> SignFailure {
   if let mapped = error as? CoreFfi.SignError {
     switch mapped {
-    case let .refused(reasons): return SignFailure(code: .refused, reasons: reasons.map(wireName))
-    case let .blocked(reasons): return SignFailure(code: .blocked, reasons: reasons.map(wireName))
-    case .confirmationInvalid: return SignFailure(code: .confirmationInvalid)
-    case .locked: return SignFailure(code: .locked)
-    default: return SignFailure(code: .internal)
+    case let .Refused(reasons): return SignFailure(code: .refused, reasons: reasons.map(wireName))
+    case let .Blocked(reasons): return SignFailure(code: .blocked, reasons: reasons.map(wireName))
+    case .ConfirmationInvalid: return SignFailure(code: .confirmationInvalid)
+    case .Locked: return SignFailure(code: .locked)
+    case .Internal: return SignFailure(code: .internal)
     }
   }
   if let failure = error as? SignFailure { return failure }
   return SignFailure(code: .internal)
 }
+
+/// Reason codes carry no data, so their description is the bare case name.
+private func caseName(_ value: Any) -> String { String(describing: value) }
 
 private func wireName(_ reason: CoreFfi.ReasonCode) -> String { ReasonCode.wireName(caseName(reason)) }
 
@@ -285,13 +569,43 @@ private func mapSigner(_ signer: SignerRef) -> CoreFfi.Signer {
   }
 }
 
-private func mapRequest(_ input: SignInput) -> CoreFfi.SignRequest {
+private func mapRequest(_ input: SignInput) throws -> CoreFfi.SignRequest {
   let signer = mapSigner(input.signer)
   switch input.kind {
   case .transaction: return .transaction(signer: signer, chainId: input.chainId, tx: input.payload)
   case .personalMessage: return .personalMessage(signer: signer, chainId: input.chainId, message: input.payload)
   case .typedData: return .typedData(signer: signer, chainId: input.chainId, json: input.payload)
+  case .safeTx:
+    guard case let .safe(tx)? = input.vault else { throw SignFailure(code: .refused) }
+    return .safeTx(signer: signer, tx: mapSafeTx(tx, chainId: input.chainId), ticket: nil)
+  case .vaultCreate:
+    guard case let .create(create)? = input.vault else { throw SignFailure(code: .refused) }
+    return .vaultCreate(
+      signer: signer,
+      params: CoreFfi.VaultParams(
+        chainId: input.chainId, owner: create.owner, guardian: create.guardian, cooldownSecs: create.cooldownSecs,
+        salt: create.salt),
+      nonce: create.nonce, maxFeePerGas: create.maxFeePerGas, maxPriorityFeePerGas: create.maxPriorityFeePerGas)
+  case .replaceGuardian:
+    // Only the core can mint the ticket, and it does so from fresh reads of the vault's owners and modules.
+    guard case let .replaceGuardian(replace)? = input.vault else { throw SignFailure(code: .refused) }
+    let built = try CoreFfi.replaceGuardianRequest(
+      config: mapVaultConfig(replace.config, chainId: input.chainId), owners: replace.owners,
+      modules: replace.modules, newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+    return .safeTx(signer: signer, tx: built.tx, ticket: built.ticket)
   }
+}
+
+private func mapSafeTx(_ tx: SafeTxData, chainId: UInt64) -> CoreFfi.SafeTx {
+  CoreFfi.SafeTx(
+    chainId: chainId, safe: tx.safe, to: tx.to, value: tx.value, data: tx.data,
+    operation: tx.operation == .call ? .call : .delegateCall, nonce: tx.nonce)
+}
+
+private func mapVaultConfig(_ config: VaultConfigData, chainId: UInt64) -> CoreFfi.VaultConfig {
+  CoreFfi.VaultConfig(
+    chainId: chainId, safe: config.safe, delay: config.delay, canceller: config.canceller, owner: config.owner,
+    guardian: config.guardian, cooldownSecs: config.cooldownSecs, expirationSecs: config.expirationSecs)
 }
 
 private func mapVerdicts(_ input: SignInput) -> [CoreFfi.Verdict] {
@@ -311,7 +625,7 @@ private let clientReasons: [String: CoreFfi.ReasonCode] = [
   "implementation_changed": .implementationChanged, "spender_is_eoa": .spenderIsEoa,
 ]
 
-private func mapContext(_ context: ContextData) throws -> CoreFfi.SignContext {
+private func mapContext(_ context: ContextData, vaults: [VaultPin]) throws -> CoreFfi.SignContext {
   let requester: CoreFfi.Requester
   switch context.requester {
   case .wallet: requester = .wallet
@@ -327,7 +641,11 @@ private func mapContext(_ context: ContextData) throws -> CoreFfi.SignContext {
       CoreFfi.AssetInfo(token: $0.token, symbol: $0.symbol, decimals: $0.decimals, listed: $0.listed)
     },
     head: context.head.map { CoreFfi.ChainHead(baseFeePerGas: $0.baseFeePerGas, gasLimit: $0.gasLimit, timestamp: $0.timestamp) },
-    l1FeeEstimate: context.l1FeeEstimate, intent: context.intent.map(ffiIntent))
+    l1FeeEstimate: context.l1FeeEstimate, intent: context.intent.map(ffiIntent),
+    vaults: vaults.map { CoreFfi.VaultRef(
+          chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian,
+          owner: $0.owner) },
+    permit2Reads: context.permit2Reads.map { CoreFfi.Permit2Read(token: $0.token, spender: $0.spender, result: $0.result) })
 }
 
 // MARK: Intent
@@ -425,6 +743,16 @@ private func mapTypedData(_ typed: CoreFfi.TypedDataSummary) -> TypedDataView {
 
 // MARK: Summary
 
+private func mapVaultKind(_ kind: CoreFfi.VaultActionKind) -> VaultKind {
+  switch kind {
+  case .create: return .create
+  case .replaceGuardian: return .replaceGuardian
+  case .transfer: return .transfer
+  case .queue: return .queue
+  case .other: return .other
+  }
+}
+
 private func mapAmount(_ amount: CoreFfi.Amount) -> SheetAmount {
   if let display = amount.display {
     return SheetAmount(text: display, readable: true, verified: amount.metadataVerified)
@@ -445,6 +773,9 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   case let .blocked(reasons):
     outcome = .blocked
     outcomeReasons = reasons
+  case let .guarded(reasons):
+    outcome = .guarded
+    outcomeReasons = reasons
   }
 
   var lines = summary.lines.map { line -> SheetLine in
@@ -460,7 +791,8 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   // added here and the sheet draws their text from its own copy table.
   let present = Set(lines.compactMap(\.code))
   for reason in outcomeReasons where !present.contains(wireName(reason)) {
-    lines.append(SheetLine(severity: outcome == .blocked ? .red : .caution, code: wireName(reason), text: ""))
+    let text = outcome == .guarded ? Copy.guardedReason(wireName(reason)) : ""
+    lines.append(SheetLine(severity: outcome == .blocked ? .red : .caution, code: wireName(reason), text: text))
   }
 
   let simulation: SimulationView
@@ -510,6 +842,7 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
     simulation: simulation, transaction: transaction, message: summary.message,
     verdictExpiresAt: expires)
   model.codes = outcomeReasons.map(wireName)
+  model.vault = summary.vault.map { VaultView(safe: $0.safe, kind: mapVaultKind($0.kind)) }
   model.typedData = summary.typedData.map(mapTypedData)
   model.delegations = summary.delegations.map {
     DelegationView(delegate: $0.delegate, chainId: $0.chainId, nonce: $0.nonce, clears: $0.clears)

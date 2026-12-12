@@ -1,0 +1,80 @@
+# Two phones, this is the guardian. It sees the withdrawal the main phone queued, reads what it
+# does, and stops it alone, with a tap and its own PIN. Run it with
+# vault-queue-and-cancel.main.yaml at the same time, on a phone that already guards the vault.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - guardian
+  - two-device
+env:
+  PIN: '739154'
+  RELAY_URL: http://127.0.0.1:8787
+  RUN: vault-queue-and-cancel
+---
+- runFlow:
+    file: ../subflows/unlock-if-locked.yaml
+    env:
+      PIN: ${PIN}
+# A dropped read shows "You're offline"; reopening the app reads again.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: ../subflows/refresh-app.yaml
+          env:
+            PIN: ${PIN}
+      - extendedWaitUntil:
+          visible:
+            id: guardian-queue
+          timeout: 60000
+- runFlow:
+    file: ../subflows/await-signal.yaml
+    env:
+      SLOT: ${RUN}-queued
+      RELAY_URL: ${RELAY_URL}
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: ../subflows/refresh-app.yaml
+          env:
+            PIN: ${PIN}
+      - extendedWaitUntil:
+          visible:
+            id: guardian-item-[0-9]+
+          timeout: 120000
+- assertVisible: Withdrawal requested
+- assertVisible: .*0\.0001 ETH to .*
+
+# The detail shows everything that will leave, from the chain, before anything is signed.
+- tapOn:
+    id: guardian-item-[0-9]+
+- extendedWaitUntil:
+    visible:
+      id: guardian-detail
+- assertVisible: Amount
+- assertVisible: To
+- assertVisible: Vault
+- assertVisible: No data. A plain transfer.
+- assertVisible: You will confirm on the next screen.
+- tapOn:
+    id: guardian-stop-one
+
+# Stopping is Allowed: a tap and presence. The guardian sends its own transaction.
+- runFlow:
+    file: ../subflows/confirm-tap.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: .*won't go out\..*
+    timeout: 120000
+# The list is read again from the chain once the stop is mined.
+- extendedWaitUntil:
+    visible:
+      id: guardian-empty
+    timeout: 60000
+- runFlow:
+    file: ../subflows/signal.yaml
+    env:
+      SLOT: ${RUN}-stopped
+      RELAY_URL: ${RELAY_URL}

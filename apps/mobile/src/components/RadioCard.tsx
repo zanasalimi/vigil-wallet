@@ -4,6 +4,7 @@ import { theme } from '../theme';
 import { AppText } from './AppText';
 import { haptic } from './haptics';
 import { Icon, type IconName } from './Icon';
+import { minTouchTarget } from './metrics';
 
 export const radioCardStates = ['default', 'disabled'] as const;
 export type RadioCardState = (typeof radioCardStates)[number];
@@ -105,7 +106,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexDirection: 'row',
     gap: theme.space['3'],
-    minHeight: theme.size['row-min'],
+    minHeight: Math.max(theme.size['row-min'], minTouchTarget()),
     padding: theme.space['4'],
   },
   icon: {
@@ -127,7 +128,7 @@ const styles = StyleSheet.create({
   tagText: { color: theme.color.status.safe },
   radio: {
     alignItems: 'center',
-    borderColor: theme.color.background['surface-4'],
+    borderColor: theme.color.border.control,
     borderRadius: theme.radius.full,
     borderWidth: 2,
     height: theme.size['icon-md'],

@@ -1,0 +1,81 @@
+# Three phones, this is the guardian being replaced. It reads the request, sees that it names
+# a new guardian, approves with its PIN after the hold, and ends on "no longer a guardian".
+# Run it with guardian-replace.main.yaml and guardian-replace.new-guardian.yaml at the same time.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - guardian
+  - two-device
+env:
+  PIN: '739154'
+  RELAY_URL: http://127.0.0.1:8787
+  RUN: guardian-replace
+---
+- runFlow:
+    file: ../subflows/unlock-if-locked.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: guardian-queue
+    timeout: 60000
+# Earlier withdrawals are listed above the button.
+- scrollUntilVisible:
+    element:
+      id: guardian-release
+    direction: DOWN
+- tapOn:
+    id: guardian-release
+- extendedWaitUntil:
+    visible:
+      id: guardian-release-scan
+- runFlow:
+    file: ../subflows/frame-in.yaml
+    env:
+      SLOT: ${RUN}-request
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: guardian-release-frame-paste
+- extendedWaitUntil:
+    visible:
+      id: guardian-release-review
+    timeout: 60000
+- assertVisible: Replace this guardian
+- assertVisible: After it runs, this phone can no longer stop withdrawals.*
+- assertVisible:
+    id: guardian-release-new-guardian
+- tapOn:
+    id: guardian-release-approve
+- runFlow:
+    file: ../subflows/confirm-guarded.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: guardian-release-answered
+    timeout: 60000
+- runFlow:
+    file: ../subflows/frame-out.yaml
+    env:
+      SLOT: ${RUN}-answer
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: guardian-release-done
+
+# The vault is dropped only after the network shows this phone is no longer an owner.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: ../subflows/refresh-app.yaml
+          env:
+            PIN: ${PIN}
+      - extendedWaitUntil:
+          visible:
+            id: guardian-replaced
+          timeout: 120000
+- assertVisible: This phone is no longer a guardian
+- assertVisible: The vault now uses another phone. You can erase this one.
+- tapOn: Remove this vault from this phone
+- extendedWaitUntil:
+    visible:
+      id: guardian-not-paired

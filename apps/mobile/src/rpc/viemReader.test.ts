@@ -1,4 +1,12 @@
-import { createPublicClient, custom, toHex } from 'viem';
+import {
+  createPublicClient,
+  custom,
+  encodeAbiParameters,
+  pad,
+  toEventSelector,
+  toHex,
+  type Hex,
+} from 'viem';
 import { sepolia } from 'viem/chains';
 
 import { viemReader } from './viemReader';
@@ -56,6 +64,15 @@ describe('viemReader', () => {
       return toHex(41);
     });
     expect(await reader.transactionCount(account, 'pending')).toBe(41);
+  });
+
+  it('reads the code at a given block', async () => {
+    const { reader } = readerFor((method, params) => {
+      expect(method).toBe('eth_getCode');
+      expect(params).toEqual([account, toHex(42)]);
+      return '0x6001';
+    });
+    expect(await reader.codeAt(account, 42n)).toBe('0x6001');
   });
 
   it('treats empty code as 0x', async () => {
@@ -117,5 +134,104 @@ describe('viemReader', () => {
       };
     });
     expect(await reader.feeHistory(3, 90)).toEqual({ nextBaseFee: 8n, tips: [1n, 4n, 2n] });
+  });
+
+  it('reads the items queued on a Delay module from its logs', async () => {
+    const delay = '0x1111111111111111111111111111111111111111';
+    const to = '0x2222222222222222222222222222222222222222';
+    const hash = `0x${'ab'.repeat(32)}`;
+    const data = encodeAbiParameters(
+      [{ type: 'address' }, { type: 'uint256' }, { type: 'bytes' }, { type: 'uint8' }],
+      [to, 5n, '0xa9059cbb', 0],
+    );
+    const { reader } = readerFor((method, params) => {
+      expect(method).toBe('eth_getLogs');
+      expect(params).toMatchObject([
+        { address: delay.toLowerCase(), fromBlock: toHex(10), toBlock: toHex(20) },
+      ]);
+      return [
+        {
+          address: delay,
+          topics: [
+            '0x4c8a9c748e976c17c2eb2c2bc50da76eac9cd90ff529f0fe900e0c10a179f031',
+            toHex(3n, { size: 32 }),
+            hash,
+          ],
+          data,
+          blockNumber: toHex(12),
+          transactionHash: `0x${'cd'.repeat(32)}`,
+          logIndex: toHex(0),
+          blockHash: `0x${'ef'.repeat(32)}`,
+          transactionIndex: toHex(0),
+          removed: false,
+        },
+      ];
+    });
+    expect(await reader.queueLogs(delay, 10n, 20n)).toEqual([
+      {
+        nonce: 3n,
+        txHash: hash,
+        to,
+        value: 5n,
+        data: '0xa9059cbb',
+        operation: 0,
+        blockNumber: 12n,
+      },
+    ]);
+  });
+
+  it('reads what a Safe ran for one module from its logs', async () => {
+    const safe = '0x1111111111111111111111111111111111111111';
+    const module = '0x2222222222222222222222222222222222222222';
+    const { reader } = readerFor((method, params) => {
+      expect(method).toBe('eth_getLogs');
+      expect(params).toMatchObject([
+        {
+          address: safe,
+          topics: [toEventSelector('ExecutionFromModuleSuccess(address)'), pad(module)],
+        },
+      ]);
+      return [
+        {
+          address: safe,
+          topics: [toEventSelector('ExecutionFromModuleSuccess(address)'), pad(module)],
+          data: '0x',
+          blockNumber: toHex(12),
+          transactionHash: `0x${'cd'.repeat(32)}`,
+          logIndex: toHex(4),
+          blockHash: `0x${'ef'.repeat(32)}`,
+          transactionIndex: toHex(0),
+          removed: false,
+        },
+      ];
+    });
+    expect(await reader.moduleExecutions(safe, module, 10n, 20n)).toEqual([
+      { transactionHash: `0x${'cd'.repeat(32)}`, blockNumber: 12n, logIndex: 4 },
+    ]);
+  });
+
+  it('reads where a transaction went and what it carried, and says null when it is unknown', async () => {
+    const to = '0x2222222222222222222222222222222222222222';
+    const hash: Hex = `0x${'cd'.repeat(32)}`;
+    const found = readerFor(() => ({
+      hash,
+      blockHash: `0x${'ef'.repeat(32)}`,
+      blockNumber: toHex(12),
+      from: account,
+      to,
+      input: '0xa9059cbb',
+      nonce: toHex(1),
+      gas: toHex(21000),
+      gasPrice: toHex(1),
+      value: toHex(0),
+      transactionIndex: toHex(0),
+      type: '0x0',
+      v: toHex(27),
+      r: `0x${'1'.repeat(64)}`,
+      s: `0x${'2'.repeat(64)}`,
+    }));
+    expect(await found.reader.transactionCall(hash)).toEqual({ to, input: '0xa9059cbb' });
+    const missing = readerFor(() => null);
+    expect(await missing.reader.transactionCall(hash)).toBeNull();
   });
 });

@@ -13,7 +13,7 @@ import {
 } from 'viem';
 
 import type { SupportedChain } from '../chains/chains';
-import type { ChainReader, TransferLog } from './reader';
+import type { ChainReader, QueueLog, TransferLog } from './reader';
 
 /** A call that takes longer than this counts as a failure of the endpoint. */
 export const requestTimeoutMs = 5000;
@@ -25,6 +25,12 @@ const gasPriceOracle: Address = '0x420000000000000000000000000000000000000F';
 const oracleAbi = parseAbi(['function getL1Fee(bytes data) view returns (uint256)']);
 const transferEvent = parseAbiItem(
   'event Transfer(address indexed from, address indexed to, uint256 value)',
+);
+
+const moduleSuccessEvent = parseAbiItem('event ExecutionFromModuleSuccess(address indexed module)');
+
+const transactionAddedEvent = parseAbiItem(
+  'event TransactionAdded(uint256 indexed queueNonce, bytes32 indexed txHash, address to, uint256 value, bytes data, uint8 operation)',
 );
 
 async function limitedCall(
@@ -59,6 +65,9 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
     transactionCount: (address, blockTag) => client.getTransactionCount({ address, blockTag }),
     async code(address) {
       return (await client.getCode({ address })) ?? '0x';
+    },
+    async codeAt(address, blockNumber) {
+      return (await client.getCode({ address, blockNumber })) ?? '0x';
     },
     priorityFee: () => client.estimateMaxPriorityFeePerGas(),
     estimateGas: (call) =>
@@ -145,6 +154,47 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
         });
       }
       return out;
+    },
+    async queueLogs(delay, fromBlock, toBlock): Promise<QueueLog[]> {
+      const logs = await client.getLogs({
+        address: delay,
+        event: transactionAddedEvent,
+        fromBlock,
+        toBlock,
+        strict: true,
+      });
+      return logs.map((log) => ({
+        nonce: log.args.queueNonce,
+        txHash: log.args.txHash,
+        to: getAddress(log.args.to),
+        value: log.args.value,
+        data: log.args.data,
+        operation: log.args.operation,
+        blockNumber: log.blockNumber,
+      }));
+    },
+    async moduleExecutions(safe, module, fromBlock, toBlock) {
+      const logs = await client.getLogs({
+        address: safe,
+        event: moduleSuccessEvent,
+        args: { module },
+        fromBlock,
+        toBlock,
+        strict: true,
+      });
+      return logs.map((log) => ({
+        transactionHash: log.transactionHash,
+        blockNumber: log.blockNumber,
+        logIndex: log.logIndex,
+      }));
+    },
+    async transactionCall(hash) {
+      try {
+        const tx = await client.getTransaction({ hash });
+        return { to: tx.to === null ? null : getAddress(tx.to), input: tx.input };
+      } catch {
+        return null;
+      }
     },
     async transaction(hash) {
       try {

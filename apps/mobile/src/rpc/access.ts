@@ -1,5 +1,5 @@
 import { chainById, type NetworkMode, type SupportedChain } from '../chains/chains';
-import { isCapabilityError } from './capability';
+import { isCapabilityError, isRateLimitError } from './capability';
 import { EndpointPool } from './pool';
 import type { ChainReader } from './reader';
 
@@ -29,16 +29,55 @@ export interface AccessOptions {
   connectivity?: ConnectivitySource;
   /** Endpoints the user added, per chain id. */
   userUrls?: Readonly<Record<number, readonly string[]>>;
+  /** Pause before asking a rate-limited endpoint again; defaults to a real timer. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const registryChain: Readonly<Record<NetworkMode, number>> = { testnet: 11155111, mainnet: 1 };
 
-/** Reports each call's outcome to the pool so a failing endpoint is rested. */
-function monitored(reader: ChainReader, pool: EndpointPool): ChainReader {
-  const url = reader.url;
-  async function track<T>(call: Promise<T>): Promise<T> {
+// Some free gateways hold a limit for a few seconds; four pauses of 0.4 to 1.6 s wait it out.
+const rateLimitRetries = 4;
+// Public nodes start turning requests away above about six at once from one client.
+const maxInFlight = 4;
+const rateLimitPauseMs = 400;
+
+/** Runs `call` again, after a short pause, while the endpoint only turned it away for its limits. */
+async function withRetry<T>(
+  call: () => Promise<T>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
     try {
-      const value = await call;
+      return await call();
+    } catch (error) {
+      if (attempt >= rateLimitRetries || !isRateLimitError(error)) throw error;
+      await sleep(rateLimitPauseMs * (attempt + 1));
+    }
+  }
+}
+
+/** Reports each call's outcome to the pool so a failing endpoint is rested. */
+function monitored(
+  reader: ChainReader,
+  pool: EndpointPool,
+  sleep: (ms: number) => Promise<void>,
+): ChainReader {
+  const url = reader.url;
+  let inFlight = 0;
+  const waiting: (() => void)[] = [];
+  async function limited<T>(call: () => Promise<T>): Promise<T> {
+    if (inFlight >= maxInFlight) await new Promise<void>((resolve) => waiting.push(resolve));
+    inFlight += 1;
+    try {
+      return await call();
+    } finally {
+      inFlight -= 1;
+      waiting.shift()?.();
+    }
+  }
+  async function track<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      const value = await withRetry(() => limited(call), sleep);
       pool.recordSuccess(url);
       return value;
     } catch (error) {
@@ -49,30 +88,39 @@ function monitored(reader: ChainReader, pool: EndpointPool): ChainReader {
   }
   return {
     url,
-    chainId: () => track(reader.chainId()),
-    head: () => track(reader.head()),
-    blockTime: (block) => track(reader.blockTime(block)),
-    balance: (address, block) => track(reader.balance(address, block)),
-    transactionCount: (address, tag) => track(reader.transactionCount(address, tag)),
-    code: (address) => track(reader.code(address)),
-    priorityFee: () => track(reader.priorityFee()),
-    l1Fee: (tx) => track(reader.l1Fee(tx)),
-    tokenBalances: (owner, tokens, block) => track(reader.tokenBalances(owner, tokens, block)),
-    tokenMetadata: (token) => track(reader.tokenMetadata(token)),
-    ensAddress: (name, coinType) => track(reader.ensAddress(name, coinType)),
-    transferLogs: (account, from, to) => track(reader.transferLogs(account, from, to)),
-    transaction: (hash) => track(reader.transaction(hash)),
-    receipt: (hash) => track(reader.receipt(hash)),
-    call: (to, data) => track(reader.call(to, data)),
-    storageAt: (address, slot) => track(reader.storageAt(address, slot)),
-    feeHistory: (blocks, percentile) => track(reader.feeHistory(blocks, percentile)),
-    // A revert or a rejected broadcast is an answer, not a sign the endpoint is unhealthy.
-    estimateGas: (call) => reader.estimateGas(call),
+    chainId: () => track(() => reader.chainId()),
+    head: () => track(() => reader.head()),
+    blockTime: (block) => track(() => reader.blockTime(block)),
+    balance: (address, block) => track(() => reader.balance(address, block)),
+    transactionCount: (address, tag) => track(() => reader.transactionCount(address, tag)),
+    code: (address) => track(() => reader.code(address)),
+    codeAt: (address, block) => track(() => reader.codeAt(address, block)),
+    priorityFee: () => track(() => reader.priorityFee()),
+    l1Fee: (tx) => track(() => reader.l1Fee(tx)),
+    tokenBalances: (owner, tokens, block) =>
+      track(() => reader.tokenBalances(owner, tokens, block)),
+    tokenMetadata: (token) => track(() => reader.tokenMetadata(token)),
+    ensAddress: (name, coinType) => track(() => reader.ensAddress(name, coinType)),
+    transferLogs: (account, from, to) => track(() => reader.transferLogs(account, from, to)),
+    queueLogs: (delay, from, to) => track(() => reader.queueLogs(delay, from, to)),
+    moduleExecutions: (safe, module, from, to) =>
+      track(() => reader.moduleExecutions(safe, module, from, to)),
+    transactionCall: (hash) => track(() => reader.transactionCall(hash)),
+    transaction: (hash) => track(() => reader.transaction(hash)),
+    receipt: (hash) => track(() => reader.receipt(hash)),
+    call: (to, data) => track(() => reader.call(to, data)),
+    storageAt: (address, slot) => track(() => reader.storageAt(address, slot)),
+    feeHistory: (blocks, percentile) => track(() => reader.feeHistory(blocks, percentile)),
+    // A revert or a rejected broadcast is an answer, not a sign the endpoint is unhealthy, but
+    // an estimate turned away for the node's limits is asked again like any other read.
+    estimateGas: (call) => withRetry(() => limited(() => reader.estimateGas(call)), sleep),
     broadcast: (raw) => reader.broadcast(raw),
   };
 }
 
 export function createChainAccess(options: AccessOptions): ChainAccess {
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const pools = new Map<number, EndpointPool>();
   const readers = new Map<string, ChainReader>();
   let online = true;
@@ -101,7 +149,7 @@ export function createChainAccess(options: AccessOptions): ChainAccess {
     const key = `${String(chain.id)}|${url}`;
     let reader = readers.get(key);
     if (reader === undefined) {
-      reader = monitored(options.makeReader(chain, url), poolFor(chain));
+      reader = monitored(options.makeReader(chain, url), poolFor(chain), sleep);
       readers.set(key, reader);
     }
     return reader;

@@ -1,16 +1,54 @@
-# Fills the native word picker one word at a time from the prefix and its suggestion, so the
-# system keyboard and the clipboard are never involved. Pass MNEMONIC and WORD_COUNT.
+# Fills the native word picker one word at a time from the first four letters and its suggestion,
+# tapping the picker's own keys, so the system keyboard and the clipboard are never involved.
+# With 24 slots the keys sit below the fold, so each word scrolls down to them and back up to
+# the slots.
+# The short settle wait on the taps keeps a 24 word phrase fast; the picker does not animate.
+# Pass MNEMONIC and WORD_COUNT.
 appId: app.vigil.wallet
 ---
 - evalScript: ${output.words = MNEMONIC.split(' '); output.at = 0}
-- tapOn:
-    id: word-count-${WORD_COUNT}
+- tapOn: ${WORD_COUNT} words
 - repeat:
     times: ${WORD_COUNT}
     commands:
       - tapOn:
           id: word-slot-${output.at + 1}
-      - inputText: ${output.words[output.at].substring(0, 4)}
+          waitToSettleTimeoutMs: 200
+      - runFlow:
+          when:
+            true: ${WORD_COUNT > 12}
+          commands:
+            - scroll
+      - tapOn:
+          id: word-key-${output.words[output.at].charAt(0)}
+          waitToSettleTimeoutMs: 200
+      - tapOn:
+          id: word-key-${output.words[output.at].charAt(1)}
+          waitToSettleTimeoutMs: 200
+      - tapOn:
+          id: word-key-${output.words[output.at].charAt(2)}
+          waitToSettleTimeoutMs: 200
+      # Three-letter words have no fourth key to press.
+      - runFlow:
+          when:
+            true: ${output.words[output.at].length > 3}
+          commands:
+            - tapOn:
+                id: word-key-${output.words[output.at].charAt(3)}
+                waitToSettleTimeoutMs: 200
       - tapOn:
           id: word-suggestion-${output.words[output.at]}
+          waitToSettleTimeoutMs: 200
+      - runFlow:
+          when:
+            true: ${WORD_COUNT > 12}
+          commands:
+            - swipe:
+                direction: DOWN
       - evalScript: ${output.at = output.at + 1}
+# The Import button is under the keys.
+- runFlow:
+    when:
+      true: ${WORD_COUNT > 12}
+    commands:
+      - scroll

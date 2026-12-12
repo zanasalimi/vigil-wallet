@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
-import { copy } from '../copy/copy';
 import type { ApprovalsState, ChainView } from '../approvals/controller';
 import type { ApprovalRow } from '../approvals/rows';
+import { copy } from '../copy/copy';
 import { ApprovalsView, type ApprovalsViewProps } from './ApprovalsView';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -263,6 +263,73 @@ describe('ApprovalsView', () => {
     expect(screen.queryByTestId('approval-revoke')).toBeNull();
   });
 
+  it('keeps a failed revoke on screen as a banner until it is dismissed', async () => {
+    const onDismissNotice = jest.fn();
+    const view = props([chain({ rows: [row()] })], { onDismissNotice });
+    view.state.notice = { kind: 'revoke-failed' };
+    await render(<ApprovalsView {...view} />);
+    expect(screen.getByTestId('approvals-notice')).toBeOnTheScreen();
+    expect(
+      screen.getByText("The revoke didn't go through. The approval is still active. Try again."),
+    ).toBeOnTheScreen();
+    expect(screen.queryByTestId('toast')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(onDismissNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['revoke-offline', "You're offline. Revoking needs a connection."],
+    ['short-of-fee', 'You need 0.00042 ETH more on Sepolia to pay the network fee.'],
+  ] as const)('shows %s as a banner, not a toast', async (kind, text) => {
+    const view = props([chain({ rows: [row()] })]);
+    view.state.notice =
+      kind === 'short-of-fee'
+        ? { kind, chainId: 11155111, shortfall: 420_000_000_000_000n }
+        : { kind };
+    await render(<ApprovalsView {...view} />);
+    expect(within(screen.getByTestId('approvals-notice')).getByText(text)).toBeOnTheScreen();
+    expect(screen.queryByTestId('toast')).toBeNull();
+  });
+
+  it('describes the pill with the risky count and the tone as a value', async () => {
+    await render(
+      <ApprovalsView
+        {...props([
+          chain({
+            rows: [
+              row(),
+              row({
+                key: 'x',
+                risk: { level: 'red', badge: 'reported', reasons: ['phishing_address'] },
+              }),
+            ],
+          }),
+        ])}
+      />,
+    );
+    const pill = screen.getByTestId('guard-pill');
+    expect(pill).toHaveProp('accessibilityLabel', '2 approvals, 1 risky');
+    expect(pill).toHaveProp('accessibilityValue', { text: 'Danger' });
+  });
+
+  it('gives the empty filter and the failed states a body, not just a title', async () => {
+    const first = await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    await fireEvent.press(screen.getByText('Risky'));
+    expect(screen.getByText(copy.approvals.filterEmptyBody)).toBeOnTheScreen();
+    await first.unmount();
+    const second = await render(
+      <ApprovalsView
+        {...props([chain({ status: 'offline', updatedAtMs: null, cached: false })])}
+      />,
+    );
+    expect(screen.getByText(copy.approvals.offlineEmptyBody)).toBeOnTheScreen();
+    await second.unmount();
+    await render(
+      <ApprovalsView {...props([chain({ status: 'unavailable', updatedAtMs: null })])} />,
+    );
+    expect(screen.getByText(copy.approvals.backendDownBody)).toBeOnTheScreen();
+  });
+
   it('announces what a revoke did and the exact fee shortfall', async () => {
     const view = props([chain({ rows: [row()] })]);
     view.state.notice = {
@@ -286,6 +353,47 @@ describe('ApprovalsView', () => {
     await render(<ApprovalsView {...view} />);
     expect(
       screen.getByText('Revoked. 0x3bFA…e48E can no longer move your USDC.'),
+    ).toBeOnTheScreen();
+  });
+
+  it('says on a Permit2 approval that revoking also cancels permits already signed', async () => {
+    const permit = row({ key: '11155111|permit2|usdc|router|', standard: 'permit2' });
+    await render(<ApprovalsView {...props([chain({ rows: [permit] })])} />);
+    await fireEvent.press(screen.getByTestId('approval-' + permit.key));
+    expect(screen.getByText(copy.approvals.permitNote)).toBeOnTheScreen();
+  });
+
+  it('says nothing about permits on other approvals', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    await fireEvent.press(screen.getByTestId('approval-' + row().key));
+    expect(screen.queryByText(copy.approvals.permitNote)).toBeNull();
+  });
+
+  it('tells the owner when permits they signed could not be cancelled', async () => {
+    const view = props([chain()]);
+    view.state.notice = {
+      kind: 'revoked',
+      spender: '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E',
+      symbol: 'USDC',
+      permits: 'not-cancelled',
+    };
+    await render(<ApprovalsView {...view} />);
+    expect(
+      screen.getByText(copy.approvals.revokedPermitsLeft('0x3bFA…e48E', 'USDC')),
+    ).toBeOnTheScreen();
+  });
+
+  it('says the signed permits stopped working when they were cancelled', async () => {
+    const view = props([chain()]);
+    view.state.notice = {
+      kind: 'revoked',
+      spender: '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E',
+      symbol: 'USDC',
+      permits: 'cancelled',
+    };
+    await render(<ApprovalsView {...view} />);
+    expect(
+      screen.getByText(copy.approvals.revokedPermitsEnded('0x3bFA…e48E', 'USDC')),
     ).toBeOnTheScreen();
   });
 });

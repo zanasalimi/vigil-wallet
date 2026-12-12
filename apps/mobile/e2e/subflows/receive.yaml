@@ -1,0 +1,19 @@
+# Waits for the other phone to post the text for SLOT and leaves it in output.relay. Each ask
+# lasts as long as the mailbox holds it, so a slow other phone costs asks and no sleeps.
+# Pass SLOT and RELAY_URL.
+appId: app.vigil.wallet
+---
+- evalScript: ${output.relayReady = false}
+- repeat:
+    while:
+      true: ${!output.relayReady}
+    times: 60
+    commands:
+      - runScript:
+          file: ../scripts/relay.js
+          env:
+            RELAY_URL: ${RELAY_URL}
+            RELAY_SLOT: ${SLOT}
+- assertTrue:
+    condition: ${output.relayReady}
+    label: The other phone never posted ${SLOT}

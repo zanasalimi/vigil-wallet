@@ -2,6 +2,11 @@ import type { Hex } from 'viem';
 
 import type { ChainAccess } from '../rpc/access';
 import { implementationChanged } from '../signing/implementation';
+import {
+  transactionRiskVerdicts,
+  type RiskLookup,
+  type SubjectLookup,
+} from '../signing/riskVerdicts';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import { recordSend, rememberResolution, type PersonaData, type SentKind } from '../store/persona';
 import type { Store } from '../store/store';
@@ -16,6 +21,10 @@ export interface ExecuteDeps {
   nowMs: () => number;
   /** Asks the backend to simulate the transaction. Absent when no backend is configured. */
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
+  /** Asks the backend about one address. Absent when no backend is configured. */
+  risk?: RiskLookup;
+  /** The addresses the core says the transaction touches, and in what role. */
+  riskSubjects?: SubjectLookup;
 }
 
 export interface ExecuteInput {
@@ -45,18 +54,20 @@ export type ExecuteResult =
 export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promise<ExecuteResult> {
   // A missing verdict is not an error: the core marks the transaction as unchecked and asks
   // for more from the user, so every failure here only narrows what is handed over.
-  const verdict = await deps
-    .verdict?.({
-      chainId: input.draft.chain.id,
-      from: input.draft.from,
-      unsignedTransaction: input.prepared.unsignedTransaction,
-      headBlock: input.prepared.headBlock ?? null,
-    })
-    .catch(() => null);
+  const query = {
+    chainId: input.draft.chain.id,
+    from: input.draft.from,
+    unsignedTransaction: input.prepared.unsignedTransaction,
+    headBlock: input.prepared.headBlock ?? null,
+  };
+  const [verdict, riskVerdicts] = await Promise.all([
+    deps.verdict?.(query).catch(() => null),
+    transactionRiskVerdicts(deps, query),
+  ]);
   const outcome = await deps.signer.requestSignature({
     ...input.prepared.request,
     signer: input.signer,
-    verdicts: verdict?.ok === true ? [verdict.verdict] : [],
+    verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;
 

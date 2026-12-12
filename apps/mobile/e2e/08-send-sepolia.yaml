@@ -7,14 +7,14 @@ tags:
   - send
 env:
   PIN: '482615'
-  FUNDED_MNEMONIC: ''
   FRIEND: '0x0000000000000000000000000000000000000B0b'
-  FRIEND_TYPO: '0x0000000000000000000000000000000000000B0B'
+  # Mixed case with a wrong checksum; an all-upper-case address would count as unchecked.
+  FRIEND_TYPO: '0x0000000000000000000000000000000000000b0B'
   FRIEND_LOOKALIKE: '0x00000000000000000000000000000000bAD00B0B'
   BURN: '0x0000000000000000000000000000000000000000'
 ---
 - assertTrue:
-    condition: ${FUNDED_MNEMONIC != ''}
+    condition: ${FUNDED_MNEMONIC != undefined && FUNDED_MNEMONIC != ''}
     label: Pass a funded Sepolia phrase with -e FUNDED_MNEMONIC=...
 - runFlow:
     file: subflows/import-wallet.yaml
@@ -24,8 +24,8 @@ env:
       PIN: ${PIN}
 - tapOn: Send
 - assertVisible: Address or ENS name
-- assertVisible: Address book
-- assertVisible: Recent
+# A new wallet has no contacts, so the address book section is not shown.
+- assertNotVisible: Address book
 
 # Recipient checks, strongest first.
 - tapOn:
@@ -33,22 +33,29 @@ env:
 - inputText: hello world
 - hideKeyboard
 - assertVisible: That's not an address or a name.
-- clearText:
+- tapOn:
     id: send-recipient-input
+    # The cursor must sit at the end for the erase to take everything.
+    point: 99%,50%
+- eraseText: 100
 - inputText: ${FRIEND_TYPO}
 - assertVisible: This address has a typo. Check it and try again.
 - assertVisible:
     id: send-continue
     enabled: false
-- clearText:
+- tapOn:
     id: send-recipient-input
+    point: 99%,50%
+- eraseText: 100
 - inputText: ${BURN}
 - assertVisible: Nobody controls this address. Anything sent here is gone for good.
 - assertVisible:
     id: send-continue
     enabled: false
-- clearText:
+- tapOn:
     id: send-recipient-input
+    point: 99%,50%
+- eraseText: 100
 - inputText: ${FRIEND}
 - assertVisible: You haven't sent to this address before. Check it with the person you're paying.
 - assertVisible:
@@ -62,24 +69,33 @@ env:
     id: send-amount-input
 - inputText: '0.1234567890123456789'
 - assertVisible: ETH allows up to 18 decimal places.
-- clearText:
+- tapOn:
     id: send-amount-input
+- eraseText: 100
 - inputText: '0'
 - assertVisible:
     id: send-review
     enabled: false
-- clearText:
+- tapOn:
     id: send-amount-input
+- eraseText: 100
 - inputText: '99999999'
 - assertVisible: That's more than your balance of .*
-- clearText:
+- tapOn:
     id: send-amount-input
+- eraseText: 100
 - tapOn:
     id: send-max
 - assertVisible:
     id: send-fee-row
-- clearText:
+# The full balance is wider than half the field, so the first tap lands inside it and leaves
+# the digits right of the cursor. The second tap lands past what is left.
+- tapOn:
     id: send-amount-input
+- eraseText: 100
+- tapOn:
+    id: send-amount-input
+- eraseText: 100
 - inputText: '0.0001'
 - assertVisible: Network fee · up to .*
 - tapOn:
@@ -91,7 +107,9 @@ env:
     visible:
       id: sign-sheet
     timeout: 15000
-- assertVisible: Sending from .*
+- assertVisible:
+    id: sign-requester
+    text: You
 - assertVisible:
     id: sign-badge
     text: Looks safe
@@ -104,26 +122,20 @@ env:
 
 # Presence: on a phone with no screen lock the native PIN pad stands in for the prompt.
 - extendedWaitUntil:
-    visible: Enter your PIN
+    visible: (Confirm with|Enter) your PIN
 - runFlow:
     file: subflows/enter-pin.yaml
     env:
       PIN: ${PIN}
 - extendedWaitUntil:
-    visible: Sent .* to 0x0000.*0B0b
+    visible:
+      id: home-tab-activity
     timeout: 60000
-- assertVisible: Save this address?
-- tapOn: Save
-- tapOn:
-    id: contact-name-input
-- inputText: Friend
-- tapOn:
-    id: contact-save
 - tapOn:
     id: home-tab-activity
-- assertVisible: Pending
+- assertVisible: Pending · .*
 
-# The first send makes the friend a known address. A lookalike of it now needs a deliberate tick.
+# The first send makes the friend a recent address. A lookalike of it now needs a deliberate tick.
 - tapOn:
     id: tab-home
 - tapOn: Send

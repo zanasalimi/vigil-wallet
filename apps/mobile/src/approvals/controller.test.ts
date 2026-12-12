@@ -112,7 +112,10 @@ function build(
     nowMs: () => now,
     sleep: () => Promise.resolve(),
     revoke: {
-      builder: { build: () => ({ to: usdc, data: '0x095ea7b3' }) },
+      builder: {
+        build: () => ({ to: usdc, data: '0x095ea7b3' }),
+        invalidatePermits: () => null,
+      },
       signer,
     },
   };

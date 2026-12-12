@@ -1,4 +1,4 @@
-import type { SeedHandle } from '../../modules/signer';
+import type { InstallMode, SeedHandle } from '../../modules/signer';
 import { createStore, type Store } from '../store/store';
 import type { Vault } from '../vault/vault';
 
@@ -30,6 +30,10 @@ export interface OnboardingState {
 export interface BackupOutcome {
   phrase: 'none' | 'checked' | 'imported';
   fileAtMs: number | null;
+  /** A second PIN was set during setup, so the persona can remember to offer it after a restore. */
+  duressSet: boolean;
+  /** The wallet came from its words or a backup file, so the recovery review is due. */
+  restored: boolean;
 }
 
 export interface OnboardingDeps {
@@ -44,8 +48,10 @@ export interface Onboarding {
   /** True once the native side holds the keys; the seed handle may still be open until then. */
   provisioned(): boolean;
   begin(entry: 'welcome' | 'restore'): void;
-  chooseImport(): void;
-  create(): Promise<void>;
+  /** `guardian` restores this phone as the guardian of a vault, from its words or its file. */
+  chooseImport(mode?: InstallMode): void;
+  /** `guardian` makes this phone watch one vault instead of holding a wallet. */
+  create(mode?: InstallMode): Promise<void>;
   continueWith(choice: 'phrase' | 'file'): Promise<void>;
   skipBackup(): Promise<void>;
   /** Drops the unsaved seed and returns to the welcome screen. */
@@ -74,9 +80,11 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     duressFailed: false,
   });
   let seed: SeedHandle | null = null;
+  let mode: InstallMode = 'wallet';
   let source: Source = 'created';
   let phrase: BackupOutcome['phrase'] = 'none';
   let fileAtMs: number | null = null;
+  let duressSet = false;
   let wantsFile = false;
   let wantsPhrase = false;
   let isProvisioned = false;
@@ -99,7 +107,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       return;
     }
     go('working');
-    const result = await vault.provision(seed);
+    const result = await vault.provision(seed, mode);
     if (result.status === 'cancelled') {
       go(source === 'created' ? 'backup-choice' : 'import-choice');
       return;
@@ -187,15 +195,18 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
 
   return {
     state,
-    outcome: () => ({ phrase, fileAtMs }),
+    outcome: () => ({ phrase, fileAtMs, duressSet, restored: source !== 'created' }),
     provisioned: () => isProvisioned,
     begin(entry) {
+      mode = 'wallet';
       go(entry === 'restore' ? 'import-choice' : 'welcome');
     },
-    chooseImport() {
+    chooseImport(chosen = 'wallet') {
+      mode = chosen;
       go('import-choice');
     },
-    async create() {
+    async create(chosen = 'wallet') {
+      mode = chosen;
       go('making');
       try {
         seed = await vault.generateSeed(12);
@@ -220,6 +231,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     async discard() {
       if (seed !== null) await vault.discardSeed(seed);
       seed = null;
+      mode = 'wallet';
       phrase = 'none';
       wantsFile = false;
       wantsPhrase = false;
@@ -239,7 +251,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     },
     async restoreFile() {
       retrying = 'restore';
-      const result = await vault.restoreBackup();
+      const result = await vault.restoreBackup(mode);
       if (result.status === 'cancelled') {
         go('import-choice');
         return;
@@ -295,7 +307,10 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     async setDuress() {
       const result = await vault.setDuress();
       state.set((current) => ({ ...current, duressFailed: result === 'failed' }));
-      if (result === 'set') go('done');
+      if (result === 'set') {
+        duressSet = true;
+        go('done');
+      }
     },
     skipDuress() {
       go('done');

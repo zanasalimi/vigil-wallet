@@ -9,20 +9,39 @@ import app.vigil.signer.core.Confirmation
 import app.vigil.signer.core.CoreBackup
 import app.vigil.signer.core.CoreSeed
 import app.vigil.signer.core.CoreSession
+import app.vigil.signer.core.FilterEntry
 import app.vigil.signer.core.HardwareFailure
+import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.KeyCore
 import app.vigil.signer.core.KeyFailure
 import app.vigil.signer.core.KdfParams
 import app.vigil.signer.core.KeyFailureCode
+import app.vigil.signer.core.PairFailure
+import app.vigil.signer.core.PairFailureCode
+import app.vigil.signer.core.PairedPeer
+import app.vigil.signer.core.PairedRecord
+import app.vigil.signer.core.PairedRecordUnreadable
+import app.vigil.signer.core.UnreadableDocument
+import app.vigil.signer.core.PairedRole
+import app.vigil.signer.core.PairedStore
+import app.vigil.signer.core.PairingFlow
+import app.vigil.signer.core.PairingSettings
+import app.vigil.signer.core.VaultGuardian
+import app.vigil.signer.core.PairingRules
 import app.vigil.signer.core.Provisioned
+import app.vigil.signer.core.ReleaseFlow
+import app.vigil.signer.core.ReleasedRequest
 import app.vigil.signer.core.SignFailure
 import app.vigil.signer.core.SignFailureCode
 import app.vigil.signer.core.SignInput
 import app.vigil.signer.core.SlotLetter
 import app.vigil.signer.core.UnlockFailure
 import app.vigil.signer.core.UnlockFailureCode
+import app.vigil.signer.core.VaultPin
+import app.vigil.signer.core.VaultRequest
 import app.vigil.signer.core.WordCount
 import app.vigil.signer.flow.Documents
+import app.vigil.signer.flow.InstallAlerts
 import app.vigil.signer.flow.Picked
 import app.vigil.signer.flow.Saved
 import app.vigil.signer.flow.WalletFlows
@@ -38,6 +57,7 @@ import app.vigil.signer.hardware.Vault
 import app.vigil.signer.logic.AttemptCounter
 import app.vigil.signer.logic.AttemptGate
 import app.vigil.signer.logic.Encoding
+import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.logic.LockedOutException
 import app.vigil.signer.logic.PinCheck
 import app.vigil.signer.logic.PinKind
@@ -54,6 +74,11 @@ import app.vigil.signer.ui.PinPad
 import app.vigil.signer.ui.PinPadSpec
 import app.vigil.signer.ui.SeedCheck
 import app.vigil.signer.ui.SeedEvent
+import app.vigil.signer.ui.CompareEvent
+import app.vigil.signer.ui.ConfirmGuardian
+import app.vigil.signer.ui.GuardianWords
+import app.vigil.signer.ui.GuardianEvent
+import app.vigil.signer.ui.PairCompare
 import app.vigil.signer.ui.SeedReveal
 import app.vigil.signer.ui.SheetEvent
 import app.vigil.signer.ui.WordPickerView
@@ -256,9 +281,9 @@ class SignerController(
 
   // Provisioning ---------------------------------------------------------------------------
 
-  suspend fun provision(handle: String): ProvisionOutcome = flow.withLock { provisionLocked(handle) }
+  suspend fun provision(handle: String, mode: InstallMode): ProvisionOutcome = flow.withLock { provisionLocked(handle, mode) }
 
-  private suspend fun provisionLocked(handle: String): ProvisionOutcome {
+  private suspend fun provisionLocked(handle: String, mode: InstallMode): ProvisionOutcome {
     val seed = seeds[handle] ?: return ProvisionOutcome.Failed("internal")
     // Provisioning replaces the key slots. Over a live wallet it would destroy it, so the
     // authenticated erase has to come first.
@@ -271,7 +296,7 @@ class SignerController(
       // The seed stays open: onboarding shows and checks the words after the PIN is set, and
       // JavaScript drops it with discardSeed once it is done.
       installKeys(entered, backupFile = null) { params, presenceA, presenceB ->
-        core.provision(seed, entered, params, presenceA, presenceB, keys)
+        core.provision(seed, mode, entered, params, presenceA, presenceB, keys)
       }
     } finally {
       pin?.wipe()
@@ -462,6 +487,8 @@ class SignerController(
     session?.close()
     session = null
     storeToken = null
+    pairing?.cancel()
+    pairing = null
     aborts.toList().forEach { it() }
   }
 
@@ -594,12 +621,14 @@ class SignerController(
         packed?.wipe()
       }
       val phrase = indices ?: return "failed"
+      // Only a passed check counts; a failed or dismissed one leaves the phrase unchecked.
+      var checked = false
       var event: SeedEvent
       do {
         event = showReveal(phrase, finishLabel = Copy.DONE, offerCheck = true, autoHideMillis = AUTO_HIDE_MILLIS)
-        if (event == SeedEvent.CheckMyWords) runSeedCheck(phrase)
+        if (event == SeedEvent.CheckMyWords && runSeedCheck(phrase) == "passed") checked = true
       } while (event == SeedEvent.CheckMyWords)
-      if (event == SeedEvent.Done) "done" else "cancelled"
+      if (checked) "checked" else if (event == SeedEvent.Done) "done" else "cancelled"
     } catch (failure: KeyFailure) {
       "failed"
     } catch (locked: LockedOutException) {
@@ -664,13 +693,273 @@ class SignerController(
     if (current == null || !java.security.MessageDigest.isEqual(current.toByteArray(), token.toByteArray())) {
       throw KeyFailure(KeyFailureCode.Locked)
     }
-    val document = Encoding.base64(documentBase64) ?: throw KeyFailure(KeyFailureCode.Internal)
+    val incoming = Encoding.base64(documentBase64) ?: throw KeyFailure(KeyFailureCode.Internal)
+    val stored = openOwnStore(open)
     try {
-      vault.writeStore(open.slot(), open.storeSeal(document))
+      // What the app sends never decides who this phone is paired with or which vaults it recognises.
+      val document = try {
+        PairedRecord.carryOver(stored, incoming)
+      } catch (unreadable: UnreadableDocument) {
+        throw KeyFailure(KeyFailureCode.Internal)
+      }
+      try {
+        vault.writeStore(open.slot(), open.storeSeal(document))
+      } finally {
+        document.wipe()
+      }
+    } finally {
+      stored.wipe()
+      incoming.wipe()
+    }
+  }
+
+  private fun openOwnStore(open: CoreSession): ByteArray {
+    val (storeA, storeB) = vault.stores()
+    return open.storeOpen(if (open.slot() == SlotLetter.A) storeA else storeB)
+  }
+
+  // Install alerts ------------------------------------------------------------------------
+
+  private val installAlerts by lazy { InstallAlerts(vault, core) }
+
+  /** The public flag cache, readable with no persona open so the push handler can use it. */
+  fun installFlagsLoad(): String? = installAlerts.loadFlags()
+
+  fun installFlagsSave(text: String) = installAlerts.saveFlags(text)
+
+  fun wakeMatches(pages: List<Map<String, Any?>>): Boolean = installAlerts.wakeMatches(InstallAlerts.pagesFrom(pages))
+
+  /**
+   * Swaps the open persona's share of the union filter. The entries it replaces are the ones this
+   * side sealed last time, not a list from the app, which could otherwise name another persona's.
+   */
+  fun updateFilter(entries: List<Map<String, Any?>>) {
+    val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    val own = entries.mapNotNull { entry ->
+      val chainId = entry["chainId"] as? String
+      val address = entry["address"] as? String
+      if (chainId == null || address == null) null else FilterEntry(chainId, address)
+    }
+    val document = openOwnStore(open)
+    try {
+      val previous = Encoding.base64(PairedRecord.previousInserts(document)) ?: throw KeyFailure(KeyFailureCode.Internal)
+      val inserts = installAlerts.updateFilter(open, previous, own)
+      try {
+        val record = try {
+          PairedRecord.readStrict(document)
+        } catch (unreadable: PairedRecordUnreadable) {
+          throw KeyFailure(KeyFailureCode.Internal)
+        }
+        val updated = PairedRecord.write(document, record.copy(filterInserts = Encoding.toBase64(inserts)))
+        try {
+          vault.writeStore(open.slot(), open.storeSeal(updated))
+        } finally {
+          updated.wipe()
+        }
+      } finally {
+        inserts.wipe()
+      }
     } finally {
       document.wipe()
     }
   }
+
+  fun decoyAddress(index: Int): String {
+    val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    return open.decoyAddress(index.toUInt())
+  }
+
+  // Pairing and the vaults this phone recognises ----------------------------------------------
+
+  private var pairing: PairingFlow? = null
+
+  fun installMode(): String = (session ?: throw KeyFailure(KeyFailureCode.Locked)).installMode().wire
+
+  /** What the sealed store says this phone is paired with. Unreadable reads as nothing, which is the safe side. */
+  fun paired(): PairedRecord {
+    val open = session ?: return PairedRecord.empty
+    return readPaired(open)
+  }
+
+  private fun readPaired(open: CoreSession): PairedRecord =
+    runCatching {
+      val document = openOwnStore(open)
+      try {
+        PairedRecord.read(document)
+      } finally {
+        document.wipe()
+      }
+    }.getOrDefault(PairedRecord.empty)
+
+  private fun pairedStore(open: CoreSession) = object : PairedStore {
+    override fun read(): PairedRecord =
+      try {
+        val document = openOwnStore(open)
+        try {
+          PairedRecord.readStrict(document)
+        } finally {
+          document.wipe()
+        }
+      } catch (unreadable: PairedRecordUnreadable) {
+        throw PairFailure(PairFailureCode.Internal)
+      } catch (failure: KeyFailure) {
+        throw PairFailure(PairFailureCode.Internal)
+      }
+
+    override fun write(record: PairedRecord) {
+      val document = openOwnStore(open)
+      try {
+        val updated = PairedRecord.write(document, record)
+        try {
+          vault.writeStore(open.slot(), open.storeSeal(updated))
+        } finally {
+          updated.wipe()
+        }
+      } finally {
+        document.wipe()
+      }
+    }
+  }
+
+  private fun pairingFlow(): PairingFlow {
+    val open = session ?: throw PairFailure(PairFailureCode.Locked)
+    return pairing ?: PairingFlow(
+      begin = { role, account, label, settings -> open.beginPairing(role, account, label, settings) },
+      store = pairedStore(open),
+      plan = open::readPlan,
+      signPlan = open::signPlan,
+      signMove = open::signMove,
+      holds = open::vaultHolds,
+      ownerOf = open::address,
+    ).also { pairing = it }
+  }
+
+  fun pairBegin(role: PairedRole, account: UInt, label: String, settings: PairingSettings?) =
+    pairingFlow().begin(role, account, label, settings)
+
+  /** Main phone: pairs the guardian that is to take over; the pairing in force stays until the chain shows the change. */
+  fun pairBeginReplacement(label: String) = pairingFlow().beginReplacement(label)
+
+  fun pairFrames(): List<String> = pairingFlow().frames()
+
+  fun pairAccept(parts: List<String>) = pairingFlow().accept(parts)
+
+  /**
+   * Shows the six digits in a native window and returns what the user decided. The digits never
+   * reach JavaScript, and neither does a way to confirm: only a tap in the window can.
+   */
+  suspend fun pairCompare(): PairedPeer? =
+    pairingFlow().compare { digits ->
+      val screen = onMain { PairCompare(requireActivity(), digits).also { it.show() } }
+      // Locking while the digits are up counts as "different".
+      val unregister = register { screen.events.trySend(CompareEvent.Differ) }
+      try {
+        screen.events.receive() == CompareEvent.Match
+      } finally {
+        unregister()
+        onMain { screen.dismiss() }
+      }
+    }
+
+  fun pairJoin(parts: List<String>): VaultPin = pairingFlow().join(parts)
+
+  fun pairPlan(salt: ByteArray): List<String> = pairingFlow().plan(salt)
+
+  /** Main phone: hands the vault to the guardian that has just replaced the old one. */
+  fun pairMove(chainId: ULong, safe: String): List<String> = pairingFlow().moveFrame(chainId, safe)
+
+  fun pairCancel() {
+    pairing?.cancel()
+  }
+
+  // A transaction both owners sign, handed between the paired phones --------------------------
+
+  private fun releaseFlow(): ReleaseFlow {
+    val open = session ?: throw PairFailure(PairFailureCode.Locked)
+    return ReleaseFlow(pairedStore(open), open)
+  }
+
+  /** Main phone: the frame that asks the guardian to co-sign [tx], carrying this phone's own signature. */
+  fun pairRelease(chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> =
+    releaseFlow().request(chainId, tx, ownerSignature)
+
+  /** Guardian: the fields of a request that passed every check; the signing sheet shows what the core makes of them. */
+  fun pairReleaseRead(parts: List<String>): ReleasedRequest = releaseFlow().read(parts)
+
+  /** Guardian: the frame that carries its signature back. */
+  fun pairReleaseAnswer(chainId: ULong, tx: VaultRequest.Safe, signature: ByteArray): List<String> =
+    releaseFlow().answer(chainId, tx, signature)
+
+  /** Main phone: the guardian's signature over [tx], if the frame is for exactly that transaction. */
+  fun pairReleaseAccept(chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray =
+    releaseFlow().accept(chainId, tx, parts)
+
+  /** The app's reads show this vault as pinned and the core agrees: its provisional pin becomes permanent. */
+  fun pairVerified(chainId: ULong, safe: String, snapshot: List<ByteArray>) = pairingFlow().verified(chainId, safe, snapshot)
+
+  /** The app's reads show this vault with the guardian this phone staged and the core agrees: the staged pin takes over. */
+  fun pairReplaced(chainId: ULong, safe: String, snapshot: List<ByteArray>) = pairingFlow().replaced(chainId, safe, snapshot)
+
+  /**
+   * A vault found again from the seed is pinned, so the core applies its vault rules to it. The user vouches for
+   * the guardian in a native window the app cannot answer, unless this phone is paired with that guardian already.
+   */
+  suspend fun pairRecover(
+    chainId: ULong,
+    account: UInt,
+    safe: String,
+    delay: String,
+    canceller: String,
+    guardian: String,
+    cooldownSecs: UInt,
+    snapshot: List<ByteArray>,
+  ): VaultPin? =
+    pairingFlow().recovered(chainId, account, safe, delay, canceller, guardian, cooldownSecs, snapshot) { address ->
+      askAboutAddress(address, GuardianWords.Guardian)
+    }
+
+  /** A guardian restored from its words pins the vault after the user vouches for the main phone's address. */
+  suspend fun pairRecoverGuardian(
+    chainId: ULong,
+    safe: String,
+    delay: String,
+    canceller: String,
+    owner: String,
+    cooldownSecs: UInt,
+    snapshot: List<ByteArray>,
+  ): VaultPin? =
+    pairingFlow().recoveredAsGuardian(chainId, safe, delay, canceller, owner, cooldownSecs, snapshot) { address ->
+      askAboutAddress(address, GuardianWords.Owner)
+    }
+
+  /** The guardian drops a vault after the dialog, and after the PIN while it is still the vault's guardian. */
+  suspend fun pairForget(chainId: ULong, safe: String): Boolean =
+    flow.withLock {
+      pairingFlow().forgotten(
+        chainId,
+        safe,
+        confirm = { askAboutAddress(safe, GuardianWords.Forget) },
+        authorize = {
+          val slot = session?.slot() ?: return@forgotten false
+          confirmCurrentPin(slot, Copy.FORGET_PIN_TITLE)
+        },
+      )
+    }
+
+  /** A native window the app cannot answer. Locking while it is up counts as "no". */
+  private suspend fun askAboutAddress(address: String, words: GuardianWords): Boolean {
+    val screen = onMain { ConfirmGuardian(requireActivity(), address, words).also { it.show() } }
+    val unregister = register { screen.events.trySend(GuardianEvent.Decline) }
+    try {
+      return screen.events.receive() == GuardianEvent.Confirm
+    } finally {
+      unregister()
+      onMain { screen.dismiss() }
+    }
+  }
+
+  /** The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan. */
+  fun pairAbandon() = pairingFlow().abandon()
 
   // Second PIN, backup file and restore ------------------------------------------------------
 
@@ -754,9 +1043,9 @@ class SignerController(
     }
   }
 
-  suspend fun restoreBackup(): RestoreOutcome = flow.withLock { restoreBackupLocked() }
+  suspend fun restoreBackup(mode: InstallMode): RestoreOutcome = flow.withLock { restoreBackupLocked(mode) }
 
-  private suspend fun restoreBackupLocked(): RestoreOutcome {
+  private suspend fun restoreBackupLocked(mode: InstallMode): RestoreOutcome {
     if (runCatching { vault.isProvisioned() }.getOrDefault(true) || !keys.supported) return RestoreOutcome.Failed("internal")
     val file = when (val picked = documents.pick()) {
       Picked.Cancelled -> return RestoreOutcome.Cancelled
@@ -780,7 +1069,7 @@ class SignerController(
       val entered = askNewPin() ?: return RestoreOutcome.Cancelled
       pin = entered
       return when (val outcome = installKeys(entered, backupFile = file) { params, presenceA, presenceB ->
-        core.restore(restoring, entered, params, presenceA, presenceB, keys)
+        core.restore(restoring, mode, entered, params, presenceA, presenceB, keys)
       }) {
         is ProvisionOutcome.Provisioned -> RestoreOutcome.Restored
         ProvisionOutcome.Cancelled -> RestoreOutcome.Cancelled
@@ -799,10 +1088,32 @@ class SignerController(
 
   suspend fun sign(input: SignInput): SignOutcome = flow.withLock { signLocked(input) }
 
-  private suspend fun signLocked(input: SignInput): SignOutcome {
+  private suspend fun signLocked(request: SignInput): SignOutcome {
     val open = session ?: return SignOutcome.Failed
+    val paired = readPaired(open)
+    var input = request.copy(vaults = paired.vaults)
+    // Which guardian goes into a new vault is decided here, from the pairing this phone stored,
+    // and never by what the app sent.
+    var guardian: VaultGuardian? = null
+    (input.vault as? VaultRequest.Create)?.let { create ->
+      val peer = try {
+        PairingRules.creatable(create, input.chainId, paired.peer)
+      } catch (refused: PairFailure) {
+        return SignOutcome.Blocked(listOf(NOT_PAIRED))
+      }
+      guardian = VaultGuardian(peer.peerLabel, peer.peer)
+    }
+    // A guardian replacement is rebuilt from the stored pairing and pin; the app names only the new guardian.
+    (input.vault as? VaultRequest.ReplaceGuardian)?.let { replace ->
+      val rebuilt = try {
+        PairingRules.replaceable(replace, input.chainId, paired)
+      } catch (refused: PairFailure) {
+        return SignOutcome.Blocked(listOf(NOT_PAIRED))
+      }
+      input = input.copy(vault = rebuilt)
+    }
     val prepared = try {
-      withContext(Dispatchers.Default) { open.prepare(input) }
+      withContext(Dispatchers.Default) { open.prepare(input) }.withGuardian(guardian)
     } catch (failure: SignFailure) {
       return if (failure.code == SignFailureCode.Refused || failure.code == SignFailureCode.Blocked) {
         SignOutcome.Blocked(failure.reasons)
@@ -817,12 +1128,26 @@ class SignerController(
         when (sheet.events.receive()) {
           SheetEvent.Reject -> return SignOutcome.Rejected
           SheetEvent.RequestPresence -> {
-            val confirmation = confirm(open, prepared.confirmDigest, prepared.sheet.chainName)
+            val confirmation = if (prepared.outcome == OutcomeKind.Guarded) {
+              pinConfirmation(Copy.GUARDED_PIN_TITLE, Copy.GUARDED_PIN_BODY)
+            } else {
+              confirm(open, prepared.confirmDigest, prepared.sheet.chainName)
+            }
             if (confirmation == null) {
               onMain { sheet.presenceCancelled() }
               continue
             }
             onMain { sheet.presenceConfirmed() }
+            // Pinned before signing so that a pin that cannot be kept stops the signature instead of following it.
+            if (!pinCreatedVault(open, input)) {
+              (confirmation as? Confirmation.Pin)?.pin?.wipe()
+              return SignOutcome.Blocked(listOf(NOT_PAIRED))
+            }
+            // The pin the vault takes after the replacement is staged here, and applied only once the chain shows it.
+            if (!stageReplacement(open, input)) {
+              (confirmation as? Confirmation.Pin)?.pin?.wipe()
+              return SignOutcome.Blocked(listOf(NOT_PAIRED))
+            }
             val signed = try {
               withContext(Dispatchers.Default) { open.sign(input, prepared.confirmDigest, confirmation, keys) }
             } catch (failure: SignFailure) {
@@ -845,6 +1170,7 @@ class SignerController(
               (confirmation as? Confirmation.Pin)?.pin?.wipe()
             }
             if (confirmation is Confirmation.Pin) counter.succeeded()
+            onMain { sheet.signed() }
             return SignOutcome.Signed(signed)
           }
         }
@@ -852,6 +1178,33 @@ class SignerController(
     } finally {
       unregister()
       onMain { sheet.dismiss() }
+    }
+  }
+
+  /**
+   * A vault this phone is about to sign the creation of is one it must recognise, with the addresses
+   * the core computes from the same request, until the chain check settles it. False when the list
+   * of checked vaults is full; any other failure is thrown, never swallowed.
+   */
+  private fun pinCreatedVault(open: CoreSession, input: SignInput): Boolean {
+    val create = input.vault as? VaultRequest.Create ?: return true
+    val planned = open.planVault(input.chainId, create.owner, create.guardian, create.cooldownSecs, create.salt)
+    return try {
+      pairingFlow().pinOwn(planned)
+      true
+    } catch (full: PairFailure) {
+      if (full.code != PairFailureCode.VaultsFull) throw full
+      false
+    }
+  }
+
+  private fun stageReplacement(open: CoreSession, input: SignInput): Boolean {
+    val replace = input.vault as? VaultRequest.ReplaceGuardian ?: return true
+    return try {
+      pairingFlow().stageReplacement(open.replacedPin(input.chainId, replace))
+      true
+    } catch (refused: PairFailure) {
+      false
     }
   }
 
@@ -879,8 +1232,8 @@ class SignerController(
     return pinConfirmation()
   }
 
-  private suspend fun pinConfirmation(): Confirmation? {
-    val pad = openPad(PinPadSpec(Copy.SIGN_PIN_TITLE, Copy.SIGN_PIN_BODY, if (vault.flags().passcode) PinKind.Passcode else PinKind.Digits))
+  private suspend fun pinConfirmation(title: String = Copy.SIGN_PIN_TITLE, body: String = Copy.SIGN_PIN_BODY): Confirmation? {
+    val pad = openPad(PinPadSpec(title, body, if (vault.flags().passcode) PinKind.Passcode else PinKind.Digits))
     val unregister = register { pad.events.trySend(PinEvent.Cancel) }
     try {
       while (true) {
@@ -1149,6 +1502,7 @@ class SignerController(
 
   private companion object {
     const val HANDLE_BYTES = 16
+    const val NOT_PAIRED = "safe_not_paired"
     const val AUTO_HIDE_MILLIS = 60_000L
     const val BACKUP_FILE_NAME = "vigil-backup.vigil"
     val CONFIRM_PREFIX = "VIGIL-CONFIRM-V1\n".toByteArray(Charsets.UTF_8)

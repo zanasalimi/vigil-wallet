@@ -25,6 +25,9 @@ const refused = [
   'scheme_not_allowed',
   'request_expired',
   'reserved_name',
+  'safe_refund_params',
+  'vault_request_external',
+  'safe_not_paired',
 ] as const;
 const red = [
   'spender_is_eoa',
@@ -44,6 +47,8 @@ const red = [
   'phishing_address',
   'hack_flag_red',
   'too_many_parties',
+  'permit2_nonce_unverified',
+  'vault_wrong_chain',
 ] as const;
 const caution = [
   'unlimited_approval',
@@ -87,6 +92,8 @@ const caution = [
   'verdict_unavailable',
   'simulation_failed',
   'simulation_reverted',
+  'delay_bypass',
+  'vault_state_unverified',
 ] as const;
 
 const levelByCode = new Map<string, ReasonLevel>([

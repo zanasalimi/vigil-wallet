@@ -7,7 +7,6 @@ tags:
 env:
   PIN: '482615'
   UNSET_PIN: '951753'
-  DURESS_PIN: ''
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
@@ -50,18 +49,16 @@ env:
       PIN: '123456'
 - assertVisible: This PIN is too easy to guess. Choose another.
 
-# No setting, label or accessible text names a second wallet.
-- tapOn:
-    id: nav-back
-- tapOn:
-    id: tab-settings
-- assertNotVisible: .*[Dd]uress.*
-- assertNotVisible: .*[Dd]ecoy.*
+# The second-PIN rows are always present and read the same: no setting, label or accessible
+# text names the decoy.
+# The pad stays open after the refusal; Cancel is its only way out.
+- tapOn: Cancel
+- runFlow: subflows/assert-second-wallet-rows.yaml
 
 # With a duress PIN configured, both PINs reach a Home with identical chrome and timing.
 - runFlow:
     when:
-      true: ${DURESS_PIN != ''}
+      true: ${DURESS_PIN != undefined && DURESS_PIN != ''}
     commands:
       - pressKey: home
       - launchApp
@@ -72,7 +69,4 @@ env:
       - assertVisible: Sepolia
       - assertVisible:
           id: home-balance
-      - tapOn: Settings
-      - assertVisible: Auto-lock
-      - assertVisible: Networks
-      - assertNotVisible: .*[Dd]uress.*
+      - runFlow: subflows/assert-second-wallet-rows.yaml

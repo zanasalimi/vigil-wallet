@@ -3,7 +3,7 @@
 //! into a summary and an outcome. Anything that is missing or cannot be checked makes the
 //! outcome harder to sign, never easier.
 
-use alloy_primitives::{Address, U256};
+use alloy_primitives::{Address, U256, keccak256};
 
 use super::chain::{self, Chain};
 use super::types::{
@@ -11,9 +11,11 @@ use super::types::{
     DomainSummary, Grant, Intent, IntentResult, MAX_ASSETS, OrderItem, OrderSummary, PolicyOutcome,
     ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation, SimulationStatus,
     Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataSummary,
+    VaultActionKind, VaultRef, VaultSummary,
 };
 use super::verdict::{Approval, CountedSimulation, Delta, Outcome, RiskRole, RiskVerdict};
 use super::{format, revert, text};
+use crate::approvals::permit2_nonce_of;
 use crate::decode::{
     self, Call, DecodeContext, Refusal, Severity, TransactionFields, TypedData, decode_calldata,
 };
@@ -25,6 +27,10 @@ use crate::tokens;
 /// reads this value, so a request that names more is blocked here instead of being shown with
 /// the addresses past the limit never checked.
 pub const MAX_RISK_SUBJECTS: usize = 12;
+use crate::vault::{
+    AdminIntent, AdminTicket, MAX_VAULTS, MULTISEND_CALL_ONLY, Operation, SafeTx, VaultParams,
+    setup_preview, setup_steps,
+};
 
 /// A fee cap above ten times the base fee plus this many wei is absurd.
 const FEE_HEADROOM_WEI: u64 = 2_000_000_000;
@@ -66,6 +72,14 @@ pub fn evaluate(inputs: &Inputs<'_>) -> Result<(Summary, PolicyOutcome), SignErr
         SignRequest::Transaction { tx, .. } => builder.transaction(tx)?,
         SignRequest::PersonalMessage { message, .. } => builder.personal_message(message)?,
         SignRequest::TypedData { json, .. } => builder.typed_data(json)?,
+        SignRequest::SafeTx { tx, ticket, .. } => builder.safe_tx(tx, ticket.as_ref())?,
+        SignRequest::VaultCreate {
+            params,
+            nonce,
+            max_fee_per_gas,
+            max_priority_fee_per_gas,
+            ..
+        } => builder.vault_create(params, *nonce, *max_fee_per_gas, *max_priority_fee_per_gas)?,
     }
     builder.cautions_and_risk();
     Ok(builder.finish())
@@ -84,6 +98,7 @@ fn validate(context: &SignContext) -> Result<(), SignError> {
     };
     let ok = domain_ok
         && context.assets.len() <= MAX_ASSETS
+        && context.vaults.len() <= MAX_VAULTS
         && context.client_cautions.iter().all(|c| c.raised_by_app());
     if ok { Ok(()) } else { Err(invalid_context()) }
 }
@@ -179,6 +194,8 @@ struct Builder<'a> {
     /// Set for a plain native or exact ERC-20 send, or an exact revoke, whose result matched
     /// its simulation.
     verified_send: bool,
+    /// Set for the guardian's exact cancel to its paired canceller.
+    stop: bool,
     typed_data: Option<TypedDataSummary>,
     /// The grants as decoded, so the intent check compares integers and not display text.
     typed_grants: Vec<decode::TypedGrant>,
@@ -201,6 +218,9 @@ struct Builder<'a> {
     /// The NFT collections a bid or purchase pays for. A signature cannot be simulated, so the
     /// collection is all there is to check the payment against.
     bid_collections: Vec<Address>,
+    vault: Option<VaultSummary>,
+    /// A core-minted ticket covers this exact Safe transaction.
+    ticketed: bool,
 }
 
 impl<'a> Builder<'a> {
@@ -222,6 +242,7 @@ impl<'a> Builder<'a> {
             message: None,
             simulation: None,
             verified_send: false,
+            stop: false,
             typed_data: None,
             typed_grants: Vec::new(),
             revoke: None,
@@ -235,11 +256,40 @@ impl<'a> Builder<'a> {
             nested_recipients: Vec::new(),
             swap_recipients: Vec::new(),
             bid_collections: Vec::new(),
+            vault: None,
+            ticketed: false,
         }
     }
 
     /// An EIP-2612 permit is addressed to the token itself, so the only way to tell a real
     /// token from a made-up one is the token list the app holds.
+    /// A Permit2 allowance permit only works for the nonce Permit2 holds. One signed for another
+    /// nonce is either spent already or waiting for a later one, which is how a permit outlives
+    /// the revoke that was meant to end it. A nonce that was not read is not assumed to match.
+    fn check_permit2_nonces(&mut self, typed: &decode::TypedData) {
+        if !matches!(
+            typed.kind,
+            decode::TypedDataKind::Permit2Single | decode::TypedDataKind::Permit2Batch
+        ) {
+            return;
+        }
+        let current = |grant: &decode::TypedGrant| {
+            self.inputs
+                .context
+                .permit2_reads
+                .iter()
+                .find(|read| read.token == grant.token && read.spender == grant.spender)
+                .and_then(|read| permit2_nonce_of(&read.result))
+        };
+        let all_current = typed
+            .grants
+            .iter()
+            .all(|grant| grant.nonce.is_some() && grant.nonce == current(grant));
+        if !all_current {
+            self.reasons.add(ReasonCode::Permit2NonceUnverified);
+        }
+    }
+
     fn check_permit_token(&mut self, typed: &decode::TypedData) {
         if typed.kind != decode::TypedDataKind::Eip2612Permit {
             return;
@@ -271,12 +321,24 @@ impl<'a> Builder<'a> {
                 if let Some(typed) = &summary.typed_data {
                     self.typed_grants.clone_from(&typed.grants);
                     self.check_permit_token(typed);
+                    self.check_permit2_nonces(typed);
                     let chain_id = self.inputs.request.chain_id();
                     self.bid_collections = typed
                         .order
                         .as_ref()
                         .map(|order| bid_collections(order, chain_id))
                         .unwrap_or_default();
+                    // A site cannot ask to sign for this install's own vault; the vault screens
+                    // build those requests themselves.
+                    if self
+                        .inputs
+                        .context
+                        .vaults
+                        .iter()
+                        .any(|vault| vault.safe == typed.domain.verifying_contract)
+                    {
+                        self.reasons.add(ReasonCode::VaultRequestExternal);
+                    }
                 }
                 self.delegations.extend(summary.delegations);
                 self.calls.extend(summary.calls);
@@ -327,16 +389,36 @@ impl<'a> Builder<'a> {
     fn transaction(&mut self, tx: &[u8]) -> Result<(), SignError> {
         self.kind = SummaryKind::Transaction;
         let fields = decode::transaction_fields(tx);
-        self.absorb(decode::decode_transaction(&self.decode_ctx, tx))?;
+        let stop = fields.as_ref().ok().and_then(|f| self.paired_stop(f));
+        let mut decoded = decode::decode_transaction(&self.decode_ctx, tx);
+        if stop.is_some()
+            && let Ok(summary) = &mut decoded
+        {
+            // The decoder does not know the canceller; the policy has just recognised the call.
+            summary
+                .items
+                .retain(|item| item.reason != Some(ReasonCode::UnknownCalldata));
+        }
+        self.absorb(decoded)?;
         let Ok(fields) = fields else {
             return Ok(());
         };
-        let send = Send::of(&fields);
+        let send = match stop {
+            Some(nonce) => {
+                self.info(format!(
+                    "Stops the vault's waiting withdrawals up to number {nonce}: nothing leaves the vault"
+                ));
+                self.stop = true;
+                Send::Stop
+            }
+            None => Send::of(&fields),
+        };
         self.transaction = Some(self.transaction_summary(&fields, &send));
         match send {
             Send::Contract => {
                 self.reasons.add(ReasonCode::ContractCall);
             }
+            Send::Stop => {}
             Send::Revoke {
                 standards,
                 token,
@@ -357,10 +439,21 @@ impl<'a> Builder<'a> {
                     self.spenders.retain(|s| *s != spender);
                 }
                 self.revoke = Some(RevokeFacts {
-                    token,
+                    token: Some(token),
                     erc20_form,
                     gas_limit: fields.gas_limit,
                     permit2: standards == [ApprovalStandard::Permit2],
+                });
+            }
+            Send::Invalidate { token } => {
+                if self.inputs.context.requester != Requester::Wallet {
+                    self.reasons.add(ReasonCode::ContractCall);
+                }
+                self.revoke = Some(RevokeFacts {
+                    token,
+                    erc20_form: false,
+                    gas_limit: fields.gas_limit,
+                    permit2: true,
                 });
             }
             Send::Token { token, .. } if !self.is_listed(token) => {
@@ -384,9 +477,330 @@ impl<'a> Builder<'a> {
             &mut self.nested_recipients,
             &mut self.swap_recipients,
         );
+        self.vault_contact(&fields);
         self.fee_checks(&fields);
         self.apply_simulation(&send);
         Ok(())
+    }
+
+    /// A transaction this account sends to its own vault. A Safe owner's call there counts as
+    /// its approval of whatever hash it names, and the Delay's only owner-sent calls are queueing
+    /// and executing, so any other call is the first half of taking the vault over. A queued
+    /// item runs later with the Safe's authority and is judged as if the Safe sent it now.
+    fn vault_contact(&mut self, fields: &TransactionFields) {
+        self.vault_on_another_chain(fields);
+        let Some(to) = fields.to else { return };
+        let Some(vault) = self
+            .inputs
+            .context
+            .vaults
+            .iter()
+            .find(|v| v.chain_id == fields.chain_id && (v.safe == to || v.delay == to))
+        else {
+            // A Safe this phone has no pin for, for example one it has not paired again after a
+            // restore, still treats this call as the owner's signature on whatever hash it names.
+            if is_hash_approval(&fields.data) {
+                self.reasons.add(ReasonCode::SafeAdminCall);
+                self.info(format!(
+                    "Approves a Safe transaction in advance at {to}: it counts as this account's signature"
+                ));
+            }
+            return;
+        };
+        if vault.safe == to {
+            // Value with no data reaches only the Safe's `receive`, which adds funds.
+            if fields.data.is_empty() {
+                return;
+            }
+            // Sending a transaction both phones already signed: the signatures were judged when
+            // they were made, so only a plain call that pays no gas refund goes through here.
+            if let Call::SafeExec {
+                to: item_to,
+                operation: 0,
+                gas_price,
+                gas_token,
+                refund_receiver,
+                ..
+            } = decode_calldata(&fields.data)
+                && item_to != vault.safe
+                && item_to != vault.delay
+                && gas_price.is_zero()
+                && gas_token == Address::ZERO
+                && refund_receiver == Address::ZERO
+            {
+                if self.inputs.context.requester != Requester::Wallet {
+                    self.reasons.add(ReasonCode::VaultRequestExternal);
+                }
+                self.vault = Some(VaultSummary {
+                    safe: vault.safe,
+                    kind: VaultActionKind::Transfer,
+                });
+                return;
+            }
+            self.reasons.add(ReasonCode::SafeAdminCall);
+            self.info(format!(
+                "Calls the vault's own Safe at {to} directly: only the vault screens may do that"
+            ));
+            return;
+        }
+        match decode_calldata(&fields.data) {
+            Call::ModuleExec {
+                to: item_to,
+                operation,
+                ..
+            } => {
+                if operation != 0 {
+                    self.reasons.add(ReasonCode::SafeDelegatecall);
+                }
+                if item_to == vault.safe {
+                    self.reasons.add(ReasonCode::SafeAdminCall);
+                } else if item_to == vault.delay {
+                    self.reasons.add(ReasonCode::DelayConfigChange);
+                }
+                if self.inputs.context.requester != Requester::Wallet {
+                    self.reasons.add(ReasonCode::VaultRequestExternal);
+                }
+                self.vault = Some(VaultSummary {
+                    safe: vault.safe,
+                    kind: VaultActionKind::Queue,
+                });
+            }
+            Call::Unknown {
+                selector: Some(selector),
+                ..
+            } if delay_open_calls().contains(&selector) => {}
+            _ => self.reasons.add(ReasonCode::DelayConfigChange),
+        }
+    }
+
+    /// A vault exists only on the chain it was created on. Funds sent to its address on another
+    /// chain land where no Safe stands and cannot be moved until one is deployed there.
+    fn vault_on_another_chain(&mut self, fields: &TransactionFields) {
+        let targets = fields
+            .to
+            .into_iter()
+            .chain(self.transfer_to)
+            .chain(self.nested_recipients.iter().copied());
+        let mut wrong = false;
+        for target in targets {
+            wrong |=
+                self.inputs.context.vaults.iter().any(|v| {
+                    v.chain_id != fields.chain_id && (v.safe == target || v.delay == target)
+                });
+        }
+        if wrong {
+            self.reasons.add(ReasonCode::VaultWrongChain);
+        }
+    }
+
+    fn info(&mut self, text: String) {
+        self.lines.push(SummaryLine {
+            severity: Severity::Info,
+            reason: None,
+            text,
+        });
+    }
+
+    /// The one transaction that creates a vault. The core built every byte of it, so no
+    /// simulation is asked for and a clean plan from the owner's own key is allowed.
+    fn vault_create(
+        &mut self,
+        params: &VaultParams,
+        nonce: u64,
+        max_fee_per_gas: U256,
+        max_priority_fee_per_gas: U256,
+    ) -> Result<(), SignError> {
+        if self.inputs.context.vaults.len() >= MAX_VAULTS {
+            return Err(invalid_context());
+        }
+        let (plan, raw) = setup_preview(params, nonce, max_fee_per_gas, max_priority_fee_per_gas)
+            .map_err(|_| invalid_context())?;
+        // The vault's owner is the key that signs; anyone else's plan is not this phone's to sign.
+        if plan.config.owner != self.inputs.from {
+            return Err(invalid_context());
+        }
+        let fields = decode::transaction_fields(&raw).map_err(|_| invalid_context())?;
+        let c = &plan.config;
+        let hours = c.cooldown_secs / 3600;
+        self.info(format!(
+            "Creates a vault: a Safe wallet at {} owned by your account {} and your guardian {}",
+            c.safe, c.owner, c.guardian
+        ));
+        self.info(format!(
+            "Withdrawals from the vault wait {hours} hours and can be cancelled from the guardian phone"
+        ));
+        self.info(format!(
+            "Sends {} to the guardian {} to pay for cancelling",
+            decode::native_amount(c.chain_id, plan.gas_reserve),
+            c.guardian
+        ));
+        let steps = setup_steps(&plan, &params.salt, &[0; 65]).map_err(|_| invalid_context())?;
+        self.calls = steps
+            .iter()
+            .zip([
+                "createProxyWithNonce",
+                "deployModule",
+                "deployCanceller",
+                "execTransaction",
+                "fundGuardian",
+            ])
+            .map(|(step, name)| DecodedCall {
+                depth: 0,
+                to: Some(step.to),
+                selector: step
+                    .data
+                    .get(..4)
+                    .and_then(|s| s.try_into().ok())
+                    .unwrap_or_default(),
+                name: Some(name),
+                args: Vec::new(),
+            })
+            .collect();
+        self.transaction = Some(self.transaction_summary(&fields, &Send::Contract));
+        // The batch deploys and wires contracts; clean answers for its targets do not make that
+        // something the check can vouch for, so it takes the contract-call hold.
+        self.reasons.add(ReasonCode::ContractCall);
+        self.info(format!(
+            "Network fee: at most {} (gas limit {} at up to {} per gas); transaction number {}",
+            decode::native_amount(
+                c.chain_id,
+                fields
+                    .max_fee_per_gas
+                    .saturating_mul(U256::from(fields.gas_limit))
+            ),
+            fields.gas_limit,
+            decode::gwei(fields.max_fee_per_gas),
+            fields.nonce
+        ));
+        self.fee_checks(&fields);
+        self.verified_send = true;
+        self.vault = Some(VaultSummary {
+            safe: c.safe,
+            kind: VaultActionKind::Create,
+        });
+        Ok(())
+    }
+
+    /// A Safe transaction of a vault. Delegate calls run foreign code as the Safe, so only the
+    /// pinned batch contract is allowed one; calls the Safe makes to itself change who controls
+    /// it, so they need a ticket the core minted for exactly these bytes.
+    fn safe_tx(&mut self, tx: &SafeTx, ticket: Option<&AdminTicket>) -> Result<(), SignError> {
+        self.kind = SummaryKind::Transaction;
+        // Without the pin the core cannot tell a takeover of the Delay from a transfer, so a Safe
+        // this phone does not hold is refused instead of being graded.
+        if self.vault_of(tx.chain_id, tx.safe).is_none() {
+            self.reasons.add(ReasonCode::SafeNotPaired);
+        }
+        // The ticket comes from a configuration the app supplied, so it only counts for a vault
+        // this install holds and for the guardian that vault records. Either owner may sign it:
+        // the guardian being replaced approves its own removal, which is why it is asked.
+        self.ticketed = ticket.is_some_and(|t| {
+            t.authorises(tx)
+                && self
+                    .vault_of(tx.chain_id, tx.safe)
+                    .is_some_and(|vault| match t.intent() {
+                        AdminIntent::ReplaceGuardian { old, .. } => old == vault.guardian,
+                    })
+        });
+        self.info(format!(
+            "Safe transaction number {} of the vault at {}",
+            tx.nonce, tx.safe
+        ));
+        let batch = tx.operation == Operation::DelegateCall && tx.to == MULTISEND_CALL_ONLY;
+        if tx.operation == Operation::DelegateCall && !batch {
+            self.reasons.add(ReasonCode::SafeDelegatecall);
+            self.info(format!(
+                "Runs the code at {} with the full authority of the vault",
+                tx.to
+            ));
+        } else {
+            let summary = decode::decode_call(&self.decode_ctx, tx.to, tx.value, &tx.data);
+            self.absorb(Ok(summary))?;
+            self.check_vault_calls(tx, batch);
+        }
+        self.vault = Some(VaultSummary {
+            safe: tx.safe,
+            kind: if self.ticketed {
+                VaultActionKind::ReplaceGuardian
+            } else if self.reasons.found.contains(&ReasonCode::DelayBypass) {
+                VaultActionKind::Transfer
+            } else {
+                VaultActionKind::Other
+            },
+        });
+        Ok(())
+    }
+
+    /// The vault of this phone that has `safe` on `chain_id`, if any.
+    fn vault_of(&self, chain_id: u64, safe: Address) -> Option<&'a VaultRef> {
+        self.inputs
+            .context
+            .vaults
+            .iter()
+            .find(|v| v.chain_id == chain_id && v.safe == safe)
+    }
+
+    /// The calls a Safe transaction makes: any to the Safe itself that the decoder does not
+    /// know as an admin call is one anyway, any to its Delay except moving the queue hands the
+    /// lock to someone else, and anything that sends value or data elsewhere moves funds
+    /// without the Delay.
+    fn check_vault_calls(&mut self, tx: &SafeTx, batch: bool) {
+        let delay = self.vault_of(tx.chain_id, tx.safe).map(|v| v.delay);
+        let calls: Vec<(Address, U256, Call)> = match decode_calldata(&tx.data) {
+            // The batch contract reads a zero address as itself, which under a delegate call
+            // is the Safe.
+            Call::MultiSend { txs } if batch => txs
+                .into_iter()
+                .map(|t| (if t.to.is_zero() { tx.safe } else { t.to }, t.value, t.call))
+                .collect(),
+            call => vec![(tx.to, tx.value, call)],
+        };
+        let mut moves = false;
+        for (to, value, call) in &calls {
+            if *to == tx.safe {
+                if !matches!(call, Call::SafeAdmin { .. }) {
+                    self.reasons.add(ReasonCode::SafeAdminCall);
+                }
+            } else if Some(*to) == delay && !matches!(call, Call::DelaySetTxNonce { .. }) {
+                self.reasons.add(ReasonCode::DelayConfigChange);
+            } else if !value.is_zero()
+                || !matches!(call, Call::Unknown { data, selector: None } if data.is_empty())
+            {
+                moves = true;
+            }
+        }
+        if moves && !self.ticketed {
+            self.reasons.add(ReasonCode::DelayBypass);
+        }
+    }
+
+    /// The queue nonce a wallet-built stop names, when the transaction is exactly the recorded
+    /// guardian's `cancel` to the canceller of a vault this phone is paired for. The canceller's
+    /// code was checked at pairing and the app read the Delay before building the call, so the
+    /// canceller needs no risk verdict.
+    fn paired_stop(&self, fields: &TransactionFields) -> Option<U256> {
+        const CANCEL_CALL_LEN: usize = 4 + 32;
+        let to = fields.to?;
+        let guards = self.inputs.context.vaults.iter().any(|vault| {
+            vault.chain_id == fields.chain_id
+                && vault.canceller == to
+                && vault.guardian == self.inputs.from
+        });
+        let exact = self.inputs.context.requester == Requester::Wallet
+            && fields.value == U256::ZERO
+            && !fields.has_authorizations
+            && fields.data.len() == CANCEL_CALL_LEN
+            && fields.data.get(..4) == keccak256("cancel(uint256)").get(..4);
+        if !(guards && exact) {
+            return None;
+        }
+        fields.data.get(4..).map(U256::from_be_slice)
+    }
+
+    fn creates_vault(&self) -> bool {
+        self.vault
+            .as_ref()
+            .is_some_and(|vault| vault.kind == VaultActionKind::Create)
     }
 
     /// Only the list compiled into the core can vouch for a token.
@@ -528,6 +942,13 @@ impl<'a> Builder<'a> {
                         // shape of a disguised drain, not a risky choice for the user.
                         self.reasons.block(ReasonCode::DeltaMismatch);
                     }
+                } else if matches!(*send, Send::Invalidate { .. } | Send::Stop) {
+                    if sim.deltas.is_empty() && sim.approvals.is_empty() {
+                        self.verified_send = true;
+                    } else {
+                        // A cancellation that moves or grants anything is not one.
+                        self.reasons.block(ReasonCode::DeltaMismatch);
+                    }
                 } else if let Some(expected) = self.expected_delta(send) {
                     if sim.approvals.is_empty() && sim.deltas.as_slice() == [expected] {
                         self.verified_send = true;
@@ -553,7 +974,7 @@ impl<'a> Builder<'a> {
                 negative: true,
                 magnitude: amount,
             }),
-            Send::Contract | Send::Revoke { .. } => None,
+            Send::Contract | Send::Revoke { .. } | Send::Invalidate { .. } | Send::Stop => None,
         }
     }
 
@@ -603,8 +1024,12 @@ impl<'a> Builder<'a> {
         for caution in &self.inputs.context.client_cautions {
             self.reasons.add(*caution);
         }
-        for reason in self.inputs.risk {
-            self.reasons.add(*reason);
+        // What the server says about a stop's `to` is about the canceller, whose address the core
+        // derived from code it pins; the simulation's changes are still checked.
+        if !self.stop {
+            for reason in self.inputs.risk {
+                self.reasons.add(*reason);
+            }
         }
         self.address_risk();
         self.compare_intent();
@@ -649,6 +1074,9 @@ impl<'a> Builder<'a> {
             .verifying_contract
             .or_else(|| self.transaction.as_ref().and_then(|t| t.to));
         match target.and_then(|t| found(t, RiskRole::Target)) {
+            // A canceller is never published for verification: its code was pinned when the
+            // vault was paired, which is a stronger check than any verdict about it.
+            Some(_) if self.stop => {}
             Some(verdict) => {
                 for reason in &verdict.reasons {
                     self.reasons.add(*reason);
@@ -656,7 +1084,10 @@ impl<'a> Builder<'a> {
             }
             // The contract that receives a signature or a call is the one that acts on it, and the
             // recipient exemption of a plain native send rests on this check having happened.
-            None if target.is_some() => {
+            // A vault creation is built by the core from the owner's own plan and names only
+            // contracts the core pins, so there is no verdict to ask for. Nor is there for a
+            // stop, whose canceller was checked when the vault was paired.
+            None if target.is_some() && !self.creates_vault() && !self.stop => {
                 self.reasons.add(ReasonCode::RiskIncomplete);
             }
             None => {}
@@ -741,10 +1172,12 @@ impl<'a> Builder<'a> {
         } else {
             REVOKE_GAS_CEILING
         };
-        let listed = self.is_listed(revoke.token);
-        let vouched = !revoke.erc20_form
-            && found(revoke.token, RiskRole::Target).is_some_and(|v| v.reasons.is_empty());
-        if revoke.gas_limit > ceiling || !(listed || vouched) {
+        let known = revoke.token.is_none_or(|token| {
+            self.is_listed(token)
+                || (!revoke.erc20_form
+                    && found(token, RiskRole::Target).is_some_and(|v| v.reasons.is_empty()))
+        });
+        if revoke.gas_limit > ceiling || !known {
             self.reasons.add(ReasonCode::ContractCall);
         }
     }
@@ -955,6 +1388,16 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// A core-built admin change is the one thing that unlocks a red outcome, and only when
+    /// every reason is an admin one: a refusal or any other red finding stays blocked.
+    fn guardable(&self, reasons: &[ReasonCode]) -> bool {
+        self.ticketed
+            && reasons.iter().all(|r| {
+                matches!(r.level(), Level::Caution)
+                    || matches!(r, ReasonCode::SafeAdminCall | ReasonCode::DelayConfigChange)
+            })
+    }
+
     fn finish(mut self) -> (Summary, PolicyOutcome) {
         let sorted = self.reasons.sorted();
         for reason in &sorted {
@@ -978,6 +1421,9 @@ impl<'a> Builder<'a> {
             }
         }
         let outcome = match self.reasons.level() {
+            Some(level) if level.blocks() && self.guardable(&sorted) => {
+                PolicyOutcome::Guarded { reasons: sorted }
+            }
             Some(level) if level.blocks() => PolicyOutcome::Blocked { reasons: sorted },
             _ if self.verified_send && sorted.is_empty() => PolicyOutcome::Allowed,
             _ => PolicyOutcome::Caution {
@@ -1008,6 +1454,7 @@ impl<'a> Builder<'a> {
             calls: self.calls,
             intent: self.inputs.context.intent.clone(),
             intent_status: self.intent_status,
+            vault: self.vault,
         };
         (summary, outcome)
     }
@@ -1046,10 +1493,30 @@ const REVOKE_GAS_CEILING: u64 = 100_000;
 const PERMIT2_REVOKE_GAS_CEILING: u64 = 80_000;
 
 struct RevokeFacts {
-    token: Address,
+    /// `None` for a cancellation that names no token.
+    token: Option<Address>,
     erc20_form: bool,
     permit2: bool,
     gas_limit: u64,
+}
+
+/// `approveHash(bytes32)` with its one argument.
+fn is_hash_approval(data: &[u8]) -> bool {
+    let [a, b, c, d, ..] = keccak256("approveHash(bytes32)").0;
+    data.len() == 4 + 32 && data.get(..4) == Some(&[a, b, c, d])
+}
+
+/// Delay calls that anyone may send and that cannot change the vault: executing the head item
+/// once its cooldown has passed, and skipping items whose expiry has passed.
+fn delay_open_calls() -> [[u8; 4]; 2] {
+    [
+        "executeNextTx(address,uint256,bytes,uint8)",
+        "skipExpired()",
+    ]
+    .map(|signature| {
+        let [a, b, c, d, ..] = keccak256(signature).0;
+        [a, b, c, d]
+    })
 }
 
 /// What a transaction does, as far as the policy distinguishes.
@@ -1071,6 +1538,14 @@ enum Send {
         spender: Option<Address>,
         token_id: Option<U256>,
     },
+    /// Exactly `invalidateNonces` or `invalidateUnorderedNonces` on Permit2, which cancel signed
+    /// permits and grant nothing. The simulation reports no approval for them, so they are
+    /// checked by the absence of any. The ordered form names a token; the unordered one does not.
+    Invalidate { token: Option<Address> },
+    /// Exactly `cancel(uint256)` from the recorded guardian to its paired vault's canceller,
+    /// with no value. It moves the Delay's nonce and grants nothing, so it is checked, like
+    /// `Invalidate`, by the absence of any change in its simulation.
+    Stop,
     /// Anything else, including contract creation.
     Contract,
 }
@@ -1080,6 +1555,7 @@ impl Send {
     /// extra calldata that a contract could read.
     fn revoke(to: Address, call: &Call, len: usize) -> Option<Self> {
         const TWO_WORDS: usize = 4 + 64;
+        const THREE_WORDS: usize = 4 + 96;
         const FOUR_WORDS: usize = 4 + 128;
         match *call {
             Call::Approve { spender, value } if len == TWO_WORDS && spender.is_zero() => {
@@ -1119,6 +1595,16 @@ impl Send {
                     spender: Some(spender),
                     token_id: None,
                 })
+            }
+            Call::Permit2InvalidateNonces { token, .. }
+                if len == THREE_WORDS && to == decode::PERMIT2 =>
+            {
+                Some(Self::Invalidate { token: Some(token) })
+            }
+            Call::Permit2InvalidateUnorderedNonces { .. }
+                if len == TWO_WORDS && to == decode::PERMIT2 =>
+            {
+                Some(Self::Invalidate { token: None })
             }
             _ => None,
         }

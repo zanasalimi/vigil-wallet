@@ -1,0 +1,80 @@
+import SwiftUI
+import UIKit
+import XCTest
+
+@testable import VigilSigner
+
+final class SecureHostTests: XCTestCase {
+  func testVoiceOverIsPointedAtTheContent() {
+    let container = SecureContainerView(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+    XCTAssertTrue(container.contentView.isDescendant(of: container))
+    XCTAssertEqual(container.accessibilityElements?.count, 1)
+    XCTAssertTrue(container.accessibilityElements?.first as AnyObject === container.contentView)
+  }
+
+  private func windowWithContainer() -> (UIWindow, SecureContainerView) {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+    let container = SecureContainerView(frame: window.bounds)
+    window.addSubview(container)
+    window.isHidden = false
+    container.layoutIfNeeded()
+    return (window, container)
+  }
+
+  func testOnScreenTheContentDrawsInTheSecureLayerNotThePlainView() {
+    let (_, container) = windowWithContainer()
+    XCTAssertTrue(container.isLayerSecured)
+    let drawnIn = container.contentView.layer.superlayer
+    XCTAssertNotNil(drawnIn)
+    XCTAssertFalse(drawnIn === container.layer)
+  }
+
+  func testATouchOnAButtonInTheContentReachesTheButton() {
+    let (window, container) = windowWithContainer()
+    let button = UIButton(type: .system)
+    button.frame = CGRect(x: 100, y: 200, width: 120, height: 48)
+    container.contentView.addSubview(button)
+    container.layoutIfNeeded()
+    var taps = 0
+    button.addAction(UIAction { _ in taps += 1 }, for: .touchUpInside)
+    let point = window.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), from: button)
+    XCTAssertTrue(window.hitTest(point, with: nil) === button)
+    button.sendActions(for: .touchUpInside)
+    XCTAssertEqual(taps, 1)
+  }
+
+  func testATouchOnHostedSwiftUIContentLandsInTheHostingView() {
+    let (window, container) = windowWithContainer()
+    let hosting = UIHostingController(
+      rootView: Button("Tap") {}.frame(maxWidth: .infinity, maxHeight: .infinity))
+    hosting.view.translatesAutoresizingMaskIntoConstraints = false
+    container.contentView.addSubview(hosting.view)
+    NSLayoutConstraint.activate([
+      hosting.view.topAnchor.constraint(equalTo: container.contentView.topAnchor),
+      hosting.view.bottomAnchor.constraint(equalTo: container.contentView.bottomAnchor),
+      hosting.view.leadingAnchor.constraint(equalTo: container.contentView.leadingAnchor),
+      hosting.view.trailingAnchor.constraint(equalTo: container.contentView.trailingAnchor),
+    ])
+    container.layoutIfNeeded()
+    let hit = window.hitTest(CGPoint(x: 160, y: 320), with: nil)
+    XCTAssertNotNil(hit)
+    XCTAssertTrue(hit?.isDescendant(of: hosting.view) ?? false)
+  }
+
+  func testTheSecureFieldNeverTakesFocusOrBeginsGestures() {
+    let field = InertSecureField()
+    XCTAssertFalse(field.canBecomeFirstResponder)
+    let tap = UITapGestureRecognizer()
+    field.addGestureRecognizer(tap)
+    XCTAssertFalse(tap.isEnabled)
+    XCTAssertFalse(field.gestureRecognizerShouldBegin(tap))
+  }
+
+  func testNoGestureRecognizerOnTheSecureFieldIsLeftEnabled() {
+    let container = SecureContainerView(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+    container.layoutIfNeeded()
+    let field = container.subviews.compactMap { $0 as? InertSecureField }.first
+    XCTAssertNotNil(field)
+    XCTAssertTrue((field?.gestureRecognizers ?? []).allSatisfy { !$0.isEnabled })
+  }
+}

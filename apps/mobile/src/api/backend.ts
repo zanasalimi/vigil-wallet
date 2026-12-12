@@ -1,3 +1,4 @@
+import type { Address } from 'viem';
 import type { PriceClient } from '../wallet/services';
 import { supportedChains } from '../chains/chains';
 import { fetchHistory, fetchPrices } from '../prices/prices';
@@ -10,8 +11,21 @@ import { createBackendMonitor, type BackendStatus } from './monitor';
 import { createPhishingSource } from './phishingSource';
 import { createPhishingState, type PhishingState } from './phishingState';
 import { requestApprovals, type ApprovalsQuery, type ApprovalsResult } from '../approvals/request';
+import {
+  registerPushToken,
+  watchVault,
+  type VaultWatchInput,
+  type WriteResult,
+} from '../push/registration';
+import type { PushPlatform } from '../push/port';
 import { requestRisk, type RiskQuery, type RiskResult } from './risk';
 import { requestVerdict, type VerdictInput, type VerdictResult } from './simulate';
+import {
+  requestVaultQueue,
+  requestVaultWatch,
+  type VaultQueueQuery,
+  type VaultQueueResult,
+} from '../vaults/serverQueue';
 import { createSender, type FetchResponse, type Protection } from './signedRequest';
 
 export interface BackendServices {
@@ -25,6 +39,14 @@ export interface BackendServices {
   /** One page of the owner's approvals on one chain, signed and verified. */
   approvals: (query: ApprovalsQuery) => Promise<ApprovalsResult>;
   flags: (since: string | undefined) => Promise<FlagsResult>;
+  /** One page of a vault's queue from the server. An accelerator: the app checks it on chain. */
+  vaultQueue: (query: VaultQueueQuery) => Promise<VaultQueueResult>;
+  /** Adds a vault to the watch set for 30 days. False when the server did not take it. */
+  vaultWatch: (vault: { chainId: number; safe: Address; delay: Address }) => Promise<boolean>;
+  /** Registers this install's push token: provider, token and platform, nothing else. */
+  registerPush: (input: { token: string; platform: PushPlatform }) => Promise<WriteResult>;
+  /** Adds one vault to the public watch set. */
+  watchVault: (input: VaultWatchInput) => Promise<WriteResult>;
   phishing: PhishingState;
   /** The "Test connection" action: `GET /health` with its 3 second timeout. */
   health: () => Promise<HealthResult>;
@@ -76,6 +98,10 @@ export function createBackend(deps: BackendDeps): BackendServices & { priceClien
     risk: (query) => requestRisk(send, query),
     approvals: (query) => requestApprovals(send, query),
     flags,
+    vaultQueue: (query) => requestVaultQueue(send, query),
+    vaultWatch: (vault) => requestVaultWatch(send, vault),
+    registerPush: (input) => registerPushToken(send, input),
+    watchVault: (input) => watchVault(send, input),
     phishing: createPhishingState({
       source: createPhishingSource(send),
       bundled: deps.bundledPhishing,

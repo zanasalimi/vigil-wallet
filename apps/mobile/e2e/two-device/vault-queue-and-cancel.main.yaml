@@ -1,0 +1,116 @@
+# Two phones, this is the main one. Queue a withdrawal, hear that the guardian stopped it, and
+# see it gone. Run it with vault-queue-and-cancel.guardian.yaml at the same time, on phones that
+# already hold the vault from vault-create. Nothing is cleared, so the vault is still there.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - alerts
+  - two-device
+env:
+  PIN: '482615'
+  RELAY_URL: http://127.0.0.1:8787
+  RUN: vault-queue-and-cancel
+  RECIPIENT: '0x0000000000000000000000000000000000000B0b'
+---
+# A fresh start, so nothing an earlier run typed is still in a form.
+- stopApp
+- runFlow:
+    file: ../subflows/unlock-if-locked.yaml
+    env:
+      PIN: ${PIN}
+      COLD: 'true'
+- tapOn:
+    id: tab-vault
+- extendedWaitUntil:
+    visible:
+      id: vault-dashboard
+    timeout: 60000
+# The button sits below the tab bar, and the dashboard redraws as its reads land.
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: vault-withdraw
+          direction: DOWN
+          centerElement: true
+      - tapOn:
+          id: vault-withdraw
+      - extendedWaitUntil:
+          visible:
+            id: vault-withdraw-sheet
+          timeout: 10000
+- tapOn:
+    id: vault-withdraw-to
+- eraseText: 100
+- inputText: ${RECIPIENT}
+- tapOn:
+    id: vault-withdraw-amount
+- eraseText: 100
+- inputText: '0.0001'
+# Back would close the sheet, so the keyboard is put away by tapping the sheet's heading.
+- tapOn: Start a withdrawal
+- tapOn:
+    id: vault-withdraw-confirm
+- runFlow:
+    file: ../subflows/confirm-hold.yaml
+    env:
+      PIN: ${PIN}
+- runFlow: ../subflows/find-vault-item.yaml
+# Only a waiting item can be cancelled.
+- assertVisible:
+    id: vault-cancel-[0-9]+
+- assertVisible: Queued from this phone
+- runFlow:
+    file: ../subflows/signal.yaml
+    env:
+      SLOT: ${RUN}-queued
+      RELAY_URL: ${RELAY_URL}
+
+# Cancel here only points to the guardian; the guardian's phone is where it is done.
+- tapOn:
+    id: vault-cancel-[0-9]+
+- extendedWaitUntil:
+    visible:
+      id: vault-cancel-sheet
+- assertVisible: Cancel on your guardian phone
+- tapOn:
+    id: vault-cancel-ok
+- runFlow:
+    file: ../subflows/await-signal.yaml
+    env:
+      SLOT: ${RUN}-stopped
+      RELAY_URL: ${RELAY_URL}
+
+# After the guardian's transaction confirms the queue is empty and an alert says why.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: ../subflows/refresh-app.yaml
+          env:
+            PIN: ${PIN}
+      - tapOn:
+          id: tab-vault
+      - extendedWaitUntil:
+          visible:
+            id: vault-queue-empty
+          timeout: 60000
+- assertNotVisible:
+    id: vault-item-[0-9]+
+- assertVisible: Nothing waiting
+- tapOn:
+    id: tab-home
+- extendedWaitUntil:
+    visible:
+      id: alerts-badge
+    timeout: 120000
+- tapOn:
+    id: alerts
+# Notes sort below the critical alerts, so the list is scrolled to find it.
+- scrollUntilVisible:
+    element: A queued withdrawal was cancelled
+    direction: DOWN
+    timeout: 120000
+- tapOn: A queued withdrawal was cancelled
+- assertVisible: Your guardian stopped a withdrawal. Nothing left your vault.

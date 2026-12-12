@@ -95,7 +95,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
   }
 
   init {
-    setScreen(layout())
+    setScreen(layout(), spec.title)
     onBackPressedDispatcher.addCallback(
       this,
       object : androidx.activity.OnBackPressedCallback(true) {
@@ -254,7 +254,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
         dots.filled = buffer.length
         if (buffer.length == PinRules.DIGITS) submit()
       }
-    }
+    }.testId("pin-key-$digit")
 
   // Function keys sit on the screen with no disc of their own, as in the design system.
   private fun iconKey(glyph: String, description: String, onTap: () -> Unit): View =
@@ -266,12 +266,13 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       gravity = Gravity.CENTER
       addView(context.text(label, size, if (plain) Palette.textSecondary else Palette.textPrimary, gravity = Gravity.CENTER))
       // The letters are decoration, so they are left out of what a screen reader says.
-      if (!plain) addView(context.text(sub.orEmpty(), SUB_SIZE, Palette.textTertiary, bold = true, gravity = Gravity.CENTER).apply { minHeight = context.dp(SUB_HEIGHT) })
+      if (!plain) addView(context.text(sub.orEmpty(), SUB_SIZE, Palette.textSecondary, bold = true, gravity = Gravity.CENTER).apply { minHeight = context.dp(SUB_HEIGHT) })
     }
     if (!plain) view.background = context.roundedBackground(Palette.surface1, KEY_RADIUS)
     view.contentDescription = description
     view.isClickable = true
     view.isFocusable = true
+    view.asButton()
     keys += view
     // Press-down and release on the snappy and bouncy springs from the motion tokens.
     view.setOnTouchListener { target, event ->
@@ -309,7 +310,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
       imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
       setTextColor(Palette.textPrimary)
-      setHintTextColor(Palette.textTertiary)
+      setHintTextColor(Palette.textSecondary)
       hint = spec.title
       background = context.roundedBackground(Palette.surface1, Radius.SM, Palette.hairline)
       setPadding(context.dp(Space.S4), context.dp(Space.S3), context.dp(Space.S4), context.dp(Space.S3))
@@ -347,6 +348,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       minHeight = context.dp(Sizes.BUTTON_LG)
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener { submitPasscode() }
     }.spaced(top = Space.S2) as TextView
 
@@ -360,6 +362,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       minHeight = context.dp(Sizes.TOUCH_MIN)
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener {
         events.trySend(PinEvent.SwitchKind(if (spec.kind == PinKind.Digits) PinKind.Passcode else PinKind.Digits))
       }
@@ -370,6 +373,7 @@ internal class PinPad(host: Activity, private val spec: PinPadSpec) :
       minHeight = context.dp(Sizes.TOUCH_MIN)
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener { requestCancel() }
     }
 

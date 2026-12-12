@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
 
+import { liveRegion } from '../components/a11y';
+import { Announce } from '../components/Announce';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
@@ -32,10 +34,17 @@ export function LockScreen({ shell, vault }: LockScreenProps) {
   const [forgot, setForgot] = useState(false);
   const lockedOut = remaining > 0;
   const unlocking = phase === 'unlocking';
+  const message = lockedOut
+    ? copy.lock.lockedOut(formatCountdown(remaining))
+    : unlocking
+      ? copy.lock.unlocking
+      : copy.lock.pin;
 
   useEffect(() => {
     // Opens the PIN pad (and the biometric prompt inside it) as soon as the screen appears.
-    if (!lockedOut) void shell.unlock();
+    // Setup that finishes with the wallet already open shows this screen while it loads the
+    // store, and asking for the PIN again there would make the new user type it twice.
+    if (!lockedOut && phase !== 'unlocking') void shell.unlock();
     // Only on appearing: a dismissed pad must not reopen itself in a loop.
   }, []);
 
@@ -47,21 +56,18 @@ export function LockScreen({ shell, vault }: LockScreenProps) {
           mood={lockedOut ? 'warn' : unlocking ? 'scan' : 'idle'}
           testID="lock-guardian"
         />
+        <Announce message={message} />
         <Animated.View entering={rise(0)} style={styles.text}>
           <AppText variant="title-1" accessibilityRole="header" style={styles.center}>
             {lockedOut ? copy.lock.lockedOutTitle : copy.lock.title}
           </AppText>
           <AppText
             color="secondary"
-            accessibilityLiveRegion="polite"
+            {...liveRegion('polite')}
             testID="lock-message"
             style={styles.center}
           >
-            {lockedOut
-              ? copy.lock.lockedOut(formatCountdown(remaining))
-              : unlocking
-                ? copy.lock.unlocking
-                : copy.lock.pin}
+            {message}
           </AppText>
         </Animated.View>
       </View>

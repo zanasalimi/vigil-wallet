@@ -1,3 +1,11 @@
+import { nativeCallsFrom } from '../wallet/native';
+import {
+  nativeFilterPort,
+  nativeInstallStorage,
+  type NativeInstall,
+} from '../alerts/installNative';
+import { coreMatcher } from '../alerts/coreMatch';
+import { createAlertServices } from '../alerts/services';
 import { createClipboardGuard } from '../address/clipboard';
 import Constants from 'expo-constants';
 
@@ -5,6 +13,7 @@ import { createBackend } from '../api/backend';
 import { readBackendConfig } from '../api/config';
 import { nativeProtection } from '../api/nativeProtection';
 import { coreRevokeBuilder } from '../approvals/coreRevoke';
+import { supportedChains } from '../chains/chains';
 import { createChainAccess } from '../rpc/access';
 import { netInfoConnectivity } from '../rpc/netInfoConnectivity';
 import { createReader } from '../rpc/viemReader';
@@ -12,19 +21,32 @@ import type { Shell, ShellSession } from '../shell/controller';
 import type { Vault } from '../vault/vault';
 import { createStore } from '../store/store';
 import type { PriceSnapshot } from '../prices/prices';
-import type { TransactionSigner } from '../signing/signer';
+import type { NativeSigning } from '../signing/native';
+import { coreVault } from '../vaults/core';
+import { verifyRecoveryCandidate } from '../vaults/recovery';
+import type { PairedGuardian } from '../vaults/types';
+import { toHex } from 'viem';
 import type { ConnectivityState, WalletServices } from '../wallet/services';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
 import { bundledPhishingList } from '../walletconnect/bundledPhishing';
+import { createDeviceNotifications } from '../push/device';
 import { createPlatform } from './platform';
 
+function randomSalt32(): `0x${string}` {
+  return toHex(crypto.getRandomValues(new Uint8Array(32)));
+}
+
 /** Everything a wallet screen needs that does not belong to one persona. */
-export type BaseServices = Omit<WalletServices, 'persona' | 'settings' | 'lifecycle' | 'clipboard'>;
+export type BaseServices = Omit<
+  WalletServices,
+  'persona' | 'settings' | 'lifecycle' | 'clipboard' | 'pairedGuardian'
+>;
 
 export function createBaseServices(
-  signer: TransactionSigner,
+  signer: NativeSigning,
   vault: Vault,
   walletConnect: WalletConnectGateway,
+  install: NativeInstall,
 ): BaseServices {
   const { priceClient, ...backend } = createBackend({
     config: readBackendConfig(Constants.expoConfig?.extra, __DEV__),
@@ -34,19 +56,42 @@ export function createBaseServices(
     nowMs: Date.now,
     bundledPhishing: bundledPhishingList(),
   });
+  const access = createChainAccess({
+    makeReader: (chain, url) => createReader(chain, url),
+    now: Date.now,
+    connectivity: netInfoConnectivity,
+  });
+  const vaultCore = coreVault();
   return {
     vault,
-    access: createChainAccess({
-      makeReader: (chain, url) => createReader(chain, url),
-      now: Date.now,
-      connectivity: netInfoConnectivity,
-    }),
+    access,
     signer,
     revokeBuilder: coreRevokeBuilder(),
+    vaultCore,
+    vaultSigner: signer,
+    randomSalt: randomSalt32,
     prices: createStore<PriceSnapshot | null>(null),
     priceClient,
     backend,
     walletConnect,
+    alerts: createAlertServices({
+      matcher: coreMatcher(),
+      paired: () => vault.paired(),
+      ...createDeviceNotifications(),
+      storage: nativeInstallStorage(install),
+      filter: nativeFilterPort(install),
+    }),
+    native: nativeCallsFrom(install, (candidate, account) =>
+      verifyRecoveryCandidate(
+        {
+          access,
+          vaultCore,
+          chainFor: (id) => supportedChains.find((chain) => chain.id === id) ?? null,
+        },
+        candidate,
+        account,
+      ),
+    ),
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: createPlatform(),
     nowMs: Date.now,
@@ -66,6 +111,7 @@ export function bindSession(
     ...base,
     prices: createStore<PriceSnapshot | null>(null),
     connectivity: createStore<ConnectivityState>({ offline: false }),
+    pairedGuardian: createStore<PairedGuardian | null>(null),
     lifecycle: {
       lock: () => shell.lock(),
       reset: async () => {

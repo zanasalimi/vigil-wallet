@@ -17,7 +17,7 @@ use crate::policy::Asset;
 use crate::tokens;
 
 pub(crate) const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
-const SEAPORT: [Address; 4] = [
+pub(crate) const SEAPORT: [Address; 4] = [
     address!("00000000006c3852cbEf3e08E8dF289169EdE581"),
     address!("00000000000001ad428e4906aE43D8F9852d0dD6"),
     address!("00000000000000ADc04C56Bf30aC9d3c0aAF14dC"),
@@ -245,6 +245,7 @@ fn eip2612(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             unlimited: is_unlimited(value),
             expires_at: Some(saturate(deadline)),
             single_use: false,
+            nonce: None,
         },
     );
     Ok(())
@@ -297,6 +298,7 @@ fn dai_permit(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
             unlimited: allowed,
             expires_at: Some(expires_at),
             single_use: false,
+            nonce: None,
         },
     );
     Ok(())
@@ -345,7 +347,7 @@ fn permit_details_item(
     let token = addr(d, "token")?;
     let amount = uint(d, "amount", 160)?;
     let expiration = uint(d, "expiration", 48)?;
-    uint(d, "nonce", 48)?;
+    let nonce = uint(d, "nonce", 48)?;
     amount_item(
         out,
         format!(
@@ -365,6 +367,7 @@ fn permit_details_item(
             unlimited: is_unlimited(amount),
             expires_at: Some(saturate(expiration)),
             single_use: false,
+            nonce: Some(nonce),
         },
     );
     Ok(())
@@ -464,6 +467,7 @@ fn permit2_transfer(req: &Request<'_>, out: &mut Summary, batch: bool) -> Result
                 unlimited: is_unlimited(amount),
                 expires_at: Some(saturate(deadline)),
                 single_use: true,
+                nonce: None,
             },
         );
     }
@@ -570,20 +574,27 @@ impl SeaportItem {
 
     /// `incoming` is what the offerer receives. A range is written worst case first for the
     /// offerer: the most of what goes out, the least of what comes in.
-    fn text(&self, incoming: bool) -> String {
+    fn text(&self, chain_id: u64, incoming: bool) -> String {
         let (token, id) = (self.token, self.id);
+        let show = |v: U256| {
+            if self.kind == 0 {
+                super::native_amount(chain_id, v)
+            } else {
+                v.to_string()
+            }
+        };
         let qty = if self.moves() {
             let (first, second) = if incoming {
                 (self.lowest(), self.highest())
             } else {
                 (self.highest(), self.lowest())
             };
-            format!("between {first} and {second}")
+            format!("between {} and {}", show(first), show(second))
         } else {
-            self.start.to_string()
+            show(self.start)
         };
         match self.kind {
-            0 => format!("{qty} wei of native currency"),
+            0 => qty,
             1 => format!("{qty} base units of token {token}"),
             2 => format!("NFT #{id} of {token}"),
             3 => format!("{qty} of token id {id} in {token}"),
@@ -671,7 +682,10 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         if recipient == offerer {
             received.push(item);
         } else {
-            to_others.push(format!("{} to {recipient}", item.text(false)));
+            to_others.push(format!(
+                "{} to {recipient}",
+                item.text(req.ctx.chain_id, false)
+            ));
             others.push((item, recipient));
         }
     }
@@ -681,7 +695,7 @@ fn seaport(req: &Request<'_>, out: &mut Summary) -> Result<(), Refusal> {
         } else {
             items
                 .iter()
-                .map(|item| item.text(incoming))
+                .map(|item| item.text(req.ctx.chain_id, incoming))
                 .collect::<Vec<_>>()
                 .join(", ")
         }

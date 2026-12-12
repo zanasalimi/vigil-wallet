@@ -6,16 +6,28 @@ import type { ChainAccess } from '../rpc/access';
 import { readBalance } from '../rpc/crossCheck';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
+import {
+  transactionRiskVerdicts,
+  type RiskLookup,
+  type SubjectLookup,
+} from '../signing/riskVerdicts';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
-import type { RevokeBuilder } from './coreRevoke';
+import { recordSend, type PersonaData } from '../store/persona';
+import type { Store } from '../store/store';
+import type { RevokeBuilder, RevokeCallData } from './coreRevoke';
+import { readPermit2Nonce } from './permitNonce';
 import type { ApprovalRecord } from './types';
 
 export interface RevokeDeps {
   access: ChainAccess;
   signer: TransactionSigner;
   builder: RevokeBuilder;
+  persona: Store<PersonaData>;
+  nowMs: () => number;
   /** Asks the backend to simulate the revoke. Its absence only means the core holds the sheet. */
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
+  risk?: RiskLookup;
+  riskSubjects?: SubjectLookup;
 }
 
 export interface RevokeInput {
@@ -23,10 +35,16 @@ export interface RevokeInput {
   from: Address;
   signer: SignerRef;
   record: ApprovalRecord;
+  /** The token's symbol, kept so the history can say what was revoked. */
+  symbol: string;
 }
 
 export type RevokeResult =
-  | { kind: 'sent'; hash: Hex }
+  /**
+   * `permits` is only there for a Permit2 grant: whether the permits already signed for it were
+   * ended too. A revoke alone leaves them usable, so `not-cancelled` is something to tell the user.
+   */
+  | { kind: 'sent'; hash: Hex; permits?: 'cancelled' | 'not-cancelled' }
   | { kind: 'cancelled' }
   | { kind: 'blocked'; reasons: readonly string[] }
   | { kind: 'locked' }
@@ -38,13 +56,16 @@ export type RevokeResult =
   | { kind: 'broadcast-failed'; reason: BroadcastFailure };
 
 /**
- * Builds a revoke from the chain up and hands it to the native sheet. The calldata comes only
+ * Builds one call from the chain up and hands it to the native sheet. The calldata comes only
  * from the core; this function adds the nonce, a high-priority fee and the optional simulation
  * verdict, and broadcasts only what the sheet returns signed.
  */
-export async function executeRevoke(deps: RevokeDeps, input: RevokeInput): Promise<RevokeResult> {
-  const call = deps.builder.build(input.record);
-  if (call === null) return { kind: 'unavailable' };
+async function sendCall(
+  deps: RevokeDeps,
+  input: Omit<RevokeInput, 'record'>,
+  call: RevokeCallData,
+  target: { spender: Address; token: Address },
+): Promise<RevokeResult> {
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return { kind: 'unreachable' };
 
@@ -66,23 +87,80 @@ export async function executeRevoke(deps: RevokeDeps, input: RevokeInput): Promi
   }
 
   // A missing verdict is not an error: the core then asks the user for a hold instead.
-  const verdict = await deps
-    .verdict?.({
-      chainId: input.chain.id,
-      from: input.from,
-      unsignedTransaction: prepared.prepared.unsignedTransaction,
-      headBlock: prepared.prepared.headBlock ?? null,
-    })
-    .catch(() => null);
+  const query = {
+    chainId: input.chain.id,
+    from: input.from,
+    unsignedTransaction: prepared.prepared.unsignedTransaction,
+    headBlock: prepared.prepared.headBlock ?? null,
+  };
+  const [verdict, riskVerdicts] = await Promise.all([
+    deps.verdict?.(query).catch(() => null),
+    transactionRiskVerdicts(deps, query),
+  ]);
   const outcome = await deps.signer.requestSignature({
     ...prepared.prepared.request,
     signer: input.signer,
-    verdicts: verdict?.ok === true ? [verdict.verdict] : [],
+    verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;
 
   const sent = await broadcastTransaction(deps.access, input.chain, outcome.rawTransaction);
-  return sent.ok
-    ? { kind: 'sent', hash: sent.hash }
-    : { kind: 'broadcast-failed', reason: sent.reason };
+  if (!sent.ok) return { kind: 'broadcast-failed', reason: sent.reason };
+
+  // Kept with its signed bytes so Speed up can replace it in the same nonce slot.
+  const fees = prepared.prepared;
+  deps.persona.set((data) =>
+    recordSend(data, {
+      hash: sent.hash,
+      chainId: input.chain.id,
+      from: input.from,
+      to: target.spender,
+      recipientName: null,
+      token: target.token,
+      amount: 0n,
+      symbol: input.symbol,
+      decimals: 0,
+      nonce: fees.nonce,
+      rawTransaction: outcome.rawTransaction,
+      sentAtMs: deps.nowMs(),
+      kind: 'revoke',
+      replaces: null,
+      status: 'pending',
+      feePaid: null,
+      maxFeePerGas: fees.maxFeePerGas,
+      maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+      gasLimit: fees.gasLimit,
+      l1FeeBuffer: fees.l1FeeBuffer,
+    }),
+  );
+  return { kind: 'sent', hash: sent.hash };
+}
+
+/**
+ * Revokes one grant. A Permit2 grant is a revoke followed by a second call: zeroing the
+ * allowance leaves every permit the owner signed and nobody used yet valid, and whoever holds
+ * one can submit it and set the allowance again. If that second call cannot be made or is
+ * declined the revoke still stands and the result says the permits are not ended.
+ */
+export async function executeRevoke(deps: RevokeDeps, input: RevokeInput): Promise<RevokeResult> {
+  const call = deps.builder.build(input.record);
+  if (call === null) return { kind: 'unavailable' };
+  const revoked = await sendCall(deps, input, call, input.record);
+  if (revoked.kind !== 'sent' || input.record.standard !== 'permit2') return revoked;
+  return { ...revoked, permits: await endSignedPermits(deps, input) };
+}
+
+async function endSignedPermits(
+  deps: RevokeDeps,
+  input: RevokeInput,
+): Promise<'cancelled' | 'not-cancelled'> {
+  const pair = deps.access.signingPair(input.chain);
+  if (pair === null) return 'not-cancelled';
+  const { record } = input;
+  const nonce = await readPermit2Nonce(pair, input.from, record.token, record.spender);
+  if (nonce === null) return 'not-cancelled';
+  const call = deps.builder.invalidatePermits(record, nonce);
+  if (call === null) return 'not-cancelled';
+  const result = await sendCall(deps, input, call, record);
+  return result.kind === 'sent' ? 'cancelled' : 'not-cancelled';
 }

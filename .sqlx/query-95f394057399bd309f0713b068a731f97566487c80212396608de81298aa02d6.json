@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO push_tokens (provider, token, registered_on, platform)\n               VALUES ($2, $3, (to_timestamp($1::bigint::double precision) AT TIME ZONE 'UTC')::date, $4)\n               ON CONFLICT (provider, token)\n               DO UPDATE SET registered_on = EXCLUDED.registered_on,\n                             platform = COALESCE(EXCLUDED.platform, push_tokens.platform)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "95f394057399bd309f0713b068a731f97566487c80212396608de81298aa02d6"
+}

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { Announce } from '../components/Announce';
+import { liveRegion } from '../components/a11y';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Chip } from '../components/Chip';
@@ -14,6 +16,8 @@ import { filterEntries, type HistoryEntry, type HistoryFilter } from '../history
 import { useActivity } from '../history/useActivity';
 import { formatTokenDetail } from '../money/amount';
 import { executeSend } from '../send/execute';
+import { coreRiskSubjects } from '../signing/riskSubjects';
+import { reasonSummary } from '../signing/reasons';
 import type { PreparedSend, SendDraft } from '../send/prepare';
 import { planReplacement, type ReplaceKind, type ReplacementPlan } from '../send/replace';
 import { useStore } from '../store/store';
@@ -102,6 +106,8 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
         persona: wallet.persona,
         nowMs: wallet.nowMs,
         verdict: wallet.backend.verdict,
+        risk: wallet.backend.risk,
+        riskSubjects: coreRiskSubjects,
       },
       {
         draft,
@@ -110,7 +116,7 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
         recipientName: null,
         symbol: local.symbol,
         decimals: local.decimals,
-        kind: cancel ? 'cancel' : 'speed-up',
+        kind: cancel ? 'cancel' : local.kind === 'revoke' ? 'revoke' : 'speed-up',
         replaces: local.hash,
       },
     );
@@ -122,7 +128,11 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
       setMessage(
         result.kind === 'unavailable'
           ? copy.send.signerUnavailable
-          : copy.send.broadcastUnreachable,
+          : result.kind === 'blocked'
+            ? (reasonSummary(result.reasons) ?? copy.send.blocked)
+            : result.kind === 'locked'
+              ? copy.send.locked
+              : copy.send.broadcastUnreachable,
       );
     }
   }
@@ -194,7 +204,9 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
         title={
           selected === null
             ? ''
-            : `${selected.direction === 'sent' ? 'Sent' : 'Received'} ${selected.symbol}`
+            : selected.local?.kind === 'revoke'
+              ? copy.history.revokedTitle(selected.symbol)
+              : `${selected.direction === 'sent' ? 'Sent' : 'Received'} ${selected.symbol}`
         }
         onDismiss={() => {
           setSelected(null);
@@ -227,7 +239,9 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
       >
         {selected === null ? null : (
           <View style={styles.detail}>
-            <AppText>{`${formatTokenDetail(selected.amount, selected.decimals)} ${selected.symbol}`}</AppText>
+            {selected.local?.kind === 'revoke' ? null : (
+              <AppText>{`${formatTokenDetail(selected.amount, selected.decimals)} ${selected.symbol}`}</AppText>
+            )}
             <AppText color="secondary">{`${chainById(selected.chainId).name} \u00b7 ${formatAbsolute(selected.atMs)}`}</AppText>
             <AppText color="secondary" selectable>
               {selected.hash}
@@ -306,7 +320,12 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
             )}
           </>
         )}
-        {message === null ? null : <AppText accessibilityLiveRegion="polite">{message}</AppText>}
+        {message === null ? null : (
+          <>
+            <Announce message={message} />
+            <AppText {...liveRegion('polite')}>{message}</AppText>
+          </>
+        )}
       </Sheet>
     </Screen>
   );

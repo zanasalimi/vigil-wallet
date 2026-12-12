@@ -31,6 +31,8 @@ pub mod selectors {
     pub const MULTICALL3_AGGREGATE3: [u8; 4] = [0x82, 0xad, 0x56, 0xcb];
     pub const MULTICALL3_AGGREGATE3_VALUE: [u8; 4] = [0x17, 0x4d, 0xea, 0x71];
     pub const PERMIT2_APPROVE: [u8; 4] = [0x87, 0x51, 0x7c, 0x45];
+    pub const PERMIT2_INVALIDATE_NONCES: [u8; 4] = [0x65, 0xd9, 0x72, 0x3c];
+    pub const PERMIT2_INVALIDATE_UNORDERED: [u8; 4] = [0x3f, 0xf9, 0xdc, 0xb1];
     pub const PERMIT2_PERMIT_SINGLE: [u8; 4] = [0x2b, 0x67, 0xb5, 0x70];
     pub const PERMIT2_PERMIT_BATCH: [u8; 4] = [0x2a, 0x2d, 0x80, 0xd1];
     pub const PERMIT2_TRANSFER_FROM: [u8; 4] = [0x36, 0xc7, 0x85, 0x16];
@@ -46,6 +48,17 @@ pub mod selectors {
     pub const SAFE_SWAP_OWNER: [u8; 4] = [0xe3, 0x18, 0xb5, 0x2b];
     pub const DELAY_SET_TX_COOLDOWN: [u8; 4] = [0xeb, 0xb2, 0xb4, 0xa2];
     pub const DELAY_SET_TX_EXPIRATION: [u8; 4] = [0x9b, 0x56, 0xd5, 0xbe];
+    pub const DELAY_TRANSFER_OWNERSHIP: [u8; 4] = [0xf2, 0xfd, 0xe3, 0x8b];
+    pub const DELAY_RENOUNCE_OWNERSHIP: [u8; 4] = [0x71, 0x50, 0x18, 0xa6];
+    pub const DELAY_SET_TARGET: [u8; 4] = [0x77, 0x6d, 0x1a, 0x01];
+    pub const DELAY_SET_AVATAR: [u8; 4] = [0x08, 0x6c, 0xfc, 0xa8];
+    pub const DELAY_SET_TX_NONCE: [u8; 4] = [0x46, 0xba, 0x23, 0x07];
+    /// `execTransactionFromModule(address,uint256,bytes,uint8)`: how a withdrawal is queued in
+    /// the Delay, and how any enabled module acts for a Safe.
+    pub const MODULE_EXEC_TRANSACTION: [u8; 4] = [0x46, 0x87, 0x21, 0xa7];
+    /// Safe `execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)`:
+    /// runs a transaction the Safe's owners signed.
+    pub const SAFE_EXEC_TRANSACTION: [u8; 4] = [0x6a, 0x76, 0x12, 0x02];
     pub const SWAP_ROUTER02_EXACT_INPUT_SINGLE: [u8; 4] = [0x04, 0xe4, 0x5a, 0xaf];
     /// Uniswap v3 position manager `collect((uint256,address,uint128,uint128))`.
     pub const POSITION_MANAGER_COLLECT: [u8; 4] = [0xfc, 0x6f, 0x78, 0x65];
@@ -154,6 +167,39 @@ impl DelayFn {
     }
 }
 
+/// A setter that hands the Delay module to someone else or points it somewhere else. Whoever
+/// controls these can set the cooldown to zero or make queued items run on a contract of their
+/// choosing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DelayAdminFn {
+    TransferOwnership,
+    RenounceOwnership,
+    SetTarget,
+    SetAvatar,
+}
+
+impl DelayAdminFn {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::TransferOwnership => "transferOwnership",
+            Self::RenounceOwnership => "renounceOwnership",
+            Self::SetTarget => "setTarget",
+            Self::SetAvatar => "setAvatar",
+        }
+    }
+
+    const fn plain_effect(self) -> &'static str {
+        match self {
+            Self::TransferOwnership => {
+                "Hands control of the vault's Delay module to another account"
+            }
+            Self::RenounceOwnership => "Leaves the vault's Delay module with no owner",
+            Self::SetTarget => "Makes the vault's Delay module run its queue on another contract",
+            Self::SetAvatar => "Points the vault's Delay module at another Safe",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arg {
     Address(Address),
@@ -223,6 +269,19 @@ pub enum Call {
         amount: U256,
         expiration: u64,
     },
+    /// Moves the nonce of the signer's Permit2 allowance for `token` and `spender` forward, which
+    /// ends every signed permit for that pair that has not been used yet.
+    Permit2InvalidateNonces {
+        token: Address,
+        spender: Address,
+        new_nonce: u64,
+    },
+    /// Marks the nonces in `mask` of word `word_pos` as used in Permit2's signature transfer,
+    /// which ends every signed single-use permit that carries one of them.
+    Permit2InvalidateUnorderedNonces {
+        word_pos: U256,
+        mask: U256,
+    },
     Permit2Permit {
         owner: Address,
         details: Vec<Permit2Details>,
@@ -242,6 +301,35 @@ pub enum Call {
     DelayConfig {
         function: DelayFn,
         value: U256,
+    },
+    /// A change of who owns the Delay or what it acts on.
+    DelayAdmin {
+        function: DelayAdminFn,
+        /// The new owner, target or avatar; none for `renounceOwnership`.
+        address: Option<Address>,
+    },
+    /// `setTxNonce`, which only moves the Delay past queued items.
+    DelaySetTxNonce {
+        nonce: U256,
+    },
+    /// `execTransactionFromModule`: the call a module makes through a Safe, or an item queued
+    /// in a Delay.
+    ModuleExec {
+        to: Address,
+        value: U256,
+        data: Vec<u8>,
+        operation: u8,
+    },
+    /// Safe `execTransaction`: a transaction the Safe's owners signed, sent by anyone. The
+    /// signatures are left to the Safe; a gas refund pays `refund_receiver` from the Safe.
+    SafeExec {
+        to: Address,
+        value: U256,
+        data: Vec<u8>,
+        operation: u8,
+        gas_price: U256,
+        gas_token: Address,
+        refund_receiver: Address,
     },
     /// Uniswap v3 `exactInputSingle` on SwapRouter02.
     Swap {
@@ -302,6 +390,8 @@ fn static_words(selector: [u8; 4]) -> Option<usize> {
         s::TRANSFER | s::APPROVE | s::INCREASE_ALLOWANCE | s::SET_APPROVAL_FOR_ALL => 2,
         s::TRANSFER_FROM | s::ERC721_SAFE_TRANSFER_FROM => 3,
         s::PERMIT2_APPROVE | s::PERMIT2_TRANSFER_FROM => 4,
+        s::PERMIT2_INVALIDATE_NONCES => 3,
+        s::PERMIT2_INVALIDATE_UNORDERED => 2,
         _ => return None,
     })
 }
@@ -427,6 +517,28 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
             function: DelayFn::TxExpiration,
             value: a.uint(0)?,
         },
+        s::DELAY_TRANSFER_OWNERSHIP => {
+            delay_admin(DelayAdminFn::TransferOwnership, Some(a.address(0)?))
+        }
+        s::DELAY_SET_TARGET => delay_admin(DelayAdminFn::SetTarget, Some(a.address(0)?)),
+        s::DELAY_SET_AVATAR => delay_admin(DelayAdminFn::SetAvatar, Some(a.address(0)?)),
+        s::DELAY_RENOUNCE_OWNERSHIP => delay_admin(DelayAdminFn::RenounceOwnership, None),
+        s::DELAY_SET_TX_NONCE => Call::DelaySetTxNonce { nonce: a.uint(0)? },
+        s::MODULE_EXEC_TRANSACTION => Call::ModuleExec {
+            to: a.address(0)?,
+            value: a.uint(1)?,
+            data: a.bytes(2)?.to_vec(),
+            operation: u8::try_from(a.small(3, 8)?).ok()?,
+        },
+        s::SAFE_EXEC_TRANSACTION => Call::SafeExec {
+            to: a.address(0)?,
+            value: a.uint(1)?,
+            data: a.bytes(2)?.to_vec(),
+            operation: u8::try_from(a.small(3, 8)?).ok()?,
+            gas_price: a.uint(6)?,
+            gas_token: a.address(7)?,
+            refund_receiver: a.address(8)?,
+        },
         s::SWAP_ROUTER02_EXACT_INPUT_SINGLE => Call::Swap {
             token_in: a.address(0)?,
             token_out: a.address(1)?,
@@ -443,6 +555,15 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
             spender: a.address(1)?,
             amount: a.uint_bits(2, 160)?,
             expiration: a.small(3, 48)?,
+        },
+        s::PERMIT2_INVALIDATE_NONCES => Call::Permit2InvalidateNonces {
+            token: a.address(0)?,
+            spender: a.address(1)?,
+            new_nonce: a.small(2, 48)?,
+        },
+        s::PERMIT2_INVALIDATE_UNORDERED => Call::Permit2InvalidateUnorderedNonces {
+            word_pos: a.uint(0)?,
+            mask: a.uint(1)?,
         },
         s::PERMIT2_PERMIT_SINGLE => Call::Permit2Permit {
             owner: a.address(0)?,
@@ -524,6 +645,10 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
         ),
         _ => return None,
     })
+}
+
+fn delay_admin(function: DelayAdminFn, address: Option<Address>) -> Call {
+    Call::DelayAdmin { function, address }
 }
 
 fn admin(function: SafeAdminFn, args: Vec<Arg>) -> Call {
@@ -689,7 +814,7 @@ fn describe_inner(
             let inner = format!("{prefix}  ");
             for nested in calls {
                 if let Some(value) = nested.value.filter(|v| !v.is_zero()) {
-                    out.info(format!("{inner}Sends {value} wei with the next call"));
+                    out.info(format!("{inner}Sends {} with the next call", super::native_amount(ctx.chain_id, value)));
                 }
                 describe_inner(ctx, &nested.call, nested.target.or(target), out, &inner);
             }
@@ -701,6 +826,32 @@ fn describe_inner(
             ));
             unlimited_flag((ctx.chain_id, Some(*token)), *value, out);
             expiry_flag(*expiration, ctx.now, out, prefix);
+        }
+        Call::Permit2InvalidateNonces { token, spender, .. } => {
+            if target == Some(super::PERMIT2) {
+                out.info(format!(
+                    "{prefix}Cancels every Permit2 signature you gave {spender} for token {token} that has not been used yet"
+                ));
+            } else {
+                out.flag(
+                    Severity::Caution,
+                    ReasonCode::UnknownCalldata,
+                    format!("{prefix}Looks like a Permit2 cancellation of {spender} for token {token}, but it is not sent to Permit2"),
+                );
+            }
+        }
+        Call::Permit2InvalidateUnorderedNonces { .. } => {
+            if target == Some(super::PERMIT2) {
+                out.info(format!(
+                    "{prefix}Cancels the single-use Permit2 signatures you gave that carry the listed nonces"
+                ));
+            } else {
+                out.flag(
+                    Severity::Caution,
+                    ReasonCode::UnknownCalldata,
+                    format!("{prefix}Looks like a Permit2 cancellation, but it is not sent to Permit2"),
+                );
+            }
         }
         Call::Permit2Permit { owner, details, spender, sig_deadline } => {
             let signature = if is_never(*sig_deadline) {
@@ -747,7 +898,7 @@ fn describe_inner(
                     );
                 }
                 if !tx.value.is_zero() {
-                    out.info(format!("{inner}Sends {} wei to {}", tx.value, tx.to));
+                    out.info(format!("{inner}Sends {} to {}", super::native_amount(ctx.chain_id, tx.value), tx.to));
                 }
                 describe_inner(ctx, &tx.call, Some(tx.to), out, &inner);
             }
@@ -775,6 +926,31 @@ fn describe_inner(
                 function.name()
             ),
         ),
+        Call::DelayAdmin { function, address } => out.flag(
+            Severity::Red,
+            ReasonCode::DelayConfigChange,
+            format!(
+                "{prefix}{}: {}({})",
+                function.plain_effect(),
+                function.name(),
+                address.map(|a| a.to_string()).unwrap_or_default()
+            ),
+        ),
+        Call::DelaySetTxNonce { nonce } => out.info(format!(
+            "{prefix}Moves the vault's Delay queue to item {nonce}: setTxNonce({nonce})"
+        )),
+        Call::ModuleExec { to, value, data, operation } => out.info(format!(
+            "{prefix}Makes a {} to {to} with {} and {} bytes of data through a module",
+            if *operation == 0 { "call" } else { "delegate call" },
+            super::native_amount(ctx.chain_id, *value),
+            data.len()
+        )),
+        Call::SafeExec { to, value, data, operation, .. } => out.info(format!(
+            "{prefix}Runs a Safe transaction its owners signed: a {} to {to} with {} and {} bytes of data",
+            if *operation == 0 { "call" } else { "delegate call" },
+            super::native_amount(ctx.chain_id, *value),
+            data.len()
+        )),
         Call::Swap {
             token_in,
             token_out,

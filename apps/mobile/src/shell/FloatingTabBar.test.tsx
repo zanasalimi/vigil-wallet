@@ -41,13 +41,13 @@ describe('FloatingTabBar', () => {
 
   it('floats above the system inset, with a thumb under the open tab', async () => {
     await render(<FloatingTabBar items={items('settings')} onSelect={jest.fn()} />);
-    expect(screen.getByTestId('tab-bar')).toHaveStyle({ height: theme.size['tab-bar'] });
+    expect(screen.getByTestId('tab-bar')).toHaveStyle({ minHeight: theme.size['tab-bar'] });
     expect(screen.getByTestId('tab-thumb')).toBeOnTheScreen();
   });
 
   it('shows the open tab label in primary text and the rest quieter', async () => {
     await render(<FloatingTabBar items={items('home')} onSelect={jest.fn()} />);
     expect(screen.getByText('Home')).toHaveStyle({ color: theme.color.text.primary });
-    expect(screen.getByText('Settings')).toHaveStyle({ color: theme.color.text.tertiary });
+    expect(screen.getByText('Settings')).toHaveStyle({ color: theme.color.text.secondary });
   });
 });

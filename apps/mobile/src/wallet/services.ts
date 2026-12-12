@@ -8,8 +8,13 @@ import type { PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
 import type { RevokeBuilder } from '../approvals/coreRevoke';
 import type { BackendServices } from '../api/backend';
+import type { AlertServices } from '../alerts/services';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
 import type { Vault } from '../vault/vault';
+import type { VaultSigner } from '../signing/native';
+import type { VaultCore } from '../vaults/core';
+import type { PairedGuardian } from '../vaults/types';
+import type { PendingNativeCalls } from './native';
 import type { WalletSettings } from './settings';
 
 export interface PriceClient {
@@ -54,6 +59,17 @@ export interface WalletServices {
   signer: TransactionSigner;
   /** Builds revoke calls in the core; JavaScript never assembles them. */
   revokeBuilder: RevokeBuilder;
+  /** Vault planning, calldata and checks, all computed in the core. */
+  vaultCore: VaultCore;
+  /** The vault requests the native sheet signs; keys never reach JavaScript. */
+  vaultSigner: VaultSigner;
+  /** 32 random bytes, 0x-prefixed, for a new vault's salt. */
+  randomSalt: () => `0x${string}`;
+  /**
+   * The guardian a pairing just agreed on, until the vault is created or the phone locks. In
+   * memory and per unlock, so it never reaches the other persona and no link can set it.
+   */
+  pairedGuardian: Store<PairedGuardian | null>;
   persona: Store<PersonaData>;
   settings: Store<WalletSettings>;
   /** Last verified prices, in memory only: they are public, display-only data. */
@@ -61,6 +77,8 @@ export interface WalletServices {
   priceClient: PriceClient;
   backend: BackendServices;
   walletConnect: WalletConnectGateway;
+  alerts: AlertServices;
+  native: PendingNativeCalls;
   connectivity: Store<ConnectivityState>;
   platform: PlatformServices;
   /** Addresses Vigil copied and pasted, in memory for this unlocked session only. */

@@ -79,6 +79,9 @@ registry! {
     SchemeNotAllowed => "scheme_not_allowed", Refused, false;
     RequestExpired => "request_expired", Refused, false;
     ReservedName => "reserved_name", Refused, false;
+    SafeRefundParams => "safe_refund_params", Refused, false;
+    VaultRequestExternal => "vault_request_external", Refused, false;
+    SafeNotPaired => "safe_not_paired", Refused, false;
     SpenderIsEoa => "spender_is_eoa", Red, true;
     HiddenTransfer => "hidden_transfer", Red, false;
     OrderNoPayment => "order_no_payment", Red, false;
@@ -89,6 +92,7 @@ registry! {
     DelayConfigChange => "delay_config_change", Red, false;
     FeeAbsurd => "fee_absurd", Red, false;
     GasLimitAbsurd => "gas_limit_absurd", Red, false;
+    VaultWrongChain => "vault_wrong_chain", Red, false;
     NestedTooDeep => "nested_too_deep", Red, false;
     NonCanonicalCalldata => "non_canonical_calldata", Red, false;
     IntentMismatch => "intent_mismatch", Red, false;
@@ -96,6 +100,7 @@ registry! {
     PhishingAddress => "phishing_address", Red, false;
     HackFlagRed => "hack_flag_red", Red, false;
     TooManyParties => "too_many_parties", Red, false;
+    Permit2NonceUnverified => "permit2_nonce_unverified", Red, false;
     UnlimitedApproval => "unlimited_approval", Caution, false;
     FarExpiry => "far_expiry", Caution, false;
     ApprovalForAll => "approval_for_all", Caution, false;
@@ -137,6 +142,8 @@ registry! {
     VerdictUnavailable => "verdict_unavailable", Caution, false;
     SimulationFailed => "simulation_failed", Caution, false;
     SimulationReverted => "simulation_reverted", Caution, false;
+    DelayBypass => "delay_bypass", Caution, false;
+    VaultStateUnverified => "vault_state_unverified", Caution, false;
 }
 
 impl ReasonCode {

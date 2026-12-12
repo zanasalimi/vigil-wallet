@@ -1,6 +1,9 @@
 import { StyleSheet, View } from 'react-native';
 
+import { Announce } from '../../components/Announce';
+import { liveRegion } from '../../components/a11y';
 import { AppText } from '../../components/AppText';
+import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
 import { TextField } from '../../components/TextField';
@@ -85,7 +88,17 @@ export function AmountStep({
   const feeReady = fee.kind === 'ready';
   const down = fee.kind === 'down';
   const canReview = state.kind === 'ok' && feeReady && !offline && !reviewing;
+  const reviewHint = canReview || reviewing ? undefined : reviewBlocker();
   const max = maxSendable({ isNative: asset.token === null, balance: asset.balance, maxFee });
+
+  // A dimmed button must say why, or a screen reader user cannot tell what is missing.
+  function reviewBlocker(): string {
+    if (offline) return copy.send.offline;
+    if (down) return copy.send.networkDown;
+    if (state.kind === 'empty' || state.kind === 'zero') return copy.send.reviewNeedsAmount;
+    if (message !== null) return message;
+    return copy.send.reviewNeedsFee;
+  }
 
   return (
     <View style={styles.step}>
@@ -95,7 +108,11 @@ export function AmountStep({
         </AppText>
       </View>
       {assets.length > 1 ? (
-        <View style={styles.chips}>
+        <View
+          style={styles.chips}
+          accessibilityRole="radiogroup"
+          accessibilityLabel={copy.common.asset}
+        >
           {assets.map((row) => (
             <Chip
               key={row.key}
@@ -146,24 +163,34 @@ export function AmountStep({
         </AppText>
       ) : null}
       {down ? (
-        <AppText variant="footnote" testID="network-down">
-          {copy.send.networkDown}
-        </AppText>
+        <Banner
+          variant="warning"
+          title={copy.send.networkDownTitle}
+          message={copy.send.networkDown}
+          testID="network-down"
+        />
       ) : null}
       {offline ? (
-        <AppText variant="footnote" testID="offline-note">
-          {copy.send.offline}
-        </AppText>
+        <Banner
+          variant="warning"
+          title={copy.common.offline}
+          message={copy.send.offline}
+          testID="offline-note"
+        />
       ) : null}
       {problem === null ? null : (
-        <AppText variant="footnote" accessibilityLiveRegion="polite" testID="send-problem">
-          {problem}
-        </AppText>
+        <>
+          <Announce message={problem} />
+          <AppText variant="footnote" {...liveRegion('polite')} testID="send-problem">
+            {problem}
+          </AppText>
+        </>
       )}
 
       <Button
         label={copy.send.review}
         state={reviewing ? 'loading' : canReview ? 'default' : 'disabled'}
+        {...(reviewHint === undefined ? {} : { hint: reviewHint })}
         onPress={() => {
           if (state.kind === 'ok') onReview(state.value);
         }}

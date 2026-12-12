@@ -1,0 +1,57 @@
+# Revoking a Permit2 allowance also ends the permits already signed for it: two network
+# transactions, the allowance first and then the nonce invalidation, each confirmed on the
+# native sheet, and a result that says the permits were cancelled.
+# Needs PERMIT2_MNEMONIC (a phrase whose first account holds Sepolia ETH and nothing else but one
+# Permit2 allowance, passed with -e, never committed) and the backend from `just dev`.
+appId: app.vigil.wallet
+tags:
+  - approvals
+env:
+  PIN: '482615'
+  PERMIT2_MNEMONIC: ''
+---
+- assertTrue:
+    condition: ${PERMIT2_MNEMONIC != ''}
+    label: Pass a phrase with a Permit2 allowance with -e PERMIT2_MNEMONIC=...
+- runFlow:
+    file: subflows/import-wallet.yaml
+    env:
+      MNEMONIC: ${PERMIT2_MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+- tapOn:
+    id: tab-approvals
+- extendedWaitUntil:
+    visible:
+      id: approvals-list
+    timeout: 60000
+- tapOn:
+    id: approval-.*
+
+# The detail says what the revoke does beyond zeroing the allowance, and what it costs.
+- extendedWaitUntil:
+    visible:
+      id: permit-note
+- assertVisible: Revoking also cancels most permits you have already signed for this app.*
+- assertVisible: .*Your phone asks you to confirm two network transactions, and each one pays a fee.
+- tapOn:
+    id: approval-revoke
+
+# The first transaction zeroes the allowance, the second invalidates the permit nonces.
+- runFlow:
+    file: subflows/confirm-tap.yaml
+    env:
+      PIN: ${PIN}
+- runFlow:
+    file: subflows/confirm-tap.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Revoked\. .*the permits you signed for it earlier were cancelled\..*
+    timeout: 120000
+- assertNotVisible: .*were not cancelled and may still work.*
+- extendedWaitUntil:
+    visible:
+      id: approvals-empty
+    timeout: 60000
+- assertVisible: No approvals

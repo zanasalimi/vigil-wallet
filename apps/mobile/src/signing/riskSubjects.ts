@@ -99,6 +99,8 @@ export function coreRiskSubjects(request: SubjectRequest): RiskSubject[] | null 
         requester: core.Requester.Wallet.new(),
         clientCautions: [],
         assets: [],
+        vaults: [],
+        permit2Reads: [],
       },
       request.from,
     );

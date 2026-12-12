@@ -27,4 +27,10 @@ describe('EmptyState', () => {
     const slot = screen.getByRole('button', { name: 'Receive' }).parent;
     expect(slot).toHaveStyle({ alignItems: 'center' });
   });
+
+  it('marks the title as a header and leaves out an empty body', async () => {
+    await render(<EmptyState title="Nothing here" body="" />);
+    expect(screen.getByRole('header')).toHaveTextContent('Nothing here');
+    expect(screen.queryAllByText('')).toHaveLength(0);
+  });
 });

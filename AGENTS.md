@@ -17,9 +17,11 @@ crates/simulator/   Transaction simulation on revm
 crates/risk/        Risk engine and intent check
 crates/core/        Shared core: decoders, key derivation, signing, response checks
 crates/core-ffi/    Thin uniffi layer exposing core to the app
+crates/pads/        Test-network command that deploys and hands over the pad vaults
 fuzz/               cargo-fuzz targets for the decoders
 fixtures/           Shared test data, including the attack scenario cases
 docker/             Postgres and Redis configuration and the sqlx query check script
+contracts/          Solidity canceller module for vaults (Foundry)
 docs/decisions/     Architecture decision records (ADRs)
 design-system/      Brand, tokens, components and motion guidelines
 ```
@@ -85,7 +87,7 @@ Direct pushes to `main` are blocked. Force-pushes to shared branches are not all
 - No `unwrap`, `expect` or `panic!` outside tests and provably infallible startup code.
 - Errors: `thiserror` in libraries, `anyhow` only at binary edges.
 - Secrets are wrapped in `secrecy` / `zeroize` types and never implement `Debug` or `Display`.
-- Constant-time comparison for anything secret. Randomness from `OsRng` only.
+- Constant-time comparison for anything secret. Randomness comes from the operating system's CSPRNG only (`OsRng` or `getrandom`).
 - Database access through `sqlx` with compile-time checked queries. No string-built SQL.
 - Every external call has a timeout. Every public endpoint has a rate limit and a body size limit.
 

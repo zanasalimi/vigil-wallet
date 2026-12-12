@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { useLargeText } from '../components/a11y';
 import { AppText } from '../components/AppText';
+import { FocusedHeading } from '../components/FocusedHeading';
 import { theme } from '../theme';
 import { Screen } from '../screens/Screen';
 import { StepProgress, type StepProgressProps } from './StepProgress';
@@ -35,6 +37,8 @@ export function StepLayout({
   progress,
 }: StepLayoutProps) {
   const centered = align === 'center';
+  // At large text sizes a pinned footer would leave almost no room to read, so it scrolls.
+  const scrollActions = useLargeText();
   const text = centered ? styles.centerText : undefined;
   return (
     <Screen>
@@ -45,6 +49,7 @@ export function StepLayout({
           </View>
         )}
         <ScrollView
+          testID={testID === undefined ? undefined : `${testID}-scroll`}
           contentContainerStyle={[
             styles.content,
             centered ? styles.contentCentered : undefined,
@@ -52,21 +57,22 @@ export function StepLayout({
           ]}
         >
           {mark === undefined ? null : <View style={styles.mark}>{mark}</View>}
-          <AppText
-            variant={headline ? 'display-md' : 'title-1'}
-            accessibilityRole="header"
-            style={text}
-          >
+          <FocusedHeading variant={headline ? 'display-md' : 'title-1'} style={text}>
             {title}
-          </AppText>
+          </FocusedHeading>
           {body === undefined ? null : (
             <AppText variant="body" color="secondary" style={text}>
               {body}
             </AppText>
           )}
           {children}
+          {scrollActions && actions !== undefined ? (
+            <View style={styles.scrolledActions}>{actions}</View>
+          ) : null}
         </ScrollView>
-        {actions === undefined ? null : <View style={styles.actions}>{actions}</View>}
+        {!scrollActions && actions !== undefined ? (
+          <View style={styles.actions}>{actions}</View>
+        ) : null}
       </View>
     </Screen>
   );
@@ -88,6 +94,11 @@ const styles = StyleSheet.create({
   contentWithHero: { paddingTop: theme.space['10'] },
   centerText: { textAlign: 'center' },
   mark: { alignItems: 'center', alignSelf: 'center', paddingBottom: theme.space['8'] },
+  scrolledActions: {
+    gap: theme.space['2.5'],
+    paddingBottom: theme.space['6'],
+    paddingTop: theme.space['4'],
+  },
   actions: {
     paddingHorizontal: theme.space['6'],
     paddingBottom: theme.space['6'],

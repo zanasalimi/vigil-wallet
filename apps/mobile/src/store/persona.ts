@@ -1,8 +1,10 @@
 import type { Address, Hex } from 'viem';
 
+import { emptyAlerts, type AlertsData } from '../alerts/types';
 import type { ApprovalsSnapshot } from '../approvals/types';
 import type { BalanceSnapshot } from '../balances/types';
 import type { TokenChoice } from '../tokens/classify';
+import type { PendingVault, VaultRecord } from '../vaults/types';
 
 export interface Contact {
   name: string;
@@ -10,7 +12,7 @@ export interface Contact {
 }
 
 export type SentStatus = 'pending' | 'confirmed' | 'failed' | 'replaced' | 'cancelled' | 'not-sent';
-export type SentKind = 'send' | 'speed-up' | 'cancel';
+export type SentKind = 'send' | 'speed-up' | 'cancel' | 'revoke';
 
 /** A transaction this install broadcast, kept so it can be sped up, cancelled or sent again. */
 export interface SentRecord {
@@ -101,7 +103,34 @@ export interface PersonaData {
   backup: BackupStatus;
   /** The WalletConnect client's own records, kept per persona so no app link crosses personas. */
   walletConnect: Readonly<Record<string, string>>;
+  /** Vaults this persona created. Public chain data only; the keys stay in the signer. */
+  vaults: readonly VaultRecord[];
+  /** Creations sent but not yet verified; one at most per vault, so a restart can pick them up. */
+  pendingVaults: readonly PendingVault[];
+  /** Alerts matched from the shared flag cache, with this persona's own watermark. */
+  alerts: AlertsData;
+  /** When each wake was handled; a wake that led to nothing is still a row, so the list tells nothing. */
+  pushHistory: readonly PushEvent[];
+  /**
+   * A hash of the watched set this persona's share of the install's union filter was made from,
+   * empty until the first update. The share's inserts live in the signer's sealed store.
+   */
+  filterKey: string;
+  /** Whether a duress PIN was set, so a restore can offer to set it again. Never shown as a state. */
+  duressSet: boolean;
+  /** Set after a restore until the lost-phone review has been shown or skipped. */
+  recoveryPending: boolean;
+  /** The flagged set whose Home warning the user dismissed; it returns when the set changes. */
+  approvalBannerDismissed: string;
 }
+
+export interface PushEvent {
+  atMs: number;
+  /** Whether the matching found an alert for this persona. */
+  matched: boolean;
+}
+
+export const maxPushHistory = 50;
 
 export const emptyPersona: PersonaData = {
   contacts: [],
@@ -116,6 +145,14 @@ export const emptyPersona: PersonaData = {
   receiveBackupSheetSeen: false,
   backup: { phrase: { state: 'none' }, file: null },
   walletConnect: {},
+  vaults: [],
+  pendingVaults: [],
+  alerts: emptyAlerts,
+  pushHistory: [],
+  filterKey: '',
+  duressSet: false,
+  recoveryPending: false,
+  approvalBannerDismissed: '',
 };
 
 export function tokenKey(chainId: number, address: string): string {
@@ -165,4 +202,43 @@ export function setTokenChoice(
   choice: TokenChoice,
 ): PersonaData {
   return { ...data, tokenChoices: { ...data.tokenChoices, [tokenKey(chainId, address)]: choice } };
+}
+
+/** Adds a vault, or replaces the record of the same Safe on the same chain. */
+export function saveVault(data: PersonaData, record: VaultRecord): PersonaData {
+  const same = (entry: VaultRecord): boolean =>
+    entry.config.chainId === record.config.chainId &&
+    entry.config.safe.toLowerCase() === record.config.safe.toLowerCase();
+  return { ...data, vaults: [...data.vaults.filter((entry) => !same(entry)), record] };
+}
+
+const sameSafe = (a: PendingVault, safe: string): boolean =>
+  a.config.safe.toLowerCase() === safe.toLowerCase();
+
+/** Remembers a creation in flight, replacing an earlier entry for the same Safe. */
+export function setPendingVault(data: PersonaData, pending: PendingVault): PersonaData {
+  return {
+    ...data,
+    pendingVaults: [
+      ...data.pendingVaults.filter((entry) => !sameSafe(entry, pending.config.safe)),
+      pending,
+    ],
+  };
+}
+
+export function clearPendingVault(data: PersonaData, safe: string): PersonaData {
+  return { ...data, pendingVaults: data.pendingVaults.filter((entry) => !sameSafe(entry, safe)) };
+}
+
+export function updateVault(
+  data: PersonaData,
+  safe: string,
+  change: (record: VaultRecord) => VaultRecord,
+): PersonaData {
+  return {
+    ...data,
+    vaults: data.vaults.map((entry) =>
+      entry.config.safe.toLowerCase() === safe.toLowerCase() ? change(entry) : entry,
+    ),
+  };
 }

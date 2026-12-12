@@ -9,6 +9,17 @@ on:
 permissions:
   contents: read
 
+env:
+  # Foundry and the canceller's compiler are downloaded and checked against these digests.
+  # The compiler is pinned in contracts/foundry.toml and Foundry is told not to fetch it.
+  FOUNDRY_VERSION: 1.5.1
+  FOUNDRY_SHA256: 73640b01bd9ed29fdb4965085099371f8cf0dbbec3e2086cf54564efc4dcfe88
+  SOLC_VERSION: 0.8.26
+  SOLC_SHA256: d5f23436f443edb85d8e76906d12f0a86ce0490e7663a9e608efeb7a93f149ef
+  # Safe v1.4.1 is built with this compiler; the vault tests rebuild it to compare with the chain.
+  SAFE_SOLC_VERSION: 0.7.6
+  SAFE_SOLC_SHA256: bd69ea85427bf2f4da74cb426ad951dd78db9dfdd01d791208eccc2d4958a6bb
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -41,6 +52,30 @@ jobs:
       # sqlx-cli publishes no release binaries, so it is built from the crates.io source at a
       # pinned version. It only checks the committed query data; it never ships.
       - run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features rustls,postgres
+
+      # `just check` builds the canceller, fails when the build differs from the bytecode the core
+      # embeds, and runs the vault tests against the pinned Safe and Delay code, so this job must
+      # have the compilers; a missing one fails instead of skipping.
+      - name: Install Foundry
+        run: |
+          curl --fail --silent --show-error --location --output foundry.tar.gz \
+            "https://github.com/foundry-rs/foundry/releases/download/v${FOUNDRY_VERSION}/foundry_v${FOUNDRY_VERSION}_linux_amd64.tar.gz"
+          echo "${FOUNDRY_SHA256}  foundry.tar.gz" | sha256sum --check --strict -
+          mkdir -p "${HOME}/.foundry/bin"
+          tar -xzf foundry.tar.gz -C "${HOME}/.foundry/bin" forge cast
+          rm foundry.tar.gz
+          echo "${HOME}/.foundry/bin" >> "${GITHUB_PATH}"
+
+      - name: Install solc
+        run: |
+          curl --fail --silent --show-error --location --output solc             "https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v${SOLC_VERSION}+commit.8a97fa7a"
+          echo "${SOLC_SHA256}  solc" | sha256sum --check --strict -
+          install -D -m 0755 solc "${HOME}/.local/share/svm/${SOLC_VERSION}/solc-${SOLC_VERSION}"
+          rm solc
+          curl --fail --silent --show-error --location --output solc             "https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v${SAFE_SOLC_VERSION}+commit.7338295f"
+          echo "${SAFE_SOLC_SHA256}  solc" | sha256sum --check --strict -
+          install -D -m 0755 solc "${HOME}/.local/share/svm/${SAFE_SOLC_VERSION}/solc-${SAFE_SOLC_VERSION}"
+          rm solc
 
       - run: pnpm install --frozen-lockfile
 

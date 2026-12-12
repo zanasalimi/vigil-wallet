@@ -141,3 +141,8 @@ export function parsePaymentCode(raw: string): PaymentCode {
     ignoredFees: [...params.keys()].some((key) => key !== 'address' && key !== 'uint256'),
   };
 }
+
+/** The code a deposit screen shows: an address alone says nothing about which network it is for. */
+export function depositCode(address: string, chainId: number): string {
+  return `ethereum:${address}@${String(chainId)}`;
+}

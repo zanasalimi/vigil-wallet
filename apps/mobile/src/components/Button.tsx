@@ -23,6 +23,15 @@ export type ButtonVariant = (typeof buttonVariants)[number];
 export type ButtonSize = (typeof buttonSizes)[number];
 export type ButtonState = (typeof buttonStates)[number];
 
+/**
+ * While a slow action runs, the button that started it spins and the rest wait, so a second tap
+ * cannot send the same request again.
+ */
+export function actionState(busy: boolean, started: boolean): ButtonState {
+  if (!busy) return 'default';
+  return started ? 'loading' : 'disabled';
+}
+
 export interface ButtonProps {
   label: string;
   onPress?: () => void;

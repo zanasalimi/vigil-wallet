@@ -43,6 +43,7 @@ describe('reasons', () => {
     ['domain_unexpected_field', 'refused'],
     ['order_no_payment', 'red'],
     ['verifying_contract_lookalike', 'red'],
+    ['permit2_nonce_unverified', 'red'],
     ['overlay_detected', 'red'],
     ['implementation_changed', 'red'],
     ['contract_signature', 'caution'],
@@ -51,6 +52,12 @@ describe('reasons', () => {
     ['risk_incomplete', 'caution'],
     ['unknown_verifying_contract', 'caution'],
     ['clipboard_mismatch', 'caution'],
+    ['safe_refund_params', 'refused'],
+    ['vault_request_external', 'refused'],
+    ['safe_not_paired', 'refused'],
+    ['vault_wrong_chain', 'red'],
+    ['delay_bypass', 'caution'],
+    ['vault_state_unverified', 'caution'],
   ] as const)('puts %s at %s', (code, level) => {
     expect(reasonLevel(code)).toBe(level);
   });

@@ -85,6 +85,8 @@ pub struct TypedGrant {
     /// Permit deadline or Permit2 expiration, saturated to `u64::MAX`.
     pub expires_at: Option<u64>,
     pub single_use: bool,
+    /// The nonce a Permit2 allowance permit names; `None` for every other kind of permit.
+    pub nonce: Option<U256>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -111,10 +111,29 @@ enum SheetFacts {
   /// The sections of the scrolling card for typed data, delegations and nested calls.
   static func sections(_ model: SheetModel) -> [SheetSection] {
     var out: [SheetSection] = []
+    if let vault = model.vault { out.append(vaultSection(vault)) }
     if let typed = model.typedData { out += typedSections(typed) }
     out += model.delegations.map(delegation)
     if !model.calls.isEmpty { out.append(calls(model.calls)) }
     return out
+  }
+
+  private static func vaultSection(_ vault: VaultView) -> SheetSection {
+    let title: String
+    switch vault.kind {
+    case .create: title = Copy.vaultCreateTitle
+    case .replaceGuardian: title = Copy.vaultReplaceTitle
+    case .transfer: title = Copy.vaultTransferTitle
+    case .queue: title = Copy.vaultQueueTitle
+    case .other: title = Copy.vaultOtherTitle
+    }
+    // Skipping the waiting time is the one vault action that removes the protection, so it is drawn in red.
+    var rows = [SheetField(path: Copy.vault, value: vault.safe)]
+    if let guardian = vault.guardian {
+      rows.append(SheetField(path: Copy.guardian, value: guardian.label))
+      rows.append(SheetField(path: Copy.guardianAccount, value: guardian.address))
+    }
+    return SheetSection(title: title, body: nil, rows: rows, tone: vault.kind == .transfer ? .red : .caution)
   }
 
   static func intentCheck(_ model: SheetModel) -> IntentCheck? {

@@ -98,6 +98,7 @@ describe('native signing', () => {
           ],
           head: { baseFeePerGas: '15', gasLimit: '30000000', timestamp: '1700000000' },
           l1FeeEstimate: '123',
+          permit2Reads: [],
         },
       },
     ]);
@@ -323,6 +324,7 @@ describe('native typed data', () => {
       assets: [{ symbol: 'USDC', decimals: 6, listed: true }],
       head: null,
       l1FeeEstimate: null,
+      permit2Reads: [],
     });
   });
 
@@ -362,6 +364,173 @@ describe('native typed data', () => {
     expect(await signing.signTypedData(typed)).toEqual({
       kind: 'blocked',
       reasons: ['order_no_payment'],
+    });
+  });
+});
+
+describe('vault signing', () => {
+  const owner = key.address;
+  const guardian = '0x3333333333333333333333333333333333333333';
+  const safe = '0x4444444444444444444444444444444444444444';
+  const safeTx = {
+    signer: { kind: 'derived', index: 0 },
+    tx: {
+      chainId: 84532,
+      safe,
+      to: recipient,
+      value: 5n,
+      data: '0xa9059cbb',
+      operation: 'call',
+      nonce: 2n,
+    },
+  } as const;
+  const signature = `${'ab'.repeat(64)}1b`;
+
+  it('hands a Safe transaction over as fields, never as a hash', async () => {
+    const { native, captured } = deps([{ status: 'signed', signature }]);
+    const outcome = await createNativeSigning(native).signSafeTx(safeTx);
+    expect(outcome).toEqual({ kind: 'signed', signature: `0x${signature}` });
+    expect(captured[0]?.request).toEqual({
+      kind: 'safe_tx',
+      signer: { kind: 'derived', index: 0 },
+      chainId: '84532',
+      safeTx: {
+        safe,
+        to: recipient,
+        value: '5',
+        data: 'a9059cbb',
+        operation: 'call',
+        nonce: '2',
+      },
+    });
+    expect(captured[0]?.context.requester).toEqual({ kind: 'wallet' });
+  });
+
+  it('refuses a Safe signature that is not 65 bytes ending in 27 or 28', async () => {
+    const { native } = deps([
+      { status: 'signed', signature: 'ab'.repeat(64) },
+      { status: 'signed', signature: `${'ab'.repeat(64)}00` },
+    ]);
+    const signing = createNativeSigning(native);
+    expect(await signing.signSafeTx(safeTx)).toEqual({ kind: 'unavailable' });
+    expect(await signing.signSafeTx(safeTx)).toEqual({ kind: 'unavailable' });
+  });
+
+  it('passes a blocked Safe transaction on with its reasons', async () => {
+    const { native } = deps([{ status: 'blocked', reasons: ['safe_not_paired'] }]);
+    expect(await createNativeSigning(native).signSafeTx(safeTx)).toEqual({
+      kind: 'blocked',
+      reasons: ['safe_not_paired'],
+    });
+  });
+
+  const create = {
+    signer: { kind: 'derived', index: 0 },
+    chainId: 84532,
+    owner,
+    guardian,
+    cooldownSecs: 172_800,
+    salt: `0x${'cd'.repeat(32)}`,
+    nonce: 7,
+    maxFeePerGas: 30n,
+    maxPriorityFeePerGas: 2n,
+    gasReserve: 500_000_000_000_000n,
+  } as const;
+  const createUnsigned = buildUnsignedTransaction({
+    chainId: 84532,
+    nonce: 7,
+    call: { to: safe, value: 500_000_000_000_000n, data: '0x1234' },
+    gas: 2_000_000n,
+    fees: { maxFeePerGas: 30n, maxPriorityFeePerGas: 2n },
+  });
+
+  it('asks the core to build the creation from parameters and returns the raw transaction', async () => {
+    const raw = await signedHex(createUnsigned);
+    const { native, captured } = deps([{ status: 'signed', signature: raw }]);
+    const outcome = await createNativeSigning(native).createVault(create);
+    expect(outcome).toEqual({ kind: 'signed', rawTransaction: `0x${raw}` });
+    expect(captured[0]?.request).toEqual({
+      kind: 'vault_create',
+      signer: { kind: 'derived', index: 0 },
+      chainId: '84532',
+      vaultCreate: {
+        owner,
+        guardian,
+        cooldownSecs: 172_800,
+        salt: 'cd'.repeat(32),
+        nonce: '7',
+        maxFeePerGas: '30',
+        maxPriorityFeePerGas: '2',
+      },
+    });
+  });
+
+  it('refuses a creation whose signed transaction is not the one that was asked for', async () => {
+    const other = await signedHex(
+      buildUnsignedTransaction({
+        chainId: 84532,
+        nonce: 8,
+        call: { to: safe, value: 0n, data: '0x1234' },
+        gas: 2_000_000n,
+        fees: { maxFeePerGas: 30n, maxPriorityFeePerGas: 2n },
+      }),
+    );
+    const { native } = deps([{ status: 'signed', signature: other }]);
+    expect(await createNativeSigning(native).createVault(create)).toEqual({ kind: 'unavailable' });
+  });
+
+  it('refuses a creation that sends the guardian anything but the planned reserve', async () => {
+    for (const value of [0n, 500_000_000_000_001n]) {
+      const other = await signedHex(
+        buildUnsignedTransaction({
+          chainId: 84532,
+          nonce: 7,
+          call: { to: safe, value, data: '0x1234' },
+          gas: 2_000_000n,
+          fees: { maxFeePerGas: 30n, maxPriorityFeePerGas: 2n },
+        }),
+      );
+      const { native } = deps([{ status: 'signed', signature: other }]);
+      expect(await createNativeSigning(native).createVault(create)).toEqual({
+        kind: 'unavailable',
+      });
+    }
+  });
+
+  it('refuses a salt that is not 32 bytes before the signer is asked', async () => {
+    const { native, captured } = deps([]);
+    const outcome = await createNativeSigning(native).createVault({ ...create, salt: '0x1234' });
+    expect(outcome).toEqual({ kind: 'unavailable' });
+    expect(captured).toHaveLength(0);
+  });
+
+  it('sends a guardian replacement as fresh reads, with no ticket field', async () => {
+    const { native, captured } = deps([{ status: 'signed', signature }]);
+    const config = {
+      chainId: 84532,
+      safe,
+      delay: '0x5555555555555555555555555555555555555555',
+      canceller: '0x6666666666666666666666666666666666666666',
+      owner,
+      guardian,
+      cooldownSecs: 86_400,
+      expirationSecs: 604_800,
+    } as const;
+    const outcome = await createNativeSigning(native).signReplaceGuardian({
+      signer: { kind: 'derived', index: 0 },
+      config,
+      owners: [owner, guardian],
+      modules: [config.delay, config.canceller],
+      newGuardian: '0x7777777777777777777777777777777777777777',
+      safeNonce: 3n,
+    });
+    expect(outcome).toEqual({ kind: 'signed', signature: `0x${signature}` });
+    const sent = captured[0]?.request;
+    expect(sent?.kind).toBe('replace_guardian');
+    expect(JSON.stringify(sent)).not.toMatch(/ticket/i);
+    expect(sent).toMatchObject({
+      chainId: '84532',
+      replaceGuardian: { safeNonce: '3', config: { safe, cooldownSecs: 86_400 } },
     });
   });
 });

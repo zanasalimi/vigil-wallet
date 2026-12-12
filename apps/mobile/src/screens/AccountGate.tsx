@@ -16,7 +16,12 @@ export function AccountGate({ children }: { children: (account: WalletAccount) =
   return (
     <Screen>
       {state.status === 'loading' ? (
-        <View style={styles.loading} accessibilityLabel={copy.common.loading}>
+        <View
+          style={styles.loading}
+          accessible
+          accessibilityState={{ busy: true }}
+          accessibilityLabel={copy.common.loading}
+        >
           <Skeleton width={180} height={44} radius="md" />
           <Skeleton width="100%" height={theme.size['row-min']} radius="md" />
         </View>

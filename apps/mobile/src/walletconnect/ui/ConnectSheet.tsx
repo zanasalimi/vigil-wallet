@@ -30,6 +30,13 @@ export interface ConnectSheetProps {
   onClose: () => void;
 }
 
+// Said before each finding so its weight never depends on colour or position alone.
+const severityWord: Record<ProposalAssessment['findings'][number]['severity'], string> = {
+  info: 'Good',
+  caution: 'Caution',
+  blocked: 'Blocked',
+};
+
 const riskOf: Record<ProposalAssessment['outcome'], RiskLevel> = {
   safe: 'low',
   caution: 'caution',
@@ -56,23 +63,29 @@ export function ConnectSheet({
   const actions =
     outcome === 'safe' ? (
       <View style={styles.actions}>
-        <Button label="Connect" variant="primary" size="lg" onPress={onConnect} />
-        <Button label="Cancel" variant="ghost" size="md" onPress={onCancel} />
+        <Button
+          label="Connect"
+          variant="primary"
+          size="lg"
+          onPress={onConnect}
+          testID="wc-connect"
+        />
+        <Button label="Cancel" variant="ghost" size="md" onPress={onCancel} testID="wc-cancel" />
       </View>
     ) : outcome === 'caution' ? (
       <View style={styles.actions}>
-        <Button label="Cancel" variant="primary" size="lg" onPress={onCancel} />
-        <Button label="Connect anyway" variant="secondary" size="md" onPress={onConnectAnyway} />
+        <Button label="Cancel" variant="primary" size="lg" onPress={onCancel} testID="wc-cancel" />
+        <Button
+          label="Connect anyway"
+          variant="secondary"
+          size="md"
+          onPress={onConnectAnyway}
+          testID="wc-connect-anyway"
+        />
       </View>
     ) : (
       <View style={styles.actions}>
-        <Button
-          label="Close"
-          variant="secondary"
-          size="lg"
-          onPress={onClose}
-          testID="connect-close"
-        />
+        <Button label="Close" variant="secondary" size="lg" onPress={onClose} testID="wc-close" />
       </View>
     );
 
@@ -83,7 +96,7 @@ export function ConnectSheet({
       detent="large"
       onDismiss={outcome === 'blocked' ? onClose : onCancel}
       actions={actions}
-      testID="connect-sheet"
+      testID="wc-connect-sheet"
     >
       <View style={styles.content}>
         <RiskBadge level={riskOf[outcome]} />
@@ -92,7 +105,17 @@ export function ConnectSheet({
           {shown.map((finding) => {
             const copy = findingCopy(finding, host);
             return (
-              <View key={finding.kind} style={styles.finding}>
+              <View
+                key={finding.kind}
+                style={styles.finding}
+                accessible
+                accessibilityLabel={[severityWord[finding.severity], copy.title, copy.detail]
+                  .filter((part) => part !== undefined)
+                  .join('. ')}
+              >
+                <AppText variant="caption" weight="600" color="secondary">
+                  {severityWord[finding.severity]}
+                </AppText>
                 <AppText variant="callout" weight="600">
                   {copy.title}
                 </AppText>

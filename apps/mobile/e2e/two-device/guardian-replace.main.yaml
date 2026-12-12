@@ -1,0 +1,117 @@
+# Three phones, this is the main one. Replace the guardian: pair the new phone, have the
+# current guardian approve its own replacement, then show the vault code to the new guardian
+# until it has joined. Run it with guardian-replace.old-guardian.yaml and
+# guardian-replace.new-guardian.yaml at the same time, on phones that already hold the vault
+# from vault-create (the old guardian is the phone that created it with).
+appId: app.vigil.wallet
+tags:
+  - vault
+  - guardian
+  - two-device
+env:
+  PIN: '482615'
+  RELAY_URL: http://127.0.0.1:8787
+  RUN: guardian-replace
+---
+- runFlow:
+    file: ../subflows/unlock-if-locked.yaml
+    env:
+      PIN: ${PIN}
+- tapOn:
+    id: tab-vault
+- extendedWaitUntil:
+    visible:
+      id: vault-dashboard
+    timeout: 60000
+- assertVisible: Replace guardian
+- assertVisible: Pair a new phone to guard this vault. The current guardian still has to approve.
+- tapOn:
+    id: vault-replace
+
+# The new phone pairs first and waits beside the guardian in force.
+- runFlow:
+    file: ../subflows/pair-exchange-owner.yaml
+    env:
+      RUN: ${RUN}
+      RELAY_URL: ${RELAY_URL}
+- extendedWaitUntil:
+    visible:
+      id: replace-ready
+    timeout: 60000
+- assertVisible: Ready to replace
+- tapOn:
+    id: replace-start
+
+# A change to who controls the vault is never a plain tap: the hold and then the PIN itself.
+- runFlow:
+    file: ../subflows/confirm-guarded.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible:
+      id: replace-waiting
+    timeout: 60000
+- assertVisible:
+    id: replace-time-left
+- runFlow:
+    file: ../subflows/frame-out.yaml
+    env:
+      SLOT: ${RUN}-request
+      RELAY_URL: ${RELAY_URL}
+- runFlow:
+    file: ../subflows/frame-in.yaml
+    env:
+      SLOT: ${RUN}-answer
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: replace-scan-paste
+- extendedWaitUntil:
+    visible:
+      id: replace-done-screen
+    timeout: 180000
+- assertVisible: Guardian replaced
+- assertVisible: Show this to the new guardian
+- runFlow:
+    file: ../subflows/frame-out.yaml
+    env:
+      SLOT: ${RUN}-handover
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: replace-done
+
+# The new guardian cannot stop anything until it has the vault code, so the dashboard says
+# so and keeps the code one tap away. Showing it again does not clear that.
+- extendedWaitUntil:
+    visible:
+      id: vault-handover-pending
+- assertVisible: The new guardian hasn't joined yet
+- tapOn: Show the vault code
+- extendedWaitUntil:
+    visible:
+      id: handover-ready
+- assertVisible: Show this to the new guardian
+- tapOn:
+    id: nav-back
+- assertVisible:
+    id: vault-handover-pending
+- runFlow:
+    file: ../subflows/signal.yaml
+    env:
+      SLOT: ${RUN}-handover-shown
+      RELAY_URL: ${RELAY_URL}
+- runFlow:
+    file: ../subflows/await-signal.yaml
+    env:
+      SLOT: ${RUN}-joined
+      RELAY_URL: ${RELAY_URL}
+
+# Once the new guardian's screen shows the vault, this phone is told so and the banner goes.
+- tapOn: Show the vault code
+- extendedWaitUntil:
+    visible:
+      id: handover-ready
+- tapOn:
+    id: handover-confirm
+- extendedWaitUntil:
+    notVisible:
+      id: vault-handover-pending
+- assertVisible: Protected, 48 hour delay

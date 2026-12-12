@@ -3,6 +3,8 @@
 
 use alloy_primitives::{Address, U256};
 
+use crate::vault::{AdminTicket, SafeTx, VaultParams};
+
 pub use crate::decode::{
     DecodedCall, Delegation, Item as SummaryLine, Severity, TypedDataKind, TypedField,
 };
@@ -36,6 +38,22 @@ pub enum SignRequest {
         chain_id: u64,
         json: Vec<u8>,
     },
+    /// A Safe transaction the signer approves as one of the Safe's owners. The ticket is how
+    /// an admin call the core built itself reaches the policy; nothing else carries one.
+    SafeTx {
+        signer: Signer,
+        tx: SafeTx,
+        ticket: Option<AdminTicket>,
+    },
+    /// The one transaction that creates a vault. The core builds it, including the owner's
+    /// signature over the Safe's first transaction, from `params` alone.
+    VaultCreate {
+        signer: Signer,
+        params: VaultParams,
+        nonce: u64,
+        max_fee_per_gas: U256,
+        max_priority_fee_per_gas: U256,
+    },
 }
 
 impl SignRequest {
@@ -43,7 +61,9 @@ impl SignRequest {
         match self {
             Self::Transaction { signer, .. }
             | Self::PersonalMessage { signer, .. }
-            | Self::TypedData { signer, .. } => *signer,
+            | Self::TypedData { signer, .. }
+            | Self::SafeTx { signer, .. }
+            | Self::VaultCreate { signer, .. } => *signer,
         }
     }
 
@@ -52,6 +72,8 @@ impl SignRequest {
             Self::Transaction { chain_id, .. }
             | Self::PersonalMessage { chain_id, .. }
             | Self::TypedData { chain_id, .. } => *chain_id,
+            Self::SafeTx { tx, .. } => tx.chain_id,
+            Self::VaultCreate { params, .. } => params.chain_id,
         }
     }
 }
@@ -96,6 +118,23 @@ pub struct ChainHead {
     pub timestamp: u64,
 }
 
+/// A vault this install is paired for, as the native code reads it from the sealed store.
+/// Only the addresses the core needs to recognise the vault's own transactions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VaultRef {
+    pub chain_id: u64,
+    pub safe: Address,
+    pub delay: Address,
+    pub canceller: Address,
+    /// The guardian recorded when the vault was paired. A request that names a guardian is
+    /// held to this one, so a plan the app supplied cannot swap it. The zero address means
+    /// none is recorded, which matches nothing.
+    pub guardian: Address,
+    /// The owner account recorded when the vault was paired. A guardian co-signs a release only
+    /// when this is the phone it is paired with, so a second pairing cannot reach this vault.
+    pub owner: Address,
+}
+
 /// What the app knows besides the bytes. Every field can only add reasons or display data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignContext {
@@ -109,6 +148,22 @@ pub struct SignContext {
     pub l1_fee_estimate: Option<U256>,
     /// What the user said they meant to do. `None` for requests the wallet built itself.
     pub intent: Option<Intent>,
+    /// This install's paired vaults; empty when it has none. A guardian signs only for these,
+    /// and a wallet never signs a call to one of their cancellers.
+    pub vaults: Vec<VaultRef>,
+    /// Permit2's answers to the `allowance` calls `permit2_allowance_reads` listed for a
+    /// Permit2 permit. A permit whose nonce is not the one Permit2 holds, or whose read is
+    /// missing, is blocked: a missing read never counts as a match.
+    pub permit2_reads: Vec<Permit2Read>,
+}
+
+/// One answer to Permit2's `allowance(owner, token, spender)`: amount, expiration and nonce,
+/// one 32-byte word each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Permit2Read {
+    pub token: Address,
+    pub spender: Address,
+    pub result: Vec<u8>,
 }
 
 /// The user's own answer to "What were you trying to do?". The core compares it with what
@@ -304,6 +359,8 @@ pub struct Summary {
     pub intent: Option<Intent>,
     /// What the comparison of that answer with the request found; `None` without an answer.
     pub intent_status: Option<IntentResult>,
+    /// Set for requests that act on a vault.
+    pub vault: Option<VaultSummary>,
 }
 
 /// How the stated intent compares with the request, decided by the core so no screen has to
@@ -318,11 +375,37 @@ pub enum IntentResult {
     NotCompared,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultActionKind {
+    Create,
+    ReplaceGuardian,
+    /// A Safe transaction that moves funds out of the vault without the waiting period.
+    Transfer,
+    /// A withdrawal queued in the vault's Delay.
+    Queue,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultSummary {
+    pub safe: Address,
+    pub kind: VaultActionKind,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PolicyOutcome {
     Allowed,
-    Caution { reasons: Vec<ReasonCode> },
-    Blocked { reasons: Vec<ReasonCode> },
+    Caution {
+        reasons: Vec<ReasonCode>,
+    },
+    Blocked {
+        reasons: Vec<ReasonCode>,
+    },
+    /// An admin call the core built itself. It needs the PIN, never presence alone, and the
+    /// reasons are shown so the user knows what is being changed.
+    Guarded {
+        reasons: Vec<ReasonCode>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

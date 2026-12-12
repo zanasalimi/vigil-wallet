@@ -5,6 +5,7 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 import { haptic } from './haptics';
+import { minTouchTarget } from './metrics';
 import { settle } from './motion';
 import { useReducedMotion } from './useReducedMotion';
 
@@ -69,7 +70,7 @@ export function UnderlineTabs<K extends string>({
             }}
             style={styles.tab}
           >
-            <AppText variant="headline" color={selected ? 'primary' : 'tertiary'}>
+            <AppText variant="headline" color={selected ? 'primary' : 'secondary'}>
               {tab.label}
             </AppText>
           </Pressable>
@@ -90,7 +91,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flex: 1,
     justifyContent: 'center',
-    minHeight: theme.size['touch-min-ios'],
+    minHeight: minTouchTarget(),
   },
   bar: {
     backgroundColor: theme.color.action.primary,

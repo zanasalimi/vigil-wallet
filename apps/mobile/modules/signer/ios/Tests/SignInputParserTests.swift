@@ -3,7 +3,7 @@ import XCTest
 @testable import VigilSigner
 
 final class SignInputParserTests: XCTestCase {
-  private let hash = String(repeating: "ab", count: 32)
+  private let requestHash = String(repeating: "ab", count: 32)
 
   private func request(
     kind: String = "transaction", signer: [String: Any] = ["kind": "derived", "index": 0],
@@ -77,7 +77,7 @@ final class SignInputParserTests: XCTestCase {
   }
 
   func testVerdictsNeedBase64AndA32ByteRequestHash() throws {
-    let good: [String: Any] = ["envelope": Data("{}".utf8).base64EncodedString(), "requestHash": hash, "minBlock": "42"]
+    let good: [String: Any] = ["envelope": Data("{}".utf8).base64EncodedString(), "requestHash": requestHash, "minBlock": "42"]
     XCTAssertEqual(try parse(request(), verdicts: [good]).verdicts.first?.minBlock, 42)
     var badHash = good
     badHash["requestHash"] = "abcd"
@@ -126,6 +126,28 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertNil(try intent(NSNull()))
   }
 
+  func testPermit2AnswersAreCarriedAsBytesAndBounded() throws {
+    let token = "0x" + String(repeating: "11", count: 20)
+    let spender = "0x" + String(repeating: "22", count: 20)
+    let read: [String: Any] = ["token": token, "spender": spender, "result": String(repeating: "00", count: 96)]
+    var withRead = context()
+    withRead["permit2Reads"] = [read]
+    let carried = try parse(request(kind: "typed_data", payload: "7b7d"), context: withRead).context.permit2Reads
+    XCTAssertEqual(carried.count, 1)
+    XCTAssertEqual(carried.first?.token, token)
+    XCTAssertEqual(carried.first?.result.count, 96)
+    XCTAssertTrue(try parse(request()).context.permit2Reads.isEmpty)
+    var tooLong = context()
+    tooLong["permit2Reads"] = [read.merging(["result": String(repeating: "00", count: 257)]) { $1 }]
+    XCTAssertThrowsError(try parse(request(), context: tooLong))
+    var badToken = context()
+    badToken["permit2Reads"] = [read.merging(["token": "0x1"]) { $1 }]
+    XCTAssertThrowsError(try parse(request(), context: badToken))
+    var notAList = context()
+    notAList["permit2Reads"] = "x"
+    XCTAssertThrowsError(try parse(request(), context: notAList))
+  }
+
   func testEveryIntentKindParsesToItsTypedForm() throws {
     XCTAssertEqual(
       try intent(["kind": "send", "asset": ["kind": "erc20", "token": token], "recipient": holder, "amount": "500000"]),
@@ -154,5 +176,131 @@ final class SignInputParserTests: XCTestCase {
       ["kind": "swap", "sell": native, "sellAmount": "1", "buy": native, "buyMin": "-1"],
     ]
     for value in bad { XCTAssertThrowsError(try intent(value), "\(value)") }
+  }
+
+  private let safe = "0x" + String(repeating: "33", count: 20)
+
+  private func vaultRequest(_ kind: String, _ key: String, _ body: Any) -> [String: Any] {
+    ["kind": kind, "signer": ["kind": "derived", "index": 0], "chainId": "84532", key: body]
+  }
+
+  private func invalidField(_ request: [String: Any]) -> String? {
+    do {
+      _ = try parse(request)
+      return nil
+    } catch SignInputError.invalid(let field) {
+      return field
+    } catch {
+      return "other"
+    }
+  }
+
+  private func safeTxBody(_ overrides: [String: Any] = [:]) -> [String: Any] {
+    var body: [String: Any] = [
+      "safe": safe, "to": token, "value": "0", "data": "a9059cbb", "operation": "call", "nonce": "4",
+    ]
+    for (key, value) in overrides { body[key] = value }
+    return body
+  }
+
+  func testASafeTransactionCarriesItsFieldsAndNoPayload() throws {
+    let input = try parse(vaultRequest("safe_tx", "safeTx", safeTxBody()))
+    XCTAssertEqual(input.kind, .safeTx)
+    XCTAssertTrue(input.payload.isEmpty)
+    guard case let .safe(tx) = input.vault else { return XCTFail("expected a safe transaction") }
+    XCTAssertEqual(tx.safe, safe)
+    XCTAssertEqual(tx.operation, .call)
+    XCTAssertEqual(tx.nonce, "4")
+    XCTAssertEqual(tx.data.count, 4)
+  }
+
+  func testMalformedSafeTransactionsAreNamedAndRefused() {
+    XCTAssertEqual(invalidField(vaultRequest("safe_tx", "safeTx", "x")), "safeTx")
+    XCTAssertEqual(invalidField(vaultRequest("safe_tx", "safeTx", safeTxBody(["operation": "call2"]))), "safeTx.operation")
+    XCTAssertEqual(invalidField(vaultRequest("safe_tx", "safeTx", safeTxBody(["value": "1.5"]))), "safeTx.value")
+    XCTAssertEqual(invalidField(vaultRequest("safe_tx", "safeTx", safeTxBody(["nonce": "-1"]))), "safeTx.nonce")
+    XCTAssertEqual(invalidField(vaultRequest("safe_tx", "safeTx", safeTxBody(["to": "vault.eth"]))), "safeTx.to")
+    XCTAssertEqual(invalidField(vaultRequest("safe_tx", "safeTx", safeTxBody(["data": "0x12"]))), "safeTx.data")
+    XCTAssertEqual(
+      invalidField(vaultRequest("safe_tx", "safeTx", safeTxBody(["data": String(repeating: "ab", count: 8_193)]))),
+      "safeTx.data")
+  }
+
+  private func createBody(_ overrides: [String: Any] = [:]) -> [String: Any] {
+    var body: [String: Any] = [
+      "owner": holder, "guardian": token, "cooldownSecs": 172_800, "salt": String(repeating: "cd", count: 32),
+      "nonce": "7", "maxFeePerGas": "2000000000", "maxPriorityFeePerGas": "1000000",
+    ]
+    for (key, value) in overrides { body[key] = value }
+    return body
+  }
+
+  func testAVaultCreationParsesToTypedParameters() throws {
+    let input = try parse(vaultRequest("vault_create", "vaultCreate", createBody()))
+    XCTAssertEqual(input.kind, .vaultCreate)
+    guard case let .create(create) = input.vault else { return XCTFail("expected a creation") }
+    XCTAssertEqual(create.cooldownSecs, 172_800)
+    XCTAssertEqual(create.salt.count, 32)
+    XCTAssertEqual(create.nonce, 7)
+    XCTAssertEqual(create.maxFeePerGas, "2000000000")
+  }
+
+  func testAVaultCreationWithAShortSaltOrAFloatFeeIsRefused() {
+    XCTAssertEqual(
+      invalidField(vaultRequest("vault_create", "vaultCreate", createBody(["salt": String(repeating: "cd", count: 31)]))),
+      "vaultCreate.salt")
+    XCTAssertEqual(
+      invalidField(vaultRequest("vault_create", "vaultCreate", createBody(["maxFeePerGas": "1e9"]))),
+      "vaultCreate.maxFeePerGas")
+    XCTAssertEqual(
+      invalidField(vaultRequest("vault_create", "vaultCreate", createBody(["nonce": "x"]))), "vaultCreate.nonce")
+    XCTAssertEqual(
+      invalidField(vaultRequest("vault_create", "vaultCreate", createBody(["guardian": "0x12"]))),
+      "vaultCreate.guardian")
+  }
+
+  private var configBody: [String: Any] {
+    [
+      "safe": safe, "delay": token, "canceller": holder, "owner": holder, "guardian": token,
+      "cooldownSecs": 86_400, "expirationSecs": 604_800,
+    ]
+  }
+
+  private func replaceBody(_ overrides: [String: Any] = [:]) -> [String: Any] {
+    var body: [String: Any] = [
+      "config": configBody, "owners": [holder, token], "modules": [token, holder], "newGuardian": safe,
+      "safeNonce": "9",
+    ]
+    for (key, value) in overrides { body[key] = value }
+    return body
+  }
+
+  func testAGuardianReplacementCarriesFreshReadsAndNeverATicket() throws {
+    let input = try parse(vaultRequest("replace_guardian", "replaceGuardian", replaceBody()))
+    XCTAssertEqual(input.kind, .replaceGuardian)
+    guard case let .replaceGuardian(replace) = input.vault else { return XCTFail("expected a replacement") }
+    XCTAssertEqual(replace.owners, [holder, token])
+    XCTAssertEqual(replace.config.expirationSecs, 604_800)
+    XCTAssertEqual(replace.safeNonce, "9")
+  }
+
+  func testAMalformedGuardianReplacementIsRefused() {
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["owners": [String]()]))),
+      "replaceGuardian.owners")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["modules": [String](repeating: token, count: 17)]))),
+      "replaceGuardian.modules")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["newGuardian": "x"]))),
+      "replaceGuardian.newGuardian")
+    var badConfig = configBody
+    badConfig["safe"] = 1
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["config": badConfig]))),
+      "replaceGuardian.config.safe")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["safeNonce": "1.0"]))),
+      "replaceGuardian.safeNonce")
   }
 }

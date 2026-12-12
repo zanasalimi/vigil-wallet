@@ -5,16 +5,43 @@ use super::{PUSH_TOKEN_TTL_SECS, Store, StoreError, to_i64};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushProvider {
     Expo,
-    Fcm,
-    Apns,
 }
 
 impl PushProvider {
     fn as_str(self) -> &'static str {
         match self {
             Self::Expo => "expo",
-            Self::Fcm => "fcm",
-            Self::Apns => "apns",
+        }
+    }
+
+    fn from_str(text: &str) -> Option<Self> {
+        Some(match text {
+            "expo" => Self::Expo,
+            _ => return None,
+        })
+    }
+}
+
+/// The operating system of a device, which decides the shape of its wake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushPlatform {
+    Android,
+    Ios,
+}
+
+impl PushPlatform {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Android => "android",
+            Self::Ios => "ios",
+        }
+    }
+
+    fn from_str(text: &str) -> Option<Self> {
+        match text {
+            "android" => Some(Self::Android),
+            "ios" => Some(Self::Ios),
+            _ => None,
         }
     }
 }
@@ -24,19 +51,22 @@ impl PushProvider {
 pub struct PushToken {
     pub provider: PushProvider,
     pub token: String,
+    pub platform: Option<PushPlatform>,
 }
 
 impl Store {
-    /// Registers a token, or refreshes its date.
+    /// Registers a token, or refreshes its date and platform.
     pub async fn register_push_token(&self, token: &PushToken, now: u64) -> Result<(), StoreError> {
         sqlx::query!(
-            r#"INSERT INTO push_tokens (provider, token, registered_on)
-               VALUES ($2, $3, (to_timestamp($1::bigint::double precision) AT TIME ZONE 'UTC')::date)
+            r#"INSERT INTO push_tokens (provider, token, registered_on, platform)
+               VALUES ($2, $3, (to_timestamp($1::bigint::double precision) AT TIME ZONE 'UTC')::date, $4)
                ON CONFLICT (provider, token)
-               DO UPDATE SET registered_on = EXCLUDED.registered_on"#,
+               DO UPDATE SET registered_on = EXCLUDED.registered_on,
+                             platform = COALESCE(EXCLUDED.platform, push_tokens.platform)"#,
             to_i64(now)?,
             token.provider.as_str(),
-            token.token
+            token.token,
+            token.platform.map(PushPlatform::as_str)
         )
         .execute(&self.pool)
         .await?;
@@ -53,6 +83,42 @@ impl Store {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// The tokens after `after` in a fixed order, at most `limit`, for a broadcast that walks
+    /// the table page by page.
+    pub async fn push_tokens_after(
+        &self,
+        after: Option<&PushToken>,
+        limit: usize,
+    ) -> Result<Vec<PushToken>, StoreError> {
+        let limit = to_i64(u64::try_from(limit).map_err(|_| StoreError::OutOfRange)?)?;
+        let (provider, token) = after.map_or(("", ""), |t| (t.provider.as_str(), t.token.as_str()));
+        let rows = sqlx::query!(
+            r#"SELECT provider, token, platform FROM push_tokens
+               WHERE (provider, token) > ($1, $2)
+               ORDER BY provider, token
+               LIMIT $3"#,
+            provider,
+            token,
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(PushToken {
+                    provider: PushProvider::from_str(&row.provider)
+                        .ok_or(StoreError::OutOfRange)?,
+                    token: row.token,
+                    platform: row
+                        .platform
+                        .as_deref()
+                        .map(|p| PushPlatform::from_str(p).ok_or(StoreError::OutOfRange))
+                        .transpose()?,
+                })
+            })
+            .collect()
     }
 }
 

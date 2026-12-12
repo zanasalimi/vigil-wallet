@@ -39,12 +39,14 @@ export function EmptyState({
           <GuardianMark size="md" mood={mood} decorative />
         </View>
       )}
-      <AppText variant="headline" style={styles.center}>
+      <AppText variant="headline" accessibilityRole="header" style={styles.center}>
         {title}
       </AppText>
-      <AppText variant="subhead" color="secondary" style={styles.center}>
-        {body}
-      </AppText>
+      {body === '' ? null : (
+        <AppText variant="subhead" color="secondary" style={styles.center}>
+          {body}
+        </AppText>
+      )}
       {actionLabel !== undefined && onAction !== undefined ? (
         <View style={styles.action}>
           <Button

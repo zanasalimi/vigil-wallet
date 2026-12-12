@@ -6,8 +6,8 @@ tags:
 env:
   PIN: '482615'
   MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
-  EXPECTED_ADDRESS_START: 0x9858
-  EXPECTED_ADDRESS_END: Eda94
+  EXPECTED_ADDRESS_START: 9858
+  EXPECTED_ADDRESS_END: da94
 ---
 - runFlow: subflows/launch.yaml
 - tapOn: I already have a wallet
@@ -47,4 +47,5 @@ env:
 - tapOn: Receive
 - assertVisible:
     id: receive-address
-    text: ${EXPECTED_ADDRESS_START}.*${EXPECTED_ADDRESS_END}
+    # The address is read out in groups of four, and that is what the element's label holds.
+    text: Address ${EXPECTED_ADDRESS_START} .* ${EXPECTED_ADDRESS_END}

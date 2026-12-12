@@ -1,3 +1,4 @@
+import { zeroAddress } from 'viem';
 import { chainById } from '../chains/chains';
 import { fakeReader } from '../../test/fakes/reader';
 import { createChainAccess } from './access';
@@ -83,6 +84,114 @@ describe('createChainAccess', () => {
     for (let i = 0; i < 3; i += 1)
       await reader?.transferLogs(account, 1n, 2n).catch(() => undefined);
     expect(broken.display(sepolia, 2)).toHaveLength(1);
+  });
+
+  it('asks again when a node turns a burst away, and stays healthy', async () => {
+    let calls = 0;
+    const access = createChainAccess({
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          head: () => {
+            calls += 1;
+            return calls % 2 === 1
+              ? Promise.reject(Object.assign(new Error('rate limit exceeded'), { code: -32005 }))
+              : Promise.resolve({ number: 1n, timestamp: 1n, baseFeePerGas: 1n });
+          },
+        }),
+    });
+    const [reader] = access.signingPair(sepolia) ?? [];
+    for (let i = 0; i < 3; i += 1)
+      await expect(reader?.head()).resolves.toMatchObject({ number: 1n });
+    expect(access.display(sepolia, 2)).toHaveLength(2);
+  });
+
+  it('waits out a limit that lasts a few seconds before giving up', async () => {
+    let calls = 0;
+    const pauses: number[] = [];
+    const access = createChainAccess({
+      now: () => 0,
+      sleep: (ms) => {
+        pauses.push(ms);
+        return Promise.resolve();
+      },
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          head: () => {
+            calls += 1;
+            return calls <= 4
+              ? Promise.reject(Object.assign(new Error('rate limit exceeded'), { code: -32005 }))
+              : Promise.resolve({ number: 1n, timestamp: 1n, baseFeePerGas: 1n });
+          },
+        }),
+    });
+    const [reader] = access.signingPair(sepolia) ?? [];
+    await expect(reader?.head()).resolves.toMatchObject({ number: 1n });
+    expect(pauses.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThanOrEqual(3_000);
+  });
+
+  it('asks a gas estimate again when the node only turned a burst away, but not a revert', async () => {
+    let calls = 0;
+    const access = createChainAccess({
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          estimateGas: () => {
+            calls += 1;
+            if (calls === 1) return Promise.reject(new Error('Request exceeds defined limit.'));
+            if (calls === 2) return Promise.resolve(21_000n);
+            return Promise.reject(new Error('execution reverted'));
+          },
+        }),
+    });
+    const [reader] = access.signingPair(sepolia) ?? [];
+    const call = { from: zeroAddress, to: zeroAddress, data: '0x' as const, value: 0n };
+    await expect(reader?.estimateGas(call)).resolves.toBe(21_000n);
+    await expect(reader?.estimateGas(call)).rejects.toThrow('execution reverted');
+    expect(calls).toBe(3);
+  });
+
+  it('keeps at most four requests in flight per endpoint, so a burst is not turned away', async () => {
+    let inFlight = 0;
+    let most = 0;
+    const access = createChainAccess({
+      now: () => 0,
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          head: async () => {
+            inFlight += 1;
+            most = Math.max(most, inFlight);
+            await Promise.resolve();
+            await Promise.resolve();
+            inFlight -= 1;
+            return { number: 1n, timestamp: 1n, baseFeePerGas: 1n };
+          },
+        }),
+    });
+    const reader = access.signingPair(sepolia)?.[0];
+    if (reader === undefined) throw new Error('expected a reader');
+    await Promise.all(Array.from({ length: 12 }, () => reader.head()));
+    expect(most).toBe(4);
+  });
+
+  it('does not ask again after an ordinary failure', async () => {
+    let calls = 0;
+    const access = createChainAccess({
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          head: () => {
+            calls += 1;
+            return Promise.reject(new Error('fetch failed'));
+          },
+        }),
+    });
+    const [reader] = access.signingPair(sepolia) ?? [];
+    await expect(reader?.head()).rejects.toThrow('fetch failed');
+    expect(calls).toBe(1);
   });
 
   it('uses the registry chain of the mode for names', () => {

@@ -10,7 +10,7 @@ files := "git ls-files -z --cached --others --exclude-standard"
 js := "git ls-files -z --cached --others --exclude-standard -- '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts'"
 
 # Everything CI runs.
-check: lint test release-gate sqlx-check audit
+check: lint test contracts release-gate sqlx-check audit
 
 # JavaScript bindings for the Rust core, generated from a build without the signer surface.
 bindings:
@@ -37,6 +37,12 @@ release-gate:
     cargo test --locked -p vigil-core --test signed_response
     pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts src/generated cpp/generated $(ls -d android/src/main/jniLibs ios 2>/dev/null)
 
+# Creates the four pad vaults on Base Sepolia and hands them to the burn address. Needs
+# VIGIL_PADS_KEY_FILE (the deployer key, outside the repository, funded with test ETH) and
+# VIGIL_PADS_RPC_URL (an https Base Sepolia endpoint). Safe to run again.
+pads-deploy:
+    cargo run --locked --release -p vigil-pads
+
 fmt:
     {{ files }} | xargs -0 -r -n 50 pnpm exec prettier --write --ignore-unknown
     if [ "{{ rust }}" = yes ]; then cargo fmt --all; fi
@@ -53,6 +59,29 @@ test: bindings
     pnpm -r --if-present run test
     node --test fixtures/attacks/validate.test.mjs
     if [ "{{ rust }}" = yes ]; then cargo test --workspace --all-features --locked; else echo "No Rust crates; skipping cargo test."; fi
+
+# Builds the canceller, checks the build against the bytecode lock the core embeds, and runs the
+# vault tests: the Safe, the Delay and the factories at their pinned addresses, driven with the
+# calldata the core produces. The core's verifier then checks what those contracts returned, and
+# the Safe contracts are rebuilt from the vendored source with solc 0.7.6 and compared with the
+# code on chain.
+# Skipped on a machine without Foundry; in CI a missing Foundry is a failure, so the check can
+# never pass without building and testing the contracts.
+contracts:
+    if command -v forge >/dev/null 2>&1; then \
+        (cd contracts && forge build && node scripts/lock.mjs && node scripts/safe-rebuild.mjs && rm -rf out/snapshots && forge test) && \
+        if [ "{{ rust }}" = yes ]; then VIGIL_FORK_SNAPSHOTS="$PWD/contracts/out/snapshots" cargo test -p vigil-core --test vault_fork_verify --locked -- --include-ignored; fi; \
+    elif [ -n "${CI:-}" ]; then echo "Foundry is required in CI to build and test the contracts." >&2; exit 1; \
+    else echo "Foundry not found; skipping contracts."; fi
+
+# Rewrites the calldata the vault tests replay, from the core that produces it.
+fork-fixtures:
+    VIGIL_WRITE_FORK_FIXTURES=1 cargo test -p vigil-core --test vault_fork_fixtures --locked
+
+# Compares the committed runtime code of the pinned contracts with the chains, as the Delay and
+# Safe tests assume it. Needs the network, so it is never part of `check`.
+pinned-code-check:
+    node contracts/scripts/pinned-code.mjs --check https://sepolia.base.org https://mainnet.base.org
 
 # Maestro flows against an emulator that is already running with the app installed.
 # See apps/mobile/e2e/README.md for the build, the test dapp and the environment they need.

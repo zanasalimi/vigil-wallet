@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { theme } from '../theme';
+import { liveRegion, useAnnounceChange } from './a11y';
 import { AppText } from './AppText';
 import { Icon, type IconName } from './Icon';
 import { minTouchTarget } from './metrics';
@@ -97,13 +98,11 @@ export function Banner({
   testID = 'banner',
 }: BannerProps) {
   const look = looks[variant];
+  const spoken = `${look.name}. ${title}. ${message}`;
+  useAnnounceChange(spoken);
   const content = (
     <>
-      <View
-        accessible
-        accessibilityLabel={look.name}
-        style={[styles.icon, { backgroundColor: look.iconBackground }]}
-      >
+      <View style={[styles.icon, { backgroundColor: look.iconBackground }]}>
         <Icon name={look.icon} size={theme.size['icon-md']} color={look.iconForeground} />
       </View>
       <View style={styles.text}>
@@ -119,7 +118,7 @@ export function Banner({
   const container = [styles.container, { backgroundColor: look.background }];
   const live = {
     accessibilityRole: look.alert ? ('alert' as const) : undefined,
-    accessibilityLiveRegion: look.alert ? ('assertive' as const) : ('polite' as const),
+    ...liveRegion(look.alert ? 'assertive' : 'polite'),
   };
 
   // A link banner is one button, as in the design system; the chevron only hints at it.
@@ -127,9 +126,9 @@ export function Banner({
     return (
       <Pressable
         testID={testID}
-        accessibilityLiveRegion={live.accessibilityLiveRegion}
+        {...liveRegion(look.alert ? 'assertive' : 'polite')}
         accessibilityRole="button"
-        accessibilityLabel={`${actionLabel}. ${title}. ${message}`}
+        accessibilityLabel={`${actionLabel}. ${look.name}. ${title}. ${message}`}
         onPress={onAction}
         style={[container, styles.pressable]}
       >
@@ -141,7 +140,9 @@ export function Banner({
 
   return (
     <View testID={testID} {...live} style={container}>
-      {content}
+      <View accessible accessibilityLabel={spoken} style={styles.group}>
+        {content}
+      </View>
       {actionLabel !== undefined && onAction !== undefined ? (
         <Pressable
           accessibilityRole="button"
@@ -188,6 +189,13 @@ const styles = StyleSheet.create({
     borderRadius: iconSize / 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  group: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.space['3'],
   },
   text: { flex: 1, minWidth: 0, gap: theme.space['0.5'] },
   action: {

@@ -1,0 +1,56 @@
+# Welcome to the guardian screen through "Restore a guardian phone" with a recovery phrase, the
+# way a lost guardian comes back. Pass MNEMONIC, WORD_COUNT (12 or 24) and PIN. The phone ends
+# on "Not paired yet": the vault is found afterwards, from the code the main phone shows.
+appId: app.vigil.wallet
+---
+- runFlow: launch.yaml
+- tapOn:
+    id: restore-as-guardian
+- tapOn: Recovery phrase
+- extendedWaitUntil:
+    visible: Enter your recovery phrase
+- runFlow:
+    file: enter-phrase.yaml
+    env:
+      MNEMONIC: ${MNEMONIC}
+      WORD_COUNT: ${WORD_COUNT}
+- tapOn: Import
+- extendedWaitUntil:
+    visible: Create a PIN
+    timeout: 30000
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Enter it again
+- runFlow:
+    file: enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Not now|Set a screen lock first|Add a backup file?
+    timeout: 30000
+- runFlow:
+    when:
+      visible: Not now
+    commands:
+      - tapOn: Not now
+- runFlow:
+    when:
+      visible: Set a screen lock first
+    commands:
+      - tapOn: Continue
+- extendedWaitUntil:
+    visible: Add a backup file?
+- tapOn: Skip
+- extendedWaitUntil:
+    visible: Add a second PIN?
+    timeout: 30000
+- tapOn: Skip
+- extendedWaitUntil:
+    visible: You're protected
+- tapOn: Open wallet
+- extendedWaitUntil:
+    visible:
+      id: guardian-not-paired

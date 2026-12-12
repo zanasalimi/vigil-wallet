@@ -6,7 +6,7 @@ package app.vigil.signer.core
  * keeps every rule that is not cryptography testable on a JVM, and keeps the generated types
  * out of the views.
  */
-interface KeyCore {
+interface KeyCore : WakeCore {
   fun bip39Words(): List<String>
 
   fun generateSeed(wordCount: WordCount): CoreSeed
@@ -18,6 +18,7 @@ interface KeyCore {
 
   fun provision(
     seed: CoreSeed,
+    mode: InstallMode,
     pin: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
@@ -38,12 +39,43 @@ interface KeyCore {
   /** Like [provision], from an opened backup instead of a fresh seed. */
   fun restore(
     backup: CoreBackup,
+    mode: InstallMode,
     pin: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
     presenceKeyB: ByteArray?,
     hardware: HardwareDevice,
   ): Provisioned
+}
+
+/** One page of the signed flag feed exactly as the server sent it, with the hash of the request it answers. */
+class FeedPage(val envelope: ByteArray, val requestHash: ByteArray)
+
+/**
+ * The install-level half of the core: what the push handler needs with no persona open, and
+ * so no PIN. The salt and filter are the install's, identical whichever persona is later opened.
+ */
+interface WakeCore {
+  /**
+   * Whether anything on this page deserves the fixed notification. Throws [KeyFailure] when
+   * the page does not verify against the pinned key or the install state has the wrong size.
+   */
+  fun wakeMatches(page: FeedPage, installSalt: ByteArray, filter: ByteArray): Boolean
+}
+
+/** A contract or token on one chain that a persona wants a wake for. [chainId] is decimal. */
+class FilterEntry(val chainId: String, val address: String)
+
+/** The install's new union filter and the persona's 256 inserts to keep in its own store. */
+class FilterUpdate(val filter: ByteArray, val inserts: ByteArray)
+
+/** What an open persona contributes to the install's union filter. */
+interface FilterSession {
+  /** Throws [KeyFailure]. The filter keeps its size and fill whatever [own] holds. */
+  fun updateFilter(installSalt: ByteArray, filter: ByteArray, previousInserts: ByteArray, own: List<FilterEntry>): FilterUpdate
+
+  /** The account address the core derives from the open slot's own entropy. Throws [KeyFailure]. */
+  fun decoyAddress(index: UInt): String
 }
 
 /** A decrypted backup section. Closing it zeroizes the Rust copy. */
@@ -58,6 +90,9 @@ class BackupWritten(val file: ByteArray, val slotBlob: ByteArray)
 
 /** The second persona's slot and its empty store. */
 class SealedPersona(val slot: ByteArray, val store: ByteArray)
+
+/** What the install is for. Both personas of one install share it and it never changes. */
+enum class InstallMode(val wire: String) { Wallet("wallet"), Guardian("guardian") }
 
 enum class WordCount(val words: Int) { Twelve(12), TwentyFour(24) }
 
@@ -105,10 +140,42 @@ enum class UnlockFailureCode { WrongPin, Corrupted, UnsupportedVersion, Hardware
 class UnlockFailure(val code: UnlockFailureCode) : Exception(code.name)
 
 /** Decrypted slot contents. Every method throws [KeyFailure] with `Locked` after [lock]. */
-interface CoreSession : AutoCloseable {
+interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
   fun slot(): SlotLetter
 
   fun address(index: UInt): String
+
+  fun installMode(): InstallMode
+
+  /** Starts the exchange that makes this phone the main phone or the guardian of a vault. Throws [PairFailure]. */
+  fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing
+
+  /**
+   * The vault a plan frame describes, with the addresses the core computes for it, once the frame's
+   * signature checks out against [peer]'s key and the pairing's transcript. Throws [PairFailure].
+   */
+  fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault
+
+  /** The text parts of the signed plan frame for [peer]'s pairing and a 32-byte [salt]. Throws [PairFailure]. */
+  fun signPlan(peer: PairedPeer, salt: ByteArray): List<String>
+
+  /** The text parts of the signed frame that hands [pin]'s vault to the guardian of [peer]'s pairing. Throws [PairFailure]. */
+  fun signMove(peer: PairedPeer, pin: VaultPin): List<String>
+
+  /**
+   * Whether the core accepts [snapshot], the raw results of the reads it asked for, as the vault [config] on
+   * [chainId]. A core that cannot check says no.
+   */
+  fun vaultHolds(chainId: ULong, config: VaultConfigData, snapshot: List<ByteArray>): Boolean = false
+
+  /** The addresses the core computes for the vault a creation request asks for. Throws [SignFailure]. */
+  fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault
+
+  /**
+   * The pin the vault of a guardian replacement has once it has run: the new guardian and the canceller the
+   * core installs for it. Throws [SignFailure].
+   */
+  fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin
 
   /** Throws [SignFailure] only for requests that cannot be decoded at all. */
   fun prepare(input: SignInput): Prepared

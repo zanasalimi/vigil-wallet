@@ -4,7 +4,8 @@
 use alloy_primitives::{Address, U256};
 
 use crate::decode::{
-    Call, PERMIT2, ReasonCode, Refusal, decode_calldata, selectors, transaction_fields,
+    Call, DecodeContext, PERMIT2, ReasonCode, Refusal, TypedDataKind, decode_calldata,
+    decode_typed_data, selectors, transaction_fields,
 };
 use crate::grants::is_broad_grant_with_decimals;
 
@@ -89,6 +90,148 @@ pub fn revoke_call(target: &RevokeTarget) -> Result<RevokeCall, Refusal> {
             }
         }
     })
+}
+
+/// Permit2 refuses a nonce jump larger than this.
+pub const PERMIT2_NONCE_JUMP: u64 = 65_535;
+/// The landing nonce is drawn from `PERMIT2_MIN_JUMP..=PERMIT2_MAX_JUMP` above the current one.
+/// A permit is valid only for the nonce Permit2 holds, so the nonce the owner is moved to is
+/// the one permit that comes alive. It must not be a value a phisher can guess and have signed
+/// ahead of time, which rules out the largest jump and the next few nonces.
+pub const PERMIT2_MIN_JUMP: u64 = 16_384;
+pub const PERMIT2_MAX_JUMP: u64 = PERMIT2_NONCE_JUMP - 1;
+
+/// `invalidateNonces(address,address,uint48)` of Permit2's AllowanceTransfer.
+const INVALIDATE_NONCES: [u8; 4] = [0x65, 0xd9, 0x72, 0x3c];
+const NONCE_BITS: usize = 48;
+
+/// The call that moves the owner's Permit2 nonce for `spender` on `token` forward by a random
+/// distance. Revoking a Permit2 allowance only zeroes what is set now: a signed `PermitSingle`
+/// can still be submitted later, by anyone, and sets the allowance again. A permit is valid only
+/// for the nonce it names and the nonce Permit2 holds, so every permit signed for a nonce the
+/// jump passes over is dead.
+///
+/// A permit signed for the nonce the jump lands on is not dead, it becomes the one valid permit.
+/// A random landing keeps a phisher from choosing that nonce in advance, but cannot rule it out:
+/// the interface says so plainly instead of promising that every permit has ended.
+///
+/// `current_nonce` is the nonce Permit2 reports for the owner, token and spender, read from the
+/// chain by the caller.
+///
+/// # Errors
+///
+/// `malformed_input` for a contract other than the compiled Permit2, for a nonce that leaves no
+/// room below 48 bits, and when the system cannot provide random bytes.
+pub fn permit2_invalidate_call(
+    permit2: Address,
+    token: Address,
+    spender: Address,
+    current_nonce: U256,
+) -> Result<RevokeCall, Refusal> {
+    if permit2 != PERMIT2 {
+        return Err(Refusal::malformed());
+    }
+    let limit = (U256::from(1u8) << NONCE_BITS) - U256::from(1u8);
+    let room = limit
+        .checked_sub(current_nonce)
+        .and_then(|room| u64::try_from(room).ok())
+        .filter(|room| *room > 0)
+        .ok_or_else(Refusal::malformed)?;
+    let longest = room.min(PERMIT2_MAX_JUMP);
+    let shortest = PERMIT2_MIN_JUMP.min(longest);
+    let jump = random_in(shortest, longest)?;
+    // The checks above bound the sum by the 48-bit limit.
+    let new_nonce = current_nonce
+        .checked_add(U256::from(jump))
+        .ok_or_else(Refusal::malformed)?;
+    Ok(RevokeCall {
+        to: permit2,
+        data: words(
+            INVALIDATE_NONCES,
+            &[
+                address_word(token),
+                address_word(spender),
+                new_nonce.to_be_bytes::<32>(),
+            ],
+        ),
+    })
+}
+
+/// `allowance(address,address,address)` of Permit2's AllowanceTransfer.
+const ALLOWANCE: [u8; 4] = [0x92, 0x7d, 0xa1, 0x05];
+
+/// A read of Permit2's allowance for one token and spender of a permit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Permit2Query {
+    pub token: Address,
+    pub spender: Address,
+    pub to: Address,
+    pub data: Vec<u8>,
+}
+
+/// The reads a Permit2 allowance permit needs before it can be signed: one `allowance` call per
+/// token it names, for the owner who would sign. Empty for any other request. The caller
+/// sends them to the chain and hands the answers back unread, so the nonce is judged here.
+///
+/// # Errors
+///
+/// The refusal of the typed-data decoder when the document cannot be read or names another
+/// chain.
+pub fn permit2_allowance_reads(
+    json: &[u8],
+    chain_id: u64,
+    owner: Address,
+) -> Result<Vec<Permit2Query>, Refusal> {
+    let summary = decode_typed_data(&DecodeContext::new(chain_id, 0, owner), json)?;
+    let Some(typed) = summary.typed_data else {
+        return Ok(Vec::new());
+    };
+    if !matches!(
+        typed.kind,
+        TypedDataKind::Permit2Single | TypedDataKind::Permit2Batch
+    ) {
+        return Ok(Vec::new());
+    }
+    let mut out: Vec<Permit2Query> = Vec::new();
+    for grant in &typed.grants {
+        if out
+            .iter()
+            .any(|q| q.token == grant.token && q.spender == grant.spender)
+        {
+            continue;
+        }
+        out.push(Permit2Query {
+            token: grant.token,
+            spender: grant.spender,
+            to: PERMIT2,
+            data: words(
+                ALLOWANCE,
+                &[
+                    address_word(owner),
+                    address_word(grant.token),
+                    address_word(grant.spender),
+                ],
+            ),
+        });
+    }
+    Ok(out)
+}
+
+/// The nonce in an `allowance` answer: three words, the last a clean 48-bit number.
+pub(crate) fn permit2_nonce_of(result: &[u8]) -> Option<U256> {
+    let (_, nonce) = result.split_at_checked(64)?;
+    let (high, _) = nonce.split_at_checked(26)?;
+    (nonce.len() == 32 && high.iter().all(|b| *b == 0)).then(|| U256::from_be_slice(nonce))
+}
+
+/// A value in `low..=high` from the operating system's random source. The bias of the modulo is
+/// below one part in 2^32 of the range, which does not matter for a value that only has to be
+/// unguessable by a third party.
+fn random_in(low: u64, high: u64) -> Result<u64, Refusal> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).map_err(|_| Refusal::malformed())?;
+    let span = high - low + 1;
+    Ok(low + u64::from_be_bytes(bytes) % span)
 }
 
 /// Replaces the amount of an exact ERC-20 `approve(spender, amount)` transaction that carries

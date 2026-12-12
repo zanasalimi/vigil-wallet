@@ -6,6 +6,7 @@
   },
   "include": [
     "app.config.ts",
+    "index.ts",
     "app",
     "src",
     "test",

@@ -2,6 +2,7 @@ package app.vigil.signer.ui
 
 import android.content.Context
 import android.graphics.Canvas
+import android.util.TypedValue
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.SystemClock
@@ -9,22 +10,27 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.widget.TextView
+import androidx.core.view.ViewCompat
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import app.vigil.signer.logic.HoldGesture
 
 /**
- * Hold to confirm. The fill follows a clock, so the 1.2 s is real time; an early release
+ * Hold to confirm. The fill follows a clock, so the hold is real time; an early release
  * drains back on the smooth spring, and with reduced motion the fill just clears. A screen
- * reader cannot hold, so the sheet swaps this for a two-step button instead.
+ * reader, Switch Access or Voice Access cannot hold, so the sheet swaps this for a two-step
+ * button, and until it has, the "Sign" action and a plain click both go to [onAssistiveSign].
  */
 internal class HoldButton(
   context: Context,
   private val label: String,
+  durationMillis: Long = HoldGesture.HOLD_MILLIS,
+  private val onAssistiveSign: () -> Unit,
   private val onCompleted: () -> Unit,
 ) : View(context) {
-  private val gesture = HoldGesture()
+  private val gesture = HoldGesture(durationMillis)
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val bounds = RectF()
   private var progress = 0f
@@ -49,10 +55,23 @@ internal class HoldButton(
     isClickable = true
     isFocusable = true
     contentDescription = label
+    asButton()
+    // A touch is handled in onTouchEvent, so this only runs for an accessibility click.
+    setOnClickListener { onAssistiveSign() }
+    ViewCompat.addAccessibilityAction(this, Copy.SIGN) { _, _ ->
+      onAssistiveSign()
+      true
+    }
   }
 
+  private fun labelSize(): Float =
+    TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, HOLD_TEXT_SP, resources.displayMetrics)
+
+  // The label is drawn in sp, so the button grows with the system font size instead of clipping it.
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    setMeasuredDimension(getDefaultSize(0, widthMeasureSpec), context.dp(Sizes.BUTTON_LG))
+    paint.textSize = labelSize()
+    val textHeight = paint.descent() - paint.ascent() + 2 * context.dp(Space.S3)
+    setMeasuredDimension(getDefaultSize(0, widthMeasureSpec), maxOf(context.dp(Sizes.BUTTON_LG), textHeight.toInt()))
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -99,14 +118,17 @@ internal class HoldButton(
     paint.color = Palette.surface2
     canvas.drawRoundRect(bounds, radius, radius, paint)
     if (progress > 0f) {
+      // A solid amber fill would put white text on a light colour, so the fill is a tint.
       paint.color = Palette.warning
+      paint.alpha = FILL_ALPHA
       val save = canvas.save()
       canvas.clipRect(0f, 0f, width * progress, height.toFloat())
       canvas.drawRoundRect(bounds, radius, radius, paint)
       canvas.restoreToCount(save)
     }
+    paint.alpha = OPAQUE
     paint.color = Palette.textPrimary
-    paint.textSize = context.dp(HOLD_TEXT_DP).toFloat()
+    paint.textSize = labelSize()
     paint.textAlign = Paint.Align.CENTER
     paint.isFakeBoldText = true
     val baseline = height / 2f - (paint.ascent() + paint.descent()) / 2f
@@ -117,7 +139,9 @@ internal class HoldButton(
   private companion object {
     // The spring runs on a scaled value so its rest threshold is far below one frame of fill.
     const val SCALE = 1000f
-    const val HOLD_TEXT_DP = 16
+    const val HOLD_TEXT_SP = 16f
+    const val FILL_ALPHA = 89
+    const val OPAQUE = 255
   }
 }
 
@@ -126,11 +150,12 @@ internal fun Context.primaryButton(
   background: Int = Palette.actionPrimary,
   foreground: Int = Palette.onPrimary,
   onTap: () -> Unit,
-): View =
+): TextView =
   text(label, 16f, foreground, bold = true, gravity = Gravity.CENTER).apply {
     this.background = roundedBackground(background, Radius.MD)
     minHeight = dp(Sizes.BUTTON_LG)
     isClickable = true
     isFocusable = true
+    asButton()
     setOnClickListener { onTap() }
   }

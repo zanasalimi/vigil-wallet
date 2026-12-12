@@ -1,0 +1,26 @@
+# Hands this phone the text of the frame the other phone posted under SLOT: it is typed into the
+# text field next to the camera, the way a user without a camera enters it, then used. Pass SLOT,
+# RELAY_URL and PASTE_ID, the id of that field.
+# A frame is several lines; they are joined with spaces, which the field splits on again.
+appId: app.vigil.wallet
+---
+- runFlow:
+    file: receive.yaml
+    env:
+      SLOT: ${SLOT}
+      RELAY_URL: ${RELAY_URL}
+- evalScript: ${output.frame = output.relay.trim().split(/\s+/).join(' ')}
+# The camera sits above the field, so on a short screen the field starts below it.
+- scrollUntilVisible:
+    element:
+      id: ${PASTE_ID}
+    direction: DOWN
+- tapOn:
+    id: ${PASTE_ID}
+- inputText: ${output.frame}
+- hideKeyboard
+# A long frame grows the field and pushes the button below the screen.
+- scrollUntilVisible:
+    element: Use text
+    direction: DOWN
+- tapOn: Use text

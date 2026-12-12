@@ -40,6 +40,33 @@ describe('onboarding, create', () => {
     expect(state(onboarding).step).toBe('backup-choice');
   });
 
+  it('makes a wallet install by default', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    await onboarding.create();
+    await onboarding.skipBackup();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'wallet');
+  });
+
+  it('makes a guardian install when the guardian entry was chosen, with the same backup step', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    await onboarding.create('guardian');
+    expect(state(onboarding).step).toBe('backup-choice');
+    await onboarding.skipBackup();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'guardian');
+  });
+
+  it('forgets the guardian choice when the seed is discarded', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    await onboarding.create('guardian');
+    await onboarding.discard();
+    await onboarding.create();
+    await onboarding.skipBackup();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'wallet');
+  });
+
   it('reports a key creation failure', async () => {
     const vault = fakeVault({ exists: false });
     vault.generateSeed = () => Promise.reject(new Error('no'));
@@ -213,7 +240,12 @@ describe('onboarding, file backup', () => {
     const { onboarding, vault } = await toFileBackup();
     expect(vault.calls.slice(-2)).toEqual(['sealBackup', 'exportBackup']);
     expect(state(onboarding).step).toBe('duress');
-    expect(onboarding.outcome()).toEqual({ phrase: 'none', fileAtMs: 1234 });
+    expect(onboarding.outcome()).toEqual({
+      phrase: 'none',
+      fileAtMs: 1234,
+      duressSet: false,
+      restored: false,
+    });
   });
 
   it('shows a failed export with a retry and a skip, and marks nothing', async () => {
@@ -259,6 +291,17 @@ describe('onboarding, import', () => {
     expect(onboarding.outcome().phrase).toBe('imported');
   });
 
+  it('marks the recovery review due after the words are imported, and not after a new wallet', async () => {
+    const imported = setup();
+    imported.onboarding.chooseImport();
+    await imported.onboarding.importPhrase();
+    expect(imported.onboarding.outcome().restored).toBe(true);
+
+    const created = setup();
+    created.onboarding.begin('welcome');
+    expect(created.onboarding.outcome().restored).toBe(false);
+  });
+
   it('stays on the choice when the picker is closed', async () => {
     const { onboarding, vault } = setup();
     onboarding.chooseImport();
@@ -285,6 +328,52 @@ describe('onboarding, import', () => {
   });
 });
 
+describe('onboarding, a guardian restored from its words or file', () => {
+  it('provisions a guardian install from the imported words', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    onboarding.begin('welcome');
+    onboarding.chooseImport('guardian');
+    expect(state(onboarding).step).toBe('import-choice');
+    await onboarding.importPhrase();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'guardian');
+  });
+
+  it('asks the signer to restore a guardian install from the file', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.chooseImport('guardian');
+    await onboarding.restoreFile();
+    expect(vault.restoredAs).toEqual(['guardian']);
+  });
+
+  it('restores a wallet install unless the guardian entry was chosen', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.begin('restore');
+    await onboarding.restoreFile();
+    expect(vault.restoredAs).toEqual(['wallet']);
+  });
+
+  it('forgets the guardian choice when the user goes back to the welcome step', async () => {
+    const { onboarding, vault } = setup();
+    const provision = jest.spyOn(vault, 'provision');
+    onboarding.chooseImport('guardian');
+    onboarding.begin('welcome');
+    onboarding.chooseImport();
+    await onboarding.importPhrase();
+    expect(provision).toHaveBeenCalledWith(expect.anything(), 'wallet');
+  });
+
+  it('keeps the guardian choice when a failed restore is retried', async () => {
+    const { onboarding, vault } = setup();
+    onboarding.chooseImport('guardian');
+    vault.results.restore = { status: 'failed', reason: 'unreadable' };
+    await onboarding.restoreFile();
+    vault.results.restore = { status: 'restored' };
+    await onboarding.retry();
+    expect(vault.restoredAs).toEqual(['guardian', 'guardian']);
+  });
+});
+
 describe('onboarding, restore from a file', () => {
   it('restores, then continues like any new wallet', async () => {
     const { onboarding, vault } = setup();
@@ -294,7 +383,12 @@ describe('onboarding, restore from a file', () => {
     expect(state(onboarding).step).toBe('biometrics');
     await onboarding.skipBiometrics();
     expect(state(onboarding).step).toBe('duress');
-    expect(onboarding.outcome()).toEqual({ phrase: 'none', fileAtMs: 1234 });
+    expect(onboarding.outcome()).toEqual({
+      phrase: 'none',
+      fileAtMs: 1234,
+      duressSet: false,
+      restored: true,
+    });
   });
 
   it.each([
@@ -360,7 +454,26 @@ describe('onboarding, second PIN and finish', () => {
     const parts = setup();
     await parts.onboarding.create();
     await parts.onboarding.continueWith('phrase');
-    expect(parts.onboarding.outcome()).toEqual({ phrase: 'checked', fileAtMs: null });
+    expect(parts.onboarding.outcome()).toEqual({
+      phrase: 'checked',
+      fileAtMs: null,
+      duressSet: false,
+      restored: false,
+    });
+  });
+
+  it('records that a duress PIN was set, so a restore can offer it again', async () => {
+    const { onboarding } = await toDuress();
+    await onboarding.setDuress();
+    expect(onboarding.outcome().duressSet).toBe(true);
+  });
+
+  it('does not record a duress PIN that was refused or skipped', async () => {
+    const { onboarding, vault } = await toDuress();
+    vault.results.duress = 'failed';
+    await onboarding.setDuress();
+    onboarding.skipDuress();
+    expect(onboarding.outcome().duressSet).toBe(false);
   });
 });
 
@@ -374,9 +487,11 @@ describe('onboarding, secrets', () => {
     const { onboarding } = setup(vault);
     await onboarding.create();
     await onboarding.continueWith('phrase');
-    for (const spy of [reveal, check, provision, discard]) {
+    for (const spy of [reveal, check, discard]) {
       expect(spy.mock.calls).toEqual([['seed-1']]);
     }
+    // The install mode is a plain word, not a secret.
+    expect(provision.mock.calls).toEqual([['seed-1', 'wallet']]);
     expect(JSON.stringify(onboarding.state.get())).not.toMatch(/seed-1/);
   });
 });

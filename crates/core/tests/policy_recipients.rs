@@ -190,9 +190,9 @@ fn paying_yourself_needs_no_verdict() {
     let p = run(&tx_to(USDC, &data), &[], &context()).unwrap();
     let said_incomplete = match &p.outcome {
         PolicyOutcome::Allowed => false,
-        PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => {
-            reasons.contains(&R::RiskIncomplete)
-        }
+        PolicyOutcome::Caution { reasons }
+        | PolicyOutcome::Blocked { reasons }
+        | PolicyOutcome::Guarded { reasons } => reasons.contains(&R::RiskIncomplete),
     };
     assert!(!said_incomplete, "{:?}", p.outcome);
 }

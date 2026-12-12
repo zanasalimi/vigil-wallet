@@ -7,7 +7,7 @@ import { Chip } from '../components/Chip';
 import { EmptyState } from '../components/EmptyState';
 import { PriceChart } from '../components/PriceChart';
 import { Row } from '../components/Row';
-import { Skeleton } from '../components/Skeleton';
+import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Toast } from '../components/Toast';
 import { copy } from '../copy/copy';
 import type { HomeRow } from '../home/model';
@@ -110,7 +110,9 @@ export function TokenDetailScreen({
               </View>
             )}
             {chart.kind === 'loading' ? (
-              <Skeleton width="100%" height={theme.size['chart-height']} radius="md" />
+              <SkeletonGroup label={copy.common.loading}>
+                <Skeleton width="100%" height={theme.size['chart-height']} radius="md" />
+              </SkeletonGroup>
             ) : chart.kind === 'ready' ? (
               <PriceChart
                 points={chart.points}
@@ -119,7 +121,11 @@ export function TokenDetailScreen({
             ) : (
               <EmptyState title={copy.home.noPriceHistory} body="" testID="chart-empty" />
             )}
-            <View style={styles.ranges}>
+            <View
+              style={styles.ranges}
+              accessibilityRole="radiogroup"
+              accessibilityLabel={copy.common.priceRange}
+            >
               {ranges.map((entry) => (
                 <Chip
                   key={entry}

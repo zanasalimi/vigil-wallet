@@ -43,6 +43,8 @@ export function ReceiveScreen({ account, onBackUp, onBack }: ReceiveScreenProps)
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chips}
+            accessibilityRole="radiogroup"
+            accessibilityLabel={copy.common.network}
             testID="receive-network-picker"
           >
             {chains.map((entry) => (

@@ -81,7 +81,8 @@ It reads:
 - `VIGIL_WATCHER_CONFIG`, required: a JSON file with the chains to scan, the burst detection
   settings, the poll and wake intervals, and optionally `hacked_list_path`.
 - `ALCHEMY_API_KEY`: when set, the watcher reads live chains through Alchemy, falling back to
-  each chain's `fallback_rpc_url`.
+  each chain's `fallback_rpc_url`. A chain with `rpc_url` set reads that endpoint instead of
+  Alchemy, for a plan whose `eth_getLogs` range is too small to keep up.
 - `VIGIL_WATCHER_FIXTURE`: when `ALCHEMY_API_KEY` is not set, the recorded chain data to
   replay instead. Required in that case.
 - `DATABASE_URL`: when set, flags go to Postgres where the API reads them; otherwise they are
@@ -96,12 +97,19 @@ The repository has no example configuration file. A minimal one for the recorded
     {
       "chain_id": 1,
       "confirmations": 12,
+      "block_time_secs": 12,
       "max_log_range": 2000,
       "max_blocks_per_tick": 5000,
       "start_block": 900
     }
   ],
-  "burst": { "min_distinct_holders": 10, "window_blocks": 50, "max_tracked_pairs": 10000 },
+  "burst": {
+    "min_distinct_holders": 10,
+    "window_secs": 600,
+    "max_recipients": 3,
+    "min_holder_age_secs": 1200,
+    "max_tracked_pairs": 10000
+  },
   "wake_interval_secs": 10,
   "poll_interval_secs": 4,
   "hacked_list_path": "crates/watcher/tests/fixtures/hacked.json"

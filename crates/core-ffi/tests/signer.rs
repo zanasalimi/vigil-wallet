@@ -15,8 +15,8 @@ use sha2::{Digest, Sha256};
 use vigil_core::signing::{ConfirmGate, SignFailure};
 use vigil_core_ffi::{
     BackupError, Confirmation, GatedSignError, HardwareBinding, HardwareError, HardwareKind,
-    KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, UnlockError, WordCount, bip39_words,
-    open_backup, passphrase_strength, provision, restore, unlock, unlock_with_keys,
+    KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, SlotMode, UnlockError, WordCount,
+    bip39_words, open_backup, passphrase_strength, provision, restore, unlock, unlock_with_keys,
 };
 
 const PIN: &[u8] = b"123456";
@@ -125,7 +125,16 @@ fn words_are_the_bip39_list_and_seeds_round_trip_through_indices() {
 
 #[test]
 fn provision_unlock_and_lock() {
-    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let provisioned = provision(
+        seed(),
+        SlotMode::Wallet,
+        PIN.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
     assert_eq!(provisioned.slot_a.len(), 582);
     assert_eq!(provisioned.install_salt.len(), 32);
     let session = unlock(
@@ -176,11 +185,29 @@ fn core_failures_that_the_app_cannot_act_on_become_internal() {
         ..FLOOR
     };
     assert_eq!(
-        provision(seed(), PIN.to_vec(), too_weak, None, None, hardware()).err(),
+        provision(
+            seed(),
+            SlotMode::Wallet,
+            PIN.to_vec(),
+            too_weak,
+            None,
+            None,
+            hardware()
+        )
+        .err(),
         Some(KeyError::Internal)
     );
     assert_eq!(
-        provision(seed(), b"12".to_vec(), FLOOR, None, None, hardware()).err(),
+        provision(
+            seed(),
+            SlotMode::Wallet,
+            b"12".to_vec(),
+            FLOOR,
+            None,
+            None,
+            hardware()
+        )
+        .err(),
         Some(KeyError::InvalidPin)
     );
 }
@@ -189,10 +216,28 @@ fn core_failures_that_the_app_cannot_act_on_become_internal() {
 fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
     let angry: Arc<dyn HardwareBinding> = Arc::new(Android { panics: true });
     assert_eq!(
-        provision(seed(), PIN.to_vec(), FLOOR, None, None, angry.clone()).err(),
+        provision(
+            seed(),
+            SlotMode::Wallet,
+            PIN.to_vec(),
+            FLOOR,
+            None,
+            None,
+            angry.clone()
+        )
+        .err(),
         Some(KeyError::Internal)
     );
-    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let provisioned = provision(
+        seed(),
+        SlotMode::Wallet,
+        PIN.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
     assert_eq!(
         unlock(
             PIN.to_vec(),
@@ -220,7 +265,16 @@ fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
 
 #[test]
 fn imports_and_the_decoy_work_through_the_object() {
-    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let provisioned = provision(
+        seed(),
+        SlotMode::Wallet,
+        PIN.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
     let session = unlock(
         PIN.to_vec(),
         provisioned.slot_a.clone(),
@@ -261,7 +315,16 @@ fn imports_and_the_decoy_work_through_the_object() {
 
 #[test]
 fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
-    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let provisioned = provision(
+        seed(),
+        SlotMode::Wallet,
+        PIN.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
     let session = unlock(
         PIN.to_vec(),
         provisioned.slot_a,
@@ -316,7 +379,16 @@ fn backups_round_trip_through_the_object_surface() {
     assert!(passphrase_strength(passphrase.clone()).acceptable);
     assert!(!passphrase_strength(b"short".to_vec()).acceptable);
 
-    let provisioned = provision(seed(), PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let provisioned = provision(
+        seed(),
+        SlotMode::Wallet,
+        PIN.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
     let session = unlock(
         PIN.to_vec(),
         provisioned.slot_a.clone(),
@@ -346,7 +418,59 @@ fn backups_round_trip_through_the_object_surface() {
     );
 
     let opened = open_backup(written.file, passphrase).unwrap();
-    let restored = restore(opened, PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+    let restored = restore(
+        opened,
+        SlotMode::Wallet,
+        PIN.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
     let again = unlock(PIN.to_vec(), restored.slot_a, restored.slot_b, hardware()).unwrap();
     assert_eq!(again.address(0).unwrap(), session.address(0).unwrap());
+}
+
+#[test]
+fn the_install_mode_is_chosen_at_provisioning_and_read_from_the_session() {
+    for mode in [SlotMode::Wallet, SlotMode::Guardian] {
+        let provisioned =
+            provision(seed(), mode, PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+        let session = unlock(
+            PIN.to_vec(),
+            provisioned.slot_a,
+            provisioned.slot_b,
+            hardware(),
+        )
+        .unwrap();
+        assert_eq!(session.slot_mode().unwrap(), mode);
+        session.lock();
+        assert_eq!(session.slot_mode().err(), Some(KeyError::Locked));
+    }
+}
+
+#[test]
+fn a_guardian_install_refuses_imported_keys() {
+    let provisioned = provision(
+        seed(),
+        SlotMode::Guardian,
+        PIN.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
+    let session = unlock(
+        PIN.to_vec(),
+        provisioned.slot_a,
+        provisioned.slot_b,
+        hardware(),
+    )
+    .unwrap();
+    assert_eq!(
+        session.import_key(vec![7; 32]).err(),
+        Some(KeyError::NotAvailable)
+    );
 }

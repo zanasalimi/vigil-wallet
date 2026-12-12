@@ -1,0 +1,20 @@
+# The first setup screen, as every phone with no vault sees it: the prerequisite rows before any
+# form. Opens it from the explainer. A new wallet has no backup and no balance yet, so Continue
+# stays off for the real wallet and the decoy alike.
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: vault-set-up
+- extendedWaitUntil:
+    visible:
+      id: vault-prerequisites
+- assertVisible: Before you start
+- assertVisible: Backup of this phone is complete
+- assertVisible: A second phone with Vigil
+- assertVisible:
+    id: vault-prereq-continue
+    enabled: false
+- assertNotVisible:
+    id: vault-create
+- assertNotVisible:
+    id: vault-dashboard

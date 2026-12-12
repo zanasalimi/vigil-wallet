@@ -8,7 +8,14 @@ class Prepared(
   val outcome: OutcomeKind,
   val digest: ByteArray,
   val confirmDigest: ByteArray,
-)
+) {
+  /** The same decision with the guardian this phone stored shown on a vault creation. */
+  fun withGuardian(guardian: VaultGuardian?): Prepared {
+    val vault = sheet.vault
+    if (guardian == null || vault == null || vault.kind != VaultKind.Create) return this
+    return Prepared(sheet.copy(vault = vault.copy(guardian = guardian)), outcome, digest, confirmDigest)
+  }
+}
 
 enum class LineSeverity { Info, Caution, Red }
 
@@ -102,6 +109,14 @@ data class TypedDataView(
   val fields: List<SheetField>,
 )
 
+enum class VaultKind { Create, ReplaceGuardian, Transfer, Queue, Other }
+
+/** What a vault request is for, as the core classified it, and the vault it touches. */
+data class VaultView(val safe: String, val kind: VaultKind, val guardian: VaultGuardian? = null)
+
+/** The guardian of a vault being created, as this phone's own pairing stored it rather than as the app described it. */
+data class VaultGuardian(val label: String, val address: String)
+
 /** One EIP-7702 authorisation of a type-4 transaction. */
 data class DelegationView(val delegate: String, val chainId: String, val nonce: ULong, val clears: Boolean)
 
@@ -133,6 +148,7 @@ data class SheetModel(
   val intent: String? = null,
   /** What the core found when it compared that answer with the request. */
   val intentResult: IntentComparison? = null,
+  val vault: VaultView? = null,
 )
 
 /** The core's own verdict on the stated intent; no screen infers it from other reasons. */
