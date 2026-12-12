@@ -620,6 +620,15 @@ async fn fallback_is_used_for_outages_but_not_for_range_rejections() {
     );
 }
 
+#[tokio::test]
+async fn a_chain_with_no_fallback_reports_the_primary_failure() {
+    let alone = FallbackSource::new(
+        Failing(SourceError::Transport),
+        FixtureSource::new(Vec::new()),
+    );
+    assert_eq!(alone.chain_head(1).await, Err(SourceError::Transport));
+}
+
 #[test]
 fn recorded_topics_match_the_decoder_signatures() {
     use vigil_watcher::events::{AdminChanged, OwnershipTransferred, Transfer};

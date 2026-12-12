@@ -113,10 +113,24 @@ fn should_fall_back(error: &SourceError) -> bool {
     )
 }
 
+/// A chain with no fallback endpoint answers as unknown there; the primary's own failure is the
+/// one worth reporting.
+fn keep_primary<T>(
+    primary: SourceError,
+    fallback: Result<T, SourceError>,
+) -> Result<T, SourceError> {
+    match fallback {
+        Err(SourceError::UnknownChain(_)) => Err(primary),
+        other => other,
+    }
+}
+
 impl<P: ChainSource, F: ChainSource> ChainSource for FallbackSource<P, F> {
     async fn chain_head(&self, chain_id: ChainId) -> Result<u64, SourceError> {
         match self.primary.chain_head(chain_id).await {
-            Err(e) if should_fall_back(&e) => self.fallback.chain_head(chain_id).await,
+            Err(e) if should_fall_back(&e) => {
+                keep_primary(e, self.fallback.chain_head(chain_id).await)
+            }
             other => other,
         }
     }
@@ -127,14 +141,18 @@ impl<P: ChainSource, F: ChainSource> ChainSource for FallbackSource<P, F> {
         number: u64,
     ) -> Result<Option<B256>, SourceError> {
         match self.primary.block_hash(chain_id, number).await {
-            Err(e) if should_fall_back(&e) => self.fallback.block_hash(chain_id, number).await,
+            Err(e) if should_fall_back(&e) => {
+                keep_primary(e, self.fallback.block_hash(chain_id, number).await)
+            }
             other => other,
         }
     }
 
     async fn logs(&self, chain_id: ChainId, query: &LogQuery) -> Result<Vec<RawLog>, SourceError> {
         match self.primary.logs(chain_id, query).await {
-            Err(e) if should_fall_back(&e) => self.fallback.logs(chain_id, query).await,
+            Err(e) if should_fall_back(&e) => {
+                keep_primary(e, self.fallback.logs(chain_id, query).await)
+            }
             other => other,
         }
     }
@@ -146,7 +164,9 @@ impl<P: ChainSource, F: ChainSource> ChainSource for FallbackSource<P, F> {
         data: Bytes,
     ) -> Result<Bytes, SourceError> {
         match self.primary.call(chain_id, to, data.clone()).await {
-            Err(e) if should_fall_back(&e) => self.fallback.call(chain_id, to, data).await,
+            Err(e) if should_fall_back(&e) => {
+                keep_primary(e, self.fallback.call(chain_id, to, data).await)
+            }
             other => other,
         }
     }
@@ -164,7 +184,7 @@ impl<P: ChainSource, F: ChainSource> ChainSource for FallbackSource<P, F> {
             .await
         {
             Err(e) if should_fall_back(&e) => {
-                self.fallback.call_at(chain_id, to, data, block).await
+                keep_primary(e, self.fallback.call_at(chain_id, to, data, block).await)
             }
             other => other,
         }
@@ -182,11 +202,12 @@ impl<P: ChainSource, F: ChainSource> ChainSource for FallbackSource<P, F> {
             .storage_at(chain_id, address, slot, block)
             .await
         {
-            Err(e) if should_fall_back(&e) => {
+            Err(e) if should_fall_back(&e) => keep_primary(
+                e,
                 self.fallback
                     .storage_at(chain_id, address, slot, block)
-                    .await
-            }
+                    .await,
+            ),
             other => other,
         }
     }
@@ -197,7 +218,9 @@ impl<P: ChainSource, F: ChainSource> ChainSource for FallbackSource<P, F> {
         number: u64,
     ) -> Result<Option<u64>, SourceError> {
         match self.primary.block_timestamp(chain_id, number).await {
-            Err(e) if should_fall_back(&e) => self.fallback.block_timestamp(chain_id, number).await,
+            Err(e) if should_fall_back(&e) => {
+                keep_primary(e, self.fallback.block_timestamp(chain_id, number).await)
+            }
             other => other,
         }
     }
@@ -208,7 +231,9 @@ impl<P: ChainSource, F: ChainSource> ChainSource for FallbackSource<P, F> {
         hash: B256,
     ) -> Result<Option<TxInfo>, SourceError> {
         match self.primary.transaction(chain_id, hash).await {
-            Err(e) if should_fall_back(&e) => self.fallback.transaction(chain_id, hash).await,
+            Err(e) if should_fall_back(&e) => {
+                keep_primary(e, self.fallback.transaction(chain_id, hash).await)
+            }
             other => other,
         }
     }
