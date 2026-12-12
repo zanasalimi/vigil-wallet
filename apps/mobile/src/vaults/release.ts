@@ -9,7 +9,7 @@ import type { PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { Vault } from '../vault/vault';
 import type { WalletAccount } from '../wallet/services';
-import { readSafeNonce, verifyVault } from './chainRead';
+import { readSafeNonce, readVaultNonce } from './chainRead';
 import type { VaultCore } from './core';
 import { sendCall } from './operations';
 import type { VaultRecord } from './types';
@@ -70,6 +70,7 @@ export interface ReleaseDeps {
   /** The signer's own checks of the pairing and the vault pins stand behind these. */
   pairing: Pick<Vault, 'pairRelease' | 'pairReleaseAccept'>;
   nowMs: () => number;
+  wait?: (ms: number) => Promise<void>;
 }
 
 export interface ReleaseController {
@@ -173,16 +174,11 @@ export function createReleaseController(deps: ReleaseDeps): ReleaseController {
       fail('offline');
       return;
     }
-    const check = await verifyVault(pair, deps.vaultCore, record.config);
-    if (check.kind === 'mismatch') {
+    const nonce = await readVaultNonce(pair, deps.vaultCore, record.config, deps.wait);
+    if (nonce === 'mismatch') {
       fail('mismatch');
       return;
     }
-    if (check.kind !== 'protected') {
-      fail('offline');
-      return;
-    }
-    const nonce = await readSafeNonce(pair, record.config.safe);
     if (nonce === null) {
       fail('offline');
       return;

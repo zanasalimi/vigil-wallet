@@ -102,7 +102,11 @@ function make(
       },
     },
   };
-  return { controller: createGuardianRelease(deps), signed, answered };
+  return {
+    controller: createGuardianRelease({ ...deps, wait: () => Promise.resolve() }),
+    signed,
+    answered,
+  };
 }
 
 const failed = (

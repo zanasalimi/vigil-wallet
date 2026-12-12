@@ -130,6 +130,7 @@ function make(
       ...options.pairing,
     },
     nowMs: () => now,
+    wait: () => Promise.resolve(),
   };
   const controller = createReleaseController(deps);
   return {
@@ -229,6 +230,17 @@ describe('starting a release on the main phone', () => {
     const t = make({ core: { verify: () => ({ kind: 'error' }) } });
     await t.controller.start(withdrawal);
     expect(t.controller.state.get().stage).toEqual({ kind: 'failed', reason: 'offline' });
+  });
+
+  it('reads again when one source fails for a moment, as public nodes do under load', async () => {
+    let calls = 0;
+    const flaky = reader(() => {
+      calls += 1;
+      return calls === 1 ? Promise.reject(new Error('busy')) : Promise.resolve(word(7n));
+    });
+    const t = make({ readers: [flaky, reader(() => Promise.resolve(word(7n)))] });
+    await t.controller.start(withdrawal);
+    expect(t.controller.state.get().stage.kind).toBe('waiting');
   });
 
   it('does not sign at a nonce the two sources disagree on or cannot give', async () => {

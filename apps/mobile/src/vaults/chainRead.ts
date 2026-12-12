@@ -226,3 +226,25 @@ export async function awaitReceipt(
   }
   return { kind: 'pending' };
 }
+
+/**
+ * The Safe nonce of a vault the chain shows as planned, or why there is none. Public nodes turn
+ * away bursts and one can be a block behind; both pass within seconds, so the reads are tried a
+ * few times. Both sources must still agree, so a failure that lasts is no answer.
+ */
+export async function readVaultNonce(
+  pair: ReaderPair,
+  vault: Pick<VaultCore, 'readCalls' | 'verify'>,
+  config: VaultConfig,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<bigint | 'mismatch' | null> {
+  for (let attempt = 0; attempt < stateRetries; attempt += 1) {
+    if (attempt > 0) await wait(receiptPollMs);
+    const check = await verifyVault(pair, vault, config);
+    if (check.kind === 'mismatch') return 'mismatch';
+    if (check.kind !== 'protected') continue;
+    const nonce = await readSafeNonce(pair, config.safe);
+    if (nonce !== null) return nonce;
+  }
+  return null;
+}

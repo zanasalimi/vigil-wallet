@@ -5,7 +5,7 @@ import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import type { SafeTxFields, VaultSigner } from '../signing/native';
 import { createStore, type Store } from '../store/store';
-import { readSafeNonce, verifyVault } from '../vaults/chainRead';
+import { readVaultNonce } from '../vaults/chainRead';
 import type { VaultCore } from '../vaults/core';
 import { readSafeLists } from '../vaults/recovery';
 import { releaseFailureOf, safeTxInput } from '../vaults/release';
@@ -65,6 +65,7 @@ export interface GuardianReleaseDeps {
   /** What the native side recognises. The app never writes it. */
   paired: () => PairedState;
   pairing: Pick<Vault, 'pairReleaseRead' | 'pairReleaseAnswer'>;
+  wait?: (ms: number) => Promise<void>;
 }
 
 export interface GuardianRelease {
@@ -176,10 +177,8 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
   ): Promise<GuardianReleaseFailure | null> {
     const pair = deps.access.signingPair(deps.chain);
     if (pair === null) return 'offline';
-    const check = await verifyVault(pair, deps.vaultCore, config);
-    if (check.kind === 'mismatch') return 'mismatch';
-    if (check.kind !== 'protected') return 'offline';
-    const onChain = await readSafeNonce(pair, config.safe);
+    const onChain = await readVaultNonce(pair, deps.vaultCore, config, deps.wait);
+    if (onChain === 'mismatch') return 'mismatch';
     if (onChain === null) return 'offline';
     return onChain === nonce ? null : 'stale';
   }
