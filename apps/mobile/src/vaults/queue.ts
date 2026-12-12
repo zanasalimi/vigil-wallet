@@ -72,7 +72,30 @@ export interface QueueDeps {
   vaultQueue: (query: VaultQueueQuery) => Promise<VaultQueueResult>;
   /** Pause between reads of a Delay the two nodes disagree on; defaults to a real timer. */
   sleep?: (ms: number) => Promise<void>;
+  /** Past items whose outcome is known, kept between reads; see queueMemoryFor. */
+  memory?: QueueMemory;
 }
+
+/** Past items by Delay and nonce. A closed item with a known outcome never changes. */
+export type QueueMemory = Map<string, ClosedItem>;
+
+const memories = new WeakMap<object, QueueMemory>();
+
+/**
+ * The memory for one unlocked wallet, so every screen that reads a vault asks the server and the
+ * nodes only for the history it has not seen yet. A long history read again on every poll would
+ * use up the server's per-address budget, which a guardian on the same network shares.
+ */
+export function queueMemoryFor(owner: object): QueueMemory {
+  const known = memories.get(owner);
+  if (known !== undefined) return known;
+  const created: QueueMemory = new Map();
+  memories.set(owner, created);
+  return created;
+}
+
+const memoryKey = (record: VaultRecord, nonce: bigint): string =>
+  `${record.config.delay.toLowerCase()}:${nonce.toString()}`;
 
 interface Candidate {
   fields: ItemFields;
@@ -221,6 +244,9 @@ async function readHistory(
       foreign: !here.has(candidate.txHash.toLowerCase()),
     }))
     .reverse();
+  for (const item of closed) {
+    if (item.status !== 'unknown') deps.memory?.set(memoryKey(record, item.nonce), item);
+  }
   return { closed, historyComplete };
 }
 
@@ -252,7 +278,16 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
   const truncated = to < state.queueNonce;
   // The recent past shares the 500: whatever the waiting items leave over, newest first.
   const room = BigInt(maxQueueItems) - (to - state.txNonce);
-  const lowest = state.txNonce - (state.txNonce < room ? state.txNonce : room);
+  const oldest = state.txNonce - (state.txNonce < room ? state.txNonce : room);
+  // The oldest items whose outcome was seen before are not asked for again, newest first.
+  const remembered: ClosedItem[] = [];
+  let lowest = oldest;
+  for (;;) {
+    const known = lowest < state.txNonce ? deps.memory?.get(memoryKey(record, lowest)) : undefined;
+    if (known === undefined) break;
+    remembered.unshift(known);
+    lowest += 1n;
+  }
   const headBlock = await deps.pair[0].head().then(
     (head) => head.number,
     () => null,
@@ -268,7 +303,7 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
       source: 'chain',
       serverIgnored: false,
       truncated: false,
-      closed: [],
+      closed: remembered,
       historyComplete: true,
     };
   }
@@ -324,5 +359,14 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
   // A server that answered with a list that did not stand up is told to the user once.
   const serverIgnored = source === 'chain' && server.answered;
   const history = await readHistory(deps, record, state, lowest, headBlock, from, here);
-  return { kind: 'ok', state, items, source, serverIgnored, truncated, ...history };
+  return {
+    kind: 'ok',
+    state,
+    items,
+    source,
+    serverIgnored,
+    truncated,
+    closed: [...history.closed, ...remembered],
+    historyComplete: history.historyComplete,
+  };
 }

@@ -6,6 +6,7 @@ import { useStore } from '../store/store';
 import { useWallet } from '../wallet/context';
 import type { WalletAccount, WalletServices } from '../wallet/services';
 import { createVaultController, type VaultController, type VaultState } from './controller';
+import { queueMemoryFor } from './queue';
 import { useReread } from './useReread';
 
 /** The one network vaults run on while the contracts are only deployed for the demo. */
@@ -35,6 +36,7 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): VaultCon
     riskSubjects: coreRiskSubjects,
     persona: wallet.persona,
     vaultQueue: wallet.backend.vaultQueue,
+    queueMemory: queueMemoryFor(wallet),
     vaultWatch: wallet.backend.vaultWatch,
     randomSalt: wallet.randomSalt,
     nowMs: wallet.nowMs,

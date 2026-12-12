@@ -10,7 +10,7 @@ import { decodeDelayCall } from '../../test/fakes/delay';
 import { fakeReader } from '../../test/fakes/reader';
 import type { ChainReader, ModuleExecutionLog, QueueLog } from '../rpc/reader';
 import { delayAbi } from './delayAbi';
-import { keepReadable, loadQueue, type QueueLoad } from './queue';
+import { keepReadable, loadQueue, type QueueLoad, type QueueMemory } from './queue';
 import type { ServerQueue, ServerQueueItem } from './serverQueue';
 import type { VaultRecord } from './types';
 
@@ -249,6 +249,32 @@ describe('loadQueue history', () => {
     ]);
     expect(result.historyComplete).toBe(true);
     expect(result.closed[0]).toMatchObject({ fields: { value: 4n }, foreign: true });
+  });
+
+  it('asks again only for the history after the items whose outcome it already knows', async () => {
+    const asked: bigint[] = [];
+    const scans: bigint[] = [];
+    const reader = chain({
+      queueLogs: (_delay, from) => {
+        scans.push(from);
+        return allLogs();
+      },
+      moduleExecutions: () => Promise.resolve([]),
+    });
+    const vaultQueue = (query: unknown) => {
+      asked.push((query as { fromNonce: bigint }).fromNonce);
+      return down();
+    };
+    const memory: QueueMemory = new Map();
+    const first = await loadQueue({ ...deps(reader, vaultQueue), memory }, record);
+    const scansBefore = scans.length;
+    const second = await loadQueue({ ...deps(reader, vaultQueue), memory }, record);
+    if (first.kind !== 'ok' || second.kind !== 'ok') throw new Error('expected a queue');
+    expect(asked).toEqual([0n, 5n]);
+    expect(second.closed).toEqual(first.closed);
+    expect(second.items.map((item) => item.nonce)).toEqual([5n, 6n]);
+    // The waiting items are still read from the chain each time.
+    expect(scans.length).toBeGreaterThan(scansBefore);
   });
 
   it('lists them as executed when the Safe ran the Delay once for each', async () => {

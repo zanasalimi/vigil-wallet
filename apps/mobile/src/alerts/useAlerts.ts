@@ -7,6 +7,7 @@ import { useWallet } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { chainById } from '../chains/chains';
 import { secureRandom } from '../vaults/padding';
+import { queueMemoryFor } from '../vaults/queue';
 import { readSlots, storedOrRecordFor } from '../vaults/slots';
 import { vaultChainId } from '../vaults/useVault';
 import { enabledChains } from '../wallet/settings';
@@ -111,7 +112,12 @@ export function useAlertsRefresh(): void {
           .vaultsOf(persona)
           .map((vault) => storedOrRecordFor(persona.vaults, vault));
         await readSlots(
-          { pair, core: wallet.vaultCore, vaultQueue: wallet.backend.vaultQueue },
+          {
+            pair,
+            core: wallet.vaultCore,
+            vaultQueue: wallet.backend.vaultQueue,
+            memory: queueMemoryFor(wallet),
+          },
           pair,
           vaultChainId,
           own,

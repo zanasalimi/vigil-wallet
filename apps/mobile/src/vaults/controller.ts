@@ -23,7 +23,7 @@ import {
   type OperationResult,
   type VaultOperation,
 } from './operations';
-import { keepReadable, type QueueLoad } from './queue';
+import { keepReadable, type QueueLoad, type QueueMemory } from './queue';
 import { readSlots } from './slots';
 import type { VaultQueueQuery, VaultQueueResult } from './serverQueue';
 import { checkDeployed, checkSetup, startSetup, type SetupStart } from './setup';
@@ -90,6 +90,7 @@ export interface VaultControllerDeps {
   riskSubjects?: NonNullable<OperationDeps['riskSubjects']>;
   persona: Store<PersonaData>;
   vaultQueue: (query: VaultQueueQuery) => Promise<VaultQueueResult>;
+  queueMemory?: QueueMemory;
   vaultWatch: (vault: { chainId: number; safe: Address; delay: Address }) => Promise<boolean>;
   randomSalt: () => Hex;
   nowMs: () => number;
@@ -241,7 +242,13 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
     // when the last one has answered. What this persona holds is not visible in what it sends.
     const own = deps.persona.get().vaults.filter((entry) => entry.config.chainId === deps.chain.id);
     const reads = await readSlots(
-      { pair, core: deps.vaultCore, vaultQueue: deps.vaultQueue, sleep },
+      {
+        pair,
+        core: deps.vaultCore,
+        vaultQueue: deps.vaultQueue,
+        sleep,
+        ...(deps.queueMemory === undefined ? {} : { memory: deps.queueMemory }),
+      },
       pair,
       deps.chain.id,
       record === null ? own : [record, ...own.filter((entry) => entry !== record)],

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 import { chainById } from '../chains/chains';
-import { loadQueue } from '../vaults/queue';
+import { loadQueue, queueMemoryFor } from '../vaults/queue';
 import { useReread } from '../vaults/useReread';
 import { readDelayState } from '../vaults/chainRead';
 import { coreRiskSubjects } from '../signing/riskSubjects';
@@ -37,7 +37,12 @@ function controllerFor(wallet: WalletServices, account: WalletAccount): Guardian
       const pair = wallet.access.signingPair(chain);
       if (pair === null) return { kind: 'unavailable' };
       return loadQueue(
-        { pair, core: wallet.vaultCore, vaultQueue: wallet.backend.vaultQueue },
+        {
+          pair,
+          core: wallet.vaultCore,
+          vaultQueue: wallet.backend.vaultQueue,
+          memory: queueMemoryFor(wallet),
+        },
         record,
       );
     },
