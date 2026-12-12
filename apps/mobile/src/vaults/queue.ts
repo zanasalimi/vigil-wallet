@@ -70,8 +70,16 @@ export interface QueueDeps {
   memory?: QueueMemory;
 }
 
-/** Past items by Delay and nonce. A closed item with a known outcome never changes. */
-export type QueueMemory = Map<string, ClosedItem>;
+/**
+ * Past items by Delay and nonce, since a closed item with a known outcome never changes, and the
+ * reads still under way, so screens that ask for the same vault at once share one read.
+ */
+export interface QueueMemory {
+  closed: Map<string, ClosedItem>;
+  reading: Map<string, Promise<QueueLoad>>;
+}
+
+export const emptyQueueMemory = (): QueueMemory => ({ closed: new Map(), reading: new Map() });
 
 const memories = new WeakMap<object, QueueMemory>();
 
@@ -83,7 +91,7 @@ const memories = new WeakMap<object, QueueMemory>();
 export function queueMemoryFor(owner: object): QueueMemory {
   const known = memories.get(owner);
   if (known !== undefined) return known;
-  const created: QueueMemory = new Map();
+  const created = emptyQueueMemory();
   memories.set(owner, created);
   return created;
 }
@@ -237,7 +245,7 @@ async function readHistory(
     }))
     .reverse();
   for (const item of closed) {
-    if (item.status !== 'unknown') deps.memory?.set(memoryKey(record, item.nonce), item);
+    if (item.status !== 'unknown') deps.memory?.closed.set(memoryKey(record, item.nonce), item);
   }
   return { closed, historyComplete };
 }
@@ -261,7 +269,18 @@ export function keepReadable(shown: QueueLoad | null, next: QueueLoad): QueueLoa
  * for that slot. A list that fails this is dropped and the logs are read through the app's
  * own endpoints. Statuses and countdowns use the chain's clock.
  */
-export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<QueueLoad> {
+export function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<QueueLoad> {
+  const memory = deps.memory;
+  if (memory === undefined) return readQueue(deps, record);
+  const key = record.config.delay.toLowerCase();
+  const running = memory.reading.get(key);
+  if (running !== undefined) return running;
+  const read = readQueue(deps, record).finally(() => memory.reading.delete(key));
+  memory.reading.set(key, read);
+  return read;
+}
+
+async function readQueue(deps: QueueDeps, record: VaultRecord): Promise<QueueLoad> {
   const state = await readDelayState(deps.pair, record.config.delay, deps.sleep);
   if (state === null) return { kind: 'unavailable' };
   const waiting = state.queueNonce - state.txNonce;
@@ -275,7 +294,8 @@ export async function loadQueue(deps: QueueDeps, record: VaultRecord): Promise<Q
   const remembered: ClosedItem[] = [];
   let lowest = oldest;
   for (;;) {
-    const known = lowest < state.txNonce ? deps.memory?.get(memoryKey(record, lowest)) : undefined;
+    const known =
+      lowest < state.txNonce ? deps.memory?.closed.get(memoryKey(record, lowest)) : undefined;
     if (known === undefined) break;
     remembered.unshift(known);
     lowest += 1n;

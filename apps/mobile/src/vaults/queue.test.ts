@@ -10,7 +10,7 @@ import { decodeDelayCall } from '../../test/fakes/delay';
 import { fakeReader } from '../../test/fakes/reader';
 import type { ChainReader, ModuleExecutionLog, QueueLog } from '../rpc/reader';
 import { delayAbi } from './delayAbi';
-import { keepReadable, loadQueue, type QueueLoad, type QueueMemory } from './queue';
+import { emptyQueueMemory, keepReadable, loadQueue, type QueueLoad } from './queue';
 import type { ServerQueue, ServerQueueItem } from './serverQueue';
 import type { VaultRecord } from './types';
 
@@ -265,7 +265,7 @@ describe('loadQueue history', () => {
       asked.push((query as { fromNonce: bigint }).fromNonce);
       return down();
     };
-    const memory: QueueMemory = new Map();
+    const memory = emptyQueueMemory();
     const first = await loadQueue({ ...deps(reader, vaultQueue), memory }, record);
     const scansBefore = scans.length;
     const second = await loadQueue({ ...deps(reader, vaultQueue), memory }, record);
@@ -275,6 +275,21 @@ describe('loadQueue history', () => {
     expect(second.items.map((item) => item.nonce)).toEqual([5n, 6n]);
     // The waiting items are still read from the chain each time.
     expect(scans.length).toBeGreaterThan(scansBefore);
+  });
+
+  it('shares one read between screens that ask for the same vault at once', async () => {
+    let asked = 0;
+    const reader = chain({ queueLogs: allLogs, moduleExecutions: () => Promise.resolve([]) });
+    const vaultQueue = () => {
+      asked += 1;
+      return down();
+    };
+    const shared = { ...deps(reader, vaultQueue), memory: emptyQueueMemory() };
+    const [a, b] = await Promise.all([loadQueue(shared, record), loadQueue(shared, record)]);
+    expect(asked).toBe(1);
+    expect(b).toBe(a);
+    await loadQueue(shared, record);
+    expect(asked).toBe(2);
   });
 
   it('lists them as executed when the Safe ran the Delay once for each', async () => {
