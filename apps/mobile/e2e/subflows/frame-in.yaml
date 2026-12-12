@@ -10,8 +10,18 @@ appId: app.vigil.wallet
       SLOT: ${SLOT}
       RELAY_URL: ${RELAY_URL}
 - evalScript: ${output.frame = output.relay.trim().split(/\s+/).join(' ')}
+# The camera sits above the field, so on a short screen the field starts below it.
+- scrollUntilVisible:
+    element:
+      id: ${PASTE_ID}
+    direction: DOWN
 - tapOn:
     id: ${PASTE_ID}
 - inputText: ${output.frame}
 - hideKeyboard
+# A long frame grows the field and pushes the button below the screen.
+- scrollUntilVisible:
+    element: Use text
+    direction: DOWN
+    centerElement: true
 - tapOn: Use text
