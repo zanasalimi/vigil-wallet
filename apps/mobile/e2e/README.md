@@ -61,6 +61,29 @@ just e2e -e FUNDED_MNEMONIC="..." apps/mobile/e2e/08-send-sepolia.yaml
 The funded phrase and the unlisted token for the send and request flows come from the
 environment and are never committed. Flows that import use the public BIP-39 test phrases.
 
+### Local chains
+
+Public test nodes are slow and drop requests, which makes runs flaky. A development build can
+read forks on the computer instead. Start one node per chain (automine, without `--block-time`,
+which stalls a fork under load):
+
+```
+anvil --fork-url "$SEPOLIA_RPC_URL" --port 8545
+anvil --optimism --fork-url "$BASE_SEPOLIA_RPC_URL" --port 8546
+```
+
+Start Metro with `VIGIL_LOCAL_RPC="11155111=8545,18545;84532=8546,18546"`. Signing compares two
+endpoints, so each chain gets two ports that forward to the same node:
+
+```
+adb reverse tcp:8545 tcp:8545 && adb reverse tcp:18545 tcp:8545
+adb reverse tcp:8546 tcp:8546 && adb reverse tcp:18546 tcp:8546
+```
+
+A release build ignores the setting. On a real phone, keep the reverse forwards in place while
+the setting is on: without them, any app on the phone could listen on those ports and answer
+both, which would defeat the comparison.
+
 ## Running on iOS
 
 The same flows run on a simulator on macOS CI with `maestro test` unchanged. Two things differ:

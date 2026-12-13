@@ -29,6 +29,8 @@ export interface AccessOptions {
   connectivity?: ConnectivitySource;
   /** Endpoints the user added, per chain id. */
   userUrls?: Readonly<Record<number, readonly string[]>>;
+  /** Endpoints that replace a chain's built-in ones, per chain id: a development build's local node. */
+  builtInUrls?: Readonly<Record<number, readonly string[]>>;
   /** Pause before asking a rate-limited endpoint again; defaults to a real timer. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -136,7 +138,7 @@ export function createChainAccess(options: AccessOptions): ChainAccess {
   function poolFor(chain: SupportedChain): EndpointPool {
     let pool = pools.get(chain.id);
     if (pool === undefined) {
-      pool = new EndpointPool(chain.rpcUrls, {
+      pool = new EndpointPool(options.builtInUrls?.[chain.id] ?? chain.rpcUrls, {
         now: options.now,
         userUrls: options.userUrls?.[chain.id] ?? [],
       });

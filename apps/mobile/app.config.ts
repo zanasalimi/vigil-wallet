@@ -57,6 +57,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         walletConnectProjectId: fromEnvironment('EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID'),
         walletConnectMetadataUrl: fromEnvironment('EXPO_PUBLIC_WALLETCONNECT_METADATA_URL'),
         backendUrl: fromEnvironment('EXPO_PUBLIC_VIGIL_API_URL'),
+        // Development builds only: local forked nodes for end-to-end runs.
+        localRpc: fromEnvironment('VIGIL_LOCAL_RPC'),
       }),
       // Left out when unset: the manifest would turn a null into an empty object.
       ...(projectId === null ? {} : { eas: { ...eas, projectId } }),

@@ -33,6 +33,27 @@ describe('createChainAccess', () => {
     ]);
   });
 
+  it('reads a chain only from the endpoints that replace its built-in ones', () => {
+    const local = ['http://localhost:8545', 'http://localhost:18545'];
+    const access = createChainAccess({
+      now: () => 0,
+      makeReader: (_chain, url) => fakeReader(url),
+      builtInUrls: { 11155111: local },
+    });
+    expect(
+      access
+        .signingPair(sepolia)
+        ?.map((reader) => reader.url)
+        .sort(),
+    ).toEqual([...local].sort());
+    expect(
+      access
+        .display(sepolia, 5)
+        .map((reader) => reader.url)
+        .sort(),
+    ).toEqual([...local].sort());
+  });
+
   it('reuses a reader for the same endpoint', () => {
     const { access, made } = setup();
     access.signingPair(sepolia);

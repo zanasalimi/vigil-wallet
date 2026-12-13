@@ -15,6 +15,7 @@ import { nativeProtection } from '../api/nativeProtection';
 import { coreRevokeBuilder } from '../approvals/coreRevoke';
 import { supportedChains } from '../chains/chains';
 import { createChainAccess } from '../rpc/access';
+import { readLocalNodes } from '../rpc/localNode';
 import { netInfoConnectivity } from '../rpc/netInfoConnectivity';
 import { createReader } from '../rpc/viemReader';
 import type { Shell, ShellSession } from '../shell/controller';
@@ -60,6 +61,7 @@ export function createBaseServices(
     makeReader: (chain, url) => createReader(chain, url),
     now: Date.now,
     connectivity: netInfoConnectivity,
+    builtInUrls: readLocalNodes(Constants.expoConfig?.extra, __DEV__),
   });
   const vaultCore = coreVault();
   return {
