@@ -6,15 +6,16 @@ enum GuardianOutcome { case confirm, decline }
 /// is hosted in the secure container, so the app can neither change the address shown nor answer for the user.
 /// Closing it any other way counts as "no": a guardian nobody confirmed is not remembered.
 struct ConfirmGuardianView: View {
-  /// The same window asks three questions about an address: a guardian, the main phone, or the vault to forget.
+  /// The same window asks three questions about an address: a guardian, the main phone, or a vault to forget or remove.
   enum Words {
-    case guardian, owner, forget
+    case guardian, owner, forget, remove
 
     var title: String {
       switch self {
       case .guardian: return Copy.guardianTitle
       case .owner: return Copy.ownerTitle
       case .forget: return Copy.forgetTitle
+      case .remove: return Copy.removeTitle
       }
     }
     var body: String {
@@ -22,6 +23,7 @@ struct ConfirmGuardianView: View {
       case .guardian: return Copy.guardianBody
       case .owner: return Copy.ownerBody
       case .forget: return Copy.forgetBody
+      case .remove: return Copy.removeBody
       }
     }
     var confirm: String {
@@ -29,9 +31,10 @@ struct ConfirmGuardianView: View {
       case .guardian: return Copy.guardianConfirm
       case .owner: return Copy.ownerConfirm
       case .forget: return Copy.forgetConfirm
+      case .remove: return Copy.removeConfirm
       }
     }
-    var decline: String { self == .forget ? Copy.forgetDecline : Copy.guardianDecline }
+    var decline: String { self == .forget || self == .remove ? Copy.forgetDecline : Copy.guardianDecline }
   }
 
   let guardian: String

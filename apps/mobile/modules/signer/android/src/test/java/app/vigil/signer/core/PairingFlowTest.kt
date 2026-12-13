@@ -1035,8 +1035,14 @@ class PairingFlowTest {
     confirmed: Boolean = true,
     authorized: Boolean = true,
     steps: MutableList<String> = mutableListOf(),
+    asked: MutableList<Boolean> = mutableListOf(),
   ): Boolean =
-    flow(store).forgotten(84532uL, plan().safe, confirm = { steps += "confirm"; confirmed }, authorize = { steps += "authorize"; authorized })
+    flow(store).forgotten(
+      84532uL,
+      plan().safe,
+      confirm = { stillGuarding -> asked += stillGuarding; steps += "confirm"; confirmed },
+      authorize = { steps += "authorize"; authorized },
+    )
 
   private fun guarding() = PairedRecord(peerFor(PairedRole.Guardian), listOf(plan().pin()))
 
@@ -1074,6 +1080,15 @@ class PairingFlowTest {
     assertTrue(runBlocking { forget(store, steps = steps) })
     assertEquals(listOf("confirm"), steps)
     assertEquals(emptyList<VaultPin>(), store.record.vaults)
+  }
+
+  @Test
+  fun `the dialog is told whether this phone still guards the vault`() {
+    val stillGuarding = mutableListOf<Boolean>()
+    runBlocking { forget(MemoryStore(guarding()), asked = stillGuarding) }
+    val handed = plan().pin().copy(guardian = NEW_GUARDIAN)
+    runBlocking { forget(MemoryStore(PairedRecord(peerFor(PairedRole.Guardian), listOf(handed))), asked = stillGuarding) }
+    assertEquals(listOf(true, false), stillGuarding)
   }
 
   @Test

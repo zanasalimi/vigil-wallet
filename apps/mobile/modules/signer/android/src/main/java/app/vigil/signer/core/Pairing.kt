@@ -435,22 +435,22 @@ class PairingFlow(
 
   /**
    * This phone stops recognising a vault; the chain is not touched, and the vault still needs this phone's key. The
-   * user confirms in [confirm]. While this phone is the vault's guardian the PIN is asked as well in [authorize],
+   * user confirms in [confirm], which is told whether this phone still guards the vault so it can say the truth. While this phone is the vault's guardian the PIN is asked as well in [authorize],
    * because forgetting then removes the only means this phone has to stop a withdrawal. A vault already handed to a
    * new guardian needs no PIN. Returns false when either answer was no and nothing changed.
    */
   suspend fun forgotten(
     chainId: ULong,
     safe: String,
-    confirm: suspend () -> Boolean,
+    confirm: suspend (stillGuarding: Boolean) -> Boolean,
     authorize: suspend () -> Boolean,
   ): Boolean {
     val record = store.read()
     val key = keyOf(chainId, safe)
     val pin = record.vaults.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: throw PairFailure(PairFailureCode.NotAvailable)
-    if (!confirm()) return false
     val peer = record.peer
     val guarding = peer != null && peer.own.equals(pin.guardian, ignoreCase = true)
+    if (!confirm(guarding)) return false
     if (guarding && !authorize()) return false
     store.write(store.read().forgotten(pin.key))
     return true

@@ -992,7 +992,7 @@ final class SignerController {
   func pairForget(chainId: UInt64, safe: String) async throws -> Bool {
     try await pairingFlow().forgotten(
       chainId: chainId, safe: safe,
-      confirm: { [self] in await askAbout(safe, .forget) },
+      confirm: { [self] stillGuarding in await askAbout(safe, stillGuarding ? .forget : .remove) },
       authorize: { [self] in
         guard session != nil else { return false }
         return await verifyPinPad(title: Copy.forgetPinTitle) == .accepted

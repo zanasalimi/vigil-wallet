@@ -1013,14 +1013,18 @@ final class PairingFlowTests: XCTestCase {
 
   // Forgetting a vault ---------------------------------------------------------------------
 
-  private final class Steps { var names: [String] = [] }
+  private final class Steps {
+    var names: [String] = []
+    var asked: [Bool] = []
+  }
 
   private func forget(
     _ store: MemoryStore, confirmed: Bool = true, authorized: Bool = true, steps: Steps = Steps()
   ) async throws -> Bool {
     try await flow(store).forgotten(
       chainId: 84532, safe: plan().safe,
-      confirm: {
+      confirm: { stillGuarding in
+        steps.asked.append(stillGuarding)
         steps.names.append("confirm")
         return confirmed
       },
@@ -1065,6 +1069,14 @@ final class PairingFlowTests: XCTestCase {
     XCTAssertTrue(done)
     XCTAssertEqual(steps.names, ["confirm"])
     XCTAssertEqual(store.record.vaults, [])
+  }
+
+  func testTheDialogIsToldWhetherThisPhoneStillGuardsTheVault() async throws {
+    let steps = Steps()
+    _ = try await forget(MemoryStore(guarding()), steps: steps)
+    let handed = plan().pin.moved(guardian: newGuardianAddress)
+    _ = try await forget(MemoryStore(PairedRecord(peer: peerFor(.guardian), vaults: [handed])), steps: steps)
+    XCTAssertEqual(steps.asked, [true, false])
   }
 
   func testForgettingClearsTheUncheckedMarkAndAStagedReplacementOfThatVault() async throws {

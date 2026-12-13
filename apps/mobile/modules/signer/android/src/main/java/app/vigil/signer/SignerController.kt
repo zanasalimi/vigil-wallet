@@ -939,7 +939,9 @@ class SignerController(
       pairingFlow().forgotten(
         chainId,
         safe,
-        confirm = { askAboutAddress(safe, GuardianWords.Forget) },
+        confirm = { stillGuarding ->
+          askAboutAddress(safe, if (stillGuarding) GuardianWords.Forget else GuardianWords.Remove)
+        },
         authorize = {
           val slot = session?.slot() ?: return@forgotten false
           confirmCurrentPin(slot, Copy.FORGET_PIN_TITLE)

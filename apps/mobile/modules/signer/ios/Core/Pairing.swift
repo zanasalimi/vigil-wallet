@@ -439,19 +439,19 @@ final class PairingFlow {
   }
 
   /// This phone stops recognising a vault; the chain is not touched, and the vault still needs this phone's key. The
-  /// user confirms in `confirm`. While this phone is the vault's guardian the PIN is asked as well in `authorize`,
+  /// user confirms in `confirm`, which is told whether this phone still guards the vault so it can say the truth. While this phone is the vault's guardian the PIN is asked as well in `authorize`,
   /// because forgetting then removes the only means this phone has to stop a withdrawal. A vault already handed to a
   /// new guardian needs no PIN. Returns false when either answer was no and nothing changed.
   func forgotten(
-    chainId: UInt64, safe: String, confirm: () async -> Bool, authorize: () async -> Bool
+    chainId: UInt64, safe: String, confirm: (_ stillGuarding: Bool) async -> Bool, authorize: () async -> Bool
   ) async throws -> Bool {
     let record = try store.read()
     let key = Self.keyOf(chainId, safe)
     guard let pin = record.vaults.first(where: { $0.key.lowercased() == key.lowercased() }) else {
       throw PairFailure(code: .notAvailable)
     }
-    if !(await confirm()) { return false }
     let guarding = record.peer.map { $0.own.lowercased() == pin.guardian.lowercased() } ?? false
+    if !(await confirm(guarding)) { return false }
     if guarding, !(await authorize()) { return false }
     try store.write(try store.read().forgotten(pin.key))
     return true

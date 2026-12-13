@@ -101,6 +101,9 @@ internal object Copy {
   const val FORGET_BODY = "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."
   const val FORGET_CONFIRM = "Forget"
   const val FORGET_DECLINE = "Keep"
+  const val REMOVE_TITLE = "Remove this vault?"
+  const val REMOVE_BODY = "This phone is no longer one of the vault's keys. Removing it only erases what this phone saved about the vault. The vault and its funds are not affected. This can't be undone."
+  const val REMOVE_CONFIRM = "Remove"
   const val FORGET_PIN_TITLE = "Enter your PIN to forget this vault"
 
   /** Two groups of three read faster and are harder to mix up when two people compare them. */

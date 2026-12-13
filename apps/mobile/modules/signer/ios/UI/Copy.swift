@@ -65,6 +65,10 @@ enum Copy {
     "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."
   static let forgetConfirm = "Forget"
   static let forgetDecline = "Keep"
+  static let removeTitle = "Remove this vault?"
+  static let removeBody =
+    "This phone is no longer one of the vault's keys. Removing it only erases what this phone saved about the vault. The vault and its funds are not affected. This can't be undone."
+  static let removeConfirm = "Remove"
   static let forgetPinTitle = "Enter your PIN to forget this vault"
 
   /// Two groups of three read faster and are harder to mix up when two people compare them.
