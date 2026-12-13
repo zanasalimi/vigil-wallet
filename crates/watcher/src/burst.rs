@@ -21,7 +21,7 @@ use crate::error::{ConfigError, SourceError};
 use crate::events::{GlobalEvent, Lookups, Transfer, decode_global};
 use crate::facts::BurstFacts;
 use crate::source::{ChainSource, LogQuery};
-use crate::types::ChainId;
+use crate::types::{ChainId, RawLog};
 
 sol! {
     function balanceOf(address owner) external view returns (uint256);
@@ -329,14 +329,9 @@ pub async fn verify<S: ChainSource>(
     config: &BurstConfig,
     token: Address,
     at_block: u64,
+    max_log_range: u64,
 ) -> Result<Option<Verdict>, SourceError> {
-    let query = LogQuery {
-        from_block: at_block.saturating_sub(config.window_blocks),
-        to_block: at_block,
-        addresses: vec![token],
-        topic0: vec![Transfer::SIGNATURE_HASH],
-    };
-    let logs = match source.logs(chain_id, &query).await {
+    let logs = match window_logs(source, chain_id, config, token, at_block, max_log_range).await {
         Ok(logs) => logs,
         Err(e) if !e.is_transient() => return Ok(None),
         Err(e) => return Err(e),
@@ -390,6 +385,38 @@ pub async fn verify<S: ChainSource>(
         }
     }
     Ok(best)
+}
+
+/// The token's `Transfer` logs over the window ending at `at_block`. The window is usually wider
+/// than providers let one `eth_getLogs` span, so it is read in pieces, smaller ones if refused.
+async fn window_logs<S: ChainSource>(
+    source: &S,
+    chain_id: ChainId,
+    config: &BurstConfig,
+    token: Address,
+    at_block: u64,
+    max_log_range: u64,
+) -> Result<Vec<RawLog>, SourceError> {
+    let mut chunk = max_log_range.max(1);
+    let mut start = at_block.saturating_sub(config.window_blocks);
+    let mut logs = Vec::new();
+    while start <= at_block {
+        let query = LogQuery {
+            from_block: start,
+            to_block: at_block.min(start.saturating_add(chunk - 1)),
+            addresses: vec![token],
+            topic0: vec![Transfer::SIGNATURE_HASH],
+        };
+        match source.logs(chain_id, &query).await {
+            Ok(mut part) => {
+                logs.append(&mut part);
+                start = query.to_block.saturating_add(1);
+            }
+            Err(SourceError::RangeTooLarge) if chunk > 1 => chunk = (chunk / 2).max(1),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(logs)
 }
 
 /// `10^decimals`, or `None` for a token that does not say.
@@ -713,6 +740,10 @@ mod tests {
     }
 
     fn chain(with_decimals: bool) -> FixtureSource {
+        chain_with_range(with_decimals, 10_000)
+    }
+
+    fn chain_with_range(with_decimals: bool, max_log_range: u64) -> FixtureSource {
         let calls = with_decimals
             .then(|| FixtureCall {
                 to: TOKEN,
@@ -725,7 +756,7 @@ mod tests {
         FixtureSource::new(vec![FixtureChain {
             chain_id: 1,
             head: 2_000,
-            max_log_range: 10_000,
+            max_log_range,
             calls,
             ..FixtureChain::default()
         }])
@@ -760,7 +791,17 @@ mod tests {
             max_recipients: 3,
             ..config(n, 600)
         };
-        verify(source, 1, &cfg, TOKEN, 1_100).await.unwrap()
+        verify(source, 1, &cfg, TOKEN, 1_100, 10_000).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_window_wider_than_the_provider_allows_is_read_in_pieces() {
+        let source = chain_with_range(true, 50);
+        for i in 1..=20 {
+            drain(&source, i, ATTACKER, ATTACKER, 2 * WHOLE);
+        }
+        let verdict = judge(&source, 20).await.unwrap();
+        assert_eq!(verdict.facts.victims, 20);
     }
 
     #[tokio::test]

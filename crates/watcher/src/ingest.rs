@@ -214,6 +214,7 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
                 chain_id,
                 &mut state.detector,
                 &mut state.pending,
+                state.chunk,
             )
             .await?,
         );
@@ -532,6 +533,7 @@ async fn verify_pending<S: ChainSource>(
     chain_id: ChainId,
     detector: &mut BurstDetector,
     pending: &mut VecDeque<Candidate>,
+    max_log_range: u64,
 ) -> Result<Vec<NewFlag>, SourceError> {
     let mut flags = Vec::new();
     for _ in 0..MAX_VERIFICATIONS_PER_TICK {
@@ -545,6 +547,7 @@ async fn verify_pending<S: ChainSource>(
             &config,
             candidate.token,
             candidate.block_number,
+            max_log_range,
         )
         .await
         {
