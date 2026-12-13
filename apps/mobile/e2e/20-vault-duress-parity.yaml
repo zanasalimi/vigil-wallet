@@ -15,7 +15,8 @@ env:
       PIN: ${PIN}
 - tapOn:
     id: tab-settings
-- tapOn: Auto-lock
+- tapOn:
+    id: settings-auto-lock
 - tapOn: Immediately
 - tapOn: Done
 

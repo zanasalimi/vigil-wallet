@@ -16,7 +16,8 @@ env:
 # account, balance, address or network.
 - tapOn:
     id: tab-settings
-- tapOn: Auto-lock
+- tapOn:
+    id: settings-auto-lock
 - tapOn: Immediately
 - pressKey: home
 - launchApp

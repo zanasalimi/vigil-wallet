@@ -16,7 +16,8 @@ env:
 # A PIN that opens no slot looks exactly like a wrong guess: same words, no extra hint.
 - tapOn:
     id: tab-settings
-- tapOn: Auto-lock
+- tapOn:
+    id: settings-auto-lock
 - tapOn: Immediately
 - pressKey: home
 - launchApp

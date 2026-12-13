@@ -15,10 +15,12 @@ env:
 - tapOn: Receive
 - assertVisible:
     id: receive-qr
-- assertVisible: Testnet
-- assertVisible: Test network. Only send Sepolia test tokens here; real funds sent here are lost.
-- assertVisible: Works on every network
-- assertVisible: Ask the sender to choose Sepolia. Tokens sent on another network still arrive, just there.
+# A banner is read out as one element on iOS (kind, title and message together), so its text is
+# matched as a part of that label.
+- assertVisible: .*Testnet.*
+- assertVisible: .*Test network. Only send Sepolia test tokens here; real funds sent here are lost..*
+- assertVisible: .*Works on every network.*
+- assertVisible: .*Ask the sender to choose Sepolia. Tokens sent on another network still arrive, just there..*
 
 # The address is shown whole, in groups, and checksummed; the label reads it out the same way.
 - assertVisible:
