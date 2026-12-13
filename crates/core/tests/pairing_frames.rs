@@ -16,7 +16,9 @@ use vigil_core::pairing::{
     Frame, FrameError, MAX_CALL_DATA, MAX_PART_LEN, MAX_PARTS, PairParams, PairRole, PairSigner,
     VaultMove, frame_decode, frame_decode_at, frame_encode,
 };
-use vigil_core::vault::{Operation, SafeTx, VaultConfig, VaultParams};
+use vigil_core::vault::{
+    Operation, SafeTx, VaultConfig, VaultParams, replace_guardian_request_with, vault_plan,
+};
 
 fn address(byte: u8) -> Address {
     Address::from([byte; 20])
@@ -157,6 +159,40 @@ fn the_largest_request_fits_in_four_parts_and_parts_arrive_in_any_order() {
     parts.reverse();
     assert_eq!(frame_decode(&parts).unwrap(), frame);
     parts.rotate_left(1);
+    assert_eq!(frame_decode(&parts).unwrap(), frame);
+}
+
+#[test]
+fn a_real_guardian_replacement_travels_in_a_request() {
+    let owner = address(1);
+    let guardian = address(2);
+    let config = vault_plan(&VaultParams {
+        chain_id: 84_532,
+        owner,
+        guardian,
+        cooldown_secs: 86_400,
+        salt: vec![1; 32],
+    })
+    .unwrap()
+    .config;
+    let built = replace_guardian_request_with(
+        &config,
+        &[guardian, owner],
+        &[config.canceller, config.delay],
+        address(3),
+        U256::from(4u8),
+        &[7; 32],
+    )
+    .unwrap();
+    let frame = Frame::SafeTxRequest {
+        tx: built.tx,
+        origin: PairRole::Main,
+        expires_at: NOW + 300,
+        owner_signature: [27; 65],
+        signature: [28; 65],
+    };
+    let parts = frame_encode(&frame).unwrap();
+    assert!(parts.len() <= MAX_PARTS);
     assert_eq!(frame_decode(&parts).unwrap(), frame);
 }
 

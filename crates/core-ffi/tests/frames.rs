@@ -35,7 +35,7 @@ fn request(data: Vec<u8>) -> Frame {
 
 #[test]
 fn a_request_survives_encoding_and_decoding() {
-    let frame = request(vec![0xab; 1_536]);
+    let frame = request(vec![0xab; 1_784]);
     let parts = frame_encode(frame.clone()).unwrap();
     assert!((2..=4).contains(&parts.len()));
     assert!(parts.iter().all(|part| part.len() <= 700));
@@ -120,7 +120,7 @@ fn fields_of_the_wrong_size_or_form_are_malformed() {
 #[test]
 fn too_much_call_data_does_not_encode() {
     assert_eq!(
-        frame_encode(request(vec![0; 1_537])).err(),
+        frame_encode(request(vec![0; 1_785])).err(),
         Some(FrameError::TooLarge)
     );
 }

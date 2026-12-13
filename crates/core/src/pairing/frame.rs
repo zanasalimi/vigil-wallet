@@ -20,8 +20,10 @@ pub const MAX_PAYLOAD: usize = 2_048;
 /// Most characters one text part may have, header included.
 pub const MAX_PART_LEN: usize = 700;
 pub const MAX_PARTS: usize = 4;
-/// Most call data a `SafeTxRequest` may carry.
-pub const MAX_CALL_DATA: usize = 1_536;
+/// Most call data a `SafeTxRequest` may carry. The rest of that frame is under 260 bytes, so
+/// this keeps a request inside `MAX_PAYLOAD` and four parts. A guardian replacement carries the
+/// new canceller's deployment code and needs about 1,600 of it.
+pub const MAX_CALL_DATA: usize = 1_784;
 
 const VERSION: u8 = 1;
 const PART_PREFIX: &str = "vgp1:";

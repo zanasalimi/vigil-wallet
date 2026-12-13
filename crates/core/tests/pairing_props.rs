@@ -172,7 +172,7 @@ proptest! {
     #[test]
     fn frames_round_trip_for_any_content(
         commit in any::<[u8; 32]>(), hash in any::<[u8; 32]>(), signer in any::<[u8; 20]>(),
-        data in proptest::collection::vec(any::<u8>(), 0..=1_536),
+        data in proptest::collection::vec(any::<u8>(), 0..=1_784),
         chain_id in any::<u64>(), expires_at in any::<u64>(),
     ) {
         use alloy_primitives::{Address, U256};
