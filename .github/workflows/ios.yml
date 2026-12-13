@@ -123,6 +123,8 @@ jobs:
 
       # A Release build bundles the JavaScript, so no Metro server is needed. The simulator has
       # no Secure Enclave; E2E_SIMULATOR lets the signer use software keys there and only there.
+      # The app is signed ad hoc: an unsigned binary carries no application identifier, and the
+      # simulator's Keychain then refuses every call with -34018, so no key can ever be created.
       - name: Build a Release app for the simulator
         working-directory: apps/mobile/ios
         run: >
@@ -135,8 +137,14 @@ jobs:
           -derivedDataPath build
           ARCHS=arm64
           ONLY_ACTIVE_ARCH=YES
-          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_ALLOWED=YES
+          CODE_SIGN_IDENTITY=-
           'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) E2E_SIMULATOR'
+
+      - name: Check the app can reach the Keychain
+        run: |
+          codesign -d --entitlements - apps/mobile/ios/build/Build/Products/Release-iphonesimulator/Vigil.app 2>&1 \
+            | grep -q application-identifier
 
       - name: Boot a simulator and install the app
         run: |
