@@ -6,6 +6,11 @@ import { TextField } from '../components/TextField';
 import { copy } from '../copy/copy';
 import { theme } from '../theme';
 
+// A clipboard can hand over a stray NUL or DEL with the text, which would corrupt a part. Tab
+// and line breaks stay: they separate parts.
+// eslint-disable-next-line no-control-regex
+const controlCharacters = /[\u0000-\u0008\u000e-\u001f\u007f]/g;
+
 export interface FrameTextFieldProps {
   /** Ids the field `testID`, its Paste button `testID-clipboard` and its submit `testID-submit`. */
   testID: string;
@@ -57,7 +62,7 @@ export function FrameTextField({ testID, onParts, readText }: FrameTextFieldProp
             width="auto"
             onPress={() => {
               void readText().then((pasted) => {
-                setText(pasted);
+                setText(pasted.replace(controlCharacters, ''));
                 setError(undefined);
               });
             }}

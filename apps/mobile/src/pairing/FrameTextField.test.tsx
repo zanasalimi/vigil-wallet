@@ -55,4 +55,11 @@ describe('FrameTextField', () => {
     expect(await screen.findByDisplayValue('vgp1:1/1:COMMIT\n')).toBeOnTheScreen();
     expect(onParts).not.toHaveBeenCalled();
   });
+
+  it('drops control characters a clipboard carries, keeping the line breaks', async () => {
+    const { element } = setup(jest.fn().mockResolvedValue('vgp1:1/2:AA\u0000AA\nvgp1:2/2:BB\u007f\u0000'));
+    await render(element);
+    await fireEvent.press(screen.getByTestId('f-clipboard'));
+    expect(await screen.findByDisplayValue('vgp1:1/2:AAAA\nvgp1:2/2:BB')).toBeOnTheScreen();
+  });
 });
