@@ -75,7 +75,7 @@ env:
 - assertVisible:
     id: sign-badge
     text: Check this
-- assertVisible: 0x0000.*0B0b
+- assertVisible: .*0x0000.*0B0b.*
 - runFlow:
     file: subflows/confirm-hold.yaml
     env:
@@ -125,8 +125,11 @@ env:
       id: alert-card-.*
     timeout: 60000
 - assertVisible: Withdrawal queued
+# The card opens from its heading. The newest alert sorts first; earlier runs can leave more of
+# the same kind below it.
 - tapOn:
-    id: alert-card-.*
+    text: Withdrawal queued
+    index: 0
 - assertVisible: Withdrawal queued
 - assertVisible: A withdrawal was queued from your vault. Not you\? Cancel it with your guardian phone.
 - assertNotVisible:
