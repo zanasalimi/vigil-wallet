@@ -27,6 +27,7 @@ const REFUSED: &[&str] = &[
     "safe_refund_params",
     "vault_request_external",
     "safe_not_paired",
+    "replacement_attempts",
 ];
 const RED: &[&str] = &[
     "spender_is_eoa",

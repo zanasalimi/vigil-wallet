@@ -82,6 +82,7 @@ registry! {
     SafeRefundParams => "safe_refund_params", Refused, false;
     VaultRequestExternal => "vault_request_external", Refused, false;
     SafeNotPaired => "safe_not_paired", Refused, false;
+    ReplacementAttempts => "replacement_attempts", Refused, false;
     SpenderIsEoa => "spender_is_eoa", Red, true;
     HiddenTransfer => "hidden_transfer", Red, false;
     OrderNoPayment => "order_no_payment", Red, false;

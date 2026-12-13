@@ -585,6 +585,11 @@ fn the_new_reason_codes_carry_their_levels() {
             Level::Refused,
         ),
         (ReasonCode::SafeNotPaired, "safe_not_paired", Level::Refused),
+        (
+            ReasonCode::ReplacementAttempts,
+            "replacement_attempts",
+            Level::Refused,
+        ),
         (ReasonCode::VaultWrongChain, "vault_wrong_chain", Level::Red),
         (ReasonCode::DelayBypass, "delay_bypass", Level::Caution),
         (

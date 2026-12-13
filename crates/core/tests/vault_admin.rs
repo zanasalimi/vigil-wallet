@@ -7,6 +7,7 @@
 )]
 
 use alloy_primitives::{Address, U256, address, keccak256};
+use proptest::prelude::*;
 use vigil_core::decode::{Call, decode_calldata};
 use vigil_core::policy::{ReasonCode, SignError};
 use vigil_core::vault::{
@@ -452,5 +453,37 @@ mod matching {
             &f.proposed,
         );
         assert!(refused.is_err());
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 128, failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// Whatever salt the owner's phone drew, the guardian reads it back out of the batch and rebuilds
+    /// the same transaction; any other byte in the batch is refused.
+    #[test]
+    fn any_salt_round_trips_and_any_edit_is_refused(
+        fresh in proptest::array::uniform32(any::<u8>()),
+        at in any::<proptest::sample::Index>(),
+        flip in 1u8..=255,
+    ) {
+        let c = config();
+        let owners = [GUARDIAN, OWNER];
+        let modules = [c.canceller, c.delay];
+        let own = replace_guardian_request_with(
+            &c, &owners, &modules, NEW_GUARDIAN, U256::from(3), &fresh,
+        ).unwrap();
+        let seen = replace_guardian_request_matching(
+            &c, &owners, &modules, NEW_GUARDIAN, U256::from(3), &own.tx,
+        ).unwrap();
+        prop_assert_eq!(&seen.tx, &own.tx);
+        prop_assert_eq!(&seen.config, &own.config);
+
+        let mut edited = own.tx.clone();
+        let position = at.index(edited.data.len());
+        edited.data[position] ^= flip;
+        prop_assert!(replace_guardian_request_matching(
+            &c, &owners, &modules, NEW_GUARDIAN, U256::from(3), &edited,
+        ).is_err());
     }
 }

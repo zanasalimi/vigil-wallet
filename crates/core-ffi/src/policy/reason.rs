@@ -60,6 +60,7 @@ mirror! {
     SafeRefundParams,
     VaultRequestExternal,
     SafeNotPaired,
+    ReplacementAttempts,
     SpenderIsEoa,
     HiddenTransfer,
     OrderNoPayment,

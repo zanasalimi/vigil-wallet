@@ -326,12 +326,24 @@ fn a_changed_proposal_is_refused() {
     longer.data.push(0);
     let mut flipped = good.clone();
     flipped.operation = SafeOperation::Call;
-    let mut nonce = good.clone();
-    nonce.nonce = "5".into();
-    for bad in [data, longer, flipped, nonce] {
+    for bad in [data, longer, flipped] {
         let refused = matching(owners(), modules(), NEW_GUARDIAN, bad);
         assert!(matches!(refused, Err(SignError::Refused { .. })));
     }
+    // The chain's nonce is asked for separately, so a proposal for another one is refused.
+    let mut later = good.clone();
+    later.nonce = "5".into();
+    assert!(matches!(
+        replace_guardian_tx_matching(
+            config.clone(),
+            owners(),
+            modules(),
+            NEW_GUARDIAN.into(),
+            "4".into(),
+            later
+        ),
+        Err(SignError::Refused { .. })
+    ));
     let mut unparsable = good;
     unparsable.to = "not an address".into();
     assert!(matches!(

@@ -50,6 +50,7 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::SafeRefundParams => "This Safe transaction would pay a relayer out of the vault",
         R::VaultRequestExternal => "A site cannot ask to sign for your vault",
         R::SafeNotPaired => "This Safe is not paired with this phone",
+        R::ReplacementAttempts => "Too many guardian replacements were signed for this step",
         R::VaultWrongChain => {
             "The vault does not exist on this network, so funds sent there could be lost"
         }
