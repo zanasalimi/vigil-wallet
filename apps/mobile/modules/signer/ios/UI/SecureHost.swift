@@ -66,14 +66,7 @@ final class SecureContainerView: UIView {
       field.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
     // Added after the field so it sits above it for touches.
-    contentView.translatesAutoresizingMaskIntoConstraints = false
     addSubview(contentView)
-    NSLayoutConstraint.activate([
-      contentView.topAnchor.constraint(equalTo: topAnchor),
-      contentView.bottomAnchor.constraint(equalTo: bottomAnchor),
-      contentView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      contentView.trailingAnchor.constraint(equalTo: trailingAnchor),
-    ])
     secureContentLayer()
     accessibilityElements = [contentView]
   }
@@ -81,8 +74,15 @@ final class SecureContainerView: UIView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+  // Once the content's layer moves under the secure layer, constraints no longer size it and it
+  // stays zero by zero, so it is sized here by hand.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    contentView.frame = bounds
+  }
+
   // The text field would claim any touch inside its bounds, so touches go to the content first.
-  // The content is pinned to every edge, so a point here is the same point in the content.
+  // The content fills this view, so a point here is the same point in the content.
   // Converting it instead would walk the layer tree, where the content now sits under the
   // secure layer rather than this view, and land in the wrong place.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
