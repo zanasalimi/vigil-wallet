@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { useStore } from '../store/store';
 import { createPushRegistrar, type PushRegistrar } from '../push/schedule';
@@ -166,5 +166,8 @@ export function useAlertsRefresh(): void {
 export function useWatchStatus(): WatchStatus | null {
   const wallet = useWallet();
   const persona = useStore(wallet.persona, (value) => value);
-  return watchStatus(wallet.alerts.vaultsOf(persona), persona.alerts.watches, wallet.nowMs());
+  // Reading the paired vaults opens the signer's store, far too slow to repeat on every render
+  // of a screen with a running countdown.
+  const vaults = useMemo(() => wallet.alerts.vaultsOf(persona), [wallet.alerts, persona]);
+  return watchStatus(vaults, persona.alerts.watches, wallet.nowMs());
 }

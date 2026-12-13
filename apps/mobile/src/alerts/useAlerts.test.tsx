@@ -214,3 +214,20 @@ describe('useAlerts', () => {
     expect(screen.getByTestId('open')).toHaveTextContent('0');
   });
 });
+
+describe('watch status', () => {
+  it('reads the paired vaults again only when the persona changes, not on every render', async () => {
+    const services = testServices();
+    const vaultsOf = jest.fn(() => [vault]);
+    services.alerts.vaultsOf = vaultsOf;
+    const view = await render(mount(services, <Status />));
+    const calls = vaultsOf.mock.calls.length;
+    await view.rerender(mount(services, <Status />));
+    await view.rerender(mount(services, <Status />));
+    expect(vaultsOf).toHaveBeenCalledTimes(calls);
+    await act(() => {
+      services.persona.set({ ...services.persona.get() });
+    });
+    expect(vaultsOf.mock.calls.length).toBeGreaterThan(calls);
+  });
+});
