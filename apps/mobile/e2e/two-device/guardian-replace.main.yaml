@@ -26,6 +26,12 @@ env:
     visible:
       id: vault-dashboard
     timeout: 60000
+# A new vault's "Test your vault" banner can push the action below the screen's edge.
+- scrollUntilVisible:
+    element:
+      id: vault-replace
+    direction: DOWN
+    timeout: 20000
 - assertVisible: Replace guardian
 - assertVisible: Pair a new phone to guard this vault. The current guardian still has to approve.
 - tapOn:
