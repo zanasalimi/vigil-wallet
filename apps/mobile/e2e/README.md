@@ -219,9 +219,11 @@ way for the approval scan in `21-permit2-revoke`.
 
 How a frame crosses: the sending phone opens the system share sheet from "Share as text", the
 flow copies the text from its preview and posts it to a slot named after the flow and the step;
-the receiving phone fetches it and types it into the text field next to the camera, then taps
-"Use text", the same text path a user without a camera takes (`subflows/frame-in.yaml`). Android
-only. One thing here has not met a real device yet and is the first place to look if a pair
+the receiving phone fetches it, has the mailbox put it on the host clipboard, presses Paste on
+the text field next to the camera and taps "Use text", the same text path a user without a camera
+takes (`subflows/frame-in.yaml`). The emulator shares the host clipboard (the default), and the
+mailbox sets it with `clip`, `pbcopy` or `xclip`. Typing the text instead takes Maestro minutes for
+the longest frames, past the five minutes a request stays valid. Android only. One thing here has not met a real device yet and is the first place to look if a pair
 stalls: the share sheet's preview id, `android:id/content_preview_text`.
 
 ## Checking the flows without a device
