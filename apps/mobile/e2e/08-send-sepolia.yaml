@@ -130,7 +130,8 @@ env:
     timeout: 120000
 - tapOn:
     id: home-tab-activity
-- assertVisible: Pending · .*
+# A public node shows the send pending for a while; a local fork mines it at once.
+- assertVisible: (Pending · .*|Confirmed)
 
 # The first send makes the friend a recent address. A lookalike of it now needs a deliberate tick.
 - tapOn:
