@@ -3,17 +3,25 @@
 
 #![deny(unsafe_code)]
 
-use std::panic::{UnwindSafe, catch_unwind};
 use std::sync::RwLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vigil_core::input::walletconnect::{self as pairing, PairingError};
 use vigil_core::signed_response::{self as core, Binding};
 
+mod alerts;
+mod frame;
+mod guard;
 mod policy;
 mod request;
+mod vault;
+
+pub use alerts::*;
+pub use frame::*;
+use guard::guarded;
 pub use policy::*;
 pub use request::{CanonicalRequest, RequestError, RequestParts, canonical_request, solve_pow};
+pub use vault::*;
 
 #[cfg(feature = "signer")]
 mod signer;
@@ -176,7 +184,7 @@ pub struct CheckedPairing {
 /// version 2 on the `irn` relay is accepted.
 #[uniffi::export]
 pub fn check_pairing_uri(uri: String) -> Result<CheckedPairing, PairingUriError> {
-    catch_unwind(move || {
+    guarded(move || {
         if uri.len() > MAX_PAIRING_LINK_LEN {
             return Err(PairingUriError::Invalid);
         }
@@ -199,7 +207,6 @@ pub fn check_pairing_uri(uri: String) -> Result<CheckedPairing, PairingUriError>
                 .collect(),
         })
     })
-    .unwrap_or(Err(PairingUriError::Internal))
 }
 
 #[cfg(feature = "signer")]
@@ -224,12 +231,6 @@ pub fn install_trust_anchor(anchor: TrustAnchor) -> Result<(), VerifyError> {
         *TRUST_ANCHOR.write().map_err(|_| VerifyError::Internal)? = Some(anchor);
         Ok(())
     })
-}
-
-fn guarded<T>(
-    call: impl FnOnce() -> Result<T, VerifyError> + UnwindSafe,
-) -> Result<T, VerifyError> {
-    catch_unwind(call).unwrap_or(Err(VerifyError::Internal))
 }
 
 #[cfg(test)]

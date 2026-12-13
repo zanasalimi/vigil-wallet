@@ -52,7 +52,12 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: baseSepolia,
     feeModel: 'op-stack',
     blocksPerDay: 43200,
-    rpcUrls: ['https://sepolia.base.org', 'https://base-sepolia-rpc.publicnode.com'],
+    // Both serve log ranges of 10,000 blocks, which the vault history reads need; the
+    // network's own endpoint stops at 200.
+    rpcUrls: [
+      'https://base-sepolia-rpc.publicnode.com',
+      'https://base-sepolia.gateway.tenderly.co',
+    ],
   },
   {
     id: 421614,

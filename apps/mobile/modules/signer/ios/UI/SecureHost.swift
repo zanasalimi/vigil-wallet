@@ -25,20 +25,41 @@ final class CaptureMonitor: ObservableObject {
   deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 }
 
+/// The secure field is only a capture-protected canvas. Left alone, its tap-to-edit and loupe
+/// recognizers see every touch on the hosted content and cancel the SwiftUI button taps, so
+/// the field must never edit, take focus or begin a gesture of its own.
+final class InertSecureField: UITextField {
+  override var canBecomeFirstResponder: Bool { false }
+
+  override func addGestureRecognizer(_ gestureRecognizer: UIGestureRecognizer) {
+    super.addGestureRecognizer(gestureRecognizer)
+    gestureRecognizer.isEnabled = false
+  }
+
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    false
+  }
+}
+
 /// A view whose content the system leaves out of screenshots and recordings. A secure text
-/// field draws its text in a layer the capture pipeline skips; hosting content in that layer
-/// gives the same protection. If the layer is ever not found the content is added to the
-/// plain view, and `CaptureMonitor` still hides it while a recording is running.
+/// field draws its text in a canvas view whose layer the capture pipeline skips; making the
+/// content a subview of that canvas gives the same protection. The content has to be a real
+/// subview, not only a moved layer: SwiftUI places touches by walking the view tree, so a layer
+/// moved on its own leaves buttons that draw but never receive a tap. The field itself takes no
+/// touches of its own, so this view hands them to the content. If the canvas is ever not found the content
+/// stays a plain subview, and `CaptureMonitor` still hides it while a recording is running.
 final class SecureContainerView: UIView {
-  private let field = UITextField()
+  private let field = InertSecureField()
   let contentView = UIView()
+  private(set) var isLayerSecured = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     field.isSecureTextEntry = true
-    // Left interactive: a disabled field would also disable the content hosted inside its layer.
-    // The content view covers the field, so taps never reach it.
     field.translatesAutoresizingMaskIntoConstraints = false
+    // Left enabled on purpose: UIKit stops delivering touches to anything inside a view whose
+    // ancestor has interaction off, and the content lives inside this field's canvas. The
+    // field stays inert through `InertSecureField` instead.
     addSubview(field)
     NSLayoutConstraint.activate([
       field.topAnchor.constraint(equalTo: topAnchor),
@@ -46,22 +67,47 @@ final class SecureContainerView: UIView {
       field.leadingAnchor.constraint(equalTo: leadingAnchor),
       field.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
-    layoutIfNeeded()
-    let host: UIView = field.subviews.first ?? self
-    contentView.translatesAutoresizingMaskIntoConstraints = false
-    host.addSubview(contentView)
-    NSLayoutConstraint.activate([
-      contentView.topAnchor.constraint(equalTo: topAnchor),
-      contentView.bottomAnchor.constraint(equalTo: bottomAnchor),
-      contentView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      contentView.trailingAnchor.constraint(equalTo: trailingAnchor),
-    ])
-    // The canvas view of the field is interactive only if we say so; touches must reach SwiftUI.
-    host.isUserInteractionEnabled = true
+    // Added after the field so it sits above it until the canvas takes it.
+    addSubview(contentView)
+    secureContent()
+    accessibilityElements = [contentView]
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  // The canvas lays out only its own text, so the content is sized here to fill it.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    field.layoutIfNeeded()
+    contentView.frame = contentView.superview?.bounds ?? bounds
+  }
+
+  // The field and its canvas must never end up the touch target, so touches inside this view
+  // are handed to the content directly.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard isUserInteractionEnabled, !isHidden, alpha > 0.01, self.point(inside: point, with: event)
+    else { return nil }
+    return contentView.hitTest(convert(point, to: contentView), with: event) ?? self
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil { secureContent() }
+  }
+
+  /// The field builds its canvas lazily, so this is tried again once the view is on screen.
+  private func secureContent() {
+    guard !isLayerSecured else { return }
+    field.layoutIfNeeded()
+    guard let secureLayer = field.layer.sublayers?.first,
+      let canvas = field.subviews.first(where: { $0.layer === secureLayer })
+    else { return }
+    canvas.isUserInteractionEnabled = true
+    canvas.addSubview(contentView)
+    isLayerSecured = true
+    setNeedsLayout()
+  }
 }
 
 /// Hosts SwiftUI content inside the secure container and presents it modally. Every native
@@ -111,16 +157,36 @@ final class SecureHostingController<Content: View>: UIViewController {
 final class PrivacyCover {
   private var window: UIWindow?
   private var observers: [NSObjectProtocol] = []
+  private var secure = false
+
+  /// While a screen with a pairing code or a request is open, a screen recording or mirroring
+  /// session sees the cover instead. iOS cannot stop a screenshot of ordinary views, so this is
+  /// the strongest protection available to them; the signing sheets use `SecureContainerView`.
+  func setSecure(_ on: Bool) {
+    secure = on
+    if on && UIScreen.main.isCaptured { show() } else if !on && !isBackgrounded { hide() }
+  }
+
+  private var isBackgrounded: Bool { UIApplication.shared.applicationState != .active }
 
   func install() {
     let center = NotificationCenter.default
+    observers.append(
+      center.addObserver(forName: UIScreen.capturedDidChangeNotification, object: nil, queue: .main) {
+        [weak self] _ in
+        guard let self, self.secure else { return }
+        if UIScreen.main.isCaptured { self.show() } else if !self.isBackgrounded { self.hide() }
+      })
     observers.append(
       center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) {
         [weak self] _ in self?.show()
       })
     observers.append(
       center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) {
-        [weak self] _ in self?.hide()
+        [weak self] _ in
+        // A recording that went on while the app was away must still see the cover on a secure screen.
+        guard let self, !(self.secure && UIScreen.main.isCaptured) else { return }
+        self.hide()
       })
   }
 

@@ -82,7 +82,7 @@ describe('ScannerScreen', () => {
 
     it('hands the code to pairing and leaves the scanner once the dapp answers', async () => {
       const pair = jest.fn(() => Promise.resolve({ ok: true } as const));
-      const { props } = await show('granted', uri, { pair });
+      const { props } = await show('granted', uri, { ...createWalletConnectGateway(), pair });
       await fireEvent.press(screen.getByTestId('camera'));
       expect(pair).toHaveBeenCalledWith(uri);
       expect(props.onPaired).toHaveBeenCalledTimes(1);
@@ -91,7 +91,7 @@ describe('ScannerScreen', () => {
 
     it('shows why pairing failed and keeps scanning', async () => {
       const pair = jest.fn(() => Promise.resolve({ ok: false, code: 'dapp_no_response' } as const));
-      const { props } = await show('granted', uri, { pair });
+      const { props } = await show('granted', uri, { ...createWalletConnectGateway(), pair });
       await fireEvent.press(screen.getByTestId('camera'));
       expect(
         screen.getByText("The app didn't respond. Refresh its code and scan again."),
@@ -103,7 +103,7 @@ describe('ScannerScreen', () => {
 
     it('pairs once while a pairing is still pending', async () => {
       const pair = jest.fn(() => new Promise<never>(() => undefined));
-      await show('granted', uri, { pair });
+      await show('granted', uri, { ...createWalletConnectGateway(), pair });
       await fireEvent.press(screen.getByTestId('camera'));
       await fireEvent.press(screen.getByTestId('camera'));
       expect(pair).toHaveBeenCalledTimes(1);

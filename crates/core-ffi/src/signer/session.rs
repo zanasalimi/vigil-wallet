@@ -8,7 +8,8 @@ use zeroize::Zeroizing;
 
 use super::errors::KeyError;
 use super::hardware::{HardwareBinding, Native, SlotId};
-use super::{KdfParams, Seed};
+use super::pairing::PairError;
+use super::{KdfParams, Seed, SlotMode};
 use crate::policy::{self, Inputs, Prepared, SignContext, SignError, SignRequest, Verdict};
 
 /// Carries a PIN, so it has neither `Debug` nor `Clone`.
@@ -86,8 +87,27 @@ impl Session {
         }
     }
 
+    /// Runs `call` with the pairing signer this session offers for `role`, failing closed on a
+    /// panic or a locked session. The signer never leaves the call.
+    pub(super) fn with_pair_signer<T>(
+        &self,
+        role: vigil_core::pairing::PairRole,
+        account: u32,
+        call: impl FnOnce(&dyn vigil_core::pairing::PairSigner) -> Result<T, PairError>,
+    ) -> Result<T, PairError> {
+        catch_unwind(AssertUnwindSafe(|| {
+            let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            let session = guard.as_ref().ok_or(PairError::Locked)?;
+            let signer = session
+                .pairing_signer(role, account)
+                .map_err(PairError::from)?;
+            call(&signer)
+        }))
+        .unwrap_or(Err(PairError::Internal))
+    }
+
     /// Runs `call` on the open session, failing closed on a panic or a locked session.
-    fn with<T>(
+    pub(super) fn with<T>(
         &self,
         call: impl FnOnce(&mut core::Session) -> Result<T, core::KeyError>,
     ) -> Result<T, KeyError> {
@@ -115,17 +135,16 @@ impl Session {
                 pin: Zeroizing::new(pin),
             },
         };
+        // `sign` has parsed the request already; a caller that skipped it and passes a
+        // malformed one gets `Internal` rather than a signature.
+        let Ok(request) = vigil_core::policy::SignRequest::try_from(request) else {
+            return Err(GatedSignError::Internal);
+        };
         catch_unwind(AssertUnwindSafe(|| {
             let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
             let session = guard.as_ref().ok_or(GatedSignError::Locked)?;
             session
-                .sign(
-                    &request.into(),
-                    gate,
-                    confirmed,
-                    &confirmation,
-                    &Native(hardware),
-                )
+                .sign(&request, gate, confirmed, &confirmation, &Native(hardware))
                 .map_err(GatedSignError::Failed)
         }))
         .unwrap_or(Err(GatedSignError::Internal))
@@ -144,6 +163,9 @@ fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -> SignError
         GatedSignError::Failed(failure) => match failure {
             SignFailure::Denied(denied) => denied.into(),
             SignFailure::ConfirmationInvalid => SignError::ConfirmationInvalid,
+            // A guardian install refuses what it never signs the way it refuses a Safe that is
+            // not its own, so its decoy and a request for a stranger look alike.
+            SignFailure::NotPaired => refused(policy::ReasonCode::SafeNotPaired),
             SignFailure::Key(core::KeyError::IndexOutOfRange) => {
                 refused(policy::ReasonCode::MalformedInput)
             }
@@ -159,7 +181,9 @@ fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -> SignError
             SignFailure::Signature(SignatureError::MalformedTransaction) => {
                 refused(policy::ReasonCode::MalformedInput)
             }
-            SignFailure::TypedDataUnreadable => refused(policy::ReasonCode::MalformedInput),
+            SignFailure::TypedDataUnreadable | SignFailure::VaultUnreadable => {
+                refused(policy::ReasonCode::MalformedInput)
+            }
         },
     }
 }
@@ -193,7 +217,7 @@ impl Session {
         verdicts: Vec<Verdict>,
         context: SignContext,
     ) -> Result<Prepared, SignError> {
-        policy::guarded(|| {
+        crate::guard::guarded(|| {
             let inputs = Inputs::parse(&request, &verdicts, &context)?;
             let from = self.signer_address(inputs.request.signer())?;
             inputs.prepare(from)
@@ -213,7 +237,7 @@ impl Session {
         confirmation: Confirmation,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, SignError> {
-        policy::guarded(|| {
+        crate::guard::guarded(|| {
             let inputs = Inputs::parse(&request, &verdicts, &context)?;
             inputs.with_environment(|verdicts, anchor, now| {
                 let gate = PolicyGate {
@@ -231,6 +255,12 @@ impl Session {
 
     pub fn slot(&self) -> Result<SlotId, KeyError> {
         self.with(|session| Ok(session.slot().into()))
+    }
+
+    /// Wallet or guardian, fixed when the install was provisioned. A decoy persona reports the
+    /// same mode as the real one.
+    pub fn slot_mode(&self) -> Result<SlotMode, KeyError> {
+        self.with(|session| Ok(session.mode().into()))
     }
 
     /// EIP-55 address at `m/44'/60'/0'/0/index`; index below 2^31.

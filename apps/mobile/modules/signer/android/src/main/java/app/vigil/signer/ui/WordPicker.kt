@@ -47,7 +47,7 @@ internal class WordPickerView(
   private lateinit var twentyFour: TextView
 
   init {
-    setScreen(layout())
+    setScreen(layout(), Copy.PICKER_TITLE)
     rebuildSlots()
     refresh()
     onBackPressedDispatcher.addCallback(
@@ -111,7 +111,7 @@ internal class WordPickerView(
     val content = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S4), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(Copy.PICKER_TITLE, 24f, bold = true))
+      addView(context.text(Copy.PICKER_TITLE, 24f, bold = true).asHeading())
       addView(context.text(Copy.PICKER_BODY, 15f, Palette.textSecondary).spaced(top = Space.S2, bottom = Space.S3))
       addView(toggle)
       addView(grid.spaced(top = Space.S3))
@@ -137,6 +137,8 @@ internal class WordPickerView(
       contentDescription = description
       isClickable = true
       isFocusable = true
+      asButton()
+      testId("word-key-$description")
       setOnClickListener { onTap() }
     }
 
@@ -145,6 +147,7 @@ internal class WordPickerView(
       minHeight = context.dp(Sizes.TOUCH_MIN)
       isClickable = true
       isFocusable = true
+      asButton()
       setOnClickListener { onTap() }
     }
 
@@ -164,10 +167,12 @@ internal class WordPickerView(
         gravity = Gravity.CENTER_VERTICAL
         isClickable = true
         isFocusable = true
+        asButton()
         setOnClickListener {
           picker.select(position)
           refresh()
         }
+        testId("word-slot-${position + 1}")
       }
       slots += cell
       val params = GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f))
@@ -202,6 +207,8 @@ internal class WordPickerView(
           minHeight = context.dp(Sizes.TOUCH_MIN)
           isClickable = true
           isFocusable = true
+          asButton()
+          testId("word-suggestion-${lookup.word(word)}")
           setOnClickListener {
             picker.choose(word)
             refresh()
@@ -210,8 +217,8 @@ internal class WordPickerView(
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(Space.S2) },
       )
     }
-    twelve.setTextColor(if (picker.wordCount == 12) Palette.textPrimary else Palette.textTertiary)
-    twentyFour.setTextColor(if (picker.wordCount == 24) Palette.textPrimary else Palette.textTertiary)
+    twelve.setTextColor(if (picker.wordCount == 12) Palette.textPrimary else Palette.textSecondary)
+    twentyFour.setTextColor(if (picker.wordCount == 24) Palette.textPrimary else Palette.textSecondary)
     importButton.isEnabled = picker.complete
     importButton.alpha = if (picker.complete) 1f else Sizes.DISABLED_ALPHA
   }

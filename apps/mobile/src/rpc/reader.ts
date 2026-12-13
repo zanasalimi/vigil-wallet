@@ -23,6 +23,31 @@ export interface TransferLog {
   logIndex: number;
 }
 
+/** One item added to a Delay module's queue, as its `TransactionAdded` log recorded it. */
+export interface QueueLog {
+  nonce: bigint;
+  txHash: Hex;
+  to: Address;
+  value: bigint;
+  data: Hex;
+  /** 0 is a call, 1 a delegate call. */
+  operation: number;
+  blockNumber: bigint;
+}
+
+/** A Safe's note that a module ran a call for it, which is how an executed Delay item shows on chain. */
+export interface ModuleExecutionLog {
+  transactionHash: Hex;
+  blockNumber: bigint;
+  logIndex: number;
+}
+
+/** Where a transaction went and what it carried. */
+export interface TransactionCall {
+  to: Address | null;
+  input: Hex;
+}
+
 export interface TransactionInfo {
   hash: Hex;
   from: Address;
@@ -61,6 +86,8 @@ export interface ChainReader {
   balance(address: Address, blockNumber: bigint): Promise<bigint>;
   transactionCount(address: Address, tag: 'pending' | 'latest'): Promise<number>;
   code(address: Address): Promise<Hex>;
+  /** The code at a past block. Fails on an endpoint that has pruned that state. */
+  codeAt(address: Address, blockNumber: bigint): Promise<Hex>;
   priorityFee(): Promise<bigint>;
   estimateGas(call: CallRequest): Promise<bigint>;
   /** Layer-one data fee of an unsigned transaction on an OP-stack chain, in wei. */
@@ -75,6 +102,16 @@ export interface ChainReader {
   /** The address a name points to, using the chain-specific record when `coinType` is set. */
   ensAddress(name: string, coinType: bigint | null): Promise<Address | null>;
   transferLogs(account: Address, fromBlock: bigint, toBlock: bigint): Promise<TransferLog[]>;
+  /** Every item queued on a Delay module in the range, for reading the queue without the server. */
+  queueLogs(delay: Address, fromBlock: bigint, toBlock: bigint): Promise<QueueLog[]>;
+  /** Every call the Safe ran for one module in the range, oldest first. */
+  moduleExecutions(
+    safe: Address,
+    module: Address,
+    fromBlock: bigint,
+    toBlock: bigint,
+  ): Promise<ModuleExecutionLog[]>;
+  transactionCall(hash: Hex): Promise<TransactionCall | null>;
   transaction(hash: Hex): Promise<TransactionInfo | null>;
   receipt(hash: Hex): Promise<ReceiptInfo | null>;
   broadcast(rawTransaction: Hex): Promise<Hex>;

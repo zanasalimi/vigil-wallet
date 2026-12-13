@@ -27,7 +27,7 @@ export function UntrustedText({
       accessibilityLabel={`From ${source}, not written by Vigil: ${text}`}
       style={styles.block}
     >
-      <AppText variant="caption" color="tertiary" importantForAccessibility="no">
+      <AppText variant="caption" color="secondary" importantForAccessibility="no">
         {`From ${source} · not written by Vigil`}
       </AppText>
       <AppText variant="callout" selectable={false} importantForAccessibility="no">

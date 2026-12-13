@@ -1,0 +1,47 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+cache_path = "cache"
+libs = []
+# The audited Safe and Zodiac Delay sources are vendored (see lib/); nothing is fetched.
+remappings = [
+    "safe/=lib/safe-smart-account/contracts/",
+    "@gnosis.pm/=lib/zodiac-modifier-delay/deps/@gnosis.pm/",
+    "@openzeppelin/=lib/zodiac-modifier-delay/deps/@openzeppelin/",
+    "delay/=lib/zodiac-modifier-delay/contracts/",
+]
+# Tests read the committed fixtures and the Delay mastercopy record, and write what a
+# deployment looked like for the core's verifier to check.
+fs_permissions = [
+    { access = "read", path = "fixtures" },
+    { access = "read", path = "lib/zodiac-modifier-delay/mastercopy.json" },
+    { access = "read", path = "out" },
+    { access = "write", path = "out/snapshots" },
+]
+# The compiler and every setting that reaches the bytecode are pinned: the core embeds the
+# result and compares chain code against it.
+solc = "0.8.26"
+auto_detect_solc = false
+offline = true
+evm_version = "paris"
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+# No metadata hash, so the bytecode does not depend on file paths or comments.
+bytecode_hash = "none"
+cbor_metadata = false
+extra_output = ["evm.deployedBytecode.immutableReferences"]
+ast = true
+
+[profile.default.lint]
+lint_on_build = false
+
+[profile.default.fuzz]
+runs = 512
+seed = "0x56494749"
+
+[profile.default.invariant]
+runs = 64
+depth = 64
+fail_on_revert = false

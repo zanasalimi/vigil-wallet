@@ -1,8 +1,9 @@
 use alloy_primitives::{Address, B256};
 use sqlx::PgPool;
 use vigil_watcher::error::StoreError as WatcherStoreError;
+use vigil_watcher::facts::FlagFacts;
 use vigil_watcher::store::FlagStore;
-use vigil_watcher::types::{ChainId, Cursor, Flag, FlagKind, NewFlag, VaultWatch};
+use vigil_watcher::types::{ChainId, Cursor, Flag, FlagKind, HOURLY_SECS, NewFlag, VaultWatch};
 
 use super::{RETENTION_SECS, Store, StoreError, to_i64, to_u64};
 
@@ -46,6 +47,7 @@ struct Row {
     tx_hash: Option<Vec<u8>>,
     log_index: Option<i64>,
     published_at: i64,
+    facts: String,
 }
 
 impl Row {
@@ -53,19 +55,18 @@ impl Row {
         let kind = kind_from_str(&self.kind).ok_or(StoreError::OutOfRange)?;
         Ok(Flag {
             id: to_u64(self.id)?,
-            flag: NewFlag {
-                chain_id: to_u64(self.chain_id)?,
-                address: address(&self.address)?,
-                kind,
-                block_number: to_u64(self.block_number)?,
-                tx_hash: self
-                    .tx_hash
+            flag: NewFlag::new(
+                to_u64(self.chain_id)?,
+                address(&self.address)?,
+                to_u64(self.block_number)?,
+                self.tx_hash
                     .as_deref()
                     .map(B256::try_from)
                     .transpose()
                     .map_err(|_| StoreError::OutOfRange)?,
-                log_index: self.log_index.map(to_u64).transpose()?,
-            },
+                self.log_index.map(to_u64).transpose()?,
+                FlagFacts::from_json(kind, &self.facts).map_err(|_| StoreError::OutOfRange)?,
+            ),
             severity: kind.severity(),
             published_at: to_u64(self.published_at)?,
         })
@@ -99,7 +100,8 @@ impl Store {
         let rows = sqlx::query_as!(
             Row,
             r#"SELECT id, chain_id, address, kind, block_number, tx_hash, log_index,
-                      EXTRACT(EPOCH FROM published_at)::bigint AS "published_at!"
+                      EXTRACT(EPOCH FROM published_at)::bigint AS "published_at!",
+                      facts::text AS "facts!"
                FROM flags
                WHERE id > $1 AND published_at >= to_timestamp($2::bigint::double precision)
                ORDER BY id
@@ -161,11 +163,18 @@ impl FlagStore for Store {
         let mut inserted = Vec::new();
         for new in flags {
             let kind = new.kind.as_str();
+            let facts = new.facts.to_json().map_err(unavailable)?;
             let id = sqlx::query_scalar!(
                 r#"INSERT INTO flags
                        (chain_id, address, kind, severity, block_number, tx_hash, log_index,
-                        published_at)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::bigint::double precision))
+                        published_at, facts)
+                   SELECT $1::bigint, $2::bytea, $3::text, $4::text, $5::bigint, $6::bytea,
+                          $7::bigint, to_timestamp($8::bigint::double precision), $9::text::jsonb
+                   WHERE NOT ($10::boolean AND EXISTS (
+                       SELECT 1 FROM flags
+                       WHERE chain_id = $1 AND address = $2 AND kind = $3
+                         AND published_at > to_timestamp($8::bigint::double precision)
+                                            - make_interval(secs => $11::bigint::double precision)))
                    ON CONFLICT ON CONSTRAINT flags_one_per_fact DO NOTHING
                    RETURNING id"#,
                 to_i64(new.chain_id).map_err(unavailable)?,
@@ -175,7 +184,10 @@ impl FlagStore for Store {
                 to_i64(new.block_number).map_err(unavailable)?,
                 new.tx_hash.as_ref().map(|hash| hash.as_slice()),
                 new.log_index.map(to_i64).transpose().map_err(unavailable)?,
-                published
+                published,
+                facts,
+                new.hourly_limited(),
+                to_i64(HOURLY_SECS).map_err(unavailable)?
             )
             .fetch_optional(&mut *tx)
             .await
@@ -197,7 +209,8 @@ impl FlagStore for Store {
         let rows = sqlx::query_as!(
             Row,
             r#"SELECT id, chain_id, address, kind, block_number, tx_hash, log_index,
-                      EXTRACT(EPOCH FROM published_at)::bigint AS "published_at!"
+                      EXTRACT(EPOCH FROM published_at)::bigint AS "published_at!",
+                      facts::text AS "facts!"
                FROM flags WHERE id > $1 ORDER BY id LIMIT $2"#,
             to_i64(since).map_err(unavailable)?,
             to_i64(u64::try_from(limit).map_err(unavailable)?).map_err(unavailable)?

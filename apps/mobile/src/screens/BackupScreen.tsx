@@ -10,6 +10,7 @@ import { markFileExported, type BackupStatus } from '../store/persona';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { useWallet } from '../wallet/context';
+import { useShowRecoveryPhrase } from '../wallet/useShowRecoveryPhrase';
 import { Screen } from './Screen';
 
 type Progress = 'idle' | 'working' | 'failed';
@@ -38,6 +39,7 @@ export function fileLine(status: BackupStatus): string {
 export function BackupScreen({ onBack }: { onBack: () => void }) {
   const { vault, persona, nowMs } = useWallet();
   const status = useStore(persona, (data) => data.backup);
+  const showPhrase = useShowRecoveryPhrase();
   const [progress, setProgress] = useState<Progress>('idle');
 
   async function save(): Promise<void> {
@@ -72,9 +74,7 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
           control="chevron"
           title={copy.backup.phraseRow}
           subtitle={phraseLine(status)}
-          onPress={() => {
-            void vault.showRecoveryPhrase();
-          }}
+          onPress={showPhrase}
           testID="backup-phrase"
         />
         <Row

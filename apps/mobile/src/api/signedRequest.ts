@@ -44,6 +44,8 @@ export interface SignedRequest {
   body?: string;
   binding?: Binding;
   timeoutMs?: number;
+  /** The route answers `204` with nothing to verify, as `POST /v1/vaults/watch` does. */
+  unsigned?: true;
 }
 
 export type SignedFailure =
@@ -221,6 +223,14 @@ export function createSender(deps: SenderDeps): Send {
       if (status === 429) return { ok: false, reason: 'rate-limited' };
       if (status === 410) return { ok: false, reason: 'gone' };
       if (status >= 500) return { ok: false, reason: 'unavailable' };
+      if (status === 204 && request.unsigned === true) {
+        return {
+          ok: true,
+          body: new Uint8Array(),
+          envelope: new Uint8Array(),
+          requestHash: new Uint8Array(canonical.requestHash),
+        };
+      }
       if (status !== 200) return { ok: false, reason: 'rejected' };
 
       try {

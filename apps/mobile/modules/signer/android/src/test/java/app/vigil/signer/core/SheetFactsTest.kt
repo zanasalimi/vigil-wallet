@@ -1,5 +1,7 @@
 package app.vigil.signer.core
 
+import app.vigil.signer.logic.OutcomeKind
+import app.vigil.signer.ui.Copy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -278,5 +280,65 @@ class SheetFactsTest {
     val line = SheetLine(LineSeverity.Red, "intent_mismatch", "This also sends 0.5 ETH")
     val check = SheetFacts.intentCheck(model(null, listOf(line)).copy(intent = "send 1 ETH", intentResult = IntentComparison.Mismatch, codes = listOf("intent_mismatch")))
     assertEquals("This also sends 0.5 ETH", check?.detail)
+  }
+
+  private val vault = "0x4444444444444444444444444444444444444444"
+
+  @Test
+  fun `a vault action leads the sections with what it does and the vault it is for`() {
+    val create = SheetFacts.sections(model(null).copy(vault = VaultView(vault, VaultKind.Create))).first()
+    assertEquals(Copy.VAULT_CREATE_TITLE, create.title)
+    assertEquals(listOf(SheetField(Copy.VAULT, vault)), create.rows)
+    val replace = SheetFacts.sections(model(null).copy(vault = VaultView(vault, VaultKind.ReplaceGuardian))).first()
+    assertEquals(Copy.VAULT_REPLACE_TITLE, replace.title)
+  }
+
+  @Test
+  fun `a vault creation names the guardian by the label the pairing stored`() {
+    val guardian = VaultGuardian("Pixel 8", "0x27b1fdb04752bbc536007a920d24acb045561c26")
+    val section = SheetFacts.sections(model(null).copy(vault = VaultView(vault, VaultKind.Create, guardian))).first()
+    assertEquals(
+      listOf(SheetField(Copy.VAULT, vault), SheetField(Copy.GUARDIAN, "Pixel 8"), SheetField(Copy.GUARDIAN_ACCOUNT, guardian.address)),
+      section.rows,
+    )
+  }
+
+  @Test
+  fun `the stored guardian is added to a creation sheet and to nothing else`() {
+    val guardian = VaultGuardian("Pixel 8", "0x27b1fdb04752bbc536007a920d24acb045561c26")
+    val bytes = ByteArray(32)
+    fun prepared(kind: VaultKind?) = Prepared(model(null).copy(vault = kind?.let { VaultView(vault, it) }), OutcomeKind.Guarded, bytes, bytes)
+    assertEquals(guardian, prepared(VaultKind.Create).withGuardian(guardian).sheet.vault?.guardian)
+    assertNull(prepared(VaultKind.Create).withGuardian(null).sheet.vault?.guardian)
+    assertNull(prepared(VaultKind.Transfer).withGuardian(guardian).sheet.vault?.guardian)
+    assertNull(prepared(null).withGuardian(guardian).sheet.vault)
+  }
+
+  @Test
+  fun `a vault transfer is marked as skipping the delay`() {
+    val section = SheetFacts.sections(model(null).copy(vault = VaultView(vault, VaultKind.Transfer))).first()
+    assertEquals(Copy.VAULT_TRANSFER_TITLE, section.title)
+    assertEquals(Tone.Red, section.tone)
+  }
+
+  @Test
+  fun `a queued vault withdrawal is named and keeps the waiting time in view`() {
+    val section = SheetFacts.sections(model(null).copy(vault = VaultView(vault, VaultKind.Queue))).first()
+    assertEquals(Copy.VAULT_QUEUE_TITLE, section.title)
+    assertEquals(Tone.Caution, section.tone)
+    assertEquals(listOf(SheetField(Copy.VAULT, vault)), section.rows)
+  }
+
+  @Test
+  fun `a request with no vault adds no vault section`() {
+    assertTrue(SheetFacts.sections(model(null)).isEmpty())
+  }
+
+  @Test
+  fun `the admin reasons of a guarded sheet describe a change the user started`() {
+    assertEquals(Copy.reason("safe_admin_call").orEmpty().contains("blocks"), true)
+    assertEquals(false, Copy.guardedReason("safe_admin_call").contains("blocks"))
+    assertEquals(false, Copy.guardedReason("delay_config_change").contains("blocks"))
+    assertEquals(Copy.reason("delay_bypass"), Copy.guardedReason("delay_bypass"))
   }
 }

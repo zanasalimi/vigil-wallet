@@ -48,6 +48,17 @@ pub const SUPPORTED_CHAINS: [u64; 10] = [
     11_155_111, 84_532, 421_614, 11_155_420, 80_002, 1, 8_453, 42_161, 10, 137,
 ];
 
+/// Whether the chain is one of the test networks, which are listed first.
+#[must_use]
+pub fn is_testnet(chain_id: u64) -> bool {
+    SUPPORTED_CHAINS
+        .iter()
+        .take(TESTNET_COUNT)
+        .any(|id| *id == chain_id)
+}
+
+const TESTNET_COUNT: usize = 5;
+
 #[must_use]
 pub fn is_supported(chain_id: u64) -> bool {
     SUPPORTED_CHAINS.contains(&chain_id)
@@ -86,6 +97,7 @@ pub struct ChainLog {
     pub topics: Vec<B256>,
     pub data: Bytes,
     pub block_number: u64,
+    pub tx_hash: B256,
     pub log_index: u64,
 }
 
@@ -132,6 +144,13 @@ pub trait Chain: Send + Sync {
 
     /// Unix seconds of block `block`.
     fn block_time(&self, chain_id: u64, block: u64) -> BoxFuture<'_, Result<u64, ChainError>>;
+
+    /// The sender of a mined transaction; `None` when the chain has no such transaction.
+    fn transaction_sender(
+        &self,
+        chain_id: u64,
+        hash: B256,
+    ) -> BoxFuture<'_, Result<Option<Address>, ChainError>>;
 
     /// Fixes the latest block once, so every read of one simulation sees the same state.
     fn pin(&self, chain_id: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>>;
@@ -190,6 +209,14 @@ impl Chain for NoChain {
         Box::pin(async { Err(ChainError::Unavailable) })
     }
 
+    fn transaction_sender(
+        &self,
+        _: u64,
+        _: B256,
+    ) -> BoxFuture<'_, Result<Option<Address>, ChainError>> {
+        Box::pin(async { Err(ChainError::Unavailable) })
+    }
+
     fn pin(&self, _: u64) -> BoxFuture<'_, Result<PinnedState, ChainError>> {
         Box::pin(async { Err(ChainError::Unavailable) })
     }
@@ -241,6 +268,16 @@ mod tests {
         }
         for id in [0, 5, 56, 43_114, 324] {
             assert!(!is_supported(id));
+        }
+    }
+
+    #[test]
+    fn the_five_test_networks_are_the_testnets() {
+        for id in [11_155_111, 84_532, 421_614, 11_155_420, 80_002] {
+            assert!(is_testnet(id), "{id}");
+        }
+        for id in [1, 8_453, 42_161, 10, 137, 0] {
+            assert!(!is_testnet(id), "{id}");
         }
     }
 }

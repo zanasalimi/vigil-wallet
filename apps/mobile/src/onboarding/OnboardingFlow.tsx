@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 
+import { Announce } from '../components/Announce';
+import { liveRegion } from '../components/a11y';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
@@ -146,6 +148,7 @@ function WelcomeMark() {
       size="hero"
       mood={smiling ? 'happy' : 'idle'}
       testID="welcome-guardian"
+      pressHint={copy.onboarding.guardianTapHint}
       onPress={() => {
         haptic('selection');
         setSmiling(true);
@@ -217,9 +220,27 @@ function Step({
                   onboarding.chooseImport();
                 }}
               />
+              <Button
+                label={copy.guardianMode.welcomeEntry}
+                variant="ghost"
+                hint={copy.guardianMode.welcomeNote}
+                testID="use-as-guardian"
+                onPress={() => {
+                  void onboarding.create('guardian');
+                }}
+              />
+              <Button
+                label={copy.guardianMode.restoreEntry}
+                variant="ghost"
+                hint={copy.guardianMode.restoreEntryNote}
+                testID="restore-as-guardian"
+                onPress={() => {
+                  onboarding.chooseImport('guardian');
+                }}
+              />
               <View style={styles.footnote}>
                 <Icon name="lock" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
-                <AppText variant="footnote" color="tertiary">
+                <AppText variant="footnote" color="secondary">
                   {text.welcomeFootnote}
                 </AppText>
               </View>
@@ -432,9 +453,12 @@ function Step({
           }
         >
           {duressFailed ? (
-            <AppText color="secondary" accessibilityLiveRegion="polite">
-              {text.secondPinFailed}
-            </AppText>
+            <>
+              <Announce message={text.secondPinFailed} />
+              <AppText color="secondary" {...liveRegion('polite')}>
+                {text.secondPinFailed}
+              </AppText>
+            </>
           ) : null}
         </StepLayout>
       );
@@ -449,7 +473,7 @@ function Step({
           body={text.doneBody}
           actions={<Button label={text.openWallet} testID="open-wallet" onPress={onOpen} />}
         >
-          <AppText variant="footnote" color="tertiary" style={styles.center}>
+          <AppText variant="footnote" color="secondary" style={styles.center}>
             {text.doneNetwork}
           </AppText>
         </StepLayout>

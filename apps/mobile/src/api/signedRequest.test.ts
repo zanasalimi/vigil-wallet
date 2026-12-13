@@ -66,6 +66,29 @@ describe('createSender', () => {
     expect(calls[0]?.init.redirect).toBe('error');
   });
 
+  it('accepts a 204 as success for a write that has no signed answer, and verifies nothing', async () => {
+    const verify = jest.fn(() => bytes(1));
+    const send = createSender(
+      deps({
+        protection: protection({ verify }),
+        fetch: () => Promise.resolve(response(204, {}, bytes())),
+      }),
+    );
+    const result = await send({
+      method: 'POST',
+      path: '/v1/push-tokens',
+      body: '{}',
+      unsigned: true,
+    });
+    expect(result).toMatchObject({ ok: true, body: new Uint8Array() });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('does not accept a 204 for a request that expects a signed answer', async () => {
+    const send = createSender(deps({ fetch: () => Promise.resolve(response(204, {}, bytes())) }));
+    expect(await send(get)).toEqual({ ok: false, reason: 'rejected' });
+  });
+
   it('puts the query in the URL and in the canonical request, without the question mark', async () => {
     const urls: string[] = [];
     let canonicalQuery: string | undefined;
@@ -350,6 +373,34 @@ describe('createSender', () => {
       deps({ fetch: () => Promise.resolve(response(status, {}, errorBody(code))) }),
     );
     expect(await send(get)).toEqual({ ok: false, reason });
+  });
+
+  it('accepts the empty 204 of an unsigned route without asking the verifier', async () => {
+    let verified = false;
+    const send = createSender(
+      deps({
+        protection: protection({
+          verify: () => {
+            verified = true;
+            return bytes(1);
+          },
+        }),
+        fetch: () => Promise.resolve(response(204, {}, bytes())),
+      }),
+    );
+    const result = await send({
+      method: 'POST',
+      path: '/v1/vaults/watch',
+      body: '{}',
+      unsigned: true,
+    });
+    expect(result).toMatchObject({ ok: true, body: new Uint8Array() });
+    expect(verified).toBe(false);
+  });
+
+  it('does not take a 204 for an answer on a route that must be signed', async () => {
+    const send = createSender(deps({ fetch: () => Promise.resolve(response(204, {}, bytes())) }));
+    expect(await send(get)).toEqual({ ok: false, reason: 'rejected' });
   });
 
   it('never verifies or returns the body of a non-200 response', async () => {

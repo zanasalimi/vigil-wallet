@@ -8,13 +8,24 @@ use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
 const MAX_DEPTH: usize = 16;
-const MAX_ARRAY_ITEMS: usize = 256;
 const MAX_STRING_BYTES: usize = 1_024;
+
+const MAX_ARRAY_ITEMS: usize = 256;
 
 /// Parses `bytes` or says no. Every limit failure and every syntax error is the same answer.
 pub(super) fn parse(bytes: &[u8]) -> Option<Value> {
+    parse_bounded(bytes, MAX_ARRAY_ITEMS)
+}
+
+/// Like `parse`, with a caller-chosen limit on the length of any array.
+pub(crate) fn parse_bounded(bytes: &[u8], max_array_items: usize) -> Option<Value> {
     let mut deserializer = serde_json::Deserializer::from_slice(bytes);
-    let value = Strict { depth: 0 }.deserialize(&mut deserializer).ok()?;
+    let value = Strict {
+        depth: 0,
+        max_array_items,
+    }
+    .deserialize(&mut deserializer)
+    .ok()?;
     deserializer.end().ok()?;
     Some(value)
 }
@@ -22,6 +33,7 @@ pub(super) fn parse(bytes: &[u8]) -> Option<Value> {
 #[derive(Clone, Copy)]
 struct Strict {
     depth: usize,
+    max_array_items: usize,
 }
 
 impl<'de> DeserializeSeed<'de> for Strict {
@@ -74,8 +86,8 @@ impl<'de> Visitor<'de> for Strict {
             return Err(de::Error::custom("nested too deeply"));
         }
         let mut items = Vec::new();
-        while let Some(item) = seq.next_element_seed(Strict { depth })? {
-            if items.len() >= MAX_ARRAY_ITEMS {
+        while let Some(item) = seq.next_element_seed(Strict { depth, ..self })? {
+            if items.len() >= self.max_array_items {
                 return Err(de::Error::custom("array too long"));
             }
             items.push(item);
@@ -96,7 +108,7 @@ impl<'de> Visitor<'de> for Strict {
             if out.contains_key(&key) {
                 return Err(de::Error::custom("duplicate key"));
             }
-            out.insert(key, map.next_value_seed(Strict { depth })?);
+            out.insert(key, map.next_value_seed(Strict { depth, ..self })?);
         }
         Ok(Value::Object(out))
     }

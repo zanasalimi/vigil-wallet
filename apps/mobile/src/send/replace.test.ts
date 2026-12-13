@@ -1,4 +1,4 @@
-import { parseTransaction } from 'viem';
+import { parseTransaction, serializeTransaction } from 'viem';
 
 import { fakeReader } from '../../test/fakes/reader';
 import type { ChainAccess } from '../rpc/access';
@@ -47,7 +47,54 @@ const access = (a: ChainReader, b: ChainReader): ChainAccess => ({
   allDown: () => false,
 });
 
+const revokeData =
+  '0x095ea7b30000000000000000000000001111111111111111111111111111111111111111' as const;
+const revokeRaw = serializeTransaction(
+  {
+    type: 'eip1559',
+    chainId: 11155111,
+    nonce: 41,
+    to: usdc,
+    value: 0n,
+    data: revokeData,
+    gas: 60_000n,
+    maxFeePerGas: 30n,
+    maxPriorityFeePerGas: 2n,
+  },
+  { r: `0x${'1'.repeat(64)}`, s: `0x${'2'.repeat(64)}`, yParity: 0 },
+);
+const revoked: SentRecord = {
+  ...original,
+  kind: 'revoke',
+  token: usdc,
+  amount: 0n,
+  gasLimit: 60_000n,
+  rawTransaction: revokeRaw,
+};
+
 describe('planReplacement', () => {
+  it('speeds up a revoke by repeating the signed call at higher fees', async () => {
+    const plan = await planReplacement(access(node('a'), node('b')), revoked, 'speed-up');
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(parseTransaction(plan.fast.unsignedTransaction)).toMatchObject({
+      nonce: 41,
+      to: usdc.toLowerCase(),
+      data: revokeData,
+      gas: 60_000n,
+    });
+    expect(plan.fast.maxFeePerGas).toBe(34n);
+  });
+
+  it('gives up on a revoke whose signed bytes cannot be read', async () => {
+    const plan = await planReplacement(
+      access(node('a'), node('b')),
+      { ...revoked, rawTransaction: '0x02' },
+      'speed-up',
+    );
+    expect(plan.ok).toBe(false);
+  });
+
   it('rebuilds the same payload at the same nonce with higher fees for speed up', async () => {
     const plan = await planReplacement(access(node('a'), node('b')), original, 'speed-up');
     expect(plan.ok).toBe(true);

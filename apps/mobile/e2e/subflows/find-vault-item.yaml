@@ -1,0 +1,23 @@
+appId: app.vigil.wallet
+---
+# A queued item can appear after the list was already scrolled past its place, so each
+# round starts again from the top.
+- repeat:
+    while:
+      notVisible:
+        id: vault-item-[0-9]+
+    times: 8
+    commands:
+      - swipe:
+          direction: DOWN
+      - swipe:
+          direction: DOWN
+      - scrollUntilVisible:
+          element:
+            id: vault-item-[0-9]+
+          direction: DOWN
+          timeout: 20000
+          centerElement: true
+          optional: true
+- assertVisible:
+    id: vault-item-[0-9]+

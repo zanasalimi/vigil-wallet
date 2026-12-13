@@ -1,0 +1,35 @@
+# Protect the funds, up to the pairing: the explainer, the prerequisites and a setup form that
+# offers nothing but pairing a guardian phone. The signer creates a vault only for the guardian
+# of a stored pairing, so there is no address to type and Create stays off until a phone is
+# paired. Pairing, creating and the protected dashboard are the two-device flow in
+# two-device/vault-create.
+# Needs FUNDED_MNEMONIC (a phrase whose first account holds Base Sepolia ETH, passed with -e,
+# never committed) so the fee prerequisite passes.
+appId: app.vigil.wallet
+tags:
+  - vault
+env:
+  PIN: '482615'
+---
+- assertTrue:
+    condition: ${FUNDED_MNEMONIC != undefined && FUNDED_MNEMONIC != ''}
+    label: Pass -e FUNDED_MNEMONIC=...
+- runFlow:
+    file: subflows/import-wallet.yaml
+    env:
+      MNEMONIC: ${FUNDED_MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+- runFlow: subflows/assert-vault-explainer.yaml
+- runFlow: subflows/open-vault-setup.yaml
+- assertVisible:
+    id: vault-pair
+    text: Pair a guardian phone
+- assertNotVisible:
+    id: vault-gas-line
+- assertVisible: Withdrawal delay
+- assertVisible: 24 hours
+- assertVisible: 48 hours
+- assertVisible:
+    id: vault-create
+    enabled: false

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { AppText, Button, Sheet, TextField } from '../../components';
+import { AppText, Banner, Button, Sheet, TextField } from '../../components';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { copy } from '../../copy/copy';
 import { formatTokenDetail, parseUnits } from '../../money/amount';
@@ -127,9 +127,12 @@ export function LimitSheet({ question, onAnswer }: LimitSheetProps) {
             )}
           </>
         ) : (
-          <AppText variant="body" color="secondary">
-            {copy.signing.limitUnlimitedWarning}
-          </AppText>
+          <Banner
+            variant="warning"
+            title={copy.signing.limitUnlimitedTitle}
+            message={copy.signing.limitUnlimitedWarning}
+            testID="limit-unlimited-warning"
+          />
         )}
       </View>
     </Sheet>

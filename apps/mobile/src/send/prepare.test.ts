@@ -150,6 +150,37 @@ describe('prepareSend', () => {
   });
 });
 
+describe('a gas estimate that fails', () => {
+  const failingWith = (error: Error) =>
+    prepareSend(
+      accessOf(node('a', { estimateGas: () => Promise.reject(error) }), node('b')),
+      draft({ asset: { kind: 'token', address: usdc, symbol: 'USDC', decimals: 6, listed: true } }),
+    );
+
+  it('is a network problem, not a refusal, when the node timed out or turned the request away', async () => {
+    for (const error of [
+      new Error('request timed out'),
+      new BaseError('HTTP request failed', { details: 'Status: 429' }),
+      Object.assign(new Error('rate limit exceeded'), { code: -32005 }),
+    ]) {
+      expect(await failingWith(error)).toEqual({ ok: false, reason: { kind: 'unreachable' } });
+    }
+  });
+
+  it('is a refusal when the node says the call reverts, even without a reason', async () => {
+    for (const error of [
+      new BaseError('Execution reverted for an unknown reason.'),
+      Object.assign(new Error('execution reverted'), { code: 3 }),
+      new BaseError('insufficient funds for gas * price + value'),
+    ]) {
+      expect(await failingWith(error)).toEqual({
+        ok: false,
+        reason: { kind: 'would-fail', reason: null },
+      });
+    }
+  });
+});
+
 describe('revertReason', () => {
   it('is null for an error with no revert data', () => {
     expect(revertReason(new Error('boom'))).toBeNull();

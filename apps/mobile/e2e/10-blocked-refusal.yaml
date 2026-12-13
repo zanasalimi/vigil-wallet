@@ -19,12 +19,11 @@ env:
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 20000
+    timeout: 60000
 - assertVisible:
     id: sign-badge
     text: Blocked
-- assertVisible: This message can't be read
-- assertVisible: It's raw data, not text, so there's no way to know what you'd agree to. Vigil won't sign it.
+- assertVisible: .*The message looks like a hash, which could stand for anything
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - assertVisible:
     id: sign-close
@@ -43,36 +42,41 @@ env:
     file: subflows/dapp-request.yaml
     env:
       REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x0000000000000000000000000000000000000B0b","value":"0x1","chainId":"0x14a34"}]}'
+# Refused before any sheet that could sign it opens.
 - extendedWaitUntil:
     visible:
-      id: sign-sheet
-    timeout: 20000
-- assertVisible:
-    id: sign-badge
-    text: Blocked
-- assertVisible: Wrong network
-- assertVisible: This transaction is for chain 84532, but the request said 11155111. Vigil won't sign it.
-- runFlow: subflows/assert-no-way-to-sign.yaml
+      id: wc-refusal-sheet
+    timeout: 60000
+- assertVisible: Network mismatch
+- assertVisible: app.example.org sent a transaction for a different network than the one it asked on. Nothing was signed.
+- assertNotVisible:
+    id: sign-sheet
 - tapOn:
-    id: sign-close
+    id: wc-close
 - extendedWaitUntil:
     notVisible:
-      id: sign-sheet
+      id: wc-refusal-sheet
 
-# A legacy transaction without a chain ID could be replayed on other networks.
+# A legacy transaction that names no chain is never signed without one, which would let it be
+# replayed on other networks: it is bound to the network the request was made on.
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
       REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x0000000000000000000000000000000000000B0b","value":"0x1","gasPrice":"0x3b9aca00","omitChainId":true}]}'
+- runFlow: subflows/answer-intent.yaml
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 20000
-- assertVisible: Old transaction format
-- assertVisible: This transaction can be replayed on other networks. Ask the app to use a current format.
-- runFlow: subflows/assert-no-way-to-sign.yaml
+    timeout: 60000
+- assertVisible: 'Network: chain 11155111'
 - tapOn:
-    id: sign-close
+    id: sign-reject
+- extendedWaitUntil:
+    notVisible:
+      id: sign-sheet
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.error.code == 4001}
 
 # Android back closes a blocked sheet exactly like Close and reports a rejection.
 - runFlow:

@@ -29,11 +29,15 @@ export function DomainDisplay({ host }: DomainDisplayProps) {
       >
         <AppText variant="headline">{(registrable[0] ?? '?').toUpperCase()}</AppText>
       </View>
-      <AppText variant="title-2" accessibilityRole="header">
+      <AppText
+        variant="title-2"
+        accessibilityRole="header"
+        testID={idn || registrable === host ? 'wc-domain' : undefined}
+      >
         {idn ? host : registrable}
       </AppText>
       {!idn && registrable !== host ? (
-        <AppText variant="callout" color="secondary">
+        <AppText variant="callout" color="secondary" testID="wc-domain">
           {host}
         </AppText>
       ) : null}

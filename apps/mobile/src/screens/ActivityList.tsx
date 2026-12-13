@@ -50,8 +50,11 @@ function describe(entry: HistoryEntry, chainName: string): { title: string; subt
   const verb = entry.direction === 'sent' ? 'Sent' : 'Received';
   const preposition = entry.direction === 'sent' ? 'to' : 'from';
   const status = entry.status === 'confirmed' ? '' : `${statusText[entry.status]} \u00b7 `;
+  const revoke = entry.local?.kind === 'revoke';
   return {
-    title: `${verb} ${entry.symbol} ${preposition} ${who(entry)}`,
+    title: revoke
+      ? copy.history.revoked(entry.symbol, who(entry))
+      : `${verb} ${entry.symbol} ${preposition} ${who(entry)}`,
     subtitle: `${status}${chainName} \u00b7 ${formatClock(entry.atMs)}`,
   };
 }
@@ -59,7 +62,12 @@ function describe(entry: HistoryEntry, chainName: string): { title: string; subt
 export function ActivityList({ activity, nowMs, onOpen, onRetry }: ActivityListProps) {
   if (activity.status === 'loading') {
     return (
-      <View style={styles.skeletons} accessibilityLabel={copy.common.loading}>
+      <View
+        style={styles.skeletons}
+        accessible
+        accessibilityState={{ busy: true }}
+        accessibilityLabel={copy.common.loading}
+      >
         {[0, 1, 2].map((key) => (
           <Skeleton key={key} width="100%" height={theme.size['row-min']} radius="md" />
         ))}
@@ -108,7 +116,11 @@ export function ActivityList({ activity, nowMs, onOpen, onRetry }: ActivityListP
                 title={text.title}
                 subtitle={text.subtitle}
                 leading={<TxIcon direction={entry.direction} status={txStatus[entry.status]} />}
-                value={`${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`}
+                {...(entry.local?.kind === 'revoke'
+                  ? {}
+                  : {
+                      value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
+                    })}
                 valueTone={
                   entry.status === 'failed'
                     ? 'danger'

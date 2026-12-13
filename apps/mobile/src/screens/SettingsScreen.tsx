@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import { Children, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { AlertSettingsRows } from '../alerts/AlertSettingsRows';
 import { Button } from '../components/Button';
 import { Icon, type IconName } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
@@ -12,16 +13,24 @@ import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { Sheet } from '../components/Sheet';
 import { Toast } from '../components/Toast';
+import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
+import { duressCopy } from '../copy/duress';
+import { DuressSetup } from '../duress/DuressSetup';
 import { theme } from '../theme';
+import { useConnectedApps } from '../walletconnect/useConnectedApps';
 import { useAccounts, useSettings, useWallet } from '../wallet/context';
+import { useShowRecoveryPhrase } from '../wallet/useShowRecoveryPhrase';
 import { autoLockChoices, type AutoLock } from '../wallet/settings';
 import { useTabBarClearance } from '../shell/FloatingTabBar';
 import { Screen } from './Screen';
 
 export interface SettingsScreenProps {
   onNetworks: () => void;
+  onConnectedApps: () => void;
   onBackup: () => void;
+  onVault: () => void;
+  onSecondWallet: () => void;
   onReset: () => void;
   /** Only passed in development builds. */
   onVerification?: () => void;
@@ -29,21 +38,27 @@ export interface SettingsScreenProps {
 
 export function SettingsScreen({
   onNetworks,
+  onConnectedApps,
   onBackup,
+  onVault,
+  onSecondWallet,
   onReset,
   onVerification,
 }: SettingsScreenProps) {
   const wallet = useWallet();
   const { vault, settings: store } = wallet;
+  const showPhrase = useShowRecoveryPhrase();
   const clearance = useTabBarClearance();
   const { mode, autoLock } = useSettings();
   const [picking, setPicking] = useState(false);
+  const [duress, setDuress] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   // Read once per render: the native side is the only place that knows the enrolment.
   const biometrics = vault.capabilities().biometrics;
   const [biometricsOn, setBiometricsOn] = useState(() => vault.biometricsEnrolled());
 
   const accounts = useAccounts();
+  const connectedApps = useConnectedApps().sessions.length;
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
@@ -112,9 +127,7 @@ export function SettingsScreen({
             control="chevron"
             leading={glyph('key')}
             title={copy.security.recoveryPhrase}
-            onPress={() => {
-              void vault.showRecoveryPhrase();
-            }}
+            onPress={showPhrase}
             testID="settings-phrase"
           />
           <Row
@@ -145,11 +158,22 @@ export function SettingsScreen({
             surface="card"
             control="chevron"
             leading={glyph('lock')}
-            title={copy.security.secondPin}
+            title={duressCopy.row}
+            subtitle={duressCopy.rowSubtitle}
             onPress={() => {
-              void vault.setDuress();
+              setDuress(true);
             }}
             testID="settings-second-pin"
+          />
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('receive')}
+            title={duressCopy.screenRow}
+            subtitle={duressCopy.screenRowSubtitle}
+            onPress={onSecondWallet}
+            testID="settings-second-wallet"
           />
           <Row
             variant="setting"
@@ -160,6 +184,20 @@ export function SettingsScreen({
             onPress={onBackup}
             testID="settings-backup"
           />
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('vault')}
+            title={copy.vault.settingsRow}
+            onPress={onVault}
+            testID="settings-vault"
+          />
+        </Group>
+
+        <SectionHeader title={alertsCopy.settingsTitle} />
+        <Group>
+          <AlertSettingsRows />
         </Group>
 
         <SectionHeader title={copy.security.networksTitle} />
@@ -173,6 +211,16 @@ export function SettingsScreen({
             value={mode === 'mainnet' ? copy.network.mainnetChip : copy.network.testnetChip}
             onPress={onNetworks}
             testID="settings-networks"
+          />
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('scan')}
+            title="Connected apps"
+            {...(connectedApps > 0 ? { value: String(connectedApps) } : {})}
+            onPress={onConnectedApps}
+            testID="settings-connected-apps"
           />
         </Group>
 
@@ -241,6 +289,13 @@ export function SettingsScreen({
           />
         ))}
       </Sheet>
+
+      <DuressSetup
+        visible={duress}
+        onClose={() => {
+          setDuress(false);
+        }}
+      />
 
       <Toast
         visible={toast !== null}

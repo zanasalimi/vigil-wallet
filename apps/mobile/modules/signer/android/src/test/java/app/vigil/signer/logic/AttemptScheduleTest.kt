@@ -28,4 +28,20 @@ class AttemptScheduleTest {
     assertEquals("0:01", AttemptSchedule.countdown(1))
     assertEquals("0:00", AttemptSchedule.countdown(-5))
   }
+
+  private val open = AttemptGate.Open
+  private val waiting = AttemptGate.LockedOut(30_000)
+
+  @Test
+  fun `a wait that has started closes the pad whatever the failure was`() {
+    assertEquals(PadVerdict.LockedOut, padVerdict(waiting, wrongPin = true, failedAttempts = 6))
+    assertEquals(PadVerdict.LockedOut, padVerdict(waiting, wrongPin = false, failedAttempts = 6))
+  }
+
+  @Test
+  fun `without a wait a wrong PIN warns on the last free attempt and any other failure says it failed`() {
+    assertEquals(PadVerdict.WrongPin, padVerdict(open, wrongPin = true, failedAttempts = 1))
+    assertEquals(PadVerdict.WrongPinWarning, padVerdict(open, wrongPin = true, failedAttempts = 5))
+    assertEquals(PadVerdict.Failed, padVerdict(open, wrongPin = false, failedAttempts = 2))
+  }
 }

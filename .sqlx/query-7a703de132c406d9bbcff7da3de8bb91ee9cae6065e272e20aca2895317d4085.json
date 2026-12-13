@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH live AS (\n                   SELECT count(*) AS n FROM vault_watch\n                   WHERE chain_id = $1\n                     AND expires_at > to_timestamp($5::bigint::double precision)\n               ),\n               known AS (\n                   SELECT 1 FROM vault_watch\n                   WHERE chain_id = $1 AND safe = $2 AND delay_module = $3\n               )\n               INSERT INTO vault_watch (chain_id, safe, delay_module, expires_at)\n               SELECT $1, $2, $3, to_timestamp($4::bigint::double precision)\n               WHERE EXISTS (SELECT 1 FROM known) OR (SELECT n FROM live) < $6::bigint\n               ON CONFLICT (chain_id, safe, delay_module)\n               DO UPDATE SET expires_at = EXCLUDED.expires_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea",
+        "Bytea",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a703de132c406d9bbcff7da3de8bb91ee9cae6065e272e20aca2895317d4085"
+}

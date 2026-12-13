@@ -1,3 +1,5 @@
+import { parseTransaction, type Address, type Hex } from 'viem';
+
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readFees } from '../rpc/crossCheck';
@@ -35,7 +37,10 @@ export async function planReplacement(
   const call =
     kind === 'cancel'
       ? { to: original.from, value: 0n, data: '0x' as const }
-      : transferCall({ recipient: original.to, amount: original.amount, token: original.token });
+      : original.kind === 'revoke'
+        ? signedCall(original.rawTransaction)
+        : transferCall({ recipient: original.to, amount: original.amount, token: original.token });
+  if (call === null) return { ok: false };
   const gasLimit = kind === 'cancel' ? cancelGas : original.gasLimit;
 
   const build = async (fees: FeePair): Promise<PreparedSend | null> => {
@@ -85,4 +90,15 @@ export async function planReplacement(
   ]);
   if (fast === null || fastest === null) return { ok: false };
   return { ok: true, fast, fastest, blocked: options.blocked };
+}
+
+/** A revoke is replaced by the exact call the core built, read back from what was signed. */
+function signedCall(raw: Hex): { to: Address; value: bigint; data: Hex } | null {
+  try {
+    const parsed = parseTransaction(raw);
+    if (parsed.to === undefined || parsed.to === null || parsed.data === undefined) return null;
+    return { to: parsed.to, value: parsed.value ?? 0n, data: parsed.data };
+  } catch {
+    return null;
+  }
 }

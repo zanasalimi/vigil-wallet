@@ -17,15 +17,15 @@ export interface ChipProps {
   testID?: string;
 }
 
-/** A selectable pill for filters and networks. */
+/** A selectable pill for filters and networks. Place chips in a `radiogroup` so the choice is announced as one of several. */
 export function Chip({ label, selected, onPress, state = 'default', testID = 'chip' }: ChipProps) {
   const disabled = state === 'disabled';
   return (
     <Pressable
       testID={testID}
-      accessibilityRole="button"
+      accessibilityRole="radio"
       accessibilityLabel={label}
-      accessibilityState={{ selected, disabled }}
+      accessibilityState={{ selected, checked: selected, disabled }}
       disabled={disabled}
       hitSlop={hitSlopFor(theme.size['button-sm'])}
       onPress={() => {

@@ -9,8 +9,13 @@ export type Recipient =
 const hex40 = /^0x[0-9a-fA-F]{40}$/;
 
 /** Classifies what the user typed or pasted. Mixed-case input must pass EIP-55. */
+// Copying from right-to-left text, or from many chat apps, carries invisible direction and
+// joiner marks along with the address. An address is plain ASCII, so they are dropped; what is
+// left must still be an exact address, so this cannot turn a look-alike into a valid one.
+const invisibleMarks = /\p{Cf}/gu;
+
 export function parseRecipient(input: string): Recipient {
-  const text = input.trim();
+  const text = input.replace(invisibleMarks, '').trim();
   if (hex40.test(text)) {
     const digits = text.slice(2);
     const mixed = digits !== digits.toLowerCase() && digits !== digits.toUpperCase();

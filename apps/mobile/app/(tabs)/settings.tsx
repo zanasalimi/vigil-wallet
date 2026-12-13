@@ -9,8 +9,17 @@ export default function SettingsRoute() {
       onNetworks={() => {
         router.push('/networks');
       }}
+      onConnectedApps={() => {
+        router.push('/connected-apps');
+      }}
       onBackup={() => {
         router.push('/backup');
+      }}
+      onVault={() => {
+        router.navigate('/vault');
+      }}
+      onSecondWallet={() => {
+        router.push('/decoy');
       }}
       onReset={() => {
         router.push('/reset');

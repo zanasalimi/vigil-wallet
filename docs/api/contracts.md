@@ -153,19 +153,40 @@ Values of `checks.*` are `ok` or `fail`. No version, host or timing information.
 
 ### `POST /v1/push-tokens`
 
-Registers or refreshes a push token for broadcast wakes. Unsigned. Body limit 1 KiB.
+Registers or refreshes a push token for broadcast wakes. Unsigned, carries the request protection
+headers. Body limit 1 KiB. Configured at 10 requests a minute per client.
 
 ```json
-{ "provider": "expo", "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]" }
+{ "provider": "expo", "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]", "platform": "android" }
 ```
 
-`provider` is `expo`, `fcm` or `apns`; `token` is 1 to 512 bytes of printable ASCII. Response
-`204`. Tokens not refreshed for 60 days are deleted.
+| Field | Rule |
+| --- | --- |
+| `provider` | required; only `expo` is supported. Every token is sent through the Expo push service, which refuses a whole request over one token it cannot route, so raw FCM and APNs tokens are refused |
+| `token` | required; 1 to 512 bytes, of the form `ExponentPushToken[` + one or more of `A-Z a-z 0-9 _ -` + `]` |
+| `platform` | optional; `android` or `ios`. Android gets a data-only wake, iOS a background push at normal priority, and a token with no platform the Android shape plus the background flag. Registering a token again without `platform` keeps the one it has |
+
+Response `204`, empty. Registering a token that exists refreshes it. Errors: `bad_request` for
+malformed JSON, unknown or duplicate fields; `validation_failed` with `provider` and
+`invalid_value` for any provider but `expo`, `token` and `required`, `too_short`, `too_long` or
+`invalid_format`, or `platform` and `invalid_value`; `unavailable` when the database is down; and
+the common request protection, size and rate errors.
+
+The wake carries `{"v":1}` and no text, never anything about a flag. Vault flags wake devices at
+most 3 times an hour per vault and 30 times an hour per chain; a vault flag the allowance refuses is
+deferred and sent when the window frees, at most an hour late. Ownership and upgrade flags have
+their own allowance of 12 an hour per chain. A wake that fails to send backs off from 10 seconds to
+5 minutes. The flags themselves are always in the feed. Clients renew a registration 20 to 30 days after the last one. Tokens not refreshed for
+60 days are deleted, and so is a token the push service reports as gone or refuses on its own,
+only when the service accepts other tokens in the same wake. Invalid credentials never delete a
+token; they raise an operator warning. Dead-token deletions share a cap of 100 per wake, and a page
+the service keeps refusing is skipped after three wakes. Registering a token costs two more
+proof-of-work bits than other routes.
 
 ### `POST /v1/push-tokens/remove`
 
-Same body. Response `204` whether or not the token was registered, so the endpoint is not an
-oracle.
+Same body, limits and validation. Removes the token, if registered. Response `204` whether or
+not the token was registered, so the endpoint is not an oracle.
 
 ### `GET /v1/flags`
 
@@ -186,7 +207,8 @@ Signed body:
     "kind": "transfer_burst",
     "severity": "red",
     "block_number": "7311920",
-    "published_at": "2026-12-08T10:00:00Z"
+    "published_at": "2026-12-08T10:00:00Z",
+    "facts": { "victims": 31, "window_seconds": 240, "recipients": 2 }
   }],
   "next": "1042",
   "has_more": false,
@@ -195,9 +217,39 @@ Signed body:
 ```
 
 `kind` is one of `proxy_upgrade`, `ownership_change`, `transfer_burst`, `hacked_list`,
-`vault_tx_queued`, `vault_config_change`; `severity` is `caution` or `red`. At most 500 flags
+`vault_tx_queued`, `vault_config_change`, `vault_no_expiry`; `severity` is `caution` or `red`. At most 500 flags
 per response; `has_more` means request again with `next`. A `since` older than the 90-day
 retention returns `gone`; the client then requests without `since`.
+
+`facts` depends on `kind`. Addresses are EIP-55, 256-bit and 64-bit values are decimal strings, counts are
+JSON numbers, and the app treats every field as advisory: it reads the chain before it shows a number
+or a vault state, and it never displays free text from the feed. `watcher_head` is the block the watcher
+has read to on each chain, which is how the app shows "watcher last seen".
+
+| `kind` | `facts` |
+| --- | --- |
+| `hacked_list` | `reference`: id of the reviewed list entry, at most 64 characters of `[a-z0-9-]` |
+| `transfer_burst` | `victims`, `window_seconds`, `recipients` |
+| `proxy_upgrade` | `previous_implementation`, `new_implementation`: addresses, or `null` |
+| `ownership_change` | `previous_owner`, `new_owner` |
+| `vault_tx_queued` | `delay_module`, `queue_nonce`, `queued_at` (unix seconds), `tx_hash` (the Delay's stored hash, lowercase hex without `0x`), `to`, `value`, `operation` (`0` or `1`) |
+| `vault_config_change` | `delay_module`, `change`, `value` (string or `null`) |
+| `vault_no_expiry` | `delay_module`: a watched Delay whose `txExpiration` is zero |
+
+`change` is one of `delay_cooldown_set`, `delay_expiration_set`, `delay_nonce_set`,
+`delay_module_enabled`, `delay_module_disabled`, `delay_owner_changed`, `safe_owner_added`,
+`safe_owner_removed`, `safe_threshold_changed`, `safe_module_enabled`, `safe_module_disabled`,
+`safe_guard_changed`, `safe_fallback_changed`. For vault kinds `address` is the Safe. A guardian
+who cancels a queued item by moving the Delay's `txNonce` produces a `delay_nonce_set` flag of
+their own.
+
+One flag per chain, address and kind per hour, except `vault_tx_queued` (one per queue item) and
+`transfer_burst` (published again only when `victims` has doubled).
+
+A `transfer_burst` flag means at least 20 distinct owners, each holding at least one whole token
+unit a day earlier and neither a recipient nor the sender of the transaction, were drained within
+ten minutes through one caller to at most three recipients. The caller is the top-level
+transaction target. The thresholds are in the watcher's configuration.
 
 ### `POST /v1/approvals`
 
@@ -337,8 +389,57 @@ Adds a vault to the public watch set for 30 days. Unsigned. Body limit 1 KiB.
 { "chain_id": "8453", "safe": "0x...", "delay_module": "0x..." }
 ```
 
-Response `204`. The backend checks that `delay_module` is enabled on `safe` before watching.
+Response `204`. The backend checks that `delay_module` is enabled on `safe` and that the module's
+`avatar` and `target` are both `safe`; otherwise `validation_failed` on `delay_module`. The proof of
+work costs two bits more than other routes. A vault the set already holds answers `204` without a chain read, so the answer and its timing do
+not depend on whether a check ran and do not show the vault's current state; the sweep below keeps
+entries honest. A new vault must pass the check. A registered vault is never evicted to make room:
+the set holds at most 1,000 live entries per chain on a testnet and 10,000 on a mainnet, and a new
+vault beyond that answers `503` `unavailable` and the server logs `watch_set_full` with the chain id
+only. The app then shows that alerts are not active for the vault. Registering again extends the
+entry to 30 days. An entry that lapses is kept for 30 days more and re-registers without free room.
 Events on watched vaults appear in the flag feed.
+
+Every ten minutes a sweep re-runs the full vault check (threshold 2 included) on 100 random live
+entries. An entry is deleted only after it fails twice on a fresh head; an unreachable node never
+removes one, and pad vaults in their final state are never removed. The route carries no install,
+device or token identity, and it is anonymous under the same proof of work and request nonce as the
+other routes. Every persona registers four vaults, real or pad, in random order (the pads are inert
+Safes that every install shares), so the number of registrations does not show how many vaults a
+persona has.
+
+### `POST /v1/vaults/queue`
+
+The queued items of one Delay module, read from its logs and state at one block and forgotten.
+*Signed*, bound to the chain and the head block it was read at, lifetime 60 s. Body limit 1 KiB.
+An accelerator: the app checks every item against the chain and has a path that uses RPC alone.
+
+```json
+{ "chain_id": "84532", "safe": "0x...", "delay_module": "0x...", "from_nonce": "0" }
+```
+
+Signed body:
+
+```json
+{
+  "queue_nonce": "7", "tx_nonce": "5", "cooldown": "172800", "expiration": "604800",
+  "items": [{
+    "nonce": "5", "tx_hash": "9c1d...e2", "to": "0x...", "value": "2000000000000000000",
+    "data": "Kz...", "operation": 0, "queued_at": "2026-12-08T10:00:00Z",
+    "block_number": "7311920", "tx_from": "0x..."
+  }],
+  "to_nonce": "7", "has_more": false
+}
+```
+
+`queue_nonce`, `tx_nonce`, `cooldown` and `expiration` are the Delay's values at the envelope's block.
+`tx_hash` is the Delay's stored hash for the nonce, lowercase hex without `0x`. `data` is base64url
+without padding, `null` above 4 KiB; the app reads that log through RPC. `tx_from` is the sender of the
+queueing transaction, `null` when it could not be read in time. Items are the nonces from
+`from_nonce` up to `queue_nonce`, at most 200 per answer and 256 KiB; while `has_more` is true, ask
+again from `to_nonce`. The server never reports an item as executed or cancelled. A module that is
+not a Delay acting on `safe` alone is `validation_failed` on `delay_module`; an unreachable node is
+`unavailable`, never an empty list.
 
 ### `POST /v1/simulate`
 
@@ -636,6 +737,30 @@ pub fn verify_signed_response(
     chain_time: Option<u64>,
 ) -> Result<VerifiedResponse, VerifyError>;
 
+/// A flag-feed page and what one persona makes of it. `FlagFacts` has one variant per `kind`
+/// (the table under `GET /v1/flags`); facts that do not fit their kind read as `Unspecified`.
+#[derive(uniffi::Record)]
+pub struct FlagRecord { pub id: String, pub chain_id: String, pub address: String, pub kind: FlagKind,
+                        pub severity: FlagSeverity, pub block_number: String, pub published_at: String,
+                        pub facts: FlagFacts }
+#[derive(uniffi::Record)]
+pub struct FlagPage { pub flags: Vec<FlagRecord>, pub next: String, pub has_more: bool,
+                      pub watcher_head: Vec<WatcherHead> }
+
+/// Verifies the envelope against the installed trust anchor (chain-independent) and parses the
+/// body strictly: at most 500 flags with increasing ids, at most 64 watcher heads, no duplicate
+/// keys, one spelling for every number and address. An unknown `kind` is `FlagKind::Unknown`,
+/// an unknown `severity` is `Red`; a body that is not a page is `Malformed`.
+#[uniffi::export]
+pub fn parse_flags(envelope: Vec<u8>, request_hash: Vec<u8>) -> Result<FlagPage, VerifyError>;
+
+/// Pure and deterministic. A flag becomes a draft only when its chain and address equal one of
+/// the view's approvals, held tokens or vaults. Repeats of one key merge inside the batch, a
+/// Caution that comes back Red is Red, and the `delay_nonce_set` flag of a cancel in
+/// `own_cancels` makes no draft.
+#[uniffi::export]
+pub fn match_flags(flags: Vec<FlagRecord>, view: WatchView, own_cancels: Vec<OwnCancel>) -> Vec<AlertDraft>;
+
 /// Which key signs. A verdict counts only if it names this signer's address.
 #[derive(uniffi::Enum)]
 pub enum Signer {
@@ -691,6 +816,8 @@ pub struct SignContext {
     pub head: Option<ChainHead>,          // latest block from the app's RPCs
     pub l1_fee_estimate: Option<String>,  // wei; OP-stack L1 data fee, shown as an estimate
     pub intent: Option<Intent>,           // the answer to "What were you trying to do?"; None for requests the wallet built
+    pub vaults: Vec<VaultRef>,            // the vaults this install is paired for; empty when it has none
+    pub permit2_reads: Vec<Permit2Read>,  // Permit2's raw answers to `permit2_allowance_reads`; see below
 }
 
 /// What the user said they meant to do. Amounts are decimal base units; addresses are EIP-55.
@@ -979,6 +1106,163 @@ The server never shapes the bytes of a revoke or a narrowed approval: a row from
 a Permit2 revoke that names another contract, a transaction that is not exactly an unlimited
 `approve` without value, or a new amount that is itself unlimited.
 
+### Vaults, frames and Permit2 reads
+
+The pure vault, frame and Permit2 functions are in the TypeScript bindings. Pairing sessions,
+records and every call that mints an `AdminTicket` are native-only (see *Native signer
+surface*). Addresses are EIP-55 strings, amounts decimal strings, and every function runs
+through one panic guard. A rule is never decided in the binding: each function maps onto
+`vigil_core::vault`, `vigil_core::pairing` or `vigil_core::approvals`.
+
+```rust
+#[derive(uniffi::Record)]
+pub struct VaultParams { pub chain_id: u64, pub owner: String, pub guardian: String,
+                         pub cooldown_secs: u32, // 86400 or 172800
+                         pub salt: Vec<u8> }     // 32 bytes from the system's random source
+
+#[derive(uniffi::Record)]
+pub struct VaultConfig { pub chain_id: u64, pub safe: String, pub delay: String, pub canceller: String,
+                         pub owner: String, pub guardian: String,
+                         pub cooldown_secs: u32, pub expiration_secs: u32 } // 604800
+
+#[derive(uniffi::Record)]
+pub struct VaultPlan { pub config: VaultConfig, pub gas_reserve: String, pub gas_limit: u64 }
+
+#[derive(uniffi::Record)]
+pub struct ChainCall { pub to: String, pub data: Vec<u8>, // empty `data` on a read is `eth_getCode` of `to`
+                       pub value: String }
+
+#[derive(uniffi::Record)]
+pub struct VaultSnapshot { pub results: Vec<Vec<u8>> } // the answers to `vault_read_calls`, in order
+
+#[derive(uniffi::Record)]
+pub struct SafeTx { pub chain_id: u64, pub safe: String, pub to: String, pub value: String,
+                    pub data: Vec<u8>, pub operation: SafeOperation, // Call or DelegateCall
+                    pub nonce: String }                              // gas fields do not exist: always zero
+#[derive(uniffi::Record)]
+pub struct SafeSignature { pub signer: String, pub signature: Vec<u8> } // r || s || v, 27 or 28
+#[derive(uniffi::Record)]
+pub struct DelayItem { pub to: String, pub value: String, pub data: Vec<u8>, pub operation: SafeOperation }
+#[derive(uniffi::Record)]
+pub struct DelayState { pub tx_nonce: String, pub queue_nonce: String, pub cooldown: u64,
+                        pub expiration: u64, pub head_timestamp: u64 }
+#[derive(uniffi::Record)]
+pub struct GuardianReplacement { pub tx: SafeTx, pub config: VaultConfig } // carries no ticket
+#[derive(uniffi::Record)]
+pub struct PadVault { pub chain_id: u64, pub safe: String, pub delay: String,
+                      pub steps: Vec<ChainCall> } // the factory calls that deploy it, in order
+
+#[derive(uniffi::Enum)]
+pub enum VaultActionKind { Create, ReplaceGuardian, Transfer, Queue, Other }
+#[derive(uniffi::Record)]
+pub struct VaultSummary { pub safe: String, pub kind: VaultActionKind } // `Summary.vault`
+
+#[derive(thiserror::Error, uniffi::Error)]
+pub enum VaultError {
+    UnsupportedChain, CooldownNotAllowed, SameOwner, BadAddress, BadSalt,
+    Mismatch { field: VaultField }, // the first field of the chain state that differs from the plan
+    Internal,
+}
+
+/// Every address, the canceller code hash and the expected state of a new vault.
+#[uniffi::export] pub fn vault_plan(params: VaultParams) -> Result<VaultPlan, VaultError>;
+/// The reads that fetch everything `vault_verify` checks, in order.
+#[uniffi::export] pub fn vault_read_calls(config: VaultConfig) -> Result<Vec<ChainCall>, VaultError>;
+/// Checks the answers against the config and the pinned contracts. Any difference is `Mismatch`;
+/// a vault that fails is never shown as protected and takes no deposit.
+#[uniffi::export] pub fn vault_verify(config: VaultConfig, snapshot: VaultSnapshot) -> Result<(), VaultError>;
+/// Wei below which the guardian account may not pay for a burst of cancels at `max_fee_per_gas`;
+/// `None` for a chain without vaults or a fee that is not a plain number.
+#[uniffi::export] pub fn guardian_gas_floor(chain_id: u64, max_fee_per_gas: String) -> Result<Option<String>, VaultError>;
+/// The inert pad vaults of a chain, empty where vaults are not offered. A persona with fewer than
+/// four real vaults lists these in the empty slots, so every persona has exactly four.
+#[uniffi::export] pub fn pad_vaults(chain_id: u64) -> Result<Vec<PadVault>, VaultError>;
+
+#[uniffi::export] pub fn safe_tx_hash(tx: SafeTx) -> Result<Vec<u8>, SignError>;
+/// `execTransaction` with the signatures sorted as the Safe requires. Each must recover to its
+/// signer and the signers must be distinct owners numbering `threshold`.
+#[uniffi::export] pub fn safe_exec_call(tx: SafeTx, owners: Vec<String>, threshold: u8,
+                                         signatures: Vec<SafeSignature>) -> Result<ChainCall, SignError>;
+#[uniffi::export] pub fn delay_item_hash(item: DelayItem) -> Result<Vec<u8>, SignError>;
+#[uniffi::export] pub fn delay_queue_call(config: VaultConfig, item: DelayItem) -> Result<ChainCall, SignError>;
+#[uniffi::export] pub fn delay_execute_call(config: VaultConfig, item: DelayItem) -> Result<ChainCall, SignError>;
+#[uniffi::export] pub fn delay_skip_expired_call(config: VaultConfig) -> Result<ChainCall, VaultError>;
+/// `new_tx_nonce` must be above the Delay's `tx_nonce` and no higher than its `queue_nonce`.
+#[uniffi::export] pub fn guardian_cancel_call(config: VaultConfig, state: DelayState,
+                                               new_tx_nonce: String) -> Result<ChainCall, SignError>;
+/// The Safe transaction that releases the head item before its waiting period ends; both phones sign it.
+#[uniffi::export] pub fn delay_release_request(config: VaultConfig, state: DelayState,
+                                                safe_nonce: String, item: DelayItem) -> Result<SafeTx, SignError>;
+/// Retires the guardian's canceller and installs one for `new_guardian`. `owners` and `modules` are
+/// fresh reads in the Safe's list order. The result carries no ticket, so it cannot be signed through
+/// the policy; the screens use it to show the transaction the native signer builds from the same reads.
+#[uniffi::export] pub fn replace_guardian_tx(config: VaultConfig, owners: Vec<String>, modules: Vec<String>,
+                                              new_guardian: String, safe_nonce: String)
+                                              -> Result<GuardianReplacement, SignError>;
+```
+
+**Frames.** A frame is a version byte, a kind byte and fixed-width fields, shown as one to four
+text parts `vgp1:{i}/{n}:{base64url}` of at most 700 characters, 2,048 bytes in all.
+
+```rust
+#[derive(uniffi::Enum)]
+pub enum Frame {
+    PairCommit { commit: Vec<u8> },                                           // 32 bytes
+    PairGuardian { pubkey: Vec<u8>, nonce: Vec<u8>, label: String, signature: Vec<u8> },
+    PairReveal { pubkey: Vec<u8>, nonce: Vec<u8>, label: String, params: PairParams, signature: Vec<u8> },
+    VaultPlan { params: VaultParams, signature: Vec<u8> },
+    SafeTxRequest { tx: SafeTx, origin: PairRole, expires_at: u64,
+                    owner_signature: Vec<u8>, signature: Vec<u8> },
+    Signature { safe_tx_hash: Vec<u8>, signer: String, signature: Vec<u8> },
+    VaultDescriptor { config: VaultConfig },
+    VaultMove { moved: VaultMove, signature: Vec<u8> },                       // a vault handed to a new guardian
+}
+
+#[derive(thiserror::Error, uniffi::Error)]
+pub enum FrameError { BadPart, TooLarge, Incomplete, Inconsistent, UnknownVersion, UnknownKind,
+                      Malformed, TrailingData, Expired, Internal }
+
+#[uniffi::export] pub fn frame_encode(frame: Frame) -> Result<Vec<String>, FrameError>;
+/// Parts in any order; `now` is Unix seconds from the phone's own clock. A request that has
+/// expired, or claims more than five minutes of life, is `Expired`.
+#[uniffi::export] pub fn frame_decode(parts: Vec<String>, now: u64) -> Result<Frame, FrameError>;
+```
+
+Decoding is strict: an unknown version, a missing or repeated part, padding, bytes after the last
+field, a label that is not plain text and any number out of range are errors. A decoded frame is
+only a claim. The pairing and release checks (signatures over the transcript, the recomputed Safe
+transaction hash, the pinned vault) run in the native signer through `pair_*` functions that are
+not in the TypeScript bindings. The protocol is described in the decision record on the two-phone
+pairing.
+
+**Permit2 reads.** A Permit2 `PermitSingle` or `PermitBatch` is signed only if its nonce is the one
+Permit2 holds for the owner, token and spender.
+
+```rust
+#[derive(uniffi::Record)]
+pub struct Permit2Query { pub token: String, pub spender: String, pub to: String, pub data: Vec<u8> }
+#[derive(uniffi::Record)]
+pub struct Permit2Read { pub token: String, pub spender: String, pub result: Vec<u8> } // three 32-byte words, unread
+
+/// One `allowance(owner, token, spender)` call per grant the permit names, for the account that
+/// would sign. Empty for any other request.
+#[uniffi::export] pub fn permit2_allowance_reads(json: Vec<u8>, chain_id: u64, owner: String)
+                                                  -> Result<Vec<Permit2Query>, SignError>;
+/// Moves the owner's nonce forward by a random distance, 16,384 to 65,534 above `current_nonce`.
+#[uniffi::export] pub fn permit2_invalidate_call(permit2: String, token: String, spender: String,
+                                                  current_nonce: String) -> Result<RevokeCall, SignError>;
+```
+
+The app sends each query to two RPC sources, passes the answer only if they agree, and hands it
+back in `SignContext.permit2_reads`; the core reads the nonce from the bytes itself. A permit whose
+nonce differs from the answer, or whose read is missing, is Red `permit2_nonce_unverified`.
+`SignContext.vaults` lists the vaults this install is paired for (`chain_id`, `safe`, `delay`,
+`canceller`, and the `guardian` and `owner` recorded at pairing; the zero address when none is
+recorded). A guardian signs only for these, and a wallet never signs a call to their cancellers.
+A Safe transaction on a Safe that is not in that list is Refused `safe_not_paired`, approving a hash
+on any unpinned Safe is Red, and a send to a pinned vault's Safe or Delay address on another chain is
+Red `vault_wrong_chain`.
+
 ### Signing digests
 
 ```
@@ -1178,8 +1462,11 @@ signing policy, not the request, so fixture comparisons leave them out.
 | --- | --- | --- |
 | Refused | `eth_sign_unsupported`, `binary_message`, `hash_shaped_message`, `empty_message`, `unsupported_typed_data`, `domain_chain_mismatch`, `domain_incomplete`, `domain_unexpected_field`, `chain_id_mismatch`, `unknown_chain`, `pre_eip155`, `eip7702_not_allowed`, `unsupported_transaction_type`, `safe_delegatecall`, `malformed_input`, `input_too_large` | core |
 | Refused | `typed_data_disabled` | retired: no longer raised, kept so the name is never reused |
+| Refused | `safe_refund_params`, `vault_request_external`, `safe_not_paired` | core, vault requests |
 | Refused | `invalid_uri`, `scheme_not_allowed`, `request_expired`, `reserved_name` | app input checks; never reach signing |
 | Red | `hidden_transfer`, `order_no_payment`, `verifying_contract_lookalike`, `safe_admin_call`, `delay_config_change`, `fee_absurd`, `gas_limit_absurd`, `nested_too_deep`, `non_canonical_calldata`, `too_many_parties` | core |
+| Red | `vault_wrong_chain` | core, vault requests |
+| Red | `permit2_nonce_unverified` | core: a Permit2 permit whose nonce is not the one Permit2 holds, or whose read is missing or disagrees |
 | Red | `overlay_detected`, `implementation_changed` | app, passed in `SignContext.client_cautions`; they can only raise the outcome |
 | Red | `spender_is_eoa` | risk verdicts; also the app, from the code it reads through its own RPCs, passed in `SignContext.client_cautions` so a server cannot hide it |
 | Red | `intent_mismatch` | the core's intent check; also simulation verdicts |
@@ -1188,6 +1475,7 @@ signing policy, not the request, so fixture comparisons leave them out.
 | Caution | `unverified_contract`, `unknown_token_outflow`, `spender_unknown`, `spender_young`, `upgradeable_contract`, `env_opcode_on_value_path`, `hack_flag_caution`, `risk_incomplete` | risk verdicts; the core also raises `unknown_token_outflow` for a transfer of an unlisted token, and `risk_incomplete` for typed data without a counted verdict about its verifying contract |
 | Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `url_in_text`, `idn_domain`, `token_symbol_mismatch`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed`, `intent_changed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message and typed-data text |
 | Caution | `contract_call`, `personal_message`, `delta_mismatch`, `verdict_unavailable`, `simulation_failed`, `simulation_reverted` | core, policy |
+| Caution | `delay_bypass`, `vault_state_unverified` | core, vault requests |
 
 The rules that combine codes: the level becomes Red when `unlimited_approval`, `far_expiry` or
 `approval_for_all` appears with `spender_unknown`, `spender_young` or `unverified_contract`, and
@@ -1345,8 +1633,8 @@ pub fn restore(
 ) -> Result<Provisioned, KeyError>;
 
 /// Push handler, app locked: verifies a flag-feed response against the installed trust anchor
-/// and reports whether any flag hits the install's union filter. Every vault flag counts as a
-/// hit.
+/// and reports whether any flag hits the install's union filter, which holds the Safes of the
+/// personas' vaults too. Every flag of an unknown kind counts as a hit.
 #[uniffi::export]
 pub fn wake_matches(
     envelope: Vec<u8>,
@@ -1438,9 +1726,17 @@ impl Session {
         presence_key_b: Option<Vec<u8>>,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<SealedPersona, KeyError>;
-    /// Replaces this slot's 256 inserts in the install's union filter with its current
-    /// spenders and flagged tokens, padded with random entries. Vaults are never inserted.
-    pub fn update_filter(&self, install_salt: Vec<u8>, filter: Vec<u8>) -> Result<Vec<u8>, KeyError>;
+    /// Replaces this slot's 256 inserts in the install's union filter: the common contracts of
+    /// every supported chain, then `own` (oldest first), then random entries. `previous_inserts`
+    /// is what the last call returned, or empty before the first. The filter keeps its size and
+    /// fill whatever `own` holds and whether a second persona exists. Vault Safes are inserted like any
+    /// other entry, placed last so they are the entries kept when the rest do not fit.
+    pub fn update_filter(&self, install_salt: Vec<u8>, filter: Vec<u8>, previous_inserts: Vec<u8>,
+                         own: Vec<FilterEntry>) -> Result<FilterUpdate, KeyError>;
+    /// The address at m/44'/60'/0'/0/account_index of the persona derived by HKDF from this
+    /// slot's entropy. The same code runs in both slots; in the decoy slot the answer is an
+    /// address nothing uses.
+    pub fn decoy_address(&self, account_index: u32) -> Result<String, KeyError>;
     /// Slot KEK, for wrapping under the biometric key when the user enrols this slot.
     pub fn biometric_key(&self) -> Result<Vec<u8>, KeyError>;
     /// The presence public key sealed in this slot, if any.

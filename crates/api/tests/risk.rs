@@ -402,6 +402,8 @@ async fn a_served_risk_verdict_is_counted_by_the_core_for_its_own_address_only()
         head: None,
         l1_fee_estimate: None,
         intent: None,
+        vaults: vec![],
+        permit2_reads: vec![],
     };
     let verdicts = [Verdict {
         envelope,
@@ -420,7 +422,9 @@ async fn a_served_risk_verdict_is_counted_by_the_core_for_its_own_address_only()
         })
         .unwrap();
         match prepared.outcome {
-            PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => reasons,
+            PolicyOutcome::Caution { reasons }
+            | PolicyOutcome::Blocked { reasons }
+            | PolicyOutcome::Guarded { reasons } => reasons,
             PolicyOutcome::Allowed => vec![],
         }
     };

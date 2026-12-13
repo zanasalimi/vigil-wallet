@@ -94,6 +94,7 @@ services:
       # `unavailable`; without COINGECKO_API_KEY prices do. See docs/development.md.
       ALCHEMY_API_KEY: ${ALCHEMY_API_KEY:-}
       COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
+      VIGIL_RPC_URLS: ${VIGIL_RPC_URLS:-}
     secrets:
       - vigil_signing_key
     ports:

@@ -1,6 +1,10 @@
 # Rust
 target/
 
+# Solidity
+contracts/out/
+contracts/cache/
+
 # JavaScript
 node_modules/
 .expo/

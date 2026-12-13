@@ -8,8 +8,12 @@
 //! Plaintext, 512 bytes: content version (1), entropy length (1), imported key count (1),
 //! flags (1: bit 0 presence key set, bit 1 backup section set), entropy padded to 32,
 //! persona data key (32), presence public key (65), eight imported keys (256), backup section
-//! key (32), backup section index (1), imported key occupancy mask (1), reserved (89). Every
-//! unused byte comes from the system RNG, so an empty field looks like a full one.
+//! key (32), backup section index (1), imported key occupancy mask (1), backup section salt
+//! (16), install mode (1), reserved (72). Every unused byte comes from the system RNG, so an
+//! empty field looks like a full one.
+//!
+//! Content version 2 added the mode. Version 1 slots hold random bytes there and read as wallet
+//! slots; they are written as version 2 the next time the slot is sealed.
 
 use zeroize::Zeroizing;
 
@@ -22,7 +26,8 @@ pub const MAX_IMPORTED_KEYS: usize = 8;
 
 const MAGIC: &[u8; 4] = b"VGSL";
 const FORMAT_VERSION: u8 = 0x01;
-const CONTENT_VERSION: u8 = 0x01;
+const CONTENT_VERSION: u8 = 0x02;
+const CONTENT_VERSION_V1: u8 = 0x01;
 const HEADER_LEN: usize = 4 + 1 + 16 + 4 + 4 + 1;
 const PLAINTEXT_LEN: usize = 512;
 
@@ -38,6 +43,32 @@ const OFFSET_BACKUP_KEY: usize = 389;
 const OFFSET_BACKUP_INDEX: usize = 421;
 const OFFSET_MASK: usize = 422;
 const OFFSET_BACKUP_SALT: usize = 423;
+const OFFSET_MODE: usize = 439;
+
+/// What this install is for. It is fixed when both slots are first written and never changes:
+/// a phone that is a wallet cannot become a guardian without being erased.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotMode {
+    Wallet,
+    Guardian,
+}
+
+impl SlotMode {
+    const fn byte(self) -> u8 {
+        match self {
+            Self::Wallet => 0,
+            Self::Guardian => 1,
+        }
+    }
+
+    const fn from_byte(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Wallet),
+            1 => Some(Self::Guardian),
+            _ => None,
+        }
+    }
+}
 
 pub(crate) type SecretKey = Zeroizing<[u8; 32]>;
 
@@ -48,6 +79,7 @@ pub(crate) struct SlotContents {
     pub presence_key: Option<[u8; 65]>,
     pub imported: [Option<SecretKey>; MAX_IMPORTED_KEYS],
     pub backup: Option<BackupLink>,
+    pub mode: SlotMode,
 }
 
 /// Which section of the backup file is this slot's. The index is fixed when the slot is
@@ -200,13 +232,19 @@ impl SlotContents {
             put(&mut out, OFFSET_BACKUP_INDEX, &[link.index])?;
         }
         put(&mut out, OFFSET_MASK, &[mask])?;
+        put(&mut out, OFFSET_MODE, &[self.mode.byte()])?;
         Ok(out)
     }
 
     fn from_plaintext(plaintext: &[u8]) -> Option<Self> {
-        if plaintext.len() != PLAINTEXT_LEN || *plaintext.first()? != CONTENT_VERSION {
+        if plaintext.len() != PLAINTEXT_LEN {
             return None;
         }
+        let mode = match *plaintext.first()? {
+            CONTENT_VERSION_V1 => SlotMode::Wallet,
+            CONTENT_VERSION => SlotMode::from_byte(*plaintext.get(OFFSET_MODE)?)?,
+            _ => return None,
+        };
         let entropy_len = usize::from(*plaintext.get(1)?);
         let count = usize::from(*plaintext.get(2)?);
         let flags = *plaintext.get(3)?;
@@ -262,6 +300,7 @@ impl SlotContents {
             presence_key,
             imported,
             backup,
+            mode,
         })
     }
 }
@@ -292,6 +331,7 @@ mod tests {
                 salt: [0xdd; 16],
                 index: 1,
             }),
+            mode: SlotMode::Wallet,
         }
     }
 
@@ -446,5 +486,47 @@ mod tests {
         }
         assert!(SlotContents::from_plaintext(&good).is_some());
         let _ = kek;
+    }
+
+    #[test]
+    fn the_mode_round_trips_and_is_written_as_content_version_two() {
+        let kek = Kek::from_bytes([9; 32]);
+        for mode in [SlotMode::Wallet, SlotMode::Guardian] {
+            let mut claimed = contents();
+            claimed.mode = mode;
+            let plaintext = claimed.to_plaintext().unwrap();
+            assert_eq!(plaintext[0], 2);
+            let blob = seal(&claimed, &kek, &[3; 16], &DEVICE_FLOOR, SlotId::A).unwrap();
+            let opened = parse_header(&blob).unwrap().open(&kek, SlotId::A).unwrap();
+            assert_eq!(opened.mode, mode);
+        }
+    }
+
+    #[test]
+    fn content_version_one_reads_as_a_wallet_whatever_its_unused_bytes_hold() {
+        let mut claimed = contents();
+        claimed.mode = SlotMode::Guardian;
+        let mut plaintext = claimed.to_plaintext().unwrap().to_vec();
+        plaintext[0] = 1;
+        plaintext[OFFSET_MODE] = 0xa7;
+        let opened = SlotContents::from_plaintext(&plaintext).unwrap();
+        assert_eq!(opened.mode, SlotMode::Wallet);
+        let kek = Kek::from_bytes([9; 32]);
+        let resealed = seal(&opened, &kek, &[3; 16], &DEVICE_FLOOR, SlotId::A).unwrap();
+        let again = parse_header(&resealed)
+            .unwrap()
+            .open(&kek, SlotId::A)
+            .unwrap();
+        assert_eq!(again.mode, SlotMode::Wallet);
+    }
+
+    #[test]
+    fn an_unknown_mode_or_content_version_is_rejected() {
+        let mut plaintext = contents().to_plaintext().unwrap().to_vec();
+        plaintext[OFFSET_MODE] = 2;
+        assert!(SlotContents::from_plaintext(&plaintext).is_none());
+        plaintext[OFFSET_MODE] = 0;
+        plaintext[0] = 3;
+        assert!(SlotContents::from_plaintext(&plaintext).is_none());
     }
 }

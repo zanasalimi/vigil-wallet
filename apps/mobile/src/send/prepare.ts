@@ -57,6 +57,24 @@ const revertSelector = '0x08c379a0';
 const maxReasonLength = 120;
 
 /** The `Error(string)` text of a failed estimate, sanitised and capped, or null. */
+const refusal = /revert|insufficient funds|gas required exceeds|out of gas|invalid opcode/i;
+
+/** Whether an estimate failed because the chain would refuse the call, rather than the node. */
+function refusedByChain(error: unknown): boolean {
+  const said = (cause: unknown): boolean => {
+    const { code, message, details } = cause as {
+      code?: unknown;
+      message?: unknown;
+      details?: unknown;
+    };
+    if (code === 3) return true;
+    return [message, details].some((text) => typeof text === 'string' && refusal.test(text));
+  };
+  if (revertReason(error) !== null) return true;
+  if (error instanceof BaseError) return error.walk(said) !== null;
+  return typeof error === 'object' && error !== null && said(error);
+}
+
 export function revertReason(error: unknown): string | null {
   if (!(error instanceof BaseError)) return null;
   const found = error.walk((cause) => {
@@ -151,6 +169,8 @@ export async function prepareCall(access: ChainAccess, draft: CallDraft): Promis
     try {
       estimate = await pair[0].estimateGas({ from: draft.from, ...call });
     } catch (error) {
+      // Only the node's own verdict on the call is a refusal; a timeout or a limit is not.
+      if (!refusedByChain(error)) return unreachable;
       return { ok: false, reason: { kind: 'would-fail', reason: revertReason(error) } };
     }
   }

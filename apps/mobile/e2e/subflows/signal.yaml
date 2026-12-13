@@ -1,0 +1,10 @@
+# Tells the other phone that this one has reached a point it was waiting for. Pass SLOT and
+# RELAY_URL.
+appId: app.vigil.wallet
+---
+- runScript:
+    file: ../scripts/relay.js
+    env:
+      RELAY_URL: ${RELAY_URL}
+      RELAY_SLOT: ${SLOT}
+      RELAY_BODY: reached

@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT chain_id, safe, delay_module FROM vault_watch\n             WHERE expires_at > to_timestamp($1::bigint::double precision)\n             ORDER BY random() LIMIT $2::bigint",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "chain_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "vault_watch",
+            "name": "chain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "safe",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "vault_watch",
+            "name": "safe"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "delay_module",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "vault_watch",
+            "name": "delay_module"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8515263d955e168ebb24a489693896723a3cfdfd139491f83cd2a8475e14bc3d"
+}

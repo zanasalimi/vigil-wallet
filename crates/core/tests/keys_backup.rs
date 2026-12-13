@@ -12,7 +12,7 @@ use ciborium::Value;
 use keys_support::*;
 use vigil_core::keys::{
     BACKUP_FILE_LEN, BACKUP_FLOOR, BackupError, DEVICE_FLOOR, KeyError, STORE_BLOB_LEN, Session,
-    open_backup, restore, unlock,
+    SlotMode, open_backup, restore, unlock,
 };
 
 const PASSPHRASE: &[u8] = b"k9#Lm2$vQx7!pR4z";
@@ -94,7 +94,16 @@ fn restoring_rebuilds_both_personas_and_only_the_named_lists() {
 
     let new_hardware = TestHardware::android();
     let backup = open_backup(&written.file, PASSPHRASE).unwrap();
-    let restored = restore(&backup, b"482913", &DEVICE_FLOOR, None, None, &new_hardware).unwrap();
+    let restored = restore(
+        &backup,
+        SlotMode::Wallet,
+        b"482913",
+        &DEVICE_FLOOR,
+        None,
+        None,
+        &new_hardware,
+    )
+    .unwrap();
     let session = unlock(b"482913", &restored.slot_a, &restored.slot_b, &new_hardware).unwrap();
     assert_eq!(session.address(0).unwrap(), TEST_JUNK_ADDRESS_0);
     assert_eq!(session.imported_keys().unwrap().len(), 1);
@@ -128,7 +137,16 @@ fn the_restored_slot_keeps_the_section_link_so_later_writes_update_the_same_file
 
     let hardware = TestHardware::android();
     let backup = open_backup(&written.file, PASSPHRASE).unwrap();
-    let restored = restore(&backup, PIN, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let restored = restore(
+        &backup,
+        SlotMode::Wallet,
+        PIN,
+        &DEVICE_FLOOR,
+        None,
+        None,
+        &hardware,
+    )
+    .unwrap();
     let mut session = unlock(PIN, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
     session.import_key(&[0x44; 32]).unwrap();
     let updated = session
@@ -138,7 +156,16 @@ fn the_restored_slot_keeps_the_section_link_so_later_writes_update_the_same_file
     assert_ne!(updated, written.file);
     // Same passphrase, same salt: the section opens and now holds the imported key.
     let reopened = open_backup(&updated, PASSPHRASE).unwrap();
-    let again = restore(&reopened, PIN, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let again = restore(
+        &reopened,
+        SlotMode::Wallet,
+        PIN,
+        &DEVICE_FLOOR,
+        None,
+        None,
+        &hardware,
+    )
+    .unwrap();
     let session = unlock(PIN, &again.slot_a, &again.slot_b, &hardware).unwrap();
     assert_eq!(session.imported_keys().unwrap().len(), 1);
 }
@@ -236,9 +263,16 @@ fn weak_passphrases_are_refused_before_any_work() {
 fn the_pin_cannot_be_the_backup_passphrase() {
     let hardware = TestHardware::android();
     let strong_pin = b"k9#Lm2$vQx7!pR4z";
-    let provisioned =
-        vigil_core::keys::provision(&entropy(), strong_pin, &DEVICE_FLOOR, None, None, &hardware)
-            .unwrap();
+    let provisioned = vigil_core::keys::provision(
+        &entropy(),
+        vigil_core::keys::SlotMode::Wallet,
+        strong_pin,
+        &DEVICE_FLOOR,
+        None,
+        None,
+        &hardware,
+    )
+    .unwrap();
     let mut session = unlock(
         strong_pin,
         &provisioned.slot_a,
@@ -371,7 +405,16 @@ fn changed_sections(before: &[u8], after: &[u8]) -> Vec<usize> {
 
 fn address_in(file: &[u8], passphrase: &[u8], hardware: &TestHardware) -> String {
     let backup = open_backup(file, passphrase).unwrap();
-    let restored = restore(&backup, PIN, &DEVICE_FLOOR, None, None, hardware).unwrap();
+    let restored = restore(
+        &backup,
+        SlotMode::Wallet,
+        PIN,
+        &DEVICE_FLOOR,
+        None,
+        None,
+        hardware,
+    )
+    .unwrap();
     unlock(PIN, &restored.slot_a, &restored.slot_b, hardware)
         .unwrap()
         .address(0)
@@ -481,7 +524,16 @@ fn a_restored_install_keeps_the_two_sections_apart() {
 
     let hardware = TestHardware::android();
     let backup = open_backup(&written.file, PASSPHRASE).unwrap();
-    let restored = restore(&backup, PIN, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let restored = restore(
+        &backup,
+        SlotMode::Wallet,
+        PIN,
+        &DEVICE_FLOOR,
+        None,
+        None,
+        &hardware,
+    )
+    .unwrap();
     let session = unlock(PIN, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
     let sealed = session.seal_decoy(DURESS_PIN, None, &hardware).unwrap();
     let mut decoy = unlock(DURESS_PIN, &restored.slot_a, &sealed.slot, &hardware).unwrap();

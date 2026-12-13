@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 
 import { theme } from '../theme';
-import { toastDurationMs } from './metrics';
+import { toastDurationMs, toastExtendedDurationMs } from './metrics';
 import { Toast, toastAppearances, type ToastAppearance } from './Toast';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -65,10 +65,53 @@ describe('Toast', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('announces the message to screen readers when it appears', async () => {
+  it('announces the message once on iOS', async () => {
     await render(<Toast visible message="Address copied" onDismiss={jest.fn()} />);
+    expect(announce).toHaveBeenCalledTimes(1);
     expect(announce).toHaveBeenCalledWith('Address copied');
+    expect(screen.getByTestId('toast')).not.toHaveProp('accessibilityLiveRegion');
+  });
+
+  it('leaves the announcement to the live region on Android', async () => {
+    Platform.OS = 'android';
+    await render(<Toast visible message="Address copied" onDismiss={jest.fn()} />);
+    expect(announce).not.toHaveBeenCalled();
     expect(screen.getByTestId('toast')).toHaveProp('accessibilityLiveRegion', 'polite');
+  });
+
+  it('stays longer when it carries an action', async () => {
+    const onDismiss = jest.fn();
+    await render(
+      <Toast
+        visible
+        message="Sent"
+        actionLabel="Undo"
+        onAction={jest.fn()}
+        onDismiss={onDismiss}
+      />,
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(toastDurationMs + 100);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(toastExtendedDurationMs);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays longer while a screen reader is running', async () => {
+    jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
+    const onDismiss = jest.fn();
+    await render(<Toast visible message="Address copied" onDismiss={onDismiss} />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(toastDurationMs + 100);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(toastExtendedDurationMs);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it('does not announce a hidden toast', async () => {

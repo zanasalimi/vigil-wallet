@@ -9,18 +9,22 @@ mod reason;
 mod request;
 mod summary;
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use alloy_primitives::Address;
 use vigil_core::policy as core;
 use vigil_core::signed_response::TrustAnchor;
 
-pub use approvals::{RevokeCall, RevokeTarget, is_broad_grant, limit_approval, revoke_call};
+pub use approvals::{
+    RevokeCall, RevokeTarget, is_broad_grant, limit_approval, permit2_allowance_reads,
+    permit2_invalidate_call, revoke_call,
+};
 pub use reason::ReasonCode;
 pub use request::{
-    AssetInfo, ChainHead, Intent, Requester, SignContext, SignRequest, Signer, Verdict,
+    AssetInfo, ChainHead, Intent, Permit2Read, Requester, SignContext, SignRequest, Signer,
+    VaultRef, Verdict,
 };
+pub(crate) use request::{parse_address, parse_amount};
 pub use summary::{
     Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, DomainSummary, Grant,
     IntentResult, OrderItem, OrderSummary, PolicyOutcome, Prepared, Severity, Simulation,
@@ -29,6 +33,7 @@ pub use summary::{
 };
 
 use crate::TRUST_ANCHOR;
+use crate::guard::guarded;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum SignError {
@@ -76,7 +81,7 @@ impl Inputs {
         context: &SignContext,
     ) -> Result<Self, SignError> {
         Ok(Self {
-            request: request.into(),
+            request: request.try_into()?,
             verdicts: verdicts.iter().map(Into::into).collect(),
             context: context.try_into()?,
         })
@@ -117,11 +122,6 @@ impl Inputs {
     }
 }
 
-/// Runs `call`, turning a panic into `Internal` instead of unwinding into the app.
-pub(crate) fn guarded<T>(call: impl FnOnce() -> Result<T, SignError>) -> Result<T, SignError> {
-    catch_unwind(AssertUnwindSafe(call)).unwrap_or(Err(SignError::Internal))
-}
-
 /// Advisory preview for in-app screens. Runs the same decoder and policy as the native
 /// signer's `prepare`; `from` stands in for the address the unlocked wallet would derive.
 ///
@@ -136,7 +136,7 @@ pub fn summarize(
     from: String,
 ) -> Result<Prepared, SignError> {
     guarded(|| {
-        let from = request::parse_address(&from)?;
+        let from = parse_address(&from)?;
         Inputs::parse(&request, &verdicts, &context)?.prepare(from)
     })
 }

@@ -75,7 +75,7 @@ export function FloatingTabBar({ items, onSelect }: FloatingTabBarProps) {
             <AppText
               variant="caption"
               weight="600"
-              color={item.focused ? 'primary' : 'tertiary'}
+              color={item.focused ? 'primary' : 'secondary'}
               importantForAccessibility="no"
             >
               {item.label}
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.color.background['surface-2'],
     borderRadius: theme.radius.full,
     flexDirection: 'row',
-    height: theme.size['tab-bar'],
+    minHeight: theme.size['tab-bar'],
     padding: theme.space['1.5'],
   },
   thumb: {

@@ -65,6 +65,9 @@ function nativeRecording() {
     accounts: () => Promise.resolve([{ signer: { kind: 'derived', index: 0 }, address: account }]),
     requestSignature: () => Promise.resolve({ kind: 'cancelled' }),
     signMessage: () => Promise.resolve({ kind: 'cancelled' }),
+    signSafeTx: () => Promise.resolve({ kind: 'cancelled' }),
+    signReplaceGuardian: () => Promise.resolve({ kind: 'cancelled' }),
+    createVault: () => Promise.resolve({ kind: 'cancelled' }),
     signTypedData: (request) => {
       requests.push(request);
       return Promise.resolve({ kind: 'cancelled' });

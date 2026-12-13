@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { theme } from '../theme';
 import { Checkbox, checkboxStates } from './Checkbox';
 import { haptic } from './haptics';
+import { minTouchTarget } from './metrics';
 
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
 
@@ -33,6 +34,28 @@ describe('Checkbox', () => {
     expect(screen.getByTestId('checkbox-box')).toHaveStyle({
       borderColor: theme.color.status.danger,
     });
+  });
+
+  it('error state also shows a warning icon and the problem in words', async () => {
+    await render(
+      <Checkbox
+        label="x"
+        checked={false}
+        onChange={jest.fn()}
+        state="error"
+        error="Tick to go on."
+      />,
+    );
+    expect(
+      screen.getByTestId('checkbox-error-icon', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('Tick to go on.')).toBeOnTheScreen();
+    expect(screen.getByRole('checkbox')).toHaveProp('accessibilityHint', 'Error: Tick to go on.');
+  });
+
+  it('has a platform-sized touch target', async () => {
+    await render(<Checkbox label="x" checked={false} onChange={jest.fn()} />);
+    expect(screen.getByRole('checkbox')).toHaveStyle({ minHeight: minTouchTarget() });
   });
 
   it('disabled state dims and ignores presses', async () => {

@@ -32,6 +32,11 @@ describe('GuardianMark', () => {
     );
   });
 
+  it('says what a tap does when told', async () => {
+    await render(<GuardianMark onPress={jest.fn()} pressHint="Makes the guardian smile" />);
+    expect(screen.getByRole('button')).toHaveProp('accessibilityHint', 'Makes the guardian smile');
+  });
+
   it('is a button when it can be tapped', async () => {
     const onPress = jest.fn();
     await render(<GuardianMark onPress={onPress} />);

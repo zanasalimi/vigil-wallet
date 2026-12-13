@@ -64,7 +64,7 @@ jobs:
       # The fuzz crate has its own lockfile, so the workspace check does not cover it.
       - name: Check fuzz dependencies
         working-directory: fuzz
-        run: cargo deny --manifest-path Cargo.toml --locked check
+        run: cargo deny --manifest-path Cargo.toml --locked --config ../deny.toml check
 
       # Runs whatever `cargo fuzz list` reports, so a new target is covered without editing
       # this file. Every target runs even if an earlier one crashes, then the job fails.

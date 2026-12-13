@@ -5,12 +5,13 @@ import { fakeReader } from '../../test/fakes/reader';
 import type { ChainAccess } from '../rpc/access';
 import { broadcastTransaction } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
-import type { NativeSigning } from './native';
+import type { DappSigning } from './native';
 import { implementationChanged } from './implementation';
 import type { LimitQuestion, SigningPrompts } from './prompts';
 import type { RiskSubject } from './riskSubjects';
 import { createSigningService } from './service';
 import type { TransactionRequest } from './signer';
+import { permit2 } from '../approvals/confirm';
 
 jest.mock('../send/prepare', () => ({ prepareCall: jest.fn() }));
 jest.mock('../send/broadcast', () => ({ broadcastTransaction: jest.fn() }));
@@ -41,9 +42,9 @@ const prepared = {
   },
 } as never;
 
-function signing(overrides: Partial<NativeSigning> = {}) {
+function signing(overrides: Partial<DappSigning> = {}) {
   const requests: TransactionRequest[] = [];
-  const native: NativeSigning = {
+  const native: DappSigning = {
     accounts: () => Promise.resolve([{ signer: { kind: 'derived', index: 0 }, address: account }]),
     requestSignature: (request) => {
       requests.push(request);
@@ -246,7 +247,7 @@ describe('signing service, personal messages', () => {
   });
 
   it('maps rejection and refusal', async () => {
-    const run = (outcome: Awaited<ReturnType<NativeSigning['signMessage']>>) =>
+    const run = (outcome: Awaited<ReturnType<DappSigning['signMessage']>>) =>
       createSigningService({
         signing: signing({ signMessage: () => Promise.resolve(outcome) }).native,
         access,
@@ -612,6 +613,79 @@ describe('signing service, typed data', () => {
     }).signTypedData(typed);
     expect(outcome).toEqual({ status: 'signed', result: `0x${'cd'.repeat(65)}` });
     expect(calls[0]).toMatchObject({ json: typed.json, assets: known });
+  });
+
+  describe('Permit2 nonce reads', () => {
+    const query = { token: recipient, spender: account, to: permit2, data: '0x927da105' } as const;
+    const word = (value: bigint): string => value.toString(16).padStart(64, '0');
+    const raw: Hex = `0x${word(5n)}${word(9n)}${word(3n)}`;
+    const reader = (answer: () => Promise<Hex>) => fakeReader('r', { call: answer });
+    const withReaders = (answer: () => Promise<Hex>): ChainAccess => ({
+      ...access,
+      signingPair: () => [reader(answer), reader(answer)],
+    });
+    const request = () => {
+      const calls: unknown[] = [];
+      const { native } = signing({
+        signTypedData: (r) => {
+          calls.push(r);
+          return Promise.resolve({ kind: 'signed', signature: `0x${'cd'.repeat(65)}` });
+        },
+      });
+      return { native, calls };
+    };
+
+    it('hands the core the raw answers of both sources for each read it asked for', async () => {
+      const { native, calls } = request();
+      await createSigningService({
+        signing: native,
+        access: withReaders(() => Promise.resolve(raw)),
+        permit2Reads: () => [query],
+      }).signTypedData(typed);
+      expect(calls[0]).toMatchObject({
+        permit2Reads: [{ token: recipient, spender: account, result: raw }],
+      });
+    });
+
+    it('leaves a read out when the sources cannot agree, so the core blocks the permit', async () => {
+      const { native, calls } = request();
+      let n = 0n;
+      const access2: ChainAccess = {
+        ...access,
+        signingPair: () => [
+          reader(() => Promise.resolve(raw)),
+          reader(() => Promise.resolve<Hex>(`0x${word(5n)}${word(9n)}${word((n += 1n))}`)),
+        ],
+      };
+      await createSigningService({
+        signing: native,
+        access: access2,
+        permit2Reads: () => [query],
+      }).signTypedData(typed);
+      expect(calls[0]).toMatchObject({ permit2Reads: [] });
+    });
+
+    it('sends no reads for a request the core lists none for, and none without a core', async () => {
+      const { native, calls } = request();
+      const service = createSigningService({
+        signing: native,
+        access: withReaders(() => Promise.resolve(raw)),
+        permit2Reads: () => [],
+      });
+      await service.signTypedData(typed);
+      await createSigningService({ signing: native, access }).signTypedData(typed);
+      expect(calls).toMatchObject([{ permit2Reads: [] }, { permit2Reads: [] }]);
+    });
+
+    it('sends no reads when the core cannot read the request', async () => {
+      const { native, calls } = request();
+      await createSigningService({
+        signing: native,
+        access: withReaders(() => Promise.resolve(raw)),
+        permit2Reads: () => null,
+      }).signTypedData(typed);
+      expect(calls[0]).toMatchObject({ permit2Reads: [] });
+    });
   });
 
   it('refuses an account it does not hold, and oversized data', async () => {

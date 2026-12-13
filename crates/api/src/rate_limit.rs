@@ -72,20 +72,31 @@ pub(crate) async fn admit(limiter: &RouteLimiter, ip: IpAddr) -> Result<(), ApiE
         prefix_bucket(limiter, ip)?,
         global_bucket(limiter),
     ];
-    settle(limiter, count(limiter, &buckets).await)
+    settle(limiter, count(limiter, &buckets, 1).await)
+}
+
+/// Counts `cost` units from `ip` against all of the route's buckets, for routes whose work
+/// varies by request: the units are upstream calls, not requests.
+pub(crate) async fn charge(limiter: &RouteLimiter, ip: IpAddr, cost: u64) -> Result<(), ApiError> {
+    let buckets = [
+        client_bucket(limiter, ip)?,
+        prefix_bucket(limiter, ip)?,
+        global_bucket(limiter),
+    ];
+    settle(limiter, count(limiter, &buckets, cost).await)
 }
 
 /// Counts one request against the sender's own and its prefix's buckets only.
 pub(crate) async fn admit_client(limiter: &RouteLimiter, ip: IpAddr) -> Result<(), ApiError> {
     let buckets = [client_bucket(limiter, ip)?, prefix_bucket(limiter, ip)?];
-    settle(limiter, count(limiter, &buckets).await)
+    settle(limiter, count(limiter, &buckets, 1).await)
 }
 
 /// Counts one request against the route's shared bucket. Callers use it only for requests that
 /// have already paid for the work behind it, so a sender cannot spend the cap for free.
 pub(crate) async fn admit_global(limiter: &RouteLimiter) -> Result<(), ApiError> {
     let buckets = [global_bucket(limiter)];
-    settle(limiter, count(limiter, &buckets).await)
+    settle(limiter, count(limiter, &buckets, 1).await)
 }
 
 /// A counter's key and the most requests it allows in a window.
@@ -137,7 +148,11 @@ enum Verdict {
     Limited { retry_after_secs: u64 },
 }
 
-async fn count(limiter: &RouteLimiter, buckets: &[Bucket]) -> redis::RedisResult<Verdict> {
+async fn count(
+    limiter: &RouteLimiter,
+    buckets: &[Bucket],
+    cost: u64,
+) -> redis::RedisResult<Verdict> {
     let window_secs = limiter.limit.window.as_secs().max(1);
 
     // Each window starts at a bucket's first request; NX keeps later requests from extending it.
@@ -145,7 +160,7 @@ async fn count(limiter: &RouteLimiter, buckets: &[Bucket]) -> redis::RedisResult
     pipeline.atomic();
     for bucket in buckets {
         pipeline
-            .incr(&bucket.key, 1)
+            .incr(&bucket.key, cost)
             .cmd("EXPIRE")
             .arg(&bucket.key)
             .arg(window_secs)

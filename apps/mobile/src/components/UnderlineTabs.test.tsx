@@ -27,7 +27,7 @@ describe('UnderlineTabs', () => {
       <UnderlineTabs tabs={tabs} value="activity" onChange={jest.fn()} label="Home view" />,
     );
     expect(screen.getByText('Activity')).toHaveStyle({ color: theme.color.text.primary });
-    expect(screen.getByText('Tokens')).toHaveStyle({ color: theme.color.text.tertiary });
+    expect(screen.getByText('Tokens')).toHaveStyle({ color: theme.color.text.secondary });
   });
 
   it('changes tab with a selection haptic and keeps the test id', async () => {

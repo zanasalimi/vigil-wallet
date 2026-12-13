@@ -35,5 +35,6 @@ class HoldGesture(private val durationMillis: Long = HOLD_MILLIS) {
 
   companion object {
     const val HOLD_MILLIS = 1_200L
+    const val GUARDED_HOLD_MILLIS = 3_000L
   }
 }

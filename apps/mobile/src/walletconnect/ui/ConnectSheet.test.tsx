@@ -90,6 +90,14 @@ describe('ConnectSheet safe', () => {
     expect(screen.queryByRole('button', { name: 'Connect anyway' })).toBeNull();
   });
 
+  it('names the safe actions for the end-to-end flows', async () => {
+    const { view } = setup(proposal());
+    await render(view);
+    expect(screen.getByTestId('wc-connect')).toBeOnTheScreen();
+    expect(screen.getByTestId('wc-cancel')).toBeOnTheScreen();
+    expect(screen.queryByTestId('wc-connect-anyway')).toBeNull();
+  });
+
   it('cancels from the Cancel button', async () => {
     const { view, handlers } = setup(proposal());
     await render(view);
@@ -109,10 +117,19 @@ describe('ConnectSheet caution', () => {
     ).toBeOnTheScreen();
     expect(screen.getByLabelText('Risk: Check first')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(screen.queryByTestId('wc-connect')).toBeNull();
+    expect(screen.getByTestId('wc-connect-anyway')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Connect anyway' }));
     expect(handlers.onConnectAnyway).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
     expect(handlers.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the weight of each finding in a word, not by colour', async () => {
+    const { view } = setup(unknown);
+    await render(view);
+    expect(screen.getByText('Caution')).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Caution. /)).toHaveProp('accessible', true);
   });
 
   it('names the known domain a lookalike imitates', async () => {
@@ -139,7 +156,7 @@ describe('ConnectSheet blocked', () => {
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Connect anyway' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-    await fireEvent.press(screen.getByTestId('connect-close'));
+    await fireEvent.press(screen.getByTestId('wc-close'));
     expect(handlers.onClose).toHaveBeenCalledTimes(1);
   });
 

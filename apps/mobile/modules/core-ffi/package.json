@@ -2,6 +2,9 @@
   "name": "@vigil/core-ffi",
   "version": "0.1.0",
   "private": true,
+  "description": "Bindings from the Vigil app to its Rust core",
+  "author": "Zana Salimi",
+  "homepage": "https://github.com/zanasalimi/vigil-wallet",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use alloy_json_rpc::ErrorPayload;
 use alloy_json_rpc::RpcError;
-use alloy_primitives::{Address, B256, Bytes, U64};
+use alloy_primitives::{Address, B256, Bytes, U64, U256};
 use alloy_rpc_client::{ClientBuilder, RpcClient};
 use alloy_rpc_types_eth::{BlockNumberOrTag, Filter, Log, TransactionRequest};
 use alloy_transport::TransportErrorKind;
@@ -15,7 +15,7 @@ use serde::Deserialize;
 use url::Url;
 
 use crate::error::SourceError;
-use crate::source::{ChainSource, LogQuery};
+use crate::source::{ChainSource, LogQuery, TxInfo};
 use crate::types::{ChainId, RawLog};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +153,11 @@ struct HeaderHash {
     hash: B256,
 }
 
+#[derive(Debug, Deserialize)]
+struct HeaderTime {
+    timestamp: U64,
+}
+
 impl AlloyChainSource {
     pub fn new(endpoints: impl IntoIterator<Item = (ChainId, Url)>, policy: RetryPolicy) -> Self {
         let clients = endpoints
@@ -243,6 +248,83 @@ impl ChainSource for AlloyChainSource {
         with_retry(self.policy, || async {
             client
                 .request("eth_call", (&request, BlockNumberOrTag::Latest))
+                .await
+                .map_err(|e| classify(&e))
+        })
+        .await
+    }
+
+    async fn call_at(
+        &self,
+        chain_id: ChainId,
+        to: Address,
+        data: Bytes,
+        block: u64,
+    ) -> Result<Bytes, SourceError> {
+        let client = self.client(chain_id)?;
+        let request = TransactionRequest::default().to(to).input(data.into());
+        with_retry(self.policy, || async {
+            client
+                .request("eth_call", (&request, BlockNumberOrTag::Number(block)))
+                .await
+                .map_err(|e| classify(&e))
+        })
+        .await
+    }
+
+    async fn storage_at(
+        &self,
+        chain_id: ChainId,
+        address: Address,
+        slot: B256,
+        block: u64,
+    ) -> Result<B256, SourceError> {
+        let client = self.client(chain_id)?;
+        let word: U256 = with_retry(self.policy, || async {
+            client
+                .request(
+                    "eth_getStorageAt",
+                    (
+                        address,
+                        U256::from_be_bytes(slot.0),
+                        BlockNumberOrTag::Number(block),
+                    ),
+                )
+                .await
+                .map_err(|e| classify(&e))
+        })
+        .await?;
+        Ok(B256::from(word))
+    }
+
+    async fn block_timestamp(
+        &self,
+        chain_id: ChainId,
+        number: u64,
+    ) -> Result<Option<u64>, SourceError> {
+        let client = self.client(chain_id)?;
+        let header: Option<HeaderTime> = with_retry(self.policy, || async {
+            client
+                .request(
+                    "eth_getBlockByNumber",
+                    (BlockNumberOrTag::Number(number), false),
+                )
+                .await
+                .map_err(|e| classify(&e))
+        })
+        .await?;
+        Ok(header.map(|h| h.timestamp.to()))
+    }
+
+    async fn transaction(
+        &self,
+        chain_id: ChainId,
+        hash: B256,
+    ) -> Result<Option<TxInfo>, SourceError> {
+        let client = self.client(chain_id)?;
+        with_retry(self.policy, || async {
+            client
+                .request("eth_getTransactionByHash", (hash,))
                 .await
                 .map_err(|e| classify(&e))
         })

@@ -1,14 +1,18 @@
 // Hermes has no global crypto. The libraries that read it when they load, such as the noble
 // hashes under viem and WalletConnect, must find it, so this runs before every other import.
 import 'react-native-get-random-values';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Linking } from 'react-native';
 import { useState } from 'react';
 
+import { useAlertsRefresh } from '../src/alerts/useAlerts';
 import { useBackendRefresh } from '../src/api/useBackendRefresh';
 import { createApp } from '../src/app/createApp';
 import { usePrices } from '../src/prices/usePrices';
+import { tapInbox } from '../src/push/tapInbox';
+import { useTapCapture } from '../src/push/useTapCapture';
+import { useTapRouting } from '../src/push/useTapRouting';
 import { AppRoot } from '../src/shell/AppRoot';
 import { SigningPromptHost } from '../src/signing/ui/SigningPromptHost';
 import { theme } from '../src/theme';
@@ -19,12 +23,19 @@ import { DappPromptHost } from '../src/walletconnect/ui/DappPromptHost';
 function PriceRefresh({ onLinkFailure }: { onLinkFailure: (message: string) => void }) {
   usePrices();
   useBackendRefresh();
+  useAlertsRefresh();
   usePairingLinks(linkInbox, onLinkFailure);
+  const router = useRouter();
+  // The route comes from the install mode, never from the notification, so it is not a deep link.
+  useTapRouting(tapInbox, (route) => {
+    router.navigate(route);
+  });
   return null;
 }
 
 export default function RootLayout() {
   const [app] = useState(createApp);
+  useTapCapture(app.base.alerts.wakes, tapInbox);
   return (
     <AppRoot
       shell={app.shell}

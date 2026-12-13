@@ -2,6 +2,7 @@ package app.vigil.signer.hardware
 
 import app.vigil.signer.core.Provisioned
 import app.vigil.signer.core.SlotLetter
+import java.nio.ByteBuffer
 
 /** Hardware-backed AES-GCM around everything stored. A fresh nonce on every call. */
 interface Wrapper {
@@ -51,6 +52,7 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
         storeName(SlotLetter.B) to wrapper.wrap(provisioned.storeB),
         SALT to wrapper.wrap(provisioned.installSalt),
         FILTER to wrapper.wrap(provisioned.filter),
+        FLAGS to wrapper.wrap(padFlags(ByteArray(0))),
         BIO to wrapper.wrap(bioBlob),
       ).toMap(),
     )
@@ -77,6 +79,21 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
   fun installSalt(): ByteArray = open(SALT)
 
   fun filter(): ByteArray = open(FILTER)
+
+  /**
+   * The install's public flag cache and feed cursor as the app serialised them. Null on an
+   * install that predates the cache; empty until the first fetch. Readable without a persona.
+   */
+  fun installFlags(): ByteArray? = files.read(FLAGS)?.let { unpadFlags(wrapper.unwrap(it)) }
+
+  /**
+   * Replaces the cache. It is stored padded to one fixed size, so the file looks the same
+   * whatever the feed holds and whichever persona fetched last. Throws [VaultCorrupted] when
+   * [payload] does not fit, leaving the old cache in place.
+   */
+  fun writeInstallFlags(payload: ByteArray) {
+    files.writeAll(mapOf(FLAGS to wrapper.wrap(padFlags(payload))))
+  }
 
   fun bioBlob(): ByteArray = open(BIO)
 
@@ -127,6 +144,21 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
     files.names().forEach(files::delete)
   }
 
+  private fun padFlags(payload: ByteArray): ByteArray {
+    if (payload.size > FLAGS_CAPACITY - LENGTH_BYTES) throw VaultCorrupted()
+    val padded = ByteArray(FLAGS_CAPACITY)
+    ByteBuffer.wrap(padded).putInt(payload.size)
+    payload.copyInto(padded, LENGTH_BYTES)
+    return padded
+  }
+
+  private fun unpadFlags(padded: ByteArray): ByteArray {
+    if (padded.size != FLAGS_CAPACITY) throw VaultCorrupted()
+    val length = ByteBuffer.wrap(padded).getInt()
+    if (length < 0 || length > FLAGS_CAPACITY - LENGTH_BYTES) throw VaultCorrupted()
+    return padded.copyOfRange(LENGTH_BYTES, LENGTH_BYTES + length)
+  }
+
   private fun open(name: String): ByteArray = wrapper.unwrap(files.read(name) ?: throw VaultCorrupted())
 
   private fun pair(name: (SlotLetter) -> String) = open(name(SlotLetter.A)) to open(name(SlotLetter.B))
@@ -146,6 +178,11 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
     const val MARKER = "install.ok"
     const val SALT = "install.salt"
     const val FILTER = "install.filter"
+    const val FLAGS = "install.flags"
+
+    /** 500 flags with their facts fit well inside this; a fixed size keeps the file identical in every install. */
+    const val FLAGS_CAPACITY = 512 * 1024
+    private const val LENGTH_BYTES = 4
     const val BIO = "bio.blob"
     const val BACKUP = "backup.file"
     private const val BIOMETRIC_BIT = 1

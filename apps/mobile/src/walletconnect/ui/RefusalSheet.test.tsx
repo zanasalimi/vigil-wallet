@@ -125,7 +125,7 @@ describe('RefusalSheet', () => {
     );
     expect(screen.queryByText('Connect')).toBeNull();
     expect(screen.queryByText('Approve')).toBeNull();
-    await fireEvent.press(screen.getByTestId('refusal-dismiss'));
+    await fireEvent.press(screen.getByTestId('wc-close'));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 

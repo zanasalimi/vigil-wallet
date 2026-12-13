@@ -20,7 +20,7 @@ private fun CheckStatus.tint(): Int =
     CheckStatus.Pass -> Palette.safe
     CheckStatus.Warn -> Palette.warning
     CheckStatus.Fail -> Palette.danger
-    CheckStatus.Loading -> Palette.textTertiary
+    CheckStatus.Loading -> Palette.textSecondary
   }
 
 /** One line of the checks list: a status disc, what was checked, and the answer on the right. */
@@ -34,7 +34,7 @@ internal fun Context.checkRow(status: CheckStatus, title: String, value: String?
       importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     addView(disc, LinearLayout.LayoutParams(dp(CHECK_DISC), dp(CHECK_DISC)))
-    val colour = if (status == CheckStatus.Loading) Palette.textTertiary else Palette.textPrimary
+    val colour = if (status == CheckStatus.Loading) Palette.textSecondary else Palette.textPrimary
     addView(text(title, 15.5f, colour).spaced(start = Space.S3), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     value?.let { addView(text(it, 14f, if (status == CheckStatus.Pass) Palette.textSecondary else status.tint()).spaced(start = Space.S2)) }
     val word = when (status) {

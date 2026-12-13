@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, {
   Easing,
@@ -77,4 +77,27 @@ export function Skeleton({ width, height, radius = 'xs' }: SkeletonProps) {
 const styles = StyleSheet.create({
   base: { overflow: 'hidden' },
   shimmer: StyleSheet.absoluteFill,
+  group: { alignSelf: 'stretch', gap: theme.space['3'] },
 });
+
+export interface SkeletonGroupProps {
+  children: ReactNode;
+  /** What is loading, for example "Checking balances on 2 networks". */
+  label?: string;
+  testID?: string;
+}
+
+/** Wraps placeholders so a screen reader hears one busy "Loading" element instead of nothing. */
+export function SkeletonGroup({ children, label = 'Loading', testID }: SkeletonGroupProps) {
+  return (
+    <View
+      testID={testID}
+      accessible
+      accessibilityLabel={label}
+      accessibilityState={{ busy: true }}
+      style={styles.group}
+    >
+      {children}
+    </View>
+  );
+}

@@ -1,0 +1,76 @@
+# A guardian phone lost and restored from its recovery words finds its vault again from the
+# vault's address, after the user vouches for the main phone, and can stop withdrawals again.
+# Needs GUARDIAN_MNEMONIC (the phrase of the vault's guardian key, passed with -e, never
+# committed) and VAULT_ADDRESS (a vault on Base Sepolia that names it), plus the network.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - guardian
+env:
+  PIN: '739154'
+---
+- assertTrue:
+    condition: ${GUARDIAN_MNEMONIC != undefined && GUARDIAN_MNEMONIC != '' && VAULT_ADDRESS != undefined && VAULT_ADDRESS != ''}
+    label: Pass -e GUARDIAN_MNEMONIC=... and -e VAULT_ADDRESS=0x...
+- runFlow:
+    file: subflows/restore-guardian.yaml
+    env:
+      MNEMONIC: ${GUARDIAN_MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+
+# A restored guardian has no wallet to open: one screen, no tab bar, nothing to send.
+- assertVisible: Guardian mode
+- assertVisible: Not paired yet
+- assertNotVisible:
+    id: tab-home
+- assertNotVisible:
+    id: tab-settings
+- assertNotVisible: Send
+- assertNotVisible: Receive
+- tapOn:
+    id: guardian-restore
+- extendedWaitUntil:
+    visible: Find your vault
+- assertVisible: On the main phone open Vault and show its vault code.*
+
+# Not vouching for the main phone saves nothing, and the way back is one tap.
+- runFlow:
+    file: subflows/find-vault-by-address.yaml
+    env:
+      VAULT_ADDRESS: ${VAULT_ADDRESS}
+- extendedWaitUntil:
+    visible: Is this your main phone\?
+    timeout: 60000
+- assertVisible: Your vault names this address as its other key.*
+- tapOn: I don't know this address
+- extendedWaitUntil:
+    visible:
+      id: guardian-restore-declined
+- assertVisible: Nothing was saved
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: Find your vault
+
+# Vouching pins the vault. The guardian then holds the queue and can stop withdrawals.
+- runFlow:
+    file: subflows/find-vault-by-address.yaml
+    env:
+      VAULT_ADDRESS: ${VAULT_ADDRESS}
+- extendedWaitUntil:
+    visible: Is this your main phone\?
+    timeout: 60000
+- tapOn: It's my main phone
+- extendedWaitUntil:
+    visible:
+      id: guardian-restore-done
+    timeout: 60000
+- assertVisible: This phone guards the vault again
+- tapOn: Done
+- extendedWaitUntil:
+    visible:
+      id: guardian-queue
+    timeout: 60000
+- assertVisible:
+    id: guardian-vault-code
+- assertVisible: Don't send money to this phone.

@@ -15,6 +15,23 @@ const upper = `0x${checksummed.slice(2).toUpperCase()}`;
 const badMixed = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD';
 
 describe('parseRecipient', () => {
+  it('ignores the invisible direction and joiner marks that copying from right-to-left text adds', () => {
+    for (const mark of ['\u200e', '\u200f', '\u200b', '\u2066', '\u2069', '\ufeff']) {
+      expect(parseRecipient(`${mark}${checksummed}${mark}`)).toEqual({
+        kind: 'address',
+        address: checksummed,
+      });
+    }
+    expect(parseRecipient(`${checksummed.slice(0, 10)}\u200b${checksummed.slice(10)}`)).toEqual({
+      kind: 'address',
+      address: checksummed,
+    });
+  });
+
+  it('still refuses a look-alike digit hidden among invisible marks', () => {
+    expect(parseRecipient(`\u200e${checksummed.slice(0, -1)}\u0430`).kind).toBe('invalid');
+  });
+
   it('accepts checksummed, all-lowercase and all-uppercase addresses', () => {
     for (const input of [checksummed, lower, upper]) {
       expect(parseRecipient(input)).toEqual({ kind: 'address', address: checksummed });

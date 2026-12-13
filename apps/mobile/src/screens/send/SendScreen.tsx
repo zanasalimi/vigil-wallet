@@ -14,6 +14,7 @@ import { prepareSend, type PrepareFailure, type SendAsset } from '../../send/pre
 import type { SendPrefill } from '../../send/scan';
 import { useFeeEstimate } from '../../send/useFeeEstimate';
 import { useRecipient } from '../../send/useRecipient';
+import { coreRiskSubjects } from '../../signing/riskSubjects';
 import { useStore } from '../../store/store';
 import { theme } from '../../theme';
 import { useActiveChain, useWallet } from '../../wallet/context';
@@ -175,6 +176,8 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
         persona: wallet.persona,
         nowMs: wallet.nowMs,
         verdict: wallet.backend.verdict,
+        risk: wallet.backend.risk,
+        riskSubjects: coreRiskSubjects,
       },
       {
         draft,

@@ -17,10 +17,13 @@ pub struct FixtureChain {
     /// Code and the block it first appears in.
     code: HashMap<(u64, Address), (u64, Bytes)>,
     storage: HashMap<(u64, Address, B256), B256>,
+    senders: HashMap<(u64, B256), Address>,
     /// Genesis time and seconds per block, so block N is at `genesis + N * step`.
     clocks: HashMap<u64, (u64, u64)>,
     /// Chains whose reads fail as an unreachable node would.
     down: Vec<u64>,
+    /// The first block each chain still keeps, as a pruned node does.
+    earliest: HashMap<u64, u64>,
 }
 
 impl FixtureChain {
@@ -41,6 +44,11 @@ impl FixtureChain {
         self
     }
 
+    #[must_use]
+    pub fn with_sender(mut self, chain_id: u64, hash: B256, sender: Address) -> Self {
+        self.senders.insert((chain_id, hash), sender);
+        self
+    }
     #[must_use]
     pub fn with_call(mut self, chain_id: u64, to: Address, data: Bytes, result: Bytes) -> Self {
         self.calls.insert((chain_id, to, data), result);
@@ -75,6 +83,13 @@ impl FixtureChain {
     #[must_use]
     pub fn with_clock(mut self, chain_id: u64, genesis: u64, secs_per_block: u64) -> Self {
         self.clocks.insert(chain_id, (genesis, secs_per_block));
+        self
+    }
+
+    /// Blocks below `block` are refused, as a node that pruned them refuses them.
+    #[must_use]
+    pub fn pruned_below(mut self, chain_id: u64, block: u64) -> Self {
+        self.earliest.insert(chain_id, block);
         self
     }
 
@@ -189,7 +204,25 @@ impl Chain for FixtureChain {
                 .get(&chain_id)
                 .copied()
                 .ok_or(ChainError::UnsupportedChain)?;
+            if self
+                .earliest
+                .get(&chain_id)
+                .is_some_and(|first| block < *first)
+            {
+                return Err(ChainError::Rejected);
+            }
             Ok(genesis + block * step)
+        })
+    }
+
+    fn transaction_sender(
+        &self,
+        chain_id: u64,
+        hash: B256,
+    ) -> BoxFuture<'_, Result<Option<Address>, ChainError>> {
+        Box::pin(async move {
+            self.check(chain_id)?;
+            Ok(self.senders.get(&(chain_id, hash)).copied())
         })
     }
 

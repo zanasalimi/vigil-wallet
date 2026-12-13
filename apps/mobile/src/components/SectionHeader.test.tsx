@@ -7,7 +7,7 @@ describe('SectionHeader', () => {
   it('is a header in quiet text', async () => {
     await render(<SectionHeader title="Security" />);
     expect(screen.getByRole('header', { name: 'Security' })).toHaveStyle({
-      color: theme.color.text.tertiary,
+      color: theme.color.text.secondary,
     });
   });
 });

@@ -14,7 +14,7 @@ export function SectionHeader({ title, testID }: SectionHeaderProps) {
     <AppText
       variant="footnote"
       weight="600"
-      color="tertiary"
+      color="secondary"
       accessibilityRole="header"
       style={styles.header}
       {...(testID === undefined ? {} : { testID })}

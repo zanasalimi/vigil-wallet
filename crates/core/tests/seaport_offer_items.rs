@@ -28,7 +28,9 @@ const ONE_ETH: &str = "1000000000000000000";
 fn reasons(p: &Prepared) -> Vec<ReasonCode> {
     match &p.outcome {
         PolicyOutcome::Allowed => vec![],
-        PolicyOutcome::Caution { reasons } | PolicyOutcome::Blocked { reasons } => reasons.clone(),
+        PolicyOutcome::Caution { reasons }
+        | PolicyOutcome::Blocked { reasons }
+        | PolicyOutcome::Guarded { reasons } => reasons.clone(),
     }
 }
 

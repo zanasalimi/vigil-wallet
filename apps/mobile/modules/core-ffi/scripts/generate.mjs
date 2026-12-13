@@ -61,6 +61,25 @@ function pinCmake() {
   writeFileSync(gradle, pinned);
 }
 
+// The pod compiles the Swift bindings next to the C++ turbo module. Swift builds a module from
+// every public header, and the turbo module headers pull in C++ that Swift cannot read, so
+// they stay private. Swift reaches the Rust symbols through the xcframework's own module.
+function hidePodHeaders() {
+  const podspec = join(packageDir, 'CoreFfi.podspec');
+  const source = readFileSync(podspec, 'utf8');
+  if (source.includes('s.private_header_files')) {
+    return;
+  }
+  const patched = source.replace(
+    /^(\s*)s\.vendored_frameworks/m,
+    '$1s.private_header_files = "ios/**/*.h", "cpp/**/*.{h,hpp}"\n$1s.vendored_frameworks',
+  );
+  if (patched === source) {
+    throw new Error('Could not mark the C++ headers private in the generated podspec');
+  }
+  writeFileSync(podspec, patched);
+}
+
 if (platform === 'android') {
   ubrn(['build', 'android', '--config', config, '--native-bindings']);
 } else if (platform === 'ios') {
@@ -96,4 +115,6 @@ ubrn(
 ubrn(['generate', 'jsi', 'turbo-module', '--config', config, '--native-bindings', namespace]);
 if (platform === 'android') {
   pinCmake();
+} else if (platform === 'ios') {
+  hidePodHeaders();
 }

@@ -12,7 +12,7 @@ use keys_support::*;
 use vigil_core::derivation::Entropy;
 use vigil_core::keys::{
     DEVICE_FLOOR, KdfParams, KeyError, Provisioned, SLOT_BLOB_LEN, STORE_BLOB_LEN, SlotId,
-    UnlockError, provision, unlock, unlock_with_keys,
+    SlotMode, UnlockError, provision, unlock, unlock_with_keys,
 };
 
 fn open(
@@ -72,7 +72,7 @@ fn a_wrong_pin_opens_nothing_and_the_decoy_slot_has_no_pin_yet() {
 fn provisioning_refuses_bad_input() {
     let hardware = TestHardware::android();
     let go = |pin: &[u8], params: &KdfParams, a: Option<&[u8]>, b: Option<&[u8]>| {
-        provision(&entropy(), pin, params, a, b, &hardware).err()
+        provision(&entropy(), SlotMode::Wallet, pin, params, a, b, &hardware).err()
     };
     assert_eq!(
         go(b"12345", &DEVICE_FLOOR, None, None),
@@ -132,6 +132,7 @@ fn presence_keys_are_sealed_into_their_own_slots() {
     let (a, b) = (PresenceDevice::new(1), PresenceDevice::new(2));
     let provisioned = provision(
         &entropy(),
+        SlotMode::Wallet,
         PIN,
         &DEVICE_FLOOR,
         Some(&a.public()),
@@ -420,7 +421,16 @@ fn unreadable_blobs_are_corrupted_and_hardware_failures_are_reported() {
         Some(UnlockError::Hardware)
     );
     assert_eq!(
-        provision(&entropy(), PIN, &DEVICE_FLOOR, None, None, &hardware).err(),
+        provision(
+            &entropy(),
+            SlotMode::Wallet,
+            PIN,
+            &DEVICE_FLOOR,
+            None,
+            None,
+            &hardware
+        )
+        .err(),
         Some(KeyError::Hardware)
     );
 }

@@ -78,6 +78,7 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
       })();
       // A link that opens the app right after unlock waits for the client instead of failing.
       deps.gateway.attach({
+        control: manager,
         async pairAndWait(uri) {
           await ready;
           if (usable) return manager.pairAndWait(uri);

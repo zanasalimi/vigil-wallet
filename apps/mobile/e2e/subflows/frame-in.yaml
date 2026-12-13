@@ -1,0 +1,46 @@
+# Hands this phone the text of the frame the other phone posted under SLOT and uses it. The
+# mailbox puts the text on the host clipboard, which the emulator shares, and the flow presses the
+# Paste button of the text field next to the camera, the way a user without a camera who copied
+# the text enters it. Typing it is too slow: a guardian replacement's request runs to thousands of
+# characters, and at Maestro's five a second it outlives the five minutes a request stays valid.
+# Pass SLOT, RELAY_URL and PASTE_ID, the id of that field.
+# A frame is several lines; they are joined with spaces, which the field splits on again.
+appId: app.vigil.wallet
+---
+- runFlow:
+    file: receive.yaml
+    env:
+      SLOT: ${SLOT}
+      RELAY_URL: ${RELAY_URL}
+- evalScript: ${output.frame = output.relay.trim().split(/\s+/).join(' ')}
+- evalScript: ${output.frameTail = output.frame.slice(-16)}
+# The camera sits above the field, so on a short screen the field starts below it.
+- scrollUntilVisible:
+    element:
+      id: ${PASTE_ID}-clipboard
+    direction: DOWN
+# The emulator takes up the host clipboard a moment later and now and then misses it while
+# another program holds the clipboard, so it is set again before each try.
+- repeat:
+    while:
+      notVisible:
+        id: ${PASTE_ID}
+        text: .*${output.frameTail}
+    times: 10
+    commands:
+      - runScript:
+          file: ../scripts/relay.js
+          env:
+            RELAY_URL: ${RELAY_URL}
+            RELAY_SLOT: clipboard
+            RELAY_BODY: ${output.frame}
+      - tapOn:
+          id: ${PASTE_ID}-clipboard
+- assertVisible:
+    id: ${PASTE_ID}
+    text: .*${output.frameTail}
+# A long frame grows the field and pushes the button below the screen.
+- scrollUntilVisible:
+    element: Use text
+    direction: DOWN
+- tapOn: Use text

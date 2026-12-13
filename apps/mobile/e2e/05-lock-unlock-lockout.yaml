@@ -16,7 +16,8 @@ env:
 # account, balance, address or network.
 - tapOn:
     id: tab-settings
-- tapOn: Auto-lock
+- tapOn:
+    id: settings-auto-lock
 - tapOn: Immediately
 - pressKey: home
 - launchApp
@@ -47,8 +48,9 @@ env:
     file: subflows/enter-pin.yaml
     env:
       PIN: ${WRONG_PIN}
-- assertVisible: Too many tries
-- assertVisible: Try again in 0:.*Your wallet stays safe and is never erased.
+# The native pad on iOS reads the title and the countdown out as one element.
+- assertVisible: .*Too many tries.*
+- assertVisible: .*Try again in 0:.*Your wallet stays safe and is never erased..*
 - assertVisible:
     id: pin-key-1
     enabled: false
@@ -56,15 +58,19 @@ env:
 # The wait survives killing the app, and even the right PIN does nothing during it.
 - stopApp
 - launchApp
-- assertVisible: Too many tries
+- assertVisible: .*Too many tries.*
+# After a restart the native pad stays closed during the wait, so the unlock button carries it.
 - assertVisible:
-    id: pin-key-1
+    id: unlock
     enabled: false
 
 # When the countdown ends the right PIN opens the wallet: nothing was erased.
 - extendedWaitUntil:
-    notVisible: Too many tries
+    notVisible: .*Too many tries.*
     timeout: 45000
+# The pad does not reopen by itself after a restart, so the unlock button brings it back.
+- tapOn:
+    id: unlock
 - runFlow:
     file: subflows/unlock.yaml
     env:

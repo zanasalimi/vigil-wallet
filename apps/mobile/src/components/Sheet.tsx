@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
   PanResponder,
   Pressable,
@@ -7,6 +8,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type HostInstance,
 } from 'react-native';
 import Animated, {
   FadeIn,
@@ -21,7 +23,13 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { reducedMotionDuration, spring, theme } from '../theme';
 import { AppText } from './AppText';
-import { sheetDismissFraction, sheetFlingVelocity, sheetMediumFraction } from './metrics';
+import { useFocusOnChange } from './a11y';
+import {
+  minTouchTarget,
+  sheetDismissFraction,
+  sheetFlingVelocity,
+  sheetMediumFraction,
+} from './metrics';
 import { settle } from './motion';
 import { useReducedMotion } from './useReducedMotion';
 
@@ -48,10 +56,10 @@ export function sheetDismissed(dragY: number, velocityY: number, sheetHeight: nu
 
 export function Sheet({
   visible,
-  title,
+  title: titleProp,
   onDismiss,
-  children,
-  actions,
+  children: childrenProp,
+  actions: actionsProp,
   detent = 'content',
   step = 0,
   testID = 'sheet',
@@ -64,6 +72,14 @@ export function Sheet({
   const drag = useSharedValue(0);
   const travel = useSharedValue(window.height);
   const sheetHeight = useRef(window.height);
+  const titleRef = useRef<HostInstance>(null);
+  // The parent often clears its content the moment it closes the sheet. Keeping the last
+  // open content stops the title and body flashing empty during the slide out.
+  const shown = useRef({ title: titleProp, children: childrenProp, actions: actionsProp });
+  if (visible) shown.current = { title: titleProp, children: childrenProp, actions: actionsProp };
+  const { title, children, actions } = shown.current;
+  // A new step inside an open sheet changes the title, and the reader should start there.
+  useFocusOnChange(titleRef, visible ? `${String(step)}|${title}` : null);
 
   useEffect(() => {
     if (visible) {
@@ -139,7 +155,9 @@ export function Sheet({
       navigationBarTranslucent
       onRequestClose={onDismiss}
     >
-      <View style={styles.fill}>
+      {/* Padding on both platforms. With `height` the view shrinks, measures no overlap with
+          the keyboard any more, grows back and shrinks again, so the sheet jumps up and down. */}
+      <KeyboardAvoidingView testID="sheet-keyboard-avoider" behavior="padding" style={styles.fill}>
         <Animated.View
           style={[
             StyleSheet.absoluteFill,
@@ -180,7 +198,6 @@ export function Sheet({
               accessibilityLabel="Close"
               accessibilityHint="Closes this sheet"
               onPress={onDismiss}
-              hitSlop={theme.space['2']}
               style={styles.handleArea}
             >
               <View
@@ -194,22 +211,22 @@ export function Sheet({
               />
             </Pressable>
             <View style={styles.header}>
-              <AppText variant="title-3" accessibilityRole="header">
-                {title}
-              </AppText>
+              <View ref={titleRef} accessible accessibilityRole="header" accessibilityLabel={title}>
+                <AppText variant="title-3" importantForAccessibility="no">
+                  {title}
+                </AppText>
+              </View>
             </View>
           </View>
           <Animated.View key={step} {...(step === 0 ? {} : { entering })} style={styles.body}>
-            {fixedHeight === undefined ? (
-              children
-            ) : (
-              <ScrollView
-                contentContainerStyle={styles.scroll}
-                showsVerticalScrollIndicator={false}
-              >
-                {children}
-              </ScrollView>
-            )}
+            <ScrollView
+              testID="sheet-scroll"
+              contentContainerStyle={styles.scroll}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {children}
+            </ScrollView>
           </Animated.View>
           {actions === undefined ? null : (
             <View
@@ -220,7 +237,7 @@ export function Sheet({
             </View>
           )}
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -231,8 +248,7 @@ const styles = StyleSheet.create({
   handleArea: {
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: theme.size['touch-min-ios'] / 2,
-    paddingTop: theme.space['2'],
+    minHeight: minTouchTarget(),
   },
   header: { minHeight: theme.size['touch-min-ios'], justifyContent: 'center' },
   body: { flexShrink: 1 },

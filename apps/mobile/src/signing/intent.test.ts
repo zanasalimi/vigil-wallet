@@ -56,6 +56,15 @@ describe('buildIntent', () => {
     });
   });
 
+  it('takes a recipient copied with invisible direction marks around it', () => {
+    expect(
+      buildIntent(
+        { kind: 'send', asset: 'usdc', recipient: `\u200e${friend}\u200f`, amount: '1' },
+        assets,
+      ),
+    ).toMatchObject({ ok: true, intent: { recipient: friend } });
+  });
+
   it('rejects a recipient with a wrong checksum', () => {
     const wrong = friend.replace('Aeb', 'aeB');
     expect(

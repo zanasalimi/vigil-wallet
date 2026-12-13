@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO flags\n                       (chain_id, address, kind, severity, block_number, tx_hash, log_index,\n                        published_at, facts)\n                   SELECT $1::bigint, $2::bytea, $3::text, $4::text, $5::bigint, $6::bytea,\n                          $7::bigint, to_timestamp($8::bigint::double precision), $9::text::jsonb\n                   WHERE NOT ($10::boolean AND EXISTS (\n                       SELECT 1 FROM flags\n                       WHERE chain_id = $1 AND address = $2 AND kind = $3\n                         AND published_at > to_timestamp($8::bigint::double precision)\n                                            - make_interval(secs => $11::bigint::double precision)))\n                   ON CONFLICT ON CONSTRAINT flags_one_per_fact DO NOTHING\n                   RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "flags",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea",
+        "Text",
+        "Text",
+        "Int8",
+        "Bytea",
+        "Int8",
+        "Int8",
+        "Text",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "319a26265be0f269e46136d590980f2bc2a21834e65f0dac8e8190249a9b0389"
+}

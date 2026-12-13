@@ -40,6 +40,20 @@ describe('OnboardingFlow', () => {
     expect(screen.getByText(copy.onboarding.welcomeFootnote)).toBeOnTheScreen();
   });
 
+  it('offers to use the phone as a guardian and says it will hold no wallet', async () => {
+    await renderFlow(fakeVault({ exists: false }));
+    const entry = await screen.findByTestId('use-as-guardian');
+    expect(screen.getByText(copy.guardianMode.welcomeEntry)).toBeOnTheScreen();
+    expect(entry).toHaveProp('accessibilityHint', copy.guardianMode.welcomeNote);
+  });
+
+  it('offers to restore a guardian phone and goes to the words or file choice for it', async () => {
+    const vault = fakeVault({ exists: false });
+    await renderFlow(vault);
+    await fireEvent.press(await screen.findByTestId('restore-as-guardian'));
+    expect(await screen.findByTestId('step-import')).toBeOnTheScreen();
+  });
+
   it('puts the guardian above the headline and smiles when tapped', async () => {
     jest.useFakeTimers();
     await renderFlow(fakeVault({ exists: false }));
@@ -87,7 +101,12 @@ describe('OnboardingFlow', () => {
     await screen.findByTestId('step-duress');
     await press('duress-skip');
     await press('open-wallet');
-    expect(onFinished).toHaveBeenCalledWith({ phrase: 'checked', fileAtMs: null });
+    expect(onFinished).toHaveBeenCalledWith({
+      phrase: 'checked',
+      fileAtMs: null,
+      duressSet: false,
+      restored: false,
+    });
     expect(vault.calls).toEqual([
       'generateSeed',
       'provision',
@@ -117,7 +136,12 @@ describe('OnboardingFlow', () => {
     await press('biometrics-skip');
     await press('duress-skip');
     await press('open-wallet');
-    expect(onFinished).toHaveBeenCalledWith({ phrase: 'none', fileAtMs: 42 });
+    expect(onFinished).toHaveBeenCalledWith({
+      phrase: 'none',
+      fileAtMs: 42,
+      duressSet: false,
+      restored: false,
+    });
     expect(vault.calls.slice(-2)).toEqual(['sealBackup', 'exportBackup']);
   });
 
@@ -129,7 +153,12 @@ describe('OnboardingFlow', () => {
     await press('biometrics-skip');
     await press('duress-skip');
     await press('open-wallet');
-    expect(onFinished).toHaveBeenCalledWith({ phrase: 'none', fileAtMs: null });
+    expect(onFinished).toHaveBeenCalledWith({
+      phrase: 'none',
+      fileAtMs: null,
+      duressSet: false,
+      restored: false,
+    });
   });
 
   it('says so when the phone has no screen lock, and carries on', async () => {

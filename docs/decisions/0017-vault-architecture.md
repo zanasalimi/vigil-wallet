@@ -2,6 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-12-08
+- Amended 2026-12-09: the creation salt is chosen by the owner phone, signed into the vault plan and bound to the pairing, and the guardian and owner signers both hold it. See "Creation salt" below.
+- Amended 2026-12-10: a persona holds at most four vaults, and every persona has exactly four vault slots: a real vault, or one of four inert pad vaults for an empty slot. See "Vault slots and pad vaults" below. The backend's watch set never evicts a registered vault; see [0011](0011-push-notification-provider.md). The two-phone protocol is in [0021](0021-two-phone-pairing-and-frames.md).
 
 ## Context
 
@@ -70,7 +72,30 @@ known in advance:
 The transaction is atomic, so the one-owner state never outlives it. The user confirms once;
 the core produces both signatures from the same inputs and JavaScript never supplies the Safe
 transaction. If someone front-runs a step by deploying the same contracts, they get exactly the
-same vault or make ours revert; the app then retries with a new salt.
+same vault or make ours revert. Nothing is deposited before the check passes, so a
+half-configured Safe that someone else deployed is detected and never used.
+
+**Creation salt.** The salt decides every address, and the guardian pins the vault it computes
+from the salt it was shown, so the vault that gets deployed must be the one the guardian joined.
+This is enforced in the signers, not in JavaScript:
+
+- The owner phone draws a 32-byte salt and hands it to the core, which signs the vault plan with
+  the owner's pairing key over a digest of the pairing transcript, chain, owner, guardian,
+  cooldown and salt. The owner, guardian, chain and cooldown come from the pairing record, so
+  the caller supplies only the salt. The guardian verifies the plan against the key it stored at
+  pairing and refuses a plan from another pairing, with a changed field, or an old plan replayed
+  with a fresh salt, before anything is shown.
+- The owner's native signer stores that salt in the sealed pairing section when it signs the
+  plan, and signs a creation only if the request carries exactly that salt. With none stored it
+  refuses. JavaScript can neither supply another salt nor clear the stored one.
+- If the creation reverts, for instance because someone deployed the same Safe first, or the
+  chain check fails, the app asks the native signer to drop the salt and the unchecked pin. A
+  retry with the same salt would revert again, so the next attempt needs a fresh plan from the
+  guardian pairing.
+- The owner signer pins the vault's addresses before it signs the creation, and a pin it cannot
+  keep stops the signature. Each pairing holds one provisional pin, which a new attempt replaces,
+  so abandoned setups do not fill the pin list. The pin becomes permanent, and the salt is
+  spent, only after the app's chain check passes.
 
 **Verification before use.** Both phones read the chain and the core compares, before the vault
 is shown as protected or accepts a deposit: Safe proxy code hash and singleton slot; owners
@@ -80,6 +105,18 @@ no guard, cooldown and expiration as chosen, enabled modules exactly {owner}; ca
 code byte-equal to the pinned template with the three immutables inserted. Any difference means
 the vault is never used. Later Safe, Delay or module events reach the watcher as configuration
 changes and the app re-runs the check.
+
+**Vault slots and pad vaults.** Amended 2026-12-10. A persona holds at most four vaults, a limit enforced
+in the core and in the native pin store and tied by a test to the four vault read slots. Each
+persona reads and registers all four slots on every path (renewal, queue reads, rescan, recovery and
+the vault and guardian tabs), in random order and through one code path, so the count of vault
+requests does not show how many real vaults it has. A slot without a real vault holds a pad vault: a
+Safe 1.4.1 whose only owner is the dead address `0x...dEaD` with threshold 1, and a Delay as its only
+module with nothing enabled. A throwaway deployer creates the pads and hands each over, then holds no
+power. The server checks pads on chain like any vault, with no allow-list. Because the pad addresses
+are published, an operator that reads request bodies can recognise them; that residual is recorded in
+the threat model. Guardian slots pair and sign like the real guardian, so a decoy persona is not
+distinguishable by what it can do.
 
 **Guardian gas.** `cancel` must be sent by the guardian account, so the guardian keeps the small
 gas reserve above, never offers Receive, and warns when the reserve falls below three cancels.

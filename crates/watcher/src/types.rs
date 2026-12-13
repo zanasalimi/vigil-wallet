@@ -1,6 +1,8 @@
 use alloy_primitives::{Address, B256, Bytes};
 use serde::{Deserialize, Serialize};
 
+use crate::facts::FlagFacts;
+
 pub type ChainId = u64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -57,10 +59,13 @@ impl FlagKind {
     }
 }
 
+/// One flag per contract and kind per hour, for the kinds `NewFlag::hourly_limited` names.
+pub const HOURLY_SECS: u64 = 3_600;
+
 pub type DedupKey = (ChainId, Address, FlagKind, Option<B256>, Option<u64>);
 
 /// A flag before the store assigns its sequence number.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NewFlag {
     pub chain_id: ChainId,
     pub address: Address,
@@ -68,9 +73,40 @@ pub struct NewFlag {
     pub block_number: u64,
     pub tx_hash: Option<B256>,
     pub log_index: Option<u64>,
+    pub facts: FlagFacts,
 }
 
 impl NewFlag {
+    /// The kind follows from the facts, so the two cannot disagree.
+    pub fn new(
+        chain_id: ChainId,
+        address: Address,
+        block_number: u64,
+        tx_hash: Option<B256>,
+        log_index: Option<u64>,
+        facts: FlagFacts,
+    ) -> Self {
+        Self {
+            chain_id,
+            address,
+            kind: facts.kind(),
+            block_number,
+            tx_hash,
+            log_index,
+            facts,
+        }
+    }
+
+    /// Kinds that describe a state a contract stays in, so one flag per hour says it. A queued
+    /// vault item, a transfer burst and a vault configuration change are events of their own and
+    /// are never merged: a harmless change must not hide a malicious one that follows it.
+    pub fn hourly_limited(&self) -> bool {
+        matches!(
+            self.kind,
+            FlagKind::ProxyUpgrade | FlagKind::OwnershipChange | FlagKind::VaultNoExpiry
+        )
+    }
+
     pub fn severity(&self) -> Severity {
         self.kind.severity()
     }
@@ -87,7 +123,7 @@ impl NewFlag {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Flag {
     /// Monotonic sequence number; the feed cursor.
     pub id: u64,

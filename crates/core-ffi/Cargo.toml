@@ -35,6 +35,10 @@ serde_json.workspace = true
 sha2.workspace = true
 
 [[test]]
+name = "alerts"
+required-features = ["signer"]
+
+[[test]]
 name = "verify"
 required-features = ["signer"]
 
@@ -47,6 +51,10 @@ name = "signing"
 required-features = ["signer"]
 
 [[test]]
+name = "vault_signing"
+required-features = ["signer"]
+
+[[test]]
 name = "dev_fixtures"
 required-features = ["dev-fixtures"]
 
@@ -54,5 +62,13 @@ required-features = ["dev-fixtures"]
 name = "release_build"
 required-features = ["signer"]
 
+[[test]]
+name = "device_pairing"
+required-features = ["signer"]
+
 [lints]
 workspace = true
+
+[[test]]
+name = "device_release"
+required-features = ["signer"]

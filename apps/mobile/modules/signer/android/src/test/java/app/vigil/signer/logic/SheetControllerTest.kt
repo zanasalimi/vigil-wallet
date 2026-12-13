@@ -186,4 +186,102 @@ class SheetControllerTest {
     sheet.signAnyway()
     assertEquals(SheetStep.Acknowledge(false), sheet.step)
   }
+
+  @Test
+  fun `guarded is a hold that needs the PIN and not presence alone`() {
+    val sheet = controller(OutcomeKind.Guarded)
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    assertTrue(sheet.requiresPin)
+    assertFalse(sheet.tap())
+    assertTrue(sheet.holdCompleted())
+    assertEquals(SheetStep.Presence, sheet.step)
+  }
+
+  @Test
+  fun `only guarded needs the PIN and it holds for three seconds`() {
+    assertFalse(controller(OutcomeKind.Safe).requiresPin)
+    assertFalse(controller(OutcomeKind.Caution).requiresPin)
+    assertEquals(3_000L, OutcomeKind.Guarded.holdMillis)
+    assertEquals(1_200L, OutcomeKind.Caution.holdMillis)
+  }
+
+  @Test
+  fun `guarded gives a screen reader two taps like caution does`() {
+    val sheet = controller(OutcomeKind.Guarded, twoStep = true)
+    assertEquals(SheetStep.Control(Gesture.TwoStepSign), sheet.step)
+    assertFalse(sheet.tap())
+    assertEquals(SheetStep.Control(Gesture.TwoStepConfirm), sheet.step)
+    assertTrue(sheet.tap())
+  }
+  @Test
+  fun `a switch device turned on while the sheet is open swaps the hold for two steps`() {
+    val sheet = controller(OutcomeKind.Caution)
+    sheet.assistiveTechChanged(true)
+    assertEquals(SheetStep.Control(Gesture.TwoStepSign), sheet.step)
+    assertFalse(sheet.holdCompleted())
+    sheet.assistiveTechChanged(false)
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+  }
+
+  @Test
+  fun `a live change never disturbs a prompt that is already open or a safe tap`() {
+    val sheet = controller(OutcomeKind.Caution)
+    sheet.holdCompleted()
+    sheet.assistiveTechChanged(true)
+    assertEquals(SheetStep.Presence, sheet.step)
+    val safe = controller(OutcomeKind.Safe)
+    safe.assistiveTechChanged(true)
+    assertEquals(SheetStep.Control(Gesture.Tap), safe.step)
+  }
+
+  @Test
+  fun `a live change lifts the scroll requirement the same way a screen reader does`() {
+    val sheet = controller(OutcomeKind.Caution)
+    sheet.contentOverflows(true)
+    assertTrue(sheet.reviewPending)
+    sheet.assistiveTechChanged(true)
+    assertFalse(sheet.reviewPending)
+  }
+
+  @Test
+  fun `the sign action on the hold control arms it and a second step signs`() {
+    val sheet = controller(OutcomeKind.Caution)
+    sheet.armFromAction()
+    assertEquals(SheetStep.Control(Gesture.TwoStepConfirm), sheet.step)
+    assertTrue(sheet.tap())
+    assertEquals(SheetStep.Presence, sheet.step)
+  }
+
+  @Test
+  fun `the sign action alone never reaches the prompt`() {
+    val sheet = controller(OutcomeKind.Guarded)
+    sheet.armFromAction()
+    assertFalse(sheet.holdCompleted())
+    assertEquals(SheetStep.Control(Gesture.TwoStepConfirm), sheet.step)
+  }
+
+  @Test
+  fun `the sign action does nothing while something covers the sheet`() {
+    val sheet = controller(OutcomeKind.Caution)
+    sheet.overlayObscured()
+    sheet.armFromAction()
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+  }
+
+  @Test
+  fun `an armed control that times out goes back to the first step`() {
+    val sheet = controller(OutcomeKind.Caution, twoStep = true)
+    sheet.tap()
+    assertEquals(SheetStep.Control(Gesture.TwoStepConfirm), sheet.step)
+    sheet.disarm()
+    assertEquals(SheetStep.Control(Gesture.TwoStepSign), sheet.step)
+    assertFalse("the first tap after the window only arms again", sheet.tap())
+  }
+
+  @Test
+  fun `disarming leaves a safe tap and an open prompt alone`() {
+    val safe = controller(OutcomeKind.Safe)
+    safe.disarm()
+    assertEquals(SheetStep.Control(Gesture.Tap), safe.step)
+  }
 }

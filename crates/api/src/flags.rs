@@ -6,6 +6,7 @@ use axum::extract::State;
 use axum::http::Uri;
 use axum::response::Response;
 use serde::Serialize;
+use vigil_watcher::facts::FlagFacts;
 use vigil_watcher::types::Flag;
 
 use crate::error::ApiError;
@@ -19,15 +20,15 @@ const PAGE: usize = 500;
 const LIFETIME_SECS: u64 = 60;
 
 #[derive(Serialize)]
-struct Body {
-    flags: Vec<FlagJson>,
+struct Body<'a> {
+    flags: Vec<FlagJson<'a>>,
     next: String,
     has_more: bool,
     watcher_head: Vec<HeadJson>,
 }
 
 #[derive(Serialize)]
-struct FlagJson {
+struct FlagJson<'a> {
     id: String,
     chain_id: String,
     address: String,
@@ -35,6 +36,7 @@ struct FlagJson {
     severity: &'static str,
     block_number: String,
     published_at: String,
+    facts: &'a FlagFacts,
 }
 
 #[derive(Serialize)]
@@ -43,8 +45,8 @@ struct HeadJson {
     block_number: String,
 }
 
-impl From<&Flag> for FlagJson {
-    fn from(flag: &Flag) -> Self {
+impl<'a> From<&'a Flag> for FlagJson<'a> {
+    fn from(flag: &'a Flag) -> Self {
         Self {
             id: flag.id.to_string(),
             chain_id: flag.flag.chain_id.to_string(),
@@ -53,6 +55,7 @@ impl From<&Flag> for FlagJson {
             severity: flag.severity.as_str(),
             block_number: flag.flag.block_number.to_string(),
             published_at: rfc3339(flag.published_at),
+            facts: &flag.flag.facts,
         }
     }
 }

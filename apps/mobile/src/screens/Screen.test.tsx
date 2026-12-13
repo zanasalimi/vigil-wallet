@@ -21,6 +21,19 @@ describe('Screen', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('lets a long title use two lines and a text button take the width it needs', async () => {
+    await render(
+      <Screen
+        title="A very long screen title"
+        trailing={<Text testID="lock">Lock this phone</Text>}
+      >
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByRole('header')).toHaveProp('numberOfLines', 2);
+    expect(screen.getByTestId('lock').parent?.parent).not.toHaveStyle({ width: 48 });
+  });
+
   it('puts a large title under the bar, once, as the only header', async () => {
     await render(
       <Screen title="Activity" heading="large" onBack={jest.fn()}>

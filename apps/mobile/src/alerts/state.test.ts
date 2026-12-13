@@ -1,0 +1,182 @@
+import {
+  acknowledge,
+  applyDrafts,
+  expireExpected,
+  markExpected,
+  openAlerts,
+  resolveAlert,
+  undoExpected,
+  vaultNews,
+} from './state';
+import { emptyAlerts, maxAlerts, type AlertDraft, type AlertsData } from './types';
+
+const day = 86_400_000;
+
+function draft(overrides: Partial<AlertDraft> = {}): AlertDraft {
+  return {
+    key: 'contract_hacked|1|0xabc|',
+    kind: 'contract_hacked',
+    level: 'red',
+    chainId: 1,
+    address: '0x52908400098527886E0F7030069857D2E4169EE7',
+    role: 'spender',
+    nonce: '',
+    flagId: '10',
+    blockNumber: 100n,
+    facts: {},
+    count: 1,
+    ...overrides,
+  };
+}
+
+const caution = (overrides: Partial<AlertDraft> = {}) =>
+  draft({
+    key: 'contract_upgraded|1|0xabc|',
+    kind: 'contract_upgraded',
+    level: 'caution',
+    ...overrides,
+  });
+
+describe('applyDrafts', () => {
+  it('keeps the count the core merged within one batch and adds it to a repeat', () => {
+    const first = applyDrafts(emptyAlerts, [draft({ count: 3 })], 1000);
+    expect(first.data.items[0]?.count).toBe(3);
+    const second = applyDrafts(first.data, [draft({ count: 2 })], 2000);
+    expect(second.data.items[0]?.count).toBe(5);
+  });
+
+  it('adds an open alert and says it is worth a notification', () => {
+    const result = applyDrafts(emptyAlerts, [draft()], 1000);
+    expect(result.data.items).toHaveLength(1);
+    expect(result.data.items[0]).toMatchObject({ state: 'open', count: 1, firstSeenMs: 1000 });
+    expect(result.notify.map((alert) => alert.key)).toEqual([draft().key]);
+  });
+
+  it('merges a repeat into one card without notifying again', () => {
+    const first = applyDrafts(emptyAlerts, [draft()], 1000).data;
+    const second = applyDrafts(first, [draft({ flagId: '11' })], 2000);
+    expect(second.data.items).toHaveLength(1);
+    expect(second.data.items[0]).toMatchObject({ count: 2, lastSeenMs: 2000, firstSeenMs: 1000 });
+    expect(second.notify).toEqual([]);
+  });
+
+  it('upgrades a caution that becomes red in place and notifies again', () => {
+    const key = 'contract_hacked|1|0xabc|';
+    const first = applyDrafts(emptyAlerts, [draft({ key, level: 'caution' })], 1000).data;
+    const second = applyDrafts(first, [draft({ key, level: 'red' })], 2000);
+    expect(second.data.items).toHaveLength(1);
+    expect(second.data.items[0]).toMatchObject({ level: 'red', state: 'open', count: 2 });
+    expect(second.notify).toHaveLength(1);
+  });
+
+  it('reopens an acknowledged caution that becomes red', () => {
+    const key = 'contract_hacked|1|0xabc|';
+    let data = applyDrafts(emptyAlerts, [draft({ key, level: 'caution' })], 1000).data;
+    data = acknowledge(data, key, 1500);
+    const next = applyDrafts(data, [draft({ key, level: 'red' })], 2000);
+    expect(next.data.items[0]?.state).toBe('open');
+  });
+
+  it('keeps an acknowledged red alert acknowledged when it repeats', () => {
+    let data = applyDrafts(emptyAlerts, [draft()], 1000).data;
+    data = acknowledge(data, draft().key, 1500);
+    const next = applyDrafts(data, [draft({ flagId: '12' })], 2000);
+    expect(next.data.items[0]?.state).toBe('acknowledged');
+    expect(next.notify).toEqual([]);
+  });
+
+  it('files a caution that is expected as expected, and never a red one', () => {
+    let data = applyDrafts(emptyAlerts, [caution()], 1000).data;
+    data = markExpected(data, caution().key, 1000);
+    const again = applyDrafts(data, [caution({ flagId: '30' })], 2000);
+    expect(again.data.items[0]?.state).toBe('expected');
+    expect(again.notify).toEqual([]);
+
+    const red = applyDrafts(
+      { ...emptyAlerts, expected: [{ key: draft().key, untilMs: 10 * day }] },
+      [draft()],
+      2000,
+    );
+    expect(red.data.items[0]?.state).toBe('open');
+  });
+
+  it('keeps at most 200 alerts and drops the oldest handled ones first', () => {
+    const many: AlertDraft[] = Array.from({ length: maxAlerts + 5 }, (_unused, index) =>
+      draft({ key: `contract_hacked|1|0x${String(index)}|`, flagId: String(index) }),
+    );
+    let data: AlertsData = applyDrafts(emptyAlerts, many.slice(0, 100), 1000).data;
+    data = acknowledge(data, many[0]?.key ?? '', 1100);
+    data = applyDrafts(data, many.slice(100), 2000).data;
+    expect(data.items).toHaveLength(maxAlerts);
+    expect(data.items.some((alert) => alert.key === many[0]?.key)).toBe(false);
+    expect(data.items.some((alert) => alert.key === many[1]?.key)).toBe(true);
+  });
+});
+
+describe('acknowledge and resolve', () => {
+  it('acknowledges one alert', () => {
+    const data = applyDrafts(emptyAlerts, [draft()], 1000).data;
+    const next = acknowledge(data, draft().key, 3000);
+    expect(next.items[0]).toMatchObject({ state: 'acknowledged', handledAtMs: 3000 });
+  });
+
+  it('resolves an alert once the exposure reads zero', () => {
+    const data = applyDrafts(emptyAlerts, [draft()], 1000).data;
+    expect(resolveAlert(data, draft().key, 3000).items[0]?.state).toBe('resolved');
+  });
+
+  it('leaves unknown keys alone', () => {
+    expect(acknowledge(emptyAlerts, 'nope', 1)).toBe(emptyAlerts);
+  });
+});
+
+describe('expected', () => {
+  it('hides a caution for 30 days and can be undone', () => {
+    const data = applyDrafts(emptyAlerts, [caution()], 1000).data;
+    const hidden = markExpected(data, caution().key, 5000);
+    expect(hidden.items[0]).toMatchObject({ state: 'expected', expectedUntilMs: 5000 + 30 * day });
+    expect(hidden.expected).toEqual([{ key: caution().key, untilMs: 5000 + 30 * day }]);
+
+    const back = undoExpected(hidden, caution().key);
+    expect(back.items[0]?.state).toBe('open');
+    expect(back.expected).toEqual([]);
+  });
+
+  it('refuses a red alert, which can be acknowledged but never suppressed', () => {
+    const data = applyDrafts(emptyAlerts, [draft()], 1000).data;
+    expect(markExpected(data, draft().key, 5000)).toBe(data);
+  });
+
+  it('reopens an expected alert when the 30 days end', () => {
+    let data = applyDrafts(emptyAlerts, [caution()], 1000).data;
+    data = markExpected(data, caution().key, 5000);
+    expect(expireExpected(data, 5000 + 29 * day)).toBe(data);
+    const later = expireExpected(data, 5000 + 31 * day);
+    expect(later.items[0]?.state).toBe('open');
+    expect(later.expected).toEqual([]);
+  });
+});
+
+describe('openAlerts', () => {
+  it('lists open alerts, red first then newest', () => {
+    let data = applyDrafts(emptyAlerts, [caution({ flagId: '1' })], 1000).data;
+    data = applyDrafts(data, [draft({ key: 'x|1|0x9|', flagId: '2' })], 2000).data;
+    data = applyDrafts(data, [draft({ key: 'x|1|0x8|', flagId: '3' })], 3000).data;
+    expect(openAlerts(data).map((alert) => alert.flagId)).toEqual(['3', '2', '1']);
+  });
+});
+
+describe('vaultNews', () => {
+  it('changes with the vault alerts and with nothing else', () => {
+    const withSpender = applyDrafts(emptyAlerts, [draft()], 0).data;
+    expect(vaultNews(withSpender)).toBe(vaultNews(emptyAlerts));
+    const stopped = draft({
+      key: 'vault_config_changed|84532|0xd|delay_nonce_set:6',
+      kind: 'vault_config_changed',
+      role: 'vault',
+    });
+    const withStop = applyDrafts(withSpender, [stopped], 0).data;
+    expect(vaultNews(withStop)).not.toBe(vaultNews(withSpender));
+    expect(vaultNews(acknowledge(withStop, stopped.key, 1))).toBe(vaultNews(withStop));
+  });
+});

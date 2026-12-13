@@ -9,6 +9,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+vigil-api = { path = "crates/api" }
 vigil-core = { path = "crates/core" }
 vigil-risk = { path = "crates/risk" }
 vigil-simulator = { path = "crates/simulator" }

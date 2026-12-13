@@ -1,7 +1,14 @@
 import Foundation
 
 /// The severity the core assigned, which alone decides how much friction signing gets.
-enum OutcomeKind { case safe, caution, blocked }
+enum OutcomeKind {
+  case safe, caution
+  /// An admin change the core built itself: the PIN confirms it and the hold lasts longer.
+  case guarded
+  case blocked
+
+  var holdMillis: Int64 { self == .guarded ? HoldGesture.guardedHoldMillis : HoldGesture.holdMillis }
+}
 
 enum Gesture { case tap, hold, twoStepSign, twoStepConfirm }
 
@@ -23,10 +30,12 @@ enum SheetStep: Equatable {
 /// performed with a touch-exploration gesture.
 final class SheetController {
   static let presenceHelpAfter = 3
+  /// How long the armed second step stays live before it lapses.
+  static let armWindowMillis: Int64 = 5000
 
   private let outcome: OutcomeKind
   private let reverted: Bool
-  private let twoStepInsteadOfHold: Bool
+  private var twoStepInsteadOfHold: Bool
 
   private(set) var step: SheetStep = .blocked
   private(set) var cancelsInARow = 0
@@ -37,6 +46,9 @@ final class SheetController {
     self.twoStepInsteadOfHold = twoStepInsteadOfHold
     step = initialStep()
   }
+
+  /// Presence alone never confirms a guarded request; the core rejects it, so the sheet asks for the PIN.
+  var requiresPin: Bool { outcome == .guarded }
 
   /// After three cancelled prompts the sheet explains what signing needs.
   var showsPresenceHelp: Bool { cancelsInARow >= SheetController.presenceHelpAfter }
@@ -59,12 +71,40 @@ final class SheetController {
   /// until the user has scrolled to the end. VoiceOver reads every element in order, so it needs
   /// no scrolling to meet the rule.
   var reviewPending: Bool {
-    outcome == .caution && overflows && !reachedEnd && !twoStepInsteadOfHold
+    (outcome == .caution || outcome == .guarded) && overflows && !reachedEnd && !twoStepInsteadOfHold
   }
 
   func contentOverflows(_ value: Bool) { overflows = value }
 
   func scrolledToEnd() { reachedEnd = true }
+
+  /// VoiceOver, Switch Control or Voice Control started or stopped while the sheet is open. The
+  /// hold is swapped for the two-step control, or back, so the setting is never stale.
+  func assistiveTechChanged(_ active: Bool) {
+    if twoStepInsteadOfHold == active { return }
+    twoStepInsteadOfHold = active
+    if outcome == .safe { return }
+    switch step {
+    case .control(.hold): if active { step = .control(.twoStepSign) }
+    case .control(.twoStepSign), .control(.twoStepConfirm): if !active { step = .control(.hold) }
+    default: break
+    }
+  }
+
+  /// The "Sign" action offered on the hold control. It takes the same two steps as everyone who
+  /// cannot hold: this arms the control, and a second activation within `armWindowMillis` signs.
+  func armFromAction() {
+    if reviewPending { return }
+    switch step {
+    case .control(.hold), .control(.twoStepSign): step = .control(.twoStepConfirm)
+    default: break
+    }
+  }
+
+  /// The armed control timed out, so a stray second tap can no longer sign.
+  func disarm() {
+    if step == .control(.twoStepConfirm) && outcome != .safe { step = .control(.twoStepSign) }
+  }
 
   func signAnyway() {
     if reviewPending { return }

@@ -1,6 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { Announce } from '../../components/Announce';
+import { liveRegion } from '../../components/a11y';
 import { AppText } from '../../components/AppText';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
@@ -68,7 +70,8 @@ export function ScannerScreen({
       {permission === 'granted' ? (
         <View style={styles.camera}>
           {renderCamera(onCode)}
-          <AppText style={styles.hint} accessibilityLiveRegion="polite">
+          <Announce message={error ?? copy.send.cameraHint} />
+          <AppText style={styles.hint} {...liveRegion('polite')}>
             {error ?? copy.send.cameraHint}
           </AppText>
         </View>

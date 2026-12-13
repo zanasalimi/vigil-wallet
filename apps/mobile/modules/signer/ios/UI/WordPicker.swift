@@ -143,6 +143,7 @@ struct WordPickerView: View {
       ScrollView { slotGrid }
       Text(model.message ?? " ").font(.footnote).foregroundColor(Palette.warning)
         .multilineTextAlignment(.center)
+        .onChange(of: model.message) { if let text = $0 { Announce.say(text) } }
       suggestionRow
       keyboard
       Button(Copy.importAction) { model.submit() }
@@ -166,7 +167,7 @@ struct WordPickerView: View {
       ForEach(model.slots.indices, id: \.self) { slot in
         Button { model.select(slot) } label: {
           HStack(spacing: Space.s1) {
-            Text("\(slot + 1)").font(.caption2.monospacedDigit()).foregroundColor(Palette.textTertiary)
+            Text("\(slot + 1)").font(.caption2.monospacedDigit()).foregroundColor(Palette.textSecondary)
             Text(label(slot)).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
               .foregroundColor(Palette.textPrimary)
             Spacer(minLength: 0)
@@ -180,6 +181,7 @@ struct WordPickerView: View {
           .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
         }
         .accessibilityLabel("Word \(slot + 1)")
+        .accessibilityIdentifier("word-slot-\(slot + 1)")
         .accessibilityValue(model.slots[slot] == nil ? "empty" : "filled")
       }
     }
@@ -201,6 +203,7 @@ struct WordPickerView: View {
             .frame(minHeight: Size.touchMin)
             .background(Palette.surface2)
             .clipShape(Capsule())
+            .accessibilityIdentifier("word-suggestion-\(model.lookup.word(index))")
         }
       }
     }
@@ -221,6 +224,7 @@ struct WordPickerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             }
             .accessibilityLabel(String(UnicodeScalar(letter)))
+            .accessibilityIdentifier("word-key-\(String(UnicodeScalar(letter)))")
           }
           if row == rows.count - 1 {
             Button { model.backspace() } label: {
@@ -230,6 +234,7 @@ struct WordPickerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             }
             .accessibilityLabel("Delete")
+            .accessibilityIdentifier("word-key-Delete")
           }
         }
       }

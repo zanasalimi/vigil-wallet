@@ -145,6 +145,76 @@ fn delay_configuration_calls_are_red() {
     }
 }
 
+/// The Delay's ownership and wiring setters: whoever controls them controls the lock.
+#[test]
+fn delay_handover_calls_are_red_and_named() {
+    let cases = [
+        (
+            "transferOwnership(address)",
+            s::DELAY_TRANSFER_OWNERSHIP,
+            true,
+        ),
+        ("setTarget(address)", s::DELAY_SET_TARGET, true),
+        ("setAvatar(address)", s::DELAY_SET_AVATAR, true),
+        ("renounceOwnership()", s::DELAY_RENOUNCE_OWNERSHIP, false),
+    ];
+    for (signature, sel, takes_address) in cases {
+        assert_eq!(selector(signature), sel, "{signature}");
+        let args = if takes_address {
+            vec![word_addr(BAD)]
+        } else {
+            vec![]
+        };
+        let data = call(sel, &args);
+        assert!(
+            matches!(decode_calldata(&data), Call::DelayAdmin { .. }),
+            "{signature}"
+        );
+        let summary = describe(&data, None);
+        assert_eq!(
+            summary.reasons(),
+            vec![ReasonCode::DelayConfigChange],
+            "{signature}"
+        );
+        assert_eq!(summary.severity(), Severity::Red);
+        assert!(
+            summary
+                .items
+                .iter()
+                .any(|i| i.text.contains(signature.split('(').next().unwrap_or(""))),
+            "{signature}"
+        );
+    }
+}
+
+#[test]
+fn queueing_and_the_nonce_setter_are_decoded() {
+    assert_eq!(selector("setTxNonce(uint256)"), s::DELAY_SET_TX_NONCE);
+    assert!(matches!(
+        decode_calldata(&call(s::DELAY_SET_TX_NONCE, &[word_u(4u64)])),
+        Call::DelaySetTxNonce { .. }
+    ));
+    assert_eq!(
+        selector("execTransactionFromModule(address,uint256,bytes,uint8)"),
+        s::MODULE_EXEC_TRANSACTION
+    );
+    let data = call(
+        s::MODULE_EXEC_TRANSACTION,
+        &[
+            word_addr(BAD),
+            word_u(0u64),
+            word_u(128u64),
+            word_u(1u64),
+            word_u(2u64),
+            [0xde, 0xad].iter().copied().chain([0u8; 30]).collect(),
+        ],
+    );
+    assert!(matches!(
+        decode_calldata(&data),
+        Call::ModuleExec { operation: 1, .. }
+    ));
+}
+
 #[test]
 fn delay_configuration_with_a_malformed_argument_is_unknown_calldata() {
     let data = call(s::DELAY_SET_TX_COOLDOWN, &[]);

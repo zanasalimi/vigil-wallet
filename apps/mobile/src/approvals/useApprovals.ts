@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { coreRiskSubjects } from '../signing/riskSubjects';
 import { useStore } from '../store/store';
 import { useEnabledChains, useWallet } from '../wallet/context';
 import type { WalletAccount, WalletServices } from '../wallet/services';
@@ -41,6 +42,8 @@ export function approvalsController(
       builder: wallet.revokeBuilder,
       signer: wallet.signer,
       verdict: wallet.backend.verdict,
+      risk: wallet.backend.risk,
+      riskSubjects: coreRiskSubjects,
     },
   });
   perAccount.set(key, created);

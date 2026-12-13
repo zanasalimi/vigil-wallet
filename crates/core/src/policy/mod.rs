@@ -2,10 +2,10 @@
 //! a user's confirmation to exactly that. Pure functions of their inputs; keys, storage and
 //! the clock belong to the caller.
 
-mod chain;
+pub(crate) mod chain;
 mod digest;
 mod evaluate;
-mod format;
+pub(crate) mod format;
 mod revert;
 mod text;
 mod types;
@@ -64,8 +64,12 @@ pub fn prepare(inputs: &PrepareInputs<'_>) -> Result<Prepared, SignError> {
         SignRequest::Transaction { chain_id, .. } => {
             count_simulation(inputs.verdicts, &expected(*chain_id))
         }
-        // Messages and typed data are never simulated.
-        SignRequest::PersonalMessage { .. } | SignRequest::TypedData { .. } => None,
+        // Messages, typed data and Safe transactions are never simulated, and the vault setup
+        // is built by the core itself.
+        SignRequest::PersonalMessage { .. }
+        | SignRequest::TypedData { .. }
+        | SignRequest::SafeTx { .. }
+        | SignRequest::VaultCreate { .. } => None,
     };
     let risk_verdicts = count_risk(
         inputs.verdicts,

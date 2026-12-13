@@ -6,3 +6,4 @@
 !crates/
 !.sqlx/
 crates/*/target/
+!contracts/canceller.*

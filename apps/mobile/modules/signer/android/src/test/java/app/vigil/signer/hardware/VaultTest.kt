@@ -11,7 +11,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class MemoryFiles : BlobFiles {
+internal class MemoryFiles : BlobFiles {
   val files = linkedMapOf<String, ByteArray>()
   val writes = mutableListOf<Set<String>>()
 
@@ -31,7 +31,7 @@ private class MemoryFiles : BlobFiles {
 
 // A stand-in for AES-GCM with the properties the vault relies on: a fresh nonce on every call
 // and a failure on bytes it did not produce.
-private class MaskWrapper : Wrapper {
+internal class MaskWrapper : Wrapper {
   private val random = SecureRandom()
 
   override fun wrap(plain: ByteArray): ByteArray {
@@ -122,7 +122,7 @@ class VaultTest {
   fun `file names do not say which persona is real`() {
     vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
     assertEquals(
-      listOf("bio.blob", "install.filter", "install.ok", "install.salt", "persona-a.store", "persona-b.store", "slot-a.blob", "slot-b.blob"),
+      listOf("bio.blob", "install.filter", "install.flags", "install.ok", "install.salt", "persona-a.store", "persona-b.store", "slot-a.blob", "slot-b.blob"),
       files.names(),
     )
   }
@@ -197,5 +197,55 @@ class VaultTest {
     assertArrayEquals(ByteArray(582) { 9 }, vault.slots().second)
     assertArrayEquals(ByteArray(64) { 3 }, vault.stores().first)
     assertArrayEquals(ByteArray(64) { 8 }, vault.stores().second)
+  }
+
+  @Test
+  fun `the flag cache exists from setup at its fixed size and is empty`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    assertArrayEquals(ByteArray(0), vault.installFlags())
+    assertEquals(Vault.FLAGS_CAPACITY + 28, files.files.getValue(Vault.FLAGS).size)
+  }
+
+  @Test
+  fun `a cache written later has the size of the empty one`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    val text = ByteArray(300_000) { 'x'.code.toByte() }
+    vault.writeInstallFlags(text)
+    assertArrayEquals(text, vault.installFlags())
+    assertEquals(Vault.FLAGS_CAPACITY + 28, files.files.getValue(Vault.FLAGS).size)
+  }
+
+  @Test
+  fun `a cache that does not fit is refused and the old one stays`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    vault.writeInstallFlags(ByteArray(10) { 1 })
+    assertThrows(VaultCorrupted::class.java) { vault.writeInstallFlags(ByteArray(Vault.FLAGS_CAPACITY)) }
+    assertArrayEquals(ByteArray(10) { 1 }, vault.installFlags())
+  }
+
+  @Test
+  fun `an install from before the cache existed reads as having none`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    files.delete(Vault.FLAGS)
+    assertEquals(null, vault.installFlags())
+  }
+
+  @Test
+  fun `a cache whose stated length is impossible is corrupt`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    val plain = ByteArray(Vault.FLAGS_CAPACITY)
+    plain[0] = 0x7f
+    files.files[Vault.FLAGS] = MaskWrapper().wrap(plain)
+    assertThrows(VaultCorrupted::class.java) { vault.installFlags() }
+  }
+
+  @Test
+  fun `writing the cache or the filter touches no other file`() {
+    vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
+    vault.writeInstallFlags(ByteArray(5))
+    assertEquals(setOf(Vault.FLAGS), files.writes.last())
+    vault.writeFilter(ByteArray(128) { 9 })
+    assertEquals(setOf(Vault.FILTER), files.writes.last())
+    assertArrayEquals(ByteArray(128) { 9 }, vault.filter())
   }
 }

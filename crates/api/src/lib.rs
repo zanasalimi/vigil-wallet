@@ -21,6 +21,7 @@ pub mod prices;
 pub mod probe;
 mod protect;
 mod push;
+pub mod push_wake;
 mod rate_limit;
 pub mod redis_store;
 mod request;
@@ -33,6 +34,8 @@ mod simulate;
 pub mod store;
 pub mod telemetry;
 mod time;
+mod vault_queue;
+pub mod vault_sweep;
 mod vaults;
 mod well_known;
 
@@ -45,6 +48,7 @@ use sqlx::PgPool;
 pub use http::{HEALTH_LIMIT, MAX_BODY_BYTES, router};
 pub use protect::{CLOCK_WINDOW_SECS, RequestHash};
 pub use rate_limit::Limit;
+pub use vaults::verify_vault;
 
 /// Seconds since the Unix epoch. A function so tests can move time.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;

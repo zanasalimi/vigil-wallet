@@ -1,4 +1,38 @@
-import { createWalletConnectGateway } from './gateway';
+import { createWalletConnectGateway, type SessionControl } from './gateway';
+import type { SessionSummary } from './manager';
+
+const session: SessionSummary = {
+  topic: 'a',
+  domain: 'app.example.org',
+  account: '0x0000000000000000000000000000000000000001',
+  chains: [11155111],
+  connectedAt: 1,
+  lastUsedAt: 2,
+};
+
+function fakeControl() {
+  const disconnect = jest.fn<Promise<void>, [string]>(() => Promise.resolve());
+  const disconnectAll = jest.fn(() => Promise.resolve());
+  const listeners = new Set<() => void>();
+  const control: SessionControl = {
+    sessions: () => [session],
+    disconnect,
+    disconnectAll,
+    onSessionsChanged: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  const change = () => {
+    listeners.forEach((listener) => {
+      listener();
+    });
+  };
+  return { control, disconnect, disconnectAll, change };
+}
+const pairAndWait = () => Promise.resolve({ ok: true } as const);
 
 describe('WalletConnect gateway', () => {
   it('holds a pairing until a manager is attached, then pairs through it', async () => {
@@ -61,5 +95,50 @@ describe('WalletConnect gateway', () => {
     const pairAndWait = jest.fn(() => Promise.resolve({ ok: true } as const));
     gateway.attach({ pairAndWait });
     expect(await gateway.pair('wc:x')).toEqual({ ok: true });
+  });
+
+  describe('connected apps', () => {
+    it('shows nothing while no manager is attached, and refuses to pretend a disconnect worked', async () => {
+      const gateway = createWalletConnectGateway();
+      expect(gateway.sessions()).toEqual([]);
+      await expect(gateway.disconnect('a')).rejects.toThrow('WalletConnect is not running');
+      await expect(gateway.disconnectAll()).rejects.toThrow('WalletConnect is not running');
+    });
+
+    it('reads and changes sessions through the attached manager', async () => {
+      const gateway = createWalletConnectGateway();
+      const { control, disconnect, disconnectAll } = fakeControl();
+      gateway.attach({ pairAndWait, control });
+      expect(gateway.sessions()).toEqual([session]);
+      await gateway.disconnect('a');
+      await gateway.disconnectAll();
+      expect(disconnect).toHaveBeenCalledWith('a');
+      expect(disconnectAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('forgets the sessions on detach', () => {
+      const gateway = createWalletConnectGateway();
+      gateway.attach({ pairAndWait, control: fakeControl().control });
+      gateway.attach(null);
+      expect(gateway.sessions()).toEqual([]);
+    });
+
+    it('tells subscribers about changes, attach and detach, and stops after unsubscribe', () => {
+      const gateway = createWalletConnectGateway();
+      const listener = jest.fn();
+      const unsubscribe = gateway.subscribe(listener);
+      const { control, change } = fakeControl();
+      gateway.attach({ pairAndWait, control });
+      expect(listener).toHaveBeenCalledTimes(1);
+      change();
+      expect(listener).toHaveBeenCalledTimes(2);
+      gateway.attach(null);
+      expect(listener).toHaveBeenCalledTimes(3);
+      change();
+      expect(listener).toHaveBeenCalledTimes(3);
+      unsubscribe();
+      gateway.attach({ pairAndWait, control });
+      expect(listener).toHaveBeenCalledTimes(3);
+    });
   });
 });

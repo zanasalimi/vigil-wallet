@@ -8,8 +8,12 @@ use alloy_primitives::{Address, B256, Bytes, keccak256};
 use serde::Deserialize;
 
 use crate::error::SourceError;
-use crate::source::{ChainSource, LogQuery};
+use crate::source::{ChainSource, LogQuery, TxInfo};
 use crate::types::{ChainId, RawLog};
+
+/// Seconds between fixture blocks unless a chain lists its own times.
+pub const FIXTURE_BLOCK_SECS: u64 = 12;
+const FIXTURE_EPOCH: u64 = 1_700_000_000;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,9 +21,22 @@ pub struct FixtureCall {
     pub to: Address,
     pub data: Bytes,
     pub returns: Bytes,
+    /// The block the answer is for. `None` answers a call at the head and any block with no
+    /// answer of its own.
+    #[serde(default)]
+    pub block: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FixtureStorage {
+    pub address: Address,
+    pub slot: B256,
+    pub block: u64,
+    pub value: B256,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FixtureChain {
     pub chain_id: ChainId,
@@ -29,10 +46,18 @@ pub struct FixtureChain {
     /// Overrides the derived hash of a block; used to stage reorgs.
     #[serde(default)]
     pub block_hashes: HashMap<u64, B256>,
+    /// Overrides the derived time of a block.
+    #[serde(default)]
+    pub block_times: HashMap<u64, u64>,
     #[serde(default)]
     pub logs: Vec<RawLog>,
     #[serde(default)]
     pub calls: Vec<FixtureCall>,
+    #[serde(default)]
+    pub storage: Vec<FixtureStorage>,
+    /// Transactions by hash. One that is missing is unknown to the chain.
+    #[serde(default)]
+    pub transactions: HashMap<B256, TxInfo>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -88,6 +113,24 @@ impl FixtureSource {
     pub fn push_log(&self, chain_id: ChainId, log: RawLog) {
         if let Some(chain) = lock(&self.chains).get_mut(&chain_id) {
             chain.logs.push(log);
+        }
+    }
+
+    pub fn push_call(&self, chain_id: ChainId, call: FixtureCall) {
+        if let Some(chain) = lock(&self.chains).get_mut(&chain_id) {
+            chain.calls.push(call);
+        }
+    }
+
+    pub fn set_transaction(&self, chain_id: ChainId, hash: B256, info: TxInfo) {
+        if let Some(chain) = lock(&self.chains).get_mut(&chain_id) {
+            chain.transactions.insert(hash, info);
+        }
+    }
+
+    pub fn push_storage(&self, chain_id: ChainId, entry: FixtureStorage) {
+        if let Some(chain) = lock(&self.chains).get_mut(&chain_id) {
+            chain.storage.push(entry);
         }
     }
 
@@ -160,8 +203,74 @@ impl ChainSource for FixtureSource {
         chain
             .calls
             .iter()
-            .find(|c| c.to == to && c.data == data)
+            .find(|c| c.block.is_none() && c.to == to && c.data == data)
             .map(|c| c.returns.clone())
             .ok_or(SourceError::Rejected)
+    }
+
+    async fn call_at(
+        &self,
+        chain_id: ChainId,
+        to: Address,
+        data: Bytes,
+        block: u64,
+    ) -> Result<Bytes, SourceError> {
+        let chains = lock(&self.chains);
+        let chain = chains
+            .get(&chain_id)
+            .ok_or(SourceError::UnknownChain(chain_id))?;
+        let matching = || chain.calls.iter().filter(|c| c.to == to && c.data == data);
+        matching()
+            .find(|c| c.block == Some(block))
+            .or_else(|| matching().find(|c| c.block.is_none()))
+            .map(|c| c.returns.clone())
+            .ok_or(SourceError::Rejected)
+    }
+
+    async fn storage_at(
+        &self,
+        chain_id: ChainId,
+        address: Address,
+        slot: B256,
+        block: u64,
+    ) -> Result<B256, SourceError> {
+        let chains = lock(&self.chains);
+        let chain = chains
+            .get(&chain_id)
+            .ok_or(SourceError::UnknownChain(chain_id))?;
+        Ok(chain
+            .storage
+            .iter()
+            .find(|s| s.address == address && s.slot == slot && s.block == block)
+            .map_or(B256::ZERO, |s| s.value))
+    }
+
+    async fn block_timestamp(
+        &self,
+        chain_id: ChainId,
+        number: u64,
+    ) -> Result<Option<u64>, SourceError> {
+        let chains = lock(&self.chains);
+        let chain = chains
+            .get(&chain_id)
+            .ok_or(SourceError::UnknownChain(chain_id))?;
+        if number > chain.head {
+            return Ok(None);
+        }
+        Ok(Some(chain.block_times.get(&number).copied().unwrap_or(
+            FIXTURE_EPOCH.saturating_add(number.saturating_mul(FIXTURE_BLOCK_SECS)),
+        )))
+    }
+
+    async fn transaction(
+        &self,
+        chain_id: ChainId,
+        hash: B256,
+    ) -> Result<Option<TxInfo>, SourceError> {
+        let chains = lock(&self.chains);
+        let chain = chains
+            .get(&chain_id)
+            .ok_or(SourceError::UnknownChain(chain_id))?;
+        Ok(chain.transactions.get(&hash).copied())
     }
 }

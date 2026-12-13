@@ -1,3 +1,6 @@
+import type { Address } from 'viem';
+
+import type { VaultRecord } from '../vaults/types';
 import {
   addContact,
   emptyPersona,
@@ -7,6 +10,10 @@ import {
   markPhraseImported,
   recordSend,
   rememberResolution,
+  saveVault,
+  setPendingVault,
+  clearPendingVault,
+  updateVault,
   setSentStatus,
   setTokenChoice,
   tokenKey,
@@ -100,5 +107,81 @@ describe('backup status', () => {
     const both = markFileExported(markPhraseChecked(emptyPersona.backup, 1), 2);
     expect(both.phrase).toEqual({ state: 'checked', atMs: 1 });
     expect(both.file).toEqual({ atMs: 2 });
+  });
+});
+
+describe('vault records', () => {
+  const record = (
+    guardianLabel: string,
+    safe: Address = '0x00000000000000000000000000000000000000a1',
+  ): VaultRecord => ({
+    config: {
+      chainId: 84532,
+      safe,
+      delay: '0x00000000000000000000000000000000000000b1',
+      canceller: '0x00000000000000000000000000000000000000c1',
+      owner: '0x00000000000000000000000000000000000000d1',
+      guardian: '0x00000000000000000000000000000000000000e1',
+      cooldownSecs: 86_400,
+      expirationSecs: 604_800,
+    },
+    guardianLabel,
+    createdBlock: 5n,
+    createdAtMs: 1,
+    watchedAtMs: null,
+    queuedHere: [],
+    tested: false,
+  });
+
+  it('replaces the record of the same Safe instead of adding a second one', () => {
+    const once = saveVault(emptyPersona, record('first'));
+    const twice = saveVault(once, record('second', '0x00000000000000000000000000000000000000A1'));
+    expect(twice.vaults.map((entry) => entry.guardianLabel)).toEqual(['second']);
+  });
+
+  it('changes only the vault with the given Safe', () => {
+    const data = saveVault(
+      saveVault(emptyPersona, record('a')),
+      record('b', '0x00000000000000000000000000000000000000a2'),
+    );
+    const changed = updateVault(data, '0x00000000000000000000000000000000000000a2', (entry) => ({
+      ...entry,
+      tested: true,
+    }));
+    expect(changed.vaults.map((entry) => entry.tested)).toEqual([false, true]);
+  });
+});
+
+describe('pending vaults', () => {
+  const pending = (safe: string, hash: `0x${string}` | null) => ({
+    config: {
+      chainId: 84532,
+      safe: safe as Address,
+      delay: bob as Address,
+      canceller: bob as Address,
+      owner: alice as Address,
+      guardian: bob as Address,
+      cooldownSecs: 86_400,
+      expirationSecs: 604_800,
+    },
+    guardianLabel: 'Sara',
+    hash,
+    startedAtMs: 1,
+  });
+
+  it('starts empty', () => {
+    expect(emptyPersona.pendingVaults).toEqual([]);
+  });
+
+  it('keeps one entry per Safe and compares addresses without case', () => {
+    const first = setPendingVault(emptyPersona, pending(bob, null));
+    const second = setPendingVault(first, pending(bob.toUpperCase().replace('0X', '0x'), hash(1)));
+    expect(second.pendingVaults.map((entry) => entry.hash)).toEqual([hash(1)]);
+  });
+
+  it('forgets an entry once it is handled', () => {
+    const set = setPendingVault(emptyPersona, pending(bob, hash(1)));
+    expect(clearPendingVault(set, bob.toUpperCase().replace('0X', '0x')).pendingVaults).toEqual([]);
+    expect(clearPendingVault(set, alice).pendingVaults).toHaveLength(1);
   });
 });

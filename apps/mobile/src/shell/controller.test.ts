@@ -109,7 +109,7 @@ describe('app shell', () => {
     const vault = fakeVault({ exists: false, stores: { A: '', B: '' } });
     const { shell } = harness(vault);
     shell.start();
-    await vault.provision('seed-1' as never);
+    await vault.provision('seed-1' as never, 'wallet');
     await shell.finishSetup();
     expect(kind(shell)).toBe('unlocked');
   });
@@ -118,7 +118,7 @@ describe('app shell', () => {
     const vault = fakeVault({ exists: false });
     const { shell } = harness(vault);
     shell.start();
-    await vault.provision('seed-1' as never);
+    await vault.provision('seed-1' as never, 'wallet');
     await shell.finishSetup((data) => ({ ...data, receiveBackupSheetSeen: true }));
     const phase = shell.phase.get();
     expect(phase.kind === 'unlocked' && phase.session.persona.get().receiveBackupSheetSeen).toBe(
@@ -138,7 +138,7 @@ describe('app shell', () => {
     const vault = fakeVault({ exists: false });
     const { shell } = harness(vault);
     shell.start();
-    await vault.provision('seed-1' as never);
+    await vault.provision('seed-1' as never, 'wallet');
     await vault.lock();
     await shell.finishSetup((data) => ({ ...data, receiveBackupSheetSeen: true }));
     expect(kind(shell)).toBe('locked');

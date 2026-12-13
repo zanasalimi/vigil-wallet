@@ -32,3 +32,17 @@ object AttemptSchedule {
     }
   }
 }
+
+/** What the pad says after an unlock attempt failed. */
+enum class PadVerdict { LockedOut, WrongPin, WrongPinWarning, Failed }
+
+/**
+ * A wait that has just started outranks every message, whatever the failure was, because the
+ * pad must close the moment the keys stop working.
+ */
+fun padVerdict(gate: AttemptGate, wrongPin: Boolean, failedAttempts: Int): PadVerdict = when {
+  gate is AttemptGate.LockedOut -> PadVerdict.LockedOut
+  !wrongPin -> PadVerdict.Failed
+  failedAttempts == AttemptSchedule.FREE_ATTEMPTS -> PadVerdict.WrongPinWarning
+  else -> PadVerdict.WrongPin
+}

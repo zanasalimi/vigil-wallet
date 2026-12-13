@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 
-import { parsePaymentCode, type PaymentCode } from './eip681';
+import { depositCode, parsePaymentCode, type PaymentCode } from './eip681';
 
 const to = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const token = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
@@ -207,6 +207,19 @@ describe('parsePaymentCode number and shape boundaries', () => {
 
     it('rejects a parameter with no equals sign even when it ends like a known key', () => {
       expect(transfer('address.&uint256=1')).toEqual(rejected);
+    });
+  });
+});
+
+describe('depositCode', () => {
+  it('names the chain, so a wallet on another network can refuse it', () => {
+    const code = depositCode(to, 84532);
+    expect(code).toBe(`ethereum:${to}@84532`);
+    expect(parsePaymentCode(code)).toEqual<PaymentCode>({
+      kind: 'payment',
+      recipient: to,
+      chainId: 84532,
+      ignoredFees: false,
     });
   });
 });

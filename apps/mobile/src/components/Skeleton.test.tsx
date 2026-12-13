@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react-native';
 
 import { theme } from '../theme';
 import { skeletonDelayMs } from './metrics';
-import { Skeleton } from './Skeleton';
+import { Skeleton, SkeletonGroup } from './Skeleton';
 import * as reduced from './useReducedMotion';
 
 // The skeleton is hidden from assistive tech on purpose, so queries must look past that.
@@ -82,5 +82,28 @@ describe('Skeleton', () => {
       await jest.advanceTimersByTimeAsync(skeletonDelayMs);
     });
     expect(jest.getTimerCount()).toBeLessThanOrEqual(before);
+  });
+});
+
+describe('SkeletonGroup', () => {
+  it('is one busy element with a spoken label', async () => {
+    await render(
+      <SkeletonGroup label="Checking balances" testID="group">
+        <Skeleton width="100%" height={20} />
+      </SkeletonGroup>,
+    );
+    const group = screen.getByTestId('group');
+    expect(group).toHaveProp('accessible', true);
+    expect(group).toHaveProp('accessibilityLabel', 'Checking balances');
+    expect(group).toBeBusy();
+  });
+
+  it('says Loading by default', async () => {
+    await render(
+      <SkeletonGroup testID="group">
+        <Skeleton width="100%" height={20} />
+      </SkeletonGroup>,
+    );
+    expect(screen.getByTestId('group')).toHaveProp('accessibilityLabel', 'Loading');
   });
 });

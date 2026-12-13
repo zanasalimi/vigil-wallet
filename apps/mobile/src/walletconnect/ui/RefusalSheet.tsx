@@ -19,14 +19,14 @@ export function RefusalSheet({ visible, info, onDismiss }: RefusalSheetProps) {
       visible={visible}
       title={copy.title}
       onDismiss={onDismiss}
-      testID="refusal-sheet"
+      testID="wc-refusal-sheet"
       actions={
         <Button
           label="Got it"
           variant="secondary"
           size="lg"
           onPress={onDismiss}
-          testID="refusal-dismiss"
+          testID="wc-close"
         />
       }
     >

@@ -1,0 +1,75 @@
+# A restored phone finds its vault from text the user brings. Everything the chain does not
+# vouch for is refused in plain words, and nothing is saved. The camera path cannot be driven
+# without a camera, so this flow covers the way into it and the text path that every user has.
+# Uses the public BIP-39 test phrase, so it needs only the network.
+appId: app.vigil.wallet
+tags:
+  - vault
+  - guardian
+  - recovery
+env:
+  PIN: '739154'
+  MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+  NOT_A_VAULT: '0x000000000000000000000000000000000000dEaD'
+---
+- runFlow:
+    file: subflows/restore-guardian.yaml
+    env:
+      MNEMONIC: ${MNEMONIC}
+      WORD_COUNT: '12'
+      PIN: ${PIN}
+- tapOn:
+    id: guardian-restore
+- extendedWaitUntil:
+    visible: Find your vault
+- assertVisible: Scan the guardian code
+- assertVisible: Paste the vault address
+
+# Scan: with no camera permission yet the screen asks first and keeps the text path one tap away.
+- tapOn: Scan the guardian code
+- assertVisible: Point the camera at the code on your guardian phone.
+- assertVisible: Paste instead
+- tapOn: Back
+- assertVisible: Paste the vault address
+
+# Paste: text that is not an address, an address that is all zeros, and one hex digit short.
+- tapOn: Paste the vault address
+- tapOn:
+    id: vault-address-input
+- inputText: not an address
+- hideKeyboard
+- tapOn: Check this vault
+- assertVisible: That is not a vault address. Check it and try again.
+- tapOn:
+    id: vault-address-input
+- eraseText: 100
+- inputText: '0x0000000000000000000000000000000000000000'
+- hideKeyboard
+- tapOn: Check this vault
+- assertVisible: That is not a vault address. Check it and try again.
+- tapOn:
+    id: vault-address-input
+- eraseText: 100
+- inputText: '0x000000000000000000000000000000000000dEa'
+- hideKeyboard
+- tapOn: Check this vault
+- assertVisible: That is not a vault address. Check it and try again.
+- tapOn: Back
+- assertVisible: Paste the vault address
+
+# A well-formed address the chain does not know as a vault of this phone is refused, and the
+# screen offers another try instead of keeping anything.
+- runFlow:
+    file: subflows/find-vault-by-address.yaml
+    env:
+      VAULT_ADDRESS: ${NOT_A_VAULT}
+- extendedWaitUntil:
+    visible:
+      id: guardian-restore-not-a-vault
+    timeout: 60000
+- assertVisible: This isn't a vault of this phone
+- assertVisible: The network does not show this phone as one of the two keys of that vault.*
+- assertNotVisible: This phone guards the vault again
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: Find your vault

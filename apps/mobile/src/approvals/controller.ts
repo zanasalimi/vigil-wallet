@@ -1,17 +1,15 @@
 import type { Address } from 'viem';
 
-import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { SignerRef } from '../signing/signer';
 import { balanceKey, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import { findListedToken } from '../tokens/lists';
 import { confirmApprovals, type Confirmation } from './confirm';
-import type { RevokeBuilder } from './coreRevoke';
 import type { ApprovalsQuery, ApprovalsResult } from './request';
-import { executeRevoke } from './revoke';
+import { executeRevoke, type RevokeDeps } from './revoke';
 import { riskOf, rowFromRecord, type ApprovalRow } from './rows';
 import {
   maxStoredRecords,
@@ -45,7 +43,7 @@ export interface ChainView {
 }
 
 export type Notice =
-  | { kind: 'revoked'; spender: Address; symbol: string }
+  | { kind: 'revoked'; spender: Address; symbol: string; permits?: 'cancelled' | 'not-cancelled' }
   | { kind: 'revoke-failed' }
   | { kind: 'not-revocable' }
   | { kind: 'short-of-fee'; chainId: number; shortfall: bigint }
@@ -76,11 +74,7 @@ export interface ApprovalsControllerDeps {
   persona: Store<PersonaData>;
   nowMs: () => number;
   sleep: (ms: number) => Promise<void>;
-  revoke: {
-    builder: RevokeBuilder;
-    signer: TransactionSigner;
-    verdict?: (query: VerdictInput) => Promise<VerdictResult>;
-  };
+  revoke: Pick<RevokeDeps, 'builder' | 'signer' | 'verdict' | 'risk' | 'riskSubjects'>;
 }
 
 interface ChainData {
@@ -390,6 +384,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     hash: `0x${string}`,
     record: ApprovalRecord,
     symbol: string,
+    permits: 'cancelled' | 'not-cancelled' | undefined,
   ): Promise<void> {
     for (let poll = 0; poll < receiptPolls; poll += 1) {
       await deps.sleep(receiptPollMs);
@@ -412,7 +407,12 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       const result = entry.confirmations.get(`${String(chain.id)}|${recordKey(record)}`);
       if (result?.kind === 'gone') {
         persist(chain.id);
-        notify({ kind: 'revoked', spender: record.spender, symbol });
+        notify({
+          kind: 'revoked',
+          spender: record.spender,
+          symbol,
+          ...(permits === undefined ? {} : { permits }),
+        });
       } else {
         notify({ kind: 'revoke-failed' });
       }
@@ -439,12 +439,12 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     state.set((previous) => ({ ...previous, notice: null }));
     try {
       const result = await executeRevoke(
-        { access: deps.access, ...deps.revoke },
-        { chain, from: deps.account, signer: deps.signerRef, record },
+        { access: deps.access, persona: deps.persona, nowMs: deps.nowMs, ...deps.revoke },
+        { chain, from: deps.account, signer: deps.signerRef, record, symbol: row.symbol },
       );
       switch (result.kind) {
         case 'sent':
-          await watchRevoke(chain, result.hash, record, row.symbol);
+          await watchRevoke(chain, result.hash, record, row.symbol, result.permits);
           break;
         case 'short-of-fee':
           notify({ kind: 'short-of-fee', chainId: chain.id, shortfall: result.shortfall });

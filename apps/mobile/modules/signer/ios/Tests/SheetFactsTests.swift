@@ -15,14 +15,6 @@ final class SheetFactsTests: XCTestCase {
       l1FeeEstimate: amount("0.00001 ETH"), dataHex: "a9059cbb")
   }
 
-  private func model(
-    _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction
-  ) -> SheetModel {
-    SheetModel(
-      kind: kind, requester: nil, from: "0x" + String(repeating: "33", count: 20), chainId: 1, chainName: "Ethereum",
-      lines: lines, reasons: [], simulation: .none, transaction: transaction, message: nil, verdictExpiresAt: nil)
-  }
-
   private func grant(
     _ text: String = "1,000 USDC", readable: Bool = true, unlimited: Bool = false, expires: UInt64? = 1_796_738_580,
     singleUse: Bool = false
@@ -207,6 +199,15 @@ final class SheetFactsTests: XCTestCase {
   }
 }
 
+/// A plain sheet for one request, shared by the sheet and intent tests.
+private func model(
+  _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction
+) -> SheetModel {
+  SheetModel(
+    kind: kind, requester: nil, from: "0x" + String(repeating: "33", count: 20), chainId: 1, chainName: "Ethereum",
+    lines: lines, reasons: [], simulation: .none, transaction: transaction, message: nil, verdictExpiresAt: nil)
+}
+
 final class IntentTextTests: XCTestCase {
   private let holder = "0x12ab" + String(repeating: "0", count: 32) + "89ef"
   private let usdc = "0x" + String(repeating: "aa", count: 20)
@@ -236,5 +237,70 @@ final class IntentTextTests: XCTestCase {
     XCTAssertEqual(
       IntentText.describe(.send(asset: .erc20(token: other), recipient: holder, amount: "7"), assets: assets, nativeSymbol: nil),
       "send 7 units of 0xbbbb…bbbb to 0x12ab…89ef")
+  }
+
+  private let vault = "0x" + String(repeating: "44", count: 20)
+
+  func testAVaultActionLeadsTheSectionsWithWhatItDoesAndTheVaultItIsFor() {
+    var create = model(nil)
+    create.vault = VaultView(safe: vault, kind: .create)
+    XCTAssertEqual(SheetFacts.sections(create).first?.title, Copy.vaultCreateTitle)
+    XCTAssertEqual(SheetFacts.sections(create).first?.rows, [SheetField(path: Copy.vault, value: vault)])
+    var replace = model(nil)
+    replace.vault = VaultView(safe: vault, kind: .replaceGuardian)
+    XCTAssertEqual(SheetFacts.sections(replace).first?.title, Copy.vaultReplaceTitle)
+  }
+
+  func testAVaultCreationNamesTheGuardianByTheLabelThePairingStored() {
+    let guardian = VaultGuardian(label: "Pixel 8", address: "0x27b1fdb04752bbc536007a920d24acb045561c26")
+    var create = model(nil)
+    create.vault = VaultView(safe: vault, kind: .create, guardian: guardian)
+    XCTAssertEqual(
+      SheetFacts.sections(create).first?.rows,
+      [
+        SheetField(path: Copy.vault, value: vault), SheetField(path: Copy.guardian, value: "Pixel 8"),
+        SheetField(path: Copy.guardianAccount, value: guardian.address),
+      ])
+  }
+
+  func testTheStoredGuardianIsAddedToACreationSheetAndToNothingElse() {
+    let guardian = VaultGuardian(label: "Pixel 8", address: "0x27b1fdb04752bbc536007a920d24acb045561c26")
+    func prepared(_ kind: VaultKind?) -> Prepared {
+      var sheet = model(nil)
+      sheet.vault = kind.map { VaultView(safe: vault, kind: $0) }
+      return Prepared(sheet: sheet, outcome: .guarded, digest: Data(), confirmDigest: Data())
+    }
+    XCTAssertEqual(prepared(.create).withGuardian(guardian).sheet.vault?.guardian, guardian)
+    XCTAssertNil(prepared(.create).withGuardian(nil).sheet.vault?.guardian)
+    XCTAssertNil(prepared(.transfer).withGuardian(guardian).sheet.vault?.guardian)
+    XCTAssertNil(prepared(nil).withGuardian(guardian).sheet.vault)
+  }
+
+  func testAQueuedVaultWithdrawalIsNamedAndKeepsTheWaitingTimeInView() {
+    var queued = model(nil)
+    queued.vault = VaultView(safe: vault, kind: .queue)
+    let section = SheetFacts.sections(queued).first
+    XCTAssertEqual(section?.title, Copy.vaultQueueTitle)
+    XCTAssertEqual(section?.tone, .caution)
+    XCTAssertEqual(section?.rows, [SheetField(path: Copy.vault, value: vault)])
+  }
+
+  func testAVaultTransferIsMarkedAsSkippingTheDelay() {
+    var transfer = model(nil)
+    transfer.vault = VaultView(safe: vault, kind: .transfer)
+    let section = SheetFacts.sections(transfer).first
+    XCTAssertEqual(section?.title, Copy.vaultTransferTitle)
+    XCTAssertEqual(section?.tone, .red)
+  }
+
+  func testARequestWithNoVaultAddsNoVaultSection() {
+    XCTAssertTrue(SheetFacts.sections(model(nil)).isEmpty)
+  }
+
+  func testTheAdminReasonsOfAGuardedSheetDescribeAChangeTheUserStarted() {
+    XCTAssertTrue(Copy.reasonCopy["safe_admin_call"]?.contains("blocks") == true)
+    XCTAssertFalse(Copy.guardedReason("safe_admin_call").contains("blocks"))
+    XCTAssertFalse(Copy.guardedReason("delay_config_change").contains("blocks"))
+    XCTAssertEqual(Copy.guardedReason("delay_bypass"), Copy.reasonCopy["delay_bypass"])
   }
 }

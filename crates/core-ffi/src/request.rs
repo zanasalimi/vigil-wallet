@@ -3,12 +3,13 @@
 //! HTTP requests; neither touches a key.
 
 use std::future::Future;
-use std::panic::catch_unwind;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 use vigil_core::request::{self as core, MAX_DIFFICULTY, POW_LEN};
+
+use crate::guard::guarded;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum RequestError {
@@ -68,7 +69,7 @@ pub struct CanonicalRequest {
 /// Builds the canonical request with a fresh nonce from the system's random source.
 #[uniffi::export]
 pub fn canonical_request(parts: RequestParts) -> Result<CanonicalRequest, RequestError> {
-    catch_unwind(move || {
+    guarded(move || {
         let nonce = core::new_nonce()?;
         let built = core::RequestParts {
             origin: &parts.origin,
@@ -85,7 +86,6 @@ pub fn canonical_request(parts: RequestParts) -> Result<CanonicalRequest, Reques
             nonce,
         })
     })
-    .unwrap_or(Err(RequestError::Internal))
 }
 
 /// Proof of work: the 8-byte `Vigil-Pow` value for a request hash. A difficulty above 24 is
@@ -107,8 +107,7 @@ pub async fn solve_pow(request_hash: Vec<u8>, difficulty: u8) -> Result<Vec<u8>,
     std::thread::Builder::new()
         .name("vigil-pow".to_owned())
         .spawn(move || {
-            let found = catch_unwind(|| core::solve_pow(&hash, difficulty))
-                .unwrap_or(Err(core::RequestError::Randomness));
+            let found = guarded(|| core::solve_pow(&hash, difficulty).map_err(RequestError::from));
             let waker = match worker.lock() {
                 Ok(mut slot) => {
                     slot.result = Some(found);
@@ -127,7 +126,7 @@ pub async fn solve_pow(request_hash: Vec<u8>, difficulty: u8) -> Result<Vec<u8>,
 
 #[derive(Default)]
 struct Slot {
-    result: Option<Result<[u8; POW_LEN], core::RequestError>>,
+    result: Option<Result<[u8; POW_LEN], RequestError>>,
     waker: Option<Waker>,
 }
 
@@ -141,7 +140,7 @@ impl Future for Search {
             return Poll::Ready(Err(RequestError::Internal));
         };
         match slot.result.take() {
-            Some(found) => Poll::Ready(found.map_err(Into::into)),
+            Some(found) => Poll::Ready(found),
             None => {
                 slot.waker = Some(cx.waker().clone());
                 Poll::Pending

@@ -3,6 +3,11 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
 import { fakeReader } from '../../test/fakes/reader';
 import { balanceKey, markPhraseChecked, markFileExported } from '../store/persona';
+import { applyDrafts } from '../alerts/state';
+import { emptyAlerts } from '../alerts/types';
+import { alertsController } from '../alerts/useAlerts';
+import { approvalsController } from '../approvals/useApprovals';
+import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
@@ -26,6 +31,8 @@ const handlers = {
   onSend: noop,
   onReceive: noop,
   onApprovals: noop,
+  onVault: noop,
+  onAlerts: noop,
   onScan: noop,
   onOpenToken: noop,
   onOpenActivity: noop,
@@ -142,15 +149,22 @@ describe('HomeScreen', () => {
 });
 
 describe('HomeScreen actions', () => {
-  it('lays Send, Receive and Approvals out across the whole row', async () => {
+  it('lays Send, Receive, Approvals and Vault out across the whole row', async () => {
     await show(testServices());
-    const labels = ['tile-send', 'tile-receive', 'tile-approvals'].map((id) =>
+    const labels = ['tile-send', 'tile-receive', 'tile-approvals', 'tile-vault'].map((id) =>
       screen.getByTestId(id),
     );
-    expect(labels).toHaveLength(3);
+    expect(labels).toHaveLength(4);
     expect(screen.getByText(copy.home.approvals)).toBeOnTheScreen();
     const row = screen.getByTestId('tile-send').parent?.parent;
-    expect(row?.children).toHaveLength(3);
+    expect(row?.children).toHaveLength(4);
+  });
+
+  it('opens the vault from its tile', async () => {
+    const onVault = jest.fn();
+    await show(testServices(), { onVault });
+    await fireEvent.press(screen.getByTestId('tile-vault'));
+    expect(onVault).toHaveBeenCalledTimes(1);
   });
 
   it('opens the approvals screen from its tile', async () => {
@@ -158,5 +172,105 @@ describe('HomeScreen actions', () => {
     await show(testServices(), { onApprovals });
     await fireEvent.press(screen.getByTestId('tile-approvals'));
     expect(onApprovals).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('HomeScreen alerts', () => {
+  it('opens the alert center from the bell and shows how many need the user', async () => {
+    const onAlerts = jest.fn();
+    const services = testServices();
+    services.persona.set((data) => ({
+      ...data,
+      alerts: applyDrafts(
+        emptyAlerts,
+        [
+          {
+            key: 'contract_hacked|1|0x1|',
+            kind: 'contract_hacked',
+            level: 'red',
+            chainId: 1,
+            address: '0x52908400098527886E0F7030069857D2E4169EE7',
+            role: 'spender',
+            nonce: '',
+            flagId: '1',
+            blockNumber: 1n,
+            facts: {},
+            count: 1,
+          },
+        ],
+        services.nowMs(),
+      ).data,
+    }));
+    alertsController(services).match();
+    await show(services, { onAlerts });
+    expect(screen.getByTestId('alerts-badge')).toHaveTextContent('1');
+    expect(screen.getByLabelText(alertsCopy.entry(1))).toBeOnTheScreen();
+    expect(screen.getByTestId('alert-banner-danger')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('alerts'));
+    expect(onAlerts).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no badge and no danger banner while nothing needs the user', async () => {
+    await show(testServices());
+    expect(screen.queryByTestId('alerts-badge')).toBeNull();
+    expect(screen.queryByTestId('alert-banner-danger')).toBeNull();
+  });
+});
+
+describe('HomeScreen approvals warning', () => {
+  const spender = '0x52908400098527886E0F7030069857D2E4169EE7';
+  const token = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+
+  function flagged() {
+    const services = testServices();
+    const controller = approvalsController(services, { ...testAccount, name: 'Account 1' });
+    jest.spyOn(controller, 'load').mockResolvedValue();
+    controller.state.set((value) => ({
+      ...value,
+      chains: [
+        {
+          chainId: 11155111,
+          name: 'Sepolia',
+          status: 'ready',
+          cached: false,
+          riskComplete: true,
+          updatedAtMs: 1,
+          rows: [
+            {
+              key: 'row',
+              chainId: 11155111,
+              token,
+              spender,
+              standard: 'erc20',
+              tokenId: null,
+              amount: 5_000_000n,
+              confirmed: true,
+              revocable: true,
+              tokenListed: true,
+              approvedAtMs: null,
+              risk: { level: 'red', badge: 'hacked', reasons: [] },
+              symbol: 'USDC',
+              decimals: 6,
+            },
+          ],
+        },
+      ],
+    }));
+    return { services, controller };
+  }
+
+  it('warns about a flagged approval, once, until the flagged set changes', async () => {
+    const { services } = flagged();
+    await show(services);
+    expect(screen.getByText(copy.approvals.bannerOneTitle)).toBeOnTheScreen();
+    expect(screen.getByText(copy.approvals.bannerOne('5 USDC'))).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Dismiss'));
+    expect(screen.queryByText(copy.approvals.bannerOneTitle)).toBeNull();
+    expect(services.persona.get().approvalBannerDismissed).not.toBe('');
+  });
+
+  it('stays quiet when nothing is flagged', async () => {
+    await show(testServices());
+    expect(screen.queryByTestId('home-banner-approvals')).toBeNull();
   });
 });

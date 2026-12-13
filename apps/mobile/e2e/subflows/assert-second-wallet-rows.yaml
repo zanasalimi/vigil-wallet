@@ -1,0 +1,15 @@
+# The two Settings rows that belong to the second PIN read the same in both wallets: constant
+# subtitles, no state, and no word that names the other wallet.
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-second-pin
+- assertVisible: Duress PIN
+- assertVisible: A second PIN that opens a different wallet
+- assertVisible: Second wallet
+- assertVisible: Fund it and check it looks lived in
+- assertNotVisible: .*[Dd]ecoy.*
+- assertNotVisible: Duress PIN (on|off|set).*

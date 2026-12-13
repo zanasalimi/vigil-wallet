@@ -274,6 +274,8 @@ pub struct Summary {
     pub intent: Option<Intent>,
     /// What comparing that answer with the request found; `None` without an answer.
     pub intent_status: Option<IntentResult>,
+    /// Set for a vault creation and for a Safe transaction.
+    pub vault: Option<crate::vault::VaultSummary>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -499,6 +501,7 @@ impl From<core::Summary> for Summary {
             calls: summary.calls.into_iter().map(Into::into).collect(),
             intent: summary.intent.map(Into::into),
             intent_status: summary.intent_status.map(Into::into),
+            vault: summary.vault.map(Into::into),
         }
     }
 }
@@ -506,8 +509,17 @@ impl From<core::Summary> for Summary {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum PolicyOutcome {
     Allowed,
-    Caution { reasons: Vec<ReasonCode> },
-    Blocked { reasons: Vec<ReasonCode> },
+    Caution {
+        reasons: Vec<ReasonCode>,
+    },
+    Blocked {
+        reasons: Vec<ReasonCode>,
+    },
+    /// An admin call the core built itself: signable with the PIN only, never with presence
+    /// alone. The reasons say what is being changed.
+    Guarded {
+        reasons: Vec<ReasonCode>,
+    },
 }
 
 impl From<core::PolicyOutcome> for PolicyOutcome {
@@ -518,6 +530,9 @@ impl From<core::PolicyOutcome> for PolicyOutcome {
                 reasons: reasons.into_iter().map(Into::into).collect(),
             },
             core::PolicyOutcome::Blocked { reasons } => Self::Blocked {
+                reasons: reasons.into_iter().map(Into::into).collect(),
+            },
+            core::PolicyOutcome::Guarded { reasons } => Self::Guarded {
                 reasons: reasons.into_iter().map(Into::into).collect(),
             },
         }

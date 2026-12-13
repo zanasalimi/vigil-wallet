@@ -145,7 +145,7 @@ async fn no_marker_reaches_any_log() {
     for request in [
         common::Protected::post("/v1/approvals?q=mk-query-a90e", &approvals),
         common::Protected::post("/v1/simulate?q=mk-query-a90e", &routed),
-        common::Protected::post("/v1/push-tokens", push),
+        common::Protected::post_harder("/v1/push-tokens", push, 2),
         common::Protected::post("/v1/push-tokens/remove", push),
         common::Protected::post("/v1/vaults/watch", &vault),
         common::Protected::get(&format!(
