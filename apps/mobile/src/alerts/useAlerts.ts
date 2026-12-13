@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 import { useStore } from '../store/store';
-import { createPushRegistrar, watchKey, type PushRegistrar } from '../push/schedule';
+import { createPushRegistrar, type PushRegistrar } from '../push/schedule';
 import { findCreationBlock } from '../vaults/creationBlock';
 import { useWallet } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
@@ -12,7 +12,7 @@ import { readSlots, storedOrRecordFor } from '../vaults/slots';
 import { vaultChainId } from '../vaults/useVault';
 import { enabledChains } from '../wallet/settings';
 import { syncFilter } from './filterSync';
-import { runVaultSlotPlan } from './slotPlan';
+import { runVaultSlotPlan, withCreationBlocks } from './slotPlan';
 import { createAlertsController, type AlertsController, type AlertsState } from './controller';
 import type { AlertsData } from './types';
 import { watchStatus, type WatchStatus } from './watchStatus';
@@ -137,19 +137,17 @@ export function useAlertsRefresh(): void {
         );
       },
     }).then((watches) => {
-      const before = wallet.persona.get().alerts.watches;
-      if (JSON.stringify(before) !== JSON.stringify(watches)) {
+      const persona = wallet.persona.get();
+      // A vault whose creation block was unknown starts its log scan from the one its slot found.
+      const vaults = withCreationBlocks(persona.vaults, watches);
+      if (
+        vaults !== persona.vaults ||
+        JSON.stringify(persona.alerts.watches) !== JSON.stringify(watches)
+      ) {
         wallet.persona.set((data) => ({
           ...data,
           alerts: { ...data.alerts, watches },
-          // A vault whose creation block was unknown starts its log scan from the one just found.
-          vaults: data.vaults.map((record) => {
-            const found = watches.find((entry) => entry.key === watchKey(record.config));
-            const block = BigInt(found?.creationBlock ?? '0');
-            return record.createdBlock === 0n && block > 0n
-              ? { ...record, createdBlock: block }
-              : record;
-          }),
+          vaults: withCreationBlocks(data.vaults, watches),
         }));
       }
     });

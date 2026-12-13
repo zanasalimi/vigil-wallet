@@ -9,7 +9,7 @@ import { vaultReadSlots } from '../vaults/types';
 import { findCreationBlock } from '../vaults/creationBlock';
 import { requestVaultQueue } from '../vaults/serverQueue';
 import { readSlots, recordFor } from '../vaults/slots';
-import { runVaultSlotPlan } from './slotPlan';
+import { runVaultSlotPlan, withCreationBlocks } from './slotPlan';
 import { rescanVaults } from './vaultRescan';
 import type { WatchedVault } from './types';
 
@@ -169,5 +169,27 @@ describe('the vault slot plan', () => {
     });
     expect(watched).toHaveLength(vaultReadSlots);
     expect(next.every((entry) => entry.creationBlock === '0')).toBe(true);
+  });
+});
+
+describe('the creation block a slot found', () => {
+  const vault = vaultAt(1);
+  const found = { key: `84532|${vault.safe.toLowerCase()}`, nextAtMs: 0, creationBlock: '95' };
+
+  it('reaches a vault record that was stored after the block was found', () => {
+    const records = [recordFor(vault)];
+    expect(withCreationBlocks(records, [found])[0]?.createdBlock).toBe(95n);
+  });
+
+  it('leaves a known block alone and returns the same list when nothing changes', () => {
+    const records = [{ ...recordFor(vault), createdBlock: 7n }];
+    expect(withCreationBlocks(records, [found])).toBe(records);
+    const unknown = [recordFor(vault)];
+    expect(withCreationBlocks(unknown, [{ ...found, creationBlock: '0' }])).toBe(unknown);
+  });
+
+  it.each(['-1', 'abc', '', '07'])('treats a stored %j as unknown', (stored) => {
+    const unknown = [recordFor(vault)];
+    expect(withCreationBlocks(unknown, [{ ...found, creationBlock: stored }])).toBe(unknown);
   });
 });
