@@ -33,9 +33,10 @@ env:
 # the field with that address and nothing else. The status line is not asserted by wording: the
 # public test account carries contract code on Sepolia, and a contract warning outranks the
 # "your own account" note.
+# The confirmation toast lasts four seconds and a tap on iOS can take longer than that to return,
+# so the copy is proved by the paste below rather than by the toast.
 - tapOn:
     id: receive-copy
-- assertVisible: Address copied
 - tapOn:
     id: nav-back
 - tapOn: Send
@@ -52,7 +53,8 @@ env:
 - tapOn: Receive
 - tapOn:
     id: receive-share
+# The Android chooser is titled Share; the iOS sheet has no title but a Close button.
 - extendedWaitUntil:
-    visible: Share
+    visible: Share|Close
 - assertVisible: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
 - assertNotVisible: .*https?://.*
