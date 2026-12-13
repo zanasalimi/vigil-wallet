@@ -39,7 +39,8 @@ final class SecureHostTests: XCTestCase {
     button.addAction(UIAction { _ in taps += 1 }, for: .touchUpInside)
     // The container fills the window from its origin, so the button's centre is known.
     let point = CGPoint(x: button.frame.midX, y: button.frame.midY)
-    XCTAssertTrue(window.hitTest(point, with: nil) === button)
+    XCTAssertTrue(
+      window.hitTest(point, with: nil) === button, hitReport(point, window, container, button))
     button.sendActions(for: .touchUpInside)
     XCTAssertEqual(taps, 1)
   }
@@ -57,9 +58,31 @@ final class SecureHostTests: XCTestCase {
       hosting.view.trailingAnchor.constraint(equalTo: container.contentView.trailingAnchor),
     ])
     container.layoutIfNeeded()
-    let hit = window.hitTest(CGPoint(x: 160, y: 320), with: nil)
+    let point = CGPoint(x: 160, y: 320)
+    let hit = window.hitTest(point, with: nil)
     XCTAssertNotNil(hit)
-    XCTAssertTrue(hit?.isDescendant(of: hosting.view) ?? false)
+    XCTAssertTrue(
+      hit?.isDescendant(of: hosting.view) ?? false,
+      hitReport(point, window, container, hosting.view))
+  }
+
+  /// What each level of the hierarchy returns for the point, so a failure says where the touch
+  /// went instead of only that it missed.
+  private func hitReport(
+    _ point: CGPoint, _ window: UIWindow, _ container: SecureContainerView, _ target: UIView
+  ) -> String {
+    func name(_ view: UIView?) -> String { view.map { String(describing: type(of: $0)) } ?? "nil" }
+    let inContent = container.contentView.convert(point, from: window)
+    return [
+      "window: \(name(window.hitTest(point, with: nil)))",
+      "container: \(name(container.hitTest(container.convert(point, from: window), with: nil)))",
+      "content: \(name(container.contentView.hitTest(point, with: nil)))",
+      "content bounds \(container.contentView.bounds) frame \(container.contentView.frame)",
+      "content hidden \(container.contentView.isHidden) alpha \(container.contentView.alpha)",
+      "target frame \(target.frame) in window \(target.convert(target.bounds, to: window))",
+      "point in content by conversion \(inContent)",
+      "content layer parent \(String(describing: container.contentView.layer.superlayer))",
+    ].joined(separator: "; ")
   }
 
   func testTheSecureFieldNeverTakesFocusOrBeginsGestures() {
