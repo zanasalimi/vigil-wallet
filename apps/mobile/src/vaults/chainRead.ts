@@ -107,6 +107,18 @@ export async function readSafeNonce(pair: ReaderPair, safe: Address): Promise<bi
   return agreed(pair, read, (a, b) => a === b);
 }
 
+/**
+ * Whether an address already holds code, from two sources that must agree. A guardian replacement deploys
+ * its canceller at a fixed address, and the deployer refuses an address that is taken, so the batch would revert.
+ */
+export async function readHasCode(pair: ReaderPair, address: Address): Promise<boolean | null> {
+  return agreed(
+    pair,
+    async (reader) => (await reader.code(address)) !== '0x',
+    (a, b) => a === b,
+  );
+}
+
 export interface ItemMeta {
   /** The hash the Delay stores for this queue slot. */
   txHash: Hex;

@@ -11,7 +11,7 @@ import {
   type VaultSigner,
 } from '../signing/native';
 import { createStore, type Store } from '../store/store';
-import { readVaultNonce } from '../vaults/chainRead';
+import { readHasCode, readVaultNonce } from '../vaults/chainRead';
 import type { VaultCore } from '../vaults/core';
 import { readSafeLists } from '../vaults/recovery';
 import { releaseFailureOf, safeTxInput } from '../vaults/release';
@@ -86,6 +86,8 @@ export interface GuardianRelease {
 
 interface Replacement {
   newGuardian: Address;
+  /** Where the batch deploys the new canceller. */
+  canceller: Address;
   owners: readonly Address[];
   modules: readonly Address[];
 }
@@ -219,7 +221,17 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
       tx,
     );
     if (built === null || !sameSafeTx(built.tx, tx)) return 'tampered';
-    return { newGuardian, owners: lists.owners, modules: lists.modules };
+    // The owner's phone checks this too, but a canceller address that already holds code makes the batch
+    // revert, so this phone does not sign what cannot run.
+    const deployed = await readHasCode(pair, built.after.canceller);
+    if (deployed === null) return 'offline';
+    if (deployed) return 'stale';
+    return {
+      newGuardian,
+      canceller: built.after.canceller,
+      owners: lists.owners,
+      modules: lists.modules,
+    };
   }
 
   async function receive(parts: string[]): Promise<void> {
@@ -291,7 +303,7 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
       // The lists the request was checked against must still be the chain's, or the signature would be for a vault that moved.
       const pair = deps.access.signingPair(deps.chain);
       const lists = pair === null ? null : await readSafeLists(pair, waiting.config.safe);
-      if (lists === null) {
+      if (pair === null || lists === null) {
         fail('offline');
         return;
       }
@@ -299,6 +311,16 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
         lists.owners.join() !== replacement.owners.join() ||
         lists.modules.join() !== replacement.modules.join()
       ) {
+        fail('stale');
+        return;
+      }
+      // Read again now: the canceller's address may have been taken since the request was shown.
+      const deployed = await readHasCode(pair, replacement.canceller);
+      if (deployed === null) {
+        fail('offline');
+        return;
+      }
+      if (deployed) {
         fail('stale');
         return;
       }

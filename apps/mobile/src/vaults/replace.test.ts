@@ -90,6 +90,8 @@ interface World {
   /** What the delay module answers, for a chain that has moved on. */
   cooldown?: bigint;
   receipt?: 'success' | 'reverted' | null;
+  /** Whether the new canceller's address already holds code. */
+  deployed?: boolean;
 }
 
 function readerOf(world: () => World, overrides: Partial<ChainReader> = {}): ChainReader {
@@ -128,6 +130,7 @@ function readerOf(world: () => World, overrides: Partial<ChainReader> = {}): Cha
       if (to === delay && data === expiration) return Promise.resolve(word(604_800n));
       return Promise.reject(new Error('execution reverted'));
     },
+    code: () => Promise.resolve(world().deployed === true ? '0x6080' : '0x'),
     head: () => Promise.resolve({ number: 100n, timestamp: 1_000n, baseFeePerGas: 1_000n }),
     priorityFee: () => Promise.resolve(10n),
     balance: () => Promise.resolve(10n ** 18n),
@@ -190,16 +193,9 @@ function make(
     vaultCore: {
       ...unavailableVaultCore,
       verify: options.verify ?? (() => ({ kind: 'protected' })),
-      replaceGuardianMatching: (c, owners, modules, newOne, nonce) => {
-        replaceCalls.push({ c, owners, modules, newOne, nonce });
-        return {
-          tx: { ...replacementTx(nonce), data: '0xdead' },
-          after: {
-            ...c,
-            guardian: newOne,
-            canceller: '0x9999999999999999999999999999999999999999',
-          },
-        };
+      replaceGuardianMatching: (c, owners, modules, newOne, nonce, proposed) => {
+        replaceCalls.push({ c, owners, modules, newOne, nonce, proposed });
+        return { tx: proposed, after: { ...c, guardian: newOne, canceller: newCanceller } };
       },
       execCall: (tx, owners, signatures) => {
         exec.push({ tx, owners, signatures });
@@ -274,8 +270,17 @@ describe('starting a replacement on the main phone', () => {
   it('signs the replacement the core builds from fresh reads and hands it to the old guardian', async () => {
     const t = make();
     await t.controller.start();
-    // The signature is over the transaction the signer minted, so a second build here would never match it.
-    expect(t.replaceCalls).toEqual([]);
+    // The core only checks the transaction the signer returned; it never builds one of its own.
+    expect(t.replaceCalls).toEqual([
+      {
+        c: config,
+        owners: [guardian, owner],
+        modules: [canceller, delay],
+        newOne: newGuardian,
+        nonce: 7n,
+        proposed: replacementTx(7n),
+      },
+    ]);
     expect(t.signed).toEqual([
       {
         signer: { kind: 'derived', index: 0 },
@@ -378,6 +383,38 @@ describe('starting a replacement on the main phone', () => {
     const t = make({ pairing: { pairRelease: () => failure('plan_mismatch') } });
     await t.controller.start();
     expect(t.controller.state.get().stage).toEqual({ kind: 'failed', reason: 'unavailable' });
+  });
+
+  it("refuses a signed transaction the core does not rebuild from the chain's reads", async () => {
+    const t = make({ core: { replaceGuardianMatching: () => null } });
+    await t.controller.start();
+    expect(t.controller.state.get().stage).toEqual({ kind: 'failed', reason: 'mismatch' });
+    expect(t.requested).toEqual([]);
+  });
+
+  it('refuses a vault whose canceller the signer reports differently from the core', async () => {
+    const t = make({
+      core: {
+        replaceGuardianMatching: (c, _o, _m, newOne, _n, proposed) => ({
+          tx: proposed,
+          after: {
+            ...c,
+            guardian: newOne,
+            canceller: '0x9999999999999999999999999999999999999999',
+          },
+        }),
+      },
+    });
+    await t.controller.start();
+    expect(t.controller.state.get().stage).toEqual({ kind: 'failed', reason: 'mismatch' });
+    expect(t.requested).toEqual([]);
+  });
+
+  it("stops when the new canceller's address already holds code, since the batch would revert", async () => {
+    const t = make({ world: () => ({ ...before(), deployed: true }) });
+    await t.controller.start();
+    expect(t.controller.state.get().stage).toEqual({ kind: 'failed', reason: 'stale' });
+    expect(t.requested).toEqual([]);
   });
 
   it('ignores a second start while one is waiting', async () => {

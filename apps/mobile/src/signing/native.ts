@@ -256,6 +256,12 @@ function signedReplacement(
     !isAddressEqual(txSafe, asked.safe) ||
     !isAddressEqual(safe, asked.safe) ||
     !isAddressEqual(owner, asked.owner) ||
+    !isAddressEqual(delay, asked.delay) ||
+    !isAddressEqual(guardian, request.newGuardian) ||
+    isAddressEqual(canceller, asked.canceller) ||
+    config.cooldownSecs !== asked.cooldownSecs ||
+    config.expirationSecs !== asked.expirationSecs ||
+    tx.operation !== 'delegate_call' ||
     BigInt(tx.nonce) !== request.safeNonce
   ) {
     return null;

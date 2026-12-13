@@ -3,13 +3,13 @@ import { getAddress, isAddressEqual, type Address, type Hex } from 'viem';
 import type { PairedPeer, PairedState } from '../../modules/signer';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess, ReaderPair } from '../rpc/access';
-import type { SafeTxFields, VaultSigner } from '../signing/native';
+import { sameSafeTx, type SafeTxFields, type VaultSigner } from '../signing/native';
 import type { TransactionSigner } from '../signing/signer';
 import type { PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import type { Vault } from '../vault/vault';
 import type { WalletAccount } from '../wallet/services';
-import { awaitReceipt, readSafeNonce, receiptPollMs, verifyVault } from './chainRead';
+import { awaitReceipt, readHasCode, readSafeNonce, receiptPollMs, verifyVault } from './chainRead';
 import type { VaultCore } from './core';
 import { sendCall } from './operations';
 import { readSafeLists, verifyRecoveryCandidate } from './recovery';
@@ -322,6 +322,35 @@ export function createReplaceController(deps: ReplaceDeps): ReplaceController {
       }
       case 'signed':
         break;
+    }
+    // The signer built this transaction, so the core checks it against the same fresh reads before it goes
+    // anywhere: it must be the one batch the core builds for this vault and guardian, and its vault the result.
+    const rebuilt = deps.vaultCore.replaceGuardianMatching(
+      config,
+      lists.owners,
+      lists.modules,
+      newGuardian,
+      nonce,
+      signed.tx,
+    );
+    if (
+      rebuilt === null ||
+      !sameSafeTx(rebuilt.tx, signed.tx) ||
+      !isAddressEqual(rebuilt.after.canceller, signed.after.canceller) ||
+      !isAddressEqual(rebuilt.after.guardian, signed.after.guardian)
+    ) {
+      fail('mismatch');
+      return;
+    }
+    // Another attempt may already have deployed it, or someone put code there first; the batch would revert.
+    const deployed = await readHasCode(pair, signed.after.canceller);
+    if (deployed === null) {
+      fail('offline');
+      return;
+    }
+    if (deployed) {
+      fail('stale');
+      return;
     }
     const request = await deps.pairing.pairRelease(
       String(deps.chain.id),

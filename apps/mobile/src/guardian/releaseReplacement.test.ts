@@ -89,6 +89,8 @@ interface Chain {
   owners: readonly Address[];
   modules: readonly Address[];
   nonce: bigint;
+  /** Whether the canceller the replacement deploys already holds code. */
+  deployed?: boolean;
 }
 
 function make(
@@ -109,6 +111,7 @@ function make(
   const reader = () =>
     fakeReader('https://a.example', {
       head: () => Promise.resolve({ number: 100n, timestamp: 1_000n, baseFeePerGas: 1_000n }),
+      code: () => Promise.resolve(world().deployed === true ? '0x6080' : '0x'),
       call: (to, data) => {
         const now = world();
         if (to !== safe) return Promise.reject(new Error('reverted'));
@@ -141,7 +144,14 @@ function make(
       seenOwners.join() === owners.join() &&
       seenModules.join() === modules.join() &&
       sameSafeTx(built(newGuardian, nonce), proposed)
-        ? { tx: proposed, after: { ...config, guardian: newGuardian } }
+        ? {
+            tx: proposed,
+            after: {
+              ...config,
+              guardian: newGuardian,
+              canceller: '0x4444444444444444444444444444444444444444',
+            },
+          }
         : null,
   };
   const signed: ReplaceGuardianRequest[] = [];
@@ -300,6 +310,24 @@ describe('a replacement arriving on the guardian being replaced', () => {
     await t.controller.approve();
     expect(t.signed).toHaveLength(1);
     expect(t.answered).toHaveLength(1);
+  });
+
+  it('will not sign a replacement whose canceller address already holds code', async () => {
+    const t = make({ chain: () => ({ owners, modules, nonce: 7n, deployed: true }) });
+    await t.controller.receive(['x']);
+    expect(stage(t)).toEqual({ kind: 'failed', reason: 'stale' });
+    expect(t.signed).toEqual([]);
+  });
+
+  it("reads the canceller's address again at approval and stops if it was taken meanwhile", async () => {
+    let deployed = false;
+    const t = make({ chain: () => ({ owners, modules, nonce: 7n, deployed }) });
+    await t.controller.receive(['x']);
+    expect(stage(t).kind).toBe('review');
+    deployed = true;
+    await t.controller.approve();
+    expect(stage(t)).toEqual({ kind: 'failed', reason: 'stale' });
+    expect(t.signed).toEqual([]);
   });
 
   it("answers only if the signer signed the owner's exact transaction", async () => {
