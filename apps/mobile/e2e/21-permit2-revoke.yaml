@@ -8,10 +8,9 @@ tags:
   - approvals
 env:
   PIN: '482615'
-  PERMIT2_MNEMONIC: ''
 ---
 - assertTrue:
-    condition: ${PERMIT2_MNEMONIC != ''}
+    condition: ${PERMIT2_MNEMONIC != undefined && PERMIT2_MNEMONIC != ''}
     label: Pass a phrase with a Permit2 allowance with -e PERMIT2_MNEMONIC=...
 - runFlow:
     file: subflows/import-wallet.yaml
