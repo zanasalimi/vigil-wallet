@@ -121,10 +121,29 @@ jobs:
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform ios
 
+      # The simulator's Keychain refuses every call (-34018) from an app with no application
+      # identifier, and an ad hoc signature without entitlements carries none. No team signs this
+      # build, so the identifier uses a placeholder team prefix.
+      - name: Write the simulator entitlements
+        working-directory: apps/mobile/ios
+        run: |
+          cat > e2e-simulator.entitlements <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>application-identifier</key>
+            <string>0000000000.app.vigil.wallet</string>
+            <key>keychain-access-groups</key>
+            <array>
+              <string>0000000000.app.vigil.wallet</string>
+            </array>
+          </dict>
+          </plist>
+          PLIST
+
       # A Release build bundles the JavaScript, so no Metro server is needed. The simulator has
       # no Secure Enclave; E2E_SIMULATOR lets the signer use software keys there and only there.
-      # The app is signed ad hoc: an unsigned binary carries no application identifier, and the
-      # simulator's Keychain then refuses every call with -34018, so no key can ever be created.
       - name: Build a Release app for the simulator
         working-directory: apps/mobile/ios
         run: >
@@ -139,12 +158,13 @@ jobs:
           ONLY_ACTIVE_ARCH=YES
           CODE_SIGNING_ALLOWED=YES
           CODE_SIGN_IDENTITY=-
+          CODE_SIGN_ENTITLEMENTS=e2e-simulator.entitlements
           'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) E2E_SIMULATOR'
 
       - name: Check the app can reach the Keychain
         run: |
           codesign -d --entitlements - apps/mobile/ios/build/Build/Products/Release-iphonesimulator/Vigil.app 2>&1 \
-            | grep -q application-identifier
+            | tee /dev/stderr | grep -q application-identifier
 
       - name: Boot a simulator and install the app
         run: |
