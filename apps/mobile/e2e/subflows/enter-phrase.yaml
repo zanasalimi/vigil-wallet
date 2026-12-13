@@ -36,9 +36,16 @@ appId: app.vigil.wallet
             - tapOn:
                 id: word-key-${output.words[output.at].charAt(3)}
                 waitToSettleTimeoutMs: 200
-      - tapOn:
-          id: word-suggestion-${output.words[output.at]}
-          waitToSettleTimeoutMs: 200
+      # The iOS picker takes a word as soon as its first four letters name only one; Android
+      # waits for the suggestion to be tapped.
+      - runFlow:
+          when:
+            visible:
+              id: word-suggestion-${output.words[output.at]}
+          commands:
+            - tapOn:
+                id: word-suggestion-${output.words[output.at]}
+                waitToSettleTimeoutMs: 200
       - runFlow:
           when:
             true: ${WORD_COUNT > 12}
