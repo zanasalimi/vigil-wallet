@@ -487,3 +487,18 @@ proptest! {
         ).is_err());
     }
 }
+
+#[test]
+fn the_new_guardian_cannot_be_one_of_the_vault_contracts_or_the_list_sentinel() {
+    let c = config();
+    for guardian in [c.safe, c.delay, c.canceller, SENTINEL] {
+        let result = replace_guardian_request(
+            &c,
+            &[GUARDIAN, OWNER],
+            &[c.canceller, c.delay],
+            guardian,
+            U256::ZERO,
+        );
+        assert!(refused(result.unwrap_err()), "{guardian}");
+    }
+}

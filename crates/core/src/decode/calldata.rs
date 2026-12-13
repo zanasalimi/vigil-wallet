@@ -327,9 +327,12 @@ pub enum Call {
         value: U256,
         data: Vec<u8>,
         operation: u8,
+        safe_tx_gas: U256,
+        base_gas: U256,
         gas_price: U256,
         gas_token: Address,
         refund_receiver: Address,
+        signatures: Vec<u8>,
     },
     /// Uniswap v3 `exactInputSingle` on SwapRouter02.
     Swap {
@@ -535,9 +538,12 @@ fn decode_known(selector: [u8; 4], a: Args<'_>, depth: usize) -> Option<Call> {
             value: a.uint(1)?,
             data: a.bytes(2)?.to_vec(),
             operation: u8::try_from(a.small(3, 8)?).ok()?,
+            safe_tx_gas: a.uint(4)?,
+            base_gas: a.uint(5)?,
             gas_price: a.uint(6)?,
             gas_token: a.address(7)?,
             refund_receiver: a.address(8)?,
+            signatures: a.bytes(9)?.to_vec(),
         },
         s::SWAP_ROUTER02_EXACT_INPUT_SINGLE => Call::Swap {
             token_in: a.address(0)?,

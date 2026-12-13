@@ -182,7 +182,14 @@ fn proposed_parts(data: &[u8]) -> Option<(B256, Address)> {
     None
 }
 
-/// The guardian a Safe transaction installs, when it is exactly the replacement this core builds for
+/// What a replacement installs: the new guardian and the canceller deployed for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Installed {
+    pub guardian: Address,
+    pub canceller: Address,
+}
+
+/// What a Safe transaction installs, when it is exactly the replacement this core builds for
 /// `config`'s vault. The salt and new guardian are read from the batch and everything else is rebuilt, so
 /// one changed byte, another target or a payment out of the vault gives None. The Safe's owner and module
 /// lists are taken in either order because the order is the chain's and only moves the `prev` arguments.
@@ -193,7 +200,7 @@ pub fn replacement_guardian(
     value: U256,
     data: &[u8],
     operation: u8,
-) -> Option<Address> {
+) -> Option<Installed> {
     if operation != 1 || to != MULTISEND_CALL_ONLY || !value.is_zero() {
         return None;
     }
@@ -209,7 +216,10 @@ pub fn replacement_guardian(
             // The nonce is not part of the call data, so any value rebuilds the same bytes.
             let built = build(config, &owners, &modules, new_guardian, U256::ZERO, salt).ok()?;
             if built.tx.data == data {
-                return Some(new_guardian);
+                return Some(Installed {
+                    guardian: new_guardian,
+                    canceller: built.config.canceller,
+                });
             }
         }
     }
@@ -229,6 +239,11 @@ fn build(
         || new_guardian.is_zero()
         || new_guardian == config.owner
         || new_guardian == config.guardian
+        // Contracts of this vault, and the entry the Safe's lists start from, cannot be owners.
+        || new_guardian == config.safe
+        || new_guardian == config.delay
+        || new_guardian == config.canceller
+        || new_guardian == SENTINEL
         || !is_exactly(owners, &[config.owner, config.guardian])
         || !is_exactly(modules, &[config.delay, config.canceller])
     {

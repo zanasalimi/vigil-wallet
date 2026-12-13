@@ -542,21 +542,33 @@ impl<'a> Builder<'a> {
                 value,
                 data,
                 operation,
+                safe_tx_gas,
+                base_gas,
                 gas_price,
                 gas_token,
                 refund_receiver,
+                signatures,
             } = decode_calldata(&fields.data)
+                && safe_tx_gas.is_zero()
+                && base_gas.is_zero()
                 && gas_price.is_zero()
                 && gas_token == Address::ZERO
                 && refund_receiver == Address::ZERO
-                && replacement_guardian(&vault_config(vault), item_to, value, &data, operation)
-                    .is_some()
+                && is_two_ecdsa_signatures(&signatures)
+                && let Some(installed) =
+                    replacement_guardian(&vault_config(vault), item_to, value, &data, operation)
             {
-                // Both phones signed these exact bytes when the replacement was proposed, and the
-                // guardian being replaced checked them against its own reads of the vault.
+                // The batch is what this core builds for this vault, so a guardian replacement is all
+                // it does, and the guardian it installs is shown here because it is only the old
+                // guardian's own screen that authenticated it. The Safe checks the signatures against
+                // the transaction hash, which holds a nonce this call does not carry.
                 if self.inputs.context.requester != Requester::Wallet {
                     self.reasons.add(ReasonCode::VaultRequestExternal);
                 }
+                self.info(format!(
+                    "Replaces the vault's guardian with {}; its canceller will be {}",
+                    installed.guardian, installed.canceller
+                ));
                 self.vault = Some(VaultSummary {
                     safe: vault.safe,
                     kind: VaultActionKind::ReplaceGuardian,
@@ -1704,4 +1716,14 @@ fn vault_config(vault: &VaultRef) -> VaultConfig {
         cooldown_secs: 0,
         expiration_secs: 0,
     }
+}
+
+/// Two 65-byte ECDSA signatures with `v` 27 or 28, which is all the core signs with. A `v` of 0 hands
+/// the check to a contract and 1 counts an approval the owner made with an earlier call, so neither
+/// is the owner's own signature on these bytes.
+fn is_two_ecdsa_signatures(signatures: &[u8]) -> bool {
+    let (first, second) = signatures.split_at_checked(65).unwrap_or_default();
+    [first, second]
+        .iter()
+        .all(|entry| entry.len() == 65 && matches!(entry.last(), Some(27 | 28)))
 }

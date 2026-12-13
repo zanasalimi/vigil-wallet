@@ -912,10 +912,27 @@ fn replacement_exec(
     gas_price: u64,
     refund: Address,
 ) -> Vec<u8> {
-    let mut data = exec_data(to, op, &inner.data, gas_price, refund);
-    // The helper's value word is for transfers; a replacement sends nothing.
-    data[36..68].fill(0);
-    data
+    with_signatures(exec_data(to, op, &inner.data, gas_price, refund), &[27, 28])
+}
+
+/// `exec` with its signatures field replaced by one 65-byte entry per `v` given and its value
+/// word cleared, since a replacement sends nothing.
+fn with_signatures(mut exec: Vec<u8>, vs: &[u8]) -> Vec<u8> {
+    exec[36..68].fill(0);
+    // The helper ends with an empty signatures field: drop its length word and add ours.
+    exec.truncate(exec.len() - 32);
+    let packed: Vec<u8> = vs
+        .iter()
+        .flat_map(|v| {
+            let mut entry = vec![7u8; 64];
+            entry.push(*v);
+            entry
+        })
+        .collect();
+    exec.extend(U256::from(packed.len()).to_be_bytes::<32>());
+    exec.extend(&packed);
+    exec.extend(vec![0u8; packed.len().div_ceil(32) * 32 - packed.len()]);
+    exec
 }
 
 fn replacement_exec_ok() -> Vec<u8> {
@@ -1032,4 +1049,82 @@ fn a_replacement_asked_for_by_a_site_stays_blocked_as_an_external_request() {
         assert!(reasons(&prepared.outcome).contains(&ReasonCode::VaultRequestExternal));
         assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
     }
+}
+
+#[test]
+fn a_replacement_must_carry_exactly_two_own_ecdsa_signatures() {
+    let c = config();
+    let (tx, _) = replacement();
+    let base = || exec_data(tx.to, 1, &tx.data, 0, Address::ZERO);
+    // v = 1 is an approved hash: the owner's consent would be a call it made earlier, and v = 0
+    // hands the check to a contract.
+    for vs in [
+        vec![27, 1],
+        vec![1, 28],
+        vec![0, 28],
+        vec![27, 0],
+        vec![27],
+        vec![27, 28, 27],
+        vec![27, 31],
+        vec![],
+    ] {
+        let prepared = run(&owner_tx(c.safe, &with_signatures(base(), &vs)), OWNER).unwrap();
+        assert!(
+            matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
+            "{vs:?}"
+        );
+        assert!(reasons(&prepared.outcome).contains(&ReasonCode::SafeAdminCall));
+    }
+    // A field that is not two 65-byte entries.
+    let mut short = with_signatures(base(), &[27, 28]);
+    let at = short.len() - 160 - 32;
+    short[at + 31] = 129;
+    let prepared = run(&owner_tx(c.safe, &short), OWNER).unwrap();
+    assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+}
+
+#[test]
+fn a_replacement_with_gas_fields_the_core_never_sets_stays_blocked() {
+    let c = config();
+    for word in [4usize, 5] {
+        let mut data = replacement_exec_ok();
+        data[4 + 32 * word + 31] = 1;
+        let prepared = run(&owner_tx(c.safe, &data), OWNER).unwrap();
+        assert!(
+            matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
+            "{word}"
+        );
+    }
+}
+
+#[test]
+fn the_summary_names_the_new_guardian_and_canceller_the_replacement_installs() {
+    let c = config();
+    let build = |guardian| {
+        replace_guardian_request(
+            &c,
+            &[c.owner, c.guardian],
+            &[c.delay, c.canceller],
+            guardian,
+            U256::from(3),
+        )
+        .unwrap()
+    };
+    let built = build(NEW_GUARDIAN);
+    let data = replacement_exec(&built.tx, built.tx.to, 1, 0, Address::ZERO);
+    let prepared = run(&owner_tx(c.safe, &data), OWNER).unwrap();
+    let text: Vec<&str> = prepared
+        .summary
+        .lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    for shown in [NEW_GUARDIAN.to_string(), built.config.canceller.to_string()] {
+        assert!(text.iter().any(|t| t.contains(&shown)), "{shown}: {text:?}");
+    }
+    // What is shown is bound into the confirmation.
+    let other = build(FRIEND);
+    let other_data = replacement_exec(&other.tx, other.tx.to, 1, 0, Address::ZERO);
+    let other_prepared = run(&owner_tx(c.safe, &other_data), OWNER).unwrap();
+    assert_ne!(prepared.confirm_digest, other_prepared.confirm_digest);
 }

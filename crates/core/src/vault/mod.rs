@@ -18,7 +18,7 @@ use alloy_primitives::{Address, U256};
 pub(crate) use safe::recover;
 
 pub use admin::{
-    AdminIntent, AdminTicket, ReplaceGuardian, replace_guardian_request,
+    AdminIntent, AdminTicket, Installed, ReplaceGuardian, replace_guardian_request,
     replace_guardian_request_matching, replace_guardian_request_with, replacement_guardian,
 };
 pub use delay::{
