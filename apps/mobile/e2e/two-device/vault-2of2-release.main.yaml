@@ -86,6 +86,19 @@ env:
       SLOT: ${RUN}-answer
       RELAY_URL: ${RELAY_URL}
       PASTE_ID: release-scan-paste
+
+# With both signatures this phone sends the transfer, a contract call it signs on its own sheet.
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 60000
+- assertVisible:
+    id: sign-badge
+    text: Check this
+- runFlow:
+    file: ../subflows/confirm-hold.yaml
+    env:
+      PIN: ${PIN}
 - extendedWaitUntil:
     visible:
       id: release-sent

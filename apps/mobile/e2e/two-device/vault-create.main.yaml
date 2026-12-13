@@ -40,7 +40,7 @@ env:
     file: ../subflows/create-vault.yaml
     env:
       PIN: ${PIN}
-- assertVisible: Your vault is ready.
+# The result toast can be gone by now; the dashboard that create-vault waited for is the proof.
 
 # The dashboard offers the vault's own address only with the network it works on.
 - assertVisible:

@@ -26,6 +26,11 @@ appId: app.vigil.wallet
             visible: This is the developer menu.*
           commands:
             - tapOn: Continue
+      # Some devices close the menu with Continue; Back then would leave the app.
+      - runFlow:
+          when:
+            visible: Go home|Reload
+          commands:
             - pressKey: back
 # A cleared install always opens on the welcome screen; a development build first loads its
 # bundle from Metro, which takes a while on an emulator.

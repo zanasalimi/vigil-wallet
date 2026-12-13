@@ -120,17 +120,14 @@ env:
 - tapOn:
     id: sign-confirm
 
-# Presence: on a phone with no screen lock the native PIN pad stands in for the prompt.
-- extendedWaitUntil:
-    visible: (Confirm with|Enter) your PIN
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/presence.yaml
     env:
       PIN: ${PIN}
 - extendedWaitUntil:
     visible:
       id: home-tab-activity
-    timeout: 60000
+    timeout: 120000
 - tapOn:
     id: home-tab-activity
 - assertVisible: Pending · .*

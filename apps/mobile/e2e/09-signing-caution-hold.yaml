@@ -27,7 +27,7 @@ env:
 - assertVisible:
     id: sign-badge
     text: Check this
-- assertVisible: "Signs this message: ${MESSAGE}"
+- assertVisible: 'Signs this message: ${MESSAGE}'
 - assertVisible: ${MESSAGE}
 - assertNotVisible:
     id: sign-confirm
@@ -49,8 +49,20 @@ env:
 - longPressOn:
     id: sign-hold
 - extendedWaitUntil:
-    visible: (Confirm with|Enter) your PIN
-- tapOn: Cancel
+    visible: (Confirm with|Enter) your PIN|Confirm to sign
+    timeout: 30000
+# This is the cancel path, so it does not use presence.yaml, which completes the confirmation.
+# With a screen lock the system prompt shows instead of the PIN pad, and Back dismisses it.
+- runFlow:
+    when:
+      visible: Confirm to sign
+    commands:
+      - pressKey: back
+- runFlow:
+    when:
+      visible: (Confirm with|Enter) your PIN
+    commands:
+      - tapOn: Cancel
 - assertVisible:
     id: sign-sheet
 - assertVisible:
@@ -59,16 +71,10 @@ env:
 # A full hold and the PIN sign it. The dapp gets a 65-byte signature.
 - longPressOn:
     id: sign-hold
-- extendedWaitUntil:
-    visible: (Confirm with|Enter) your PIN
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/presence.yaml
     env:
       PIN: ${PIN}
-- extendedWaitUntil:
-    notVisible:
-      id: sign-sheet
-    timeout: 60000
 - runScript:
     file: scripts/dapp.js
     env:

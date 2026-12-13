@@ -11,10 +11,6 @@ appId: app.vigil.wallet
 - assertVisible: Sent to the guardian so it can stop withdrawals.
 - tapOn:
     id: vault-create
-- extendedWaitUntil:
-    visible:
-      id: vault-progress
-- assertVisible: Creating your vault
 
 # One transaction creates the Safe, the delay and the canceller. It is Caution, so it takes a hold.
 - extendedWaitUntil:
@@ -29,9 +25,8 @@ appId: app.vigil.wallet
     file: confirm-hold.yaml
     env:
       PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Checking your vault on the network
-    timeout: 60000
+# The progress screens before and after the sheet can pass faster than a step reads the screen,
+# so only the dashboard, which shows once the check of what the network built passed, is awaited.
 - extendedWaitUntil:
     visible:
       id: vault-dashboard

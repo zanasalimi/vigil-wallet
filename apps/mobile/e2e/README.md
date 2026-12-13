@@ -61,6 +61,9 @@ just e2e -e FUNDED_MNEMONIC="..." apps/mobile/e2e/08-send-sepolia.yaml
 The funded phrase and the unlisted token for the send and request flows come from the
 environment and are never committed. Flows that import use the public BIP-39 test phrases.
 
+On a phone with a screen lock, signing asks for the fingerprint or the device credential
+instead of Vigil's PIN pad, so a person has to be there to confirm; the flows wait for it.
+
 ### Local chains
 
 Public test nodes are slow and drop requests, which makes runs flaky. A development build can
@@ -159,7 +162,7 @@ and the Verify-blocked sheets. It answers:
 | Call                                                                         | Effect                                                                                                                                                                                                                                          |
 | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /pair` with `{name, url}`                                              | New pairing link in `uri`; the proposal carries that metadata                                                                                                                                                                                   |
-| `POST /request` with `{method, params, chainId?, expiryTimestamp?, repeat?}` | Sends the request to the connected session; `fixture` names a file from `fixtures/attacks/cases` to send as is; the connected account is filled in where an address is needed unless `omitTo`, `omitChainId` or `addressFirst` change the shape |
+| `POST /request` with `{method, params, chainId?, expiryTimestamp?}` | Sends the request to the connected session; `fixture` names a file from `fixtures/attacks/cases` to send as is; the connected account is filled in where an address is needed unless `omitTo` or `omitChainId` change the shape |
 | `GET /last-response`                                                         | The wallet's latest answer as `{result}` or `{error: {code}}`, and `proposalRejected` after a rejected proposal                                                                                                                                 |
 
 Everything the flows assert about what the dapp received goes through `/last-response`.
@@ -203,6 +206,9 @@ maestro --device emulator-5556 test apps/mobile/e2e/two-device/vault-create.guar
 ```
 
 Both files take `-e RELAY_URL=...` if the mailbox is not on `http://127.0.0.1:8787`.
+
+A new vault holds nothing, and the release and queue flows move 0.0001 ETH out of it, so send it
+a little Base Sepolia ETH first (on a local node, `anvil_setBalance` does the same).
 
 How a frame crosses: the sending phone opens the system share sheet from "Share as text", the
 flow copies the text from its preview and posts it to a slot named after the flow and the step;

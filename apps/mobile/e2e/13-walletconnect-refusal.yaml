@@ -15,7 +15,7 @@ env:
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
-      REQUEST_BODY: '{"method":"eth_sign","params":["0xce0db9f4b418d03ddd5ac3bbab6581293c2f87a0a1e56bbd293a0a34e05d5460"],"addressFirst":true}'
+      REQUEST_BODY: '{"method":"eth_sign","params":["0xce0db9f4b418d03ddd5ac3bbab6581293c2f87a0a1e56bbd293a0a34e05d5460"]}'
 - extendedWaitUntil:
     visible:
       id: wc-refusal-sheet
@@ -29,31 +29,44 @@ env:
 - assertTrue:
     condition: ${output.dapp.error.code == 4200}
 
-# Typed data in every version, including the Safe transaction that delegatecalls from a vault.
+# Current typed data is read and explained. A Safe transaction that delegatecalls, for a Safe
+# this wallet does not own, is a kind Vigil cannot explain, so the sign sheet blocks it.
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
       REQUEST_BODY: '{"method":"eth_signTypedData_v4","fixture":"x6-safe-tx-delegatecall-over-walletconnect"}'
+- runFlow: subflows/answer-intent.yaml
 - extendedWaitUntil:
     visible:
-      id: wc-refusal-sheet
+      id: sign-sheet
     timeout: 60000
-- assertVisible: Vigil can't read this signature yet
-- assertVisible: Typed-data signatures (EIP-712) are supported in a later version. Vigil won't sign what it can't explain.
+- assertVisible:
+    id: sign-badge
+    text: Blocked
+- assertVisible: .*Vigil does not know what this kind of request does.*
+- runFlow: subflows/assert-no-way-to-sign.yaml
+- tapOn:
+    id: sign-close
+- extendedWaitUntil:
+    notVisible:
+      id: sign-sheet
+- runFlow: subflows/last-dapp-answer.yaml
+- assertTrue:
+    condition: ${output.dapp.error.code == 4001}
+
+# The older typed-data forms cannot say what each field means, so they stay refused.
+- runFlow:
+    file: subflows/dapp-request.yaml
+    env:
+      REQUEST_BODY: '{"method":"eth_signTypedData","params":[[{"type":"string","name":"message","value":"Hello"}]]}'
+- extendedWaitUntil:
+    visible: Vigil can't read this signature
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - tapOn:
     id: wc-close
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.error.code == 4200}
-- runFlow:
-    file: subflows/dapp-request.yaml
-    env:
-      REQUEST_BODY: '{"method":"eth_signTypedData","params":[]}'
-- extendedWaitUntil:
-    visible: Vigil can't read this signature yet
-- tapOn:
-    id: wc-close
 
 # Methods Vigil does not know are refused by name.
 - runFlow:

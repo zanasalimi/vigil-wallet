@@ -13,13 +13,7 @@ appId: app.vigil.wallet
     direction: DOWN
 - longPressOn:
     id: sign-hold
-- extendedWaitUntil:
-    visible: (Confirm with|Enter) your PIN
 - runFlow:
-    file: enter-pin.yaml
+    file: presence.yaml
     env:
       PIN: ${PIN}
-- extendedWaitUntil:
-    notVisible:
-      id: sign-sheet
-    timeout: 60000

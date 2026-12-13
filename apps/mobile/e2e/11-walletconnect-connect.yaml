@@ -44,6 +44,10 @@ env:
 # The session is listed and can be disconnected.
 - tapOn:
     id: tab-settings
+# The row sits below the fold on a short screen.
+- scrollUntilVisible:
+    element: Connected apps
+    direction: DOWN
 - tapOn: Connected apps
 - assertVisible: app.example.org
 - tapOn: app.example.org
@@ -90,7 +94,7 @@ env:
     label: Closing a blocked proposal must reject it at the dapp
 
 # Bad links never reach a connect screen.
-- openLink: wc:8a5e5bdc-a0e4-4702-ba63-8f1a5655744f@1?bridge=https%3A%2F%2Fbridge.example.net&key=c15b277bc226408ff3e64c18cb217912abc45d6e91eda219a34a12f24fe51481
+- openLink: vigil://wc?uri=${encodeURIComponent("wc:8a5e5bdc-a0e4-4702-ba63-8f1a5655744f@1?bridge=https%3A%2F%2Fbridge.example.net&key=c15b277bc226408ff3e64c18cb217912abc45d6e91eda219a34a12f24fe51481")}
 - assertVisible: This isn't a WalletConnect code Vigil can use.
 - assertNotVisible:
     id: wc-connect-sheet

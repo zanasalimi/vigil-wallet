@@ -1,4 +1,5 @@
-# Reads the dapp's most recent answer from the wallet into output.dapp.
+# Reads the dapp's most recent answer from the wallet into output.dapp. The dapp waits for the
+# answer a little, because it travels through the relay after the wallet's screen has changed.
 appId: app.vigil.wallet
 ---
 - runScript:
