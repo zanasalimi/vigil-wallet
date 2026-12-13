@@ -5,7 +5,7 @@ use alloy_primitives::{Address, B256, U256, address, keccak256};
 
 use super::abi::{self, Token};
 use super::canceller;
-use super::pins::SINGLETON_FACTORY;
+use super::pins::{MULTISEND_CALL_ONLY, SINGLETON_FACTORY};
 use super::plan::VaultConfig;
 use super::safe::{MultiSendCall, SafeTx, batch_tx};
 use super::{pins, refused};
@@ -135,7 +135,8 @@ pub fn replace_guardian_request_matching(
     safe_nonce: U256,
     proposed: &SafeTx,
 ) -> Result<ReplaceGuardian, SignError> {
-    let salt = proposed_salt(&proposed.data).ok_or_else(|| refused(ReasonCode::MalformedInput))?;
+    let (salt, _) =
+        proposed_parts(&proposed.data).ok_or_else(|| refused(ReasonCode::MalformedInput))?;
     let built = build(config, owners, modules, new_guardian, safe_nonce, salt)?;
     if built.tx != *proposed {
         return Err(refused(ReasonCode::MalformedInput));
@@ -143,9 +144,10 @@ pub fn replace_guardian_request_matching(
     Ok(built)
 }
 
-/// The salt in the third call of a `multiSend(bytes)` batch laid out as the builder lays it out: the
-/// first 32 bytes of the data sent to the deployer. None for anything that does not decode that way.
-fn proposed_salt(data: &[u8]) -> Option<B256> {
+/// The canceller's salt and the new guardian in a `multiSend(bytes)` batch laid out as the builder lays
+/// it out: the first 32 bytes of the data sent to the deployer, and the last argument of the `swapOwner`
+/// call before it. None for anything that does not decode that way.
+fn proposed_parts(data: &[u8]) -> Option<(B256, Address)> {
     let word = |at: usize| -> Option<usize> {
         let bytes = data.get(at..at.checked_add(32)?)?;
         usize::try_from(U256::from_be_slice(bytes)).ok()
@@ -157,18 +159,59 @@ fn proposed_salt(data: &[u8]) -> Option<B256> {
     let packed_len = word(36)?;
     let packed = data.get(68..68usize.checked_add(packed_len)?)?;
     let mut rest = packed;
+    let mut guardian = None;
     for index in 0..3 {
         // Operation, target, value, length, then the data.
         let length = usize::try_from(U256::from_be_slice(rest.get(53..85)?)).ok()?;
         let end = 85usize.checked_add(length)?;
         let call = rest.get(..end)?;
+        if index == 1 {
+            // The selector, then the previous owner, the old guardian and the new one.
+            guardian = Some(Address::from_slice(
+                call.get(85 + 4 + 64 + 12..85 + 4 + 96)?,
+            ));
+        }
         if index == 2 {
             if call.get(1..21)? != SINGLETON_FACTORY.as_slice() {
                 return None;
             }
-            return Some(B256::from_slice(call.get(85..117)?));
+            return Some((B256::from_slice(call.get(85..117)?), guardian?));
         }
         rest = rest.get(end..)?;
+    }
+    None
+}
+
+/// The guardian a Safe transaction installs, when it is exactly the replacement this core builds for
+/// `config`'s vault. The salt and new guardian are read from the batch and everything else is rebuilt, so
+/// one changed byte, another target or a payment out of the vault gives None. The Safe's owner and module
+/// lists are taken in either order because the order is the chain's and only moves the `prev` arguments.
+#[must_use]
+pub fn replacement_guardian(
+    config: &VaultConfig,
+    to: Address,
+    value: U256,
+    data: &[u8],
+    operation: u8,
+) -> Option<Address> {
+    if operation != 1 || to != MULTISEND_CALL_ONLY || !value.is_zero() {
+        return None;
+    }
+    let (salt, new_guardian) = proposed_parts(data)?;
+    for owners in [
+        [config.owner, config.guardian],
+        [config.guardian, config.owner],
+    ] {
+        for modules in [
+            [config.delay, config.canceller],
+            [config.canceller, config.delay],
+        ] {
+            // The nonce is not part of the call data, so any value rebuilds the same bytes.
+            let built = build(config, &owners, &modules, new_guardian, U256::ZERO, salt).ok()?;
+            if built.tx.data == data {
+                return Some(new_guardian);
+            }
+        }
     }
     None
 }

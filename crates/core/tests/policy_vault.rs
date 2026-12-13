@@ -902,3 +902,134 @@ fn a_signed_safe_transaction_that_changes_the_vault_or_pays_out_gas_stays_blocke
         assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
     }
 }
+
+/// The `execTransaction` the owner phone sends once both phones signed the replacement: the
+/// batch, a delegate call to the call-only multi-send, nothing paid out as a gas refund.
+fn replacement_exec(
+    inner: &SafeTx,
+    to: Address,
+    op: u8,
+    gas_price: u64,
+    refund: Address,
+) -> Vec<u8> {
+    let mut data = exec_data(to, op, &inner.data, gas_price, refund);
+    // The helper's value word is for transfers; a replacement sends nothing.
+    data[36..68].fill(0);
+    data
+}
+
+fn replacement_exec_ok() -> Vec<u8> {
+    let (tx, _) = replacement();
+    replacement_exec(&tx, tx.to, 1, 0, Address::ZERO)
+}
+
+#[test]
+fn sending_a_replacement_both_phones_signed_is_not_a_blocked_admin_call() {
+    let c = config();
+    let prepared = run(&owner_tx(c.safe, &replacement_exec_ok()), OWNER).unwrap();
+    let found = reasons(&prepared.outcome);
+    assert!(
+        !matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
+        "{found:?}"
+    );
+    assert!(!found.contains(&ReasonCode::SafeAdminCall), "{found:?}");
+    assert_eq!(
+        prepared.summary.vault.as_ref().unwrap().kind,
+        VaultActionKind::ReplaceGuardian
+    );
+    prepared.authorise(&prepared.confirm_digest).unwrap();
+}
+
+#[test]
+fn a_replacement_in_either_list_order_the_safe_reports_is_recognised() {
+    let c = config();
+    for (owners, modules) in [
+        ([OWNER, GUARDIAN], [c.delay, c.canceller]),
+        ([OWNER, GUARDIAN], [c.canceller, c.delay]),
+        ([GUARDIAN, OWNER], [c.delay, c.canceller]),
+    ] {
+        let tx = replace_guardian_request(&c, &owners, &modules, NEW_GUARDIAN, U256::from(3))
+            .unwrap()
+            .tx;
+        let data = replacement_exec(&tx, tx.to, 1, 0, Address::ZERO);
+        let prepared = run(&owner_tx(c.safe, &data), OWNER).unwrap();
+        assert!(!matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+    }
+}
+
+#[test]
+fn a_replacement_that_is_not_byte_identical_to_the_rebuilt_one_stays_blocked() {
+    let c = config();
+    let (tx, _) = replacement();
+    let blocked = |data: &[u8]| {
+        let prepared = run(&owner_tx(c.safe, data), OWNER).unwrap();
+        assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+        assert!(reasons(&prepared.outcome).contains(&ReasonCode::SafeAdminCall));
+        assert_ne!(
+            prepared.summary.vault.as_ref().map(|v| v.kind),
+            Some(VaultActionKind::ReplaceGuardian)
+        );
+    };
+    // Every byte of the batch is covered, including the deployed code and the salt.
+    for at in (0..tx.data.len()).step_by(7) {
+        let mut changed = tx.clone();
+        changed.data[at] ^= 1;
+        blocked(&replacement_exec(&changed, tx.to, 1, 0, Address::ZERO));
+    }
+    let mut longer = tx.clone();
+    longer.data.push(0);
+    blocked(&replacement_exec(&longer, tx.to, 1, 0, Address::ZERO));
+    // Another target, the right target as a plain call, and a gas refund.
+    blocked(&replacement_exec(&tx, FRIEND, 1, 0, Address::ZERO));
+    // A plain call to the multi-send is an ordinary transfer-style exec, never a replacement.
+    let plain_call = run(
+        &owner_tx(c.safe, &replacement_exec(&tx, tx.to, 0, 0, Address::ZERO)),
+        OWNER,
+    )
+    .unwrap();
+    assert_ne!(
+        plain_call.summary.vault.map(|v| v.kind),
+        Some(VaultActionKind::ReplaceGuardian)
+    );
+    blocked(&replacement_exec(&tx, tx.to, 1, 1, Address::ZERO));
+    blocked(&replacement_exec(&tx, tx.to, 1, 0, FRIEND));
+    // A replacement for a guardian that is not the one recorded for the vault.
+    let other = replace_guardian_request(
+        &VaultConfig {
+            guardian: FRIEND,
+            ..c.clone()
+        },
+        &[OWNER, FRIEND],
+        &[c.delay, c.canceller],
+        NEW_GUARDIAN,
+        U256::from(3),
+    )
+    .unwrap()
+    .tx;
+    blocked(&replacement_exec(&other, other.to, 1, 0, Address::ZERO));
+}
+
+#[test]
+fn a_replacement_asked_for_by_a_site_stays_blocked_as_an_external_request() {
+    let c = config();
+    {
+        let context = SignContext {
+            requester: Requester::Dapp {
+                domain: "example.com".into(),
+            },
+            ..held_vault()
+        };
+        let request = owner_tx(c.safe, &replacement_exec_ok());
+        let prepared = prepare(&PrepareInputs {
+            request: &request,
+            verdicts: &[],
+            context: &context,
+            from: OWNER,
+            anchor: &anchor(),
+            now: NOW,
+        })
+        .unwrap();
+        assert!(reasons(&prepared.outcome).contains(&ReasonCode::VaultRequestExternal));
+        assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+    }
+}

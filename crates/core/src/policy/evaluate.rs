@@ -28,8 +28,8 @@ use crate::tokens;
 /// the addresses past the limit never checked.
 pub const MAX_RISK_SUBJECTS: usize = 12;
 use crate::vault::{
-    AdminIntent, AdminTicket, MAX_VAULTS, MULTISEND_CALL_ONLY, Operation, SafeTx, VaultParams,
-    setup_preview, setup_steps,
+    AdminIntent, AdminTicket, MAX_VAULTS, MULTISEND_CALL_ONLY, Operation, SafeTx, VaultConfig,
+    VaultParams, replacement_guardian, setup_preview, setup_steps,
 };
 
 /// A fee cap above ten times the base fee plus this many wei is absurd.
@@ -534,6 +534,32 @@ impl<'a> Builder<'a> {
                 self.vault = Some(VaultSummary {
                     safe: vault.safe,
                     kind: VaultActionKind::Transfer,
+                });
+                return;
+            }
+            if let Call::SafeExec {
+                to: item_to,
+                value,
+                data,
+                operation,
+                gas_price,
+                gas_token,
+                refund_receiver,
+            } = decode_calldata(&fields.data)
+                && gas_price.is_zero()
+                && gas_token == Address::ZERO
+                && refund_receiver == Address::ZERO
+                && replacement_guardian(&vault_config(vault), item_to, value, &data, operation)
+                    .is_some()
+            {
+                // Both phones signed these exact bytes when the replacement was proposed, and the
+                // guardian being replaced checked them against its own reads of the vault.
+                if self.inputs.context.requester != Requester::Wallet {
+                    self.reasons.add(ReasonCode::VaultRequestExternal);
+                }
+                self.vault = Some(VaultSummary {
+                    safe: vault.safe,
+                    kind: VaultActionKind::ReplaceGuardian,
                 });
                 return;
             }
@@ -1662,5 +1688,20 @@ fn collect_recipients(
             Call::Swap { recipient, .. } => swaps.push(*recipient),
             _ => {}
         }
+    }
+}
+
+/// The parts of a vault's configuration a guardian replacement is rebuilt from. The delay's cooldown and
+/// expiry do not appear in the replacement's bytes, so they are left empty.
+fn vault_config(vault: &VaultRef) -> VaultConfig {
+    VaultConfig {
+        chain_id: vault.chain_id,
+        safe: vault.safe,
+        delay: vault.delay,
+        canceller: vault.canceller,
+        owner: vault.owner,
+        guardian: vault.guardian,
+        cooldown_secs: 0,
+        expiration_secs: 0,
     }
 }
