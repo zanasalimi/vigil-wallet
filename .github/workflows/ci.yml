@@ -118,6 +118,12 @@ jobs:
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform android --no-install
 
+      # The Gradle plugin portal now and then fails a lookup, which fails the build before any
+      # test runs. Resolving the build once, with one retry, keeps that out of the test result.
+      - name: Resolve the Gradle build
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon help || ./gradlew --no-daemon --refresh-dependencies help
+
       - name: Run the signer unit tests
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon :signer:testDebugUnitTest
