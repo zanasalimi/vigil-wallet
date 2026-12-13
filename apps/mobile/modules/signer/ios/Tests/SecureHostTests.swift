@@ -85,6 +85,19 @@ final class SecureHostTests: XCTestCase {
     ].joined(separator: "; ")
   }
 
+  /// UIKit drops touches for views under an ancestor with interaction off, even when hit testing
+  /// names them, so every view between the content and the window has to accept touches.
+  func testNoAncestorOfTheContentRefusesTouches() {
+    let (window, container) = windowWithContainer()
+    var ancestor: UIView? = container.contentView
+    while let view = ancestor, view !== window {
+      XCTAssertTrue(
+        view.isUserInteractionEnabled, "\(type(of: view)) refuses touches above the content")
+      ancestor = view.superview
+    }
+    XCTAssertNotNil(ancestor, "the content is not attached to the window")
+  }
+
   func testTheSecureFieldNeverTakesFocusOrBeginsGestures() {
     let field = InertSecureField()
     XCTAssertFalse(field.canBecomeFirstResponder)

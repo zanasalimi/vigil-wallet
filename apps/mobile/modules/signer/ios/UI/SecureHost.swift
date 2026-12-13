@@ -46,7 +46,7 @@ final class InertSecureField: UITextField {
 /// content a subview of that canvas gives the same protection. The content has to be a real
 /// subview, not only a moved layer: SwiftUI places touches by walking the view tree, so a layer
 /// moved on its own leaves buttons that draw but never receive a tap. The field itself takes no
-/// touches, so this view hands them to the content. If the canvas is ever not found the content
+/// touches of its own, so this view hands them to the content. If the canvas is ever not found the content
 /// stays a plain subview, and `CaptureMonitor` still hides it while a recording is running.
 final class SecureContainerView: UIView {
   private let field = InertSecureField()
@@ -57,7 +57,9 @@ final class SecureContainerView: UIView {
     super.init(frame: frame)
     field.isSecureTextEntry = true
     field.translatesAutoresizingMaskIntoConstraints = false
-    field.isUserInteractionEnabled = false
+    // Left enabled on purpose: UIKit stops delivering touches to anything inside a view whose
+    // ancestor has interaction off, and the content lives inside this field's canvas. The
+    // field stays inert through `InertSecureField` instead.
     addSubview(field)
     NSLayoutConstraint.activate([
       field.topAnchor.constraint(equalTo: topAnchor),
@@ -81,8 +83,8 @@ final class SecureContainerView: UIView {
     contentView.frame = contentView.superview?.bounds ?? bounds
   }
 
-  // The field refuses touches, which would also hide the content inside its canvas from UIKit's
-  // own hit testing, so touches inside this view are handed to the content directly.
+  // The field and its canvas must never end up the touch target, so touches inside this view
+  // are handed to the content directly.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     guard isUserInteractionEnabled, !isHidden, alpha > 0.01, self.point(inside: point, with: event)
     else { return nil }
@@ -101,6 +103,7 @@ final class SecureContainerView: UIView {
     guard let secureLayer = field.layer.sublayers?.first,
       let canvas = field.subviews.first(where: { $0.layer === secureLayer })
     else { return }
+    canvas.isUserInteractionEnabled = true
     canvas.addSubview(contentView)
     isLayerSecured = true
     setNeedsLayout()
