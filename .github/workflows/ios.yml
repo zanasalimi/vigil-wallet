@@ -158,7 +158,7 @@ jobs:
           ONLY_ACTIVE_ARCH=YES
           CODE_SIGNING_ALLOWED=YES
           CODE_SIGN_IDENTITY=-
-          CODE_SIGN_ENTITLEMENTS=e2e-simulator.entitlements
+          CODE_SIGN_ENTITLEMENTS=$PWD/e2e-simulator.entitlements
           'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) E2E_SIMULATOR'
 
       - name: Check the app can reach the Keychain
