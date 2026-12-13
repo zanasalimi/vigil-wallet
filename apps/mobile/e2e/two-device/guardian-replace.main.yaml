@@ -107,10 +107,12 @@ env:
     id: replace-done
 
 # The new guardian cannot stop anything until it has the vault code, so the dashboard says
-# so and keeps the code one tap away. Showing it again does not clear that.
-- extendedWaitUntil:
-    visible:
+# so and keeps the code one tap away. Showing it again does not clear that. The dashboard is
+# still scrolled to where the replacement was started, below the notice.
+- scrollUntilVisible:
+    element:
       id: vault-handover-pending
+    direction: UP
 - assertVisible: The new guardian hasn't joined yet
 - tapOn: Show the vault code
 - extendedWaitUntil:

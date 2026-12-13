@@ -18,10 +18,11 @@ env:
     env:
       PIN: ${PIN}
       COLD: 'true'
+# A cold start reads the vault from the network, which a public node can take a while to answer.
 - extendedWaitUntil:
     visible:
       id: guardian-queue
-    timeout: 60000
+    timeout: 120000
 # Earlier withdrawals are listed above the button.
 - scrollUntilVisible:
     element:

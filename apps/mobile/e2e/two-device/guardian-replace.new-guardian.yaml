@@ -51,9 +51,10 @@ env:
       RELAY_URL: ${RELAY_URL}
 - tapOn:
     id: pair-close
+# The first read of the vault comes from the network, which a public node can take a while to answer.
 - extendedWaitUntil:
     visible:
       id: guardian-queue
-    timeout: 60000
+    timeout: 120000
 - assertVisible:
     id: guardian-vault-code
