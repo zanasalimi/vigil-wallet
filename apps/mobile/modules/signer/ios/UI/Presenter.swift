@@ -6,8 +6,15 @@ import UIKit
 @MainActor
 final class Presenter {
   private var closers: [UUID: () -> Void] = [:]
+  private let top: () -> UIViewController?
 
-  func topViewController() -> UIViewController? {
+  init(top: (() -> UIViewController?)? = nil) {
+    self.top = top ?? Presenter.keyWindowTop
+  }
+
+  func topViewController() -> UIViewController? { top() }
+
+  private static func keyWindowTop() -> UIViewController? {
     let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
       .first { $0.activationState == .foregroundActive }
     var top = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
@@ -29,8 +36,16 @@ final class Presenter {
         guard !finished else { return }
         finished = true
         self?.closers[id] = nil
-        host?.dismiss(animated: true)
-        continuation.resume(returning: value)
+        // The caller may present the next screen at once, and a controller presented over one
+        // that is still being dismissed never appears, so the result waits for the dismissal.
+        // UIKit ignores a dismissal while the presentation is still running and would never
+        // call back, so that case and a screen never shown resolve at once.
+        guard let shown = host, shown.presentingViewController != nil, !shown.isBeingPresented else {
+          host?.dismiss(animated: true)
+          continuation.resume(returning: value)
+          return
+        }
+        shown.dismiss(animated: true) { continuation.resume(returning: value) }
       }
       let controller = SecureHostingController(rootView: build(complete))
       host = controller
