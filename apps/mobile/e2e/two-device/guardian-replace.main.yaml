@@ -36,6 +36,14 @@ env:
 - assertVisible: Pair a new phone to guard this vault. The current guardian still has to approve.
 - tapOn:
     id: vault-replace
+# A new phone left paired by an earlier run is replaced, as a user would replace a lost one.
+- runFlow:
+    when:
+      visible:
+        id: replace-ready
+    commands:
+      - tapOn:
+          id: replace-pair-again
 
 # The new phone pairs first and waits beside the guardian in force.
 - runFlow:
