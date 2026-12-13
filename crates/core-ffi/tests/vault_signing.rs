@@ -14,9 +14,9 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
     Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome,
-    Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId, SlotMode,
-    VaultActionKind, VaultConfig, VaultParams, VaultRef, provision, replace_guardian_request,
-    unlock, vault_plan,
+    ReasonCode, Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
+    SlotMode, VaultActionKind, VaultConfig, VaultParams, VaultRef, provision,
+    replace_guardian_request, unlock, vault_plan,
 };
 
 const PIN: &[u8] = b"123456";
@@ -149,7 +149,14 @@ fn a_vault_creation_is_prepared_and_signed_with_the_pin() {
     let session = session();
     let request = create(session.address(0).unwrap());
     let prepared = session.prepare(request.clone(), vec![], context()).unwrap();
-    assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
+    // Setting up a vault deploys contracts, so it is held as a contract call however clean
+    // the answers for its targets are; the PIN still signs it.
+    assert_eq!(
+        prepared.outcome,
+        PolicyOutcome::Caution {
+            reasons: vec![ReasonCode::ContractCall]
+        }
+    );
     let vault = prepared.summary.vault.unwrap();
     assert_eq!(vault.kind, VaultActionKind::Create);
     let signed = sign(&session, &request, context(), &prepared.confirm_digest).unwrap();
