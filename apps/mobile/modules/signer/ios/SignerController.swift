@@ -323,7 +323,7 @@ final class SignerController {
   private func tryPin(_ entered: [UInt8], core: KeyCore, slotA: Data, slotB: Data) async -> PinSubmitResult {
     var pin = Data(entered)
     defer { wipe(&pin) }
-    do { try attempts.begin() } catch { return .lockedOut }
+    if let refused = attempts.beginForPad() { return refused }
     do {
       session = try core.unlock(pin: pin, slotA: slotA, slotB: slotB, hardware: hardware)
       attempts.succeeded()
@@ -378,7 +378,7 @@ final class SignerController {
     }
     var pin = Data(entered)
     defer { wipe(&pin) }
-    do { try attempts.begin() } catch { return .lockedOut }
+    if let refused = attempts.beginForPad() { return refused }
     do {
       let probe = try core.unlock(pin: pin, slotA: slots.0, slotB: slots.1, hardware: hardware)
       let same = probe.slot() == open.slot()
@@ -505,7 +505,7 @@ final class SignerController {
       guard let self else { return .rejected(message: Copy.unlockFailed) }
       var pin = Data(entered)
       defer { wipe(&pin) }
-      do { try self.attempts.begin() } catch { return .lockedOut }
+      if let refused = self.attempts.beginForPad() { return refused }
       do {
         packed = try open.revealSeed(pin: pin, hardware: self.hardware)
         self.attempts.succeeded()
@@ -1215,7 +1215,7 @@ final class SignerController {
       guard let self else { return .rejected(message: Copy.unlockFailed) }
       var pin = Data(entered)
       defer { wipe(&pin) }
-      do { try self.attempts.begin() } catch { return .lockedOut }
+      if let refused = self.attempts.beginForPad() { return refused }
       // Written only after the PIN was entered, so a cancelled pad leaves the record as it was.
       do {
         try self.keepVaultRecord(open, input)

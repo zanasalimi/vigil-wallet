@@ -80,3 +80,18 @@ final class AttemptCounter {
     try? store.write(AttemptRecord(attempts: 0, startedAtMillis: 0, bootId: clock.bootId()))
   }
 }
+
+extension AttemptCounter {
+  /// Counts an attempt for a PIN pad. A wait in force closes the pad; an attempt that cannot be
+  /// recorded does not run, and says so, so the pad is never left blank.
+  func beginForPad() -> PinSubmitResult? {
+    do {
+      try begin()
+      return nil
+    } catch is LockedOutError {
+      return .lockedOut
+    } catch {
+      return .rejected(message: Copy.unlockFailed)
+    }
+  }
+}

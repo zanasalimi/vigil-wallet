@@ -75,6 +75,19 @@ final class AttemptCounterTests: XCTestCase {
     XCTAssertThrowsError(try counter.begin())
   }
 
+  func testAPadIsToldAboutAWaitAndAboutAnAttemptThatCouldNotBeRecorded() throws {
+    final class FailingStore: AttemptStore {
+      func read() -> AttemptRecord? { AttemptRecord(attempts: 0, startedAtMillis: 0, bootId: "boot-1") }
+      func write(_ record: AttemptRecord) throws { throw AttemptStoreError() }
+    }
+    XCTAssertEqual(
+      AttemptCounter(store: FailingStore(), clock: clock).beginForPad(),
+      .rejected(message: Copy.unlockFailed))
+    XCTAssertNil(counter.beginForPad())
+    try fail(5)
+    XCTAssertEqual(counter.beginForPad(), .lockedOut)
+  }
+
   // Waits out any delay first, as a user would, then fails one second after the attempt starts.
   private func fail(_ times: Int) throws {
     for _ in 0..<times {

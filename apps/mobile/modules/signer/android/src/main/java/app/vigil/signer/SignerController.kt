@@ -60,11 +60,13 @@ import app.vigil.signer.logic.AttemptGate
 import app.vigil.signer.logic.Encoding
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.logic.LockedOutException
+import app.vigil.signer.logic.PadVerdict
 import app.vigil.signer.logic.PinCheck
 import app.vigil.signer.logic.PinKind
 import app.vigil.signer.logic.PinRules
 import app.vigil.signer.logic.SeedWords
 import app.vigil.signer.logic.WordCheckFactory
+import app.vigil.signer.logic.padVerdict
 import app.vigil.signer.logic.wipe
 import app.vigil.signer.ui.ConfirmationSheet
 import app.vigil.signer.ui.Copy
@@ -418,9 +420,12 @@ class SignerController(
   }
 
   private fun failedPadState(failure: UnlockFailure): PadState {
-    if (failure.code != UnlockFailureCode.WrongPin) return PadState.Wrong(Copy.PIN_FAILED)
-    if (counter.gate() is AttemptGate.LockedOut) return lockedOutState()
-    return PadState.Wrong(if (counter.failedAttempts == AttemptScheduleLimit) Copy.WRONG_PIN_WARNING else Copy.WRONG_PIN)
+    return when (padVerdict(counter.gate(), failure.code == UnlockFailureCode.WrongPin, counter.failedAttempts)) {
+      PadVerdict.LockedOut -> lockedOutState()
+      PadVerdict.Failed -> PadState.Wrong(Copy.PIN_FAILED)
+      PadVerdict.WrongPinWarning -> PadState.Wrong(Copy.WRONG_PIN_WARNING)
+      PadVerdict.WrongPin -> PadState.Wrong(Copy.WRONG_PIN)
+    }
   }
 
   private fun lockedOutState(): PadState =
@@ -1351,7 +1356,7 @@ class SignerController(
               continue
             } catch (failure: UnlockFailure) {
               event.pin.wipe()
-              onMain { pad.render(PadState.Wrong(Copy.PIN_FAILED)) }
+              onMain { pad.render(failedPadState(failure)) }
               continue
             }
             if (accepted) return event.pin
@@ -1519,7 +1524,5 @@ class SignerController(
     const val AUTO_HIDE_MILLIS = 60_000L
     const val BACKUP_FILE_NAME = "vigil-backup.vigil"
     val CONFIRM_PREFIX = "VIGIL-CONFIRM-V1\n".toByteArray(Charsets.UTF_8)
-    // After this many wrong tries the pad warns that the next one starts a wait.
-    const val AttemptScheduleLimit = app.vigil.signer.logic.AttemptSchedule.FREE_ATTEMPTS
   }
 }
