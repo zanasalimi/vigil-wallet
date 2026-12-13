@@ -210,6 +210,13 @@ Both files take `-e RELAY_URL=...` if the mailbox is not on `http://127.0.0.1:87
 A new vault holds nothing, and the release and queue flows move 0.0001 ETH out of it, so send it
 a little Base Sepolia ETH first (on a local node, `anvil_setBalance` does the same).
 
+The alerts in `vault-queue-and-cancel` and `16-vault-queue-alert` come from `vigil-watcher`, which
+`just dev` does not start; run it against the same database as described in
+`docs/development.md`, with a `start_block` before the vault was made. Its chains need a node
+whose `eth_getLogs` accepts the configured range without an address filter; a free Alchemy plan
+accepts ten blocks, so give each chain an `rpc_url` that does, and set `VIGIL_RPC_URLS` the same
+way for the approval scan in `21-permit2-revoke`.
+
 How a frame crosses: the sending phone opens the system share sheet from "Share as text", the
 flow copies the text from its preview and posts it to a slot named after the flow and the step;
 the receiving phone fetches it and types it into the text field next to the camera, then taps
