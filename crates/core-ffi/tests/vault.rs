@@ -8,12 +8,16 @@
 //! The vault functions the TypeScript bindings expose. They are thin over `vigil_core::vault`,
 //! so these tests pin the boundary: strict parsing, typed errors and no panic on bad input.
 
+use alloy_primitives::{Address, U256};
+use vigil_core::vault::{
+    VaultParams as CoreParams, replace_guardian_request_with, vault_plan as core_plan,
+};
 use vigil_core_ffi::{
     ChainCall, DelayItem, DelayState, SafeOperation, SafeSignature, SafeTx, SignError, VaultConfig,
     VaultError, VaultParams, VaultSnapshot, delay_execute_call, delay_item_hash, delay_queue_call,
     delay_release_request, delay_skip_expired_call, guardian_cancel_call, guardian_gas_floor,
-    pad_vaults, replace_guardian_tx, safe_exec_call, safe_tx_hash, vault_plan, vault_read_calls,
-    vault_verify,
+    pad_vaults, replace_guardian_tx_matching, safe_exec_call, safe_tx_hash, vault_plan,
+    vault_read_calls, vault_verify,
 };
 
 const OWNER: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
@@ -249,27 +253,95 @@ fn the_guardian_floor_is_decimal_text_and_none_when_it_cannot_be_priced() {
 
 const NEW_GUARDIAN: &str = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 
-#[test]
-fn a_guardian_replacement_comes_with_the_vault_it_leaves_behind() {
-    let config = config();
-    let replaced = replace_guardian_tx(
-        config.clone(),
-        vec![GUARDIAN.into(), OWNER.into()],
-        vec![config.canceller.clone(), config.delay.clone()],
-        NEW_GUARDIAN.into(),
-        "4".into(),
+/// The owner's proposal, built the way the owner's phone builds it, with a salt of its own choosing.
+fn proposal(nonce: u64, fresh: u8) -> SafeTx {
+    let owner: Address = OWNER.parse().unwrap();
+    let guardian: Address = GUARDIAN.parse().unwrap();
+    let plan = core_plan(&CoreParams {
+        chain_id: 84_532,
+        owner,
+        guardian,
+        cooldown_secs: 86_400,
+        salt: params().salt,
+    })
+    .unwrap();
+    let c = plan.config;
+    let built = replace_guardian_request_with(
+        &c,
+        &[guardian, owner],
+        &[c.canceller, c.delay],
+        NEW_GUARDIAN.parse().unwrap(),
+        U256::from(nonce),
+        &[fresh; 32],
     )
     .unwrap();
-    assert_eq!(replaced.tx.safe, config.safe);
-    assert_eq!(replaced.tx.nonce, "4");
-    assert_eq!(replaced.config.guardian, NEW_GUARDIAN);
-    assert_eq!(replaced.config.safe, config.safe);
-    assert_eq!(replaced.config.delay, config.delay);
-    assert_ne!(replaced.config.canceller, config.canceller);
+    SafeTx::from(&built.tx)
+}
+
+fn matching(
+    owners: Vec<String>,
+    modules: Vec<String>,
+    new_guardian: &str,
+    proposed: SafeTx,
+) -> Result<vigil_core_ffi::GuardianReplacement, SignError> {
+    replace_guardian_tx_matching(
+        config(),
+        owners,
+        modules,
+        new_guardian.into(),
+        proposed.nonce.clone(),
+        proposed,
+    )
 }
 
 #[test]
-fn a_guardian_replacement_for_other_owners_or_modules_is_refused() {
+fn a_matching_replacement_comes_with_the_vault_it_leaves_behind() {
+    let config = config();
+    for fresh in [1, 2] {
+        let proposed = proposal(4, fresh);
+        let replaced = matching(
+            vec![GUARDIAN.into(), OWNER.into()],
+            vec![config.canceller.clone(), config.delay.clone()],
+            NEW_GUARDIAN,
+            proposed.clone(),
+        )
+        .unwrap();
+        assert_eq!(replaced.tx, proposed);
+        assert_eq!(replaced.config.guardian, NEW_GUARDIAN);
+        assert_eq!(replaced.config.safe, config.safe);
+        assert_eq!(replaced.config.delay, config.delay);
+        assert_ne!(replaced.config.canceller, config.canceller);
+    }
+}
+
+#[test]
+fn a_changed_proposal_is_refused() {
+    let config = config();
+    let owners = || vec![GUARDIAN.to_string(), OWNER.to_string()];
+    let modules = || vec![config.canceller.clone(), config.delay.clone()];
+    let good = proposal(4, 1);
+    let mut data = good.clone();
+    data.data[40] ^= 1;
+    let mut longer = good.clone();
+    longer.data.push(0);
+    let mut flipped = good.clone();
+    flipped.operation = SafeOperation::Call;
+    let mut nonce = good.clone();
+    nonce.nonce = "5".into();
+    for bad in [data, longer, flipped, nonce] {
+        let refused = matching(owners(), modules(), NEW_GUARDIAN, bad);
+        assert!(matches!(refused, Err(SignError::Refused { .. })));
+    }
+    let mut unparsable = good;
+    unparsable.to = "not an address".into();
+    assert!(matches!(
+        matching(owners(), modules(), NEW_GUARDIAN, unparsable),
+        Err(SignError::Refused { .. })
+    ));
+}
+
+#[test]
+fn a_matching_replacement_for_other_owners_or_modules_is_refused() {
     let config = config();
     let modules = vec![config.canceller.clone(), config.delay.clone()];
     for (owners, modules, new_guardian) in [
@@ -296,13 +368,7 @@ fn a_guardian_replacement_for_other_owners_or_modules_is_refused() {
             "not an address",
         ),
     ] {
-        let refused = replace_guardian_tx(
-            config.clone(),
-            owners,
-            modules,
-            new_guardian.into(),
-            "0".into(),
-        );
+        let refused = matching(owners, modules, new_guardian, proposal(0, 1));
         assert!(
             matches!(refused, Err(SignError::Refused { .. })),
             "{new_guardian}"

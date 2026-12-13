@@ -61,6 +61,7 @@ const signerOnly = [
   // The signer-only `ReplaceGuardian` record shares its name with a public enum variant, so
   // the function that returns it stands in for both.
   'replace_guardian_request',
+  'replace_guardian_request_matching',
   'SlotMode',
   'Pairing',
   'PairedRecord',
@@ -106,7 +107,7 @@ void test('exported functions are exactly the TypeScript surface built so far', 
     'parseFlags',
     'permit2AllowanceReads',
     'permit2InvalidateCall',
-    'replaceGuardianTx',
+    'replaceGuardianTxMatching',
     'revokeCall',
     'safeExecCall',
     'safeTxHash',

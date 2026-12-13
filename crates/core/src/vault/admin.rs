@@ -105,6 +105,82 @@ pub fn replace_guardian_request_with(
     safe_nonce: U256,
     fresh: &[u8; 32],
 ) -> Result<ReplaceGuardian, SignError> {
+    let salt: B256 = keccak256(
+        [
+            b"vigil-guardian-replacement-v1".as_slice(),
+            config.safe.as_slice(),
+            new_guardian.as_slice(),
+            &safe_nonce.to_be_bytes::<32>(),
+            fresh,
+        ]
+        .concat(),
+    );
+    build(config, owners, modules, new_guardian, safe_nonce, salt)
+}
+
+/// The replacement another phone proposed, accepted only if it is exactly what this phone builds from its
+/// own reads of the vault. The canceller's salt is the one thing taken from the proposal, because the
+/// proposer drew it at random; every other byte comes from the caller's inputs, and the proposal must equal
+/// the rebuilt transaction in full. This is how the guardian checks the owner's request before signing it.
+///
+/// # Errors
+///
+/// `Refused` when the proposal is not a replacement batch, differs from the rebuilt one in any byte, or
+/// the inputs are not this vault's.
+pub fn replace_guardian_request_matching(
+    config: &VaultConfig,
+    owners: &[Address],
+    modules: &[Address],
+    new_guardian: Address,
+    safe_nonce: U256,
+    proposed: &SafeTx,
+) -> Result<ReplaceGuardian, SignError> {
+    let salt = proposed_salt(&proposed.data).ok_or_else(|| refused(ReasonCode::MalformedInput))?;
+    let built = build(config, owners, modules, new_guardian, safe_nonce, salt)?;
+    if built.tx != *proposed {
+        return Err(refused(ReasonCode::MalformedInput));
+    }
+    Ok(built)
+}
+
+/// The salt in the third call of a `multiSend(bytes)` batch laid out as the builder lays it out: the
+/// first 32 bytes of the data sent to the deployer. None for anything that does not decode that way.
+fn proposed_salt(data: &[u8]) -> Option<B256> {
+    let word = |at: usize| -> Option<usize> {
+        let bytes = data.get(at..at.checked_add(32)?)?;
+        usize::try_from(U256::from_be_slice(bytes)).ok()
+    };
+    // Selector, then the offset of the bytes argument, its length and the packed calls.
+    if word(4)? != 32 {
+        return None;
+    }
+    let packed_len = word(36)?;
+    let packed = data.get(68..68usize.checked_add(packed_len)?)?;
+    let mut rest = packed;
+    for index in 0..3 {
+        // Operation, target, value, length, then the data.
+        let length = usize::try_from(U256::from_be_slice(rest.get(53..85)?)).ok()?;
+        let end = 85usize.checked_add(length)?;
+        let call = rest.get(..end)?;
+        if index == 2 {
+            if call.get(1..21)? != SINGLETON_FACTORY.as_slice() {
+                return None;
+            }
+            return Some(B256::from_slice(call.get(85..117)?));
+        }
+        rest = rest.get(end..)?;
+    }
+    None
+}
+
+fn build(
+    config: &VaultConfig,
+    owners: &[Address],
+    modules: &[Address],
+    new_guardian: Address,
+    safe_nonce: U256,
+    salt: B256,
+) -> Result<ReplaceGuardian, SignError> {
     let bad = || refused(ReasonCode::MalformedInput);
     if pins::chain_pins(config.chain_id).is_none()
         || new_guardian.is_zero()
@@ -118,16 +194,6 @@ pub fn replace_guardian_request_with(
     let prev_owner = previous(owners, config.guardian).ok_or_else(bad)?;
     let prev_module = previous(modules, config.canceller).ok_or_else(bad)?;
 
-    let salt: B256 = keccak256(
-        [
-            b"vigil-guardian-replacement-v1".as_slice(),
-            config.safe.as_slice(),
-            new_guardian.as_slice(),
-            &safe_nonce.to_be_bytes::<32>(),
-            fresh,
-        ]
-        .concat(),
-    );
     let new_canceller = canceller::address(config.safe, config.delay, new_guardian, salt);
     let deploy = [
         salt.as_slice(),

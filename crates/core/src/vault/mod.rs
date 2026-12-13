@@ -19,7 +19,7 @@ pub(crate) use safe::recover;
 
 pub use admin::{
     AdminIntent, AdminTicket, ReplaceGuardian, replace_guardian_request,
-    replace_guardian_request_with,
+    replace_guardian_request_matching, replace_guardian_request_with,
 };
 pub use delay::{
     DelayItem, DelayState, delay_execute_call, delay_item_hash, delay_queue_call,

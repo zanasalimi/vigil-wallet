@@ -16,7 +16,7 @@ use vigil_core_ffi::{
     Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome,
     ReasonCode, Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
     SlotMode, VaultActionKind, VaultConfig, VaultParams, VaultRef, provision,
-    replace_guardian_request, unlock, vault_plan,
+    replace_guardian_request, replace_guardian_request_matching, unlock, vault_plan,
 };
 
 const PIN: &[u8] = b"123456";
@@ -295,4 +295,47 @@ fn a_replacement_for_reads_that_are_not_this_vault_is_refused() {
     )
     .unwrap_err();
     assert!(matches!(error, SignError::Refused { .. }));
+}
+
+#[test]
+fn the_guardian_signs_the_owners_exact_transaction_through_its_own_ticket() {
+    let session = session();
+    let (config, owners) = replacement(&session);
+    let guardians_reads = (
+        vec![GUARDIAN.to_string(), session.address(0).unwrap()],
+        vec![config.canceller.clone(), config.delay.clone()],
+    );
+    let ours = replace_guardian_request_matching(
+        config.clone(),
+        guardians_reads.0.clone(),
+        guardians_reads.1.clone(),
+        NEW_GUARDIAN.into(),
+        "1".into(),
+        owners.tx.clone(),
+    )
+    .unwrap();
+    assert_eq!(ours.tx, owners.tx);
+    assert_eq!(ours.config, owners.config);
+
+    let request = SignRequest::SafeTx {
+        signer: SIGNER,
+        tx: ours.tx,
+        ticket: Some(ours.ticket),
+    };
+    let prepared = session
+        .prepare(request.clone(), vec![], holding(&config))
+        .unwrap();
+    assert!(matches!(prepared.outcome, PolicyOutcome::Guarded { .. }));
+
+    let mut changed = owners.tx;
+    changed.data[40] ^= 1;
+    let refused = replace_guardian_request_matching(
+        config,
+        guardians_reads.0,
+        guardians_reads.1,
+        NEW_GUARDIAN.into(),
+        "1".into(),
+        changed,
+    );
+    assert!(matches!(refused, Err(SignError::Refused { .. })));
 }

@@ -11,7 +11,8 @@ use vigil_core::decode::{Call, decode_calldata};
 use vigil_core::policy::{ReasonCode, SignError};
 use vigil_core::vault::{
     AdminIntent, MULTISEND_CALL_ONLY, Operation, SINGLETON_FACTORY, SafeTx, VaultConfig,
-    VaultParams, replace_guardian_request, replace_guardian_request_with, vault_plan,
+    VaultParams, replace_guardian_request, replace_guardian_request_matching,
+    replace_guardian_request_with, vault_plan,
 };
 
 const OWNER: Address = address!("f39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -293,4 +294,163 @@ fn given_bytes_make_the_same_replacement_and_other_bytes_another() {
         build([1; 32]).config.canceller,
         build([2; 32]).config.canceller
     );
+}
+
+mod matching {
+    use super::*;
+
+    const OTHER: Address = address!("90F79bf6EB2c4f870365E785982E1f101E927f1C");
+
+    struct Fixture {
+        c: VaultConfig,
+        owners: [Address; 2],
+        modules: [Address; 2],
+        proposed: SafeTx,
+    }
+
+    fn fixture() -> Fixture {
+        let c = config();
+        let owners = [GUARDIAN, OWNER];
+        let modules = [c.canceller, c.delay];
+        let proposed = replace_guardian_request(&c, &owners, &modules, NEW_GUARDIAN, U256::from(3))
+            .unwrap()
+            .tx;
+        Fixture {
+            c,
+            owners,
+            modules,
+            proposed,
+        }
+    }
+
+    fn check(f: &Fixture, proposed: &SafeTx) -> Result<(), SignError> {
+        replace_guardian_request_matching(
+            &f.c,
+            &f.owners,
+            &f.modules,
+            NEW_GUARDIAN,
+            U256::from(3),
+            proposed,
+        )
+        .map(|_| ())
+    }
+
+    #[test]
+    fn the_owners_own_transaction_is_accepted_with_a_ticket_for_it() {
+        let f = fixture();
+        let built = replace_guardian_request_matching(
+            &f.c,
+            &f.owners,
+            &f.modules,
+            NEW_GUARDIAN,
+            U256::from(3),
+            &f.proposed,
+        )
+        .unwrap();
+        assert_eq!(built.tx, f.proposed);
+        assert!(built.ticket.authorises(&f.proposed));
+        assert_eq!(built.config.guardian, NEW_GUARDIAN);
+    }
+
+    #[test]
+    fn any_salt_the_owner_chose_is_accepted_when_the_rest_is_consistent() {
+        let f = fixture();
+        for bytes in [[1u8; 32], [2u8; 32], [0xff; 32]] {
+            let own = replace_guardian_request_with(
+                &f.c,
+                &f.owners,
+                &f.modules,
+                NEW_GUARDIAN,
+                U256::from(3),
+                &bytes,
+            )
+            .unwrap();
+            let seen = replace_guardian_request_matching(
+                &f.c,
+                &f.owners,
+                &f.modules,
+                NEW_GUARDIAN,
+                U256::from(3),
+                &own.tx,
+            )
+            .unwrap();
+            assert_eq!(seen.config, own.config);
+        }
+    }
+
+    #[test]
+    fn every_changed_byte_is_refused() {
+        let f = fixture();
+        for at in 0..f.proposed.data.len() {
+            let mut tx = f.proposed.clone();
+            tx.data[at] ^= 1;
+            assert!(check(&f, &tx).is_err(), "byte {at} changed");
+        }
+    }
+
+    #[test]
+    fn other_fields_of_the_transaction_are_refused() {
+        let f = fixture();
+        let mut other = f.proposed.clone();
+        other.nonce = U256::from(4);
+        assert!(check(&f, &other).is_err());
+        let mut other = f.proposed.clone();
+        other.operation = Operation::Call;
+        assert!(check(&f, &other).is_err());
+        let mut other = f.proposed.clone();
+        other.value = U256::from(1);
+        assert!(check(&f, &other).is_err());
+        let mut other = f.proposed.clone();
+        other.to = OTHER;
+        assert!(check(&f, &other).is_err());
+        let mut other = f.proposed.clone();
+        other.safe = OTHER;
+        assert!(check(&f, &other).is_err());
+        let mut other = f.proposed.clone();
+        other.chain_id += 1;
+        assert!(check(&f, &other).is_err());
+    }
+
+    #[test]
+    fn trailing_data_and_truncation_are_refused() {
+        let f = fixture();
+        let mut longer = f.proposed.clone();
+        longer.data.push(0);
+        assert!(check(&f, &longer).is_err());
+        let mut shorter = f.proposed.clone();
+        shorter.data.pop();
+        assert!(check(&f, &shorter).is_err());
+        let mut empty = f.proposed.clone();
+        empty.data.clear();
+        assert!(check(&f, &empty).is_err());
+    }
+
+    #[test]
+    fn a_proposal_for_another_guardian_or_inputs_is_refused() {
+        let f = fixture();
+        let for_other = replace_guardian_request(&f.c, &f.owners, &f.modules, OTHER, U256::from(3))
+            .unwrap()
+            .tx;
+        assert!(check(&f, &for_other).is_err());
+        let swapped = [OWNER, GUARDIAN];
+        let refused = replace_guardian_request_matching(
+            &f.c,
+            &swapped,
+            &f.modules,
+            NEW_GUARDIAN,
+            U256::from(3),
+            &f.proposed,
+        );
+        assert!(refused.is_err(), "another owner order gives other calls");
+        let other_module = [f.c.canceller, OTHER];
+        let refused = replace_guardian_request_matching(
+            &f.c,
+            &f.owners,
+            &other_module,
+            NEW_GUARDIAN,
+            U256::from(3),
+            &f.proposed,
+        );
+        assert!(refused.is_err());
+    }
 }

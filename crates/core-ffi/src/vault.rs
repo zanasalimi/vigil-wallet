@@ -593,42 +593,46 @@ pub fn delay_release_request(
 }
 
 /// A guardian replacement as a Safe transaction, and the vault as it is once the transaction has run.
-/// It carries no ticket, so it cannot be signed through the policy; the screens use it to show and
-/// send the transaction the native signer builds the same way from the same reads.
+/// It carries no ticket, so it cannot be signed through the policy; the screens use it to check the
+/// transaction another phone proposed.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct GuardianReplacement {
     pub tx: SafeTx,
     pub config: VaultConfig,
 }
 
-/// Retires the guardian's canceller and installs one for `new_guardian`. `owners` and `modules` are
-/// fresh reads in the Safe's list order.
+/// The reads of a Safe's owners and modules, parsed.
+fn address_list(items: &[String]) -> Result<Vec<alloy_primitives::Address>, SignError> {
+    items.iter().map(|item| parse_address(item)).collect()
+}
+
+/// Accepts a guardian replacement another phone proposed only if it is exactly what the core builds from
+/// these fresh reads for `new_guardian`; the proposer's canceller salt is the one thing taken from it.
+/// `owners` and `modules` are reads in the Safe's list order.
 ///
 /// # Errors
 ///
-/// `Refused` for reads that are not this vault's or an unusable new guardian.
+/// `Refused` when the reads are not this vault's, the new guardian is unusable, or `proposed` differs
+/// from the rebuilt transaction in any byte.
 #[uniffi::export]
-pub fn replace_guardian_tx(
+pub fn replace_guardian_tx_matching(
     config: VaultConfig,
     owners: Vec<String>,
     modules: Vec<String>,
     new_guardian: String,
     safe_nonce: String,
+    proposed: SafeTx,
 ) -> Result<GuardianReplacement, SignError> {
     guarded(|| {
         let config = config.parse().map_err(|_| refused_malformed())?;
-        let list = |items: &[String]| {
-            items
-                .iter()
-                .map(|item| parse_address(item))
-                .collect::<Result<Vec<_>, _>>()
-        };
-        let request = core::replace_guardian_request(
+        let proposed = core::SafeTx::try_from(&proposed)?;
+        let request = core::replace_guardian_request_matching(
             &config,
-            &list(&owners)?,
-            &list(&modules)?,
+            &address_list(&owners)?,
+            &address_list(&modules)?,
             parse_address(&new_guardian)?,
             parse_amount(&safe_nonce)?,
+            &proposed,
         )
         .map_err(refused)?;
         Ok(GuardianReplacement {
@@ -643,7 +647,8 @@ mod admin {
     use std::sync::Arc;
 
     use super::{
-        AdminTicket, SafeTx, VaultConfig, core, parse_address, refused, refused_malformed,
+        AdminTicket, SafeTx, VaultConfig, address_list, core, parse_address, refused,
+        refused_malformed,
     };
     use crate::guard::guarded;
     use crate::policy::SignError;
@@ -674,30 +679,59 @@ mod admin {
     ) -> Result<ReplaceGuardian, SignError> {
         guarded(|| {
             let config = config.parse().map_err(|_| refused_malformed())?;
-            let list = |items: &[String]| {
-                items
-                    .iter()
-                    .map(|item| parse_address(item))
-                    .collect::<Result<Vec<_>, _>>()
-            };
             let request = core::replace_guardian_request(
                 &config,
-                &list(&owners)?,
-                &list(&modules)?,
+                &address_list(&owners)?,
+                &address_list(&modules)?,
                 parse_address(&new_guardian)?,
                 super::parse_amount(&safe_nonce)?,
             )
             .map_err(refused)?;
-            Ok(ReplaceGuardian {
-                tx: (&request.tx).into(),
-                ticket: Arc::new(AdminTicket {
-                    inner: request.ticket,
-                }),
-                config: (&request.config).into(),
-            })
+            Ok(ticketed(request))
         })
+    }
+
+    /// The guardian's side: the same transaction as the owner's `proposed` one, with a ticket, only if it is
+    /// exactly what the core builds from these fresh reads. Only the native signer can call it.
+    ///
+    /// # Errors
+    ///
+    /// `Refused` for reads that are not this vault's, or a proposal that differs in any byte.
+    #[uniffi::export]
+    pub fn replace_guardian_request_matching(
+        config: VaultConfig,
+        owners: Vec<String>,
+        modules: Vec<String>,
+        new_guardian: String,
+        safe_nonce: String,
+        proposed: SafeTx,
+    ) -> Result<ReplaceGuardian, SignError> {
+        guarded(|| {
+            let config = config.parse().map_err(|_| refused_malformed())?;
+            let proposed = core::SafeTx::try_from(&proposed)?;
+            let request = core::replace_guardian_request_matching(
+                &config,
+                &address_list(&owners)?,
+                &address_list(&modules)?,
+                parse_address(&new_guardian)?,
+                super::parse_amount(&safe_nonce)?,
+                &proposed,
+            )
+            .map_err(refused)?;
+            Ok(ticketed(request))
+        })
+    }
+
+    fn ticketed(request: core::ReplaceGuardian) -> ReplaceGuardian {
+        ReplaceGuardian {
+            tx: (&request.tx).into(),
+            ticket: Arc::new(AdminTicket {
+                inner: request.ticket,
+            }),
+            config: (&request.config).into(),
+        }
     }
 }
 
 #[cfg(feature = "signer")]
-pub use admin::{ReplaceGuardian, replace_guardian_request};
+pub use admin::{ReplaceGuardian, replace_guardian_request, replace_guardian_request_matching};
