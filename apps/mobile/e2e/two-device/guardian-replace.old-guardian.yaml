@@ -79,6 +79,11 @@ env:
 - assertVisible: This phone is no longer a guardian
 - assertVisible: The vault now uses another phone. You can erase this one.
 - tapOn: Remove this vault from this phone
+# Erasing what the phone saved cannot be undone, so it asks once more; it no longer guards the
+# vault, so no PIN follows.
+- extendedWaitUntil:
+    visible: Remove this vault\?
+- tapOn: Remove
 - extendedWaitUntil:
     visible:
       id: guardian-not-paired
