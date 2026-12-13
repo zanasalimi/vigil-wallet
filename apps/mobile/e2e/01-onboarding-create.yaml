@@ -77,7 +77,7 @@ env:
 
 # The biometric offer only appears when something is enrolled.
 - extendedWaitUntil:
-    visible: Not now|Set a screen lock first|Add a second PIN?
+    visible: Not now|Set a screen lock first|Add a second PIN\?
     timeout: 30000
 - runFlow:
     when:

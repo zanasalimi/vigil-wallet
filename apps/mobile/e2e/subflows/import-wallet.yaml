@@ -27,7 +27,7 @@ appId: app.vigil.wallet
     env:
       PIN: ${PIN}
 - extendedWaitUntil:
-    visible: Not now|Set a screen lock first|Add a backup file?
+    visible: Not now|Set a screen lock first|Add a backup file\?
     timeout: 30000
 - runFlow:
     when:
