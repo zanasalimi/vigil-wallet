@@ -161,10 +161,12 @@ jobs:
           CODE_SIGN_ENTITLEMENTS=$PWD/e2e-simulator.entitlements
           'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) E2E_SIMULATOR'
 
+      # A simulator build carries its entitlements as a plist inside the binary, not in the
+      # signature, so the check looks there.
       - name: Check the app can reach the Keychain
-        run: |
-          codesign -d --entitlements - apps/mobile/ios/build/Build/Products/Release-iphonesimulator/Vigil.app 2>&1 \
-            | tee /dev/stderr | grep -q application-identifier
+        run: >
+          grep -a -q '<key>application-identifier</key>'
+          apps/mobile/ios/build/Build/Products/Release-iphonesimulator/Vigil.app/Vigil
 
       - name: Boot a simulator and install the app
         run: |
