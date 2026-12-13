@@ -60,7 +60,8 @@ const clipboardCommands = {
 
 function copyToClipboard(text) {
   const command = clipboardCommands[process.platform];
-  if (command === undefined) return Promise.reject(new Error('no clipboard on ' + process.platform));
+  if (command === undefined)
+    return Promise.reject(new Error('no clipboard on ' + process.platform));
   return new Promise((resolve, reject) => {
     const child = spawn(command[0], command[1], { stdio: ['pipe', 'ignore', 'ignore'] });
     child.on('error', reject);
