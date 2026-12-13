@@ -282,7 +282,10 @@ class SignerModule : Module() {
         return@Coroutine mapOf("status" to "error")
       }
       when (val outcome = controller.sign(input)) {
-        is SignOutcome.Signed -> mapOf("status" to "signed", "signature" to Encoding.toHex(outcome.signature))
+        is SignOutcome.Signed -> {
+          val signed = mapOf("status" to "signed", "signature" to Encoding.toHex(outcome.signature))
+          outcome.replacement?.let { signed + ("replacement" to it.toWire()) } ?: signed
+        }
         SignOutcome.Rejected -> mapOf("status" to "rejected")
         is SignOutcome.Blocked -> mapOf("status" to "blocked", "reasons" to outcome.reasons)
         SignOutcome.Stale -> mapOf("status" to "stale")

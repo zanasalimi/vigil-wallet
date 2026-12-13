@@ -1091,7 +1091,13 @@ final class SignerController {
           finish: finish))
     }
     if signed, let bytes = signature {
-      return ["status": "signed", "signature": hex(bytes)]
+      var result: [String: Any] = ["status": "signed", "signature": hex(bytes)]
+      // The replacement was built once for this attempt; the app must use that one, never build its own.
+      if case let .replaceGuardian(replace)? = input.vault {
+        guard let built = try? open.replacement(chainId: input.chainId, replace) else { return ["status": "error"] }
+        result["replacement"] = built.wire
+      }
+      return result
     }
     if stale { return ["status": "stale"] }
     return ["status": "rejected"]

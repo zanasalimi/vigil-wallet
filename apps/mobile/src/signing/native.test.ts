@@ -1,5 +1,5 @@
 import { privateKeyToAccount } from 'viem/accounts';
-import { parseTransaction, type Hex } from 'viem';
+import { getAddress, parseTransaction, type Hex } from 'viem';
 
 import type { SignContextInput, SignRequestInput, SignResult } from '../../modules/signer';
 import { buildUnsignedTransaction } from '../send/transaction';
@@ -504,33 +504,108 @@ describe('vault signing', () => {
     expect(captured).toHaveLength(0);
   });
 
-  it('sends a guardian replacement as fresh reads, with no ticket field', async () => {
-    const { native, captured } = deps([{ status: 'signed', signature }]);
+  describe('a guardian replacement', () => {
+    const delay = '0x5555555555555555555555555555555555555555';
+    const canceller = '0x6666666666666666666666666666666666666666';
     const config = {
       chainId: 84532,
       safe,
-      delay: '0x5555555555555555555555555555555555555555',
-      canceller: '0x6666666666666666666666666666666666666666',
+      delay,
+      canceller,
       owner,
       guardian,
       cooldownSecs: 86_400,
       expirationSecs: 604_800,
     } as const;
-    const outcome = await createNativeSigning(native).signReplaceGuardian({
+    const request = {
       signer: { kind: 'derived', index: 0 },
       config,
       owners: [owner, guardian],
       modules: [config.delay, config.canceller],
       newGuardian: '0x7777777777777777777777777777777777777777',
       safeNonce: 3n,
+    } as const;
+    const replacement = {
+      tx: {
+        safe,
+        to: '0x9641d764fc13c8B624c04430C7356C1C7C8102e2',
+        value: '0',
+        data: 'abcd',
+        operation: 'delegate_call',
+        nonce: '3',
+      },
+      config: {
+        safe,
+        delay,
+        canceller: '0x8888888888888888888888888888888888888888',
+        owner,
+        guardian: request.newGuardian,
+        cooldownSecs: 86_400,
+        expirationSecs: 604_800,
+      },
+    } as const;
+
+    it('sends fresh reads with no ticket field and returns the transaction the signer signed', async () => {
+      const { native, captured } = deps([{ status: 'signed', signature, replacement }]);
+      const outcome = await createNativeSigning(native).signReplaceGuardian(request);
+      expect(outcome).toEqual({
+        kind: 'signed',
+        signature: `0x${signature}`,
+        tx: {
+          chainId: 84532,
+          safe: getAddress(safe),
+          to: '0x9641d764fc13c8B624c04430C7356C1C7C8102e2',
+          value: 0n,
+          data: '0xabcd',
+          operation: 'delegate_call',
+          nonce: 3n,
+        },
+        after: {
+          chainId: 84532,
+          safe: getAddress(safe),
+          delay: getAddress(delay),
+          canceller: getAddress(replacement.config.canceller),
+          owner: getAddress(owner),
+          guardian: getAddress(request.newGuardian),
+          cooldownSecs: 86_400,
+          expirationSecs: 604_800,
+        },
+      });
+      const sent = captured[0]?.request;
+      expect(sent?.kind).toBe('replace_guardian');
+      expect(JSON.stringify(sent)).not.toMatch(/ticket/i);
+      expect(sent).toMatchObject({
+        chainId: '84532',
+        replaceGuardian: { safeNonce: '3', config: { safe, cooldownSecs: 86_400 } },
+      });
     });
-    expect(outcome).toEqual({ kind: 'signed', signature: `0x${signature}` });
-    const sent = captured[0]?.request;
-    expect(sent?.kind).toBe('replace_guardian');
-    expect(JSON.stringify(sent)).not.toMatch(/ticket/i);
-    expect(sent).toMatchObject({
-      chainId: '84532',
-      replaceGuardian: { safeNonce: '3', config: { safe, cooldownSecs: 86_400 } },
+
+    it('is unavailable when the signer reports no replacement', async () => {
+      const { native } = deps([{ status: 'signed', signature }]);
+      expect(await createNativeSigning(native).signReplaceGuardian(request)).toEqual({
+        kind: 'unavailable',
+      });
+    });
+
+    it.each([
+      ['another Safe', { ...replacement, tx: { ...replacement.tx, safe: owner } }],
+      ['another nonce', { ...replacement, tx: { ...replacement.tx, nonce: '4' } }],
+      [
+        'another vault in the config',
+        { ...replacement, config: { ...replacement.config, safe: owner } },
+      ],
+      [
+        'another owner in the config',
+        { ...replacement, config: { ...replacement.config, owner: guardian } },
+      ],
+      ['a malformed address', { ...replacement, tx: { ...replacement.tx, to: '0x12' } }],
+      ['a malformed value', { ...replacement, tx: { ...replacement.tx, value: '-1' } }],
+      ['upper case data', { ...replacement, tx: { ...replacement.tx, data: 'ABCD' } }],
+    ])('is unavailable when the signer reports %s', async (_name, reported) => {
+      const { native } = deps([{ status: 'signed', signature, replacement: reported }]);
+      expect(await createNativeSigning(native).signReplaceGuardian(request)).toEqual({
+        kind: 'unavailable',
+      });
     });
   });
 });

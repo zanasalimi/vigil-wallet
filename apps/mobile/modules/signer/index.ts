@@ -279,8 +279,22 @@ export interface SignContextInput {
   permit2Reads: { token: string; spender: string; result: string }[];
 }
 
+/** The guardian replacement the signer built and signed, exactly as it signed it. */
+export interface ReplacementResult {
+  tx: SafeTxInput;
+  config: {
+    safe: string;
+    delay: string;
+    canceller: string;
+    owner: string;
+    guardian: string;
+    cooldownSecs: number;
+    expirationSecs: number;
+  };
+}
+
 export type SignResult =
-  | { status: 'signed'; signature: string }
+  | { status: 'signed'; signature: string; replacement?: ReplacementResult }
   | { status: 'rejected' }
   | { status: 'blocked'; reasons: string[] }
   // The confirmation no longer matches what the core rebuilt: ask for a fresh verdict.

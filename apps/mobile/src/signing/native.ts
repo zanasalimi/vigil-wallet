@@ -1,5 +1,8 @@
 import {
   bytesToHex,
+  getAddress,
+  isAddress,
+  isAddressEqual,
   parseTransaction,
   recoverTransactionAddress,
   type Address,
@@ -97,6 +100,16 @@ export interface SafeTxFields {
   nonce: bigint;
 }
 
+/** The replacement the signer built, which its signature covers, and the vault once it has run. */
+export interface SignedReplacement {
+  tx: SafeTxFields;
+  after: VaultConfigFields;
+}
+
+export type ReplaceGuardianOutcome =
+  | (Extract<MessageOutcome, { kind: 'signed' }> & SignedReplacement)
+  | Exclude<MessageOutcome, { kind: 'signed' }>;
+
 export interface SafeTxRequest {
   signer: SignerRef;
   tx: SafeTxFields;
@@ -143,7 +156,7 @@ export interface VaultSigner {
   /** A 65-byte owner signature on a Safe transaction, for the other phone or `safe_exec_call`. */
   signSafeTx(request: SafeTxRequest): Promise<MessageOutcome>;
   /** Core-built admin change; needs the PIN and a 3 second hold on the sheet. */
-  signReplaceGuardian(request: ReplaceGuardianRequest): Promise<MessageOutcome>;
+  signReplaceGuardian(request: ReplaceGuardianRequest): Promise<ReplaceGuardianOutcome>;
   /** The one transaction that creates a vault, signed and ready to broadcast. */
   createVault(request: VaultCreateRequest): Promise<SigningOutcome>;
 }
@@ -170,6 +183,93 @@ function messageOutcome(result: SignResult | 'locked' | 'unavailable'): MessageO
   }
 }
 const hexBody = /^(?:[0-9a-f]{2})+$/;
+
+const operations: readonly string[] = ['call', 'delegate_call'];
+const decimal = /^(?:0|[1-9][0-9]*)$/;
+
+function addressOf(value: string): Address | null {
+  return isAddress(value, { strict: false }) ? getAddress(value) : null;
+}
+
+/**
+ * The signer mints the replacement, so the transaction it reports is the one its signature covers. It is
+ * accepted only for the vault, owner and nonce that were asked for; anything else is treated as no answer.
+ */
+function signedReplacement(
+  replacement: NonNullable<Extract<SignResult, { status: 'signed' }>['replacement']>,
+  request: ReplaceGuardianRequest,
+): SignedReplacement | null {
+  const { tx, config } = replacement;
+  const { config: asked } = request;
+  const txSafe = addressOf(tx.safe);
+  const to = addressOf(tx.to);
+  const safe = addressOf(config.safe);
+  const delay = addressOf(config.delay);
+  const canceller = addressOf(config.canceller);
+  const owner = addressOf(config.owner);
+  const guardian = addressOf(config.guardian);
+  if (
+    txSafe === null ||
+    to === null ||
+    safe === null ||
+    delay === null ||
+    canceller === null ||
+    owner === null ||
+    guardian === null ||
+    !decimal.test(tx.value) ||
+    !decimal.test(tx.nonce) ||
+    tx.data !== tx.data.toLowerCase() ||
+    !/^(?:[0-9a-f]{2})*$/.test(tx.data) ||
+    !operations.includes(tx.operation) ||
+    !Number.isSafeInteger(config.cooldownSecs) ||
+    !Number.isSafeInteger(config.expirationSecs)
+  ) {
+    return null;
+  }
+  if (
+    !isAddressEqual(txSafe, asked.safe) ||
+    !isAddressEqual(safe, asked.safe) ||
+    !isAddressEqual(owner, asked.owner) ||
+    BigInt(tx.nonce) !== request.safeNonce
+  ) {
+    return null;
+  }
+  return {
+    tx: {
+      chainId: asked.chainId,
+      safe: txSafe,
+      to,
+      value: BigInt(tx.value),
+      data: `0x${tx.data}`,
+      operation: tx.operation,
+      nonce: BigInt(tx.nonce),
+    },
+    after: {
+      chainId: asked.chainId,
+      safe,
+      delay,
+      canceller,
+      owner,
+      guardian,
+      cooldownSecs: config.cooldownSecs,
+      expirationSecs: config.expirationSecs,
+    },
+  };
+}
+
+function replacementOutcome(
+  result: SignResult | 'locked' | 'unavailable',
+  request: ReplaceGuardianRequest,
+): ReplaceGuardianOutcome {
+  const outcome = safeSignatureOutcome(result);
+  if (outcome.kind !== 'signed') return outcome;
+  if (result === 'locked' || result === 'unavailable' || result.status !== 'signed') {
+    return { kind: 'unavailable' };
+  }
+  const replacement =
+    result.replacement === undefined ? null : signedReplacement(result.replacement, request);
+  return replacement === null ? { kind: 'unavailable' } : { ...outcome, ...replacement };
+}
 
 function safeSignatureOutcome(result: SignResult | 'locked' | 'unavailable'): MessageOutcome {
   if (result !== 'locked' && result !== 'unavailable' && result.status === 'signed') {
@@ -377,7 +477,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
       return safeSignatureOutcome(result);
     },
 
-    async signReplaceGuardian(request): Promise<MessageOutcome> {
+    async signReplaceGuardian(request): Promise<ReplaceGuardianOutcome> {
       const { config } = request;
       const result = await call(
         {
@@ -404,7 +504,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
         contextOf({ kind: 'wallet' }),
         1,
       );
-      return safeSignatureOutcome(result);
+      return replacementOutcome(result, request);
     },
 
     async createVault(request): Promise<SigningOutcome> {

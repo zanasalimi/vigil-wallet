@@ -174,6 +174,10 @@ protocol CoreSession: FilterSession, ReleaseCore {
   /// The pin the vault of a guardian replacement has once it has run: the new guardian and the canceller the
   /// core installs for it. Throws `SignFailure`.
   func replacedPin(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> VaultPin
+  /// The transaction a guardian replacement signs and the vault as it is once it has run. It is the one the
+  /// sheet showed and the signature covers, so JavaScript hands this on instead of building its own.
+  /// Throws `SignFailure`.
+  func replacement(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> GuardianReplacement
   /// Throws `SignFailure` only for requests that cannot be decoded at all.
   func prepare(_ input: SignInput) throws -> Prepared
   /// Throws `SignFailure`. Returns the signed transaction or the signature.

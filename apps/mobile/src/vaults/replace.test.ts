@@ -12,7 +12,7 @@ import { fakeSigner } from '../../test/fakes/signer';
 import { accessWith, unavailableVaultCore } from '../../test/fakes/services';
 import { supportedChains } from '../chains/chains';
 import type { ChainReader } from '../rpc/reader';
-import type { MessageOutcome } from '../signing/native';
+import type { ReplaceGuardianOutcome } from '../signing/native';
 import type { SigningOutcome } from '../signing/signer';
 import { emptyPersona, saveVault, type PersonaData } from '../store/persona';
 import { createStore } from '../store/store';
@@ -162,7 +162,7 @@ function make(
     world?: () => World;
     readers?: ChainReader[] | null;
     core?: Partial<VaultCore>;
-    sheet?: MessageOutcome;
+    sheet?: ReplaceGuardianOutcome;
     pairing?: Partial<Pairing>;
     paired?: PairedState;
     sent?: SigningOutcome;
@@ -193,8 +193,12 @@ function make(
       replaceGuardian: (c, owners, modules, newOne, nonce) => {
         replaceCalls.push({ c, owners, modules, newOne, nonce });
         return {
-          tx: replacementTx(nonce),
-          after: { ...c, guardian: newOne, canceller: newCanceller },
+          tx: { ...replacementTx(nonce), data: '0xdead' },
+          after: {
+            ...c,
+            guardian: newOne,
+            canceller: '0x9999999999999999999999999999999999999999',
+          },
         };
       },
       execCall: (tx, owners, signatures) => {
@@ -207,7 +211,14 @@ function make(
     vaultSigner: {
       signReplaceGuardian: (request) => {
         signed.push(request);
-        return Promise.resolve(options.sheet ?? { kind: 'signed', signature: ownerSignature });
+        return Promise.resolve(
+          options.sheet ?? {
+            kind: 'signed',
+            signature: ownerSignature,
+            tx: replacementTx(request.safeNonce),
+            after: { ...request.config, guardian: newGuardian, canceller: newCanceller },
+          },
+        );
       },
     },
     signer,
@@ -263,15 +274,8 @@ describe('starting a replacement on the main phone', () => {
   it('signs the replacement the core builds from fresh reads and hands it to the old guardian', async () => {
     const t = make();
     await t.controller.start();
-    expect(t.replaceCalls).toEqual([
-      {
-        c: config,
-        owners: [guardian, owner],
-        modules: [canceller, delay],
-        newOne: newGuardian,
-        nonce: 7n,
-      },
-    ]);
+    // The signature is over the transaction the signer minted, so a second build here would never match it.
+    expect(t.replaceCalls).toEqual([]);
     expect(t.signed).toEqual([
       {
         signer: { kind: 'derived', index: 0 },
@@ -344,13 +348,6 @@ describe('starting a replacement on the main phone', () => {
 
   it('refuses a vault that is not the one the phones agreed on', async () => {
     const t = make({ verify: () => ({ kind: 'mismatch', field: 'owners' }) });
-    await t.controller.start();
-    expect(t.controller.state.get().stage).toEqual({ kind: 'failed', reason: 'mismatch' });
-    expect(t.signed).toEqual([]);
-  });
-
-  it('refuses when the core will not build the replacement from what the chain lists', async () => {
-    const t = make({ core: { replaceGuardian: () => null } });
     await t.controller.start();
     expect(t.controller.state.get().stage).toEqual({ kind: 'failed', reason: 'mismatch' });
     expect(t.signed).toEqual([]);

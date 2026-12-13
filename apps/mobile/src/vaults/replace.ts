@@ -296,18 +296,8 @@ export function createReplaceController(deps: ReplaceDeps): ReplaceController {
       return;
     }
     const newGuardian = getAddress(successor.peer);
-    const built = deps.vaultCore.replaceGuardian(
-      config,
-      lists.owners,
-      lists.modules,
-      newGuardian,
-      nonce,
-    );
-    if (built === null) {
-      fail('mismatch');
-      return;
-    }
-
+    // The signer builds the replacement and signs that same transaction, so this phone uses what comes
+    // back; building it here too would draw another salt and the signature would not fit.
     const signed = await deps.vaultSigner.signReplaceGuardian({
       signer: deps.account.signer,
       config,
@@ -335,7 +325,7 @@ export function createReplaceController(deps: ReplaceDeps): ReplaceController {
     }
     const request = await deps.pairing.pairRelease(
       String(deps.chain.id),
-      safeTxInput(built.tx),
+      safeTxInput(signed.tx),
       signed.signature,
     );
     if (request.status === 'failed') {
@@ -344,13 +334,13 @@ export function createReplaceController(deps: ReplaceDeps): ReplaceController {
     }
     const expiresAtMs = deps.nowMs() + releaseWindowMs;
     pending = {
-      tx: built.tx,
+      tx: signed.tx,
       ownerSignature: signed.signature,
       record,
       successor,
       owners: lists.owners,
       modules: lists.modules,
-      after: built.after,
+      after: signed.after,
       expiresAtMs,
     };
     set({

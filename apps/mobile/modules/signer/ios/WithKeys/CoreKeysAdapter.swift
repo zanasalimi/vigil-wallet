@@ -128,7 +128,7 @@ private final class AdapterSession: CoreSession {
   // the re-check after a failed PIN and the staged pin must all name the same canceller.
   private let replacements = AttemptCache<CoreFfi.ReplaceGuardian>()
 
-  private func replacement(_ replace: ReplaceGuardianData, chainId: UInt64) throws -> CoreFfi.ReplaceGuardian {
+  private func minted(_ replace: ReplaceGuardianData, chainId: UInt64) throws -> CoreFfi.ReplaceGuardian {
     try replacements.get(replace.attempt) {
       try CoreFfi.replaceGuardianRequest(
         config: mapVaultConfig(replace.config, chainId: chainId), owners: replace.owners,
@@ -291,17 +291,31 @@ private final class AdapterSession: CoreSession {
 
   func replacedPin(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> VaultPin {
     do {
-      let built = try replacement(replace, chainId: chainId)
+      let built = try minted(replace, chainId: chainId)
       return VaultPin(
         chainId: chainId, safe: built.config.safe, delay: built.config.delay,
         canceller: built.config.canceller, guardian: built.config.guardian, owner: built.config.owner)
     } catch { throw SignFailure(code: .refused) }
   }
 
+  func replacement(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> GuardianReplacement {
+    do {
+      let built = try minted(replace, chainId: chainId)
+      let config = built.config
+      return GuardianReplacement(
+        tx: SafeTxData(
+          safe: built.tx.safe, to: built.tx.to, value: built.tx.value, data: built.tx.data,
+          operation: built.tx.operation == .call ? .call : .delegateCall, nonce: built.tx.nonce),
+        after: VaultConfigData(
+          safe: config.safe, delay: config.delay, canceller: config.canceller, owner: config.owner,
+          guardian: config.guardian, cooldownSecs: config.cooldownSecs, expirationSecs: config.expirationSecs))
+    } catch { throw SignFailure(code: .refused) }
+  }
+
   func prepare(_ input: SignInput) throws -> Prepared {
     do {
       let prepared = try session.prepare(
-        request: try mapRequest(input, replacement: replacement), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults))
+        request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults))
       return mapPrepared(prepared, context: input.context)
     } catch { throw signFailure(error) }
   }
@@ -316,7 +330,7 @@ private final class AdapterSession: CoreSession {
     }
     do {
       return try session.sign(
-        request: try mapRequest(input, replacement: replacement), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults),
+        request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults),
         confirmed: confirmDigest, confirmation: mapped, hardware: HardwareBridge(hardware))
     } catch { throw signFailure(error) }
   }

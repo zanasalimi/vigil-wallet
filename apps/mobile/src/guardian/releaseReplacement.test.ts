@@ -157,7 +157,12 @@ function make(
       signReplaceGuardian: (request) => {
         signed.push(request);
         return options.sign === undefined
-          ? Promise.resolve({ kind: 'signed', signature: `0x${'22'.repeat(65)}` })
+          ? Promise.resolve({
+              kind: 'signed',
+              signature: `0x${'22'.repeat(65)}`,
+              tx: built(request.newGuardian, request.safeNonce),
+              after: { ...request.config, guardian: request.newGuardian },
+            })
           : options.sign(request);
       },
     },

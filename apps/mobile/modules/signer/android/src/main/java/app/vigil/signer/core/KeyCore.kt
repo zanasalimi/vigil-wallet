@@ -177,6 +177,13 @@ interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
    */
   fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin
 
+  /**
+   * The transaction a guardian replacement signs and the vault as it is once it has run. It is the one the
+   * sheet showed and the signature covers, so JavaScript hands this on instead of building its own.
+   * Throws [SignFailure].
+   */
+  fun replacement(chainId: ULong, replace: VaultRequest.ReplaceGuardian): GuardianReplacement
+
   /** Throws [SignFailure] only for requests that cannot be decoded at all. */
   fun prepare(input: SignInput): Prepared
 

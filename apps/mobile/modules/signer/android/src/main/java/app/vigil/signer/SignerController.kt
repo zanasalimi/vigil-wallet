@@ -10,6 +10,7 @@ import app.vigil.signer.core.CoreBackup
 import app.vigil.signer.core.CoreSeed
 import app.vigil.signer.core.CoreSession
 import app.vigil.signer.core.FilterEntry
+import app.vigil.signer.core.GuardianReplacement
 import app.vigil.signer.core.HardwareFailure
 import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.KeyCore
@@ -117,7 +118,7 @@ sealed interface RestoreOutcome {
 }
 
 sealed interface SignOutcome {
-  data class Signed(val signature: ByteArray) : SignOutcome
+  data class Signed(val signature: ByteArray, val replacement: GuardianReplacement? = null) : SignOutcome
 
   data object Rejected : SignOutcome
 
@@ -1171,7 +1172,9 @@ class SignerController(
             }
             if (confirmation is Confirmation.Pin) counter.succeeded()
             onMain { sheet.signed() }
-            return SignOutcome.Signed(signed)
+            // The replacement was built once for this attempt; the app must use that one, never build its own.
+            val replacement = (input.vault as? VaultRequest.ReplaceGuardian)?.let { open.replacement(input.chainId, it) }
+            return SignOutcome.Signed(signed, replacement)
           }
         }
       }
