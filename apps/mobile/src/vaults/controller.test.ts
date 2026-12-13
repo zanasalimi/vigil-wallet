@@ -306,6 +306,28 @@ describe('vault controller', () => {
     expect(sent.signed).toBe(0);
   });
 
+  it('follows the stored vault when the guardian is replaced while the tab is open', () => {
+    const { controller, persona } = make({ persona: saveVault(emptyPersona, record) });
+    const successor = '0x1111111111111111111111111111111111111112' as const;
+    persona.set((data) =>
+      saveVault(data, {
+        ...record,
+        config: { ...config, guardian: successor },
+        guardianLabel: 'Noor',
+        handoverPending: true,
+      }),
+    );
+    expect(controller.state.get().record?.handoverPending).toBe(true);
+    expect(controller.state.get().record?.guardianLabel).toBe('Noor');
+  });
+
+  it('does not touch the shown vault when the stored one is unchanged', () => {
+    const { controller, persona } = make({ persona: saveVault(emptyPersona, record) });
+    const shown = controller.state.get();
+    persona.set((data) => ({ ...data, historyNoteSeen: true }));
+    expect(controller.state.get()).toBe(shown);
+  });
+
   it('marks the vault tested', () => {
     const { controller, persona } = make({ persona: saveVault(emptyPersona, record) });
     controller.markTested();

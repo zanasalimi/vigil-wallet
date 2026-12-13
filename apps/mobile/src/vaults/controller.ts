@@ -217,6 +217,22 @@ export function createVaultController(deps: VaultControllerDeps): VaultControlle
   const patch = (change: Partial<VaultState>): void => {
     state.set((previous) => ({ ...previous, ...change }));
   };
+  // A guardian replacement writes the vault from another screen while this tab's controller lives on,
+  // so the shown record must follow the stored one or the handover notice never appears.
+  deps.persona.subscribe(() => {
+    const shown = state.get().record;
+    const stored = recordOf(deps);
+    if (shown === null || stored === null || stored === shown) return;
+    if (
+      stored.handoverPending !== shown.handoverPending ||
+      stored.guardianLabel !== shown.guardianLabel ||
+      stored.config.guardian !== shown.config.guardian
+    ) {
+      patch({ record: stored });
+      // A read that began for the old record is dropped, so ask again for the new one.
+      void refresh();
+    }
+  });
   // True while a creation is being watched, so a resume never runs alongside a live setup.
   let watching = false;
 
