@@ -74,6 +74,15 @@ describe('replace screen', () => {
     ).toBeOnTheScreen();
   });
 
+  it('pairs a different new phone when the one paired is no longer at hand', async () => {
+    await mount(pairedWith({ peer, vaults: [], successor }));
+    await act(async () => {
+      await fireEvent.press(screen.getByTestId('replace-pair-again'));
+    });
+    expect(screen.queryByTestId('replace-ready')).toBeNull();
+    expect(screen.getByTestId('pair-failed')).toBeOnTheScreen();
+  });
+
   it('ends in "unavailable" with no vault of this account, as on a decoy', async () => {
     const vault = pairedWith({ peer, vaults: [], successor });
     await mount(vault);

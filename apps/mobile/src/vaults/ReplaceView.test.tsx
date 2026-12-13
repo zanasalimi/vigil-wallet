@@ -22,6 +22,7 @@ function props(
     renderCamera: () => <Text>camera</Text>,
     readText: jest.fn().mockResolvedValue(''),
     onStart: jest.fn(),
+    onPairAgain: jest.fn(),
     onAnswer: jest.fn(),
     onShareFrames: jest.fn(),
     onCancel: jest.fn(),

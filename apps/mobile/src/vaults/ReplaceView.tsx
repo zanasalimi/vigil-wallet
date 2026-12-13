@@ -27,6 +27,8 @@ export interface ReplaceViewProps extends Omit<FrameScanProps, 'title' | 'onFram
   /** True while no network source answers. */
   offline: boolean;
   onStart: () => void;
+  /** Pairs another phone in place of the new one, for when that phone was lost or reset. */
+  onPairAgain: () => void;
   onAnswer: (parts: string[]) => void;
   onShareFrames: (text: string) => void;
   onCancel: () => void;
@@ -104,6 +106,13 @@ function Body(props: ReplaceViewProps): ReactNode {
             testID="replace-ready-body"
           />
           <Button label={text.ask} width="full" onPress={props.onStart} testID="replace-start" />
+          <Button
+            label={text.pairAgain}
+            variant="secondary"
+            width="full"
+            onPress={props.onPairAgain}
+            testID="replace-pair-again"
+          />
         </View>
       );
     case 'signing':

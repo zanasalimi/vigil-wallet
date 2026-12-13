@@ -794,6 +794,7 @@ export const copy = {
     readyBody: (oldLabel: string, newLabel: string) =>
       `${newLabel} will take over from ${oldLabel}. ${oldLabel} has to approve on its own screen, so keep it close.`,
     ask: 'Ask the current guardian',
+    pairAgain: 'Pair a different phone',
     signingTitle: 'Signing',
     signingBody: 'Confirm on this phone with your PIN and hold. Nothing changes yet.',
     waitingTitle: (oldLabel: string) => `Waiting for ${oldLabel}`,

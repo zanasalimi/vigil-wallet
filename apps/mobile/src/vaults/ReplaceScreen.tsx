@@ -30,8 +30,16 @@ export function ReplaceScreen({ account, onClose, ...camera }: ReplaceScreenProp
   useSecureScreen(wallet.vault);
   // The signer is the only place that knows whether a replacement guardian is paired.
   const [paired, setPaired] = useState(() => wallet.vault.paired());
+  // A new pairing overwrites the waiting successor in the signer, so a lost or reset phone is
+  // never a dead end.
+  const [pairingAgain, setPairingAgain] = useState(false);
 
-  if (paired.successor === null || paired.successor === undefined || paired.peer === null) {
+  if (
+    pairingAgain ||
+    paired.successor === null ||
+    paired.successor === undefined ||
+    paired.peer === null
+  ) {
     return (
       <PairingScreen
         role="main"
@@ -42,9 +50,16 @@ export function ReplaceScreen({ account, onClose, ...camera }: ReplaceScreenProp
         onRequestPermission={camera.onRequestPermission}
         renderCamera={camera.renderCamera}
         onFinished={() => {
+          setPairingAgain(false);
           setPaired(wallet.vault.paired());
         }}
-        onClose={onClose}
+        onClose={
+          pairingAgain
+            ? () => {
+                setPairingAgain(false);
+              }
+            : onClose
+        }
       />
     );
   }
@@ -53,6 +68,9 @@ export function ReplaceScreen({ account, onClose, ...camera }: ReplaceScreenProp
       account={account}
       oldLabel={paired.peer.peerLabel}
       newLabel={paired.successor.peerLabel}
+      onPairAgain={() => {
+        setPairingAgain(true);
+      }}
       onClose={onClose}
       {...camera}
     />
@@ -63,9 +81,10 @@ function Replacing({
   account,
   oldLabel,
   newLabel,
+  onPairAgain,
   onClose,
   ...camera
-}: ReplaceScreenProps & { oldLabel: string; newLabel: string }) {
+}: ReplaceScreenProps & { oldLabel: string; newLabel: string; onPairAgain: () => void }) {
   const wallet = useWallet();
   const chain = chainById(vaultChainId);
   const controller = useMemo(
@@ -105,6 +124,7 @@ function Replacing({
       onStart={() => {
         void controller.start();
       }}
+      onPairAgain={onPairAgain}
       onAnswer={(parts) => {
         void controller.accept(parts);
       }}
