@@ -37,7 +37,8 @@ final class SecureHostTests: XCTestCase {
     container.layoutIfNeeded()
     var taps = 0
     button.addAction(UIAction { _ in taps += 1 }, for: .touchUpInside)
-    let point = window.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), from: button)
+    // The container fills the window from its origin, so the button's centre is known.
+    let point = CGPoint(x: button.frame.midX, y: button.frame.midY)
     XCTAssertTrue(window.hitTest(point, with: nil) === button)
     button.sendActions(for: .touchUpInside)
     XCTAssertEqual(taps, 1)

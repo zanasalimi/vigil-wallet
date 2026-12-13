@@ -82,10 +82,13 @@ final class SecureContainerView: UIView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
   // The text field would claim any touch inside its bounds, so touches go to the content first.
+  // The content is pinned to every edge, so a point here is the same point in the content.
+  // Converting it instead would walk the layer tree, where the content now sits under the
+  // secure layer rather than this view, and land in the wrong place.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     guard isUserInteractionEnabled, !isHidden, alpha > 0.01, self.point(inside: point, with: event)
     else { return nil }
-    return contentView.hitTest(contentView.convert(point, from: self), with: event) ?? self
+    return contentView.hitTest(point, with: event) ?? self
   }
 
   override func didMoveToWindow() {
