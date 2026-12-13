@@ -16,4 +16,11 @@ class AttemptCache<K : Any, V : Any>(private val release: (V) -> Unit) {
     }
     return mint().also { current = attempt to it }
   }
+
+  /** Releases what is held, as when the session that minted it ends. */
+  @Synchronized
+  fun clear() {
+    current?.let { (_, value) -> release(value) }
+    current = null
+  }
 }

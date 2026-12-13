@@ -142,7 +142,7 @@ class ReleaseFlowTest {
   @Test
   fun `the guardian's signature for the vault whose replacement is staged is remembered`() {
     val after = pin(guardian = "0x1111111111111111111111111111111111111111")
-    val record = PairedRecord(peer(PairedRole.Main), listOf(pin())).withReplacement(after)
+    val record = PairedRecord(peer(PairedRole.Main), listOf(pin())).withReplacement(after, "7")
     val store = Store(record)
     val flow = ReleaseFlow(store, FakeCore())
     flow.accept(CHAIN, tx(), listOf("x"))

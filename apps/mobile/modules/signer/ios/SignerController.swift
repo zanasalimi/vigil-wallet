@@ -1031,12 +1031,43 @@ final class SignerController {
   /// the chain shows it; a pin that cannot be staged stops the signature instead of following it.
   private func stageReplacement(_ open: CoreSession, _ input: SignInput) throws {
     guard case let .replaceGuardian(replace)? = input.vault else { return }
-    try pairingFlow().stageReplacement(try open.replacedPin(chainId: input.chainId, replace))
+    let built = try open.replacement(chainId: input.chainId, replace)
+    let after = built.after
+    try pairingFlow().stageReplacement(
+      VaultPin(
+        chainId: input.chainId, safe: after.safe, delay: after.delay, canceller: after.canceller,
+        guardian: after.guardian, owner: after.owner),
+      nonce: built.tx.nonce)
+  }
+
+  /// Why a record that could not be kept stops the signature: too many attempts for one step is told apart,
+  /// anything else reads as a plain failure.
+  private func refusal(_ error: Error) -> SignAttempt {
+    if let failure = error as? PairFailure, failure.code == .attemptsExhausted {
+      return .blocked([Self.replacementAttempts])
+    }
+    return .failed
+  }
+
+  private static let replacementAttempts = "replacement_attempts"
+
+  /// Signing runs one at a time, as it does on Android: a second request waits for the first to finish, so two
+  /// attempts can never share the one replacement the signer holds for the attempt in progress.
+  private var signTail: Task<Void, Never>?
+
+  func sign(_ request: SignInput) async -> [String: Any] {
+    let previous = signTail
+    let task = Task { @MainActor [self] () -> [String: Any] in
+      await previous?.value
+      return await signOne(request)
+    }
+    signTail = Task { _ = await task.value }
+    return await task.value
   }
 
   // MARK: Signing
 
-  func sign(_ request: SignInput) async -> [String: Any] {
+  private func signOne(_ request: SignInput) async -> [String: Any] {
     guard let open = session else { return ["status": "error"] }
     var input = request
     let paired = readPaired(open)
@@ -1070,6 +1101,7 @@ final class SignerController {
 
     var signature: Data?
     var stale = false
+    var blocked: [String]?
     let signed = await presenter.run(cancelValue: false) { finish in
       ConfirmationSheetView(
         model: ConfirmationSheetModel(
@@ -1085,6 +1117,9 @@ final class SignerController {
             case .stale:
               stale = true
               return .stale
+            case let .blocked(reasons):
+              blocked = reasons
+              return .stale
             case .failed: return .failed
             }
           },
@@ -1099,6 +1134,7 @@ final class SignerController {
       }
       return result
     }
+    if let blocked { return ["status": "blocked", "reasons": blocked] }
     if stale { return ["status": "stale"] }
     return ["status": "rejected"]
   }
@@ -1107,6 +1143,7 @@ final class SignerController {
     case signed(Data)
     case cancelled
     case stale
+    case blocked([String])
     case failed
   }
 
@@ -1148,7 +1185,7 @@ final class SignerController {
       switch result {
       case let .success(der):
         // Written only now that the user has confirmed, so a prompt that is cancelled leaves the record as it was.
-        do { try keepVaultRecord(open, input) } catch { return .failed }
+        do { try keepVaultRecord(open, input) } catch { return refusal(error) }
         do {
           let signed = try open.sign(
             input, confirmDigest: prepared.confirmDigest, confirmation: .presence(signature: der),
@@ -1170,6 +1207,7 @@ final class SignerController {
   private func signWithPin(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
     var signature: Data?
     var stale = false
+    var blocked: [String]?
     let (digits, passcode) = pinTexts(create: false)
     var config = PinPadConfig(digits: digits, passcode: passcode)
     config.cancellable = true
@@ -1179,7 +1217,12 @@ final class SignerController {
       defer { wipe(&pin) }
       do { try self.attempts.begin() } catch { return .lockedOut }
       // Written only after the PIN was entered, so a cancelled pad leaves the record as it was.
-      do { try self.keepVaultRecord(open, input) } catch { return .accepted }
+      do {
+        try self.keepVaultRecord(open, input)
+      } catch {
+        if case let .blocked(reasons) = self.refusal(error) { blocked = reasons }
+        return .accepted
+      }
       do {
         signature = try open.sign(
           input, confirmDigest: prepared.confirmDigest, confirmation: .pin(pin), hardware: self.hardware)
@@ -1198,6 +1241,7 @@ final class SignerController {
       }
     }
     if outcome != .accepted { return .cancelled }
+    if let blocked { return .blocked(blocked) }
     if stale { return .stale }
     return signature.map(SignAttempt.signed) ?? .failed
   }

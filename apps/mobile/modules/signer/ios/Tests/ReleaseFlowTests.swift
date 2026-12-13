@@ -144,7 +144,7 @@ final class ReleaseFlowTests: XCTestCase {
 
   func testTheGuardiansSignatureForTheVaultWhoseReplacementIsStagedIsRemembered() throws {
     let after = pin(guardian: "0x1111111111111111111111111111111111111111")
-    let staged = try PairedRecord(peer: peerFor(.main), vaults: [pin()]).withReplacement(after)
+    let staged = try PairedRecord(peer: peerFor(.main), vaults: [pin()]).withReplacement(after, nonce: "7")
     let store = MemoryStore(staged)
     _ = try ReleaseFlow(store: store, core: FakeCore()).accept(chainId: chain, tx: tx(), ["x"])
     XCTAssertTrue(store.record.cosigned)

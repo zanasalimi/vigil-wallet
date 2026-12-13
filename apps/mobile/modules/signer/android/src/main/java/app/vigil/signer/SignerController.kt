@@ -1145,9 +1145,9 @@ class SignerController(
               return SignOutcome.Blocked(listOf(NOT_PAIRED))
             }
             // The pin the vault takes after the replacement is staged here, and applied only once the chain shows it.
-            if (!stageReplacement(open, input)) {
+            stageReplacement(open, input)?.let { refused ->
               (confirmation as? Confirmation.Pin)?.pin?.wipe()
-              return SignOutcome.Blocked(listOf(NOT_PAIRED))
+              return refused
             }
             val signed = try {
               withContext(Dispatchers.Default) { open.sign(input, prepared.confirmDigest, confirmation, keys) }
@@ -1201,13 +1201,20 @@ class SignerController(
     }
   }
 
-  private fun stageReplacement(open: CoreSession, input: SignInput): Boolean {
-    val replace = input.vault as? VaultRequest.ReplaceGuardian ?: return true
+  /** Null once the pin is staged; otherwise why this phone will not sign. */
+  private fun stageReplacement(open: CoreSession, input: SignInput): SignOutcome.Blocked? {
+    val replace = input.vault as? VaultRequest.ReplaceGuardian ?: return null
+    val built = open.replacement(input.chainId, replace)
+    val after = built.after
     return try {
-      pairingFlow().stageReplacement(open.replacedPin(input.chainId, replace))
-      true
+      pairingFlow().stageReplacement(
+        VaultPin(input.chainId, after.safe, after.delay, after.canceller, after.guardian, after.owner),
+        built.tx.nonce,
+      )
+      null
     } catch (refused: PairFailure) {
-      false
+      val reason = if (refused.code == PairFailureCode.AttemptsExhausted) REPLACEMENT_ATTEMPTS else NOT_PAIRED
+      SignOutcome.Blocked(listOf(reason))
     }
   }
 
@@ -1506,6 +1513,7 @@ class SignerController(
   private companion object {
     const val HANDLE_BYTES = 16
     const val NOT_PAIRED = "safe_not_paired"
+    const val REPLACEMENT_ATTEMPTS = "replacement_attempts"
     const val AUTO_HIDE_MILLIS = 60_000L
     const val BACKUP_FILE_NAME = "vigil-backup.vigil"
     val CONFIRM_PREFIX = "VIGIL-CONFIRM-V1\n".toByteArray(Charsets.UTF_8)

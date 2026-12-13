@@ -303,6 +303,7 @@ internal object Copy {
     "safe_refund_params" to "This would pay out of the vault as a refund to someone else. Vigil refuses it.",
     "vault_request_external" to "An app asked for a signature on your vault. Vault changes happen inside Vigil, so Vigil won't sign it.",
     "safe_not_paired" to "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
+    "replacement_attempts" to "This guardian change was signed too many times without finishing. Wait for the network to settle, then start again.",
     "vault_wrong_chain" to "This address has no vault on this network. Money sent here may be lost. Vigil blocks it.",
     "delay_bypass" to "This skips the vault's waiting time. Only continue if you started it and both phones are yours.",
     "vault_state_unverified" to "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",

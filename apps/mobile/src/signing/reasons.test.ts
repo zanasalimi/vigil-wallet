@@ -55,6 +55,7 @@ describe('reasons', () => {
     ['safe_refund_params', 'refused'],
     ['vault_request_external', 'refused'],
     ['safe_not_paired', 'refused'],
+    ['replacement_attempts', 'refused'],
     ['vault_wrong_chain', 'red'],
     ['delay_bypass', 'caution'],
     ['vault_state_unverified', 'caution'],

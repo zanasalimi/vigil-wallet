@@ -73,7 +73,7 @@ class RecordConformanceTest {
         when (val op = case.getString("op")) {
           "withProvisional" -> start.withProvisional(pinOf(args.get("pin")))
           "promoted" -> start.promoted(args.getString("key"))
-          "withReplacement" -> start.withReplacement(pinOf(args.get("pin")))
+          "withReplacement" -> start.withReplacement(pinOf(args.get("pin")), args.optString("nonce", "0"))
           "withCosigned" -> start.withCosigned(args.getString("key"))
           "replaced" -> start.replaced(args.getString("key"))
           "handedOver" -> start.handedOver(args.getString("key"))

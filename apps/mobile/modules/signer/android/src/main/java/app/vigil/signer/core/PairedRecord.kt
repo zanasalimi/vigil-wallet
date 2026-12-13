@@ -67,6 +67,9 @@ data class PairedPeer(
   }
 }
 
+/** An earlier guardian replacement for the same Safe step, with whether the old guardian co-signed it. */
+data class StagedAttempt(val pin: VaultPin, val cosigned: Boolean)
+
 /** Vault keys are normalised to lower case, but callers may hand one back in any case. */
 private fun sameKey(a: String, b: String): Boolean = a.equals(b, ignoreCase = true)
 
@@ -103,6 +106,14 @@ data class PairedRecord(
    * the chain cannot show the replacement, so nothing that claims it did is believed.
    */
   val cosigned: Boolean = false,
+  /** The Safe step [replacement] was staged for, decimal. Attempts for the same step share it. */
+  val stagedNonce: String = "",
+  /**
+   * Earlier attempts for the same Safe step as [replacement]. Each carries its own salt, a reverted attempt
+   * does not use the step up, and signatures of an earlier one stay valid, so any of them can be what the
+   * chain ends up showing.
+   */
+  val superseded: List<StagedAttempt> = emptyList(),
 ) {
   fun isProvisional(key: String): Boolean = provisional.any { sameKey(it, key) }
 
@@ -151,14 +162,41 @@ data class PairedRecord(
     return copy(provisional = provisional.filter { !sameKey(it, key) }, peer = peer?.copy(planSalt = ""))
   }
 
-  /** Stages the pin a vault takes after a guardian replacement; only a vault that passed the chain check qualifies. */
-  fun withReplacement(pin: VaultPin): PairedRecord {
+  /**
+   * Stages the pin a vault takes after a guardian replacement signed for Safe step [nonce]; only a vault that
+   * passed the chain check qualifies. A new step starts afresh. Another attempt for the same step is kept
+   * beside the earlier ones, up to [MAX_ATTEMPTS], and the one after that is refused.
+   */
+  fun withReplacement(pin: VaultPin, nonce: String): PairedRecord {
     val current = vaults.firstOrNull { sameKey(it.key, pin.key) && !isProvisional(it.key) }
       ?: throw PairFailure(PairFailureCode.PlanMismatch)
     if (!pin.delay.equals(current.delay, ignoreCase = true) || !pin.owner.equals(current.owner, ignoreCase = true)) {
       throw PairFailure(PairFailureCode.PlanMismatch)
     }
-    return copy(replacement = pin.copy(safe = current.safe), cosigned = false)
+    val staged = pin.copy(safe = current.safe)
+    val previous = replacement
+    if (previous == null || !sameKey(previous.key, staged.key) || stagedNonce != nonce) {
+      return copy(replacement = staged, cosigned = false, stagedNonce = nonce, superseded = emptyList())
+    }
+    // The same attempt staged again, as after a wrong PIN.
+    if (sameKey(previous.canceller, staged.canceller)) return copy(cosigned = false)
+    val earlier = (superseded.filter { !sameKey(it.pin.canceller, staged.canceller) } + StagedAttempt(previous, cosigned))
+    if (earlier.size >= MAX_ATTEMPTS) throw PairFailure(PairFailureCode.AttemptsExhausted)
+    return copy(replacement = staged, cosigned = false, superseded = earlier)
+  }
+
+  /** Every pin staged for the vault [key]: the latest attempt first, then the earlier ones for the same step. */
+  fun stagedFor(key: String): List<VaultPin> {
+    val latest = replacement?.takeIf { sameKey(it.key, key) } ?: return emptyList()
+    return listOf(latest) + superseded.map { it.pin }
+  }
+
+  /** The attempt whose canceller the chain shows becomes the staged one, with the co-signature it had. */
+  fun choosing(canceller: String): PairedRecord {
+    val latest = replacement ?: return this
+    if (sameKey(latest.canceller, canceller)) return this
+    val other = superseded.firstOrNull { sameKey(it.pin.canceller, canceller) } ?: return this
+    return copy(replacement = other.pin, cosigned = other.cosigned, superseded = emptyList())
   }
 
   /** The old guardian's signature for the transaction of [key] arrived; it counts only for the staged replacement's vault. */
@@ -184,6 +222,8 @@ data class PairedRecord(
       peer = next.copy(planSalt = ""),
       successor = null,
       cosigned = false,
+      stagedNonce = "",
+      superseded = emptyList(),
     )
   }
 
@@ -195,7 +235,12 @@ data class PairedRecord(
   fun handedOver(key: String): PairedRecord {
     val staged = replacement ?: return this
     if (!sameKey(staged.key, key)) return this
-    return copy(vaults = vaults.map { if (sameKey(it.key, staged.key)) staged else it }, replacement = null)
+    return copy(
+      vaults = vaults.map { if (sameKey(it.key, staged.key)) staged else it },
+      replacement = null,
+      stagedNonce = "",
+      superseded = emptyList(),
+    )
   }
 
   /** This phone stops recognising the vault; the chain is not touched. A staged replacement of it goes too. */
@@ -205,6 +250,8 @@ data class PairedRecord(
       provisional = provisional.filter { !sameKey(it, key) },
       replacement = replacement?.takeIf { !sameKey(it.key, key) },
       cosigned = cosigned && replacement?.key?.let { sameKey(it, key) } != true,
+      stagedNonce = if (replacement?.key?.let { sameKey(it, key) } == true) "" else stagedNonce,
+      superseded = if (replacement?.key?.let { sameKey(it, key) } == true) emptyList() else superseded,
     )
 
   /** The setup failed or was abandoned on the main phone: the unchecked pin and the plan salt go, a checked pin never does. */
@@ -227,12 +274,16 @@ data class PairedRecord(
      */
     const val MAX_VAULTS = 4
 
+    /** Guardian replacements kept for one Safe step: the latest and the ones before it. */
+    const val MAX_ATTEMPTS = 8
+
     /** 256 hashes of 32 bytes in base64 is 10 924 characters; a little room, no more. */
     const val MAX_INSERTS_CHARS = 11_000
     private val base64 = Regex("^[A-Za-z0-9+/]*={0,2}$")
     private val address = Regex("^0x[0-9a-fA-F]{40}$")
     private val digits = Regex("^[0-9]{1,20}$")
     private val publicKey = Regex("^0[23][0-9a-f]{64}$")
+    private val decimal = Regex("^(?:0|[1-9][0-9]*)$")
     private val hash = Regex("^[0-9a-f]{64}$")
     private val optionalHash = Regex("^([0-9a-f]{64})?$")
     private const val MAX_ACCOUNT = 0x7fff_ffffL
@@ -313,7 +364,16 @@ data class PairedRecord(
       require(replacement == null || vaults.any { it.key == replacement.key })
       val cosigned = section.opt("cosigned")?.let { it as? Boolean ?: throw IllegalArgumentException() } ?: false
       require(!cosigned || replacement != null)
-      return PairedRecord(peer, vaults, inserts, provisional, replacement, successor, cosigned)
+      val stagedNonce = optionalText(section, "stagedNonce") ?: ""
+      require(stagedNonce.isEmpty() || decimal.matches(stagedNonce))
+      val earlier = array(section, "superseded")
+      val superseded = (0 until (earlier?.length() ?: 0)).map { index ->
+        val entry = entryAt(earlier ?: throw IllegalArgumentException(), index)
+        StagedAttempt(pinOf(entry), entry.opt("cosigned")?.let { it as? Boolean ?: throw IllegalArgumentException() } ?: false)
+      }
+      require(superseded.size < MAX_ATTEMPTS)
+      require(superseded.isEmpty() || (replacement != null && superseded.all { it.pin.key == replacement.key && it.pin.canceller != replacement.canceller }))
+      return PairedRecord(peer, vaults, inserts, provisional, replacement, successor, cosigned, stagedNonce, superseded)
     }
 
     private fun peerOf(entry: JSONObject) = PairedPeer(
@@ -370,6 +430,12 @@ data class PairedRecord(
       val section = JSONObject().put("vaults", vaults)
       record.replacement?.let { section.put("replacement", pinJson(it)) }
       if (record.cosigned) section.put("cosigned", true)
+      if (record.stagedNonce.isNotEmpty()) section.put("stagedNonce", record.stagedNonce)
+      if (record.superseded.isNotEmpty()) {
+        val earlier = JSONArray()
+        record.superseded.forEach { earlier.put(pinJson(it.pin).apply { if (it.cosigned) put("cosigned", true) }) }
+        section.put("superseded", earlier)
+      }
       if (record.filterInserts.isNotEmpty()) section.put("filterInserts", record.filterInserts)
       if (record.provisional.isNotEmpty()) section.put("provisional", JSONArray(record.provisional))
       record.peer?.let { section.put("peer", peerJson(it)) }

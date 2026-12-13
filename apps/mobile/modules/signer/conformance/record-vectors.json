@@ -101,6 +101,14 @@
       "account": "0",
       "peerPubkey": "032222222222222222222222222222222222222222222222222222222222222222",
       "transcript": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    },
+    "stagedPin2": {
+      "chainId": "84532",
+      "safe": "0x0000000000000000000000000000000000001000",
+      "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+      "canceller": "0x3333333333333333333333333333333333333333",
+      "guardian": "0x1111111111111111111111111111111111111111",
+      "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
     }
   },
   "records": [
@@ -1435,7 +1443,8 @@
         },
         "replacement": {
           "$ref": "stagedPin"
-        }
+        },
+        "stagedNonce": "0"
       }
     },
     {
@@ -1570,7 +1579,383 @@
         },
         "replacement": {
           "$ref": "stagedPin"
-        }
+        },
+        "stagedNonce": "0"
+      }
+    },
+    {
+      "name": "another attempt for the same step is kept beside the first",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "stagedNonce": "7"
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "$ref": "stagedPin2"
+        },
+        "nonce": "7"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin2"
+        },
+        "stagedNonce": "7",
+        "superseded": [
+          {
+            "$ref": "stagedPin"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the same attempt staged again adds nothing",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "stagedNonce": "7",
+        "superseded": [
+          {
+            "$ref": "stagedPin2"
+          }
+        ]
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "$ref": "stagedPin"
+        },
+        "nonce": "7"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "stagedNonce": "7",
+        "superseded": [
+          {
+            "$ref": "stagedPin2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a later Safe step starts afresh",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "stagedNonce": "7",
+        "superseded": [
+          {
+            "$ref": "stagedPin2"
+          }
+        ]
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "$ref": "stagedPin2"
+        },
+        "nonce": "8"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin2"
+        },
+        "stagedNonce": "8"
+      }
+    },
+    {
+      "name": "the ninth attempt for one step is refused",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "chainId": "84532",
+          "safe": "0x0000000000000000000000000000000000001000",
+          "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+          "canceller": "0x0000000000000000000000000000000000005000",
+          "guardian": "0x1111111111111111111111111111111111111111",
+          "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+        },
+        "stagedNonce": "7",
+        "superseded": [
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005001",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005002",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005003",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005004",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005005",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005006",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005007",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "$ref": "stagedPin"
+        },
+        "nonce": "7"
+      },
+      "expect": {
+        "failure": "AttemptsExhausted"
+      }
+    },
+    {
+      "name": "the eighth attempt for one step is kept",
+      "start": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "chainId": "84532",
+          "safe": "0x0000000000000000000000000000000000001000",
+          "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+          "canceller": "0x0000000000000000000000000000000000005000",
+          "guardian": "0x1111111111111111111111111111111111111111",
+          "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+        },
+        "stagedNonce": "7",
+        "superseded": [
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005001",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005002",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005003",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005004",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005005",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005006",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
+      },
+      "op": "withReplacement",
+      "args": {
+        "pin": {
+          "$ref": "stagedPin"
+        },
+        "nonce": "7"
+      },
+      "expect": {
+        "vaults": [
+          {
+            "$ref": "pin0"
+          }
+        ],
+        "peer": {
+          "$ref": "mainPeer"
+        },
+        "replacement": {
+          "$ref": "stagedPin"
+        },
+        "stagedNonce": "7",
+        "superseded": [
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005001",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005002",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005003",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005004",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005005",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005006",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          },
+          {
+            "chainId": "84532",
+            "safe": "0x0000000000000000000000000000000000001000",
+            "delay": "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "canceller": "0x0000000000000000000000000000000000005000",
+            "guardian": "0x1111111111111111111111111111111111111111",
+            "owner": "0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"
+          }
+        ]
       }
     },
     {

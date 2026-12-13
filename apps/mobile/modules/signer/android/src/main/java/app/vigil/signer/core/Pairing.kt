@@ -12,6 +12,8 @@ enum class PairFailureCode {
   PlanMismatch,
   // This phone already recognises as many vaults as it can hold.
   VaultsFull,
+  // Too many guardian replacements were signed for one Safe step and none has run.
+  AttemptsExhausted,
 }
 
 class PairFailure(val code: PairFailureCode) : Exception(code.name)
@@ -99,6 +101,9 @@ object PairingRules {
     val pin = record.vaults.firstOrNull {
       it.chainId == chainId && it.safe.equals(replace.config.safe, ignoreCase = true) && !record.isProvisional(it.key)
     } ?: throw PairFailure(PairFailureCode.PlanMismatch)
+    // Which side this phone is decides how the replacement is built, so a request cannot choose it: the owner
+    // builds its own, the guardian only accepts the one it was sent.
+    if ((peer.role == PairedRole.Guardian) != (replace.proposed != null)) throw PairFailure(PairFailureCode.PlanMismatch)
     val (owner, guardian) = when (peer.role) {
       PairedRole.Main -> peer.own to mainReplacing(replace, peer, record.successor, pin)
       PairedRole.Guardian -> peer.peer to guardianReplacing(replace, peer, pin)
@@ -307,8 +312,8 @@ class PairingFlow(
   }
 
   /** This phone is about to sign a guardian replacement: the pin the vault will have is staged, not applied. */
-  fun stageReplacement(after: VaultPin) {
-    store.write(store.read().withReplacement(after))
+  fun stageReplacement(after: VaultPin, nonce: String) {
+    store.write(store.read().withReplacement(after, nonce))
   }
 
   /**
@@ -320,10 +325,14 @@ class PairingFlow(
   fun replaced(chainId: ULong, safe: String, snapshot: List<ByteArray>) {
     val record = store.read()
     val key = keyOf(chainId, safe)
-    val staged = record.replacement?.takeIf { it.key.equals(key, ignoreCase = true) }
+    // Several attempts can be signed for one Safe step and any of them can be the one that ran, so the chain
+    // decides which staged pin applies.
+    val candidates = record.stagedFor(key)
+    val staged = candidates.firstOrNull { holds(chainId, configOf(it, record.peer), snapshot) }
+    if (candidates.isNotEmpty() && staged == null) throw PairFailure(PairFailureCode.PlanMismatch)
     val target = staged ?: record.vaults.firstOrNull { it.key.equals(key, ignoreCase = true) && !record.isProvisional(it.key) }
       ?: throw PairFailure(PairFailureCode.PlanMismatch)
-    if (!holds(chainId, configOf(target, record.peer), snapshot)) throw PairFailure(PairFailureCode.PlanMismatch)
+    if (staged == null && !holds(chainId, configOf(target, record.peer), snapshot)) throw PairFailure(PairFailureCode.PlanMismatch)
     if (staged == null) {
       // A guardian whose own address the pin still names has not been replaced, whatever the reads show.
       if (record.peer?.role == PairedRole.Guardian && target.guardian.equals(record.peer.own, ignoreCase = true)) {
@@ -332,7 +341,8 @@ class PairingFlow(
       return
     }
     // The guardian that was replaced no longer guards the vault; the main phone takes the new pairing with the pin.
-    val next = if (record.peer?.role == PairedRole.Guardian) record.handedOver(key) else record.replaced(key)
+    val chosen = record.choosing(staged.canceller)
+    val next = if (record.peer?.role == PairedRole.Guardian) chosen.handedOver(key) else chosen.replaced(key)
     if (next == record) throw PairFailure(PairFailureCode.PlanMismatch)
     store.write(next)
   }

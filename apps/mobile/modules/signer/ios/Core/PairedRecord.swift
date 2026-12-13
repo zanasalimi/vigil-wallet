@@ -72,6 +72,12 @@ private func sameKey(_ a: String, _ b: String) -> Bool {
   a.lowercased() == b.lowercased()
 }
 
+/// An earlier guardian replacement for the same Safe step, with whether the old guardian co-signed it.
+struct StagedAttempt: Equatable {
+  let pin: VaultPin
+  let cosigned: Bool
+}
+
 /// The part of a persona's sealed document that only native code writes: who this phone is
 /// paired with and which vaults it recognises. The signing context is filled from here, never
 /// from anything JavaScript sends, so a compromised app cannot add a vault the core would then
@@ -96,6 +102,12 @@ struct PairedRecord: Equatable {
   /// Main phone: the old guardian's signature for the staged replacement has been accepted. Without it the
   /// chain cannot show the replacement, so nothing that claims it did is believed.
   var cosigned: Bool = false
+  /// The Safe step `replacement` was staged for, decimal. Attempts for the same step share it.
+  var stagedNonce: String = ""
+  /// Earlier attempts for the same Safe step as `replacement`. Each carries its own salt, a reverted attempt does
+  /// not use the step up, and signatures of an earlier one stay valid, so any of them can be what the chain ends
+  /// up showing.
+  var superseded: [StagedAttempt] = []
 
   static let empty = PairedRecord(peer: nil, vaults: [])
 
@@ -157,16 +169,48 @@ struct PairedRecord: Equatable {
     return next
   }
 
-  /// Stages the pin a vault takes after a guardian replacement; only a vault that passed the chain check qualifies.
-  func withReplacement(_ pin: VaultPin) throws -> PairedRecord {
+  /// Stages the pin a vault takes after a guardian replacement signed for Safe step `nonce`; only a vault that
+  /// passed the chain check qualifies. A new step starts afresh. Another attempt for the same step is kept beside
+  /// the earlier ones, up to `maxAttempts`, and the one after that is refused.
+  func withReplacement(_ pin: VaultPin, nonce: String) throws -> PairedRecord {
     guard let current = vaults.first(where: { sameKey($0.key, pin.key) && !isProvisional($0.key) }),
       current.delay.lowercased() == pin.delay.lowercased(), current.owner.lowercased() == pin.owner.lowercased()
     else { throw PairFailure(code: .planMismatch) }
-    var next = self
-    next.replacement = VaultPin(
+    let staged = VaultPin(
       chainId: pin.chainId, safe: current.safe, delay: pin.delay, canceller: pin.canceller, guardian: pin.guardian,
       owner: pin.owner)
+    var next = self
+    next.replacement = staged
     next.cosigned = false
+    guard let previous = replacement, sameKey(previous.key, staged.key), stagedNonce == nonce else {
+      next.stagedNonce = nonce
+      next.superseded = []
+      return next
+    }
+    // The same attempt staged again, as after a wrong PIN.
+    if sameKey(previous.canceller, staged.canceller) { return next }
+    let earlier =
+      superseded.filter { !sameKey($0.pin.canceller, staged.canceller) } + [StagedAttempt(pin: previous, cosigned: cosigned)]
+    guard earlier.count < Self.maxAttempts else { throw PairFailure(code: .attemptsExhausted) }
+    next.superseded = earlier
+    return next
+  }
+
+  /// Every pin staged for the vault `key`: the latest attempt first, then the earlier ones for the same step.
+  func stagedFor(_ key: String) -> [VaultPin] {
+    guard let latest = replacement, sameKey(latest.key, key) else { return [] }
+    return [latest] + superseded.map(\.pin)
+  }
+
+  /// The attempt whose canceller the chain shows becomes the staged one, with the co-signature it had.
+  func choosing(_ canceller: String) -> PairedRecord {
+    guard let latest = replacement, !sameKey(latest.canceller, canceller),
+      let other = superseded.first(where: { sameKey($0.pin.canceller, canceller) })
+    else { return self }
+    var next = self
+    next.replacement = other.pin
+    next.cosigned = other.cosigned
+    next.superseded = []
     return next
   }
 
@@ -193,6 +237,8 @@ struct PairedRecord: Equatable {
     next.peer = taking.withPlanSalt("")
     next.successor = nil
     next.cosigned = false
+    next.stagedNonce = ""
+    next.superseded = []
     return next
   }
 
@@ -204,6 +250,8 @@ struct PairedRecord: Equatable {
     var next = self
     next.vaults = vaults.map { sameKey($0.key, staged.key) ? staged : $0 }
     next.replacement = nil
+    next.stagedNonce = ""
+    next.superseded = []
     return next
   }
 
@@ -215,6 +263,8 @@ struct PairedRecord: Equatable {
     if replacement.map { sameKey($0.key, key) } == true {
       next.replacement = nil
       next.cosigned = false
+      next.stagedNonce = ""
+      next.superseded = []
     }
     return next
   }
@@ -233,6 +283,8 @@ struct PairedRecord: Equatable {
   /// One pairing serves a few vaults, and the app rescans exactly this many addresses when it restores a phone,
   /// so a longer list would be a list the restore cannot find again.
   static let maxVaults = 4
+  /// Guardian replacements kept for one Safe step: the latest and the ones before it.
+  static let maxAttempts = 8
 
   /// 256 hashes of 32 bytes in base64 is 10 924 characters; a little room, no more.
   static let maxInsertsChars = 11_000
@@ -346,9 +398,34 @@ struct PairedRecord: Equatable {
       guard let flag = boolean(raw), !flag || staged != nil else { return nil }
       cosigned = flag
     }
+    var stagedNonce = ""
+    if let raw = native["stagedNonce"] {
+      guard let text = raw as? String, text.isEmpty || matches(text, decimalPattern) != nil else { return nil }
+      stagedNonce = text
+    }
+    var superseded: [StagedAttempt] = []
+    if let raw = native["superseded"] {
+      guard let list = raw as? [Any] else { return nil }
+      for item in list {
+        guard let entry = item as? [String: Any], let pin = vaultPin(entry) else { return nil }
+        var flag = false
+        if let rawFlag = entry["cosigned"] {
+          guard let parsed = boolean(rawFlag) else { return nil }
+          flag = parsed
+        }
+        superseded.append(StagedAttempt(pin: pin, cosigned: flag))
+      }
+      guard superseded.count < maxAttempts else { return nil }
+      guard
+        superseded.isEmpty
+          || (staged.map { latest in
+            superseded.allSatisfy { $0.pin.key == latest.key && $0.pin.canceller != latest.canceller }
+          } ?? false)
+      else { return nil }
+    }
     return PairedRecord(
       peer: peer, vaults: vaults, filterInserts: inserts, provisional: provisional, replacement: staged,
-      successor: successor, cosigned: cosigned)
+      successor: successor, cosigned: cosigned, stagedNonce: stagedNonce, superseded: superseded)
   }
 
   /// Only a JSON true or false. A number reads as a boolean through the platform's own cast, which the other
@@ -408,6 +485,14 @@ struct PairedRecord: Equatable {
     ]
     if let staged = record.replacement { native["replacement"] = pinJson(staged) }
     if record.cosigned { native["cosigned"] = true }
+    if !record.stagedNonce.isEmpty { native["stagedNonce"] = record.stagedNonce }
+    if !record.superseded.isEmpty {
+      native["superseded"] = record.superseded.map { attempt -> [String: Any] in
+        var entry = pinJson(attempt.pin)
+        if attempt.cosigned { entry["cosigned"] = true }
+        return entry
+      }
+    }
     if let peer = record.peer { native["peer"] = peerJson(peer) }
     if let successor = record.successor { native["successor"] = peerJson(successor) }
     if !record.filterInserts.isEmpty { native["filterInserts"] = record.filterInserts }
@@ -417,6 +502,7 @@ struct PairedRecord: Equatable {
 
   private static let publicKeyPattern = "^0[23][0-9a-f]{64}$"
   private static let hashPattern = "^[0-9a-f]{64}$"
+  private static let decimalPattern = "^(?:0|[1-9][0-9]*)$"
 
   /// Absent or empty means no salt; anything else must be a 32-byte hash in hex.
   private static func optionalHash(_ value: Any?) -> String? {

@@ -211,7 +211,7 @@ final class PairedRecordTests: XCTestCase {
       transcript: String(repeating: "cd", count: 32))
   }
   private func staged() throws -> PairedRecord {
-    try PairedRecord(peer: main, vaults: [vault]).withSuccessor(successor).withReplacement(after)
+    try PairedRecord(peer: main, vaults: [vault]).withSuccessor(successor).withReplacement(after, nonce: "7")
   }
 
   func testAStagedReplacementLeavesTheRecordedPinAsItIsUntilTheChainHasConfirmedIt() throws {
@@ -245,15 +245,15 @@ final class PairedRecordTests: XCTestCase {
   func testStagingAgainStartsOverBecauseTheSignatureWasForTheEarlierReplacement() throws {
     let signed = try staged().withCosigned(vault.key)
     XCTAssertTrue(signed.cosigned)
-    XCTAssertFalse(try signed.withReplacement(after).cosigned)
+    XCTAssertFalse(try signed.withReplacement(after, nonce: "7").cosigned)
   }
 
   func testAReplacementIsStagedOnlyForAVaultThatPassedTheChainCheckAndKeepsItsOwner() throws {
-    failure(.planMismatch) { try PairedRecord(peer: peer, vaults: []).withReplacement(after) }
+    failure(.planMismatch) { try PairedRecord(peer: peer, vaults: []).withReplacement(after, nonce: "7") }
     let unchecked = try PairedRecord(peer: peer, vaults: []).withProvisional(vault)
-    failure(.planMismatch) { try unchecked.withReplacement(after) }
+    failure(.planMismatch) { try unchecked.withReplacement(after, nonce: "7") }
     let other = PairedRecord(peer: peer, vaults: [vault])
-    failure(.planMismatch) { try other.withReplacement(after.with(owner: newGuardian)) }
+    failure(.planMismatch) { try other.withReplacement(after.with(owner: newGuardian), nonce: "7") }
   }
 
   func testAStagedReplacementSurvivesAWriteAndAReadAndOneForNoVaultReadsAsNothingPaired() throws {
@@ -331,16 +331,16 @@ final class PairedRecordTests: XCTestCase {
   }
 
   func testAReplacementWithNoPairingForThatGuardianLeavesTheOldPairingAndPin() throws {
-    let unpaired = try PairedRecord(peer: main, vaults: [vault]).withReplacement(after).withCosigned(vault.key)
+    let unpaired = try PairedRecord(peer: main, vaults: [vault]).withReplacement(after, nonce: "7").withCosigned(vault.key)
     XCTAssertEqual(unpaired.replaced(vault.key), unpaired)
     let elsewhere = successor.with(peer: "0x3333333333333333333333333333333333333333")
-    let other = try PairedRecord(peer: main, vaults: [vault]).withSuccessor(elsewhere).withReplacement(after)
+    let other = try PairedRecord(peer: main, vaults: [vault]).withSuccessor(elsewhere).withReplacement(after, nonce: "7")
       .withCosigned(vault.key)
     XCTAssertEqual(other.replaced(vault.key), other)
   }
 
   func testTheGuardianThatWasReplacedKeepsTheVaultNowNamingTheNewGuardianSoItCanNoLongerSignForIt() throws {
-    let record = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after)
+    let record = try PairedRecord(peer: peer, vaults: [vault]).withReplacement(after, nonce: "7")
     let gone = record.handedOver(vault.key)
     XCTAssertEqual(gone.vaults, [after])
     XCTAssertNil(gone.replacement)

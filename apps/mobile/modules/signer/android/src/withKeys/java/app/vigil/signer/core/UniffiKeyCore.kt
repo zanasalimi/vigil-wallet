@@ -252,12 +252,6 @@ class UniffiKeyCore : KeyCore {
         pairVerifyReleaseReply(peer.record(), tx.toFfi(chainId), frame).signature
       }
 
-    override fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin =
-      guardSign {
-        val built = minted(chainId, replace)
-        VaultPin(chainId, built.config.safe, built.config.delay, built.config.canceller, built.config.guardian, built.config.owner)
-      }
-
     override fun replacement(chainId: ULong, replace: VaultRequest.ReplaceGuardian): GuardianReplacement =
       guardSign {
         val built = minted(chainId, replace)
@@ -345,9 +339,13 @@ class UniffiKeyCore : KeyCore {
     override fun sealDecoy(duressPin: ByteArray, presenceKeyB: ByteArray?, hardware: HardwareDevice): SealedPersona =
       guardKey { session.sealDecoy(duressPin, presenceKeyB, Binding(hardware)).let { SealedPersona(it.slot, it.store) } }
 
-    override fun lock() = session.lock()
+    override fun lock() {
+      replacements.clear()
+      session.lock()
+    }
 
     override fun close() {
+      replacements.clear()
       session.lock()
       session.close()
     }

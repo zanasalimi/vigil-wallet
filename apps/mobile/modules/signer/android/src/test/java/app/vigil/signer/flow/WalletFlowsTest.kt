@@ -123,8 +123,6 @@ private class FakeSession(
 
   override fun readAnswer(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray = error("unused")
 
-  override fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin = error("unused")
-
   override fun replacement(chainId: ULong, replace: VaultRequest.ReplaceGuardian): GuardianReplacement = error("unused")
   override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault = error("unused")
 

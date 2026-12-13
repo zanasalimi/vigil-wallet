@@ -171,9 +171,6 @@ protocol CoreSession: FilterSession, ReleaseCore {
   /// The addresses the core computes for the vault a creation request asks for.
   func planVault(chainId: UInt64, owner: String, guardian: String, cooldownSecs: UInt32, salt: Data) throws
     -> PlannedVault
-  /// The pin the vault of a guardian replacement has once it has run: the new guardian and the canceller the
-  /// core installs for it. Throws `SignFailure`.
-  func replacedPin(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> VaultPin
   /// The transaction a guardian replacement signs and the vault as it is once it has run. It is the one the
   /// sheet showed and the signature covers, so JavaScript hands this on instead of building its own.
   /// Throws `SignFailure`.

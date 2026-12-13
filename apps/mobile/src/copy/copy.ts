@@ -1322,6 +1322,10 @@ export const copy = {
       title: 'Not your paired vault',
       body: "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
     },
+    replacement_attempts: {
+      title: 'Too many tries',
+      body: 'This guardian change was signed too many times without finishing. Wait for the network to settle, then start again.',
+    },
     vault_wrong_chain: {
       title: 'No vault on this network',
       body: 'This address has no vault here, so money sent to it may be lost. Vigil blocks it.',

@@ -28,6 +28,7 @@ const refused = [
   'safe_refund_params',
   'vault_request_external',
   'safe_not_paired',
+  'replacement_attempts',
 ] as const;
 const red = [
   'spender_is_eoa',

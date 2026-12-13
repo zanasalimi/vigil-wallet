@@ -216,7 +216,7 @@ class PairedRecordTest {
   private val main = peer.copy(role = PairedRole.Main, own = peer.peer, peer = peer.own, peerLabel = "iPhone 15", planSalt = "")
   private val successor = main.copy(peer = newGuardian, peerLabel = "Pixel 9", peerPubkey = "03" + "22".repeat(32), transcript = "cd".repeat(32))
 
-  private fun staged() = PairedRecord(main, listOf(vault)).withSuccessor(successor).withReplacement(after)
+  private fun staged() = PairedRecord(main, listOf(vault)).withSuccessor(successor).withReplacement(after, "7")
 
   @Test
   fun `a staged replacement leaves the recorded pin as it is until the chain has confirmed it`() {
@@ -254,16 +254,16 @@ class PairedRecordTest {
   fun `staging again starts over, because the signature was for the earlier replacement`() {
     val signed = staged().withCosigned(vault.key)
     assertTrue(signed.cosigned)
-    assertEquals(false, signed.withReplacement(after).cosigned)
+    assertEquals(false, signed.withReplacement(after, "7").cosigned)
   }
 
   @Test
   fun `a replacement is staged only for a vault that passed the chain check and keeps its owner`() {
-    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { PairedRecord(peer, emptyList()).withReplacement(after) }.code)
+    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { PairedRecord(peer, emptyList()).withReplacement(after, "7") }.code)
     val unchecked = PairedRecord(peer, emptyList()).withProvisional(vault)
-    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { unchecked.withReplacement(after) }.code)
+    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { unchecked.withReplacement(after, "7") }.code)
     val other = PairedRecord(peer, listOf(vault))
-    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { other.withReplacement(after.copy(owner = newGuardian)) }.code)
+    assertEquals(PairFailureCode.PlanMismatch, assertThrows(PairFailure::class.java) { other.withReplacement(after.copy(owner = newGuardian), "7") }.code)
   }
 
   @Test
@@ -344,15 +344,15 @@ class PairedRecordTest {
 
   @Test
   fun `a replacement with no pairing for that guardian leaves the old pairing and pin`() {
-    val unpaired = PairedRecord(main, listOf(vault)).withReplacement(after).withCosigned(vault.key)
+    val unpaired = PairedRecord(main, listOf(vault)).withReplacement(after, "7").withCosigned(vault.key)
     assertEquals(unpaired, unpaired.replaced(vault.key))
-    val other = PairedRecord(main, listOf(vault)).withSuccessor(successor.copy(peer = "0x3333333333333333333333333333333333333333")).withReplacement(after).withCosigned(vault.key)
+    val other = PairedRecord(main, listOf(vault)).withSuccessor(successor.copy(peer = "0x3333333333333333333333333333333333333333")).withReplacement(after, "7").withCosigned(vault.key)
     assertEquals(other, other.replaced(vault.key))
   }
 
   @Test
   fun `the guardian that was replaced keeps the vault, now naming the new guardian, so it can no longer sign for it`() {
-    val record = PairedRecord(peer, listOf(vault)).withReplacement(after)
+    val record = PairedRecord(peer, listOf(vault)).withReplacement(after, "7")
     val gone = record.handedOver(vault.key)
     assertEquals(listOf(after), gone.vaults)
     assertNull(gone.replacement)

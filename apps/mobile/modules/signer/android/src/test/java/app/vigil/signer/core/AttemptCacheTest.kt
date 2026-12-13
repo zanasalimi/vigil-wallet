@@ -40,6 +40,17 @@ class AttemptCacheTest {
   }
 
   @Test
+  fun `clearing releases what is held and the next call mints again`() {
+    val first = get(Attempt("one"))
+    cache.clear()
+    cache.clear()
+
+    assertEquals(listOf(first), released)
+    get(Attempt("one"))
+    assertEquals(2, draws)
+  }
+
+  @Test
   fun `the mint of a finished attempt is released when the next one starts`() {
     val first = get(Attempt("one"))
     get(Attempt("two"))

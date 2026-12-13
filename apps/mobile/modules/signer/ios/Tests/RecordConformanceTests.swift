@@ -70,7 +70,7 @@ final class RecordConformanceTests: XCTestCase {
         switch entry["op"] as? String {
         case "withProvisional": return try start.withProvisional(try self.pin(args["pin"]))
         case "promoted": return start.promoted(args["key"] as? String ?? "")
-        case "withReplacement": return try start.withReplacement(try self.pin(args["pin"]))
+        case "withReplacement": return try start.withReplacement(try self.pin(args["pin"]), nonce: (args["nonce"] as? String) ?? "0")
         case "withCosigned": return start.withCosigned(args["key"] as? String ?? "")
         case "replaced": return start.replaced(args["key"] as? String ?? "")
         case "handedOver": return start.handedOver(args["key"] as? String ?? "")

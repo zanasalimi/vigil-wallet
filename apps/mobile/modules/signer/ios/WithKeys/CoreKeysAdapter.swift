@@ -297,15 +297,6 @@ private final class AdapterSession: CoreSession {
     } catch { throw SignFailure(code: .refused) }
   }
 
-  func replacedPin(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> VaultPin {
-    do {
-      let built = try minted(replace, chainId: chainId)
-      return VaultPin(
-        chainId: chainId, safe: built.config.safe, delay: built.config.delay,
-        canceller: built.config.canceller, guardian: built.config.guardian, owner: built.config.owner)
-    } catch { throw SignFailure(code: .refused) }
-  }
-
   func replacement(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> GuardianReplacement {
     do {
       let built = try minted(replace, chainId: chainId)

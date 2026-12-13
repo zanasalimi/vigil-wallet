@@ -15,6 +15,7 @@ enum PairFailureCode: String {
   case planMismatch = "plan_mismatch"
   // This phone already recognises as many vaults as it can hold.
   case vaultsFull = "vaults_full"
+  case attemptsExhausted = "attempts_exhausted"
 
   var wire: String { rawValue }
 }
@@ -103,6 +104,9 @@ enum PairingRules {
           && !record.isProvisional($0.key)
       })
     else { throw PairFailure(code: .planMismatch) }
+    // Which side this phone is decides how the replacement is built, so a request cannot choose it: the owner
+    // builds its own, the guardian only accepts the one it was sent.
+    guard (peer.role == .guardian) == (replace.proposed != nil) else { throw PairFailure(code: .planMismatch) }
     let owner: String
     let guardian: String
     switch peer.role {
@@ -323,8 +327,8 @@ final class PairingFlow {
   }
 
   /// This phone is about to sign a guardian replacement: the pin the vault will have is staged, not applied.
-  func stageReplacement(_ after: VaultPin) throws {
-    try store.write(try store.read().withReplacement(after))
+  func stageReplacement(_ after: VaultPin, nonce: String) throws {
+    try store.write(try store.read().withReplacement(after, nonce: nonce))
   }
 
   /// The app's reads show the vault as the staged pin says it will be once the replacement has run; the core
@@ -334,11 +338,23 @@ final class PairingFlow {
   func replaced(chainId: UInt64, safe: String, snapshot: [Data]) throws {
     let record = try store.read()
     let key = Self.keyOf(chainId, safe)
-    let staged = record.replacement.flatMap { $0.key.lowercased() == key.lowercased() ? $0 : nil }
+    // Several attempts can be signed for one Safe step and any of them can be the one that ran, so the chain
+    // decides which staged pin applies.
+    let candidates = record.stagedFor(key)
+    var staged: VaultPin?
+    for candidate in candidates {
+      if holds(chainId, try configOf(candidate, record.peer), snapshot) {
+        staged = candidate
+        break
+      }
+    }
+    if !candidates.isEmpty && staged == nil { throw PairFailure(code: .planMismatch) }
     let held = record.vaults.first { $0.key.lowercased() == key.lowercased() && !record.isProvisional($0.key) }
     guard let target = staged ?? held else { throw PairFailure(code: .planMismatch) }
-    guard holds(chainId, try configOf(target, record.peer), snapshot) else { throw PairFailure(code: .planMismatch) }
-    if staged == nil {
+    if staged == nil, !holds(chainId, try configOf(target, record.peer), snapshot) {
+      throw PairFailure(code: .planMismatch)
+    }
+    guard let staged else {
       // A guardian whose own address the pin still names has not been replaced, whatever the reads show.
       if let held = record.peer, held.role == .guardian, target.guardian.lowercased() == held.own.lowercased() {
         throw PairFailure(code: .planMismatch)
@@ -346,7 +362,8 @@ final class PairingFlow {
       return
     }
     // The guardian that was replaced no longer guards the vault; the main phone takes the new pairing with the pin.
-    let next = record.peer?.role == .guardian ? record.handedOver(key) : record.replaced(key)
+    let chosen = record.choosing(staged.canceller)
+    let next = record.peer?.role == .guardian ? chosen.handedOver(key) : chosen.replaced(key)
     if next == record { throw PairFailure(code: .planMismatch) }
     try store.write(next)
   }

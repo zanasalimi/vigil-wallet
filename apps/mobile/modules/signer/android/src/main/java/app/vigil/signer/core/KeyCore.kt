@@ -172,12 +172,6 @@ interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
   fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault
 
   /**
-   * The pin the vault of a guardian replacement has once it has run: the new guardian and the canceller the
-   * core installs for it. Throws [SignFailure].
-   */
-  fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin
-
-  /**
    * The transaction a guardian replacement signs and the vault as it is once it has run. It is the one the
    * sheet showed and the signature covers, so JavaScript hands this on instead of building its own.
    * Throws [SignFailure].
