@@ -57,9 +57,13 @@ env:
     env:
       PIN: ${PIN}
 - runFlow: ../subflows/find-vault-item.yaml
-# Only a waiting item can be cancelled.
-- assertVisible:
-    id: vault-cancel-[0-9]+
+# Only a waiting item can be cancelled. Its buttons can sit below the screen's edge, under the
+# row, once more than one waits.
+- scrollUntilVisible:
+    element:
+      id: vault-cancel-[0-9]+
+    direction: DOWN
+    timeout: 20000
 - assertVisible: Queued from this phone
 - runFlow:
     file: ../subflows/signal.yaml
