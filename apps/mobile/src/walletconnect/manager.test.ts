@@ -71,7 +71,9 @@ class FakeKit implements WalletKitPort {
     this.responses.push({ topic, id, response });
     return Promise.resolve();
   }
+  unreachable = new Set<string>();
   disconnect(topic: string) {
+    if (this.unreachable.has(topic)) return Promise.reject(new Error('relay down'));
     this.disconnected.push(topic);
     return Promise.resolve();
   }
@@ -994,6 +996,26 @@ describe('sessions', () => {
     expect(kits[0]?.disconnected).toEqual(['a', 'a', 'b']);
   });
 
+  it('disconnects every other app when one cannot be reached, then reports the failure', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    if (kits[0] !== undefined) {
+      kits[0].sessions = [
+        { topic: 'a', expiry: 9_999_999_999, chains: [1], account, peerUrl: 'https://x.example' },
+        { topic: 'b', expiry: 9_999_999_999, chains: [1], account, peerUrl: 'https://x.example' },
+      ];
+      kits[0].unreachable.add('a');
+    }
+    await expect(manager.disconnectAll()).rejects.toThrow('relay down');
+    expect(kits[0]?.disconnected).toEqual(['b']);
+  });
+
+  it('refuses to disconnect before the client is running', async () => {
+    const { manager } = setup();
+    await expect(manager.disconnect('a')).rejects.toThrow('WalletConnect is not running');
+    await expect(manager.disconnectAll()).rejects.toThrow('WalletConnect is not running');
+  });
+
   it('removes a session the dapp ended and says so', async () => {
     const { manager, kits, section, toasts } = setup();
     await manager.start(section);
@@ -1003,6 +1025,24 @@ describe('sessions', () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(toasts).toContain('session_disconnected');
     expect(manager.sessions()).toEqual([]);
+  });
+
+  it('tells listeners when a session is approved, ended or disconnected, until they stop', async () => {
+    const { manager, kits, section } = setup();
+    const changed = jest.fn();
+    const stopListening = manager.onSessionsChanged(changed);
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(changed).toHaveBeenCalledTimes(1);
+    kits[0]?.fire('ended', { topic: 'topic-new', reason: 'deleted' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(changed).toHaveBeenCalledTimes(2);
+    await manager.disconnect('other');
+    expect(changed).toHaveBeenCalledTimes(3);
+    stopListening();
+    await manager.disconnect('other');
+    expect(changed).toHaveBeenCalledTimes(3);
   });
 
   it('removes an expired session and says so', async () => {

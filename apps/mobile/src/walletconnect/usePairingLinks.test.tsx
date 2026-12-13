@@ -22,7 +22,7 @@ function mount(
   pair: jest.Mock,
   onFailure: (message: string) => void,
 ) {
-  const services = testServices({ walletConnect: { pair } });
+  const services = testServices({ walletConnect: { ...createWalletConnectGateway(), pair } });
   return render(
     <WalletProvider services={services}>
       <Probe inbox={inbox} onFailure={onFailure} />

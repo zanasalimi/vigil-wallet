@@ -17,6 +17,7 @@ jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
 
 const handlers = (): SettingsScreenProps => ({
   onNetworks: jest.fn(),
+  onConnectedApps: jest.fn(),
   onBackup: jest.fn(),
   onVault: jest.fn(),
   onSecondWallet: jest.fn(),
@@ -44,6 +45,35 @@ describe('SettingsScreen', () => {
     await fireEvent.press(screen.getByTestId('settings-networks'));
     expect(onNetworks).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('settings-verification')).toBeNull();
+  });
+
+  it('lists connected apps under Networks and opens them', async () => {
+    const { onConnectedApps } = await mount();
+    expect(screen.getByText('Connected apps')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings-connected-apps')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('settings-connected-apps'));
+    expect(onConnectedApps).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows how many apps are connected only when there are some', async () => {
+    await mount();
+    expect(screen.getByTestId('settings-connected-apps')).not.toHaveTextContent(/\d/);
+  });
+
+  it('shows the number of connected apps', async () => {
+    const services = testServices();
+    jest.spyOn(services.walletConnect, 'sessions').mockReturnValue([
+      {
+        topic: 't',
+        domain: 'app.example.org',
+        account: '0x0000000000000000000000000000000000000001',
+        chains: [11155111],
+        connectedAt: 1,
+        lastUsedAt: 1,
+      },
+    ]);
+    await mount({}, fakeVault(), services);
+    expect(screen.getByTestId('settings-connected-apps')).toHaveTextContent(/1/);
   });
 
   it('opens with a large title and the account on its own card', async () => {

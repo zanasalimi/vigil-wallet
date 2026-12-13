@@ -18,6 +18,7 @@ import { copy } from '../copy/copy';
 import { duressCopy } from '../copy/duress';
 import { DuressSetup } from '../duress/DuressSetup';
 import { theme } from '../theme';
+import { useConnectedApps } from '../walletconnect/useConnectedApps';
 import { useAccounts, useSettings, useWallet } from '../wallet/context';
 import { useShowRecoveryPhrase } from '../wallet/useShowRecoveryPhrase';
 import { autoLockChoices, type AutoLock } from '../wallet/settings';
@@ -26,6 +27,7 @@ import { Screen } from './Screen';
 
 export interface SettingsScreenProps {
   onNetworks: () => void;
+  onConnectedApps: () => void;
   onBackup: () => void;
   onVault: () => void;
   onSecondWallet: () => void;
@@ -36,6 +38,7 @@ export interface SettingsScreenProps {
 
 export function SettingsScreen({
   onNetworks,
+  onConnectedApps,
   onBackup,
   onVault,
   onSecondWallet,
@@ -55,6 +58,7 @@ export function SettingsScreen({
   const [biometricsOn, setBiometricsOn] = useState(() => vault.biometricsEnrolled());
 
   const accounts = useAccounts();
+  const connectedApps = useConnectedApps().sessions.length;
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
@@ -207,6 +211,16 @@ export function SettingsScreen({
             value={mode === 'mainnet' ? copy.network.mainnetChip : copy.network.testnetChip}
             onPress={onNetworks}
             testID="settings-networks"
+          />
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('scan')}
+            title="Connected apps"
+            {...(connectedApps > 0 ? { value: String(connectedApps) } : {})}
+            onPress={onConnectedApps}
+            testID="settings-connected-apps"
           />
         </Group>
 

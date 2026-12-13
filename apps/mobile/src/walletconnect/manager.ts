@@ -156,6 +156,8 @@ export class WalletConnectManager {
   private restored = new Set<string>();
   /** The restored requests whose decline has not gone through yet. */
   private undeclined = new Map<string, { topic: string; id: number }>();
+  /** Outlives start and stop: screens subscribe once and see every persona's sessions come and go. */
+  private sessionListeners = new Set<() => void>();
 
   constructor(private readonly deps: ManagerDeps) {}
 
@@ -397,15 +399,29 @@ export class WalletConnectManager {
     });
   }
 
+  /** Calls the listener whenever the list from `sessions()` may have changed. */
+  onSessionsChanged(listener: () => void): () => void {
+    this.sessionListeners.add(listener);
+    return () => {
+      this.sessionListeners.delete(listener);
+    };
+  }
+
   async disconnect(topic: string): Promise<void> {
-    await this.kit?.disconnect(topic);
+    // Without the client nothing reaches the relay, and the session would come back on unlock.
+    if (this.kit === null) throw new Error('WalletConnect is not running');
+    await this.kit.disconnect(topic);
     await this.forget(topic);
   }
 
   async disconnectAll(): Promise<void> {
-    for (const { topic } of this.kit?.activeSessions() ?? []) {
-      await this.disconnect(topic);
-    }
+    if (this.kit === null) throw new Error('WalletConnect is not running');
+    // One app that cannot be reached does not keep the others connected.
+    const results = await Promise.allSettled(
+      this.kit.activeSessions().map(({ topic }) => this.disconnect(topic)),
+    );
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed !== undefined) throw failed.reason;
   }
 
   private view(topic: string): SessionView | undefined {
@@ -488,14 +504,23 @@ export class WalletConnectManager {
   private async record(topic: string, record: SessionRecord): Promise<void> {
     this.records = { ...this.records, [topic]: record };
     await this.storage?.setItem(recordsKey, this.records);
+    this.notifySessionsChanged();
   }
 
   private async forget(topic: string): Promise<void> {
     this.coordinator?.sessionEnded(topic);
-    if (!(topic in this.records)) return;
-    this.records = Object.fromEntries(
-      Object.entries(this.records).filter(([existing]) => existing !== topic),
-    );
-    await this.storage?.setItem(recordsKey, this.records);
+    if (topic in this.records) {
+      this.records = Object.fromEntries(
+        Object.entries(this.records).filter(([existing]) => existing !== topic),
+      );
+      await this.storage?.setItem(recordsKey, this.records);
+    }
+    this.notifySessionsChanged();
+  }
+
+  private notifySessionsChanged(): void {
+    this.sessionListeners.forEach((listener) => {
+      listener();
+    });
   }
 }

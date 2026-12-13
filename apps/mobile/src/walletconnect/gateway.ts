@@ -1,13 +1,31 @@
-import type { PairingResult } from './manager';
+import type { PairingResult, SessionSummary } from './manager';
+
+export type RelayState = 'ready' | 'reconnecting';
+
+/** What the connected apps screen reads and changes, as the manager offers it. */
+export interface SessionControl {
+  sessions(): SessionSummary[];
+  disconnect(topic: string): Promise<void>;
+  disconnectAll(): Promise<void>;
+  onSessionsChanged(listener: () => void): () => void;
+}
 
 export interface WalletConnectGateway {
   /** Pairs and resolves when the dapp's proposal arrived, or with why it did not. */
   pair(uri: string): Promise<PairingResult>;
+  /** Empty while the wallet is locked or WalletConnect is not running. */
+  sessions(): SessionSummary[];
+  disconnect(topic: string): Promise<void>;
+  disconnectAll(): Promise<void>;
+  /** Calls the listener when the sessions, or whether they can be read at all, change. */
+  subscribe(listener: () => void): () => void;
 }
 
 export interface AttachableGateway extends WalletConnectGateway {
   /** The unlocked persona's manager, or null on lock. */
-  attach(manager: { pairAndWait(uri: string): Promise<PairingResult> } | null): void;
+  attach(
+    manager: { pairAndWait(uri: string): Promise<PairingResult>; control?: SessionControl } | null,
+  ): void;
 }
 
 /**
@@ -22,10 +40,20 @@ export function createWalletConnectGateway(): AttachableGateway {
   let manager: Parameters<AttachableGateway['attach']>[0] = null;
   let detached = false;
   const held: ((next: Parameters<AttachableGateway['attach']>[0]) => void)[] = [];
+  const listeners = new Set<() => void>();
+  let stopForwarding: () => void = () => undefined;
+  const notify = () => {
+    [...listeners].forEach((listener) => {
+      listener();
+    });
+  };
   return {
     attach(next) {
+      stopForwarding();
       manager = next;
       detached = next === null;
+      stopForwarding = next?.control?.onSessionsChanged(notify) ?? (() => undefined);
+      notify();
       held.splice(0).forEach((release) => {
         release(next);
       });
@@ -38,6 +66,25 @@ export function createWalletConnectGateway(): AttachableGateway {
           resolve(next === null ? { ok: false, code: 'not_started' } : next.pairAndWait(uri));
         });
       });
+    },
+    sessions: () => manager?.control?.sessions() ?? [],
+    // A locked wallet has no client, so nothing could be disconnected; saying so beats a
+    // silent success that leaves the app connected.
+    disconnect: async (topic) => {
+      const control = manager?.control;
+      if (control === undefined) throw new Error('WalletConnect is not running');
+      await control.disconnect(topic);
+    },
+    disconnectAll: async () => {
+      const control = manager?.control;
+      if (control === undefined) throw new Error('WalletConnect is not running');
+      await control.disconnectAll();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 }

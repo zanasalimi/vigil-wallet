@@ -190,6 +190,10 @@ export function toastCopy(code: ToastCode, domain: string, detail?: string): str
   }
 }
 
+export function disconnectFailedCopy(domain?: string): string {
+  return `Couldn't disconnect ${domain ?? 'your apps'}. Check your connection and try again.`;
+}
+
 /**
  * One entry per declined request. Sites only, never addresses: the notice is read on a screen
  * others may see.

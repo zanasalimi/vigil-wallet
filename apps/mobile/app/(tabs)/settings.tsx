@@ -9,6 +9,9 @@ export default function SettingsRoute() {
       onNetworks={() => {
         router.push('/networks');
       }}
+      onConnectedApps={() => {
+        router.push('/connected-apps');
+      }}
       onBackup={() => {
         router.push('/backup');
       }}
