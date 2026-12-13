@@ -11,10 +11,13 @@ env:
   RELAY_URL: http://127.0.0.1:8787
   RUN: vault-queue-and-cancel
 ---
+# A fresh start, so the screen an earlier run left open is not where this one begins.
+- stopApp
 - runFlow:
     file: ../subflows/unlock-if-locked.yaml
     env:
       PIN: ${PIN}
+      COLD: 'true'
 # A dropped read shows "You're offline"; reopening the app reads again.
 - retry:
     maxRetries: 3

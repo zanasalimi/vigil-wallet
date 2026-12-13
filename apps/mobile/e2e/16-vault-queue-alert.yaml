@@ -11,10 +11,13 @@ env:
   PIN: '482615'
   RECIPIENT: '0x0000000000000000000000000000000000000B0b'
 ---
+# A fresh start, so the screen an earlier run left open is not where this one begins.
+- stopApp
 - runFlow:
     file: subflows/unlock-if-locked.yaml
     env:
       PIN: ${PIN}
+      COLD: 'true'
 - tapOn:
     id: tab-vault
 - extendedWaitUntil:

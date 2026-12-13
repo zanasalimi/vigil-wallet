@@ -11,10 +11,13 @@ env:
   RELAY_URL: http://127.0.0.1:8787
   RUN: vault-2of2-release
 ---
+# A fresh start, so the screen an earlier run left open is not where this one begins.
+- stopApp
 - runFlow:
     file: ../subflows/unlock-if-locked.yaml
     env:
       PIN: ${PIN}
+      COLD: 'true'
 # A cold start proves the vault's past items on public nodes, which takes about a minute.
 - extendedWaitUntil:
     visible:

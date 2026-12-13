@@ -13,10 +13,13 @@ env:
   RELAY_URL: http://127.0.0.1:8787
   RUN: guardian-replace
 ---
+# A fresh start, so the screen an earlier run left open is not where this one begins.
+- stopApp
 - runFlow:
     file: ../subflows/unlock-if-locked.yaml
     env:
       PIN: ${PIN}
+      COLD: 'true'
 - tapOn:
     id: tab-vault
 - extendedWaitUntil:
