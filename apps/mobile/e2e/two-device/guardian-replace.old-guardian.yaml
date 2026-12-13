@@ -43,7 +43,7 @@ env:
       id: guardian-release-review
     timeout: 60000
 - assertVisible: Replace this guardian
-- assertVisible: After it runs, this phone can no longer stop withdrawals.*
+- assertVisible: .*After it runs, this phone can no longer stop withdrawals.*
 - assertVisible:
     id: guardian-release-new-guardian
 - tapOn:
