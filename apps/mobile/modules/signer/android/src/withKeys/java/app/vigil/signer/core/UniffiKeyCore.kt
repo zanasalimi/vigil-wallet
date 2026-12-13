@@ -45,6 +45,7 @@ import uniffi.vigil_core_ffi.Verdict
 import uniffi.vigil_core_ffi.VaultActionKind
 import uniffi.vigil_core_ffi.SafeOperation
 import uniffi.vigil_core_ffi.replaceGuardianRequest
+import uniffi.vigil_core_ffi.replaceGuardianRequestMatching
 import uniffi.vigil_core_ffi.ReplaceGuardian as FfiReplaceGuardian
 import uniffi.vigil_core_ffi.SafeTx as FfiSafeTx
 import uniffi.vigil_core_ffi.VaultConfig as FfiVaultConfig
@@ -170,7 +171,15 @@ class UniffiKeyCore : KeyCore {
 
     private fun minted(chainId: ULong, replace: VaultRequest.ReplaceGuardian): FfiReplaceGuardian =
       replacements.get(replace) {
-        replaceGuardianRequest(replace.config.toFfi(chainId), replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
+        val config = replace.config.toFfi(chainId)
+        val proposed = replace.proposed
+        // The owner draws the canceller's salt; the guardian takes it from the owner's transaction and signs
+        // nothing the core does not rebuild byte for byte.
+        if (proposed == null) {
+          replaceGuardianRequest(config, replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
+        } else {
+          replaceGuardianRequestMatching(config, replace.owners, replace.modules, replace.newGuardian, replace.safeNonce, proposed.toFfi(chainId))
+        }
       }
 
     // A replacement's request holds the cached ticket, which must outlive this call, so only the others are freed.

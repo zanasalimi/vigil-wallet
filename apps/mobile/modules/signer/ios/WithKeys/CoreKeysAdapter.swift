@@ -130,9 +130,17 @@ private final class AdapterSession: CoreSession {
 
   private func minted(_ replace: ReplaceGuardianData, chainId: UInt64) throws -> CoreFfi.ReplaceGuardian {
     try replacements.get(replace.attempt) {
-      try CoreFfi.replaceGuardianRequest(
-        config: mapVaultConfig(replace.config, chainId: chainId), owners: replace.owners,
-        modules: replace.modules, newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+      let config = mapVaultConfig(replace.config, chainId: chainId)
+      // The owner draws the canceller's salt; the guardian takes it from the owner's transaction and signs
+      // nothing the core does not rebuild byte for byte.
+      guard let proposed = replace.proposed else {
+        return try CoreFfi.replaceGuardianRequest(
+          config: config, owners: replace.owners, modules: replace.modules, newGuardian: replace.newGuardian,
+          safeNonce: replace.safeNonce)
+      }
+      return try CoreFfi.replaceGuardianRequestMatching(
+        config: config, owners: replace.owners, modules: replace.modules, newGuardian: replace.newGuardian,
+        safeNonce: replace.safeNonce, proposed: mapSafeTx(proposed, chainId: chainId))
     }
   }
 

@@ -74,6 +74,7 @@ object SignInputParser {
           modules = addresses(map["modules"], "replaceGuardian.modules"),
           newGuardian = address(map["newGuardian"], "replaceGuardian.newGuardian"),
           safeNonce = amount(map["safeNonce"], "replaceGuardian.safeNonce"),
+          proposed = map["proposed"]?.let(::parseSafe),
         )
       }
       else -> null

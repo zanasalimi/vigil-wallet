@@ -190,7 +190,7 @@ function make(
     vaultCore: {
       ...unavailableVaultCore,
       verify: options.verify ?? (() => ({ kind: 'protected' })),
-      replaceGuardian: (c, owners, modules, newOne, nonce) => {
+      replaceGuardianMatching: (c, owners, modules, newOne, nonce) => {
         replaceCalls.push({ c, owners, modules, newOne, nonce });
         return {
           tx: { ...replacementTx(nonce), data: '0xdead' },

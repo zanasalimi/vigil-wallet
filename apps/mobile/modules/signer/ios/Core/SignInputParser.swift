@@ -84,7 +84,8 @@ enum SignInputParser {
           owners: try addresses(map["owners"], "replaceGuardian.owners"),
           modules: try addresses(map["modules"], "replaceGuardian.modules"),
           newGuardian: try address(map["newGuardian"], "replaceGuardian.newGuardian"),
-          safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce")))
+          safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce"),
+          proposed: try map["proposed"].map(parseSafe)))
     default: return nil
     }
   }

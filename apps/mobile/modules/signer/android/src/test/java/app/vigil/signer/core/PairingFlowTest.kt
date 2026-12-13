@@ -1,6 +1,7 @@
 package app.vigil.signer.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -488,6 +489,13 @@ class PairingFlowTest {
     assertEquals(listOf(GUARDIAN, MAIN), rebuilt.owners)
     assertEquals(listOf(plan().canceller, plan().delay), rebuilt.modules)
     assertEquals(NEW_GUARDIAN, rebuilt.newGuardian)
+  }
+
+  @Test
+  fun `the owner's proposed transaction is carried through the rebuild untouched`() {
+    val proposed = VaultRequest.Safe(plan().safe, MAIN, "0", byteArrayOf(1, 2), SafeOperationData.DelegateCall, "7")
+    val sent = VaultRequest.ReplaceGuardian(replace().config, replace().owners, replace().modules, NEW_GUARDIAN, "7", proposed)
+    assertSame(proposed, PairingRules.replaceable(sent, 84532uL, guardianRecord()).proposed)
   }
 
   @Test

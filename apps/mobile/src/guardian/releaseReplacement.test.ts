@@ -12,7 +12,7 @@ import type { PairedState, ReleaseReadResult } from '../../modules/signer';
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith, unavailableVaultCore } from '../../test/fakes/services';
 import { supportedChains } from '../chains/chains';
-import type { ReplaceGuardianRequest, SafeTxFields } from '../signing/native';
+import { sameSafeTx, type ReplaceGuardianRequest, type SafeTxFields } from '../signing/native';
 import type { VaultCore } from '../vaults/core';
 import { safeAbi, safeSentinel } from '../vaults/safeAbi';
 import type { VaultConfig } from '../vaults/types';
@@ -136,9 +136,12 @@ function make(
     });
   const core: Partial<VaultCore> = {
     verify: () => ({ kind: 'protected' }),
-    replaceGuardian: (_config, seenOwners, seenModules, newGuardian, nonce) =>
-      seenOwners.join() === owners.join() && seenModules.join() === modules.join()
-        ? { tx: built(newGuardian, nonce), after: { ...config, guardian: newGuardian } }
+    // The core accepts the owner's transaction only if it is what it builds from these reads.
+    replaceGuardianMatching: (_config, seenOwners, seenModules, newGuardian, nonce, proposed) =>
+      seenOwners.join() === owners.join() &&
+      seenModules.join() === modules.join() &&
+      sameSafeTx(built(newGuardian, nonce), proposed)
+        ? { tx: proposed, after: { ...config, guardian: newGuardian } }
         : null,
   };
   const signed: ReplaceGuardianRequest[] = [];
@@ -160,7 +163,7 @@ function make(
           ? Promise.resolve({
               kind: 'signed',
               signature: `0x${'22'.repeat(65)}`,
-              tx: built(request.newGuardian, request.safeNonce),
+              tx: request.proposed ?? built(request.newGuardian, request.safeNonce),
               after: { ...request.config, guardian: request.newGuardian },
             })
           : options.sign(request);
@@ -207,6 +210,7 @@ describe('a replacement arriving on the guardian being replaced', () => {
         modules,
         newGuardian: incoming,
         safeNonce: 7n,
+        proposed: built(incoming, 7n),
       },
     ]);
     expect(t.plain).toEqual([]);
@@ -296,6 +300,22 @@ describe('a replacement arriving on the guardian being replaced', () => {
     await t.controller.approve();
     expect(t.signed).toHaveLength(1);
     expect(t.answered).toHaveLength(1);
+  });
+
+  it("answers only if the signer signed the owner's exact transaction", async () => {
+    const t = make({
+      sign: (request) =>
+        Promise.resolve({
+          kind: 'signed',
+          signature: `0x${'22'.repeat(65)}`,
+          tx: { ...built(incoming, 7n), data: swap(incoming, '0x00') },
+          after: { ...request.config, guardian: incoming },
+        }),
+    });
+    await t.controller.receive(['x']);
+    await t.controller.approve();
+    expect(stage(t)).toEqual({ kind: 'failed', reason: 'tampered' });
+    expect(t.answered).toEqual([]);
   });
 
   it('keeps the core reasons when the sheet blocks the replacement', async () => {

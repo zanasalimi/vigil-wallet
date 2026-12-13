@@ -11,6 +11,7 @@ import {
 
 import type {
   IntentInput,
+  SafeTxInput,
   SignContextInput,
   SignRequestInput,
   SignResult,
@@ -134,6 +135,8 @@ export interface ReplaceGuardianRequest {
   modules: readonly Address[];
   newGuardian: Address;
   safeNonce: bigint;
+  /** The owner's transaction, on the guardian: signed only if the signer builds exactly this one. */
+  proposed?: SafeTxFields;
 }
 
 export interface VaultCreateRequest {
@@ -185,6 +188,29 @@ function messageOutcome(result: SignResult | 'locked' | 'unavailable'): MessageO
 const hexBody = /^(?:[0-9a-f]{2})+$/;
 
 const operations: readonly string[] = ['call', 'delegate_call'];
+export function sameSafeTx(a: SafeTxFields, b: SafeTxFields): boolean {
+  return (
+    a.chainId === b.chainId &&
+    isAddressEqual(a.safe, b.safe) &&
+    isAddressEqual(a.to, b.to) &&
+    a.value === b.value &&
+    a.data.toLowerCase() === b.data.toLowerCase() &&
+    a.operation === b.operation &&
+    a.nonce === b.nonce
+  );
+}
+
+function safeTxWire(tx: SafeTxFields): SafeTxInput {
+  return {
+    safe: tx.safe,
+    to: tx.to,
+    value: tx.value.toString(),
+    data: tx.data.slice(2).toLowerCase(),
+    operation: tx.operation,
+    nonce: tx.nonce.toString(),
+  };
+}
+
 const decimal = /^(?:0|[1-9][0-9]*)$/;
 
 function addressOf(value: string): Address | null {
@@ -234,16 +260,20 @@ function signedReplacement(
   ) {
     return null;
   }
+  const signed = {
+    chainId: asked.chainId,
+    safe: txSafe,
+    to,
+    value: BigInt(tx.value),
+    data: `0x${tx.data}` as const,
+    operation: tx.operation,
+    nonce: BigInt(tx.nonce),
+  };
+  // A guardian signs the owner's transaction or nothing: another one would be a signature on something
+  // the other phone never asked for.
+  if (request.proposed !== undefined && !sameSafeTx(signed, request.proposed)) return null;
   return {
-    tx: {
-      chainId: asked.chainId,
-      safe: txSafe,
-      to,
-      value: BigInt(tx.value),
-      data: `0x${tx.data}`,
-      operation: tx.operation,
-      nonce: BigInt(tx.nonce),
-    },
+    tx: signed,
     after: {
       chainId: asked.chainId,
       safe,
@@ -498,6 +528,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
             modules: [...request.modules],
             newGuardian: request.newGuardian,
             safeNonce: request.safeNonce.toString(),
+            ...(request.proposed === undefined ? {} : { proposed: safeTxWire(request.proposed) }),
           },
         },
         [],

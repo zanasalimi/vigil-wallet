@@ -3,7 +3,13 @@ import { getAddress, isAddressEqual, zeroAddress, type Address, type Hex } from 
 import type { PairedState, PairFailureReason, SafeTxInput } from '../../modules/signer';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
-import type { SafeTxFields, VaultSigner } from '../signing/native';
+import {
+  sameSafeTx,
+  type MessageOutcome,
+  type ReplaceGuardianOutcome,
+  type SafeTxFields,
+  type VaultSigner,
+} from '../signing/native';
 import { createStore, type Store } from '../store/store';
 import { readVaultNonce } from '../vaults/chainRead';
 import type { VaultCore } from '../vaults/core';
@@ -116,14 +122,11 @@ function swappedIn(data: Hex): Address | null {
   return getAddress(`0x${word.slice(24)}`);
 }
 
-const sameTx = (a: SafeTxFields, b: SafeTxFields): boolean =>
-  a.chainId === b.chainId &&
-  isAddressEqual(a.safe, b.safe) &&
-  isAddressEqual(a.to, b.to) &&
-  a.value === b.value &&
-  a.data.toLowerCase() === b.data.toLowerCase() &&
-  a.operation === b.operation &&
-  a.nonce === b.nonce;
+function carriesTx(
+  outcome: MessageOutcome,
+): outcome is Extract<ReplaceGuardianOutcome, { kind: 'signed' }> {
+  return 'tx' in outcome;
+}
 
 /** Why the signer refused to read a request. A vault it does not guard is the main phone's mistake or an attack, never a transient fault. */
 function readFailure(reason: PairFailureReason): GuardianReleaseFailure {
@@ -205,14 +208,17 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
     ) {
       return 'tampered';
     }
-    const built = deps.vaultCore.replaceGuardian(
+    // The owner drew the canceller's salt at random, so this phone cannot rebuild the batch alone; the core
+    // takes the salt from the proposal and accepts it only if every other byte is what it builds itself.
+    const built = deps.vaultCore.replaceGuardianMatching(
       config,
       lists.owners,
       lists.modules,
       newGuardian,
       tx.nonce,
+      tx,
     );
-    if (built === null || !sameTx(built.tx, tx)) return 'tampered';
+    if (built === null || !sameSafeTx(built.tx, tx)) return 'tampered';
     return { newGuardian, owners: lists.owners, modules: lists.modules };
   }
 
@@ -307,6 +313,7 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
             modules: replacement.modules,
             newGuardian: replacement.newGuardian,
             safeNonce: waiting.tx.nonce,
+            proposed: waiting.tx,
           });
     switch (signed.kind) {
       case 'cancelled':
@@ -327,6 +334,12 @@ export function createGuardianRelease(deps: GuardianReleaseDeps): GuardianReleas
       }
       case 'signed':
         break;
+    }
+    // The signature must be over the owner's transaction and nothing else, or the owner's phone would be
+    // handed an answer to a request it never made.
+    if (replacement !== null && !(carriesTx(signed) && sameSafeTx(signed.tx, waiting.tx))) {
+      fail('tampered');
+      return;
     }
     const answer = await deps.pairing.pairReleaseAnswer(
       String(deps.chain.id),

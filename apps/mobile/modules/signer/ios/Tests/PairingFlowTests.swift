@@ -455,6 +455,15 @@ final class PairingFlowTests: XCTestCase {
     XCTAssertEqual(code { _ = try PairingRules.replaceable(request, chainId: chainId, record: record) }, expected)
   }
 
+  func testTheOwnersProposedTransactionIsCarriedThroughTheRebuildUntouched() throws {
+    let proposed = SafeTxData(
+      safe: plan().safe, to: mainAddress, value: "0", data: Data([1, 2]), operation: .delegateCall, nonce: "7")
+    var sent = replace()
+    sent.proposed = proposed
+    let rebuilt = try PairingRules.replaceable(sent, chainId: 84532, record: guardianRecord())
+    XCTAssertEqual(rebuilt.proposed, proposed)
+  }
+
   func testAGuardianReplacementIsRebuiltFromTheStoredVaultAndPairings() throws {
     let rebuilt = try PairingRules.replaceable(replace(), chainId: 84532, record: checkedRecord())
     XCTAssertEqual(

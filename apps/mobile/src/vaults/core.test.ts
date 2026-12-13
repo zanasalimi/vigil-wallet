@@ -9,7 +9,7 @@ jest.mock('@vigil/core-ffi', () => ({
   guardianCancelCall: jest.fn(),
   guardianGasFloor: jest.fn(),
   safeExecCall: jest.fn(),
-  replaceGuardianTx: jest.fn(),
+  replaceGuardianTxMatching: jest.fn(),
   VaultField: { Singleton: 0, Owners: 3, CancellerCode: 15, NotDeployed: 16 },
   SafeOperation: { Call: 0, DelegateCall: 1 },
 }));
@@ -52,7 +52,7 @@ const mockFfi = {
   delayItemHash: jest.mocked(ffi.delayItemHash),
   guardianCancelCall: jest.mocked(ffi.guardianCancelCall),
   safeExecCall: jest.mocked(ffi.safeExecCall),
-  replaceGuardianTx: jest.mocked(ffi.replaceGuardianTx),
+  replaceGuardianTxMatching: jest.mocked(ffi.replaceGuardianTxMatching),
   guardianGasFloor: jest.mocked(ffi.guardianGasFloor),
 };
 
@@ -280,14 +280,23 @@ describe('coreVault', () => {
     });
   });
 
-  describe('replaceGuardian', () => {
+  describe('replaceGuardianMatching', () => {
     const newGuardian = '0x4444444444444444444444444444444444444444';
     const newCanceller = '0x5555555555555555555555555555555555555555';
     const owners = [guardian, owner] as const;
     const modules = [canceller, delay] as const;
+    const proposed = {
+      chainId: 84532,
+      safe: getAddress(safe),
+      to: getAddress(delay),
+      value: 0n,
+      data: '0xabcd',
+      operation: 'delegate_call',
+      nonce: 7n,
+    } as const;
 
-    it('asks the core for the transaction and the vault it leaves behind', () => {
-      mockFfi.replaceGuardianTx.mockReturnValue({
+    it('asks the core to check the proposal and for the vault it leaves behind and the vault it leaves behind', () => {
+      mockFfi.replaceGuardianTxMatching.mockReturnValue({
         tx: {
           chainId: 84532n,
           safe,
@@ -299,7 +308,14 @@ describe('coreVault', () => {
         },
         config: { ...ffiConfig, guardian: newGuardian, canceller: newCanceller },
       });
-      const replaced = coreVault().replaceGuardian(config, owners, modules, newGuardian, 7n);
+      const replaced = coreVault().replaceGuardianMatching(
+        config,
+        owners,
+        modules,
+        newGuardian,
+        7n,
+        proposed,
+      );
       expect(replaced).toEqual({
         tx: {
           chainId: 84532,
@@ -319,20 +335,31 @@ describe('coreVault', () => {
           canceller: getAddress(newCanceller),
         },
       });
-      expect(mockFfi.replaceGuardianTx).toHaveBeenCalledWith(
+      expect(mockFfi.replaceGuardianTxMatching).toHaveBeenCalledWith(
         ffiConfig,
         [...owners],
         [...modules],
         newGuardian,
         '7',
+        {
+          chainId: 84532n,
+          safe: getAddress(safe),
+          to: getAddress(delay),
+          value: '0',
+          data: buffer(0xab, 0xcd),
+          operation: ffi.SafeOperation.DelegateCall,
+          nonce: '7',
+        },
       );
     });
 
-    it('returns null when the core refuses the reads or the new guardian', () => {
-      mockFfi.replaceGuardianTx.mockImplementation(() => {
+    it('returns null when the core refuses the reads, the new guardian or the proposal', () => {
+      mockFfi.replaceGuardianTxMatching.mockImplementation(() => {
         throw ffiError('Refused');
       });
-      expect(coreVault().replaceGuardian(config, owners, modules, newGuardian, 7n)).toBeNull();
+      expect(
+        coreVault().replaceGuardianMatching(config, owners, modules, newGuardian, 7n, proposed),
+      ).toBeNull();
     });
   });
 });

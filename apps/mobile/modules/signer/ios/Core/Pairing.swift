@@ -119,7 +119,7 @@ enum PairingRules {
     return ReplaceGuardianData(
       config: config, owners: try inOrderOf(replace.owners, stored: [owner, guardian]),
       modules: try inOrderOf(replace.modules, stored: [pin.delay, pin.canceller]),
-      newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+      newGuardian: replace.newGuardian, safeNonce: replace.safeNonce, proposed: replace.proposed)
   }
 
   /// Main phone: the guardian in force, which the pin must record, and the new one must be the one that paired for it.

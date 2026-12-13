@@ -50,7 +50,7 @@ function core(overrides: Partial<VaultCore> = {}): VaultCore {
     itemHash: () => null,
     cancelCall: () => null,
     execCall: () => null,
-    replaceGuardian: () => null,
+    replaceGuardianMatching: () => null,
     guardianGasFloor: () => null,
     ...overrides,
   };

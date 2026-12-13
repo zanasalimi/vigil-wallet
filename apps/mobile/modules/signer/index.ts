@@ -209,6 +209,11 @@ export interface ReplaceGuardianInput {
   modules: string[];
   newGuardian: string;
   safeNonce: string;
+  /**
+   * Set on the guardian: the owner's transaction, which the signer signs only if it is exactly what it builds
+   * from the reads above. Absent on the owner, whose signer builds and signs its own.
+   */
+  proposed?: SafeTxInput;
 }
 
 export type SignRequestInput =

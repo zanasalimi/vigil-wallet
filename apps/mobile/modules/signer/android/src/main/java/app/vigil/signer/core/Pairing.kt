@@ -106,7 +106,7 @@ object PairingRules {
     val owners = inOrderOf(replace.owners, listOf(owner, guardian))
     val modules = inOrderOf(replace.modules, listOf(pin.delay, pin.canceller))
     val config = VaultConfigData(pin.safe, pin.delay, pin.canceller, owner, guardian, peer.cooldownSecs, peer.expirationSecs)
-    return VaultRequest.ReplaceGuardian(config, owners, modules, replace.newGuardian, replace.safeNonce)
+    return VaultRequest.ReplaceGuardian(config, owners, modules, replace.newGuardian, replace.safeNonce, replace.proposed)
   }
 
   /** Main phone: the guardian in force, which the pin must record, and the new one must be the one that paired for it. */

@@ -283,6 +283,33 @@ class SignInputParserTest {
     assertEquals("9", replace.safeNonce)
   }
 
+  private fun safeBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =
+    mapOf(
+      "safe" to safe, "to" to token, "value" to "0", "data" to "abcd01", "operation" to "delegate_call", "nonce" to "9",
+    ) + overrides
+
+  @Test
+  fun `a guardian replacement may carry the owner's transaction to be matched`() {
+    val parsed = parseVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("proposed" to safeBody()))))
+    val proposed = (parsed.vault as VaultRequest.ReplaceGuardian).proposed
+    assertEquals("9", proposed?.nonce)
+    assertEquals(SafeOperationData.DelegateCall, proposed?.operation)
+    assertEquals(3, proposed?.data?.size)
+  }
+
+  @Test
+  fun `an owner's replacement has no proposed transaction`() {
+    val parsed = parseVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody()))
+    assertEquals(null, (parsed.vault as VaultRequest.ReplaceGuardian).proposed)
+  }
+
+  @Test
+  fun `a malformed proposed transaction is refused`() {
+    assertEquals("safeTx.safe", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("proposed" to safeBody(mapOf("safe" to "x")))))))
+    assertEquals("safeTx.operation", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("proposed" to safeBody(mapOf("operation" to "x")))))))
+    assertEquals("safeTx", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("proposed" to "x")))))
+  }
+
   @Test
   fun `a malformed guardian replacement is refused`() {
     assertEquals("replaceGuardian.owners", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(mapOf("owners" to emptyList<String>())))))

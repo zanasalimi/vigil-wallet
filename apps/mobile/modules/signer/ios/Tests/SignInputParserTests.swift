@@ -284,6 +284,29 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertEqual(replace.safeNonce, "9")
   }
 
+  func testAGuardianReplacementMayCarryTheOwnersTransactionToBeMatched() throws {
+    let input = try parse(
+      vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["proposed": safeTxBody(["nonce": "9"])])))
+    guard case let .replaceGuardian(replace) = input.vault else { return XCTFail("expected a replacement") }
+    XCTAssertEqual(replace.proposed?.nonce, "9")
+    XCTAssertEqual(replace.proposed?.operation, .call)
+  }
+
+  func testAnOwnersReplacementHasNoProposedTransaction() throws {
+    let input = try parse(vaultRequest("replace_guardian", "replaceGuardian", replaceBody()))
+    guard case let .replaceGuardian(replace) = input.vault else { return XCTFail("expected a replacement") }
+    XCTAssertNil(replace.proposed)
+  }
+
+  func testAMalformedProposedTransactionIsRefused() {
+    XCTAssertEqual(
+      invalidField(
+        vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["proposed": safeTxBody(["safe": "x"])]))),
+      "safeTx.safe")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["proposed": "x"]))), "safeTx")
+  }
+
   func testAMalformedGuardianReplacementIsRefused() {
     XCTAssertEqual(
       invalidField(vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["owners": [String]()]))),

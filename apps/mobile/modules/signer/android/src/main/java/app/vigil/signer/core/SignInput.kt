@@ -59,6 +59,8 @@ sealed interface VaultRequest {
     val modules: List<String>,
     val newGuardian: String,
     val safeNonce: String,
+    /** Set on the guardian: the owner's transaction, which is signed only if the core builds exactly it. */
+    val proposed: Safe? = null,
   ) : VaultRequest
 }
 

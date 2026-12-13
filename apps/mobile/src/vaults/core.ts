@@ -77,17 +77,18 @@ export interface VaultCore {
     signatures: readonly OwnerSignature[],
   ): BuiltCall | null;
   /**
-   * The Safe transaction that replaces the guardian, and the vault as it reads once it has run. `owners`
-   * and `modules` are fresh reads in the Safe's list order. Null when the core refuses them or the new
-   * guardian. The signers build the same transaction from the same reads, so a difference shows up as a
-   * signature that does not fit.
+   * The guardian replacement the owner's phone proposed, and the vault as it reads once it has run, but only
+   * if it is exactly what the core builds from these fresh reads. `owners` and `modules` are reads in the
+   * Safe's list order. Null when the core refuses the reads or the new guardian, or the proposal differs in
+   * any byte; the owner's random canceller salt is the one thing the core takes from it.
    */
-  replaceGuardian(
+  replaceGuardianMatching(
     config: VaultConfig,
     owners: readonly Address[],
     modules: readonly Address[],
     newGuardian: Address,
     safeNonce: bigint,
+    proposed: SafeTxFields,
   ): GuardianReplacement | null;
   /**
    * Wei the guardian account needs to pay for the cancels the core wants it to be able to make,
@@ -164,6 +165,18 @@ function fromFfiConfig(config: core.VaultConfig): VaultConfig {
     guardian: getAddress(config.guardian),
     cooldownSecs: config.cooldownSecs,
     expirationSecs: config.expirationSecs,
+  };
+}
+
+function toFfiSafeTx(tx: SafeTxFields): core.SafeTx {
+  return {
+    chainId: BigInt(tx.chainId),
+    safe: tx.safe,
+    to: tx.to,
+    value: tx.value.toString(),
+    data: buffer(hexToBytes(tx.data)),
+    operation: tx.operation === 'call' ? core.SafeOperation.Call : core.SafeOperation.DelegateCall,
+    nonce: tx.nonce.toString(),
   };
 }
 
@@ -273,16 +286,7 @@ export function coreVault(): VaultCore {
       try {
         return builtCall(
           core.safeExecCall(
-            {
-              chainId: BigInt(tx.chainId),
-              safe: tx.safe,
-              to: tx.to,
-              value: tx.value.toString(),
-              data: buffer(hexToBytes(tx.data)),
-              operation:
-                tx.operation === 'call' ? core.SafeOperation.Call : core.SafeOperation.DelegateCall,
-              nonce: tx.nonce.toString(),
-            },
+            toFfiSafeTx(tx),
             [...owners],
             safeThreshold,
             signatures.map((entry) => ({
@@ -296,14 +300,15 @@ export function coreVault(): VaultCore {
       }
     },
 
-    replaceGuardian(config, owners, modules, newGuardian, safeNonce) {
+    replaceGuardianMatching(config, owners, modules, newGuardian, safeNonce, proposed) {
       try {
-        const built = core.replaceGuardianTx(
+        const built = core.replaceGuardianTxMatching(
           toFfiConfig(config),
           [...owners],
           [...modules],
           newGuardian,
           safeNonce.toString(),
+          toFfiSafeTx(proposed),
         );
         return {
           tx: {

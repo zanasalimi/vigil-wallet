@@ -587,6 +587,45 @@ describe('vault signing', () => {
       });
     });
 
+    it("sends the owner's transaction to be matched and returns it", async () => {
+      const proposed = {
+        chainId: 84532,
+        safe: getAddress(safe),
+        to: getAddress('0x9641d764fc13c8B624c04430C7356C1C7C8102e2'),
+        value: 0n,
+        data: '0xabcd',
+        operation: 'delegate_call',
+        nonce: 3n,
+      } as const;
+      const { native, captured } = deps([{ status: 'signed', signature, replacement }]);
+      const outcome = await createNativeSigning(native).signReplaceGuardian({
+        ...request,
+        proposed,
+      });
+      expect(outcome).toMatchObject({ kind: 'signed', tx: proposed });
+      expect(captured[0]?.request).toMatchObject({
+        replaceGuardian: {
+          proposed: { safe, value: '0', data: 'abcd', operation: 'delegate_call', nonce: '3' },
+        },
+      });
+    });
+
+    it('is unavailable when the signer signed another transaction than the one proposed', async () => {
+      const proposed = {
+        chainId: 84532,
+        safe: getAddress(safe),
+        to: getAddress('0x9641d764fc13c8B624c04430C7356C1C7C8102e2'),
+        value: 0n,
+        data: '0xabce',
+        operation: 'delegate_call',
+        nonce: 3n,
+      } as const;
+      const { native } = deps([{ status: 'signed', signature, replacement }]);
+      expect(
+        await createNativeSigning(native).signReplaceGuardian({ ...request, proposed }),
+      ).toEqual({ kind: 'unavailable' });
+    });
+
     it.each([
       ['another Safe', { ...replacement, tx: { ...replacement.tx, safe: owner } }],
       ['another nonce', { ...replacement, tx: { ...replacement.tx, nonce: '4' } }],
