@@ -45,6 +45,7 @@ import uniffi.vigil_core_ffi.Verdict
 import uniffi.vigil_core_ffi.VaultActionKind
 import uniffi.vigil_core_ffi.SafeOperation
 import uniffi.vigil_core_ffi.replaceGuardianRequest
+import uniffi.vigil_core_ffi.ReplaceGuardian as FfiReplaceGuardian
 import uniffi.vigil_core_ffi.SafeTx as FfiSafeTx
 import uniffi.vigil_core_ffi.VaultConfig as FfiVaultConfig
 import uniffi.vigil_core_ffi.VaultParams as FfiVaultParams
@@ -163,6 +164,20 @@ class UniffiKeyCore : KeyCore {
   }
 
   private class Opened(private val session: FfiSession) : CoreSession {
+    // The core draws a new salt on every mint, so a replacement is minted once per attempt. Preparing, signing,
+    // the re-check after a failed PIN and the staged pin must all name the same canceller.
+    private val replacements = AttemptCache<VaultRequest.ReplaceGuardian, FfiReplaceGuardian> { it.ticket.destroy() }
+
+    private fun replacement(chainId: ULong, replace: VaultRequest.ReplaceGuardian): FfiReplaceGuardian =
+      replacements.get(replace) {
+        replaceGuardianRequest(replace.config.toFfi(chainId), replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
+      }
+
+    // A replacement's request holds the cached ticket, which must outlive this call, so only the others are freed.
+    private fun SignRequest.finish(input: SignInput) {
+      if (input.kind != RequestKind.ReplaceGuardian) destroy()
+    }
+
     override fun slot(): SlotLetter = if (session.slot() == SlotId.A) SlotLetter.A else SlotLetter.B
 
     override fun address(index: UInt): String = guardKey { session.address(index) }
@@ -230,7 +245,7 @@ class UniffiKeyCore : KeyCore {
 
     override fun replacedPin(chainId: ULong, replace: VaultRequest.ReplaceGuardian): VaultPin =
       guardSign {
-        val built = replaceGuardianRequest(replace.config.toFfi(chainId), replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
+        val built = replacement(chainId, replace)
         VaultPin(chainId, built.config.safe, built.config.delay, built.config.canceller, built.config.guardian, built.config.owner)
       }
 
@@ -251,11 +266,11 @@ class UniffiKeyCore : KeyCore {
 
     override fun prepare(input: SignInput): Prepared =
       guardSign {
-        val request = input.request()
+        val request = input.request(::replacement)
         try {
           session.prepare(request, input.verdicts(), input.context()).let { toPrepared(it, input.context) }
         } finally {
-          request.destroy()
+          request.finish(input)
         }
       }
 
@@ -270,11 +285,11 @@ class UniffiKeyCore : KeyCore {
           is Confirmation.Presence -> FfiConfirmation.Presence(confirmation.signature)
           is Confirmation.Pin -> FfiConfirmation.Pin(confirmation.pin)
         }
-        val request = input.request()
+        val request = input.request(::replacement)
         try {
           session.sign(request, input.verdicts(), input.context(), confirmDigest, ffiConfirmation, Binding(hardware))
         } finally {
-          request.destroy()
+          request.finish(input)
         }
       }
 
@@ -431,7 +446,7 @@ private fun SignInput.signerRef(): FfiSigner =
     is SignerRef.Imported -> FfiSigner.Imported(s.slot)
   }
 
-private fun SignInput.request(): SignRequest =
+private fun SignInput.request(replacement: (ULong, VaultRequest.ReplaceGuardian) -> FfiReplaceGuardian): SignRequest =
   when (kind) {
     RequestKind.Transaction -> SignRequest.Transaction(signerRef(), chainId, payload)
     RequestKind.PersonalMessage -> SignRequest.PersonalMessage(signerRef(), chainId, payload)
@@ -453,7 +468,7 @@ private fun SignInput.request(): SignRequest =
     // Only the core can mint the ticket, and it does so from fresh reads of the vault's owners and modules.
     RequestKind.ReplaceGuardian -> {
       val replace = vault as? VaultRequest.ReplaceGuardian ?: throw SignFailure(SignFailureCode.Refused)
-      val built = replaceGuardianRequest(replace.config.toFfi(chainId), replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
+      val built = replacement(chainId, replace)
       SignRequest.SafeTx(signerRef(), built.tx, built.ticket)
     }
   }

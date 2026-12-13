@@ -124,6 +124,17 @@ private final class AdapterSession: CoreSession {
   // The core's `slot` throws once the session is locked, but a session never changes slot, so it
   // is read once here while the session is certainly open.
   private let letter: SlotLetter
+  // The core draws a new salt on every mint, so a replacement is minted once per attempt. Preparing, signing,
+  // the re-check after a failed PIN and the staged pin must all name the same canceller.
+  private let replacements = AttemptCache<CoreFfi.ReplaceGuardian>()
+
+  private func replacement(_ replace: ReplaceGuardianData, chainId: UInt64) throws -> CoreFfi.ReplaceGuardian {
+    try replacements.get(replace.attempt) {
+      try CoreFfi.replaceGuardianRequest(
+        config: mapVaultConfig(replace.config, chainId: chainId), owners: replace.owners,
+        modules: replace.modules, newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+    }
+  }
 
   init(_ session: CoreFfi.Session) throws {
     self.session = session
@@ -280,9 +291,7 @@ private final class AdapterSession: CoreSession {
 
   func replacedPin(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> VaultPin {
     do {
-      let built = try CoreFfi.replaceGuardianRequest(
-        config: mapVaultConfig(replace.config, chainId: chainId), owners: replace.owners,
-        modules: replace.modules, newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+      let built = try replacement(replace, chainId: chainId)
       return VaultPin(
         chainId: chainId, safe: built.config.safe, delay: built.config.delay,
         canceller: built.config.canceller, guardian: built.config.guardian, owner: built.config.owner)
@@ -292,7 +301,7 @@ private final class AdapterSession: CoreSession {
   func prepare(_ input: SignInput) throws -> Prepared {
     do {
       let prepared = try session.prepare(
-        request: try mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults))
+        request: try mapRequest(input, replacement: replacement), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults))
       return mapPrepared(prepared, context: input.context)
     } catch { throw signFailure(error) }
   }
@@ -307,7 +316,7 @@ private final class AdapterSession: CoreSession {
     }
     do {
       return try session.sign(
-        request: try mapRequest(input), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults),
+        request: try mapRequest(input, replacement: replacement), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults),
         confirmed: confirmDigest, confirmation: mapped, hardware: HardwareBridge(hardware))
     } catch { throw signFailure(error) }
   }
@@ -569,7 +578,9 @@ private func mapSigner(_ signer: SignerRef) -> CoreFfi.Signer {
   }
 }
 
-private func mapRequest(_ input: SignInput) throws -> CoreFfi.SignRequest {
+private func mapRequest(
+  _ input: SignInput, replacement: (ReplaceGuardianData, UInt64) throws -> CoreFfi.ReplaceGuardian
+) throws -> CoreFfi.SignRequest {
   let signer = mapSigner(input.signer)
   switch input.kind {
   case .transaction: return .transaction(signer: signer, chainId: input.chainId, tx: input.payload)
@@ -589,9 +600,7 @@ private func mapRequest(_ input: SignInput) throws -> CoreFfi.SignRequest {
   case .replaceGuardian:
     // Only the core can mint the ticket, and it does so from fresh reads of the vault's owners and modules.
     guard case let .replaceGuardian(replace)? = input.vault else { throw SignFailure(code: .refused) }
-    let built = try CoreFfi.replaceGuardianRequest(
-      config: mapVaultConfig(replace.config, chainId: input.chainId), owners: replace.owners,
-      modules: replace.modules, newGuardian: replace.newGuardian, safeNonce: replace.safeNonce)
+    let built = try replacement(replace, input.chainId)
     return .safeTx(signer: signer, tx: built.tx, ticket: built.ticket)
   }
 }

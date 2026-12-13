@@ -53,6 +53,14 @@ struct ReplaceGuardianData: Equatable {
   let modules: [String]
   let newGuardian: String
   let safeNonce: String
+  /// Names one signing attempt. The core draws a new salt on every mint, so the native signer mints once per
+  /// id; a value built again, even from equal fields, is a new attempt.
+  let attempt = UUID()
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.config == rhs.config && lhs.owners == rhs.owners && lhs.modules == rhs.modules
+      && lhs.newGuardian == rhs.newGuardian && lhs.safeNonce == rhs.safeNonce
+  }
 }
 
 /// The three vault requests. Gas, refund and gas token fields do not exist. The admin ticket is
