@@ -133,11 +133,18 @@ final class PinPadModel: ObservableObject {
       case .accepted:
         finish(.accepted)
       case let .rejected(text):
-        state = .wrong
-        message = text
-        shakes += 1
         Haptics.error()
-        Announce.say(text)
+        // The wrong attempt that starts a wait closes the pad at once; the next ticker would
+        // otherwise be the only thing to notice, and it only runs while the pad is already closed.
+        refreshLockout()
+        if state == .lockedOut {
+          Announce.say(Copy.lockedOutTitle)
+        } else {
+          state = .wrong
+          message = text
+          shakes += 1
+          Announce.say(text)
+        }
       case .lockedOut:
         refreshLockout()
         if state != .lockedOut { state = .idle }
