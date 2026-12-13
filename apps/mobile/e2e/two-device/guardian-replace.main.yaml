@@ -81,6 +81,17 @@ env:
       SLOT: ${RUN}-answer
       RELAY_URL: ${RELAY_URL}
       PASTE_ID: replace-scan-paste
+# With both signatures in hand, the owner sends the replacement itself. The sheet names the new
+# guardian and its canceller.
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 60000
+- assertVisible: Replaces the vault's guardian with .*
+- runFlow:
+    file: ../subflows/confirm-hold.yaml
+    env:
+      PIN: ${PIN}
 - extendedWaitUntil:
     visible:
       id: replace-done-screen
