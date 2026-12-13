@@ -42,12 +42,12 @@ final class InertSecureField: UITextField {
 }
 
 /// A view whose content the system leaves out of screenshots and recordings. A secure text
-/// field draws its text in a layer the capture pipeline skips; moving the content's layer into
-/// that layer gives the same protection. UIKit follows the layer, so the content then sits under
-/// the field's canvas, where a text field keeps touches and accessibility to itself. This view
-/// therefore routes both to the content directly. If the secure layer is ever not found the
-/// layer stays in place, and `CaptureMonitor` still hides the content while a recording is
-/// running.
+/// field draws its text in a canvas view whose layer the capture pipeline skips; making the
+/// content a subview of that canvas gives the same protection. The content has to be a real
+/// subview, not only a moved layer: SwiftUI places touches by walking the view tree, so a layer
+/// moved on its own leaves buttons that draw but never receive a tap. The field itself takes no
+/// touches, so this view hands them to the content. If the canvas is ever not found the content
+/// stays a plain subview, and `CaptureMonitor` still hides it while a recording is running.
 final class SecureContainerView: UIView {
   private let field = InertSecureField()
   let contentView = UIView()
@@ -65,44 +65,45 @@ final class SecureContainerView: UIView {
       field.leadingAnchor.constraint(equalTo: leadingAnchor),
       field.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
-    // Added after the field so it sits above it for touches.
+    // Added after the field so it sits above it until the canvas takes it.
     addSubview(contentView)
-    secureContentLayer()
+    secureContent()
     accessibilityElements = [contentView]
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-  // Once the content's layer moves under the secure layer, constraints no longer size it and it
-  // stays zero by zero, so it is sized here by hand.
+  // The canvas lays out only its own text, so the content is sized here to fill it.
   override func layoutSubviews() {
     super.layoutSubviews()
-    contentView.frame = bounds
+    field.layoutIfNeeded()
+    contentView.frame = contentView.superview?.bounds ?? bounds
   }
 
-  // The text field would claim any touch inside its bounds, so touches go to the content first.
-  // The content fills this view, so a point here is the same point in the content.
-  // Converting it instead would walk the layer tree, where the content now sits under the
-  // secure layer rather than this view, and land in the wrong place.
+  // The field refuses touches, which would also hide the content inside its canvas from UIKit's
+  // own hit testing, so touches inside this view are handed to the content directly.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     guard isUserInteractionEnabled, !isHidden, alpha > 0.01, self.point(inside: point, with: event)
     else { return nil }
-    return contentView.hitTest(point, with: event) ?? self
+    return contentView.hitTest(convert(point, to: contentView), with: event) ?? self
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window != nil { secureContentLayer() }
+    if window != nil { secureContent() }
   }
 
-  /// The field builds its secure layer lazily, so this is tried again once the view is on screen.
-  private func secureContentLayer() {
+  /// The field builds its canvas lazily, so this is tried again once the view is on screen.
+  private func secureContent() {
     guard !isLayerSecured else { return }
     field.layoutIfNeeded()
-    guard let secureLayer = field.layer.sublayers?.first else { return }
-    secureLayer.addSublayer(contentView.layer)
+    guard let secureLayer = field.layer.sublayers?.first,
+      let canvas = field.subviews.first(where: { $0.layer === secureLayer })
+    else { return }
+    canvas.addSubview(contentView)
     isLayerSecured = true
+    setNeedsLayout()
   }
 }
 
