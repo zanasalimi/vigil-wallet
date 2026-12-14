@@ -612,6 +612,8 @@ mod tests {
                 floor: u(9_900)
             }]
         );
+        // A floor equal to the user's minimum is the user's own limit, not one below it.
+        assert_eq!(run_with(Some(9_960), Some(9_960), 100), IntentResult::Match);
         assert_eq!(run_with(Some(9_500), None, 500), IntentResult::Match);
         assert_eq!(run_with(Some(0), None, 10_000), IntentResult::Match);
         assert_eq!(

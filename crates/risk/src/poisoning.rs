@@ -157,6 +157,50 @@ mod tests {
         }
     }
 
+    /// `base` with the digit at each of `positions` changed to the next one.
+    fn changed(base: &str, positions: &[usize]) -> Address {
+        let digits = base.trim_start_matches("0x");
+        let text: String = digits
+            .chars()
+            .enumerate()
+            .map(|(i, c)| {
+                if positions.contains(&i) {
+                    let next = (c.to_digit(16).unwrap() + 1) % 16;
+                    char::from_digit(next, 16).unwrap()
+                } else {
+                    c
+                }
+            })
+            .collect();
+        addr(&format!("0x{text}"))
+    }
+
+    #[test]
+    fn four_differing_digits_are_a_lookalike_and_five_are_not() {
+        let four = changed(KNOWN, &[0, 13, 26, 39]);
+        assert!(matches!(
+            check(&four, &[addr(KNOWN)]),
+            Similarity::Lookalike(l) if l.distance == MAX_LOOKALIKE_DISTANCE
+        ));
+        let five = changed(KNOWN, &[0, 8, 16, 24, 32]);
+        assert_eq!(check(&five, &[addr(KNOWN)]), Similarity::Distinct);
+    }
+
+    #[test]
+    fn the_known_address_sharing_most_ends_wins_in_either_order() {
+        let candidate = addr(KNOWN);
+        // Shares the last eight digits, none of the first.
+        let long_tail = changed(KNOWN, &[0, 5, 10, 31]);
+        // Shares three digits at each end.
+        let short_ends = changed(KNOWN, &[3, 12, 20, 36]);
+        for known in [[long_tail, short_ends], [short_ends, long_tail]] {
+            let Similarity::Lookalike(l) = check(&candidate, &known) else {
+                panic!("expected lookalike");
+            };
+            assert_eq!(l.known, long_tail);
+        }
+    }
+
     #[test]
     fn exact_match_is_known_not_lookalike() {
         assert_eq!(check(&addr(KNOWN), &[addr(KNOWN)]), Similarity::Known);
