@@ -48,6 +48,7 @@ import app.vigil.signer.flow.Saved
 import app.vigil.signer.flow.WalletFlows
 import app.vigil.signer.hardware.BioBlob
 import app.vigil.signer.hardware.DeviceBootClock
+import app.vigil.signer.hardware.DeviceIntegrityCheck
 import app.vigil.signer.hardware.FileBlobs
 import app.vigil.signer.hardware.HardwareLevel
 import app.vigil.signer.hardware.KeystoreKeys
@@ -57,6 +58,7 @@ import app.vigil.signer.hardware.SealedAttemptStore
 import app.vigil.signer.hardware.Vault
 import app.vigil.signer.logic.AttemptCounter
 import app.vigil.signer.logic.AttemptGate
+import app.vigil.signer.logic.DeviceIntegrity
 import app.vigil.signer.logic.Encoding
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.logic.LockedOutException
@@ -195,6 +197,10 @@ class SignerController(
     }
     return mapOf("screenLock" to keys.hasScreenLock, "biometrics" to biometrics, "hardware" to level.wire)
   }
+
+  /** A check that throws is reported as unknown; it must never read as clean. */
+  fun deviceIntegrity(): Map<String, Any> =
+    runCatching { DeviceIntegrityCheck(context).run() }.getOrDefault(DeviceIntegrity.Unknown).toWire()
 
   // Seeds ---------------------------------------------------------------------------------
 

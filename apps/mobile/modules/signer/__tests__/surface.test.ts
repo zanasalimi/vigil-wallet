@@ -42,6 +42,7 @@ describe('signer JavaScript surface', () => {
         'changePin',
         'checkSeed',
         'decoyAddress',
+        'deviceIntegrity',
         'devFixtures',
         'disableBiometrics',
         'discardSeed',
@@ -133,5 +134,13 @@ describe('signer JavaScript surface', () => {
   it('reports an unavailable signer instead of pretending to sign', () => {
     expect(() => signer.capabilities()).toThrow(signer.SignerUnavailableError);
     expect(signer.devFixtures()).toBeNull();
+  });
+
+  it('reports unknown integrity when there is no signer, never clean', async () => {
+    await expect(signer.deviceIntegrity()).resolves.toEqual({
+      device: 'unknown',
+      app: 'unknown',
+      signals: [],
+    });
   });
 });

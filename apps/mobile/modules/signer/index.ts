@@ -1,5 +1,9 @@
 import { requireOptionalNativeModule } from 'expo';
 
+import { parseDeviceIntegrity, UNKNOWN_INTEGRITY, type DeviceIntegrity } from './integrity';
+
+export type { AppState, DeviceIntegrity, DeviceState, IntegritySignal } from './integrity';
+
 /** A response signed natively with the development key, and how to verify it. */
 export interface DevFixture {
   name: string;
@@ -327,6 +331,7 @@ export type RestoreResult =
 interface SignerModule {
   devFixtures(): DevFixture[];
   capabilities(): SignerCapabilities;
+  deviceIntegrity(): Promise<unknown>;
   isUnlocked(): boolean;
   biometricsEnrolled(): boolean;
   generateSeed(wordCount: 12 | 24): Promise<SeedHandle>;
@@ -562,6 +567,20 @@ export function devFixtures(): DevFixture[] | null {
 
 export function capabilities(): SignerCapabilities {
   return signer().capabilities();
+}
+
+/**
+ * Whether this phone looks rooted or jailbroken and whether the installed app is the one that
+ * was released. It is a permanent warning and never a block: signing keeps working. A build
+ * without the signer, a native failure or an answer that does not parse is "unknown".
+ */
+export async function deviceIntegrity(): Promise<DeviceIntegrity> {
+  if (native === null) return UNKNOWN_INTEGRITY;
+  try {
+    return parseDeviceIntegrity(await native.deviceIntegrity());
+  } catch {
+    return UNKNOWN_INTEGRITY;
+  }
 }
 
 export function isUnlocked(): boolean {

@@ -81,6 +81,8 @@ class SignerModule : Module() {
 
     Function("capabilities") { controller.capabilities() }
 
+    AsyncFunction("deviceIntegrity") { controller.deviceIntegrity() }
+
     Function("isUnlocked") { controller.isUnlocked }
 
     Function("biometricsEnrolled") { controller.biometricsEnrolled }
