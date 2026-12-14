@@ -88,6 +88,11 @@ pinned-code-check:
 e2e *args='apps/mobile/e2e':
     maestro test {{ args }}
 
+# Simulation latency over recorded state: p50 and p95 for a transfer, an approval, a permit
+# and a swap-like call, as one run and as the eight runs of an API request.
+bench-simulation:
+    cargo bench --locked -p vigil-simulator --bench latency
+
 # Stryker on the signing-adjacent and formatting logic of the app. Slow: run it on its own.
 mutation:
     pnpm --filter @vigil/mobile run mutation
