@@ -23,7 +23,6 @@ env:
 - launchApp
 - assertVisible: Welcome back
 - assertVisible: Enter your PIN
-- takeScreenshot: lock-pin-pad
 - assertNotVisible:
     id: home-balance
 - assertNotVisible: Sepolia
@@ -38,13 +37,11 @@ env:
           env:
             PIN: ${WRONG_PIN}
       - assertVisible: Wrong PIN. Try again.
-- takeScreenshot: lock-wrong-pin
 - runFlow:
     file: subflows/enter-pin.yaml
     env:
       PIN: ${WRONG_PIN}
 - assertVisible: Wrong PIN. One more wrong try adds a 30-second wait.
-- takeScreenshot: lock-wrong-pin-warning
 
 # The sixth wrong PIN locks the pad: a countdown shows and no key responds.
 - runFlow:
@@ -57,7 +54,6 @@ env:
 - assertVisible:
     id: pin-key-1
     enabled: false
-- takeScreenshot: lock-too-many-tries
 
 # Restarting the app takes longer than the first 30-second wait on a slow runner, so that wait
 # is spent first and the next wrong PIN starts the 60-second one, which a restart cannot outlast.
@@ -78,7 +74,6 @@ env:
 - assertVisible:
     id: unlock
     enabled: false
-- takeScreenshot: lock-too-many-tries-after-restart
 
 # When the countdown ends the right PIN opens the wallet: nothing was erased.
 - extendedWaitUntil:
@@ -92,7 +87,6 @@ env:
     env:
       PIN: ${PIN}
 - assertVisible: Sepolia
-- takeScreenshot: home-after-lockout
 
 # A correct PIN reset the counter, so the next wrong one is the first again.
 - pressKey: home
