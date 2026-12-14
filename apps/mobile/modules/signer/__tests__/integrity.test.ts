@@ -62,6 +62,12 @@ describe('parseDeviceIntegrity', () => {
     );
   });
 
+  it('does not let an unknown device carry signals', () => {
+    expect(
+      parseDeviceIntegrity({ device: 'unknown', app: 'verified', signals: ['magisk'] }),
+    ).toEqual(UNKNOWN_INTEGRITY);
+  });
+
   it('does not let a compromised device report no reason', () => {
     expect(parseDeviceIntegrity({ device: 'compromised', app: 'verified', signals: [] })).toEqual(
       UNKNOWN_INTEGRITY,
