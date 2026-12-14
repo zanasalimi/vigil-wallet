@@ -15,7 +15,19 @@ def coreHasKeys = generatedBindings.exists() && generatedBindings.text.contains(
 // The release certificate fingerprint, one SHA-256 or several separated by commas, given to the
 // release build as -PvigilReleaseCertSha256=... or ORG_GRADLE_PROJECT_vigilReleaseCertSha256.
 // Debug builds never carry it: they are signed with a throwaway key and report an unverified build.
-def releaseCertSha256 = (project.findProperty('vigilReleaseCertSha256') ?: '').toString().replaceAll('[^0-9A-Fa-f:,; ]', '')
+def releaseCertSha256 = (project.findProperty('vigilReleaseCertSha256') ?: '').toString().trim()
+
+// A release without a fingerprint would report "unverified build", which shows nothing, so the
+// build stops instead. The value is checked as given and never cleaned up.
+gradle.taskGraph.whenReady { graph ->
+  def releaseRequested = graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') }
+  if (!releaseRequested) return
+  def entries = releaseCertSha256.split('[,;]').collect { it.trim().replace(':', '') }
+  def valid = !releaseCertSha256.isEmpty() && entries.every { it ==~ /[0-9A-Fa-f]{64}/ }
+  if (!valid) {
+    throw new GradleException('vigilReleaseCertSha256 must list one or more SHA-256 certificate fingerprints (64 hex digits each, colons allowed) for a release build.')
+  }
+}
 
 android {
   namespace "app.vigil.signer"

@@ -57,6 +57,19 @@ final class DeviceIntegrityTests: XCTestCase {
     XCTAssertEqual(wire["signals"] as? [String], [])
   }
 
+  func testOnlyEvidenceWarnsOnTheSheet() {
+    defer { IntegrityCache.clear() }
+    XCTAssertFalse(IntegrityCache.warns)
+    IntegrityCache.record(DeviceIntegrity(device: .compromised, app: .notChecked, signals: [.sandboxWrite]))
+    XCTAssertTrue(IntegrityCache.warns)
+    IntegrityCache.record(DeviceIntegrity(device: .clean, app: .tampered, signals: []))
+    XCTAssertTrue(IntegrityCache.warns)
+    IntegrityCache.record(DeviceIntegrity(device: .unknown, app: .unknown, signals: []))
+    XCTAssertFalse(IntegrityCache.warns)
+    IntegrityCache.record(DeviceIntegrity(device: .clean, app: .notChecked, signals: []))
+    XCTAssertFalse(IntegrityCache.warns)
+  }
+
   func testALoadedLibraryIsRecognisedByItsName() {
     XCTAssertTrue(JailbreakNames.isInjected("/usr/lib/substrate/MobileSubstrate.dylib"))
     XCTAssertTrue(JailbreakNames.isInjected("/var/containers/Bundle/FridaGadget.dylib"))

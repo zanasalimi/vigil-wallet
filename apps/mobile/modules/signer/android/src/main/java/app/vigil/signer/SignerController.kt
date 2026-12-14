@@ -59,6 +59,7 @@ import app.vigil.signer.hardware.Vault
 import app.vigil.signer.logic.AttemptCounter
 import app.vigil.signer.logic.AttemptGate
 import app.vigil.signer.logic.DeviceIntegrity
+import app.vigil.signer.logic.IntegrityCache
 import app.vigil.signer.logic.Encoding
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.logic.LockedOutException
@@ -200,7 +201,7 @@ class SignerController(
 
   /** A check that throws is reported as unknown; it must never read as clean. */
   fun deviceIntegrity(): Map<String, Any> =
-    runCatching { DeviceIntegrityCheck(context).run() }.getOrDefault(DeviceIntegrity.Unknown).toWire()
+    runCatching { DeviceIntegrityCheck(context).run() }.getOrDefault(DeviceIntegrity.Unknown).also(IntegrityCache::record).toWire()
 
   // Seeds ---------------------------------------------------------------------------------
 

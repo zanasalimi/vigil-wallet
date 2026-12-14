@@ -62,12 +62,14 @@ enum SheetFacts {
 
   /// Every warning for the pinned area, Red before Caution and each reason once. Reasons the core
   /// raised without a sentence of its own are written from the copy table here.
-  static func warnings(_ model: SheetModel) -> [SheetLine] {
+  static func warnings(_ model: SheetModel, deviceWarning: Bool = false) -> [SheetLine] {
     var seen = Set<String>()
     var rows = model.lines.filter { $0.severity != .info }.map { line -> SheetLine in
       let text = line.text.isEmpty ? (Copy.lineFor(code: line.code) ?? Copy.genericCaution) : line.text
       return SheetLine(severity: line.severity, code: line.code, text: text)
     }
+    // One line, and the sign control is left as the core's outcome made it.
+    if deviceWarning { rows.insert(SheetLine(severity: .caution, code: "device_integrity", text: Copy.deviceWarning), at: 0) }
     rows = rows.filter { seen.insert($0.text).inserted }
     return rows.filter { $0.severity == .red } + rows.filter { $0.severity != .red }
   }

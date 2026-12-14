@@ -56,3 +56,30 @@ enum IntegrityPolicy {
     return results.isEmpty || anyFailed ? (.unknown, []) : (.clean, [])
   }
 }
+
+/// The last answer of the device check, kept in native memory so the confirmation sheet can show
+/// its warning without asking JavaScript, which a compromised phone could make say anything.
+enum IntegrityCache {
+  private static let lock = NSLock()
+  private static var last: DeviceIntegrity?
+
+  static func record(_ result: DeviceIntegrity) {
+    lock.lock()
+    last = result
+    lock.unlock()
+  }
+
+  static func clear() {
+    lock.lock()
+    last = nil
+    lock.unlock()
+  }
+
+  /// Only evidence warns here; "unknown" is shown quietly elsewhere.
+  static var warns: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let last else { return false }
+    return last.device == .compromised || last.app == .tampered
+  }
+}

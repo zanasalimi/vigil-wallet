@@ -26,6 +26,7 @@ import app.vigil.signer.core.SimulationView
 import app.vigil.signer.core.Tone
 import app.vigil.signer.core.TransactionView
 import app.vigil.signer.logic.Gesture
+import app.vigil.signer.logic.IntegrityCache
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.logic.SheetController
 import app.vigil.signer.logic.SheetStep
@@ -243,7 +244,7 @@ internal class ConfirmationSheet(
   /** Red first, then Caution; three rows at most, and the rest one tap away, never hidden. */
   private fun renderWarnings() {
     warningSlot.removeAllViews()
-    val rows = SheetFacts.warnings(model, blocked = outcome == OutcomeKind.Blocked, overlay = controller.overlayDetected)
+    val rows = SheetFacts.warnings(model, blocked = outcome == OutcomeKind.Blocked, overlay = controller.overlayDetected, deviceWarning = IntegrityCache.warns)
     val shown = if (warningsExpanded) rows else rows.take(MAX_PINNED)
     shown.forEach { warningSlot.addView(warning(it).spaced(top = Space.S2)) }
     val hidden = rows.size - shown.size

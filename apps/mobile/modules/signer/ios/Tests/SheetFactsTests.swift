@@ -145,6 +145,17 @@ final class SheetFactsTests: XCTestCase {
     XCTAssertTrue(SheetFacts.warnings(model(nil, lines: lines))[0].text.hasPrefix("Another app is drawing over Vigil"))
   }
 
+  func testAModifiedPhoneAddsOneCautionLineAfterTheRedOnes() {
+    let lines = [
+      SheetLine(severity: .caution, code: "far_expiry", text: "Lasts a year"),
+      SheetLine(severity: .red, code: "spender_is_eoa", text: "Spender is a person"),
+    ]
+    let rows = SheetFacts.warnings(model(nil, lines: lines), deviceWarning: true)
+    XCTAssertEqual(rows.map(\.text), ["Spender is a person", Copy.deviceWarning, "Lasts a year"])
+    XCTAssertEqual(rows[1].severity, .caution)
+    XCTAssertEqual(SheetFacts.warnings(model(nil, lines: lines)).count + 1, rows.count)
+  }
+
   func testTheIntentResultIsTheOneTheCoreDecided() {
     func status(_ result: IntentComparison?, _ codes: [String] = []) -> IntentStatus? {
       var sheet = model(nil)

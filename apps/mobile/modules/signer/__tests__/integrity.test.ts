@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { parseDeviceIntegrity, UNKNOWN_INTEGRITY } from '../integrity';
 
 describe('parseDeviceIntegrity', () => {
@@ -68,5 +71,24 @@ describe('parseDeviceIntegrity', () => {
   it('exposes an unknown value that is frozen against edits', () => {
     expect(UNKNOWN_INTEGRITY).toEqual({ device: 'unknown', app: 'unknown', signals: [] });
     expect(Object.isFrozen(UNKNOWN_INTEGRITY)).toBe(true);
+  });
+});
+
+describe('device probes', () => {
+  // The probes may read files, the build tags, the mount table, the dyld list and ask the system
+  // about a URL scheme. Starting a process would let a hostile PATH run code inside the wallet.
+  const sources: [string, string[]][] = [
+    [
+      'ios/Hardware/JailbreakProbes.swift',
+      ['Process(', 'posix_spawn', 'NSTask', 'system(', 'popen', 'execv'],
+    ],
+    [
+      'android/src/main/java/app/vigil/signer/hardware/DeviceIntegrityCheck.kt',
+      ['Runtime.getRuntime', '.exec(', 'ProcessBuilder'],
+    ],
+  ];
+  it.each(sources)('%s never starts a process', (path, forbidden) => {
+    const code = readFileSync(join(__dirname, '..', path), 'utf8');
+    expect(forbidden.filter((token) => code.includes(token))).toEqual([]);
   });
 });

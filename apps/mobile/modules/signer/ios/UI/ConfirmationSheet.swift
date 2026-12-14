@@ -244,12 +244,12 @@ struct ConfirmationSheetView: View {
 
   /// Red first, then Caution; three rows at most, and the rest one tap away, never hidden.
   private var shownWarnings: [SheetLine] {
-    let rows = SheetFacts.warnings(model.sheet)
+    let rows = SheetFacts.warnings(model.sheet, deviceWarning: IntegrityCache.warns)
     return warningsExpanded ? rows : Array(rows.prefix(Self.maxPinned))
   }
 
   private var hiddenWarnings: Int {
-    SheetFacts.warnings(model.sheet).count - shownWarnings.count
+    SheetFacts.warnings(model.sheet, deviceWarning: IntegrityCache.warns).count - shownWarnings.count
   }
 
   private static let maxPinned = 3
