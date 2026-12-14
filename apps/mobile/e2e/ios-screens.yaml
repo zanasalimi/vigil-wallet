@@ -76,6 +76,11 @@ env:
 - takeScreenshot: home
 
 - tapOn: Receive
+# A wallet with no backup is asked to back up before its address is shown.
+- extendedWaitUntil:
+    visible: Back up before you receive
+- takeScreenshot: receive-backup-first
+- tapOn: Show my address anyway
 - assertVisible:
     id: receive-qr
 - takeScreenshot: receive
