@@ -93,6 +93,20 @@ e2e *args='apps/mobile/e2e':
 bench-simulation:
     cargo bench --locked -p vigil-simulator --bench latency
 
+# Time from a flagged contract to the wake reaching the push service, in virtual time, with the
+# production watcher configuration. Needs no containers.
+bench-alerts:
+    cargo test --locked -p vigil-api --test alert_latency -- --nocapture --test-threads=1
+
+# Line coverage of the crates the testing rules hold above 80%. Needs cargo-llvm-cov.
+coverage:
+    cargo llvm-cov --locked --all-features -p vigil-core -p vigil-simulator -p vigil-risk --summary-only
+
+# Mutation testing of the crates that decide what the user is told. Slow: run it on its own.
+# Pass a crate to narrow it, for example `just mutants -p vigil-risk`.
+mutants *crates='-p vigil-core -p vigil-simulator -p vigil-risk':
+    cargo mutants {{ crates }} --jobs 2 -- --locked
+
 # Stryker on the signing-adjacent and formatting logic of the app. Slow: run it on its own.
 mutation:
     pnpm --filter @vigil/mobile run mutation
