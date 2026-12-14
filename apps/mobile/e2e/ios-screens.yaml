@@ -1,0 +1,127 @@
+# Walks the screens a new wallet meets and saves a picture of each. It checks nothing the
+# regular flows do not, and is run on its own to collect the pictures for design review.
+appId: app.vigil.wallet
+tags:
+  - screens
+env:
+  PIN: '482615'
+  WRONG_PIN: '951753'
+---
+- runFlow: subflows/launch.yaml
+- takeScreenshot: welcome
+- tapOn: Create a new wallet
+- extendedWaitUntil:
+    visible: Back up your wallet
+    timeout: 30000
+- takeScreenshot: backup-choice
+- tapOn: Do it later
+- extendedWaitUntil:
+    visible: Create a PIN
+    timeout: 20000
+- takeScreenshot: pin-create
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: '123456'
+- assertVisible: This PIN is too easy to guess. Choose another.
+- takeScreenshot: pin-weak
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Enter it again
+- takeScreenshot: pin-confirm
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: '482616'
+- assertVisible: Those PINs don't match. Try again.
+- takeScreenshot: pin-mismatch
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Enter it again
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${PIN}
+- extendedWaitUntil:
+    visible: Not now|Set a screen lock first|Add a second PIN\?
+    timeout: 30000
+- runFlow:
+    when:
+      visible: Not now
+    commands:
+      - tapOn: Not now
+- runFlow:
+    when:
+      visible: Set a screen lock first
+    commands:
+      - tapOn: Continue
+- extendedWaitUntil:
+    visible: Add a second PIN?
+    timeout: 30000
+- takeScreenshot: second-pin-offer
+- tapOn: Skip
+- extendedWaitUntil:
+    visible: You're protected
+- takeScreenshot: ready
+- tapOn: Open wallet
+- extendedWaitUntil:
+    visible:
+      id: home-balance
+- takeScreenshot: home
+
+- tapOn: Receive
+- assertVisible:
+    id: receive-qr
+- takeScreenshot: receive
+- tapOn:
+    id: nav-back
+- tapOn: Send
+- assertVisible:
+    id: send-recipient-input
+- takeScreenshot: send
+- tapOn:
+    id: nav-back
+- tapOn:
+    id: tab-settings
+- takeScreenshot: settings
+- tapOn:
+    id: settings-auto-lock
+- takeScreenshot: settings-auto-lock
+- tapOn: Immediately
+
+# The lock screen, a wrong PIN, the warning before a wait, and the wait itself.
+- pressKey: home
+- launchApp
+- assertVisible: Enter your PIN
+- takeScreenshot: lock
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${WRONG_PIN}
+- assertVisible: Wrong PIN. Try again.
+- takeScreenshot: lock-wrong-pin
+- repeat:
+    times: 3
+    commands:
+      - runFlow:
+          file: subflows/enter-pin.yaml
+          env:
+            PIN: ${WRONG_PIN}
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${WRONG_PIN}
+- assertVisible: Wrong PIN. One more wrong try adds a 30-second wait.
+- takeScreenshot: lock-last-try
+- runFlow:
+    file: subflows/enter-pin.yaml
+    env:
+      PIN: ${WRONG_PIN}
+- assertVisible: .*Too many tries.*
+- takeScreenshot: lock-too-many-tries

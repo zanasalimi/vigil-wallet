@@ -28,7 +28,6 @@ env:
     text: Address 9858 EfFD 232B 4033 E47d 9000 3D41 EC34 EcaE da94
 - assertVisible:
     id: receive-network-picker
-- takeScreenshot: receive
 
 # Copy puts exactly the address on the clipboard and says so. Pasting it back into Send fills
 # the field with that address and nothing else. The status line is not asserted by wording: the
@@ -47,7 +46,6 @@ env:
 - assertVisible: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
 - assertVisible:
     id: recipient-status
-- takeScreenshot: send-recipient-pasted
 - tapOn:
     id: nav-back
 
@@ -60,4 +58,3 @@ env:
     visible: Share|Close
 - assertVisible: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
 - assertNotVisible: .*https?://.*
-- takeScreenshot: receive-share-sheet
