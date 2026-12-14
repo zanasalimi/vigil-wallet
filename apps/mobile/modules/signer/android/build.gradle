@@ -12,11 +12,27 @@ version = '0.1.0'
 def generatedBindings = file('../../core-ffi/android/src/main/java/uniffi/vigil_core_ffi/vigil_core_ffi.kt')
 def coreHasKeys = generatedBindings.exists() && generatedBindings.text.contains('fun `provision`(')
 
+// The release certificate fingerprint, one SHA-256 or several separated by commas, given to the
+// release build as -PvigilReleaseCertSha256=... or ORG_GRADLE_PROJECT_vigilReleaseCertSha256.
+// Debug builds never carry it: they are signed with a throwaway key and report an unverified build.
+def releaseCertSha256 = (project.findProperty('vigilReleaseCertSha256') ?: '').toString().replaceAll('[^0-9A-Fa-f:,; ]', '')
+
 android {
   namespace "app.vigil.signer"
+  buildFeatures {
+    buildConfig = true
+  }
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
+  }
+  buildTypes {
+    debug {
+      buildConfigField 'String', 'EXPECTED_SIGNING_CERT_SHA256', '""'
+    }
+    release {
+      buildConfigField 'String', 'EXPECTED_SIGNING_CERT_SHA256', "\"${releaseCertSha256}\""
+    }
   }
   sourceSets {
     main.java.srcDir coreHasKeys ? 'src/withKeys/java' : 'src/withoutKeys/java'

@@ -185,6 +185,13 @@ public class SignerModule: Module {
 
     Function("capabilities") { () -> [String: Any] in DeviceCapabilities.snapshot() }
 
+    // The probes read files and ask the system, so they run off the JavaScript thread. A result
+    // that cannot be produced is "unknown", never "clean".
+    AsyncFunction("deviceIntegrity") { () -> [String: Any] in
+      let device = IntegrityPolicy.device(JailbreakProbes.all())
+      return DeviceIntegrity(device: device.state, app: .notChecked, signals: device.signals).wire
+    }
+
     Function("isUnlocked") { () -> Bool in self.unlocked.get() }
 
     Function("biometricsEnrolled") { () -> Bool in DeviceCapabilities.biometricsEnrolled() }
