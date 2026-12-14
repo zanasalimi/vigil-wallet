@@ -8,6 +8,7 @@ env:
 - runFlow: subflows/launch.yaml
 - assertVisible: Hi, I'm Vigil.
 - assertVisible: Your keys never leave this phone
+- takeScreenshot: onboarding-welcome
 - tapOn: Create a new wallet
 
 # The backup choice comes first: the keys exist before the PIN seals them. Continue stays off
@@ -21,6 +22,7 @@ env:
 - assertVisible:
     id: backup-continue
     enabled: false
+- takeScreenshot: onboarding-backup-choice
 - tapOn: Do it later
 - extendedWaitUntil:
     visible: Create a PIN
@@ -32,6 +34,7 @@ env:
     env:
       PIN: '123456'
 - assertVisible: This PIN is too easy to guess. Choose another.
+- takeScreenshot: onboarding-pin-weak
 
 # A mismatch wipes both entries and returns to the first screen.
 - runFlow:
@@ -45,6 +48,7 @@ env:
     env:
       PIN: '482616'
 - assertVisible: Those PINs don't match. Try again.
+- takeScreenshot: onboarding-pin-mismatch
 - assertVisible: Create a PIN
 
 # Back from the first PIN screen returns to the backup choice, where leaving asks before it
@@ -95,9 +99,11 @@ env:
 - extendedWaitUntil:
     visible: Add a second PIN?
     timeout: 30000
+- takeScreenshot: onboarding-second-pin-offer
 - tapOn: Skip
 - extendedWaitUntil:
     visible: You're protected
+- takeScreenshot: onboarding-ready
 - assertVisible: Your wallet is ready on Sepolia, a test network.
 - tapOn: Open wallet
 - extendedWaitUntil:
@@ -106,9 +112,11 @@ env:
 - assertVisible: Sepolia
 - assertVisible:
     id: home-banner-backup
+- takeScreenshot: home-new-wallet
 
 # A killed app comes back to the lock screen, not to Welcome: the wallet exists now.
 - stopApp
 - launchApp
 - assertVisible: Welcome back
+- takeScreenshot: lock-screen
 - assertNotVisible: Create a new wallet
