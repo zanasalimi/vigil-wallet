@@ -255,6 +255,16 @@ class SheetFactsTest {
   }
 
   @Test
+  fun `a modified phone adds one caution line after the red ones and does not touch the others`() {
+    val red = SheetLine(LineSeverity.Red, "spender_is_eoa", "Spender is a person")
+    val sheet = model(null, listOf(SheetLine(LineSeverity.Caution, "far_expiry", "Lasts a year"), red))
+    val rows = SheetFacts.warnings(sheet, blocked = false, overlay = false, deviceWarning = true)
+    assertEquals(listOf("Spender is a person", Copy.DEVICE_WARNING, "Lasts a year"), rows.map { it.text })
+    assertEquals(LineSeverity.Caution, rows[1].severity)
+    assertEquals(SheetFacts.warnings(sheet, blocked = false, overlay = false).size + 1, rows.size)
+  }
+
+  @Test
   fun `the intent result is the one the core decided`() {
     fun status(result: IntentComparison?, vararg codes: String) =
       SheetFacts.intentCheck(model(null).copy(intent = "send 1 ETH", intentResult = result, codes = codes.toList()))?.status

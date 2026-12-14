@@ -185,6 +185,7 @@ enum Copy {
   static let checkFailed = "Failed"
   static let checkRunning = "Checking"
   static let scrollToReview = "Scroll to review"
+  static let deviceWarning = "This phone looks modified, so Vigil cannot be sure what is on screen. Check every detail before you sign."
   static let overlayBody = "Close it, or turn off screen overlays for it in Settings, then try again."
   static let blockedBody = "Vigil won't sign this. Nothing was signed."
   static let checkingRecipient = "Checking who this goes to"

@@ -56,10 +56,12 @@ object SheetFacts {
    * row, when one is showing, leads because nothing else on the sheet can be trusted until it
    * is gone.
    */
-  fun warnings(model: SheetModel, blocked: Boolean, overlay: Boolean): List<SheetLine> {
+  fun warnings(model: SheetModel, blocked: Boolean, overlay: Boolean, deviceWarning: Boolean = false): List<SheetLine> {
     val severity = if (blocked) LineSeverity.Red else LineSeverity.Caution
     val rows = buildList {
       if (overlay) add(SheetLine(LineSeverity.Red, OVERLAY, Copy.reason(OVERLAY).orEmpty()))
+      // One line, and the sign control is left as the core's outcome made it.
+      if (deviceWarning) add(SheetLine(LineSeverity.Caution, DEVICE_INTEGRITY, Copy.DEVICE_WARNING))
       addAll(model.lines.filter { it.severity != LineSeverity.Info })
       model.reasons.forEach { add(SheetLine(severity, null, it)) }
     }
@@ -232,4 +234,5 @@ object SheetFacts {
     )
 
   const val OVERLAY = "overlay_detected"
+  const val DEVICE_INTEGRITY = "device_integrity"
 }

@@ -189,7 +189,9 @@ public class SignerModule: Module {
     // that cannot be produced is "unknown", never "clean".
     AsyncFunction("deviceIntegrity") { () -> [String: Any] in
       let device = IntegrityPolicy.device(JailbreakProbes.all())
-      return DeviceIntegrity(device: device.state, app: .notChecked, signals: device.signals).wire
+      let result = DeviceIntegrity(device: device.state, app: .notChecked, signals: device.signals)
+      IntegrityCache.record(result)
+      return result.wire
     }
 
     Function("isUnlocked") { () -> Bool in self.unlocked.get() }

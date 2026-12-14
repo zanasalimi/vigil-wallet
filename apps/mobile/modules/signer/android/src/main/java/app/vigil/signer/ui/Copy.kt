@@ -192,6 +192,7 @@ internal object Copy {
   const val INTENT_UNSURE = "You weren't sure what this does"
   const val INTENT_CHANGED = "You changed your answer"
   const val INTENT_UNAVAILABLE = "Couldn't compare"
+  const val DEVICE_WARNING = "This phone looks modified, so Vigil cannot be sure what is on screen. Check every detail before you sign."
   const val OVERLAY_TITLE = "Another app is drawing over Vigil"
   const val SHOW_LESS = "Show fewer checks"
   const val CHECK_PASSED = "Passed"
