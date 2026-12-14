@@ -64,9 +64,9 @@ export function parseDeviceIntegrity(raw: unknown): DeviceIntegrity {
     return UNKNOWN_INTEGRITY;
   }
   const known = signals.filter(isSignal);
-  // Evidence and verdict must agree: a verdict without a reason, or a reason on a clean device,
+  // Evidence and verdict must agree: a verdict without a reason, or a reason on a clean or unknown device,
   // means the native answer is not one this app produced.
-  if (device === 'clean' && known.length > 0) return UNKNOWN_INTEGRITY;
+  if (device !== 'compromised' && known.length > 0) return UNKNOWN_INTEGRITY;
   if (device === 'compromised' && known.length === 0) return UNKNOWN_INTEGRITY;
   return { device, app, signals: known };
 }
