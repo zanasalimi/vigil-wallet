@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import process from 'node:process';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath, URL } from 'node:url';
 
-import { generate, main } from './generate-theme.mjs';
+import { generate, generateKotlin, generateSwift, main } from './generate-theme.mjs';
 
 const scriptPath = fileURLToPath(new URL('./generate-theme.mjs', import.meta.url));
 const repoTokensPath = fileURLToPath(
@@ -196,41 +196,52 @@ describe('determinism', () => {
 describe('check mode', () => {
   const dir = mkdtempSync(join(tmpdir(), 'vigil-theme-'));
   const tokensPath = join(dir, 'tokens.json');
-  const outPath = join(dir, 'tokens.generated.ts');
-  writeFileSync(tokensPath, JSON.stringify(sampleTypography));
-  const paths = { tokensPath, outPath };
+  const paths = {
+    tokensPath,
+    outPath: join(dir, 'tokens.generated.ts'),
+    kotlinPath: join(dir, 'android', 'Tokens.kt'),
+    swiftPath: join(dir, 'ios', 'Tokens.swift'),
+  };
+  const targets = [paths.outPath, paths.kotlinPath, paths.swiftPath];
+  writeFileSync(tokensPath, JSON.stringify(repoTokens));
   const silent = { write: () => true };
 
   after(() => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test('fails when the generated file is missing', () => {
+  test('fails when a generated file is missing', () => {
     assert.equal(main(['--check'], paths, silent), 1);
   });
 
-  test('passes right after generating', () => {
+  test('passes right after generating, and writes all three files', () => {
     assert.equal(main([], paths, silent), 0);
     assert.equal(main(['--check'], paths, silent), 0);
+    assert.equal(readFileSync(paths.kotlinPath, 'utf8'), generateKotlin(repoTokens));
+    assert.equal(readFileSync(paths.swiftPath, 'utf8'), generateSwift(repoTokens));
   });
 
-  test('fails when the generated file is stale', () => {
-    assert.equal(main([], paths, silent), 0);
-    writeFileSync(outPath, readFileSync(outPath, 'utf8').replace('fontSize: 18', 'fontSize: 19'));
-    assert.equal(main(['--check'], paths, silent), 1);
-  });
+  for (const target of targets) {
+    test(`fails when ${basename(target)} is stale`, () => {
+      assert.equal(main([], paths, silent), 0);
+      writeFileSync(target, `${readFileSync(target, 'utf8')}// edited by hand\n`);
+      const messages = [];
+      assert.equal(main(['--check'], paths, { write: (text) => messages.push(text) }), 1);
+      assert.match(messages.join(''), new RegExp(basename(target).replace('.', '\\.')));
+    });
+  }
 
-  test('does not write the file in check mode', () => {
-    writeFileSync(outPath, 'stale');
+  test('does not write any file in check mode', () => {
+    for (const target of targets) writeFileSync(target, 'stale');
     main(['--check'], paths, silent);
-    assert.equal(readFileSync(outPath, 'utf8'), 'stale');
+    for (const target of targets) assert.equal(readFileSync(target, 'utf8'), 'stale');
   });
 
   test('rejects unknown arguments', () => {
     assert.equal(main(['--chek'], paths, silent), 1);
   });
 
-  test('the committed file matches design-system/tokens.json', () => {
+  test('the committed files match design-system/tokens.json', () => {
     const result = spawnSync(process.execPath, [scriptPath, '--check'], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
   });
