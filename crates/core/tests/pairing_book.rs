@@ -19,7 +19,7 @@ use vigil_core::pairing::{
     PairKey, PairRole, PairedRecord, PairingBook, PinState, RecoveredVault, VaultKey, VaultPin,
     VaultRole, check_not_self, move_frame,
 };
-use vigil_core::vault::VaultSnapshot;
+use vigil_core::vault::{VaultConfig, VaultSnapshot};
 
 fn unused() -> [bool; 64] {
     [false; 64]
@@ -1005,6 +1005,23 @@ fn an_owned_vault_found_again_needs_no_answer_when_its_pairing_vouches_for_the_g
         .unwrap();
     assert!(found.pinned);
     assert_eq!(found.book.view().vaults[0].pairing, id(&p.owner));
+    // The pairing vouches only for a vault on its own network with its own cooldown.
+    for edit in [
+        |c: &mut VaultConfig| c.cooldown_secs = 86_400,
+        |c: &mut VaultConfig| c.chain_id = 11_155_111,
+    ] {
+        let mut other = config.clone();
+        edit(&mut other);
+        let elsewhere = RecoveredVault {
+            config: other.clone(),
+            ..vault.clone()
+        };
+        assert_eq!(
+            book.recovered(&[], &elsewhere, &healthy(&other), false)
+                .map(|r| r.pinned),
+            Err(BookError::Mismatch)
+        );
+    }
     // Finding it again changes nothing; finding it in the other role is refused.
     let again = found
         .book
