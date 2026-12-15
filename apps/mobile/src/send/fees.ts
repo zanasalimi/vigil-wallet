@@ -48,6 +48,8 @@ export function suggestedFees(quote: FeeQuote): FeePair {
 }
 
 export interface ReplacementOptions {
+  /** The smallest bump nodes accept; it may stay below what the network asks right now. */
+  slow: FeePair;
   fast: FeePair;
   fastest: FeePair;
   /** The fast option already costs more than five times what the network needs. */
@@ -66,7 +68,8 @@ export function replacementOptions(old: FeePair, quote: FeeQuote): ReplacementOp
     );
     return { maxFeePerGas: maxFee, maxPriorityFeePerGas: tip > maxFee ? maxFee : tip };
   };
+  const slow = bump(old, 111n, 100n, { maxFeePerGas: 0n, maxPriorityFeePerGas: 0n });
   const fast = bump(old, 1125n, 1000n, suggested);
   const fastest = bump(old, 3n, 2n, high);
-  return { fast, fastest, blocked: fast.maxFeePerGas > 5n * suggested.maxFeePerGas };
+  return { slow, fast, fastest, blocked: fast.maxFeePerGas > 5n * suggested.maxFeePerGas };
 }

@@ -52,6 +52,16 @@ describe('replacementOptions', () => {
     expect(fast).toEqual({ maxFeePerGas: 113n, maxPriorityFeePerGas: 9n });
   });
 
+  it('raises Slow to the 11 percent over the old fees that nodes accept, even below the network', () => {
+    const { slow } = replacementOptions(old, quote);
+    expect(slow).toEqual({ maxFeePerGas: 111n, maxPriorityFeePerGas: 9n });
+    const cheap: FeePair = { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
+    expect(replacementOptions(cheap, quote).slow).toEqual({
+      maxFeePerGas: 12n,
+      maxPriorityFeePerGas: 2n,
+    });
+  });
+
   it('raises Fastest to at least 50 percent over the old fees', () => {
     const { fastest } = replacementOptions(old, quote);
     expect(fastest).toEqual({ maxFeePerGas: 150n, maxPriorityFeePerGas: 12n });

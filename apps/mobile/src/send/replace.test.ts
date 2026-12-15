@@ -73,6 +73,21 @@ const revoked: SentRecord = {
 };
 
 describe('planReplacement', () => {
+  it('reads the balance the fee will be paid from', async () => {
+    const funded = fakeReader('a', {
+      head: () => Promise.resolve({ number: 5n, timestamp: 1n, baseFeePerGas: 10n }),
+      priorityFee: () => Promise.resolve(2n),
+      balance: () => Promise.resolve(777n),
+    });
+    const plan = await planReplacement(access(funded, funded), original, 'speed-up');
+    expect(plan.ok && plan.balance).toBe(777n);
+  });
+
+  it('leaves the balance unknown when neither source answers', async () => {
+    const plan = await planReplacement(access(node('a'), node('b')), original, 'speed-up');
+    expect(plan.ok && plan.balance).toBeNull();
+  });
+
   it('speeds up a revoke by repeating the signed call at higher fees', async () => {
     const plan = await planReplacement(access(node('a'), node('b')), revoked, 'speed-up');
     expect(plan.ok).toBe(true);
@@ -108,6 +123,8 @@ describe('planReplacement', () => {
     });
     expect(plan.fast.maxFeePerGas).toBe(34n);
     expect(plan.fastest.maxFeePerGas).toBe(45n);
+    expect(plan.slow.maxFeePerGas).toBe(34n);
+    expect(plan.slow.nonce).toBe(41);
     expect(plan.fast.cautions).toContain('replaces_pending');
     expect(plan.blocked).toBe(false);
   });
