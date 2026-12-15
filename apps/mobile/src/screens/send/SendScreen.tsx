@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { Linking, ScrollView, StyleSheet } from 'react-native';
 import { formatGwei, type Hex } from 'viem';
 
 import { IconButton } from '../../components/IconButton';
@@ -12,6 +12,8 @@ import { recentRecipients } from '../../send/recents';
 import { checkOutcome, checkSend, sourceCount, type SendChecks } from '../../send/checks';
 import { networkFee } from '../../send/feeText';
 import { reasonSummary } from '../../signing/reasons';
+import { withSystemUi } from '../../shell/systemUi';
+import { explorerTxUrl } from '../../chains/explorer';
 import { findListedToken } from '../../tokens/lists';
 import { useHomeData } from '../../home/useHomeData';
 import { nativeInfo } from '../../chains/chains';
@@ -302,6 +304,16 @@ export function SendScreen({
     }
   }
 
+  function explorer(job: CheckJob): { onExplorer?: () => void } {
+    const url = job.sent === null ? null : explorerTxUrl(job.draft.chain.id, job.sent.hash);
+    if (url === null) return {};
+    return {
+      onExplorer: () => {
+        void withSystemUi(() => Linking.openURL(url));
+      },
+    };
+  }
+
   function finish(job: CheckJob, after: () => void) {
     onSent({
       hash: job.sent?.hash ?? '0x',
@@ -499,6 +511,7 @@ export function SendScreen({
             onRetry={() => {
               setStage({ step: 'checks', job: stage.job });
             }}
+            {...explorer(stage.job)}
             phase={broadcastPhase}
             onKeepWaiting={() => {
               setBroadcastAttempt((n) => n + 1);

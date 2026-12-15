@@ -30,6 +30,7 @@ import { alertsCopy } from '../copy/alerts';
 import { componentCopy } from '../copy/components';
 import { copy } from '../copy/copy';
 import { formatTokenDetail, formatTokenList } from '../money/amount';
+import { withSystemUi } from '../shell/systemUi';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
@@ -342,7 +343,7 @@ export function AlertDetailScreen({
                 size="sm"
                 width="auto"
                 onPress={() => {
-                  void Linking.openURL(link);
+                  void withSystemUi(() => Linking.openURL(link));
                 }}
                 testID="alert-tx-link"
               />

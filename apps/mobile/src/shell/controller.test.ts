@@ -2,6 +2,7 @@ import { fakeVault, type FakeVault } from '../../test/fakes/vault';
 import { encodeDocument } from '../store/document';
 import { emptyPersona } from '../store/persona';
 import { defaultSettings } from '../wallet/settings';
+import * as systemUi from './systemUi';
 import { createShell, unlockFloorMs, type Shell, type ShellPhase } from './controller';
 
 const minute = 60_000;
@@ -223,6 +224,31 @@ describe('app shell', () => {
       parts.time.mono += minute;
       await parts.shell.appState('active');
       expect(kind(parts.shell)).toBe('locked');
+    });
+
+    it('does not count a trip to system UI toward auto-lock, even past the delay', async () => {
+      const parts = await unlocked();
+      jest.spyOn(systemUi, 'systemUiOpen').mockReturnValue(true);
+      await parts.shell.appState('background');
+      parts.time.mono += 10 * minute;
+      await parts.shell.appState('active');
+      expect(kind(parts.shell)).toBe('unlocked');
+      jest.restoreAllMocks();
+      await parts.shell.appState('background');
+      parts.time.mono += minute;
+      await parts.shell.appState('active');
+      expect(kind(parts.shell)).toBe('locked');
+    });
+
+    it('stays open on an immediate-lock setting when the trip was to system UI', async () => {
+      const parts = await unlocked();
+      const phase = parts.shell.phase.get();
+      if (phase.kind !== 'unlocked') throw new Error('not unlocked');
+      phase.session.settings.set((value) => ({ ...value, autoLock: 'immediately' }));
+      jest.spyOn(systemUi, 'systemUiOpen').mockReturnValue(true);
+      await parts.shell.appState('background');
+      expect(kind(parts.shell)).toBe('unlocked');
+      jest.restoreAllMocks();
     });
 
     it('ignores the inactive state, which only means a system dialog or the switcher', async () => {

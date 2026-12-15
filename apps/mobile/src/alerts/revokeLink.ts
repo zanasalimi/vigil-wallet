@@ -1,5 +1,5 @@
 import type { SentRecord } from '../store/persona';
-import { supportedChains } from '../chains/chains';
+import { explorerTxUrl } from '../chains/explorer';
 import type { Alert } from './types';
 
 /**
@@ -19,7 +19,5 @@ export function revokeLink(
     )
     .sort((a, b) => b.sentAtMs - a.sentAtMs)[0];
   if (latest === undefined) return null;
-  const base = supportedChains.find((chain) => chain.id === alert.chainId)?.viem.blockExplorers
-    ?.default.url;
-  return base === undefined ? null : `${base}/tx/${latest.hash}`;
+  return explorerTxUrl(alert.chainId, latest.hash);
 }

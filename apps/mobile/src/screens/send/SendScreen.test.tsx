@@ -1,3 +1,4 @@
+import { Linking } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { fakeReader } from '../../../test/fakes/reader';
@@ -328,6 +329,21 @@ describe('SendScreen', () => {
       expect.objectContaining({ amount: '0.5 ETH', to: '0x1111…1111' }),
     );
     expect(wallet.persona.get().sent).toHaveLength(1);
+  });
+
+  it('opens the sent transaction in the explorer through the system browser', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const wallet = services({ kind: 'signed', rawTransaction: '0x02' });
+    await show(wallet);
+    await toAmountStep();
+    await settle();
+    await toChecks();
+    await fireEvent.press(screen.getByTestId('checks-sign'));
+    await settle();
+    await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
+    await fireEvent.press(screen.getByTestId('sent-explorer'));
+    expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/.+\/tx\/0x[0-9a-f]{64}$/));
+    open.mockRestore();
   });
 
   it('asks for a hold, never a tap, when the simulation could not answer', async () => {

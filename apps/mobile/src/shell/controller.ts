@@ -6,6 +6,7 @@ import type { EraseAuth } from '../../modules/signer';
 import type { Vault } from '../vault/vault';
 import { stackToSave } from '../nav/stack';
 import { shouldLockOnReturn, type ClockReading } from './autoLock';
+import { systemUiOpen } from './systemUi';
 import { createSessionStores, type SessionStores } from './persistence';
 
 /** What the wallet shows while a password check and the store read are under way, at the least. */
@@ -71,6 +72,7 @@ export function createShell(deps: ShellDeps): Shell {
   const phase = createStore<ShellPhase>({ kind: 'booting' });
   let stores: SessionStores | null = null;
   let leftAt: ClockReading | null = null;
+  let systemTrip = false;
   let busy = false;
   // Setup learned things (a passed phrase check) but the native session locked before the store
   // opened, for example while the user was in system settings. They belong to the persona that
@@ -212,13 +214,20 @@ export function createShell(deps: ShellDeps): Shell {
       if (current.kind !== 'unlocked') return;
       if (next === 'background') {
         leftAt = deps.clock();
+        systemTrip = systemUiOpen();
         await current.session.flush();
         await deps.walletConnect?.flush();
-        if (autoLockDelayMs(current.session.settings.get().autoLock) === 0) await lock();
+        if (!systemTrip && autoLockDelayMs(current.session.settings.get().autoLock) === 0)
+          await lock();
       } else if (next === 'active' && leftAt !== null) {
         const delay = autoLockDelayMs(current.session.settings.get().autoLock);
         const mark = leftAt;
         leftAt = null;
+        // A trip to the camera, a picker or the system browser was asked for, so it does not count.
+        if (systemTrip) {
+          systemTrip = false;
+          return;
+        }
         if (shouldLockOnReturn(mark, deps.clock(), delay)) await lock();
       }
     },

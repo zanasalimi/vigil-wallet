@@ -2,6 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Linking, Share } from 'react-native';
 
 import { markOwnSheet } from '../shell/ownSheet';
+import { withSystemUi } from '../shell/systemUi';
 import type { PlatformServices } from '../wallet/services';
 
 /** A copied address is not a secret, but it should not sit on the clipboard for good. */
@@ -21,7 +22,7 @@ export function createPlatform(): PlatformServices {
     readText: () => Clipboard.getStringAsync(),
     shareText: async (text) => {
       markOwnSheet();
-      await Share.share({ message: text });
+      await withSystemUi(() => Share.share({ message: text }));
     },
     openSystemSettings: () => {
       void Linking.openSettings();
