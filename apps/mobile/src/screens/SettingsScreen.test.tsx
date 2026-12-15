@@ -98,11 +98,26 @@ describe('SettingsScreen groups', () => {
     expect(headers).toEqual([
       settingsCopy.groups.wallet,
       settingsCopy.groups.security,
-      settingsCopy.groups.alerts,
+      settingsCopy.groups.protection,
       settingsCopy.groups.connections,
       settingsCopy.groups.advanced,
       settingsCopy.groups.about,
     ]);
+  });
+
+  it('keeps password, biometrics and auto-lock together under Security', async () => {
+    await mount();
+    const rows = screen.getAllByTestId(/^settings-(change-password|biometrics|auto-lock)$/);
+    expect(rows.map((row) => row.props.testID)).toEqual([
+      'settings-change-password',
+      'settings-biometrics',
+      'settings-auto-lock',
+    ]);
+  });
+
+  it('shows the guardian key row only on a phone that guards', async () => {
+    await mount();
+    expect(screen.queryByTestId('settings-guardian-key')).toBeNull();
   });
 
   it('copies the account address from the card', async () => {
@@ -213,6 +228,7 @@ describe('SettingsScreen backup value', () => {
       settingsCopy.backupValue.guardian,
       { exact: false },
     );
+    expect(screen.getByTestId('settings-guardian-key')).toBeOnTheScreen();
   });
 });
 

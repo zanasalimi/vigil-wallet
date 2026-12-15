@@ -62,6 +62,7 @@ export function SettingsScreen({
   const protectedNow = useStore(wallet.backend.status, (status) => status.available);
   const backendLabel = settingsCopy.backendStatus[useBackendStatus()];
   const backupValue = useBackupValue();
+  const guarding = vault.paired().peer?.role === 'guardian';
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
@@ -103,8 +104,9 @@ export function SettingsScreen({
             variant="setting"
             surface="card"
             control="chevron"
-            leading={glyph('cloud')}
+            leading={glyph('key')}
             title={settingsCopy.backupRow}
+            subtitle={settingsCopy.backupSubtitle}
             value={backupValue}
             onPress={onBackup}
             testID="settings-backup"
@@ -113,20 +115,23 @@ export function SettingsScreen({
             variant="setting"
             surface="card"
             control="chevron"
-            leading={glyph('timer')}
-            title={settingsCopy.autoLockRow}
-            value={autoLockCopy.choices[autoLock]}
-            onPress={() => {
-              setPicking(true);
-            }}
-            testID="settings-auto-lock"
+            leading={glyph('globe')}
+            title={settingsCopy.networksRow}
+            value={mode === 'mainnet' ? 'Real money' : 'Test mode'}
+            onPress={onNetworks}
+            testID="settings-networks"
           />
+        </SettingsGroup>
+
+        <SectionHeader title={settingsCopy.groups.security} />
+        <SettingsGroup>
           <Row
             variant="setting"
             surface="card"
             control="chevron"
             leading={glyph('lock')}
             title={settingsCopy.changePasswordRow}
+            subtitle={settingsCopy.changePasswordSubtitle}
             onPress={onChangePassword}
             testID="settings-change-password"
           />
@@ -156,9 +161,21 @@ export function SettingsScreen({
             }}
             testID="settings-biometrics"
           />
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('timer')}
+            title={settingsCopy.autoLockRow}
+            value={autoLockCopy.choices[autoLock]}
+            onPress={() => {
+              setPicking(true);
+            }}
+            testID="settings-auto-lock"
+          />
         </SettingsGroup>
 
-        <SectionHeader title={settingsCopy.groups.security} />
+        <SectionHeader title={settingsCopy.groups.protection} />
         <SettingsGroup>
           <Row
             variant="setting"
@@ -171,12 +188,26 @@ export function SettingsScreen({
             value={protectedNow ? settingsCopy.protection.safe : settingsCopy.protection.limited}
             testID="settings-protection"
           />
-        </SettingsGroup>
-
-        <SectionHeader title={settingsCopy.groups.alerts} />
-        <SettingsGroup>
           <AlertSettingsRows />
         </SettingsGroup>
+
+        {guarding ? (
+          <>
+            <SectionHeader title={settingsCopy.groups.guardian} />
+            <SettingsGroup>
+              <Row
+                variant="setting"
+                surface="card"
+                control="chevron"
+                leading={glyph('guardian')}
+                title={settingsCopy.guardianRow}
+                subtitle={settingsCopy.guardianSubtitle}
+                onPress={onBackup}
+                testID="settings-guardian-key"
+              />
+            </SettingsGroup>
+          </>
+        ) : null}
 
         <SectionHeader title={settingsCopy.groups.connections} />
         <SettingsGroup>
@@ -190,6 +221,15 @@ export function SettingsScreen({
             onPress={onConnectedApps}
             testID="settings-connected-apps"
           />
+          <Row
+            variant="setting"
+            surface="card"
+            leading={glyph('shield')}
+            title={settingsCopy.backendRow}
+            subtitle={wallet.backend.host ?? settingsCopy.backendSubtitle}
+            value={backendLabel}
+            testID="settings-backend"
+          />
         </SettingsGroup>
 
         <SectionHeader title={settingsCopy.groups.advanced} />
@@ -198,26 +238,7 @@ export function SettingsScreen({
             variant="setting"
             surface="card"
             control="chevron"
-            leading={glyph('globe')}
-            title={settingsCopy.networksRow}
-            value={mode === 'mainnet' ? 'Real money' : 'Test mode'}
-            onPress={onNetworks}
-            testID="settings-networks"
-          />
-          <Row
-            variant="setting"
-            surface="card"
-            leading={glyph('shield')}
-            title={settingsCopy.backendRow}
-            {...(wallet.backend.host === null ? {} : { subtitle: wallet.backend.host })}
-            value={backendLabel}
-            testID="settings-backend"
-          />
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('mask')}
+            leading={glyph('settings')}
             title={settingsCopy.advancedSecurityRow}
             subtitle={settingsCopy.advancedSecuritySubtitle}
             onPress={onAdvancedSecurity}
