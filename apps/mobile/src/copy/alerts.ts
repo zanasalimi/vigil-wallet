@@ -5,12 +5,8 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 export const alertsCopy = {
   title: 'Alerts',
-  tabs: { open: 'Open', handled: 'Handled', label: 'Alert filter' },
   entry: (open: number) => (open === 0 ? 'Alerts' : `Alerts, ${String(open)} need you`),
   pill: {
-    needsYou: (count: number) => `${String(count)} needs you`,
-    allClear: 'All clear',
-    cantCheck: "Can't check",
     watching: (count: number) =>
       `Watching ${String(count)} ${plural(count, 'approval', 'approvals')}`,
   },
@@ -76,20 +72,24 @@ export const alertsCopy = {
     revokeFirst: 'Revoke first',
     markHandled: 'Mark as handled',
   },
-  resolved: 'Resolved',
   count: (times: number) => `Seen ${String(times)} times`,
   empty: {
-    title: 'All clear',
-    body: "If an app you've approved is attacked, it shows up here and in a notification.",
-    handledTitle: 'Nothing handled yet',
-    handledBody: "Alerts you've dealt with appear here.",
+    title: 'All quiet',
+    body: "No alerts. If an app you approved is attacked, you'll see it here first.",
   },
-  cantCheck: {
-    title: "Couldn't check for alerts",
-    body: "Vigil's server didn't answer.",
-    retry: 'Retry',
+  loadError: { message: "Couldn't load alerts. Try again.", retry: 'Try again' },
+  slow: { loading: 'Getting your alerts...' },
+  seenHeader: 'Seen',
+  delayNote: {
+    title: 'Alerts can take about 20 seconds',
+    message: 'On iPhone, vault and alert news arrives when Vigil checks in, not instantly.',
   },
-  checking: 'Checking for alerts',
+  notificationsOff: {
+    title: 'Notifications are off',
+    message: "You'll only see alerts while Vigil is open.",
+    action: 'Turn on',
+  },
+  newAlert: { message: 'New alert.', view: 'View' },
   updated: (when: string) => `Updated ${when}`,
   revokeFailed: (name: string, symbol: string) =>
     `The revoke didn't go through. ${name} can still move your ${symbol}. Try again.`,

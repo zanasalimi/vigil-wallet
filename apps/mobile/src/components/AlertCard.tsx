@@ -76,7 +76,14 @@ export function AlertCard({
 }: AlertCardProps) {
   const look = looks[variant];
   return (
-    <View testID={testID} style={[styles.card, { backgroundColor: look.background }]}>
+    // The header is the one control a screen reader finds; the rest of the card opens it too, so a
+    // tap on the words or the padding is never lost.
+    <Pressable
+      accessible={false}
+      onPress={onOpen}
+      testID={testID}
+      style={[styles.card, { backgroundColor: look.background }]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${look.name}. ${title}. ${time}`}
@@ -122,7 +129,7 @@ export function AlertCard({
           />
         </View>
       )}
-    </View>
+    </Pressable>
   );
 }
 

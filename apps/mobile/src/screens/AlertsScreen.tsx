@@ -1,20 +1,29 @@
-import { useState } from 'react';
-import { Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 
-import { AlertBanners } from '../alerts/AlertBanners';
 import { presentAlert } from '../alerts/present';
 import { handledAlerts, openAlerts } from '../alerts/state';
 import type { Alert } from '../alerts/types';
 import { useAlerts } from '../alerts/useAlerts';
 import { AlertCard, type AlertCardVariant } from '../components/AlertCard';
 import { AppText } from '../components/AppText';
+import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
-import { GuardPill, type GuardPillTone } from '../components/GuardPill';
 import { haptic } from '../components/haptics';
-import { SegmentedControl } from '../components/SegmentedControl';
+import { PermissionState } from '../components/PermissionState';
+import { ProgressLine } from '../components/ProgressLine';
+import { SectionHeader } from '../components/SectionHeader';
 import { Skeleton } from '../components/Skeleton';
+import { useSlowOp } from '../components/useSlowOp';
 import { alertsCopy } from '../copy/alerts';
+import { protectionBanner } from '../protection/banner';
+import { networkNameOf } from '../protection/networkName';
+import { ProtectionLine } from '../protection/ProtectionLine';
+import { useProtectionStatus } from '../protection/source';
+import { NotificationPrePrompt } from '../push/NotificationPrePrompt';
+import { useNotificationPermission } from '../push/usePermission';
+import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatAbsolute, formatUpdated } from '../time/time';
 import { useWallet } from '../wallet/context';
@@ -24,19 +33,15 @@ export interface AlertsScreenProps {
   onBack: () => void;
   onOpenAlert: (key: string) => void;
   onReviewApprovals: () => void;
+  /** Opens the app's own Settings, for the reasons that are fixed there. */
+  onOpenSettings: () => void;
 }
 
-type Filter = 'open' | 'handled';
+type Entry = { kind: 'alert'; alert: Alert } | { kind: 'header' };
 
-function pillOf(
-  open: number,
-  loaded: boolean,
-  feed: 'ok' | 'cant-check' | 'limited',
-): { tone: GuardPillTone; label: string } {
-  if (open > 0) return { tone: 'danger', label: alertsCopy.pill.needsYou(open) };
-  if (feed !== 'ok' || !loaded) return { tone: 'warning', label: alertsCopy.pill.cantCheck };
-  return { tone: 'safe', label: alertsCopy.pill.allClear };
-}
+const skeletonCards = 3;
+// A card is a title line over two lines of words, plus its padding.
+const skeletonHeight = theme.size['row-min'] * 2;
 
 function variantOf(alert: Alert): AlertCardVariant {
   if (alert.state === 'expected') return 'expected';
@@ -44,148 +49,250 @@ function variantOf(alert: Alert): AlertCardVariant {
   return alert.level === 'red' ? 'critical' : 'warning';
 }
 
-/** The alert center: what needs attention, what was handled, and whether Vigil can still see. */
-export function AlertsScreen({ onBack, onOpenAlert, onReviewApprovals }: AlertsScreenProps) {
+interface AlertItemProps {
+  alert: Alert;
+  now: number;
+  onOpen: (key: string) => void;
+  onUndo: (key: string) => void;
+}
+
+const AlertItem = memo(function AlertItem({ alert, now, onOpen, onUndo }: AlertItemProps) {
+  const view = presentAlert(alert, null);
+  const variant = variantOf(alert);
+  const until = alert.expectedUntilMs;
+  return (
+    <View style={styles.item}>
+      <AlertCard
+        variant={variant}
+        title={view.title}
+        body={view.body}
+        time={formatUpdated(alert.lastSeenMs, now)}
+        repeats={alert.count}
+        {...(variant === 'expected' && until !== null
+          ? { note: alertsCopy.expectedUntil(formatAbsolute(until)) }
+          : {})}
+        testID={`alert-card-${alert.key}`}
+        onOpen={() => {
+          onOpen(alert.key);
+        }}
+      />
+      {variant === 'expected' ? (
+        <Button
+          label={alertsCopy.undo}
+          variant="ghost"
+          size="sm"
+          onPress={() => {
+            onUndo(alert.key);
+          }}
+          testID={`alert-undo-${alert.key}`}
+        />
+      ) : null}
+    </View>
+  );
+});
+
+/** The alert center: what needs attention first, what was seen after, and whether Vigil can see. */
+export function AlertsScreen({
+  onBack,
+  onOpenAlert,
+  onReviewApprovals,
+  onOpenSettings,
+}: AlertsScreenProps) {
   const wallet = useWallet();
   const { data, state, controller } = useAlerts();
-  const [filter, setFilter] = useState<Filter>('open');
+  const status = useProtectionStatus();
+  const { permission, openSettings } = useNotificationPermission();
+  const delayNoteDismissed = useStore(wallet.persona, (value) => value.delayNoteDismissed);
+  const [prompting, setPrompting] = useState(false);
+  const [promptLater, setPromptLater] = useState(false);
   const now = wallet.nowMs();
+  const { notifications } = wallet.alerts;
+
+  // Asked in context, once per visit: the system only prompts while it still will.
+  useEffect(() => {
+    let live = true;
+    void notifications?.permission().then((value) => {
+      if (live && value === 'ask') setPrompting(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [notifications]);
+
   const open = openAlerts(data);
-  const handled = handledAlerts(data);
-  const shown = filter === 'open' ? open : handled;
-  const pill = pillOf(open.length, state.loaded, state.feed);
+  const seen = handledAlerts(data);
+  const entries = useMemo<Entry[]>(
+    () => [
+      ...open.map((alert): Entry => ({ kind: 'alert', alert })),
+      ...(seen.length === 0 ? [] : [{ kind: 'header' } as const]),
+      ...seen.map((alert): Entry => ({ kind: 'alert', alert })),
+    ],
+    [open, seen],
+  );
+
   const failedFirst = !state.loaded && state.feed !== 'ok' && data.items.length === 0;
+  const loading = !state.loaded && state.checking && data.items.length === 0;
+  const phase = useSlowOp({ running: loading });
+
+  const refresh = useCallback(() => {
+    void controller.refresh('pull');
+  }, [controller]);
+  const undo = useCallback(
+    (key: string) => {
+      controller.undoExpected(key);
+    },
+    [controller],
+  );
+
+  const banner = protectionBanner(status, { networkName: networkNameOf });
+  const showDelayNote =
+    Platform.OS === 'ios' &&
+    status.notices.includes('ios_wakes_best_effort') &&
+    !delayNoteDismissed;
+
+  const runBanner = () => {
+    if (banner === null) return;
+    if (banner.action === 'retry') refresh();
+    else if (banner.id.startsWith('protection-alerts_off')) openSettings();
+    else onOpenSettings();
+  };
+
+  const header = (
+    <View style={styles.header}>
+      <ProtectionLine status={status} testID="alerts-status" />
+      {showDelayNote ? (
+        <Banner
+          variant="delay-note"
+          title={alertsCopy.delayNote.title}
+          message={alertsCopy.delayNote.message}
+          onDismiss={() => {
+            wallet.persona.set((value) => ({ ...value, delayNoteDismissed: true }));
+          }}
+          testID="alerts-delay-note"
+        />
+      ) : null}
+      {permission === 'settings' ? (
+        <View testID="alerts-permission">
+          <PermissionState variant="notifications-denied" onAction={openSettings} />
+        </View>
+      ) : permission === 'ask' && promptLater ? (
+        <Banner
+          variant="permission"
+          title={alertsCopy.notificationsOff.title}
+          message={alertsCopy.notificationsOff.message}
+          actionLabel={alertsCopy.notificationsOff.action}
+          onAction={() => {
+            setPrompting(true);
+          }}
+          testID="alerts-notifications-banner"
+        />
+      ) : null}
+      {banner === null ? null : (
+        <Banner
+          variant={banner.variant}
+          title={banner.title}
+          message={banner.message}
+          {...(banner.action === 'details'
+            ? {}
+            : { actionLabel: banner.actionLabel, onAction: runBanner })}
+          testID="alerts-protection-banner"
+        />
+      )}
+      {state.gap ? (
+        <Banner
+          variant="warning"
+          title={alertsCopy.missed.title}
+          message={alertsCopy.missed.body}
+          actionLabel={alertsCopy.missed.action}
+          onAction={() => {
+            controller.dismissGap();
+            onReviewApprovals();
+          }}
+          testID="alerts-gap"
+        />
+      ) : null}
+    </View>
+  );
+
+  const empty = failedFirst ? (
+    <EmptyState
+      mood="warn"
+      title={alertsCopy.loadError.message}
+      body=""
+      actionLabel={alertsCopy.loadError.retry}
+      onAction={refresh}
+      testID="alerts-error"
+    />
+  ) : loading ? (
+    <View
+      testID="alerts-loading"
+      style={styles.skeletons}
+      accessible
+      accessibilityState={{ busy: true }}
+      accessibilityLabel={alertsCopy.slow.loading}
+    >
+      {Array.from({ length: skeletonCards }, (_, at) => (
+        <Skeleton key={at} width="100%" height={skeletonHeight} radius="lg" />
+      ))}
+      <ProgressLine
+        phase={phase}
+        words={alertsCopy.slow.loading}
+        stuckWords={alertsCopy.loadError.message}
+        actions={[{ label: alertsCopy.loadError.retry, onPress: refresh }]}
+      />
+    </View>
+  ) : (
+    <EmptyState
+      mood="happy"
+      title={alertsCopy.empty.title}
+      body={alertsCopy.empty.body}
+      testID="alerts-empty"
+    />
+  );
 
   return (
-    <Screen
-      title={alertsCopy.title}
-      heading="large"
-      onBack={onBack}
-      trailing={<GuardPill tone={pill.tone} label={pill.label} testID="alerts-pill" />}
-    >
-      <ScrollView
+    <Screen title={alertsCopy.title} onBack={onBack}>
+      <FlatList
+        testID="alerts-list"
+        data={entries}
+        keyExtractor={(entry) => (entry.kind === 'header' ? 'seen-header' : entry.alert.key)}
+        renderItem={({ item }) =>
+          item.kind === 'header' ? (
+            <SectionHeader title={alertsCopy.seenHeader} />
+          ) : (
+            <AlertItem alert={item.alert} now={now} onOpen={onOpenAlert} onUndo={undo} />
+          )
+        }
+        ListHeaderComponent={header}
+        ListEmptyComponent={empty}
+        {...(state.lastCheckedMs === null
+          ? {}
+          : {
+              ListFooterComponent: (
+                <AppText variant="footnote" color="secondary" style={styles.updated}>
+                  {alertsCopy.updated(formatUpdated(state.lastCheckedMs, now))}
+                </AppText>
+              ),
+            })}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
-            refreshing={state.checking}
+            refreshing={state.checking && !loading}
             onRefresh={() => {
               if (Platform.OS === 'ios') haptic('primary-press');
-              void controller.refresh('pull');
+              refresh();
             }}
             tintColor={theme.color.text.secondary}
           />
         }
-      >
-        <AlertBanners
-          surface="alerts"
-          onOpenAlerts={() => undefined}
-          onReviewApprovals={() => {
-            controller.dismissGap();
-            onReviewApprovals();
-          }}
-        />
-        <SegmentedControl
-          label={alertsCopy.tabs.label}
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { key: 'open', label: alertsCopy.tabs.open, testID: 'alerts-tab-open' },
-            { key: 'handled', label: alertsCopy.tabs.handled, testID: 'alerts-tab-handled' },
-          ]}
-        />
-
-        {failedFirst ? (
-          <EmptyState
-            mood="warn"
-            title={alertsCopy.cantCheck.title}
-            body={alertsCopy.cantCheck.body}
-            actionLabel={alertsCopy.cantCheck.retry}
-            onAction={() => {
-              void controller.refresh('pull');
-            }}
-            testID="alerts-cant-check"
-          />
-        ) : !state.loaded && state.checking && data.items.length === 0 ? (
-          <View
-            style={styles.skeletons}
-            accessible
-            accessibilityState={{ busy: true }}
-            accessibilityLabel={alertsCopy.checking}
-          >
-            <Skeleton width="100%" height={theme.size['row-min']} radius="md" />
-            <Skeleton width="100%" height={theme.size['row-min']} radius="md" />
-          </View>
-        ) : shown.length === 0 ? (
-          filter === 'open' ? (
-            <EmptyState
-              mood="happy"
-              title={alertsCopy.empty.title}
-              body={alertsCopy.empty.body}
-              testID="alerts-empty"
-            />
-          ) : (
-            <EmptyState
-              mood="idle"
-              title={alertsCopy.empty.handledTitle}
-              body={alertsCopy.empty.handledBody}
-              testID="alerts-empty-handled"
-            />
-          )
-        ) : (
-          <View style={styles.list}>
-            {shown.map((alert) => {
-              const view = presentAlert(alert, null);
-              const variant = variantOf(alert);
-              const expired = alert.expectedUntilMs;
-              return (
-                <View key={alert.key} style={styles.item}>
-                  <AlertCard
-                    variant={variant}
-                    title={view.title}
-                    body={view.body}
-                    time={formatUpdated(alert.lastSeenMs, now)}
-                    repeats={alert.count}
-                    {...(variant === 'expected' && expired !== null
-                      ? { note: alertsCopy.expectedUntil(formatAbsolute(expired)) }
-                      : {})}
-                    testID={`alert-card-${alert.key}`}
-                    onOpen={() => {
-                      onOpenAlert(alert.key);
-                    }}
-                    {...(alert.state === 'open' && alert.role === 'spender' && alert.level === 'red'
-                      ? {
-                          action: {
-                            label: alertsCopy.revokeNow,
-                            onPress: () => {
-                              onOpenAlert(alert.key);
-                            },
-                          },
-                        }
-                      : {})}
-                  />
-                  {variant === 'expected' ? (
-                    <Button
-                      label={alertsCopy.undo}
-                      variant="ghost"
-                      size="sm"
-                      onPress={() => {
-                        controller.undoExpected(alert.key);
-                      }}
-                      testID={`alert-undo-${alert.key}`}
-                    />
-                  ) : null}
-                </View>
-              );
-            })}
-          </View>
-        )}
-
-        {state.lastCheckedMs === null ? null : (
-          <AppText variant="footnote" color="secondary" style={styles.updated}>
-            {alertsCopy.updated(formatUpdated(state.lastCheckedMs, now))}
-          </AppText>
-        )}
-      </ScrollView>
+      />
+      <NotificationPrePrompt
+        visible={prompting}
+        onDone={(outcome) => {
+          setPrompting(false);
+          if (outcome === 'later') setPromptLater(true);
+        }}
+      />
     </Screen>
   );
 }
@@ -194,10 +301,9 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
     paddingBottom: theme.space['8'],
-    gap: theme.space['3'],
   },
-  list: { gap: theme.space['3'] },
-  item: { gap: theme.space['1'], alignItems: 'stretch' },
-  skeletons: { gap: theme.space['2'] },
+  header: { gap: theme.space['3'], paddingBottom: theme.space['3'] },
+  item: { gap: theme.space['1'], alignItems: 'stretch', paddingBottom: theme.space['3'] },
+  skeletons: { gap: theme.space['3'] },
   updated: { textAlign: 'center' },
 });

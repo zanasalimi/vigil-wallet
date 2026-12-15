@@ -62,6 +62,13 @@ describe('AlertCard actions', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
+  it('opens from a tap on the words under the title, not only the header', async () => {
+    const onOpen = jest.fn();
+    await render(<AlertCard variant="warning" {...base} onOpen={onOpen} />);
+    await fireEvent.press(screen.getByText('Body here.'));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it('shows a count when the same alert came back', async () => {
     await render(<AlertCard variant="warning" {...base} repeats={3} />);
     expect(screen.getByText('Seen 3 times')).toBeOnTheScreen();

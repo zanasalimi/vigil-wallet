@@ -15,6 +15,9 @@ export default function AlertsRoute() {
       onReviewApprovals={() => {
         router.navigate('/approvals');
       }}
+      onOpenSettings={() => {
+        router.navigate('/settings');
+      }}
     />
   );
 }
