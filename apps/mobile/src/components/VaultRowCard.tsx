@@ -129,10 +129,10 @@ const styles = StyleSheet.create({
   trail: { alignItems: 'flex-end', gap: theme.space['1'] },
   statusLine: { alignItems: 'center', flexDirection: 'row', gap: theme.space['1'] },
   badge: {
-    backgroundColor: theme.color.status.danger,
+    backgroundColor: theme.color.status['warning-bg'],
     borderRadius: theme.radius.full,
     paddingHorizontal: theme.space['2'],
     paddingVertical: theme.space['0.5'],
   },
-  badgeText: { color: theme.color.action['on-destructive'] },
+  badgeText: { color: theme.color.status.warning },
 });

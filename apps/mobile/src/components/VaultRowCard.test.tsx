@@ -39,6 +39,14 @@ describe('VaultRowCard', () => {
     expect(screen.getByText('2 waiting')).toBeOnTheScreen();
   });
 
+  it('draws the waiting count as an amber chip', async () => {
+    await render(<VaultRowCard {...base} waiting={1} />);
+    expect(screen.getByTestId('vault-row-count')).toHaveStyle({
+      backgroundColor: theme.color.status['warning-bg'],
+    });
+    expect(screen.getByText('1 waiting')).toHaveStyle({ color: theme.color.status.warning });
+  });
+
   it('cleans an owner name and never shows an address in its place', async () => {
     await render(<VaultRowCard {...base} name={'\u202e\u200b'} />);
     expect(screen.getByText('A vault')).toBeOnTheScreen();
