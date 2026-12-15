@@ -147,6 +147,7 @@ registry! {
     SimulationReverted => "simulation_reverted", Caution, false;
     DelayBypass => "delay_bypass", Caution, false;
     VaultStateUnverified => "vault_state_unverified", Caution, false;
+    GuardianTopupOverCap => "guardian_topup_over_cap", Caution, false;
 }
 
 impl ReasonCode {

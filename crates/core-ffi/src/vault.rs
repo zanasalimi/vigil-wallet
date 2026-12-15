@@ -6,6 +6,7 @@
 use vigil_core::policy::SignError as CoreSignError;
 use vigil_core::vault as core;
 
+use crate::frame::{Frame, FrameError, VaultMove};
 use crate::guard::guarded;
 use crate::policy::{ReasonCode, SignError, parse_address, parse_amount};
 
@@ -676,16 +677,106 @@ pub fn replace_guardian_tx_matching(
     })
 }
 
+/// The most a top-up of a guardian account should send at `max_fee_per_gas` (decimal text): ten
+/// cancels. Above it the signing sheet raises `guardian_topup_over_cap`. `None` for a chain
+/// without vaults or a fee that is not a plain number.
+#[uniffi::export]
+pub fn guardian_topup_cap(
+    chain_id: u64,
+    max_fee_per_gas: String,
+) -> Result<Option<String>, VaultError> {
+    guarded(|| {
+        let Ok(fee) = parse_amount(&max_fee_per_gas) else {
+            return Ok(None);
+        };
+        Ok(core::guardian_topup_cap(chain_id, fee).map(|cap| cap.to_string()))
+    })
+}
+
+/// The vault a move frame or a guardian's vault code names, and the reads that check it on
+/// chain. Nothing here is verified: the signature is checked when the frame is used, and the
+/// vault itself only by the reads.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MovedVault {
+    pub vault: VaultMove,
+    pub read_calls: Vec<ChainCall>,
+}
+
+/// The configuration of `moved` with no Delay settings yet; the reads do not depend on them.
+fn unsettled(moved: &vigil_core::pairing::VaultMove) -> core::VaultConfig {
+    core::VaultConfig {
+        chain_id: moved.chain_id,
+        safe: moved.safe,
+        delay: moved.delay,
+        canceller: moved.canceller,
+        owner: moved.owner,
+        guardian: moved.guardian,
+        cooldown_secs: 0,
+        expiration_secs: 0,
+    }
+}
+
+/// The vault `frame` names, for a frame that hands one over.
+///
+/// # Errors
+///
+/// `Malformed` for any other kind of frame or an address that does not parse.
+#[uniffi::export]
+pub fn frame_moved_vault(frame: Frame) -> Result<MovedVault, FrameError> {
+    guarded(|| {
+        let Frame::VaultMove { moved, .. } = frame else {
+            return Err(FrameError::Malformed);
+        };
+        let moved = vigil_core::pairing::VaultMove::try_from(&moved)?;
+        Ok(MovedVault {
+            vault: moved.into(),
+            read_calls: core::vault_read_calls(&unsettled(&moved))
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        })
+    })
+}
+
+/// The whole configuration of `vault`, with the Delay settings the chain reports, once the
+/// reads from `frame_moved_vault` show exactly that vault.
+///
+/// # Errors
+///
+/// `BadAddress` for an address that does not parse, otherwise as `vault_verify`.
+#[uniffi::export]
+pub fn moved_vault_config(
+    vault: VaultMove,
+    snapshot: VaultSnapshot,
+) -> Result<VaultConfig, VaultError> {
+    guarded(|| {
+        let moved =
+            vigil_core::pairing::VaultMove::try_from(&vault).map_err(|_| VaultError::BadAddress)?;
+        let config = core::config_from_chain(
+            unsettled(&moved),
+            &core::VaultSnapshot {
+                results: snapshot.results,
+            },
+        )?;
+        Ok((&config).into())
+    })
+}
+
 #[cfg(feature = "signer")]
 mod admin {
     use std::sync::Arc;
+
+    use vigil_core::pairing::{
+        BookError, PairedRecord as CoreRecord, PairingBook, VaultKey as PairVaultKey,
+    };
 
     use super::{
         AdminTicket, SafeTx, VaultConfig, address_list, core, parse_address, refused,
         refused_malformed,
     };
     use crate::guard::guarded;
-    use crate::policy::SignError;
+    use crate::policy::{ReasonCode, SignError};
+    use crate::signer::{PairedRecord, VaultKey};
 
     /// A Safe transaction for an admin change, with the ticket that lets the signing policy
     /// treat it as the core's own.
@@ -756,6 +847,49 @@ mod admin {
         })
     }
 
+    /// Owner: the guardian replacement of `vault`, built from the vault as `book` pins it and
+    /// the guardian of `successor`, this owner's pairing with the new guardian, so neither comes
+    /// from the caller. `owners` and `modules` are fresh reads in the Safe's list order. Only the
+    /// native signer can call it.
+    ///
+    /// # Errors
+    ///
+    /// `Refused` with `safe_not_paired` unless the book holds `vault` as an owned vault the chain
+    /// has shown, with `malformed_input` for an unreadable book or value or a successor that does
+    /// not fit, otherwise as [`replace_guardian_request`].
+    #[uniffi::export]
+    pub fn book_replace_guardian(
+        book: Vec<u8>,
+        vault: VaultKey,
+        successor: PairedRecord,
+        owners: Vec<String>,
+        modules: Vec<String>,
+        safe_nonce: String,
+    ) -> Result<ReplaceGuardian, SignError> {
+        guarded(|| {
+            let book = PairingBook::decode(&book).map_err(|_| refused_malformed())?;
+            let vault = PairVaultKey::try_from(&vault).map_err(|_| refused_malformed())?;
+            let successor = CoreRecord::try_from(successor).map_err(|_| refused_malformed())?;
+            let (config, new_guardian) =
+                book.replacement_target(vault, &successor)
+                    .map_err(|error| match error {
+                        BookError::NotPaired => SignError::Refused {
+                            reasons: vec![ReasonCode::SafeNotPaired],
+                        },
+                        _ => refused_malformed(),
+                    })?;
+            let request = core::replace_guardian_request(
+                &config,
+                &address_list(&owners)?,
+                &address_list(&modules)?,
+                new_guardian,
+                super::parse_amount(&safe_nonce)?,
+            )
+            .map_err(refused)?;
+            Ok(ticketed(request))
+        })
+    }
+
     fn ticketed(request: core::ReplaceGuardian) -> ReplaceGuardian {
         ReplaceGuardian {
             tx: (&request.tx).into(),
@@ -768,4 +902,7 @@ mod admin {
 }
 
 #[cfg(feature = "signer")]
-pub use admin::{ReplaceGuardian, replace_guardian_request, replace_guardian_request_matching};
+pub use admin::{
+    ReplaceGuardian, book_replace_guardian, replace_guardian_request,
+    replace_guardian_request_matching,
+};

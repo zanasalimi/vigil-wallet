@@ -16,7 +16,8 @@ use keys_support::{PASSWORD, PresenceDevice, TestHardware, entropy};
 use policy_support::{NOW, anchor, context};
 use vigil_core::keys::{Confirmation, DEVICE_FLOOR, Session, provision, unlock};
 use vigil_core::policy::{
-    PolicyOutcome, PrepareInputs, SignContext, SignError, SignRequest, Signer, VaultRef, prepare,
+    PolicyOutcome, PrepareInputs, SignContext, SignError, SignRequest, Signer, VaultRef, VaultRole,
+    prepare,
 };
 use vigil_core::signing::{PolicyGate, SignFailure};
 use vigil_core::vault::{
@@ -88,6 +89,7 @@ fn held_vault(me: Address) -> SignContext {
     let c = vault_plan(&params(me)).unwrap().config;
     SignContext {
         vaults: vec![VaultRef {
+            role: VaultRole::Owner,
             chain_id: c.chain_id,
             safe: c.safe,
             delay: c.delay,

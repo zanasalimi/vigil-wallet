@@ -24,19 +24,20 @@ pub use attempts::{
     attempt_state_new, attempt_wait_secs, password_required,
 };
 pub use book::{
-    BookError, BookPairing, BookView, CancelPlan, DelayReads, GuardianCandidate, GuardianKey,
-    PairKey, PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan, SuccessorView, VaultKey,
-    VaultRole, VaultSlot, VaultView, book_abandon, book_cosigned, book_delay_nonce_reads,
-    book_empty, book_forget, book_from_record_json, book_guardian_cancel_plan, book_handing_over,
-    book_joined, book_paired, book_planned, book_provisional, book_record, book_recovered,
-    book_renamed, book_replaced, book_slot_plan, book_staged, book_verified, book_view,
+    BookError, BookPairing, BookView, DelayReads, GuardianCandidate, GuardianKey, PairKey,
+    PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan, SuccessorView, VaultKey,
+    VaultSlot, VaultView, book_abandon, book_cosigned, book_delay_nonce_reads, book_empty,
+    book_forget, book_from_record_json, book_handing_over, book_joined, book_paired, book_planned,
+    book_provisional, book_record, book_recovered, book_renamed, book_replaced, book_slot_plan,
+    book_staged, book_verified, book_view,
 };
 pub use errors::{BackupError, KeyError, UnlockError};
 pub use guardian::{FeeInput, GuardianError, GuardianRequest};
 pub use hardware::{HardwareBinding, HardwareError, HardwareKind, SlotId};
 pub use pairing::{
     Confirmed, PairError, PairedRecord, Pairing, ReleaseRequest, pair_release_reply,
-    pair_sign_release_request, pair_verify_release_reply, pair_verify_release_request,
+    pair_sign_release_request, pair_vault_code, pair_verify_release_reply,
+    pair_verify_release_request,
 };
 pub use session::{
     BackupWritten, Confirmation, GatedSignError, ImportedKey, KeyImported, SealedPersona, Session,

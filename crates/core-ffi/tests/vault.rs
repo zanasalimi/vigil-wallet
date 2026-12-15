@@ -13,10 +13,11 @@ use vigil_core::vault::{
     VaultParams as CoreParams, replace_guardian_request_with, vault_plan as core_plan,
 };
 use vigil_core_ffi::{
-    ChainCall, DelayItem, DelayState, SafeOperation, SafeSignature, SafeTx, SignError, VaultConfig,
-    VaultError, VaultParams, VaultSnapshot, delay_execute_call, delay_item_hash, delay_queue_call,
-    delay_release_request, delay_skip_expired_call, guardian_cancel_call, guardian_gas_floor,
-    max_guarded_vaults, max_owned_vaults, pad_guardian_addresses, pad_vaults,
+    ChainCall, DelayItem, DelayState, Frame, FrameError, SafeOperation, SafeSignature, SafeTx,
+    SignError, VaultConfig, VaultError, VaultMove, VaultParams, VaultSnapshot, delay_execute_call,
+    delay_item_hash, delay_queue_call, delay_release_request, delay_skip_expired_call,
+    frame_moved_vault, guardian_cancel_call, guardian_gas_floor, guardian_topup_cap,
+    max_guarded_vaults, max_owned_vaults, moved_vault_config, pad_guardian_addresses, pad_vaults,
     replace_guardian_tx_matching, safe_exec_call, safe_tx_hash, vault_plan, vault_read_calls,
     vault_slots, vault_verify,
 };
@@ -421,4 +422,75 @@ fn the_pad_guardian_addresses_cross_as_checksummed_text_one_per_guarded_slot() {
         assert_eq!(&parsed.to_checksum(None), address);
     }
     assert!(pad_guardian_addresses(1).unwrap().is_empty());
+}
+
+#[test]
+fn the_top_up_cap_is_ten_cancels_as_decimal_text_and_none_when_it_cannot_be_priced() {
+    assert_eq!(
+        guardian_topup_cap(84_532, "2000000000".into())
+            .unwrap()
+            .as_deref(),
+        Some("3000000000000000")
+    );
+    assert!(
+        guardian_topup_cap(1, "2000000000".into())
+            .unwrap()
+            .is_none()
+    );
+    assert!(guardian_topup_cap(84_532, "-1".into()).unwrap().is_none());
+}
+
+fn moved_of(config: &VaultConfig) -> VaultMove {
+    VaultMove {
+        chain_id: config.chain_id,
+        safe: config.safe.clone(),
+        delay: config.delay.clone(),
+        canceller: config.canceller.clone(),
+        owner: config.owner.clone(),
+        guardian: config.guardian.clone(),
+    }
+}
+
+#[test]
+fn a_move_frame_names_its_vault_and_the_reads_that_check_it() {
+    let config = config();
+    let frame = Frame::VaultMove {
+        moved: moved_of(&config),
+        signature: vec![0; 65],
+    };
+    let named = frame_moved_vault(frame).unwrap();
+    assert_eq!(named.vault, moved_of(&config));
+    assert_eq!(named.read_calls, vault_read_calls(config).unwrap());
+    assert_eq!(
+        frame_moved_vault(Frame::PairCommit {
+            commit: vec![0; 32]
+        })
+        .err(),
+        Some(FrameError::Malformed)
+    );
+    let mut bad = moved_of(&vault_plan(params()).unwrap().config);
+    bad.safe = "0x1000".into();
+    assert_eq!(
+        frame_moved_vault(Frame::VaultMove {
+            moved: bad,
+            signature: vec![0; 65],
+        })
+        .err(),
+        Some(FrameError::Malformed)
+    );
+}
+
+#[test]
+fn a_moved_vault_gets_its_settings_only_from_reads_that_show_it() {
+    let moved = moved_of(&config());
+    assert!(matches!(
+        moved_vault_config(moved.clone(), VaultSnapshot { results: vec![] }),
+        Err(VaultError::Mismatch { .. })
+    ));
+    let mut bad = moved;
+    bad.owner = "0x1000".into();
+    assert_eq!(
+        moved_vault_config(bad, VaultSnapshot { results: vec![] }).err(),
+        Some(VaultError::BadAddress)
+    );
 }

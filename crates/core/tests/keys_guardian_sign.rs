@@ -29,7 +29,7 @@ use vigil_core::pairing::{
     DelayReads, PairKey, PairParams, PairedRecord, Pairing, PairingBook, PairingId, VaultKey,
     release_request,
 };
-use vigil_core::policy::{SignRequest, Signer, VaultRef, signing_digest};
+use vigil_core::policy::{SignRequest, Signer, VaultRef, VaultRole, signing_digest};
 use vigil_core::signing::{
     ConfirmGate, FeeInput, GuardedVault, GuardedVaults, GuardianError, PairSignerKey, SignFailure,
     sign_digest,
@@ -140,6 +140,7 @@ fn pair(main: &Session, guardian: &Session) -> (PairedRecord, PairedRecord) {
 fn pin(guardian: &Session, owner: Address, pairing: PairedRecord, active: bool) -> GuardedVault {
     GuardedVault {
         vault: VaultRef {
+            role: VaultRole::Guardian,
             chain_id: CHAIN,
             safe: SAFE,
             delay: Address::new([3; 20]),
@@ -423,7 +424,7 @@ fn pairing_book(record: &PairedRecord, pin: &GuardedVault) -> PairingBook {
             },
         )
         .unwrap()
-        .provisional(&PairingId(record.transcript), pin.vault)
+        .provisional(&PairingId(record.transcript), pin.vault.into())
         .unwrap()
 }
 
@@ -638,7 +639,7 @@ fn the_real_book_finds_the_pin_of_the_vault_asked_for() {
     let mut second = first.clone();
     second.vault.safe = Address::new([0x0b; 20]);
     let book = pairing_book(&record, &first)
-        .provisional(&PairingId(record.transcript), second.vault)
+        .provisional(&PairingId(record.transcript), second.vault.into())
         .unwrap();
     assert!(book.guarding_active());
     let book = book.forget(VAULT).unwrap();

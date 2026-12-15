@@ -23,7 +23,7 @@ use k256::ecdsa::SigningKey;
 use policy_support::{anchor, context};
 use serde_json::{Value, json};
 use vigil_core::policy::{
-    PolicyOutcome, PrepareInputs, SignContext, SignRequest, Signer, VaultRef, prepare,
+    PolicyOutcome, PrepareInputs, SignContext, SignRequest, Signer, VaultRef, VaultRole, prepare,
 };
 use vigil_core::vault::{
     self, ChainCall, DelayItem, DelayState, MultiSendCall, Operation, ReplaceGuardian,
@@ -185,6 +185,7 @@ fn verdict(outcome: &PolicyOutcome) -> Value {
 /// The policy's answer for a Safe transaction that arrives with `built`'s ticket.
 fn core_verdict(config: &VaultConfig, tx: &SafeTx, built: &ReplaceGuardian) -> Value {
     let vault = VaultRef {
+        role: VaultRole::Owner,
         chain_id: CHAIN,
         safe: config.safe,
         delay: config.delay,

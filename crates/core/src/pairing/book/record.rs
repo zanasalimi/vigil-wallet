@@ -433,7 +433,14 @@ pub(super) fn convert(json: &[u8], accounts: &[Address]) -> Result<PairingBook, 
     // The book replaces the record only if it reads back as itself and signs for exactly the
     // vaults the record signed for.
     let reread = PairingBook::decode(&book.encode())?;
-    if reread != book || reread.vault_refs() != signing_pins(&old) {
+    if reread != book
+        || reread
+            .vault_refs()
+            .into_iter()
+            .map(VaultPin::from)
+            .collect::<Vec<_>>()
+            != signing_pins(&old)
+    {
         return Err(BookError::Unreadable);
     }
     Ok(reread)

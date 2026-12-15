@@ -125,6 +125,7 @@ mirror! {
     SimulationReverted,
     DelayBypass,
     VaultStateUnverified,
+    GuardianTopupOverCap,
 }
 
 #[cfg(test)]

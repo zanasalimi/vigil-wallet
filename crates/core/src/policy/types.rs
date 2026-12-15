@@ -118,10 +118,19 @@ pub struct ChainHead {
     pub timestamp: u64,
 }
 
+/// Which end of a vault this install holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultRole {
+    Owner,
+    Guardian,
+}
+
 /// A vault this install is paired for, as the native code reads it from the sealed store.
-/// Only the addresses the core needs to recognise the vault's own transactions.
+/// Only the addresses the core needs to recognise the vault's own transactions, and the role
+/// this install holds for it: what an owner may do with its own vault, its guardian may not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VaultRef {
+    pub role: VaultRole,
     pub chain_id: u64,
     pub safe: Address,
     pub delay: Address,

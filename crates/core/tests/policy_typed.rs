@@ -352,6 +352,7 @@ fn a_site_cannot_ask_to_sign_for_this_installs_own_vault() {
     let unpaired = run(&request(&v), &[], &context).unwrap();
     assert!(!reasons(&unpaired).contains(&R::VaultRequestExternal));
     context.vaults = vec![VaultRef {
+        role: vigil_core::policy::VaultRole::Owner,
         chain_id: CHAIN,
         safe,
         delay: Address::from([0x5b; 20]),

@@ -1476,6 +1476,7 @@ signing policy, not the request, so fixture comparisons leave them out.
 | Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `url_in_text`, `idn_domain`, `token_symbol_mismatch`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed`, `intent_changed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message and typed-data text |
 | Caution | `contract_call`, `personal_message`, `delta_mismatch`, `verdict_unavailable`, `simulation_failed`, `simulation_reverted` | core, policy |
 | Caution | `delay_bypass`, `vault_state_unverified` | core, vault requests |
+| Caution | `guardian_topup_over_cap` | core, a transfer to the guardian address of a guarded vault above ten cancels' worth of fees |
 
 The rules that combine codes: the level becomes Red when `unlimited_approval`, `far_expiry` or
 `approval_for_all` appears with `spender_unknown`, `spender_young` or `unverified_contract`, and

@@ -18,7 +18,7 @@ use vigil_core_ffi::{
     KeyError, PairError, PairKey, PairParams, PairedRecord, Pairing, PolicyOutcome, ReasonCode,
     ReleaseTicket, Requester, SafeOperation, SafeSignature, SafeTx, Seed, Session, SignContext,
     SignError, SignRequest, Signer, SlotId, Summary, VaultConfig, VaultKey, VaultParams, VaultRef,
-    book_empty, book_forget, book_paired, book_provisional, frame_decode, frame_encode,
+    VaultRole, book_empty, book_forget, book_paired, book_provisional, frame_decode, frame_encode,
     pair_release_reply, pair_sign_release_request, pair_verify_release_reply,
     pair_verify_release_request, provision, safe_exec_call, safe_tx_hash, unlock, vault_plan,
 };
@@ -141,7 +141,7 @@ fn paired(main_entropy: u8, guardian_entropy: u8) -> Pair {
         guardian_book: book_provisional(
             confirmed.book,
             guardian_record.transcript.clone(),
-            vault_ref(&config),
+            vault_ref(&config, VaultRole::Guardian),
         )
         .unwrap(),
         main_record,
@@ -150,8 +150,9 @@ fn paired(main_entropy: u8, guardian_entropy: u8) -> Pair {
     }
 }
 
-fn vault_ref(config: &VaultConfig) -> VaultRef {
+fn vault_ref(config: &VaultConfig, role: VaultRole) -> VaultRef {
     VaultRef {
+        role,
         chain_id: config.chain_id,
         safe: config.safe.clone(),
         delay: config.delay.clone(),
@@ -169,7 +170,7 @@ fn context(config: &VaultConfig) -> SignContext {
         head: None,
         l1_fee_estimate: None,
         intent: None,
-        vaults: vec![vault_ref(config)],
+        vaults: vec![vault_ref(config, VaultRole::Owner)],
         permit2_reads: vec![],
     }
 }

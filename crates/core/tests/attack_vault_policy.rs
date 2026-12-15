@@ -18,7 +18,7 @@ use alloy_primitives::{Address, U256, address, keccak256};
 use policy_support::{anchor, context};
 use vigil_core::policy::{
     PolicyOutcome, PrepareInputs, Prepared, ReasonCode, SignContext, SignError, SignRequest,
-    Signer, VaultRef, prepare,
+    Signer, VaultRef, VaultRole, prepare,
 };
 use vigil_core::vault::{
     AdminTicket, MultiSendCall, Operation, SafeTx, VaultConfig, VaultParams, batch_tx,
@@ -48,6 +48,7 @@ fn vault_context() -> SignContext {
     let c = config();
     SignContext {
         vaults: vec![VaultRef {
+            role: VaultRole::Owner,
             chain_id: CHAIN,
             safe: c.safe,
             delay: c.delay,

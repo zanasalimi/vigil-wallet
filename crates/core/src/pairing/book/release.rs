@@ -2,7 +2,7 @@
 //! yields is the only way to the guardian's answer, and it names that pairing and that vault,
 //! so a request from one owner can never get a signature for another owner's vault.
 
-use super::{BookPairing, PairingBook, PairingId, VaultKey};
+use super::{BookPairing, PairingBook, PairingId, VaultKey, VaultRole};
 use crate::pairing::{Frame, PairError, ReleaseRequest, verify_release_request};
 use crate::vault::{recover, safe_tx_hash};
 
@@ -60,7 +60,12 @@ impl PairingBook {
             safe: tx.safe,
         };
         let (pin, pairing) = self.guarded(vault).map_err(|_| PairError::BadParams)?;
-        let request = verify_release_request(&pairing.record(), frame, &[pin], now)?;
+        let request = verify_release_request(
+            &pairing.record(),
+            frame,
+            &[pin.with_role(VaultRole::Guardian)],
+            now,
+        )?;
         Ok(ReleaseTicket {
             pairing: pairing.id,
             vault,

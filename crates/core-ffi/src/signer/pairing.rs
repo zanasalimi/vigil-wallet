@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use vigil_core::pairing as core;
 use vigil_core::signing::PairSignerKey;
 
-use super::book::{BookError, ReleaseTicket, guarding_book};
+use super::book::{BookError, ReleaseTicket, VaultKey, guarding_book};
 use super::session::Session;
 use crate::frame::{Frame, PairParams, PairRole};
 use crate::guard::{Internal, guarded};
@@ -209,6 +209,44 @@ pub fn pair_verify_move(
         core::verify_move(&record, &frame)
             .map(Into::into)
             .map_err(PairError::from)
+    })
+}
+
+/// Guardian: the vault code of `vault`, a vault this persona guards. It names the vault's
+/// contracts and two accounts, signed by the guardian key of its pairing, for this phone to
+/// show and to scan again after a restore. It never passes as a move.
+///
+/// # Errors
+///
+/// `NotAvailable` for a book that cannot be read or a vault this persona does not guard,
+/// `BadParams` for a vault key that does not parse.
+#[uniffi::export]
+pub fn pair_vault_code(
+    session: Arc<Session>,
+    book: Vec<u8>,
+    vault: VaultKey,
+) -> Result<Frame, PairError> {
+    guarded(|| {
+        let vault = core::VaultKey::try_from(&vault).map_err(|_| PairError::BadParams)?;
+        let (pin, pairing) = guarding_book(&book)?
+            .guarded(vault)
+            .map_err(|_| PairError::NotAvailable)?;
+        let core::PairKey::Guardian { key, .. } = pairing.key else {
+            return Err(PairError::NotAvailable);
+        };
+        let named = core::VaultMove {
+            chain_id: pin.chain_id,
+            safe: pin.safe,
+            delay: pin.delay,
+            canceller: pin.canceller,
+            owner: pin.owner,
+            guardian: pin.guardian,
+        };
+        session
+            .with_pair_signer(PairSignerKey::Guardian(key), |signer| {
+                core::vault_code_frame(signer, &pairing.record(), named).map_err(PairError::from)
+            })
+            .map(Into::into)
     })
 }
 

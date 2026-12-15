@@ -315,6 +315,18 @@ impl Session {
         self.with(|session| Ok(session.reserves_account_zero()))
     }
 
+    /// Reserves wallet account 0 as the legacy guardian key after `book_recovered` found a
+    /// vault it guards. `guardian` is that vault's guardian; anything but this persona's
+    /// account 0 is `NotAvailable`, so account 0 is never taken from the wallet for a vault it
+    /// does not guard. Returns the resealed slot, or `None` when it was reserved already.
+    pub fn reserve_account_zero(&self, guardian: String) -> Result<Option<Vec<u8>>, KeyError> {
+        let guardian = crate::policy::parse_address(&guardian);
+        self.with(|session| {
+            let guardian = guardian.map_err(|_| core::KeyError::NotAvailable)?;
+            session.reserve_legacy_guardian(guardian)
+        })
+    }
+
     /// The slot blob to store once after the first unlock of a slot from an older version, in
     /// the same sealed write as the rest of the persona's migration; `None` when there is none.
     pub fn migrated_slot(&self) -> Result<Option<Vec<u8>>, KeyError> {

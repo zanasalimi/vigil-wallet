@@ -8,10 +8,11 @@
 //! malformed value refused by type before the core sees it.
 
 use vigil_core_ffi::{
-    BookError, DelayReads, PairKey, PairParams, PairRole, PairedRecord, PinState, VaultKey,
-    VaultParams, VaultRef, VaultRole, book_abandon, book_delay_nonce_reads, book_empty,
-    book_forget, book_from_record_json, book_guardian_cancel_plan, book_paired, book_planned,
-    book_provisional, book_record, book_renamed, book_slot_plan, book_view, vault_plan,
+    BookError, PairKey, PairParams, PairRole, PairedRecord, PinState, ReasonCode, SignError,
+    VaultKey, VaultParams, VaultRef, VaultRole, book_abandon, book_delay_nonce_reads, book_empty,
+    book_forget, book_from_record_json, book_handing_over, book_paired, book_planned,
+    book_provisional, book_record, book_renamed, book_replace_guardian, book_slot_plan, book_view,
+    vault_plan,
 };
 
 const CHAIN: u64 = 84_532;
@@ -53,12 +54,6 @@ fn owner_record() -> PairedRecord {
     }
 }
 
-fn word(value: u8) -> Vec<u8> {
-    let mut word = vec![0; 32];
-    word[31] = value;
-    word
-}
-
 #[test]
 fn an_empty_book_holds_nothing_and_still_reads_every_slot() {
     let view = book_view(book_empty()).unwrap();
@@ -81,6 +76,7 @@ fn an_old_guardian_record_converts_to_a_book_with_the_same_pins() {
             .iter()
             .all(|vault| vault.state == PinState::Provisional
                 && vault.role == VaultRole::Guardian
+                && vault.vault.role == VaultRole::Guardian
                 && vault.legacy_key)
     );
     let plan = book_slot_plan(book.clone(), CHAIN).unwrap();
@@ -136,20 +132,7 @@ fn malformed_values_are_refused_before_the_book_is_touched() {
         Some(BookError::Malformed)
     );
     assert_eq!(
-        book_renamed(book.clone(), vec![0xab; 31], "Ana".into()).err(),
-        Some(BookError::Malformed)
-    );
-    assert_eq!(
-        book_guardian_cancel_plan(
-            book,
-            guarded_vault(),
-            "1.5".into(),
-            DelayReads {
-                tx_nonce: word(1),
-                queue_nonce: word(2),
-            },
-        )
-        .err(),
+        book_renamed(book, vec![0xab; 31], "Ana".into()).err(),
         Some(BookError::Malformed)
     );
 }
@@ -173,6 +156,7 @@ fn an_owner_pairing_plans_and_pins_its_vault() {
     .unwrap()
     .config;
     let pin = VaultRef {
+        role: VaultRole::Owner,
         chain_id: CHAIN,
         safe: config.safe.clone(),
         delay: config.delay.clone(),
@@ -186,6 +170,15 @@ fn an_owner_pairing_plans_and_pins_its_vault() {
         book_provisional(book.clone(), record.transcript.clone(), other).err(),
         Some(BookError::Mismatch)
     );
+    // A pin handed in for the other role is refused before the book is asked.
+    let as_guardian = VaultRef {
+        role: VaultRole::Guardian,
+        ..pin.clone()
+    };
+    assert_eq!(
+        book_provisional(book.clone(), record.transcript.clone(), as_guardian).err(),
+        Some(BookError::Mismatch)
+    );
     let book = book_provisional(book, record.transcript.clone(), pin.clone()).unwrap();
     let view = book_view(book.clone()).unwrap();
     assert_eq!(view.vaults.len(), 1);
@@ -197,36 +190,79 @@ fn an_owner_pairing_plans_and_pins_its_vault() {
 }
 
 #[test]
-fn a_guardian_cancel_is_built_from_the_delay_counters() {
+fn a_guardian_reads_the_delay_counters_of_a_vault_it_guards() {
     let book = guardian_book();
     let reads = book_delay_nonce_reads(book.clone(), guarded_vault()).unwrap();
     assert_eq!(reads.len(), 2);
     assert!(reads.iter().all(|call| call.to.eq_ignore_ascii_case(DELAY)));
-    let counters = DelayReads {
-        tx_nonce: word(3),
-        queue_nonce: word(5),
-    };
-    let plan =
-        book_guardian_cancel_plan(book.clone(), guarded_vault(), "5".into(), counters.clone())
-            .unwrap();
-    assert_eq!(plan.stops, "2");
-    assert!(plan.call.to.eq_ignore_ascii_case(CANCELLER));
-    assert_eq!(plan.call.data[36 - 1], 5);
-    for stale in ["3", "6"] {
-        assert_eq!(
-            book_guardian_cancel_plan(
-                book.clone(),
-                guarded_vault(),
-                stale.into(),
-                counters.clone()
-            )
-            .err(),
-            Some(BookError::WrongState)
-        );
-    }
     let forgotten = book_forget(book, guarded_vault()).unwrap();
     assert_eq!(
         book_delay_nonce_reads(forgotten, guarded_vault()).err(),
         Some(BookError::NotPaired)
     );
+}
+
+fn guarded_pin() -> VaultRef {
+    VaultRef {
+        role: VaultRole::Guardian,
+        chain_id: CHAIN,
+        safe: SAFE.into(),
+        delay: DELAY.into(),
+        canceller: "0x0000000000000000000000000000000000004444".into(),
+        guardian: "0x0000000000000000000000000000000000005555".into(),
+        owner: OWNER.into(),
+    }
+}
+
+#[test]
+fn a_replacement_pin_must_name_the_role_of_its_side() {
+    let as_owner = VaultRef {
+        role: VaultRole::Owner,
+        ..guarded_pin()
+    };
+    assert_eq!(
+        book_handing_over(guardian_book(), guarded_vault(), as_owner, "3".into()).err(),
+        Some(BookError::Mismatch)
+    );
+}
+
+fn refused_with(error: Option<SignError>, code: ReasonCode) -> bool {
+    matches!(error, Some(SignError::Refused { reasons }) if reasons == vec![code])
+}
+
+#[test]
+fn the_owner_replacement_needs_an_owned_vault_the_chain_has_shown() {
+    let successor = PairedRecord {
+        peer: "0x0000000000000000000000000000000000005555".into(),
+        transcript: vec![8; 32],
+        ..owner_record()
+    };
+    let replace = |book: Vec<u8>, vault: VaultKey| {
+        book_replace_guardian(
+            book,
+            vault,
+            successor.clone(),
+            vec![OWNER.into(), GUARDIAN.into()],
+            vec![DELAY.into(), CANCELLER.into()],
+            "3".into(),
+        )
+        .err()
+    };
+    // A vault this phone guards is not its own to hand to another guardian.
+    assert!(refused_with(
+        replace(guardian_book(), guarded_vault()),
+        ReasonCode::SafeNotPaired
+    ));
+    assert!(refused_with(
+        replace(vec![0xff], guarded_vault()),
+        ReasonCode::MalformedInput
+    ));
+    let bad_safe = VaultKey {
+        chain_id: CHAIN,
+        safe: "0x1000".into(),
+    };
+    assert!(refused_with(
+        replace(book_empty(), bad_safe),
+        ReasonCode::MalformedInput
+    ));
 }

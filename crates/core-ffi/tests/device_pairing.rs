@@ -13,8 +13,9 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
     BookError, Frame, GuardianKey, HardwareBinding, HardwareError, HardwareKind, KdfParams,
-    PairError, PairParams, PairRole, PairedRecord, Pairing, Seed, Session, SlotId, book_empty,
-    book_view, frame_decode, frame_encode, provision, unlock,
+    KeyError, PairError, PairParams, PairRole, PairedRecord, Pairing, Seed, Session, SlotId,
+    VaultKey, book_empty, book_view, frame_decode, frame_encode, pair_vault_code, provision,
+    unlock,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -387,5 +388,55 @@ fn the_guardian_takes_the_lowest_key_the_book_and_the_chain_leave_free() {
         Some(PairError::Book {
             error: BookError::KeysExhausted
         })
+    );
+}
+
+#[test]
+fn account_zero_is_reserved_only_for_the_legacy_guardian_it_is() {
+    let session = phone(1);
+    let tree = session
+        .guardian_address(GuardianKey::Tree { index: 0 })
+        .unwrap();
+    for other in [session.address(1).unwrap(), tree, "0x1".to_owned()] {
+        assert_eq!(
+            session.reserve_account_zero(other).err(),
+            Some(KeyError::NotAvailable)
+        );
+    }
+    assert!(!session.reserves_account_zero().unwrap());
+    let account_zero = session.address(0).unwrap();
+    let resealed = session.reserve_account_zero(account_zero.clone()).unwrap();
+    assert!(resealed.is_some_and(|slot| !slot.is_empty()));
+    assert!(session.reserves_account_zero().unwrap());
+    assert_eq!(session.reserve_account_zero(account_zero).unwrap(), None);
+    session.lock();
+    assert_eq!(
+        session.reserve_account_zero(String::new()).err(),
+        Some(KeyError::Locked)
+    );
+}
+
+#[test]
+fn a_vault_code_comes_only_from_a_vault_this_phone_guards() {
+    let vault = VaultKey {
+        chain_id: PARAMS.chain_id,
+        safe: "0x0000000000000000000000000000000000001000".into(),
+    };
+    let session = phone(2);
+    assert_eq!(
+        pair_vault_code(session.clone(), book_empty(), vault.clone()).err(),
+        Some(PairError::NotAvailable)
+    );
+    assert_eq!(
+        pair_vault_code(session.clone(), vec![0xff], vault).err(),
+        Some(PairError::NotAvailable)
+    );
+    let bad = VaultKey {
+        chain_id: PARAMS.chain_id,
+        safe: "0x1000".into(),
+    };
+    assert_eq!(
+        pair_vault_code(session, book_empty(), bad).err(),
+        Some(PairError::BadParams)
     );
 }

@@ -20,7 +20,7 @@ use vigil_core::keys::{
     SLOT_BLOB_LEN, Session, provision, unlock,
 };
 use vigil_core::pairing::{PairError, PairParams, Pairing, holds_own_key};
-use vigil_core::policy::{SignRequest, Signer, VaultRef, signing_digest};
+use vigil_core::policy::{SignRequest, Signer, VaultRef, VaultRole, signing_digest};
 use vigil_core::signing::{ConfirmGate, PairSignerKey, SignFailure};
 use vigil_core::vault::{Operation, SafeTx};
 use zeroize::Zeroizing;
@@ -32,6 +32,7 @@ struct Gate(Vec<VaultRef>);
 
 fn paired(guardian: Address) -> VaultRef {
     VaultRef {
+        role: VaultRole::Owner,
         chain_id: 84_532,
         safe: Address::from([1; 20]),
         delay: Address::from([3; 20]),
@@ -228,6 +229,35 @@ fn reserved() -> Phone {
     assert_eq!(recovered.resealed_slot.unwrap().len(), SLOT_BLOB_LEN);
     assert!(phone.session.reserves_account_zero());
     phone
+}
+
+#[test]
+fn account_zero_is_reserved_only_for_the_guardian_it_signs_as() {
+    let mut phone = open(false);
+    let account_zero = wallet_address(&phone, 0);
+    let tree = phone
+        .session
+        .guardian_address(GuardianKey::Tree { index: 0 })
+        .unwrap();
+    for other in [wallet_address(&phone, 1), tree, Address::from([0x77; 20])] {
+        assert_eq!(
+            phone.session.reserve_legacy_guardian(other).err(),
+            Some(KeyError::NotAvailable)
+        );
+        assert!(!phone.session.reserves_account_zero());
+    }
+    let resealed = phone
+        .session
+        .reserve_legacy_guardian(account_zero)
+        .unwrap()
+        .unwrap();
+    assert_eq!(resealed.len(), SLOT_BLOB_LEN);
+    assert!(phone.session.reserves_account_zero());
+    // Already reserved: nothing new to store.
+    assert_eq!(
+        phone.session.reserve_legacy_guardian(account_zero).unwrap(),
+        None
+    );
 }
 
 fn words_of(phone: &Phone) -> Entropy {
@@ -503,6 +533,28 @@ fn a_paired_vault_safe_transaction_is_signed_only_by_its_owner_account() {
         .err(),
         Some(SignFailure::NotVaultOwner)
     );
+    // A vault this account guards is never its own to sign for, even when the pin names it as
+    // the owner.
+    let guarded = VaultRef {
+        role: VaultRole::Guardian,
+        ..vault
+    };
+    for gate in [Gate(vec![guarded]), Gate(vec![guarded, vault])] {
+        let expected = if gate.0.len() == 1 {
+            Some(SignFailure::NotVaultOwner)
+        } else {
+            None
+        };
+        assert_eq!(
+            try_sign_with(
+                &phone,
+                &safe_request_for(Signer::Derived { index: 2 }),
+                &gate
+            )
+            .err(),
+            expected
+        );
+    }
     // A Safe this phone holds no pin for is left to the policy layer.
     assert!(try_sign_with(&phone, &safe_request(), &Gate(Vec::new())).is_ok());
     let mut other_safe = paired(Address::from([0x77; 20]));

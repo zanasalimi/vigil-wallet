@@ -57,6 +57,33 @@ impl Session {
         self.seal()
     }
 
+    /// Reserves account 0 as the legacy guardian key once a recovered vault was found guarded
+    /// by it. Returns the resealed slot, or `None` when it was reserved already.
+    ///
+    /// # Errors
+    ///
+    /// `NotAvailable` unless `guardian` is this persona's account 0, so a caller cannot take
+    /// account 0 away from the wallet for a vault it does not guard.
+    pub fn reserve_legacy_guardian(
+        &mut self,
+        guardian: Address,
+    ) -> Result<Option<Vec<u8>>, KeyError> {
+        let account_zero = address_of(
+            &*self
+                .entropy()?
+                .wallet()
+                .private_key(0)
+                .map_err(|_| KeyError::Internal)?,
+        )?;
+        if account_zero != guardian {
+            return Err(KeyError::NotAvailable);
+        }
+        if self.reserves_account_zero() {
+            return Ok(None);
+        }
+        self.reserve_account_zero().map(Some)
+    }
+
     /// Which of this persona's guardian keys is `guardian` on chain, for a vault recovered from
     /// its code after the words were restored. Every tree key and account 0 are tried, always
     /// all of them. When account 0 matches, it becomes reserved and the resealed slot comes back

@@ -24,6 +24,11 @@ use vigil_core::pairing::{
 
 const RECORD_OWNER: Address = address!("3c9229289a6125f7fdf1885a77bb12c37a8d3b4a");
 
+/// The pins the signing context gets, without the role each carries.
+fn pins(book: &PairingBook) -> Vec<VaultPin> {
+    book.vault_refs().into_iter().map(VaultPin::from).collect()
+}
+
 #[test]
 fn an_empty_book_has_one_encoding() {
     let bytes = PairingBook::empty().encode();
@@ -290,7 +295,7 @@ fn every_valid_record_converts_to_a_book_that_signs_for_the_same_vaults() {
         let json = serde_json::to_vec(&section).unwrap();
         let book = PairingBook::from_record_json(&json, &[RECORD_OWNER])
             .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        assert_eq!(book.vault_refs(), signing_pins(&section), "{name}");
+        assert_eq!(pins(&book), signing_pins(&section), "{name}");
         assert_eq!(
             PairingBook::decode(&book.encode()).as_ref(),
             Ok(&book),
@@ -370,7 +375,7 @@ proptest! {
         json[index] = value;
         if let Ok(book) = PairingBook::from_record_json(&json, &[RECORD_OWNER]) {
             let damaged: Value = serde_json::from_slice(&json).unwrap();
-            prop_assert_eq!(book.vault_refs(), signing_pins(&damaged));
+            prop_assert_eq!(pins(&book), signing_pins(&damaged));
         }
     }
 }

@@ -12,6 +12,7 @@ use vigil_core::pairing::PairingBook;
 use super::pairing::{PairError, PairedRecord};
 use crate::frame::{Frame, PairParams};
 use crate::guard::{Internal, guarded};
+use crate::policy::VaultRole;
 use crate::policy::{VaultRef, parse_address, parse_amount};
 use crate::vault::{ChainCall, VaultConfig, VaultSnapshot};
 
@@ -65,30 +66,6 @@ impl From<core::BookError> for BookError {
             core::BookError::KeysExhausted => Self::KeysExhausted,
             core::BookError::NoMatchingKey => Self::NoMatchingKey,
             core::BookError::AttemptsExhausted => Self::AttemptsExhausted,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum VaultRole {
-    Owner,
-    Guardian,
-}
-
-impl From<core::VaultRole> for VaultRole {
-    fn from(role: core::VaultRole) -> Self {
-        match role {
-            core::VaultRole::Owner => Self::Owner,
-            core::VaultRole::Guardian => Self::Guardian,
-        }
-    }
-}
-
-impl From<VaultRole> for core::VaultRole {
-    fn from(role: VaultRole) -> Self {
-        match role {
-            VaultRole::Owner => Self::Owner,
-            VaultRole::Guardian => Self::Guardian,
         }
     }
 }
@@ -267,7 +244,7 @@ impl From<core::BookView> for BookView {
                     pairing: vault.pairing.0.to_vec(),
                     role: vault.role.into(),
                     state: vault.state.into(),
-                    vault: vault_ref(&vault.vault),
+                    vault: vault_ref(&vault.vault, vault.role),
                     legacy_key: vault.legacy_key,
                 })
                 .collect(),
@@ -305,14 +282,6 @@ pub struct SlotPlan {
 pub struct DelayReads {
     pub tx_nonce: Vec<u8>,
     pub queue_nonce: Vec<u8>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct CancelPlan {
-    pub vault: VaultKey,
-    pub call: ChainCall,
-    /// How many queued withdrawals the cancel stops, decimal.
-    pub stops: String,
 }
 
 /// A guardian key this wallet could hold, with the address it derives to.
@@ -382,8 +351,14 @@ fn pairing_id(bytes: &[u8]) -> Result<core::PairingId, BookError> {
         .map_err(|_| BookError::Malformed)
 }
 
-fn pin_of(vault: &VaultRef) -> Result<core::VaultPin, BookError> {
-    core::VaultPin::try_from(vault).map_err(|_| BookError::Malformed)
+/// The pin in `vault`, which must name the role this transition is for.
+fn pin_of(vault: &VaultRef, role: VaultRole) -> Result<core::VaultPin, BookError> {
+    if vault.role != role {
+        return Err(BookError::Mismatch);
+    }
+    vigil_core::policy::VaultRef::try_from(vault)
+        .map(core::VaultPin::from)
+        .map_err(|_| BookError::Malformed)
 }
 
 fn snapshot(reads: VaultSnapshot) -> vigil_core::vault::VaultSnapshot {
@@ -396,8 +371,9 @@ fn amount(text: &str) -> Result<U256, BookError> {
     parse_amount(text).map_err(|_| BookError::Malformed)
 }
 
-fn vault_ref(pin: &core::VaultPin) -> VaultRef {
+fn vault_ref(pin: &core::VaultPin, role: core::VaultRole) -> VaultRef {
     VaultRef {
+        role: role.into(),
         chain_id: pin.chain_id,
         safe: pin.safe.to_string(),
         delay: pin.delay.to_string(),
@@ -507,7 +483,10 @@ pub fn book_provisional(
 ) -> Result<Vec<u8>, BookError> {
     guarded(|| {
         transition(&book, |book| {
-            Ok(book.provisional(&pairing_id(&pairing)?, pin_of(&pin)?)?)
+            let id = pairing_id(&pairing)?;
+            // A pairing the book does not hold is refused by the core itself.
+            let role = book.pairing(&id).map_or(pin.role, |held| held.role.into());
+            Ok(book.provisional(&id, pin_of(&pin, role)?)?)
         })
     })
 }
@@ -541,7 +520,7 @@ pub fn book_staged(
                 core::PairedRecord::try_from(successor).map_err(|_| BookError::Malformed)?;
             Ok(book.staged(
                 (&vault).try_into()?,
-                pin_of(&replacement)?,
+                pin_of(&replacement, VaultRole::Owner)?,
                 successor,
                 amount(&safe_nonce)?,
             )?)
@@ -561,7 +540,7 @@ pub fn book_handing_over(
         transition(&book, |book| {
             Ok(book.handing_over(
                 (&vault).try_into()?,
-                pin_of(&replacement)?,
+                pin_of(&replacement, VaultRole::Guardian)?,
                 amount(&safe_nonce)?,
             )?)
         })
@@ -661,32 +640,6 @@ pub fn book_delay_nonce_reads(book: Vec<u8>, vault: VaultKey) -> Result<Vec<Chai
             .into_iter()
             .map(Into::into)
             .collect())
-    })
-}
-
-/// The cancel that stops every queued withdrawal up to `new_tx_nonce` (decimal), checked
-/// against the Delay's own counters.
-#[uniffi::export]
-pub fn book_guardian_cancel_plan(
-    book: Vec<u8>,
-    vault: VaultKey,
-    new_tx_nonce: String,
-    reads: DelayReads,
-) -> Result<CancelPlan, BookError> {
-    guarded(|| {
-        let plan = decode(&book)?.guardian_cancel_plan(
-            (&vault).try_into()?,
-            amount(&new_tx_nonce)?,
-            &core::DelayReads {
-                tx_nonce: reads.tx_nonce,
-                queue_nonce: reads.queue_nonce,
-            },
-        )?;
-        Ok(CancelPlan {
-            vault: plan.vault.into(),
-            call: plan.call.into(),
-            stops: plan.stops.to_string(),
-        })
     })
 }
 

@@ -234,9 +234,37 @@ pub struct Permit2Read {
     pub result: Vec<u8>,
 }
 
-/// A paired vault. Addresses are EIP-55.
+/// Which end of a vault this install holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultRole {
+    Owner,
+    Guardian,
+}
+
+impl From<core::VaultRole> for VaultRole {
+    fn from(role: core::VaultRole) -> Self {
+        match role {
+            core::VaultRole::Owner => Self::Owner,
+            core::VaultRole::Guardian => Self::Guardian,
+        }
+    }
+}
+
+impl From<VaultRole> for core::VaultRole {
+    fn from(role: VaultRole) -> Self {
+        match role {
+            VaultRole::Owner => Self::Owner,
+            VaultRole::Guardian => Self::Guardian,
+        }
+    }
+}
+
+/// A paired vault and the role this install holds for it. Addresses are EIP-55.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct VaultRef {
+    /// Only an owner's own vault relaxes the rules for calls to it; the phone that guards it
+    /// gets the guardian's rules instead.
+    pub role: VaultRole,
     pub chain_id: u64,
     pub safe: String,
     pub delay: String,
@@ -252,6 +280,7 @@ impl TryFrom<&VaultRef> for core::VaultRef {
 
     fn try_from(vault: &VaultRef) -> Result<Self, SignError> {
         Ok(Self {
+            role: vault.role.into(),
             chain_id: vault.chain_id,
             safe: parse_address(&vault.safe)?,
             delay: parse_address(&vault.delay)?,

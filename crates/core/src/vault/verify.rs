@@ -241,6 +241,38 @@ pub fn vault_verify(config: &VaultConfig, snapshot: &VaultSnapshot) -> Result<()
     Ok(())
 }
 
+/// Where the Delay's cooldown and expiration sit in the reads of [`vault_read_calls`].
+const COOLDOWN_READ: usize = 13;
+const EXPIRATION_READ: usize = 14;
+
+/// `config` with the Delay's cooldown and expiration as the chain reports them, for a vault
+/// known by its addresses alone, such as one read from a scanned code. The reads do not depend
+/// on those two values, and the whole vault must then pass [`vault_verify`].
+///
+/// # Errors
+///
+/// As [`vault_verify`]; `Mismatch` naming the field when a value does not fit.
+pub fn config_from_chain(
+    config: VaultConfig,
+    snapshot: &VaultSnapshot,
+) -> Result<VaultConfig, VaultError> {
+    let setting = |at: usize, field: VaultField| {
+        snapshot
+            .results
+            .get(at)
+            .and_then(|result| single_uint(result))
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or(mismatch(field))
+    };
+    let config = VaultConfig {
+        cooldown_secs: setting(COOLDOWN_READ, VaultField::DelayCooldown)?,
+        expiration_secs: setting(EXPIRATION_READ, VaultField::DelayExpiration)?,
+        ..config
+    };
+    vault_verify(&config, snapshot)?;
+    Ok(config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -26,6 +26,7 @@ use super::{
     Frame, PairParams, PairRole, PairedRecord, label_is_plain, owner_name_is_plain, verify_move,
 };
 use crate::policy::VaultRef;
+pub use crate::policy::VaultRole;
 use crate::vault::{
     ChainCall, DELAY_EXPIRATION_SECS, VaultConfig, VaultParams, VaultSnapshot,
     pad_guardian_addresses, pad_vaults, vault_plan, vault_verify,
@@ -92,12 +93,6 @@ impl PinState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VaultRole {
-    Owner,
-    Guardian,
-}
-
 impl VaultRole {
     const fn from_pair_role(role: PairRole) -> Self {
         match role {
@@ -120,8 +115,45 @@ pub struct VaultKey {
     pub safe: Address,
 }
 
-/// The addresses a pin holds for one vault.
-pub type VaultPin = VaultRef;
+/// The addresses a pin holds for one vault. The role comes from the pairing that holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VaultPin {
+    pub chain_id: u64,
+    pub safe: Address,
+    pub delay: Address,
+    pub canceller: Address,
+    pub guardian: Address,
+    pub owner: Address,
+}
+
+impl VaultPin {
+    /// The pin as the signing policy takes it, for the role this persona holds.
+    #[must_use]
+    pub const fn with_role(self, role: VaultRole) -> VaultRef {
+        VaultRef {
+            role,
+            chain_id: self.chain_id,
+            safe: self.safe,
+            delay: self.delay,
+            canceller: self.canceller,
+            guardian: self.guardian,
+            owner: self.owner,
+        }
+    }
+}
+
+impl From<VaultRef> for VaultPin {
+    fn from(vault: VaultRef) -> Self {
+        Self {
+            chain_id: vault.chain_id,
+            safe: vault.safe,
+            delay: vault.delay,
+            canceller: vault.canceller,
+            guardian: vault.guardian,
+            owner: vault.owner,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BookError {
@@ -289,15 +321,6 @@ pub struct Recovered {
     pub pinned: bool,
 }
 
-/// The guardian's `cancel` for one vault, built from Delay counters the core read itself.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CancelPlan {
-    pub vault: VaultKey,
-    pub call: ChainCall,
-    /// How many queued withdrawals the cancel stops.
-    pub stops: U256,
-}
-
 /// The raw answers to [`PairingBook::delay_nonce_reads`], in the same order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DelayReads {
@@ -388,10 +411,6 @@ pub fn check_not_self(own: &[Address], peer: Address) -> Result<(), BookError> {
     }
 }
 
-fn word(result: &[u8]) -> Option<U256> {
-    <[u8; 32]>::try_from(result).ok().map(U256::from_be_bytes)
-}
-
 impl PairingBook {
     #[must_use]
     pub fn empty() -> Self {
@@ -471,7 +490,7 @@ impl PairingBook {
         self.pins
             .iter()
             .filter(|pin| pin.state.is_active())
-            .map(|pin| pin.vault)
+            .filter_map(|pin| Some(pin.vault.with_role(self.role_of_pin(pin)?)))
             .collect()
     }
 
@@ -599,7 +618,7 @@ impl PairingBook {
             .ok_or(BookError::KeysExhausted)
     }
 
-    /// The two Delay reads [`Self::guardian_cancel_plan`] needs for `vault`, from the pin.
+    /// The two Delay reads a guardian's cancel of `vault` is checked against, from the pin.
     ///
     /// # Errors
     ///
@@ -615,44 +634,6 @@ impl PairingBook {
             value: U256::ZERO,
         };
         Ok([read("txNonce()"), read("queueNonce()")])
-    }
-
-    /// The cancel that stops every queued withdrawal up to `new_tx_nonce`, checked against the
-    /// Delay's own counters so a caller cannot stop more than is queued.
-    ///
-    /// # Errors
-    ///
-    /// `NotPaired` unless this persona guards `vault`, `Mismatch` for reads that are not one
-    /// word each, `WrongState` unless `tx_nonce < new_tx_nonce <= queue_nonce`, which also
-    /// covers counters that moved since the sheet was shown.
-    pub fn guardian_cancel_plan(
-        &self,
-        vault: VaultKey,
-        new_tx_nonce: U256,
-        reads: &DelayReads,
-    ) -> Result<CancelPlan, BookError> {
-        let (pin, _) = self.guarded(vault)?;
-        let (Some(tx_nonce), Some(queue_nonce)) = (word(&reads.tx_nonce), word(&reads.queue_nonce))
-        else {
-            return Err(BookError::Mismatch);
-        };
-        if new_tx_nonce <= tx_nonce || new_tx_nonce > queue_nonce {
-            return Err(BookError::WrongState);
-        }
-        let mut data = keccak256("cancel(uint256)")
-            .get(..4)
-            .map(<[u8]>::to_vec)
-            .unwrap_or_default();
-        data.extend_from_slice(&new_tx_nonce.to_be_bytes::<32>());
-        Ok(CancelPlan {
-            vault,
-            call: ChainCall {
-                to: pin.canceller,
-                data,
-                value: U256::ZERO,
-            },
-            stops: new_tx_nonce.saturating_sub(tx_nonce),
-        })
     }
 
     /// A confirmed pairing joins the book with the key it used.
@@ -904,6 +885,32 @@ impl PairingBook {
             successor = existing.pairing.clone();
         }
         self.stage(vault, current, replacement, Some(successor), safe_nonce)
+    }
+
+    /// Owner: what a guardian replacement of `vault` is built from, the vault as this book
+    /// pins it and the guardian of `successor`, so the transaction the owner signs never takes
+    /// a vault or a guardian from the caller. `successor` must pass the same checks
+    /// [`Self::staged`] applies to it.
+    ///
+    /// # Errors
+    ///
+    /// `NotPaired` unless this persona owns `vault` and it passed the chain check, `Mismatch`
+    /// for a successor that is not a pairing of this owner, on the vault's network, with a
+    /// guardian other than the current one.
+    pub fn replacement_target(
+        &self,
+        vault: VaultKey,
+        successor: &PairedRecord,
+    ) -> Result<(VaultConfig, Address), BookError> {
+        let (current, entry) = self.checked_pin_with_role(vault, VaultRole::Owner)?;
+        if VaultRole::from_pair_role(successor.role) != VaultRole::Owner
+            || successor.own != current.owner
+            || successor.peer == current.guardian
+            || successor.params.chain_id != vault.chain_id
+        {
+            return Err(BookError::Mismatch);
+        }
+        Ok((entry.pairing.config(&current), successor.peer))
     }
 
     /// Guardian: stages the pin a guarded vault takes once the replacement it co-signed for

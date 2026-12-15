@@ -83,6 +83,18 @@ pub fn chain_pins(chain_id: u64) -> Option<ChainPins> {
     CHAINS.iter().copied().find(|c| c.chain_id == chain_id)
 }
 
+/// A guardian account needs fees for this many cancels at most; more sits there unused.
+const TOPUP_CAP_CANCELS: u64 = 10;
+
+/// The most a top-up of a guardian account should send: [`TOPUP_CAP_CANCELS`] cancels at
+/// `max_fee_per_gas`. `None` for a chain without vault support.
+#[must_use]
+pub fn guardian_topup_cap(chain_id: u64, max_fee_per_gas: U256) -> Option<U256> {
+    let pins = chain_pins(chain_id)?;
+    let gas = U256::from(pins.cancel_gas_limit.saturating_mul(TOPUP_CAP_CANCELS));
+    Some(gas.saturating_mul(max_fee_per_gas))
+}
+
 /// The balance below which the guardian cannot be sure to stop a burst of withdrawals: the cost of
 /// [`LOW_GAS_CANCELS`] cancels at `max_fee_per_gas`. `None` for a chain without vault support.
 #[must_use]

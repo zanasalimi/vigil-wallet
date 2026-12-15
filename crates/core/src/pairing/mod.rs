@@ -31,11 +31,11 @@ use sha2::{Digest, Sha256};
 
 #[cfg(feature = "signer")]
 pub use book::{
-    BOOK_VERSION, BookError, BookPairing, BookView, CancelPlan, DelayReads, GUARDIAN_KEYS,
-    GuardianKey, MAX_ATTEMPTS, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS, PairKey,
-    PairingBook, PairingId, PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan,
-    SuccessorView, VAULT_SLOTS, VaultKey, VaultPin, VaultRole, VaultSlot, VaultView,
-    check_not_self, holds_own_key,
+    BOOK_VERSION, BookError, BookPairing, BookView, DelayReads, GUARDIAN_KEYS, GuardianKey,
+    MAX_ATTEMPTS, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS, PairKey, PairingBook,
+    PairingId, PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan, SuccessorView,
+    VAULT_SLOTS, VaultKey, VaultPin, VaultRole, VaultSlot, VaultView, check_not_self,
+    holds_own_key,
 };
 pub use exchange::{
     ReleaseRequest, release_reply, release_request, verify_release_reply, verify_release_request,
@@ -61,6 +61,7 @@ const CODE_DOMAIN: &[u8] = b"VIGIL-PAIR-SAS-V1";
 const STATEMENT_DOMAIN: &[u8] = b"VIGIL-PAIR-STATEMENT-V1";
 const PLAN_DOMAIN: &[u8] = b"VIGIL-PAIR-PLAN-V1";
 const MOVE_DOMAIN: &[u8] = b"VIGIL-PAIR-MOVE-V1";
+const VAULT_CODE_DOMAIN: &[u8] = b"VIGIL-PAIR-VAULT-CODE-V1";
 const SALT_LEN: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -417,7 +418,11 @@ pub fn verify_plan(record: &PairedRecord, frame: &Frame) -> Result<VaultParams, 
 /// What the main phone signs for a vault it hands to a new guardian: the pairing it belongs to and
 /// every address the guardian will pin.
 fn move_statement(transcript: &[u8; 32], moved: &VaultMove) -> [u8; 32] {
-    let mut data = MOVE_DOMAIN.to_vec();
+    vault_statement(MOVE_DOMAIN, transcript, moved)
+}
+
+fn vault_statement(domain: &[u8], transcript: &[u8; 32], moved: &VaultMove) -> [u8; 32] {
+    let mut data = domain.to_vec();
     data.extend_from_slice(transcript);
     data.extend_from_slice(&moved.chain_id.to_be_bytes());
     for address in [
@@ -495,6 +500,44 @@ pub fn verify_move(record: &PairedRecord, frame: &Frame) -> Result<VaultMove, Pa
         return Err(PairError::BadParams);
     }
     Ok(*moved)
+}
+
+/// The vault code a guardian shows for a vault it guards, so it can find the vault again after
+/// a restore. It has the shape of a move frame but a statement of its own, so
+/// [`verify_move`] never accepts it: on restore only the vault it names is read, and the chain
+/// and the guardian words decide whether this phone guards it.
+///
+/// # Errors
+///
+/// `NotAvailable` on the main phone's record or for a key that is not this guardian's,
+/// `BadParams` for a vault that is not between the two ends of the pairing on its network.
+pub fn vault_code_frame(
+    signer: &dyn PairSigner,
+    record: &PairedRecord,
+    vault: VaultMove,
+) -> Result<Frame, PairError> {
+    if record.role != PairRole::Guardian {
+        return Err(PairError::NotAvailable);
+    }
+    let own = address_of(&signer.public_key()?).ok_or(PairError::BadFrame)?;
+    if own != record.own {
+        return Err(PairError::NotAvailable);
+    }
+    if vault.guardian != record.own
+        || vault.owner != record.peer
+        || vault.chain_id != record.params.chain_id
+    {
+        return Err(PairError::BadParams);
+    }
+    let signature = signer.sign(&vault_statement(
+        VAULT_CODE_DOMAIN,
+        &record.transcript,
+        &vault,
+    ))?;
+    Ok(Frame::VaultMove {
+        moved: vault,
+        signature,
+    })
 }
 
 /// The six digits both users compare, from the whole transcript.

@@ -15,11 +15,16 @@ use alloy_primitives::{Address, U256};
 use book_support::*;
 use pairing_support::Key;
 use vigil_core::pairing::{
-    BookError, DelayReads, GuardianKey, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS,
-    PairKey, PairRole, PairedRecord, PairingBook, PinState, RecoveredVault, VaultKey, VaultPin,
-    VaultRole, check_not_self, move_frame,
+    BookError, GuardianKey, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS, PairKey,
+    PairRole, PairedRecord, PairingBook, PinState, RecoveredVault, VaultKey, VaultPin, VaultRole,
+    check_not_self, move_frame,
 };
-use vigil_core::vault::{VaultConfig, VaultSnapshot};
+use vigil_core::vault::{VaultConfig, VaultSnapshot, config_from_chain};
+
+/// The pins the signing context gets, without the role each carries.
+fn pins(book: &PairingBook) -> Vec<VaultPin> {
+    book.vault_refs().into_iter().map(VaultPin::from).collect()
+}
 
 fn unused() -> [bool; 64] {
     [false; 64]
@@ -36,7 +41,7 @@ fn an_owner_pins_the_vault_of_its_plan_and_keeps_it_once_the_chain_shows_it() {
     let pin = pin_of(&config);
     let book = book.provisional(&id(&p.owner), pin).unwrap();
     assert_eq!(book.view().vaults[0].state, PinState::Provisional);
-    assert_eq!(book.vault_refs(), vec![pin]);
+    assert_eq!(pins(&book), vec![pin]);
 
     let checked = book.verified(key_of(&pin), &healthy(&config)).unwrap();
     let view = checked.view();
@@ -367,7 +372,7 @@ fn a_new_plan_replaces_the_owners_unchecked_vault_and_nothing_guarded() {
         .unwrap()
         .provisional(&id(&owner), second)
         .unwrap();
-    let mut pins: Vec<_> = book.vault_refs().into_iter().map(|v| v.safe).collect();
+    let mut pins: Vec<_> = pins(&book).into_iter().map(|v| v.safe).collect();
     pins.sort();
     let mut expected = vec![guarded_pin.safe, second.safe];
     expected.sort();
@@ -503,7 +508,7 @@ fn a_full_guardian_makes_room_only_from_the_oldest_unchecked_pin_of_the_same_own
     let second = pin_of(&planned(&busy.guardian, salt(2)));
     let book = book.provisional(&id(&busy.guardian), first).unwrap();
     let book = book.provisional(&id(&busy.guardian), second).unwrap();
-    let refs = book.vault_refs();
+    let refs = pins(&book);
     assert!(!refs.contains(&first));
     assert!(refs.contains(&second));
     assert!(refs.contains(&waiting_pin));
@@ -629,7 +634,7 @@ fn an_owner_replaces_its_guardian_only_with_the_old_guardians_signature_and_the_
     );
 
     let done = signed.replaced(key_of(&pin), &shown).unwrap();
-    assert_eq!(done.vault_refs(), vec![replacement]);
+    assert_eq!(pins(&done), vec![replacement]);
     let view = done.view();
     let active = view
         .vaults
@@ -820,7 +825,7 @@ fn the_guardian_that_was_replaced_stops_guarding_only_when_the_chain_shows_the_s
         .unwrap();
     let done = staged.replaced(key_of(&pin), &shown).unwrap();
     assert_eq!(done.guarded(key_of(&pin)), Err(BookError::NotPaired));
-    assert!(done.vault_refs().is_empty());
+    assert!(pins(&done).is_empty());
     // The key that guarded it can still return its reserve.
     assert_eq!(
         done.guardian_key_for(key_of(&pin)),
@@ -858,7 +863,7 @@ fn the_new_guardian_takes_a_moved_vault_only_from_its_owner_and_as_the_chain_sho
     .unwrap();
     let reads = healthy(&config_of(&moved, new.guardian.params.cooldown_secs));
     let joined = book.joined(&id(&new.guardian), &frame, &reads).unwrap();
-    assert_eq!(joined.vault_refs(), vec![moved]);
+    assert_eq!(pins(&joined), vec![moved]);
     assert!(joined.has_active_guardian());
 
     let forged = move_frame(
@@ -906,7 +911,7 @@ fn a_moved_vault_takes_the_place_its_waiting_pairing_holds_and_no_more() {
     };
     let (frame, reads) = moved_frame(1);
     let book = book.joined(&id(&new.guardian), &frame, &reads).unwrap();
-    assert_eq!(book.vault_refs().len(), MAX_GUARDED_VAULTS);
+    assert_eq!(pins(&book).len(), MAX_GUARDED_VAULTS);
     let (frame, reads) = moved_frame(2);
     assert_eq!(
         book.joined(&id(&new.guardian), &frame, &reads),
@@ -1029,7 +1034,7 @@ fn recovered_guarded_vaults_fill_the_slots_and_a_forgotten_one_comes_back() {
         .recovered(&candidates, &vault, &reads, true)
         .unwrap()
         .book;
-    assert_eq!(book.vault_refs().len(), MAX_GUARDED_VAULTS);
+    assert_eq!(pins(&book).len(), MAX_GUARDED_VAULTS);
     let (ninth, ninth_keys, ninth_reads) = found(21);
     assert_eq!(
         book.recovered(&ninth_keys, &ninth, &ninth_reads, true)
@@ -1046,7 +1051,7 @@ fn recovered_guarded_vaults_fill_the_slots_and_a_forgotten_one_comes_back() {
         .recovered(&candidates, &vault, &reads, true)
         .unwrap();
     assert!(back.pinned);
-    assert_eq!(back.book.vault_refs().len(), MAX_GUARDED_VAULTS);
+    assert_eq!(pins(&back.book).len(), MAX_GUARDED_VAULTS);
     assert_eq!(back.book.role_of(key), Some(VaultRole::Guardian));
 }
 
@@ -1111,50 +1116,13 @@ fn an_owned_vault_found_again_needs_no_answer_when_its_pairing_vouches_for_the_g
 }
 
 #[test]
-fn the_cancel_stops_only_what_is_queued_by_the_delays_own_counters() {
+fn the_delay_counters_are_read_only_for_a_guarded_vault() {
     let p = pairing(1, 2);
     let owner_side = pairing(3, 4);
     let (book, pin) = guarding(&PairingBook::empty(), &p.guardian, 0, 1);
     let (book, owned) = owning(&book, &owner_side.owner, 2);
-    let word = |n: u64| U256::from(n).to_be_bytes::<32>().to_vec();
-    let reads = DelayReads {
-        tx_nonce: word(2),
-        queue_nonce: word(5),
-    };
     let calls = book.delay_nonce_reads(key_of(&pin)).unwrap();
     assert!(calls.iter().all(|c| c.to == pin.delay && c.data.len() == 4));
-
-    let plan = book
-        .guardian_cancel_plan(key_of(&pin), U256::from(5), &reads)
-        .unwrap();
-    assert_eq!(plan.call.to, pin.canceller);
-    assert_eq!(plan.stops, U256::from(3));
-    assert_eq!(&plan.call.data[4..], word(5).as_slice());
-    assert_eq!(
-        book.guardian_cancel_plan(key_of(&pin), U256::from(3), &reads)
-            .unwrap()
-            .stops,
-        U256::from(1)
-    );
-    for outside in [0, 2, 6, 1_000] {
-        assert_eq!(
-            book.guardian_cancel_plan(key_of(&pin), U256::from(outside), &reads),
-            Err(BookError::WrongState),
-            "{outside}"
-        );
-    }
-    let short = DelayReads {
-        tx_nonce: vec![2],
-        queue_nonce: word(5),
-    };
-    assert_eq!(
-        book.guardian_cancel_plan(key_of(&pin), U256::from(3), &short),
-        Err(BookError::Mismatch)
-    );
-    assert_eq!(
-        book.guardian_cancel_plan(key_of(&owned), U256::from(3), &reads),
-        Err(BookError::NotPaired)
-    );
     assert_eq!(
         book.delay_nonce_reads(key_of(&owned)),
         Err(BookError::NotPaired)
@@ -1218,7 +1186,7 @@ fn abandoning_drops_the_owners_unchecked_pin_and_salt_but_never_a_checked_one() 
         .provisional(&id(&b.owner), pin_of(&planned(&b.owner, salt(5))))
         .unwrap();
     let abandoned = book.abandon();
-    assert_eq!(abandoned.vault_refs(), vec![kept, guarded]);
+    assert_eq!(pins(&abandoned), vec![kept, guarded]);
     assert_eq!(abandoned.view().pairings.len(), 2);
 }
 
@@ -1236,7 +1204,7 @@ fn forgetting_a_vault_drops_its_staged_replacement_and_nothing_else() {
         .unwrap();
     let forgotten = book.forget(key_of(&pin)).unwrap();
     assert!(forgotten.view().successors.is_empty());
-    assert_eq!(forgotten.vault_refs(), vec![other]);
+    assert_eq!(pins(&forgotten), vec![other]);
     let forgotten_other = book.forget(key_of(&other)).unwrap();
     assert_eq!(forgotten_other.view().successors.len(), 1);
 }
@@ -1356,4 +1324,73 @@ mod release {
             Err(PairError::BadParams)
         );
     }
+}
+
+#[test]
+fn an_owner_replacement_is_built_from_the_pin_and_a_pairing_with_the_new_guardian() {
+    let old = pairing(1, 2);
+    let new = pairing(1, 3);
+    let (book, pin) = owning(&PairingBook::empty(), &old.owner, 1);
+    let (config, guardian) = book.replacement_target(key_of(&pin), &new.owner).unwrap();
+    assert_eq!(config, config_of(&pin, old.owner.params.cooldown_secs));
+    assert_eq!(guardian, new.owner.peer);
+    // Not to the guardian it has, from the guardian's side of a pairing, or with a pairing of
+    // another owner.
+    let stranger = pairing(4, 3);
+    for successor in [&old.owner, &new.guardian, &stranger.owner] {
+        assert_eq!(
+            book.replacement_target(key_of(&pin), successor),
+            Err(BookError::Mismatch)
+        );
+    }
+    // Only for a vault this persona owns.
+    let (guarded, guarded_pin) = guarding(&PairingBook::empty(), &old.guardian, 0, 1);
+    assert_eq!(
+        guarded.replacement_target(key_of(&guarded_pin), &new.owner),
+        Err(BookError::NotPaired)
+    );
+}
+
+#[test]
+fn the_signing_context_carries_the_role_of_every_pin() {
+    let p = pairing(1, 2);
+    let other = pairing(3, 4);
+    let (book, guarded) = guarding(&PairingBook::empty(), &p.guardian, 0, 1);
+    let (book, owned) = owning(&book, &other.owner, 2);
+    let refs = book.vault_refs();
+    assert_eq!(
+        refs,
+        vec![
+            guarded.with_role(VaultRole::Guardian),
+            owned.with_role(VaultRole::Owner)
+        ]
+    );
+}
+
+#[test]
+fn a_vault_named_without_its_delay_settings_takes_them_from_the_chain_and_must_match_it() {
+    let p = pairing(1, 2);
+    let (_, pin) = owning(&PairingBook::empty(), &p.owner, 1);
+    let real = config_of(&pin, p.owner.params.cooldown_secs);
+    let shown = healthy(&real);
+    let guess = VaultConfig {
+        cooldown_secs: 1,
+        expiration_secs: 2,
+        ..real.clone()
+    };
+    assert_eq!(config_from_chain(guess.clone(), &shown), Ok(real.clone()));
+    let wrong = VaultConfig {
+        canceller: Address::repeat_byte(0x44),
+        ..guess.clone()
+    };
+    assert!(config_from_chain(wrong, &shown).is_err());
+    assert!(
+        config_from_chain(
+            guess,
+            &VaultSnapshot {
+                results: Vec::new()
+            }
+        )
+        .is_err()
+    );
 }

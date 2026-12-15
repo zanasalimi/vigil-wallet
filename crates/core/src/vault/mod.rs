@@ -40,8 +40,8 @@ pub use safe::{
     safe_tx_hash,
 };
 pub use verify::{
-    VaultSnapshot, canceller_guardian, expected_canceller_code, is_delay_code, vault_read_calls,
-    vault_verify,
+    VaultSnapshot, canceller_guardian, config_from_chain, expected_canceller_code, is_delay_code,
+    vault_read_calls, vault_verify,
 };
 
 use crate::policy::{ReasonCode, SignError};

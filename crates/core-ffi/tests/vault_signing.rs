@@ -15,8 +15,8 @@ use sha2::Sha256;
 use vigil_core_ffi::{
     Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome,
     ReasonCode, Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
-    VaultActionKind, VaultConfig, VaultParams, VaultRef, provision, replace_guardian_request,
-    replace_guardian_request_matching, unlock, vault_plan,
+    VaultActionKind, VaultConfig, VaultParams, VaultRef, VaultRole, provision,
+    replace_guardian_request, replace_guardian_request_matching, unlock, vault_plan,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -96,6 +96,7 @@ fn context() -> SignContext {
 fn holding(config: &VaultConfig) -> SignContext {
     SignContext {
         vaults: vec![VaultRef {
+            role: VaultRole::Owner,
             chain_id: config.chain_id,
             safe: config.safe.clone(),
             delay: config.delay.clone(),

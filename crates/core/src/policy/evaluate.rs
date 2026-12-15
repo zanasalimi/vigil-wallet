@@ -11,7 +11,7 @@ use super::types::{
     DomainSummary, Grant, Intent, IntentResult, MAX_ASSETS, OrderItem, OrderSummary, PolicyOutcome,
     ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation, SimulationStatus,
     Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataSummary,
-    VaultActionKind, VaultRef, VaultSummary,
+    VaultActionKind, VaultRef, VaultRole, VaultSummary,
 };
 use super::verdict::{Approval, CountedSimulation, Delta, Outcome, RiskRole, RiskVerdict};
 use super::{format, revert, text};
@@ -29,7 +29,8 @@ use crate::tokens;
 pub const MAX_RISK_SUBJECTS: usize = 12;
 use crate::vault::{
     AdminIntent, AdminTicket, MAX_OWNED_VAULTS, MULTISEND_CALL_ONLY, Operation, SafeTx,
-    VAULT_SLOTS, VaultConfig, VaultParams, replacement_guardian, setup_preview, setup_steps,
+    VAULT_SLOTS, VaultConfig, VaultParams, guardian_topup_cap, replacement_guardian, setup_preview,
+    setup_steps,
 };
 
 /// A fee cap above ten times the base fee plus this many wei is absurd.
@@ -478,6 +479,7 @@ impl<'a> Builder<'a> {
             &mut self.swap_recipients,
         );
         self.vault_contact(&fields);
+        self.guardian_top_up(&fields);
         self.fee_checks(&fields);
         self.apply_simulation(&send);
         Ok(())
@@ -487,16 +489,16 @@ impl<'a> Builder<'a> {
     /// its approval of whatever hash it names, and the Delay's only owner-sent calls are queueing
     /// and executing, so any other call is the first half of taking the vault over. A queued
     /// item runs later with the Safe's authority and is judged as if the Safe sent it now.
+    /// Only a vault this install owns gets that treatment: to the phone that guards it, the
+    /// vault is someone else's contract.
     fn vault_contact(&mut self, fields: &TransactionFields) {
         self.vault_on_another_chain(fields);
         let Some(to) = fields.to else { return };
-        let Some(vault) = self
-            .inputs
-            .context
-            .vaults
-            .iter()
-            .find(|v| v.chain_id == fields.chain_id && (v.safe == to || v.delay == to))
-        else {
+        let Some(vault) = self.inputs.context.vaults.iter().find(|v| {
+            v.role == VaultRole::Owner
+                && v.chain_id == fields.chain_id
+                && (v.safe == to || v.delay == to)
+        }) else {
             // A Safe this phone has no pin for, for example one it has not paired again after a
             // restore, still treats this call as the owner's signature on whatever hash it names.
             if is_hash_approval(&fields.data) {
@@ -611,6 +613,28 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Plain funds to the guardian address of a vault this install guards. Up to the cap they
+    /// are named as gas for stopping withdrawals; more than that is more than a guardian
+    /// account needs, and what lands there can only leave again as fees or a sweep.
+    fn guardian_top_up(&mut self, fields: &TransactionFields) {
+        let Some(to) = fields.to else { return };
+        if fields.value.is_zero() || !fields.data.is_empty() {
+            return;
+        }
+        let guarded = self.inputs.context.vaults.iter().any(|v| {
+            v.role == VaultRole::Guardian && v.chain_id == fields.chain_id && v.guardian == to
+        });
+        if !guarded {
+            return;
+        }
+        match guardian_topup_cap(fields.chain_id, fields.max_fee_per_gas) {
+            Some(cap) if fields.value <= cap => {
+                self.info("Your guardian account for this vault".to_owned());
+            }
+            _ => self.reasons.add(ReasonCode::GuardianTopupOverCap),
+        }
+    }
+
     /// A vault exists only on the chain it was created on. Funds sent to its address on another
     /// chain land where no Safe stands and cannot be moved until one is deployed there.
     fn vault_on_another_chain(&mut self, fields: &TransactionFields) {
@@ -655,7 +679,7 @@ impl<'a> Builder<'a> {
             .context
             .vaults
             .iter()
-            .filter(|vault| vault.owner == self.inputs.from)
+            .filter(|vault| vault.role == VaultRole::Owner && vault.owner == self.inputs.from)
             .count();
         if owned >= MAX_OWNED_VAULTS {
             return Err(invalid_context());
@@ -829,7 +853,8 @@ impl<'a> Builder<'a> {
         const CANCEL_CALL_LEN: usize = 4 + 32;
         let to = fields.to?;
         let guards = self.inputs.context.vaults.iter().any(|vault| {
-            vault.chain_id == fields.chain_id
+            vault.role == VaultRole::Guardian
+                && vault.chain_id == fields.chain_id
                 && vault.canceller == to
                 && vault.guardian == self.inputs.from
         });

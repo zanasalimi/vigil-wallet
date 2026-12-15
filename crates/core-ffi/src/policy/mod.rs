@@ -22,7 +22,7 @@ pub use approvals::{
 pub use reason::ReasonCode;
 pub use request::{
     AssetInfo, ChainHead, Intent, Permit2Read, Requester, SignContext, SignRequest, Signer,
-    VaultRef, Verdict,
+    VaultRef, VaultRole, Verdict,
 };
 pub(crate) use request::{parse_address, parse_amount};
 pub use summary::{

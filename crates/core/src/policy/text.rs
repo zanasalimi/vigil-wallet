@@ -53,6 +53,9 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::ReplacementAttempts => "Too many guardian replacements were signed for this step",
         R::AccountReserved => "This account is kept for guarding and does not sign anything else",
         R::NotVaultOwner => "Only the vault's owner account can sign for this vault",
+        R::GuardianTopupOverCap => {
+            "This is more than a guardian account needs. Funds sent there can't be moved back except as fees"
+        }
         R::VaultWrongChain => {
             "The vault does not exist on this network, so funds sent there could be lost"
         }

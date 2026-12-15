@@ -12,7 +12,7 @@ use super::{SignFailure, sign_digest};
 use crate::decode::transaction_fields;
 use crate::keys::{GuardianKey, KeyError, Session};
 use crate::pairing::{PairError, PairSigner};
-use crate::policy::{SignRequest, Signer, VaultRef};
+use crate::policy::{SignRequest, Signer, VaultRef, VaultRole};
 use crate::signing::address_of;
 
 /// Whether `raw` is a transaction to the canceller of one of `vaults` on its chain. Any such
@@ -54,7 +54,9 @@ impl Session {
                     .iter()
                     .filter(|vault| vault.chain_id == tx.chain_id && vault.safe == tx.safe);
                 if paired.clone().next().is_some()
-                    && !paired.into_iter().any(|vault| vault.owner == own)
+                    && !paired
+                        .into_iter()
+                        .any(|vault| vault.role == VaultRole::Owner && vault.owner == own)
                 {
                     return Err(SignFailure::NotVaultOwner);
                 }

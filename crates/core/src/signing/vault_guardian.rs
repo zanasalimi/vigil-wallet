@@ -54,7 +54,7 @@ impl GuardedVaults for PairingBook {
                 return None;
             };
             return Some(GuardedVault {
-                vault: pin,
+                vault: pin.with_role(VaultRole::Guardian),
                 key,
                 active: true,
                 pairing: pairing.record(),
@@ -70,7 +70,7 @@ impl GuardedVaults for PairingBook {
                 && pinned.vault.safe == vault.safe
         })?;
         Some(GuardedVault {
-            vault: newest.vault,
+            vault: newest.vault.with_role(VaultRole::Guardian),
             key,
             active: false,
             pairing: self.pairing(&newest.pairing)?.record(),

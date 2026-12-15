@@ -16,7 +16,7 @@
 use alloy_primitives::{Address, B256, keccak256};
 
 use super::{Frame, PairError, PairRole, PairSigner, PairedRecord, address_of, signed_by};
-use crate::policy::VaultRef;
+use crate::policy::{VaultRef, VaultRole};
 use crate::vault::{SafeSignature, SafeTx, recover, safe_tx_hash};
 
 const RELEASE_DOMAIN: &[u8] = b"VIGIL-PAIR-RELEASE-V1";
@@ -133,7 +133,8 @@ pub fn verify_release_request(
     }
     let guarded = tx.chain_id == record.params.chain_id
         && vaults.iter().any(|vault| {
-            vault.chain_id == tx.chain_id
+            vault.role == VaultRole::Guardian
+                && vault.chain_id == tx.chain_id
                 && vault.safe == tx.safe
                 && vault.guardian == record.own
                 && vault.owner == record.peer
