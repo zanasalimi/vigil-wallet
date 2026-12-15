@@ -13,6 +13,7 @@ import { vaultChainId } from '../vaultbook/network';
 import { enabledChains } from '../wallet/settings';
 import { syncFilter } from './filterSync';
 import { runVaultSlotPlan, withCreationBlocks } from './slotPlan';
+import { bookSlots } from './bookSlots';
 import { createAlertsController, type AlertsController, type AlertsState } from './controller';
 import type { AlertsData } from './types';
 import { watchStatus, type WatchStatus } from './watchStatus';
@@ -39,6 +40,12 @@ export function alertsController(wallet: WalletServices): AlertsController {
     access: wallet.access,
     chains: () => enabledChains(wallet.settings.get()),
     vaults: () => wallet.alerts.vaultsOf(wallet.persona.get(), wallet.book.store.get().book),
+    slots: () =>
+      bookSlots(
+        wallet.vault,
+        wallet.alerts.vaultsOf(wallet.persona.get(), wallet.book.store.get().book),
+        vaultChainId,
+      ),
     match: wallet.alerts.matcher,
     nowMs: wallet.nowMs,
   });
@@ -108,10 +115,13 @@ export function useAlertsRefresh(): void {
     // The book is read first, so the plan covers the vaults the signer holds and not an empty list.
     void wallet.book
       .refresh()
-      .then(() =>
+      .then(async () =>
         runVaultSlotPlan({
-          vaults: wallet.alerts.vaultsOf(wallet.persona.get(), wallet.book.store.get().book),
-          chainId: vaultChainId,
+          slots: await bookSlots(
+            wallet.vault,
+            wallet.alerts.vaultsOf(wallet.persona.get(), wallet.book.store.get().book),
+            vaultChainId,
+          ),
           watches: wallet.persona.get().alerts.watches,
           watch: wallet.backend.watchVault,
           nowMs: wallet.nowMs(),

@@ -5,6 +5,7 @@ import { accessWith, unavailableVaultCore } from '../../test/fakes/services';
 import type { Send, SignedRequest } from '../api/signedRequest';
 import { chainById } from '../chains/chains';
 import { watchVault } from '../push/registration';
+import { vaultSlots } from '../vaults/padding';
 import { vaultReadSlots } from '../vaults/types';
 import { findCreationBlock } from '../vaults/creationBlock';
 import { requestVaultQueue } from '../vaults/serverQueue';
@@ -60,8 +61,7 @@ async function run(count: number, kind: 'wallet' | 'guardian') {
   if (pair === null) throw new Error('fixture has no readers');
   let steps = 0;
   await runVaultSlotPlan({
-    vaults,
-    chainId: 84532,
+    slots: vaultSlots(vaults, 84532),
     watches: [],
     watch: (vault) => {
       steps += 1;
@@ -76,7 +76,7 @@ async function run(count: number, kind: 'wallet' | 'guardian') {
     },
     rescan: async () => {
       steps += 1;
-      await rescanVaults({ vaults, chains: [chain], access });
+      await rescanVaults({ slots: vaultSlots(vaults, 84532), chains: [chain], access });
     },
     prefetch: async () => {
       steps += 1;
@@ -131,8 +131,7 @@ describe('the vault slot plan', () => {
   it('finds the creation block of each slot once, real and pad alike, and keeps it in the same place', async () => {
     const searched: string[] = [];
     const base = {
-      vaults: [vaultAt(1)],
-      chainId: 84532,
+      slots: vaultSlots([vaultAt(1)], 84532),
       nowMs: 1,
       random: () => 0.5,
       watch: () => Promise.resolve({ ok: true } as const),
@@ -154,8 +153,7 @@ describe('the vault slot plan', () => {
   it('searches again for a slot where nothing was found, and registers each slot at the same point', async () => {
     const watched: string[] = [];
     const next = await runVaultSlotPlan({
-      vaults: [],
-      chainId: 84532,
+      slots: vaultSlots([], 84532),
       nowMs: 1,
       random: () => 0.5,
       watches: [],

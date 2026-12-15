@@ -1,13 +1,12 @@
 import type { VaultWatchInput, WriteResult } from '../push/registration';
 import { renewVaultWatches, watchKey } from '../push/schedule';
-import { shuffled, vaultSlots } from '../vaults/padding';
+import { shuffled, type VaultSlot } from '../vaults/padding';
 import type { VaultRecord } from '../vaults/types';
 import type { VaultWatchState, WatchedVault } from './types';
 
 export interface SlotPlanDeps {
-  /** The vaults this persona holds or guards; the plan fills the rest of the slots itself. */
-  vaults: readonly WatchedVault[];
-  chainId: number;
+  /** Every slot of the cycle, real and pad, as the book plans them. */
+  slots: readonly VaultSlot[];
   watches: readonly VaultWatchState[];
   watch: (vault: VaultWatchInput) => Promise<WriteResult>;
   nowMs: number;
@@ -28,7 +27,7 @@ export interface SlotPlanDeps {
  */
 export async function runVaultSlotPlan(deps: SlotPlanDeps): Promise<VaultWatchState[]> {
   const shuffle = deps.shuffle ?? shuffled;
-  const slots = shuffle(vaultSlots(deps.vaults, deps.chainId));
+  const slots = shuffle(deps.slots);
   const watches = await renewVaultWatches({
     vaults: slots.map((slot) => slot.vault),
     watches: deps.watches,

@@ -1,9 +1,8 @@
 import { chainById, type SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readDelayState } from '../vaults/chainRead';
-import { shuffled, vaultSlots } from '../vaults/padding';
-import { vaultChainId } from '../vaultbook/network';
-import type { AlertDraft, WatchedVault } from './types';
+import { shuffled, type VaultSlot } from '../vaults/padding';
+import type { AlertDraft } from './types';
 
 /** The most waiting items one vault turns into alerts; the newest are the ones kept. */
 export const maxRescanItems = 20;
@@ -26,7 +25,7 @@ export interface Rescan {
  * dropped. The number and shape of the reads do not tell a persona with vaults from one without.
  */
 export async function rescanVaults(input: {
-  vaults: readonly WatchedVault[];
+  slots: readonly VaultSlot[];
   chains: readonly SupportedChain[];
   access: ChainAccess;
   random?: () => number;
@@ -35,7 +34,7 @@ export async function rescanVaults(input: {
 }): Promise<Rescan> {
   const drafts: AlertDraft[] = [];
   let complete = true;
-  for (const slot of shuffled(vaultSlots(input.vaults, vaultChainId), input.random)) {
+  for (const slot of shuffled(input.slots, input.random)) {
     const { vault } = slot;
     // A pad vault is read wherever vaults run, even in a mode that does not list that network.
     const chain =

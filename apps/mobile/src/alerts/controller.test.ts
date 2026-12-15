@@ -20,6 +20,8 @@ import { createAlertsController, type AlertsControllerDeps } from './controller'
 import { createFeedHealth } from './freshness';
 import type { ExposureDeps } from './exposure';
 import type { WatchedVault } from './types';
+import { vaultChainId } from '../vaultbook/network';
+import { vaultSlots } from '../vaults/padding';
 
 const spender = '0x52908400098527886E0F7030069857D2E4169EE7' as const;
 const token = '0xdAC17F958D2ee523a2206206994597C13D831ec7' as const;
@@ -112,6 +114,7 @@ function setup(
     access: options.access ?? accessWith([reader]),
     chains: () => [chainById(11155111)],
     vaults: () => options.vaults ?? [],
+    slots: () => Promise.resolve(vaultSlots(options.vaults ?? [], vaultChainId)),
     match: fakeMatcher,
     nowMs: () => clock.now,
     exposure: () =>

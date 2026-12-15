@@ -6,6 +6,7 @@ import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { maxPushHistory, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
+import type { VaultSlot } from '../vaults/padding';
 import { hydrateInstallFlags, syncFlags, type InstallFlags, type InstallStorage } from './cache';
 import { chainExposureDeps, readExposure, type ExposureDeps } from './exposure';
 import { watcherLag, watcherStatus, type FeedHealth, type WatcherStatus } from './freshness';
@@ -53,6 +54,8 @@ export interface AlertsControllerDeps {
   chains: () => readonly SupportedChain[];
   /** The vaults this persona owns, from its own store. */
   vaults: () => readonly WatchedVault[];
+  /** The slots a read cycle covers, from the book's plan. */
+  slots: () => Promise<readonly VaultSlot[]>;
   /** Which flags concern this persona; the core in the app. */
   match: FlagMatcher;
   nowMs: () => number;
@@ -133,7 +136,7 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
    */
   async function rescan(): Promise<boolean> {
     const found = await rescanVaults({
-      vaults: deps.vaults(),
+      slots: await deps.slots(),
       chains: deps.chains(),
       access: deps.access,
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
