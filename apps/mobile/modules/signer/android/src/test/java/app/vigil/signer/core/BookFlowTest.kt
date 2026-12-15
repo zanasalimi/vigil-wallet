@@ -259,6 +259,21 @@ class BookFlowTest {
     assertEquals(0, store.writes)
   }
 
+  @Test
+  fun `a guardian shows the code of a checked vault it guards`() {
+    val core = Core(view(held(VaultRole.Guardian)))
+    val parts = BookFlow(core.book, session { name, args -> if (name == "vaultCode") listOf("a", "b").also { assertArrayEquals(STORED, args[0] as ByteArray) } else error(name) }, MemoryBook(STORED)).vaultCode(VAULT)
+    assertEquals(listOf("a", "b"), parts)
+  }
+
+  @Test
+  fun `an owner or a vault that is not checked has no vault code`() {
+    for (held in listOf(held(VaultRole.Owner), held(VaultRole.Guardian, PinStatus.Provisional))) {
+      val failure = assertThrows(PairFailure::class.java) { BookFlow(Core(view(held)).book, session(), MemoryBook(STORED)).vaultCode(VAULT) }
+      assertEquals(PairFailureCode.NotAvailable, failure.code)
+    }
+  }
+
   private val found = RecoveredVaultData(
     VaultRole.Owner, 2u, VaultConfigData(SAFE, PIN.delay, PIN.canceller, OWNER, GUARDIAN, 86_400u, 604_800u), 11155111u, 9u,
   )

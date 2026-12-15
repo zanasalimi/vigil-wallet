@@ -1113,6 +1113,9 @@ class SignerController(
   /** Owner: hands a vault whose guardian was just replaced to the new guardian. */
   fun pairMove(vault: VaultKey): List<String> = bookFlow().moveFrame(vault)
 
+  /** Guardian: shows a vault this phone guards as a code the owner can scan again. */
+  fun pairVaultCode(vault: VaultKey): List<String> = bookFlow().vaultCode(vault)
+
   fun pairCancel() {
     books?.cancel()
   }

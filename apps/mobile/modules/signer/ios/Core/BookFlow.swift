@@ -138,6 +138,16 @@ final class BookFlow {
     return try session.signMove(account: account, record: try record(book, pairing.id), pin: pinned.pin)
   }
 
+  /// Guardian: the code that shows a vault this phone guards, for the owner to scan again after a restore.
+  func vaultCode(_ vault: VaultKey) throws -> [String] {
+    let book = try store.read()
+    let held = try transition { try core.view(book) }
+    guard let pinned = held.vault(vault), pinned.role == .guardian, pinned.state == .checked else {
+      throw PairFailure(code: .notAvailable)
+    }
+    return try session.vaultCode(book: book, vault: vault)
+  }
+
   /// This phone is about to sign a guardian replacement: the pin the vault will have is staged, not applied.
   func stageReplacement(_ after: VaultPin, safeNonce: String) throws {
     let book = try store.read()

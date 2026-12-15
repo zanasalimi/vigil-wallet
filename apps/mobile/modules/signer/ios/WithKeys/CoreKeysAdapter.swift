@@ -220,6 +220,12 @@ private final class AdapterSession: CoreSession {
     }
   }
 
+  func vaultCode(book: Data, vault: VaultKey) throws -> [String] {
+    try guardPair {
+      try CoreFfi.frameEncode(frame: try CoreFfi.pairVaultCode(session: session, book: book, vault: ffiVaultKey(vault)))
+    }
+  }
+
   func signMove(account: UInt32, record: PairingRecord, pin: VaultPin) throws -> [String] {
     try guardPair {
       try CoreFfi.frameEncode(

@@ -540,6 +540,7 @@ interface SignerModule {
   ): Promise<PairFramesResult>;
   /** Owner: the frame that hands a vault whose guardian was just replaced to the new guardian. */
   pairMove(chainId: string, safe: string): Promise<PairFramesResult>;
+  pairVaultCode(chainId: string, safe: string): Promise<PairFramesResult>;
   /** Guardian: the request in the scanned or pasted parts, if it is fresh and for a vault this phone guards. */
   pairReleaseRead(parts: string[]): Promise<ReleaseReadResult>;
   /**
@@ -932,6 +933,11 @@ export function pairJoinMoved(
 
 export function pairMove(chainId: string, safe: string): Promise<PairFramesResult> {
   return signer().pairMove(chainId, safe);
+}
+
+/** Guardian: the code that shows a vault this phone guards, to scan again after a restore. */
+export function pairVaultCode(chainId: string, safe: string): Promise<PairFramesResult> {
+  return signer().pairVaultCode(chainId, safe);
 }
 
 export function pairRelease(

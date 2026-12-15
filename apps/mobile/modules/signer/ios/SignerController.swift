@@ -1076,6 +1076,9 @@ final class SignerController: SecretHost {
   /// Owner: hands a vault whose guardian was just replaced to the new guardian.
   func pairMove(vault: VaultKey) throws -> [String] { try bookFlow().moveFrame(vault) }
 
+  /// Guardian: shows a vault this phone guards as a code the owner can scan again.
+  func pairVaultCode(vault: VaultKey) throws -> [String] { try bookFlow().vaultCode(vault) }
+
   func pairCancel() { books?.cancel() }
 
   // A transaction both owners sign, handed between the paired phones -------------------------------

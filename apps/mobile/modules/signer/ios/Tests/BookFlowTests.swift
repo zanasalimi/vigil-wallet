@@ -100,6 +100,12 @@ private final class FakeSession: PairingSession {
   var reservedFor: String?
 
   func reservesAccountZero() throws -> Bool { false }
+  var vaultCodeFrames = ["a", "b"]
+  var vaultCodeBook: Data?
+  func vaultCode(book: Data, vault: VaultKey) throws -> [String] {
+    vaultCodeBook = book
+    return vaultCodeFrames
+  }
   func reserveAccountZero(guardian: String) throws -> Data? {
     reservedFor = guardian
     return resealedSlot
@@ -381,6 +387,18 @@ final class BookFlowTests: XCTestCase {
     XCTAssertEqual(kept, [Data([9])])
     XCTAssertEqual(session.reservedFor, guardianAddress)
     XCTAssertEqual(store.book, FakeBookCore.accepted)
+  }
+
+  func testAGuardianShowsTheCodeOfACheckedVaultItGuards() throws {
+    let session = FakeSession()
+    let flow = BookFlow(core: FakeBookCore(bookView([held(.guardian)])), session: session, store: MemoryBook(stored))
+    XCTAssertEqual(try flow.vaultCode(vault), ["a", "b"])
+    XCTAssertEqual(session.vaultCodeBook, stored)
+  }
+
+  func testAnOwnerHasNoVaultCode() {
+    let flow = BookFlow(core: FakeBookCore(bookView([held(.owner)])), session: FakeSession(), store: MemoryBook(stored))
+    XCTAssertThrowsError(try flow.vaultCode(vault)) { XCTAssertEqual((-e as? PairFailure)?.code, .notAvailable) }
   }
 
   func testAnOwnerStagesAReplacementWithTheRecordOfThePairingWithTheNewGuardian() throws {

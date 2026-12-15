@@ -143,6 +143,14 @@ class BookFlow(
     return session.signMove(account, record(book, pairing.id), held.pin)
   }
 
+  /** Guardian: the code that shows a vault this phone guards, for the owner to scan again after a restore. */
+  fun vaultCode(vault: VaultKey): List<String> {
+    val book = store.read()
+    val held = core.view(book).vault(vault)
+    if (held == null || held.role != VaultRole.Guardian || held.state != PinStatus.Checked) throw PairFailure(PairFailureCode.NotAvailable)
+    return session.vaultCode(book, vault)
+  }
+
   /** This phone is about to sign a guardian replacement: the pin the vault will have is staged, not applied. */
   fun stageReplacement(after: VaultPin, safeNonce: String) {
     val book = store.read()

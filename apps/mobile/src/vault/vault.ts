@@ -65,6 +65,7 @@ export type Vault = Pick<
   | 'pairRecover'
   | 'pairForget'
   | 'pairMove'
+  | 'pairVaultCode'
   | 'pairAbandon'
   | 'guardianWordsChecked'
   | 'showGuardianWords'

@@ -158,6 +158,7 @@ private class FakeSession(
   override fun signPlan(account: UInt, record: PairingRecord, salt: ByteArray): List<String> = error("unused")
 
   override fun signMove(account: UInt, record: PairingRecord, pin: VaultPin): List<String> = error("unused")
+  override fun vaultCode(book: ByteArray, vault: VaultKey): List<String> = error("unused")
 
   override fun signRelease(account: UInt, record: PairingRecord, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> =
     error("unused")

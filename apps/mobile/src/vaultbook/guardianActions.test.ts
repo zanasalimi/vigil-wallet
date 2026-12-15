@@ -362,9 +362,19 @@ describe('handoverCode', () => {
     });
   });
 
-  it('asks the signer for a guardian vault code too and passes its refusal on', async () => {
+  it('asks the signer for the vault code of a vault it guards, not for a move', async () => {
     const { deps, actions } = setup();
-    deps.vault.pairMove = () => Promise.resolve({ status: 'failed', reason: 'internal' });
+    deps.vault.pairMove = () => Promise.reject(new Error('a guardian never hands a vault on'));
+    deps.vault.pairVaultCode = () => Promise.resolve({ status: 'ok', parts: ['vgp1:1/1:CC'] });
+    expect(await actions.handoverCode(pairingA)).toEqual({
+      ok: true,
+      value: { parts: ['vgp1:1/1:CC'], expiresAt: 1_800_000_600 },
+    });
+  });
+
+  it('passes the signer\'s refusal of a vault code on', async () => {
+    const { deps, actions } = setup();
+    deps.vault.pairVaultCode = () => Promise.resolve({ status: 'failed', reason: 'internal' });
     expect(await actions.handoverCode(pairingA)).toEqual({ ok: false, reason: 'unknown' });
   });
 

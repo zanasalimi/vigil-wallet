@@ -202,6 +202,9 @@ protocol PairingSession: AnyObject {
   func signPlan(account: UInt32, record: PairingRecord, salt: Data) throws -> [String]
   /// The text parts of the signed frame that hands `pin`'s vault to the guardian of `record`.
   func signMove(account: UInt32, record: PairingRecord, pin: VaultPin) throws -> [String]
+
+  /// Guardian: the text parts of the vault code of `vault`, signed by the guardian key of its pairing.
+  func vaultCode(book: Data, vault: VaultKey) throws -> [String]
   /// A vault found again from the seed, compared against every guardian key of this persona. Throws `BookFailure`.
   func recovered(book: Data, vault: RecoveredVaultData, reads: [Data], vouched: Bool) throws -> RecoveredBook
 }

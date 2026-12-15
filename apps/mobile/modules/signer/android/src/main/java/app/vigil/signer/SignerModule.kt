@@ -260,6 +260,10 @@ class SignerModule : Module() {
       pairOutcome { mapOf("status" to "ok", "parts" to controller.pairMove(VaultKey(releaseChain(chainId), safe))) }
     }
 
+    AsyncFunction("pairVaultCode") { chainId: String, safe: String ->
+      pairOutcome { mapOf("status" to "ok", "parts" to controller.pairVaultCode(VaultKey(releaseChain(chainId), safe))) }
+    }
+
     AsyncFunction("pairCancel") { controller.pairCancel() }
 
     // A transaction both keys sign. Each step is checked against the book, so the fields below are only what the

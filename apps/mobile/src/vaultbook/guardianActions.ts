@@ -197,13 +197,15 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
   }
 
   async function handoverCode(vaultId: string): Promise<Outcome<HandoverCode>> {
-    // The owner hands a vault on after replacing its guardian; a guardian asks for its own vault code
-    // and the signer decides whether it can make one.
-    const held =
-      (await heldVault(deps, vaultId, 'owner', true)) ??
-      (await heldVault(deps, vaultId, 'guardian', true));
+    // The owner hands a vault on after replacing its guardian; a guardian shows its own vault code.
+    // The signer decides whether it can make either.
+    const owned = await heldVault(deps, vaultId, 'owner', true);
+    const held = owned ?? (await heldVault(deps, vaultId, 'guardian', true));
     if (held === null) return fail('not-paired');
-    const frames = await deps.vault.pairMove(String(vaultChainId), held.config.safe);
+    const frames =
+      owned === null
+        ? await deps.vault.pairVaultCode(String(vaultChainId), held.config.safe)
+        : await deps.vault.pairMove(String(vaultChainId), held.config.safe);
     if (frames.status === 'failed') return fail(failReasonOf(frames.reason));
     return ok({
       parts: frames.parts,

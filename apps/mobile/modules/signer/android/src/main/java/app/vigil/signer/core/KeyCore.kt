@@ -194,6 +194,9 @@ interface CoreSession : AutoCloseable, FilterSession {
   /** The text parts of the signed frame that hands [pin]'s vault to the guardian of [record]. Throws [PairFailure]. */
   fun signMove(account: UInt, record: PairingRecord, pin: VaultPin): List<String>
 
+  /** Guardian: the text parts of the vault code of [vault], signed by the guardian key of its pairing. Throws [PairFailure]. */
+  fun vaultCode(book: ByteArray, vault: VaultKey): List<String>
+
   /** Owner: the request frame for [tx], carrying this phone's own signature. Throws [PairFailure]. */
   fun signRelease(account: UInt, record: PairingRecord, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String>
 

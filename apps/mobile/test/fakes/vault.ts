@@ -269,6 +269,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     guardianSweep: () => Promise.resolve(notAvailable),
     pairVerified: () => Promise.resolve({ status: 'ok' }),
     pairMove: () => Promise.resolve(options.move ?? notAvailable),
+    pairVaultCode: () => Promise.resolve(options.move ?? notAvailable),
     pairReplaced: () => Promise.resolve({ status: 'ok' }),
     pairRecover: (vault, snapshot) => {
       recovered.push({ vault, snapshot });

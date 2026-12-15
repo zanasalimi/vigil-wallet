@@ -494,6 +494,12 @@ public class SignerModule: Module {
       }
     }
 
+    AsyncFunction("pairVaultCode") { (chainId: String, safe: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        ["status": "ok", "parts": try controller.pairVaultCode(vault: VaultKey(chainId: try releaseChain(chainId), safe: safe))]
+      }
+    }
+
     AsyncFunction("pairCancel") { () in
       try await self.call { $0.pairCancel() }
     }

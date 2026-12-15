@@ -53,6 +53,7 @@ import uniffi.vigil_core_ffi.frameEncode
 import uniffi.vigil_core_ffi.PairedRecord as FfiPairedRecord
 import uniffi.vigil_core_ffi.pairReleaseReply
 import uniffi.vigil_core_ffi.pairSignMove
+import uniffi.vigil_core_ffi.pairVaultCode
 import uniffi.vigil_core_ffi.pairSignPlan
 import uniffi.vigil_core_ffi.pairSignReleaseRequest
 import uniffi.vigil_core_ffi.pairVerifyMove
@@ -270,6 +271,9 @@ class UniffiKeyCore : KeyCore {
 
     override fun signMove(account: UInt, record: PairingRecord, pin: VaultPin): List<String> =
       guardPair { frameEncode(pairSignMove(session, account, record.toFfi(), pin.safe, pin.delay, pin.canceller)) }
+
+    override fun vaultCode(book: ByteArray, vault: VaultKey): List<String> =
+      guardPair { frameEncode(pairVaultCode(session, book, vault.toFfi())) }
 
     override fun signPlan(account: UInt, record: PairingRecord, salt: ByteArray): List<String> =
       guardPair { frameEncode(pairSignPlan(session, account, record.toFfi(), salt)) }
