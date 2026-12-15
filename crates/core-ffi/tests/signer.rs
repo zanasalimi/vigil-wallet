@@ -16,10 +16,10 @@ use vigil_core::signing::{ConfirmGate, SignFailure};
 use vigil_core_ffi::{
     BackupError, Clock, Confirmation, GatedSignError, GuardianKey, HardwareBinding, HardwareError,
     HardwareKind, KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, UnlockError, WordAnswer,
-    WordCount, attempt_begin, attempt_biometric_result, attempt_password_unlocked,
-    attempt_state_new, attempt_wait_secs, bip39_words, book_empty, normalise_password, open_backup,
-    passphrase_strength, password_required, password_rules, provision, restore, unlock,
-    unlock_with_keys,
+    WordCount, attempt_begin, attempt_biometric_result, attempt_failures,
+    attempt_password_unlocked, attempt_state_new, attempt_wait_secs, bip39_words, book_empty,
+    normalise_password, open_backup, passphrase_strength, password_required, password_rules,
+    provision, restore, unlock, unlock_with_keys,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -505,4 +505,23 @@ fn the_attempt_counter_round_trips_through_stored_bytes_and_fails_closed() {
     assert!(password_required(state, clock(42)));
 
     assert_eq!(attempt_begin(vec![], clock(50)).wait_secs, 3_600);
+}
+
+#[test]
+fn the_failure_count_is_read_by_the_core_and_damaged_state_reads_as_the_most() {
+    let clock = Clock {
+        wall_secs: 1_800_000_000,
+        boot_id: 7,
+        uptime_secs: 100,
+    };
+    let state = attempt_state_new();
+    assert_eq!(attempt_failures(state.clone()), 0);
+    let once = attempt_begin(state, clock).state;
+    assert_eq!(attempt_failures(once.clone()), 1);
+    let twice = attempt_begin(once.clone(), clock).state;
+    assert_eq!(attempt_failures(twice), 2);
+    assert_eq!(attempt_failures(attempt_password_unlocked(once, clock)), 0);
+    for damaged in [Vec::new(), vec![0xff; 47], vec![0; 46]] {
+        assert_eq!(attempt_failures(damaged), u32::MAX);
+    }
 }

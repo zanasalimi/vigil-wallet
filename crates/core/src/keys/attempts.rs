@@ -118,6 +118,13 @@ impl AttemptState {
         }
     }
 
+    /// Password attempts counted since the password last opened a slot; `u32::MAX` for state
+    /// that could not be read.
+    #[must_use]
+    pub const fn failures(&self) -> u32 {
+        self.failures
+    }
+
     /// Reads the stored bytes. Anything malformed fails closed to the longest wait.
     pub fn decode(bytes: &[u8]) -> Self {
         Self::read(bytes).unwrap_or_else(Self::damaged)

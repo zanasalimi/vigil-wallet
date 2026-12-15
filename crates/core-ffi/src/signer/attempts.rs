@@ -70,6 +70,13 @@ pub fn attempt_biometric_result(state: Vec<u8>, matched: bool) -> Vec<u8> {
     decoded.encode().to_vec()
 }
 
+/// Password attempts counted since the password last opened a slot, for the lock screen. State
+/// that cannot be read counts as `u32::MAX`, the same as it waits the longest.
+#[uniffi::export]
+pub fn attempt_failures(state: Vec<u8>) -> u32 {
+    core::AttemptState::decode(&state).failures()
+}
+
 /// Whether the lock screen must ask for the password instead of offering biometrics.
 #[uniffi::export]
 pub fn password_required(state: Vec<u8>, clock: Clock) -> bool {

@@ -24,6 +24,7 @@ const INFALLIBLE: &[&str] = &[
     "attempt_wait_secs",
     "attempt_password_unlocked",
     "attempt_biometric_result",
+    "attempt_failures",
     "password_required",
     "max_owned_vaults",
     "max_guarded_vaults",

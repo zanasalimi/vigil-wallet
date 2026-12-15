@@ -20,8 +20,8 @@ use zeroize::Zeroizing;
 
 pub use alerts::{FilterEntry, FilterUpdate, wake_matches};
 pub use attempts::{
-    AttemptCheck, Clock, attempt_begin, attempt_biometric_result, attempt_password_unlocked,
-    attempt_state_new, attempt_wait_secs, password_required,
+    AttemptCheck, Clock, attempt_begin, attempt_biometric_result, attempt_failures,
+    attempt_password_unlocked, attempt_state_new, attempt_wait_secs, password_required,
 };
 pub use book::{
     BookError, BookPairing, BookView, DelayReads, GuardianCandidate, GuardianKey, PairKey,
