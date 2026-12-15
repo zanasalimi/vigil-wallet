@@ -1,0 +1,190 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
+
+import type { WithdrawQuote } from '../service';
+import { WithdrawView, type WithdrawViewProps } from './WithdrawView';
+
+const to = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
+const eth = 10n ** 18n;
+const quote: WithdrawQuote = {
+  feeWei: 10n ** 13n,
+  hours: 24,
+  readyAt: 9_000,
+  needsGuardianFrame: false,
+};
+
+function setup(over: Partial<WithdrawViewProps> = {}) {
+  const calls = {
+    quote: jest.fn(),
+    start: jest.fn(),
+    receive: jest.fn(),
+    keep: jest.fn(),
+    later: jest.fn(),
+    done: jest.fn(),
+    back: jest.fn(),
+  };
+  const ui = (
+    <WithdrawView
+      vaultName="My vault"
+      delayHours={24}
+      guardianName="Sam"
+      held={5n * eth}
+      symbol="ETH"
+      decimals={18}
+      feeBalance={eth}
+      offline={false}
+      quote={{ status: 'idle' }}
+      start={{ status: 'idle' }}
+      phase="idle"
+      onQuote={calls.quote}
+      onStart={calls.start}
+      onReceive={calls.receive}
+      onKeepWaiting={calls.keep}
+      onCheckLater={calls.later}
+      onDone={calls.done}
+      onBack={calls.back}
+      {...over}
+    />
+  );
+  return { calls, ui };
+}
+
+async function fill(amount: string, address: string) {
+  await fireEvent.changeText(screen.getByLabelText('Amount (ETH)'), amount);
+  await fireEvent.changeText(screen.getByLabelText('Send to'), address);
+}
+
+describe('WithdrawView form', () => {
+  it('states the wait and what the vault holds', async () => {
+    await render(setup().ui);
+    expect(screen.getByText(/waits 24 h before it goes through/)).toBeOnTheScreen();
+    expect(screen.getByTestId('withdraw-held')).toHaveTextContent('5 ETH in this vault');
+  });
+
+  it('disabled: Review waits for a valid amount and address', async () => {
+    const { calls, ui } = setup();
+    await render(ui);
+    await fireEvent.press(screen.getByText('Review'));
+    expect(calls.quote).not.toHaveBeenCalled();
+    await fill('1', 'nope');
+    expect(screen.getByText("That isn't a valid address.")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Review'));
+    expect(calls.quote).not.toHaveBeenCalled();
+  });
+
+  it('error: refuses more than the vault holds and an unreadable amount', async () => {
+    await render(setup().ui);
+    await fill('6', to);
+    expect(screen.getByText("That's more than the vault holds.")).toBeOnTheScreen();
+    await fill('1.2.3', to);
+    expect(screen.getByText("That isn't a valid amount.")).toBeOnTheScreen();
+  });
+
+  it('asks for a quote with bigint wei and moves to the review', async () => {
+    const { calls, ui } = setup();
+    await render(ui);
+    await fill('1.5', to);
+    await fireEvent.press(screen.getByText('Review'));
+    expect(calls.quote).toHaveBeenCalledWith(1_500_000_000_000_000_000n, to);
+    expect(screen.getByTestId('withdraw-review')).toBeOnTheScreen();
+  });
+
+  it('disabled: no guardian means no withdrawal', async () => {
+    await render(setup({ guardianName: null }).ui);
+    expect(screen.getByTestId('withdraw-no-guardian')).toBeOnTheScreen();
+    await fill('1', to);
+    expect(screen.getByText('Review')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Review'));
+    expect(screen.queryByTestId('withdraw-review')).toBeNull();
+  });
+
+  it('offline: says so and keeps Review off', async () => {
+    const { calls, ui } = setup({ offline: true });
+    await render(ui);
+    expect(screen.getByText('Connect to the internet to start a withdrawal.')).toBeOnTheScreen();
+    await fill('1', to);
+    await fireEvent.press(screen.getByText('Review'));
+    expect(calls.quote).not.toHaveBeenCalled();
+  });
+});
+
+async function toReview(over: Partial<WithdrawViewProps>) {
+  const made = setup(over);
+  const view = await render(made.ui);
+  await fill('1', to);
+  await fireEvent.press(screen.getByText('Review'));
+  return { ...made, view };
+}
+
+describe('WithdrawView review', () => {
+  it('loading: skeleton while the quote is read', async () => {
+    await toReview({ quote: { status: 'loading' } });
+    expect(screen.getByTestId('withdraw-quote-loading')).toBeOnTheScreen();
+  });
+
+  it('shows amount, wait, fee and who can stop it', async () => {
+    await toReview({ quote: { status: 'ready', quote } });
+    expect(screen.getByText('You withdraw')).toBeOnTheScreen();
+    expect(screen.getByText('Takes 24 h')).toBeOnTheScreen();
+    expect(screen.getByText('0.00001 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('Sam can stop it until then')).toBeOnTheScreen();
+  });
+
+  it('error: a failed quote offers a retry', async () => {
+    const { calls } = await toReview({ quote: { status: 'error', reason: 'timeout' } });
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(calls.quote).toHaveBeenLastCalledWith(eth, to);
+  });
+
+  it('disabled: low fee money lists what to add and offers Receive', async () => {
+    const { calls } = await toReview({ quote: { status: 'ready', quote }, feeBalance: 0n });
+    expect(screen.getByText('Add 0.00001 ETH for fees')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Receive'));
+    expect(calls.receive).toHaveBeenCalled();
+  });
+
+  it('shows the guardian step when the quote needs the guardian first', async () => {
+    await toReview({
+      quote: { status: 'ready', quote: { ...quote, needsGuardianFrame: true } },
+      guardianStep: <Text>scan here</Text>,
+    });
+    expect(screen.getByText('Your guardian answers first')).toBeOnTheScreen();
+    expect(screen.getByText('scan here')).toBeOnTheScreen();
+  });
+
+  it('slow: names the work, then offers Keep waiting and Check later', async () => {
+    const { calls, view } = await toReview({
+      quote: { status: 'ready', quote },
+      start: { status: 'working' },
+      phase: 'explain',
+    });
+    expect(screen.getByText('Starting your withdrawal...')).toBeOnTheScreen();
+    const stuck = setup({
+      quote: { status: 'ready', quote },
+      start: { status: 'working' },
+      phase: 'stuck',
+    });
+    await view.rerender(stuck.ui);
+    await fireEvent.press(screen.getByText('Check later'));
+    expect(stuck.calls.later).toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Keep waiting'));
+    expect(stuck.calls.keep).toHaveBeenCalled();
+    expect(calls.later).not.toHaveBeenCalled();
+  });
+
+  it('error: a failed start says nothing moved', async () => {
+    await toReview({
+      quote: { status: 'ready', quote },
+      start: { status: 'error', reason: 'unavailable' },
+    });
+    expect(screen.getByTestId('withdraw-start-error')).toHaveTextContent(
+      "Couldn't start the withdrawal. Nothing moved. Try again.",
+    );
+  });
+
+  it('result: tells how long until it is ready and who can stop it', async () => {
+    await render(setup({ start: { status: 'done', hours: 24 } }).ui);
+    expect(screen.getByText('The wait has started')).toBeOnTheScreen();
+    expect(screen.getByText('Ready in 24 h. Sam can stop it until then.')).toBeOnTheScreen();
+  });
+});

@@ -1,0 +1,76 @@
+import { useState, type ReactNode } from 'react';
+
+import { useSlowOp } from '../../components/useSlowOp';
+import { useVaultsService, useVaultsSnapshot } from '../context';
+import type { WithdrawQuote } from '../service';
+import { WithdrawView, type QuoteStatus, type StartStatus } from './WithdrawView';
+
+export interface WithdrawScreenProps {
+  vaultId: string;
+  guardianStep?: ReactNode;
+  onReceive: () => void;
+  onClose: () => void;
+}
+
+/** Quotes and starts a withdrawal through the service; a started one is never retried on its own. */
+export function WithdrawScreen({ vaultId, guardianStep, onReceive, onClose }: WithdrawScreenProps) {
+  const service = useVaultsService();
+  const { state } = useVaultsSnapshot();
+  const [quote, setQuote] = useState<QuoteStatus>({ status: 'idle' });
+  const [start, setStart] = useState<StartStatus>({ status: 'idle' });
+  const [attempt, setAttempt] = useState(0);
+  const phase = useSlowOp({ running: start.status === 'working', attempt });
+  const snapshot = state.status === 'ready' ? state.snapshot : null;
+  const vault = snapshot?.owned.find((entry) => entry.id === vaultId);
+
+  const askQuote = async (value: bigint, to: string): Promise<WithdrawQuote | null> => {
+    setQuote({ status: 'loading' });
+    const result = await service.quoteWithdraw(vaultId, value, to);
+    if (!result.ok) {
+      setQuote({ status: 'error', reason: result.reason });
+      return null;
+    }
+    setQuote({ status: 'ready', quote: result.value });
+    return result.value;
+  };
+
+  return (
+    <WithdrawView
+      vaultName={vault?.name ?? 'My vault'}
+      delayHours={vault?.delayHours ?? 48}
+      guardianName={vault === undefined || vault.status === 'no-guardian' ? null : vault.peerName}
+      held={vault?.balance ?? null}
+      symbol={snapshot?.network.symbol ?? 'ETH'}
+      decimals={snapshot?.network.decimals ?? 18}
+      feeBalance={snapshot?.gas.balance ?? null}
+      offline={snapshot?.offline === true}
+      quote={quote}
+      start={start}
+      phase={phase}
+      {...(guardianStep === undefined ? {} : { guardianStep })}
+      onQuote={(value, to) => {
+        void askQuote(value, to);
+      }}
+      onStart={(value, to) => {
+        setStart({ status: 'working' });
+        void service.startWithdraw(vaultId, value, to).then((result) => {
+          setStart(
+            result.ok
+              ? {
+                  status: 'done',
+                  hours: quote.status === 'ready' ? quote.quote.hours : (vault?.delayHours ?? 48),
+                }
+              : { status: 'error', reason: result.reason },
+          );
+        });
+      }}
+      onReceive={onReceive}
+      onKeepWaiting={() => {
+        setAttempt((value) => value + 1);
+      }}
+      onCheckLater={onClose}
+      onDone={onClose}
+      onBack={onClose}
+    />
+  );
+}

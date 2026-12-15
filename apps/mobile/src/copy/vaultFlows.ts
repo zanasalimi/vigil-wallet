@@ -154,6 +154,7 @@ export const vaultFlowCopy = {
     resultLine: 'Withdrawal started.',
     done: 'Done',
     overBalance: "That's more than the vault holds.",
+    badAmount: "That isn't a valid amount.",
     badAddress: "That isn't a valid address.",
     error: "Couldn't start the withdrawal. Nothing moved. Try again.",
     offline: 'Connect to the internet to start a withdrawal.',
