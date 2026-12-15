@@ -124,6 +124,10 @@ export interface PersonaData {
   approvalBannerDismissed: string;
   /** The screens open when the wallet locked, restored after this persona's next unlock. */
   stack: readonly string[];
+  /** Whether the iPhone note about late alerts was closed on Home. */
+  delayNoteDismissed: boolean;
+  /** Set once the first-open line on the Approvals tab has been dismissed. */
+  approvalsExplainerSeen: boolean;
 }
 
 export interface PushEvent {
@@ -156,6 +160,8 @@ export const emptyPersona: PersonaData = {
   recoveryPending: false,
   approvalBannerDismissed: '',
   stack: [],
+  delayNoteDismissed: false,
+  approvalsExplainerSeen: false,
 };
 
 export function tokenKey(chainId: number, address: string): string {

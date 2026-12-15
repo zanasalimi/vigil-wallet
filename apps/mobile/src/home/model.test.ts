@@ -109,6 +109,26 @@ describe('buildHome on testnets', () => {
     expect(home.hidden.map((row) => row.symbol)).toEqual(['USDC']);
   });
 
+  it('lists a token the user added at zero balance, and ignores a discovered one with no choice', () => {
+    const other = '0x2222222222222222222222222222222222222222' as const;
+    const snapshots = { '11155111': snapshot(11155111, 0n, []) };
+    const discovered = [
+      { chainId: 11155111, address: stranger, symbol: 'FOO', name: 'Foo', decimals: 18 },
+      { chainId: 11155111, address: other, symbol: 'BAR', name: 'Bar', decimals: 18 },
+    ];
+    const hiddenOnly = buildHome(
+      input({ snapshots, discovered, choices: { [`11155111:${stranger}`]: 'hidden' } }),
+    );
+    expect(hiddenOnly.hidden.map((row) => row.symbol)).toEqual(['FOO']);
+    expect(hiddenOnly.hidden[0]?.balance).toBe(0n);
+    const shown = buildHome(
+      input({ snapshots, discovered, choices: { [`11155111:${stranger}`]: 'shown' } }),
+    );
+    expect(shown.rows.map((row) => row.symbol)).toContain('FOO');
+    expect(shown.rows.map((row) => row.symbol)).not.toContain('BAR');
+    expect(shown.hidden).toEqual([]);
+  });
+
   it('marks the freshest and oldest times and reports unreachable networks', () => {
     const home = buildHome(
       input({

@@ -68,6 +68,26 @@ function signedFiat(e18: bigint): string {
   return e18 < 0n ? `${minus}${formatFiat(-e18)}` : `+${formatFiat(e18)}`;
 }
 
+/**
+ * Tokens with a balance, plus tokens the user or an app added on purpose, which stay listed at
+ * zero so a token added on purpose never seems to vanish.
+ */
+function heldTokens(
+  snap: BalanceSnapshot | undefined,
+  chainId: number,
+  input: HomeInput,
+): { token: Address; balance: bigint }[] {
+  const held = (snap?.tokens ?? []).filter((entry) => entry.balance > 0n);
+  const seen = new Set(held.map((entry) => entry.token.toLowerCase()));
+  for (const entry of input.discovered) {
+    if (entry.chainId !== chainId || seen.has(entry.address.toLowerCase())) continue;
+    if (input.choices[tokenKey(chainId, entry.address)] === undefined) continue;
+    seen.add(entry.address.toLowerCase());
+    held.push({ token: entry.address, balance: 0n });
+  }
+  return held;
+}
+
 /** Everything Home shows, derived from cached balances, token lists, user choices and prices. */
 export function buildHome(input: HomeInput): HomeModel {
   const usable =
@@ -116,8 +136,7 @@ export function buildHome(input: HomeInput): HomeModel {
       rawName: chain.viem.nativeCurrency.name,
     });
 
-    for (const held of snap?.tokens ?? []) {
-      if (held.balance <= 0n) continue;
+    for (const held of heldTokens(snap, chain.id, input)) {
       const listed = findListedToken(chain.id, held.token);
       const found = input.discovered.find(
         (entry) =>
