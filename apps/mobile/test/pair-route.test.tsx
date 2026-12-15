@@ -10,7 +10,8 @@ jest.mock('expo-router', () => {
   const { Text: Label } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
     useLocalSearchParams: () => mockParams,
-    useRouter: () => ({ back: jest.fn() }),
+    useRouter: () => ({ back: jest.fn(), canGoBack: () => true }),
+    usePathname: () => '/pair',
     Redirect: ({ href }: { href: string }) => <Label>{`redirect:${href}`}</Label>,
     Stack: {
       Screen: (props: unknown) => {

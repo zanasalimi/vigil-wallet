@@ -8,7 +8,10 @@ import type { SessionControl } from './gateway';
 import type { SessionSummary } from './manager';
 
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, back: jest.fn() }) }));
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush, back: jest.fn(), canGoBack: () => true }),
+  usePathname: () => '/connected-apps',
+}));
 jest.mock('expo-camera', () => ({
   useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
 }));
