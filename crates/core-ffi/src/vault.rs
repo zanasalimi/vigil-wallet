@@ -448,6 +448,40 @@ pub fn pad_vaults(chain_id: u64) -> Result<Vec<PadVault>, VaultError> {
     })
 }
 
+/// How many vaults one persona may own. Copy shows the number from here, never its own.
+#[uniffi::export]
+pub fn max_owned_vaults() -> u32 {
+    slot_count(core::MAX_OWNED_VAULTS)
+}
+
+/// How many vaults one persona may guard for other people.
+#[uniffi::export]
+pub fn max_guarded_vaults() -> u32 {
+    slot_count(core::MAX_GUARDED_VAULTS)
+}
+
+/// How many vault slots every persona reads and registers, whatever it holds.
+#[uniffi::export]
+pub fn vault_slots() -> u32 {
+    slot_count(core::VAULT_SLOTS)
+}
+
+fn slot_count(count: usize) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+/// The addresses whose balances the guarded slots read while they hold a pad, in slot order;
+/// empty where vaults are not offered.
+#[uniffi::export]
+pub fn pad_guardian_addresses(chain_id: u64) -> Result<Vec<String>, VaultError> {
+    guarded(|| {
+        Ok(core::pad_guardian_addresses(chain_id)
+            .iter()
+            .map(ToString::to_string)
+            .collect())
+    })
+}
+
 /// The reads that fetch everything `vault_verify` checks, in order. Empty `data` is
 /// `eth_getCode`.
 #[uniffi::export]

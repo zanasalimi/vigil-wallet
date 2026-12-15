@@ -198,8 +198,8 @@ async fn a_fresh_chain_gets_three_transactions_per_pad_and_ends_verified() {
     deploy(&sim, &sim, &key()).await.unwrap();
 
     let state = sim.state.lock().unwrap();
-    assert_eq!(state.sent.len(), 12);
-    assert_eq!(state.handed_over.len(), 4);
+    assert_eq!(state.sent.len(), 3 * pad_vaults(BASE_SEPOLIA).len());
+    assert_eq!(state.handed_over.len(), pad_vaults(BASE_SEPOLIA).len());
 }
 
 #[tokio::test]
@@ -211,6 +211,31 @@ async fn running_it_again_sends_nothing() {
     deploy(&sim, &sim, &key()).await.unwrap();
 
     assert_eq!(sim.state.lock().unwrap().sent.len(), before);
+}
+
+#[tokio::test]
+async fn a_chain_holding_the_first_four_pads_gets_only_the_eight_new_ones() {
+    let sim = Sim::on(BASE_SEPOLIA);
+    {
+        let mut state = sim.state.lock().unwrap();
+        for pad in pad_vaults(BASE_SEPOLIA).iter().take(4) {
+            state.safes.insert(pad.safe);
+            state.delays.insert(pad.delay);
+            state.handed_over.insert(pad.safe);
+        }
+    }
+
+    deploy(&sim, &sim, &key()).await.unwrap();
+
+    let state = sim.state.lock().unwrap();
+    assert_eq!(state.sent.len(), 3 * 8);
+    let old: HashSet<Address> = pad_vaults(BASE_SEPOLIA)
+        .iter()
+        .take(4)
+        .flat_map(|pad| [pad.safe, pad.delay])
+        .collect();
+    assert!(state.sent.iter().all(|(to, _)| !old.contains(to)));
+    assert_eq!(state.handed_over.len(), pad_vaults(BASE_SEPOLIA).len());
 }
 
 #[tokio::test]

@@ -28,8 +28,8 @@ use crate::tokens;
 /// the addresses past the limit never checked.
 pub const MAX_RISK_SUBJECTS: usize = 12;
 use crate::vault::{
-    AdminIntent, AdminTicket, MAX_VAULTS, MULTISEND_CALL_ONLY, Operation, SafeTx, VaultConfig,
-    VaultParams, replacement_guardian, setup_preview, setup_steps,
+    AdminIntent, AdminTicket, MAX_OWNED_VAULTS, MULTISEND_CALL_ONLY, Operation, SafeTx,
+    VAULT_SLOTS, VaultConfig, VaultParams, replacement_guardian, setup_preview, setup_steps,
 };
 
 /// A fee cap above ten times the base fee plus this many wei is absurd.
@@ -98,7 +98,7 @@ fn validate(context: &SignContext) -> Result<(), SignError> {
     };
     let ok = domain_ok
         && context.assets.len() <= MAX_ASSETS
-        && context.vaults.len() <= MAX_VAULTS
+        && context.vaults.len() <= VAULT_SLOTS
         && context.client_cautions.iter().all(|c| c.raised_by_app());
     if ok { Ok(()) } else { Err(invalid_context()) }
 }
@@ -648,7 +648,16 @@ impl<'a> Builder<'a> {
         max_fee_per_gas: U256,
         max_priority_fee_per_gas: U256,
     ) -> Result<(), SignError> {
-        if self.inputs.context.vaults.len() >= MAX_VAULTS {
+        // The book refuses a fifth owned vault per persona before a plan exists; this is the
+        // same limit for the signing account, since guarded vaults now share the list.
+        let owned = self
+            .inputs
+            .context
+            .vaults
+            .iter()
+            .filter(|vault| vault.owner == self.inputs.from)
+            .count();
+        if owned >= MAX_OWNED_VAULTS {
             return Err(invalid_context());
         }
         let (plan, raw) = setup_preview(params, nonce, max_fee_per_gas, max_priority_fee_per_gas)

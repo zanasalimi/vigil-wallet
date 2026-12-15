@@ -1,4 +1,4 @@
-//! Stand-in vaults the decoy persona can show next to its decoy vault. A pad is deployed with a
+//! Stand-in vaults that fill every vault slot a persona does not use. A pad is deployed with a
 //! throwaway deployer key as its only owner so that one Safe transaction can enable the Delay
 //! and hand the Safe to a burn address. After that nobody can sign for it, so nobody can ever
 //! move funds through it, and on chain it reads like a vault apart from its owner. Addresses
@@ -8,8 +8,8 @@ use alloy_primitives::{Address, B256, U256, address, keccak256};
 
 use super::abi::{self, Token};
 use super::pins::{
-    BASE_SEPOLIA, COOLDOWNS_SECS, DELAY_EXPIRATION_SECS, DELAY_MASTER_COPY, MODULE_PROXY_FACTORY,
-    SAFE_PROXY_FACTORY, SAFE_SINGLETON,
+    BASE_SEPOLIA, COOLDOWNS_SECS, DELAY_EXPIRATION_SECS, DELAY_MASTER_COPY, MAX_OWNED_VAULTS,
+    MODULE_PROXY_FACTORY, SAFE_PROXY_FACTORY, SAFE_SINGLETON, VAULT_SLOTS,
 };
 use super::plan::{SetupStep, delay_address, delay_initializer, safe_address, safe_initializer};
 use super::safe::{MultiSendCall, SafeTx, batch_tx};
@@ -24,8 +24,11 @@ pub const PAD_DEPLOYER: Address = address!("E8a6Ea49A7009707eF31F3177972E99f0797
 /// Where a Safe's list of owners starts.
 const SENTINEL: Address = address!("0000000000000000000000000000000000000001");
 
-/// How many pads a network has. Equal to the vault cap, so a decoy can fill every slot.
-const PAD_COUNT: u8 = 4;
+/// How many pads a network has: one per vault slot, so an empty persona fills every slot.
+/// Indices 0 to 3 stand in for owned vaults, 4 to 11 for guarded ones.
+const PAD_COUNT: u8 = 12;
+
+const _: () = assert!(PAD_COUNT as usize == VAULT_SLOTS);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PadVault {
@@ -115,4 +118,25 @@ pub fn pad_vaults(chain_id: u64) -> Vec<PadVault> {
         return Vec::new();
     }
     (0..PAD_COUNT).map(|i| pad(chain_id, i)).collect()
+}
+
+/// The address whose balance a guarded slot reads when it holds a pad: the tail of a hash of
+/// a public string, so no key exists for it and nothing is ever sent to it on purpose.
+fn pad_guardian_address(index: u8) -> Address {
+    Address::from_word(keccak256(
+        [b"vigil-pad-guardian-v1".as_slice(), &[index]].concat(),
+    ))
+}
+
+/// The guardian addresses of the guarded slots' pads of `chain_id`, in slot order; empty where
+/// vaults are not offered.
+#[must_use]
+pub fn pad_guardian_addresses(chain_id: u64) -> Vec<Address> {
+    if chain_id != BASE_SEPOLIA {
+        return Vec::new();
+    }
+    (0..PAD_COUNT)
+        .skip(MAX_OWNED_VAULTS)
+        .map(pad_guardian_address)
+        .collect()
 }

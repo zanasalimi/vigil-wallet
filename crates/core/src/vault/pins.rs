@@ -45,9 +45,14 @@ pub struct ChainPins {
 pub const BASE_SEPOLIA: u64 = 84_532;
 pub const BASE: u64 = 8_453;
 
-/// Vaults one persona may hold. The same cap applies to the real and the decoy persona, so a
+/// Vaults one persona may own. The same caps apply to the real and the decoy persona, so a
 /// count cannot tell them apart.
-pub const MAX_VAULTS: usize = 4;
+pub const MAX_OWNED_VAULTS: usize = 4;
+/// Vaults one persona may guard for other people.
+pub const MAX_GUARDED_VAULTS: usize = 8;
+/// Vault slots every persona reads and registers on every path, whatever it holds: one per
+/// vault it could own or guard, so traffic never shows how many it has or in which role.
+pub const VAULT_SLOTS: usize = MAX_OWNED_VAULTS + MAX_GUARDED_VAULTS;
 
 const GAS_RESERVE: U256 = U256::from_limbs([500_000_000_000_000, 0, 0, 0]);
 const SETUP_GAS_LIMIT: u64 = 1_500_000;

@@ -16,9 +16,9 @@ use vigil_core::policy::{
     SignError, SignRequest, Signer, VaultActionKind, VaultRef, Verdict, prepare,
 };
 use vigil_core::vault::{
-    AdminTicket, DelayItem, MAX_VAULTS, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall, Operation,
-    SafeTx, VaultConfig, VaultParams, batch_tx, delay_execute_call, delay_queue_call,
-    replace_guardian_request, vault_plan,
+    AdminTicket, DelayItem, MAX_OWNED_VAULTS, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall,
+    Operation, SafeTx, VAULT_SLOTS, VaultConfig, VaultParams, batch_tx, delay_execute_call,
+    delay_queue_call, replace_guardian_request, vault_plan,
 };
 
 const OWNER: Address = address!("f39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -716,20 +716,32 @@ fn run_with(request: &SignRequest, context: &SignContext) -> Result<Prepared, Si
 }
 
 #[test]
-fn a_persona_holds_at_most_four_vaults() {
+fn an_account_owns_at_most_four_vaults() {
     let request = create(params());
-    assert!(run_with(&request, &holding(3)).is_ok());
+    assert!(run_with(&request, &holding(MAX_OWNED_VAULTS - 1)).is_ok());
     assert!(matches!(
-        run_with(&request, &holding(4)),
+        run_with(&request, &holding(MAX_OWNED_VAULTS)),
         Err(SignError::Refused { .. })
     ));
 }
 
 #[test]
-fn a_context_with_more_than_four_vaults_is_refused_for_any_request() {
+fn vaults_guarded_for_other_owners_do_not_count_towards_the_owned_limit() {
+    let request = create(params());
+    let mut context = holding(MAX_OWNED_VAULTS - 1);
+    let mut guarded = context.vaults[0];
+    guarded.owner = FRIEND;
+    context
+        .vaults
+        .extend(std::iter::repeat_n(guarded, VAULT_SLOTS - MAX_OWNED_VAULTS));
+    assert!(run_with(&request, &context).is_ok());
+}
+
+#[test]
+fn a_context_with_more_than_twelve_vaults_is_refused_for_any_request() {
     let request = safe_tx(plain(FRIEND, 0, Vec::new(), Operation::Call), None);
     assert!(matches!(
-        run_with(&request, &holding(MAX_VAULTS + 1)),
+        run_with(&request, &holding(VAULT_SLOTS + 1)),
         Err(SignError::Refused { .. })
     ));
 }

@@ -16,8 +16,9 @@ use vigil_core_ffi::{
     ChainCall, DelayItem, DelayState, SafeOperation, SafeSignature, SafeTx, SignError, VaultConfig,
     VaultError, VaultParams, VaultSnapshot, delay_execute_call, delay_item_hash, delay_queue_call,
     delay_release_request, delay_skip_expired_call, guardian_cancel_call, guardian_gas_floor,
-    pad_vaults, replace_guardian_tx_matching, safe_exec_call, safe_tx_hash, vault_plan,
-    vault_read_calls, vault_verify,
+    max_guarded_vaults, max_owned_vaults, pad_guardian_addresses, pad_vaults,
+    replace_guardian_tx_matching, safe_exec_call, safe_tx_hash, vault_plan, vault_read_calls,
+    vault_slots, vault_verify,
 };
 
 const OWNER: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
@@ -391,7 +392,7 @@ fn a_matching_replacement_for_other_owners_or_modules_is_refused() {
 #[test]
 fn the_pads_cross_the_boundary_as_owned_text_and_bytes() {
     let pads = pad_vaults(84_532).unwrap();
-    assert_eq!(pads.len(), 4);
+    assert_eq!(pads.len(), 12);
     assert!(
         pads.iter()
             .all(|p| p.chain_id == 84_532 && p.steps.len() == 2)
@@ -401,4 +402,23 @@ fn the_pads_cross_the_boundary_as_owned_text_and_bytes() {
             .all(|p| p.safe.starts_with("0x") && p.delay.len() == 42)
     );
     assert!(pad_vaults(1).unwrap().is_empty());
+}
+
+#[test]
+fn the_vault_limits_come_from_the_core_and_fill_every_slot() {
+    assert_eq!(max_owned_vaults(), 4);
+    assert_eq!(max_guarded_vaults(), 8);
+    assert_eq!(vault_slots(), 12);
+    assert_eq!(pad_vaults(84_532).unwrap().len(), 12);
+}
+
+#[test]
+fn the_pad_guardian_addresses_cross_as_checksummed_text_one_per_guarded_slot() {
+    let addresses = pad_guardian_addresses(84_532).unwrap();
+    assert_eq!(addresses.len(), 8);
+    for address in &addresses {
+        let parsed: alloy_primitives::Address = address.parse().unwrap();
+        assert_eq!(&parsed.to_checksum(None), address);
+    }
+    assert!(pad_guardian_addresses(1).unwrap().is_empty());
 }
