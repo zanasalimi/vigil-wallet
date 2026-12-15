@@ -2,15 +2,12 @@ import type { Hex } from 'viem';
 
 import type { ChainAccess } from '../rpc/access';
 import { implementationChanged } from '../signing/implementation';
-import {
-  transactionRiskVerdicts,
-  type RiskLookup,
-  type SubjectLookup,
-} from '../signing/riskVerdicts';
+import type { RiskLookup, SubjectLookup } from '../signing/riskVerdicts';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import { recordSend, rememberResolution, type PersonaData, type SentKind } from '../store/persona';
 import type { Store } from '../store/store';
 import { broadcastTransaction, type BroadcastFailure } from './broadcast';
+import { checkSend, type SendChecks } from './checks';
 import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { PreparedSend, SendDraft } from './prepare';
 
@@ -37,6 +34,8 @@ export interface ExecuteInput {
   decimals: number;
   kind?: SentKind;
   replaces?: Hex;
+  /** Answers the checks stage already collected for these exact bytes; asked again when absent. */
+  checks?: SendChecks;
 }
 
 export type ExecuteResult =
@@ -54,16 +53,16 @@ export type ExecuteResult =
 export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promise<ExecuteResult> {
   // A missing verdict is not an error: the core marks the transaction as unchecked and asks
   // for more from the user, so every failure here only narrows what is handed over.
-  const query = {
-    chainId: input.draft.chain.id,
-    from: input.draft.from,
-    unsignedTransaction: input.prepared.unsignedTransaction,
-    headBlock: input.prepared.headBlock ?? null,
-  };
-  const [verdict, riskVerdicts] = await Promise.all([
-    deps.verdict?.(query).catch(() => null),
-    transactionRiskVerdicts(deps, query),
-  ]);
+  const checks =
+    input.checks ??
+    (await checkSend(deps, {
+      chainId: input.draft.chain.id,
+      from: input.draft.from,
+      unsignedTransaction: input.prepared.unsignedTransaction,
+      headBlock: input.prepared.headBlock ?? null,
+    }));
+  const verdict = checks.verdict;
+  const riskVerdicts = checks.riskVerdicts;
   const outcome = await deps.signer.requestSignature({
     ...input.prepared.request,
     signer: input.signer,

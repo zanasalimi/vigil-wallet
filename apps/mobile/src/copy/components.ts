@@ -4,6 +4,7 @@
 export const componentCopy = {
   back: 'Back',
   close: 'Close',
+  gotIt: 'Got it',
   sheet: {
     announce: (title: string) => `Sheet, ${title}`,
     handle: 'Drag handle',
@@ -81,5 +82,15 @@ export const componentCopy = {
       body: 'Nothing was opened. You can choose the file again whenever you are ready.',
       action: 'Choose a file',
     },
+  },
+  amountPad: {
+    amount: 'Amount',
+    point: 'Decimal point',
+    delete: 'Delete',
+    presets: 'Quick amounts',
+    quarter: '25%',
+    half: '50%',
+    max: 'Max',
+    over: 'More than you have',
   },
 } as const;

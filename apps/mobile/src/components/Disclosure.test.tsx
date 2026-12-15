@@ -1,0 +1,47 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+
+import { AppText } from './AppText';
+import { Disclosure } from './Disclosure';
+import { haptic } from './haptics';
+
+jest.mock('./haptics', () => ({ haptic: jest.fn() }));
+jest.mock('./useReducedMotion', () => ({
+  useReducedMotion: () => false,
+  useScreenReaderEnabled: () => false,
+}));
+
+describe('Disclosure', () => {
+  it('keeps its content closed until asked, and says so', async () => {
+    await render(
+      <Disclosure label="Details">
+        <AppText>Gas limit</AppText>
+      </Disclosure>,
+    );
+    const toggle = screen.getByRole('button', { name: 'Details' });
+    expect(toggle).toBeCollapsed();
+    expect(screen.queryByText('Gas limit')).toBeNull();
+  });
+
+  it('opens and closes with a selection tick, and speaks the new state', async () => {
+    await render(
+      <Disclosure label="Details">
+        <AppText>Gas limit</AppText>
+      </Disclosure>,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText('Gas limit')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Details' })).toBeExpanded();
+    expect(haptic).toHaveBeenCalledWith('selection');
+    await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.queryByText('Gas limit')).toBeNull();
+  });
+
+  it('can start open', async () => {
+    await render(
+      <Disclosure label="Details" initiallyOpen>
+        <AppText>Gas limit</AppText>
+      </Disclosure>,
+    );
+    expect(screen.getByText('Gas limit')).toBeOnTheScreen();
+  });
+});

@@ -156,6 +156,41 @@ describe('executeSend', () => {
     });
   });
 
+  describe('answers from the checks stage', () => {
+    it('uses them as they are and does not ask the backend a second time', async () => {
+      const { access, persona } = setup(() => Promise.resolve('0x1'));
+      const fake = fakeSigner({ kind: 'cancelled' });
+      const asked: unknown[] = [];
+      const answer = { envelope: 'e30=', requestHash: 'abcd', minBlock: '100' };
+      await executeSend(
+        {
+          access,
+          signer: fake,
+          persona,
+          nowMs: () => 0,
+          verdict: (query) => {
+            asked.push(query);
+            return Promise.resolve({ ok: false, reason: 'timeout' });
+          },
+        },
+        {
+          draft,
+          prepared,
+          signer,
+          recipientName: null,
+          symbol: 'ETH',
+          decimals: 18,
+          checks: {
+            verdict: { ok: true, verdict: answer, implementations: [] },
+            riskVerdicts: [],
+          },
+        },
+      );
+      expect(asked).toEqual([]);
+      expect(fake.requests[0]?.verdicts).toEqual([answer]);
+    });
+  });
+
   describe('risk verdicts', () => {
     it('opens the signer with no risk answers when the core cannot name the subjects', async () => {
       const { access, persona } = setup(() => Promise.resolve('0x1'));

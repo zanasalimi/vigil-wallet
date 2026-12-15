@@ -41,3 +41,13 @@ export const skeletonPulseMs = 1400;
 
 /** Share of a row's width a swipe must cover before revoke is armed. */
 export const swipeArmFraction = 0.4;
+
+/** The amount being typed on the send screen: bigger than any display token, as drawn in the kit. */
+export const amountFontSize = 64;
+export const amountLineHeight = 68;
+/** Height of one key and of the pill under the amount. */
+export const padKeyHeight = 60;
+export const altPillHeight = 34;
+
+/** The small identicon beside a recipient who has been found, as drawn in the kit. */
+export const identiconSmall = 32;

@@ -1,0 +1,31 @@
+import { fiatValueE18, formatFiat, formatTokenDetail } from '../money/amount';
+
+export interface NetworkFeeInput {
+  /** The most the fee can come to, in the coin's smallest unit. */
+  maxFee: bigint;
+  symbol: string;
+  /** Dollar price of the coin scaled by 1e18, or null when there is no usable price. */
+  priceUsdE18: bigint | null;
+  testnet?: boolean;
+}
+
+export interface NetworkFeeText {
+  /** The line shown on the amount and checks screens, without the "Network fee" label. */
+  headline: string;
+  /** The exact ceiling, for the details block. */
+  exact: string;
+  /** Both together, as the signing sheet writes them. */
+  both: string;
+}
+
+/** Fiat leads and is approximate; the exact ceiling follows. Test coins have no fiat anywhere. */
+export function networkFee(input: NetworkFeeInput): NetworkFeeText {
+  const exact = `up to ${formatTokenDetail(input.maxFee, 18)} ${input.symbol}`;
+  if (input.testnet === true) {
+    return { headline: `a small amount of test ${input.symbol}`, exact, both: exact };
+  }
+  if (input.priceUsdE18 === null) return { headline: exact, exact, both: exact };
+  const dollars = formatFiat(fiatValueE18(input.maxFee, 18, input.priceUsdE18));
+  const headline = dollars.startsWith('<') ? `less than ${dollars.slice(2)}` : `about ${dollars}`;
+  return { headline, exact, both: `${headline} (${exact})` };
+}
