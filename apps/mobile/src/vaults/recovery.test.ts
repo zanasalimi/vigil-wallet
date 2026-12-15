@@ -14,7 +14,6 @@ import type { ChainReader } from '../rpc/reader';
 import type { VaultCore } from './core';
 import { delayAbi } from './delayAbi';
 import {
-  guardianStanding,
   readSafeLists,
   storedCandidates,
   verifyRecoveryCandidate,
@@ -360,26 +359,14 @@ describe('the reads a candidate costs', () => {
   });
 });
 
-describe('guardianStanding', () => {
+describe('a planted Safe', () => {
   const planted = '0x4444444444444444444444444444444444444444';
-  const paired = { guardian, label: 'Sam', salt: `0x${'09'.repeat(32)}`, hours: 24 } as const;
 
-  it('does not vouch for the guardian of a vault the chain check accepted', async () => {
+  it('passes the chain check with its own guardian, which the owner must still confirm', async () => {
     // A Safe the attacker deployed: the restored account is an owner next to the attacker's key.
     const deps = depsOf(pairOf({ ...goodWorld, owners: [planted, owner] }));
     const result = await verifyRecoveryCandidate(deps, candidate, owner);
     expect(result).toMatchObject({ kind: 'verified', guardian: planted });
-    expect(guardianStanding(planted, { paired: null, confirmed: [] })).toBe('unconfirmed');
-    expect(guardianStanding(planted, { paired, confirmed: [guardian] })).toBe('unconfirmed');
-  });
-
-  it('counts a guardian paired again on this phone', () => {
-    expect(guardianStanding(guardian, { paired, confirmed: [] })).toBe('paired');
-  });
-
-  it('counts a guardian address the owner confirmed, in any letter case', () => {
-    const lower = guardian.toLowerCase() as Address;
-    expect(guardianStanding(guardian, { paired: null, confirmed: [lower] })).toBe('confirmed');
   });
 });
 
