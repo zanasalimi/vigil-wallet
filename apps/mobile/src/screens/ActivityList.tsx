@@ -1,34 +1,60 @@
+import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { Icon } from '../components/Icon';
+import { ProgressLine } from '../components/ProgressLine';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { Skeleton } from '../components/Skeleton';
 import { TxIcon, type TxStatus } from '../components/TxIcon';
-import { copy } from '../copy/copy';
-import { chainById } from '../chains/chains';
+import { useSlowOp } from '../components/useSlowOp';
+import type { BadgeVariant } from '../components/Badge';
+import { componentCopy } from '../copy/components';
+import { activityCopy } from '../copy/activity';
 import type { Activity } from '../history/useActivity';
 import type { HistoryEntry } from '../history/build';
+import {
+  entrySubtitle,
+  entryTitle,
+  flattenActivity,
+  pendingSeconds,
+  type ActivityItem,
+} from '../history/rows';
 import { formatTokenList, minus } from '../money/amount';
 import { theme } from '../theme';
-import { formatClock, groupByDay } from '../time/time';
+import { isApproval } from '../history/build';
 
 export interface ActivityListProps {
   activity: Activity;
   nowMs: number;
   onOpen: (entry: HistoryEntry) => void;
   onRetry: () => void;
+  /** With both handlers, a pending transfer that can still be replaced shows Speed up and Cancel. */
+  onSpeedUp?: (entry: HistoryEntry) => void;
+  onCancel?: (entry: HistoryEntry) => void;
+  /** Cached rows stay readable offline; the actions that need the network rest. */
+  offline?: boolean;
 }
 
 const statusText: Readonly<Record<HistoryEntry['status'], string>> = {
-  pending: copy.history.status.pending,
-  confirmed: copy.history.status.confirmed,
-  failed: copy.history.status.failed,
-  replaced: copy.history.status.replaced,
-  cancelled: copy.history.status.cancelled,
-  'not-sent': copy.history.status.notSent,
+  pending: activityCopy.status.pending,
+  confirmed: activityCopy.status.confirmed,
+  failed: activityCopy.status.failed,
+  replaced: activityCopy.status.replaced,
+  cancelled: activityCopy.status.cancelled,
+  'not-sent': activityCopy.status.notSent,
+};
+
+const statusBadge: Readonly<Record<HistoryEntry['status'], BadgeVariant>> = {
+  pending: 'warning',
+  confirmed: 'safe',
+  failed: 'danger',
+  replaced: 'neutral',
+  cancelled: 'neutral',
+  'not-sent': 'neutral',
 };
 
 const txStatus: Readonly<Record<HistoryEntry['status'], TxStatus>> = {
@@ -40,109 +66,196 @@ const txStatus: Readonly<Record<HistoryEntry['status'], TxStatus>> = {
   'not-sent': 'stopped',
 };
 
-function who(entry: HistoryEntry): string {
-  if (entry.counterpartyName !== null) return entry.counterpartyName;
-  // The word joiner stops a line break after the ellipsis, which would strand the last four characters.
-  return `${entry.counterparty.slice(0, 6)}…⁠${entry.counterparty.slice(-4)}`;
+export interface ActivityRowProps {
+  entry: HistoryEntry;
+  /** Whole seconds pending, 0 for any other status, so settled rows never re-render with the clock. */
+  pendingSeconds: number;
+  replaceable: boolean;
+  offline: boolean;
+  onOpen: (entry: HistoryEntry) => void;
+  onSpeedUp?: (entry: HistoryEntry) => void;
+  onCancel?: (entry: HistoryEntry) => void;
 }
 
-function describe(entry: HistoryEntry, chainName: string): { title: string; subtitle: string } {
-  const verb = entry.direction === 'sent' ? 'Sent' : 'Received';
-  const preposition = entry.direction === 'sent' ? 'to' : 'from';
-  const status = entry.status === 'confirmed' ? '' : `${statusText[entry.status]} \u00b7 `;
-  const revoke = entry.local?.kind === 'revoke';
-  return {
-    title: revoke
-      ? copy.history.revoked(entry.symbol, who(entry))
-      : `${verb} ${entry.symbol} ${preposition} ${who(entry)}`,
-    subtitle: `${status}${chainName} \u00b7 ${formatClock(entry.atMs)}`,
-  };
+export const ActivityRow = memo(function ActivityRow({
+  entry,
+  pendingSeconds: seconds,
+  replaceable,
+  offline,
+  onOpen,
+  onSpeedUp,
+  onCancel,
+}: ActivityRowProps) {
+  const sign = entry.direction === 'sent' ? minus : '+';
+  const actions = replaceable && onSpeedUp !== undefined && onCancel !== undefined;
+  const state = offline ? 'disabled' : 'default';
+  return (
+    <View>
+      <Row
+        variant="transaction"
+        title={entryTitle(entry)}
+        subtitle={entrySubtitle(entry, seconds)}
+        leading={<TxIcon direction={entry.direction} status={txStatus[entry.status]} />}
+        {...(isApproval(entry)
+          ? {}
+          : { value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}` })}
+        badge={{ label: statusText[entry.status], variant: statusBadge[entry.status] }}
+        valueTone={
+          entry.status === 'failed'
+            ? 'danger'
+            : entry.direction === 'received'
+              ? 'positive'
+              : 'default'
+        }
+        onPress={() => {
+          onOpen(entry);
+        }}
+        testID={`activity-${entry.id}`}
+      />
+      {actions ? (
+        <View style={styles.actions}>
+          <View style={styles.buttons}>
+            <Button
+              variant="secondary"
+              size="md"
+              width="fill"
+              state={state}
+              icon={
+                <Icon name="flash" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+              }
+              label={activityCopy.speedUp}
+              onPress={() => {
+                onSpeedUp(entry);
+              }}
+              testID={`speed-up-${entry.id}`}
+            />
+            <Button
+              variant="destructive-soft"
+              size="md"
+              width="fill"
+              state={state}
+              label={activityCopy.cancel}
+              onPress={() => {
+                onCancel(entry);
+              }}
+              testID={`cancel-${entry.id}`}
+            />
+          </View>
+          {offline ? (
+            <AppText variant="footnote" color="secondary" testID={`needs-connection-${entry.id}`}>
+              {activityCopy.needsConnection}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
+export function ActivityHeader({ label }: { label: string }) {
+  return <SectionHeader title={label} />;
 }
 
-export function ActivityList({ activity, nowMs, onOpen, onRetry }: ActivityListProps) {
-  if (activity.status === 'loading') {
-    return (
+/** The skeleton rows with the shared wait: words after 2 s, Try again after 10 s. */
+export function ActivityLoading({ onRetry }: { onRetry: () => void }) {
+  const phase = useSlowOp({ running: true });
+  return (
+    <View>
       <View
         style={styles.skeletons}
         accessible
         accessibilityState={{ busy: true }}
-        accessibilityLabel={copy.common.loading}
+        accessibilityLabel={activityCopy.loading}
+        testID="activity-loading"
       >
         {[0, 1, 2].map((key) => (
           <Skeleton key={key} width="100%" height={theme.size['row-min']} radius="md" />
         ))}
       </View>
-    );
-  }
-  if (activity.status === 'error') {
-    return (
-      <EmptyState
-        mood="warn"
-        title={copy.history.partial(activity.failedChains.join(', '))}
-        body=""
-        actionLabel={copy.common.retry}
-        onAction={onRetry}
-        testID="activity-error"
+      <ProgressLine
+        phase={phase}
+        words={activityCopy.loading}
+        actions={[{ label: componentCopy.slowOp.tryAgain, onPress: onRetry }]}
       />
-    );
-  }
-  if (activity.entries.length === 0) {
-    return (
-      <EmptyState
-        mood="sleep"
-        title={copy.history.emptyTitle}
-        body={copy.history.emptyBody}
-        testID="activity-empty"
-      />
-    );
-  }
+    </View>
+  );
+}
+
+export function ActivityError({ onRetry }: { onRetry: () => void }) {
   return (
-    <View>
-      {activity.failedChains.map((name) => (
+    <EmptyState
+      mood="warn"
+      title={activityCopy.error}
+      body=""
+      actionLabel={componentCopy.slowOp.tryAgain}
+      onAction={onRetry}
+      testID="activity-error"
+    />
+  );
+}
+
+export function ActivityEmpty() {
+  return (
+    <EmptyState
+      mood="sleep"
+      title={activityCopy.empty.title}
+      body={activityCopy.empty.body}
+      testID="activity-empty"
+    />
+  );
+}
+
+export function ActivityPartial({ networks }: { networks: readonly string[] }) {
+  return (
+    <>
+      {networks.map((name) => (
         <AppText key={name} variant="footnote" color="secondary" style={styles.partial}>
-          {copy.history.partial(name)}
+          {activityCopy.partial(name)}
         </AppText>
       ))}
-      {groupByDay(activity.entries, nowMs).map((group) => (
-        <View key={group.label}>
-          <SectionHeader title={group.label} />
-          {group.items.map((entry) => {
-            const text = describe(entry, chainById(entry.chainId).name);
-            const sign = entry.direction === 'sent' ? minus : '+';
-            return (
-              <Row
-                key={entry.id}
-                variant="transaction"
-                title={text.title}
-                subtitle={text.subtitle}
-                leading={<TxIcon direction={entry.direction} status={txStatus[entry.status]} />}
-                {...(entry.local?.kind === 'revoke'
-                  ? {}
-                  : {
-                      value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
-                    })}
-                valueTone={
-                  entry.status === 'failed'
-                    ? 'danger'
-                    : entry.direction === 'received'
-                      ? 'positive'
-                      : 'default'
-                }
-                onPress={() => {
-                  onOpen(entry);
-                }}
-                testID={`activity-${entry.id}`}
-              />
-            );
-          })}
-        </View>
-      ))}
+    </>
+  );
+}
+
+/** The newest-first list for Home and Token detail. The Activity screen virtualises the same rows. */
+export function ActivityList({
+  activity,
+  nowMs,
+  onOpen,
+  onRetry,
+  onSpeedUp,
+  onCancel,
+  offline = false,
+}: ActivityListProps) {
+  if (activity.status === 'loading') return <ActivityLoading onRetry={onRetry} />;
+  if (activity.status === 'error' && !offline) return <ActivityError onRetry={onRetry} />;
+  if (activity.entries.length === 0) return <ActivityEmpty />;
+  const items: ActivityItem[] = flattenActivity(activity.entries, nowMs, activity.isReplaceable);
+  return (
+    <View>
+      <ActivityPartial networks={activity.failedChains} />
+      {items.map((item) =>
+        item.kind === 'header' ? (
+          <ActivityHeader key={item.key} label={item.label} />
+        ) : (
+          <ActivityRow
+            key={item.key}
+            entry={item.entry}
+            pendingSeconds={pendingSeconds(item.entry, nowMs)}
+            replaceable={item.replaceable}
+            offline={offline}
+            onOpen={onOpen}
+            {...(onSpeedUp === undefined ? {} : { onSpeedUp })}
+            {...(onCancel === undefined ? {} : { onCancel })}
+          />
+        ),
+      )}
       {activity.canLoadOlder ? (
         <View style={styles.older}>
           <Button
             variant="secondary"
             size="md"
-            label={copy.history.loadOlder}
+            label={activityCopy.loadOlder}
             onPress={() => {
               void activity.loadOlder();
             }}
@@ -157,4 +270,10 @@ const styles = StyleSheet.create({
   skeletons: { gap: theme.space['3'], paddingVertical: theme.space['4'] },
   partial: { paddingVertical: theme.space['2'] },
   older: { paddingVertical: theme.space['4'] },
+  actions: {
+    gap: theme.space['1'],
+    paddingHorizontal: theme.space['screen-gutter'],
+    paddingBottom: theme.space['3'],
+  },
+  buttons: { flexDirection: 'row', gap: theme.space['2'] },
 });

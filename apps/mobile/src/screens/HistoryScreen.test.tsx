@@ -70,89 +70,219 @@ async function show(wallet: WalletServices) {
   });
 }
 
+const failing = (url: string) =>
+  fakeReader(url, {
+    head: () => Promise.reject(new Error('down')),
+    transferLogs: () => Promise.reject(new Error('down')),
+    transaction: () => Promise.resolve(null),
+    receipt: () => Promise.resolve(null),
+    transactionCount: () => Promise.reject(new Error('down')),
+  });
+
+const rowId = `activity-0x${'b'.repeat(64)}:local`;
+
+async function settle(ms = 30) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
 describe('HistoryScreen', () => {
-  it('shows an empty state for a new account', async () => {
-    await show(build(false).wallet);
-    expect(screen.getByText('Nothing here yet')).toBeOnTheScreen();
-  });
-
-  it('has a large title and the filters as chips, with All chosen first', async () => {
-    await show(build(false).wallet);
-    expect(screen.getByRole('header', { name: 'Activity' })).toBeOnTheScreen();
-    expect(screen.getByTestId('history-filter-all')).toBeSelected();
-    await fireEvent.press(screen.getByTestId('history-filter-sent'));
-    expect(screen.getByTestId('history-filter-sent')).toBeSelected();
-    expect(screen.getByTestId('history-filter-all')).not.toBeSelected();
-  });
-
-  it('draws a pending send with its glyph and a clock badge', async () => {
-    await show(build(true).wallet);
-    expect(
-      screen.getByTestId('tx-icon-pending', { includeHiddenElements: true }),
-    ).toBeOnTheScreen();
-  });
-
-  it('shows the one-time note and remembers that it was dismissed', async () => {
-    const { wallet } = build(false);
-    await show(wallet);
-    expect(screen.getByText(/ETH sent to you from elsewhere/)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Got it'));
-    expect(wallet.persona.get().historyNoteSeen).toBe(true);
-  });
-
-  it('lists a revoke by what it removed, with no amount', async () => {
-    const { wallet } = build(false);
-    wallet.persona.set((data) =>
-      recordSend(data, {
-        ...pending(wallet.nowMs()),
-        kind: 'revoke',
-        token: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
-        amount: 0n,
-        symbol: 'TKN',
-        decimals: 0,
-      }),
-    );
-    await show(wallet);
-    expect(screen.getByText(/^Revoked TKN access for 0x2222/)).toBeOnTheScreen();
-    expect(screen.queryByText(/^[-−]0 TKN$/)).toBeNull();
-  });
-
-  it('lists a pending send with its status', async () => {
-    await show(build(true).wallet);
-    expect(screen.getByText(/Pending/)).toBeOnTheScreen();
-  });
-
-  it('keeps the shortened recipient on one line by joining it across the ellipsis', async () => {
-    await show(build(true).wallet);
-    expect(screen.getByText('Sent ETH to 0x2222…⁠2222')).toBeOnTheScreen();
-  });
-
-  it('speeds up a pending send with the Fast fee by default', async () => {
-    const { wallet, signer } = build(true);
-    await show(wallet);
-    await fireEvent.press(screen.getByTestId(`activity-0x${'b'.repeat(64)}:local`));
-    await fireEvent.press(screen.getByTestId('speed-up'));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
+  describe('empty', () => {
+    it('says there is no activity yet and what will show up here', async () => {
+      await show(build(false).wallet);
+      expect(screen.getByText('No activity yet')).toBeOnTheScreen();
+      expect(screen.getByText('Sends, receives and approvals show up here.')).toBeOnTheScreen();
     });
-    expect(screen.getByTestId('option-fast')).toBeSelected();
-    await fireEvent.press(screen.getByTestId('confirm-replace'));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
-    expect(signer.requests).toHaveLength(1);
-    expect(wallet.persona.get().sent.some((record) => record.kind === 'speed-up')).toBe(true);
   });
 
-  it('offers only one fee level when cancelling', async () => {
-    const { wallet } = build(true);
-    await show(wallet);
-    await fireEvent.press(screen.getByTestId(`activity-0x${'b'.repeat(64)}:local`));
-    await fireEvent.press(screen.getByTestId('cancel-send'));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
+  describe('filters', () => {
+    it('has a large title and four chips, with All chosen first', async () => {
+      await show(build(false).wallet);
+      expect(screen.getByRole('header', { name: 'Activity' })).toBeOnTheScreen();
+      for (const key of ['all', 'sent', 'received', 'approvals']) {
+        expect(screen.getByTestId(`history-filter-${key}`)).toBeOnTheScreen();
+      }
+      expect(screen.getByTestId('history-filter-all')).toBeSelected();
+      await fireEvent.press(screen.getByTestId('history-filter-sent'));
+      expect(screen.getByTestId('history-filter-sent')).toBeSelected();
+      expect(screen.getByTestId('history-filter-all')).not.toBeSelected();
     });
-    expect(screen.queryByTestId('option-fastest')).toBeNull();
-    expect(screen.getByText('Cancel this send?')).toBeOnTheScreen();
+
+    it('keeps a revoke under Approvals and out of Sent', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordSend(data, { ...pending(wallet.nowMs()), kind: 'revoke', amount: 0n }),
+      );
+      await show(wallet);
+      await fireEvent.press(screen.getByTestId('history-filter-sent'));
+      expect(screen.queryByText('Revoked ETH access')).toBeNull();
+      await fireEvent.press(screen.getByTestId('history-filter-approvals'));
+      expect(screen.getByText('Revoked ETH access')).toBeOnTheScreen();
+    });
+  });
+
+  describe('rows', () => {
+    it('groups by day and names Sent with the other side underneath', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordSend(data, { ...pending(wallet.nowMs()), status: 'confirmed' }),
+      );
+      await show(wallet);
+      expect(screen.getByText('Today')).toBeOnTheScreen();
+      expect(screen.getAllByText('Sent')).toHaveLength(2);
+      expect(screen.getByText(/^To 0x2222…\u20602222/)).toBeOnTheScreen();
+      expect(screen.getByText('Confirmed')).toBeOnTheScreen();
+    });
+
+    it('counts a pending send in seconds', async () => {
+      await show(build(true).wallet);
+      expect(screen.getByText(/^Pending · \d+ s$/)).toBeOnTheScreen();
+    });
+
+    it('draws a pending send with its glyph, a clock badge and the word Pending', async () => {
+      await show(build(true).wallet);
+      expect(
+        screen.getByTestId('tx-icon-pending', { includeHiddenElements: true }),
+      ).toBeOnTheScreen();
+      expect(screen.getByText('Pending')).toBeOnTheScreen();
+    });
+
+    it('lists a revoke by what it removed, with no amount', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordSend(data, {
+          ...pending(wallet.nowMs()),
+          kind: 'revoke',
+          token: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+          amount: 0n,
+          symbol: 'TKN',
+          decimals: 0,
+        }),
+      );
+      await show(wallet);
+      expect(screen.getByText('Revoked TKN access')).toBeOnTheScreen();
+      expect(screen.queryByText(/^[-−]0 TKN$/)).toBeNull();
+    });
+
+    it('says plainly what a failed send means', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordSend(data, { ...pending(wallet.nowMs()), status: 'failed', feePaid: 1_000n }),
+      );
+      await show(wallet);
+      expect(
+        screen.getByText('Failed. Nothing was sent. You paid a network fee.'),
+      ).toBeOnTheScreen();
+      expect(screen.getByText('Failed')).toBeOnTheScreen();
+    });
+
+    it('shows the one-time note and remembers that it was dismissed', async () => {
+      const { wallet } = build(false);
+      await show(wallet);
+      expect(screen.getByText(/ETH sent to you from elsewhere/)).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Got it'));
+      expect(wallet.persona.get().historyNoteSeen).toBe(true);
+    });
+  });
+
+  describe('loading', () => {
+    it('shows skeleton rows first, then words after 2 s and Try again after 10 s', async () => {
+      jest.useFakeTimers();
+      try {
+        const pendingNode = fakeReader('a', {
+          head: () => new Promise<never>(() => undefined),
+          transferLogs: () => new Promise<never>(() => undefined),
+          transactionCount: () => new Promise<never>(() => undefined),
+        });
+        const wallet = testServices({ access: accessWith([pendingNode, pendingNode]) });
+        await render(
+          <WalletProvider services={wallet}>
+            <HistoryScreen
+              account={{ ...testAccount, name: 'Account 1' }}
+              onBack={() => undefined}
+            />
+          </WalletProvider>,
+        );
+        expect(screen.getByTestId('activity-loading')).toBeOnTheScreen();
+        expect(screen.queryByText('Getting your activity...')).toBeNull();
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(2000);
+        });
+        expect(screen.getByText('Getting your activity...')).toBeOnTheScreen();
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(8000);
+        });
+        expect(screen.getByText('Try again')).toBeOnTheScreen();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  describe('error', () => {
+    it('says it could not load and offers Try again', async () => {
+      const wallet = testServices({ access: accessWith([failing('a'), failing('b')]) });
+      await show(wallet);
+      expect(screen.getByText("Couldn't load your activity. Try again.")).toBeOnTheScreen();
+      expect(screen.getByText('Try again')).toBeOnTheScreen();
+    });
+  });
+
+  describe('offline', () => {
+    it('keeps the cached list, says how old it is and rests Speed up and Cancel', async () => {
+      const { wallet } = build(true);
+      await show(wallet);
+      expect(screen.getByTestId(`speed-up-0x${'b'.repeat(64)}:local`)).toBeOnTheScreen();
+      await act(() => {
+        wallet.connectivity.set({ offline: true });
+      });
+      expect(screen.getByText('Pending')).toBeOnTheScreen();
+      expect(screen.getByText(/^Updated /)).toBeOnTheScreen();
+      expect(screen.getByTestId(`speed-up-0x${'b'.repeat(64)}:local`)).toBeDisabled();
+      expect(screen.getByTestId(`cancel-0x${'b'.repeat(64)}:local`)).toBeDisabled();
+      expect(screen.getByText('Needs a connection')).toBeOnTheScreen();
+    });
+
+    it('shows what is saved on this phone when the screen opens offline', async () => {
+      const { wallet } = build(true);
+      wallet.connectivity.set({ offline: true });
+      await show(wallet);
+      expect(screen.getByText('Showing what is saved on this phone.')).toBeOnTheScreen();
+    });
+  });
+
+  describe('speed up and cancel', () => {
+    it('shows both actions on a pending send that the chain has not used', async () => {
+      await show(build(true).wallet);
+      expect(screen.getByText('Speed up')).toBeOnTheScreen();
+      expect(screen.getByText('Cancel')).toBeOnTheScreen();
+    });
+
+    it('offers no actions once the chain has used the slot', async () => {
+      const { wallet } = build(true);
+      const used = fakeReader('a', { ...node('a'), transactionCount: () => Promise.resolve(9) });
+      wallet.access = accessWith([used, used]);
+      await show(wallet);
+      expect(screen.queryByTestId(`speed-up-0x${'b'.repeat(64)}:local`)).toBeNull();
+    });
+
+    it('opens the sheet from the row and sends the replacement for signing', async () => {
+      const { wallet, signer } = build(true);
+      await show(wallet);
+      await fireEvent.press(screen.getByTestId(`speed-up-0x${'b'.repeat(64)}:local`));
+      await settle();
+      expect(screen.getByText('Speed up this transfer')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId('replace-confirm'));
+      await settle();
+      expect(signer.requests).toHaveLength(1);
+      expect(wallet.persona.get().sent.some((record) => record.kind === 'speed-up')).toBe(true);
+    });
+
+    it('opens the details sheet when the row itself is pressed', async () => {
+      await show(build(true).wallet);
+      await fireEvent.press(screen.getByTestId(rowId));
+      expect(screen.getByText('Details')).toBeOnTheScreen();
+    });
   });
 });

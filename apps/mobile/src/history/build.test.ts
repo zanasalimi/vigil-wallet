@@ -144,4 +144,15 @@ describe('filterEntries', () => {
     expect(filterEntries(result.visible, 'received')).toHaveLength(1);
     expect(filterEntries(result.visible, 'all')).toHaveLength(2);
   });
+
+  it('keeps revokes under Approvals and out of Sent', () => {
+    const revoke = local({ kind: 'revoke', hash: txHash(10), token: usdc, amount: 0n });
+    const result = buildHistory({ ...base, sent: [local(), revoke], logs: [] });
+    expect(filterEntries(result.visible, 'approvals').map((entry) => entry.local?.kind)).toEqual([
+      'revoke',
+    ]);
+    expect(filterEntries(result.visible, 'sent').map((entry) => entry.local?.kind)).toEqual([
+      'send',
+    ]);
+  });
 });

@@ -5,7 +5,7 @@ import type { TransferLog } from '../rpc/reader';
 import type { SentRecord, SentStatus } from '../store/persona';
 
 export type HiddenReason = 'forged-zero' | 'spam-token' | 'lookalike-sender' | 'zero-value';
-export type HistoryFilter = 'all' | 'sent' | 'received';
+export type HistoryFilter = 'all' | 'sent' | 'received' | 'approvals';
 
 export interface LogObservation {
   log: TransferLog;
@@ -141,9 +141,22 @@ export function buildHistory(input: HistoryInput): HistoryResult {
   };
 }
 
+/** A revoke moves no money, so it lives under Approvals rather than Sent. */
+export function isApproval(entry: HistoryEntry): boolean {
+  return entry.local?.kind === 'revoke';
+}
+
 export function filterEntries(
   entries: readonly HistoryEntry[],
   filter: HistoryFilter,
 ): HistoryEntry[] {
-  return filter === 'all' ? [...entries] : entries.filter((entry) => entry.direction === filter);
+  switch (filter) {
+    case 'all':
+      return [...entries];
+    case 'approvals':
+      return entries.filter(isApproval);
+    case 'sent':
+    case 'received':
+      return entries.filter((entry) => entry.direction === filter && !isApproval(entry));
+  }
 }
