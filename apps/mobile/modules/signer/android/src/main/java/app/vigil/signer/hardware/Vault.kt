@@ -60,15 +60,15 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
   }
 
   /** Settings both personas share, kept in the marker so they are never a file of their own. */
-  data class Flags(val biometricEnrolled: Boolean = false, val passcode: Boolean = false)
+  data class Flags(val biometricEnrolled: Boolean = false)
 
   fun flags(): Flags {
     val byte = open(MARKER).firstOrNull()?.toInt() ?: 0
-    return Flags(biometricEnrolled = byte and BIOMETRIC_BIT != 0, passcode = byte and PASSCODE_BIT != 0)
+    return Flags(biometricEnrolled = byte and BIOMETRIC_BIT != 0)
   }
 
   fun writeFlags(flags: Flags) {
-    val byte = (if (flags.biometricEnrolled) BIOMETRIC_BIT else 0) or (if (flags.passcode) PASSCODE_BIT else 0)
+    val byte = if (flags.biometricEnrolled) BIOMETRIC_BIT else 0
     files.writeAll(mapOf(MARKER to wrapper.wrap(byteArrayOf(byte.toByte()))))
   }
 
@@ -186,7 +186,6 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
     const val BIO = "bio.blob"
     const val BACKUP = "backup.file"
     private const val BIOMETRIC_BIT = 1
-    private const val PASSCODE_BIT = 2
 
     // Neutral names: nothing here says which slot is real.
     fun slotName(letter: SlotLetter) = "slot-${letter.name.lowercase()}.blob"

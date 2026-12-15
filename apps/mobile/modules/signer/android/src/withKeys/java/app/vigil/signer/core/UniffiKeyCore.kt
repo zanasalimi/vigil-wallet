@@ -89,7 +89,7 @@ class UniffiKeyCore : KeyCore {
   override fun provision(
     seed: CoreSeed,
     mode: InstallMode,
-    pin: ByteArray,
+    password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
     presenceKeyB: ByteArray?,
@@ -98,7 +98,7 @@ class UniffiKeyCore : KeyCore {
     guardKey {
       val held = seed as Held
       uniffi.vigil_core_ffi.provision(
-        held.seed, if (mode == InstallMode.Guardian) uniffi.vigil_core_ffi.SlotMode.GUARDIAN else uniffi.vigil_core_ffi.SlotMode.WALLET, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
+        held.seed, if (mode == InstallMode.Guardian) uniffi.vigil_core_ffi.SlotMode.GUARDIAN else uniffi.vigil_core_ffi.SlotMode.WALLET, password, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
         presenceKeyA, presenceKeyB, Binding(hardware),
       ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
     }
@@ -110,8 +110,14 @@ class UniffiKeyCore : KeyCore {
       throw KeyFailure(KeyFailureCode.Internal)
     }
 
-  override fun unlock(pin: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession =
-    guardUnlock { Opened(uniffi.vigil_core_ffi.unlock(pin, slotA, slotB, Binding(hardware))) }
+  override fun unlock(password: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession =
+    guardUnlock { Opened(uniffi.vigil_core_ffi.unlock(password, slotA, slotB, Binding(hardware))) }
+
+  // Normalising and the rules for a new password are the core's alone. A core built without
+  // them reports them as not available, and the module refuses to set a password.
+  override fun normalisePassword(text: String): ByteArray = throw KeyFailure(KeyFailureCode.NotAvailable)
+
+  override fun passwordSettable(password: ByteArray): Boolean = throw KeyFailure(KeyFailureCode.NotAvailable)
 
   override fun unlockWithKeys(keyA: ByteArray, keyB: ByteArray, slotA: ByteArray, slotB: ByteArray): CoreSession =
     guardUnlock { Opened(uniffi.vigil_core_ffi.unlockWithKeys(keyA, keyB, slotA, slotB)) }
@@ -125,7 +131,7 @@ class UniffiKeyCore : KeyCore {
   override fun restore(
     backup: CoreBackup,
     mode: InstallMode,
-    pin: ByteArray,
+    password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
     presenceKeyB: ByteArray?,
@@ -134,7 +140,7 @@ class UniffiKeyCore : KeyCore {
     guardKey {
       val opened = backup as OpenedFile
       uniffi.vigil_core_ffi.restore(
-        opened.backup, if (mode == InstallMode.Guardian) uniffi.vigil_core_ffi.SlotMode.GUARDIAN else uniffi.vigil_core_ffi.SlotMode.WALLET, pin, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
+        opened.backup, if (mode == InstallMode.Guardian) uniffi.vigil_core_ffi.SlotMode.GUARDIAN else uniffi.vigil_core_ffi.SlotMode.WALLET, password, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
         presenceKeyA, presenceKeyB, Binding(hardware),
       ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
     }
@@ -296,7 +302,7 @@ class UniffiKeyCore : KeyCore {
       guardSign {
         val ffiConfirmation = when (confirmation) {
           is Confirmation.Presence -> FfiConfirmation.Presence(confirmation.signature)
-          is Confirmation.Pin -> FfiConfirmation.Pin(confirmation.pin)
+          is Confirmation.Password -> FfiConfirmation.Pin(confirmation.password)
         }
         val request = input.request(::minted)
         try {
@@ -310,18 +316,18 @@ class UniffiKeyCore : KeyCore {
 
     override fun storeSeal(document: ByteArray): ByteArray = guardKey { session.storeSeal(document) }
 
-    override fun changePin(newPin: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray =
-      guardKey { session.changePin(newPin, otherSlot, Binding(hardware)) }
+    override fun changePassword(newPassword: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray =
+      guardKey { session.changePin(newPassword, otherSlot, Binding(hardware)) }
 
     override fun biometricKey(): ByteArray = guardKey { session.biometricKey() }
 
     override fun presenceKey(): ByteArray? = guardKey { session.presenceKey() }
 
-    override fun replacePresenceKey(pin: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray =
-      guardKey { session.replacePresenceKey(pin, presenceKey, Binding(hardware)) }
+    override fun replacePresenceKey(password: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray =
+      guardKey { session.replacePresenceKey(password, presenceKey, Binding(hardware)) }
 
-    override fun revealSeed(pin: ByteArray, hardware: HardwareDevice): ByteArray =
-      guardKey { session.revealSeed(pin, Binding(hardware)) }
+    override fun revealSeed(password: ByteArray, hardware: HardwareDevice): ByteArray =
+      guardKey { session.revealSeed(password, Binding(hardware)) }
 
     override fun backupSeal(
       passphrase: ByteArray,
@@ -336,8 +342,10 @@ class UniffiKeyCore : KeyCore {
         ).let { BackupWritten(it.file, it.slotBlob) }
       }
 
-    override fun sealDecoy(duressPin: ByteArray, presenceKeyB: ByteArray?, hardware: HardwareDevice): SealedPersona =
-      guardKey { session.sealDecoy(duressPin, presenceKeyB, Binding(hardware)).let { SealedPersona(it.slot, it.store) } }
+    override fun sealOther(newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): SealedPersona =
+      guardKey { session.sealDecoy(newPassword, presenceKey, Binding(hardware)).let { SealedPersona(it.slot, it.store) } }
+
+    override fun clearOther(hardware: HardwareDevice): SealedPersona = throw KeyFailure(KeyFailureCode.NotAvailable)
 
     override fun lock() {
       replacements.clear()
@@ -451,9 +459,14 @@ private inline fun <T> guardSign(block: () -> T): T =
     throw SignFailure(codeOf(error, SignFailureCode.entries, SignFailureCode.Internal), reasons)
   }
 
-// The generated error classes are named after the Rust variants, as are the codes here.
-private fun <E : Enum<E>> codeOf(error: Throwable, codes: List<E>, fallback: E): E =
-  codes.firstOrNull { it.name == error.javaClass.simpleName } ?: fallback
+// The generated error classes are named after the Rust variants, as are the codes here. A core
+// that still names the secret a PIN reports the same errors under their earlier names.
+private fun <E : Enum<E>> codeOf(error: Throwable, codes: List<E>, fallback: E): E {
+  val name = error.javaClass.simpleName.let { EARLIER_NAMES[it] ?: it }
+  return codes.firstOrNull { it.name == name } ?: fallback
+}
+
+private val EARLIER_NAMES = mapOf("WrongPin" to "WrongPassword", "InvalidPin" to "InvalidPassword", "PinsEqual" to "PasswordsEqual")
 
 private fun wire(code: ReasonCode): String = code.name.lowercase()
 

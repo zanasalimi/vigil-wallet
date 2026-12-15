@@ -1,6 +1,13 @@
 package app.vigil.signer.flow
 
 import app.vigil.signer.core.BackupWritten
+import app.vigil.signer.core.CoreBackup
+import app.vigil.signer.core.CoreSeed
+import app.vigil.signer.core.FeedPage
+import app.vigil.signer.core.KeyCore
+import app.vigil.signer.core.UnlockFailure
+import app.vigil.signer.core.UnlockFailureCode
+import app.vigil.signer.core.WordCount
 import app.vigil.signer.core.CoreSession
 import app.vigil.signer.core.Confirmation
 import app.vigil.signer.core.FilterEntry
@@ -31,6 +38,7 @@ import app.vigil.signer.logic.AttemptCounter
 import app.vigil.signer.logic.AttemptRecord
 import app.vigil.signer.logic.AttemptStore
 import app.vigil.signer.logic.BootClock
+import app.vigil.signer.logic.SecretOutcome
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,8 +93,11 @@ private val params = KdfParams(1024u, 1u, 1u.toUByte())
 private class FakeSession(
   private val letter: SlotLetter,
   private val onBackup: (file: ByteArray?, store: ByteArray) -> BackupWritten = { _, _ -> BackupWritten(ByteArray(0), ByteArray(0)) },
-  private val onDecoy: () -> SealedPersona = { SealedPersona(ByteArray(0), ByteArray(0)) },
+  private val onSealOther: (ByteArray) -> SealedPersona = { SealedPersona(ByteArray(0), ByteArray(0)) },
+  private val onClearOther: () -> SealedPersona = { SealedPersona(ByteArray(0), ByteArray(0)) },
+  private val onChange: (ByteArray, ByteArray) -> ByteArray = { _, _ -> ByteArray(0) },
 ) : CoreSession {
+  var closed = false
   override fun slot() = letter
 
   override fun backupSeal(
@@ -97,7 +108,9 @@ private class FakeSession(
     hardware: HardwareDevice,
   ) = onBackup(file, store)
 
-  override fun sealDecoy(duressPin: ByteArray, presenceKeyB: ByteArray?, hardware: HardwareDevice) = onDecoy()
+  override fun sealOther(newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice) = onSealOther(newPassword)
+
+  override fun clearOther(hardware: HardwareDevice) = onClearOther()
 
   override fun address(index: UInt): String = error("unused")
 
@@ -135,19 +148,79 @@ private class FakeSession(
 
   override fun storeSeal(document: ByteArray): ByteArray = error("unused")
 
-  override fun changePin(newPin: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray = error("unused")
+  override fun changePassword(newPassword: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray =
+    onChange(newPassword, otherSlot)
 
   override fun biometricKey(): ByteArray = error("unused")
 
   override fun presenceKey(): ByteArray? = error("unused")
 
-  override fun replacePresenceKey(pin: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray = error("unused")
+  override fun replacePresenceKey(password: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray = error("unused")
 
-  override fun revealSeed(pin: ByteArray, hardware: HardwareDevice): ByteArray = error("unused")
+  override fun revealSeed(password: ByteArray, hardware: HardwareDevice): ByteArray = error("unused")
 
   override fun lock() = Unit
 
-  override fun close() = Unit
+  override fun close() {
+    closed = true
+  }
+}
+
+/** A core whose slots open with fixed passwords: "real one!!" opens A and "other one!!" opens B. */
+private class FakeCore(private val settable: (String) -> Boolean = { it.length >= 10 }) : KeyCore {
+  var unlocks = 0
+  val opened = mutableListOf<FakeSession>()
+
+  override fun unlock(password: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession {
+    unlocks += 1
+    val letter = when (String(password)) {
+      "real one!!", "123456" -> SlotLetter.A
+      "other one!!" -> SlotLetter.B
+      "broken!!!!" -> throw UnlockFailure(UnlockFailureCode.Hardware)
+      else -> throw UnlockFailure(UnlockFailureCode.WrongPassword)
+    }
+    return FakeSession(letter).also { opened += it }
+  }
+
+  override fun passwordSettable(password: ByteArray) = settable(String(password))
+
+  override fun normalisePassword(text: String): ByteArray = text.toByteArray()
+
+  override fun bip39Words(): List<String> = error("unused")
+
+  override fun generateSeed(wordCount: WordCount): CoreSeed = error("unused")
+
+  override fun seedFromWordIndices(packed: ByteArray): CoreSeed = error("unused")
+
+  override fun calibrateKdf(): KdfParams = error("unused")
+
+  override fun provision(
+    seed: CoreSeed,
+    mode: InstallMode,
+    password: ByteArray,
+    params: KdfParams,
+    presenceKeyA: ByteArray?,
+    presenceKeyB: ByteArray?,
+    hardware: HardwareDevice,
+  ): Provisioned = error("unused")
+
+  override fun unlockWithKeys(keyA: ByteArray, keyB: ByteArray, slotA: ByteArray, slotB: ByteArray): CoreSession = error("unused")
+
+  override fun passphraseAcceptable(passphrase: ByteArray): Boolean = error("unused")
+
+  override fun openBackup(file: ByteArray, passphrase: ByteArray): CoreBackup = error("unused")
+
+  override fun restore(
+    backup: CoreBackup,
+    mode: InstallMode,
+    password: ByteArray,
+    params: KdfParams,
+    presenceKeyA: ByteArray?,
+    presenceKeyB: ByteArray?,
+    hardware: HardwareDevice,
+  ): Provisioned = error("unused")
+
+  override fun wakeMatches(page: FeedPage, installSalt: ByteArray, filter: ByteArray): Boolean = error("unused")
 }
 
 class WalletFlowsTest {
@@ -193,7 +266,7 @@ class WalletFlowsTest {
   @Test
   fun `the lock-out counts down against the boot clock`() {
     provision()
-    attempts.record = AttemptRecord(6, 0, "boot-1")
+    attempts.record = AttemptRecord(10, 0, "boot-1")
     val full = flows.lockoutRemainingMs()
     assertTrue(full > 0)
     clock.now = 10_000
@@ -252,11 +325,13 @@ class WalletFlowsTest {
     assertArrayEquals(ByteArray(8) { 1 }, vault.slots().first)
   }
 
+  private fun bytes(text: String) = text.toByteArray()
+
   @Test
-  fun `the second PIN replaces slot B and its store only`() {
+  fun `a second password from slot A replaces slot B and its store only`() {
     provision()
-    val session = FakeSession(SlotLetter.A, onDecoy = { SealedPersona(ByteArray(8) { 5 }, ByteArray(8) { 6 }) })
-    flows.sealDecoy(session, ByteArray(6), null, NoHardware)
+    val session = FakeSession(SlotLetter.A, onSealOther = { SealedPersona(ByteArray(8) { 5 }, ByteArray(8) { 6 }) })
+    assertEquals(SecretOutcome.Done, flows.sealOther(FakeCore(), session, bytes("second one!"), null, NoHardware))
     assertArrayEquals(ByteArray(8) { 1 }, vault.slots().first)
     assertArrayEquals(ByteArray(8) { 5 }, vault.slots().second)
     assertArrayEquals(ByteArray(8) { 3 }, vault.stores().first)
@@ -264,21 +339,149 @@ class WalletFlowsTest {
   }
 
   @Test
-  fun `the second PIN cannot be set from slot B and writes nothing`() {
+  fun `a second password from slot B does the same work on slot A`() {
+    provision()
+    val session = FakeSession(SlotLetter.B, onSealOther = { SealedPersona(ByteArray(8) { 5 }, ByteArray(8) { 6 }) })
+    assertEquals(SecretOutcome.Done, flows.sealOther(FakeCore(), session, bytes("second one!"), null, NoHardware))
+    assertArrayEquals(ByteArray(8) { 5 }, vault.slots().first)
+    assertArrayEquals(ByteArray(8) { 2 }, vault.slots().second)
+    assertArrayEquals(ByteArray(8) { 6 }, vault.stores().first)
+    assertArrayEquals(ByteArray(8) { 4 }, vault.stores().second)
+  }
+
+  @Test
+  fun `a second password equal to this one asks for a different one and writes nothing`() {
     provision()
     val before = files.files.mapValues { it.value.copyOf() }
-    val session = FakeSession(SlotLetter.B)
-    val failure = assertThrows(KeyFailure::class.java) { flows.sealDecoy(session, ByteArray(6), null, NoHardware) }
-    assertEquals(KeyFailureCode.NotAvailable, failure.code)
+    val session = FakeSession(SlotLetter.A, onSealOther = { throw KeyFailure(KeyFailureCode.PasswordsEqual) })
+    assertEquals(SecretOutcome.DifferentRequired, flows.sealOther(FakeCore(), session, bytes("real one!!!"), null, NoHardware))
     before.forEach { (name, bytes) -> assertArrayEquals(bytes, files.files.getValue(name)) }
   }
 
   @Test
-  fun `a refused second PIN writes nothing`() {
+  fun `a second password the core will not set is weak and never reaches the session`() {
     provision()
-    val before = files.files.mapValues { it.value.copyOf() }
-    val session = FakeSession(SlotLetter.A, onDecoy = { throw KeyFailure(KeyFailureCode.PinsEqual) })
-    assertThrows(KeyFailure::class.java) { flows.sealDecoy(session, ByteArray(6), null, NoHardware) }
-    before.forEach { (name, bytes) -> assertArrayEquals(bytes, files.files.getValue(name)) }
+    var called = false
+    val session = FakeSession(SlotLetter.A, onSealOther = { called = true; SealedPersona(ByteArray(0), ByteArray(0)) })
+    assertEquals(SecretOutcome.Weak, flows.sealOther(FakeCore { false }, session, bytes("password1234"), null, NoHardware))
+    assertFalse(called)
+  }
+
+  @Test
+  fun `removing the second password reseals the other slot`() {
+    provision()
+    val session = FakeSession(SlotLetter.B, onClearOther = { SealedPersona(ByteArray(8) { 7 }, ByteArray(8) { 8 }) })
+    assertEquals(SecretOutcome.Done, flows.clearOther(session, NoHardware))
+    assertArrayEquals(ByteArray(8) { 7 }, vault.slots().first)
+    assertArrayEquals(ByteArray(8) { 8 }, vault.stores().first)
+    assertArrayEquals(ByteArray(8) { 2 }, vault.slots().second)
+  }
+
+  @Test
+  fun `a password change reseals this slot against the other one`() {
+    provision()
+    var other: ByteArray? = null
+    val session = FakeSession(SlotLetter.A, onChange = { _, slot -> other = slot; ByteArray(8) { 9 } })
+    assertEquals(SecretOutcome.Done, flows.changePassword(FakeCore(), session, bytes("new password"), NoHardware))
+    assertArrayEquals(ByteArray(8) { 2 }, other)
+    assertArrayEquals(ByteArray(8) { 9 }, vault.slots().first)
+    assertEquals(0, attempts.record?.attempts)
+  }
+
+  @Test
+  fun `a new password that opens the other slot asks for a different one`() {
+    provision()
+    val session = FakeSession(SlotLetter.A, onChange = { _, _ -> throw KeyFailure(KeyFailureCode.PasswordsEqual) })
+    assertEquals(SecretOutcome.DifferentRequired, flows.changePassword(FakeCore(), session, bytes("other one!!"), NoHardware))
+    assertArrayEquals(ByteArray(8) { 1 }, vault.slots().first)
+  }
+
+  @Test
+  fun `a weak new password is refused before the session sees it`() {
+    provision()
+    val session = FakeSession(SlotLetter.A, onChange = { _, _ -> error("must not run") })
+    assertEquals(SecretOutcome.Weak, flows.changePassword(FakeCore(), session, bytes("short"), NoHardware))
+  }
+
+  @Test
+  fun `a password unlock opens the slot it belongs to and resets the counter`() {
+    provision()
+    attempts.record = AttemptRecord(3, 0, "boot-1")
+    val result = flows.unlockWithPassword(FakeCore(), bytes("other one!!"), NoHardware)
+    val opened = result as WalletFlows.PasswordUnlock.Opened
+    assertEquals(SlotLetter.B, opened.session.slot())
+    assertFalse(opened.mustSetPassword)
+    assertEquals(0, attempts.record?.attempts)
+    assertFalse(AttemptCounter(attempts, clock).passwordRequired())
+  }
+
+  @Test
+  fun `an old PIN still opens its slot and asks for a password to be set`() {
+    provision()
+    val opened = flows.unlockWithPassword(FakeCore(), bytes("123456"), NoHardware) as WalletFlows.PasswordUnlock.Opened
+    assertEquals(SlotLetter.A, opened.session.slot())
+    assertTrue(opened.mustSetPassword)
+  }
+
+  @Test
+  fun `a wrong password is counted before the core runs`() {
+    provision()
+    var seenAttempts = -1
+    val core = object : KeyCore by FakeCore() {
+      override fun unlock(password: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession {
+        seenAttempts = attempts.record?.attempts ?: -1
+        throw UnlockFailure(UnlockFailureCode.WrongPassword)
+      }
+    }
+    assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.Wrong(null)), flows.unlockWithPassword(core, bytes("nope nope!"), NoHardware))
+    assertEquals(1, seenAttempts)
+  }
+
+  @Test
+  fun `the tenth wrong password locks the entry and the next one is not tried`() {
+    provision()
+    val core = FakeCore()
+    repeat(9) { flows.unlockWithPassword(core, bytes("nope nope!"), NoHardware) }
+    val tenth = flows.unlockWithPassword(core, bytes("nope nope!"), NoHardware)
+    assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.LockedOut(30_000)), tenth)
+    val tries = core.unlocks
+    assertEquals(
+      WalletFlows.PasswordUnlock.Refused(SecretOutcome.LockedOut(30_000)),
+      flows.unlockWithPassword(core, bytes("real one!!"), NoHardware),
+    )
+    assertEquals(tries, core.unlocks)
+  }
+
+  @Test
+  fun `the ninth wrong password says one try is left`() {
+    provision()
+    val core = FakeCore()
+    repeat(8) { flows.unlockWithPassword(core, bytes("nope nope!"), NoHardware) }
+    assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.Wrong(1)), flows.unlockWithPassword(core, bytes("nope nope!"), NoHardware))
+  }
+
+  @Test
+  fun `empty or oversized input costs no attempt`() {
+    provision()
+    val core = FakeCore()
+    assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.Wrong(null)), flows.unlockWithPassword(core, ByteArray(0), NoHardware))
+    assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.Wrong(null)), flows.unlockWithPassword(core, ByteArray(257) { 97 }, NoHardware))
+    assertEquals(0, core.unlocks)
+    assertEquals(0, attempts.record?.attempts)
+  }
+
+  @Test
+  fun `a hardware failure is not a wrong password`() {
+    provision()
+    assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.Failed), flows.unlockWithPassword(FakeCore(), bytes("broken!!!!"), NoHardware))
+  }
+
+  @Test
+  fun `checking the current password accepts only the open slot's own`() {
+    provision()
+    val core = FakeCore()
+    assertEquals(SecretOutcome.Done, flows.verifyPassword(core, SlotLetter.A, bytes("real one!!"), NoHardware))
+    assertEquals(SecretOutcome.Wrong(null), flows.verifyPassword(core, SlotLetter.A, bytes("other one!!"), NoHardware))
+    assertTrue(core.opened.all { it.closed })
   }
 }
