@@ -51,6 +51,8 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::VaultRequestExternal => "A site cannot ask to sign for your vault",
         R::SafeNotPaired => "This Safe is not paired with this phone",
         R::ReplacementAttempts => "Too many guardian replacements were signed for this step",
+        R::AccountReserved => "This account is kept for guarding and does not sign anything else",
+        R::NotVaultOwner => "Only the vault's owner account can sign for this vault",
         R::VaultWrongChain => {
             "The vault does not exist on this network, so funds sent there could be lost"
         }

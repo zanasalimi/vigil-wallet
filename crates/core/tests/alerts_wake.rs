@@ -14,7 +14,7 @@ use vigil_core::alerts::{
     Flag, FlagFacts, FlagKind, FlagPage, FlagSeverity, WakeError, wake_matches_page,
 };
 use vigil_core::keys::filter::FILTER_LEN;
-use vigil_core::keys::{DEVICE_FLOOR, FilterEntry, SlotMode, provision, unlock};
+use vigil_core::keys::{DEVICE_FLOOR, FilterEntry, provision, unlock};
 
 const CHAIN: u64 = 84_532;
 const WATCHED: Address = Address::repeat_byte(0x11);
@@ -27,16 +27,8 @@ struct Install {
 
 fn install() -> Install {
     let hardware = TestHardware::android();
-    let provisioned = provision(
-        &entropy(),
-        SlotMode::Wallet,
-        PASSWORD,
-        &DEVICE_FLOOR,
-        None,
-        None,
-        &hardware,
-    )
-    .unwrap();
+    let provisioned =
+        provision(&entropy(), PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
     let real = unlock(
         PASSWORD,
         &provisioned.slot_a,
@@ -167,16 +159,8 @@ fn wrong_sized_install_state_is_an_error_not_a_miss() {
 #[test]
 fn the_filter_has_the_same_size_and_fill_with_one_persona_or_two() {
     let hardware = TestHardware::android();
-    let provisioned = provision(
-        &entropy(),
-        SlotMode::Wallet,
-        PASSWORD,
-        &DEVICE_FLOOR,
-        None,
-        None,
-        &hardware,
-    )
-    .unwrap();
+    let provisioned =
+        provision(&entropy(), PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
     let real = unlock(
         PASSWORD,
         &provisioned.slot_a,

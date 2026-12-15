@@ -389,15 +389,15 @@ pub fn setup_preview(
     Ok((plan, raw))
 }
 
-struct Eip1559<'a> {
-    chain_id: u64,
-    nonce: u64,
-    max_priority_fee_per_gas: U256,
-    max_fee_per_gas: U256,
-    gas_limit: u64,
-    to: Address,
-    value: U256,
-    data: &'a [u8],
+pub(crate) struct Eip1559<'a> {
+    pub chain_id: u64,
+    pub nonce: u64,
+    pub max_priority_fee_per_gas: U256,
+    pub max_fee_per_gas: U256,
+    pub gas_limit: u64,
+    pub to: Address,
+    pub value: U256,
+    pub data: &'a [u8],
 }
 
 fn rlp<T: Encodable + ?Sized>(value: &T) -> Vec<u8> {
@@ -413,7 +413,7 @@ fn rlp_scalar(value: U256) -> Vec<u8> {
     rlp(bytes.get(start..).unwrap_or_default())
 }
 
-fn encode_eip1559(tx: &Eip1559<'_>) -> Vec<u8> {
+pub(crate) fn encode_eip1559(tx: &Eip1559<'_>) -> Vec<u8> {
     let fields = [
         rlp(&tx.chain_id),
         rlp(&tx.nonce),

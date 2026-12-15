@@ -14,10 +14,10 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use vigil_core::signing::{ConfirmGate, SignFailure};
 use vigil_core_ffi::{
-    BackupError, Confirmation, GatedSignError, HardwareBinding, HardwareError, HardwareKind,
-    KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, SlotMode, UnlockError, WordCount,
-    bip39_words, normalise_password, open_backup, passphrase_strength, password_rules, provision,
-    restore, unlock, unlock_with_keys,
+    BackupError, Confirmation, GatedSignError, GuardianKey, HardwareBinding, HardwareError,
+    HardwareKind, KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, UnlockError, WordAnswer,
+    WordCount, bip39_words, normalise_password, open_backup, passphrase_strength, password_rules,
+    provision, restore, unlock, unlock_with_keys,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -62,6 +62,25 @@ fn hardware() -> Arc<dyn HardwareBinding> {
 fn seed() -> Arc<Seed> {
     // Fixed entropy, so a failure reproduces.
     Seed::from_entropy(vec![0x7f; 16]).unwrap()
+}
+
+fn unlocked(seed: &Arc<Seed>) -> Arc<vigil_core_ffi::Session> {
+    let provisioned = provision(
+        seed.clone(),
+        PASSWORD.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
+    unlock(
+        PASSWORD.to_vec(),
+        provisioned.slot_a,
+        provisioned.slot_b,
+        hardware(),
+    )
+    .unwrap()
 }
 
 struct Gate;
@@ -126,16 +145,7 @@ fn words_are_the_bip39_list_and_seeds_round_trip_through_indices() {
 
 #[test]
 fn provision_unlock_and_lock() {
-    let provisioned = provision(
-        seed(),
-        SlotMode::Wallet,
-        PASSWORD.to_vec(),
-        FLOOR,
-        None,
-        None,
-        hardware(),
-    )
-    .unwrap();
+    let provisioned = provision(seed(), PASSWORD.to_vec(), FLOOR, None, None, hardware()).unwrap();
     assert_eq!(provisioned.slot_a.len(), 582);
     assert_eq!(provisioned.install_salt.len(), 32);
     let session = unlock(
@@ -186,29 +196,11 @@ fn core_failures_that_the_app_cannot_act_on_become_internal() {
         ..FLOOR
     };
     assert_eq!(
-        provision(
-            seed(),
-            SlotMode::Wallet,
-            PASSWORD.to_vec(),
-            too_weak,
-            None,
-            None,
-            hardware()
-        )
-        .err(),
+        provision(seed(), PASSWORD.to_vec(), too_weak, None, None, hardware()).err(),
         Some(KeyError::Internal)
     );
     assert_eq!(
-        provision(
-            seed(),
-            SlotMode::Wallet,
-            b"12".to_vec(),
-            FLOOR,
-            None,
-            None,
-            hardware()
-        )
-        .err(),
+        provision(seed(), b"12".to_vec(), FLOOR, None, None, hardware()).err(),
         Some(KeyError::WeakPassword)
     );
 }
@@ -217,28 +209,10 @@ fn core_failures_that_the_app_cannot_act_on_become_internal() {
 fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
     let angry: Arc<dyn HardwareBinding> = Arc::new(Android { panics: true });
     assert_eq!(
-        provision(
-            seed(),
-            SlotMode::Wallet,
-            PASSWORD.to_vec(),
-            FLOOR,
-            None,
-            None,
-            angry.clone()
-        )
-        .err(),
+        provision(seed(), PASSWORD.to_vec(), FLOOR, None, None, angry.clone()).err(),
         Some(KeyError::Internal)
     );
-    let provisioned = provision(
-        seed(),
-        SlotMode::Wallet,
-        PASSWORD.to_vec(),
-        FLOOR,
-        None,
-        None,
-        hardware(),
-    )
-    .unwrap();
+    let provisioned = provision(seed(), PASSWORD.to_vec(), FLOOR, None, None, hardware()).unwrap();
     assert_eq!(
         unlock(
             PASSWORD.to_vec(),
@@ -266,16 +240,7 @@ fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
 
 #[test]
 fn imports_and_the_decoy_work_through_the_object() {
-    let provisioned = provision(
-        seed(),
-        SlotMode::Wallet,
-        PASSWORD.to_vec(),
-        FLOOR,
-        None,
-        None,
-        hardware(),
-    )
-    .unwrap();
+    let provisioned = provision(seed(), PASSWORD.to_vec(), FLOOR, None, None, hardware()).unwrap();
     let session = unlock(
         PASSWORD.to_vec(),
         provisioned.slot_a.clone(),
@@ -345,16 +310,7 @@ fn the_password_field_bytes_are_nfc_and_the_rules_are_reported_one_by_one() {
 
 #[test]
 fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
-    let provisioned = provision(
-        seed(),
-        SlotMode::Wallet,
-        PASSWORD.to_vec(),
-        FLOOR,
-        None,
-        None,
-        hardware(),
-    )
-    .unwrap();
+    let provisioned = provision(seed(), PASSWORD.to_vec(), FLOOR, None, None, hardware()).unwrap();
     let session = unlock(
         PASSWORD.to_vec(),
         provisioned.slot_a,
@@ -411,16 +367,7 @@ fn backups_round_trip_through_the_object_surface() {
     assert!(passphrase_strength(passphrase.clone()).acceptable);
     assert!(!passphrase_strength(b"short".to_vec()).acceptable);
 
-    let provisioned = provision(
-        seed(),
-        SlotMode::Wallet,
-        PASSWORD.to_vec(),
-        FLOOR,
-        None,
-        None,
-        hardware(),
-    )
-    .unwrap();
+    let provisioned = provision(seed(), PASSWORD.to_vec(), FLOOR, None, None, hardware()).unwrap();
     let session = unlock(
         PASSWORD.to_vec(),
         provisioned.slot_a.clone(),
@@ -450,16 +397,7 @@ fn backups_round_trip_through_the_object_surface() {
     );
 
     let opened = open_backup(written.file, passphrase).unwrap();
-    let restored = restore(
-        opened,
-        SlotMode::Wallet,
-        PASSWORD.to_vec(),
-        FLOOR,
-        None,
-        None,
-        hardware(),
-    )
-    .unwrap();
+    let restored = restore(opened, PASSWORD.to_vec(), FLOOR, None, None, hardware()).unwrap();
     let again = unlock(
         PASSWORD.to_vec(),
         restored.slot_a,
@@ -471,52 +409,67 @@ fn backups_round_trip_through_the_object_surface() {
 }
 
 #[test]
-fn the_install_mode_is_chosen_at_provisioning_and_read_from_the_session() {
-    for mode in [SlotMode::Wallet, SlotMode::Guardian] {
-        let provisioned = provision(
-            seed(),
-            mode,
-            PASSWORD.to_vec(),
-            FLOOR,
-            None,
-            None,
-            hardware(),
-        )
-        .unwrap();
-        let session = unlock(
-            PASSWORD.to_vec(),
-            provisioned.slot_a,
-            provisioned.slot_b,
-            hardware(),
-        )
-        .unwrap();
-        assert_eq!(session.slot_mode().unwrap(), mode);
-        session.lock();
-        assert_eq!(session.slot_mode().err(), Some(KeyError::Locked));
-    }
-}
-
-#[test]
-fn a_guardian_install_refuses_imported_keys() {
-    let provisioned = provision(
-        seed(),
-        SlotMode::Guardian,
-        PASSWORD.to_vec(),
-        FLOOR,
-        None,
-        None,
-        hardware(),
-    )
-    .unwrap();
-    let session = unlock(
-        PASSWORD.to_vec(),
-        provisioned.slot_a,
-        provisioned.slot_b,
-        hardware(),
-    )
-    .unwrap();
+fn guardian_words_are_shown_checked_and_restored_across_the_boundary() {
+    let session = unlocked(&seed());
+    assert!(!session.reserves_account_zero().unwrap());
+    assert_eq!(session.migrated_slot().unwrap(), None);
     assert_eq!(
-        session.import_key(vec![7; 32]).err(),
+        session
+            .reveal_guardian_words(b"not the password".to_vec(), hardware())
+            .err(),
+        Some(KeyError::WrongPin)
+    );
+
+    let words = String::from_utf8(
+        session
+            .reveal_guardian_words(PASSWORD.to_vec(), hardware())
+            .unwrap(),
+    )
+    .unwrap();
+    let list = bip39_words();
+    let indices: Vec<u16> = words
+        .split(' ')
+        .map(|word| u16::try_from(list.iter().position(|known| known == word).unwrap()).unwrap())
+        .collect();
+    assert_eq!(indices.len(), 12);
+    let answer = |position: u8, word: u16| WordAnswer { position, word };
+    let right: Vec<WordAnswer> = [2, 7, 11]
+        .into_iter()
+        .map(|position| answer(position, indices[usize::from(position)]))
+        .collect();
+    assert!(session.check_guardian_words(right.clone()).unwrap());
+    let mut wrong = right.clone();
+    wrong[1].word = (wrong[1].word + 1) % 2048;
+    assert!(!session.check_guardian_words(wrong).unwrap());
+    let mut repeated = right;
+    repeated[2].position = 2;
+    assert_eq!(
+        session.check_guardian_words(repeated).err(),
+        Some(KeyError::IndexOutOfRange)
+    );
+
+    let before = session
+        .guardian_address(GuardianKey::Tree { index: 0 })
+        .unwrap();
+    assert_eq!(
+        session.guardian_address(GuardianKey::Legacy).err(),
         Some(KeyError::NotAvailable)
+    );
+    let other = Seed::from_entropy(vec![9; 16]).unwrap();
+    assert_eq!(
+        session.restore_guardian_entropy(other.clone(), true).err(),
+        Some(KeyError::GuardingActive)
+    );
+    session.restore_guardian_entropy(other, false).unwrap();
+    assert_ne!(
+        session
+            .guardian_address(GuardianKey::Tree { index: 0 })
+            .unwrap(),
+        before
+    );
+    session.lock();
+    assert_eq!(
+        session.check_guardian_words(vec![]).err(),
+        Some(KeyError::Locked)
     );
 }

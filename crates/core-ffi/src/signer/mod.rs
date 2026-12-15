@@ -6,6 +6,7 @@
 mod alerts;
 mod book;
 mod errors;
+mod guardian;
 mod hardware;
 mod pairing;
 mod session;
@@ -26,13 +27,15 @@ pub use book::{
     book_renamed, book_replaced, book_slot_plan, book_staged, book_verified, book_view,
 };
 pub use errors::{BackupError, KeyError, UnlockError};
+pub use guardian::{DelayReads, FeeInput, GuardedVault, GuardianError, GuardianRequest};
 pub use hardware::{HardwareBinding, HardwareError, HardwareKind, SlotId};
 pub use pairing::{
     PairError, PairedRecord, Pairing, ReleaseRequest, pair_release_reply,
     pair_sign_release_request, pair_verify_release_reply, pair_verify_release_request,
 };
 pub use session::{
-    BackupWritten, Confirmation, GatedSignError, ImportedKey, KeyImported, SealedPersona, Session,
+    BackupWritten, Confirmation, GatedSignError, GuardianKey, ImportedKey, KeyImported,
+    SealedPersona, Session, WordAnswer,
 };
 
 use crate::guard::guarded;
@@ -42,32 +45,6 @@ use hardware::Native;
 pub enum WordCount {
     Twelve,
     TwentyFour,
-}
-
-/// What an install is for. It is chosen once, when the slots are first written, and applies to
-/// both personas; a wallet cannot become a guardian without being erased.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum SlotMode {
-    Wallet,
-    Guardian,
-}
-
-impl From<SlotMode> for core::SlotMode {
-    fn from(mode: SlotMode) -> Self {
-        match mode {
-            SlotMode::Wallet => Self::Wallet,
-            SlotMode::Guardian => Self::Guardian,
-        }
-    }
-}
-
-impl From<core::SlotMode> for SlotMode {
-    fn from(mode: core::SlotMode) -> Self {
-        match mode {
-            core::SlotMode::Wallet => Self::Wallet,
-            core::SlotMode::Guardian => Self::Guardian,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -211,10 +188,10 @@ impl From<core::Provisioned> for Provisioned {
 
 /// Presence keys are the 65-byte SEC1 public keys of the per-slot presence keys: both present,
 /// or both absent on a device without a screen lock; anything else is `InvalidPresenceKey`.
+/// Draws the guardian entropy for slot A and seals its one-way derivative into slot B.
 #[uniffi::export]
 pub fn provision(
     seed: Arc<Seed>,
-    mode: SlotMode,
     password: Vec<u8>,
     params: KdfParams,
     presence_key_a: Option<Vec<u8>>,
@@ -225,7 +202,6 @@ pub fn provision(
         let password = Zeroizing::new(password);
         Ok(core::provision(
             &seed.entropy,
-            mode.into(),
             &password,
             &params.into(),
             presence_key_a.as_deref(),
@@ -306,11 +282,11 @@ pub fn open_backup(file: Vec<u8>, passphrase: Vec<u8>) -> Result<Arc<OpenedBacku
 }
 
 /// Like `provision`, with the entropy, imported keys and lists from the backup. Slot A keeps
-/// the backup section key and index, so later writes update the same file.
+/// the backup section key and index, so later writes update the same file. The file carries
+/// no guardian entropy, so fresh entropy is drawn; guardian words are restored on their own.
 #[uniffi::export]
 pub fn restore(
     backup: Arc<OpenedBackup>,
-    mode: SlotMode,
     password: Vec<u8>,
     params: KdfParams,
     presence_key_a: Option<Vec<u8>>,
@@ -321,7 +297,6 @@ pub fn restore(
         let password = Zeroizing::new(password);
         Ok(core::restore(
             &backup.inner,
-            mode.into(),
             &password,
             &params.into(),
             presence_key_a.as_deref(),

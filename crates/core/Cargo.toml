@@ -81,11 +81,11 @@ name = "keys_props"
 required-features = ["signer"]
 
 [[test]]
-name = "keys_mode"
+name = "keys_guardian"
 required-features = ["signer"]
 
 [[test]]
-name = "keys_guardian"
+name = "keys_guardian_sign"
 required-features = ["signer"]
 
 [[test]]

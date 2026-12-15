@@ -14,7 +14,7 @@ mod policy_support;
 use alloy_primitives::{Address, U256};
 use keys_support::{PASSWORD, PresenceDevice, TestHardware, entropy};
 use policy_support::{NOW, anchor, context};
-use vigil_core::keys::{Confirmation, DEVICE_FLOOR, Session, SlotMode, provision, unlock};
+use vigil_core::keys::{Confirmation, DEVICE_FLOOR, Session, provision, unlock};
 use vigil_core::policy::{
     PolicyOutcome, PrepareInputs, SignContext, SignError, SignRequest, Signer, VaultRef, prepare,
 };
@@ -42,7 +42,6 @@ fn fixture() -> Fixture {
     let other = PresenceDevice::new(2);
     let provisioned = provision(
         &entropy(),
-        SlotMode::Wallet,
         PASSWORD,
         &DEVICE_FLOOR,
         Some(&device.public()),

@@ -14,9 +14,7 @@ use alloy_rlp::{Encodable, Header};
 use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
 use keys_support::*;
 use sha2::{Digest, Sha256};
-use vigil_core::keys::{
-    Confirmation, DEVICE_FLOOR, KeyError, Session, SlotId, SlotMode, provision, unlock,
-};
+use vigil_core::keys::{Confirmation, DEVICE_FLOOR, KeyError, Session, SlotId, provision, unlock};
 use vigil_core::policy::{SignRequest, Signer, signing_digest};
 use vigil_core::signing::{ConfirmGate, SignFailure, SignatureError};
 use zeroize::Zeroizing;
@@ -67,7 +65,6 @@ fn fixture() -> Fixture {
     let other = PresenceDevice::new(2);
     let provisioned = provision(
         &entropy(),
-        SlotMode::Wallet,
         PASSWORD,
         &DEVICE_FLOOR,
         Some(&device.public()),

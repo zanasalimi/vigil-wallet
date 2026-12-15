@@ -61,6 +61,8 @@ mirror! {
     VaultRequestExternal,
     SafeNotPaired,
     ReplacementAttempts,
+    AccountReserved,
+    NotVaultOwner,
     SpenderIsEoa,
     HiddenTransfer,
     OrderNoPayment,

@@ -12,9 +12,9 @@ use std::sync::Arc;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
-    Confirmation, Frame, HardwareBinding, HardwareError, HardwareKind, KdfParams, PairError,
-    PairParams, PairRole, Pairing, ReasonCode, Requester, Seed, Session, SignContext, SignError,
-    SignRequest, Signer, SlotId, SlotMode, frame_decode, frame_encode, provision, unlock,
+    BookError, Frame, GuardianKey, HardwareBinding, HardwareError, HardwareKind, KdfParams,
+    PairError, PairParams, PairRole, PairedRecord, Pairing, Seed, Session, SlotId, book_empty,
+    book_view, frame_decode, frame_encode, provision, unlock,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -53,10 +53,9 @@ fn hardware() -> Arc<dyn HardwareBinding> {
     Arc::new(Android)
 }
 
-fn phone(mode: SlotMode, entropy: u8) -> Arc<Session> {
+fn phone(entropy: u8) -> Arc<Session> {
     let provisioned = provision(
         Seed::from_entropy(vec![entropy; 16]).unwrap(),
-        mode,
         PASSWORD.to_vec(),
         FLOOR,
         None,
@@ -73,10 +72,9 @@ fn phone(mode: SlotMode, entropy: u8) -> Arc<Session> {
     .unwrap()
 }
 
-fn decoy_of_a_guardian() -> Arc<Session> {
+fn second_persona() -> Arc<Session> {
     let provisioned = provision(
         Seed::from_entropy(vec![2; 16]).unwrap(),
-        SlotMode::Guardian,
         PASSWORD.to_vec(),
         FLOOR,
         None,
@@ -108,6 +106,25 @@ fn decoy_of_a_guardian() -> Arc<Session> {
     .unwrap()
 }
 
+fn begin_guardian(session: &Arc<Session>) -> Result<Arc<Pairing>, PairError> {
+    Pairing::begin_guardian(
+        session.clone(),
+        "Guardian".into(),
+        book_empty(),
+        vec![false; 64],
+    )
+}
+
+fn confirmed(pairing: &Pairing, session: &Arc<Session>) -> PairedRecord {
+    let done = pairing
+        .confirm(true, session.clone(), book_empty())
+        .unwrap()
+        .unwrap();
+    let view = book_view(done.book).unwrap();
+    assert_eq!(view.pairings.len(), 1);
+    done.record
+}
+
 /// What goes over the air: encoded to text and decoded again.
 fn across(frame: Frame) -> Frame {
     frame_decode(frame_encode(frame).unwrap(), NOW).unwrap()
@@ -115,7 +132,7 @@ fn across(frame: Frame) -> Frame {
 
 #[test]
 fn two_phones_pair_through_text_frames_and_agree_on_the_code() {
-    let (main_phone, guardian_phone) = (phone(SlotMode::Wallet, 1), phone(SlotMode::Guardian, 2));
+    let (main_phone, guardian_phone) = (phone(1), phone(2));
     let main = Pairing::begin_main(
         main_phone.clone(),
         0,
@@ -124,7 +141,7 @@ fn two_phones_pair_through_text_frames_and_agree_on_the_code() {
         PARAMS,
     )
     .unwrap();
-    let guardian = Pairing::begin_guardian(guardian_phone.clone(), "Guardian".into()).unwrap();
+    let guardian = begin_guardian(&guardian_phone).unwrap();
     assert_eq!(main.role(), PairRole::Main);
     assert_eq!(guardian.role(), PairRole::Guardian);
 
@@ -141,10 +158,15 @@ fn two_phones_pair_through_text_frames_and_agree_on_the_code() {
     assert_eq!(code.len(), 6);
     assert_eq!(code, guardian.code().unwrap());
 
-    let main_record = main.confirm(true).unwrap().unwrap();
-    let guardian_record = guardian.confirm(true).unwrap().unwrap();
+    let main_record = confirmed(&main, &main_phone);
+    let guardian_record = confirmed(&guardian, &guardian_phone);
     assert_eq!(main_record.own, main_phone.address(0).unwrap());
-    assert_eq!(main_record.peer, guardian_phone.address(0).unwrap());
+    assert_eq!(
+        main_record.peer,
+        guardian_phone
+            .guardian_address(GuardianKey::Tree { index: 0 })
+            .unwrap()
+    );
     assert_eq!(guardian_record.own, main_record.peer);
     assert_eq!(guardian_record.peer, main_record.own);
     assert_eq!(main_record.peer_label, "Guardian");
@@ -157,8 +179,17 @@ fn two_phones_pair_through_text_frames_and_agree_on_the_code() {
 }
 
 #[test]
+fn every_persona_can_take_either_part() {
+    // A second persona that refused to pair would tell an observer which password was typed.
+    for session in [phone(1), second_persona()] {
+        assert!(begin_guardian(&session).is_ok());
+        assert!(Pairing::begin_main(session, 1, "Phone".into(), "Ana".into(), PARAMS).is_ok());
+    }
+}
+
+#[test]
 fn an_owner_name_that_is_not_plain_text_is_refused_before_anything_is_shown() {
-    let wallet = phone(SlotMode::Wallet, 1);
+    let wallet = phone(1);
     assert_eq!(
         Pairing::begin_main(wallet, 0, "Phone".into(), "Ana\u{202e}".into(), PARAMS).err(),
         Some(PairError::BadName)
@@ -166,29 +197,8 @@ fn an_owner_name_that_is_not_plain_text_is_refused_before_anything_is_shown() {
 }
 
 #[test]
-fn the_wrong_install_cannot_take_a_part() {
-    let wallet = phone(SlotMode::Wallet, 1);
-    let guardian = phone(SlotMode::Guardian, 2);
-    assert_eq!(
-        Pairing::begin_guardian(wallet.clone(), "Phone".into()).err(),
-        Some(PairError::NotAvailable)
-    );
-    assert_eq!(
-        Pairing::begin_main(guardian, 0, "Phone".into(), "Ana".into(), PARAMS).err(),
-        Some(PairError::NotAvailable)
-    );
-}
-
-#[test]
-fn a_decoy_guardian_pairs_like_the_real_one() {
-    // A decoy that refused to pair would tell an observer which password was typed.
-    let decoy = decoy_of_a_guardian();
-    assert!(Pairing::begin_guardian(decoy, "Phone".into()).is_ok());
-}
-
-#[test]
 fn a_locked_session_cannot_pair() {
-    let wallet = phone(SlotMode::Wallet, 1);
+    let wallet = phone(1);
     wallet.lock();
     assert_eq!(
         Pairing::begin_main(wallet, 0, "Phone".into(), "Ana".into(), PARAMS).err(),
@@ -198,7 +208,7 @@ fn a_locked_session_cannot_pair() {
 
 #[test]
 fn bad_input_is_refused_with_a_typed_error() {
-    let wallet = phone(SlotMode::Wallet, 1);
+    let wallet = phone(1);
     assert_eq!(
         Pairing::begin_main(wallet.clone(), 0, String::new(), "Ana".into(), PARAMS).err(),
         Some(PairError::BadLabel)
@@ -219,10 +229,10 @@ fn bad_input_is_refused_with_a_typed_error() {
 
 #[test]
 fn frames_out_of_order_end_the_session() {
-    let (main_phone, guardian_phone) = (phone(SlotMode::Wallet, 1), phone(SlotMode::Guardian, 2));
+    let (main_phone, guardian_phone) = (phone(1), phone(2));
     let main =
         Pairing::begin_main(main_phone.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
-    let guardian = Pairing::begin_guardian(guardian_phone.clone(), "Guardian".into()).unwrap();
+    let guardian = begin_guardian(&guardian_phone).unwrap();
     assert_eq!(
         guardian.frame(guardian_phone).err(),
         Some(PairError::WrongOrder)
@@ -237,56 +247,145 @@ fn frames_out_of_order_end_the_session() {
 
 #[test]
 fn saying_the_codes_differ_gives_no_record() {
-    let (main_phone, guardian_phone) = (phone(SlotMode::Wallet, 1), phone(SlotMode::Guardian, 2));
+    let (main_phone, guardian_phone) = (phone(1), phone(2));
     let main =
         Pairing::begin_main(main_phone.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
-    let guardian = Pairing::begin_guardian(guardian_phone.clone(), "Guardian".into()).unwrap();
+    let guardian = begin_guardian(&guardian_phone).unwrap();
     guardian
         .accept(main.frame(main_phone.clone()).unwrap())
         .unwrap();
     main.accept(guardian.frame(guardian_phone).unwrap())
         .unwrap();
-    assert_eq!(main.confirm(false).unwrap(), None);
+    assert_eq!(main.confirm(false, main_phone, book_empty()).unwrap(), None);
     assert_eq!(main.code().err(), Some(PairError::Failed));
 }
 
-fn refusal(session: &Session, request: SignRequest) -> Option<SignError> {
-    session
-        .sign(
-            request,
-            vec![],
-            SignContext {
-                requester: Requester::Wallet,
-                client_cautions: vec![],
-                assets: vec![],
-                head: None,
-                l1_fee_estimate: None,
-                intent: None,
-                vaults: vec![],
-                permit2_reads: vec![],
-            },
-            vec![0; 32],
-            Confirmation::Password {
-                password: PASSWORD.to_vec(),
-            },
-            hardware(),
-        )
-        .err()
+#[test]
+fn the_guardian_part_pairs_with_a_guardian_key_and_never_a_wallet_account() {
+    let (main_phone, guardian_phone) = (phone(1), phone(2));
+    let main = Pairing::begin_main(
+        main_phone.clone(),
+        0,
+        "Main phone".into(),
+        "Ana".into(),
+        PARAMS,
+    )
+    .unwrap();
+    let guardian = begin_guardian(&guardian_phone).unwrap();
+    guardian
+        .accept(across(main.frame(main_phone.clone()).unwrap()))
+        .unwrap();
+    main.accept(across(guardian.frame(guardian_phone.clone()).unwrap()))
+        .unwrap();
+    guardian
+        .accept(across(main.frame(main_phone).unwrap()))
+        .unwrap();
+    let record = confirmed(&guardian, &guardian_phone);
+    assert_eq!(
+        record.own,
+        guardian_phone
+            .guardian_address(GuardianKey::Tree { index: 0 })
+            .unwrap()
+    );
+    for index in 0..4 {
+        assert_ne!(record.own, guardian_phone.address(index).unwrap());
+    }
+}
+
+/// Runs the exchange up to the code between `main` on `main_phone` and `guardian`.
+fn exchanged(
+    main_phone: &Arc<Session>,
+    guardian_phone: &Arc<Session>,
+    guardian: &Pairing,
+) -> Arc<Pairing> {
+    let main =
+        Pairing::begin_main(main_phone.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
+    guardian
+        .accept(across(main.frame(main_phone.clone()).unwrap()))
+        .unwrap();
+    main.accept(across(guardian.frame(guardian_phone.clone()).unwrap()))
+        .unwrap();
+    guardian
+        .accept(across(main.frame(main_phone.clone()).unwrap()))
+        .unwrap();
+    main
 }
 
 #[test]
-fn a_guardian_install_refuses_a_message_and_so_does_its_decoy() {
-    let message = || SignRequest::PersonalMessage {
-        signer: Signer::Derived { index: 0 },
-        chain_id: 84_532,
-        message: b"hello".to_vec(),
-    };
-    for session in [phone(SlotMode::Guardian, 2), decoy_of_a_guardian()] {
-        assert_eq!(
-            refusal(&session, message()),
-            Some(SignError::Refused {
-                reasons: vec![ReasonCode::SafeNotPaired]
-            })
-        );
-    }
+fn a_phone_refuses_a_guardian_key_of_its_own_words() {
+    // The second persona of the same install: its guardian keys derive one-way from this
+    // persona's, so one person would hold both signatures.
+    let provisioned = provision(
+        Seed::from_entropy(vec![2; 16]).unwrap(),
+        PASSWORD.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
+    let main_phone = unlock(
+        PASSWORD.to_vec(),
+        provisioned.slot_a.clone(),
+        provisioned.slot_b,
+        hardware(),
+    )
+    .unwrap();
+    let sealed = main_phone
+        .seal_other(
+            Some(PASSWORD.to_vec()),
+            SECOND_PASSWORD.to_vec(),
+            None,
+            hardware(),
+        )
+        .unwrap();
+    let guardian_phone = unlock(
+        SECOND_PASSWORD.to_vec(),
+        provisioned.slot_a,
+        sealed.slot,
+        hardware(),
+    )
+    .unwrap();
+    let guardian = begin_guardian(&guardian_phone).unwrap();
+    let main = exchanged(&main_phone, &guardian_phone, &guardian);
+    assert_eq!(
+        main.confirm(true, main_phone, book_empty()).err(),
+        Some(PairError::Book {
+            error: BookError::SelfGuarding
+        })
+    );
+}
+
+#[test]
+fn the_guardian_takes_the_lowest_key_the_book_and_the_chain_leave_free() {
+    let (main_phone, guardian_phone) = (phone(1), phone(2));
+    let mut used = vec![false; 64];
+    used[0] = true;
+    used[1] = true;
+    let guardian = Pairing::begin_guardian(
+        guardian_phone.clone(),
+        "Guardian".into(),
+        book_empty(),
+        used,
+    )
+    .unwrap();
+    exchanged(&main_phone, &guardian_phone, &guardian);
+    assert_eq!(
+        confirmed(&guardian, &guardian_phone).own,
+        guardian_phone
+            .guardian_address(GuardianKey::Tree { index: 2 })
+            .unwrap()
+    );
+    assert_eq!(
+        Pairing::begin_guardian(
+            guardian_phone,
+            "Guardian".into(),
+            book_empty(),
+            vec![true; 64]
+        )
+        .err(),
+        Some(PairError::Book {
+            error: BookError::KeysExhausted
+        })
+    );
 }

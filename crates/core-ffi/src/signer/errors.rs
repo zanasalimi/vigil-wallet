@@ -27,6 +27,10 @@ pub enum KeyError {
     DuplicateKey,
     #[error("the wallet holds the most imported keys it can")]
     ImportSlotsFull,
+    #[error("this key is one of the wallet's own accounts or guardian keys")]
+    OwnKey,
+    #[error("guardian words cannot be replaced while this wallet guards a vault")]
+    GuardingActive,
     #[error("the presence keys are invalid")]
     InvalidPresenceKey,
     #[error("the passphrase is too weak")]
@@ -67,6 +71,8 @@ impl From<core::KeyError> for KeyError {
             core::KeyError::InvalidKey => Self::InvalidKey,
             core::KeyError::DuplicateKey => Self::DuplicateKey,
             core::KeyError::ImportSlotsFull => Self::ImportSlotsFull,
+            core::KeyError::OwnKey => Self::OwnKey,
+            core::KeyError::GuardingActive => Self::GuardingActive,
             core::KeyError::InvalidPresenceKey => Self::InvalidPresenceKey,
             core::KeyError::WeakPassphrase => Self::WeakPassphrase,
             core::KeyError::PassphraseInUse => Self::PassphraseInUse,

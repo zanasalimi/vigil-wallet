@@ -207,6 +207,30 @@ impl Wallet {
         Ok(Zeroizing::new(bytes))
     }
 
+    /// The private keys of accounts `0..count`, deriving their common parent once.
+    pub fn private_keys(&self, count: u32) -> Result<Vec<Zeroizing<[u8; 32]>>, DerivationError> {
+        let child = |number, hardened| {
+            ChildNumber::new(number, hardened).map_err(|_| DerivationError::IndexOutOfRange)
+        };
+        let parent = derive_key(
+            self.seed.as_slice(),
+            &[
+                child(44, true)?,
+                child(60, true)?,
+                child(0, true)?,
+                child(0, false)?,
+            ],
+        )?;
+        (0..count)
+            .map(|index| {
+                let key = parent
+                    .derive_child(child(index, false)?)
+                    .map_err(|_| DerivationError::KeyDerivation)?;
+                Ok(Zeroizing::new(key.private_key().to_bytes().into()))
+            })
+            .collect()
+    }
+
     fn account_key(&self, index: u32) -> Result<XPrv, DerivationError> {
         let child = |number, hardened| {
             ChildNumber::new(number, hardened).map_err(|_| DerivationError::IndexOutOfRange)

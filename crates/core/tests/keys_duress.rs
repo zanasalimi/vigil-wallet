@@ -11,7 +11,7 @@ mod keys_support;
 
 use keys_support::*;
 use vigil_core::keys::{
-    DEVICE_FLOOR, KeyError, Provisioned, SLOT_BLOB_LEN, STORE_BLOB_LEN, Session, SlotId, SlotMode,
+    DEVICE_FLOOR, KeyError, Provisioned, SLOT_BLOB_LEN, STORE_BLOB_LEN, Session, SlotId,
     UnlockError, provision, unlock,
 };
 
@@ -38,7 +38,6 @@ fn setup(with_duress: bool, with_presence: bool) -> Setup {
         ..
     } = provision(
         &entropy(),
-        SlotMode::Wallet,
         PASSWORD,
         &DEVICE_FLOOR,
         presence.map(|pair| pair.0),
@@ -95,16 +94,8 @@ fn unlocking_either_persona_or_failing_costs_the_same_hardware_operations() {
 #[test]
 fn the_same_holds_on_ios_where_the_enclave_gets_a_curve_point() {
     let hardware = TestHardware::ios();
-    let provisioned = provision(
-        &entropy(),
-        SlotMode::Wallet,
-        PASSWORD,
-        &DEVICE_FLOOR,
-        None,
-        None,
-        &hardware,
-    )
-    .unwrap();
+    let provisioned =
+        provision(&entropy(), PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
     for password in [PASSWORD, &b"000000"[..]] {
         hardware.reset();
         let _ = unlock(

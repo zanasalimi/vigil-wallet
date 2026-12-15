@@ -1,9 +1,10 @@
 use super::backup::OpenedBackup;
 use super::filter::setup_filter;
+use super::guardian::GuardianEntropy;
 use super::kdf::{self, DEVICE_FLOOR, KdfParams, Kek};
 use super::password::normalised;
 use super::session::{Session, new_contents, parse_presence_key};
-use super::slot::{self, BackupLink, HeaderError, SlotContents, SlotMode};
+use super::slot::{self, AccountZero, BackupLink, HeaderError, SlotContents};
 use super::store::{self, EMPTY_DOCUMENT};
 use super::{Hardware, KeyError, SlotId, UnlockError, fill_random, validate_for_set};
 use crate::derivation::Entropy;
@@ -30,18 +31,23 @@ fn presence_pair(a: Option<&[u8]>, b: Option<&[u8]>) -> Result<PresencePair, Key
     }
 }
 
-/// Sets up both slots for a new install from `entropy`. The decoy's entropy comes from it, so
-/// restoring `entropy` restores both personas.
+/// Sets up both slots for a new install from `entropy`, with fresh guardian entropy whether or
+/// not the user ever guards. The second persona's wallet and guardian entropy come from these,
+/// so restoring both sets of words restores both personas.
 pub fn provision(
     entropy: &Entropy,
-    mode: SlotMode,
     password: &[u8],
     params: &KdfParams,
     presence_key_a: Option<&[u8]>,
     presence_key_b: Option<&[u8]>,
     hardware: &dyn Hardware,
 ) -> Result<Provisioned, KeyError> {
-    let contents = new_contents(entropy.as_bytes(), None, mode)?;
+    let contents = new_contents(
+        entropy.as_bytes(),
+        None,
+        AccountZero::Normal,
+        GuardianEntropy::generate()?,
+    )?;
     build(
         contents,
         None,
@@ -54,16 +60,21 @@ pub fn provision(
 }
 
 /// Like [`provision`], with the entropy, imported keys, lists and backup link from a backup.
+/// The file holds no guardian entropy: guardian words are restored on their own.
 pub fn restore(
     backup: &OpenedBackup,
-    mode: SlotMode,
     password: &[u8],
     params: &KdfParams,
     presence_key_a: Option<&[u8]>,
     presence_key_b: Option<&[u8]>,
     hardware: &dyn Hardware,
 ) -> Result<Provisioned, KeyError> {
-    let mut contents = new_contents(&backup.entropy, None, mode)?;
+    let mut contents = new_contents(
+        &backup.entropy,
+        None,
+        AccountZero::Normal,
+        GuardianEntropy::generate()?,
+    )?;
     contents.imported = backup.imported_keys();
     contents.backup = Some(backup.link());
     build(
@@ -95,7 +106,17 @@ fn build(
     contents_a.presence_key = presence_a;
     let entropy = Entropy::from_bytes(&contents_a.entropy).map_err(|_| KeyError::InvalidEntropy)?;
     let decoy = entropy.decoy().map_err(|_| KeyError::Internal)?;
-    let mut contents_b = new_contents(decoy.as_bytes(), presence_b, contents_a.mode)?;
+    let guardian_b = contents_a
+        .guardian
+        .as_ref()
+        .ok_or(KeyError::Internal)?
+        .decoy()?;
+    let mut contents_b = new_contents(
+        decoy.as_bytes(),
+        presence_b,
+        contents_a.account_zero,
+        guardian_b,
+    )?;
 
     // Each persona owns one section of the backup file for good. Fixing the pair here, the
     // decoy's as the complement of the real one's, means they can never write the same one.
@@ -219,7 +240,7 @@ fn select(a: Attempt, b: Attempt, legacy: bool) -> Result<Session, UnlockError> 
         (_, (Some(contents), kek, salt, params)) => (SlotId::B, (contents, kek, salt, params)),
         _ => return Err(UnlockError::WrongPin),
     };
-    Ok(Session::new(slot, contents, kek, salt, params, legacy))
+    Session::new(slot, contents, kek, salt, params, legacy).map_err(key_error)
 }
 
 #[cfg(test)]
@@ -249,14 +270,26 @@ mod tests {
     /// under a key nobody keeps.
     fn legacy_install() -> (Vec<u8>, Vec<u8>) {
         let entropy = Entropy::from_bytes(&[7; 16]).unwrap();
-        let mut contents_a = new_contents(entropy.as_bytes(), None, SlotMode::Wallet).unwrap();
+        let mut contents_a = new_contents(
+            entropy.as_bytes(),
+            None,
+            AccountZero::Normal,
+            GuardianEntropy::generate().unwrap(),
+        )
+        .unwrap();
         contents_a.backup = Some(BackupLink {
             key: None,
             salt: [0; 16],
             index: 0,
         });
         let decoy = entropy.decoy().unwrap();
-        let contents_b = new_contents(decoy.as_bytes(), None, SlotMode::Wallet).unwrap();
+        let contents_b = new_contents(
+            decoy.as_bytes(),
+            None,
+            AccountZero::Normal,
+            GuardianEntropy::generate().unwrap(),
+        )
+        .unwrap();
         let params = DEVICE_FLOOR;
         let kek_a = kdf::derive_kek(LEGACY_PIN, &[1; 16], &params, SlotId::A, &Echo).unwrap();
         let slot_a = slot::seal(&contents_a, &kek_a, &[1; 16], &params, SlotId::A).unwrap();
@@ -330,6 +363,63 @@ mod tests {
             session.seal_other(None, SECOND_PASSWORD, None, &Echo).err(),
             Some(KeyError::WrongPin)
         );
+    }
+
+    #[test]
+    fn a_slot_from_before_guardian_entropy_gets_it_on_opening_and_stores_it_once() {
+        let mut contents = new_contents(
+            &[7; 16],
+            None,
+            AccountZero::ReservedForGuarding,
+            GuardianEntropy::generate().unwrap(),
+        )
+        .unwrap();
+        contents.guardian = None;
+        let kek = Kek::from_bytes([5; 32]);
+        let mut session = Session::new(
+            SlotId::B,
+            contents,
+            Kek::from_bytes([5; 32]),
+            [1; 16],
+            DEVICE_FLOOR,
+            false,
+        )
+        .unwrap();
+        let tree = crate::keys::GuardianKey::Tree { index: 0 };
+        let address = session.guardian_address(tree).unwrap();
+        let blob = session.migrated_slot().unwrap().unwrap();
+        assert_eq!(session.migrated_slot().unwrap(), None);
+
+        let opened = slot::parse_header(&blob)
+            .unwrap()
+            .open(&kek, SlotId::B)
+            .unwrap();
+        assert_eq!(opened.account_zero, AccountZero::ReservedForGuarding);
+        let reopened = Session::new(SlotId::B, opened, kek, [1; 16], DEVICE_FLOOR, false).unwrap();
+        assert_eq!(reopened.guardian_address(tree).unwrap(), address);
+        assert!(!reopened.upgraded);
+    }
+
+    #[test]
+    fn a_new_install_seals_the_derived_guardian_entropy_into_slot_b() {
+        let entropy = Entropy::from_bytes(&[7; 16]).unwrap();
+        let provisioned =
+            provision(&entropy, NEW_PASSWORD, &DEVICE_FLOOR, None, None, &Echo).unwrap();
+        let real = unlock(
+            NEW_PASSWORD,
+            &provisioned.slot_a,
+            &provisioned.slot_b,
+            &Echo,
+        )
+        .unwrap();
+        assert!(!real.upgraded);
+        let sealed = real
+            .seal_other(Some(NEW_PASSWORD), SECOND_PASSWORD, None, &Echo)
+            .unwrap();
+        let second = unlock(SECOND_PASSWORD, &provisioned.slot_a, &sealed.slot, &Echo).unwrap();
+        let expected = real.guardian().unwrap().decoy().unwrap();
+        assert_eq!(second.guardian().unwrap().as_bytes(), expected.as_bytes());
+        assert!(!second.reserves_account_zero());
     }
 
     #[test]

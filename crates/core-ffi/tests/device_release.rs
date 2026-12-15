@@ -14,13 +14,13 @@ use std::sync::Arc;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
-    Confirmation, Frame, GuardianKey, HardwareBinding, HardwareError, HardwareKind, KdfParams,
-    PairError, PairKey, PairParams, PairedRecord, Pairing, PolicyOutcome, Requester, SafeOperation,
-    SafeSignature, SafeTx, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
-    SlotMode, Summary, VaultConfig, VaultKey, VaultParams, VaultRef, book_empty, book_forget,
-    book_paired, book_provisional, frame_decode, frame_encode, pair_release_reply,
-    pair_sign_release_request, pair_verify_release_reply, pair_verify_release_request, provision,
-    safe_exec_call, safe_tx_hash, unlock, vault_plan,
+    Confirmation, Frame, GuardianError, HardwareBinding, HardwareError, HardwareKind, KdfParams,
+    KeyError, PairError, PairKey, PairParams, PairedRecord, Pairing, PolicyOutcome, ReasonCode,
+    ReleaseTicket, Requester, SafeOperation, SafeSignature, SafeTx, Seed, Session, SignContext,
+    SignError, SignRequest, Signer, SlotId, Summary, VaultConfig, VaultKey, VaultParams, VaultRef,
+    book_empty, book_forget, book_paired, book_provisional, frame_decode, frame_encode,
+    pair_release_reply, pair_sign_release_request, pair_verify_release_reply,
+    pair_verify_release_request, provision, safe_exec_call, safe_tx_hash, unlock, vault_plan,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -54,11 +54,10 @@ impl HardwareBinding for Android {
     }
 }
 
-fn phone(mode: SlotMode, entropy: u8) -> Arc<Session> {
+fn phone(entropy: u8) -> Arc<Session> {
     let hardware = || -> Arc<dyn HardwareBinding> { Arc::new(Android) };
     let provisioned = provision(
         Seed::from_entropy(vec![entropy; 16]).unwrap(),
-        mode,
         PASSWORD.to_vec(),
         FLOOR,
         None,
@@ -97,13 +96,16 @@ struct Pair {
 }
 
 fn paired(main_entropy: u8, guardian_entropy: u8) -> Pair {
-    let (main, guardian) = (
-        phone(SlotMode::Wallet, main_entropy),
-        phone(SlotMode::Guardian, guardian_entropy),
-    );
+    let (main, guardian) = (phone(main_entropy), phone(guardian_entropy));
     let pairing =
         Pairing::begin_main(main.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
-    let other = Pairing::begin_guardian(guardian.clone(), "Guardian".into()).unwrap();
+    let other = Pairing::begin_guardian(
+        guardian.clone(),
+        "Guardian".into(),
+        book_empty(),
+        vec![false; 64],
+    )
+    .unwrap();
     other
         .accept(across(pairing.frame(main.clone()).unwrap()))
         .unwrap();
@@ -114,8 +116,16 @@ fn paired(main_entropy: u8, guardian_entropy: u8) -> Pair {
         .accept(across(pairing.frame(main.clone()).unwrap()))
         .unwrap();
     assert_eq!(pairing.code().unwrap(), other.code().unwrap());
-    let main_record = pairing.confirm(true).unwrap().unwrap();
-    let guardian_record = other.confirm(true).unwrap().unwrap();
+    let main_record = pairing
+        .confirm(true, main.clone(), book_empty())
+        .unwrap()
+        .unwrap()
+        .record;
+    let confirmed = other
+        .confirm(true, guardian.clone(), book_empty())
+        .unwrap()
+        .unwrap();
+    let guardian_record = confirmed.record;
     let config = vault_plan(VaultParams {
         chain_id: PARAMS.chain_id,
         owner: main_record.own.clone(),
@@ -128,22 +138,16 @@ fn paired(main_entropy: u8, guardian_entropy: u8) -> Pair {
     Pair {
         main,
         guardian,
-        guardian_book: guardian_book(&guardian_record, &config),
+        guardian_book: book_provisional(
+            confirmed.book,
+            guardian_record.transcript.clone(),
+            vault_ref(&config),
+        )
+        .unwrap(),
         main_record,
         guardian_record,
         config,
     }
-}
-
-/// The book only checks that the key's address is the one the pairing proved; which key the
-/// session derives it from is the session's concern, so any index stands in here.
-fn guardian_book(record: &PairedRecord, config: &VaultConfig) -> Vec<u8> {
-    let key = PairKey::Guardian {
-        key: GuardianKey::Tree { index: 0 },
-        address: record.own.clone(),
-    };
-    let book = book_paired(book_empty(), record.clone(), key).unwrap();
-    book_provisional(book, record.transcript.clone(), vault_ref(config)).unwrap()
 }
 
 fn vault_ref(config: &VaultConfig) -> VaultRef {
@@ -168,6 +172,34 @@ fn context(config: &VaultConfig) -> SignContext {
         vaults: vec![vault_ref(config)],
         permit2_reads: vec![],
     }
+}
+
+/// The guardian's sheet and signature for the release `ticket`, through the guardian entry.
+fn cosigned(pair: &Pair, ticket: Arc<ReleaseTicket>) -> (Vec<u8>, Summary) {
+    let request = pair
+        .guardian
+        .guardian_release(pair.guardian_book.clone(), ticket, None)
+        .unwrap();
+    let prepared = pair
+        .guardian
+        .guardian_prepare(request.clone(), vec![], context(&pair.config))
+        .unwrap();
+    assert!(!matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+    let signature = pair
+        .guardian
+        .guardian_sign(
+            pair.guardian_book.clone(),
+            request,
+            vec![],
+            context(&pair.config),
+            prepared.confirm_digest,
+            Confirmation::Password {
+                password: PASSWORD.to_vec(),
+            },
+            Arc::new(Android),
+        )
+        .unwrap();
+    (signature, prepared.summary)
 }
 
 fn withdrawal(config: &VaultConfig) -> SafeTx {
@@ -228,7 +260,7 @@ fn a_withdrawal_both_owners_sign_is_summarised_alike_and_assembles() {
     assert_eq!(seen.tx, tx);
     assert_eq!(seen.safe_tx_hash, safe_tx_hash(tx.clone()).unwrap());
 
-    let (guardian_signature, guardian_summary) = signed_by(&pair.guardian, &seen.tx, &pair.config);
+    let (guardian_signature, guardian_summary) = cosigned(&pair, seen.ticket.clone());
     // Each phone's summary is built from the same bytes; only whose key signs differs.
     assert_eq!(guardian_summary.lines, main_summary.lines);
     assert_eq!(guardian_summary.calls, main_summary.calls);
@@ -253,7 +285,7 @@ fn a_withdrawal_both_owners_sign_is_summarised_alike_and_assembles() {
 }
 
 #[test]
-fn a_guardian_install_cannot_start_a_request_and_a_wallet_cannot_read_one() {
+fn the_guardian_part_cannot_start_a_request_and_an_owner_book_cannot_read_one() {
     let pair = paired(1, 2);
     let tx = withdrawal(&pair.config);
     let (owner_signature, _) = signed_by(&pair.main, &tx, &pair.config);
@@ -319,8 +351,14 @@ fn a_ticket_answers_only_while_its_pairing_still_guards_the_vault() {
         }
     );
     assert!(seen.ticket.expires_at() > now());
-    let (guardian_signature, _) = signed_by(&pair.guardian, &seen.tx, &pair.config);
+    let (guardian_signature, _) = cosigned(&pair, seen.ticket.clone());
     let forgotten = book_forget(pair.guardian_book.clone(), seen.ticket.vault()).unwrap();
+    assert_eq!(
+        pair.guardian
+            .guardian_release(forgotten.clone(), seen.ticket.clone(), None)
+            .err(),
+        Some(GuardianError::NotPaired)
+    );
     assert_eq!(
         pair_release_reply(forgotten, seen.ticket.clone(), guardian_signature.clone()).err(),
         Some(PairError::NotAvailable)
@@ -336,7 +374,17 @@ fn a_ticket_answers_only_while_its_pairing_still_guards_the_vault() {
         .err(),
         Some(PairError::BadSignature)
     );
-    assert!(pair_release_reply(pair.guardian_book, seen.ticket, guardian_signature).is_ok());
+    assert!(
+        pair_release_reply(pair.guardian_book.clone(), seen.ticket, guardian_signature).is_ok()
+    );
+
+    // Guardian words cannot be replaced while this persona actively guards a vault.
+    assert_eq!(
+        pair.guardian
+            .restore_guardian_entropy(Seed::from_entropy(vec![9; 16]).unwrap(), pair.guardian_book)
+            .err(),
+        Some(KeyError::GuardingActive)
+    );
 }
 
 #[test]
@@ -382,33 +430,32 @@ fn malformed_input_is_refused_with_a_typed_error() {
 }
 
 #[test]
-fn a_guardian_refuses_to_sign_for_a_vault_that_names_another_guardian() {
+fn the_generic_path_never_signs_a_safe_transaction_for_the_guardian() {
     let pair = paired(1, 2);
-    let tx = withdrawal(&pair.config);
-    let mut elsewhere = pair.config.clone();
-    elsewhere.guardian = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8".into();
     let request = SignRequest::SafeTx {
         signer: SIGNER,
-        tx,
+        tx: withdrawal(&pair.config),
         ticket: None,
     };
-    // Whatever the summary says, the core's own check at signing refuses a vault that does not
-    // record this install as its guardian, even with the digest the core itself produced.
+    // Even with the digest the core itself produced, a phone that does not own the vault
+    // refuses to sign for it outside the guardian entry.
     let digest = pair
         .guardian
-        .prepare(request.clone(), vec![], context(&elsewhere))
+        .prepare(request.clone(), vec![], context(&pair.config))
         .map_or_else(|_| vec![0; 32], |prepared| prepared.confirm_digest);
-    assert!(matches!(
+    assert_eq!(
         pair.guardian.sign(
             request,
             vec![],
-            context(&elsewhere),
+            context(&pair.config),
             digest,
             Confirmation::Password {
-                password: PASSWORD.to_vec()
+                password: PASSWORD.to_vec(),
             },
             Arc::new(Android),
         ),
-        Err(SignError::Refused { .. })
-    ));
+        Err(SignError::Refused {
+            reasons: vec![ReasonCode::NotVaultOwner]
+        })
+    );
 }

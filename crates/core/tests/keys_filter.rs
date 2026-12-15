@@ -13,7 +13,7 @@ use alloy_primitives::{Address, address};
 use keys_support::*;
 use vigil_core::keys::filter::{FILTER_LEN, INSERTS_PER_SLOT, contains, entry_hash};
 use vigil_core::keys::{
-    DEVICE_FLOOR, FilterEntry, FilterUpdate, KeyError, Session, SlotMode, provision, unlock,
+    DEVICE_FLOOR, FilterEntry, FilterUpdate, KeyError, Session, provision, unlock,
 };
 
 const CHAIN: u64 = 84_532;
@@ -28,16 +28,8 @@ struct Install {
 
 fn install() -> Install {
     let hardware = TestHardware::android();
-    let provisioned = provision(
-        &entropy(),
-        SlotMode::Wallet,
-        PASSWORD,
-        &DEVICE_FLOOR,
-        None,
-        None,
-        &hardware,
-    )
-    .unwrap();
+    let provisioned =
+        provision(&entropy(), PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
     let real = unlock(
         PASSWORD,
         &provisioned.slot_a,

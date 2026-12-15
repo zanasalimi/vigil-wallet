@@ -12,7 +12,7 @@ use ciborium::Value;
 use keys_support::*;
 use vigil_core::keys::{
     BACKUP_FILE_LEN, BACKUP_FLOOR, BackupError, DEVICE_FLOOR, KeyError, STORE_BLOB_LEN, Session,
-    SlotMode, open_backup, restore, unlock,
+    open_backup, restore, unlock,
 };
 
 const PASSPHRASE: &[u8] = b"k9#Lm2$vQx7!pR4z";
@@ -102,7 +102,6 @@ fn restoring_rebuilds_both_personas_and_only_the_named_lists() {
     let backup = open_backup(&written.file, PASSPHRASE).unwrap();
     let restored = restore(
         &backup,
-        SlotMode::Wallet,
         b"lantern mosaic 9071",
         &DEVICE_FLOOR,
         None,
@@ -162,16 +161,7 @@ fn the_restored_slot_keeps_the_section_link_so_later_writes_update_the_same_file
 
     let hardware = TestHardware::android();
     let backup = open_backup(&written.file, PASSPHRASE).unwrap();
-    let restored = restore(
-        &backup,
-        SlotMode::Wallet,
-        PASSWORD,
-        &DEVICE_FLOOR,
-        None,
-        None,
-        &hardware,
-    )
-    .unwrap();
+    let restored = restore(&backup, PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
     let mut session = unlock(PASSWORD, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
     session.import_key(&[0x44; 32]).unwrap();
     let updated = session
@@ -181,16 +171,7 @@ fn the_restored_slot_keeps_the_section_link_so_later_writes_update_the_same_file
     assert_ne!(updated, written.file);
     // Same passphrase, same salt: the section opens and now holds the imported key.
     let reopened = open_backup(&updated, PASSPHRASE).unwrap();
-    let again = restore(
-        &reopened,
-        SlotMode::Wallet,
-        PASSWORD,
-        &DEVICE_FLOOR,
-        None,
-        None,
-        &hardware,
-    )
-    .unwrap();
+    let again = restore(&reopened, PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
     let session = unlock(PASSWORD, &again.slot_a, &again.slot_b, &hardware).unwrap();
     assert_eq!(session.imported_keys().unwrap().len(), 1);
 }
@@ -290,7 +271,6 @@ fn the_password_cannot_be_the_backup_passphrase() {
     let strong_password = b"k9#Lm2$vQx7!pR4z";
     let provisioned = vigil_core::keys::provision(
         &entropy(),
-        vigil_core::keys::SlotMode::Wallet,
         strong_password,
         &DEVICE_FLOOR,
         None,
@@ -436,16 +416,7 @@ fn changed_sections(before: &[u8], after: &[u8]) -> Vec<usize> {
 
 fn address_in(file: &[u8], passphrase: &[u8], hardware: &TestHardware) -> String {
     let backup = open_backup(file, passphrase).unwrap();
-    let restored = restore(
-        &backup,
-        SlotMode::Wallet,
-        PASSWORD,
-        &DEVICE_FLOOR,
-        None,
-        None,
-        hardware,
-    )
-    .unwrap();
+    let restored = restore(&backup, PASSWORD, &DEVICE_FLOOR, None, None, hardware).unwrap();
     unlock(PASSWORD, &restored.slot_a, &restored.slot_b, hardware)
         .unwrap()
         .address(0)
@@ -567,16 +538,7 @@ fn a_restored_install_keeps_the_two_sections_apart() {
 
     let hardware = TestHardware::android();
     let backup = open_backup(&written.file, PASSPHRASE).unwrap();
-    let restored = restore(
-        &backup,
-        SlotMode::Wallet,
-        PASSWORD,
-        &DEVICE_FLOOR,
-        None,
-        None,
-        &hardware,
-    )
-    .unwrap();
+    let restored = restore(&backup, PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
     let session = unlock(PASSWORD, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
     let sealed = session
         .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &hardware)

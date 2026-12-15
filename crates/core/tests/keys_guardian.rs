@@ -4,9 +4,9 @@
     reason = "tests assert by panicking"
 )]
 
-//! A guardian install signs the canceller call and Safe transactions of its own paired vaults
-//! and nothing else, and its decoy behaves the same way, because no code path may branch on the
-//! persona. A wallet install is untouched.
+//! Every persona holds guardian keys beside its wallet, and the generic signing path never
+//! reaches them: it signs with wallet accounts and imports only, refuses the reserved legacy
+//! account, calls to a paired canceller and Safe transactions of a vault another account owns.
 
 mod keys_support;
 
@@ -14,11 +14,15 @@ use alloy_primitives::{Address, U256, hex, keccak256};
 use alloy_rlp::{Encodable, Header};
 use keys_support::*;
 use sha2::{Digest, Sha256};
-use vigil_core::keys::{Confirmation, DEVICE_FLOOR, Session, SlotMode, provision, unlock};
-use vigil_core::pairing::{PairError, PairParams, PairRole, Pairing};
+use vigil_core::derivation::Entropy;
+use vigil_core::keys::{
+    Confirmation, DEVICE_FLOOR, GuardianKey, GuardingBook, KeyError, RecoveredGuardian,
+    SLOT_BLOB_LEN, Session, provision, unlock,
+};
+use vigil_core::pairing::{PairError, PairParams, Pairing, holds_own_key};
 use vigil_core::policy::{SignRequest, Signer, VaultRef, signing_digest};
-use vigil_core::signing::{ConfirmGate, SignFailure};
-use vigil_core::vault::{Operation, SafeTx, VaultParams};
+use vigil_core::signing::{ConfirmGate, PairSignerKey, SignFailure};
+use vigil_core::vault::{Operation, SafeTx};
 use zeroize::Zeroizing;
 
 const CANCELLER: [u8; 20] = [0xca; 20];
@@ -35,20 +39,6 @@ fn paired(guardian: Address) -> VaultRef {
         guardian,
         owner: Address::from([0x0a; 20]),
     }
-}
-
-impl Gate {
-    /// The vault as this phone recorded it when it paired as the guardian.
-    fn recorded_by(phone: &Phone) -> Self {
-        Self(vec![paired(own_address(phone))])
-    }
-}
-
-fn own_address(phone: &Phone) -> Address {
-    phone
-        .session
-        .signer_address(Signer::Derived { index: 0 })
-        .unwrap()
 }
 
 impl ConfirmGate for Gate {
@@ -73,48 +63,49 @@ impl ConfirmGate for Gate {
 struct Phone {
     hardware: TestHardware,
     session: Session,
+    password: &'static [u8],
 }
 
-fn open(mode: SlotMode, decoy: bool) -> Phone {
+/// Both personas of one install. The hardware double derives the same way in every instance,
+/// so each phone can carry its own.
+fn personas() -> (Phone, Phone) {
     let hardware = TestHardware::android();
-    let provisioned = provision(
-        &entropy(),
-        mode,
+    let provisioned =
+        provision(&entropy(), PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let real = unlock(
         PASSWORD,
-        &DEVICE_FLOOR,
-        None,
-        None,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
         &hardware,
     )
     .unwrap();
-    let session = if decoy {
-        let real = unlock(
-            PASSWORD,
-            &provisioned.slot_a,
-            &provisioned.slot_b,
-            &hardware,
-        )
+    let sealed = real
+        .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &hardware)
         .unwrap();
-        let sealed = real
-            .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &hardware)
-            .unwrap();
-        unlock(
-            SECOND_PASSWORD,
-            &provisioned.slot_a,
-            &sealed.slot,
-            &hardware,
-        )
-        .unwrap()
-    } else {
-        unlock(
-            PASSWORD,
-            &provisioned.slot_a,
-            &provisioned.slot_b,
-            &hardware,
-        )
-        .unwrap()
-    };
-    Phone { hardware, session }
+    let decoy = unlock(
+        SECOND_PASSWORD,
+        &provisioned.slot_a,
+        &sealed.slot,
+        &hardware,
+    )
+    .unwrap();
+    (
+        Phone {
+            hardware,
+            session: real,
+            password: PASSWORD,
+        },
+        Phone {
+            hardware: TestHardware::android(),
+            session: decoy,
+            password: SECOND_PASSWORD,
+        },
+    )
+}
+
+fn open(decoy: bool) -> Phone {
+    let (real, second) = personas();
+    if decoy { second } else { real }
 }
 
 fn transaction(to: Option<[u8; 20]>, value: u64, data: &[u8]) -> Vec<u8> {
@@ -179,30 +170,6 @@ fn safe_request_for(signer: Signer) -> SignRequest {
     }
 }
 
-fn try_sign(phone: &Phone, request: &SignRequest) -> Result<Vec<u8>, SignFailure<&'static str>> {
-    try_sign_with(phone, request, &Gate::recorded_by(phone))
-}
-
-fn try_sign_as(
-    phone: &Phone,
-    request: &SignRequest,
-    password: &[u8],
-    gate: &Gate,
-) -> Result<Vec<u8>, SignFailure<&'static str>> {
-    let signer = phone.session.signer_address(request.signer());
-    let signer = signer.unwrap_or(Address::ZERO);
-    let confirmed = gate.confirm_digest(request, signer).unwrap();
-    phone.session.sign(
-        request,
-        gate,
-        &confirmed,
-        &Confirmation::Password {
-            password: Zeroizing::new(password.to_vec()),
-        },
-        &phone.hardware,
-    )
-}
-
 fn try_sign_with(
     phone: &Phone,
     request: &SignRequest,
@@ -216,209 +183,105 @@ fn try_sign_with(
         gate,
         &confirmed,
         &Confirmation::Password {
-            password: Zeroizing::new(PASSWORD.to_vec()),
+            password: Zeroizing::new(phone.password.to_vec()),
         },
         &phone.hardware,
     )
 }
 
-fn refused(phone: &Phone, request: &SignRequest) -> bool {
-    matches!(try_sign(phone, request), Err(SignFailure::NotPaired))
-}
+struct Guarding(bool);
 
-#[test]
-fn a_guardian_signs_the_cancel_call_and_safe_transactions() {
-    let guardian = open(SlotMode::Guardian, false);
-    let cancel = request(transaction(Some(CANCELLER), 0, &cancel_data(4)));
-    assert!(try_sign(&guardian, &cancel).is_ok());
-    assert!(try_sign(&guardian, &safe_request()).is_ok());
-}
-
-#[test]
-fn a_guardian_signs_only_for_vaults_that_name_it_as_their_guardian() {
-    let guardian = open(SlotMode::Guardian, false);
-    let cancel = request(transaction(Some(CANCELLER), 0, &cancel_data(4)));
-    for recorded in [Address::from([9; 20]), Address::ZERO] {
-        let gate = Gate(vec![paired(recorded)]);
-        for refused_request in [&cancel, &safe_request()] {
-            assert!(
-                matches!(
-                    try_sign_with(&guardian, refused_request, &gate),
-                    Err(SignFailure::NotPaired)
-                ),
-                "{recorded}"
-            );
-        }
+impl GuardingBook for Guarding {
+    fn guarding_active(&self) -> bool {
+        self.0
     }
 }
 
-#[test]
-fn a_guardian_signs_nothing_else() {
-    let guardian = open(SlotMode::Guardian, false);
-    let mut other_selector = cancel_data(4);
-    other_selector[0] ^= 1;
-    let mut padded = cancel_data(4);
-    padded.push(0);
-    let signer = Signer::Derived { index: 0 };
-    for refused_request in [
-        // A transfer, a plain contract call, a creation.
-        request(transaction(Some(CANCELLER), 1, &[])),
-        request(transaction(Some(CANCELLER), 0, &[])),
-        request(transaction(Some(CANCELLER), 0, &other_selector)),
-        request(transaction(Some(CANCELLER), 0, &padded)),
-        request(transaction(Some(CANCELLER), 0, &cancel_data(4)[..35])),
-        request(transaction(Some(CANCELLER), 1, &cancel_data(4))),
-        request(transaction(None, 0, &cancel_data(4))),
-        request(transaction(Some([7; 20]), 5, &hex!("a9059cbb"))),
-        // Messages, typed data and a vault of its own.
-        SignRequest::PersonalMessage {
-            signer,
-            chain_id: 84_532,
-            message: b"hello".to_vec(),
-        },
-        SignRequest::TypedData {
-            signer,
-            chain_id: 84_532,
-            json: b"{}".to_vec(),
-        },
-        SignRequest::VaultCreate {
-            signer,
-            params: VaultParams {
-                chain_id: 84_532,
-                owner: Address::from([1; 20]),
-                guardian: Address::from([2; 20]),
-                cooldown_secs: 172_800,
-                salt: vec![0; 32],
-            },
-            nonce: 0,
-            max_fee_per_gas: U256::from(1u8),
-            max_priority_fee_per_gas: U256::from(1u8),
-        },
-        // Any key but its own first one.
-        safe_request_for(Signer::Derived { index: 1 }),
-        safe_request_for(Signer::Imported { slot: 0 }),
-    ] {
-        assert!(refused(&guardian, &refused_request), "{refused_request:?}");
-    }
+fn hex32(text: &str) -> [u8; 32] {
+    hex::decode(text).unwrap().try_into().unwrap()
 }
 
-#[test]
-fn a_guardian_refuses_before_the_policy_is_asked() {
-    struct NeverAsked;
-    impl ConfirmGate for NeverAsked {
-        type Denied = ();
-        fn confirm_digest(&self, _: &SignRequest, _: Address) -> Result<[u8; 32], ()> {
-            panic!("the gate must not run for a request a guardian never signs");
-        }
-    }
-    let guardian = open(SlotMode::Guardian, false);
-    let message = SignRequest::PersonalMessage {
-        signer: Signer::Derived { index: 0 },
-        chain_id: 1,
-        message: b"x".to_vec(),
-    };
-    let result = guardian.session.sign(
-        &message,
-        &NeverAsked,
-        &[0; 32],
-        &Confirmation::Password {
-            password: Zeroizing::new(PASSWORD.to_vec()),
-        },
-        &guardian.hardware,
-    );
-    assert!(matches!(result, Err(SignFailure::NotPaired)));
+/// The `test ... junk` case of the guardian key vectors.
+fn junk_vector() -> serde_json::Value {
+    let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/guardian-keys.json")).unwrap();
+    vectors["cases"][1].clone()
 }
 
-#[test]
-fn the_decoy_of_a_guardian_signs_for_its_own_paired_vaults_and_nothing_else() {
-    let decoy = open(SlotMode::Guardian, true);
-    let cancel = request(transaction(Some(CANCELLER), 0, &cancel_data(4)));
-    assert!(try_sign_as(&decoy, &cancel, SECOND_PASSWORD, &Gate::recorded_by(&decoy)).is_ok());
-    // A vault it did not pair is refused, as for the real persona.
-    let stranger = Gate(vec![paired(Address::from([9; 20]))]);
-    let refused = try_sign_as(&decoy, &cancel, SECOND_PASSWORD, &stranger);
-    assert!(matches!(refused, Err(SignFailure::NotPaired)));
-    let transfer = request(transaction(Some([7; 20]), 5, &[]));
-    assert!(matches!(
-        try_sign_as(
-            &decoy,
-            &transfer,
-            SECOND_PASSWORD,
-            &Gate::recorded_by(&decoy)
-        ),
-        Err(SignFailure::NotPaired)
-    ));
-}
-
-#[test]
-fn a_wallet_is_not_held_to_the_guardian_rules() {
-    let wallet = open(SlotMode::Wallet, false);
-    let transfer = request(transaction(Some([7; 20]), 5, &[]));
-    assert!(try_sign(&wallet, &transfer).is_ok());
-    let message = SignRequest::PersonalMessage {
-        signer: Signer::Derived { index: 0 },
-        chain_id: 1,
-        message: b"x".to_vec(),
-    };
-    assert!(try_sign(&wallet, &message).is_ok());
-}
-
-#[test]
-fn pairing_roles_follow_the_install_mode() {
-    let wallet = open(SlotMode::Wallet, false);
-    let guardian = open(SlotMode::Guardian, false);
-    let decoy = open(SlotMode::Guardian, true);
-    assert!(wallet.session.pairing_signer(PairRole::Main, 0).is_ok());
-    assert!(
-        guardian
-            .session
-            .pairing_signer(PairRole::Guardian, 0)
-            .is_ok()
-    );
-    assert!(decoy.session.pairing_signer(PairRole::Guardian, 0).is_ok());
-    for (phone, role) in [
-        (&wallet, PairRole::Guardian),
-        (&guardian, PairRole::Main),
-        (&decoy, PairRole::Main),
-    ] {
-        assert_eq!(
-            phone.session.pairing_signer(role, 0).err(),
-            Some(PairError::NotAvailable)
-        );
-    }
-}
-
-#[test]
-fn phones_made_from_one_recovery_phrase_cannot_pair() {
-    let wallet = open(SlotMode::Wallet, false);
-    let guardian = open(SlotMode::Guardian, false);
-    let main_signer = wallet.session.pairing_signer(PairRole::Main, 0).unwrap();
-    let guardian_signer = guardian
+fn wallet_address(phone: &Phone, index: u32) -> Address {
+    phone
         .session
-        .pairing_signer(PairRole::Guardian, 0)
+        .signer_address(Signer::Derived { index })
+        .unwrap()
+}
+
+/// A session whose account 0 is the legacy guardian key, as on an install that was a guardian.
+fn reserved() -> Phone {
+    let mut phone = open(false);
+    let account_zero = wallet_address(&phone, 0);
+    let recovered = phone
+        .session
+        .recover_guardian_key(account_zero)
+        .unwrap()
         .unwrap();
-    // Both installs were made from the same recovery phrase, so the two keys are equal and a
-    // pairing between them must be refused rather than produce a one-key vault.
-    let params = PairParams {
-        chain_id: 84_532,
-        cooldown_secs: 172_800,
-        expiration_secs: 604_800,
-    };
-    let mut main = Pairing::begin_main(&main_signer, "Main", "", params, 100).unwrap();
-    let mut other = Pairing::begin_guardian(&guardian_signer, "Guard", 100).unwrap();
-    let commit = main.frame(&main_signer, 100).unwrap();
-    other.accept(commit, 100).unwrap();
-    let answer = other.frame(&guardian_signer, 100).unwrap();
-    assert_eq!(main.accept(answer, 100).err(), Some(PairError::SameKey));
+    assert_eq!(recovered.key, GuardianKey::Legacy);
+    assert_eq!(recovered.resealed_slot.unwrap().len(), SLOT_BLOB_LEN);
+    assert!(phone.session.reserves_account_zero());
+    phone
+}
+
+fn words_of(phone: &Phone) -> Entropy {
+    let words = phone
+        .session
+        .reveal_guardian_words(PASSWORD, &phone.hardware)
+        .unwrap();
+    Entropy::from_mnemonic(&words).unwrap()
 }
 
 #[test]
-fn two_real_sessions_with_different_phrases_pair() {
+fn every_persona_has_guardian_words_apart_from_its_wallet_words() {
+    let phone = open(false);
+    let words = phone
+        .session
+        .reveal_guardian_words(PASSWORD, &phone.hardware)
+        .unwrap();
+    assert_eq!(words.split(' ').count(), 12);
+    assert_ne!(words.as_str(), TEST_JUNK);
+    assert_eq!(
+        phone
+            .session
+            .reveal_guardian_words(b"not the password", &phone.hardware)
+            .err(),
+        Some(KeyError::WrongPin)
+    );
+    let tree = phone
+        .session
+        .guardian_address(GuardianKey::Tree { index: 0 })
+        .unwrap();
+    assert_ne!(tree, wallet_address(&phone, 0));
+    assert_eq!(
+        phone.session.guardian_address(GuardianKey::Legacy).err(),
+        Some(KeyError::NotAvailable)
+    );
+    assert_eq!(
+        phone
+            .session
+            .guardian_address(GuardianKey::Tree { index: 64 })
+            .err(),
+        Some(KeyError::IndexOutOfRange)
+    );
+}
+
+#[test]
+fn the_second_persona_guardian_keys_come_from_the_first_ones_words() {
+    let (real, decoy) = personas();
+    let real_words = words_of(&real);
+
+    // Another install restored from the same guardian words, then given a second password,
+    // derives the same second-persona guardian keys.
     let hardware = TestHardware::android();
-    let other_entropy = vigil_core::derivation::Entropy::from_bytes(&[0x42; 16]).unwrap();
-    let provisioned = provision(
-        &other_entropy,
-        SlotMode::Guardian,
+    let other = provision(
+        &Entropy::from_bytes(&[0x42; 16]).unwrap(),
         PASSWORD,
         &DEVICE_FLOOR,
         None,
@@ -426,16 +289,287 @@ fn two_real_sessions_with_different_phrases_pair() {
         &hardware,
     )
     .unwrap();
-    let guardian = unlock(
+    let mut session = unlock(PASSWORD, &other.slot_a, &other.slot_b, &hardware).unwrap();
+    let slot_a = session
+        .restore_guardian_entropy(&real_words, &Guarding(false))
+        .unwrap();
+    for index in [0, 63] {
+        let key = GuardianKey::Tree { index };
+        assert_eq!(
+            session.guardian_address(key).unwrap(),
+            real.session.guardian_address(key).unwrap()
+        );
+    }
+    let sealed = session
+        .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &hardware)
+        .unwrap();
+    let other_decoy = unlock(SECOND_PASSWORD, &slot_a, &sealed.slot, &hardware).unwrap();
+    let key = GuardianKey::Tree { index: 7 };
+    assert_eq!(
+        other_decoy.guardian_address(key).unwrap(),
+        decoy.session.guardian_address(key).unwrap()
+    );
+    assert_ne!(
+        decoy.session.guardian_address(key).unwrap(),
+        real.session.guardian_address(key).unwrap()
+    );
+}
+
+#[test]
+fn restoring_guardian_words_needs_twelve_words_and_no_active_guarding() {
+    let mut phone = open(false);
+    let vector = junk_vector();
+    let words = Entropy::from_mnemonic(vector["words"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        phone
+            .session
+            .restore_guardian_entropy(&words, &Guarding(true))
+            .err(),
+        Some(KeyError::GuardingActive)
+    );
+    assert_eq!(
+        phone
+            .session
+            .restore_guardian_entropy(&Entropy::from_bytes(&[1; 32]).unwrap(), &Guarding(false))
+            .err(),
+        Some(KeyError::InvalidWordCount)
+    );
+    let blob = phone
+        .session
+        .restore_guardian_entropy(&words, &Guarding(false))
+        .unwrap();
+    let reopened = unlock(
         PASSWORD,
-        &provisioned.slot_a,
-        &provisioned.slot_b,
+        &blob,
+        &provisioned(&phone.hardware).slot_b,
+        &phone.hardware,
+    )
+    .unwrap();
+    let expected =
+        vigil_core::signing::address_of(&hex32(vector["keys"]["0"].as_str().unwrap())).unwrap();
+    assert_eq!(
+        reopened
+            .guardian_address(GuardianKey::Tree { index: 0 })
+            .unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn the_three_word_check_compares_every_answer() {
+    let phone = open(false);
+    let packed = words_of(&phone).word_indices();
+    let word = |position: u8| {
+        let at = usize::from(position) * 2;
+        u16::from_be_bytes([packed[at], packed[at + 1]])
+    };
+    let right = [(2, word(2)), (7, word(7)), (11, word(11))];
+    assert_eq!(phone.session.check_guardian_words(&right), Ok(true));
+    let one_wrong = [(2, word(2)), (7, (word(7) + 1) % 2048), (11, word(11))];
+    assert_eq!(phone.session.check_guardian_words(&one_wrong), Ok(false));
+    for bad in [
+        &[(2, word(2)), (2, word(2)), (11, word(11))][..],
+        &[(2, word(2)), (7, word(7)), (12, 0)],
+        &[(2, word(2)), (7, word(7))],
+        &[(0, word(0)), (1, word(1)), (2, word(2)), (3, word(3))],
+    ] {
+        assert_eq!(
+            phone.session.check_guardian_words(bad),
+            Err(KeyError::IndexOutOfRange)
+        );
+    }
+}
+
+#[test]
+fn an_own_wallet_account_or_guardian_key_cannot_be_imported() {
+    let mut phone = open(false);
+    let wallet = entropy().wallet();
+    for index in [0, 1, 63] {
+        assert_eq!(
+            phone
+                .session
+                .import_key(&*wallet.private_key(index).unwrap())
+                .err(),
+            Some(KeyError::OwnKey)
+        );
+    }
+    let vector = junk_vector();
+    let words = Entropy::from_mnemonic(vector["words"].as_str().unwrap()).unwrap();
+    phone
+        .session
+        .restore_guardian_entropy(&words, &Guarding(false))
+        .unwrap();
+    for index in ["0", "1", "63"] {
+        let key = hex32(vector["keys"][index].as_str().unwrap());
+        assert_eq!(
+            phone.session.import_key(&key).err(),
+            Some(KeyError::OwnKey),
+            "k_{index}"
+        );
+    }
+    // Account 64 is beyond the accounts the app offers, so it is an ordinary key.
+    assert!(
+        phone
+            .session
+            .import_key(&*wallet.private_key(64).unwrap())
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_reserved_account_zero_is_refused_on_the_generic_path() {
+    let phone = reserved();
+    let gate = Gate(Vec::new());
+    let message = SignRequest::PersonalMessage {
+        signer: Signer::Derived { index: 0 },
+        chain_id: 84_532,
+        message: b"hello".to_vec(),
+    };
+    assert_eq!(
+        try_sign_with(&phone, &message, &gate).err(),
+        Some(SignFailure::AccountReserved)
+    );
+    assert_eq!(
+        try_sign_with(&phone, &request(transaction(Some([9; 20]), 1, &[])), &gate).err(),
+        Some(SignFailure::AccountReserved)
+    );
+    let from_one = SignRequest::PersonalMessage {
+        signer: Signer::Derived { index: 1 },
+        chain_id: 84_532,
+        message: b"hello".to_vec(),
+    };
+    assert!(try_sign_with(&phone, &from_one, &gate).is_ok());
+    assert_eq!(
+        phone.session.guardian_address(GuardianKey::Legacy).unwrap(),
+        wallet_address(&phone, 0)
+    );
+    let normal = open(false);
+    assert!(try_sign_with(&normal, &message, &gate).is_ok());
+}
+
+#[test]
+fn the_generic_path_never_calls_a_paired_canceller() {
+    for phone in [open(false), open(true), reserved()] {
+        let gate = Gate(vec![paired(Address::from([0x77; 20]))]);
+        let from_one = |tx| SignRequest::Transaction {
+            signer: Signer::Derived { index: 1 },
+            chain_id: 84_532,
+            tx,
+        };
+        for tx in [
+            transaction(Some(CANCELLER), 0, &cancel_data(4)),
+            transaction(Some(CANCELLER), 1, &cancel_data(4)),
+            transaction(Some(CANCELLER), 0, &[0xde, 0xad]),
+        ] {
+            assert_eq!(
+                try_sign_with(&phone, &from_one(tx), &gate).err(),
+                Some(SignFailure::NotPaired)
+            );
+        }
+        // The same call on another chain is to no paired canceller.
+        let elsewhere = SignRequest::Transaction {
+            signer: Signer::Derived { index: 1 },
+            chain_id: 1,
+            tx: transaction_on(1, Some(CANCELLER), 0, &cancel_data(4)),
+        };
+        assert!(try_sign_with(&phone, &elsewhere, &gate).is_ok());
+    }
+}
+
+#[test]
+fn a_paired_vault_safe_transaction_is_signed_only_by_its_owner_account() {
+    let phone = open(false);
+    let owner = wallet_address(&phone, 2);
+    let mut vault = paired(Address::from([0x77; 20]));
+    vault.owner = owner;
+    let gate = Gate(vec![vault]);
+    assert!(
+        try_sign_with(
+            &phone,
+            &safe_request_for(Signer::Derived { index: 2 }),
+            &gate
+        )
+        .is_ok()
+    );
+    assert_eq!(
+        try_sign_with(
+            &phone,
+            &safe_request_for(Signer::Derived { index: 1 }),
+            &gate
+        )
+        .err(),
+        Some(SignFailure::NotVaultOwner)
+    );
+    // A Safe this phone holds no pin for is left to the policy layer.
+    assert!(try_sign_with(&phone, &safe_request(), &Gate(Vec::new())).is_ok());
+}
+
+#[test]
+fn pairing_signs_with_a_guardian_key_or_an_unreserved_account() {
+    let phone = reserved();
+    let signer = |key| phone.session.pairing_signer(key);
+    assert_eq!(
+        signer(PairSignerKey::Account { index: 0 }).err(),
+        Some(PairError::NotAvailable)
+    );
+    assert_eq!(
+        signer(PairSignerKey::Account { index: 1 })
+            .unwrap()
+            .address()
+            .unwrap(),
+        wallet_address(&phone, 1)
+    );
+    let tree = GuardianKey::Tree { index: 3 };
+    assert_eq!(
+        signer(PairSignerKey::Guardian(tree))
+            .unwrap()
+            .address()
+            .unwrap(),
+        phone.session.guardian_address(tree).unwrap()
+    );
+    assert_eq!(
+        signer(PairSignerKey::Guardian(GuardianKey::Legacy))
+            .unwrap()
+            .address()
+            .unwrap(),
+        wallet_address(&phone, 0)
+    );
+    assert_eq!(
+        signer(PairSignerKey::Guardian(GuardianKey::Tree { index: 64 })).err(),
+        Some(PairError::NotAvailable)
+    );
+    let normal = open(false);
+    assert_eq!(
+        normal
+            .session
+            .pairing_signer(PairSignerKey::Guardian(GuardianKey::Legacy))
+            .err(),
+        Some(PairError::NotAvailable)
+    );
+}
+
+#[test]
+fn a_guardian_key_pairs_with_another_persons_wallet() {
+    let wallet = open(false);
+    let hardware = TestHardware::android();
+    let other = provision(
+        &Entropy::from_bytes(&[0x42; 16]).unwrap(),
+        PASSWORD,
+        &DEVICE_FLOOR,
+        None,
+        None,
         &hardware,
     )
     .unwrap();
-    let wallet = open(SlotMode::Wallet, false);
-    let main_signer = wallet.session.pairing_signer(PairRole::Main, 0).unwrap();
-    let guardian_signer = guardian.pairing_signer(PairRole::Guardian, 0).unwrap();
+    let guardian = unlock(PASSWORD, &other.slot_a, &other.slot_b, &hardware).unwrap();
+    let key = GuardianKey::Tree { index: 0 };
+    let main_signer = wallet
+        .session
+        .pairing_signer(PairSignerKey::Account { index: 1 })
+        .unwrap();
+    let guardian_signer = guardian
+        .pairing_signer(PairSignerKey::Guardian(key))
+        .unwrap();
     let params = PairParams {
         chain_id: 84_532,
         cooldown_secs: 172_800,
@@ -443,88 +577,132 @@ fn two_real_sessions_with_different_phrases_pair() {
     };
     let mut main = Pairing::begin_main(&main_signer, "Main", "", params, 100).unwrap();
     let mut other = Pairing::begin_guardian(&guardian_signer, "Guard", 100).unwrap();
-    let commit = main.frame(&main_signer, 100).unwrap();
-    other.accept(commit, 100).unwrap();
-    let answer = other.frame(&guardian_signer, 100).unwrap();
-    main.accept(answer, 100).unwrap();
-    let reveal = main.frame(&main_signer, 100).unwrap();
-    other.accept(reveal, 100).unwrap();
+    other
+        .accept(main.frame(&main_signer, 100).unwrap(), 100)
+        .unwrap();
+    main.accept(other.frame(&guardian_signer, 100).unwrap(), 100)
+        .unwrap();
+    other
+        .accept(main.frame(&main_signer, 100).unwrap(), 100)
+        .unwrap();
     assert_eq!(main.code(100).unwrap(), other.code(100).unwrap());
     let record = main.confirm(true, 100).unwrap().unwrap();
-    assert_eq!(
-        record.own.to_checksum(None),
-        wallet.session.address(0).unwrap()
-    );
-    assert_eq!(record.peer.to_checksum(None), guardian.address(0).unwrap());
-}
-
-fn cancel_to(to: [u8; 20], chain_id: u64) -> SignRequest {
-    SignRequest::Transaction {
-        signer: Signer::Derived { index: 0 },
-        chain_id,
-        tx: transaction_on(chain_id, Some(to), 0, &cancel_data(4)),
-    }
+    assert_eq!(record.own, wallet_address(&wallet, 1));
+    assert_eq!(record.peer, guardian.guardian_address(key).unwrap());
 }
 
 #[test]
-fn a_cancel_to_a_stranger_is_refused() {
-    let guardian = open(SlotMode::Guardian, false);
-    assert!(refused(&guardian, &cancel_to([0xdd; 20], 84_532)));
-    assert!(try_sign(&guardian, &cancel_to(CANCELLER, 84_532)).is_ok());
-}
-
-#[test]
-fn the_right_selector_on_the_wrong_chain_is_refused() {
-    let guardian = open(SlotMode::Guardian, false);
-    assert!(refused(&guardian, &cancel_to(CANCELLER, 8_453)));
-}
-
-#[test]
-fn a_safe_transaction_for_an_unpaired_safe_is_refused() {
-    let guardian = open(SlotMode::Guardian, false);
-    let SignRequest::SafeTx {
-        signer,
-        mut tx,
-        ticket,
-    } = safe_request()
-    else {
-        return;
-    };
-    tx.safe = Address::from([9; 20]);
-    assert!(refused(
-        &guardian,
-        &SignRequest::SafeTx {
-            signer,
-            tx: tx.clone(),
-            ticket: ticket.clone()
+fn own_keys_cover_both_personas_of_both_sets_of_words() {
+    let (mut real, decoy) = personas();
+    real.session.import_key(&[0x22; 32]).unwrap();
+    let own = real.session.own_keys().unwrap();
+    assert_eq!(own.len(), 4 * 64 + 1);
+    let imported = vigil_core::signing::address_of(&[0x22; 32]).unwrap();
+    let decoy_own = decoy.session.own_keys().unwrap();
+    for index in [0u8, 31, 63] {
+        let tree = GuardianKey::Tree { index };
+        for address in [
+            wallet_address(&real, u32::from(index)),
+            real.session.guardian_address(tree).unwrap(),
+            wallet_address(&decoy, u32::from(index)),
+            decoy.session.guardian_address(tree).unwrap(),
+            imported,
+        ] {
+            assert!(holds_own_key(&own, address), "{address}");
         }
-    ));
-    tx.safe = Address::from([1; 20]);
-    tx.chain_id = 8_453;
-    assert!(refused(
-        &guardian,
-        &SignRequest::SafeTx { signer, tx, ticket }
-    ));
-}
-
-#[test]
-fn a_guardian_with_no_paired_vault_signs_nothing() {
-    let guardian = open(SlotMode::Guardian, false);
-    let unpaired = Gate(Vec::new());
-    for request in [cancel_to(CANCELLER, 84_532), safe_request()] {
-        assert!(matches!(
-            try_sign_with(&guardian, &request, &unpaired),
-            Err(SignFailure::NotPaired)
+        // The second persona cannot see the first one's keys.
+        assert!(!holds_own_key(
+            &decoy_own,
+            wallet_address(&real, u32::from(index))
+        ));
+        assert!(holds_own_key(
+            &decoy_own,
+            wallet_address(&decoy, u32::from(index))
         ));
     }
+    assert!(!holds_own_key(&own, wallet_address(&real, 64)));
+    assert!(!holds_own_key(&own, Address::from([0x77; 20])));
 }
 
 #[test]
-fn a_wallet_never_signs_a_call_to_a_canceller() {
-    let wallet = open(SlotMode::Wallet, false);
-    assert!(refused(&wallet, &cancel_to(CANCELLER, 84_532)));
-    // The same address on a chain where it is not a canceller of this install's vaults.
-    assert!(try_sign(&wallet, &cancel_to(CANCELLER, 8_453)).is_ok());
-    assert!(try_sign(&wallet, &cancel_to([0xdd; 20], 84_532)).is_ok());
-    assert!(try_sign_with(&wallet, &cancel_to(CANCELLER, 84_532), &Gate(Vec::new())).is_ok());
+fn a_recovered_vault_finds_its_guardian_key_among_all_of_them() {
+    let mut phone = open(false);
+    let tree = GuardianKey::Tree { index: 41 };
+    let address = phone.session.guardian_address(tree).unwrap();
+    assert_eq!(
+        phone.session.recover_guardian_key(address).unwrap(),
+        Some(RecoveredGuardian {
+            key: tree,
+            resealed_slot: None
+        })
+    );
+    assert!(!phone.session.reserves_account_zero());
+    assert_eq!(
+        phone
+            .session
+            .recover_guardian_key(Address::from([0x77; 20]))
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        phone
+            .session
+            .recover_guardian_key(wallet_address(&phone, 1))
+            .unwrap(),
+        None,
+        "only account 0 can be the legacy key"
+    );
+    let reserved = reserved();
+    let again = reserved
+        .session
+        .guardian_address(GuardianKey::Legacy)
+        .unwrap();
+    let mut session = reserved.session;
+    assert_eq!(
+        session.recover_guardian_key(again).unwrap(),
+        Some(RecoveredGuardian {
+            key: GuardianKey::Legacy,
+            resealed_slot: None
+        }),
+        "a slot that already reserves account 0 is not resealed"
+    );
+}
+
+#[test]
+fn the_reserved_account_survives_a_reseal() {
+    let hardware = TestHardware::android();
+    let provisioned = provisioned(&hardware);
+    let mut session = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
+    let account_zero = session
+        .signer_address(Signer::Derived { index: 0 })
+        .unwrap();
+    let recovered = session.recover_guardian_key(account_zero).unwrap().unwrap();
+    let reopened = unlock(
+        PASSWORD,
+        &recovered.resealed_slot.unwrap(),
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
+    assert!(reopened.reserves_account_zero());
+    let sealed = reopened
+        .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &hardware)
+        .unwrap();
+    let decoy = unlock(
+        SECOND_PASSWORD,
+        &provisioned.slot_a,
+        &sealed.slot,
+        &hardware,
+    )
+    .unwrap();
+    assert!(
+        decoy.reserves_account_zero(),
+        "the second persona looks the same as the first"
+    );
 }

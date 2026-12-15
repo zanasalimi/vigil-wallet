@@ -3,13 +3,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use alloy_primitives::Address;
 use vigil_core::keys as core;
-use vigil_core::signing::{ConfirmGate, PolicyGate, SignFailure};
+use vigil_core::signing::{ConfirmGate, PairSignerKey, PolicyGate, SignFailure};
 use zeroize::Zeroizing;
 
 use super::errors::KeyError;
 use super::hardware::{HardwareBinding, Native, SlotId};
 use super::pairing::PairError;
-use super::{KdfParams, Seed, SlotMode};
+use super::{KdfParams, Seed};
 use crate::policy::{self, Inputs, Prepared, SignContext, SignError, SignRequest, Verdict};
 
 /// Carries a password, so it has neither `Debug` nor `Clone`.
@@ -84,6 +84,41 @@ pub struct BackupWritten {
     pub slot_blob: Vec<u8>,
 }
 
+/// One answer of the guardian words check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct WordAnswer {
+    /// 0 to 11.
+    pub position: u8,
+    /// Index in the BIP-39 English list.
+    pub word: u16,
+}
+
+/// Which guardian key a pairing uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum GuardianKey {
+    /// Wallet account 0 of an install that was a guardian.
+    Legacy,
+    /// Tree key 0 to 63.
+    Tree { index: u8 },
+}
+
+impl From<GuardianKey> for core::GuardianKey {
+    fn from(key: GuardianKey) -> Self {
+        match key {
+            GuardianKey::Legacy => Self::Legacy,
+            GuardianKey::Tree { index } => Self::Tree { index },
+        }
+    }
+}
+
+struct GuardingFlag(bool);
+
+impl core::GuardingBook for GuardingFlag {
+    fn guarding_active(&self) -> bool {
+        self.0
+    }
+}
+
 /// Why a signature was not released through [`Session::sign_confirmed`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum GatedSignError<D> {
@@ -107,23 +142,53 @@ impl Session {
         }
     }
 
-    /// Runs `call` with the pairing signer this session offers for `role`, failing closed on a
-    /// panic or a locked session. The signer never leaves the call.
+    /// Runs `call` with the pairing signer for `key`, failing closed on a panic or a locked
+    /// session. The signer never leaves the call.
     pub(super) fn with_pair_signer<T>(
         &self,
-        role: vigil_core::pairing::PairRole,
-        account: u32,
+        key: PairSignerKey,
         call: impl FnOnce(&dyn vigil_core::pairing::PairSigner) -> Result<T, PairError>,
     ) -> Result<T, PairError> {
         catch_unwind(AssertUnwindSafe(|| {
             let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
             let session = guard.as_ref().ok_or(PairError::Locked)?;
-            let signer = session
-                .pairing_signer(role, account)
-                .map_err(PairError::from)?;
+            let signer = session.pairing_signer(key).map_err(PairError::from)?;
             call(&signer)
         }))
         .unwrap_or(Err(PairError::Internal))
+    }
+
+    /// The persona's guardian key for a new guarding pairing: the legacy key on an install that
+    /// was a guardian, else the first tree key.
+    pub(super) fn guardian_pair_key(&self) -> Result<PairSignerKey, PairError> {
+        self.with(|session| {
+            Ok(PairSignerKey::Guardian(
+                if session.reserves_account_zero() {
+                    core::GuardianKey::Legacy
+                } else {
+                    core::GuardianKey::Tree { index: 0 }
+                },
+            ))
+        })
+        .map_err(|error| match error {
+            KeyError::Locked => PairError::Locked,
+            _ => PairError::Internal,
+        })
+    }
+
+    /// Runs `call` on the open session with the caller's own error type, failing closed on a
+    /// panic or a locked session.
+    pub(super) fn with_open<T, E>(
+        &self,
+        locked: E,
+        internal: E,
+        call: impl FnOnce(&core::Session) -> Result<T, E>,
+    ) -> Result<T, E> {
+        catch_unwind(AssertUnwindSafe(|| {
+            let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.as_ref().map_or(Err(locked), call)
+        }))
+        .unwrap_or(Err(internal))
     }
 
     /// Runs `call` on the open session, failing closed on a panic or a locked session.
@@ -167,7 +232,7 @@ impl Session {
 }
 
 /// What a failed gated signature means to the app.
-fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -> SignError {
+pub(super) fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -> SignError {
     use vigil_core::signing::SignatureError;
     let refused = |reason| SignError::Refused {
         reasons: vec![reason],
@@ -178,9 +243,10 @@ fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -> SignError
         GatedSignError::Failed(failure) => match failure {
             SignFailure::Denied(denied) => denied.into(),
             SignFailure::ConfirmationInvalid => SignError::ConfirmationInvalid,
-            // A guardian install refuses what it never signs the way it refuses a Safe that is
-            // not its own, so its decoy and a request for a stranger look alike.
+            // A canceller call looks like any request for a vault this phone does not hold.
             SignFailure::NotPaired => refused(policy::ReasonCode::SafeNotPaired),
+            SignFailure::AccountReserved => refused(policy::ReasonCode::AccountReserved),
+            SignFailure::NotVaultOwner => refused(policy::ReasonCode::NotVaultOwner),
             SignFailure::Key(core::KeyError::IndexOutOfRange) => {
                 refused(policy::ReasonCode::MalformedInput)
             }
@@ -209,6 +275,13 @@ impl Session {
         catch_unwind(AssertUnwindSafe(|| {
             let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
             let session = guard.as_ref().ok_or(SignError::Locked)?;
+            if session.reserves_account_zero()
+                && signer == (vigil_core::policy::Signer::Derived { index: 0 })
+            {
+                return Err(SignError::Refused {
+                    reasons: vec![policy::ReasonCode::AccountReserved],
+                });
+            }
             session.signer_address(signer).map_err(|error| match error {
                 core::KeyError::IndexOutOfRange => SignError::Refused {
                     reasons: vec![policy::ReasonCode::MalformedInput],
@@ -272,10 +345,63 @@ impl Session {
         self.with(|session| Ok(session.slot().into()))
     }
 
-    /// Wallet or guardian, fixed when the install was provisioned. A decoy persona reports the
-    /// same mode as the real one.
-    pub fn slot_mode(&self) -> Result<SlotMode, KeyError> {
-        self.with(|session| Ok(session.mode().into()))
+    /// Whether wallet account 0 is kept as the legacy guardian key of an install that was a
+    /// guardian. Wallet accounts then start at 1.
+    pub fn reserves_account_zero(&self) -> Result<bool, KeyError> {
+        self.with(|session| Ok(session.reserves_account_zero()))
+    }
+
+    /// The slot blob to store once after the first unlock of a slot from an older version, in
+    /// the same sealed write as the rest of the persona's migration; `None` when there is none.
+    pub fn migrated_slot(&self) -> Result<Option<Vec<u8>>, KeyError> {
+        self.with(core::Session::migrated_slot)
+    }
+
+    /// Counted password check, then the 12 guardian recovery words as UTF-8 separated by
+    /// spaces, for the native words window only. The native module asks for presence first.
+    pub fn reveal_guardian_words(
+        &self,
+        password: Vec<u8>,
+        hardware: Arc<dyn HardwareBinding>,
+    ) -> Result<Vec<u8>, KeyError> {
+        let password = Zeroizing::new(password);
+        self.with(|session| {
+            session
+                .reveal_guardian_words(&password, &Native(hardware))
+                .map(|words| words.as_bytes().to_vec())
+        })
+    }
+
+    /// The three-word check: three distinct positions from 0 to 11, each with the index of
+    /// the word the user picked. `IndexOutOfRange` for anything else.
+    pub fn check_guardian_words(&self, answers: Vec<WordAnswer>) -> Result<bool, KeyError> {
+        let answers: Vec<(u8, u16)> = answers
+            .iter()
+            .map(|answer| (answer.position, answer.word))
+            .collect();
+        self.with(|session| session.check_guardian_words(&answers))
+    }
+
+    /// Replaces this persona's guardian entropy with the one `words` encode and returns the
+    /// resealed slot. `GuardingActive` while `guarding_active`, which the native module reads
+    /// from this persona's sealed pairing record.
+    pub fn restore_guardian_entropy(
+        &self,
+        words: Arc<Seed>,
+        guarding_active: bool,
+    ) -> Result<Vec<u8>, KeyError> {
+        self.with(|session| {
+            session.restore_guardian_entropy(&words.entropy, &GuardingFlag(guarding_active))
+        })
+    }
+
+    /// The guardian address `key` signs from.
+    pub fn guardian_address(&self, key: GuardianKey) -> Result<String, KeyError> {
+        self.with(|session| {
+            session
+                .guardian_address(key.into())
+                .map(|address| address.to_checksum(None))
+        })
     }
 
     /// EIP-55 address at `m/44'/60'/0'/0/index`; index below 2^31.

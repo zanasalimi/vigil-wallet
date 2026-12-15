@@ -8,10 +8,15 @@
 mod eth;
 mod gate;
 mod guardian;
+mod vault_guardian;
 
 pub use eth::{SignatureError, address_of, sign_digest, sign_personal_message, sign_transaction};
 pub use gate::PolicyGate;
-pub use guardian::SessionPairSigner;
+pub use guardian::{PairSignerKey, SessionPairSigner};
+pub use vault_guardian::{
+    DelayReads, FeeInput, GuardedVault, GuardedVaults, GuardianError, GuardianRequest,
+    ReleaseTicket, VaultKey, release_ticket,
+};
 
 use alloy_primitives::Address;
 use p256::ecdsa::{
@@ -36,8 +41,8 @@ pub trait ConfirmGate {
         signer: Address,
     ) -> Result<[u8; 32], Self::Denied>;
 
-    /// The vaults this install is paired for, which decide what a guardian may sign and what a
-    /// wallet must not. Empty unless the gate knows better, so an unknown vault is refused.
+    /// The vaults this persona is paired for, which decide what the generic path must not
+    /// sign. Empty unless the gate knows better.
     fn vaults(&self) -> &[VaultRef] {
         &[]
     }
@@ -52,9 +57,13 @@ pub trait ConfirmGate {
 pub enum SignFailure<D> {
     /// The gate refused or blocked the request.
     Denied(D),
-    /// A guardian install was asked to sign something a guardian never signs, or its decoy
-    /// was asked to sign anything. Refused before the gate runs.
+    /// A call to a paired vault's canceller, which only its guardian sends, through its own
+    /// entry point. Refused before the gate runs.
     NotPaired,
+    /// Account 0 of a slot that keeps it as the legacy guardian key.
+    AccountReserved,
+    /// A Safe transaction for a paired vault that the signing account does not own.
+    NotVaultOwner,
     /// The rebuilt confirmation digest differs from the confirmed one, or the confirmation
     /// does not verify. A wrong password lands here too.
     ConfirmationInvalid,
@@ -131,17 +140,12 @@ impl Session {
         confirmation: &Confirmation,
         hardware: &dyn Hardware,
     ) -> Result<Vec<u8>, SignFailure<G::Denied>> {
-        // A guardian refuses any key but its own first one before a key is opened at all.
-        if !self.may_use(request.signer()) {
-            return Err(SignFailure::NotPaired);
-        }
+        self.may_use(request.signer())?;
         let key = self
             .signer_key(request.signer())
             .map_err(SignFailure::Key)?;
         let address = address_of(&key).map_err(SignFailure::Key)?;
-        if !self.may_sign(request, gate.vaults(), address) {
-            return Err(SignFailure::NotPaired);
-        }
+        self.may_sign(request, gate.vaults(), address)?;
         let rebuilt = gate
             .confirm_digest(request, address)
             .map_err(SignFailure::Denied)?;

@@ -25,6 +25,10 @@ pub enum KeyError {
     DuplicateKey,
     #[error("The wallet already holds the most imported keys it can.")]
     ImportSlotsFull,
+    #[error("This key is one of the wallet's own accounts or guardian keys.")]
+    OwnKey,
+    #[error("Guardian words cannot be replaced while this wallet guards a vault.")]
+    GuardingActive,
     #[error("The presence keys must both be valid P-256 public keys, or both absent.")]
     InvalidPresenceKey,
     #[error("The passphrase is too weak.")]

@@ -28,6 +28,8 @@ const REFUSED: &[&str] = &[
     "vault_request_external",
     "safe_not_paired",
     "replacement_attempts",
+    "account_reserved",
+    "not_vault_owner",
 ];
 const RED: &[&str] = &[
     "spender_is_eoa",

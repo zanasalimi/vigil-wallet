@@ -15,8 +15,8 @@ use sha2::Sha256;
 use vigil_core_ffi::{
     Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome,
     ReasonCode, Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
-    SlotMode, VaultActionKind, VaultConfig, VaultParams, VaultRef, provision,
-    replace_guardian_request, replace_guardian_request_matching, unlock, vault_plan,
+    VaultActionKind, VaultConfig, VaultParams, VaultRef, provision, replace_guardian_request,
+    replace_guardian_request_matching, unlock, vault_plan,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -63,7 +63,6 @@ fn public(seed: u8) -> Vec<u8> {
 fn session() -> Arc<Session> {
     let provisioned = provision(
         Seed::from_entropy(vec![0x7f; 16]).unwrap(),
-        SlotMode::Wallet,
         PASSWORD.to_vec(),
         FLOOR,
         Some(public(1)),

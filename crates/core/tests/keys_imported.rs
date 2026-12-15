@@ -31,15 +31,24 @@ fn key(byte: u8) -> [u8; 32] {
 fn an_imported_key_gets_the_first_free_position_and_its_address() {
     let hardware = TestHardware::android();
     let (mut session, _) = session(&hardware);
+    // The well-known first test account is this wallet's own account 0.
+    assert_eq!(
+        session
+            .import_key(&alloy_primitives::hex!(
+                "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+            ))
+            .err(),
+        Some(KeyError::OwnKey)
+    );
     let imported = session
         .import_key(&alloy_primitives::hex!(
-            "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+            "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"
         ))
         .unwrap();
     assert_eq!(imported.key.slot, 0);
     assert_eq!(
         imported.key.address,
-        "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        "0x2c7536E3605D9C16a7a3D7b1898e529396a65c23"
     );
     assert_eq!(session.imported_keys().unwrap(), vec![imported.key]);
 }

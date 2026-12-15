@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vigil_core::pairing as core;
+use vigil_core::signing::PairSignerKey;
 
-use super::book::{ReleaseTicket, guarding_book};
+use super::book::{BookError, ReleaseTicket, guarding_book};
 use super::session::Session;
 use crate::frame::{Frame, PairParams, PairRole};
 use crate::guard::{Internal, guarded};
@@ -42,6 +43,8 @@ pub enum PairError {
     Randomness,
     #[error("the session is locked")]
     Locked,
+    #[error("the pairing book refused this pairing")]
+    Book { error: BookError },
     #[error("internal error")]
     Internal,
 }
@@ -145,7 +148,7 @@ pub fn pair_sign_plan(
     guarded(|| {
         let record = core::PairedRecord::try_from(record)?;
         session
-            .with_pair_signer(core::PairRole::Main, account, |signer| {
+            .with_pair_signer(PairSignerKey::Account { index: account }, |signer| {
                 core::plan_frame(signer, &record, &salt).map_err(PairError::from)
             })
             .map(Into::into)
@@ -186,7 +189,7 @@ pub fn pair_sign_move(
             |text: &str| crate::policy::parse_address(text).map_err(|_| PairError::BadFrame);
         let (safe, delay, canceller) = (address(&safe)?, address(&delay)?, address(&canceller)?);
         session
-            .with_pair_signer(core::PairRole::Main, account, |signer| {
+            .with_pair_signer(PairSignerKey::Account { index: account }, |signer| {
                 core::move_frame(signer, &record, safe, delay, canceller).map_err(PairError::from)
             })
             .map(Into::into)
@@ -250,7 +253,7 @@ pub fn pair_sign_release_request(
         let owner_signature = signature_bytes(&owner_signature)?;
         let expires_at = now()?.saturating_add(RELEASE_WINDOW_SECS);
         session
-            .with_pair_signer(core::PairRole::Main, account, |signer| {
+            .with_pair_signer(PairSignerKey::Account { index: account }, |signer| {
                 core::release_request(signer, &record, &tx, &owner_signature, expires_at)
                     .map_err(PairError::from)
             })
@@ -322,13 +325,20 @@ fn now() -> Result<u64, PairError> {
         .map_err(|_| PairError::Internal)
 }
 
+/// A confirmed pairing: its record and the persona's book with it added.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Confirmed {
+    pub record: PairedRecord,
+    pub book: Vec<u8>,
+}
+
 /// One pairing in progress. Every call is a step of the exchange in `vigil_core::pairing`; an
 /// error ends it.
 #[derive(uniffi::Object)]
 pub struct Pairing {
     inner: Mutex<core::Pairing>,
-    /// The derived account that signs for a main phone; always 0 for a guardian.
-    account: u32,
+    /// The key that signs this pairing's statements.
+    key: PairSignerKey,
 }
 
 impl Pairing {
@@ -360,29 +370,47 @@ impl Pairing {
     ) -> Result<Arc<Self>, PairError> {
         guarded(|| {
             let now = now()?;
-            let pairing = session.with_pair_signer(core::PairRole::Main, account, |signer| {
+            let key = PairSignerKey::Account { index: account };
+            let pairing = session.with_pair_signer(key, |signer| {
                 core::Pairing::begin_main(signer, &label, &owner_name, params.into(), now)
                     .map_err(PairError::from)
             })?;
             Ok(Arc::new(Self {
                 inner: Mutex::new(pairing),
-                account,
+                key,
             }))
         })
     }
 
-    /// The guardian's side, with the install's only key. The vault settings arrive from the
-    /// main phone.
+    /// The guardian's side, with the lowest guardian key of this persona that `book` does not
+    /// use and the chain shows unused, never a wallet account. `used_on_chain` holds, for each
+    /// of the 64 guardian keys, whether its address has a nonce or a balance. The vault
+    /// settings arrive from the main phone.
     #[uniffi::constructor]
-    pub fn begin_guardian(session: Arc<Session>, label: String) -> Result<Arc<Self>, PairError> {
+    pub fn begin_guardian(
+        session: Arc<Session>,
+        label: String,
+        book: Vec<u8>,
+        used_on_chain: Vec<bool>,
+    ) -> Result<Arc<Self>, PairError> {
         guarded(|| {
             let now = now()?;
-            let pairing = session.with_pair_signer(core::PairRole::Guardian, 0, |signer| {
+            let used: &[bool; core::GUARDIAN_KEYS as usize] = used_on_chain
+                .as_slice()
+                .try_into()
+                .map_err(|_| PairError::BadParams)?;
+            let index = guarding_book(&book)?
+                .next_guardian_index(used)
+                .map_err(|error| PairError::Book {
+                    error: error.into(),
+                })?;
+            let key = PairSignerKey::Guardian(core::GuardianKey::Tree { index });
+            let pairing = session.with_pair_signer(key, |signer| {
                 core::Pairing::begin_guardian(signer, &label, now).map_err(PairError::from)
             })?;
             Ok(Arc::new(Self {
                 inner: Mutex::new(pairing),
-                account: 0,
+                key,
             }))
         })
     }
@@ -398,9 +426,8 @@ impl Pairing {
     /// The frame to show next; the same one again while that step lasts. The session that
     /// began the pairing signs it.
     pub fn frame(&self, session: Arc<Session>) -> Result<Frame, PairError> {
-        let role = self.role();
         session
-            .with_pair_signer(role.into(), self.account, |signer| {
+            .with_pair_signer(self.key, |signer| {
                 self.run(|pairing, now| pairing.frame(signer, now))
             })
             .map(Into::into)
@@ -417,10 +444,38 @@ impl Pairing {
         self.run(|pairing, now| pairing.code(now))
     }
 
-    /// The user's answer to "do the codes match?". `true` yields the record; `false` discards
-    /// the session and yields nothing.
-    pub fn confirm(&self, matches: bool) -> Result<Option<PairedRecord>, PairError> {
-        self.run(|pairing, now| pairing.confirm(matches, now))
-            .map(|record| record.map(Into::into))
+    /// The user's answer to "do the codes match?". `true` yields the record and `book` with
+    /// the pairing added, to store together; `false` discards the session and yields nothing.
+    /// A peer that is a key of either persona of this phone's words is refused, so one person
+    /// never holds both signatures of a vault.
+    pub fn confirm(
+        &self,
+        matches: bool,
+        session: Arc<Session>,
+        book: Vec<u8>,
+    ) -> Result<Option<Confirmed>, PairError> {
+        guarded(|| {
+            let book = guarding_book(&book)?;
+            let own = session.own_keys()?;
+            let Some(record) = self.run(|pairing, now| pairing.confirm(matches, now))? else {
+                return Ok(None);
+            };
+            let refused = |error: core::BookError| PairError::Book {
+                error: error.into(),
+            };
+            core::check_not_self(&own, record.peer).map_err(refused)?;
+            let key = match self.key {
+                PairSignerKey::Account { index } => core::PairKey::Account { index },
+                PairSignerKey::Guardian(key) => core::PairKey::Guardian {
+                    key,
+                    address: record.own,
+                },
+            };
+            let next = book.paired(record.clone(), key).map_err(refused)?;
+            Ok(Some(Confirmed {
+                record: record.into(),
+                book: next.encode(),
+            }))
+        })
     }
 }

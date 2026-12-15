@@ -15,6 +15,7 @@ mod verify;
 
 use alloy_primitives::{Address, U256};
 
+pub(crate) use plan::{Eip1559, encode_eip1559};
 pub(crate) use safe::recover;
 
 pub use admin::{

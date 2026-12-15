@@ -12,7 +12,7 @@ use keys_support::*;
 use vigil_core::derivation::Entropy;
 use vigil_core::keys::{
     DEVICE_FLOOR, KdfParams, KeyError, Provisioned, SLOT_BLOB_LEN, STORE_BLOB_LEN, SlotId,
-    SlotMode, UnlockError, provision, unlock, unlock_with_keys,
+    UnlockError, provision, unlock, unlock_with_keys,
 };
 
 fn open(
@@ -72,16 +72,7 @@ fn a_wrong_password_opens_nothing_and_the_decoy_slot_has_no_password_yet() {
 fn provisioning_refuses_bad_input() {
     let hardware = TestHardware::android();
     let go = |password: &[u8], params: &KdfParams, a: Option<&[u8]>, b: Option<&[u8]>| {
-        provision(
-            &entropy(),
-            SlotMode::Wallet,
-            password,
-            params,
-            a,
-            b,
-            &hardware,
-        )
-        .err()
+        provision(&entropy(), password, params, a, b, &hardware).err()
     };
     assert_eq!(
         go(b"123456", &DEVICE_FLOOR, None, None),
@@ -150,7 +141,6 @@ fn presence_keys_are_sealed_into_their_own_slots() {
     let (a, b) = (PresenceDevice::new(1), PresenceDevice::new(2));
     let provisioned = provision(
         &entropy(),
-        SlotMode::Wallet,
         PASSWORD,
         &DEVICE_FLOOR,
         Some(&a.public()),
@@ -319,7 +309,6 @@ fn nfc_and_nfd_of_one_password_open_the_same_slot() {
     let decomposed = "Man\u{303}ana orbit \u{06a9}\u{0644}\u{06cc}\u{062f} 48";
     let provisioned = provision(
         &entropy(),
-        SlotMode::Wallet,
         decomposed.as_bytes(),
         &DEVICE_FLOOR,
         None,
@@ -615,16 +604,7 @@ fn unreadable_blobs_are_corrupted_and_hardware_failures_are_reported() {
         Some(UnlockError::Hardware)
     );
     assert_eq!(
-        provision(
-            &entropy(),
-            SlotMode::Wallet,
-            PASSWORD,
-            &DEVICE_FLOOR,
-            None,
-            None,
-            &hardware
-        )
-        .err(),
+        provision(&entropy(), PASSWORD, &DEVICE_FLOOR, None, None, &hardware).err(),
         Some(KeyError::Hardware)
     );
 }

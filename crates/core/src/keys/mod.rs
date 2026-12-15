@@ -11,12 +11,14 @@ pub mod backup;
 mod common;
 mod error;
 pub mod filter;
+mod guardian;
 mod hardware;
 mod kdf;
 mod password;
 mod provision;
 mod session;
 mod session_alerts;
+mod session_guardian;
 mod slot;
 mod store;
 
@@ -25,6 +27,7 @@ pub use backup::{
 };
 pub use error::{BackupError, KeyError, UnlockError};
 pub use filter::{FilterEntry, FilterUpdate};
+pub use guardian::{GUARDIAN_KEYS, GuardianEntropy, GuardianKey, GuardingBook};
 pub use hardware::{Hardware, HardwareError, HardwareKind, SlotId};
 pub use kdf::{BACKUP_FLOOR, DEVICE_FLOOR, KdfParams, calibrate_backup_kdf, calibrate_kdf};
 pub use password::{
@@ -33,7 +36,8 @@ pub use password::{
 };
 pub use provision::{Provisioned, provision, restore, unlock, unlock_with_keys};
 pub use session::{BackupWritten, Confirmation, ImportedKey, KeyImported, SealedPersona, Session};
-pub use slot::{MAX_IMPORTED_KEYS, SLOT_BLOB_LEN, SlotMode};
+pub use session_guardian::{OwnKeys, RecoveredGuardian};
+pub use slot::{AccountZero, MAX_IMPORTED_KEYS, SLOT_BLOB_LEN};
 pub use store::{STORE_BLOB_LEN, STORE_PLAINTEXT_LEN};
 
 pub(crate) fn fill_random(buffer: &mut [u8]) -> Result<(), KeyError> {

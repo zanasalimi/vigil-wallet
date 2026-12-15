@@ -786,8 +786,13 @@ mod tests {
         const DURESS: &[u8] = b"Tq5&zW1^nB8*cD3y";
 
         fn session(slot: SlotId, index: u8) -> (Session, Vec<u8>) {
-            let mut contents =
-                new_contents(&[slot.letter(); 16], None, crate::keys::SlotMode::Wallet).unwrap();
+            let mut contents = new_contents(
+                &[slot.letter(); 16],
+                None,
+                crate::keys::AccountZero::Normal,
+                crate::keys::GuardianEntropy::generate().unwrap(),
+            )
+            .unwrap();
             contents.backup = Some(BackupLink {
                 key: None,
                 salt: [0; 16],
@@ -801,7 +806,8 @@ mod tests {
                 [4; 16],
                 DEVICE_FLOOR,
                 false,
-            );
+            )
+            .unwrap();
             (session, store)
         }
 

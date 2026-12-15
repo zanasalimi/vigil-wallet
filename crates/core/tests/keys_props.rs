@@ -11,8 +11,8 @@ mod keys_support;
 use keys_support::*;
 use proptest::prelude::*;
 use vigil_core::keys::{
-    DEVICE_FLOOR, KeyError, SLOT_BLOB_LEN, STORE_BLOB_LEN, SlotId, SlotMode, UnlockError,
-    provision, unlock, validate_for_set,
+    DEVICE_FLOOR, KeyError, SLOT_BLOB_LEN, STORE_BLOB_LEN, SlotId, UnlockError, provision, unlock,
+    validate_for_set,
 };
 
 /// Passwords a user could set: Latin, Persian and spaces, then whatever the rules accept.
@@ -30,7 +30,7 @@ proptest! {
     #[test]
     fn any_valid_password_round_trips_and_any_other_fails(password in passwords(), other in passwords()) {
         let hardware = TestHardware::android();
-        let provisioned = provision(&entropy(), SlotMode::Wallet, &password, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+        let provisioned = provision(&entropy(), &password, &DEVICE_FLOOR, None, None, &hardware).unwrap();
         prop_assert_eq!(provisioned.slot_a.len(), SLOT_BLOB_LEN);
         let session = unlock(&password, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
         prop_assert_eq!(session.slot(), SlotId::A);
@@ -47,7 +47,7 @@ proptest! {
         let hardware = TestHardware::android();
         let presence = PresenceDevice::new(3).public();
         let provisioned = provision(
-            &entropy(), SlotMode::Wallet, PASSWORD, &DEVICE_FLOOR,
+            &entropy(), PASSWORD, &DEVICE_FLOOR,
             with_presence.then_some(presence.as_slice()),
             with_presence.then_some(presence.as_slice()),
             &hardware,

@@ -19,8 +19,8 @@ use vigil_core::signed_response::{ResponseHeader, sign_response};
 use vigil_core_ffi::{
     AlertKind, AlertRole, ApprovalRef, FilterEntry, FlagFacts, FlagKind, FlagSeverity,
     HardwareBinding, HardwareError, HardwareKind, KdfParams, KeyError, OwnCancel, Seed, SlotId,
-    SlotMode, TokenRef, TrustAnchor, VaultChange, VerifyError, WatchView, WatchedVault,
-    install_trust_anchor, match_flags, parse_flags, provision, unlock, wake_matches,
+    TokenRef, TrustAnchor, VaultChange, VerifyError, WatchView, WatchedVault, install_trust_anchor,
+    match_flags, parse_flags, provision, unlock, wake_matches,
 };
 
 const SAFE: &str = "0x52908400098527886E0F7030069857D2E4169EE7";
@@ -381,7 +381,6 @@ fn a_session_updates_its_share_of_the_filter_and_names_its_decoy() {
     let seed = Seed::from_entropy(vec![0x7f; 16]).unwrap();
     let provisioned = provision(
         seed,
-        SlotMode::Wallet,
         b"plum orbit cascade 48".to_vec(),
         FLOOR,
         None,
