@@ -63,6 +63,8 @@ function core(overrides: Partial<VaultCore> = {}): VaultCore {
     execCall: () => built,
     replaceGuardianMatching: () => null,
     guardianGasFloor: () => null,
+    movedVault: () => null,
+    movedConfig: () => null,
     ...overrides,
   };
 }

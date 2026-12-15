@@ -45,9 +45,7 @@ export function createVaultsService(deps: AdapterDeps): VaultsService {
     guardianWordsChecked: recovery.guardianWordsChecked,
     restoreNeedsWords: recovery.restoreNeedsWords,
     restoreGuardianWords: recovery.restoreGuardianWords,
-    // The vault a moved frame names cannot be read from the frame in JavaScript, so the reads the
-    // signer needs to accept it cannot be made. It stays closed until the signer can name it.
-    restoreVault: () => Promise.resolve(unavailable),
+    restoreVault: recovery.restoreVault,
     runMigration: recovery.runMigration,
     migrationBackups: recovery.migrationBackups,
     discoverVaults: recovery.discoverVaults,

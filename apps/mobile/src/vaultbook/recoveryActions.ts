@@ -1,4 +1,4 @@
-import { getAddress, isAddressEqual, type Address, type Hex } from 'viem';
+import { getAddress, hexToBytes, isAddressEqual, type Address, type Hex } from 'viem';
 
 import type { RecoveredVaultInput } from '../../modules/signer';
 import { guardsAVault } from './bookStore';
@@ -15,6 +15,7 @@ import type { AdapterDeps } from './deps';
 import { failReasonOf } from './failures';
 import { vaultChainId } from './network';
 import { vaultPair } from './chain';
+import { readCallsAgreed } from '../vaults/chainRead';
 import { normalId } from './signerBook';
 import type { GuardianWordsResult, RecoveryCandidate } from './service';
 import type { Snapshotter } from './snapshot';
@@ -199,6 +200,37 @@ export function createRecoveryActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     return ok(undefined);
   }
 
+  /**
+   * A vault its owner handed over, after this phone replaced the old guardian or after a restore. The reads that check it
+   * are made here from two sources; the signer decides whether they show the vault the frame names and whether this
+   * phone is its guardian.
+   */
+  async function restoreVault(parts: readonly string[]): Promise<Outcome<{ ownerName: string }>> {
+    const moved = deps.vaultCore.movedVault(parts, Math.floor(deps.nowMs() / 1000));
+    if (moved === null) return fail('invalid');
+    const { book } = await deps.book.refresh();
+    const pairing = book.pairings.find(
+      (entry) =>
+        entry.role === 'guardian' &&
+        isAddressEqual(getAddress(entry.peer), moved.owner) &&
+        isAddressEqual(getAddress(entry.own), moved.guardian),
+    );
+    if (pairing === undefined) return fail('not-paired');
+    const pair = vaultPair(deps.access);
+    if (pair === null) return fail('offline');
+    const evidence = await readCallsAgreed(pair, moved.calls);
+    if (evidence === null) return fail('offline');
+    const config = deps.vaultCore.movedConfig(
+      moved,
+      evidence.map((hex) => hexToBytes(hex)),
+    );
+    if (config?.chainId !== vaultChainId) return fail('mismatch');
+    const joined = await deps.vault.pairJoinMoved(pairing.id, [...parts], [...evidence]);
+    if (joined.status === 'failed') return fail(failReasonOf(joined.reason));
+    snap.changed();
+    return ok({ ownerName: pairing.ownerName });
+  }
+
   return {
     guardianWords,
     guardianWordsChecked,
@@ -207,6 +239,7 @@ export function createRecoveryActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     runMigration,
     migrationBackups,
     discoverVaults,
+    restoreVault,
     verifyCandidate,
     dismissCandidate: (id: string) => {
       found.delete(id);

@@ -1,6 +1,7 @@
 import { markPhraseChecked, saveVault, type PersonaData } from '../store/persona';
 import {
   adapterDeps,
+  adapterReader,
   bookOf,
   guardianBook,
   guardianKey,
@@ -278,5 +279,100 @@ describe('discovery', () => {
       ok: false,
       reason: 'not-paired',
     });
+  });
+});
+
+describe('restoring a vault from a handed-over frame', () => {
+  const parts = ['vgp1:1/1:AA'];
+  const movedConfig = {
+    chainId: 84532,
+    safe: safeA as `0x${string}`,
+    delay: '0x00000000000000000000000000000000000000d2' as const,
+    canceller: '0x00000000000000000000000000000000000000e2' as const,
+    owner: ownerKey as `0x${string}`,
+    guardian: guardianKey as `0x${string}`,
+    cooldownSecs: 172_800,
+    expirationSecs: 604_800,
+  };
+  const named = {
+    vault: {} as never,
+    owner: ownerKey as `0x${string}`,
+    guardian: guardianKey as `0x${string}`,
+    safe: safeA as `0x${string}`,
+    calls: [{ to: safeA as `0x${string}`, data: null }],
+  };
+  const book = bookOf([
+    pairingOf({
+      role: 'guardian',
+      key: { kind: 'guardian', address: guardianKey, index: 0 },
+      own: guardianKey,
+      peer: ownerKey,
+    }),
+  ]);
+
+  function restore(options: {
+    moved?: typeof named | null;
+    config?: typeof movedConfig | null;
+    answer?: string;
+    disagree?: boolean;
+  }) {
+    const join = jest.fn().mockResolvedValue({
+      status: 'joined',
+      vault: { chainId: '84532', safe: safeA, delay: '', canceller: '', guardian: guardianKey, owner: ownerKey },
+    });
+    const readers = [
+      adapterReader('a', { code: () => Promise.resolve('0xaa') }),
+      adapterReader('b', { code: () => Promise.resolve(options.disagree === true ? '0xbb' : '0xaa') }),
+    ];
+    const deps = adapterDeps({
+      book,
+      readers,
+      vault: { pairJoinMoved: join },
+      deps: {
+        vaultCore: {
+          ...adapterDeps().vaultCore,
+          movedVault: () => (options.moved === undefined ? named : options.moved),
+          movedConfig: () => (options.config === undefined ? movedConfig : options.config),
+        },
+      },
+    });
+    return { join, actions: createRecoveryActions(deps, { changed: jest.fn() }) };
+  }
+
+  it('hands the frame and the agreed reads to the signer and names the owner', async () => {
+    const { join, actions } = restore({});
+    expect(await actions.restoreVault(parts)).toEqual({ ok: true, value: { ownerName: 'Savings' } });
+    expect(join).toHaveBeenCalledWith(expect.any(String), parts, ['0xaa']);
+  });
+
+  it('refuses a frame that names no vault', async () => {
+    const { join, actions } = restore({ moved: null });
+    expect(await actions.restoreVault(parts)).toEqual({ ok: false, reason: 'invalid' });
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it('refuses a vault whose guardian is not this phone, or whose owner this phone never paired with', async () => {
+    const other = { ...named, owner: '0x00000000000000000000000000000000000000f9' as const };
+    const { join, actions } = restore({ moved: other });
+    expect(await actions.restoreVault(parts)).toEqual({ ok: false, reason: 'not-paired' });
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it('treats reads the two sources disagree on as offline, never as a pass', async () => {
+    const { join, actions } = restore({ disagree: true });
+    expect(await actions.restoreVault(parts)).toEqual({ ok: false, reason: 'offline' });
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it('refuses reads that do not show the vault the frame names', async () => {
+    const { join, actions } = restore({ config: null });
+    expect(await actions.restoreVault(parts)).toEqual({ ok: false, reason: 'mismatch' });
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it('passes the signer refusal on', async () => {
+    const { join, actions } = restore({});
+    join.mockResolvedValue({ status: 'failed', reason: 'expired' });
+    expect(await actions.restoreVault(parts)).toEqual({ ok: false, reason: 'expired' });
   });
 });

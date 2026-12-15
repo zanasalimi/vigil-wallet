@@ -1,7 +1,7 @@
 import { decodeFunctionResult, encodeFunctionData, hexToBytes, type Address, type Hex } from 'viem';
 
 import type { ReaderPair } from '../rpc/access';
-import type { VaultCore, VaultCheck } from './core';
+import type { ReadCall, VaultCore, VaultCheck } from './core';
 import { delayAbi } from './delayAbi';
 import { safeAbi } from './safeAbi';
 import type { DelayState, VaultConfig } from './types';
@@ -259,4 +259,25 @@ export async function readVaultNonce(
     if (nonce !== null) return nonce;
   }
   return null;
+}
+
+/**
+ * The answers to `calls` as two sources give them, or null unless both answered every call the same way. An empty
+ * `data` is a code read of `to`.
+ */
+export async function readCallsAgreed(
+  pair: ReaderPair,
+  calls: readonly ReadCall[],
+): Promise<Hex[] | null> {
+  const read = async (reader: ReaderPair[number]): Promise<Hex[]> =>
+    Promise.all(
+      calls.map((call) =>
+        call.data === null ? reader.code(call.to) : reader.call(call.to, call.data),
+      ),
+    );
+  return agreed(
+    pair,
+    read,
+    (a, b) => a.length === b.length && a.every((value, index) => sameText(value, b[index] ?? '')),
+  );
 }

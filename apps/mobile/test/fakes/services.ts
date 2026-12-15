@@ -32,6 +32,8 @@ export const unavailableVaultCore: VaultCore = {
   execCall: () => null,
   replaceGuardianMatching: () => null,
   guardianGasFloor: () => null,
+  movedVault: () => null,
+  movedConfig: () => null,
 };
 
 export const unavailableVaultSigner: VaultSigner = {

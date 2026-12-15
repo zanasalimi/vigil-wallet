@@ -36,11 +36,11 @@ describe('createVaultsService', () => {
     expect(first).not.toBe(second);
   });
 
-  it('does not take a handed-over vault until the signer can name it', async () => {
+  it('refuses a handed-over frame that names no vault', async () => {
     const service = createVaultsService(adapterDeps());
     expect(await service.restoreVault(['vgp1:1/1:AAAA'])).toEqual({
       ok: false,
-      reason: 'unavailable',
+      reason: 'invalid',
     });
   });
 });
