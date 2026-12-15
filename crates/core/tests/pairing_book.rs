@@ -960,6 +960,29 @@ fn an_owned_vault_found_again_needs_no_answer_when_its_pairing_vouches_for_the_g
         .unwrap();
     assert!(found.pinned);
     assert_eq!(found.book.view().vaults[0].pairing, id(&p.owner));
+    // Finding it again changes nothing; finding it in the other role is refused.
+    let again = found
+        .book
+        .recovered(&[], &vault, &healthy(&config), false)
+        .unwrap();
+    assert!(again.pinned);
+    assert_eq!(again.book, found.book);
+    let as_guardian = RecoveredVault {
+        role: VaultRole::Guardian,
+        ..vault
+    };
+    assert_eq!(
+        found
+            .book
+            .recovered(
+                &[(GuardianKey::Legacy, config.guardian)],
+                &as_guardian,
+                &healthy(&config),
+                true
+            )
+            .map(|r| r.pinned),
+        Err(BookError::AlreadyPaired)
+    );
 }
 
 #[test]

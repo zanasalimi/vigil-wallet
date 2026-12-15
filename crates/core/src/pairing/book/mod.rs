@@ -1127,7 +1127,7 @@ impl PairingBook {
         }
         let existing = self
             .active_entry_with(vault.role, peer)
-            .filter(|e| e.pairing.own == own && e.pairing.key == key)
+            .filter(|e| e.pairing.own == own)
             .map(|e| e.pairing.id);
         if existing.is_none() && !vouched {
             return Ok(Recovered {
