@@ -28,7 +28,7 @@ describe('useProtectionStatus', () => {
     setProtectionSource(source);
     const { result } = await renderHook(() => useProtectionStatus());
     const next = limited({ reason: 'alerts_off', chainId: null });
-    await act(async () => {
+    await act(() => {
       source.set(next);
     });
     expect(result.current).toBe(next);
@@ -55,8 +55,9 @@ describe('ProtectionPill', () => {
 });
 
 describe('protectionBanner', () => {
-  const none = (status: ProtectionStatus) =>
+  const none = (status: ProtectionStatus) => {
     expect(protectionBanner(status, { networkName: names })).toBeNull();
+  };
 
   it('shows nothing while checking, protected or offline', () => {
     none(checkingStatus);
