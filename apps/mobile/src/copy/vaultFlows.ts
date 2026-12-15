@@ -21,6 +21,8 @@ const failures: Readonly<Record<FailReason, string>> = {
   mismatch: "This vault doesn't match what was set up. Don't send funds to it.",
   'peer-full': "That phone can't guard another vault right now.",
   'words-cancelled': 'You can join any time after backing up.',
+  stale: 'The vault changed since the request was made. Nothing changed. Start again.',
+  reverted: 'The network refused the change. Nothing changed. Check the vault, then try again.',
   unknown: "Couldn't finish. Nothing was shared. Try again.",
 };
 

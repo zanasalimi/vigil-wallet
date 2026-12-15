@@ -128,6 +128,10 @@ export type FailReason =
   | 'mismatch'
   | 'peer-full'
   | 'words-cancelled'
+  /** The vault changed after the request was made, so nothing was sent. */
+  | 'stale'
+  /** The network took the transaction and refused it, so nothing changed. */
+  | 'reverted'
   | 'unknown';
 
 export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: FailReason };
