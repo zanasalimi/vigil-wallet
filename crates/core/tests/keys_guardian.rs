@@ -473,6 +473,9 @@ fn the_generic_path_never_calls_a_paired_canceller() {
             tx: transaction_on(1, Some(CANCELLER), 0, &cancel_data(4)),
         };
         assert!(try_sign_with(&phone, &elsewhere, &gate).is_ok());
+        // A call to any other contract on the same chain is not refused for it.
+        let other_contract = from_one(transaction(Some([0x55; 20]), 0, &cancel_data(4)));
+        assert!(try_sign_with(&phone, &other_contract, &gate).is_ok());
     }
 }
 
@@ -502,6 +505,20 @@ fn a_paired_vault_safe_transaction_is_signed_only_by_its_owner_account() {
     );
     // A Safe this phone holds no pin for is left to the policy layer.
     assert!(try_sign_with(&phone, &safe_request(), &Gate(Vec::new())).is_ok());
+    let mut other_safe = paired(Address::from([0x77; 20]));
+    other_safe.safe = Address::from([0x0b; 20]);
+    let mut other_chain = paired(Address::from([0x77; 20]));
+    other_chain.chain_id = 1;
+    for pin in [other_safe, other_chain] {
+        assert!(
+            try_sign_with(
+                &phone,
+                &safe_request_for(Signer::Derived { index: 1 }),
+                &Gate(vec![pin])
+            )
+            .is_ok()
+        );
+    }
 }
 
 #[test]

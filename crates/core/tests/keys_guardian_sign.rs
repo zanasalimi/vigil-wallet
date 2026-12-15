@@ -513,6 +513,49 @@ fn the_real_book_lends_an_inactive_pin_to_a_sweep_only() {
     );
 }
 
+/// A book that answers every lookup with the same pin, whatever vault was asked for.
+struct Liar(GuardedVault);
+
+impl GuardingBook for Liar {
+    fn guarding_active(&self) -> bool {
+        true
+    }
+}
+
+impl GuardedVaults for Liar {
+    fn guarded_vault(&self, _: VaultKey) -> Option<GuardedVault> {
+        Some(self.0.clone())
+    }
+}
+
+#[test]
+fn a_pin_for_another_vault_is_never_used() {
+    let g = guardian();
+    let honest = book(&g, true);
+    let reads = DelayReads {
+        tx_nonce: U256::from(1).to_be_bytes::<32>().to_vec(),
+        queue_nonce: U256::from(3).to_be_bytes::<32>().to_vec(),
+    };
+    for (chain_id, safe) in [(CHAIN, Address::new([0x0b; 20])), (1, SAFE)] {
+        let mut pin = honest.0[0].clone();
+        pin.vault.chain_id = chain_id;
+        pin.vault.safe = safe;
+        let liar = Liar(pin);
+        assert_eq!(
+            g.session
+                .guardian_cancel(&liar, VAULT, U256::from(2), &reads, FEE)
+                .err(),
+            Some(GuardianError::NotPaired)
+        );
+        assert_eq!(
+            g.session
+                .guardian_sweep(&liar, VAULT, 1, U256::from(10).pow(U256::from(18)), FEE)
+                .err(),
+            Some(GuardianError::NotPaired)
+        );
+    }
+}
+
 fn guardian_addresses(session: &Session) -> Vec<Address> {
     let mut all: Vec<Address> = (0..64)
         .map(|index| {

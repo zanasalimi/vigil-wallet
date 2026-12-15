@@ -5,7 +5,7 @@
 //! On top of that it refuses the reserved legacy guardian account, any call to a paired
 //! canceller and a Safe transaction for a paired vault that this account does not own.
 
-use alloy_primitives::{Address, U256, keccak256};
+use alloy_primitives::Address;
 use k256::ecdsa::SigningKey;
 
 use super::{SignFailure, sign_digest};
@@ -15,27 +15,16 @@ use crate::pairing::{PairError, PairSigner};
 use crate::policy::{SignRequest, Signer, VaultRef};
 use crate::signing::address_of;
 
-/// `cancel(uint256)` with its one argument.
-const CANCEL_CALL_LEN: usize = 4 + 32;
-
-/// Whether `raw` is exactly a `cancel` call to the canceller of one of `vaults` on the chain
-/// the transaction is for; `None` when it is no call to a paired canceller at all.
-pub(crate) fn cancel_call_to_paired(raw: &[u8], vaults: &[VaultRef]) -> Option<bool> {
-    let fields = transaction_fields(raw).ok()?;
-    let to = fields.to?;
-    if !vaults
-        .iter()
-        .any(|vault| vault.chain_id == fields.chain_id && vault.canceller == to)
-    {
-        return None;
-    }
-    let selector = keccak256("cancel(uint256)");
-    Some(
-        fields.value == U256::ZERO
-            && !fields.has_authorizations
-            && fields.data.len() == CANCEL_CALL_LEN
-            && fields.data.get(..4) == selector.get(..4),
-    )
+/// Whether `raw` is a transaction to the canceller of one of `vaults` on its chain. Any such
+/// transaction is refused on the generic path, whatever its data.
+fn calls_paired_canceller(raw: &[u8], vaults: &[VaultRef]) -> bool {
+    transaction_fields(raw).is_ok_and(|fields| {
+        fields.to.is_some_and(|to| {
+            vaults
+                .iter()
+                .any(|vault| vault.chain_id == fields.chain_id && vault.canceller == to)
+        })
+    })
 }
 
 impl Session {
@@ -57,7 +46,7 @@ impl Session {
         own: Address,
     ) -> Result<(), SignFailure<D>> {
         match request {
-            SignRequest::Transaction { tx, .. } if cancel_call_to_paired(tx, vaults).is_some() => {
+            SignRequest::Transaction { tx, .. } if calls_paired_canceller(tx, vaults) => {
                 Err(SignFailure::NotPaired)
             }
             SignRequest::SafeTx { tx, .. } => {
