@@ -78,7 +78,8 @@ export const changePasswordCopy = {
 export const backupCopy = {
   title: 'Backup',
   body: 'Back up so you can get your wallet back if you lose this phone.',
-  separate: 'Wallet words and guardian words are two separate sets.',
+  separate:
+    'Wallet words and guardian words are two separate sets. The backup file is locked with a password only you know.',
   notBackedUpTitle: 'Not backed up',
   notBackedUpBody: 'A lost phone means lost funds.',
   backUpNow: 'Back up now',
@@ -89,7 +90,7 @@ export const backupCopy = {
     phraseRow: 'Recovery phrase',
     phraseHint: 'Shows only after your password',
     fileRow: 'Backup file',
-    fileHint: 'An encrypted file you keep yourself',
+    fileHint: 'Holds your wallet words only',
     fileSave: 'Save',
     saving: 'Saving...',
     opening: 'Opening your phrase...',
@@ -97,12 +98,13 @@ export const backupCopy = {
   },
   guardian: {
     title: 'Guardian words',
+    row: 'Guardian words on paper',
+    done: 'Backed up',
     body: "A separate set of words that lets a new phone keep guarding vaults. They can't open your wallet.",
-    ok: (when: string) => `Backed up on ${when}`,
+    ok: (when: string) => `Paper only, never in the file · ${when}`,
     missing: 'Not backed up',
+    needed: 'A new phone needs them to keep guarding',
     beforeGuarding: 'Not backed up. Do this before you guard a vault.',
-    show: 'Show guardian words',
-    check: 'Check guardian words',
     restore: 'Restore guardian words',
   },
   keepWaiting: 'Keep waiting',
@@ -127,7 +129,7 @@ export const eraseCopy = {
   failed: "Couldn't erase Vigil. Try again.",
   rows: [
     { icon: 'delete', text: 'Your keys are deleted from this phone' },
-    { icon: 'cloud', text: 'Your money stays on the blockchain. Your backup brings it back.' },
+    { icon: 'key', text: 'Your money stays on the blockchain. Your backup brings it back.' },
     {
       icon: 'guardian',
       text: 'You stop guarding vaults until you restore your guardian words.',

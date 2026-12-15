@@ -12,9 +12,6 @@ export default function BackupRoute() {
       onShowGuardianWords={() => {
         router.push({ pathname: '/guardian-words', params: { mode: 'show' } });
       }}
-      onCheckGuardianWords={() => {
-        router.push({ pathname: '/guardian-words', params: { mode: 'check' } });
-      }}
       onRestoreGuardianWords={() => {
         router.push('/guardian-words-restore');
       }}

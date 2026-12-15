@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
   card: {
     alignItems: 'center',
     alignSelf: 'stretch',
-    borderRadius: theme.radius.lg,
+    borderRadius: theme.radius.hero,
     flexDirection: 'row',
     gap: theme.space['3'],
     minHeight: minTouchTarget() + theme.space['6'],

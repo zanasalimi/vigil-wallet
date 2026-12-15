@@ -53,6 +53,7 @@ enum Radius {
   static let md: CGFloat = 18
   static let lg: CGFloat = 22
   static let tile: CGFloat = 24
+  static let hero: CGFloat = 26
   static let xl: CGFloat = 28
   static let plate: CGFloat = 36
   static let full: CGFloat = 9999

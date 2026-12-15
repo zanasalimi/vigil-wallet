@@ -120,6 +120,7 @@ export const tokens = {
   },
   radius: {
     full: 9999,
+    hero: 26,
     lg: 22,
     md: 18,
     plate: 36,

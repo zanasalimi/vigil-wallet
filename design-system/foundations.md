@@ -103,6 +103,7 @@ A 4 px grid with half steps for tight component internals.
 | `radius.md` | 18 | Small cards, list groups |
 | `radius.lg` | 22 | Cards, banners, radio cards |
 | `radius.tile` | 24 | Quick-action tiles |
+| `radius.hero` | 26 | Hero and status cards, vault cards, alert cards |
 | `radius.xl` | 28 | Sheets, large buttons |
 | `radius.plate` | 36 | The white plate behind a QR code |
 | `radius.full` | 9999 | Pills, avatars, switches |

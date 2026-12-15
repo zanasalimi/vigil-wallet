@@ -65,7 +65,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: theme.space['4'],
     padding: theme.space['4'],
-    borderRadius: theme.radius.xl,
+    borderRadius: theme.radius.hero,
   },
   chip: {
     width: chipSize,

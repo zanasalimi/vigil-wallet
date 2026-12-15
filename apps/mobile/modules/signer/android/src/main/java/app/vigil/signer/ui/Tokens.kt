@@ -43,6 +43,7 @@ internal object Radius {
   const val MD = 18
   const val LG = 22
   const val TILE = 24
+  const val HERO = 26
   const val XL = 28
   const val PLATE = 36
   const val FULL = 9999

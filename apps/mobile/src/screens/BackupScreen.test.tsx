@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import { screenTexts } from '../../test/fakes/screenText';
 import { testServices } from '../../test/fakes/services';
@@ -52,7 +52,6 @@ async function mount(
   const handlers = {
     onBack: jest.fn(),
     onShowGuardianWords: jest.fn(),
-    onCheckGuardianWords: jest.fn(),
     onRestoreGuardianWords: jest.fn(),
     ...props,
   };
@@ -108,16 +107,14 @@ describe('BackupScreen cards', () => {
   it('always shows the guardian card, with the before-guarding line and no banner for it', async () => {
     await mount();
     expect(screen.getByText(backupCopy.guardian.beforeGuarding)).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.guardian.body)).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.guardian.show)).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.guardian.check)).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.guardian.row)).toBeOnTheScreen();
     expect(screen.getByText(backupCopy.guardian.restore)).toBeOnTheScreen();
   });
 
   it('says plainly that the guardian words are missing on a phone that guards', async () => {
     await mount({}, fakeVault({ book: guardianBook }));
     expect(
-      screen.getByLabelText(`${backupCopy.guardian.title}. ${backupCopy.guardian.missing}`),
+      within(screen.getByTestId('backup-guardian-show')).getByText(backupCopy.guardian.needed),
     ).toBeOnTheScreen();
     expect(screen.queryByText(backupCopy.guardian.beforeGuarding)).toBeNull();
   });
@@ -197,13 +194,23 @@ describe('BackupScreen actions', () => {
     expect(screen.getByTestId('backup-file')).not.toBeDisabled();
   });
 
+  it('shows one paper-only guardian row and no cloud anywhere', async () => {
+    await mount();
+    expect(screen.getByText(backupCopy.wallet.fileHint)).toBeOnTheScreen();
+    expect(screen.queryByText(/cloud|icloud|google drive/i)).toBeNull();
+    expect(screen.queryByTestId('backup-guardian-check')).toBeNull();
+  });
+
+  it('drops the restore row once the guardian words are checked', async () => {
+    await mount({ guardianWords: { state: 'checked', atMs: dec10 } });
+    expect(screen.queryByTestId('backup-guardian-restore')).toBeNull();
+  });
+
   it('opens the guardian words screens', async () => {
     const props = await mount();
     await fireEvent.press(screen.getByTestId('backup-guardian-show'));
-    await fireEvent.press(screen.getByTestId('backup-guardian-check'));
     await fireEvent.press(screen.getByTestId('backup-guardian-restore'));
     expect(props.onShowGuardianWords).toHaveBeenCalledTimes(1);
-    expect(props.onCheckGuardianWords).toHaveBeenCalledTimes(1);
     expect(props.onRestoreGuardianWords).toHaveBeenCalledTimes(1);
   });
 });

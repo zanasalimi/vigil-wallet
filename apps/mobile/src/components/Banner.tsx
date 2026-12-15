@@ -77,7 +77,7 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
   },
   backup: {
     name: 'Backup needed',
-    icon: 'cloud',
+    icon: 'key',
     background: theme.color.status['warning-bg'],
     iconBackground: theme.color.status.warning,
     iconForeground: theme.color.text.inverse,

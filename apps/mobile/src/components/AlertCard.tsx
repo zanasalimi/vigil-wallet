@@ -135,7 +135,7 @@ export function AlertCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: theme.radius.lg,
+    borderRadius: theme.radius.hero,
     padding: theme.space['4'],
     gap: theme.space['2'],
   },

@@ -6,6 +6,7 @@ import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { Icon, type IconName } from '../components/Icon';
 import { Row } from '../components/Row';
+import { SectionHeader } from '../components/SectionHeader';
 import { SettingsGroup } from '../components/SettingsGroup';
 import { StatusCard } from '../components/StatusCard';
 import { useAsyncAction } from '../components/useAsyncAction';
@@ -25,7 +26,6 @@ type Operation = 'phrase' | 'file';
 export interface BackupScreenProps {
   onBack: () => void;
   onShowGuardianWords: () => void;
-  onCheckGuardianWords: () => void;
   onRestoreGuardianWords: () => void;
 }
 
@@ -33,7 +33,6 @@ export interface BackupScreenProps {
 export function BackupScreen({
   onBack,
   onShowGuardianWords,
-  onCheckGuardianWords,
   onRestoreGuardianWords,
 }: BackupScreenProps) {
   const { vault, persona, nowMs, book } = useWallet();
@@ -158,50 +157,40 @@ export function BackupScreen({
           </View>
         ) : null}
 
-        <StatusCard
-          icon="shield"
-          title={backupCopy.guardian.title}
-          subtitle={
-            guardianWords.state === 'checked'
-              ? backupCopy.guardian.ok(shortDate(guardianWords.atMs))
-              : guarding
-                ? backupCopy.guardian.missing
-                : backupCopy.guardian.beforeGuarding
-          }
-          tone={guardianWords.state === 'checked' ? 'ok' : guarding ? 'warning' : 'neutral'}
-          testID="backup-guardian-card"
-        />
-        <AppText variant="footnote" color="secondary" style={styles.note}>
-          {backupCopy.guardian.body}
-        </AppText>
+        <SectionHeader title={backupCopy.guardian.title} />
         <SettingsGroup>
           <Row
             variant="setting"
             surface="card"
             control="chevron"
-            leading={glyph('eye')}
-            title={backupCopy.guardian.show}
+            leading={glyph('guardian')}
+            title={backupCopy.guardian.row}
+            subtitle={
+              guardianWords.state === 'checked'
+                ? backupCopy.guardian.ok(shortDate(guardianWords.atMs))
+                : guarding
+                  ? backupCopy.guardian.needed
+                  : backupCopy.guardian.beforeGuarding
+            }
+            badge={
+              guardianWords.state === 'checked'
+                ? { label: backupCopy.guardian.done, variant: 'safe' }
+                : { label: backupCopy.guardian.missing, variant: guarding ? 'warning' : 'neutral' }
+            }
             onPress={onShowGuardianWords}
             testID="backup-guardian-show"
           />
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('checkCircle')}
-            title={backupCopy.guardian.check}
-            onPress={onCheckGuardianWords}
-            testID="backup-guardian-check"
-          />
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('import')}
-            title={backupCopy.guardian.restore}
-            onPress={onRestoreGuardianWords}
-            testID="backup-guardian-restore"
-          />
+          {guardianWords.state === 'checked' ? null : (
+            <Row
+              variant="setting"
+              surface="card"
+              control="chevron"
+              leading={glyph('import')}
+              title={backupCopy.guardian.restore}
+              onPress={onRestoreGuardianWords}
+              testID="backup-guardian-restore"
+            />
+          )}
         </SettingsGroup>
         <AppText variant="footnote" color="secondary" style={styles.note}>
           {backupCopy.separate}
