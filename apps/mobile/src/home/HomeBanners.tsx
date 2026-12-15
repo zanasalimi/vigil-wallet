@@ -1,10 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 
-import { AppText } from '../components/AppText';
 import { BannerStack, type StackedBanner } from '../components/BannerStack';
-import { Button } from '../components/Button';
-import { Sheet } from '../components/Sheet';
-import { alertsCopy } from '../copy/alerts';
+import { NotificationPermissionSheet } from '../alerts/NotificationPermissionSheet';
 import { homeCopy } from '../copy/home';
 import type { HomeBannerAction, HomeBannerSpec } from './banners';
 import { useHomeBanners, type HomeBanners as HomeBannerState } from './useHomeBanners';
@@ -111,51 +108,15 @@ export const HomeBanners = memo(function HomeBanners({
   return (
     <>
       <BannerStack banners={items} />
-      <Sheet
+      <NotificationPermissionSheet
         visible={asking}
-        title={
-          permission === 'settings' ? alertsCopy.permission.title : alertsCopy.permission.sheetTitle
-        }
+        permission={permission}
+        turnOn={turnOn}
+        openSettings={openSettings}
         onDismiss={() => {
           setAsking(false);
         }}
-        actions={
-          <>
-            {permission === 'settings' ? (
-              <Button
-                label={alertsCopy.permission.openSettings}
-                onPress={() => {
-                  openSettings();
-                  setAsking(false);
-                }}
-              />
-            ) : (
-              <Button
-                label={alertsCopy.permission.turnOn}
-                onPress={() => {
-                  void turnOn().then((next) => {
-                    // A refusal keeps the sheet open so it can say what to do next.
-                    if (next !== 'settings') setAsking(false);
-                  });
-                }}
-              />
-            )}
-            <Button
-              label={alertsCopy.permission.notNow}
-              variant="ghost"
-              onPress={() => {
-                setAsking(false);
-              }}
-            />
-          </>
-        }
-      >
-        <AppText variant="body" color="secondary">
-          {permission === 'settings'
-            ? alertsCopy.permission.blocked
-            : alertsCopy.permission.sheetBody}
-        </AppText>
-      </Sheet>
+      />
     </>
   );
 });

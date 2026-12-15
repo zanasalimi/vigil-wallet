@@ -1,13 +1,10 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
-import { Button } from '../components/Button';
-import { Sheet } from '../components/Sheet';
-import { alertsCopy } from '../copy/alerts';
 import { useNotificationPermission } from '../push/usePermission';
 import { theme } from '../theme';
+import { NotificationPermissionSheet } from './NotificationPermissionSheet';
 import { bannersFor, type AlertBannerAction } from './banners';
 import { openAlerts } from './state';
 import { useAlerts } from './useAlerts';
@@ -55,51 +52,15 @@ export function AlertBanners({ surface, onOpenAlerts, onReviewApprovals }: Alert
           />
         ))}
       </View>
-      <Sheet
+      <NotificationPermissionSheet
         visible={asking}
-        title={
-          permission === 'settings' ? alertsCopy.permission.title : alertsCopy.permission.sheetTitle
-        }
+        permission={permission}
+        turnOn={turnOn}
+        openSettings={openSettings}
         onDismiss={() => {
           setAsking(false);
         }}
-        actions={
-          <>
-            {permission === 'settings' ? (
-              <Button
-                label={alertsCopy.permission.openSettings}
-                onPress={() => {
-                  openSettings();
-                  setAsking(false);
-                }}
-              />
-            ) : (
-              <Button
-                label={alertsCopy.permission.turnOn}
-                onPress={() => {
-                  void turnOn().then((next) => {
-                    // A refusal keeps the sheet open so it can say what to do next.
-                    if (next !== 'settings') setAsking(false);
-                  });
-                }}
-              />
-            )}
-            <Button
-              label={alertsCopy.permission.notNow}
-              variant="ghost"
-              onPress={() => {
-                setAsking(false);
-              }}
-            />
-          </>
-        }
-      >
-        <AppText variant="body" color="secondary">
-          {permission === 'settings'
-            ? alertsCopy.permission.blocked
-            : alertsCopy.permission.sheetBody}
-        </AppText>
-      </Sheet>
+      />
     </>
   );
 }
