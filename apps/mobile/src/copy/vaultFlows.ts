@@ -127,8 +127,6 @@ export const vaultFlowCopy = {
     intro: (delay: string) =>
       `It waits ${delay} before it goes through. Your guardian can stop it.`,
     takes: (hours: number) => `Takes ${String(hours)} h`,
-    amountLabel: (symbol: string) => `Amount (${symbol})`,
-    heldLabel: (amount: string, symbol: string) => `${amount} ${symbol} in this vault`,
     toLabel: 'Send to',
     toHelper: 'An address you control. It is checked before the wait starts.',
     review: 'Review',
@@ -167,7 +165,6 @@ export const vaultFlowCopy = {
     resultLine: 'Withdrawal started.',
     done: 'Done',
     overBalance: "That's more than the vault holds.",
-    badAmount: "That isn't a valid amount.",
     badAddress: "That isn't a valid address.",
     error: "Couldn't start the withdrawal. Nothing moved. Try again.",
     offline: 'Connect to the internet to start a withdrawal.',

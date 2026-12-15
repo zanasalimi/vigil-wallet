@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { isAddress } from 'viem';
 
+import { AmountPad } from '../../components/AmountPad';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
@@ -87,8 +88,6 @@ export function WithdrawView(props: WithdrawViewProps) {
   const parsed = parseUnits(amountText, decimals);
   const value = parsed.ok ? parsed.value : null;
   const over = value !== null && props.held !== null && value > props.held;
-  const amountError =
-    amountText !== '' && value === null ? text.badAmount : over ? text.overBalance : undefined;
   const addressError = to !== '' && !isAddress(to) ? text.badAddress : undefined;
   const formReady =
     value !== null &&
@@ -290,11 +289,6 @@ export function WithdrawView(props: WithdrawViewProps) {
         testID="withdraw-form"
       >
         <AppText color="secondary">{text.intro(`${String(props.delayHours)} h`)}</AppText>
-        {props.held === null ? null : (
-          <AppText variant="callout" color="secondary" testID="withdraw-held">
-            {text.heldLabel(formatTokenDetail(props.held, decimals), symbol)}
-          </AppText>
-        )}
         {props.offline ? (
           <Banner variant="info" title={vaultFlowCopy.pair.offlineTitle} message={text.offline} />
         ) : null}
@@ -306,13 +300,27 @@ export function WithdrawView(props: WithdrawViewProps) {
             testID="withdraw-no-guardian"
           />
         ) : null}
-        <TextField
-          label={text.amountLabel(symbol)}
+        <AmountPad
           value={amountText}
-          onChangeText={setAmountText}
-          keyboardType="decimal-pad"
-          {...(amountError === undefined ? {} : { error: amountError })}
+          onChange={setAmountText}
+          decimals={decimals}
+          symbol={symbol}
+          over={over}
+          available={
+            props.held === null ? null : `${formatTokenDetail(props.held, decimals)} ${symbol}`
+          }
+          onPreset={(kind) => {
+            const base = props.held ?? 0n;
+            const part = kind === 'max' ? base : (base * (kind === 'half' ? 50n : 25n)) / 100n;
+            setAmountText(formatTokenDetail(part, decimals).replace(/,/gu, ''));
+          }}
+          testID="withdraw-amount"
         />
+        {over ? (
+          <AppText style={[styles.centerText, styles.over]} accessibilityLiveRegion="polite">
+            {text.overBalance}
+          </AppText>
+        ) : null}
         <TextField
           label={text.toLabel}
           helper={text.toHelper}
@@ -341,6 +349,7 @@ const styles = StyleSheet.create({
   content: { gap: theme.space['4'], paddingBottom: theme.space['8'] },
   done: { alignItems: 'center', gap: theme.space['4'], paddingTop: theme.space['8'] },
   centerText: { textAlign: 'center' },
+  over: { color: theme.color.status.danger },
   line: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
   fill: { flex: 1 },
   value: { fontVariant: ['tabular-nums'], textAlign: 'right' },

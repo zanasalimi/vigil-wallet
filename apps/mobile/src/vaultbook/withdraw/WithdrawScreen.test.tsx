@@ -59,7 +59,7 @@ describe('WithdrawScreen', () => {
     );
     const { ui } = setup({ startWithdraw });
     await render(ui);
-    await fireEvent.changeText(await screen.findByLabelText('Amount (ETH)'), '1');
+    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
     await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     await waitFor(() => {
@@ -73,7 +73,7 @@ describe('WithdrawScreen', () => {
       quoteWithdraw: () => Promise.resolve({ ok: false, reason: 'offline' }),
     });
     await render(ui);
-    await fireEvent.changeText(await screen.findByLabelText('Amount (ETH)'), '1');
+    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
     await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     expect(await screen.findByTestId('withdraw-quote-error')).toBeOnTheScreen();

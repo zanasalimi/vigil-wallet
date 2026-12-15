@@ -52,7 +52,11 @@ function setup(over: Partial<WithdrawViewProps> = {}) {
 }
 
 async function fill(amount: string, address: string) {
-  await fireEvent.changeText(screen.getByLabelText('Amount (ETH)'), amount);
+  for (const key of amount) {
+    await fireEvent.press(
+      screen.getByRole('button', { name: key === '.' ? 'Decimal point' : key }),
+    );
+  }
   await fireEvent.changeText(screen.getByLabelText('Send to'), address);
 }
 
@@ -60,7 +64,7 @@ describe('WithdrawView form', () => {
   it('states the wait and what the vault holds', async () => {
     await render(setup().ui);
     expect(screen.getByText(/waits 24 h before it goes through/)).toBeOnTheScreen();
-    expect(screen.getByTestId('withdraw-held')).toHaveTextContent('5 ETH in this vault');
+    expect(screen.getByText('Available 5 ETH')).toBeOnTheScreen();
   });
 
   it('disabled: Review waits for a valid amount and address', async () => {
@@ -74,12 +78,18 @@ describe('WithdrawView form', () => {
     expect(calls.quote).not.toHaveBeenCalled();
   });
 
-  it('error: refuses more than the vault holds and an unreadable amount', async () => {
+  it('error: refuses more than the vault holds', async () => {
     await render(setup().ui);
     await fill('6', to);
     expect(screen.getByText("That's more than the vault holds.")).toBeOnTheScreen();
-    await fill('1.2.3', to);
-    expect(screen.getByText("That isn't a valid amount.")).toBeOnTheScreen();
+  });
+
+  it('fills the quick amounts from what the vault holds', async () => {
+    await render(setup().ui);
+    await fireEvent.press(screen.getByRole('button', { name: '50%' }));
+    expect(screen.getByTestId('amount-value')).toHaveTextContent('2.5 ETH');
+    await fireEvent.press(screen.getByRole('button', { name: 'Max' }));
+    expect(screen.getByTestId('amount-value')).toHaveTextContent('5 ETH');
   });
 
   it('asks for a quote with bigint wei and moves to the review', async () => {
