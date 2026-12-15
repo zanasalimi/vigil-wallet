@@ -34,6 +34,8 @@ export const approvalsCopy = {
     title: 'Revoke all approvals?',
     body: (count: number) =>
       `${String(count)} ${plural(count, 'app loses', 'apps lose')} access to your tokens. Each one takes a small network fee, and you'll confirm them one at a time.`,
+    skipped: (count: number) =>
+      `${String(count)} on ${plural(count, 'a network', 'networks')} that can't be reached ${plural(count, 'is', 'are')} left for next time.`,
     cancel: 'Cancel',
     progress: (done: number, total: number) => `Revoking ${String(done)} of ${String(total)}`,
     keepWaiting: 'Keep waiting',

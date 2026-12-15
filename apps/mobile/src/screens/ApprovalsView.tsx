@@ -251,10 +251,17 @@ export function ApprovalsView({
   const canRevoke = !watchOnly && !(open !== null && chainOf(state, open)?.status === 'offline');
   const swipeable = !watchOnly && !offline;
 
-  const revocable = useMemo(
-    () => counted.filter((row) => row.revocable).sort(compareRows),
-    [counted, state],
+  // A network that cannot be reached cannot take a revoke, so its approvals wait for another run.
+  const offlineChains = useMemo(
+    () => new Set(state.chains.filter((chain) => chain.status === 'offline').map((c) => c.chainId)),
+    [state],
   );
+  const revocable = useMemo(
+    () =>
+      counted.filter((row) => row.revocable && !offlineChains.has(row.chainId)).sort(compareRows),
+    [counted, offlineChains],
+  );
+  const skipped = counted.filter((row) => row.revocable && offlineChains.has(row.chainId)).length;
   const running = revokeAll.state.phase === 'running';
   const allPhase = useSlowOp({
     running,
@@ -491,7 +498,8 @@ export function ApprovalsView({
         </AppText>
       ) : null}
 
-      {watchOnly || (revocable.length === 0 && revokeAll.state.phase === 'idle') ? null : (
+      {watchOnly ||
+      (revocable.length === 0 && skipped === 0 && revokeAll.state.phase === 'idle') ? null : (
         <View style={styles.revokeAll} testID="approvals-revoke-all-block">
           {running ? (
             <View style={styles.progress} testID="approvals-revoke-all-progress">
@@ -531,13 +539,13 @@ export function ApprovalsView({
               />
             </View>
           )}
-          {revocable.length === 0 ? null : (
+          {revocable.length === 0 && skipped === 0 ? null : (
             <Button
               label={approvalsCopy.revokeAll.action}
               variant="destructive-soft"
               width="full"
-              state={running || offline ? 'disabled' : 'default'}
-              {...(offline ? { reason: approvalsCopy.offlineReason } : {})}
+              state={running || revocable.length === 0 ? 'disabled' : 'default'}
+              {...(revocable.length === 0 ? { reason: approvalsCopy.offlineReason } : {})}
               onPress={() => {
                 setConfirming(true);
               }}
@@ -638,13 +646,14 @@ export function ApprovalsView({
         visible={confirming}
         variant="destructive"
         title={approvalsCopy.revokeAll.title}
-        body={approvalsCopy.revokeAll.body(revocable.length)}
+        body={
+          skipped === 0
+            ? approvalsCopy.revokeAll.body(revocable.length)
+            : `${approvalsCopy.revokeAll.body(revocable.length)} ${approvalsCopy.revokeAll.skipped(skipped)}`
+        }
         confirm={{
           label: approvalsCopy.revokeAll.action,
-          disabled: offline,
-          ...(offline ? { reason: approvalsCopy.offlineReason } : {}),
           onPress: () => {
-            if (offline) return;
             setConfirming(false);
             onDismissExplainer();
             revokeAll.onStart(revocable);

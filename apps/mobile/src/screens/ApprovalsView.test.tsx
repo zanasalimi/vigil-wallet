@@ -525,6 +525,23 @@ describe('ApprovalsView revoke all', () => {
     expect(view.revokeAll.onStart).toHaveBeenCalledWith([risky, row()]);
   });
 
+  it('leaves out approvals on a network that cannot be reached and says so', async () => {
+    const view = props([
+      chain({ rows: [row()] }),
+      chain({
+        chainId: 84532,
+        name: 'Base Sepolia',
+        status: 'offline',
+        rows: [row({ key: 'far', chainId: 84532 })],
+      }),
+    ]);
+    await render(<ApprovalsView {...view} />);
+    await fireEvent.press(screen.getByTestId('approvals-revoke-all'));
+    expect(screen.getByText(new RegExp(approvalsCopy.revokeAll.skipped(1)))).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('revoke-all-dialog-confirm'));
+    expect(view.revokeAll.onStart).toHaveBeenCalledWith([row()]);
+  });
+
   it('cancels from the ghost button without starting', async () => {
     const view = props([chain({ rows: [row()] })]);
     await render(<ApprovalsView {...view} />);
