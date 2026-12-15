@@ -9,6 +9,15 @@ export default function BackupRoute() {
       onBack={() => {
         router.back();
       }}
+      onShowGuardianWords={() => {
+        router.push({ pathname: '/guardian-words', params: { mode: 'show' } });
+      }}
+      onCheckGuardianWords={() => {
+        router.push({ pathname: '/guardian-words', params: { mode: 'check' } });
+      }}
+      onRestoreGuardianWords={() => {
+        router.push('/guardian-words-restore');
+      }}
     />
   );
 }

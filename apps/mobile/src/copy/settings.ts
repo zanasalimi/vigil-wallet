@@ -1,0 +1,283 @@
+/**
+ * Words for Settings, backup, networks, advanced security and the guardian words screens.
+ * Both wallets read the same file and the same screens, so nothing here can name a persona.
+ */
+export const settingsCopy = {
+  title: 'Settings',
+  groups: {
+    wallet: 'Wallet',
+    security: 'Security',
+    alerts: 'Alerts',
+    connections: 'Connections',
+    advanced: 'Advanced',
+    about: 'About',
+  },
+  backupRow: 'Backup',
+  backupValue: { done: 'Backed up', missing: 'Not backed up', guardian: 'Guardian words needed' },
+  autoLockRow: 'Auto-lock',
+  changePasswordRow: 'Change password',
+  biometricsRow: { ios: 'Face ID', android: 'Fingerprint' },
+  biometricsSubtitle: 'The everyday way to unlock',
+  biometricsNone: 'Set up fingerprint or face unlock in your phone settings first.',
+  biometricsOffTitle: 'Turn off biometrics?',
+  biometricsOffBody: 'Enter your password to turn it off.',
+  protectionRow: 'Protection',
+  protection: { safe: 'Protected', limited: 'Limited protection' },
+  connectedApps: 'Connected apps',
+  networksRow: 'Networks',
+  backendRow: 'Backend',
+  backendStatus: {
+    checking: 'Checking...',
+    reachable: 'Reachable',
+    unreachable: "Can't reach",
+    offline: 'Offline',
+  },
+  advancedSecurityRow: 'Advanced security',
+  advancedSecuritySubtitle: 'More password and wallet options',
+  version: 'Version',
+  versionUnknown: 'Unknown',
+  signedChecks: 'Signed response checks',
+  erase: 'Erase Vigil',
+  copyAddress: 'Copy address',
+  copied: 'Address copied',
+} as const;
+
+export const autoLockCopy = {
+  title: 'Lock Vigil after',
+  helper:
+    "Vigil locks when you leave the app for this long. Camera, Face ID and file pickers don't count.",
+  done: 'Done',
+  choices: {
+    immediately: 'Immediately',
+    '1m': '1 minute',
+    '5m': '5 minutes',
+    '15m': '15 minutes',
+  },
+  recommended: 'Recommended',
+} as const;
+
+export const changePasswordCopy = {
+  title: 'Change password',
+  body: 'Type the one you use now, then the new one.',
+  doneBody: "You'll use it the next time you open Vigil.",
+  done: 'Done',
+  wrong: "That password isn't right.",
+  different: 'Choose a different password.',
+  mismatch: "Those passwords don't match.",
+  failed: "Couldn't change your password. Try again.",
+  lockedOut: 'Too many tries. Wait a moment and try again.',
+  saved: 'Password changed',
+} as const;
+
+export const backupCopy = {
+  title: 'Backup',
+  body: 'Back up so you can get your wallet back if you lose this phone.',
+  separate: 'Wallet words and guardian words are two separate sets.',
+  notBackedUpTitle: 'Not backed up',
+  notBackedUpBody: 'A lost phone means lost funds.',
+  backUpNow: 'Back up now',
+  wallet: {
+    title: 'Wallet words',
+    ok: (when: string | null) => (when === null ? 'Backed up' : `Backed up on ${when}`),
+    missing: 'Not backed up',
+    phraseRow: 'Recovery phrase',
+    phraseHint: 'Shows only after your password',
+    fileRow: 'Backup file',
+    fileHint: 'An encrypted file you keep yourself',
+    fileSave: 'Save',
+    saving: 'Saving...',
+    opening: 'Opening your phrase...',
+    saveFailed: "Backup didn't save. Try again.",
+  },
+  guardian: {
+    title: 'Guardian words',
+    body: "A separate set of words that lets a new phone keep guarding vaults. They can't open your wallet.",
+    ok: (when: string) => `Backed up on ${when}`,
+    missing: 'Not backed up',
+    beforeGuarding: 'Not backed up. Do this before you guard a vault.',
+    show: 'Show guardian words',
+    check: 'Check guardian words',
+    restore: 'Restore guardian words',
+  },
+  keepWaiting: 'Keep waiting',
+  tryAgain: 'Try again',
+  stuck: 'This is taking longer than usual.',
+} as const;
+
+export const eraseCopy = {
+  title: 'Erase Vigil on this phone?',
+  body: 'This removes your wallet from this phone. You can restore it only with your recovery phrase or a backup file.',
+  backedUp: 'Backed up',
+  notBackedUp: 'Not backed up',
+  notBackedUpBody:
+    'Erasing now loses your funds for good. Nobody can bring them back, including us.',
+  understand: 'I understand I have no backup',
+  backUpFirst: 'Back up first',
+  hold: 'Hold to erase',
+  verb: 'erase',
+  erasing: 'Erasing Vigil...',
+  stuck: 'This is taking longer than usual.',
+  keepWaiting: 'Keep waiting',
+  failed: "Couldn't erase Vigil. Try again.",
+  rows: [
+    { icon: 'delete', text: 'Your keys are deleted from this phone' },
+    { icon: 'cloud', text: 'Your money stays on the blockchain. Your backup brings it back.' },
+    {
+      icon: 'guardian',
+      text: 'You stop guarding vaults until you restore your guardian words.',
+    },
+  ],
+} as const;
+
+export const advancedSecurityCopy = {
+  title: 'Advanced security',
+  secondPassword: 'Second password',
+  secondPasswordSubtitle: 'Open a different wallet with another password',
+  secondWallet: 'Second wallet',
+  secondWalletSubtitle: 'Details for your second wallet',
+  footnote: 'Screenshots are off here to protect your keys.',
+} as const;
+
+export const secondPasswordCopy = {
+  title: 'Second password',
+  body: 'A second password opens a different wallet on this phone.',
+  warning:
+    "Setting or removing a second password erases the other wallet's data on this phone. You can get it back only with its own recovery phrase or backup file.",
+  set: 'Hold to set second password',
+  remove: 'Remove second password',
+  removeTitle: 'Remove second password?',
+  cancel: 'Cancel',
+  removeVerb: 'remove',
+  setVerb: 'set',
+  wrong: "That password isn't right.",
+  different: 'Choose a different password.',
+  working: 'Securing your wallet...',
+  stuck: 'This is taking longer than usual.',
+  keepWaiting: 'Keep waiting',
+  saved: 'Second password saved',
+  removed: 'Second password removed',
+  failed: "Couldn't finish. Try again.",
+  mismatch: "Those passwords don't match.",
+} as const;
+
+export const secondWalletCopy = {
+  title: 'Second wallet',
+  body: 'The wallet your second password opens. This is its address.',
+  guidance: 'To add to it, open Vigil with your second password and use Receive.',
+  warning: 'Sending between your two wallets can link them.',
+  copy: 'Copy',
+  showQr: 'Show QR code',
+  hideQr: 'Hide QR code',
+  copied: 'Address copied',
+  unavailable: "Can't show this address",
+  unavailableBody: 'Try again in a moment.',
+  retry: 'Try again',
+} as const;
+
+export const networksCopy = {
+  title: 'Networks',
+  body: 'Choose which networks Vigil uses.',
+  mode: 'Network mode',
+  real: 'Real money',
+  test: 'Test mode',
+  realNote: 'Networks where your tokens have real value.',
+  testNote:
+    "Test networks use free test money with no real value. Vaults run here while they're audited.",
+  switchTitle: 'Switch to real money?',
+  switchBody: 'Transactions on Ethereum use real funds. Check every amount.',
+  switchConfirm: 'Use real money',
+  switchCancel: 'Cancel',
+  backOnTest: 'Back in test mode',
+  advanced: 'Advanced',
+  builtIn: "Vigil's servers",
+  keepOne: 'Keep at least one network on.',
+  serverTitle: 'Vigil server',
+  serverRow: 'Simulations and risk checks',
+  serverHint: 'Its answers are signed and checked on this phone',
+  serverWorking: 'Working',
+  serverDown: 'Not answering',
+  serverChecking: 'Checking...',
+  serverOffline: 'Offline',
+  limitedTitle: 'Limited protection',
+  limitedBody:
+    "The server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
+} as const;
+
+export const forgetCopy = {
+  guardian: {
+    title: (name: string) => `Stop guarding ${name}'s vault?`,
+    body: (name: string) =>
+      `You won't get alerts for it, and you can't stop their withdrawals. ${name}'s funds stay safe in their vault. They can pair a new guardian.`,
+    confirm: 'Stop guarding',
+    cancel: 'Cancel',
+    fees: 'Any fee money left on this guardian account can be returned to your wallet.',
+    returnFees: 'Return leftover fees',
+    working: 'Stopping...',
+  },
+  owner: {
+    title: 'Remove your guardian?',
+    body: "Without a guardian, nobody can stop a withdrawal you didn't make. Replace them instead if you can.",
+    confirm: 'Remove',
+    cancel: 'Cancel',
+  },
+  keepWaiting: 'Keep waiting',
+  stuck: 'This is taking longer than usual.',
+  offline: "You're offline. Connect to the internet and try again.",
+} as const;
+
+export const guardianWordsCopy = {
+  explainer:
+    "Your wallet words open your money. Your guardian words only let this phone keep guarding vaults. They're separate on purpose: if one set is ever lost or seen by someone else, the other stays safe.",
+  vigilNever: 'Vigil never asks for either set of words anywhere except these screens.',
+  gate: {
+    title: 'Back up your guardian words first',
+    body: "Guarding someone's vault uses a separate key. Write down its own set of words so you can keep guarding on a new phone. The person you guard relies on this backup, and they can't see whether you made one.",
+    walletCardTitle: 'Wallet words',
+    walletCardBody: 'Opens your money',
+    guardianCardTitle: 'Guardian words',
+    guardianCardBody: 'Lets this phone guard vaults',
+    list: 'Two sets of words',
+    primary: 'Back up guardian words',
+    cancel: 'Cancel',
+    cancelled: 'You can join any time after backing up.',
+  },
+  chip: 'Guardian words',
+  notWallet: 'Guardian recovery words, not your wallet',
+  show: {
+    title: 'Write down your guardian words',
+    body: "These are different from your wallet words. Keep them in order, somewhere safe and offline. They let a new phone keep guarding your vaults, but they can't open your wallet.",
+    working: 'Opening your guardian words...',
+    done: 'Guardian words backed up',
+    failed: "Couldn't open your guardian words. Try again.",
+    keepWaiting: 'Keep waiting',
+    tryAgain: 'Try again',
+    unavailable: "Can't open your guardian words here",
+    unavailableBody: 'Try again in a moment.',
+    continue: 'Continue',
+  },
+  check: {
+    title: 'Check your guardian words',
+    body: 'Enter three of your words to check your backup.',
+  },
+  restore: {
+    title: 'Enter your guardian words',
+    body: "Use the guardian recovery words you wrote down, not your wallet words. They're a different set.",
+    question: 'Which words are you entering?',
+    guardian: 'Guardian words',
+    wallet: 'Wallet words',
+    help: 'Which words do I need?',
+    helpTitle: 'Which words do I need?',
+    continue: 'Continue',
+    working: 'Restoring your guardian key...',
+    keepWaiting: 'Keep waiting',
+    cancel: 'Cancel',
+    done: 'Guardian key restored. Now scan the vault code to guard it again.',
+    wrongSet:
+      "These guardian words don't match this vault. Check you used the guardian words, not your wallet words.",
+    invalidSet: "These words don't make a valid set. Check the order and spelling, then try again.",
+    already:
+      'This phone is already guarding vaults with its own guardian words. Stop guarding them first, then restore.',
+    failed: "Couldn't restore your guardian key. Try again.",
+    offlineNote: 'Matching vaults needs a connection in the next step.',
+  },
+} as const;

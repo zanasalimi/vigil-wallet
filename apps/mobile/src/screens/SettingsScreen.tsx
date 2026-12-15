@@ -1,37 +1,36 @@
 import { useState } from 'react';
 import Constants from 'expo-constants';
-import { Children, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AlertSettingsRows } from '../alerts/AlertSettingsRows';
-import { Button } from '../components/Button';
+import { useBackendStatus } from '../api/useBackendStatus';
 import { Icon, type IconName } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { Monogram } from '../components/Monogram';
-import { RadioCard } from '../components/RadioCard';
+import { PasswordConfirmSheet } from '../components/PasswordConfirmSheet';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
-import { Sheet } from '../components/Sheet';
+import { SettingsGroup } from '../components/SettingsGroup';
 import { Toast } from '../components/Toast';
-import { alertsCopy } from '../copy/alerts';
-import { copy } from '../copy/copy';
-import { duressCopy } from '../copy/duress';
-import { DuressSetup } from '../duress/DuressSetup';
+import { autoLockCopy, settingsCopy } from '../copy/settings';
+import { isBackedUp } from '../store/persona';
+import { useStore } from '../store/store';
+import { useTabBarClearance } from '../shell/FloatingTabBar';
 import { theme } from '../theme';
 import { useConnectedApps } from '../walletconnect/useConnectedApps';
 import { useAccounts, useSettings, useWallet } from '../wallet/context';
-import { useShowRecoveryPhrase } from '../wallet/useShowRecoveryPhrase';
-import { autoLockChoices, type AutoLock } from '../wallet/settings';
-import { useTabBarClearance } from '../shell/FloatingTabBar';
+import { AutoLockSheet } from './AutoLockSheet';
 import { Screen } from './Screen';
 
 export interface SettingsScreenProps {
   onNetworks: () => void;
   onConnectedApps: () => void;
   onBackup: () => void;
-  onVault: () => void;
-  onSecondWallet: () => void;
+  onChangePassword: () => void;
+  onAdvancedSecurity: () => void;
   onReset: () => void;
+  /** Opens the screen that lists why protection is limited, when the build has one. */
+  onProtection?: () => void;
   /** Only passed in development builds. */
   onVerification?: () => void;
 }
@@ -40,34 +39,37 @@ export function SettingsScreen({
   onNetworks,
   onConnectedApps,
   onBackup,
-  onVault,
-  onSecondWallet,
+  onChangePassword,
+  onAdvancedSecurity,
   onReset,
+  onProtection,
   onVerification,
 }: SettingsScreenProps) {
   const wallet = useWallet();
   const { vault, settings: store } = wallet;
-  const showPhrase = useShowRecoveryPhrase();
   const clearance = useTabBarClearance();
   const { mode, autoLock } = useSettings();
   const [picking, setPicking] = useState(false);
-  const [duress, setDuress] = useState(false);
+  const [confirmingOff, setConfirmingOff] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  // Read once per render: the native side is the only place that knows the enrolment.
+  // The native side is the only place that knows the enrolment, so it is read once per render.
   const biometrics = vault.capabilities().biometrics;
   const [biometricsOn, setBiometricsOn] = useState(() => vault.biometricsEnrolled());
 
   const accounts = useAccounts();
   const connectedApps = useConnectedApps().sessions.length;
+  const protectedNow = useStore(wallet.backend.status, (status) => status.available);
+  const backendLabel = settingsCopy.backendStatus[useBackendStatus()];
+  const backupValue = useBackupValue();
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
 
   return (
-    <Screen title="Settings" heading="large">
+    <Screen title={settingsCopy.title} heading="large">
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: clearance }]}>
         {accounts.status === 'ready' ? (
-          <Group>
+          <SettingsGroup>
             <View>
               <Row
                 variant="contact"
@@ -80,29 +82,39 @@ export function SettingsScreen({
               <View style={styles.copy}>
                 <IconButton
                   icon="copy"
-                  label={copy.security.copyAddress}
+                  label={settingsCopy.copyAddress}
                   testID="settings-copy-address"
                   onPress={() => {
                     wallet.clipboard.remember(accounts.active.address);
                     void wallet.platform.copyText(accounts.active.address).then(() => {
-                      setToast(copy.receive.copied);
+                      setToast(settingsCopy.copied);
                     });
                   }}
                 />
               </View>
             </View>
-          </Group>
+          </SettingsGroup>
         ) : null}
 
-        <SectionHeader title={copy.security.title} />
-        <Group>
+        <SectionHeader title={settingsCopy.groups.wallet} />
+        <SettingsGroup>
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('cloud')}
+            title={settingsCopy.backupRow}
+            value={backupValue}
+            onPress={onBackup}
+            testID="settings-backup"
+          />
           <Row
             variant="setting"
             surface="card"
             control="chevron"
             leading={glyph('timer')}
-            title={copy.security.autoLock}
-            value={copy.security.autoLockValues[autoLock]}
+            title={settingsCopy.autoLockRow}
+            value={autoLockCopy.choices[autoLock]}
             onPress={() => {
               setPicking(true);
             }}
@@ -113,30 +125,23 @@ export function SettingsScreen({
             surface="card"
             control="chevron"
             leading={glyph('lock')}
-            title={copy.security.changePin}
-            onPress={() => {
-              void vault.changePassword().then((result) => {
-                if (result === 'changed') setToast(copy.security.pinChanged);
-              });
-            }}
-            testID="settings-change-pin"
-          />
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('key')}
-            title={copy.security.recoveryPhrase}
-            onPress={showPhrase}
-            testID="settings-phrase"
+            title={settingsCopy.changePasswordRow}
+            onPress={onChangePassword}
+            testID="settings-change-password"
           />
           <Row
             variant="setting"
             surface="card"
             control="switch"
-            leading={glyph('lock')}
-            title={copy.security.biometrics}
-            {...(biometrics === 'none' ? { subtitle: copy.security.biometricsUnavailable } : {})}
+            leading={glyph(Platform.OS === 'ios' ? 'faceid' : 'finger')}
+            title={
+              Platform.OS === 'ios'
+                ? settingsCopy.biometricsRow.ios
+                : settingsCopy.biometricsRow.android
+            }
+            subtitle={
+              biometrics === 'none' ? settingsCopy.biometricsNone : settingsCopy.biometricsSubtitle
+            }
             checked={biometricsOn}
             state={biometrics === 'none' ? 'disabled' : 'default'}
             onCheckedChange={(next) => {
@@ -145,93 +150,88 @@ export function SettingsScreen({
                   setBiometricsOn(result === 'enrolled');
                 });
               } else {
-                void vault.disableBiometrics().then(() => {
-                  setBiometricsOn(false);
-                });
+                setConfirmingOff(true);
               }
             }}
             testID="settings-biometrics"
           />
-          {/* Never shows whether a second PIN exists, so this screen reads the same in both wallets. */}
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('lock')}
-            title={duressCopy.row}
-            subtitle={duressCopy.rowSubtitle}
-            onPress={() => {
-              setDuress(true);
-            }}
-            testID="settings-second-pin"
-          />
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('receive')}
-            title={duressCopy.screenRow}
-            subtitle={duressCopy.screenRowSubtitle}
-            onPress={onSecondWallet}
-            testID="settings-second-wallet"
-          />
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('cloud')}
-            title={copy.security.backup}
-            onPress={onBackup}
-            testID="settings-backup"
-          />
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('vault')}
-            title={copy.vault.settingsRow}
-            onPress={onVault}
-            testID="settings-vault"
-          />
-        </Group>
+        </SettingsGroup>
 
-        <SectionHeader title={alertsCopy.settingsTitle} />
-        <Group>
+        <SectionHeader title={settingsCopy.groups.security} />
+        <SettingsGroup>
+          <Row
+            variant="setting"
+            surface="card"
+            {...(onProtection === undefined
+              ? {}
+              : { control: 'chevron' as const, onPress: onProtection })}
+            leading={glyph('shieldCheck')}
+            title={settingsCopy.protectionRow}
+            value={protectedNow ? settingsCopy.protection.safe : settingsCopy.protection.limited}
+            testID="settings-protection"
+          />
+        </SettingsGroup>
+
+        <SectionHeader title={settingsCopy.groups.alerts} />
+        <SettingsGroup>
           <AlertSettingsRows />
-        </Group>
+        </SettingsGroup>
 
-        <SectionHeader title={copy.security.networksTitle} />
-        <Group>
+        <SectionHeader title={settingsCopy.groups.connections} />
+        <SettingsGroup>
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('link')}
+            title={settingsCopy.connectedApps}
+            {...(connectedApps > 0 ? { value: String(connectedApps) } : {})}
+            onPress={onConnectedApps}
+            testID="settings-connected-apps"
+          />
+        </SettingsGroup>
+
+        <SectionHeader title={settingsCopy.groups.advanced} />
+        <SettingsGroup>
           <Row
             variant="setting"
             surface="card"
             control="chevron"
             leading={glyph('globe')}
-            title="Networks"
-            value={mode === 'mainnet' ? copy.network.mainnetChip : copy.network.testnetChip}
+            title={settingsCopy.networksRow}
+            value={mode === 'mainnet' ? 'Real money' : 'Test mode'}
             onPress={onNetworks}
             testID="settings-networks"
           />
           <Row
             variant="setting"
             surface="card"
-            control="chevron"
-            leading={glyph('scan')}
-            title="Connected apps"
-            {...(connectedApps > 0 ? { value: String(connectedApps) } : {})}
-            onPress={onConnectedApps}
-            testID="settings-connected-apps"
+            leading={glyph('shield')}
+            title={settingsCopy.backendRow}
+            {...(wallet.backend.host === null ? {} : { subtitle: wallet.backend.host })}
+            value={backendLabel}
+            testID="settings-backend"
           />
-        </Group>
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('mask')}
+            title={settingsCopy.advancedSecurityRow}
+            subtitle={settingsCopy.advancedSecuritySubtitle}
+            onPress={onAdvancedSecurity}
+            testID="settings-advanced-security"
+          />
+        </SettingsGroup>
 
-        <SectionHeader title={copy.security.aboutTitle} />
-        <Group>
+        <SectionHeader title={settingsCopy.groups.about} />
+        <SettingsGroup>
           <Row
             variant="setting"
             surface="card"
             leading={glyph('info')}
-            title={copy.security.version}
-            value={Constants.expoConfig?.version ?? copy.security.versionUnknown}
+            title={settingsCopy.version}
+            value={Constants.expoConfig?.version ?? settingsCopy.versionUnknown}
             testID="settings-version"
           />
           {onVerification === undefined ? null : (
@@ -240,60 +240,59 @@ export function SettingsScreen({
               surface="card"
               control="chevron"
               leading={glyph('check')}
-              title="Signed response checks"
+              title={settingsCopy.signedChecks}
               onPress={onVerification}
               testID="settings-verification"
             />
           )}
-        </Group>
+        </SettingsGroup>
 
         <View style={styles.reset}>
-          <Group>
+          <SettingsGroup>
             <Row
               variant="setting"
               surface="card"
               control="chevron"
-              leading={glyph('alert')}
-              title={copy.security.reset}
+              leading={
+                <Icon
+                  name="delete"
+                  size={theme.size['icon-md']}
+                  color={theme.color.status.danger}
+                />
+              }
+              title={settingsCopy.erase}
               onPress={onReset}
-              testID="settings-reset"
+              testID="settings-erase"
             />
-          </Group>
+          </SettingsGroup>
         </View>
       </ScrollView>
 
-      <Sheet
+      <AutoLockSheet
         visible={picking}
-        title={copy.security.autoLock}
+        value={autoLock}
+        onChange={(choice) => {
+          store.set((value) => ({ ...value, autoLock: choice }));
+        }}
         onDismiss={() => {
           setPicking(false);
         }}
-        actions={
-          <Button
-            label={copy.common.done}
-            onPress={() => {
-              setPicking(false);
-            }}
-          />
-        }
-      >
-        {autoLockChoices.map((choice: AutoLock) => (
-          <RadioCard
-            key={choice}
-            title={copy.security.autoLockValues[choice]}
-            selected={choice === autoLock}
-            onSelect={() => {
-              store.set((value) => ({ ...value, autoLock: choice }));
-            }}
-            testID={`auto-lock-${choice}`}
-          />
-        ))}
-      </Sheet>
+      />
 
-      <DuressSetup
-        visible={duress}
-        onClose={() => {
-          setDuress(false);
+      <PasswordConfirmSheet
+        visible={confirmingOff}
+        title={settingsCopy.biometricsOffTitle}
+        body={settingsCopy.biometricsOffBody}
+        wrong={changeWrong}
+        failed={checkFailed}
+        onConfirmed={() => {
+          setConfirmingOff(false);
+          void vault.disableBiometrics().then(() => {
+            setBiometricsOn(false);
+          });
+        }}
+        onDismiss={() => {
+          setConfirmingOff(false);
         }}
       />
 
@@ -308,31 +307,22 @@ export function SettingsScreen({
   );
 }
 
-/** Rows on one rounded surface, with a hairline between them. */
-function Group({ children }: { children: ReactNode }) {
-  const items = Children.toArray(children);
-  return (
-    <View style={styles.group}>
-      {items.map((child, index) => (
-        <View key={index} style={index === 0 ? undefined : styles.divider}>
-          {child}
-        </View>
-      ))}
-    </View>
-  );
+const changeWrong = "That password isn't right.";
+const checkFailed = "Couldn't check your password. Try again.";
+
+/** Backup is one word on this row: the hub has the detail, and nothing here is colour only. */
+function useBackupValue(): string {
+  const { persona, vault } = useWallet();
+  const backup = useStore(persona, (data) => data.backup);
+  const guardianWords = useStore(persona, (data) => data.guardianWords);
+  if (!isBackedUp(backup)) return settingsCopy.backupValue.missing;
+  const guarding = vault.paired().peer?.role === 'guardian';
+  if (guarding && guardianWords.state === 'none') return settingsCopy.backupValue.guardian;
+  return settingsCopy.backupValue.done;
 }
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.space['screen-gutter'] },
-  group: {
-    backgroundColor: theme.color.background['surface-1'],
-    borderRadius: theme.radius.lg,
-    overflow: 'hidden',
-  },
-  divider: {
-    borderTopColor: theme.color.border.hairline,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
   copy: { position: 'absolute', right: theme.space['2'], top: theme.space['2'] },
   reset: { paddingTop: theme.space['6'] },
 });

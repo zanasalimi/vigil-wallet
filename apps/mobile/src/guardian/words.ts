@@ -1,0 +1,23 @@
+/**
+ * What the app asks of the native guardian-words windows. The words are shown, typed and
+ * checked inside those windows; this surface carries outcomes only, never a word.
+ */
+export type GuardianWordsRevealResult = 'checked' | 'done' | 'cancelled' | 'failed';
+export type GuardianWordsCheckResult = 'checked' | 'cancelled' | 'failed';
+
+export type GuardianWordsRestoreResult =
+  | { status: 'restored' }
+  | { status: 'cancelled' }
+  | {
+      status: 'failed';
+      /** `wrong_set` is a valid set that is not this phone's guardian key for the vault. */
+      reason: 'invalid_set' | 'wrong_set' | 'already_guarding' | 'internal';
+    };
+
+export interface GuardianWordsCalls {
+  /** Password and presence first, then the words, then the three-word check. */
+  reveal: () => Promise<GuardianWordsRevealResult>;
+  /** The same check without showing the words. */
+  check: () => Promise<GuardianWordsCheckResult>;
+  restore: () => Promise<GuardianWordsRestoreResult>;
+}

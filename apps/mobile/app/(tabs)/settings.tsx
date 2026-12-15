@@ -15,11 +15,11 @@ export default function SettingsRoute() {
       onBackup={() => {
         router.push('/backup');
       }}
-      onVault={() => {
-        router.navigate('/vault');
+      onChangePassword={() => {
+        router.push('/change-password');
       }}
-      onSecondWallet={() => {
-        router.push('/decoy');
+      onAdvancedSecurity={() => {
+        router.push('/advanced-security');
       }}
       onReset={() => {
         router.push('/reset');

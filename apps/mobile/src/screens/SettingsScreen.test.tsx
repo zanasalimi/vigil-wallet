@@ -1,10 +1,12 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
+import type { HealthResult } from '../api/health';
+import { secretProbe } from '../../test/fakes/secretField';
 import { testServices } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
-import { copy } from '../copy/copy';
-import { duressCopy } from '../copy/duress';
-import { emptyPersona } from '../store/persona';
+import { autoLockCopy, settingsCopy } from '../copy/settings';
+import { emptyPersona, markFileExported, type PersonaData } from '../store/persona';
 import { createStore } from '../store/store';
 import { WalletProvider } from '../wallet/context';
 import { SettingsScreen, type SettingsScreenProps } from './SettingsScreen';
@@ -14,48 +16,117 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
+jest.mock('../../modules/signer/secretField', () =>
+  jest.requireActual<typeof import('../../test/fakes/secretField')>('../../test/fakes/secretField'),
+);
 
 const handlers = (): SettingsScreenProps => ({
   onNetworks: jest.fn(),
   onConnectedApps: jest.fn(),
   onBackup: jest.fn(),
-  onVault: jest.fn(),
-  onSecondWallet: jest.fn(),
+  onChangePassword: jest.fn(),
+  onAdvancedSecurity: jest.fn(),
   onReset: jest.fn(),
 });
 
-async function mount(
-  props: Partial<SettingsScreenProps> = {},
-  vault = fakeVault(),
-  services = testServices({ vault }),
-) {
-  const base = handlers();
-  await render(
+// Gesture handler numbers its handlers per process, which says nothing about the screen.
+const stable = (node: unknown) =>
+  JSON.stringify(node).replace(/"handlerTags":\[\d+\]/g, '"handlerTags":[]');
+
+function tree(props: SettingsScreenProps, services: ReturnType<typeof testServices>) {
+  return (
     <WalletProvider services={services}>
-      <SettingsScreen {...base} {...props} />
-    </WalletProvider>,
+      <SettingsScreen {...props} />
+    </WalletProvider>
   );
-  return { ...base, ...props, vault, services };
 }
 
-describe('SettingsScreen', () => {
-  it('shows the current mode and opens networks', async () => {
-    const { onNetworks } = await mount();
-    expect(screen.getByText('Testnet')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-networks'));
-    expect(onNetworks).toHaveBeenCalledTimes(1);
+async function mount(
+  props: Partial<SettingsScreenProps> = {},
+  services = testServices({ vault: fakeVault() }),
+) {
+  const base = { ...handlers(), ...props };
+  await render(tree(base, services));
+  return { ...base, services };
+}
+
+beforeEach(() => {
+  secretProbe.reset();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe('SettingsScreen groups', () => {
+  it('opens with a large title and the account card', async () => {
+    await mount();
+    expect(screen.getByRole('header', { name: settingsCopy.title })).toBeOnTheScreen();
+    expect(await screen.findByTestId('settings-account')).toBeOnTheScreen();
+  });
+
+  it('lists the groups in order', async () => {
+    await mount();
+    const headers = screen
+      .getAllByRole('header')
+      .map((node) => node.props['children'] as string)
+      .filter((text) => (Object.values(settingsCopy.groups) as string[]).includes(text));
+    expect(headers).toEqual([
+      settingsCopy.groups.wallet,
+      settingsCopy.groups.security,
+      settingsCopy.groups.alerts,
+      settingsCopy.groups.connections,
+      settingsCopy.groups.advanced,
+      settingsCopy.groups.about,
+    ]);
+  });
+
+  it('copies the account address from the card', async () => {
+    const { services } = await mount();
+    await fireEvent.press(await screen.findByTestId('settings-copy-address'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(services.copied).toHaveLength(1);
+    expect(screen.getByText(settingsCopy.copied)).toBeOnTheScreen();
+  });
+
+  it('opens each destination', async () => {
+    const props = await mount();
+    for (const [id, handler] of [
+      ['settings-backup', props.onBackup],
+      ['settings-change-password', props.onChangePassword],
+      ['settings-connected-apps', props.onConnectedApps],
+      ['settings-networks', props.onNetworks],
+      ['settings-advanced-security', props.onAdvancedSecurity],
+      ['settings-erase', props.onReset],
+    ] as const) {
+      await fireEvent.press(screen.getByTestId(id));
+      expect(handler).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('puts Networks and Advanced security under Advanced and says nothing of a second wallet', async () => {
+    await mount();
+    expect(screen.getByText(settingsCopy.advancedSecuritySubtitle)).toBeOnTheScreen();
+    expect(screen.queryByText(/second/i)).toBeNull();
+    expect(screen.queryByText(/duress|decoy/i)).toBeNull();
+  });
+
+  it('names the erase row with the one verb and offers the signed checks only when given', async () => {
+    await mount();
+    expect(screen.getByText(settingsCopy.erase)).toBeOnTheScreen();
     expect(screen.queryByTestId('settings-verification')).toBeNull();
+    await render(tree({ ...handlers(), onVerification: () => undefined }, testServices()));
+    expect(screen.getByTestId('settings-verification')).toBeOnTheScreen();
   });
 
-  it('lists connected apps under Networks and opens them', async () => {
-    const { onConnectedApps } = await mount();
-    expect(screen.getByText('Connected apps')).toBeOnTheScreen();
-    expect(screen.getByTestId('settings-connected-apps')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-connected-apps'));
-    expect(onConnectedApps).toHaveBeenCalledTimes(1);
+  it('shows the app version', async () => {
+    await mount();
+    expect(screen.getByTestId('settings-version')).toBeOnTheScreen();
   });
 
-  it('shows how many apps are connected only when there are some', async () => {
+  it('shows the number of connected apps only when there are some', async () => {
     await mount();
     expect(screen.getByTestId('settings-connected-apps')).not.toHaveTextContent(/\d/);
   });
@@ -72,192 +143,237 @@ describe('SettingsScreen', () => {
         lastUsedAt: 1,
       },
     ]);
-    await mount({}, fakeVault(), services);
+    await mount({}, services);
     expect(screen.getByTestId('settings-connected-apps')).toHaveTextContent(/1/);
   });
 
-  it('opens with a large title and the account on its own card', async () => {
+  it('shows the network mode in plain words', async () => {
     await mount();
-    expect(screen.getByRole('header', { name: 'Settings' })).toBeOnTheScreen();
-    expect(await screen.findByTestId('settings-account')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings-networks')).toHaveTextContent('Test mode', {
+      exact: false,
+    });
+  });
+});
+
+describe('SettingsScreen backup value', () => {
+  it('says Not backed up when nothing is backed up', async () => {
+    await mount();
+    expect(screen.getByTestId('settings-backup')).toHaveTextContent(
+      settingsCopy.backupValue.missing,
+      { exact: false },
+    );
   });
 
-  it('copies the account address from the card', async () => {
+  it('says Backed up once the wallet words are checked and nothing is guarded', async () => {
+    const persona = createStore({
+      ...emptyPersona,
+      backup: markFileExported(emptyPersona.backup, 1),
+    });
+    await mount({}, testServices({ persona }));
+    expect(screen.getByTestId('settings-backup')).toHaveTextContent(settingsCopy.backupValue.done, {
+      exact: false,
+    });
+  });
+
+  it('asks for the guardian words when only those are missing on a guarding phone', async () => {
+    const persona = createStore({
+      ...emptyPersona,
+      backup: markFileExported(emptyPersona.backup, 1),
+    });
+    const vault = fakeVault({
+      paired: {
+        peer: {
+          role: 'guardian',
+          own: '0x1',
+          peer: '0x2',
+          peerLabel: 'Ana',
+          chainId: '1',
+          cooldownSecs: 1,
+          expirationSecs: 1,
+          createdAt: '1',
+        },
+        vaults: [],
+      },
+    });
+    await mount({}, testServices({ persona, vault }));
+    expect(screen.getByTestId('settings-backup')).toHaveTextContent(
+      settingsCopy.backupValue.guardian,
+      { exact: false },
+    );
+  });
+});
+
+describe('SettingsScreen auto-lock', () => {
+  it('shows one minute by default and lists all four choices', async () => {
+    await mount();
+    expect(screen.getByTestId('settings-auto-lock')).toHaveTextContent(autoLockCopy.choices['1m'], {
+      exact: false,
+    });
+    await fireEvent.press(screen.getByTestId('settings-auto-lock'));
+    for (const label of Object.values(autoLockCopy.choices)) {
+      expect(await screen.findAllByText(label)).not.toHaveLength(0);
+    }
+    expect(screen.queryByText(/never/i)).toBeNull();
+  });
+
+  it('stores the choice in the settings both wallets share', async () => {
     const { services } = await mount();
-    await fireEvent.press(await screen.findByTestId('settings-copy-address'));
+    await fireEvent.press(screen.getByTestId('settings-auto-lock'));
+    await fireEvent.press(await screen.findByTestId('auto-lock-5m'));
+    expect(services.settings.get().autoLock).toBe('5m');
+    await fireEvent.press(screen.getByTestId('auto-lock-immediately'));
+    expect(services.settings.get().autoLock).toBe('immediately');
+  });
+});
+
+describe('SettingsScreen biometrics', () => {
+  afterEach(() => {
+    Platform.OS = 'ios';
+  });
+
+  it.each([
+    ['ios', 'Face ID'],
+    ['android', 'Fingerprint'],
+  ] as const)('is named for the phone on %s', async (os, label) => {
+    Platform.OS = os;
+    await mount();
+    expect(screen.getByText(label)).toBeOnTheScreen();
+    expect(screen.getByText(settingsCopy.biometricsSubtitle)).toBeOnTheScreen();
+  });
+
+  it('turns on through the system prompt', async () => {
+    const vault = fakeVault();
+    vault.biometricsEnrolled = () => false;
+    await mount({}, testServices({ vault }));
+    await fireEvent(screen.getByTestId('settings-biometrics'), 'checkedChange', true);
     await act(async () => {
       await Promise.resolve();
     });
-    expect(services.copied).toHaveLength(1);
-    expect(screen.getByText(copy.receive.copied)).toBeOnTheScreen();
+    expect(vault.calls).toContain('enrolBiometrics');
   });
 
-  it('groups the settings under Security, Networks and About', async () => {
-    await mount();
-    for (const title of [
-      copy.security.title,
-      copy.security.networksTitle,
-      copy.security.aboutTitle,
-    ]) {
-      expect(screen.getByRole('header', { name: title })).toBeOnTheScreen();
+  it('asks for the password before turning off', async () => {
+    const vault = fakeVault();
+    await mount({}, testServices({ vault }));
+    await fireEvent(screen.getByTestId('settings-biometrics'), 'checkedChange', false);
+    expect(vault.calls).not.toContain('disableBiometrics');
+    expect(screen.getByText(settingsCopy.biometricsOffBody)).toBeOnTheScreen();
+    await act(() => {
+      secretProbe.emit({ outcome: 'wrong' });
+    });
+    expect(vault.calls).not.toContain('disableBiometrics');
+    await act(() => {
+      secretProbe.emit({ outcome: 'unlocked', mustSetPassword: false });
+    });
+    expect(vault.calls).toContain('disableBiometrics');
+  });
+
+  it('is disabled with the reason when the phone has none enrolled', async () => {
+    const vault = fakeVault({
+      capabilities: { screenLock: true, biometrics: 'none', hardware: 'tee' },
+    });
+    await mount({}, testServices({ vault }));
+    expect(screen.getByText(settingsCopy.biometricsNone)).toBeOnTheScreen();
+    expect(screen.getByTestId('settings-biometrics')).toBeDisabled();
+  });
+});
+
+describe('SettingsScreen protection and backend', () => {
+  it('reads Protected while the server answers and Limited protection when it does not', async () => {
+    const services = testServices();
+    services.backend.status.set({ available: true });
+    await mount({}, services);
+    expect(screen.getByTestId('settings-protection')).toHaveTextContent(
+      settingsCopy.protection.safe,
+      { exact: false },
+    );
+    await act(() => {
+      services.backend.status.set({ available: false });
+    });
+    expect(screen.getByTestId('settings-protection')).toHaveTextContent(
+      settingsCopy.protection.limited,
+      { exact: false },
+    );
+  });
+
+  it('says Checking while the check runs and Reachable when it answers', async () => {
+    const services = testServices();
+    let answer: (result: HealthResult) => void = () => undefined;
+    jest.spyOn(services.backend, 'health').mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await mount({}, services);
+    expect(screen.getByTestId('settings-backend')).toHaveTextContent(
+      settingsCopy.backendStatus.checking,
+      { exact: false },
+    );
+    await act(() => {
+      answer({ kind: 'ok', latencyMs: 20 });
+    });
+    expect(screen.getByTestId('settings-backend')).toHaveTextContent(
+      settingsCopy.backendStatus.reachable,
+      { exact: false },
+    );
+  });
+
+  it("says Can't reach on a failed answer", async () => {
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'fail' });
+    await mount({}, services);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('settings-backend')).toHaveTextContent(
+      settingsCopy.backendStatus.unreachable,
+      { exact: false },
+    );
+  });
+
+  it("settles on Can't reach after ten seconds without an answer", async () => {
+    jest.useFakeTimers();
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockReturnValue(new Promise(() => undefined));
+    await mount({}, services);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+    expect(screen.getByTestId('settings-backend')).toHaveTextContent(
+      settingsCopy.backendStatus.unreachable,
+      { exact: false },
+    );
+  });
+
+  it('says Offline when no network answers', async () => {
+    const services = testServices();
+    services.connectivity.set({ offline: true });
+    await mount({}, services);
+    expect(screen.getByTestId('settings-backend')).toHaveTextContent(
+      settingsCopy.backendStatus.offline,
+      { exact: false },
+    );
+  });
+});
+
+describe('SettingsScreen in both wallets', () => {
+  it('renders the same tree whichever wallet is open', async () => {
+    const plain = testServices({ persona: createStore(emptyPersona) });
+    const other = testServices({
+      persona: createStore<PersonaData>({ ...emptyPersona, duressSet: true }),
+    });
+    for (const services of [plain, other]) {
+      jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
     }
-    expect(screen.getByTestId('settings-version')).toBeOnTheScreen();
-  });
-
-  it('offers the verification screen only when given', async () => {
-    await mount({ onVerification: () => undefined });
-    expect(screen.getByTestId('settings-verification')).toBeOnTheScreen();
-  });
-
-  it('opens backup and reset', async () => {
-    const { onBackup, onReset } = await mount();
-    await fireEvent.press(screen.getByTestId('settings-backup'));
-    await fireEvent.press(screen.getByTestId('settings-reset'));
-    expect(onBackup).toHaveBeenCalledTimes(1);
-    expect(onReset).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens the vault', async () => {
-    const { onVault } = await mount();
-    await fireEvent.press(screen.getByTestId('settings-vault'));
-    expect(onVault).toHaveBeenCalledTimes(1);
-  });
-
-  describe('auto-lock', () => {
-    it('shows one minute by default and lists all four choices', async () => {
-      await mount();
-      expect(screen.getByText(copy.security.autoLockValues['1m'])).toBeOnTheScreen();
-      await fireEvent.press(screen.getByTestId('settings-auto-lock'));
-      for (const label of Object.values(copy.security.autoLockValues)) {
-        expect(await screen.findAllByText(label)).not.toHaveLength(0);
-      }
-      expect(screen.queryByText(/never/i)).toBeNull();
-    });
-
-    it('stores the choice in the persona-shared settings', async () => {
-      const { services } = await mount();
-      await fireEvent.press(screen.getByTestId('settings-auto-lock'));
-      await fireEvent.press(await screen.findByTestId('auto-lock-5m'));
-      expect(services.settings.get().autoLock).toBe('5m');
-      await fireEvent.press(screen.getByTestId('auto-lock-immediately'));
-      expect(services.settings.get().autoLock).toBe('immediately');
-    });
-  });
-
-  describe('PIN, phrase and second PIN', () => {
-    it('changes the PIN natively and confirms with a toast', async () => {
-      const { vault } = await mount();
-      await fireEvent.press(screen.getByTestId('settings-change-pin'));
-      expect(vault.calls).toContain('changePassword');
-      expect(await screen.findByText(copy.security.pinChanged)).toBeOnTheScreen();
-    });
-
-    it('says nothing when the PIN change is cancelled', async () => {
-      const vault = fakeVault();
-      vault.results.changePassword = 'cancelled';
-      await mount({}, vault);
-      await fireEvent.press(screen.getByTestId('settings-change-pin'));
-      expect(screen.queryByText(copy.security.pinChanged)).toBeNull();
-    });
-
-    it('shows the recovery phrase through the native view', async () => {
-      const { vault } = await mount();
-      await fireEvent.press(screen.getByTestId('settings-phrase'));
-      expect(vault.calls).toEqual(['showRecoveryPhrase']);
-    });
-
-    it('records the phrase as checked only after a passed check', async () => {
-      const vault = fakeVault();
-      const persona = createStore(emptyPersona);
-      vault.results.phrase = 'done';
-      await mount({}, vault, testServices({ vault, persona }));
-      await fireEvent.press(screen.getByTestId('settings-phrase'));
-      await act(() => Promise.resolve());
-      expect(persona.get().backup.phrase.state).toBe('none');
-
-      vault.results.phrase = 'checked';
-      await fireEvent.press(screen.getByTestId('settings-phrase'));
-      await waitFor(() => {
-        expect(persona.get().backup.phrase.state).toBe('checked');
-      });
-    });
-
-    it('opens the second wallet screen', async () => {
-      const { onSecondWallet } = await mount();
-      await fireEvent.press(screen.getByTestId('settings-second-wallet'));
-      expect(onSecondWallet).toHaveBeenCalledTimes(1);
-    });
-
-    it('shows the duress row with a constant subtitle and no state', async () => {
-      await mount();
-      expect(screen.getByText(duressCopy.row)).toBeOnTheScreen();
-      expect(screen.getByText(duressCopy.rowSubtitle)).toBeOnTheScreen();
-      expect(screen.queryByText(/not set|is set|enabled|disabled/i)).toBeNull();
-    });
-
-    it('explains first and only then asks the native layer for the PIN', async () => {
-      const { vault } = await mount();
-      await fireEvent.press(screen.getByTestId('settings-second-pin'));
-      expect(vault.calls).toEqual([]);
-      expect(screen.getByText(duressCopy.explainerBody)).toBeOnTheScreen();
-      await fireEvent.press(screen.getByText(duressCopy.explainerContinue));
-      expect(vault.calls).toEqual(['setSecondPassword']);
-    });
-
-    it('confirms, remembers it in the persona and then explains biometrics', async () => {
-      const { services } = await mount();
-      await fireEvent.press(screen.getByTestId('settings-second-pin'));
-      await fireEvent.press(screen.getByText(duressCopy.explainerContinue));
-      expect(await screen.findByText(duressCopy.saved)).toBeOnTheScreen();
-      expect(screen.getByText(duressCopy.biometricsTitle)).toBeOnTheScreen();
-      expect(services.persona.get().duressSet).toBe(true);
-      await fireEvent.press(screen.getByText(duressCopy.biometricsKeep));
-      await waitFor(() => {
-        expect(screen.queryByText(duressCopy.biometricsTitle)).toBeNull();
-      });
-    });
-
-    it('shows the same generic failure whatever the reason', async () => {
-      const vault = fakeVault();
-      vault.results.duress = 'failed';
-      const { services } = await mount({}, vault);
-      await fireEvent.press(screen.getByTestId('settings-second-pin'));
-      await fireEvent.press(screen.getByText(duressCopy.explainerContinue));
-      expect(await screen.findByText(duressCopy.failedTitle)).toBeOnTheScreen();
-      expect(screen.getByText(duressCopy.failedBody)).toBeOnTheScreen();
-      expect(services.persona.get().duressSet).toBe(false);
-    });
-
-    it('does nothing visible when the native prompt is cancelled', async () => {
-      const vault = fakeVault();
-      vault.results.duress = 'cancelled';
-      await mount({}, vault);
-      await fireEvent.press(screen.getByTestId('settings-second-pin'));
-      await fireEvent.press(screen.getByText(duressCopy.explainerContinue));
-      expect(screen.queryByText(duressCopy.failedTitle)).toBeNull();
-      expect(screen.queryByText(duressCopy.saved)).toBeNull();
-    });
-  });
-
-  describe('biometrics', () => {
-    it('turns them on through the system prompt and off again', async () => {
-      const vault = fakeVault();
-      vault.biometricsEnrolled = () => false;
-      await mount({}, vault);
-      const row = screen.getByTestId('settings-biometrics');
-      await fireEvent(row, 'checkedChange', true);
-      await act(async () => {
-        await Promise.resolve();
-      });
-      expect(vault.calls).toContain('enrolBiometrics');
-    });
-
-    it('is disabled with a hint when the phone has none enrolled', async () => {
-      const vault = fakeVault({
-        capabilities: { screenLock: true, biometrics: 'none', hardware: 'tee' },
-      });
-      await mount({}, vault);
-      expect(screen.getByText(copy.security.biometricsUnavailable)).toBeOnTheScreen();
-    });
+    await render(tree(handlers(), plain));
+    await screen.findByTestId('settings-account');
+    await screen.findByText(settingsCopy.backendStatus.reachable);
+    const first = stable(screen.toJSON());
+    await screen.unmount();
+    await render(tree(handlers(), other));
+    await screen.findByTestId('settings-account');
+    await screen.findByText(settingsCopy.backendStatus.reachable);
+    const second = stable(screen.toJSON());
+    expect(second).toBe(first);
   });
 });

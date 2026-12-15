@@ -38,8 +38,10 @@ env:
 - tapOn:
     id: tab-settings
 - scrollUntilVisible:
-    element: Change PIN
-- tapOn: Change PIN
+    element:
+      id: settings-change-password
+- tapOn:
+    id: settings-change-password
 - runFlow:
     file: subflows/enter-pin.yaml
     env:
@@ -50,8 +52,8 @@ env:
       PIN: '123456'
 - assertVisible: This PIN is too easy to guess. Choose another.
 
-# The second-PIN rows are always present and read the same: no setting, label or accessible
-# text names the decoy.
+# The Advanced security row is always present and reads the same: no setting, label or
+# accessible text names the decoy.
 # The pad stays open after the refusal; Cancel is its only way out.
 - tapOn: Cancel
 - runFlow: subflows/assert-second-wallet-rows.yaml
