@@ -1,0 +1,55 @@
+/** Where Back goes from a route that has nothing behind it, so a stack never starts at one screen. */
+export const routeParents: Readonly<Record<string, string | null>> = {
+  '/': null,
+  '/approvals': '/',
+  '/vault': '/',
+  '/settings': '/',
+  '/send': '/',
+  '/scan': '/',
+  '/receive': '/',
+  '/token': '/',
+  '/history': '/',
+  '/alerts': '/',
+  '/alert': '/alerts',
+  '/backup': '/settings',
+  '/networks': '/settings',
+  '/connected-apps': '/settings',
+  '/advanced-security': '/settings',
+  '/decoy': '/advanced-security',
+  '/reset': '/settings',
+  '/pair': '/vault',
+  '/withdraw': '/vault',
+  '/replace': '/vault',
+  '/handover': '/vault',
+  '/release': '/vault',
+  '/guardian-restore': '/vault',
+  '/recovery': '/',
+};
+
+/**
+ * Routes whose screens hold a secret or a signing request. They are never written to the saved
+ * stack: after an unlock the origin simply shows, with no message that something was closed.
+ */
+const secretRoutes: ReadonlySet<string> = new Set([
+  '/pair',
+  '/handover',
+  '/release',
+  '/guardian-backup',
+  '/guardian-restore',
+  '/migration-password',
+  '/wc',
+]);
+
+export function isKnownRoute(route: string): boolean {
+  return Object.hasOwn(routeParents, route);
+}
+
+export function holdsSecret(route: string): boolean {
+  return secretRoutes.has(route);
+}
+
+/** Back target for a route: its parent, or Home for a route the table does not know. */
+export function parentOf(route: string): string | null {
+  if (Object.hasOwn(routeParents, route)) return routeParents[route] ?? null;
+  return '/';
+}

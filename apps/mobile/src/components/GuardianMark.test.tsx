@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { copy } from '../copy/copy';
 import { GuardianMark } from './GuardianMark';
-import { blinkEveryMs, guardianMoods } from './guardian';
+import { blinkEveryMs, closedMs, guardianMoods } from './guardian';
 import * as reduced from './useReducedMotion';
 
 afterEach(() => {
@@ -42,6 +42,27 @@ describe('GuardianMark', () => {
     await render(<GuardianMark onPress={onPress} />);
     await fireEvent.press(screen.getByRole('button', { name: copy.guardian.idle }));
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  const closeTimers = (spy: jest.SpyInstance): number =>
+    spy.mock.calls.filter((call: unknown[]) => Number(call[1]) === closedMs).length;
+
+  it('shuts the eyes when the scripted blink is signalled', async () => {
+    jest.useFakeTimers();
+    const spy = jest.spyOn(globalThis, 'setTimeout');
+    await render(<GuardianMark blinkSignal={1} />);
+    expect(closeTimers(spy)).toBe(1);
+  });
+
+  it('keeps the eyes open without a signal, and under reduced motion', async () => {
+    jest.useFakeTimers();
+    const spy = jest.spyOn(globalThis, 'setTimeout');
+    const view = await render(<GuardianMark blinkSignal={0} />);
+    expect(closeTimers(spy)).toBe(0);
+    await view.unmount();
+    jest.spyOn(reduced, 'useReducedMotion').mockReturnValue(true);
+    await render(<GuardianMark blinkSignal={3} />);
+    expect(closeTimers(spy)).toBe(0);
   });
 
   // Blinks are the only timers this long, so counting them tells loops from other work.

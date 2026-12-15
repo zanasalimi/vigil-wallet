@@ -122,6 +122,8 @@ export interface PersonaData {
   recoveryPending: boolean;
   /** The flagged set whose Home warning the user dismissed; it returns when the set changes. */
   approvalBannerDismissed: string;
+  /** The screens open when the wallet locked, restored after this persona's next unlock. */
+  stack: readonly string[];
 }
 
 export interface PushEvent {
@@ -153,6 +155,7 @@ export const emptyPersona: PersonaData = {
   duressSet: false,
   recoveryPending: false,
   approvalBannerDismissed: '',
+  stack: [],
 };
 
 export function tokenKey(chainId: number, address: string): string {

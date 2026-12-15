@@ -16,6 +16,7 @@ import { copy } from '../copy/copy';
 import { spring, theme, type SpringName } from '../theme';
 import {
   eyeGeometry,
+  closedMs,
   guardianDimensions,
   happyHopMs,
   happyLift,
@@ -89,6 +90,8 @@ export interface GuardianMarkProps {
   label?: string;
   /** Set when text beside the mark already says what it says, so screen readers skip it. */
   decorative?: boolean;
+  /** Each increase closes the eyes once, for a scripted moment such as the splash. */
+  blinkSignal?: number;
   onPress?: () => void;
   /** What a tap does, read after the label. Without it a tappable mark would be a silent button. */
   pressHint?: string;
@@ -111,6 +114,7 @@ export function GuardianMark({
   look,
   label,
   decorative = false,
+  blinkSignal = 0,
   onPress,
   pressHint,
   testID = 'guardian-mark',
@@ -205,6 +209,17 @@ export function GuardianMark({
       },
     });
   }, [mood, reduced]);
+
+  useEffect(() => {
+    if (reduced || blinkSignal === 0) return undefined;
+    blink.value = move('blink', 1);
+    const open = setTimeout(() => {
+      blink.value = move('blink', 0);
+    }, closedMs);
+    return () => {
+      clearTimeout(open);
+    };
+  }, [blinkSignal, reduced]);
 
   const clock = useFrameCallback((frame) => {
     time.value = frame.timeSinceFirstFrame / 1000;
