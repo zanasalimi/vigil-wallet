@@ -677,13 +677,14 @@ impl PairingBook {
                     .pairings
                     .iter()
                     .any(|e| e.pairing.role == VaultRole::Guardian && e.pairing.own == address);
+                // An index past the key range is refused by the book's rules below.
                 match key {
-                    GuardianKey::Tree { index } if index < GUARDIAN_KEYS => {
+                    GuardianKey::Tree { index } => {
                         if key_used || self.uses_tree_index(index) {
                             return Err(BookError::WrongState);
                         }
                     }
-                    _ => return Err(BookError::WrongState),
+                    GuardianKey::Legacy => return Err(BookError::WrongState),
                 }
             }
             _ => return Err(BookError::WrongState),

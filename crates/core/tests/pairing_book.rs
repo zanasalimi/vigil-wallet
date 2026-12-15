@@ -528,6 +528,14 @@ fn the_guardian_that_was_replaced_stops_guarding_only_when_the_chain_shows_the_s
         Ok(guardian_key(&p.guardian, 0))
     );
     assert!(!done.has_active_guardian());
+    // The retired pairing still owns its key: another owner cannot be guarded with it, even
+    // under an index of its own.
+    let again = pairing(3, 2);
+    assert_eq!(again.guardian.own, p.guardian.own);
+    assert_eq!(
+        done.paired(again.guardian.clone(), guardian_key(&again.guardian, 1)),
+        Err(BookError::WrongState)
+    );
 }
 
 #[test]
