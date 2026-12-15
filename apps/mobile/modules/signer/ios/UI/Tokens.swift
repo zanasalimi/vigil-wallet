@@ -1,7 +1,8 @@
 import SwiftUI
+import UIKit
 
-// Values copied from design-system/tokens.json, the same source as the app's generated theme.
-// Views use these names only, never raw colours or sizes.
+// Generated from design-system/tokens.json by apps/mobile/scripts/generate-theme.mjs.
+// Do not edit by hand: change the tokens and run the script again.
 
 extension Color {
   /// 0xRRGGBB, or 0xRRGGBBAA when `alpha` is true.
@@ -27,16 +28,21 @@ enum Palette {
   static let textDisabled = Color(hex: 0x4A4A50)
   static let textInverse = Color(hex: 0x000000)
   static let hairline = Color(hex: 0xFFFFFF12, alpha: true)
+  static let borderControl = Color(hex: 0x6E6E75)
   static let safe = Color(hex: 0x34D35A)
   static let safeBackground = Color(hex: 0x34D35A24, alpha: true)
   static let warning = Color(hex: 0xFFB020)
   static let warningBackground = Color(hex: 0xFFB02024, alpha: true)
   static let danger = Color(hex: 0xFF4D4D)
   static let dangerBackground = Color(hex: 0xFF4D4D24, alpha: true)
+  static let info = Color(hex: 0x4C8DFF)
+  static let asleep = Color(hex: 0x8A8A90)
   static let actionPrimary = Color(hex: 0xFFFFFF)
   static let onPrimary = Color(hex: 0x000000)
   static let actionSecondary = Color(hex: 0x1B1B1B)
   static let onSecondary = Color(hex: 0xFFFFFF)
+  static let destructive = Color(hex: 0xFF4D4D)
+  static let onDestructive = Color(hex: 0x000000)
   static let confirm = Color(hex: 0x34D35A)
   static let onConfirm = Color(hex: 0x000000)
 }
@@ -47,32 +53,105 @@ enum Radius {
   static let md: CGFloat = 18
   static let lg: CGFloat = 22
   static let xl: CGFloat = 28
+  static let full: CGFloat = 9999
 }
 
 enum Space {
+  static let s0: CGFloat = 0
+  static let s0_5: CGFloat = 2
   static let s1: CGFloat = 4
+  static let s1_5: CGFloat = 6
   static let s2: CGFloat = 8
+  static let s2_5: CGFloat = 10
   static let s3: CGFloat = 12
+  static let s3_5: CGFloat = 14
   static let s4: CGFloat = 16
   static let s5: CGFloat = 20
   static let s6: CGFloat = 24
   static let s8: CGFloat = 32
+  static let s10: CGFloat = 40
+  static let s12: CGFloat = 48
   static let gutter: CGFloat = 16
   static let sectionGap: CGFloat = 24
 }
 
 enum Size {
   static let touchMin: CGFloat = 44
-  static let buttonMd: CGFloat = 48
   static let buttonLg: CGFloat = 56
-  static let scrim: Double = 0.6
+  static let buttonMd: CGFloat = 48
+  static let buttonSm: CGFloat = 36
+  static let rowMin: CGFloat = 60
+  static let iconSm: CGFloat = 18
+  static let iconMd: CGFloat = 22
+  static let iconLg: CGFloat = 26
+  static let avatarToken: CGFloat = 40
+  static let avatarChainBadge: CGFloat = 16
+  static let fieldMin: CGFloat = 52
+  static let sheetHandleWidth: CGFloat = 38
+  static let sheetHandleHeight: CGFloat = 5
+  static let checkbox: CGFloat = 26
+  static let actionTile: CGFloat = 72
+  static let qrCode: CGFloat = 224
+  static let chartHeight: CGFloat = 200
+  static let tabBar: CGFloat = 64
+  static let guardPill: CGFloat = 30
+  static let guardianBadge: CGFloat = 26
+  static let guardianSm: CGFloat = 56
+  static let guardianMd: CGFloat = 96
+  static let guardianLg: CGFloat = 168
+  static let guardianXl: CGFloat = 200
+  static let guardianHero: CGFloat = 240
   static let disabledOpacity: Double = 0.35
+  static let scrim: Double = 0.6
+}
+
+enum Press {
+  static let scaleMin: CGFloat = 0.94
+  static let scaleMax: CGFloat = 0.985
+}
+
+/// A text style from the type scale. `size` is the design size at the default text size; the
+/// text style makes it follow the user's Dynamic Type setting.
+struct TypeStyle {
+  let size: CGFloat
+  let weight: UIFont.Weight
+  let lineHeight: CGFloat
+  /// In em, as in the tokens.
+  let letterSpacing: CGFloat
+  let textStyle: UIFont.TextStyle
+
+  private var metrics: UIFontMetrics { UIFontMetrics(forTextStyle: textStyle) }
+
+  var uiFont: UIFont { metrics.scaledFont(for: .systemFont(ofSize: size, weight: weight)) }
+  var font: Font { Font(uiFont as CTFont) }
+  var scaledLineHeight: CGFloat { metrics.scaledValue(for: lineHeight) }
+  var kern: CGFloat { letterSpacing * uiFont.pointSize }
+}
+
+enum Typography {
+  static let displayLg = TypeStyle(size: 52, weight: .semibold, lineHeight: 56, letterSpacing: -0.035, textStyle: .largeTitle)
+  static let displayMd = TypeStyle(size: 40, weight: .semibold, lineHeight: 42, letterSpacing: -0.045, textStyle: .largeTitle)
+  static let display = TypeStyle(size: 44, weight: .semibold, lineHeight: 48, letterSpacing: -0.03, textStyle: .largeTitle)
+  static let title1 = TypeStyle(size: 28, weight: .semibold, lineHeight: 34, letterSpacing: -0.02, textStyle: .title1)
+  static let title2 = TypeStyle(size: 22, weight: .semibold, lineHeight: 28, letterSpacing: -0.015, textStyle: .title2)
+  static let title3 = TypeStyle(size: 18, weight: .semibold, lineHeight: 24, letterSpacing: -0.01, textStyle: .title3)
+  static let headline = TypeStyle(size: 17, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .headline)
+  static let body = TypeStyle(size: 16, weight: .medium, lineHeight: 22, letterSpacing: -0.01, textStyle: .body)
+  static let callout = TypeStyle(size: 15, weight: .medium, lineHeight: 20, letterSpacing: -0.005, textStyle: .callout)
+  static let subhead = TypeStyle(size: 14, weight: .medium, lineHeight: 20, letterSpacing: 0, textStyle: .subheadline)
+  static let footnote = TypeStyle(size: 13, weight: .medium, lineHeight: 18, letterSpacing: 0, textStyle: .footnote)
+  static let caption = TypeStyle(size: 12, weight: .medium, lineHeight: 16, letterSpacing: 0.01, textStyle: .caption1)
 }
 
 enum Motion {
-  static let holdSeconds = Double(HoldGesture.holdMillis) / 1000
+  static let fadeSeconds = 0.16
+  static let crossfadeSeconds = 0.2
   static let reducedSeconds = 0.15
-  // spring.smooth and spring.snappy from the motion tokens, as SwiftUI response and damping.
-  static let smooth = Animation.interpolatingSpring(mass: 1, stiffness: 320, damping: 32)
+  static let holdSeconds = 1.2
   static let snappy = Animation.interpolatingSpring(mass: 1, stiffness: 520, damping: 36)
+  static let smooth = Animation.interpolatingSpring(mass: 1, stiffness: 320, damping: 32)
+  static let bouncy = Animation.interpolatingSpring(mass: 1, stiffness: 420, damping: 20)
+  static let gentle = Animation.interpolatingSpring(mass: 1, stiffness: 170, damping: 24)
+  static let blink = Animation.interpolatingSpring(mass: 1, stiffness: 1100, damping: 42)
+  static let shake = Animation.interpolatingSpring(mass: 1, stiffness: 700, damping: 7)
 }

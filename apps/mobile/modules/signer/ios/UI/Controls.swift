@@ -13,7 +13,7 @@ struct FilledButtonStyle: ButtonStyle {
       .frame(maxWidth: .infinity, minHeight: Size.buttonMd)
       .background(colours.background.opacity(configuration.isPressed ? 0.8 : 1))
       .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-      .scaleEffect(configuration.isPressed ? 0.985 : 1)
+      .scaleEffect(configuration.isPressed ? Press.scaleMax : 1)
   }
 
   private var palette: (background: Color, foreground: Color) {

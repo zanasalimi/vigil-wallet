@@ -2,8 +2,9 @@ package app.vigil.signer.ui
 
 import android.graphics.Color
 
-// Values from design-system/tokens.json, the source of the app's generated theme. A test keeps
-// every literal here in step with that file. Views use these names, never raw values.
+// Generated from design-system/tokens.json by apps/mobile/scripts/generate-theme.mjs.
+// Do not edit by hand: change the tokens and run the script again.
+
 internal object Palette {
   val canvas = Color.parseColor("#000000")
   val sheet = Color.parseColor("#0E0E0E")
@@ -14,18 +15,24 @@ internal object Palette {
   val textPrimary = Color.parseColor("#FFFFFF")
   val textSecondary = Color.parseColor("#A1A1A8")
   val textTertiary = Color.parseColor("#6E6E75")
+  val textDisabled = Color.parseColor("#4A4A50")
   val textInverse = Color.parseColor("#000000")
   val hairline = Color.parseColor("#12FFFFFF")
+  val borderControl = Color.parseColor("#6E6E75")
   val safe = Color.parseColor("#34D35A")
   val safeBackground = Color.parseColor("#2434D35A")
   val warning = Color.parseColor("#FFB020")
   val warningBackground = Color.parseColor("#24FFB020")
   val danger = Color.parseColor("#FF4D4D")
   val dangerBackground = Color.parseColor("#24FF4D4D")
+  val info = Color.parseColor("#4C8DFF")
+  val asleep = Color.parseColor("#8A8A90")
   val actionPrimary = Color.parseColor("#FFFFFF")
   val onPrimary = Color.parseColor("#000000")
   val actionSecondary = Color.parseColor("#1B1B1B")
   val onSecondary = Color.parseColor("#FFFFFF")
+  val destructive = Color.parseColor("#FF4D4D")
+  val onDestructive = Color.parseColor("#000000")
   val confirm = Color.parseColor("#34D35A")
   val onConfirm = Color.parseColor("#000000")
 }
@@ -36,37 +43,106 @@ internal object Radius {
   const val MD = 18
   const val LG = 22
   const val XL = 28
+  const val FULL = 9999
 }
 
 internal object Space {
+  const val S0 = 0
+  const val S0_5 = 2
   const val S1 = 4
+  const val S1_5 = 6
   const val S2 = 8
+  const val S2_5 = 10
   const val S3 = 12
+  const val S3_5 = 14
   const val S4 = 16
   const val S5 = 20
   const val S6 = 24
   const val S8 = 32
+  const val S10 = 40
+  const val S12 = 48
   const val GUTTER = 16
   const val SECTION_GAP = 24
 }
 
 internal object Sizes {
   const val TOUCH_MIN = 48
-  const val BUTTON_MD = 48
   const val BUTTON_LG = 56
+  const val BUTTON_MD = 48
+  const val BUTTON_SM = 36
+  const val ROW_MIN = 60
+  const val ICON_SM = 18
+  const val ICON_MD = 22
+  const val ICON_LG = 26
+  const val AVATAR_TOKEN = 40
+  const val AVATAR_CHAIN_BADGE = 16
+  const val FIELD_MIN = 52
+  const val SHEET_HANDLE_WIDTH = 38
+  const val SHEET_HANDLE_HEIGHT = 5
+  const val CHECKBOX = 26
+  const val ACTION_TILE = 72
+  const val QR_CODE = 224
+  const val CHART_HEIGHT = 200
+  const val TAB_BAR = 64
+  const val GUARD_PILL = 30
+  const val GUARDIAN_BADGE = 26
+  const val GUARDIAN_SM = 56
+  const val GUARDIAN_MD = 96
+  const val GUARDIAN_LG = 168
+  const val GUARDIAN_XL = 200
+  const val GUARDIAN_HERO = 240
   const val DISABLED_ALPHA = 0.35f
   const val SCRIM_ALPHA = 0.6f
 }
 
+internal object Press {
+  const val SCALE_MIN = 0.94f
+  const val SCALE_MAX = 0.985f
+}
+
+/** A text style from the type scale. Sizes are sp, so they follow the system font scale. */
+internal data class TypeStyle(
+  val size: Float,
+  val weight: Int,
+  val lineHeight: Float,
+  /** In em, as in the tokens; TextView.setLetterSpacing takes the same unit. */
+  val letterSpacing: Float,
+)
+
 /** One spring from the motion tokens, as the stiffness and damping ratio Android's SpringForce takes. */
-internal data class Spring(val stiffness: Float, val damping: Float) {
+internal data class Spring(val stiffness: Float, val damping: Float, val mass: Float = 1f) {
   val dampingRatio: Float
-    get() = damping / (2f * kotlin.math.sqrt(stiffness))
+    get() = damping / (2f * kotlin.math.sqrt(stiffness * mass))
+}
+
+internal object Typography {
+  val displayLg = TypeStyle(52f, 600, 56f, -0.035f)
+  val displayMd = TypeStyle(40f, 600, 42f, -0.045f)
+  val display = TypeStyle(44f, 600, 48f, -0.03f)
+  val title1 = TypeStyle(28f, 600, 34f, -0.02f)
+  val title2 = TypeStyle(22f, 600, 28f, -0.015f)
+  val title3 = TypeStyle(18f, 600, 24f, -0.01f)
+  val headline = TypeStyle(17f, 600, 22f, -0.015f)
+  val body = TypeStyle(16f, 500, 22f, -0.01f)
+  val callout = TypeStyle(15f, 500, 20f, -0.005f)
+  val subhead = TypeStyle(14f, 500, 20f, 0f)
+  val footnote = TypeStyle(13f, 500, 18f, 0f)
+  val caption = TypeStyle(12f, 500, 16f, 0.01f)
+}
+
+internal object Durations {
+  const val FADE_MILLIS = 160L
+  const val CROSSFADE_MILLIS = 200L
+  const val HOLD_TO_CONFIRM_MILLIS = 1200L
+  const val REDUCED_MILLIS = 150L
 }
 
 internal object Springs {
-  val snappy = Spring(520f, 36f)
-  val smooth = Spring(320f, 32f)
-  val bouncy = Spring(420f, 20f)
-  const val REDUCED_FADE_MILLIS = 150L
+  val snappy = Spring(520f, 36f, 1f)
+  val smooth = Spring(320f, 32f, 1f)
+  val bouncy = Spring(420f, 20f, 1f)
+  val gentle = Spring(170f, 24f, 1f)
+  val blink = Spring(1100f, 42f, 1f)
+  val shake = Spring(700f, 7f, 1f)
+  const val REDUCED_FADE_MILLIS = Durations.REDUCED_MILLIS
 }
