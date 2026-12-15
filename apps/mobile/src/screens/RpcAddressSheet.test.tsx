@@ -88,11 +88,11 @@ describe('RpcAddressSheet', () => {
     await typeAddress('https://mine.example.org');
     await fireEvent.press(screen.getByTestId('rpc-save'));
     expect(screen.queryByText(copy.checking)).toBeNull();
-    await act(async () => {
+    await act(() => {
       jest.advanceTimersByTime(2100);
     });
     expect(screen.getByText(copy.checking)).toBeOnTheScreen();
-    await act(async () => {
+    await act(() => {
       jest.advanceTimersByTime(8000);
     });
     expect(screen.getByText(copy.stuck)).toBeOnTheScreen();

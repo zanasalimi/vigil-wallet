@@ -180,8 +180,9 @@ export const emptyPersona: PersonaData = {
 
 /** Sets or, with null, clears the own node address of one network. */
 export function setRpcUrl(data: PersonaData, chainId: number, url: string | null): PersonaData {
-  const { [String(chainId)]: _removed, ...rest } = data.rpcUrls;
-  return { ...data, rpcUrls: url === null ? rest : { ...rest, [String(chainId)]: url } };
+  const kept = Object.entries(data.rpcUrls).filter(([key]) => key !== String(chainId));
+  const next = url === null ? kept : [...kept, [String(chainId), url]];
+  return { ...data, rpcUrls: Object.fromEntries(next) };
 }
 
 /** The stored addresses keyed by chain id, as the chain access takes them. */
