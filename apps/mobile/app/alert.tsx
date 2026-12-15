@@ -15,6 +15,12 @@ export default function AlertRoute() {
           onBack={() => {
             router.back();
           }}
+          onOpenAlert={(next) => {
+            router.replace({ pathname: '/alert', params: { key: next } });
+          }}
+          onOpenActivity={() => {
+            router.navigate('/history');
+          }}
         />
       )}
     </AccountGate>

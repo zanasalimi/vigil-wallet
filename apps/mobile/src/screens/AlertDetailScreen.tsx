@@ -1,52 +1,100 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { isAddressEqual } from 'viem';
 
 import { chainExposureDeps, readExposure, type ExposureRead } from '../alerts/exposure';
 import { approvalRecordsOf } from '../alerts/records';
 import { nameOf, presentAlert, victimsOf } from '../alerts/present';
+import { revokeLink } from '../alerts/revokeLink';
 import { headline, orderByExposure, rowsForAlert } from '../alerts/revokePlan';
+import { openAlerts } from '../alerts/state';
 import { useAlerts } from '../alerts/useAlerts';
+import { ageText } from '../approvals/rows';
+import { spenderName } from '../approvals/spenderName';
 import { approvalsController } from '../approvals/useApprovals';
-import { noticeText } from './ApprovalsView';
-import { useStore } from '../store/store';
+import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
+import { Badge } from '../components/Badge';
+import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { GuardianMark } from '../components/GuardianMark';
+import { ProgressLine } from '../components/ProgressLine';
+import { Row } from '../components/Row';
+import { SectionHeader } from '../components/SectionHeader';
 import { Sheet } from '../components/Sheet';
-import { chainById, supportedChains } from '../chains/chains';
+import { TokenAvatar } from '../components/TokenAvatar';
+import { useSlowOp } from '../components/useSlowOp';
+import { chainById, nativeInfo, supportedChains } from '../chains/chains';
 import { alertsCopy } from '../copy/alerts';
+import { componentCopy } from '../copy/components';
 import { copy } from '../copy/copy';
-import { formatTokenList } from '../money/amount';
+import { formatTokenDetail, formatTokenList } from '../money/amount';
+import { useStore } from '../store/store';
 import { theme } from '../theme';
+import { formatUpdated } from '../time/time';
 import { useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
 import { enabledChains, setActiveChain, setMode } from '../wallet/settings';
+import { noticeText } from './ApprovalsView';
 import { Screen } from './Screen';
 
 export interface AlertDetailScreenProps {
   account: WalletAccount;
   alertKey: string;
   onBack: () => void;
+  /** Opens another alert, for the banner that says a new one arrived. */
+  onOpenAlert: (key: string) => void;
+  /** Where a revoke that is slow to confirm can be checked later. */
+  onOpenActivity: () => void;
+}
+
+// The ladder in the spec has one more step than the shared hook: after five seconds the words
+// say the wait is the network's, not the phone's.
+const networkWordsAfterMs = 5000;
+
+function useElapsed(active: boolean, ms: number, attempt: number): boolean {
+  const [elapsed, setElapsed] = useState(false);
+  useEffect(() => {
+    setElapsed(false);
+    if (!active) return;
+    const timer = setTimeout(() => {
+      setElapsed(true);
+    }, ms);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [active, ms, attempt]);
+  return elapsed;
 }
 
 /**
  * One alert. A Red alert on a contract the persona approved takes the whole screen, because it
  * may mean funds are at risk; everything else is a calmer detail with the same actions.
  */
-export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScreenProps) {
+export function AlertDetailScreen({
+  account,
+  alertKey,
+  onBack,
+  onOpenAlert,
+  onOpenActivity,
+}: AlertDetailScreenProps) {
   const wallet = useWallet();
   const { data, controller } = useAlerts();
   const approvals = approvalsController(wallet, account);
   const approvalState = useStore(approvals.state, (value) => value);
   const offline = useStore(wallet.connectivity, (value) => value.offline);
+  const sent = useStore(wallet.persona, (value) => value.sent);
   const alert = data.items.find((item) => item.key === alertKey) ?? null;
   const [read, setRead] = useState<ExposureRead | null>(null);
   const [reading, setReading] = useState(false);
   const [asking, setAsking] = useState(false);
   const [guardianSheet, setGuardianSheet] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [done, setDone] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  // Alerts that were already there when this one opened are not news.
+  const seenAtOpen = useRef<ReadonlySet<string>>(new Set(data.items.map((item) => item.key)));
 
   const chain = useMemo(
     () => supportedChains.find((item) => item.id === alert?.chainId) ?? null,
@@ -97,12 +145,18 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
     void approvals.load();
   }, [approvals]);
 
+  const revoking = approvalState.revoking.size > 0;
+  const phase = useSlowOp({ running: revoking, attempt });
+  const networkWords = useElapsed(revoking, networkWordsAfterMs, attempt);
+
   if (alert === null) {
     return (
       <Screen onBack={onBack}>
         <EmptyState
-          title={alertsCopy.empty.title}
-          body={alertsCopy.empty.body}
+          title={alertsCopy.detail.gone.title}
+          body={alertsCopy.detail.gone.body}
+          actionLabel={alertsCopy.detail.gone.back}
+          onAction={onBack}
           testID="alert-missing"
         />
       </Screen>
@@ -111,12 +165,24 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
 
   const spender = alert.role === 'spender';
   const atRisk = headline(rows, read);
-  const view = presentAlert(alert, atRisk);
-  const victims = victimsOf(alert);
+  const hacked = alert.kind === 'contract_hacked' && spender;
   const name = nameOf(alert);
+  const knownName = spenderName(alert.address);
   const symbol = rows[0]?.symbol ?? alertsCopy.atRisk;
-  const hero = alert.level === 'red';
+  const view = presentAlert(alert, atRisk);
+  const title = hacked
+    ? alertsCopy.detail.hackedTitle(knownName ?? alertsCopy.detail.unnamedApp)
+    : view.title;
+  const body = hacked
+    ? rows[0] === undefined
+      ? alertsCopy.detail.hackedBodyUnknown
+      : alertsCopy.detail.hackedBody(rows[0].symbol)
+    : view.body;
+  const victims = victimsOf(alert);
+  const critical = alert.level === 'red';
   const open = alert.state === 'open';
+  const removed = alert.state === 'resolved';
+  const now = wallet.nowMs();
   const remaining = rows.filter((row) => {
     const item = read?.items.find(
       (candidate) =>
@@ -125,19 +191,27 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
     );
     return item === undefined || item.exposed === null || item.exposed > 0n;
   });
-  const revoking = approvalState.revoking.size > 0;
+  const alreadyRemoved =
+    spender &&
+    open &&
+    enabled &&
+    !reading &&
+    read !== null &&
+    !read.live &&
+    !read.unknown &&
+    remaining.length === 0;
   const next = remaining[0];
   const notice = approvalState.notice;
+  const link = removed ? revokeLink(sent, alert) : null;
+  const newer = openAlerts(data).find((item) => !seenAtOpen.current.has(item.key));
 
   const revoke = async () => {
     if (next === undefined) return;
     await approvals.revoke(next);
     const result = await reread();
+    setDone((count) => count + 1);
     if (result !== null && !result.live && !result.unknown) {
-      setDone((count) => count + 1);
       await controller.acknowledge(alert.key, false);
-    } else {
-      setDone((count) => count + 1);
     }
   };
 
@@ -147,21 +221,63 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
     else onBack();
   };
 
-  const label =
-    remaining.length > 1 && done > 0
+  const failure = ((): string | null => {
+    if (notice === null) return null;
+    switch (notice.kind) {
+      case 'revoke-failed':
+        return alertsCopy.detail.failed;
+      case 'revoke-offline':
+        return alertsCopy.detail.offline;
+      case 'short-of-fee': {
+        const native = nativeInfo(chainById(notice.chainId));
+        return alertsCopy.detail.shortOfFee(
+          formatTokenDetail(notice.shortfall, native.decimals),
+          native.symbol,
+        );
+      }
+      case 'not-revocable':
+      case 'revoked':
+        return noticeText(notice);
+    }
+  })();
+
+  const label = revoking
+    ? alertsCopy.detail.revoking
+    : remaining.length > 1 && done > 0
       ? alertsCopy.revokeOf(done + 1, done + remaining.length)
-      : alertsCopy.revokeNow;
+      : alertsCopy.detail.revokeAccess;
+  const showRevoke = spender && open && !alreadyRemoved && (remaining.length > 0 || !enabled);
 
   return (
-    <Screen onBack={onBack}>
+    <Screen title={alertsCopy.detail.title} onBack={onBack}>
       <ScrollView contentContainerStyle={styles.content}>
+        {newer === undefined ? null : (
+          <Banner
+            variant="info"
+            title={alertsCopy.newAlert.message}
+            message={presentAlert(newer, null).title}
+            actionLabel={alertsCopy.newAlert.view}
+            onAction={() => {
+              onOpenAlert(newer.key);
+            }}
+            testID="alert-new"
+          />
+        )}
         <View style={styles.hero}>
-          <GuardianMark size="lg" mood={hero ? 'alarm' : 'warn'} decorative />
+          <GuardianMark size="md" mood={removed ? 'ok' : critical ? 'alarm' : 'warn'} decorative />
+          <Badge
+            variant={critical ? 'danger' : 'warning'}
+            label={alertsCopy.detail.severity[alert.level]}
+            testID="alert-severity"
+          />
           <AppText variant="title-1" style={styles.center} accessibilityRole="header">
-            {view.title}
+            {title}
+          </AppText>
+          <AppText variant="footnote" color="secondary" testID="alert-when">
+            {`${formatUpdated(alert.lastSeenMs, now)} · ${chainById(alert.chainId).name}`}
           </AppText>
           <AppText variant="body" color="secondary" style={styles.center}>
-            {view.body}
+            {body}
           </AppText>
         </View>
 
@@ -179,12 +295,15 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
                 const exposed = item?.exposed ?? null;
                 return (
                   <View key={row.key} style={styles.line}>
+                    <TokenAvatar symbol={row.symbol} />
                     <View style={styles.grow}>
                       <AppText variant="callout" weight="600">
                         {alertsCopy.atRisk}
                       </AppText>
                       <AppText variant="footnote" color="secondary">
-                        {row.symbol}
+                        {row.approvedAtMs === null
+                          ? row.symbol
+                          : `${row.symbol} · ${ageText(row.approvedAtMs, now)}`}
                       </AppText>
                     </View>
                     <AppText variant="callout" weight="600">
@@ -196,6 +315,15 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
                 );
               })
             )}
+            <View style={styles.who}>
+              <AppText variant="callout" weight="600">
+                {alertsCopy.detail.canSpend}
+              </AppText>
+              <AppText variant="footnote" color="secondary">
+                {knownName ?? alertsCopy.detail.unnamedApp}
+              </AppText>
+              <AddressText address={alert.address} testID="alert-spender-address" />
+            </View>
             {victims === null ? null : (
               <AppText variant="footnote" color="secondary" testID="alert-victims">
                 {alertsCopy.fromWallets(victims)}
@@ -204,26 +332,95 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
           </View>
         ) : null}
 
-        {notice === null ? null : (
+        {removed ? (
+          <View style={styles.result} testID="alert-removed">
+            <AppText variant="headline">{alertsCopy.detail.removed}</AppText>
+            {link === null ? null : (
+              <Button
+                label={alertsCopy.detail.viewTransaction}
+                variant="ghost"
+                size="sm"
+                width="auto"
+                onPress={() => {
+                  void Linking.openURL(link);
+                }}
+                testID="alert-tx-link"
+              />
+            )}
+          </View>
+        ) : null}
+
+        {alreadyRemoved ? (
+          <AppText variant="subhead" color="secondary" testID="alert-already-removed">
+            {alertsCopy.detail.alreadyRemoved}
+          </AppText>
+        ) : null}
+
+        {failure === null ? null : (
           <AppText variant="subhead" style={styles.error} testID="alert-notice">
-            {notice.kind === 'revoke-failed'
-              ? alertsCopy.revokeFailed(name, symbol)
-              : noticeText(notice)}
+            {failure}
           </AppText>
         )}
         {offline && spender && open ? (
           <AppText variant="subhead" color="secondary" testID="alert-offline">
-            {copy.approvals.offline}
+            {alertsCopy.detail.offline}
           </AppText>
+        ) : null}
+
+        <ProgressLine
+          phase={phase}
+          words={networkWords ? alertsCopy.detail.waitingNetwork : alertsCopy.detail.removing}
+          stuckWords={componentCopy.slowOp.stuck}
+          actions={[
+            {
+              label: alertsCopy.detail.keepWaiting,
+              onPress: () => {
+                setAttempt((value) => value + 1);
+              },
+            },
+            { label: alertsCopy.detail.checkLater, onPress: onOpenActivity },
+          ]}
+          testID="alert-progress"
+        />
+
+        <Row
+          variant="setting"
+          title={alertsCopy.detail.details}
+          control="chevron"
+          expanded={detailsOpen}
+          onPress={() => {
+            setDetailsOpen((value) => !value);
+          }}
+          testID="alert-details"
+        />
+        {detailsOpen ? (
+          <View style={styles.technical} testID="alert-technical">
+            <SectionHeader title={alertsCopy.detail.technical.network} />
+            <AppText variant="body">{chainById(alert.chainId).name}</AppText>
+            <SectionHeader title={alertsCopy.detail.technical.app} />
+            <AppText variant="body" selectable>
+              {alert.address}
+            </AppText>
+            {rows[0] === undefined ? null : (
+              <>
+                <SectionHeader title={alertsCopy.detail.technical.token} />
+                <AppText variant="body" selectable>
+                  {rows[0].token}
+                </AppText>
+              </>
+            )}
+            <SectionHeader title={alertsCopy.detail.technical.kind} />
+            <AppText variant="body">{alert.kind}</AppText>
+          </View>
         ) : null}
       </ScrollView>
 
       <View style={styles.actions}>
-        {spender && open && (remaining.length > 0 || !enabled) ? (
+        {showRevoke ? (
           enabled ? (
             <Button
               label={label}
-              variant="destructive"
+              variant={critical ? 'destructive' : 'secondary'}
               width="full"
               state={revoking ? 'loading' : offline ? 'disabled' : 'default'}
               onPress={() => {
@@ -258,9 +455,10 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
         ) : null}
         {open ? (
           <Button
-            label={alertsCopy.handle}
-            variant={spender && remaining.length > 0 ? 'ghost' : 'secondary'}
+            label={alertsCopy.detail.markSeen}
+            variant={showRevoke ? 'ghost' : 'secondary'}
             width="full"
+            state={revoking ? 'disabled' : 'default'}
             onPress={() => {
               void handle();
             }}
@@ -353,6 +551,9 @@ const styles = StyleSheet.create({
   },
   line: { flexDirection: 'row', alignItems: 'center', gap: theme.space['3'] },
   grow: { flex: 1 },
+  who: { gap: theme.space['1'] },
+  result: { gap: theme.space['2'], alignItems: 'flex-start' },
+  technical: { gap: theme.space['1'] },
   error: { color: theme.color.status.danger },
   actions: {
     paddingHorizontal: theme.space['screen-gutter'],

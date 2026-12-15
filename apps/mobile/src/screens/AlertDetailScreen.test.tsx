@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 
-import { applyDrafts } from '../alerts/state';
+import { applyDrafts, resolveAlert } from '../alerts/state';
 import { emptyAlerts, type AlertDraft } from '../alerts/types';
 import { alertsController } from '../alerts/useAlerts';
 import type { ApprovalRow } from '../approvals/rows';
@@ -83,20 +84,22 @@ function setup(overrides: Partial<AlertDraft> = {}) {
 const testAccount_ = { ...testAccount, name: 'Account 1' };
 
 async function show(services: WalletServices, key: string) {
-  const onBack = jest.fn();
+  const handlers = { onBack: jest.fn(), onOpenAlert: jest.fn(), onOpenActivity: jest.fn() };
   await render(
     <WalletProvider services={services}>
-      <AlertDetailScreen account={testAccount_} alertKey={key} onBack={onBack} />
+      <AlertDetailScreen account={testAccount_} alertKey={key} {...handlers} />
     </WalletProvider>,
   );
-  return { onBack };
+  return handlers;
 }
 
 describe('AlertDetailScreen, hack alert', () => {
   it('shows the title, the victim count from the feed and an At risk row', async () => {
     const { services, alert } = setup();
     await show(services, alert.key);
-    expect(screen.getByText(alertsCopy.red.burstTitle('0x5290…9EE7'))).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.detail.hackedTitle('An app'))).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.detail.hackedBody('USDC'))).toBeOnTheScreen();
+    expect(screen.getByTestId('alert-severity')).toHaveTextContent('Critical');
     expect(screen.getByTestId('alert-victims')).toHaveTextContent(alertsCopy.fromWallets(31));
     expect(screen.getByTestId('alert-at-risk')).toBeOnTheScreen();
   });
@@ -113,7 +116,7 @@ describe('AlertDetailScreen, hack alert', () => {
     const { services, alert } = setup();
     services.connectivity.set({ offline: true });
     await show(services, alert.key);
-    expect(screen.getByTestId('alert-offline')).toHaveTextContent(copy.approvals.offline);
+    expect(screen.getByTestId('alert-offline')).toHaveTextContent(alertsCopy.detail.offline);
     expect(screen.getByTestId('alert-revoke')).toHaveProp('accessibilityState', {
       disabled: true,
       busy: false,
@@ -135,9 +138,7 @@ describe('AlertDetailScreen, hack alert', () => {
     const { services, alert, approvals } = setup();
     await show(services, alert.key);
     approvals.state.set((value) => ({ ...value, notice: { kind: 'revoke-failed' } }));
-    expect(await screen.findByTestId('alert-notice')).toHaveTextContent(
-      alertsCopy.revokeFailed('0x5290…9EE7', 'USDC'),
-    );
+    expect(await screen.findByTestId('alert-notice')).toHaveTextContent(alertsCopy.detail.failed);
   });
 
   it('marks the alert handled and goes back when nothing is exposed', async () => {
@@ -183,7 +184,7 @@ describe('AlertDetailScreen, other alerts', () => {
     await fireEvent.press(screen.getByTestId('alert-guardian-ok'));
     expect(onBack).not.toHaveBeenCalled();
     expect(services.persona.get().alerts.items[0]?.state).toBe('open');
-    expect(screen.getByText(alertsCopy.handle)).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.detail.markSeen)).toBeOnTheScreen();
   });
 
   it('offers no guardian cancel on other alerts', async () => {
@@ -194,7 +195,150 @@ describe('AlertDetailScreen, other alerts', () => {
 
   it('says so when the alert is gone', async () => {
     const { services } = setup();
-    await show(services, 'nope');
-    expect(screen.getByTestId('alert-missing')).toBeOnTheScreen();
+    const { onBack } = await show(services, 'nope');
+    expect(screen.getByText(alertsCopy.detail.gone.title)).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.detail.gone.body)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(alertsCopy.detail.gone.back));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AlertDetailScreen, revoke states', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('shows the app as "An app" with its full address in groups of four, never a name from the feed', async () => {
+    const { services, alert } = setup();
+    await show(services, alert.key);
+    expect(screen.getByText(alertsCopy.detail.canSpend)).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.detail.unnamedApp)).toBeOnTheScreen();
+    expect(screen.getByTestId('alert-spender-address').props['accessibilityLabel']).toBe(
+      'Address 5290 8400 0985 2788 6E0F 7030 0698 57D2 E416 9EE7',
+    );
+  });
+
+  it('works: the button reads Revoking... and the primary action cannot be pressed twice', async () => {
+    const { services, alert, approvals } = setup();
+    approvals.state.set((value) => ({ ...value, revoking: new Set(['k']) }));
+    await show(services, alert.key);
+    expect(screen.getByText(alertsCopy.detail.revoking)).toBeOnTheScreen();
+    expect(screen.getByTestId('alert-revoke')).toHaveProp('accessibilityState', {
+      disabled: true,
+      busy: true,
+    });
+  });
+
+  it('climbs the wait: Removing access at 2 s, Waiting for the network at 5 s, choices at 10 s', async () => {
+    jest.useFakeTimers();
+    const { services, alert, approvals } = setup();
+    approvals.state.set((value) => ({ ...value, revoking: new Set(['k']) }));
+    const { onOpenActivity } = await show(services, alert.key);
+    expect(screen.queryByText(alertsCopy.detail.removing)).toBeNull();
+    await act(() => {
+      jest.advanceTimersByTime(2100);
+    });
+    expect(screen.getByText(alertsCopy.detail.removing)).toBeOnTheScreen();
+    await act(() => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(screen.getByText(alertsCopy.detail.waitingNetwork)).toBeOnTheScreen();
+    await act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText(alertsCopy.detail.keepWaiting)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(alertsCopy.detail.checkLater));
+    expect(onOpenActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what is short when the fee cannot be paid', async () => {
+    const { services, alert, approvals } = setup();
+    await show(services, alert.key);
+    await act(() => {
+      approvals.state.set((value) => ({
+        ...value,
+        notice: { kind: 'short-of-fee', chainId, shortfall: 1_500_000_000_000_000n },
+      }));
+    });
+    expect(screen.getByTestId('alert-notice')).toHaveTextContent(
+      alertsCopy.detail.shortOfFee('0.0015', 'ETH'),
+    );
+  });
+
+  it('says Already removed when the chain shows nothing left to revoke', async () => {
+    const { services, alert, approvals } = setup();
+    approvals.state.set((value) => ({
+      ...value,
+      chains: value.chains.map((view) => ({ ...view, rows: [] })),
+    }));
+    await show(services, alert.key);
+    expect(await screen.findByText(alertsCopy.detail.alreadyRemoved)).toBeOnTheScreen();
+    expect(screen.queryByTestId('alert-revoke')).toBeNull();
+  });
+
+  it('confirms Access removed with a link to the transaction once it resolved', async () => {
+    const { services, alert } = setup();
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue();
+    services.persona.set((persona) => ({
+      ...persona,
+      alerts: resolveAlert(persona.alerts, alert.key, services.clock.now),
+      sent: [
+        {
+          hash: '0xabc',
+          chainId,
+          from: testAccount_.address,
+          to: spender,
+          recipientName: null,
+          token: usdc,
+          amount: 0n,
+          symbol: 'USDC',
+          decimals: 0,
+          nonce: 1,
+          rawTransaction: '0x',
+          sentAtMs: 1,
+          kind: 'revoke',
+          replaces: null,
+          status: 'confirmed',
+          feePaid: null,
+          maxFeePerGas: 1n,
+          maxPriorityFeePerGas: 1n,
+          gasLimit: 1n,
+          l1FeeBuffer: 0n,
+        },
+      ],
+    }));
+    await show(services, alert.key);
+    expect(screen.getByText(alertsCopy.detail.removed)).toBeOnTheScreen();
+    expect(screen.queryByTestId('alert-revoke')).toBeNull();
+    await fireEvent.press(screen.getByTestId('alert-tx-link'));
+    expect(open).toHaveBeenCalledWith('https://sepolia.etherscan.io/tx/0xabc');
+  });
+
+  it('keeps technical data behind a Details row, closed to begin with', async () => {
+    const { services, alert } = setup();
+    await show(services, alert.key);
+    expect(screen.queryByTestId('alert-technical')).toBeNull();
+    await fireEvent.press(screen.getByTestId('alert-details'));
+    expect(screen.getByTestId('alert-technical')).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.detail.technical.token)).toBeOnTheScreen();
+  });
+
+  it('offers to view a new alert that arrives while this one is open', async () => {
+    const { services, alert } = setup();
+    const { onOpenAlert } = await show(services, alert.key);
+    expect(screen.queryByTestId('alert-new')).toBeNull();
+    await act(() => {
+      services.persona.set((persona) => ({
+        ...persona,
+        alerts: applyDrafts(
+          persona.alerts,
+          [draft({ key: 'contract_hacked|11155111|other|', address: usdc, flagId: '9' })],
+          services.clock.now,
+        ).data,
+      }));
+    });
+    expect(screen.getByText(alertsCopy.newAlert.message)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(alertsCopy.newAlert.view));
+    expect(onOpenAlert).toHaveBeenCalledWith('contract_hacked|11155111|other|');
   });
 });
