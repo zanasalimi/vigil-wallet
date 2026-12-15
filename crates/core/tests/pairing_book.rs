@@ -346,6 +346,35 @@ fn an_owner_pins_only_the_contracts_its_plan_derives() {
 }
 
 #[test]
+fn a_new_plan_replaces_the_owners_unchecked_vault_and_nothing_guarded() {
+    let owner = pairing(1, 2).owner;
+    let guarded = pairing(5, 6).guardian;
+    let guarded_pin = pin_of(&planned(&guarded, salt(7)));
+    let first = pin_of(&planned(&owner, salt(1)));
+    let second = pin_of(&planned(&owner, salt(2)));
+    let book = PairingBook::empty()
+        .paired(guarded.clone(), guardian_key(&guarded, 0))
+        .unwrap()
+        .provisional(&id(&guarded), guarded_pin)
+        .unwrap()
+        .paired(owner.clone(), owner_key())
+        .unwrap()
+        .planned(&id(&owner), salt(1))
+        .unwrap()
+        .provisional(&id(&owner), first)
+        .unwrap()
+        .planned(&id(&owner), salt(2))
+        .unwrap()
+        .provisional(&id(&owner), second)
+        .unwrap();
+    let mut pins: Vec<_> = book.vault_refs().into_iter().map(|v| v.safe).collect();
+    pins.sort();
+    let mut expected = vec![guarded_pin.safe, second.safe];
+    expected.sort();
+    assert_eq!(pins, expected);
+}
+
+#[test]
 fn another_account_cannot_take_over_a_guardian_whose_vault_is_waiting_for_its_check() {
     let first = pairing(1, 2);
     let book = PairingBook::empty()
