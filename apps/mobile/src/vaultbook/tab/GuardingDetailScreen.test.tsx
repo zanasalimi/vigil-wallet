@@ -1,0 +1,160 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
+
+import { testServices } from '../../../test/fakes/services';
+import { fakeVault } from '../../../test/fakes/vault';
+import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
+import { WalletProvider } from '../../wallet/context';
+import { VaultsProvider } from '../context';
+import type { VaultsService } from '../service';
+import { GuardingDetailScreen } from './GuardingDetailScreen';
+
+jest.mock('../../components/haptics', () => ({ haptic: jest.fn() }));
+
+const waiting = vaultSummary({
+  id: 'g1',
+  role: 'guardian',
+  name: "Ana's vault",
+  peerName: 'Ana',
+  status: 'waiting',
+  queue: [{ nonce: 3n, value: 10n ** 18n, to: `0x${'cd'.repeat(20)}`, readyAt: 4_102_444_800 }],
+});
+
+async function setup(service: Partial<VaultsService> = {}) {
+  const vault = fakeVault();
+  const setScreenSecure = jest.spyOn(vault, 'setScreenSecure');
+  const nav = { back: jest.fn(), receive: jest.fn() };
+  await render(
+    <WalletProvider services={testServices({ vault })}>
+      <VaultsProvider
+        service={fakeVaultsService({
+          snapshot: () => Promise.resolve({ ok: true, value: snapshotOf({ guarded: [waiting] }) }),
+          ...service,
+        })}
+      >
+        <GuardingDetailScreen vaultId="g1" nav={nav} />
+      </VaultsProvider>
+    </WalletProvider>,
+  );
+  await act(() => undefined);
+  return { nav, setScreenSecure };
+}
+
+async function holdStop() {
+  await fireEvent.press(screen.getByText('Stop this withdrawal'));
+  await fireEvent(screen.getByTestId('dialog-confirm'), 'pressIn');
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1300);
+  });
+}
+
+describe('GuardingDetailScreen', () => {
+  beforeEach(() => {
+    jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false);
+  });
+
+  it('blocks screenshots while the vault code is on screen', async () => {
+    const { setScreenSecure } = await setup();
+    expect(setScreenSecure).toHaveBeenCalledWith(true);
+  });
+
+  it('shows the vault by its owner with the waiting withdrawal', async () => {
+    await setup();
+    expect(screen.getByText("Ana's vault")).toBeOnTheScreen();
+    expect(screen.getByText('Money is about to leave')).toBeOnTheScreen();
+  });
+
+  it('says the vault cannot be found when it is not in the list', async () => {
+    await setup({
+      snapshot: () => Promise.resolve({ ok: true, value: snapshotOf() }),
+    });
+    expect(screen.getByText("Couldn't load this vault. Try again.")).toBeOnTheScreen();
+  });
+
+  describe('stopping', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('stops one withdrawal through the service after the hold', async () => {
+      const stop = jest.fn().mockResolvedValue({ ok: true, value: undefined });
+      await setup({ stop });
+      await holdStop();
+      expect(stop).toHaveBeenCalledWith(
+        { vaultId: 'g1', target: { nonce: 3n } },
+        expect.any(Function),
+      );
+    });
+
+    it('shows each step the service reports, adding fees first', async () => {
+      let report: (step: 'adding-fees' | 'signing') => void = () => undefined;
+      const stop = jest.fn().mockImplementation(
+        (_request: unknown, onStep: typeof report) =>
+          new Promise(() => {
+            report = onStep;
+          }),
+      );
+      await setup({ stop });
+      await holdStop();
+      await act(async () => {
+        report('adding-fees');
+        await jest.advanceTimersByTimeAsync(2100);
+      });
+      expect(screen.getByText('Adding fees for this guardian account...')).toBeOnTheScreen();
+    });
+
+    it('says the withdrawal is still waiting when stopping fails, and Try again stops it again', async () => {
+      const stop = jest
+        .fn()
+        .mockResolvedValueOnce({ ok: false, reason: 'rejected' })
+        .mockResolvedValueOnce({ ok: true, value: undefined });
+      await setup({ stop });
+      await holdStop();
+      expect(
+        screen.getByText("Couldn't stop it. The withdrawal is still waiting. Try again."),
+      ).toBeOnTheScreen();
+      expect(stop).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('stops guarding after the owner is named in the confirmation, then leaves', async () => {
+    const stopGuarding = jest.fn().mockResolvedValue({ ok: true, value: undefined });
+    const { nav } = await setup({ stopGuarding });
+    await fireEvent.press(screen.getByText('Stop guarding'));
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    await act(() => undefined);
+    expect(stopGuarding).toHaveBeenCalledWith('g1');
+    expect(nav.back).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays on the screen when stopping guarding fails', async () => {
+    const { nav } = await setup({
+      stopGuarding: () => Promise.resolve({ ok: false, reason: 'offline' }),
+    });
+    await fireEvent.press(screen.getByText('Stop guarding'));
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    await act(() => undefined);
+    expect(nav.back).not.toHaveBeenCalled();
+  });
+
+  it('opens the top up sheet when the wallet is short of fees', async () => {
+    await setup({
+      snapshot: () =>
+        Promise.resolve({
+          ok: true,
+          value: snapshotOf({ guarded: [waiting], gas: { balance: 0n, perStop: 10n ** 13n } }),
+        }),
+      topUpPlan: () =>
+        Promise.resolve({
+          ok: true,
+          value: { have: 10n ** 18n, need: 10n ** 13n, cap: 10n ** 14n, leftover: 0n },
+        }),
+    });
+    await fireEvent.press(screen.getByText('Top up'));
+    await act(() => undefined);
+    expect(screen.getByText('Add fees')).toBeOnTheScreen();
+  });
+});

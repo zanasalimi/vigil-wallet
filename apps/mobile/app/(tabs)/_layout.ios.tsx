@@ -1,14 +1,12 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { theme } from '../../src/theme';
-import { useWallet } from '../../src/wallet/context';
 
 // The system draws this bar: Liquid Glass on iOS 26 and later, the standard blur below. Only the
 // tint is ours, so the bar keeps the platform's own touch, scroll-edge and accessibility behaviour.
 export default function TabsLayout() {
-  const guardian = useWallet().vault.installMode() === 'guardian';
   return (
-    <NativeTabs tintColor={theme.color.text.primary} hidden={guardian}>
+    <NativeTabs tintColor={theme.color.text.primary}>
       <NativeTabs.Trigger name="index" testID="tab-home">
         <NativeTabs.Trigger.Icon sf={{ default: 'house', selected: 'house.fill' }} />
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>

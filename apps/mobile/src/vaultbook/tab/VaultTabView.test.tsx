@@ -18,13 +18,11 @@ async function setup(
     phase: 'idle',
     segment: 'owned',
     ios: false,
-    noteDismissed: false,
     now,
     busy: false,
     actionPhase: 'idle',
     onSegment: jest.fn(),
     onRetry: jest.fn(),
-    onDismissNote: jest.fn(),
     onCreate: jest.fn(),
     onOpenOwned: jest.fn(),
     onOpenGuarded: jest.fn(),
@@ -198,21 +196,19 @@ describe('VaultTabView', () => {
       expect(screen.getByText('Showing what we saw 4 min ago.')).toBeOnTheScreen();
     });
 
-    it('shows the iPhone notice and lets it be dismissed', async () => {
-      const { props } = await setup({}, { ios: true });
-      expect(screen.getByText('Updates can take about 20 seconds')).toBeOnTheScreen();
-      await fireEvent.press(screen.getByLabelText('Dismiss'));
-      expect(props.onDismissNote).toHaveBeenCalledTimes(1);
+    it('carries the iPhone delay footnote on lists', async () => {
+      await setup({}, { ios: true });
+      expect(screen.getByTestId('ios-delay-note')).toBeOnTheScreen();
+    });
+
+    it('leaves the footnote to the dashboard when one vault is shown', async () => {
+      await setup({ owned: [owned('Savings', 'a')] }, { ios: true });
+      expect(screen.getAllByTestId('ios-delay-note')).toHaveLength(1);
     });
 
     it('shows nothing about delays on Android', async () => {
       await setup({}, { ios: false });
-      expect(screen.queryByText('Updates can take about 20 seconds')).toBeNull();
-    });
-
-    it('stays away once it was dismissed', async () => {
-      await setup({}, { ios: true, noteDismissed: true });
-      expect(screen.queryByText('Updates can take about 20 seconds')).toBeNull();
+      expect(screen.queryByTestId('ios-delay-note')).toBeNull();
     });
 
     it('flags a book that could not be converted', async () => {

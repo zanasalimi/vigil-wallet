@@ -11,7 +11,11 @@ export default function PairRoute() {
   const router = useRouter();
   const wallet = useWallet();
   const camera = useCameraState();
-  const { role, entry } = useLocalSearchParams<{ role?: string; entry?: string }>();
+  const { role, entry, name } = useLocalSearchParams<{
+    role?: string;
+    entry?: string;
+    name?: string;
+  }>();
   const owner = role !== 'guardian';
   // The waiting time comes from the choice made on the vault screen, never from a link or route
   // parameter, so opening this route directly cannot start a pairing for a delay nobody picked.
@@ -35,7 +39,7 @@ export default function PairRoute() {
         kind={owner ? 'owner' : 'guardian'}
         {...(chosen === null ? {} : { hours: chosen })}
         {...(entry === 'code' ? { entry: 'code' as const } : {})}
-        defaultVaultName="My vault"
+        defaultVaultName={name === undefined || name === '' ? 'My vault' : name}
         permission={camera.permission}
         onRequestPermission={camera.request}
         onOpenSettings={() => {

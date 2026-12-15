@@ -43,6 +43,13 @@ export function TopUpSheet(props: TopUpSheetProps) {
   const busy = status === 'sending';
 
   const body = (() => {
+    if (plan === null && (status === 'error' || status === 'offline')) {
+      return (
+        <AppText variant="callout" accessibilityRole="alert">
+          {status === 'offline' ? text.offline : text.error}
+        </AppText>
+      );
+    }
     if (plan === null) {
       return (
         <View testID="topup-loading" style={styles.block}>
@@ -102,7 +109,17 @@ export function TopUpSheet(props: TopUpSheetProps) {
   })();
 
   const action = (() => {
-    if (plan === null) return null;
+    if (plan === null) {
+      return status === 'error' || status === 'offline' ? (
+        <Button
+          label={text.tryAgain}
+          variant="primary"
+          size="lg"
+          width="full"
+          onPress={props.onRetry}
+        />
+      ) : null;
+    }
     if (noFunds) {
       return (
         <Button

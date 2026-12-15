@@ -110,4 +110,16 @@ describe('TopUpSheet', () => {
     expect(props.onKeepWaiting).toHaveBeenCalled();
     expect(screen.getByText('Check later')).toBeOnTheScreen();
   });
+
+  it('says so when the plan could not be read, with a way to try again', async () => {
+    const { props } = await setup({ plan: null, status: 'error' });
+    expect(screen.getByText("Couldn't send. Nothing moved. Try again.")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(props.onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks to connect when the plan could not be read offline', async () => {
+    await setup({ plan: null, status: 'offline' });
+    expect(screen.getByText('Connect to the internet to add fees.')).toBeOnTheScreen();
+  });
 });

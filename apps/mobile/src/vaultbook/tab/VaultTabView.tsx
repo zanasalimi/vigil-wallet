@@ -17,6 +17,7 @@ import { formatCountdown } from '../../vaults/format';
 import type { VaultsSnapshot, VaultSummary } from '../types';
 import { guardedRow, ownedRow } from './rows';
 import { OwnedDashboard, type OwnedDashboardProps } from './OwnedDashboard';
+import { IosDelayNote } from './IosDelayNote';
 import { VaultIntro } from './VaultIntro';
 
 const text = vaultTabCopy;
@@ -30,7 +31,6 @@ export interface VaultTabViewProps {
   phase: SlowOpPhase;
   segment: 'owned' | 'guarded';
   ios: boolean;
-  noteDismissed: boolean;
   /** Unix seconds. */
   now: number;
   /** A vault action is running. */
@@ -39,7 +39,6 @@ export interface VaultTabViewProps {
   tabBarHeight?: number;
   onSegment: (segment: 'owned' | 'guarded') => void;
   onRetry: () => void;
-  onDismissNote: () => void;
   onCreate: () => void;
   onOpenOwned: (id: string) => void;
   onOpenGuarded: (id: string) => void;
@@ -81,15 +80,6 @@ export function VaultTabView(props: VaultTabViewProps) {
             title={text.offlineBanner.title}
             message={text.offlineBanner.message(age(props.now, snapshot.checkedAt))}
             testID="offline-banner"
-          />
-        ) : null}
-        {props.ios && !props.noteDismissed ? (
-          <Banner
-            variant="delay-note"
-            title={text.iosNote.title}
-            message={text.iosNote.message}
-            onDismiss={props.onDismissNote}
-            testID="ios-note"
           />
         ) : null}
         {snapshot.health === 'conversion-failed' ? (
@@ -270,6 +260,11 @@ export function VaultTabView(props: VaultTabViewProps) {
           />
           {banners}
           {body}
+          {props.ios &&
+          snapshot !== null &&
+          !(segment === 'owned' && snapshot.owned.length === 1) ? (
+            <IosDelayNote />
+          ) : null}
           {test && snapshot !== null && segment === 'owned' && snapshot.owned.length === 0 ? (
             <AppText variant="footnote" color="secondary">
               {text.testNote}

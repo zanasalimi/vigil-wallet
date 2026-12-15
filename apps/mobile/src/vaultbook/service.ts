@@ -119,6 +119,8 @@ export interface VaultsService {
 
   startPairing(input: PairingInput): PairingFlow;
 
+  /** Sends a queued withdrawal that has waited long enough. Never retried on its own. */
+  executeQueued(vaultId: string, nonce: bigint): Promise<Outcome<void>>;
   quoteWithdraw(vaultId: string, value: bigint, to: string): Promise<Outcome<WithdrawQuote>>;
   startWithdraw(vaultId: string, value: bigint, to: string): Promise<Outcome<{ readyAt: number }>>;
 

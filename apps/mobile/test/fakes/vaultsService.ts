@@ -87,6 +87,7 @@ export function fakeVaultsService(overrides: Partial<VaultsService> = {}): Vault
     createVault: () => Promise.resolve(refused),
     continueSetup: () => Promise.resolve(refused),
     startPairing: () => steerableFlow({ step: 'stopped', reason: 'unavailable' }),
+    executeQueued: () => Promise.resolve(refused),
     quoteWithdraw: () => Promise.resolve(refused),
     startWithdraw: () => Promise.resolve(refused),
     topUpPlan: () => Promise.resolve(refused),

@@ -30,6 +30,7 @@ export const unavailableVaultsService: VaultsService = {
   createVault: () => Promise.resolve(unavailable),
   continueSetup: () => Promise.resolve(unavailable),
   startPairing: stoppedFlow,
+  executeQueued: () => Promise.resolve(unavailable),
   quoteWithdraw: () => Promise.resolve(unavailable),
   startWithdraw: () => Promise.resolve(unavailable),
   topUpPlan: () => Promise.resolve(unavailable),

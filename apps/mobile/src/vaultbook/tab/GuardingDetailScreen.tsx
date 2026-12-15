@@ -1,0 +1,119 @@
+import { useRef, useState } from 'react';
+import { Platform } from 'react-native';
+
+import { useSlowOp } from '../../components/useSlowOp';
+import { useSecureScreen } from '../../shell/useSecureScreen';
+import { useWallet } from '../../wallet/context';
+import { useVaultsService, useVaultsSnapshot } from '../context';
+import type { StopRequest, StopStep } from '../service';
+import { useNowSeconds } from '../useNowSeconds';
+import { GuardingDetailView, type StopProgress } from './GuardingDetailView';
+import { TopUpHost } from './TopUpHost';
+
+export interface GuardingDetailNav {
+  back: () => void;
+  receive: () => void;
+}
+
+/** One guarded vault. Stopping uses this wallet's own balance for the fee, topping up first if short. */
+export function GuardingDetailScreen({
+  vaultId,
+  nav,
+}: {
+  vaultId: string;
+  nav: GuardingDetailNav;
+}) {
+  const service = useVaultsService();
+  const wallet = useWallet();
+  useSecureScreen(wallet.vault);
+  const { state, reload } = useVaultsSnapshot();
+  const now = useNowSeconds(wallet.nowMs);
+  const [step, setStep] = useState<StopStep>('signing');
+  const [stopping, setStopping] = useState<'idle' | 'running' | 'failed'>('idle');
+  const [attempt, setAttempt] = useState(0);
+  const [topUp, setTopUp] = useState(false);
+  const last = useRef<StopRequest['target'] | null>(null);
+  const phase = useSlowOp({ running: stopping === 'running', attempt });
+
+  const snapshot = state.status === 'ready' ? state.snapshot : null;
+  const vault = snapshot?.guarded.find((entry) => entry.id === vaultId);
+
+  const stop = (target: StopRequest['target']) => {
+    last.current = target;
+    setStopping('running');
+    void service.stop({ vaultId, target }, setStep).then((result) => {
+      setStopping(result.ok ? 'idle' : 'failed');
+      reload();
+    });
+  };
+
+  const progress: StopProgress =
+    stopping === 'running'
+      ? { kind: 'running', step, phase }
+      : stopping === 'failed'
+        ? { kind: 'failed' }
+        : { kind: 'idle' };
+
+  const stage =
+    snapshot === null
+      ? state.status === 'error'
+        ? ({ kind: 'error' } as const)
+        : ({ kind: 'loading' } as const)
+      : vault === undefined
+        ? ({ kind: 'error' } as const)
+        : ({ kind: 'ready', vault } as const);
+
+  return (
+    <>
+      <GuardingDetailView
+        stage={stage}
+        network={snapshot?.network ?? { name: '', test: true, symbol: '', decimals: 18 }}
+        gas={snapshot?.gas ?? { balance: null, perStop: 0n }}
+        offline={snapshot?.offline ?? false}
+        checkedAt={snapshot?.checkedAt ?? null}
+        now={now}
+        ios={Platform.OS === 'ios'}
+        stop={progress}
+        onStop={stop}
+        onTopUp={() => {
+          setTopUp(true);
+        }}
+        onStopGuarding={() => {
+          void service.stopGuarding(vaultId).then((result) => {
+            if (result.ok) nav.back();
+            else reload();
+          });
+        }}
+        onRemove={() => {
+          void service.removeReplaced(vaultId).then((result) => {
+            if (result.ok) nav.back();
+            else reload();
+          });
+        }}
+        onKeepWaiting={() => {
+          setAttempt((current) => current + 1);
+        }}
+        onRetry={() => {
+          if (stage.kind === 'ready' && last.current !== null) stop(last.current);
+          else reload();
+        }}
+        onBack={nav.back}
+      />
+      {topUp && snapshot !== null ? (
+        <TopUpHost
+          target={{ kind: 'guardian', vaultId }}
+          symbol={snapshot.network.symbol}
+          decimals={snapshot.network.decimals}
+          onClose={() => {
+            setTopUp(false);
+            reload();
+          }}
+          onReceive={() => {
+            setTopUp(false);
+            nav.receive();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
