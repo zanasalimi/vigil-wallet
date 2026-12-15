@@ -6,7 +6,6 @@ import { theme } from '../theme';
 import { AppText } from './AppText';
 import { haptic } from './haptics';
 import { settle } from './motion';
-import { useReducedMotion } from './useReducedMotion';
 
 export interface SegmentedOption<K extends string> {
   key: K;
@@ -31,7 +30,6 @@ export function SegmentedControl<K extends string>({
   label,
   testID = 'segmented',
 }: SegmentedControlProps<K>) {
-  const reduced = useReducedMotion();
   const [width, setWidth] = useState(0);
   const index = Math.max(
     0,
@@ -40,7 +38,7 @@ export function SegmentedControl<K extends string>({
   const segment = width / Math.max(options.length, 1);
 
   const indicator = useAnimatedStyle(() => ({
-    transform: [{ translateX: settle(index * segment, 'smooth', reduced) }],
+    transform: [{ translateX: settle(index * segment, 'smooth') }],
   }));
 
   return (

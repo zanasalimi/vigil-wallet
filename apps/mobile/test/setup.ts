@@ -18,3 +18,9 @@ jest.mock('expo-haptics', () => ({
     Long_Press: 'long-press',
   },
 }));
+
+jest.mock('react-native-safe-area-context', () =>
+  jest.requireActual<typeof import('react-native-safe-area-context/jest/mock')>(
+    'react-native-safe-area-context/jest/mock',
+  ).default,
+);

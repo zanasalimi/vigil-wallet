@@ -7,7 +7,6 @@ import { AppText } from './AppText';
 import { haptic } from './haptics';
 import { minTouchTarget } from './metrics';
 import { settle } from './motion';
-import { useReducedMotion } from './useReducedMotion';
 
 export interface UnderlineTab<K extends string> {
   key: K;
@@ -32,7 +31,6 @@ export function UnderlineTabs<K extends string>({
   label,
   testID = 'underline-tabs',
 }: UnderlineTabsProps<K>) {
-  const reduced = useReducedMotion();
   const [width, setWidth] = useState(0);
   const index = Math.max(
     0,
@@ -41,7 +39,7 @@ export function UnderlineTabs<K extends string>({
   const segment = width / Math.max(tabs.length, 1);
 
   const bar = useAnimatedStyle(() => ({
-    transform: [{ translateX: settle(index * segment, 'smooth', reduced) }],
+    transform: [{ translateX: settle(index * segment, 'smooth') }],
   }));
 
   return (

@@ -12,7 +12,7 @@ export interface BalanceTextProps {
   testID?: string;
 }
 
-function cellStyleFor(char: string, index: number, text: string): CellStyle {
+function cellStyleFor(_char: string, index: number, text: string): CellStyle {
   const { symbol } = splitBalance(text);
   if (index < symbol.length) return { variant: 'title-1', color: 'secondary' };
   const point = text.indexOf('.');

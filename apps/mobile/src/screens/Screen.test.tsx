@@ -53,3 +53,14 @@ describe('Screen', () => {
     expect(screen.queryByTestId('nav-back')).toBeNull();
   });
 });
+
+describe('Screen footer', () => {
+  it('pins the footer under the content', async () => {
+    await render(
+      <Screen title="Send" footer={<Text>Continue</Text>}>
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByText('Continue')).toBeOnTheScreen();
+  });
+});

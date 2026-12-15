@@ -193,12 +193,7 @@ export function Odometer({
             flashColor={flashColor}
           />
         ) : (
-          <Fixed
-            key={total - index}
-            char={cell.char}
-            variant={cellVariant}
-            color={cellColor}
-          />
+          <Fixed key={total - index} char={cell.char} variant={cellVariant} color={cellColor} />
         );
       })}
       {arrow === null ? null : (
