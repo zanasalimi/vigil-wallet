@@ -46,6 +46,8 @@ export interface WithdrawViewProps {
   /** Wei this wallet holds to pay the fee, null while unknown. */
   feeBalance: bigint | null;
   offline: boolean;
+  /** This wallet's own address, offered as the destination until the owner types another. */
+  ownAddress?: string;
   quote: QuoteStatus;
   start: StartStatus;
   phase: SlowOpPhase;
@@ -82,7 +84,7 @@ function Line(props: { label: string; value: string; note?: string }) {
 export function WithdrawView(props: WithdrawViewProps) {
   const { symbol, decimals } = props;
   const [amountText, setAmountText] = useState('');
-  const [to, setTo] = useState('');
+  const [to, setTo] = useState(props.ownAddress ?? '');
   const [reviewing, setReviewing] = useState(false);
 
   const parsed = parseUnits(amountText, decimals);

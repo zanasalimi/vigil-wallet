@@ -60,6 +60,24 @@ async function fill(amount: string, address: string) {
   await fireEvent.changeText(screen.getByLabelText('Send to'), address);
 }
 
+describe('WithdrawView destination', () => {
+  const own = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+
+  it("starts at this wallet's own address and lets it be changed", async () => {
+    const { calls, ui } = setup({ ownAddress: own });
+    await render(ui);
+    expect(screen.getByLabelText('Send to')).toHaveDisplayValue(own);
+    await fireEvent.changeText(screen.getByLabelText('Send to'), 'nope');
+    expect(screen.getByLabelText('Send to')).toHaveDisplayValue('nope');
+    expect(calls.quote).not.toHaveBeenCalled();
+  });
+
+  it('leaves the field empty when the wallet address is not known', async () => {
+    await render(setup().ui);
+    expect(screen.getByLabelText('Send to')).toHaveDisplayValue('');
+  });
+});
+
 describe('WithdrawView form', () => {
   it('states the wait and what the vault holds', async () => {
     await render(setup().ui);
