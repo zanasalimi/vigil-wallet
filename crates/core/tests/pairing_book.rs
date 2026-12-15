@@ -454,8 +454,15 @@ fn a_guardian_pairing_waiting_for_its_vault_holds_a_place() {
 
 #[test]
 fn a_full_guardian_makes_room_only_from_the_oldest_unchecked_pin_of_the_same_owner() {
-    let mut book = PairingBook::empty();
-    for n in 0..MAX_GUARDED_VAULTS - 1 {
+    // Another owner's vault, still unchecked, is first in line and must not be the one taken.
+    let waiting = pairing(29, 129).guardian;
+    let waiting_pin = pin_of(&planned(&waiting, salt(9)));
+    let mut book = PairingBook::empty()
+        .paired(waiting.clone(), guardian_key(&waiting, 40))
+        .unwrap()
+        .provisional(&id(&waiting), waiting_pin)
+        .unwrap();
+    for n in 1..MAX_GUARDED_VAULTS - 1 {
         let seed = u8::try_from(n).unwrap();
         book = guarding(&book, &pairing(30 + seed, 130 + seed).guardian, seed, seed).0;
     }
@@ -470,6 +477,7 @@ fn a_full_guardian_makes_room_only_from_the_oldest_unchecked_pin_of_the_same_own
     let refs = book.vault_refs();
     assert!(!refs.contains(&first));
     assert!(refs.contains(&second));
+    assert!(refs.contains(&waiting_pin));
     assert_eq!(refs.len(), MAX_GUARDED_VAULTS);
 }
 
