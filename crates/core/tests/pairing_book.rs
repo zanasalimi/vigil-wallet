@@ -265,6 +265,24 @@ fn another_account_takes_over_a_guardian_that_holds_no_vault_yet() {
 }
 
 #[test]
+fn a_new_owner_pairing_drops_only_the_owner_pairing_that_never_reached_a_vault() {
+    let waiting_guardian = pairing(7, 8).guardian;
+    let abandoned = pairing(1, 2).owner;
+    let book = PairingBook::empty()
+        .paired(waiting_guardian.clone(), guardian_key(&waiting_guardian, 0))
+        .unwrap()
+        .paired(abandoned, owner_key())
+        .unwrap();
+    let next = pairing(1, 3).owner;
+    let book = book.paired(next.clone(), owner_key()).unwrap();
+    let mut ids: Vec<_> = book.view().pairings.iter().map(|p| p.id).collect();
+    ids.sort();
+    let mut expected = vec![id(&waiting_guardian), id(&next)];
+    expected.sort();
+    assert_eq!(ids, expected);
+}
+
+#[test]
 fn another_account_cannot_take_over_a_guardian_whose_vault_is_waiting_for_its_check() {
     let first = pairing(1, 2);
     let book = PairingBook::empty()
