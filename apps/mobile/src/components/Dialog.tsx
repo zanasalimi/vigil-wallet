@@ -31,6 +31,9 @@ export type DialogVariant = (typeof dialogVariants)[number];
 export interface DialogAction {
   label: string;
   onPress: () => void;
+  /** The action cannot run now; `reason` says why, in text under the button. */
+  disabled?: boolean;
+  reason?: string;
 }
 
 export interface DialogProps {
@@ -173,6 +176,8 @@ export function Dialog({
                 testID={`${testID}-confirm`}
                 label={confirm.label}
                 variant={variant === 'destructive' ? 'destructive' : 'primary'}
+                state={confirm.disabled === true ? 'disabled' : 'default'}
+                {...(confirm.reason === undefined ? {} : { reason: confirm.reason })}
                 onPress={confirm.onPress}
               />
             )}

@@ -140,3 +140,26 @@ describe('Dialog motion', () => {
     expect(screen.getByTestId('dialog')).toBeOnTheScreen();
   });
 });
+
+describe('Dialog disabled confirm', () => {
+  it('disables the confirm action and says why in text', async () => {
+    const confirm = jest.fn();
+    await render(
+      <Dialog
+        visible
+        variant="destructive"
+        title="Revoke all approvals?"
+        confirm={{
+          label: 'Revoke all',
+          onPress: confirm,
+          disabled: true,
+          reason: 'Connect to the internet to revoke.',
+        }}
+        cancel={{ label: 'Cancel', onPress: jest.fn() }}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByText('Connect to the internet to revoke.')).toBeOnTheScreen();
+  });
+});
