@@ -813,7 +813,7 @@ export const copy = {
     priceRange: 'Price range',
   },
   signing: {
-    intentTitle: 'What do you want to do?',
+    intentTitle: 'What are you trying to do?',
     intentBody: (domain: string) =>
       `Tell Vigil what you expect from ${domain}. It compares your answer with what the request really does.`,
     intentContinue: 'Continue',
@@ -847,7 +847,7 @@ export const copy = {
     limitTooLarge: 'That is still far more than anyone needs to spend. Enter a smaller amount.',
     limitNoDecimals: "Vigil couldn't read this token's decimals, so it can't limit the amount.",
     limitContinue: 'Continue',
-    mismatchTitle: "This isn't what you said",
+    mismatchTitle: "Doesn't match",
     mismatchBody: (domain: string) =>
       `The request from ${domain} does something different from your answer. Nothing was signed.`,
     mismatchChange: 'Change my answer',

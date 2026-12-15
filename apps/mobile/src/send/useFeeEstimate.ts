@@ -12,7 +12,12 @@ export type FeeEstimate =
 const tokenTransferGas = 100_000n;
 
 /** A rough ceiling for the fee row and the Max button; the exact fee is fixed when reviewing. */
-export function useFeeEstimate(chain: SupportedChain, isNative: boolean): FeeEstimate {
+export function useFeeEstimate(
+  chain: SupportedChain,
+  isNative: boolean,
+  /** Change it to ask again, for "Try again". */
+  attempt = 0,
+): FeeEstimate {
   const wallet = useWallet();
   const [estimate, setEstimate] = useState<FeeEstimate>({ kind: 'loading' });
 
@@ -39,7 +44,7 @@ export function useFeeEstimate(chain: SupportedChain, isNative: boolean): FeeEst
     return () => {
       live = false;
     };
-  }, [chain, isNative, wallet]);
+  }, [chain, isNative, wallet, attempt]);
 
   return estimate;
 }

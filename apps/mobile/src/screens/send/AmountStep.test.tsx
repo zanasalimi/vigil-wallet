@@ -1,9 +1,15 @@
-import { render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { copy } from '../../copy/copy';
 import type { HomeRow } from '../../home/model';
 import type { FeeEstimate } from '../../send/useFeeEstimate';
 import { AmountStep, type AmountStepProps } from './AmountStep';
+
+jest.mock('../../components/useReducedMotion', () => ({
+  useReducedMotion: () => false,
+  useScreenReaderEnabled: () => false,
+}));
+
+const ether = 10n ** 18n;
 
 const eth: HomeRow = {
   key: 'eth',
@@ -14,8 +20,8 @@ const eth: HomeRow = {
   name: 'Ether',
   displayName: 'Ether',
   decimals: 18,
-  balance: 2_000_000_000_000_000_000n,
-  amount: '2',
+  balance: (125n * ether) / 100n,
+  amount: '1.2500',
   fiat: null,
   fiatE18: null,
   listed: true,
@@ -24,57 +30,169 @@ const eth: HomeRow = {
   rawName: 'Ether',
 };
 
-function props(overrides: Partial<AmountStepProps> = {}): AmountStepProps {
-  const fee: FeeEstimate = { kind: 'ready', maxFee: 1_000_000_000_000_000n };
-  return {
-    assets: [eth],
-    asset: eth,
+const ready: FeeEstimate = { kind: 'ready', maxFee: 25_200_000_000_000n };
+
+function setup(props: Partial<AmountStepProps> = {}) {
+  const handlers = {
     onAsset: jest.fn(),
-    nativeBalance: eth.balance,
-    text: '',
     onChangeText: jest.fn(),
-    fee,
-    chainName: 'Sepolia',
-    nativeSymbol: 'ETH',
-    offline: false,
-    reviewing: false,
-    problem: null,
+    onRetryFee: jest.fn(),
+    onFeeNoteSeen: jest.fn(),
     onReview: jest.fn(),
-    ...overrides,
   };
+  const view = (
+    <AmountStep
+      assets={[eth]}
+      asset={eth}
+      nativeBalance={eth.balance}
+      text=""
+      fee={ready}
+      chainName="Sepolia"
+      nativeSymbol="ETH"
+      priceUsdE18={null}
+      nativePriceUsdE18={null}
+      testnet={false}
+      offline={false}
+      reviewing={false}
+      problem={null}
+      feeNoteSeen
+      {...handlers}
+      {...props}
+    />
+  );
+  return { handlers, view };
 }
 
-describe('AmountStep disabled review', () => {
-  it('says an amount is missing', async () => {
-    await render(<AmountStep {...props()} />);
-    expect(screen.getByTestId('send-review')).toHaveProp(
-      'accessibilityHint',
-      copy.send.reviewNeedsAmount,
+describe('AmountStep', () => {
+  it('names the asset and the balance and keeps Review off with the reason beside it', async () => {
+    await render(setup().view);
+    expect(screen.getByText('ETH on Sepolia')).toBeOnTheScreen();
+    expect(screen.getByText('Balance 1.25 ETH')).toBeOnTheScreen();
+    expect(screen.getByTestId('send-review')).toBeDisabled();
+    expect(screen.getByText('Enter an amount to continue.')).toBeOnTheScreen();
+  });
+
+  it('shows the fee as dollars first with the exact amount under Details', async () => {
+    await render(
+      setup({ text: '0.5', nativePriceUsdE18: 1200n * ether, priceUsdE18: 1200n * ether }).view,
+    );
+    expect(screen.getByText('Network fee: about $0.03')).toBeOnTheScreen();
+    expect(screen.queryByText(/up to 0.0000252 ETH/)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText('Network fee up to 0.0000252 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('about $600.00')).toBeOnTheScreen();
+  });
+
+  it('says a small amount of test coins on a test network, with no dollars', async () => {
+    await render(setup({ testnet: true }).view);
+    expect(screen.getByText('Network fee: a small amount of test ETH')).toBeOnTheScreen();
+    expect(screen.queryByText(/\$/)).toBeNull();
+  });
+
+  it('hands the amount in base units to Review as a bigint', async () => {
+    const { view, handlers } = setup({ text: '0.5' });
+    await render(view);
+    expect(screen.getByTestId('send-review')).toBeEnabled();
+    await fireEvent.press(screen.getByTestId('send-review'));
+    expect(handlers.onReview).toHaveBeenCalledWith(ether / 2n);
+  });
+
+  it('fills the pad from Max, leaving the network fee behind', async () => {
+    const { view, handlers } = setup();
+    await render(view);
+    await fireEvent.press(screen.getByRole('button', { name: 'Max' }));
+    expect(handlers.onChangeText).toHaveBeenCalledWith(
+      '1.249974799999999999'.slice(0, 0) + '1.2499748',
     );
   });
 
-  it('says why when the amount is too large', async () => {
-    await render(<AmountStep {...props({ text: '5' })} />);
-    expect(screen.getByTestId('send-review').props['accessibilityHint']).toMatch(/balance|more/i);
+  it('says what is held and what can be sent when the amount is too big', async () => {
+    await render(setup({ text: '2' }).view);
+    expect(screen.getByText('You have 1.25 ETH. Enter 1.2499748 ETH or less.')).toBeOnTheScreen();
+    expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 
-  it('says the phone is offline, and shows it as a banner rather than a loose line', async () => {
-    await render(<AmountStep {...props({ text: '1', offline: true })} />);
-    expect(screen.getByTestId('send-review')).toHaveProp('accessibilityHint', copy.send.offline);
-    expect(screen.getByLabelText(/^Warning. Offline/)).toBeOnTheScreen();
+  it('says how much more is needed for the fee', async () => {
+    await render(setup({ text: '1', nativeBalance: ether }).view);
+    expect(
+      screen.getByText('You need 0.0000252 more ETH to cover the network fee.'),
+    ).toBeOnTheScreen();
   });
 
-  it('says the network is down, as a banner', async () => {
-    await render(<AmountStep {...props({ text: '1', fee: { kind: 'down' } })} />);
-    expect(screen.getByTestId('send-review')).toHaveProp(
-      'accessibilityHint',
-      copy.send.networkDown,
+  it('shows Review as working while the check runs', async () => {
+    await render(setup({ text: '0.5', reviewing: true }).view);
+    expect(screen.getByTestId('send-review')).toBeBusy();
+  });
+
+  it('keeps Review off offline and says to connect, while the amount stays', async () => {
+    await render(setup({ text: '0.5', offline: true }).view);
+    expect(screen.getByTestId('send-review')).toBeDisabled();
+    expect(screen.getAllByText('Connect to the internet to send.').length).toBeGreaterThan(0);
+  });
+
+  it('shows the plain reason a review failed', async () => {
+    await render(setup({ text: '0.5', problem: 'This transfer would fail: reverted.' }).view);
+    expect(screen.getByTestId('send-problem')).toHaveTextContent(
+      'This transfer would fail: reverted.',
     );
-    expect(screen.getByTestId('network-down')).toBeOnTheScreen();
   });
 
-  it('has no hint when review is available', async () => {
-    await render(<AmountStep {...props({ text: '1' })} />);
-    expect(screen.getByTestId('send-review')).not.toHaveProp('accessibilityHint');
+  it('explains who gets the fee the first time and remembers it was read', async () => {
+    const { view, handlers } = setup({ feeNoteSeen: false });
+    await render(view);
+    expect(
+      screen.getByText('The network fee goes to the network, not to Vigil.'),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Got it' }));
+    expect(handlers.onFeeNoteSeen).toHaveBeenCalled();
+  });
+
+  it('offers each asset the wallet holds', async () => {
+    const usdc: HomeRow = {
+      ...eth,
+      key: 'usdc',
+      symbol: 'USDC',
+      token: '0x1111111111111111111111111111111111111111',
+      decimals: 6,
+      balance: 5_000_000n,
+    };
+    const { view, handlers } = setup({ assets: [eth, usdc] });
+    await render(view);
+    await fireEvent.press(screen.getByLabelText('USDC'));
+    expect(handlers.onAsset).toHaveBeenCalledWith(usdc);
+  });
+});
+
+describe('AmountStep fee estimate', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('holds the fee line as a skeleton, explains at 2 s and offers Try again at 10 s', async () => {
+    const { view, handlers } = setup({ text: '0.5', fee: { kind: 'loading' } });
+    await render(view);
+    expect(screen.getByTestId('send-fee-skeleton')).toBeOnTheScreen();
+    expect(screen.getByTestId('send-review')).toBeDisabled();
+    await act(() => {
+      jest.advanceTimersByTime(2100);
+    });
+    expect(screen.getByText('Estimating the fee…')).toBeOnTheScreen();
+    await act(() => {
+      jest.advanceTimersByTime(8000);
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(handlers.onRetryFee).toHaveBeenCalled();
+  });
+
+  it('keeps sending hard when the fee cannot be estimated and offers Try again', async () => {
+    const { view, handlers } = setup({ text: '0.5', fee: { kind: 'down' } });
+    await render(view);
+    expect(screen.getAllByText("Couldn't estimate the fee. Try again.").length).toBeGreaterThan(0);
+    expect(screen.getByTestId('send-review')).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(handlers.onRetryFee).toHaveBeenCalled();
   });
 });

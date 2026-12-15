@@ -49,7 +49,12 @@ function services(
       },
     },
   }));
-  return { ...base, signer };
+  const answered = { envelope: 'e30=', requestHash: 'abcd', minBlock: '100' };
+  const backend = {
+    ...base.backend,
+    verdict: () => Promise.resolve({ ok: true as const, verdict: answered, implementations: [] }),
+  };
+  return { ...base, backend, signer };
 }
 
 async function show(wallet: WalletServices, onSent = jest.fn()) {
@@ -70,6 +75,21 @@ async function settle() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
+}
+
+/** Types digits and points on the pad, which is the only way to enter an amount. */
+async function typeAmount(text: string) {
+  for (const key of text) {
+    await fireEvent.press(
+      screen.getByRole('button', { name: key === '.' ? 'Decimal point' : key }),
+    );
+  }
+}
+
+async function toChecks(text = '0.5') {
+  await typeAmount(text);
+  await fireEvent.press(screen.getByTestId('send-review'));
+  await settle();
 }
 
 async function toAmountStep() {
@@ -101,7 +121,7 @@ describe('SendScreen', () => {
       '0x0000000000000000000000000000000000000000',
     );
     await settle();
-    expect(screen.getByText(/Nobody controls this address/)).toBeOnTheScreen();
+    expect(screen.getByText(/can't receive funds you can get back/)).toBeOnTheScreen();
     expect(screen.getByTestId('send-continue')).toBeDisabled();
   });
 
@@ -109,7 +129,7 @@ describe('SendScreen', () => {
     await show(services({ kind: 'unavailable' }));
     await fireEvent.changeText(screen.getByTestId('send-recipient-input'), other);
     await settle();
-    expect(screen.getByText(/haven't sent to this address before/)).toBeOnTheScreen();
+    expect(screen.getByText('First time sending here')).toBeOnTheScreen();
   });
 
   it('says why Continue is off when the recipient cannot be checked on two sources', async () => {
@@ -138,7 +158,7 @@ describe('SendScreen', () => {
       '0x1111222222222222222222222222222222221111',
     );
     await settle();
-    expect(screen.getByText(/looks like Sam/)).toBeOnTheScreen();
+    expect(screen.getByText("Looks like Sam, but isn't.")).toBeOnTheScreen();
     expect(screen.getByTestId('send-continue')).toBeDisabled();
     await fireEvent.press(screen.getByLabelText(/I checked every character/));
     expect(screen.getByTestId('send-continue')).toBeEnabled();
@@ -168,7 +188,7 @@ describe('SendScreen', () => {
       await show(wallet);
       await fireEvent.press(screen.getByText('Paste'));
       await settle();
-      expect(screen.getByText('The address changed after you copied it')).toBeOnTheScreen();
+      expect(screen.getByText(/isn't the one you copied/)).toBeOnTheScreen();
       expect(screen.getByTestId('clipboard-copied')).toBeOnTheScreen();
       expect(screen.getByTestId('clipboard-pasted')).toBeOnTheScreen();
       expect(screen.getByTestId('send-continue')).toBeDisabled();
@@ -183,7 +203,7 @@ describe('SendScreen', () => {
       await show(wallet);
       await fireEvent.changeText(screen.getByTestId('send-recipient-input'), pasted);
       await settle();
-      expect(screen.getByText('The address changed after you copied it')).toBeOnTheScreen();
+      expect(screen.getByText(/isn't the one you copied/)).toBeOnTheScreen();
       expect(screen.getByTestId('clipboard-copied')).toBeOnTheScreen();
     });
 
@@ -205,7 +225,7 @@ describe('SendScreen', () => {
       await settle();
       await fireEvent.changeText(input, pasted);
       await settle();
-      expect(screen.getByText('The address changed after you copied it')).toBeOnTheScreen();
+      expect(screen.getByText(/isn't the one you copied/)).toBeOnTheScreen();
     });
 
     it('treats removing one character as typing, not a paste', async () => {
@@ -276,15 +296,15 @@ describe('SendScreen', () => {
   it('names the asset and the network above the amount', async () => {
     await show(services({ kind: 'unavailable' }));
     await toAmountStep();
-    expect(screen.getByTestId('send-asset')).toHaveTextContent('ETH on Sepolia');
+    expect(screen.getByTestId('send-asset')).toHaveTextContent(/ETH on Sepolia/);
   });
 
   it('keeps Review off for an amount over the balance', async () => {
     await show(services({ kind: 'unavailable' }));
     await toAmountStep();
     await settle();
-    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '5');
-    expect(screen.getByText(/more than your balance/)).toBeOnTheScreen();
+    await typeAmount('5');
+    expect(screen.getByText(/You have 1 ETH\. Enter .* or less\./)).toBeOnTheScreen();
     expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 
@@ -293,11 +313,16 @@ describe('SendScreen', () => {
     const onSent = await show(wallet);
     await toAmountStep();
     await settle();
-    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
-    await fireEvent.press(screen.getByTestId('send-review'));
+    await toChecks();
+    expect(screen.getByText('Looks safe')).toBeOnTheScreen();
+    expect(wallet.signer.requests).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId('checks-sign'));
     await settle();
     expect(wallet.signer.requests).toHaveLength(1);
     expect(wallet.signer.requests[0]?.chainId).toBe(11155111);
+    expect(screen.getByText('Sent')).toBeOnTheScreen();
+    expect(onSent).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('sent-done'));
     expect(onSent).toHaveBeenCalledTimes(1);
     expect(onSent).toHaveBeenLastCalledWith(
       expect.objectContaining({ amount: '0.5 ETH', to: '0x1111…1111' }),
@@ -305,15 +330,64 @@ describe('SendScreen', () => {
     expect(wallet.persona.get().sent).toHaveLength(1);
   });
 
+  it('asks for a hold, never a tap, when the simulation could not answer', async () => {
+    const wallet = services({ kind: 'signed', rawTransaction: '0x02' });
+    wallet.backend = {
+      ...wallet.backend,
+      verdict: () => Promise.resolve({ ok: false, reason: 'timeout' }),
+    };
+    await show(wallet);
+    await toAmountStep();
+    await settle();
+    await toChecks();
+    expect(screen.getByText("Couldn't check this transaction")).toBeOnTheScreen();
+    expect(screen.getByTestId('checks-hold')).toBeOnTheScreen();
+    expect(screen.queryByTestId('checks-sign')).toBeNull();
+  });
+
+  it('lists recent recipients from sends already made', async () => {
+    const wallet = services({ kind: 'unavailable' });
+    wallet.persona.set((data) => ({
+      ...data,
+      sent: [
+        {
+          hash: '0x01',
+          chainId: 11155111,
+          from: testAccount.address,
+          to: other,
+          recipientName: null,
+          token: null,
+          amount: 1n,
+          symbol: 'ETH',
+          decimals: 18,
+          nonce: 0,
+          rawTransaction: '0x02',
+          sentAtMs: 1,
+          kind: 'send',
+          replaces: null,
+          status: 'confirmed',
+          feePaid: null,
+          maxFeePerGas: 1n,
+          maxPriorityFeePerGas: 1n,
+          gasLimit: 21_000n,
+          l1FeeBuffer: 0n,
+        },
+      ],
+    }));
+    await show(wallet);
+    expect(screen.getByLabelText('Recent recipients')).toBeOnTheScreen();
+    expect(screen.getByText('0x1111\u20261111')).toBeOnTheScreen();
+  });
+
   it('says so when the build has no signer', async () => {
     const wallet = services({ kind: 'unavailable' });
     const onSent = await show(wallet);
     await toAmountStep();
     await settle();
-    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
-    await fireEvent.press(screen.getByTestId('send-review'));
+    await toChecks();
+    await fireEvent.press(screen.getByTestId('checks-sign'));
     await settle();
-    expect(screen.getByText("Signing isn't available in this build yet.")).toBeOnTheScreen();
+    expect(screen.getByText("Couldn't sign. Nothing was sent. Try again.")).toBeOnTheScreen();
     expect(onSent).not.toHaveBeenCalled();
   });
 
@@ -325,22 +399,24 @@ describe('SendScreen', () => {
     await show(wallet);
     await toAmountStep();
     await settle();
-    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
-    await fireEvent.press(screen.getByTestId('send-review'));
+    await toChecks();
+    await fireEvent.press(screen.getByTestId('checks-sign'));
     await settle();
+    expect(screen.getByTestId('checks-blocked')).toBeOnTheScreen();
     expect(screen.getByText(/Its code was swapped after Vigil checked it/)).toBeOnTheScreen();
+    expect(screen.queryByTestId('checks-sign')).toBeNull();
   });
 
-  it('keeps the user on the amount screen when they cancel in the sheet', async () => {
+  it('keeps the user on the checks screen when they cancel in the sheet', async () => {
     const wallet = services({ kind: 'cancelled' });
     const onSent = await show(wallet);
     await toAmountStep();
     await settle();
-    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
-    await fireEvent.press(screen.getByTestId('send-review'));
+    await toChecks();
+    await fireEvent.press(screen.getByTestId('checks-sign'));
     await settle();
     expect(onSent).not.toHaveBeenCalled();
-    expect(screen.getByTestId('send-review')).toBeEnabled();
+    expect(screen.getByTestId('checks-sign')).toBeEnabled();
   });
 
   it('turns Review off while offline', async () => {
@@ -352,8 +428,8 @@ describe('SendScreen', () => {
       wallet.connectivity.set({ offline: true });
       return Promise.resolve();
     });
-    await fireEvent.changeText(screen.getByTestId('send-amount-input'), '0.5');
-    expect(screen.getByText("You're offline. Connect to send.")).toBeOnTheScreen();
+    await typeAmount('0.5');
+    expect(screen.getAllByText('Connect to the internet to send.').length).toBeGreaterThan(0);
     expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 });

@@ -1,4 +1,4 @@
-# A dapp transaction first asks what the user expects. Answers "Not sure", so Vigil shows what
+# A dapp transaction first asks what the user expects. Answers "Other", so Vigil shows what
 # the request does without comparing it to an answer.
 appId: app.vigil.wallet
 ---

@@ -17,7 +17,7 @@ export const intentChips: readonly { kind: IntentKind; label: string }[] = [
   { kind: 'swap', label: 'Swap' },
   { kind: 'approve', label: 'Approve' },
   { kind: 'sign_in', label: 'Sign in' },
-  { kind: 'not_sure', label: 'Not sure' },
+  { kind: 'not_sure', label: 'Other' },
 ];
 
 /** What the user has typed so far. Never filled in from the request itself. */

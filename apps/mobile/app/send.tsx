@@ -24,6 +24,10 @@ export default function SendRoute() {
           onClose={() => {
             router.back();
           }}
+          onActivity={() => {
+            router.dismissAll();
+            router.push('/history');
+          }}
           onSent={() => {
             router.dismissAll();
           }}

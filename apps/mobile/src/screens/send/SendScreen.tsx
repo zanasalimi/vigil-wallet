@@ -1,16 +1,29 @@
-import { reasonSummary } from '../../signing/reasons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import type { Hex } from 'viem';
+import { formatGwei, type Hex } from 'viem';
 
+import { IconButton } from '../../components/IconButton';
+import { sendCopy } from '../../copy/send';
 import { copy } from '../../copy/copy';
+import { groupDigits } from '../../money/amount';
+import { priceFor } from '../../prices/prices';
+import { recentRecipients } from '../../send/recents';
+import { checkOutcome, checkSend, sourceCount, type SendChecks } from '../../send/checks';
+import { networkFee } from '../../send/feeText';
+import { reasonSummary } from '../../signing/reasons';
 import { findListedToken } from '../../tokens/lists';
 import { useHomeData } from '../../home/useHomeData';
 import { nativeInfo } from '../../chains/chains';
 import { balanceKey, type PersonaData } from '../../store/persona';
-import { formatTokenDetail } from '../../money/amount';
-import { executeSend, type ExecuteResult } from '../../send/execute';
-import { prepareSend, type PrepareFailure, type SendAsset } from '../../send/prepare';
+import { fiatValueE18, formatFiat, formatTokenDetail } from '../../money/amount';
+import { executeSend } from '../../send/execute';
+import {
+  prepareSend,
+  type PrepareFailure,
+  type PreparedSend,
+  type SendAsset,
+  type SendDraft,
+} from '../../send/prepare';
 import type { SendPrefill } from '../../send/scan';
 import { useFeeEstimate } from '../../send/useFeeEstimate';
 import { useRecipient } from '../../send/useRecipient';
@@ -21,6 +34,8 @@ import { useActiveChain, useWallet } from '../../wallet/context';
 import type { WalletAccount } from '../../wallet/services';
 import { Screen } from '../Screen';
 import { AmountStep } from './AmountStep';
+import { ChecksStep, type ChecksSummary } from './ChecksStep';
+import { SuccessStep, type SuccessView } from './SuccessStep';
 import { RecipientStep } from './RecipientStep';
 import type { HomeRow } from '../../home/model';
 
@@ -29,6 +44,8 @@ export interface SendScreenProps {
   prefill?: SendPrefill;
   onScan: () => void;
   onClose: () => void;
+  /** Leaves the flow and opens Activity, where the pending send already sits. */
+  onActivity?: () => void;
   onSent: (result: {
     hash: Hex;
     amount: string;
@@ -41,44 +58,58 @@ export interface SendScreenProps {
 function prepareMessage(reason: PrepareFailure): string {
   return reason.kind === 'unreachable'
     ? copy.send.broadcastUnreachable
-    : copy.send.wouldFail(reason.reason);
+    : sendCopy.amount.wouldFail(reason.reason);
 }
 
-function resultMessage(result: Exclude<ExecuteResult, { kind: 'sent' | 'cancelled' }>): string {
-  switch (result.kind) {
-    case 'blocked':
-      return reasonSummary(result.reasons) ?? copy.send.blocked;
-    case 'locked':
-      return copy.send.locked;
-    case 'unavailable':
-      return copy.send.signerUnavailable;
-    case 'broadcast-failed':
-      switch (result.reason) {
-        case 'slot-used':
-          return copy.send.broadcastSlotUsed;
-        case 'fee-up':
-          return copy.send.broadcastFeeUp;
-        case 'balance':
-          return copy.send.broadcastBalanceChanged;
-        case 'unreachable':
-          return copy.send.broadcastUnreachable;
-      }
-  }
+type Stage =
+  | { step: 'recipient' }
+  | { step: 'amount' }
+  | { step: 'checks'; job: CheckJob }
+  | { step: 'done'; view: SuccessView; job: CheckJob };
+
+interface CheckJob {
+  draft: SendDraft;
+  prepared: PreparedSend;
+  asset: HomeRow;
+  value: bigint;
+  recipientName: string | null;
+  checks: SendChecks | null;
+  blockedReason: string | null;
+  signing: boolean;
+  signError: string | null;
+  sent: { hash: Hex } | null;
 }
 
-export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendScreenProps) {
+function shortAddress(address: string): string {
+  return `${address.slice(0, 6)}\u2026${address.slice(-4)}`;
+}
+
+export function SendScreen({
+  account,
+  prefill,
+  onScan,
+  onClose,
+  onActivity,
+  onSent,
+}: SendScreenProps) {
   const wallet = useWallet();
   const chain = useActiveChain();
   const offline = useStore(wallet.connectivity, (value) => value.offline);
   const persona: PersonaData = useStore(wallet.persona, (value) => value);
+  const prices = useStore(wallet.prices, (value) => value);
   const { model } = useHomeData(account.address);
-  const [step, setStep] = useState<'recipient' | 'amount'>('recipient');
+  const [stage, setStage] = useState<Stage>({ step: 'recipient' });
   const [text, setText] = useState(prefill?.recipient ?? '');
   const [amountText, setAmountText] = useState(prefill?.amountText ?? '');
   const [assetKey, setAssetKey] = useState<string | null>(null);
   const [tokenDismissed, setTokenDismissed] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [feeAttempt, setFeeAttempt] = useState(0);
+  const [scanAttempt, setScanAttempt] = useState(0);
+  // A newer scan or a cancel makes an older answer worthless.
+  const scanTicket = useRef(0);
+  const step = stage.step;
 
   // A scan that returns to this screen updates the fields instead of opening a second send.
   useEffect(() => {
@@ -86,7 +117,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
     setText(prefill.recipient);
     setAmountText(prefill.amountText ?? '');
     setTokenDismissed(false);
-    setStep(prefill.amountText === undefined ? 'recipient' : 'amount');
+    setStage({ step: prefill.amountText === undefined ? 'recipient' : 'amount' });
   }, [prefill?.recipient, prefill?.amountText]);
 
   const assets = model.rows.filter((row) => row.chainId === chain.id);
@@ -107,9 +138,19 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
       ? ''
       : (findListedToken(chain.id, prefill.token)?.symbol ?? '');
   const { state, recheck } = useRecipient(text, [account.address], asset?.token);
-  const fee = useFeeEstimate(chain, asset?.token === null);
+  const fee = useFeeEstimate(chain, asset?.token === null, feeAttempt);
   const native = nativeInfo(chain);
   const nativeBalance = persona.balances[balanceKey(chain.id, account.address)]?.native ?? 0n;
+  const testnet = chain.mode === 'testnet';
+  const priceOf = (token: string | null): bigint | null =>
+    testnet || prices === null ? null : (priceFor(prices, chain.id, token)?.usdE18 ?? null);
+  const recents = recentRecipients(persona.sent, persona.contacts, account.address);
+
+  const checkDeps = {
+    verdict: wallet.backend.verdict,
+    risk: wallet.backend.risk,
+    riskSubjects: coreRiskSubjects,
+  };
 
   /**
    * The system paste menu can bypass the field's change handler, so before moving on the field
@@ -137,8 +178,24 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
       setAmountText('');
       setTokenDismissed(true);
     }
-    setStep('amount');
+    setStage({ step: 'amount' });
   }
+
+  const scan = (job: CheckJob) => {
+    scanTicket.current += 1;
+    const ticket = scanTicket.current;
+    void checkSend(checkDeps, {
+      chainId: job.draft.chain.id,
+      from: job.draft.from,
+      unsignedTransaction: job.prepared.unsignedTransaction,
+      headBlock: job.prepared.headBlock ?? null,
+    }).then((checks) => {
+      if (ticket !== scanTicket.current) return;
+      setStage((now) =>
+        now.step === 'checks' ? { step: 'checks', job: { ...now.job, checks } } : now,
+      );
+    });
+  };
 
   async function review(value: bigint) {
     if (state.kind !== 'ready' || asset === undefined) return;
@@ -154,7 +211,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
             decimals: asset.decimals,
             listed: asset.listed,
           };
-    const draft = {
+    const draft: SendDraft = {
       chain,
       from: account.address,
       recipient: state.address,
@@ -164,63 +221,167 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
       cautions: state.cautions,
     };
     const prepared = await prepareSend(wallet.access, draft);
+    setReviewing(false);
     if (!prepared.ok) {
       setProblem(prepareMessage(prepared.reason));
-      setReviewing(false);
       return;
     }
+    const job: CheckJob = {
+      draft,
+      prepared: prepared.prepared,
+      asset,
+      value,
+      recipientName: state.name,
+      checks: null,
+      blockedReason: null,
+      signing: false,
+      signError: null,
+      sent: null,
+    };
+    setStage({ step: 'checks', job });
+    scan(job);
+  }
+
+  async function sign(job: CheckJob) {
+    if (job.checks === null) return;
+    setStage({ step: 'checks', job: { ...job, signing: true, signError: null } });
     const result = await executeSend(
       {
         access: wallet.access,
         signer: wallet.signer,
         persona: wallet.persona,
         nowMs: wallet.nowMs,
-        verdict: wallet.backend.verdict,
-        risk: wallet.backend.risk,
-        riskSubjects: coreRiskSubjects,
+        ...checkDeps,
       },
       {
-        draft,
-        prepared: prepared.prepared,
+        draft: job.draft,
+        prepared: job.prepared,
         signer: account.signer,
-        recipientName: state.name,
-        symbol: asset.symbol,
-        decimals: asset.decimals,
+        recipientName: job.recipientName,
+        symbol: job.asset.symbol,
+        decimals: job.asset.decimals,
+        checks: job.checks,
       },
     );
-    setReviewing(false);
+    const idle = { ...job, signing: false };
     if (result.kind === 'sent') {
-      onSent({
-        hash: result.hash,
-        amount: `${formatTokenDetail(value, asset.decimals)} ${asset.symbol}`,
-        to: state.name ?? `${state.address.slice(0, 6)}\u2026${state.address.slice(-4)}`,
-        address: state.address,
-        named: persona.contacts.some(
-          (contact) => contact.address.toLowerCase() === state.address.toLowerCase(),
-        ),
+      setStage({
+        step: 'done',
+        view: { kind: 'sent' },
+        job: { ...idle, sent: { hash: result.hash } },
       });
-    } else if (result.kind !== 'cancelled') {
-      setProblem(resultMessage(result));
+    } else if (result.kind === 'cancelled') {
+      setStage({ step: 'checks', job: idle });
+    } else if (result.kind === 'blocked') {
+      setStage({
+        step: 'checks',
+        job: { ...idle, blockedReason: reasonSummary(result.reasons) ?? copy.send.blocked },
+      });
+    } else if (result.kind === 'broadcast-failed') {
+      setStage({ step: 'done', view: { kind: 'error', offline }, job: idle });
+    } else {
+      setStage({ step: 'checks', job: { ...idle, signError: sendCopy.checks.signFailed } });
     }
   }
 
+  function finish(job: CheckJob, after: () => void) {
+    onSent({
+      hash: job.sent?.hash ?? '0x',
+      amount: `${formatTokenDetail(job.value, job.asset.decimals)} ${job.asset.symbol}`,
+      to: job.recipientName ?? shortAddress(job.draft.recipient),
+      address: job.draft.recipient,
+      named: persona.contacts.some(
+        (contact) => contact.address.toLowerCase() === job.draft.recipient.toLowerCase(),
+      ),
+    });
+    after();
+  }
+
+  function summaryOf(job: CheckJob): ChecksSummary {
+    const price = priceOf(job.asset.token);
+    const known = persona.contacts.some(
+      (c) => c.address.toLowerCase() === job.draft.recipient.toLowerCase(),
+    )
+      ? 'book'
+      : persona.sent.some((r) => r.to.toLowerCase() === job.draft.recipient.toLowerCase())
+        ? 'sent'
+        : 'new';
+    const prepared = job.prepared;
+    return {
+      amount: `${formatTokenDetail(job.value, job.asset.decimals)} ${job.asset.symbol}`,
+      symbol: job.asset.symbol,
+      fiat: price === null ? null : formatFiat(fiatValueE18(job.value, job.asset.decimals, price)),
+      recipientName:
+        job.recipientName ??
+        persona.contacts.find((c) => c.address.toLowerCase() === job.draft.recipient.toLowerCase())
+          ?.name ??
+        null,
+      address: job.draft.recipient,
+      networkName: chain.name,
+      fee: networkFee({
+        maxFee: prepared.maxTotalFee,
+        symbol: native.symbol,
+        priceUsdE18: priceOf(null),
+        testnet,
+      }),
+      technical: {
+        chainId: chain.id,
+        gasLimit: groupDigits(prepared.gasLimit.toString()),
+        maxPrice: `${formatGwei(prepared.maxFeePerGas)} gwei`,
+        contract: job.asset.token,
+        data: prepared.unsignedTransaction,
+      },
+      knownAddress: known,
+      plainTransfer: job.asset.token === null && job.draft.recipientIsPlainAddress,
+    };
+  }
+
+  const recipientName =
+    state.kind === 'ready'
+      ? (state.name ??
+        persona.contacts.find((c) => c.address.toLowerCase() === state.address.toLowerCase())
+          ?.name ??
+        null)
+      : null;
+
+  function back() {
+    if (stage.step === 'amount') setStage({ step: 'recipient' });
+    else if (stage.step === 'checks') {
+      scanTicket.current += 1;
+      setStage({ step: 'amount' });
+    } else onClose();
+  }
+
+  const title =
+    step === 'amount' && recipientName !== null
+      ? sendCopy.titleTo(recipientName)
+      : step === 'checks'
+        ? sendCopy.checks.title
+        : step === 'done'
+          ? undefined
+          : sendCopy.title;
+
   return (
     <Screen
-      title={copy.send.title}
-      onBack={() => {
-        if (step === 'amount') setStep('recipient');
-        else onClose();
-      }}
+      {...(title === undefined ? {} : { title })}
+      {...(step === 'done' ? {} : { onBack: back })}
+      trailing={
+        step === 'recipient' ? (
+          <IconButton icon="scan" label={sendCopy.scan} onPress={onScan} testID="send-scan" />
+        ) : undefined
+      }
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {step === 'recipient' || asset === undefined ? (
+        {stage.step === 'recipient' || asset === undefined ? (
           <RecipientStep
             text={text}
             onChangeText={setText}
             state={state}
             chainName={chain.name}
+            recents={recents}
+            contacts={persona.contacts}
+            offline={offline}
             {...(missingToken ? { notice: copy.send.tokenNotHeld(missingSymbol, chain.name) } : {})}
-            onScan={onScan}
             onTextPasted={(pasted) => {
               wallet.clipboard.notePaste(pasted);
             }}
@@ -234,7 +395,7 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
               void continueFromRecipient();
             }}
           />
-        ) : (
+        ) : stage.step === 'amount' ? (
           <AmountStep
             assets={assets}
             asset={asset}
@@ -249,13 +410,76 @@ export function SendScreen({ account, prefill, onScan, onClose, onSent }: SendSc
               setAmountText(next);
             }}
             fee={fee}
+            onRetryFee={() => {
+              setFeeAttempt((n) => n + 1);
+            }}
             chainName={chain.name}
             nativeSymbol={native.symbol}
+            priceUsdE18={priceOf(asset.token)}
+            nativePriceUsdE18={priceOf(null)}
+            testnet={testnet}
             offline={offline}
             reviewing={reviewing}
             problem={problem}
+            feeNoteSeen={persona.feeNoteSeen}
+            onFeeNoteSeen={() => {
+              wallet.persona.set((data) => ({ ...data, feeNoteSeen: true }));
+            }}
             onReview={(value) => {
               void review(value);
+            }}
+          />
+        ) : stage.step === 'checks' ? (
+          <ChecksStep
+            view={
+              stage.job.blockedReason !== null
+                ? { kind: 'blocked', reason: sendCopy.amount.blocked(stage.job.blockedReason) }
+                : stage.job.checks === null
+                  ? { kind: 'scanning' }
+                  : {
+                      kind: 'result',
+                      outcome: checkOutcome(stage.job.checks, stage.job.prepared.cautions),
+                    }
+            }
+            sources={sourceCount(checkDeps)}
+            summary={summaryOf(stage.job)}
+            cautions={stage.job.prepared.cautions}
+            signing={stage.job.signing}
+            error={stage.job.signError}
+            attempt={scanAttempt}
+            onSign={() => {
+              void sign(stage.job);
+            }}
+            onTimeout={() => {
+              scanTicket.current += 1;
+              setStage({
+                step: 'checks',
+                job: { ...stage.job, checks: { verdict: null, riskVerdicts: [] } },
+              });
+            }}
+            onKeepWaiting={() => {
+              setScanAttempt((n) => n + 1);
+            }}
+            onCancel={back}
+          />
+        ) : (
+          <SuccessStep
+            view={stage.view}
+            amount={`${formatTokenDetail(stage.job.value, stage.job.asset.decimals)} ${stage.job.asset.symbol}`}
+            to={
+              stage.job.recipientName === null
+                ? shortAddress(stage.job.draft.recipient)
+                : `${shortAddress(stage.job.draft.recipient)} (${stage.job.recipientName})`
+            }
+            networkName={chain.name}
+            onDone={() => {
+              finish(stage.job, () => undefined);
+            }}
+            onActivity={() => {
+              finish(stage.job, () => onActivity?.());
+            }}
+            onRetry={() => {
+              setStage({ step: 'checks', job: stage.job });
             }}
           />
         )}

@@ -37,7 +37,7 @@ describe('intent card', () => {
     });
   });
 
-  it('answers "Not sure"', async () => {
+  it('answers "Other"', async () => {
     const { answer } = await showIntent();
     await fireEvent.press(screen.getByTestId('intent-chip-not_sure'));
     await fireEvent.press(screen.getByTestId('intent-continue'));

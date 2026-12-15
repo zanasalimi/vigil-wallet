@@ -2,15 +2,22 @@ import { StyleSheet, View } from 'react-native';
 
 import { Announce } from '../../components/Announce';
 import { liveRegion } from '../../components/a11y';
+import { AmountPad, type AmountPreset } from '../../components/AmountPad';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
-import { TextField } from '../../components/TextField';
-import { copy } from '../../copy/copy';
+import { Disclosure } from '../../components/Disclosure';
+import { Icon } from '../../components/Icon';
+import { ProgressLine } from '../../components/ProgressLine';
+import { Skeleton } from '../../components/Skeleton';
+import { useSlowOp } from '../../components/useSlowOp';
+import { componentCopy } from '../../copy/components';
+import { sendCopy } from '../../copy/send';
 import type { HomeRow } from '../../home/model';
-import { formatTokenDetail } from '../../money/amount';
-import { maxSendable, validateAmount } from '../../send/amount';
+import { fiatValueE18, formatFiat, formatTokenDetail, formatTokenList } from '../../money/amount';
+import { maxSendable, validateAmount, type AmountState } from '../../send/amount';
+import { networkFee } from '../../send/feeText';
 import type { FeeEstimate } from '../../send/useFeeEstimate';
 import { theme } from '../../theme';
 
@@ -24,41 +31,52 @@ export interface AmountStepProps {
   text: string;
   onChangeText: (text: string) => void;
   fee: FeeEstimate;
+  onRetryFee: () => void;
   chainName: string;
   nativeSymbol: string;
+  /** Dollar prices scaled by 1e18, or null when there is none (always null on a test network). */
+  priceUsdE18: bigint | null;
+  nativePriceUsdE18: bigint | null;
+  testnet: boolean;
   offline: boolean;
   reviewing: boolean;
   /** The last review or send failure, in plain language. */
   problem: ReviewProblem;
+  /** The first-time line about who gets the fee has been dismissed in this persona. */
+  feeNoteSeen: boolean;
+  onFeeNoteSeen: () => void;
   onReview: (value: bigint) => void;
 }
 
 export function amountMessage(
-  state: ReturnType<typeof validateAmount>,
+  state: AmountState,
   asset: HomeRow,
-  chainName: string,
   nativeSymbol: string,
+  max: bigint,
 ): string | null {
   switch (state.kind) {
     case 'invalid':
-      return copy.send.invalidAmount;
+      return sendCopy.amount.invalid;
     case 'too-many-decimals':
-      return copy.send.tooManyDecimals(asset.symbol, state.places);
+      return sendCopy.amount.tooManyDecimals(asset.symbol, state.places);
     case 'over-balance':
-      return copy.send.overBalance(
-        `${formatTokenDetail(asset.balance, asset.decimals)} ${asset.symbol}`,
+      return sendCopy.amount.overBalance(
+        `${formatTokenList(asset.balance, asset.decimals)} ${asset.symbol}`,
+        `${formatTokenDetail(max, asset.decimals)} ${asset.symbol}`,
       );
     case 'fee-shortfall':
-      return copy.send.missingForFee(
-        `${formatTokenDetail(state.missing, 18)} ${nativeSymbol}`,
-        chainName,
-      );
+      return sendCopy.amount.cannotCoverFee(formatTokenDetail(state.missing, 18), nativeSymbol);
     case 'empty':
     case 'zero':
     case 'ok':
       return null;
   }
 }
+
+const presetPercent: Readonly<Record<Exclude<AmountPreset, 'max'>, bigint>> = {
+  quarter: 25n,
+  half: 50n,
+};
 
 export function AmountStep({
   assets,
@@ -68,50 +86,82 @@ export function AmountStep({
   text,
   onChangeText,
   fee,
+  onRetryFee,
   chainName,
   nativeSymbol,
+  priceUsdE18,
+  nativePriceUsdE18,
+  testnet,
   offline,
   reviewing,
   problem,
+  feeNoteSeen,
+  onFeeNoteSeen,
   onReview,
 }: AmountStepProps) {
   const maxFee = fee.kind === 'ready' ? fee.maxFee : 0n;
+  const isNative = asset.token === null;
   const state = validateAmount({
     text,
     decimals: asset.decimals,
     balance: asset.balance,
     nativeBalance,
     maxFee,
-    isNative: asset.token === null,
+    isNative,
   });
-  const message = amountMessage(state, asset, chainName, nativeSymbol);
+  const max = maxSendable({ isNative, balance: asset.balance, maxFee });
+  const ceiling = max.kind === 'ok' ? max.value : 0n;
+  const message = amountMessage(state, asset, nativeSymbol, ceiling);
+  const over = state.kind === 'over-balance' || state.kind === 'fee-shortfall';
   const feeReady = fee.kind === 'ready';
-  const down = fee.kind === 'down';
+  const estimating = fee.kind === 'loading';
+  const phase = useSlowOp({ running: estimating });
   const canReview = state.kind === 'ok' && feeReady && !offline && !reviewing;
-  const reviewHint = canReview || reviewing ? undefined : reviewBlocker();
-  const max = maxSendable({ isNative: asset.token === null, balance: asset.balance, maxFee });
 
   // A dimmed button must say why, or a screen reader user cannot tell what is missing.
-  function reviewBlocker(): string {
-    if (offline) return copy.send.offline;
-    if (down) return copy.send.networkDown;
-    if (state.kind === 'empty' || state.kind === 'zero') return copy.send.reviewNeedsAmount;
-    if (message !== null) return message;
-    return copy.send.reviewNeedsFee;
+  const reason = canReview || reviewing ? undefined : reviewBlocker();
+  // The error row above already says it, and the fee line says what it is waiting for.
+  function reviewBlocker(): string | undefined {
+    if (offline) return sendCopy.amount.offline;
+    if (fee.kind === 'down' || estimating || message !== null) return undefined;
+    return sendCopy.amount.needsAmount;
+  }
+
+  const typed = state.kind === 'ok' ? state.value : null;
+  const alt =
+    typed === null || priceUsdE18 === null
+      ? null
+      : `about ${formatFiat(fiatValueE18(typed, asset.decimals, priceUsdE18))}`;
+  const feeText = feeReady
+    ? networkFee({
+        maxFee: fee.maxFee,
+        symbol: nativeSymbol,
+        priceUsdE18: nativePriceUsdE18,
+        testnet,
+      })
+    : null;
+
+  function preset(kind: AmountPreset) {
+    const base = max.kind === 'ok' ? max.value : asset.balance;
+    const value = kind === 'max' ? base : (base * presetPercent[kind]) / 100n;
+    onChangeText(formatTokenDetail(value, asset.decimals).replace(/,/gu, ''));
   }
 
   return (
     <View style={styles.step}>
       <View style={styles.asset} testID="send-asset">
         <AppText variant="callout" weight="600">
-          {copy.send.assetOn(asset.symbol, chainName)}
+          {sendCopy.amount.asset(asset.symbol, chainName)}
+        </AppText>
+        <AppText variant="footnote" color="tertiary">
+          {`· ${formatTokenList(asset.balance, asset.decimals)}`}
         </AppText>
       </View>
       {assets.length > 1 ? (
         <View
           style={styles.chips}
           accessibilityRole="radiogroup"
-          accessibilityLabel={copy.common.asset}
+          accessibilityLabel={sendCopy.amount.assets}
         >
           {assets.map((row) => (
             <Chip
@@ -126,71 +176,102 @@ export function AmountStep({
         </View>
       ) : null}
 
-      <TextField
-        label={copy.send.amount}
+      <AmountPad
         value={text}
-        onChangeText={onChangeText}
-        keyboardType="decimal-pad"
-        placeholder="0"
-        {...(message === null ? {} : { error: message })}
-        trailing={
-          <Button
-            variant="ghost"
-            size="sm"
-            label={copy.send.max}
-            testID="send-max"
-            state={max.kind === 'ok' && feeReady ? 'default' : 'disabled'}
-            onPress={() => {
-              if (max.kind === 'ok')
-                onChangeText(formatTokenDetail(max.value, asset.decimals).replace(/,/gu, ''));
-            }}
-          />
-        }
-        testID="send-amount-input"
+        onChange={onChangeText}
+        decimals={asset.decimals}
+        symbol={asset.symbol}
+        over={over}
+        alt={alt}
+        onPreset={preset}
+        disabled={reviewing}
       />
 
-      <AppText variant="footnote" color="secondary">
-        {copy.send.balance(`${formatTokenDetail(asset.balance, asset.decimals)} ${asset.symbol}`)}
+      <AppText variant="footnote" color="secondary" style={styles.centred}>
+        {sendCopy.amount.balance(
+          `${formatTokenDetail(asset.balance, asset.decimals)} ${asset.symbol}`,
+        )}
       </AppText>
-      {fee.kind === 'ready' ? (
-        <AppText variant="footnote" color="secondary" testID="send-fee-row">
-          {copy.send.fee(`${formatTokenDetail(fee.maxFee, 18)} ${nativeSymbol}`, null)}
-        </AppText>
+
+      {message === null ? null : (
+        <View style={styles.error} {...liveRegion('polite')} testID="send-amount-error">
+          <Announce message={message} />
+          <Icon name="alert" size={theme.size['icon-sm']} color={theme.color.status.danger} />
+          <AppText variant="callout" style={styles.errorText}>
+            {message}
+          </AppText>
+        </View>
+      )}
+
+      {estimating ? (
+        <View testID="send-fee-skeleton">
+          <Skeleton text="callout" ratio={0.6} />
+          <ProgressLine
+            phase={phase}
+            words={sendCopy.amount.explain}
+            stuckWords={sendCopy.amount.estimating}
+            actions={[{ label: sendCopy.amount.tryAgain, onPress: onRetryFee }]}
+            testID="send-fee-progress"
+          />
+        </View>
       ) : null}
-      {max.kind === 'no-fee-cover' && asset.token === null ? (
-        <AppText variant="footnote" color="secondary">
-          {copy.send.feeNotCovered}
-        </AppText>
-      ) : null}
-      {down ? (
+      {feeText === null ? null : (
+        <View testID="send-fee-row">
+          <AppText variant="callout" color="secondary">
+            {sendCopy.amount.fee(feeText.headline)}
+          </AppText>
+          <Disclosure label={sendCopy.amount.feeDetails}>
+            <AppText variant="footnote" color="secondary">
+              {sendCopy.amount.feeExact(feeText.exact)}
+            </AppText>
+          </Disclosure>
+        </View>
+      )}
+      {fee.kind === 'down' ? (
         <Banner
           variant="warning"
-          title={copy.send.networkDownTitle}
-          message={copy.send.networkDown}
+          title={sendCopy.amount.unavailable}
+          message={sendCopy.amount.estimating}
+          actionLabel={sendCopy.amount.tryAgain}
+          onAction={onRetryFee}
           testID="network-down"
         />
       ) : null}
+      {feeNoteSeen ? null : (
+        <View style={styles.note} testID="send-fee-note">
+          <AppText variant="footnote" color="secondary" style={styles.errorText}>
+            {sendCopy.amount.feeFirst}
+          </AppText>
+          <Button
+            variant="ghost"
+            size="sm"
+            width="auto"
+            label={componentCopy.gotIt}
+            onPress={onFeeNoteSeen}
+          />
+        </View>
+      )}
       {offline ? (
         <Banner
           variant="warning"
-          title={copy.common.offline}
-          message={copy.send.offline}
+          title={sendCopy.amount.offline}
+          message={sendCopy.amount.needsAmount}
           testID="offline-note"
         />
       ) : null}
       {problem === null ? null : (
         <>
           <Announce message={problem} />
-          <AppText variant="footnote" {...liveRegion('polite')} testID="send-problem">
+          <AppText variant="callout" {...liveRegion('polite')} testID="send-problem">
             {problem}
           </AppText>
         </>
       )}
 
       <Button
-        label={copy.send.review}
+        label={sendCopy.review}
         state={reviewing ? 'loading' : canReview ? 'default' : 'disabled'}
-        {...(reviewHint === undefined ? {} : { hint: reviewHint })}
+        {...(reason === undefined ? {} : { reason })}
         onPress={() => {
           if (state.kind === 'ok') onReview(state.value);
         }}
@@ -201,13 +282,25 @@ export function AmountStep({
 }
 
 const styles = StyleSheet.create({
-  step: { gap: theme.space['4'] },
+  step: { gap: theme.space['3'] },
   asset: {
+    alignItems: 'center',
     alignSelf: 'center',
     backgroundColor: theme.color.background['surface-1'],
     borderRadius: theme.radius.full,
+    flexDirection: 'row',
+    gap: theme.space['1.5'],
     paddingHorizontal: theme.space['4'],
     paddingVertical: theme.space['2'],
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.space['2'],
+    justifyContent: 'center',
+  },
+  centred: { textAlign: 'center' },
+  error: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
+  errorText: { flex: 1 },
+  note: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
 });

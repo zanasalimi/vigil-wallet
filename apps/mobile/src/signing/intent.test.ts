@@ -11,13 +11,13 @@ const assets = [eth, usdc];
 const friend = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 
 describe('intent chips', () => {
-  it('lists the five answers in order, ending with Not sure', () => {
+  it('lists the five answers in order, ending with Other', () => {
     expect(intentChips.map((chip) => chip.label)).toEqual([
       'Send',
       'Swap',
       'Approve',
       'Sign in',
-      'Not sure',
+      'Other',
     ]);
   });
 });

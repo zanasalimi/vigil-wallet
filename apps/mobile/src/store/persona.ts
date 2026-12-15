@@ -99,6 +99,8 @@ export interface PersonaData {
   approvals: Readonly<Record<string, ApprovalsSnapshot>>;
   scanned: readonly ScannedRange[];
   historyNoteSeen: boolean;
+  /** The first-time line about who receives the network fee has been read. */
+  feeNoteSeen: boolean;
   receiveBackupSheetSeen: boolean;
   backup: BackupStatus;
   /** The WalletConnect client's own records, kept per persona so no app link crosses personas. */
@@ -148,6 +150,7 @@ export const emptyPersona: PersonaData = {
   approvals: {},
   scanned: [],
   historyNoteSeen: false,
+  feeNoteSeen: false,
   receiveBackupSheetSeen: false,
   backup: { phrase: { state: 'none' }, file: null },
   walletConnect: {},

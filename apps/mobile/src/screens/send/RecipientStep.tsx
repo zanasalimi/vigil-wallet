@@ -7,18 +7,24 @@ import { Announce } from '../../components/Announce';
 import { liveRegion } from '../../components/a11y';
 import { AddressText } from '../../components/AddressText';
 import { AppText } from '../../components/AppText';
-import { Badge } from '../../components/Badge';
+import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
-import { Monogram } from '../../components/Monogram';
+import { Enter } from '../../components/Enter';
+import { Icon } from '../../components/Icon';
+import { identiconSmall } from '../../components/metrics';
+import { Identicon } from '../../components/Identicon';
+import { ProgressLine } from '../../components/ProgressLine';
 import { Row } from '../../components/Row';
 import { SectionHeader } from '../../components/SectionHeader';
+import { Spinner } from '../../components/Spinner';
 import { TextField } from '../../components/TextField';
-import { copy } from '../../copy/copy';
+import { slowOpTimeouts } from '../../components/slowOp';
+import { useSlowOp } from '../../components/useSlowOp';
+import { sendCopy } from '../../copy/send';
+import type { RecentPerson } from '../../send/recents';
 import type { RecipientState } from '../../send/useRecipient';
-import { useStore } from '../../store/store';
 import { theme } from '../../theme';
-import { useWallet } from '../../wallet/context';
 
 export interface RecipientStepProps {
   text: string;
@@ -27,7 +33,10 @@ export interface RecipientStepProps {
   chainName: string;
   /** Something about the scanned code the person must see before continuing. */
   notice?: string;
-  onScan: () => void;
+  /** Up to five people this account sent to, newest first. */
+  recents: readonly RecentPerson[];
+  contacts: readonly { name: string; address: string }[];
+  offline: boolean;
   onPaste: () => void;
   /** Text that arrived in the field in one step, which is how a system paste looks. */
   onTextPasted: (text: string) => void;
@@ -36,51 +45,80 @@ export interface RecipientStepProps {
 
 type Ready = Extract<RecipientState, { kind: 'ready' }>;
 
-function statusLine(state: Ready, chainName: string) {
+type Tone = 'info' | 'warning' | 'danger';
+
+interface Line {
+  tone: Tone;
+  title: string;
+  message: string;
+}
+
+function shortAddress(address: string): string {
+  return `${address.slice(0, 6)}\u2026${address.slice(-4)}`;
+}
+
+/** The inline row for what is known about the recipient, or null when it is good news. */
+function lineFor(state: Ready): Line | null {
   const status = state.status;
   switch (status.kind) {
     case 'blocked':
       return {
-        tone: 'danger' as const,
-        text: status.reason === 'burn' ? copy.send.burn : copy.send.tokenContract('token'),
+        tone: 'danger',
+        title: sendCopy.checks.caution,
+        message:
+          status.reason === 'burn' ? sendCopy.status.burn : sendCopy.status.tokenContract('token'),
       };
     case 'clipboard-mismatch':
-      return { tone: 'danger' as const, text: copy.send.clipboardTitle };
+      return {
+        tone: 'warning',
+        title: sendCopy.checks.caution,
+        message: sendCopy.status.clipboard,
+      };
     case 'similar':
-      return { tone: 'danger' as const, text: copy.send.lookalikeTitle(status.of.label) };
+      return {
+        tone: 'warning',
+        title: sendCopy.status.lookalike(status.of.label),
+        message: sendCopy.status.lookalikeBody(shortAddress(status.of.address)),
+      };
     case 'ens-changed':
-      return { tone: 'danger' as const, text: copy.send.nameChanged(status.name) };
+      return {
+        tone: 'warning',
+        title: sendCopy.checks.caution,
+        message: sendCopy.status.nameChanged(status.name),
+      };
     case 'contract':
-      return { tone: 'warning' as const, text: copy.send.contract };
+      return { tone: 'warning', title: sendCopy.checks.caution, message: sendCopy.status.contract };
     case 'delegated':
-      return { tone: 'warning' as const, text: copy.send.delegated };
+      return {
+        tone: 'warning',
+        title: sendCopy.checks.caution,
+        message: sendCopy.status.delegated,
+      };
     case 'own':
-      return { tone: 'neutral' as const, text: copy.send.ownAccount(status.name) };
-    case 'known':
-      return { tone: 'safe' as const, text: copy.send.knownAddress(status.name, status.times) };
+      return { tone: 'info', title: status.name, message: sendCopy.status.own };
     case 'new':
       return {
-        tone: 'warning' as const,
-        text:
-          state.chainRecordMissing && state.name !== null
-            ? copy.send.chainRecordMissing(state.name, chainName)
-            : copy.send.newAddress,
+        tone: 'warning',
+        title: sendCopy.status.first,
+        message: sendCopy.status.firstHint,
       };
+    case 'known':
+      return null;
   }
 }
 
 function problemText(
   state: Extract<RecipientState, { kind: 'typo' | 'invalid' | 'name-problem' }>,
-) {
-  if (state.kind === 'typo') return copy.send.typo;
-  if (state.kind === 'invalid') return copy.send.notAddress;
+): string {
+  if (state.kind === 'typo') return sendCopy.status.typo;
+  if (state.kind === 'invalid') return sendCopy.status.invalid;
   switch (state.problem.kind) {
     case 'unusual':
-      return copy.send.unusualName;
+      return sendCopy.status.unusualName;
     case 'no-address':
-      return copy.send.nameHasNoAddress(state.problem.name);
+      return sendCopy.status.nameNotFound;
     case 'unconfirmed':
-      return copy.send.nameUnconfirmed;
+      return sendCopy.status.nameUnconfirmed;
   }
 }
 
@@ -117,18 +155,21 @@ export function RecipientStep({
   text,
   onChangeText,
   state,
-  chainName,
   notice,
-  onScan,
+  recents,
+  contacts,
+  offline,
   onPaste,
   onTextPasted,
   onContinue,
 }: RecipientStepProps) {
-  const wallet = useWallet();
-  const contacts = useStore(wallet.persona, (data) => data.contacts);
   const [checked, setChecked] = useState(false);
   const ready = state.kind === 'ready' ? state : null;
-  const line = ready === null ? null : statusLine(ready, chainName);
+  const line = ready === null ? null : lineFor(ready);
+  const lookingUp = state.kind === 'looking-up';
+  const phase = useSlowOp({ running: lookingUp, timeoutMs: slowOpTimeouts.chainRead });
+  // A name needs the network; a pasted address does not.
+  const needsNetwork = offline && text.trim() !== '' && !isAddress(text.trim(), { strict: false });
   const problem =
     state.kind === 'typo' || state.kind === 'invalid' || state.kind === 'name-problem'
       ? problemText(state)
@@ -138,75 +179,111 @@ export function RecipientStep({
   const canContinue = ready !== null && ready.canContinue && (!ready.acknowledgement || checked);
   const continueBlocker =
     ready === null
-      ? copy.send.continueNeedsRecipient
+      ? sendCopy.needsRecipient
       : ready.acknowledgement && !checked
-        ? copy.send.continueNeedsTick
-        : (line?.text ?? copy.send.continueNeedsRecipient);
+        ? sendCopy.needsTick
+        : (line?.message ?? sendCopy.needsRecipient);
   // Only a failed two-source code check turns Continue off for an address that is not blocked.
   const unverified = ready !== null && !ready.canContinue && ready.status.kind !== 'blocked';
+  const known = ready?.status.kind === 'known' ? ready.status : null;
+  const listed = recents.length > 0;
 
   return (
     <View style={styles.step}>
-      <TextField
-        label={copy.send.to}
-        value={text}
-        onChangeText={(next) => {
-          setChecked(false);
-          if (looksPasted(text, next)) onTextPasted(next);
-          onChangeText(next);
-        }}
-        placeholder={copy.send.placeholder}
-        autoCapitalize="none"
-        autoCorrect={false}
-        {...(problem === undefined ? {} : { error: problem })}
-        trailing={
-          <View style={styles.accessories}>
-            <Button variant="ghost" size="sm" label={copy.send.paste} onPress={onPaste} />
-            <Button variant="ghost" size="sm" label={copy.send.scan} onPress={onScan} />
-          </View>
-        }
-        testID="send-recipient-input"
-      />
+      <View style={styles.field}>
+        <TextField
+          label={sendCopy.field.label}
+          value={text}
+          onChangeText={(next) => {
+            setChecked(false);
+            if (looksPasted(text, next)) onTextPasted(next);
+            onChangeText(next);
+          }}
+          placeholder={sendCopy.field.placeholder}
+          helper={sendCopy.field.helper}
+          autoCapitalize="none"
+          autoCorrect={false}
+          {...(problem === undefined ? {} : { error: problem })}
+          trailing={
+            <Button variant="ghost" size="sm" label={sendCopy.field.paste} onPress={onPaste} />
+          }
+          testID="send-recipient-input"
+        />
 
-      {notice === undefined ? null : (
-        <AppText variant="footnote" accessibilityLiveRegion="polite" testID="send-token-notice">
-          {notice}
-        </AppText>
-      )}
-
-      {state.kind === 'looking-up' ? (
-        <AppText variant="footnote" color="secondary">
-          {copy.send.lookingUp}
-        </AppText>
-      ) : null}
-
-      {ready !== null && line !== null ? (
-        <View style={styles.status} {...liveRegion('polite')}>
-          <Announce message={line.text} />
-          <Badge
-            variant={line.tone}
-            label={line.tone === 'danger' ? 'Check this' : line.tone === 'safe' ? 'Known' : 'Note'}
-          />
-          <AppText variant="footnote" testID="recipient-status">
-            {line.text}
+        {notice === undefined ? null : (
+          <AppText variant="footnote" accessibilityLiveRegion="polite" testID="send-token-notice">
+            {notice}
           </AppText>
-        </View>
-      ) : null}
+        )}
+
+        {text.trim() === '' && state.kind === 'empty' ? (
+          <AppText variant="callout" color="tertiary" style={styles.meta}>
+            {sendCopy.status.idle}
+          </AppText>
+        ) : null}
+
+        {needsNetwork ? (
+          <AppText
+            variant="callout"
+            color="secondary"
+            style={styles.meta}
+            testID="send-name-offline"
+          >
+            {sendCopy.lookup.offline}
+          </AppText>
+        ) : null}
+
+        {lookingUp && !needsNetwork ? (
+          <View style={styles.looking} testID="send-looking-up">
+            <Spinner size={theme.size['icon-md']} />
+            <AppText variant="callout" color="secondary">
+              {sendCopy.lookup.working}
+            </AppText>
+          </View>
+        ) : null}
+        {lookingUp ? (
+          <ProgressLine
+            phase={phase}
+            words={sendCopy.lookup.explain}
+            stuckWords={sendCopy.lookup.stuck}
+            testID="send-lookup-progress"
+          />
+        ) : null}
+
+        {known !== null && ready !== null ? (
+          <View style={styles.result} testID="recipient-status" {...liveRegion('polite')}>
+            <Announce message={sendCopy.status.known(known.name, known.times)} />
+            <Identicon address={ready.address} size={identiconSmall} />
+            <AppText variant="callout" style={styles.grow}>
+              {sendCopy.status.known(known.name, known.times)}
+            </AppText>
+            <Icon name="check" size={theme.size['icon-md']} color={theme.color.status.safe} />
+          </View>
+        ) : null}
+      </View>
+
+      {line === null ? null : (
+        <Enter>
+          <Banner
+            variant={line.tone}
+            title={line.title}
+            message={line.message}
+            testID="recipient-status"
+          />
+        </Enter>
+      )}
 
       {unverified ? (
         <AppText variant="footnote" color="secondary" testID="recipient-unverified">
-          {copy.send.unverified}
+          {sendCopy.status.unverified}
         </AppText>
       ) : null}
 
       {ready !== null && similar !== null ? (
         <>
-          <AppText variant="footnote" color="secondary">
-            {copy.send.lookalikeBody}
-          </AppText>
           <SimilarDiff typed={ready.address} of={similar.of.address} />
           <Checkbox
-            label={copy.send.lookalikeCheck}
+            label={sendCopy.status.lookalikeCheck}
             checked={checked}
             onChange={setChecked}
             testID="send-lookalike-check"
@@ -216,12 +293,9 @@ export function RecipientStep({
 
       {ready !== null && mismatch !== null ? (
         <>
-          <AppText variant="footnote" color="secondary">
-            {copy.send.clipboardBody}
-          </AppText>
           <View style={styles.diff}>
             <AppText variant="caption" color="secondary">
-              {copy.send.clipboardCopied}
+              {sendCopy.status.clipboardCopied}
             </AppText>
             <AddressText
               address={mismatch.copied}
@@ -229,7 +303,7 @@ export function RecipientStep({
               testID="clipboard-copied"
             />
             <AppText variant="caption" color="secondary">
-              {copy.send.clipboardPasted}
+              {sendCopy.status.clipboardPasted}
             </AppText>
             <AddressText
               address={ready.address}
@@ -240,7 +314,7 @@ export function RecipientStep({
           <Button
             variant="secondary"
             size="md"
-            label={copy.send.clipboardUseCopied}
+            label={sendCopy.status.clipboardUse}
             onPress={() => {
               setChecked(false);
               onChangeText(mismatch.copied);
@@ -248,7 +322,7 @@ export function RecipientStep({
             testID="clipboard-use-copied"
           />
           <Checkbox
-            label={copy.send.clipboardCheck}
+            label={sendCopy.status.clipboardCheck}
             checked={checked}
             onChange={setChecked}
             testID="send-clipboard-check"
@@ -260,26 +334,54 @@ export function RecipientStep({
         <AddressText address={ready.address} testID="resolved-address" />
       ) : null}
 
-      {state.kind === 'empty' && contacts.length > 0 ? (
+      {state.kind === 'empty' ? (
         <View>
-          <SectionHeader title={copy.send.addressBook} />
-          {contacts.map((contact) => (
-            <Row
-              key={contact.address}
-              variant="contact"
-              title={contact.name}
-              leading={<Monogram name={contact.name} />}
-              subtitle={`${contact.address.slice(0, 6)}\u2026${contact.address.slice(-4)}`}
-              onPress={() => {
-                onChangeText(contact.address);
-              }}
-            />
-          ))}
+          <SectionHeader title={sendCopy.recents.title} />
+          {listed ? (
+            <View accessibilityRole="list" accessibilityLabel={sendCopy.recents.list}>
+              {recents.map((person, index) => (
+                <Enter key={person.address} index={index}>
+                  <Row
+                    variant="contact"
+                    title={person.name ?? shortAddress(person.address)}
+                    {...(person.name === null ? {} : { subtitle: shortAddress(person.address) })}
+                    leading={<Identicon address={person.address} />}
+                    onPress={() => {
+                      onChangeText(person.address);
+                    }}
+                    testID={`recent-${person.address}`}
+                  />
+                </Enter>
+              ))}
+            </View>
+          ) : (
+            <AppText variant="callout" color="secondary" testID="recents-empty">
+              {sendCopy.recents.empty}
+            </AppText>
+          )}
+          {contacts.length > 0 ? (
+            <>
+              <SectionHeader title={sendCopy.recents.book} />
+              {contacts.map((contact, index) => (
+                <Enter key={contact.address} index={index}>
+                  <Row
+                    variant="contact"
+                    title={contact.name}
+                    subtitle={shortAddress(contact.address)}
+                    leading={<Identicon address={contact.address} />}
+                    onPress={() => {
+                      onChangeText(contact.address);
+                    }}
+                  />
+                </Enter>
+              ))}
+            </>
+          ) : null}
         </View>
       ) : null}
 
       <Button
-        label={copy.send.continue}
+        label={sendCopy.continue}
         state={canContinue ? 'default' : 'disabled'}
         {...(canContinue ? {} : { hint: continueBlocker })}
         onPress={onContinue}
@@ -291,7 +393,17 @@ export function RecipientStep({
 
 const styles = StyleSheet.create({
   step: { gap: theme.space['4'] },
-  accessories: { flexDirection: 'row' },
-  status: { gap: theme.space['2'] },
+  field: { gap: theme.space['2'] },
+  meta: { paddingHorizontal: theme.space['1.5'] },
+  looking: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2.5'] },
+  result: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.xl,
+    flexDirection: 'row',
+    gap: theme.space['3'],
+    padding: theme.space['2.5'],
+  },
+  grow: { flex: 1 },
   diff: { gap: theme.space['2'] },
 });

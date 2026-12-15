@@ -1,4 +1,4 @@
-import type { Address, Hex } from 'viem';
+import type { Address } from 'viem';
 
 import type { Contact, SentRecord } from '../store/persona';
 import { recentRecipients } from './recents';
@@ -9,7 +9,7 @@ const bo: Address = '0x3Bd2F0a91c77E4b2D10e8aC5b6F4D2e9a01d19aC';
 
 function sent(overrides: Partial<SentRecord>): SentRecord {
   return {
-    hash: '0x01' as Hex,
+    hash: '0x01',
     chainId: 11155111,
     from: me,
     to: ana,
@@ -58,7 +58,7 @@ describe('recentRecipients', () => {
 
   it('stops at five', () => {
     const many = Array.from({ length: 8 }, (_, i) =>
-      sent({ to: `0x${String(i + 1).padStart(40, '0')}` as Address, sentAtMs: 100 - i }),
+      sent({ to: `0x${String(i + 1).padStart(40, "0")}`, sentAtMs: 100 - i }),
     );
     expect(recentRecipients(many, [], me)).toHaveLength(5);
   });

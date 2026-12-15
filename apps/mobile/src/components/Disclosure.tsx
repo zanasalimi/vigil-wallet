@@ -27,7 +27,9 @@ export function Disclosure({
 }: DisclosureProps) {
   const [open, setOpen] = useState(initiallyOpen);
   const turn = useSharedValue(initiallyOpen ? 1 : 0);
-  const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 180}deg` }] }));
+  const chevron = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${String(turn.value * 180)}deg` }],
+  }));
 
   function toggle() {
     haptic('selection');

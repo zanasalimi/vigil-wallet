@@ -23,7 +23,8 @@ env:
       WORD_COUNT: '12'
       PIN: ${PIN}
 - tapOn: Send
-- assertVisible: Address or ENS name
+- assertVisible: Address or name
+- assertVisible: People you send to will appear here.
 # A new wallet has no contacts, so the address book section is not shown.
 - assertNotVisible: Address book
 
@@ -48,7 +49,7 @@ env:
     point: 99%,50%
 - eraseText: 100
 - inputText: ${BURN}
-- assertVisible: Nobody controls this address. Anything sent here is gone for good.
+- assertVisible: This address can't receive funds you can get back.
 - assertVisible:
     id: send-continue
     enabled: false
@@ -57,49 +58,43 @@ env:
     point: 99%,50%
 - eraseText: 100
 - inputText: ${FRIEND}
-- assertVisible: You haven't sent to this address before. Check it with the person you're paying.
+- assertVisible: First time sending here
 - assertVisible:
     id: send-continue
     enabled: true
 
-# Amount rules.
+# Amount rules, typed on the pad.
 - tapOn:
     id: send-continue
-- tapOn:
-    id: send-amount-input
-- inputText: '0.1234567890123456789'
-- assertVisible: ETH allows up to 18 decimal places.
-- tapOn:
-    id: send-amount-input
-- eraseText: 100
-- inputText: '0'
+- assertVisible: Enter an amount to continue.
+- tapOn: '0'
 - assertVisible:
     id: send-review
     enabled: false
-- tapOn:
-    id: send-amount-input
-- eraseText: 100
-- inputText: '99999999'
-- assertVisible: That's more than your balance of .*
-- tapOn:
-    id: send-amount-input
-- eraseText: 100
-- tapOn:
-    id: send-max
+- tapOn: Decimal point
+- tapOn: '1'
+- tapOn: Max
+- assertVisible: 'Network fee: .*'
+- tapOn: Delete
+- tapOn: '0'
+- tapOn: '0'
+- tapOn: '1'
 - assertVisible:
-    id: send-fee-row
-# The full balance is wider than half the field, so the first tap lands inside it and leaves
-# the digits right of the cursor. The second tap lands past what is left.
-- tapOn:
-    id: send-amount-input
-- eraseText: 100
-- tapOn:
-    id: send-amount-input
-- eraseText: 100
-- inputText: '0.0001'
-- assertVisible: Network fee · up to .*
+    id: send-review
+    enabled: true
 - tapOn:
     id: send-review
+
+# The checks stage: the guardian scans, then says what it found. The recipient shows in full.
+- extendedWaitUntil:
+    visible: (Looks safe|Check this)
+    timeout: 20000
+- assertVisible: 0x0000.*0B0b
+- assertNotVisible: gwei
+- assertVisible:
+    id: checks-sign
+- tapOn:
+    id: checks-sign
 
 # The native sheet: what leaves, to whom, and one clear way forward. It is the only place that
 # can sign, so everything is read from it and nothing from the JavaScript screen.
@@ -124,6 +119,15 @@ env:
     file: subflows/presence.yaml
     env:
       PIN: ${PIN}
+# The result screen names the amount and the recipient and says it is waiting to confirm.
+- extendedWaitUntil:
+    visible:
+      id: sent-done
+    timeout: 120000
+- assertVisible: Sent
+- assertVisible: Waiting for the network to confirm
+- tapOn:
+    id: sent-done
 - extendedWaitUntil:
     visible:
       id: home-tab-activity
@@ -140,8 +144,8 @@ env:
 - tapOn:
     id: send-recipient-input
 - inputText: ${FRIEND_LOOKALIKE}
-- assertVisible: This looks like .*, but it isn't
-- assertVisible: The start and end match an address you've used, the middle doesn't.*
+- assertVisible: Looks like .*, but isn't.
+- assertVisible: This looks like .*, an address you've used. Check every character.
 - assertVisible:
     id: send-continue
     enabled: false
