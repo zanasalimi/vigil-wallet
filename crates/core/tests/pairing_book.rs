@@ -814,6 +814,44 @@ fn the_new_guardian_takes_a_moved_vault_only_from_its_owner_and_as_the_chain_sho
 }
 
 #[test]
+fn a_moved_vault_takes_the_place_its_waiting_pairing_holds_and_no_more() {
+    let new = pairing(1, 3);
+    let old = pairing(1, 2);
+    let mut book = PairingBook::empty();
+    for n in 1..MAX_GUARDED_VAULTS {
+        let seed = u8::try_from(n).unwrap();
+        book = guarding(&book, &pairing(40 + seed, 140 + seed).guardian, seed, seed).0;
+    }
+    let book = book
+        .paired(new.guardian.clone(), guardian_key(&new.guardian, 0))
+        .unwrap();
+    let moved_frame = |salt_byte: u8| {
+        let (_, pin) = owning(&PairingBook::empty(), &old.owner, salt_byte);
+        let mut moved = pin;
+        moved.guardian = new.guardian.own;
+        moved.canceller = Address::repeat_byte(salt_byte);
+        let frame = move_frame(
+            &new.phones.main_key,
+            &new.owner,
+            moved.safe,
+            moved.delay,
+            moved.canceller,
+        )
+        .unwrap();
+        let reads = healthy(&config_of(&moved, new.guardian.params.cooldown_secs));
+        (frame, reads)
+    };
+    let (frame, reads) = moved_frame(1);
+    let book = book.joined(&id(&new.guardian), &frame, &reads).unwrap();
+    assert_eq!(book.vault_refs().len(), MAX_GUARDED_VAULTS);
+    let (frame, reads) = moved_frame(2);
+    assert_eq!(
+        book.joined(&id(&new.guardian), &frame, &reads),
+        Err(BookError::GuardingFull)
+    );
+}
+
+#[test]
 fn forgetting_keeps_only_the_newest_eight_inactive_pins() {
     let mut book = PairingBook::empty();
     let mut forgotten = Vec::new();
