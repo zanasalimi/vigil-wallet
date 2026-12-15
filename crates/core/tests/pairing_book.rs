@@ -16,8 +16,8 @@ use book_support::*;
 use pairing_support::Key;
 use vigil_core::pairing::{
     BookError, DelayReads, GuardianKey, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS,
-    PairKey, PairingBook, PinState, RecoveredVault, VaultPin, VaultRole, check_not_self,
-    move_frame,
+    PairKey, PairRole, PairedRecord, PairingBook, PinState, RecoveredVault, VaultPin, VaultRole,
+    check_not_self, move_frame,
 };
 use vigil_core::vault::VaultSnapshot;
 
@@ -633,6 +633,31 @@ fn a_replacement_may_change_only_the_guardian_and_its_canceller() {
     assert_eq!(
         book.staged(key_of(&pin), other_guardian, new.owner.clone(), U256::ZERO),
         Err(BookError::Mismatch)
+    );
+    // The successor must be this owner's pairing with the new guardian on the vault's network,
+    // and each field is checked on its own.
+    let edits: [fn(&mut PairedRecord); 3] = [
+        |record| record.role = PairRole::Guardian,
+        |record| record.own = Address::repeat_byte(9),
+        |record| record.params.chain_id = 1,
+    ];
+    for edit in edits {
+        let mut successor = new.owner.clone();
+        edit(&mut successor);
+        assert_eq!(
+            book.staged(key_of(&pin), replacement, successor, U256::ZERO),
+            Err(BookError::Mismatch)
+        );
+    }
+    let mut same_guardian = pin;
+    same_guardian.canceller = Address::repeat_byte(3);
+    assert_eq!(
+        book.staged(key_of(&pin), same_guardian, old.owner.clone(), U256::ZERO),
+        Err(BookError::Mismatch)
+    );
+    assert!(
+        book.staged(key_of(&pin), replacement, new.owner.clone(), U256::ZERO)
+            .is_ok()
     );
     // A guarded vault is not the owner's to replace.
     let g = pairing(5, 6);

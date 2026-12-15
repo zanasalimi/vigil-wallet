@@ -894,7 +894,6 @@ impl PairingBook {
             || successor.own != current.owner
             || successor.peer != replacement.guardian
             || successor.params.chain_id != vault.chain_id
-            || successor.peer == current.guardian
         {
             return Err(BookError::Mismatch);
         }
