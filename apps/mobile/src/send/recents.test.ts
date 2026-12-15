@@ -58,7 +58,7 @@ describe('recentRecipients', () => {
 
   it('stops at five', () => {
     const many = Array.from({ length: 8 }, (_, i) =>
-      sent({ to: `0x${String(i + 1).padStart(40, "0")}`, sentAtMs: 100 - i }),
+      sent({ to: `0x${String(i + 1).padStart(40, '0')}`, sentAtMs: 100 - i }),
     );
     expect(recentRecipients(many, [], me)).toHaveLength(5);
   });
