@@ -62,7 +62,6 @@ export const sendCopy = {
   needsTick: 'Tick the box above first.',
   amount: {
     asset: (symbol: string, network: string) => `${symbol} on ${network}`,
-    balance: (amount: string) => `Balance ${amount}`,
     assets: 'Asset',
     fee: (headline: string) => `Network fee: ${headline}`,
     feeFirst: 'The network fee goes to the network, not to Vigil.',

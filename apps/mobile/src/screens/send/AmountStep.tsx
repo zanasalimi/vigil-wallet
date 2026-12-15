@@ -183,15 +183,10 @@ export function AmountStep({
         symbol={asset.symbol}
         over={over}
         alt={alt}
+        available={`${formatTokenDetail(asset.balance, asset.decimals)} ${asset.symbol}`}
         onPreset={preset}
         disabled={reviewing}
       />
-
-      <AppText variant="footnote" color="secondary" style={styles.centred}>
-        {sendCopy.amount.balance(
-          `${formatTokenDetail(asset.balance, asset.decimals)} ${asset.symbol}`,
-        )}
-      </AppText>
 
       {message === null ? null : (
         <View style={styles.error} {...liveRegion('polite')} testID="send-amount-error">
@@ -299,7 +294,6 @@ const styles = StyleSheet.create({
     gap: theme.space['2'],
     justifyContent: 'center',
   },
-  centred: { textAlign: 'center' },
   error: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   errorText: { flex: 1 },
   note: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },

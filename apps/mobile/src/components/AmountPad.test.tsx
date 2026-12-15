@@ -84,6 +84,13 @@ describe('AmountPad', () => {
     expect(screen.queryByTestId('amount-alt')).toBeNull();
   });
 
+  it('says what is available, with the estimate when there is one', async () => {
+    await render(setup({ value: '1', alt: 'about $1,200.00', available: '9.2000 ETH' }).view);
+    expect(screen.getByText('about $1,200.00 · max 9.2000 ETH')).toBeOnTheScreen();
+    await render(setup({ value: '1', available: '9.2000 ETH' }).view);
+    expect(screen.getByText('Available 9.2000 ETH')).toBeOnTheScreen();
+  });
+
   it('offers 25%, 50% and Max', async () => {
     const { view, onPreset } = setup();
     await render(view);

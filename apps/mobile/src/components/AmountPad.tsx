@@ -30,6 +30,8 @@ export interface AmountPadProps {
   over?: boolean;
   /** The dollar estimate, already formatted, or nothing when there is no usable price. */
   alt?: string | null;
+  /** What can be spent, with its unit, such as `1.25 ETH`. It rides on the same line as the estimate. */
+  available?: string | null;
   onPreset?: (preset: AmountPreset) => void;
   disabled?: boolean;
   testID?: string;
@@ -64,6 +66,7 @@ export function AmountPad({
   symbol,
   over = false,
   alt = null,
+  available = null,
   onPreset,
   disabled = false,
   testID = 'amount-pad',
@@ -147,11 +150,22 @@ export function AmountPad({
             </Animated.Text>
           </Animated.View>
         </Animated.View>
-        {alt === null ? null : (
+        {alt === null && available === null ? null : (
           <View style={styles.alt} testID="amount-alt">
-            <Icon name="swap" size={theme.size['icon-sm']} color={theme.color.text.secondary} />
+            {alt === null ? null : (
+              <Icon name="swap" size={theme.size['icon-sm']} color={theme.color.text.secondary} />
+            )}
             <AppText variant="subhead" color="secondary" weight="500" style={styles.tabular}>
-              {alt}
+              {[
+                alt,
+                available === null
+                  ? null
+                  : alt === null
+                    ? componentCopy.amountPad.available(available)
+                    : componentCopy.amountPad.maxOf(available),
+              ]
+                .filter((part) => part !== null)
+                .join(' · ')}
             </AppText>
           </View>
         )}

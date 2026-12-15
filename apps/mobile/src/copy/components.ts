@@ -92,5 +92,7 @@ export const componentCopy = {
     half: '50%',
     max: 'Max',
     over: 'More than you have',
+    available: (amount: string) => `Available ${amount}`,
+    maxOf: (amount: string) => `max ${amount}`,
   },
 } as const;

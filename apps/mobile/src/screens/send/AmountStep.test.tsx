@@ -67,7 +67,7 @@ describe('AmountStep', () => {
   it('names the asset and the balance and keeps Review off with the reason beside it', async () => {
     await render(setup().view);
     expect(screen.getByText('ETH on Sepolia')).toBeOnTheScreen();
-    expect(screen.getByText('Balance 1.25 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('Available 1.25 ETH')).toBeOnTheScreen();
     expect(screen.getByTestId('send-review')).toBeDisabled();
     expect(screen.getByText('Enter an amount to continue.')).toBeOnTheScreen();
   });
@@ -80,7 +80,7 @@ describe('AmountStep', () => {
     expect(screen.queryByText(/up to 0.0000252 ETH/)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText('Network fee up to 0.0000252 ETH')).toBeOnTheScreen();
-    expect(screen.getByText('about $600.00')).toBeOnTheScreen();
+    expect(screen.getByText(/about \$600.00/)).toBeOnTheScreen();
   });
 
   it('says a small amount of test coins on a test network, with no dollars', async () => {
