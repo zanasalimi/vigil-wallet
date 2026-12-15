@@ -361,6 +361,19 @@ fn a_new_pairing_never_takes_the_legacy_key_or_an_index_past_the_tree() {
         PairingBook::empty().paired(p.owner.clone(), guardian_key(&p.guardian, 0)),
         Err(BookError::WrongState)
     );
+    // Text the exchange would refuse is not taken from a stored record either.
+    let mut hidden_label = p.owner.clone();
+    hidden_label.peer_label = "Pixel\u{202e}8".into();
+    let mut hidden_name = p.guardian.clone();
+    hidden_name.owner_name = "Ana\u{200b}".into();
+    assert_eq!(
+        PairingBook::empty().paired(hidden_label, owner_key()),
+        Err(BookError::Mismatch)
+    );
+    assert_eq!(
+        PairingBook::empty().paired(hidden_name, guardian_key(&p.guardian, 0)),
+        Err(BookError::Mismatch)
+    );
     let elsewhere = PairKey::Guardian {
         key: GuardianKey::Tree { index: 0 },
         address: Address::repeat_byte(3),
