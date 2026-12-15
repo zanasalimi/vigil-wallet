@@ -613,6 +613,30 @@ fn an_owner_replaces_its_guardian_only_with_the_old_guardians_signature_and_the_
             successor: new.owner.peer
         }));
     assert!(view.successors.is_empty());
+    // The pairing that was replaced is retired for good: going back to that guardian takes a
+    // new pairing.
+    let mut back = replacement;
+    back.guardian = old.owner.peer;
+    back.canceller = Address::repeat_byte(0x45);
+    assert_eq!(
+        done.staged(key_of(&pin), back, old.owner.clone(), U256::from(5)),
+        Err(BookError::Mismatch)
+    );
+}
+
+#[test]
+fn a_replacement_may_name_a_pairing_with_the_new_guardian_already_in_the_book() {
+    let old = pairing(1, 2);
+    let new = pairing(1, 3);
+    let (book, pin) = owning(&PairingBook::empty(), &old.owner, 1);
+    let book = book.paired(new.owner.clone(), owner_key()).unwrap();
+    let mut replacement = pin;
+    replacement.guardian = new.owner.peer;
+    replacement.canceller = Address::repeat_byte(0x44);
+    let staged = book
+        .staged(key_of(&pin), replacement, new.owner.clone(), U256::from(4))
+        .unwrap();
+    assert_eq!(staged.view().successors[0].pairing.id, id(&new.owner));
 }
 
 #[test]
