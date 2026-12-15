@@ -92,10 +92,10 @@ export const onboardingCopy = {
   backupFileBodyNoWords: 'The file holds your wallet words only. Guardian words are kept on paper.',
   recommended: 'Recommended',
   later: 'Do it later',
-  laterTitle: 'Skip the backup?',
+  laterTitle: 'Leave this?',
   laterBody: "Without a backup, a lost phone means lost funds. You'll see a reminder on Home.",
-  laterStay: 'Back up now',
-  laterLeave: 'Do it later',
+  laterStay: 'Stay',
+  laterLeave: 'Leave',
   backupError: "Couldn't start the backup. Try again.",
 
   phraseWriteTitle: 'Write down these 12 words',
