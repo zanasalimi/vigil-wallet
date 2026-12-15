@@ -18,10 +18,12 @@ async function setup(service: Partial<VaultsService> = {}) {
 
 describe('VaultSetupScreen', () => {
   it('creates the vault, shows the two steps, then moves on to pairing', async () => {
-    const createVault = jest.fn().mockImplementation(async (_input, onStep) => {
-      onStep('confirming');
-      return { ok: true, value: undefined };
-    });
+    const createVault = jest
+      .fn()
+      .mockImplementation((_input: unknown, onStep: (step: 'confirming') => void) => {
+        onStep('confirming');
+        return Promise.resolve({ ok: true, value: undefined });
+      });
     const nav = await setup({ createVault });
     await fireEvent.changeText(screen.getByLabelText('Vault name'), 'Savings');
     await fireEvent.press(screen.getByText('Create vault'));

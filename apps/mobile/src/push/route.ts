@@ -20,7 +20,7 @@ export function routeForTap(alerts: readonly Alert[], vaults: readonly TapVault[
       (best, alert) => (best === null || alert.lastSeenMs > best.lastSeenMs ? alert : best),
       null,
     );
-  if (newest === null || newest.role !== 'vault') return '/alerts';
+  if (newest?.role !== 'vault') return '/alerts';
   const vault = vaults.find((entry) => entry.safe.toLowerCase() === newest.address.toLowerCase());
   if (vault === undefined) return '/alerts';
   return vault.role === 'owner' ? `/vault/${vault.id}` : `/guarding/${vault.id}`;

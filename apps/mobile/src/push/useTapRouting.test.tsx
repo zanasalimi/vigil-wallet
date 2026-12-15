@@ -45,25 +45,24 @@ async function mount(
   return { navigate, flags, view };
 }
 
-const queued = (): Alert =>
-  ({
-    key: 'k',
-    kind: 'vault_withdrawal_queued',
-    level: 'caution',
-    chainId: 84532,
-    address: safe,
-    role: 'vault',
-    nonce: '1',
-    flagId: 'f',
-    blockNumber: 1n,
-    facts: {},
-    state: 'open',
-    count: 1,
-    firstSeenMs: 1,
-    lastSeenMs: 10,
-    handledAtMs: null,
-    expectedUntilMs: null,
-  }) as Alert;
+const queued = (): Alert => ({
+  key: 'k',
+  kind: 'vault_withdrawal_queued',
+  level: 'caution',
+  chainId: 84532,
+  address: safe,
+  role: 'vault',
+  nonce: '1',
+  flagId: 'f',
+  blockNumber: 1n,
+  facts: {},
+  state: 'open',
+  count: 1,
+  firstSeenMs: 1,
+  lastSeenMs: 10,
+  handledAtMs: null,
+  expectedUntilMs: null,
+});
 
 const withGuarded = {
   snapshot: () =>

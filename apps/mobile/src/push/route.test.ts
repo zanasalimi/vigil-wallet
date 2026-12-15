@@ -22,7 +22,7 @@ function alert(overrides: Partial<Alert>): Alert {
     handledAtMs: null,
     expectedUntilMs: null,
     ...overrides,
-  } as Alert;
+  };
 }
 
 const vaults: TapVault[] = [
@@ -68,7 +68,7 @@ describe('routeForTap', () => {
       role: 'spender',
       kind: 'contract_hacked',
       lastSeenMs: 50,
-    } as Partial<Alert>);
+    });
     expect(routeForTap([vaultEvent, other], vaults)).toBe('/alerts');
   });
 });

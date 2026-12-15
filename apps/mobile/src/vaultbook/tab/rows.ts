@@ -52,7 +52,8 @@ export function guardedRow(vault: VaultSummary): RowLook {
         statusWord: text.statusWord.mismatch,
         waiting: 0,
       };
-    default:
+    case 'quiet':
+    case 'no-guardian':
       return {
         status: text.status.quiet,
         statusIcon: 'shieldCheck',

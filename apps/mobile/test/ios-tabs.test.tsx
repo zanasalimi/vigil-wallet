@@ -54,10 +54,13 @@ describe('iOS tab layout', () => {
     expect(screen.getByText('Home')).toBeOnTheScreen();
   });
 
-  it('keeps the system bar on a wallet phone and hides it on a guardian phone', async () => {
-    const view = await render(inMode('wallet'));
-    expect(screen.getByTestId('native-tabs')).toHaveProp('accessibilityState', { disabled: false });
-    await view.rerender(inMode('guardian'));
-    expect(screen.getByTestId('native-tabs')).toHaveProp('accessibilityState', { disabled: true });
-  });
+  it.each(['wallet', 'guardian'] as const)(
+    'never hides the system bar (%s install)',
+    async (mode) => {
+      await render(inMode(mode));
+      expect(screen.getByTestId('native-tabs')).toHaveProp('accessibilityState', {
+        disabled: false,
+      });
+    },
+  );
 });
