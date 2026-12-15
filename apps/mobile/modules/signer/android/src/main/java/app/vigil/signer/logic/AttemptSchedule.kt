@@ -1,11 +1,15 @@
 package app.vigil.signer.logic
 
 /**
- * How long a wrong PIN costs. The first five attempts are free, and from the sixth failure on
- * each failure adds a longer wait. The wallet is never erased at any count.
+ * How long a wrong password costs. The first ten attempts are free because typos are common
+ * with text; from the tenth failure on, each failure adds a longer wait. The wallet is never
+ * erased at any count.
  */
 object AttemptSchedule {
-  const val FREE_ATTEMPTS = 5
+  const val FREE_ATTEMPTS = 10
+
+  /** From this many failures on, the entry says how many free tries are left. */
+  private const val WARN_FROM = 8
 
   private val delaysMillis = longArrayOf(30_000, 60_000, 300_000, 900_000, 3_600_000)
 
@@ -14,10 +18,14 @@ object AttemptSchedule {
 
   /** Wait imposed after [failedAttempts] failures in a row, zero while attempts are still free. */
   fun delayAfter(failedAttempts: Int): Long {
-    if (failedAttempts <= FREE_ATTEMPTS) return 0
-    val step = (failedAttempts - FREE_ATTEMPTS - 1).coerceAtMost(delaysMillis.lastIndex)
+    if (failedAttempts < FREE_ATTEMPTS) return 0
+    val step = (failedAttempts - FREE_ATTEMPTS).coerceAtMost(delaysMillis.lastIndex)
     return delaysMillis[step]
   }
+
+  /** Free tries left before the first wait, told only when few remain. */
+  fun triesLeftBeforeWait(failedAttempts: Int): Int? =
+    if (failedAttempts in WARN_FROM until FREE_ATTEMPTS) FREE_ATTEMPTS - failedAttempts else null
 
   /** `m:ss`, or `h:mm:ss` above an hour, as the lock-out copy shows it. */
   fun countdown(remainingMillis: Long): String {
@@ -33,16 +41,22 @@ object AttemptSchedule {
   }
 }
 
-/** What the pad says after an unlock attempt failed. */
-enum class PadVerdict { LockedOut, WrongPin, WrongPinWarning, Failed }
+/** What the password entry says after an attempt failed. */
+sealed interface EntryVerdict {
+  data class LockedOut(val remainingMillis: Long) : EntryVerdict
+
+  /** [triesLeft] is set only when the first wait is close. */
+  data class Wrong(val triesLeft: Int?) : EntryVerdict
+
+  data object Failed : EntryVerdict
+}
 
 /**
  * A wait that has just started outranks every message, whatever the failure was, because the
- * pad must close the moment the keys stop working.
+ * entry must close the moment the attempts stop being free.
  */
-fun padVerdict(gate: AttemptGate, wrongPin: Boolean, failedAttempts: Int): PadVerdict = when {
-  gate is AttemptGate.LockedOut -> PadVerdict.LockedOut
-  !wrongPin -> PadVerdict.Failed
-  failedAttempts == AttemptSchedule.FREE_ATTEMPTS -> PadVerdict.WrongPinWarning
-  else -> PadVerdict.WrongPin
+fun entryVerdict(gate: AttemptGate, wrongPassword: Boolean, failedAttempts: Int): EntryVerdict = when {
+  gate is AttemptGate.LockedOut -> EntryVerdict.LockedOut(gate.remainingMillis)
+  !wrongPassword -> EntryVerdict.Failed
+  else -> EntryVerdict.Wrong(AttemptSchedule.triesLeftBeforeWait(failedAttempts))
 }
