@@ -1,0 +1,76 @@
+package app.vigil.signer.logic
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SecretEventsTest {
+  private val outcomes = listOf(
+    SecretOutcome.Unlocked(mustSetPassword = true),
+    SecretOutcome.Unlocked(mustSetPassword = false),
+    SecretOutcome.Wrong(triesLeft = 2),
+    SecretOutcome.LockedOut(30_000),
+    SecretOutcome.Weak,
+    SecretOutcome.Mismatch,
+    SecretOutcome.DifferentRequired,
+    SecretOutcome.Done,
+    SecretOutcome.Cancelled,
+    SecretOutcome.Failed,
+  )
+
+  @Test
+  fun `every outcome goes out under its contract name`() {
+    assertEquals(
+      listOf("unlocked", "unlocked", "wrong", "locked_out", "weak", "mismatch", "different_required", "done", "cancelled", "failed"),
+      outcomes.map { it.toEvent()["outcome"] },
+    )
+  }
+
+  @Test
+  fun `a result carries only the outcome, the wait and the migration flag`() {
+    val allowed = setOf("outcome", "remainingMs", "mustSetPassword")
+    outcomes.forEach { outcome ->
+      val event = outcome.toEvent()
+      assertTrue("$event", allowed.containsAll(event.keys))
+      event.values.forEach { value -> assertTrue("$event", value is String || value is Boolean || value is Long) }
+    }
+  }
+
+  @Test
+  fun `the tries left stay in the native view`() {
+    assertEquals(mapOf("outcome" to "wrong"), SecretOutcome.Wrong(triesLeft = 1).toEvent())
+  }
+
+  @Test
+  fun `locked out tells how long, and unlocked tells whether a password must be set`() {
+    assertEquals(mapOf("outcome" to "locked_out", "remainingMs" to 30_000L), SecretOutcome.LockedOut(30_000).toEvent())
+    assertEquals(mapOf("outcome" to "unlocked", "mustSetPassword" to true), SecretOutcome.Unlocked(true).toEvent())
+  }
+
+  @Test
+  fun `emptiness is reported only for the steps that enable a Next button`() {
+    assertEquals(mapOf("empty" to true), stateEvent(SecretPurpose.Set, empty = true))
+    assertEquals(mapOf("empty" to false), stateEvent(SecretPurpose.ConfirmSet, empty = false))
+    assertEquals(mapOf("empty" to false), stateEvent(SecretPurpose.Second, empty = false))
+    listOf(SecretPurpose.Unlock, SecretPurpose.Change, SecretPurpose.SignFallback, SecretPurpose.Erase).forEach {
+      assertNull(stateEvent(it, empty = false))
+    }
+  }
+
+  @Test
+  fun `purposes and labels read from their wire names and nothing else`() {
+    SecretPurpose.entries.forEach { assertEquals(it, SecretPurpose.fromWire(it.wire)) }
+    SubmitLabel.entries.forEach { assertEquals(it, SubmitLabel.fromWire(it.wire)) }
+    assertNull(SecretPurpose.fromWire("Unlock"))
+    assertNull(SubmitLabel.fromWire("Unlock Vigil"))
+  }
+
+  @Test
+  fun `rules and the meter show only where a new password is chosen`() {
+    assertEquals(
+      setOf(SecretPurpose.Set, SecretPurpose.Change, SecretPurpose.Second),
+      SecretPurpose.entries.filter { it.choosesPassword }.toSet(),
+    )
+  }
+}

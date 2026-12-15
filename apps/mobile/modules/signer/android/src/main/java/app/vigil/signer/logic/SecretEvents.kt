@@ -1,0 +1,77 @@
+package app.vigil.signer.logic
+
+/** What submitting the password field does. Chosen by the screen, carried out natively. */
+enum class SecretPurpose(val wire: String) {
+  Unlock("unlock"),
+  Set("set"),
+  ConfirmSet("confirm_set"),
+  Change("change"),
+  Second("second"),
+  SignFallback("sign_fallback"),
+  Erase("erase"),
+  ;
+
+  /** The steps where a new password is chosen show the rule lines and the strength meter. */
+  val choosesPassword: Boolean
+    get() = this == Set || this == Change || this == Second
+
+  companion object {
+    fun fromWire(wire: String): SecretPurpose? = entries.firstOrNull { it.wire == wire }
+  }
+}
+
+/** The submit button's text, named by key; the words themselves come from native copy. */
+enum class SubmitLabel(val wire: String) {
+  Unlock("unlock"),
+  Continue("continue"),
+  Next("next"),
+  Done("done"),
+  ;
+
+  companion object {
+    fun fromWire(wire: String): SubmitLabel? = entries.firstOrNull { it.wire == wire }
+  }
+}
+
+/** How a submit ended. Only the outcome crosses to JavaScript, never a character or a length. */
+sealed interface SecretOutcome {
+  data class Unlocked(val mustSetPassword: Boolean) : SecretOutcome
+
+  /** [triesLeft] is drawn in the native view and not sent. */
+  data class Wrong(val triesLeft: Int?) : SecretOutcome
+
+  data class LockedOut(val remainingMillis: Long) : SecretOutcome
+
+  data object Weak : SecretOutcome
+
+  data object Mismatch : SecretOutcome
+
+  data object DifferentRequired : SecretOutcome
+
+  data object Done : SecretOutcome
+
+  data object Cancelled : SecretOutcome
+
+  data object Failed : SecretOutcome
+}
+
+fun SecretOutcome.toEvent(): Map<String, Any> =
+  when (this) {
+    is SecretOutcome.Unlocked -> mapOf("outcome" to "unlocked", "mustSetPassword" to mustSetPassword)
+    is SecretOutcome.Wrong -> mapOf("outcome" to "wrong")
+    is SecretOutcome.LockedOut -> mapOf("outcome" to "locked_out", "remainingMs" to remainingMillis)
+    SecretOutcome.Weak -> mapOf("outcome" to "weak")
+    SecretOutcome.Mismatch -> mapOf("outcome" to "mismatch")
+    SecretOutcome.DifferentRequired -> mapOf("outcome" to "different_required")
+    SecretOutcome.Done -> mapOf("outcome" to "done")
+    SecretOutcome.Cancelled -> mapOf("outcome" to "cancelled")
+    SecretOutcome.Failed -> mapOf("outcome" to "failed")
+  }
+
+/** Whether the field is empty, and only for the steps whose Next button needs it. */
+fun stateEvent(purpose: SecretPurpose, empty: Boolean): Map<String, Any>? =
+  if (purpose == SecretPurpose.Set || purpose == SecretPurpose.ConfirmSet || purpose == SecretPurpose.Second) {
+    mapOf("empty" to empty)
+  } else {
+    null
+  }
