@@ -117,7 +117,7 @@ export function bindSession(
     lifecycle: {
       lock: () => shell.lock(),
       reset: async () => {
-        await shell.erase('pin', 'welcome');
+        await shell.erase('password', 'welcome');
         return shell.phase.get().kind === 'onboarding';
       },
     },

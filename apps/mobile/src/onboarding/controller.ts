@@ -305,7 +305,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       go('duress');
     },
     async setDuress() {
-      const result = await vault.setDuress();
+      const result = await vault.setSecondPassword();
       state.set((current) => ({ ...current, duressFailed: result === 'failed' }));
       if (result === 'set') {
         duressSet = true;

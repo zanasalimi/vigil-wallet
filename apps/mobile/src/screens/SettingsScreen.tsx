@@ -115,7 +115,7 @@ export function SettingsScreen({
             leading={glyph('lock')}
             title={copy.security.changePin}
             onPress={() => {
-              void vault.changePin().then((result) => {
+              void vault.changePassword().then((result) => {
                 if (result === 'changed') setToast(copy.security.pinChanged);
               });
             }}

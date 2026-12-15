@@ -32,7 +32,7 @@ export function DuressSetup({ visible, onClose }: DuressSetupProps) {
   const proceed = () => {
     setBusy(true);
     void vault
-      .setDuress()
+      .setSecondPassword()
       .then((result) => {
         if (result === 'set') {
           persona.set((data) => ({ ...data, duressSet: true }));
