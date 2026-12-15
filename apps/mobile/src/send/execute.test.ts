@@ -4,7 +4,7 @@ import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { createStore } from '../store/store';
 import { emptyPersona } from '../store/persona';
-import { executeSend } from './execute';
+import { broadcastSend, executeSend, signSend } from './execute';
 import type { PreparedSend, SendDraft } from './prepare';
 
 const from = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
@@ -358,5 +358,44 @@ describe('executeSend before broadcast', () => {
     );
     expect(broadcasts).toEqual([]);
     expect(result.kind).not.toBe('sent');
+  });
+});
+
+describe('signSend and broadcastSend', () => {
+  const input = { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 };
+
+  it('signs without broadcasting or recording anything', async () => {
+    const { access, persona } = setup(() => Promise.reject(new Error('must not broadcast')));
+    const result = await signSend(
+      {
+        access,
+        signer: fakeSigner({ kind: 'signed', rawTransaction: raw }),
+        persona,
+        nowMs: () => 0,
+      },
+      input,
+    );
+    expect(result).toMatchObject({ kind: 'signed', signed: { rawTransaction: raw } });
+    expect(persona.get().sent).toEqual([]);
+  });
+
+  it('passes a cancelled sheet through with nothing to broadcast', async () => {
+    const { access, persona } = setup(() => Promise.resolve('0x1'));
+    const result = await signSend(
+      { access, signer: fakeSigner({ kind: 'cancelled' }), persona, nowMs: () => 0 },
+      input,
+    );
+    expect(result).toEqual({ kind: 'cancelled' });
+  });
+
+  it('broadcasts what was signed and records the send', async () => {
+    const { access, persona } = setup(() => Promise.resolve('0x1'));
+    const result = await broadcastSend(
+      { access, signer: fakeSigner({ kind: 'cancelled' }), persona, nowMs: () => 9 },
+      input,
+      { rawTransaction: raw, checks: { verdict: null, riskVerdicts: [] } },
+    );
+    expect(result.kind).toBe('sent');
+    expect(persona.get().sent[0]).toMatchObject({ rawTransaction: raw, sentAtMs: 9 });
   });
 });

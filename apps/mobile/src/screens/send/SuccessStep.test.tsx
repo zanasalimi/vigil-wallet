@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { haptic } from '../../components/haptics';
-import { SuccessStep, type SuccessStepProps } from './SuccessStep';
+import { SuccessStep, sendingLateAfterMs, type SuccessStepProps } from './SuccessStep';
 
 jest.mock('../../components/haptics', () => ({ haptic: jest.fn() }));
 jest.mock('../../components/useReducedMotion', () => ({
@@ -25,6 +25,39 @@ function setup(props: Partial<SuccessStepProps> = {}) {
     ),
   };
 }
+
+describe('SuccessStep while sending', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('says Sending with the amount and nothing else while the wait is short', async () => {
+    await render(setup({ view: { kind: 'sending' }, phase: 'working' }).view);
+    expect(screen.getByTestId('send-sending')).toBeOnTheScreen();
+    expect(screen.getByText('Sending…')).toBeOnTheScreen();
+    expect(screen.queryByTestId('sent-done')).toBeNull();
+    expect(screen.queryByTestId('progress-line')).toBeNull();
+  });
+
+  it('words the wait at two seconds, again at five and gives next steps at ten', async () => {
+    jest.useFakeTimers();
+    const onKeepWaiting = jest.fn();
+    const onCheckLater = jest.fn();
+    const props = { view: { kind: 'sending' } as const, onKeepWaiting, onCheckLater };
+    const view = await render(setup({ ...props, phase: 'explain' }).view);
+    expect(screen.getAllByText('Sending…')).toHaveLength(2);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(sendingLateAfterMs);
+    });
+    expect(screen.getByText('Waiting for the network…')).toBeOnTheScreen();
+    await view.rerender(setup({ ...props, phase: 'stuck' }).view);
+    expect(screen.getByText("Still trying. Your funds haven't moved yet.")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Keep waiting'));
+    await fireEvent.press(screen.getByText('Check later in activity'));
+    expect(onKeepWaiting).toHaveBeenCalledTimes(1);
+    expect(onCheckLater).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('SuccessStep', () => {
   it('says Sent with the amount, the recipient and that it is waiting to confirm', async () => {

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Announce } from '../../components/Announce';
@@ -8,11 +8,14 @@ import { Button } from '../../components/Button';
 import { Disclosure } from '../../components/Disclosure';
 import { GuardianMark } from '../../components/GuardianMark';
 import { haptic } from '../../components/haptics';
+import { ProgressLine } from '../../components/ProgressLine';
+import type { SlowOpPhase } from '../../components/slowOp';
 import { Spinner } from '../../components/Spinner';
 import { sendCopy } from '../../copy/send';
 import { theme } from '../../theme';
 
-export type SuccessView = { kind: 'sent' } | { kind: 'error'; offline: boolean };
+export type SuccessView =
+  { kind: 'sending' } | { kind: 'sent' } | { kind: 'error'; offline: boolean };
 
 export interface SuccessStepProps {
   view: SuccessView;
@@ -24,9 +27,17 @@ export interface SuccessStepProps {
   onDone: () => void;
   onActivity: () => void;
   onRetry: () => void;
+  /** Where the broadcast is on the slow ladder, while the view is `sending`. */
+  phase?: SlowOpPhase;
+  onKeepWaiting?: () => void;
+  /** Leaves for Activity while the broadcast is still going; the send is recorded when it lands. */
+  onCheckLater?: () => void;
   /** Opens the explorer through the system browser; absent when the network has none. */
   onExplorer?: () => void;
 }
+
+/** Between the two marks of the shared ladder, the words change once more at five seconds. */
+export const sendingLateAfterMs = 5000;
 
 export function SuccessStep({
   view,
@@ -36,6 +47,9 @@ export function SuccessStep({
   onDone,
   onActivity,
   onRetry,
+  phase = 'idle',
+  onKeepWaiting,
+  onCheckLater,
   onExplorer,
 }: SuccessStepProps) {
   const sent = view.kind === 'sent';
@@ -43,6 +57,51 @@ export function SuccessStep({
     if (sent) haptic('success');
   }, [sent]);
 
+  // The ladder has a step between 'Sending' and 'Still trying' that the shared one has no mark for.
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (view.kind !== 'sending') {
+      setLate(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setLate(true);
+    }, sendingLateAfterMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [view.kind]);
+
+  if (view.kind === 'sending') {
+    const actions = [
+      ...(onKeepWaiting === undefined
+        ? []
+        : [{ label: sendCopy.sent.keepWaiting, onPress: onKeepWaiting }]),
+      ...(onCheckLater === undefined
+        ? []
+        : [{ label: sendCopy.sent.checkLater, onPress: onCheckLater }]),
+    ];
+    return (
+      <View style={styles.step} testID="send-sending">
+        <GuardianMark mood="scan" size="lg" decorative />
+        <AppText variant="title-2" accessibilityRole="header">
+          {sendCopy.sent.sending}
+        </AppText>
+        <AppText variant="display" style={styles.amount}>
+          {amount}
+        </AppText>
+        <AppText variant="body" color="secondary" style={styles.centre}>
+          {sendCopy.sent.to(to)}
+        </AppText>
+        <ProgressLine
+          phase={phase}
+          words={late ? sendCopy.sent.explain : sendCopy.sent.sending}
+          stuckWords={sendCopy.sent.stuck}
+          actions={actions}
+        />
+      </View>
+    );
+  }
   if (!sent) {
     return (
       <View style={styles.step}>

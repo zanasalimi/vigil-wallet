@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 import { formatGwei, type Hex } from 'viem';
 
 import { IconButton } from '../../components/IconButton';
+import { useSlowOp } from '../../components/useSlowOp';
 import { sendCopy } from '../../copy/send';
 import { copy } from '../../copy/copy';
 import { groupDigits } from '../../money/amount';
@@ -16,7 +17,7 @@ import { useHomeData } from '../../home/useHomeData';
 import { nativeInfo } from '../../chains/chains';
 import { balanceKey, type PersonaData } from '../../store/persona';
 import { fiatValueE18, formatFiat, formatTokenDetail } from '../../money/amount';
-import { executeSend } from '../../send/execute';
+import { broadcastSend, signSend } from '../../send/execute';
 import {
   prepareSend,
   type PrepareFailure,
@@ -99,6 +100,9 @@ export function SendScreen({
   const prices = useStore(wallet.prices, (value) => value);
   const { model } = useHomeData(account.address);
   const [stage, setStage] = useState<Stage>({ step: 'recipient' });
+  const [broadcastAttempt, setBroadcastAttempt] = useState(0);
+  const sending = stage.step === 'done' && stage.view.kind === 'sending';
+  const broadcastPhase = useSlowOp({ running: sending, attempt: broadcastAttempt });
   const [text, setText] = useState(prefill?.recipient ?? '');
   const [amountText, setAmountText] = useState(prefill?.amountText ?? '');
   const [assetKey, setAssetKey] = useState<string | null>(null);
@@ -245,42 +249,56 @@ export function SendScreen({
   async function sign(job: CheckJob) {
     if (job.checks === null) return;
     setStage({ step: 'checks', job: { ...job, signing: true, signError: null } });
-    const result = await executeSend(
-      {
-        access: wallet.access,
-        signer: wallet.signer,
-        persona: wallet.persona,
-        nowMs: wallet.nowMs,
-        ...checkDeps,
-      },
-      {
-        draft: job.draft,
-        prepared: job.prepared,
-        signer: account.signer,
-        recipientName: job.recipientName,
-        symbol: job.asset.symbol,
-        decimals: job.asset.decimals,
-        checks: job.checks,
-      },
-    );
+    const deps = {
+      access: wallet.access,
+      signer: wallet.signer,
+      persona: wallet.persona,
+      nowMs: wallet.nowMs,
+      ...checkDeps,
+    };
+    const input = {
+      draft: job.draft,
+      prepared: job.prepared,
+      signer: account.signer,
+      recipientName: job.recipientName,
+      symbol: job.asset.symbol,
+      decimals: job.asset.decimals,
+      checks: job.checks,
+    };
     const idle = { ...job, signing: false };
+    const signed = await signSend(deps, input);
+    if (signed.kind === 'cancelled') {
+      setStage({ step: 'checks', job: idle });
+      return;
+    }
+    if (signed.kind === 'blocked') {
+      setStage({
+        step: 'checks',
+        job: { ...idle, blockedReason: reasonSummary(signed.reasons) ?? copy.send.blocked },
+      });
+      return;
+    }
+    if (signed.kind !== 'signed') {
+      setStage({ step: 'checks', job: { ...idle, signError: sendCopy.checks.signFailed } });
+      return;
+    }
+    // From here the wait is the network's, so the slow ladder starts and the sheet is behind us.
+    setStage({ step: 'done', view: { kind: 'sending' }, job: idle });
+    setBroadcastAttempt(1);
+    const result = await broadcastSend(deps, input, signed.signed);
     if (result.kind === 'sent') {
       setStage({
         step: 'done',
         view: { kind: 'sent' },
         job: { ...idle, sent: { hash: result.hash } },
       });
-    } else if (result.kind === 'cancelled') {
-      setStage({ step: 'checks', job: idle });
     } else if (result.kind === 'blocked') {
       setStage({
         step: 'checks',
         job: { ...idle, blockedReason: reasonSummary(result.reasons) ?? copy.send.blocked },
       });
-    } else if (result.kind === 'broadcast-failed') {
-      setStage({ step: 'done', view: { kind: 'error', offline }, job: idle });
     } else {
-      setStage({ step: 'checks', job: { ...idle, signError: sendCopy.checks.signFailed } });
+      setStage({ step: 'done', view: { kind: 'error', offline }, job: idle });
     }
   }
 
@@ -480,6 +498,13 @@ export function SendScreen({
             }}
             onRetry={() => {
               setStage({ step: 'checks', job: stage.job });
+            }}
+            phase={broadcastPhase}
+            onKeepWaiting={() => {
+              setBroadcastAttempt((n) => n + 1);
+            }}
+            onCheckLater={() => {
+              finish(stage.job, () => onActivity?.());
             }}
           />
         )}
