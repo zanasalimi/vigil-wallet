@@ -412,6 +412,35 @@ fn a_persona_owns_at_most_four_vaults() {
 }
 
 #[test]
+fn a_waiting_owner_pairing_cannot_plan_once_a_recovered_vault_fills_the_last_place() {
+    let mut book = PairingBook::empty();
+    for n in 0..MAX_OWNED_VAULTS - 1 {
+        let seed = u8::try_from(n).unwrap();
+        book = owning(&book, &pairing(1, 10 + seed).owner, seed).0;
+    }
+    let waiting = pairing(1, 20).owner;
+    let book = book.paired(waiting.clone(), owner_key()).unwrap();
+    // A guarded vault takes no owned place.
+    let (book, _) = guarding(&book, &pairing(50, 51).guardian, 0, 7);
+    assert!(book.planned(&id(&waiting), salt(1)).is_ok());
+    let found = planned(&pairing(1, 30).owner, salt(9));
+    let vault = RecoveredVault {
+        role: VaultRole::Owner,
+        account: 0,
+        config: found.clone(),
+        found_at: 5,
+    };
+    let book = book
+        .recovered(&[], &vault, &healthy(&found), true)
+        .unwrap()
+        .book;
+    assert_eq!(
+        book.planned(&id(&waiting), salt(1)),
+        Err(BookError::OwnedFull)
+    );
+}
+
+#[test]
 fn a_full_guardian_refuses_at_the_code_confirmation_before_any_vault_is_planned() {
     let mut book = PairingBook::empty();
     for n in 0..MAX_GUARDED_VAULTS {
