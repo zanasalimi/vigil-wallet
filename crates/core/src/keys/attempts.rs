@@ -299,6 +299,7 @@ mod tests {
         assert_eq!(state.wait_secs(at(10_000)), 30);
         state.password_unlocked(at(20_000));
         assert_eq!(state.wait_secs(at(20_000)), 0);
+        assert_eq!(AttemptState::decode(&state.encode()), state);
         assert_eq!(failed(9).wait_secs(at(10_000)), 0);
     }
 
@@ -342,10 +343,19 @@ mod tests {
             assert_eq!(state.begin_attempt(at(4_100)), Ok(()));
             assert!(state.password_required(at(4_100)));
         }
+        // A phone whose boot id happens to be zero still starts the wait over.
+        let zero_boot = |uptime_secs| Clock {
+            wall_secs: 1_800_000_000,
+            boot_id: 0,
+            uptime_secs,
+        };
+        let mut state = AttemptState::decode(&[]);
+        assert_eq!(state.begin_attempt(zero_boot(u64::MAX - 1)), Err(3_600));
     }
 
     #[test]
     fn the_password_is_required_until_used_after_reboot_72_hours_or_five_biometric_failures() {
+        assert_eq!(PASSWORD_INTERVAL_SECS, 259_200);
         let mut state = AttemptState::new();
         assert!(state.password_required(at(0)));
         state.password_unlocked(at(1_000));
@@ -358,6 +368,16 @@ mod tests {
             ..at(1_001)
         };
         assert!(state.password_required(wall_jump));
+        let boot_only = Clock {
+            wall_secs: at(1_001).wall_secs,
+            ..at(1_000 + PASSWORD_INTERVAL_SECS)
+        };
+        assert!(state.password_required(boot_only));
+        let boot_just_under = Clock {
+            wall_secs: at(1_001).wall_secs,
+            ..at(999 + PASSWORD_INTERVAL_SECS)
+        };
+        assert!(!state.password_required(boot_just_under));
         let wall_back = Clock {
             wall_secs: at(1_000).wall_secs - 1,
             ..at(1_001)
