@@ -20,6 +20,20 @@ enum SeedWords {
     return Data(bytes)
   }
 
+  private static let guardianWords = 12
+  private static let space = UInt8(ascii: " ")
+
+  /// The core's words, UTF-8 separated by single spaces, as indices into `lookup`. Nil for anything that is not 12
+  /// words from the list. Each word passes through a short-lived string, which cannot be wiped.
+  static func fromText(_ text: Data, lookup: WordLookup) -> [Int]? {
+    var indices: [Int] = []
+    for word in text.split(separator: space, omittingEmptySubsequences: false) {
+      guard !word.isEmpty, let index = lookup.indexOf(String(decoding: word, as: UTF8.self)) else { return nil }
+      indices.append(index)
+    }
+    return indices.count == guardianWords ? indices : nil
+  }
+
   static func unpack(_ data: Data) throws -> [Int] {
     guard data.count % 2 == 0 else { throw OddLength() }
     let bytes = [UInt8](data)

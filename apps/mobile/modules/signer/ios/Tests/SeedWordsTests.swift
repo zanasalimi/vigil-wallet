@@ -27,6 +27,19 @@ final class SeedWordsTests: XCTestCase {
   }()
   private var lookup: WordLookup { WordLookup(words: list) }
 
+  func testTheCoresTwelveGuardianWordsReadAsIndices() {
+    let text = Data((Array(repeating: "abandon", count: 11) + ["able"]).joined(separator: " ").utf8)
+    XCTAssertEqual(SeedWords.fromText(text, lookup: lookup), Array(repeating: 0, count: 11) + [2])
+  }
+
+  func testAnythingButTwelveListedWordsSeparatedByOneSpaceReadsAsNothing() {
+    func text(_ words: [String], separator: String = " ") -> Data { Data(words.joined(separator: separator).utf8) }
+    XCTAssertNil(SeedWords.fromText(text(Array(repeating: "abandon", count: 11)), lookup: lookup))
+    XCTAssertNil(SeedWords.fromText(text(Array(repeating: "abandon", count: 11) + ["nope"]), lookup: lookup))
+    XCTAssertNil(SeedWords.fromText(text(Array(repeating: "abandon", count: 12), separator: "  "), lookup: lookup))
+    XCTAssertNil(SeedWords.fromText(Data(), lookup: lookup))
+  }
+
   func testIndicesPackAsBigEndianU16AndUnpackUnchanged() throws {
     let indices = [0, 1, 255, 256, 2047]
     let packed = try SeedWords.pack(indices)
