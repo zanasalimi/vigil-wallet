@@ -216,7 +216,7 @@ struct ConfirmationSheetView: View {
         VStack(alignment: .leading, spacing: Space.s1) {
           Text(model.sheet.requester ?? Copy.wallet).font(.headline).foregroundColor(Palette.textPrimary)
             .accessibilityIdentifier("sign-requester")
-          Text("\(model.sheet.chainName) · \(String(model.sheet.chainId))").font(.footnote)
+          Text(model.sheet.chainName).font(.footnote)
             .foregroundColor(Palette.textSecondary)
         }
         Spacer()

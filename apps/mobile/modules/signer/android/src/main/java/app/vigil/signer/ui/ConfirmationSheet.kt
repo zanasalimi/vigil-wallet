@@ -187,7 +187,7 @@ internal class ConfirmationSheet(
       addView(badge().spaced(top = Space.S3))
       addView(warningSlot)
       model.transaction?.let { addView(recipientBlock().spaced(top = Space.S3)) }
-      addView(context.text("${model.chainName} · ${model.chainId}", 13f, Palette.textSecondary).spaced(top = Space.S3))
+      addView(context.text(model.chainName, 13f, Palette.textSecondary).spaced(top = Space.S3))
     }
     val scrolling = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
