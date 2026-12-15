@@ -52,6 +52,7 @@ lint: bindings
     {{ js }} | xargs -0 -r -n 50 pnpm exec eslint
     pnpm -r --if-present run typecheck
     pnpm --filter @vigil/mobile run check:theme
+    pnpm --filter @vigil/mobile run check:native-copy
     if [ "{{ rust }}" = yes ]; then cargo fmt --all --check; else echo "No Rust crates; skipping rustfmt."; fi
     if [ "{{ rust }}" = yes ]; then cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; else echo "No Rust crates; skipping clippy."; fi
 
