@@ -55,6 +55,46 @@ fn another_version_or_spelling_of_a_book_is_refused() {
     );
 }
 
+/// A book with a second entry spliced in: the same pairing under another id and peer.
+fn with_twin_entry(book: &PairingBook) -> Vec<u8> {
+    use ciborium::Value;
+    let mut value: Value = ciborium::from_reader(book.encode().as_slice()).unwrap();
+    let Value::Array(parts) = &mut value else {
+        panic!("a book is an array")
+    };
+    let Value::Array(entries) = &mut parts[1] else {
+        panic!("entries are an array")
+    };
+    let mut twin = entries[0].clone();
+    let Value::Array(entry) = &mut twin else {
+        panic!("an entry is an array")
+    };
+    let Value::Array(pairing) = &mut entry[0] else {
+        panic!("a pairing is an array")
+    };
+    pairing[0] = Value::Bytes(vec![0x42; 32]);
+    pairing[4] = Value::Bytes(vec![0x43; 20]);
+    entries.push(twin);
+    let mut bytes = Vec::new();
+    ciborium::into_writer(&value, &mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn a_book_holds_at_most_one_owner_pairing_still_waiting_for_its_vault() {
+    let waiting = PairingBook::empty()
+        .paired(pairing(1, 2).owner, owner_key())
+        .unwrap();
+    assert_eq!(
+        PairingBook::decode(&with_twin_entry(&waiting)),
+        Err(BookError::Unreadable)
+    );
+    // The same splice is fine for an owner pairing that already holds its vault.
+    let (owning_book, _) = owning(&PairingBook::empty(), &pairing(1, 2).owner, 1);
+    let spliced = PairingBook::decode(&with_twin_entry(&owning_book)).unwrap();
+    assert_eq!(spliced.view().pairings.len(), 2);
+}
+
 fn full_book() -> PairingBook {
     let guarded = pairing(3, 4);
     let (book, _) = owning(&PairingBook::empty(), &pairing(1, 2).owner, 1);

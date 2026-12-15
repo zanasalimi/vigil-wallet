@@ -45,9 +45,6 @@ pub const MAX_ATTEMPTS: usize = 8;
 /// Guardian keys a persona derives, one per guardian pairing.
 pub const GUARDIAN_KEYS: u8 = 64;
 
-/// Room for every active pairing, a pending one, and the retired ones that still hold an
-/// inactive pin. Anything larger was not written by this code.
-const MAX_PAIRINGS: usize = VAULT_SLOTS + MAX_INACTIVE_PINS + 1;
 const RESTORED_DOMAIN: &[u8] = b"vigil-restored-pairing-v1";
 /// A restored pairing never exchanged keys, so it holds this key that matches no signature.
 pub(crate) const RESTORED_PUBKEY: [u8; 33] = {

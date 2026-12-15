@@ -741,6 +741,11 @@ fn a_persona_never_pairs_with_one_of_its_own_keys() {
     assert_eq!(check_not_self(&own, own[2]), Err(BookError::SelfGuarding));
     assert_eq!(check_not_self(&own, Address::repeat_byte(4)), Ok(()));
     assert_eq!(check_not_self(&[], own[0]), Ok(()));
+    // An address listed twice, such as an imported key equal to a derived one, still counts.
+    assert_eq!(
+        check_not_self(&[own[1], own[1]], own[1]),
+        Err(BookError::SelfGuarding)
+    );
 }
 
 #[test]

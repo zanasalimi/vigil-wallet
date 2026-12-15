@@ -7,8 +7,8 @@ use ciborium::Value;
 
 use super::{
     Attempt, BOOK_VERSION, BookError, BookPairing, Entry, GUARDIAN_KEYS, GuardianKey, MAX_ATTEMPTS,
-    MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS, MAX_PAIRINGS, PairKey, PairingBook,
-    PairingId, Pin, PinState, RESTORED_PUBKEY, Staged, VaultKey, VaultPin, VaultRole,
+    MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS, PairKey, PairingBook, PairingId, Pin,
+    PinState, RESTORED_PUBKEY, Staged, VaultKey, VaultPin, VaultRole,
 };
 use crate::pairing::{PairParams, label_is_plain, owner_name_is_plain};
 
@@ -398,8 +398,7 @@ fn pairing_holds(p: &BookPairing) -> bool {
 /// Every rule a book must keep, checked on every decode and after every transition.
 pub(super) fn rules_hold(book: &PairingBook) -> bool {
     let entries = &book.pairings;
-    if entries.len() > MAX_PAIRINGS
-        || !entries.iter().all(|e| pairing_holds(&e.pairing))
+    if !entries.iter().all(|e| pairing_holds(&e.pairing))
         || entries
             .iter()
             .any(|e| e.plan_salt.is_some() && (e.pairing.role != VaultRole::Owner || e.retired))
@@ -489,6 +488,16 @@ pub(super) fn rules_hold(book: &PairingBook) -> bool {
                     .any(|p| p.pairing == e.pairing.id && p.state.is_active())
         })
         .count();
+    // Pairing again as an owner drops the earlier pairing that never reached a vault, so at most
+    // one waits; with the pin limits this also bounds the number of entries.
+    let pending_owners = entries
+        .iter()
+        .filter(|e| {
+            e.pairing.role == VaultRole::Owner
+                && !e.retired
+                && !book.pins.iter().any(|p| p.pairing == e.pairing.id)
+        })
+        .count();
     let retired_hold_pins = entries
         .iter()
         .filter(|e| e.retired)
@@ -505,6 +514,7 @@ pub(super) fn rules_hold(book: &PairingBook) -> bool {
         || guarded + waiting > MAX_GUARDED_VAULTS
         || inactive > MAX_INACTIVE_PINS
         || provisional_owned > 1
+        || pending_owners > 1
         || !retired_hold_pins
     {
         return false;
