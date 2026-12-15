@@ -9,6 +9,9 @@ import type { SessionSummary } from './manager';
 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, back: jest.fn() }) }));
+jest.mock('expo-camera', () => ({
+  useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
+}));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -60,9 +63,10 @@ async function mount() {
 }
 
 describe('connected apps route', () => {
-  it('shows the empty state while WalletConnect is not running', async () => {
+  it('shows skeleton rows, not an empty list, until WalletConnect is running', async () => {
     await mount();
-    expect(await screen.findByText('No connected apps')).toBeOnTheScreen();
+    expect(await screen.findByTestId('apps-loading')).toBeOnTheScreen();
+    expect(screen.queryByText('No apps connected')).toBeNull();
   });
 
   it('lists the sessions and disconnects one through the gateway', async () => {
@@ -73,8 +77,9 @@ describe('connected apps route', () => {
     });
     await fireEvent.press(await screen.findByText('app.example.org'));
     await fireEvent.press(screen.getByText('Disconnect'));
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
     expect(disconnect).toHaveBeenCalledWith('a');
-    expect(await screen.findByText('No connected apps')).toBeOnTheScreen();
+    expect(await screen.findByText('No apps connected')).toBeOnTheScreen();
   });
 
   it('says so when a disconnect fails and keeps the session listed', async () => {
@@ -86,32 +91,37 @@ describe('connected apps route', () => {
     });
     await fireEvent.press(await screen.findByText('app.example.org'));
     await fireEvent.press(screen.getByText('Disconnect'));
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
     expect(
       await screen.findByText(
         "Couldn't disconnect app.example.org. Check your connection and try again.",
       ),
     ).toBeOnTheScreen();
-    expect(screen.queryByText('No connected apps')).toBeNull();
+    expect(screen.queryByText('No apps connected')).toBeNull();
   });
 
   it('says it is reconnecting while the device is offline, and stops once it is back', async () => {
     const { services } = await mount();
-    expect(screen.queryByText('Reconnecting…')).toBeNull();
+    expect(screen.queryByText('Reconnecting...')).toBeNull();
     await act(async () => {
       services.connectivity.set({ offline: true });
       await Promise.resolve();
     });
-    expect(screen.getByText('Reconnecting…')).toBeOnTheScreen();
+    expect(screen.getByText('Reconnecting...')).toBeOnTheScreen();
     await act(async () => {
       services.connectivity.set({ offline: false });
       await Promise.resolve();
     });
-    expect(screen.queryByText('Reconnecting…')).toBeNull();
+    expect(screen.queryByText('Reconnecting...')).toBeNull();
   });
 
   it('opens the scanner to connect an app', async () => {
-    await mount();
-    await fireEvent.press(await screen.findByText('Connect an app'));
+    const { gateway, control } = await mount();
+    await act(async () => {
+      gateway.attach({ pairAndWait: () => Promise.resolve({ ok: true }), control });
+      await Promise.resolve();
+    });
+    await fireEvent.press(await screen.findByTestId('connect-app'));
     expect(mockPush).toHaveBeenCalledWith('/scan');
   });
 });

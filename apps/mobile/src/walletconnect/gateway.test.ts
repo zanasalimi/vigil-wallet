@@ -142,3 +142,26 @@ describe('WalletConnect gateway', () => {
     });
   });
 });
+
+describe('WalletConnect gateway request waiting', () => {
+  it('is not ready and has nothing waiting until a manager is attached', () => {
+    const gateway = createWalletConnectGateway();
+    expect(gateway.ready()).toBe(false);
+    expect(gateway.waiting()).toEqual([]);
+    gateway.declineRequest('a', 1);
+  });
+
+  it('reads the waiting requests from the attached manager and passes a decline to it', () => {
+    const gateway = createWalletConnectGateway();
+    const waiting = [{ topic: 'a', id: 3, domain: 'app.example.org', startedAtMs: 5 }];
+    const declineRequest = jest.fn();
+    gateway.attach({
+      pairAndWait,
+      control: { ...fakeControl().control, waiting: () => waiting, declineRequest },
+    });
+    expect(gateway.ready()).toBe(true);
+    expect(gateway.waiting()).toEqual(waiting);
+    gateway.declineRequest('a', 3);
+    expect(declineRequest).toHaveBeenCalledWith('a', 3);
+  });
+});

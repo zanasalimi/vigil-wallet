@@ -49,6 +49,11 @@ const chainNames: Readonly<Record<number, string>> = {
   80002: 'Polygon Amoy',
 };
 
+/** The plain name of a network Vigil knows, or null. Words for people never carry a raw chain id. */
+export function knownChainName(chainId: number): string | null {
+  return chainNames[chainId] ?? null;
+}
+
 export function chainName(chainId: number): string {
-  return chainNames[chainId] ?? `Chain ${String(chainId)}`;
+  return knownChainName(chainId) ?? 'Unknown network';
 }

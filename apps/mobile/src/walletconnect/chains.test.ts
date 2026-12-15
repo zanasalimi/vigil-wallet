@@ -116,6 +116,6 @@ describe('chainName', () => {
   });
 
   it('falls back to the number for a chain it does not know', () => {
-    expect(chainName(999)).toBe('Chain 999');
+    expect(chainName(999)).toBe('Unknown network');
   });
 });

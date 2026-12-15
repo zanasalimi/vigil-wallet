@@ -40,6 +40,20 @@ describe('link inbox', () => {
     clock.now = start;
   });
 
+  it('says a link is waiting without taking it, until it is stale or taken', () => {
+    const inbox = make();
+    expect(inbox.pending()).toBe(false);
+    inbox.put(uri);
+    expect(inbox.pending()).toBe(true);
+    expect(inbox.pending()).toBe(true);
+    clock.now += longestLinkWaitMs + 1;
+    expect(inbox.pending()).toBe(false);
+    clock.now = start;
+    inbox.put(uri);
+    inbox.take();
+    expect(inbox.pending()).toBe(false);
+  });
+
   it('holds the latest code until it is taken, once', () => {
     const inbox = make();
     inbox.put('wc:a');

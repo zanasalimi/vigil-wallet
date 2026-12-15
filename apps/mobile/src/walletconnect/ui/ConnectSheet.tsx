@@ -1,33 +1,43 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import {
   AppText,
   Button,
   DomainDisplay,
+  HoldButton,
   RiskBadge,
   Sheet,
+  Skeleton,
   UntrustedText,
   type RiskLevel,
 } from '../../components';
+import { ButtonRow } from '../../components/Button';
+import { Icon, type IconName } from '../../components/Icon';
+import { ProgressLine } from '../../components/ProgressLine';
+import { SectionHeader } from '../../components/SectionHeader';
+import { useSlowOp } from '../../components/useSlowOp';
 import { theme } from '../../theme';
 import { chainName } from '../chains';
-import { findingCopy, permissions } from '../copy';
+import { connectCopy, findingCopy, permissions } from '../copy';
 import { shortAddress } from '../format';
 import type { ProposalAssessment, ProposalInput } from '../proposal';
 import { sanitizeDappText } from '../sanitize';
 
 export interface ConnectSheetProps {
   visible: boolean;
-  assessment: ProposalAssessment;
-  proposal: ProposalInput;
+  /** Null while the app is still being checked. */
+  assessment: ProposalAssessment | null;
+  /** Absent while the app is still being checked. */
+  proposal?: ProposalInput;
   /** The signing account the session would use. */
   account: string;
+  /** Connecting needs the network; offline the way to connect is off and says why. */
+  offline?: boolean;
+  /** Connects. A caution is held for, a safe app is tapped. */
   onConnect: () => void;
-  onConnectAnyway: () => void;
   /** Cancels the proposal. Also what swipe-down and system back do. */
   onCancel: () => void;
-  /** Closes a blocked proposal. */
-  onClose: () => void;
 }
 
 // Said before each finding so its weight never depends on colour or position alone.
@@ -43,64 +53,113 @@ const riskOf: Record<ProposalAssessment['outcome'], RiskLevel> = {
   blocked: 'high',
 };
 
+const permissionIcons: Record<(typeof permissions)[number]['icon'], IconName> = {
+  eye: 'eye',
+  send: 'send',
+  blocked: 'blocked',
+};
+
 export function ConnectSheet({
   visible,
   assessment,
   proposal,
   account,
+  offline = false,
   onConnect,
-  onConnectAnyway,
   onCancel,
-  onClose,
 }: ConnectSheetProps) {
+  if (assessment === null || proposal === undefined) {
+    return <CheckingSheet visible={visible} onCancel={onCancel} />;
+  }
   const host = assessment.host ?? 'unknown';
   const { outcome } = assessment;
   const shown = assessment.findings.filter(
-    (finding) => outcome === 'safe' || finding.severity !== 'info' || outcome === 'caution',
+    (finding) => finding.severity !== 'info' || outcome === 'caution',
   );
   const name = sanitizeDappText(proposal.proposer.name, 60);
+  const verified =
+    outcome === 'safe' && assessment.findings.some((finding) => finding.kind === 'verify_valid');
 
   const actions =
     outcome === 'safe' ? (
-      <View style={styles.actions}>
+      <ButtonRow>
         <Button
-          label="Connect"
+          label={connectCopy.cancel}
+          variant="secondary"
+          size="lg"
+          onPress={onCancel}
+          testID="wc-cancel"
+        />
+        <Button
+          label={connectCopy.connect}
           variant="primary"
           size="lg"
+          state={offline ? 'disabled' : 'default'}
+          {...(offline ? { hint: connectCopy.offline } : {})}
           onPress={onConnect}
           testID="wc-connect"
         />
-        <Button label="Cancel" variant="ghost" size="md" onPress={onCancel} testID="wc-cancel" />
-      </View>
+      </ButtonRow>
     ) : outcome === 'caution' ? (
       <View style={styles.actions}>
-        <Button label="Cancel" variant="primary" size="lg" onPress={onCancel} testID="wc-cancel" />
-        <Button
-          label="Connect anyway"
-          variant="secondary"
-          size="md"
-          onPress={onConnectAnyway}
+        {offline ? (
+          <AppText variant="callout" color="secondary" testID="wc-offline">
+            {connectCopy.offline}
+          </AppText>
+        ) : null}
+        <HoldButton
+          verb={connectCopy.connectVerb}
+          label={connectCopy.holdToConnect}
+          confirmedLabel={connectCopy.connect}
+          onConfirm={onConnect}
+          state={offline ? 'disabled' : 'default'}
           testID="wc-connect-anyway"
+        />
+        <Button
+          label={connectCopy.cancel}
+          variant="ghost"
+          size="md"
+          onPress={onCancel}
+          testID="wc-cancel"
         />
       </View>
     ) : (
       <View style={styles.actions}>
-        <Button label="Close" variant="secondary" size="lg" onPress={onClose} testID="wc-close" />
+        <AppText variant="callout" color="secondary" testID="wc-flagged">
+          {connectCopy.flagged}
+        </AppText>
+        <Button
+          label={connectCopy.cancel}
+          variant="ghost"
+          size="md"
+          onPress={onCancel}
+          testID="wc-cancel"
+        />
       </View>
     );
 
   return (
     <Sheet
       visible={visible}
-      title="Connect"
+      title={connectCopy.title(assessment.registrable ?? host)}
       detent="large"
-      onDismiss={outcome === 'blocked' ? onClose : onCancel}
+      onDismiss={onCancel}
       actions={actions}
       testID="wc-connect-sheet"
     >
       <View style={styles.content}>
-        <RiskBadge level={riskOf[outcome]} />
         {assessment.host === null ? null : <DomainDisplay host={assessment.host} />}
+        <View style={styles.badge}>
+          <RiskBadge
+            level={riskOf[outcome]}
+            {...(verified ? { label: connectCopy.verified } : {})}
+          />
+        </View>
+        {outcome === 'blocked' ? null : (
+          <AppText variant="callout" color="secondary">
+            {connectCopy.intro}
+          </AppText>
+        )}
         <View style={styles.findings}>
           {shown.map((finding) => {
             const copy = findingCopy(finding, host);
@@ -129,20 +188,33 @@ export function ConnectSheet({
           })}
         </View>
         <UntrustedText origin={host} maxLength={80}>
-          {`Calls itself “${name}” · not verified`}
+          {connectCopy.callsItself(name)}
         </UntrustedText>
         {outcome === 'blocked' ? null : (
           <>
-            <Detail label="Account" value={shortAddress(account)} />
-            <Detail label="Networks" values={assessment.approvedChains.map(chainName)} />
-            <View style={styles.permissions}>
-              <AppText variant="subhead" color="secondary">
-                It will be able to
-              </AppText>
+            <View style={styles.card}>
+              <Line label={connectCopy.account} value={shortAddress(account)} />
+              {assessment.approvedChains.map((chain, index) => (
+                <Line
+                  key={chain}
+                  label={index === 0 ? connectCopy.networks : ''}
+                  value={chainName(chain)}
+                />
+              ))}
+            </View>
+            <View>
+              <SectionHeader title={connectCopy.ableTo} />
               {permissions.map((permission) => (
-                <AppText key={permission} variant="callout">
-                  {permission}
-                </AppText>
+                <View key={permission.text} style={styles.permission}>
+                  <Icon
+                    name={permissionIcons[permission.icon]}
+                    size={theme.size['icon-md']}
+                    color={theme.color.text.primary}
+                  />
+                  <AppText variant="callout" color="secondary" style={styles.permissionText}>
+                    {permission.text}
+                  </AppText>
+                </View>
               ))}
             </View>
           </>
@@ -152,26 +224,84 @@ export function ConnectSheet({
   );
 }
 
-function Detail({ label, value, values }: { label: string; value?: string; values?: string[] }) {
+/** The card shape on screen while Vigil looks at the app, so the real one replaces it in place. */
+function CheckingSheet({ visible, onCancel }: { visible: boolean; onCancel: () => void }) {
+  const [attempt, setAttempt] = useState(0);
+  const phase = useSlowOp({ running: visible, attempt });
   return (
-    <View style={styles.detail}>
-      <AppText variant="subhead" color="secondary">
+    <Sheet
+      visible={visible}
+      title={connectCopy.checking}
+      detent="large"
+      onDismiss={onCancel}
+      actions={
+        <Button
+          label={connectCopy.cancel}
+          variant="ghost"
+          size="md"
+          onPress={onCancel}
+          testID="wc-cancel"
+        />
+      }
+      testID="wc-connect-sheet"
+    >
+      <View style={styles.content} testID="wc-checking">
+        <Skeleton width="100%" height={theme.size['row-min'] * 2} radius="lg" />
+        <ProgressLine
+          phase={phase}
+          words={connectCopy.checking}
+          stuckWords={connectCopy.checkingStuck}
+          actions={[
+            {
+              label: connectCopy.keepWaiting,
+              onPress: () => {
+                setAttempt((value) => value + 1);
+              },
+            },
+            { label: connectCopy.cancel, onPress: onCancel },
+          ]}
+        />
+      </View>
+    </Sheet>
+  );
+}
+
+function Line({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.line}>
+      <AppText variant="callout" color="secondary">
         {label}
       </AppText>
-      {(values ?? [value ?? '']).map((text) => (
-        <AppText key={text} variant="callout">
-          {text}
-        </AppText>
-      ))}
+      <AppText variant="callout" weight="600">
+        {value}
+      </AppText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   content: { gap: theme.space['4'] },
+  badge: { alignItems: 'flex-start' },
   findings: { gap: theme.space['3'] },
   finding: { gap: theme.space['0.5'] },
-  detail: { gap: theme.space['1'] },
-  permissions: { gap: theme.space['1.5'] },
+  card: {
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.lg,
+    paddingHorizontal: theme.space['4'],
+    paddingVertical: theme.space['2'],
+  },
+  line: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    minHeight: theme.size['touch-min-ios'],
+  },
+  permission: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.space['3'],
+    minHeight: theme.size['touch-min-ios'],
+  },
+  permissionText: { flex: 1 },
   actions: { gap: theme.space['2'] },
 });

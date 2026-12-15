@@ -68,9 +68,11 @@ export interface RefusalInfo {
 
 export type ToastCode =
   | 'session_connected'
+  | 'connect_failed'
   | 'session_disconnected'
   | 'network_switched'
   | 'request_expired'
+  | 'request_timed_out'
   | 'request_rate_limited';
 
 export type WatchAssetPrompt =
@@ -107,6 +109,10 @@ export interface TokenGateway {
 
 export interface CoordinatorDeps {
   nowSeconds(): number;
+  /** Milliseconds, for how long a request has been waiting on the network. Defaults to the clock. */
+  nowMs?(): number;
+  /** How long the phase before the signing sheet may last. Defaults to 30 seconds. */
+  preSheetTimeoutMs?: number;
   sessions: {
     get(topic: string): SessionView | undefined;
     switchChain(topic: string, chainId: number): Promise<void>;
@@ -125,12 +131,14 @@ export interface CoordinatorDeps {
 const rateWindowSeconds = 60;
 const maxRequestsPerWindow = 10;
 const maxQueuedPerSession = 5;
+const defaultPreSheetTimeoutMs = 30_000;
 const maxSeenIds = 1_000;
 const maxMessageChars = 100_000;
 // The core refuses larger typed data; saying so here spares it the bytes.
 const maxTypedDataBytes = 65_536;
 const maxSymbolChars = 32;
 
+const noop = (): void => undefined;
 const failure = (code: number, message: string): RpcResponse => ({ error: { code, message } });
 const rejected = failure(rpcCodes.userRejected, 'User rejected the request');
 /** What a dapp is told when a lock ended its request: the same neutral answer as a refusal. */
@@ -144,6 +152,7 @@ const chainMismatch = failure(
 const accountNotConnected = failure(rpcCodes.unauthorizedAccount, 'Account not connected');
 const chainNotApproved = failure(rpcCodes.unsupportedChain, 'Chain not approved');
 const expired = failure(rpcCodes.expired, 'Request expired');
+const timedOut = failure(rpcCodes.expired, 'Request timed out');
 
 interface SessionState {
   seen: Set<number>;
@@ -171,6 +180,14 @@ function singleObject(params: unknown): Record<string, unknown> | null {
     return params.length === 1 && isRecord(params[0]) ? params[0] : null;
   }
   return isRecord(params) ? params : null;
+}
+
+/** A request that is still reading the chain and has not reached the signing sheet. */
+export interface WaitingRead {
+  topic: string;
+  id: number;
+  domain: string;
+  startedAtMs: number;
 }
 
 interface OpenRequest {
@@ -203,6 +220,13 @@ export class RequestCoordinator {
   private readonly received = new Set<string>();
   private running = false;
   private closed = false;
+  /** Requests in the phase before the sheet, with how to end each one early. */
+  private readonly reading = new Map<
+    string,
+    { info: WaitingRead; end: (why: 'declined') => void }
+  >();
+  private readonly handOvers = new WeakMap<AbortSignal, () => void>();
+  private readonly waitingListeners = new Set<() => void>();
 
   constructor(private readonly deps: CoordinatorDeps) {}
 
@@ -312,7 +336,10 @@ export class RequestCoordinator {
     state.window = state.window.filter((at) => now - at < rateWindowSeconds);
     if (state.window.length >= maxRequestsPerWindow || state.queued >= maxQueuedPerSession) {
       state.blockedUntil = now + rateWindowSeconds;
-      void this.reply(request, failure(rpcCodes.rateLimited, 'Too many requests'));
+      // A full queue is told apart from a busy minute so the app knows to wait, not to resend.
+      const message =
+        state.queued >= maxQueuedPerSession ? 'Too many requests waiting' : 'Too many requests';
+      void this.reply(request, failure(rpcCodes.rateLimited, message));
       this.deps.presenter.toast('request_rate_limited', session.domain);
       return;
     }
@@ -349,8 +376,12 @@ export class RequestCoordinator {
       const open = this.open.get(request.topic) ?? new Map<AbortController, OpenRequest>();
       open.set(controller, { domain: session.domain, request });
       this.open.set(request.topic, open);
+      const gate = this.watchRead(request, session.domain, controller);
       try {
-        await this.dispatch(route.kind, request, session, controller.signal);
+        await Promise.race([
+          this.dispatch(route.kind, request, session, controller.signal),
+          gate.ended,
+        ]);
       } catch {
         if (controller.signal.aborted) {
           await this.reply(request, this.withdrawnReply(controller.signal));
@@ -363,11 +394,81 @@ export class RequestCoordinator {
           .showRefusal({ code: 'request_failed', method: request.method, domain: session.domain })
           .catch(() => undefined);
       } finally {
+        gate.stop();
         open.delete(controller);
         this.answered.delete(controller.signal);
         if (open.size === 0) this.open.delete(request.topic);
       }
     });
+  }
+
+  /** The requests that are still reading the chain, oldest first. */
+  waiting(): readonly WaitingRead[] {
+    return [...this.reading.values()].map((entry) => entry.info);
+  }
+
+  onWaitingChange(listener: () => void): () => void {
+    this.waitingListeners.add(listener);
+    return () => this.waitingListeners.delete(listener);
+  }
+
+  /** The user's own choice to stop waiting: the app is told it was rejected and the queue moves on. */
+  decline(topic: string, id: number): void {
+    this.reading.get(`${topic}:${String(id)}`)?.end('declined');
+  }
+
+  private notifyWaiting(): void {
+    [...this.waitingListeners].forEach((listener) => {
+      listener();
+    });
+  }
+
+  /**
+   * Bounds the phase before the signing sheet. Once the sheet or a card that asks the user is
+   * up, the clock stops for good: a person may take as long as they need, and a timer that fired
+   * then would drop a signature instead of answering the app. Past the bound the request is
+   * aborted, so a late read cannot ask for a signature, and the app gets one clear refusal.
+   */
+  private watchRead(
+    request: SessionRequest,
+    domain: string,
+    controller: AbortController,
+  ): { ended: Promise<void>; stop: () => void } {
+    const key = `${request.topic}:${String(request.id)}`;
+    let finish: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const stop = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      if (this.reading.delete(key)) this.notifyWaiting();
+    };
+    const end = (why: 'timeout' | 'declined') => {
+      if (controller.signal.aborted) return;
+      stop();
+      controller.abort(why);
+      void this.reply(request, why === 'timeout' ? timedOut : rejected);
+      this.declinedOnClose.add(request);
+      if (why === 'timeout') this.deps.presenter.toast('request_timed_out', domain);
+      finish();
+    };
+    this.reading.set(key, {
+      info: {
+        topic: request.topic,
+        id: request.id,
+        domain,
+        startedAtMs: (this.deps.nowMs ?? Date.now)(),
+      },
+      end,
+    });
+    timer = setTimeout(() => {
+      end('timeout');
+    }, this.deps.preSheetTimeoutMs ?? defaultPreSheetTimeoutMs);
+    this.handOvers.set(controller.signal, stop);
+    this.notifyWaiting();
+    return { ended, stop };
   }
 
   /** Connect-time checks do not carry over: the lists and Verify are asked again every time. */
@@ -565,6 +666,7 @@ export class RequestCoordinator {
       chainId,
       transaction,
       signal,
+      onSheet: this.handOvers.get(signal) ?? noop,
     });
     return this.answer(request, session, outcome, signal);
   }
@@ -601,6 +703,7 @@ export class RequestCoordinator {
       chainId,
       messageHex,
       signal,
+      onSheet: this.handOvers.get(signal) ?? noop,
     });
     return this.answer(request, session, outcome, signal);
   }
@@ -635,6 +738,7 @@ export class RequestCoordinator {
       chainId,
       json,
       signal,
+      onSheet: this.handOvers.get(signal) ?? noop,
     });
     return this.answer(request, session, outcome, signal);
   }

@@ -1,4 +1,5 @@
 import type { PairingResult, SessionSummary } from './manager';
+import type { WaitingRead } from './requests';
 
 export type RelayState = 'ready' | 'reconnecting';
 
@@ -8,6 +9,8 @@ export interface SessionControl {
   disconnect(topic: string): Promise<void>;
   disconnectAll(): Promise<void>;
   onSessionsChanged(listener: () => void): () => void;
+  waiting?(): readonly WaitingRead[];
+  declineRequest?(topic: string, id: number): void;
 }
 
 export interface WalletConnectGateway {
@@ -17,6 +20,12 @@ export interface WalletConnectGateway {
   sessions(): SessionSummary[];
   disconnect(topic: string): Promise<void>;
   disconnectAll(): Promise<void>;
+  /** True once the unlocked wallet's manager is running, so an empty list means no apps. */
+  ready(): boolean;
+  /** Requests that are still reading the network, to show as waiting on their app. */
+  waiting(): readonly WaitingRead[];
+  /** The user's choice to stop waiting on one request. */
+  declineRequest(topic: string, id: number): void;
   /** Calls the listener when the sessions, or whether they can be read at all, change. */
   subscribe(listener: () => void): () => void;
 }
@@ -68,6 +77,11 @@ export function createWalletConnectGateway(): AttachableGateway {
       });
     },
     sessions: () => manager?.control?.sessions() ?? [],
+    ready: () => manager?.control !== undefined,
+    waiting: () => manager?.control?.waiting?.() ?? [],
+    declineRequest: (topic, id) => {
+      manager?.control?.declineRequest?.(topic, id);
+    },
     // A locked wallet has no client, so nothing could be disconnected; saying so beats a
     // silent success that leaves the app connected.
     disconnect: async (topic) => {

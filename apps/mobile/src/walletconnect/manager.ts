@@ -18,6 +18,7 @@ import {
   type SessionRequest,
   type SessionView,
   type TokenGateway,
+  type WaitingRead,
 } from './requests';
 
 export interface ActiveSession {
@@ -79,6 +80,11 @@ export interface ManagerUi extends RequestPresenter {
   reviewProposal(assessment: ProposalAssessment, proposal: ProposalInput): Promise<ReviewResult>;
   /** Sites whose requests were still waiting when the wallet locked. Shown after the next unlock. */
   declinedOnLock(domains: readonly string[], unnamed?: number): void;
+  /**
+   * Shown from the moment a code is paired until the app's proposal arrives, so the wait has a
+   * face. `onCancel` is the user's choice to drop the app; the returned function ends the card.
+   */
+  checkingApp?(onCancel: () => void): () => void;
 }
 
 export type PairingFailure =
@@ -151,6 +157,8 @@ export class WalletConnectManager {
   private unsubscribe: (() => void)[] = [];
   private records: Record<string, SessionRecord> = {};
   private proposalWaiters: (() => void)[] = [];
+  /** Set when the user dropped an app while it was being checked: its proposal is refused unseen. */
+  private refuseNextProposal = false;
   private shutdown: Promise<void> = Promise.resolve();
   /** Requests the client restored from storage: the wallet locked while they were waiting. */
   private restored = new Set<string>();
@@ -183,6 +191,9 @@ export class WalletConnectManager {
       signing: this.deps.signing,
       presenter: this.deps.ui,
       tokens: this.deps.tokens,
+    });
+    this.coordinator.onWaitingChange(() => {
+      this.notifySessionsChanged();
     });
     // The client's own list, read before it can hand any request to the app. Whatever it holds
     // here was waiting when the wallet last locked, and its dapp was told no then or is told no
@@ -366,6 +377,7 @@ export class WalletConnectManager {
 
   /** Pairs and waits for the dapp's proposal; a proposal that never comes is `dapp_no_response`. */
   async pairAndWait(uri: string): Promise<PairingResult> {
+    this.refuseNextProposal = false;
     const arrival = new Promise<void>((resolve) => this.proposalWaiters.push(resolve));
     let cancelTimeout: () => void = () => undefined;
     const timeout = new Promise<'timeout'>((resolve) => {
@@ -378,9 +390,22 @@ export class WalletConnectManager {
       cancelTimeout();
       return paired;
     }
-    const first = await Promise.race([arrival.then(() => 'proposal' as const), timeout]);
+    let cancelled: () => void = () => undefined;
+    const dropped = new Promise<'cancelled'>((resolve) => {
+      cancelled = () => {
+        resolve('cancelled');
+      };
+    });
+    const dismiss =
+      this.deps.ui.checkingApp?.(() => {
+        // The proposal has not come yet, so the refusal waits for it.
+        this.refuseNextProposal = true;
+        cancelled();
+      }) ?? (() => undefined);
+    const first = await Promise.race([arrival.then(() => 'proposal' as const), timeout, dropped]);
     cancelTimeout();
-    return first === 'proposal' ? { ok: true } : { ok: false, code: 'dapp_no_response' };
+    dismiss();
+    return first === 'timeout' ? { ok: false, code: 'dapp_no_response' } : { ok: true };
   }
 
   sessions(): SessionSummary[] {
@@ -397,6 +422,16 @@ export class WalletConnectManager {
         lastUsedAt: record?.lastUsedAt ?? record?.connectedAt ?? 0,
       };
     });
+  }
+
+  /** Requests still reading the network, which the connected apps list shows as waiting. */
+  waiting(): readonly WaitingRead[] {
+    return this.coordinator?.waiting() ?? [];
+  }
+
+  /** The user chose to stop waiting on one request. */
+  declineRequest(topic: string, id: number): void {
+    this.coordinator?.decline(topic, id);
   }
 
   /** Calls the listener whenever the list from `sessions()` may have changed. */
@@ -451,6 +486,11 @@ export class WalletConnectManager {
     this.proposalWaiters.splice(0).forEach((resolve) => {
       resolve();
     });
+    if (this.refuseNextProposal) {
+      this.refuseNextProposal = false;
+      await kit.rejectSession(event.id).catch(() => undefined);
+      return;
+    }
     const assessment = assessProposal(event.proposal, {
       now: this.deps.nowSeconds(),
       phishing: this.deps.phishing(),
@@ -478,6 +518,7 @@ export class WalletConnectManager {
       });
       this.deps.ui.toast('session_connected', assessment.host ?? 'unknown');
     } catch {
+      this.deps.ui.toast('connect_failed', assessment.host ?? 'unknown');
       await kit.rejectSession(event.id).catch(() => undefined);
     }
   }

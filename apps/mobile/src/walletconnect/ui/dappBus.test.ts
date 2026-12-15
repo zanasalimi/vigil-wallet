@@ -203,4 +203,32 @@ describe('dapp prompt bus', () => {
       await expect(review).resolves.toEqual({ decision: 'cancel' });
     });
   });
+
+  it('shows a card while an app is being checked and takes it away when asked', () => {
+    const bus = createDappBus();
+    const onCancel = jest.fn();
+    const dismiss = bus.ui.checkingApp?.(onCancel);
+    expect(bus.current()?.kind).toBe('checking');
+    dismiss?.();
+    expect(bus.current()).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('passes the user cancelling the check on and closes the card', () => {
+    const bus = createDappBus();
+    const onCancel = jest.fn();
+    bus.ui.checkingApp?.(onCancel);
+    const card = bus.current();
+    if (card?.kind !== 'checking') throw new Error('expected a checking card');
+    card.cancel();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(bus.current()).toBeNull();
+  });
+
+  it('drops a checking card when the wallet locks', () => {
+    const bus = createDappBus();
+    bus.ui.checkingApp?.(jest.fn());
+    bus.cancelAll();
+    expect(bus.current()).toBeNull();
+  });
 });

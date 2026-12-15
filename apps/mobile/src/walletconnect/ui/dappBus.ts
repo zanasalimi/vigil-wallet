@@ -10,6 +10,8 @@ export type DappPrompt =
       proposal: ProposalInput;
       answer: (result: ReviewResult) => void;
     }
+  /** The app was paired and Vigil is waiting for its proposal, so the wait shows. */
+  | { kind: 'checking'; cancel: () => void }
   | { kind: 'refusal'; info: RefusalInfo; answer: () => void }
   | { kind: 'watch'; prompt: WatchAssetPrompt; answer: (choice: 'add' | 'cancel') => void };
 
@@ -91,6 +93,29 @@ export function createDappBus(): DappBus {
         })),
       confirmWatchAsset: (prompt) =>
         enqueue<'add' | 'cancel'>('cancel', (answer) => ({ kind: 'watch', prompt, answer })),
+      checkingApp(onCancel) {
+        const entry = {
+          prompt: {
+            kind: 'checking' as const,
+            cancel: () => {
+              onCancel();
+              dismiss();
+            },
+          },
+          cancel: () => {
+            dismiss();
+          },
+        };
+        function dismiss() {
+          const at = queue.indexOf(entry);
+          if (at < 0) return;
+          queue.splice(at, 1);
+          changed();
+        }
+        queue.push(entry);
+        changed();
+        return dismiss;
+      },
       declinedOnLock(domains, unnamed = 0) {
         held = { persona: unlocked, text: lockNoticeCopy(domains, unnamed) };
       },

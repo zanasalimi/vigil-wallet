@@ -14,8 +14,8 @@ jest.mock('../../components/useReducedMotion', () => ({
 const cases: [RefusalCode, string, string][] = [
   [
     'eth_sign_refused',
-    'Vigil never signs eth_sign',
-    'Ask the app for a normal transaction or message.',
+    "Vigil won't sign blind messages",
+    "This request would let an app sign anything, even a transfer you can't see.",
   ],
   [
     'old_typed_data_refused',
@@ -35,7 +35,12 @@ const cases: [RefusalCode, string, string][] = [
   [
     'method_unsupported',
     'Request not supported',
-    "app.example.org asked for something Vigil doesn't support (wallet_sendCalls). Nothing was signed.",
+    "app.example.org asked for something Vigil doesn't support. Nothing was signed.",
+  ],
+  [
+    'chain_unsupported',
+    "Vigil doesn't support that network yet",
+    'It can only connect to networks it can check.',
   ],
   [
     'chain_not_in_session',
@@ -82,6 +87,23 @@ const cases: [RefusalCode, string, string][] = [
 ];
 
 describe('RefusalSheet', () => {
+  it('names a network it knows and never prints a chain id', async () => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{
+          code: 'chain_unsupported',
+          method: 'wallet_switchEthereumChain',
+          domain: 'a.example',
+          chainId: 56,
+        }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(screen.queryByText(/56/)).toBeNull();
+    expect(screen.getByText("Vigil doesn't support that network yet")).toBeOnTheScreen();
+  });
+
   it.each(cases)('%s explains what happened', async (code, title, message) => {
     await render(
       <RefusalSheet
@@ -129,7 +151,7 @@ describe('RefusalSheet', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('labels the requesting domain as untrusted text', async () => {
+  it('shows which app asked, as plain text', async () => {
     await render(
       <RefusalSheet
         visible
@@ -137,6 +159,18 @@ describe('RefusalSheet', () => {
         onDismiss={() => undefined}
       />,
     );
-    expect(screen.getByText('From a.example · not written by Vigil')).toBeOnTheScreen();
+    expect(screen.getByTestId('wc-refusal-domain')).toHaveTextContent('a.example');
+    expect(screen.getByText('OK')).toBeOnTheScreen();
+  });
+
+  it('never shows the raw method name', async () => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{ code: 'method_unsupported', method: 'wallet_sendCalls', domain: 'a.example' }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(screen.queryByText(/wallet_sendCalls/)).toBeNull();
   });
 });

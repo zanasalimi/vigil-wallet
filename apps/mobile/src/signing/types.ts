@@ -45,6 +45,11 @@ export interface SendTransactionInput {
    * before it asks for a signature and again before it returns one or broadcasts.
    */
   signal?: AbortSignal;
+  /**
+   * Called once, just before the first thing that asks the user for anything. Until then the
+   * caller may give up on a request that is stuck reading the network.
+   */
+  onSheet?: () => void;
 }
 
 export interface SignPersonalMessageInput {
@@ -58,6 +63,11 @@ export interface SignPersonalMessageInput {
    * before it asks for a signature and again before it returns one or broadcasts.
    */
   signal?: AbortSignal;
+  /**
+   * Called once, just before the first thing that asks the user for anything. Until then the
+   * caller may give up on a request that is stuck reading the network.
+   */
+  onSheet?: () => void;
 }
 
 export interface SignTypedDataInput {
@@ -71,6 +81,11 @@ export interface SignTypedDataInput {
    * before it asks for a signature and again before it returns one or broadcasts.
    */
   signal?: AbortSignal;
+  /**
+   * Called once, just before the first thing that asks the user for anything. Until then the
+   * caller may give up on a request that is stuck reading the network.
+   */
+  onSheet?: () => void;
 }
 
 export interface SigningService {

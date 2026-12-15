@@ -256,6 +256,7 @@ describe('eth_sendTransaction', () => {
         chainId: 11155111,
         transaction: tx,
         signal: expect.any(AbortSignal) as AbortSignal,
+        onSheet: expect.any(Function) as () => void,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });
@@ -404,6 +405,7 @@ describe('personal_sign', () => {
         chainId: 11155111,
         messageHex: '48656c6c6f',
         signal: expect.any(AbortSignal) as AbortSignal,
+        onSheet: expect.any(Function) as () => void,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });
@@ -1139,6 +1141,7 @@ describe('eth_signTypedData_v4', () => {
         chainId: 11155111,
         json,
         signal: expect.any(AbortSignal) as AbortSignal,
+        onSheet: expect.any(Function) as () => void,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });

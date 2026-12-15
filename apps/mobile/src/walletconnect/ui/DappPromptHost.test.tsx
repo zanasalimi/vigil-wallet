@@ -58,8 +58,19 @@ describe('dapp prompt host', () => {
     const bus = createDappBus();
     const review = bus.ui.reviewProposal({ ...assessment, outcome: 'blocked' }, proposal);
     await render(<DappPromptHost bus={bus} />);
-    await fireEvent.press(screen.getByTestId('wc-close'));
+    await fireEvent.press(screen.getByTestId('wc-cancel'));
     expect(await review).toEqual({ decision: 'cancel' });
+  });
+
+  it('shows the checking card until the proposal replaces it', async () => {
+    const bus = createDappBus();
+    const onCancel = jest.fn();
+    const dismiss = bus.ui.checkingApp?.(onCancel);
+    await render(<DappPromptHost bus={bus} />);
+    expect(screen.getByTestId('wc-checking')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('wc-cancel'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    dismiss?.();
   });
 
   it('shows a refusal and resolves when dismissed', async () => {

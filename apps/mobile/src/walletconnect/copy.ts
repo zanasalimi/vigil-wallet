@@ -1,4 +1,4 @@
-import { chainName } from './chains';
+import { chainName, knownChainName } from './chains';
 import type { ProposalFinding } from './proposal';
 import type { RefusalCode, ToastCode } from './requests';
 
@@ -43,11 +43,7 @@ export function findingCopy(finding: ProposalFinding, host: string): FindingCopy
     case 'reserved_name':
       return { title: "This app uses a name it isn't allowed to use. Vigil won't connect to it." };
     case 'chain_unknown':
-      return {
-        title: `This app needs a network Vigil doesn't support${
-          finding.chainId === null ? '.' : ` (chain ${String(finding.chainId)}).`
-        }`,
-      };
+      return { title: "This app needs a network Vigil doesn't support." };
     case 'chain_other_mode':
       return {
         title: `This app needs ${chainName(finding.chainId)}, a mainnet. Turn on mainnet in Settings, then connect again.`,
@@ -62,28 +58,25 @@ export function findingCopy(finding: ProposalFinding, host: string): FindingCopy
 }
 
 export const permissions = [
-  'See your address and balances',
-  'Ask you to approve transactions',
-  'Never move funds without asking you',
+  { icon: 'eye', text: 'See your address and balances' },
+  { icon: 'send', text: 'Ask you to approve transactions' },
+  { icon: 'blocked', text: 'Never move funds without asking' },
 ] as const;
+
+/** The one way out of a refusal. The kit calls it OK: there is nothing to confirm. */
+export const refusalDismiss = 'OK';
 
 export interface RefusalCopy {
   title: string;
   message: string;
 }
 
-export function refusalCopy(
-  code: RefusalCode,
-  domain: string,
-  method: string,
-  chainId?: number,
-): RefusalCopy {
+export function refusalCopy(code: RefusalCode, domain: string, chainId?: number): RefusalCopy {
   switch (code) {
     case 'eth_sign_refused':
       return {
-        title: 'Vigil never signs eth_sign',
-        message:
-          'This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.',
+        title: "Vigil won't sign blind messages",
+        message: "This request would let an app sign anything, even a transfer you can't see.",
       };
     case 'old_typed_data_refused':
       return {
@@ -91,11 +84,13 @@ export function refusalCopy(
         message:
           "This older kind of typed-data signature can't say what each field means. Ask the app for a current one. Vigil won't sign what it can't explain.",
       };
-    case 'chain_unsupported':
+    case 'chain_unsupported': {
+      const known = chainId === undefined ? null : knownChainName(chainId);
       return {
-        title: 'Network not supported',
-        message: `This app needs a network Vigil doesn't support${chainId === undefined ? '' : ` (chain ${String(chainId)})`}.`,
+        title: `Vigil doesn't support ${known ?? 'that network'} yet`,
+        message: 'It can only connect to networks it can check.',
       };
+    }
     case 'mainnet_off':
       return {
         title: 'Turn on mainnet first',
@@ -121,13 +116,13 @@ export function refusalCopy(
     case 'method_unsupported':
       return {
         title: 'Request not supported',
-        message: `${domain} asked for something Vigil doesn't support (${method}). Nothing was signed.`,
+        message: `${domain} asked for something Vigil doesn't support. Nothing was signed.`,
       };
     case 'chain_not_in_session':
       return {
         title: 'Network not connected',
         message: `${domain} asked to add ${
-          chainId === undefined ? 'a network' : chainName(chainId)
+          (chainId === undefined ? null : knownChainName(chainId)) ?? 'a network'
         } to its connection. Disconnect it and connect again to choose networks. Nothing changed.`,
       };
     case 'request_invalid':
@@ -179,12 +174,16 @@ export function toastCopy(code: ToastCode, domain: string, detail?: string): str
   switch (code) {
     case 'session_connected':
       return `Connected to ${domain}`;
+    case 'connect_failed':
+      return `Couldn't connect to ${domain}. Nothing was shared. Try again.`;
     case 'session_disconnected':
       return `${domain} disconnected`;
     case 'network_switched':
       return `Switched to ${detail ?? 'a new network'} for ${domain}`;
     case 'request_expired':
-      return `A request from ${domain} expired before you saw it.`;
+      return `That request has expired. Ask ${domain} to send it again.`;
+    case 'request_timed_out':
+      return `A request from ${domain} timed out waiting for the network. Nothing was signed.`;
     case 'request_rate_limited':
       return `${domain} is sending too many requests. Some were declined.`;
   }
@@ -228,3 +227,69 @@ export const pairingFailureCopy = {
   chain_unsupported:
     "WalletConnect isn't set up in this build, so Vigil can't connect to apps yet.",
 } as const;
+
+/** Words of the connected apps screen and its dialogs. */
+export const appsCopy = {
+  title: 'Connected apps',
+  back: 'Back',
+  scan: 'Scan a code',
+  connectApp: 'Connect an app',
+  note: 'Connected apps can see your address and ask you to sign. They can never move money without you.',
+  emptyTitle: 'No apps connected',
+  emptyBody: 'Connect Vigil to a site by scanning its WalletConnect code.',
+  errorBody: "Couldn't load connections. Try again.",
+  retry: 'Try again',
+  offline: "Offline. Apps can't reach you until you're back.",
+  reconnecting: 'Reconnecting...',
+  loading: 'Loading your connected apps',
+  lastUsed: (age: string) => age,
+  disconnect: 'Disconnect',
+  disconnectAll: 'Disconnect all',
+  disconnectRow: (app: string) => `Disconnect ${app}`,
+  cancel: 'Cancel',
+  disconnecting: 'Disconnecting...',
+  disconnectingStuck: 'Still disconnecting. Nothing else about the app changed.',
+  keepWaiting: 'Keep waiting',
+  decline: 'Decline',
+  waiting: 'Waiting for the network...',
+  waitingStuck: 'The network is taking longer than usual. Nothing has been signed.',
+  detail: {
+    account: 'Account',
+    networks: 'Networks',
+    connected: 'Connected',
+    lastUsed: 'Last used',
+  },
+  one: {
+    title: (app: string) => `Disconnect ${app}?`,
+    body: "It can't see your address or ask you to sign until you connect again.",
+  },
+  all: {
+    title: 'Disconnect all apps?',
+    body: "They won't see your address or send requests until you connect again.",
+  },
+} as const;
+
+/** Words of the connect sheet. */
+export const connectCopy = {
+  title: (app: string) => `${app} wants to connect`,
+  intro:
+    "It will see your address and balances and can ask you to sign. It can't move anything without your approval.",
+  connect: 'Connect',
+  holdToConnect: 'Hold to connect',
+  connectVerb: 'connect',
+  cancel: 'Cancel',
+  close: 'Close',
+  flagged: 'This app is flagged as unsafe.',
+  offline: 'Connect to the internet to connect this app.',
+  account: 'Account',
+  networks: 'Networks',
+  ableTo: 'It will be able to',
+  verified: 'Verified domain',
+  checking: 'Checking this app...',
+  checkingStuck: 'Checking is taking longer than usual.',
+  keepWaiting: 'Keep waiting',
+  callsItself: (name: string) => `Calls itself \u201c${name}\u201d \u00b7 not verified`,
+} as const;
+
+/** What the link capsule says above the lock screen while an app's link waits for the unlock. */
+export const linkWaitingCopy = 'Opening an app after unlock';

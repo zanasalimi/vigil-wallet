@@ -770,6 +770,80 @@ describe('pairing', () => {
   });
 });
 
+describe('a connection that fails after the user approved', () => {
+  it('rejects the proposal and tells the user nothing was shared', async () => {
+    const { manager, kits, section, toasts } = setup();
+    await manager.start(section);
+    const kit = kits[0];
+    if (kit === undefined) throw new Error('no kit');
+    kit.approveSession = () => Promise.reject(new Error('relay down'));
+    kit.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(kit.rejected).toEqual([7]);
+    expect(toasts).toEqual(['connect_failed']);
+  });
+});
+
+describe('checking an app while it connects', () => {
+  function withChecking() {
+    const events: string[] = [];
+    let cancel: () => void = () => undefined;
+    const { manager, kits, section } = setup({
+      ui: {
+        showRefusal: () => Promise.resolve(),
+        confirmWatchAsset: () => Promise.resolve('cancel'),
+        declinedOnLock: () => undefined,
+        toast: () => undefined,
+        reviewProposal: () => {
+          events.push('review');
+          return Promise.resolve({ decision: 'approve', account });
+        },
+        checkingApp: (onCancel) => {
+          events.push('checking');
+          cancel = onCancel;
+          return () => {
+            events.push('done');
+          };
+        },
+      },
+    });
+    return {
+      manager,
+      kits,
+      section,
+      events,
+      cancel: () => {
+        cancel();
+      },
+    };
+  }
+
+  it('tells the screen an app is being checked until its proposal arrives', async () => {
+    const { manager, kits, section, events } = withChecking();
+    await manager.start(section);
+    const waiting = manager.pairAndWait(uri);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual(['checking']);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await waiting).toEqual({ ok: true });
+    expect(events).toEqual(['checking', 'review', 'done']);
+  });
+
+  it('rejects the proposal when the user cancels the check, and shows no card for it', async () => {
+    const { manager, kits, section, events, cancel } = withChecking();
+    await manager.start(section);
+    const waiting = manager.pairAndWait(uri);
+    await new Promise((resolve) => setImmediate(resolve));
+    cancel();
+    expect(await waiting).toEqual({ ok: true });
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(kits[0]?.rejected).toEqual([7]);
+    expect(events).not.toContain('review');
+  });
+});
+
 describe('proposals', () => {
   it('shows the assessment and approves with the chosen account', async () => {
     const { manager, kits, section, shown } = setup();

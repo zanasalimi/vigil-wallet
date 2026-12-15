@@ -273,6 +273,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         );
       }
 
+      input.onSheet?.();
       let intent = await askIntent(input.requester, 'transaction', chain.id, null, input.signal);
       if (intent === null) return withdrawn(input.signal) ? refused : rejected;
 
@@ -397,6 +398,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       if (signer === null) return refusedFor('signing_unavailable');
       const head = await readSigningHead(access, input.chainId);
       if (withdrawn(input.signal)) return refused;
+      input.onSheet?.();
       const outcome = await signing.signMessage({
         signer,
         chainId: input.chainId,
@@ -414,6 +416,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       const signer = await signerFor(input.account);
       if (signer === null) return refusedFor('signing_unavailable');
 
+      input.onSheet?.();
       let intent = await askIntent(
         input.requester,
         'typed_data',

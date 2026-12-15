@@ -21,7 +21,8 @@ import { SigningPromptHost } from '../src/signing/ui/SigningPromptHost';
 import { theme } from '../src/theme';
 import { linkInbox } from '../src/walletconnect/links';
 import { usePairingLinks } from '../src/walletconnect/usePairingLinks';
-import { DappPromptHost } from '../src/walletconnect/ui/DappPromptHost';
+import { ConnectedDappPromptHost } from '../src/walletconnect/ui/DappPromptHost';
+import { LinkWaitingCapsule } from '../src/walletconnect/ui/LinkWaitingCapsule';
 
 function PriceRefresh({ onLinkFailure }: { onLinkFailure: (message: string) => void }) {
   usePrices();
@@ -58,7 +59,7 @@ export default function RootLayout() {
         />
         <StackKeeper tracker={app.stack} />
         <SigningPromptHost bus={app.prompts} />
-        <DappPromptHost bus={app.dappPrompts} />
+        <ConnectedDappPromptHost bus={app.dappPrompts} />
         <StatusBar style="light" />
         <Stack
           screenOptions={{
@@ -67,6 +68,7 @@ export default function RootLayout() {
           }}
         />
       </AppRoot>
+      <LinkWaitingCapsule inbox={linkInbox} />
     </GestureHandlerRootView>
   );
 }
