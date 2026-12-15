@@ -53,6 +53,8 @@ export interface HomeScreenProps {
   onBackUp: () => void;
   /** Opens Settings > Protection. */
   onProtection: () => void;
+  /** True when Home was reached by a finished send, so the new pending row is in view. */
+  showActivity?: boolean;
 }
 
 type Tab = 'tokens' | 'activity';
@@ -71,6 +73,7 @@ export function HomeScreen({
   onOpenActivity,
   onBackUp,
   onProtection,
+  showActivity = false,
 }: HomeScreenProps) {
   const wallet = useWallet();
   const settings = useSettings();
@@ -82,7 +85,10 @@ export function HomeScreen({
   const protection = useProtectionStatus();
   const { state: alertState } = useAlerts();
 
-  const [tab, setTab] = useState<Tab>('tokens');
+  const [tab, setTab] = useState<Tab>(showActivity ? 'activity' : 'tokens');
+  useEffect(() => {
+    if (showActivity) setTab('activity');
+  }, [showActivity]);
   const [networkFilter, setNetworkFilter] = useState<number | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [confirming, setConfirming] = useState<{ row: HomeRow; mode: 'show' | 'hide' } | null>(

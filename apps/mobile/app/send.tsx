@@ -1,11 +1,12 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
+import { useNav } from '../src/nav/useNav';
 import { AccountGate } from '../src/screens/AccountGate';
 import { SendScreen } from '../src/screens/send/SendScreen';
 import type { SendPrefill } from '../src/send/scan';
 
 export default function SendRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const params = useLocalSearchParams<{ recipient?: string; amount?: string; token?: string }>();
   const prefill: SendPrefill = {
     ...(params.recipient === undefined ? {} : { recipient: params.recipient }),
@@ -19,17 +20,16 @@ export default function SendRoute() {
           account={account}
           prefill={prefill}
           onScan={() => {
-            router.push('/scan');
+            nav.open('/scan');
           }}
           onClose={() => {
-            router.back();
+            nav.close('send');
           }}
           onActivity={() => {
-            router.dismissAll();
-            router.push('/history');
+            nav.resetTo(['/', '/history']);
           }}
           onSent={() => {
-            router.dismissAll();
+            nav.finish('send', 'sent');
           }}
         />
       )}

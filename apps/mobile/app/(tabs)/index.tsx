@@ -1,57 +1,69 @@
-import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 
 import { AccountGate } from '../../src/screens/AccountGate';
 import { HomeScreen } from '../../src/screens/HomeScreen';
+import { withParams } from '../../src/nav/routes';
+import { useNav } from '../../src/nav/useNav';
 import { useStore } from '../../src/store/store';
 import { useWallet } from '../../src/wallet/context';
 
 export default function HomeRoute() {
-  const router = useRouter();
+  const nav = useNav();
+  const [sent, setSent] = useState(false);
   const wallet = useWallet();
   const reviewPending = useStore(wallet.persona, (data) => data.recoveryPending);
   // The review is offered once after a restore and never gates the wallet.
   useEffect(() => {
-    if (reviewPending) router.push('/recovery');
-  }, [reviewPending, router]);
+    if (reviewPending) nav.open('/recovery');
+  }, [reviewPending, nav]);
+  // A finished send lands here with its pending row at the top of Activity.
+  useFocusEffect(
+    useCallback(() => {
+      if (nav.takeResult('send') === 'sent') setSent(true);
+      return () => {
+        setSent(false);
+      };
+    }, [nav]),
+  );
   return (
     <AccountGate>
       {(account) => (
         <HomeScreen
           account={account}
+          showActivity={sent}
           onSend={() => {
-            router.push('/send');
+            nav.openFlow('send', '/send');
           }}
           onReceive={() => {
-            router.push('/receive');
+            nav.open('/receive');
           }}
           onApprovals={() => {
-            router.navigate('/approvals');
+            nav.goTo('/approvals');
           }}
           onVault={() => {
-            router.navigate('/vault');
+            nav.goTo('/vault');
           }}
           onAlerts={() => {
-            router.push('/alerts');
+            nav.open('/alerts');
           }}
           onScan={() => {
-            router.push('/scan');
+            nav.open('/scan');
           }}
           onOpenToken={(row) => {
-            router.push({
-              pathname: '/token',
-              params: { chainId: String(row.chainId), token: row.token ?? 'native' },
-            });
+            nav.open(
+              withParams('/token', { chainId: String(row.chainId), token: row.token ?? 'native' }),
+            );
           }}
           onBackUp={() => {
-            router.push('/backup');
+            nav.open('/backup');
           }}
           // Protection lives in Settings until it has a screen of its own.
           onProtection={() => {
-            router.navigate('/settings');
+            nav.goTo('/settings');
           }}
           onOpenActivity={() => {
-            router.push('/history');
+            nav.open('/history');
           }}
         />
       )}

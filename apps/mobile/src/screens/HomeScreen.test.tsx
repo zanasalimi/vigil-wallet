@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import type { ComponentProps } from 'react';
+import { StyleSheet, type ViewStyle } from 'react-native';
 
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
 import { fakeReader } from '../../test/fakes/reader';
@@ -60,7 +61,10 @@ const handlers = {
   onProtection: noop,
 };
 
-async function show(services: WalletServices, extra: Partial<typeof handlers> = {}) {
+async function show(
+  services: WalletServices,
+  extra: Partial<ComponentProps<typeof HomeScreen>> = {},
+) {
   await render(
     <WalletProvider services={services}>
       <HomeScreen account={{ ...testAccount, name: 'Account 1' }} {...handlers} {...extra} />
@@ -261,6 +265,13 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('tab', { name: homeCopy.tabs.activity })).toBeSelected();
   });
 
+  it('opens on Activity when a send has just finished', async () => {
+    await show(testServices({ access: accessWith([funded(1n), funded(1n)]) }), {
+      showActivity: true,
+    });
+    expect(screen.getByRole('tab', { name: homeCopy.tabs.activity })).toBeSelected();
+  });
+
   it('shows network chips with two networks and none with one', async () => {
     await show(testServices({ access: accessWith([funded(1n), funded(1n)]) }));
     expect(screen.getByText(homeCopy.allNetworks)).toBeOnTheScreen();
@@ -378,7 +389,8 @@ describe('HomeScreen hidden tokens', () => {
     await show(seeded());
     await fireEvent.press(await screen.findByTestId('hidden-toggle'));
     const row = screen.getByTestId(`hidden-11155111:${stranger}-wrap`);
-    expect(StyleSheet.flatten(row.props['style']).opacity).toBe(theme.opacity.dimmed);
+    const style: ViewStyle | undefined = row.props['style'] as ViewStyle | undefined;
+    expect(StyleSheet.flatten(style)?.opacity).toBe(theme.opacity.dimmed);
   });
 
   it('hides a shown token from a press and hold, after asking', async () => {
