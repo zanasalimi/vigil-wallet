@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { useSlowOp } from '../../components/useSlowOp';
-import type { CameraPermission } from '../../pairing/PairingView';
+import type { CameraPermission } from '../../pairing/camera';
 import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
 import { useVaultsService, useVaultsSnapshot } from '../context';

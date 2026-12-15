@@ -5,9 +5,10 @@ import { fakeVault } from '../../../test/fakes/vault';
 import { testServices } from '../../../test/fakes/services';
 import { WalletProvider } from '../../wallet/context';
 import { VaultsProvider } from '../context';
+import type { VaultsService } from '../service';
 import { HandoverScreen } from './HandoverScreen';
 
-function setup(handoverCode: Parameters<typeof fakeVaultsService>[0]['handoverCode']) {
+function setup(handoverCode: VaultsService['handoverCode']) {
   const vault = fakeVault();
   const services = testServices({ vault });
   const service = fakeVaultsService({ handoverCode });

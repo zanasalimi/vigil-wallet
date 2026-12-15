@@ -1,7 +1,7 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StyleSheet } from 'react-native';
 
-import type { CameraPermission } from './PairingView';
+export type CameraPermission = 'undetermined' | 'granted' | 'denied';
 
 /** The camera's permission in the three states the scan screens know, and how to ask. */
 export function useCameraState(): { permission: CameraPermission; request: () => void } {

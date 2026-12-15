@@ -107,12 +107,24 @@ export function PairingScreen(props: PairingScreenProps) {
       renderCamera={props.renderCamera}
       readText={props.readText}
       phase={phase}
-      onFeed={(text) => flow?.feed(text)}
-      onAccept={() => flow?.accept()}
-      onDecline={() => flow?.decline()}
-      onMatches={() => flow?.matches()}
-      onConfirm={() => flow?.confirm()}
-      onMismatch={() => flow?.mismatch()}
+      onFeed={(text) => {
+        flow?.feed(text);
+      }}
+      onAccept={() => {
+        flow?.accept();
+      }}
+      onDecline={() => {
+        flow?.decline();
+      }}
+      onMatches={() => {
+        flow?.matches();
+      }}
+      onConfirm={() => {
+        flow?.confirm();
+      }}
+      onMismatch={() => {
+        flow?.mismatch();
+      }}
       onLeave={() => {
         flow?.cancel();
         props.onClose();
@@ -121,7 +133,9 @@ export function PairingScreen(props: PairingScreenProps) {
         flow?.cancel();
         setRound((value) => value + 1);
       }}
-      onKeepWaiting={() => setAttempt((value) => value + 1)}
+      onKeepWaiting={() => {
+        setAttempt((value) => value + 1);
+      }}
       onDone={props.onDone}
     />
   );

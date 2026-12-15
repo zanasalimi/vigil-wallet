@@ -166,7 +166,7 @@ describe('PairingView', () => {
   it('locked: Back and close ask before leaving a pairing in progress', async () => {
     let press: (() => boolean | null | undefined) | undefined;
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
-      press = () => handler();
+      press = () => handler({} as never);
       return { remove: jest.fn() };
     });
     const { calls, ui } = setup(compare(false, false));

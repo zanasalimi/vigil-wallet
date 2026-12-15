@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { PermissionState } from '../../components/PermissionState';
 import { theme } from '../../theme';
-import type { CameraPermission } from '../../pairing/PairingView';
+import type { CameraPermission } from '../../pairing/camera';
 
 export interface ScanStageProps {
   permission: CameraPermission;

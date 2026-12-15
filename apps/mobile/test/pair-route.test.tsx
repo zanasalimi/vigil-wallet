@@ -1,37 +1,36 @@
 import { render, screen } from '@testing-library/react-native';
 
-import { cooldownHandoff } from './handoff';
-import type { PairingScreenProps } from './PairingScreen';
-import PairRoute from '../../app/pair';
+import { cooldownHandoff } from '../src/pairing/handoff';
+import PairRoute from '../app/pair';
 
 let mockParams: { role?: string; hours?: string } = {};
+const mockScreen = jest.fn();
 
-jest.mock('expo-router', () => ({
-  useLocalSearchParams: () => mockParams,
-  useRouter: () => ({ back: jest.fn() }),
-  Redirect: ({ href }: { href: string }) => {
-    const { Text: Label } = jest.requireActual<typeof import('react-native')>('react-native');
-    return <Label>{`redirect:${href}`}</Label>;
-  },
-}));
+jest.mock('expo-router', () => {
+  const { Text: Label } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    useLocalSearchParams: () => mockParams,
+    useRouter: () => ({ back: jest.fn() }),
+    Redirect: ({ href }: { href: string }) => <Label>{`redirect:${href}`}</Label>,
+    Stack: {
+      Screen: (props: unknown) => {
+        mockScreen(props);
+        return null;
+      },
+    },
+  };
+});
 jest.mock('expo-camera', () => ({
   CameraView: () => null,
   useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
 }));
-jest.mock('../screens/AccountGate', () => ({
-  AccountGate: ({
-    children,
-  }: {
-    children: (account: { signer: { kind: 'derived'; index: number } }) => React.ReactNode;
-  }) => children({ signer: { kind: 'derived', index: 0 } }),
+jest.mock('../src/wallet/context', () => ({
+  useWallet: () => ({ platform: { readText: jest.fn() } }),
 }));
-jest.mock('../wallet/context', () => ({
-  useWallet: () => ({ pairedGuardian: { set: jest.fn() } }),
-}));
-jest.mock('./PairingScreen', () => ({
-  PairingScreen: (props: PairingScreenProps) => {
+jest.mock('../src/vaultbook/pair/PairingScreen', () => ({
+  PairingScreen: (props: { kind: string; hours?: number }) => {
     const { Text: Label } = jest.requireActual<typeof import('react-native')>('react-native');
-    return <Label>{`pairing:${props.role}:${String(props.hours)}`}</Label>;
+    return <Label>{`pairing:${props.kind}:${String(props.hours)}`}</Label>;
   },
 }));
 
@@ -39,6 +38,7 @@ describe('pair route', () => {
   beforeEach(() => {
     cooldownHandoff.clear();
     mockParams = {};
+    mockScreen.mockClear();
   });
 
   it('does not start an owner pairing from a link that names the waiting time', async () => {
@@ -52,13 +52,19 @@ describe('pair route', () => {
     cooldownHandoff.put(48);
     mockParams = { role: 'main', hours: '24' };
     await render(<PairRoute />);
-    expect(screen.getByText('pairing:main:48')).toBeTruthy();
+    expect(screen.getByText('pairing:owner:48')).toBeTruthy();
   });
 
   it('lets a guardian pair without a waiting time of its own', async () => {
     mockParams = { role: 'guardian', hours: '24' };
     await render(<PairRoute />);
-    expect(screen.getByText(/^pairing:guardian:/)).toBeTruthy();
+    expect(screen.getByText('pairing:guardian:undefined')).toBeTruthy();
+  });
+
+  it('turns the iOS swipe back off while pairing', async () => {
+    mockParams = { role: 'guardian' };
+    await render(<PairRoute />);
+    expect(mockScreen).toHaveBeenCalledWith({ options: { gestureEnabled: false } });
   });
 
   it('forgets the choice when the screen closes', async () => {

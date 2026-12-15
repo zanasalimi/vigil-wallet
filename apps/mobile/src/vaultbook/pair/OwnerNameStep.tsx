@@ -41,15 +41,9 @@ export function OwnerNameStep(props: OwnerNameStepProps) {
           value={ownerName}
           onChangeText={setOwnerName}
           autoCapitalize="words"
-          maxLength={32}
         />
         {props.hasVaultName ? (
-          <TextField
-            label={text.vaultNameLabel}
-            value={vaultName}
-            onChangeText={setVaultName}
-            maxLength={32}
-          />
+          <TextField label={text.vaultNameLabel} value={vaultName} onChangeText={setVaultName} />
         ) : null}
         <Button
           label={text.showCode}

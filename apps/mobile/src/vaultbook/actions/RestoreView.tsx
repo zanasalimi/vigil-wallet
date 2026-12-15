@@ -8,7 +8,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { ProgressLine } from '../../components/ProgressLine';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { vaultActionCopy } from '../../copy/vaultActions';
-import type { CameraPermission } from '../../pairing/PairingView';
+import type { CameraPermission } from '../../pairing/camera';
 import { Screen } from '../../screens/Screen';
 import { theme } from '../../theme';
 import { ScanStage } from './ScanStage';

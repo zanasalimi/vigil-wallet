@@ -36,16 +36,10 @@ export interface JoinViewProps {
 }
 
 function errorLine(reason: FailReason, max: number, ownerName: string): string {
-  switch (reason) {
-    case 'guarding-full':
-      return text.full(max);
-    case 'expired':
-      return text.expired(ownerName);
-    case 'invalid':
-      return text.notVigil;
-    default:
-      return vaultFlowCopy.failure(reason);
-  }
+  if (reason === 'guarding-full') return text.full(max);
+  if (reason === 'expired') return text.expired(ownerName);
+  if (reason === 'invalid') return text.notVigil;
+  return vaultFlowCopy.failure(reason);
 }
 
 /** Where joining starts: nothing is scanned until the guardian words are backed up. */

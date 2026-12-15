@@ -9,7 +9,7 @@ import { ProgressLine } from '../../components/ProgressLine';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { vaultActionCopy } from '../../copy/vaultActions';
 import { formatTokenDetail } from '../../money/amount';
-import type { CameraPermission } from '../../pairing/PairingView';
+import type { CameraPermission } from '../../pairing/camera';
 import { FrameQr } from '../../pairing/FrameQr';
 import { Screen } from '../../screens/Screen';
 import { theme } from '../../theme';

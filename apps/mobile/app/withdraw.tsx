@@ -1,25 +1,19 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { renderQrCamera, useCameraState } from '../src/pairing/camera';
-import { AccountGate } from '../src/screens/AccountGate';
-import { ReleaseScreen } from '../src/vaults/ReleaseScreen';
+import { WithdrawScreen } from '../src/vaultbook/withdraw/WithdrawScreen';
 
 export default function WithdrawRoute() {
   const router = useRouter();
-  const camera = useCameraState();
+  const { vault } = useLocalSearchParams<{ vault?: string }>();
   return (
-    <AccountGate>
-      {(account) => (
-        <ReleaseScreen
-          account={account}
-          permission={camera.permission}
-          onRequestPermission={camera.request}
-          renderCamera={renderQrCamera}
-          onClose={() => {
-            router.back();
-          }}
-        />
-      )}
-    </AccountGate>
+    <WithdrawScreen
+      vaultId={vault ?? ''}
+      onReceive={() => {
+        router.push('/receive');
+      }}
+      onClose={() => {
+        router.back();
+      }}
+    />
   );
 }

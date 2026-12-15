@@ -9,7 +9,7 @@ import { copy } from '../copy/copy';
 import { theme } from '../theme';
 import { createCollector } from './collector';
 import { FrameTextField } from './FrameTextField';
-import type { CameraPermission } from './PairingView';
+import type { CameraPermission } from './camera';
 
 export interface FrameScanProps {
   title: string;
