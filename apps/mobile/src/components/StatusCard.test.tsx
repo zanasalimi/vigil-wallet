@@ -1,0 +1,39 @@
+import { render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+
+import { theme } from '../theme';
+import { StatusCard, statusCardTones } from './StatusCard';
+
+describe('StatusCard', () => {
+  it.each(statusCardTones)('%s reads title and subtitle as one item', async (tone) => {
+    await render(
+      <StatusCard
+        icon="wallet"
+        title="Wallet words"
+        subtitle="Backed up on 8 Dec"
+        tone={tone}
+        testID="card"
+      />,
+    );
+    expect(screen.getByLabelText('Wallet words. Backed up on 8 Dec')).toBeOnTheScreen();
+    expect(screen.getByText('Wallet words')).toBeOnTheScreen();
+    expect(screen.getByText('Backed up on 8 Dec')).toBeOnTheScreen();
+  });
+
+  it('tints the warning card and keeps the words', async () => {
+    await render(
+      <StatusCard
+        icon="alert"
+        title="Not backed up"
+        subtitle="Do it"
+        tone="warning"
+        testID="card"
+      />,
+    );
+    const style = StyleSheet.flatten(screen.getByTestId('card').props['style']) as {
+      backgroundColor: string;
+    };
+    expect(style.backgroundColor).toBe(theme.color.status['warning-bg']);
+    expect(screen.getByText('Not backed up')).toBeOnTheScreen();
+  });
+});

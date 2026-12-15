@@ -20,6 +20,7 @@ export type Vault = Pick<
   | 'discardSeed'
   | 'provision'
   | 'setSecondPassword'
+  | 'removeSecondPassword'
   | 'unlock'
   | 'lock'
   | 'biometricsEnrolled'

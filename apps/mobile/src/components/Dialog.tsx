@@ -45,6 +45,10 @@ export interface DialogProps {
   confirm: DialogAction;
   /** The safe choice. A tap on the scrim and Back both pick it. */
   cancel: DialogAction;
+  /** A secondary choice between the two, for example returning leftover fees. */
+  extra?: DialogAction;
+  /** Loading or disabled while the confirmed action runs. A hold keeps its own states. */
+  confirmState?: 'default' | 'loading' | 'disabled';
   /** For the `hold` variant: the verb the button holds for, such as "erase". */
   verb?: string;
   testID?: string;
@@ -67,6 +71,8 @@ export function Dialog({
   variant = 'neutral',
   confirm,
   cancel,
+  extra,
+  confirmState = 'default',
   verb = 'confirm',
   testID = 'dialog',
 }: DialogProps) {
@@ -176,9 +182,17 @@ export function Dialog({
                 testID={`${testID}-confirm`}
                 label={confirm.label}
                 variant={variant === 'destructive' ? 'destructive' : 'primary'}
-                state={confirm.disabled === true ? 'disabled' : 'default'}
+                state={confirm.disabled === true ? 'disabled' : confirmState}
                 {...(confirm.reason === undefined ? {} : { reason: confirm.reason })}
                 onPress={confirm.onPress}
+              />
+            )}
+            {extra === undefined ? null : (
+              <Button
+                testID={`${testID}-extra`}
+                label={extra.label}
+                variant="secondary"
+                onPress={extra.onPress}
               />
             )}
             <Button

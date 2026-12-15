@@ -72,6 +72,7 @@ export type FakeVault = Vault & {
     check: SeedCheckResult;
     pick: PickSeedResult;
     duress: SecondPasswordResult;
+    removeSecond: SecondPasswordResult;
     sealBackup: BackupSealResult;
     exportBackup: BackupExportResult;
     restore: RestoreResult;
@@ -114,6 +115,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       check: 'passed',
       pick: { status: 'imported', handle },
       duress: 'set',
+      removeSecond: 'removed',
       sealBackup: { status: 'sealed' },
       exportBackup: 'exported',
       restore: { status: 'restored' },
@@ -162,6 +164,10 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     setSecondPassword: () => {
       calls.push('setSecondPassword');
       return Promise.resolve(fake.results.duress);
+    },
+    removeSecondPassword: () => {
+      calls.push('removeSecondPassword');
+      return Promise.resolve(fake.results.removeSecond);
     },
     unlock: () => {
       calls.push('unlock');

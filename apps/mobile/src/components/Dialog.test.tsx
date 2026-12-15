@@ -141,6 +141,43 @@ describe('Dialog motion', () => {
   });
 });
 
+describe('Dialog extra action and busy confirm', () => {
+  it('offers a third, secondary action between confirm and cancel', async () => {
+    const extra = jest.fn();
+    await render(
+      <Dialog
+        visible
+        title="Stop guarding Ana's vault?"
+        confirm={{ label: 'Stop guarding', onPress: jest.fn() }}
+        cancel={{ label: 'Cancel', onPress: jest.fn() }}
+        extra={{ label: 'Return leftover fees', onPress: extra }}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('dialog-extra'));
+    expect(extra).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no extra action unless one is given', async () => {
+    await render(<Subject />);
+    expect(screen.queryByTestId('dialog-extra')).toBeNull();
+  });
+
+  it('keeps the confirm button from firing while it is busy', async () => {
+    const confirm = jest.fn();
+    await render(
+      <Dialog
+        visible
+        title="Stop guarding Ana's vault?"
+        confirm={{ label: 'Stop guarding', onPress: confirm }}
+        confirmState="loading"
+        cancel={{ label: 'Cancel', onPress: jest.fn() }}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
 describe('Dialog disabled confirm', () => {
   it('disables the confirm action and says why in text', async () => {
     const confirm = jest.fn();

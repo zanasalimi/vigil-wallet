@@ -70,6 +70,9 @@ export interface BackupStatus {
   file: { atMs: number } | null;
 }
 
+/** Whether the guardian words were written down and checked, kept apart from the wallet words. */
+export type GuardianWordsBackup = { state: 'none' } | { state: 'checked'; atMs: number };
+
 export function isBackedUp(status: BackupStatus): boolean {
   return status.phrase.state !== 'none' || status.file !== null;
 }
@@ -103,6 +106,7 @@ export interface PersonaData {
   feeNoteSeen: boolean;
   receiveBackupSheetSeen: boolean;
   backup: BackupStatus;
+  guardianWords: GuardianWordsBackup;
   /** The WalletConnect client's own records, kept per persona so no app link crosses personas. */
   walletConnect: Readonly<Record<string, string>>;
   /** Vaults this persona created. Public chain data only; the keys stay in the signer. */
@@ -153,6 +157,7 @@ export const emptyPersona: PersonaData = {
   feeNoteSeen: false,
   receiveBackupSheetSeen: false,
   backup: { phrase: { state: 'none' }, file: null },
+  guardianWords: { state: 'none' },
   walletConnect: {},
   vaults: [],
   pendingVaults: [],

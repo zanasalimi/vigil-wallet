@@ -51,3 +51,6 @@ export const altPillHeight = 34;
 
 /** The small identicon beside a recipient who has been found, as drawn in the kit. */
 export const identiconSmall = 32;
+
+/** Room the native password field needs for its fields, strength meter and submit button. */
+export const secretFieldHeight = theme.size['touch-min-android'] * 5;
