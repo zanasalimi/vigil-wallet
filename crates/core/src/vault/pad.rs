@@ -128,6 +128,14 @@ fn pad_guardian_address(index: u8) -> Address {
     ))
 }
 
+/// The pad guardian address of every guarded slot, in slot order, on any chain.
+pub(crate) fn pad_guardian_address_list() -> Vec<Address> {
+    (0..PAD_COUNT)
+        .skip(MAX_OWNED_VAULTS)
+        .map(pad_guardian_address)
+        .collect()
+}
+
 /// The guardian addresses of the guarded slots' pads of `chain_id`, in slot order; empty where
 /// vaults are not offered.
 #[must_use]
@@ -135,8 +143,5 @@ pub fn pad_guardian_addresses(chain_id: u64) -> Vec<Address> {
     if chain_id != BASE_SEPOLIA {
         return Vec::new();
     }
-    (0..PAD_COUNT)
-        .skip(MAX_OWNED_VAULTS)
-        .map(pad_guardian_address)
-        .collect()
+    pad_guardian_address_list()
 }

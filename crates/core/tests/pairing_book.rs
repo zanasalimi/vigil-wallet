@@ -1,0 +1,897 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "tests assert by panicking"
+)]
+
+//! The pairing book's transitions: what each one adds, and every way the book refuses to let a
+//! key sign for a vault it should not.
+
+mod book_support;
+mod pairing_support;
+
+use alloy_primitives::{Address, U256};
+use book_support::*;
+use pairing_support::Key;
+use vigil_core::pairing::{
+    BookError, DelayReads, GuardianKey, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS,
+    PairKey, PairingBook, PinState, RecoveredVault, VaultRole, check_not_self, move_frame,
+};
+use vigil_core::vault::VaultSnapshot;
+
+fn unused() -> [bool; 64] {
+    [false; 64]
+}
+
+#[test]
+fn an_owner_pins_the_vault_of_its_plan_and_keeps_it_once_the_chain_shows_it() {
+    let p = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(p.owner.clone(), owner_key())
+        .unwrap();
+    let book = book.planned(&id(&p.owner), salt(7)).unwrap();
+    let config = planned(&p.owner, salt(7));
+    let pin = pin_of(&config);
+    let book = book.provisional(&id(&p.owner), pin).unwrap();
+    assert_eq!(book.view().vaults[0].state, PinState::Provisional);
+    assert_eq!(book.vault_refs(), vec![pin]);
+
+    let checked = book.verified(key_of(&pin), &healthy(&config)).unwrap();
+    let view = checked.view();
+    assert_eq!(view.vaults[0].state, PinState::Checked);
+    assert_eq!(view.vaults[0].role, VaultRole::Owner);
+    assert_eq!(checked.role_of(key_of(&pin)), Some(VaultRole::Owner));
+    // The plan is spent: the same salt cannot pin a second vault.
+    assert_eq!(
+        checked.provisional(&id(&p.owner), pin_of(&planned(&p.owner, salt(8)))),
+        Err(BookError::WrongState)
+    );
+}
+
+#[test]
+fn an_owner_pin_must_come_from_its_outstanding_plan() {
+    let p = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(p.owner.clone(), owner_key())
+        .unwrap();
+    let pin = pin_of(&planned(&p.owner, salt(7)));
+    assert_eq!(
+        book.provisional(&id(&p.owner), pin),
+        Err(BookError::WrongState)
+    );
+    let book = book.planned(&id(&p.owner), salt(9)).unwrap();
+    assert_eq!(
+        book.provisional(&id(&p.owner), pin),
+        Err(BookError::Mismatch)
+    );
+}
+
+#[test]
+fn reads_that_differ_from_the_pin_leave_it_unchecked() {
+    let p = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(p.owner.clone(), owner_key())
+        .unwrap();
+    let book = book.planned(&id(&p.owner), salt(7)).unwrap();
+    let config = planned(&p.owner, salt(7));
+    let book = book.provisional(&id(&p.owner), pin_of(&config)).unwrap();
+    let mut other = config.clone();
+    other.guardian = Address::repeat_byte(9);
+    assert_eq!(
+        book.verified(key_of(&pin_of(&config)), &healthy(&other)),
+        Err(BookError::Mismatch)
+    );
+    assert_eq!(book.view().vaults[0].state, PinState::Provisional);
+}
+
+#[test]
+fn a_pin_that_is_not_between_the_pairings_two_ends_is_refused() {
+    let p = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(p.guardian.clone(), guardian_key(&p.guardian, 0))
+        .unwrap();
+    let mut pin = pin_of(&planned(&p.guardian, salt(1)));
+    pin.owner = Address::repeat_byte(5);
+    assert_eq!(
+        book.provisional(&id(&p.guardian), pin),
+        Err(BookError::Mismatch)
+    );
+}
+
+#[test]
+fn a_guardian_only_cancels_for_vaults_it_guards_and_never_for_its_own() {
+    let owner_side = pairing(1, 2);
+    let guardian_side = pairing(3, 4);
+    let (book, owned) = owning(&PairingBook::empty(), &owner_side.owner, 1);
+    let (book, guarded) = guarding(&book, &guardian_side.guardian, 0, 2);
+
+    assert!(book.guarded(key_of(&guarded)).is_ok());
+    assert_eq!(book.guarded(key_of(&owned)), Err(BookError::NotPaired));
+    let mut other_chain = key_of(&guarded);
+    other_chain.chain_id = 8_453;
+    assert_eq!(book.guarded(other_chain), Err(BookError::NotPaired));
+    let unknown = key_of(&pin_of(&planned(&guardian_side.guardian, salt(3))));
+    assert_eq!(book.guarded(unknown), Err(BookError::NotPaired));
+
+    let forgotten = book.forget(key_of(&guarded)).unwrap();
+    assert_eq!(
+        forgotten.guarded(key_of(&guarded)),
+        Err(BookError::NotPaired)
+    );
+}
+
+#[test]
+fn a_safe_is_in_at_most_one_active_pin_whatever_the_transition() {
+    let first = pairing(1, 2);
+    let second = pairing(1, 3);
+    let (book, pin) = owning(&PairingBook::empty(), &first.owner, 1);
+
+    // As a guarded vault of another pairing on the same book.
+    let guard = pairing(5, 6);
+    let book2 = book
+        .paired(guard.guardian.clone(), guardian_key(&guard.guardian, 0))
+        .unwrap();
+    let mut clash = pin;
+    clash.owner = guard.guardian.peer;
+    clash.guardian = guard.guardian.own;
+    assert_eq!(
+        book2.provisional(&id(&guard.guardian), clash),
+        Err(BookError::AlreadyPaired)
+    );
+
+    // Through a move frame naming the same Safe.
+    let config = config_of(&clash, 172_800);
+    let handing = pairing(5, 6);
+    let frame = move_frame(
+        &handing.phones.main_key,
+        &handing.owner,
+        pin.safe,
+        pin.delay,
+        pin.canceller,
+    )
+    .unwrap();
+    let book3 = book
+        .paired(handing.guardian.clone(), guardian_key(&handing.guardian, 1))
+        .unwrap();
+    assert_eq!(
+        book3.joined(&id(&handing.guardian), &frame, &healthy(&config)),
+        Err(BookError::AlreadyPaired)
+    );
+
+    // Through a second owner pairing that plans the same salt: the Safe address depends on
+    // the owner and the salt only, so the plan rebinds the same Safe to another guardian.
+    let book4 = book.paired(second.owner.clone(), owner_key()).unwrap();
+    let book4 = book4.planned(&id(&second.owner), salt(1)).unwrap();
+    let rebound = pin_of(&planned(&second.owner, salt(1)));
+    assert_eq!(rebound.safe, pin.safe);
+    assert_eq!(
+        book4.provisional(&id(&second.owner), rebound),
+        Err(BookError::AlreadyPaired)
+    );
+
+    // Through recovery in the other role.
+    let recovered = RecoveredVault {
+        role: VaultRole::Guardian,
+        account: 0,
+        config: config_of(&pin, 172_800),
+        found_at: 1,
+    };
+    assert_eq!(
+        book.recovered(
+            &[(GuardianKey::Tree { index: 0 }, pin.guardian)],
+            &recovered,
+            &healthy(&config_of(&pin, 172_800)),
+            true,
+        )
+        .map(|r| r.pinned),
+        Err(BookError::AlreadyPaired)
+    );
+}
+
+#[test]
+fn the_same_pairing_cannot_join_twice() {
+    let p = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(p.owner.clone(), owner_key())
+        .unwrap();
+    assert_eq!(
+        book.paired(p.owner.clone(), owner_key()),
+        Err(BookError::AlreadyPaired)
+    );
+}
+
+#[test]
+fn a_second_pairing_with_a_peer_that_holds_a_checked_vault_is_refused() {
+    let p = pairing(1, 2);
+    let (book, _) = guarding(&PairingBook::empty(), &p.guardian, 0, 1);
+    let again = pairing(1, 7);
+    // The guardian's peer is the owner's account, which is the same in both exchanges.
+    assert_eq!(again.guardian.peer, p.guardian.peer);
+    assert_eq!(
+        book.paired(again.guardian.clone(), guardian_key(&again.guardian, 1)),
+        Err(BookError::AlreadyPaired)
+    );
+}
+
+#[test]
+fn a_newer_owner_pairing_with_the_same_guardian_takes_over_an_unused_one() {
+    let first = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(first.owner.clone(), owner_key())
+        .unwrap();
+    let again = pairing(1, 2);
+    let book = book.paired(again.owner.clone(), owner_key()).unwrap();
+    let view = book.view();
+    assert_eq!(view.pairings.len(), 1);
+    assert_eq!(view.pairings[0].id, id(&again.owner));
+}
+
+#[test]
+fn a_persona_owns_at_most_four_vaults() {
+    let mut book = PairingBook::empty();
+    for n in 0..MAX_OWNED_VAULTS {
+        let seed = u8::try_from(n).unwrap();
+        book = owning(&book, &pairing(1, 10 + seed).owner, seed).0;
+    }
+    let fifth = pairing(1, 20);
+    assert_eq!(
+        book.paired(fifth.owner.clone(), owner_key()),
+        Err(BookError::OwnedFull)
+    );
+    // A forgotten vault frees its place.
+    let first = book.view().vaults[0].vault;
+    let book = book.forget(key_of(&first)).unwrap();
+    assert!(book.paired(fifth.owner.clone(), owner_key()).is_ok());
+}
+
+#[test]
+fn a_full_guardian_refuses_at_the_code_confirmation_before_any_vault_is_planned() {
+    let mut book = PairingBook::empty();
+    for n in 0..MAX_GUARDED_VAULTS {
+        let seed = u8::try_from(n).unwrap();
+        let p = pairing(30 + seed, 130 + seed);
+        book = guarding(&book, &p.guardian, seed, seed).0;
+    }
+    let ninth = pairing(60, 160);
+    assert_eq!(
+        book.paired(ninth.guardian.clone(), guardian_key(&ninth.guardian, 20)),
+        Err(BookError::GuardingFull)
+    );
+    let first = book.view().vaults[0].vault;
+    let book = book.forget(key_of(&first)).unwrap();
+    assert!(
+        book.paired(ninth.guardian.clone(), guardian_key(&ninth.guardian, 20))
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_guardian_pairing_waiting_for_its_vault_holds_a_place() {
+    let mut book = PairingBook::empty();
+    for n in 0..MAX_GUARDED_VAULTS {
+        let seed = u8::try_from(n).unwrap();
+        let p = pairing(30 + seed, 130 + seed);
+        book = book
+            .paired(p.guardian.clone(), guardian_key(&p.guardian, seed))
+            .unwrap();
+    }
+    let ninth = pairing(60, 160);
+    assert_eq!(
+        book.paired(ninth.guardian.clone(), guardian_key(&ninth.guardian, 20)),
+        Err(BookError::GuardingFull)
+    );
+    // Abandoning frees what was reserved for pairings that never got a vault.
+    let book = book.abandon();
+    assert!(book.view().pairings.is_empty());
+}
+
+#[test]
+fn a_full_guardian_makes_room_only_from_the_oldest_unchecked_pin_of_the_same_owner() {
+    let mut book = PairingBook::empty();
+    for n in 0..MAX_GUARDED_VAULTS - 1 {
+        let seed = u8::try_from(n).unwrap();
+        book = guarding(&book, &pairing(30 + seed, 130 + seed).guardian, seed, seed).0;
+    }
+    let busy = pairing(70, 170);
+    let book = book
+        .paired(busy.guardian.clone(), guardian_key(&busy.guardian, 30))
+        .unwrap();
+    let first = pin_of(&planned(&busy.guardian, salt(1)));
+    let second = pin_of(&planned(&busy.guardian, salt(2)));
+    let book = book.provisional(&id(&busy.guardian), first).unwrap();
+    let book = book.provisional(&id(&busy.guardian), second).unwrap();
+    let refs = book.vault_refs();
+    assert!(!refs.contains(&first));
+    assert!(refs.contains(&second));
+    assert_eq!(refs.len(), MAX_GUARDED_VAULTS);
+}
+
+#[test]
+fn guardian_key_indices_are_used_once_and_skip_what_the_chain_shows_in_use() {
+    let book = PairingBook::empty();
+    assert_eq!(book.next_guardian_index(&unused()), Ok(0));
+    // Starting a pairing consumes nothing: only a confirmed one joins the book.
+    assert_eq!(book.next_guardian_index(&unused()), Ok(0));
+    let p = pairing(1, 2);
+    let book = book
+        .paired(p.guardian.clone(), guardian_key(&p.guardian, 0))
+        .unwrap();
+    assert_eq!(book.next_guardian_index(&unused()), Ok(1));
+    let mut chain = unused();
+    chain[1] = true;
+    chain[2] = true;
+    assert_eq!(book.next_guardian_index(&chain), Ok(3));
+    assert_eq!(
+        book.next_guardian_index(&[true; 64]),
+        Err(BookError::KeysExhausted)
+    );
+    let other = pairing(3, 5);
+    assert_eq!(
+        book.paired(other.guardian.clone(), guardian_key(&other.guardian, 0)),
+        Err(BookError::WrongState)
+    );
+    // Nor may two pairings share one guardian key under different indices.
+    let same_key = pairing(6, 2);
+    assert_eq!(
+        book.paired(
+            same_key.guardian.clone(),
+            guardian_key(&same_key.guardian, 7)
+        ),
+        Err(BookError::WrongState)
+    );
+}
+
+#[test]
+fn a_new_pairing_never_takes_the_legacy_key_or_an_index_past_the_tree() {
+    let p = pairing(1, 2);
+    let legacy = PairKey::Guardian {
+        key: GuardianKey::Legacy,
+        address: p.guardian.own,
+    };
+    assert_eq!(
+        PairingBook::empty().paired(p.guardian.clone(), legacy),
+        Err(BookError::WrongState)
+    );
+    assert_eq!(
+        PairingBook::empty().paired(p.guardian.clone(), guardian_key(&p.guardian, 64)),
+        Err(BookError::WrongState)
+    );
+    assert_eq!(
+        PairingBook::empty().paired(p.owner.clone(), guardian_key(&p.guardian, 0)),
+        Err(BookError::WrongState)
+    );
+    let elsewhere = PairKey::Guardian {
+        key: GuardianKey::Tree { index: 0 },
+        address: Address::repeat_byte(3),
+    };
+    assert_eq!(
+        PairingBook::empty().paired(p.guardian.clone(), elsewhere),
+        Err(BookError::Mismatch)
+    );
+}
+
+#[test]
+fn guardian_reserve_addresses_fill_every_guarded_slot() {
+    let empty = PairingBook::empty().guardian_addresses();
+    assert_eq!(empty.len(), MAX_GUARDED_VAULTS);
+    assert_eq!(
+        empty.to_vec(),
+        vigil_core::vault::pad_guardian_addresses(CHAIN)
+    );
+    let p = pairing(1, 2);
+    let (book, pin) = guarding(&PairingBook::empty(), &p.guardian, 0, 1);
+    let filled = book.guardian_addresses();
+    assert_eq!(filled[0], pin.guardian);
+    assert_eq!(filled[1..], empty[1..]);
+}
+
+#[test]
+fn an_owner_replaces_its_guardian_only_with_the_old_guardians_signature_and_the_chain_showing_it() {
+    let old = pairing(1, 2);
+    let new = pairing(1, 3);
+    let (book, pin) = owning(&PairingBook::empty(), &old.owner, 1);
+    let mut replacement = pin;
+    replacement.guardian = new.owner.peer;
+    replacement.canceller = Address::repeat_byte(0x44);
+    let shown = healthy(&config_of(&replacement, old.owner.params.cooldown_secs));
+
+    let staged = book
+        .staged(key_of(&pin), replacement, new.owner.clone(), U256::from(4))
+        .unwrap();
+    assert_eq!(staged.view().successors.len(), 1);
+    assert_eq!(
+        staged.replaced(key_of(&pin), &shown),
+        Err(BookError::WrongState)
+    );
+
+    let signed = staged.cosigned(key_of(&pin)).unwrap();
+    let unchanged = healthy(&config_of(&pin, old.owner.params.cooldown_secs));
+    assert_eq!(
+        signed.replaced(key_of(&pin), &unchanged),
+        Err(BookError::Mismatch)
+    );
+
+    let done = signed.replaced(key_of(&pin), &shown).unwrap();
+    assert_eq!(done.vault_refs(), vec![replacement]);
+    let view = done.view();
+    let active = view
+        .vaults
+        .iter()
+        .find(|v| v.state == PinState::Checked)
+        .unwrap();
+    assert_eq!(active.pairing, id(&new.owner));
+    assert!(view.vaults.iter().any(|v| v.state
+        == PinState::Inactive {
+            successor: new.owner.peer
+        }));
+    assert!(view.successors.is_empty());
+}
+
+#[test]
+fn a_replacement_may_change_only_the_guardian_and_its_canceller() {
+    let old = pairing(1, 2);
+    let new = pairing(1, 3);
+    let (book, pin) = owning(&PairingBook::empty(), &old.owner, 1);
+    let mut replacement = pin;
+    replacement.guardian = new.owner.peer;
+    let mut moved_delay = replacement;
+    moved_delay.delay = Address::repeat_byte(1);
+    assert_eq!(
+        book.staged(key_of(&pin), moved_delay, new.owner.clone(), U256::ZERO),
+        Err(BookError::Mismatch)
+    );
+    let mut other_guardian = replacement;
+    other_guardian.guardian = Address::repeat_byte(2);
+    assert_eq!(
+        book.staged(key_of(&pin), other_guardian, new.owner.clone(), U256::ZERO),
+        Err(BookError::Mismatch)
+    );
+    // A guarded vault is not the owner's to replace.
+    let g = pairing(5, 6);
+    let (guard_book, guarded) = guarding(&PairingBook::empty(), &g.guardian, 0, 1);
+    let mut theirs = guarded;
+    theirs.guardian = new.owner.peer;
+    assert_eq!(
+        guard_book.staged(key_of(&guarded), theirs, new.owner.clone(), U256::ZERO),
+        Err(BookError::NotPaired)
+    );
+}
+
+#[test]
+fn attempts_for_one_safe_step_are_kept_up_to_eight_and_a_later_step_starts_afresh() {
+    let old = pairing(1, 2);
+    let new = pairing(1, 3);
+    let (mut book, pin) = owning(&PairingBook::empty(), &old.owner, 1);
+    let attempt = |n: u8| {
+        let mut r = pin;
+        r.guardian = new.owner.peer;
+        r.canceller = Address::repeat_byte(0x40 + n);
+        r
+    };
+    for n in 0..8 {
+        book = book
+            .staged(key_of(&pin), attempt(n), new.owner.clone(), U256::from(4))
+            .unwrap();
+    }
+    assert_eq!(
+        book.staged(key_of(&pin), attempt(8), new.owner.clone(), U256::from(4)),
+        Err(BookError::AttemptsExhausted)
+    );
+    // The same attempt again adds nothing.
+    assert!(
+        book.staged(key_of(&pin), attempt(3), new.owner.clone(), U256::from(4))
+            .is_ok()
+    );
+    let later = book
+        .staged(key_of(&pin), attempt(9), new.owner.clone(), U256::from(5))
+        .unwrap();
+    // Any earlier attempt the chain might still show is recognised before the step moves on.
+    let shown = healthy(&config_of(&attempt(2), old.owner.params.cooldown_secs));
+    let signed = book.cosigned(key_of(&pin)).unwrap();
+    assert_eq!(
+        signed.replaced(key_of(&pin), &shown),
+        Err(BookError::WrongState)
+    );
+    assert_eq!(
+        later
+            .cosigned(key_of(&pin))
+            .unwrap()
+            .replaced(key_of(&pin), &shown),
+        Err(BookError::Mismatch)
+    );
+}
+
+#[test]
+fn the_guardian_that_was_replaced_stops_guarding_only_when_the_chain_shows_the_staged_change() {
+    let p = pairing(1, 2);
+    let (book, pin) = guarding(&PairingBook::empty(), &p.guardian, 0, 1);
+    let mut replacement = pin;
+    replacement.guardian = Address::repeat_byte(0x11);
+    replacement.canceller = Address::repeat_byte(0x22);
+    let shown = healthy(&config_of(&replacement, p.guardian.params.cooldown_secs));
+    // Without a staged change, a claim that the vault moved changes nothing.
+    assert_eq!(
+        book.replaced(key_of(&pin), &shown),
+        Err(BookError::NotPaired)
+    );
+
+    let staged = book
+        .handing_over(key_of(&pin), replacement, U256::from(2))
+        .unwrap();
+    let done = staged.replaced(key_of(&pin), &shown).unwrap();
+    assert_eq!(done.guarded(key_of(&pin)), Err(BookError::NotPaired));
+    assert!(done.vault_refs().is_empty());
+    // The key that guarded it can still return its reserve.
+    assert_eq!(
+        done.guardian_key_for(key_of(&pin)),
+        Ok(guardian_key(&p.guardian, 0))
+    );
+    assert!(!done.has_active_guardian());
+}
+
+#[test]
+fn the_new_guardian_takes_a_moved_vault_only_from_its_owner_and_as_the_chain_shows_it() {
+    let new = pairing(1, 3);
+    let old = pairing(1, 2);
+    let (_, pin) = owning(&PairingBook::empty(), &old.owner, 1);
+    let mut moved = pin;
+    moved.guardian = new.guardian.own;
+    moved.canceller = Address::repeat_byte(0x33);
+    let book = PairingBook::empty()
+        .paired(new.guardian.clone(), guardian_key(&new.guardian, 0))
+        .unwrap();
+    let frame = move_frame(
+        &new.phones.main_key,
+        &new.owner,
+        moved.safe,
+        moved.delay,
+        moved.canceller,
+    )
+    .unwrap();
+    let reads = healthy(&config_of(&moved, new.guardian.params.cooldown_secs));
+    let joined = book.joined(&id(&new.guardian), &frame, &reads).unwrap();
+    assert_eq!(joined.vault_refs(), vec![moved]);
+    assert!(joined.has_active_guardian());
+
+    let forged = move_frame(
+        &Key::new(99),
+        &new.owner,
+        moved.safe,
+        moved.delay,
+        moved.canceller,
+    );
+    assert!(forged.is_err());
+    let wrong_reads = healthy(&config_of(&pin, new.guardian.params.cooldown_secs));
+    assert_eq!(
+        book.joined(&id(&new.guardian), &frame, &wrong_reads),
+        Err(BookError::Mismatch)
+    );
+}
+
+#[test]
+fn forgetting_keeps_only_the_newest_eight_inactive_pins() {
+    let mut book = PairingBook::empty();
+    let mut forgotten = Vec::new();
+    for n in 0..=MAX_INACTIVE_PINS {
+        let seed = u8::try_from(n).unwrap();
+        let (next, pin) = guarding(&book, &pairing(100 + seed, 200 + seed).guardian, seed, seed);
+        book = next.forget(key_of(&pin)).unwrap();
+        forgotten.push(pin);
+    }
+    let view = book.view();
+    assert_eq!(view.vaults.len(), MAX_INACTIVE_PINS);
+    assert!(!view.vaults.iter().any(|v| v.vault == forgotten[0]));
+    // The retired pairing of the dropped pin goes with it.
+    assert_eq!(view.pairings.len(), MAX_INACTIVE_PINS);
+    assert_eq!(
+        book.guardian_key_for(key_of(&forgotten[0])),
+        Err(BookError::NotPaired)
+    );
+}
+
+#[test]
+fn a_guarded_vault_found_again_signs_with_the_key_that_guards_it() {
+    let p = pairing(1, 2);
+    let config = planned(&p.guardian, salt(4));
+    let reads = healthy(&config);
+    let vault = RecoveredVault {
+        role: VaultRole::Guardian,
+        account: 0,
+        config: config.clone(),
+        found_at: 5,
+    };
+    let candidates: Vec<(GuardianKey, Address)> = (0..64)
+        .map(|i| {
+            let address = if i == 9 {
+                config.guardian
+            } else {
+                Address::repeat_byte(i + 1)
+            };
+            (GuardianKey::Tree { index: i }, address)
+        })
+        .chain([(GuardianKey::Legacy, Address::repeat_byte(0xee))])
+        .collect();
+
+    let declined = PairingBook::empty()
+        .recovered(&candidates, &vault, &reads, false)
+        .unwrap();
+    assert!(!declined.pinned);
+    assert_eq!(declined.book, PairingBook::empty());
+
+    let found = PairingBook::empty()
+        .recovered(&candidates, &vault, &reads, true)
+        .unwrap();
+    assert!(found.pinned);
+    assert!(!found.reserve_account_zero);
+    let view = found.book.view();
+    assert!(view.pairings[0].restored);
+    assert_eq!(
+        view.pairings[0].key,
+        PairKey::Guardian {
+            key: GuardianKey::Tree { index: 9 },
+            address: config.guardian
+        }
+    );
+    assert_eq!(found.book.next_guardian_index(&unused()), Ok(0));
+
+    let legacy: Vec<(GuardianKey, Address)> = vec![(GuardianKey::Legacy, config.guardian)];
+    let reserved = PairingBook::empty()
+        .recovered(&legacy, &vault, &reads, true)
+        .unwrap();
+    assert!(reserved.reserve_account_zero);
+
+    assert_eq!(
+        PairingBook::empty()
+            .recovered(&candidates[..9], &vault, &reads, true)
+            .map(|r| r.pinned),
+        Err(BookError::NoMatchingKey)
+    );
+    assert_eq!(
+        PairingBook::empty()
+            .recovered(
+                &candidates,
+                &vault,
+                &VaultSnapshot { results: vec![] },
+                true
+            )
+            .map(|r| r.pinned),
+        Err(BookError::Mismatch)
+    );
+}
+
+#[test]
+fn an_owned_vault_found_again_needs_no_answer_when_its_pairing_vouches_for_the_guardian() {
+    let p = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(p.owner.clone(), owner_key())
+        .unwrap();
+    let config = planned(&p.owner, salt(3));
+    let vault = RecoveredVault {
+        role: VaultRole::Owner,
+        account: 0,
+        config: config.clone(),
+        found_at: 5,
+    };
+    let found = book
+        .recovered(&[], &vault, &healthy(&config), false)
+        .unwrap();
+    assert!(found.pinned);
+    assert_eq!(found.book.view().vaults[0].pairing, id(&p.owner));
+}
+
+#[test]
+fn the_cancel_stops_only_what_is_queued_by_the_delays_own_counters() {
+    let p = pairing(1, 2);
+    let owner_side = pairing(3, 4);
+    let (book, pin) = guarding(&PairingBook::empty(), &p.guardian, 0, 1);
+    let (book, owned) = owning(&book, &owner_side.owner, 2);
+    let word = |n: u64| U256::from(n).to_be_bytes::<32>().to_vec();
+    let reads = DelayReads {
+        tx_nonce: word(2),
+        queue_nonce: word(5),
+    };
+    let calls = book.delay_nonce_reads(key_of(&pin)).unwrap();
+    assert!(calls.iter().all(|c| c.to == pin.delay && c.data.len() == 4));
+
+    let plan = book
+        .guardian_cancel_plan(key_of(&pin), U256::from(5), &reads)
+        .unwrap();
+    assert_eq!(plan.call.to, pin.canceller);
+    assert_eq!(plan.stops, U256::from(3));
+    assert_eq!(&plan.call.data[4..], word(5).as_slice());
+    assert_eq!(
+        book.guardian_cancel_plan(key_of(&pin), U256::from(3), &reads)
+            .unwrap()
+            .stops,
+        U256::from(1)
+    );
+    for outside in [0, 2, 6, 1_000] {
+        assert_eq!(
+            book.guardian_cancel_plan(key_of(&pin), U256::from(outside), &reads),
+            Err(BookError::WrongState),
+            "{outside}"
+        );
+    }
+    let short = DelayReads {
+        tx_nonce: vec![2],
+        queue_nonce: word(5),
+    };
+    assert_eq!(
+        book.guardian_cancel_plan(key_of(&pin), U256::from(3), &short),
+        Err(BookError::Mismatch)
+    );
+    assert_eq!(
+        book.guardian_cancel_plan(key_of(&owned), U256::from(3), &reads),
+        Err(BookError::NotPaired)
+    );
+    assert_eq!(
+        book.delay_nonce_reads(key_of(&owned)),
+        Err(BookError::NotPaired)
+    );
+}
+
+#[test]
+fn a_persona_never_pairs_with_one_of_its_own_keys() {
+    let own = [
+        Address::repeat_byte(1),
+        Address::repeat_byte(2),
+        Address::repeat_byte(3),
+    ];
+    assert_eq!(check_not_self(&own, own[2]), Err(BookError::SelfGuarding));
+    assert_eq!(check_not_self(&own, Address::repeat_byte(4)), Ok(()));
+    assert_eq!(check_not_self(&[], own[0]), Ok(()));
+}
+
+#[test]
+fn a_guardian_may_rename_an_owner_on_its_own_phone_only_with_plain_text() {
+    let p = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(p.guardian.clone(), guardian_key(&p.guardian, 0))
+        .unwrap();
+    let renamed = book.renamed(&id(&p.guardian), "Mum").unwrap();
+    assert_eq!(renamed.view().pairings[0].owner_name, "Mum");
+    assert_eq!(
+        book.renamed(&id(&p.guardian), "Mum\u{202e}"),
+        Err(BookError::Mismatch)
+    );
+    let owner = PairingBook::empty()
+        .paired(p.owner.clone(), owner_key())
+        .unwrap();
+    assert_eq!(
+        owner.renamed(&id(&p.owner), "Me"),
+        Err(BookError::WrongState)
+    );
+}
+
+#[test]
+fn abandoning_drops_the_owners_unchecked_pin_and_salt_but_never_a_checked_one() {
+    let a = pairing(1, 2);
+    let b = pairing(1, 3);
+    let (book, kept) = owning(&PairingBook::empty(), &a.owner, 1);
+    let book = book.paired(b.owner.clone(), owner_key()).unwrap();
+    let book = book.planned(&id(&b.owner), salt(5)).unwrap();
+    let book = book
+        .provisional(&id(&b.owner), pin_of(&planned(&b.owner, salt(5))))
+        .unwrap();
+    let abandoned = book.abandon();
+    assert_eq!(abandoned.vault_refs(), vec![kept]);
+    assert_eq!(abandoned.view().pairings.len(), 1);
+}
+
+#[test]
+fn a_transition_that_fails_leaves_the_book_as_it_was() {
+    let p = pairing(1, 2);
+    let (book, pin) = owning(&PairingBook::empty(), &p.owner, 1);
+    let before = book.encode();
+    let _ = book.forget(key_of(&pin_of(&planned(&p.owner, salt(9)))));
+    let _ = book.paired(p.owner.clone(), owner_key());
+    let _ = book.cosigned(key_of(&pin));
+    assert_eq!(book.encode(), before);
+}
+
+mod release {
+    use super::*;
+    use pairing_support::NOW;
+    use vigil_core::pairing::{Frame, PairError, release_request};
+    use vigil_core::vault::{Operation, SafeTx, safe_tx_hash};
+
+    fn withdrawal(safe: Address) -> SafeTx {
+        SafeTx {
+            chain_id: CHAIN,
+            safe,
+            to: Address::repeat_byte(0x77),
+            value: U256::from(1_000),
+            data: vec![],
+            operation: Operation::Call,
+            nonce: U256::from(3),
+        }
+    }
+
+    fn sign(key: &Key, tx: &SafeTx) -> [u8; 65] {
+        use vigil_core::pairing::PairSigner;
+        key.sign(&safe_tx_hash(tx).0).unwrap()
+    }
+
+    /// The request `owner` makes for `tx` over its own pairing record.
+    fn request(owner: &Pairing, tx: &SafeTx) -> Frame {
+        let signature = sign(&owner.phones.main_key, tx);
+        release_request(
+            &owner.phones.main_key,
+            &owner.owner,
+            tx,
+            &signature,
+            NOW + 240,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_guardian_of_two_owners_answers_each_only_for_its_own_vault() {
+        let a = pairing(1, 2);
+        let b = pairing(3, 4);
+        let (book, vault_a) = guarding(&PairingBook::empty(), &a.guardian, 0, 1);
+        let (book, vault_b) = guarding(&book, &b.guardian, 1, 2);
+
+        let ticket = book
+            .verify_release_request(&request(&a, &withdrawal(vault_a.safe)), NOW)
+            .unwrap();
+        assert_eq!(ticket.pairing(), id(&a.guardian));
+        assert_eq!(ticket.vault(), key_of(&vault_a));
+        assert_eq!(ticket.request().tx, withdrawal(vault_a.safe));
+        let ticket_b = book
+            .verify_release_request(&request(&b, &withdrawal(vault_b.safe)), NOW)
+            .unwrap();
+        assert_eq!(ticket_b.pairing(), id(&b.guardian));
+
+        // B asks for A's vault: the request is checked against A's pairing and fails.
+        assert_eq!(
+            book.verify_release_request(&request(&b, &withdrawal(vault_a.safe)), NOW),
+            Err(PairError::BadSignature)
+        );
+        assert_eq!(
+            book.verify_release_request(&request(&a, &withdrawal(vault_b.safe)), NOW),
+            Err(PairError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn the_answer_needs_the_key_that_guards_the_vault_while_the_ticket_holds() {
+        let a = pairing(1, 2);
+        let (book, vault) = guarding(&PairingBook::empty(), &a.guardian, 0, 1);
+        let tx = withdrawal(vault.safe);
+        let ticket = book.verify_release_request(&request(&a, &tx), NOW).unwrap();
+
+        let reply = book
+            .release_reply(&ticket, &sign(&a.phones.guardian_key, &tx), NOW)
+            .unwrap();
+        assert!(matches!(reply, Frame::Signature { signer, .. } if signer == vault.guardian));
+        assert_eq!(
+            book.release_reply(&ticket, &sign(&Key::new(9), &tx), NOW),
+            Err(PairError::BadSignature)
+        );
+        assert_eq!(
+            book.release_reply(&ticket, &sign(&a.phones.guardian_key, &tx), NOW + 241),
+            Err(PairError::Expired)
+        );
+        let forgotten = book.forget(key_of(&vault)).unwrap();
+        assert_eq!(
+            forgotten.release_reply(&ticket, &sign(&a.phones.guardian_key, &tx), NOW),
+            Err(PairError::NotAvailable)
+        );
+    }
+
+    #[test]
+    fn a_request_for_an_owned_or_unknown_vault_gets_no_ticket() {
+        let a = pairing(1, 2);
+        let (book, owned) = owning(&PairingBook::empty(), &a.owner, 1);
+        assert_eq!(
+            book.verify_release_request(&request(&a, &withdrawal(owned.safe)), NOW),
+            Err(PairError::BadParams)
+        );
+        assert_eq!(
+            PairingBook::empty().verify_release_request(&request(&a, &withdrawal(owned.safe)), NOW),
+            Err(PairError::BadParams)
+        );
+    }
+}

@@ -89,6 +89,14 @@ name = "keys_guardian"
 required-features = ["signer"]
 
 [[test]]
+name = "pairing_book"
+required-features = ["signer"]
+
+[[test]]
+name = "pairing_book_codec"
+required-features = ["signer"]
+
+[[test]]
 name = "vault_sign"
 required-features = ["signer"]
 
