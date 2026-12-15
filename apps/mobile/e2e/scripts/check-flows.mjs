@@ -140,7 +140,12 @@ for (const flow of flows) {
       problems.push(`${name}: id ${id} is not a valid pattern`);
       continue;
     }
+    // A subflow that takes the parent id as a parameter can only be checked against the
+    // forwarded suffixes; the caller's own id is checked where the caller passes it.
+    const forwarded =
+      /^\$\{[^}]*\}/.test(id) && known.suffixes.includes(id.replace(/^\$\{[^}]*\}/, ''));
     const defined =
+      forwarded ||
       known.exact.has(sample) ||
       [...known.exact].some((candidate) => pattern.test(candidate)) ||
       known.patterns.some((candidate) => candidate.test(sample)) ||
