@@ -42,7 +42,7 @@ enum Palette {
   static let actionSecondary = Color(hex: 0x1B1B1B)
   static let onSecondary = Color(hex: 0xFFFFFF)
   static let destructive = Color(hex: 0xFF4D4D)
-  static let onDestructive = Color(hex: 0x000000)
+  static let onDestructive = Color(hex: 0xFFFFFF)
   static let confirm = Color(hex: 0x34D35A)
   static let onConfirm = Color(hex: 0x000000)
 }
@@ -52,7 +52,9 @@ enum Radius {
   static let sm: CGFloat = 14
   static let md: CGFloat = 18
   static let lg: CGFloat = 22
+  static let tile: CGFloat = 24
   static let xl: CGFloat = 28
+  static let plate: CGFloat = 36
   static let full: CGFloat = 9999
 }
 
@@ -152,6 +154,11 @@ enum Motion {
   static let smooth = Animation.interpolatingSpring(mass: 1, stiffness: 320, damping: 32)
   static let bouncy = Animation.interpolatingSpring(mass: 1, stiffness: 420, damping: 20)
   static let gentle = Animation.interpolatingSpring(mass: 1, stiffness: 170, damping: 24)
+  static let jelly = Animation.interpolatingSpring(mass: 1, stiffness: 300, damping: 15)
+  static let stretchLead = Animation.interpolatingSpring(mass: 1, stiffness: 620, damping: 34)
+  static let stretchTrail = Animation.interpolatingSpring(mass: 1, stiffness: 260, damping: 24)
+  static let heavy = Animation.interpolatingSpring(mass: 1.6, stiffness: 220, damping: 30)
+  static let shakeField = Animation.interpolatingSpring(mass: 1, stiffness: 900, damping: 14)
   static let blink = Animation.interpolatingSpring(mass: 1, stiffness: 1100, damping: 42)
   static let shake = Animation.interpolatingSpring(mass: 1, stiffness: 700, damping: 7)
 }

@@ -32,7 +32,7 @@ internal object Palette {
   val actionSecondary = Color.parseColor("#1B1B1B")
   val onSecondary = Color.parseColor("#FFFFFF")
   val destructive = Color.parseColor("#FF4D4D")
-  val onDestructive = Color.parseColor("#000000")
+  val onDestructive = Color.parseColor("#FFFFFF")
   val confirm = Color.parseColor("#34D35A")
   val onConfirm = Color.parseColor("#000000")
 }
@@ -42,7 +42,9 @@ internal object Radius {
   const val SM = 14
   const val MD = 18
   const val LG = 22
+  const val TILE = 24
   const val XL = 28
+  const val PLATE = 36
   const val FULL = 9999
 }
 
@@ -142,6 +144,11 @@ internal object Springs {
   val smooth = Spring(320f, 32f, 1f)
   val bouncy = Spring(420f, 20f, 1f)
   val gentle = Spring(170f, 24f, 1f)
+  val jelly = Spring(300f, 15f, 1f)
+  val stretchLead = Spring(620f, 34f, 1f)
+  val stretchTrail = Spring(260f, 24f, 1f)
+  val heavy = Spring(220f, 30f, 1.6f)
+  val shakeField = Spring(900f, 14f, 1f)
   val blink = Spring(1100f, 42f, 1f)
   val shake = Spring(700f, 7f, 1f)
   const val REDUCED_FADE_MILLIS = Durations.REDUCED_MILLIS
