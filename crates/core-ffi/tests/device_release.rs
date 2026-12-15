@@ -98,7 +98,8 @@ fn paired(main_entropy: u8, guardian_entropy: u8) -> Pair {
         phone(SlotMode::Wallet, main_entropy),
         phone(SlotMode::Guardian, guardian_entropy),
     );
-    let pairing = Pairing::begin_main(main.clone(), 0, "Main".into(), PARAMS).unwrap();
+    let pairing =
+        Pairing::begin_main(main.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
     let other = Pairing::begin_guardian(guardian.clone(), "Guardian".into()).unwrap();
     other
         .accept(across(pairing.frame(main.clone()).unwrap()))

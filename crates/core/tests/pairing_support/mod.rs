@@ -15,6 +15,7 @@ use vigil_core::pairing::{
 pub const NOW: u64 = 1_800_000_000;
 pub const MAIN_LABEL: &str = "Zana's iPhone";
 pub const GUARDIAN_LABEL: &str = "Pixel 8";
+pub const OWNER_NAME: &str = "Ana";
 
 pub const PARAMS: PairParams = PairParams {
     chain_id: 84_532,
@@ -80,7 +81,7 @@ pub struct Phones {
 
 pub fn phones(main_seed: u8, guardian_seed: u8) -> Phones {
     let (main_key, guardian_key) = (Key::new(main_seed), Key::new(guardian_seed));
-    let main = Pairing::begin_main(&main_key, MAIN_LABEL, PARAMS, NOW).unwrap();
+    let main = Pairing::begin_main(&main_key, MAIN_LABEL, OWNER_NAME, PARAMS, NOW).unwrap();
     let guardian = Pairing::begin_guardian(&guardian_key, GUARDIAN_LABEL, NOW).unwrap();
     Phones {
         main_key,

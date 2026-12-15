@@ -371,7 +371,7 @@ fn phones_made_from_one_recovery_phrase_cannot_pair() {
         cooldown_secs: 172_800,
         expiration_secs: 604_800,
     };
-    let mut main = Pairing::begin_main(&main_signer, "Main", params, 100).unwrap();
+    let mut main = Pairing::begin_main(&main_signer, "Main", "", params, 100).unwrap();
     let mut other = Pairing::begin_guardian(&guardian_signer, "Guard", 100).unwrap();
     let commit = main.frame(&main_signer, 100).unwrap();
     other.accept(commit, 100).unwrap();
@@ -402,7 +402,7 @@ fn two_real_sessions_with_different_phrases_pair() {
         cooldown_secs: 172_800,
         expiration_secs: 604_800,
     };
-    let mut main = Pairing::begin_main(&main_signer, "Main", params, 100).unwrap();
+    let mut main = Pairing::begin_main(&main_signer, "Main", "", params, 100).unwrap();
     let mut other = Pairing::begin_guardian(&guardian_signer, "Guard", 100).unwrap();
     let commit = main.frame(&main_signer, 100).unwrap();
     other.accept(commit, 100).unwrap();

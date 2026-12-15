@@ -36,6 +36,8 @@ fn each_side_ends_with_the_other_account_and_the_agreed_parameters() {
     assert_eq!(main.params, PARAMS);
     assert_eq!(guardian.params, PARAMS);
     assert_eq!(main.created_at, NOW);
+    assert_eq!(main.owner_name, OWNER_NAME);
+    assert_eq!(guardian.owner_name, OWNER_NAME);
 }
 
 #[test]
@@ -228,6 +230,7 @@ fn a_reveal_with_other_parameters_does_not_match_the_commit() {
         pubkey,
         nonce,
         label,
+        owner_name,
         signature,
         ..
     } = pair.main.frame(&pair.main_key, NOW).unwrap()
@@ -242,6 +245,7 @@ fn a_reveal_with_other_parameters_does_not_match_the_commit() {
         pubkey,
         nonce,
         label,
+        owner_name,
         params: shorter,
         signature,
     };
@@ -327,7 +331,7 @@ fn labels_must_be_plain_text() {
         "\u{feff}bom",
     ] {
         assert_eq!(
-            Pairing::begin_main(&key, label, PARAMS, NOW).err(),
+            Pairing::begin_main(&key, label, OWNER_NAME, PARAMS, NOW).err(),
             Some(PairError::BadLabel),
             "{label:?}"
         );
@@ -337,8 +341,8 @@ fn labels_must_be_plain_text() {
             "{label:?}"
         );
     }
-    assert!(Pairing::begin_main(&key, &"x".repeat(24), PARAMS, NOW).is_ok());
-    assert!(Pairing::begin_main(&key, "Telefon-e Zana", PARAMS, NOW).is_ok());
+    assert!(Pairing::begin_main(&key, &"x".repeat(24), OWNER_NAME, PARAMS, NOW).is_ok());
+    assert!(Pairing::begin_main(&key, "Telefon-e Zana", OWNER_NAME, PARAMS, NOW).is_ok());
 }
 
 #[test]
@@ -367,7 +371,7 @@ fn the_vault_rules_bound_what_can_be_agreed() {
         },
     ] {
         assert_eq!(
-            Pairing::begin_main(&key, MAIN_LABEL, params, NOW).err(),
+            Pairing::begin_main(&key, MAIN_LABEL, OWNER_NAME, params, NOW).err(),
             Some(PairError::BadParams),
             "{params:?}"
         );
@@ -377,7 +381,7 @@ fn the_vault_rules_bound_what_can_be_agreed() {
             cooldown_secs,
             ..PARAMS
         };
-        assert!(Pairing::begin_main(&key, MAIN_LABEL, params, NOW).is_ok());
+        assert!(Pairing::begin_main(&key, MAIN_LABEL, OWNER_NAME, params, NOW).is_ok());
     }
 }
 
@@ -399,5 +403,95 @@ fn a_frame_is_signed_only_by_the_account_that_began_the_pairing() {
     assert_eq!(
         pair.main.frame(&Key::new(3), NOW).err(),
         Some(PairError::NotAvailable)
+    );
+}
+
+#[test]
+fn a_reveal_with_another_owner_name_does_not_match_the_commit() {
+    let mut pair = phones(1, 2);
+    let commit = pair.main.frame(&pair.main_key, NOW).unwrap();
+    pair.guardian.accept(commit, NOW).unwrap();
+    let answer = pair.guardian.frame(&pair.guardian_key, NOW).unwrap();
+    pair.main.accept(answer, NOW).unwrap();
+    let Frame::PairReveal {
+        pubkey,
+        nonce,
+        label,
+        params,
+        signature,
+        ..
+    } = pair.main.frame(&pair.main_key, NOW).unwrap()
+    else {
+        panic!("expected the reveal");
+    };
+    let renamed = Frame::PairReveal {
+        pubkey,
+        nonce,
+        label,
+        owner_name: "Your bank".to_owned(),
+        params,
+        signature,
+    };
+    assert_eq!(
+        pair.guardian.accept(renamed, NOW).err(),
+        Some(PairError::CommitMismatch)
+    );
+}
+
+#[test]
+fn the_owner_name_is_part_of_the_code_both_users_compare() {
+    let mut named = phones(1, 2);
+    let mut other = phones(1, 2);
+    other.main =
+        Pairing::begin_main(&other.main_key, MAIN_LABEL, "Someone else", PARAMS, NOW).unwrap();
+    // Same keys and labels, different names: the codes must still agree on each pair.
+    let (a, b) = run(&mut named, untouched).unwrap();
+    let (c, d) = run(&mut other, untouched).unwrap();
+    assert_eq!(a, b);
+    assert_eq!(c, d);
+    assert_eq!(confirm_both(&mut other).1.owner_name, "Someone else");
+}
+
+#[test]
+fn an_owner_may_leave_the_name_empty() {
+    let key = Key::new(1);
+    assert!(Pairing::begin_main(&key, MAIN_LABEL, "", PARAMS, NOW).is_ok());
+}
+
+#[test]
+fn owner_names_are_plain_normalised_text_of_at_most_32_characters() {
+    let key = Key::new(1);
+    let long = "a".repeat(33);
+    let decomposed = "Ame\u{301}lie";
+    for name in [
+        long.as_str(),
+        " Ana",
+        "Ana ",
+        "Ana\u{202e}",
+        "An\u{200b}a",
+        "line\nbreak",
+        decomposed,
+        "\u{2800}",
+    ] {
+        assert_eq!(
+            Pairing::begin_main(&key, MAIN_LABEL, name, PARAMS, NOW).err(),
+            Some(PairError::BadName),
+            "{name:?}"
+        );
+    }
+    // A combining mark with no precomposed form counts with the letter it sits on.
+    let underlined = "a\u{332}".repeat(32);
+    assert!(Pairing::begin_main(&key, MAIN_LABEL, &underlined, PARAMS, NOW).is_ok());
+    assert!(Pairing::begin_main(&key, MAIN_LABEL, &"a".repeat(32), PARAMS, NOW).is_ok());
+    assert!(Pairing::begin_main(&key, MAIN_LABEL, "Am\u{e9}lie", PARAMS, NOW).is_ok());
+    assert!(
+        Pairing::begin_main(
+            &key,
+            MAIN_LABEL,
+            "\u{0632}\u{0627}\u{0646}\u{0627}",
+            PARAMS,
+            NOW
+        )
+        .is_ok()
     );
 }

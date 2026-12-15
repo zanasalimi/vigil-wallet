@@ -38,7 +38,7 @@ fn seeds() -> impl Strategy<Value = (u8, u8)> {
 
 fn pair_of(seeds: (u8, u8), main_label: &str, guardian_label: &str, params: PairParams) -> Phones {
     let (main_key, guardian_key) = (Key::new(seeds.0), Key::new(seeds.1));
-    let main = Pairing::begin_main(&main_key, main_label, params, NOW).unwrap();
+    let main = Pairing::begin_main(&main_key, main_label, OWNER_NAME, params, NOW).unwrap();
     let guardian = Pairing::begin_guardian(&guardian_key, guardian_label, NOW).unwrap();
     Phones {
         main_key,
@@ -117,12 +117,12 @@ proptest! {
     ) {
         prop_assume!(other_label != MAIN_LABEL || other_params != PARAMS);
         let (key, guardian_key) = (Key::new(seeds.0), Key::new(seeds.1));
-        let mut liar = Pairing::begin_main(&key, &other_label, other_params, NOW).unwrap();
+        let mut liar = Pairing::begin_main(&key, &other_label, OWNER_NAME, other_params, NOW).unwrap();
         let mut guardian = Pairing::begin_guardian(&guardian_key, GUARDIAN_LABEL, NOW).unwrap();
         let commit = liar.frame(&key, NOW).unwrap();
         guardian.accept(commit, NOW).unwrap();
         // The reveal comes from a main phone that committed to something else.
-        let mut real = Pairing::begin_main(&key, MAIN_LABEL, PARAMS, NOW).unwrap();
+        let mut real = Pairing::begin_main(&key, MAIN_LABEL, OWNER_NAME, PARAMS, NOW).unwrap();
         real.frame(&key, NOW).unwrap();
         let mut real_guardian = Pairing::begin_guardian(&guardian_key, GUARDIAN_LABEL, NOW).unwrap();
         let real_commit = real.frame(&key, NOW).unwrap();
@@ -149,6 +149,7 @@ proptest! {
             pubkey: key.public_key().unwrap(),
             nonce: [seed; 16],
             label: MAIN_LABEL.to_owned(),
+            owner_name: OWNER_NAME.to_owned(),
             params: PARAMS,
             signature: key.sign(&[seed; 32]).unwrap(),
         };

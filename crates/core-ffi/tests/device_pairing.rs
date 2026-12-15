@@ -111,7 +111,14 @@ fn across(frame: Frame) -> Frame {
 #[test]
 fn two_phones_pair_through_text_frames_and_agree_on_the_code() {
     let (main_phone, guardian_phone) = (phone(SlotMode::Wallet, 1), phone(SlotMode::Guardian, 2));
-    let main = Pairing::begin_main(main_phone.clone(), 0, "Main phone".into(), PARAMS).unwrap();
+    let main = Pairing::begin_main(
+        main_phone.clone(),
+        0,
+        "Main phone".into(),
+        "Ana".into(),
+        PARAMS,
+    )
+    .unwrap();
     let guardian = Pairing::begin_guardian(guardian_phone.clone(), "Guardian".into()).unwrap();
     assert_eq!(main.role(), PairRole::Main);
     assert_eq!(guardian.role(), PairRole::Guardian);
@@ -137,9 +144,20 @@ fn two_phones_pair_through_text_frames_and_agree_on_the_code() {
     assert_eq!(guardian_record.peer, main_record.own);
     assert_eq!(main_record.peer_label, "Guardian");
     assert_eq!(guardian_record.peer_label, "Main phone");
+    assert_eq!(main_record.owner_name, "Ana");
+    assert_eq!(guardian_record.owner_name, "Ana");
     assert_eq!(main_record.params, PARAMS);
     assert_eq!(guardian_record.params, PARAMS);
     assert_eq!(main_record.peer_pubkey.len(), 33);
+}
+
+#[test]
+fn an_owner_name_that_is_not_plain_text_is_refused_before_anything_is_shown() {
+    let wallet = phone(SlotMode::Wallet, 1);
+    assert_eq!(
+        Pairing::begin_main(wallet, 0, "Phone".into(), "Ana\u{202e}".into(), PARAMS).err(),
+        Some(PairError::BadName)
+    );
 }
 
 #[test]
@@ -151,7 +169,7 @@ fn the_wrong_install_cannot_take_a_part() {
         Some(PairError::NotAvailable)
     );
     assert_eq!(
-        Pairing::begin_main(guardian, 0, "Phone".into(), PARAMS).err(),
+        Pairing::begin_main(guardian, 0, "Phone".into(), "Ana".into(), PARAMS).err(),
         Some(PairError::NotAvailable)
     );
 }
@@ -168,7 +186,7 @@ fn a_locked_session_cannot_pair() {
     let wallet = phone(SlotMode::Wallet, 1);
     wallet.lock();
     assert_eq!(
-        Pairing::begin_main(wallet, 0, "Phone".into(), PARAMS).err(),
+        Pairing::begin_main(wallet, 0, "Phone".into(), "Ana".into(), PARAMS).err(),
         Some(PairError::Locked)
     );
 }
@@ -177,7 +195,7 @@ fn a_locked_session_cannot_pair() {
 fn bad_input_is_refused_with_a_typed_error() {
     let wallet = phone(SlotMode::Wallet, 1);
     assert_eq!(
-        Pairing::begin_main(wallet.clone(), 0, String::new(), PARAMS).err(),
+        Pairing::begin_main(wallet.clone(), 0, String::new(), "Ana".into(), PARAMS).err(),
         Some(PairError::BadLabel)
     );
     let one_day = PairParams {
@@ -185,11 +203,11 @@ fn bad_input_is_refused_with_a_typed_error() {
         ..PARAMS
     };
     assert_eq!(
-        Pairing::begin_main(wallet.clone(), 0, "Phone".into(), one_day).err(),
+        Pairing::begin_main(wallet.clone(), 0, "Phone".into(), "Ana".into(), one_day).err(),
         Some(PairError::BadParams)
     );
     assert_eq!(
-        Pairing::begin_main(wallet, 1 << 31, "Phone".into(), PARAMS).err(),
+        Pairing::begin_main(wallet, 1 << 31, "Phone".into(), "Ana".into(), PARAMS).err(),
         Some(PairError::NotAvailable)
     );
 }
@@ -197,7 +215,8 @@ fn bad_input_is_refused_with_a_typed_error() {
 #[test]
 fn frames_out_of_order_end_the_session() {
     let (main_phone, guardian_phone) = (phone(SlotMode::Wallet, 1), phone(SlotMode::Guardian, 2));
-    let main = Pairing::begin_main(main_phone.clone(), 0, "Main".into(), PARAMS).unwrap();
+    let main =
+        Pairing::begin_main(main_phone.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
     let guardian = Pairing::begin_guardian(guardian_phone.clone(), "Guardian".into()).unwrap();
     assert_eq!(
         guardian.frame(guardian_phone).err(),
@@ -214,7 +233,8 @@ fn frames_out_of_order_end_the_session() {
 #[test]
 fn saying_the_codes_differ_gives_no_record() {
     let (main_phone, guardian_phone) = (phone(SlotMode::Wallet, 1), phone(SlotMode::Guardian, 2));
-    let main = Pairing::begin_main(main_phone.clone(), 0, "Main".into(), PARAMS).unwrap();
+    let main =
+        Pairing::begin_main(main_phone.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
     let guardian = Pairing::begin_guardian(guardian_phone.clone(), "Guardian".into()).unwrap();
     guardian
         .accept(main.frame(main_phone.clone()).unwrap())

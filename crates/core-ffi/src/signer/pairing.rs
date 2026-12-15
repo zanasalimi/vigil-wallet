@@ -25,6 +25,8 @@ pub enum PairError {
     Failed,
     #[error("the label must be 1 to 24 bytes of plain text")]
     BadLabel,
+    #[error("the name must be plain text of at most 32 characters")]
+    BadName,
     #[error("the vault settings are not allowed")]
     BadParams,
     #[error("the other phone shows the same account as this one")]
@@ -57,6 +59,7 @@ impl From<core::PairError> for PairError {
             core::PairError::Expired => Self::Expired,
             core::PairError::Failed => Self::Failed,
             core::PairError::BadLabel => Self::BadLabel,
+            core::PairError::BadName => Self::BadName,
             core::PairError::BadParams => Self::BadParams,
             core::PairError::SameKey => Self::SameKey,
             core::PairError::BadFrame => Self::BadFrame,
@@ -78,6 +81,8 @@ pub struct PairedRecord {
     /// 33-byte compressed key.
     pub peer_pubkey: Vec<u8>,
     pub peer_label: String,
+    /// What the owner asked its guardian to call it; may be empty. Untrusted text.
+    pub owner_name: String,
     pub params: PairParams,
     /// Unix seconds.
     pub created_at: u64,
@@ -93,6 +98,7 @@ impl From<core::PairedRecord> for PairedRecord {
             peer: record.peer.to_string(),
             peer_pubkey: record.peer_pubkey.to_vec(),
             peer_label: record.peer_label,
+            owner_name: record.owner_name,
             params: record.params.into(),
             created_at: record.created_at,
             transcript: record.transcript.to_vec(),
@@ -114,6 +120,7 @@ impl TryFrom<PairedRecord> for core::PairedRecord {
                 .try_into()
                 .map_err(|_| PairError::BadFrame)?,
             peer_label: record.peer_label,
+            owner_name: record.owner_name,
             params: record.params.into(),
             created_at: record.created_at,
             transcript: record
@@ -341,19 +348,21 @@ impl Pairing {
 
 #[uniffi::export]
 impl Pairing {
-    /// The main phone's side. `account` is the derived account that will own the vault;
-    /// `params` are what both phones will build it with.
+    /// The main phone's side. `account` is the derived account that will own the vault,
+    /// `owner_name` what the guardian will call this owner, and `params` what both phones will
+    /// build the vault with.
     #[uniffi::constructor]
     pub fn begin_main(
         session: Arc<Session>,
         account: u32,
         label: String,
+        owner_name: String,
         params: PairParams,
     ) -> Result<Arc<Self>, PairError> {
         guarded(|| {
             let now = now()?;
             let pairing = session.with_pair_signer(core::PairRole::Main, account, |signer| {
-                core::Pairing::begin_main(signer, &label, params.into(), now)
+                core::Pairing::begin_main(signer, &label, &owner_name, params.into(), now)
                     .map_err(PairError::from)
             })?;
             Ok(Arc::new(Self {

@@ -12,7 +12,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use k256::ecdsa::VerifyingKey;
 
-use super::{MAX_LABEL_BYTES, PairParams, PairRole, label_is_plain};
+use super::{
+    MAX_LABEL_BYTES, MAX_OWNER_NAME_BYTES, PairParams, PairRole, label_is_plain,
+    owner_name_is_plain,
+};
 use crate::vault::{Operation, SafeTx, VaultConfig, VaultParams};
 
 /// Most bytes a frame may carry before encoding.
@@ -83,6 +86,8 @@ pub enum Frame {
         pubkey: [u8; 33],
         nonce: [u8; 16],
         label: String,
+        /// What the owner asked the guardian to call it; may be empty.
+        owner_name: String,
         params: PairParams,
         signature: [u8; 65],
     },
@@ -120,7 +125,9 @@ pub enum Frame {
 mod kind {
     pub const COMMIT: u8 = 1;
     pub const GUARDIAN: u8 = 2;
-    pub const REVEAL: u8 = 3;
+    /// The reveal of the first release was kind 3 and had no owner name. It is not read any
+    /// more, so a phone that has not been updated cannot pair as if it had agreed to a name.
+    pub const REVEAL: u8 = 9;
     pub const PLAN: u8 = 4;
     pub const REQUEST: u8 = 5;
     pub const SIGNATURE: u8 = 6;
@@ -284,6 +291,7 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
             pubkey,
             nonce,
             label,
+            owner_name,
             params,
             signature,
         } => {
@@ -291,6 +299,7 @@ fn to_bytes(frame: &Frame) -> Result<Vec<u8>, FrameError> {
             out.public_key(pubkey)?;
             out.bytes(nonce);
             out.label(label)?;
+            out.owner_name(owner_name)?;
             out.bytes(&params.to_bytes());
             out.signature(signature)?;
         }
@@ -392,6 +401,7 @@ fn from_bytes(payload: &[u8]) -> Result<Frame, FrameError> {
             pubkey: input.public_key()?,
             nonce: input.array()?,
             label: input.label()?,
+            owner_name: input.owner_name()?,
             params: PairParams::from_bytes(&input.array()?),
             signature: input.signature()?,
         },
@@ -519,6 +529,15 @@ impl Writer {
         self.bytes(label.as_bytes());
         Ok(())
     }
+
+    fn owner_name(&mut self, name: &str) -> Result<(), FrameError> {
+        if !owner_name_is_plain(name) {
+            return Err(FrameError::Malformed);
+        }
+        self.u8(u8::try_from(name.len()).map_err(|_| FrameError::Malformed)?);
+        self.bytes(name.as_bytes());
+        Ok(())
+    }
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -583,5 +602,17 @@ impl<'a> Reader<'a> {
             return Err(FrameError::Malformed);
         }
         Ok(label.to_owned())
+    }
+
+    fn owner_name(&mut self) -> Result<String, FrameError> {
+        let length = usize::from(self.u8()?);
+        if length > MAX_OWNER_NAME_BYTES {
+            return Err(FrameError::Malformed);
+        }
+        let name = std::str::from_utf8(self.take(length)?).map_err(|_| FrameError::Malformed)?;
+        if !owner_name_is_plain(name) {
+            return Err(FrameError::Malformed);
+        }
+        Ok(name.to_owned())
     }
 }

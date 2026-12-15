@@ -104,6 +104,7 @@ fn fields_of_the_wrong_size_or_form_are_malformed() {
             pubkey: [vec![2], vec![0xff; 32]].concat(),
             nonce: vec![0; 16],
             label: "Phone".to_owned(),
+            owner_name: String::new(),
             params: PairParams {
                 chain_id: 1,
                 cooldown_secs: 1,
