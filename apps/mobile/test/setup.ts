@@ -19,8 +19,10 @@ jest.mock('expo-haptics', () => ({
   },
 }));
 
-jest.mock('react-native-safe-area-context', () =>
-  jest.requireActual<typeof import('react-native-safe-area-context/jest/mock')>(
-    'react-native-safe-area-context/jest/mock',
-  ).default,
+jest.mock(
+  'react-native-safe-area-context',
+  () =>
+    jest.requireActual<typeof import('react-native-safe-area-context/jest/mock')>(
+      'react-native-safe-area-context/jest/mock',
+    ).default,
 );
