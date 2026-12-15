@@ -59,6 +59,7 @@ describe('reasons', () => {
     ['vault_wrong_chain', 'red'],
     ['delay_bypass', 'caution'],
     ['vault_state_unverified', 'caution'],
+    ['guardian_topup_over_cap', 'caution'],
   ] as const)('puts %s at %s', (code, level) => {
     expect(reasonLevel(code)).toBe(level);
   });

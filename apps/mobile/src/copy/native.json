@@ -1035,6 +1035,7 @@
   "caution.simulation_reverted": "This transaction will probably fail. If you sign, you'll still pay the network fee.",
   "caution.delay_bypass": "This skips the vault's waiting time. Only continue if you started it and both phones are yours.",
   "caution.vault_state_unverified": "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",
+  "caution.guardian_topup_over_cap": "This is more than a guardian account needs. Funds sent there can't be moved back except as fees.",
   "sheet.guarded.safe_admin_call": "This changes who controls your vault. Only confirm if you started it.",
   "sheet.guarded.delay_config_change": "This changes the safety delay on your vault. Only confirm if you started it."
 }

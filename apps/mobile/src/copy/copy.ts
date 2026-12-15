@@ -1026,6 +1026,10 @@ export const copy = {
       title: 'Vault not checked',
       body: "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",
     },
+    guardian_topup_over_cap: {
+      title: 'More than a guardian needs',
+      body: "This is more than a guardian account needs. Funds sent there can't be moved back except as fees.",
+    },
     contract_call: {
       title: 'Contract call',
       body: 'This asks a contract to do something. Vigil shows the predicted result.',

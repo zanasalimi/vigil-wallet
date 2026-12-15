@@ -394,6 +394,7 @@ enum Copy {
     "simulation_reverted": "This transaction will probably fail. If you sign, you'll still pay the network fee.",
     "delay_bypass": "This skips the vault's waiting time. Only continue if you started it and both phones are yours.",
     "vault_state_unverified": "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",
+    "guardian_topup_over_cap": "This is more than a guardian account needs. Funds sent there can't be moved back except as fees.",
   ]
 
   static let guardedReasons: [String: String] = [

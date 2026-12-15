@@ -347,6 +347,7 @@ internal object Copy {
     "simulation_reverted" to "This transaction will probably fail. If you sign, you'll still pay the network fee.",
     "delay_bypass" to "This skips the vault's waiting time. Only continue if you started it and both phones are yours.",
     "vault_state_unverified" to "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",
+    "guardian_topup_over_cap" to "This is more than a guardian account needs. Funds sent there can't be moved back except as fees.",
   )
 
   val guardedReasons: Map<String, String> = mapOf(

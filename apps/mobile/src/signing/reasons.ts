@@ -95,6 +95,7 @@ const caution = [
   'simulation_reverted',
   'delay_bypass',
   'vault_state_unverified',
+  'guardian_topup_over_cap',
 ] as const;
 
 const levelByCode = new Map<string, ReasonLevel>([
