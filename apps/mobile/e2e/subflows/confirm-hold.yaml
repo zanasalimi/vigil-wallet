@@ -1,5 +1,5 @@
 # Signs what the native sheet shows when the sheet is Caution: a deliberate hold, then presence.
-# Pass PIN.
+# Pass PASSWORD (PIN is still read by flows that have not moved over).
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
@@ -16,4 +16,4 @@ appId: app.vigil.wallet
 - runFlow:
     file: presence.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'

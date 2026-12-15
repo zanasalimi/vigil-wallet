@@ -1,13 +1,27 @@
-# A restored wallet opens on the review of what happened while the phone was away. This skips
-# its first three steps and finishes it, which lands on Home.
+# A restored wallet is checked for vaults it owns or guards. The screen that lists them closes
+# itself when the network finds none; when it does list some, this leaves it with Done, which
+# lands on Home. Nothing is confirmed from here: confirming a vault is the native window's job.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
-    visible: Check what happened while you were away
-    timeout: 30000
-- repeat:
-    times: 3
+    visible: We found these vaults
+    timeout: 20000
+    optional: true
+- runFlow:
+    when:
+      visible: We found these vaults
     commands:
-      - tapOn:
-          id: recovery-skip
-- tapOn: Done
+      - extendedWaitUntil:
+          notVisible: Looking for your vaults.*
+          timeout: 90000
+      - runFlow:
+          when:
+            visible: Done
+          commands:
+            - tapOn: Done
+      # Offline or a failed look leaves the way out as "Later".
+      - runFlow:
+          when:
+            visible: Later
+          commands:
+            - tapOn: Later

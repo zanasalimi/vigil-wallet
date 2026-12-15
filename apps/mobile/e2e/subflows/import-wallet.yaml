@@ -1,10 +1,18 @@
-# Welcome to Home through "I already have a wallet" with a recovery phrase, skipping the backup,
-# the second PIN and the recovery review. Pass MNEMONIC, WORD_COUNT (12 or 24) and PIN.
+# Welcome to Home through "I already have a wallet" with a recovery phrase. A restored wallet is
+# not offered a backup. Pass MNEMONIC, WORD_COUNT (12 or 24) and PASSWORD (PIN is still read by
+# flows that have not moved over). With REVIEW: stay the flow ends on the list of vaults that the
+# restore found, if there is one, instead of leaving it.
 appId: app.vigil.wallet
 ---
 - runFlow: launch.yaml
-- tapOn: I already have a wallet
-- tapOn: Recovery phrase
+- tapOn:
+    id: have-wallet
+- tapOn:
+    id: source-phrase
+- tapOn:
+    id: source-continue
+- tapOn:
+    id: phrase-enter
 - extendedWaitUntil:
     visible: Enter your recovery phrase
 - runFlow:
@@ -14,43 +22,46 @@ appId: app.vigil.wallet
       WORD_COUNT: ${WORD_COUNT}
 - tapOn: Import
 - extendedWaitUntil:
-    visible: Create a PIN
-    timeout: 30000
+    visible:
+      id: step-password
+    timeout: 60000
 - runFlow:
-    file: enter-pin.yaml
+    file: enter-password.yaml
     env:
-      PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Enter it again
-- runFlow:
-    file: enter-pin.yaml
-    env:
-      PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Not now|Set a screen lock first|Add a backup file\?
-    timeout: 30000
-- runFlow:
-    when:
-      visible: Not now
-    commands:
-      - tapOn: Not now
-# A phone with no screen lock gets a one-time notice and carries on with the PIN alone.
-- runFlow:
-    when:
-      visible: Set a screen lock first
-    commands:
-      - tapOn: Continue
-- extendedWaitUntil:
-    visible: Add a backup file?
-- tapOn: Skip
-- extendedWaitUntil:
-    visible: Add a second PIN?
-    timeout: 30000
-- tapOn: Skip
-- extendedWaitUntil:
-    visible: You're protected
-- tapOn: Open wallet
-- runFlow: skip-recovery-review.yaml
+      LABEL: New password
+      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      SUBMIT: Next
 - extendedWaitUntil:
     visible:
-      id: home-balance
+      id: step-password-repeat
+- runFlow:
+    file: enter-password.yaml
+    env:
+      LABEL: Repeat password
+      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      SUBMIT: Continue
+# Biometrics are offered only when something is enrolled.
+- extendedWaitUntil:
+    visible:
+      id: biometrics-skip|open-wallet
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: biometrics-skip
+    commands:
+      - tapOn:
+          id: biometrics-skip
+- extendedWaitUntil:
+    visible:
+      id: step-done
+- tapOn:
+    id: open-wallet
+- runFlow:
+    when:
+      true: ${REVIEW != 'stay'}
+    commands:
+      - runFlow: skip-recovery-review.yaml
+      - extendedWaitUntil:
+          visible:
+            id: home-balance

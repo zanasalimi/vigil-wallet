@@ -1,17 +1,20 @@
 # Proves presence once the sheet's control is used. A phone with no screen lock shows Vigil's
-# PIN pad, which this enters. One with a screen lock shows the system prompt instead, which
-# needs a person, so the caller waits for the sheet to close. Pass PIN.
+# own password window, which this fills in. One with a screen lock shows the system prompt
+# instead, which needs a person, so the caller waits for the sheet to close. Pass PASSWORD
+# (PIN is still read by flows that have not moved over).
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
-    visible: (Confirm with|Enter) your PIN|Confirm to sign
+    visible: Enter your password to (sign|confirm)|Confirm to sign
     timeout: 30000
 - runFlow:
     when:
-      visible: (Confirm with|Enter) your PIN
-    file: enter-pin.yaml
+      visible: Enter your password to (sign|confirm)
+    file: enter-password.yaml
     env:
-      PIN: ${PIN}
+      LABEL: Password
+      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      SUBMIT: Continue
 - extendedWaitUntil:
     notVisible:
       id: sign-sheet
