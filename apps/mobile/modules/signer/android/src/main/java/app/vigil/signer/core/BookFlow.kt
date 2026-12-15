@@ -87,7 +87,7 @@ class BookFlow(
   /** Guardian: the plan frame names the vault; the core pins it only if it fits the pairing and the plan. */
   fun join(pairing: ByteArray, parts: List<String>): VaultPin {
     val book = store.read()
-    val pin = session.readPlan(record(book, pairing), parts).pin()
+    val pin = session.readPlan(record(book, pairing), parts).pin(VaultRole.Guardian)
     store.write(transition { core.provisional(book, pairing, pin) })
     return pin
   }
@@ -109,7 +109,7 @@ class BookFlow(
     val pairing = core.view(book).pairings.firstOrNull {
       it.role == VaultRole.Owner && it.peer.equals(planned.guardian, ignoreCase = true) && it.own.equals(planned.owner, ignoreCase = true)
     } ?: throw PairFailure(PairFailureCode.NotPaired)
-    store.write(transition { core.provisional(book, pairing.id, planned.pin()) })
+    store.write(transition { core.provisional(book, pairing.id, planned.pin(VaultRole.Owner)) })
   }
 
   /** The guardian of the vault a creation names, as the book holds it, for the sheet. */
@@ -169,9 +169,15 @@ class BookFlow(
   /**
    * A vault found again from the seed. The core compares it against every key of this persona and pins it when a
    * pairing vouches for the other key; otherwise the user vouches in [confirm], a window the app cannot answer.
-   * Returns false when the user did not.
+   * Returns false when the user did not. A guardian vault found on account 0 reseals the slot for [keepSlot].
    */
-  suspend fun recovered(vault: RecoveredVaultData, reads: List<ByteArray>, other: String, confirm: suspend (String) -> Boolean): Boolean {
+  suspend fun recovered(
+    vault: RecoveredVaultData,
+    reads: List<ByteArray>,
+    other: String,
+    keepSlot: (ByteArray) -> Unit,
+    confirm: suspend (String) -> Boolean,
+  ): Boolean {
     val book = store.read()
     val first = transition { session.recovered(book, vault, reads, vouched = false) }
     val result = if (first.pinned) {
@@ -180,10 +186,10 @@ class BookFlow(
       if (!confirm(other)) return false
       transition { session.recovered(book, vault, reads, vouched = true) }
     }
-    // Account 0 would have to become the guardian key here, and the core offers no call that reseals the slot
-    // for it; storing the pin without that would let the wallet spend from its own guardian key.
-    if (result.reserveAccountZero && !session.reservesAccountZero()) throw PairFailure(PairFailureCode.NotAvailable)
     if (!result.pinned) return false
+    // The slot is resealed before the pin is stored: a pin without the reservation would let the wallet spend from
+    // its own guardian key, while a reservation without the pin is harmless.
+    if (result.reserveAccountZero) session.reserveAccountZero(vault.config.guardian)?.let(keepSlot)
     store.write(result.book)
     return true
   }

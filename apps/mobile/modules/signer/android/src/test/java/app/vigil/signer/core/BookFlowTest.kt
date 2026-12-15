@@ -41,7 +41,7 @@ private const val NEW_GUARDIAN = "0x00000000000000000000000000000000000000b3"
 private const val SAFE = "0x00000000000000000000000000000000000000c3"
 private val SETTINGS = PairingSettings(11155111u, 86_400u, 604_800u)
 private val VAULT = VaultKey(11155111u, SAFE)
-private val PIN = VaultPin(11155111u, SAFE, "0x00000000000000000000000000000000000000d4", "0x00000000000000000000000000000000000000e5", GUARDIAN, OWNER)
+private val PIN = VaultPin(VaultRole.Owner, 11155111u, SAFE, "0x00000000000000000000000000000000000000d4", "0x00000000000000000000000000000000000000e5", GUARDIAN, OWNER)
 
 private fun pairing(id: ByteArray, role: VaultRole, own: String, peer: String, account: UInt = 2u) =
   BookPairing(
@@ -222,6 +222,7 @@ class BookFlowTest {
     val planned = PlannedVault(11155111u, OWNER, GUARDIAN.uppercase().replace("0X", "0x"), 86_400u, 604_800u, SAFE, PIN.delay, PIN.canceller)
     BookFlow(core.book, session(), store).pinOwn(planned)
     assertArrayEquals(OWNER_ID, core.args.getValue("provisional")[1] as ByteArray)
+    assertEquals(VaultRole.Owner, (core.args.getValue("provisional")[2] as VaultPin).role)
     assertArrayEquals(NEXT, store.book)
   }
 
@@ -268,7 +269,7 @@ class BookFlowTest {
     val flow = BookFlow(Core(view()).book, session { name, _ ->
       if (name == "recovered") RecoveredBook(NEXT, reserveAccountZero = false, pinned = true) else error(name)
     }, store)
-    assertTrue(flow.recovered(found, emptyList(), GUARDIAN) { error("must not ask") })
+    assertTrue(flow.recovered(found, emptyList(), GUARDIAN, {}) { error("must not ask") })
     assertArrayEquals(NEXT, store.book)
   }
 
@@ -283,29 +284,33 @@ class BookFlowTest {
     }
     val declined = MemoryBook(STORED)
     var askedAbout: String? = null
-    assertFalse(BookFlow(Core(view()).book, session(answer), declined).recovered(found, emptyList(), GUARDIAN) { askedAbout = it; false })
+    assertFalse(BookFlow(Core(view()).book, session(answer), declined).recovered(found, emptyList(), GUARDIAN, {}) { askedAbout = it; false })
     assertEquals(GUARDIAN, askedAbout)
     assertEquals(0, declined.writes)
 
     val accepted = MemoryBook(STORED)
-    assertTrue(BookFlow(Core(view()).book, session(answer), accepted).recovered(found, emptyList(), GUARDIAN) { true })
+    assertTrue(BookFlow(Core(view()).book, session(answer), accepted).recovered(found, emptyList(), GUARDIAN, {}) { true })
     assertEquals(listOf(false, false, true), vouched)
     assertArrayEquals(NEXT, accepted.book)
   }
 
   @Test
-  fun `a recovery that would need account 0 reserved is refused and stores nothing`() = runBlocking {
-    val store = MemoryBook(STORED)
-    val flow = BookFlow(Core(view()).book, session { name, _ ->
+  fun `a recovery that needs account 0 reserved stores the resealed slot before the pin`() = runBlocking {
+    val events = mutableListOf<String>()
+    val store = object : BookStore {
+      override fun read() = STORED
+      override fun write(book: ByteArray) { events += "book" }
+    }
+    val slot = byteArrayOf(9)
+    val flow = BookFlow(Core(view()).book, session { name, args ->
       when (name) {
         "recovered" -> RecoveredBook(NEXT, reserveAccountZero = true, pinned = true)
-        "reservesAccountZero" -> false
+        "reserveAccountZero" -> { assertEquals(GUARDIAN, args[0]); slot }
         else -> error(name)
       }
     }, store)
-    val failure = assertThrows(PairFailure::class.java) { runBlocking { flow.recovered(found, emptyList(), GUARDIAN) { true } } }
-    assertEquals(PairFailureCode.NotAvailable, failure.code)
-    assertEquals(0, store.writes)
+    assertTrue(flow.recovered(found, emptyList(), GUARDIAN, { events += "slot:${it[0]}" }) { true })
+    assertEquals(listOf("slot:9", "book"), events)
   }
 
   @Test

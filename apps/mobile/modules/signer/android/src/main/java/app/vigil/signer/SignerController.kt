@@ -1165,7 +1165,7 @@ class SignerController(
             if (rebuilt != null) {
               try {
                 val after = open.replacement(vault.chainId, rebuilt).after
-                bookFlow().stageReplacement(VaultPin(vault.chainId, after.safe, after.delay, after.canceller, after.guardian, after.owner), rebuilt.safeNonce)
+                bookFlow().stageReplacement(VaultPin(VaultRole.Guardian, vault.chainId, after.safe, after.delay, after.canceller, after.guardian, after.owner), rebuilt.safeNonce)
               } catch (refused: PairFailure) {
                 return@withLock GuardianOutcome.Blocked(listOf(if (refused.code == PairFailureCode.AttemptsExhausted) REPLACEMENT_ATTEMPTS else NOT_PAIRED))
               } catch (refused: SignFailure) {
@@ -1305,7 +1305,7 @@ class SignerController(
   suspend fun pairRecover(vault: RecoveredVaultData, snapshot: List<ByteArray>): Boolean {
     val other = if (vault.role == VaultRole.Owner) vault.config.guardian else vault.config.owner
     val words = if (vault.role == VaultRole.Owner) GuardianWords.Guardian else GuardianWords.Owner
-    return bookFlow().recovered(vault, snapshot, other) { address -> askAboutAddress(address, words) }
+    return bookFlow().recovered(vault, snapshot, other, keepSlot = { slot -> session?.let { open -> this.vault.writeSlot(open.slot(), slot) } }) { address -> askAboutAddress(address, words) }
   }
 
   /** Drops a vault after the dialog, and after the password while this phone still guards it. */
@@ -1763,7 +1763,7 @@ class SignerController(
     val after = built.after
     return try {
       bookFlow().stageReplacement(
-        VaultPin(input.chainId, after.safe, after.delay, after.canceller, after.guardian, after.owner),
+        VaultPin(VaultRole.Owner, input.chainId, after.safe, after.delay, after.canceller, after.guardian, after.owner),
         built.tx.nonce,
       )
       null

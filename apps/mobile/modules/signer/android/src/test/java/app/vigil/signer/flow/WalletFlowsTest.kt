@@ -45,7 +45,6 @@ import app.vigil.signer.hardware.Wrapper
 import app.vigil.signer.logic.AttemptCounter
 import app.vigil.signer.logic.AttemptClock
 import app.vigil.signer.logic.AttemptCore
-import app.vigil.signer.logic.AttemptStateView
 import app.vigil.signer.logic.ModelAttemptCore
 import app.vigil.signer.logic.AttemptStore
 import app.vigil.signer.logic.BootClock
@@ -139,6 +138,7 @@ private class FakeSession(
   override fun address(index: UInt): String = error("unused")
 
   override fun reservesAccountZero(): Boolean = error("unused")
+  override fun reserveAccountZero(guardian: String): ByteArray? = error("unused")
 
   override fun migratedSlot(): ByteArray? = error("unused")
 
@@ -454,7 +454,7 @@ class WalletFlowsTest {
     assertEquals(SecretOutcome.Done, flows.changePassword(FakeCore(), session, bytes("real one!!"), bytes("new password"), NoHardware))
     assertArrayEquals(ByteArray(8) { 2 }, other)
     assertArrayEquals(ByteArray(8) { 9 }, vault.slots().first)
-    assertEquals(0, attempts.state?.let(AttemptStateView::failures))
+    assertEquals(0L, attempts.state?.let(attemptCore::failures))
     assertEquals(listOf<String?>("real one!!"), session.currents)
   }
 
@@ -489,7 +489,7 @@ class WalletFlowsTest {
     val opened = result as WalletFlows.PasswordUnlock.Opened
     assertEquals(SlotLetter.B, opened.session.slot())
     assertFalse(opened.mustSetPassword)
-    assertEquals(0, attempts.state?.let(AttemptStateView::failures))
+    assertEquals(0L, attempts.state?.let(attemptCore::failures))
     assertFalse(AttemptCounter(attempts, attemptCore, clock).passwordRequired())
   }
 
@@ -507,7 +507,7 @@ class WalletFlowsTest {
     var seenAttempts = -1
     val core = object : KeyCore by FakeCore() {
       override fun unlock(password: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession {
-        seenAttempts = this@WalletFlowsTest.attempts.state?.let(AttemptStateView::failures) ?: -1
+        seenAttempts = this@WalletFlowsTest.attempts.state?.let(attemptCore::failures)?.toInt() ?: -1
         throw UnlockFailure(UnlockFailureCode.WrongPassword)
       }
     }
@@ -545,7 +545,7 @@ class WalletFlowsTest {
     assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.Wrong(null)), flows.unlockWithPassword(core, ByteArray(0), NoHardware))
     assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.Wrong(null)), flows.unlockWithPassword(core, ByteArray(257) { 97 }, NoHardware))
     assertEquals(0, core.unlocks)
-    assertEquals(0, attempts.state?.let(AttemptStateView::failures))
+    assertEquals(0L, attempts.state?.let(attemptCore::failures))
   }
 
   @Test

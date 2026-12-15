@@ -44,6 +44,7 @@ struct PairingSettings: Equatable {
 struct VaultPin: Equatable {
   static let noGuardian = "0x0000000000000000000000000000000000000000"
 
+  let role: VaultRole
   let chainId: UInt64
   let safe: String
   let delay: String
@@ -85,8 +86,8 @@ struct PlannedVault: Equatable {
   let delay: String
   let canceller: String
 
-  var pin: VaultPin {
-    VaultPin(chainId: chainId, safe: safe, delay: delay, canceller: canceller, guardian: guardian, owner: owner)
+  func pin(role: VaultRole) -> VaultPin {
+    VaultPin(role: role, chainId: chainId, safe: safe, delay: delay, canceller: canceller, guardian: guardian, owner: owner)
   }
 }
 

@@ -86,6 +86,8 @@ class ModelAttemptCore : AttemptCore {
     return encode(s.copy(biometricFailures = if (matched) 0 else (s.biometricFailures + 1).coerceAtMost(255)))
   }
 
+  override fun failures(state: ByteArray): Long = decode(state).failures
+
   override fun passwordRequired(state: ByteArray, clock: AttemptClock): Boolean {
     val s = decode(state)
     val wallOk = clock.wallSecs >= s.passwordWall && clock.wallSecs - s.passwordWall < INTERVAL

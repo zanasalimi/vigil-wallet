@@ -251,6 +251,8 @@ class UniffiKeyCore : KeyCore {
 
     override fun reservesAccountZero(): Boolean = guardKey { session.reservesAccountZero() }
 
+    override fun reserveAccountZero(guardian: String): ByteArray? = guardKey { session.reserveAccountZero(guardian) }
+
     override fun migratedSlot(): ByteArray? = guardKey { session.migratedSlot() }
 
     override fun guardianAddress(key: GuardianKeyRef): String = guardKey { session.guardianAddress(key.toFfi()) }
@@ -298,7 +300,7 @@ class UniffiKeyCore : KeyCore {
         val found = bookRecovered(
           book,
           listed,
-          FfiRecoveredVault(if (vault.role == VaultRole.Owner) FfiVaultRole.OWNER else FfiVaultRole.GUARDIAN, vault.account, vault.config.toFfi(vault.chainId), vault.foundAt),
+          FfiRecoveredVault(vault.role.toFfi(), vault.account, vault.config.toFfi(vault.chainId), vault.foundAt),
           VaultSnapshot(reads),
           vouched,
         )
@@ -626,9 +628,9 @@ private fun Confirmation.toFfi(): FfiConfirmation =
     is Confirmation.Password -> FfiConfirmation.Password(password)
   }
 
-private fun VaultPin.toFfi() = VaultRef(chainId, safe, delay, canceller, guardian, owner)
+private fun VaultPin.toFfi() = VaultRef(role.toFfi(), chainId, safe, delay, canceller, guardian, owner)
 
-private fun VaultRef.toNative() = VaultPin(chainId, safe, delay, canceller, guardian, owner)
+private fun VaultRef.toNative() = VaultPin(role.toNative(), chainId, safe, delay, canceller, guardian, owner)
 
 private fun VaultKey.toFfi() = FfiVaultKey(chainId, safe)
 
@@ -675,6 +677,8 @@ private fun FfiPairedRecord.toNative() = PairingRecord(
 )
 
 private fun FfiVaultRole.toNative() = if (this == FfiVaultRole.OWNER) VaultRole.Owner else VaultRole.Guardian
+
+private fun VaultRole.toFfi() = if (this == VaultRole.Owner) FfiVaultRole.OWNER else FfiVaultRole.GUARDIAN
 
 private fun FfiBookPairing.toNative() = BookPairing(
   id = id,
@@ -994,4 +998,6 @@ private object UniffiAttemptCore : AttemptCore {
 
   override fun passwordRequired(state: ByteArray, clock: AttemptClock): Boolean =
     uniffi.vigil_core_ffi.passwordRequired(state, clock.ffi())
+
+  override fun failures(state: ByteArray): Long = uniffi.vigil_core_ffi.attemptFailures(state).toLong()
 }

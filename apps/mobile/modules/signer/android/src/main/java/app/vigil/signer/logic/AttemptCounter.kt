@@ -27,6 +27,9 @@ interface AttemptCore {
   fun biometricResult(state: ByteArray, matched: Boolean): ByteArray
 
   fun passwordRequired(state: ByteArray, clock: AttemptClock): Boolean
+
+  /** Failures counted since the last correct password; the maximum for state the core cannot read. */
+  fun failures(state: ByteArray): Long
 }
 
 /**
@@ -64,7 +67,7 @@ class AttemptCounter(
 ) {
   /** How many wrong passwords have been counted since the last correct one; the maximum for a damaged record. */
   val failedAttempts: Int
-    get() = AttemptStateView.failures(load())
+    get() = core.failures(load()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
   /** Creates the record for a freshly provisioned wallet, whose password was just set. */
   fun initialize() {
@@ -142,18 +145,10 @@ class AttemptCounter(
   }
 }
 
-/** The one thing this module reads out of the core's state bytes: how many failures are counted. */
+/** The shape of the core's state bytes, only to tell a current record from an older or damaged one. */
 object AttemptStateView {
   const val LENGTH = 47
   private const val VERSION: Byte = 1
 
   fun isCurrent(state: ByteArray): Boolean = state.size == LENGTH && state[0] == VERSION
-
-  /** Big-endian u32 after the version byte. Anything that is not the core's state counts as the maximum. */
-  fun failures(state: ByteArray): Int {
-    if (!isCurrent(state)) return Int.MAX_VALUE
-    var value = 0L
-    for (index in 1..4) value = value shl 8 or (state[index].toLong() and 0xff)
-    return value.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-  }
 }

@@ -111,6 +111,8 @@ final class ModelAttemptCore: AttemptCore {
     return encode(current)
   }
 
+  func failures(_ state: Data) -> UInt32 { UInt32(clamping: decode(state).failures) }
+
   func passwordRequired(_ state: Data, clock: AttemptClock) -> Bool {
     let current = decode(state)
     let wallOk = clock.wallSecs >= current.passwordWall && clock.wallSecs - current.passwordWall < Self.interval

@@ -187,6 +187,9 @@ struct GuardianFailure: Error, Equatable { let code: GuardianFailureCode }
 protocol PairingSession: AnyObject {
   /// Wallet account 0 is kept as the guardian key of an install that was a guardian; accounts then start at 1.
   func reservesAccountZero() throws -> Bool
+
+  /// Reserves account 0 as the legacy guardian key of `guardian`; the resealed slot to store, or nil when it already was.
+  func reserveAccountZero(guardian: String) throws -> Data?
   /// Starts the exchange that makes this phone the owner of a vault. Throws `PairFailure`.
   func beginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws -> CorePairing
   /// Starts the exchange that makes this phone a guardian, with the lowest guardian key `book` does not use and the

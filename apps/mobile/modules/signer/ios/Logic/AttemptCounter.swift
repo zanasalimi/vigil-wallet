@@ -28,6 +28,9 @@ protocol AttemptCore: AnyObject {
   func passwordUnlocked(_ state: Data, clock: AttemptClock) -> Data
   func biometricResult(_ state: Data, matched: Bool) -> Data
   func passwordRequired(_ state: Data, clock: AttemptClock) -> Bool
+
+  /// Failures counted since the last correct password; the maximum for state the core cannot read.
+  func failures(_ state: Data) -> UInt32
 }
 
 struct AttemptStoreError: Error, Equatable {}
@@ -67,7 +70,7 @@ final class AttemptCounter {
   }
 
   /// How many wrong passwords have been counted since the last correct one; the maximum for a damaged record.
-  var failedAttempts: Int { AttemptStateView.failures(load()) }
+  var failedAttempts: Int { Int(core.failures(load())) }
 
   /// Creates the record for a freshly provisioned wallet, whose password was just set.
   func initialize() throws {
@@ -125,17 +128,10 @@ final class AttemptCounter {
   private static func millis(_ secs: UInt64) -> Int64 { Int64(clamping: secs) * 1_000 }
 }
 
-/// The one thing this module reads out of the core's state bytes: how many failures are counted.
+/// The shape of the core's state bytes, only to tell a current record from an older or damaged one.
 enum AttemptStateView {
   static let length = 47
   private static let version: UInt8 = 1
 
   static func isCurrent(_ state: Data) -> Bool { state.count == length && state.first == version }
-
-  /// Big-endian u32 after the version byte. Anything that is not the core's state counts as the maximum.
-  static func failures(_ state: Data) -> Int {
-    guard isCurrent(state) else { return Int.max }
-    let bytes = [UInt8](state)
-    return (1...4).reduce(0) { ($0 << 8) | Int(bytes[$1]) }
-  }
 }

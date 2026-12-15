@@ -164,6 +164,9 @@ interface CoreSession : AutoCloseable, FilterSession {
   /** Wallet account 0 is kept as the guardian key of an install that was a guardian; accounts then start at 1. */
   fun reservesAccountZero(): Boolean
 
+  /** Reserves account 0 as the legacy guardian key of [guardian]; the resealed slot to store, or null when it already was. */
+  fun reserveAccountZero(guardian: String): ByteArray?
+
   /** The slot blob to store once after the first unlock of a slot from an older version, or null. */
   fun migratedSlot(): ByteArray?
 

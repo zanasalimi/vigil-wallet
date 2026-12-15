@@ -30,4 +30,6 @@ final class CoreAttemptsAdapter: AttemptCore {
   func passwordRequired(_ state: Data, clock: AttemptClock) -> Bool {
     CoreFfi.passwordRequired(state: state, clock: ffi(clock))
   }
+
+  func failures(_ state: Data) -> UInt32 { CoreFfi.attemptFailures(state: state) }
 }

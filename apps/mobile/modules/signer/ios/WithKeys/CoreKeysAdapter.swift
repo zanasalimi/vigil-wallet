@@ -169,6 +169,10 @@ private final class AdapterSession: CoreSession {
 
   func reservesAccountZero() throws -> Bool { try guardKey { try session.reservesAccountZero() } }
 
+  func reserveAccountZero(guardian: String) throws -> Data? {
+    try guardKey { try session.reserveAccountZero(guardian: guardian) }
+  }
+
   func migratedSlot() throws -> Data? { try guardKey { try session.migratedSlot() } }
 
   func guardianAddress(_ key: GuardianKeyRef) throws -> String {
@@ -284,7 +288,7 @@ private final class AdapterSession: CoreSession {
       let found = try CoreFfi.bookRecovered(
         book: book, candidates: candidates,
         vault: CoreFfi.RecoveredVault(
-          role: vault.role == .owner ? .owner : .guardian, account: vault.account,
+          role: ffiRole(vault.role), account: vault.account,
           config: mapVaultConfig(vault.config, chainId: vault.chainId), foundAt: vault.foundAt),
         reads: CoreFfi.VaultSnapshot(results: reads), vouched: vouched)
       return RecoveredBook(book: found.book, reserveAccountZero: found.reserveAccountZero, pinned: found.pinned)
@@ -865,7 +869,7 @@ private func mapContext(_ context: ContextData, vaults: [VaultPin]) throws -> Co
     head: context.head.map { CoreFfi.ChainHead(baseFeePerGas: $0.baseFeePerGas, gasLimit: $0.gasLimit, timestamp: $0.timestamp) },
     l1FeeEstimate: context.l1FeeEstimate, intent: context.intent.map(ffiIntent),
     vaults: vaults.map { CoreFfi.VaultRef(
-          chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian,
+          role: ffiRole($0.role), chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian,
           owner: $0.owner) },
     permit2Reads: context.permit2Reads.map { CoreFfi.Permit2Read(token: $0.token, spender: $0.spender, result: $0.result) })
 }
@@ -1102,13 +1106,13 @@ private func ffiFee(_ fee: FeeFields) -> CoreFfi.FeeInput {
 
 private func ffiPin(_ pin: VaultPin) -> CoreFfi.VaultRef {
   CoreFfi.VaultRef(
-    chainId: pin.chainId, safe: pin.safe, delay: pin.delay, canceller: pin.canceller, guardian: pin.guardian,
+    role: ffiRole(pin.role), chainId: pin.chainId, safe: pin.safe, delay: pin.delay, canceller: pin.canceller, guardian: pin.guardian,
     owner: pin.owner)
 }
 
 private func nativePin(_ ref: CoreFfi.VaultRef) -> VaultPin {
   VaultPin(
-    chainId: ref.chainId, safe: ref.safe, delay: ref.delay, canceller: ref.canceller, guardian: ref.guardian,
+    role: nativeRole(ref.role), chainId: ref.chainId, safe: ref.safe, delay: ref.delay, canceller: ref.canceller, guardian: ref.guardian,
     owner: ref.owner)
 }
 
@@ -1148,6 +1152,8 @@ private func nativeRecord(_ record: CoreFfi.PairedRecord) -> PairingRecord {
 }
 
 private func nativeRole(_ role: CoreFfi.VaultRole) -> VaultRole { role == .owner ? .owner : .guardian }
+
+private func ffiRole(_ role: VaultRole) -> CoreFfi.VaultRole { role == .owner ? .owner : .guardian }
 
 private func nativePairing(_ pairing: CoreFfi.BookPairing) -> BookPairing {
   let key: PairKeyRef

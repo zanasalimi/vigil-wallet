@@ -79,7 +79,7 @@ final class BookFlow {
   /// Guardian: the plan frame names the vault; the core pins it only if it fits the pairing and the plan.
   func join(pairing: Data, parts: [String]) throws -> VaultPin {
     let book = try store.read()
-    let pin = try session.readPlan(record: try record(book, pairing), parts).pin
+    let pin = try session.readPlan(record: try record(book, pairing), parts).pin(role: .guardian)
     try store.write(try transition { try core.provisional(book, pairing: pairing, pin: pin) })
     return pin
   }
@@ -104,7 +104,7 @@ final class BookFlow {
         && $0.own.lowercased() == planned.owner.lowercased()
     }
     guard let pairing = held else { throw PairFailure(code: .notPaired) }
-    try store.write(try transition { try core.provisional(book, pairing: pairing.id, pin: planned.pin) })
+    try store.write(try transition { try core.provisional(book, pairing: pairing.id, pin: planned.pin(role: .owner)) })
   }
 
   /// The guardian of the vault a creation names, as the book holds it, for the sheet.
@@ -169,9 +169,10 @@ final class BookFlow {
 
   /// A vault found again from the seed. The core compares it against every key of this persona and pins it when a
   /// pairing vouches for the other key; otherwise the user vouches in `confirm`, a window the app cannot answer.
-  /// Returns false when the user did not.
+  /// Returns false when the user did not. A guardian vault found on account 0 reseals the slot for `keepSlot`.
   func recovered(
-    _ vault: RecoveredVaultData, reads: [Data], other: String, confirm: (String) async -> Bool
+    _ vault: RecoveredVaultData, reads: [Data], other: String, keepSlot: (Data) throws -> Void,
+    confirm: (String) async -> Bool
   ) async throws -> Bool {
     let book = try store.read()
     let first = try transition { try session.recovered(book: book, vault: vault, reads: reads, vouched: false) }
@@ -182,10 +183,12 @@ final class BookFlow {
       if !(await confirm(other)) { return false }
       result = try transition { try session.recovered(book: book, vault: vault, reads: reads, vouched: true) }
     }
-    // Account 0 would have to become the guardian key here, and the core offers no call that reseals the slot
-    // for it; storing the pin without that would let the wallet spend from its own guardian key.
-    if result.reserveAccountZero, !(try session.reservesAccountZero()) { throw PairFailure(code: .notAvailable) }
     guard result.pinned else { return false }
+    // The slot is resealed before the pin is stored: a pin without the reservation would let the wallet spend from
+    // its own guardian key, while a reservation without the pin is harmless.
+    if result.reserveAccountZero, let slot = try session.reserveAccountZero(guardian: vault.config.guardian) {
+      try keepSlot(slot)
+    }
     try store.write(result.book)
     return true
   }

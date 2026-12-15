@@ -115,7 +115,7 @@ class AttemptCounterTest {
     val writes = store.writes
     counter.begin()
     assertEquals(writes + 1, store.writes)
-    assertEquals(1, AttemptStateView.failures(store.state!!))
+    assertEquals(1L, core.failures(store.state!!))
   }
 
   @Test

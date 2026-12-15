@@ -39,7 +39,7 @@ class LegacyAttemptsTest {
     val now = AttemptClock(1_700_000_000, 5, 100)
     val state = LegacyAttempts.convert(LegacyAttempts(11, 0), core, now)
     assertNotNull(state)
-    assertEquals(11, AttemptStateView.failures(state))
+    assertEquals(11L, core.failures(state))
     assertEquals(60L, core.waitSecs(state, now))
   }
 }

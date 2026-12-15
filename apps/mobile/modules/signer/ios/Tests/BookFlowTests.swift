@@ -96,12 +96,13 @@ private final class FakeSession: PairingSession {
   var signPlanFrames: Result<[String], Error> = .failure(Unexpected(name: "signPlan"))
   var recoveredBook: (Bool) -> RecoveredBook = { _ in RecoveredBook(book: FakeBookCore.accepted, reserveAccountZero: false, pinned: true) }
   var recoveredVouched: [Bool] = []
-  var reservesZero = false
-  var askedReservation = false
+  var resealedSlot: Data?
+  var reservedFor: String?
 
-  func reservesAccountZero() throws -> Bool {
-    askedReservation = true
-    return reservesZero
+  func reservesAccountZero() throws -> Bool { false }
+  func reserveAccountZero(guardian: String) throws -> Data? {
+    reservedFor = guardian
+    return resealedSlot
   }
   func beginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws -> CorePairing {
     begunMain = (account, label, ownerName, settings)
@@ -136,7 +137,7 @@ private let canceller = "0x00000000000000000000000000000000000000e5"
 private let settings = PairingSettings(chainId: 11_155_111, cooldownSecs: 86_400, expirationSecs: 604_800)
 private let vault = VaultKey(chainId: 11_155_111, safe: safe)
 private let pin = VaultPin(
-  chainId: 11_155_111, safe: safe, delay: delayModule, canceller: canceller, guardian: guardianAddress, owner: owner)
+  role: .owner, chainId: 11_155_111, safe: safe, delay: delayModule, canceller: canceller, guardian: guardianAddress, owner: owner)
 
 private func pairing(_ id: Data, _ role: VaultRole, own: String, peer: String, account: UInt32 = 2) -> BookPairing {
   BookPairing(
@@ -331,7 +332,7 @@ final class BookFlowTests: XCTestCase {
     let store = MemoryBook(stored)
     let flow = BookFlow(core: FakeBookCore(bookView()), session: FakeSession(), store: store)
 
-    let pinned = try await flow.recovered(found, reads: [], other: guardianAddress) {
+    let pinned = try await flow.recovered(found, reads: [], other: guardianAddress, keepSlot: { _ in }) {
       XCTFail("must not ask \($0)")
       return false
     }
@@ -348,7 +349,7 @@ final class BookFlowTests: XCTestCase {
     decliningSession.recoveredBook = answer
     var askedAbout: String?
     let pinnedAfterNo = try await BookFlow(core: FakeBookCore(bookView()), session: decliningSession, store: declined)
-      .recovered(found, reads: [], other: guardianAddress) {
+      .recovered(found, reads: [], other: guardianAddress, keepSlot: { _ in }) {
         askedAbout = $0
         return false
       }
@@ -360,21 +361,26 @@ final class BookFlowTests: XCTestCase {
     let acceptingSession = FakeSession()
     acceptingSession.recoveredBook = answer
     let pinnedAfterYes = try await BookFlow(core: FakeBookCore(bookView()), session: acceptingSession, store: accepted)
-      .recovered(found, reads: [], other: guardianAddress) { _ in true }
+      .recovered(found, reads: [], other: guardianAddress, keepSlot: { _ in }) { _ in true }
     XCTAssertTrue(pinnedAfterYes)
     XCTAssertEqual(acceptingSession.recoveredVouched, [false, true])
     XCTAssertEqual(accepted.book, FakeBookCore.accepted)
   }
 
-  func testARecoveryThatWouldNeedAccountZeroReservedIsRefusedAndStoresNothing() async {
+  func testARecoveryThatNeedsAccountZeroReservedStoresTheResealedSlotBeforeThePin() async throws {
     let store = MemoryBook(stored)
     let session = FakeSession()
     session.recoveredBook = { _ in RecoveredBook(book: FakeBookCore.accepted, reserveAccountZero: true, pinned: true) }
-    session.reservesZero = false
+    session.resealedSlot = Data([9])
+    var kept: [Data] = []
     let flow = BookFlow(core: FakeBookCore(bookView()), session: session, store: store)
 
-    await expectFailure(.notAvailable) { _ = try await flow.recovered(self.found, reads: [], other: guardianAddress) { _ in true } }
-    XCTAssertEqual(store.writes, 0)
+    let pinned = try await flow.recovered(found, reads: [], other: guardianAddress, keepSlot: { kept.append($0) }) { _ in true }
+
+    XCTAssertTrue(pinned)
+    XCTAssertEqual(kept, [Data([9])])
+    XCTAssertEqual(session.reservedFor, guardianAddress)
+    XCTAssertEqual(store.book, FakeBookCore.accepted)
   }
 
   func testAnOwnerStagesAReplacementWithTheRecordOfThePairingWithTheNewGuardian() throws {
@@ -383,7 +389,7 @@ final class BookFlowTests: XCTestCase {
       bookView([held(.owner)], pairings: [pairing(ownerId, .owner, own: owner, peer: guardianAddress), successor]))
     let store = MemoryBook(stored)
     let after = VaultPin(
-      chainId: pin.chainId, safe: safe, delay: delayModule, canceller: canceller, guardian: newGuardian, owner: owner)
+      role: .owner, chainId: pin.chainId, safe: safe, delay: delayModule, canceller: canceller, guardian: newGuardian, owner: owner)
 
     try BookFlow(core: core, session: FakeSession(), store: store).stageReplacement(after, safeNonce: "7")
 
@@ -396,7 +402,7 @@ final class BookFlowTests: XCTestCase {
   func testAnOwnerWithNoPairingForTheNewGuardianStagesNothing() async {
     let store = MemoryBook(stored)
     let after = VaultPin(
-      chainId: pin.chainId, safe: safe, delay: delayModule, canceller: canceller, guardian: newGuardian, owner: owner)
+      role: .owner, chainId: pin.chainId, safe: safe, delay: delayModule, canceller: canceller, guardian: newGuardian, owner: owner)
     let flow = BookFlow(core: FakeBookCore(bookView([held(.owner)])), session: FakeSession(), store: store)
 
     await expectFailure(.notPaired) { try flow.stageReplacement(after, safeNonce: "7") }
@@ -406,7 +412,7 @@ final class BookFlowTests: XCTestCase {
   func testAGuardianStagesTheHandOverOfTheVaultItGuards() throws {
     let core = FakeBookCore(guardedView())
     let after = VaultPin(
-      chainId: pin.chainId, safe: safe, delay: delayModule, canceller: canceller, guardian: newGuardian, owner: owner)
+      role: .owner, chainId: pin.chainId, safe: safe, delay: delayModule, canceller: canceller, guardian: newGuardian, owner: owner)
 
     try BookFlow(core: core, session: FakeSession(), store: MemoryBook(stored)).stageReplacement(after, safeNonce: "7")
 

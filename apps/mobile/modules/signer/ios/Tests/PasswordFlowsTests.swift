@@ -86,7 +86,8 @@ private final class FakeCore {
 final class PasswordFlowsTests: XCTestCase {
   private let files = MemoryFiles()
   private let store = MemoryStore()
-  private lazy var counter = AttemptCounter(store: store, core: ModelAttemptCore(), clock: FixedClock())
+  private let attemptCore = ModelAttemptCore()
+  private lazy var counter = AttemptCounter(store: store, core: attemptCore, clock: FixedClock())
   private lazy var flows = PasswordFlows(files: files, counter: counter, hardware: NoHardware())
   private let core = FakeCore()
 
@@ -94,7 +95,7 @@ final class PasswordFlowsTests: XCTestCase {
 
   private func bytes(_ text: String) -> Data { Data(text.utf8) }
 
-  private var failures: Int { AttemptStateView.failures(store.state ?? Data()) }
+  private var failures: Int { Int(attemptCore.failures(store.state ?? Data())) }
 
   private func unlock(_ text: String) -> PasswordUnlock {
     flows.unlock(bytes(text), open: { password, _, _ in try core.open(password) }, settable: core.settable)

@@ -132,7 +132,7 @@ final class AttemptCounterTests: XCTestCase {
     let writes = store.writes
     try counter.begin()
     XCTAssertEqual(store.writes, writes + 1)
-    XCTAssertEqual(AttemptStateView.failures(store.state ?? Data()), 1)
+    XCTAssertEqual(core.failures(store.state ?? Data()), 1)
   }
 
   func testARestartStartsTheCurrentWaitAgainInFull() throws {
@@ -281,7 +281,7 @@ final class LegacyAttemptsTests: XCTestCase {
     let core = ModelAttemptCore()
     let now = AttemptClock(wallSecs: 1_700_000_000, bootId: 5, uptimeSecs: 100)
     let state = LegacyAttempts.convert(LegacyAttempts(attempts: 11, biometricFailures: 0), core: core, now: now)
-    XCTAssertEqual(AttemptStateView.failures(state), 11)
+    XCTAssertEqual(core.failures(state), 11)
     XCTAssertEqual(core.waitSecs(state, clock: now), 60)
   }
 }

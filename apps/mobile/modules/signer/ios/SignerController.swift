@@ -65,6 +65,13 @@ final class SignerController: SecretHost {
     return core
   }
 
+  /// The slot the core resealed to reserve account 0, written under the open persona's own name.
+  private func keepResealedSlot(_ blob: Data) throws {
+    let open = try requireSession()
+    let name: VaultStorage.Name = open.slot() == .a ? .slotA : .slotB
+    try storage.update([name: blob])
+  }
+
   private func requireSession() throws -> CoreSession {
     guard let session else { throw SignerError.locked }
     return session
@@ -1293,7 +1300,7 @@ final class SignerController: SecretHost {
   func pairRecover(vault: RecoveredVaultData, snapshot: [Data]) async throws -> Bool {
     let other = vault.role == .owner ? vault.config.guardian : vault.config.owner
     let words: ConfirmGuardianView.Words = vault.role == .owner ? .guardian : .owner
-    return try await bookFlow().recovered(vault, reads: snapshot, other: other) { [self] address in
+    return try await bookFlow().recovered(vault, reads: snapshot, other: other, keepSlot: { [self] slot in try keepResealedSlot(slot) }) { [self] address in
       await askAbout(address, words)
     }
   }
@@ -1478,7 +1485,7 @@ final class SignerController: SecretHost {
     let after = built.after
     try bookFlow().stageReplacement(
       VaultPin(
-        chainId: input.chainId, safe: after.safe, delay: after.delay, canceller: after.canceller,
+        role: .owner, chainId: input.chainId, safe: after.safe, delay: after.delay, canceller: after.canceller,
         guardian: after.guardian, owner: after.owner),
       safeNonce: built.tx.nonce)
   }

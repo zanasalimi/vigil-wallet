@@ -26,6 +26,7 @@ data class PairingSettings(val chainId: ULong, val cooldownSecs: UInt, val expir
  * no guardian, which the core matches against nothing.
  */
 data class VaultPin(
+  val role: VaultRole,
   val chainId: ULong,
   val safe: String,
   val delay: String,
@@ -72,7 +73,7 @@ data class PlannedVault(
   val delay: String,
   val canceller: String,
 ) {
-  fun pin() = VaultPin(chainId, safe, delay, canceller, guardian, owner)
+  fun pin(role: VaultRole) = VaultPin(role, chainId, safe, delay, canceller, guardian, owner)
 }
 
 object PairingRules {
