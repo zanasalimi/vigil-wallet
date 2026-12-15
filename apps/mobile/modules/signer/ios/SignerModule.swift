@@ -15,21 +15,17 @@ private func exception(_ error: SignerError) -> Exception {
   return Exception(name: "SignerError", description: detail)
 }
 
-private func pairingSettings(_ raw: [String: Any]?) throws -> PairingSettings? {
-  guard let raw else { return nil }
+private let planSaltBytes = 32
+private let pairingIdBytes = 32
+private let guardianKeys = 64
+private let delayReadCount = 2
+
+private func pairingSettings(_ raw: [String: Any]) throws -> PairingSettings {
   guard let chain = try (raw["chainId"] as? String).map(releaseChain),
     let cooldown = (raw["cooldownSecs"] as? Int).flatMap(UInt32.init(exactly:)), cooldown > 0,
     let expiration = (raw["expirationSecs"] as? Int).flatMap(UInt32.init(exactly:)), expiration > 0
   else { throw PairFailure(code: .badParams) }
   return PairingSettings(chainId: chain, cooldownSecs: cooldown, expirationSecs: expiration)
-}
-
-private func peerMap(_ peer: PairedPeer) -> [String: Any] {
-  [
-    "role": peer.role.rawValue, "own": peer.own, "peer": peer.peer, "peerLabel": peer.peerLabel,
-    "chainId": String(peer.chainId), "cooldownSecs": Int(peer.cooldownSecs),
-    "expirationSecs": Int(peer.expirationSecs), "createdAt": String(peer.createdAt),
-  ]
 }
 
 private func vaultMap(_ pin: VaultPin) -> [String: Any] {
@@ -80,11 +76,74 @@ private func safeTxMap(_ tx: SafeTxData) -> [String: Any] {
   ]
 }
 
-private func pairedMap(_ record: PairedRecord) -> [String: Any?] {
-  [
-    "peer": record.peer.map(peerMap), "successor": record.successor.map(peerMap),
-    "vaults": record.vaults.map(vaultMap),
+private func pairingMap(_ pairing: BookPairing) -> [String: Any] {
+  let key: [String: Any]
+  switch pairing.key {
+  case let .account(index):
+    key = ["kind": "account", "index": Int(index)]
+  case let .guardian(guardianKey, address):
+    var map: [String: Any] = ["kind": "guardian", "address": address]
+    if case let .tree(index) = guardianKey { map["index"] = index }
+    key = map
+  }
+  return [
+    "id": pairing.id.hexString, "role": pairing.role.wire, "key": key, "own": pairing.own, "peer": pairing.peer,
+    "peerLabel": pairing.peerLabel, "ownerName": pairing.ownerName, "chainId": String(pairing.settings.chainId),
+    "cooldownSecs": Int(pairing.settings.cooldownSecs), "expirationSecs": Int(pairing.settings.expirationSecs),
+    "createdAt": String(pairing.createdAt), "restored": pairing.restored,
   ]
+}
+
+private func bookMap(_ view: BookView) -> [String: Any] {
+  [
+    "pairings": view.pairings.map(pairingMap),
+    "vaults": view.vaults.map { held -> [String: Any] in
+      let state: [String: Any]
+      switch held.state {
+      case .provisional: state = ["kind": "provisional"]
+      case .checked: state = ["kind": "checked"]
+      case let .inactive(successor): state = ["kind": "inactive", "successor": successor]
+      }
+      return [
+        "pairingId": held.pairing.hexString, "role": held.role.wire, "state": state, "vault": vaultMap(held.pin),
+        "legacyKey": held.legacyKey,
+      ]
+    },
+    "successors": view.successors.map { successor -> [String: Any] in
+      [
+        "chainId": String(successor.vault.chainId), "safe": successor.vault.safe,
+        "pairing": pairingMap(successor.pairing),
+      ]
+    },
+  ]
+}
+
+private func guardianMap(_ outcome: GuardianSigning) -> [String: Any] {
+  switch outcome {
+  case let .signed(signature): return ["status": "signed", "signedTx": signature.hexString]
+  case let .answered(parts): return ["status": "approved", "parts": parts]
+  case .rejected: return ["status": "rejected"]
+  case let .blocked(reasons): return ["status": "blocked", "reasons": reasons]
+  case .stale: return ["status": "stale"]
+  case .failed: return ["status": "failed", "reason": "internal"]
+  }
+}
+
+private func pairingIdOf(_ text: String) throws -> Data {
+  let hex = text.hasPrefix("0x") ? String(text.dropFirst(2)) : text
+  guard let bytes = try? SignInputParser.hex(hex, "pairingId"), bytes.count == pairingIdBytes else {
+    throw PairFailure(code: .badParams)
+  }
+  return bytes
+}
+
+/// Input the parser refuses is a bad parameter, not an internal error.
+private func parsed<T>(_ body: () throws -> T) throws -> T {
+  do {
+    return try body()
+  } catch is SignInputError {
+    throw PairFailure(code: .badParams)
+  }
 }
 
 public class SignerModule: Module {
@@ -153,6 +212,8 @@ public class SignerModule: Module {
       return try await call(body)
     } catch let failure as PairFailure {
       return ["status": "failed", "reason": failure.code.wire]
+    } catch let failure as KeyFailure {
+      return ["status": "failed", "reason": failure.code == .locked ? "locked" : "internal"]
     }
   }
 
@@ -242,9 +303,8 @@ public class SignerModule: Module {
       try await self.call { $0.discardSeed(handle: handle) }
     }
 
-    AsyncFunction("provision") { (handle: String, mode: String) -> [String: Any] in
-      guard let installMode = InstallMode(rawValue: mode) else { return ["status": "failed", "reason": "internal"] }
-      return try await self.call { try await $0.provision(handle: handle, mode: installMode) }
+    AsyncFunction("provision") { (handle: String) -> [String: Any] in
+      try await self.call { try await $0.provision(handle: handle) }
     }
 
     AsyncFunction("unlock") { () -> [String: Any] in
@@ -280,17 +340,6 @@ public class SignerModule: Module {
       try await self.call { try $0.address(index: index) }
     }
 
-    Function("installMode") { () throws -> String in
-      try self.onMain { controller in
-        guard let controller else { throw exception(.locked) }
-        return try controller.installMode()
-      }
-    }
-
-    Function("paired") { () -> [String: Any?] in
-      self.onMain { controller in pairedMap(controller?.paired() ?? .empty) }
-    }
-
     // Screens that show a pairing code or a request to approve. The app switcher is covered for
     // every screen already.
     Function("setScreenSecure") { (secure: Bool) in
@@ -305,21 +354,68 @@ public class SignerModule: Module {
       self.onMain { _ in (try? self.controller())?.ownPromptAgeMs().map(Double.init) }
     }
 
-    AsyncFunction("pairBegin") {
-      (role: String, label: String, account: Int, settings: [String: Any]?) -> [String: Any] in
+    // The book: what this persona is paired with and which vaults it pins. Public data only.
+    AsyncFunction("pairings") { () -> [String: Any] in
+      try await self.pairCall { ["status": "ok", "book": bookMap(try $0.pairings())] }
+    }
+
+    AsyncFunction("bookHealth") { () -> [String: Any] in
+      try await self.pairCall { ["status": try $0.bookHealth()] }
+    }
+
+    AsyncFunction("reservedAccounts") { () -> [Int] in
+      try await self.call { try $0.reservedAccounts() }
+    }
+
+    Function("vaultLimits") { () throws -> [String: Int] in
+      try self.onMain { _ in
+        let limits = try self.controller().vaultLimits()
+        return ["owned": limits.owned, "guarded": limits.guarded]
+      }
+    }
+
+    AsyncFunction("bookSlotPlan") { (chainId: String) -> [String: Any] in
       try await self.pairCall { controller in
-        guard let pairRole = PairedRole(rawValue: role), account >= 0, account < 0x8000_0000 else {
-          throw PairFailure(code: .notAvailable)
+        let plan = try controller.slotPlan(chainId: try releaseChain(chainId))
+        return [
+          "status": "ok",
+          "slots": plan.slots.map { slot -> [String: Any] in
+            ["chainId": String(slot.chainId), "safe": slot.safe, "delay": slot.delay, "real": slot.real]
+          },
+          "reserves": plan.reserves,
+        ]
+      }
+    }
+
+    AsyncFunction("guardianKeyAddresses") { () -> [String] in
+      try await self.call { try $0.guardianKeyAddresses() }
+    }
+
+    // Only this phone's label, the account and the terms come from the app; the core checks each.
+    AsyncFunction("pairBeginMain") {
+      (label: String, account: Int, settings: [String: Any], ownerName: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        guard let index = UInt32(exactly: account), account < 0x8000_0000 else {
+          throw PairFailure(code: .badParams)
         }
-        try controller.pairBegin(
-          role: pairRole, label: label, account: UInt32(account), settings: try pairingSettings(settings))
+        try controller.pairBeginMain(
+          account: index, label: label, ownerName: ownerName, settings: try pairingSettings(settings))
         return ["status": "ok"]
       }
     }
 
-    AsyncFunction("pairBeginReplacement") { (label: String) -> [String: Any] in
+    // `usedOnChain` says which of the 64 guardian keys already have a nonce or a balance, so a fresh key is picked.
+    AsyncFunction("pairBeginGuardian") { (label: String, usedOnChain: [Bool]) -> [String: Any] in
       try await self.pairCall { controller in
-        try controller.pairBeginReplacement(label: label)
+        guard usedOnChain.count == guardianKeys else { throw PairFailure(code: .badParams) }
+        let begun = try await controller.pairBeginGuardian(label: label, usedOnChain: usedOnChain)
+        return ["status": begun ? "ok" : "cancelled"]
+      }
+    }
+
+    AsyncFunction("pairBeginReplacement") { (chainId: String, safe: String, label: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        try controller.pairBeginReplacement(vault: VaultKey(chainId: try releaseChain(chainId), safe: safe), label: label)
         return ["status": "ok"]
       }
     }
@@ -338,57 +434,54 @@ public class SignerModule: Module {
     // The digits are shown and confirmed in a native window; JavaScript only starts it and gets the outcome.
     AsyncFunction("pairCompare") { () -> [String: Any] in
       try await self.pairCall { controller in
-        guard let peer = try await controller.pairCompare() else { return ["status": "discarded"] }
-        return ["status": "paired", "peer": peerMap(peer)]
+        guard let pairing = try await controller.pairCompare() else { return ["status": "discarded"] }
+        return ["status": "paired", "pairingId": pairing.hexString]
       }
     }
 
     // Only the salt comes from the app; owner, guardian, network and delay come from the stored pairing.
-    AsyncFunction("pairPlan") { (salt: String) -> [String: Any] in
+    AsyncFunction("pairPlan") { (pairingId: String, salt: String) -> [String: Any] in
       try await self.pairCall { controller in
         let hex = salt.hasPrefix("0x") ? String(salt.dropFirst(2)) : salt
-        guard let bytes = try? SignInputParser.hex(hex, "salt"), bytes.count == 32 else {
+        guard let bytes = try? SignInputParser.hex(hex, "salt"), bytes.count == planSaltBytes else {
           throw PairFailure(code: .badParams)
         }
-        return ["status": "ok", "parts": try controller.pairPlan(salt: bytes)]
+        return ["status": "ok", "parts": try controller.pairPlan(pairing: try pairingIdOf(pairingId), salt: bytes)]
       }
     }
 
-    // The vault comes from the stored pin; the app only says which one, and it must name the paired guardian.
+    AsyncFunction("pairJoin") { (pairingId: String, parts: [String]) -> [String: Any] in
+      try await self.pairCall {
+        ["status": "joined", "vault": vaultMap(try $0.pairJoin(pairing: try pairingIdOf(pairingId), parts: parts))]
+      }
+    }
+
+    // A vault handed over by its owner after a replacement. The reads must show it with this phone as guardian.
+    AsyncFunction("pairJoinMoved") { (pairingId: String, parts: [String], snapshot: [String]) -> [String: Any] in
+      try await self.pairCall { controller in
+        let pin = try controller.pairJoinMoved(
+          pairing: try pairingIdOf(pairingId), parts: parts, snapshot: try snapshotOf(snapshot))
+        return ["status": "joined", "vault": vaultMap(pin)]
+      }
+    }
+
+    // The vault comes from the stored pin; the app only says which one.
     AsyncFunction("pairMove") { (chainId: String, safe: String) -> [String: Any] in
       try await self.pairCall { controller in
-        return ["status": "ok", "parts": try controller.pairMove(chainId: try releaseChain(chainId), safe: safe)]
+        ["status": "ok", "parts": try controller.pairMove(vault: VaultKey(chainId: try releaseChain(chainId), safe: safe))]
       }
     }
 
-    AsyncFunction("pairJoin") { (parts: [String]) -> [String: Any] in
-      try await self.pairCall { ["status": "joined", "vault": vaultMap(try $0.pairJoin(parts))] }
+    AsyncFunction("pairCancel") { () in
+      try await self.call { $0.pairCancel() }
     }
 
-    // The four steps of a transaction both owners sign. Each is checked against the stored pairing and
-    // pins, so the fields below are only what the frames are built from, never who or what to trust.
+    // A transaction both keys sign. Each step is checked against the book, so the fields below are only what the
+    // frames are built from, never who or what to trust.
     AsyncFunction("pairRelease") { (chainId: String, tx: [String: Any], ownerSignature: String) -> [String: Any] in
       try await self.pairCall { controller in
         let parts = try controller.pairRelease(
           chainId: try releaseChain(chainId), tx: try releaseTx(tx), ownerSignature: try releaseSignature(ownerSignature))
-        return ["status": "ok", "parts": parts]
-      }
-    }
-
-    AsyncFunction("pairReleaseRead") { (parts: [String]) -> [String: Any] in
-      try await self.pairCall { controller in
-        let request = try controller.pairReleaseRead(parts)
-        return [
-          "status": "read", "chainId": String(request.chainId), "safeTx": safeTxMap(request.tx),
-          "hash": request.hash.hexString,
-        ]
-      }
-    }
-
-    AsyncFunction("pairReleaseAnswer") { (chainId: String, tx: [String: Any], signature: String) -> [String: Any] in
-      try await self.pairCall { controller in
-        let parts = try controller.pairReleaseAnswer(
-          chainId: try releaseChain(chainId), tx: try releaseTx(tx), signature: try releaseSignature(signature))
         return ["status": "ok", "parts": parts]
       }
     }
@@ -401,75 +494,94 @@ public class SignerModule: Module {
       }
     }
 
-    AsyncFunction("pairCancel") { () in
-      try await self.call { $0.pairCancel() }
+    // The ticket the core issues for a request stays native; the app sees what the request asks for.
+    AsyncFunction("pairReleaseRead") { (parts: [String]) -> [String: Any] in
+      try await self.pairCall { controller in
+        let ticket = try controller.pairReleaseRead(parts)
+        let request = ticket.request
+        return [
+          "status": "read", "chainId": String(request.chainId), "safeTx": safeTxMap(request.tx),
+          "hash": request.hash.hexString, "expiresAt": String(ticket.expiresAt),
+        ]
+      }
     }
 
-    // The app's reads of the vault go to the core, which checks them against the pin this phone stored; only then
-    // does the pin of that vault stop being provisional.
+    // Signs the request read last after the signing sheet, and returns the frame that carries the signature back.
+    AsyncFunction("pairReleaseApprove") {
+      (chainId: String, safe: String, replacement: [String: Any]?) -> [String: Any] in
+      try await self.pairCall { controller in
+        let replace = try replacement.map { raw in try parsed { try SignInputParser.parseReplace(raw) } }
+        return guardianMap(
+          await controller.pairReleaseApprove(vault: VaultKey(chainId: try releaseChain(chainId), safe: safe), replace: replace))
+      }
+    }
+
+    AsyncFunction("guardianCancelReads") { (chainId: String, safe: String) -> [String: Any] in
+      try await self.pairCall { controller in
+        let reads = try controller.guardianCancelReads(vault: VaultKey(chainId: try releaseChain(chainId), safe: safe))
+        return ["status": "ok", "reads": reads.map { ["to": $0.to, "data": $0.data.hexString] }]
+      }
+    }
+
+    // The core checks the nonce against the Delay's own counters in the reads and builds the call from the pin.
+    AsyncFunction("guardianCancel") {
+      (chainId: String, safe: String, newTxNonce: String, delayReads: [String], fee: [String: Any]) -> [String: Any] in
+      try await self.pairCall { controller in
+        let reads = try snapshotOf(delayReads)
+        guard reads.count == delayReadCount else { throw PairFailure(code: .badParams) }
+        let outcome = await controller.guardianCancel(
+          vault: VaultKey(chainId: try releaseChain(chainId), safe: safe),
+          newTxNonce: try parsed { try SignInputParser.amountOf(newTxNonce, "newTxNonce") },
+          reads: DelayReadsData(txNonce: reads[0], queueNonce: reads[1]),
+          fee: try parsed { try SignInputParser.parseFee(fee) })
+        return guardianMap(outcome)
+      }
+    }
+
+    AsyncFunction("guardianSweep") {
+      (chainId: String, safe: String, toAccount: Int, balance: String, fee: [String: Any]) -> [String: Any] in
+      try await self.pairCall { controller in
+        guard let account = UInt32(exactly: toAccount) else { throw PairFailure(code: .badParams) }
+        let outcome = await controller.guardianSweep(
+          vault: VaultKey(chainId: try releaseChain(chainId), safe: safe), toAccount: account,
+          balance: try parsed { try SignInputParser.amountOf(balance, "balance") },
+          fee: try parsed { try SignInputParser.parseFee(fee) })
+        return guardianMap(outcome)
+      }
+    }
+
+    // The app's reads of the vault, as raw bytes: the core decides whether they show the vault as pinned.
     AsyncFunction("pairVerified") { (chainId: String, safe: String, snapshot: [String]) -> [String: Any] in
       try await self.pairCall { controller in
-        try controller.pairVerified(chainId: try releaseChain(chainId), safe: safe, snapshot: try snapshotOf(snapshot))
+        try controller.pairVerified(
+          vault: VaultKey(chainId: try releaseChain(chainId), safe: safe), snapshot: try snapshotOf(snapshot))
         return ["status": "ok"]
       }
     }
 
-    // The reads show the vault with its new guardian; the pin this phone staged when it signed the replacement takes
-    // over only if the core agrees they match it.
+    // The staged replacement takes over only if the core agrees the reads show it.
     AsyncFunction("pairReplaced") { (chainId: String, safe: String, snapshot: [String]) -> [String: Any] in
       try await self.pairCall { controller in
-        try controller.pairReplaced(chainId: try releaseChain(chainId), safe: safe, snapshot: try snapshotOf(snapshot))
+        try controller.pairReplaced(
+          vault: VaultKey(chainId: try releaseChain(chainId), safe: safe), snapshot: try snapshotOf(snapshot))
         return ["status": "ok"]
       }
     }
 
-    // A vault found again from the seed. The owner comes from the derived account, never from the app, and the user
-    // vouches for the guardian in a native window unless this phone is paired with it already.
-    AsyncFunction("pairRecover") {
-      (chainId: String, account: Int, vault: [String: Any], snapshot: [String]) -> [String: Any] in
+    // A vault found again from the seed or the guardian words. The key is the one the core derives, never the app's,
+    // and the user vouches for the other key in a native window unless the book already does.
+    AsyncFunction("pairRecover") { (vault: [String: Any], snapshot: [String]) -> [String: Any] in
       try await self.pairCall { controller in
-        let chain = try releaseChain(chainId)
-        guard let index = UInt32(exactly: account) else { throw PairFailure(code: .badParams) }
-        guard let cooldown = (vault["cooldownSecs"] as? Int).flatMap(UInt32.init(exactly:)), cooldown > 0 else {
-          throw PairFailure(code: .badParams)
-        }
-        func field(_ name: String) throws -> String {
-          guard let text = vault[name] as? String else { throw PairFailure(code: .badParams) }
-          return text
-        }
-        let pin = try await controller.pairRecover(
-          chainId: chain, account: index, safe: try field("safe"), delay: try field("delay"),
-          canceller: try field("canceller"), guardian: try field("guardian"), cooldownSecs: cooldown,
-          snapshot: try snapshotOf(snapshot))
-        guard let pin else { return ["status": "declined"] }
-        return ["status": "pinned", "vault": vaultMap(pin)]
+        let recovered = try parsed { try SignInputParser.parseRecovered(vault) }
+        let pinned = try await controller.pairRecover(vault: recovered, snapshot: try snapshotOf(snapshot))
+        return ["status": pinned ? "pinned" : "declined"]
       }
     }
 
-    // A guardian restored from its words. The guardian is this phone's own account; the app names only the other key,
-    // and the user vouches for it in a native window.
-    AsyncFunction("pairRecoverGuardian") { (chainId: String, vault: [String: Any], snapshot: [String]) -> [String: Any] in
-      try await self.pairCall { controller in
-        let chain = try releaseChain(chainId)
-        guard let cooldown = (vault["cooldownSecs"] as? Int).flatMap(UInt32.init(exactly:)), cooldown > 0 else {
-          throw PairFailure(code: .badParams)
-        }
-        func field(_ name: String) throws -> String {
-          guard let text = vault[name] as? String else { throw PairFailure(code: .badParams) }
-          return text
-        }
-        let pin = try await controller.pairRecoverGuardian(
-          chainId: chain, safe: try field("safe"), delay: try field("delay"), canceller: try field("canceller"),
-          owner: try field("owner"), cooldownSecs: cooldown, snapshot: try snapshotOf(snapshot))
-        guard let pin else { return ["status": "declined"] }
-        return ["status": "pinned", "vault": vaultMap(pin)]
-      }
-    }
-
-    // Drops a pin after the dialog and, while this phone is still the vault's guardian, the PIN.
+    // Drops a pin after the dialog and, while this phone is still the vault's guardian, the password.
     AsyncFunction("pairForget") { (chainId: String, safe: String) -> [String: Any] in
       try await self.pairCall { controller in
-        let forgotten = try await controller.pairForget(chainId: try releaseChain(chainId), safe: safe)
+        let forgotten = try await controller.pairForget(vault: VaultKey(chainId: try releaseChain(chainId), safe: safe))
         return ["status": forgotten ? "forgotten" : "declined"]
       }
     }
@@ -480,6 +592,19 @@ public class SignerModule: Module {
         try controller.pairAbandon()
         return ["status": "ok"]
       }
+    }
+
+    AsyncFunction("guardianWordsChecked") { () -> Bool in
+      try await self.call { try $0.guardianWordsChecked() }
+    }
+
+    // The words are shown and checked in native windows; JavaScript gets the outcome only.
+    AsyncFunction("showGuardianWords") { () -> String in
+      try await self.call { try await $0.showGuardianWords() }
+    }
+
+    AsyncFunction("restoreGuardianWords") { () -> String in
+      try await self.call { try await $0.restoreGuardianWords() }
     }
 
     AsyncFunction("openStore") { () -> [String: String] in
@@ -533,9 +658,8 @@ public class SignerModule: Module {
       try await self.call { try await $0.exportBackup() }
     }
 
-    AsyncFunction("restoreBackup") { (mode: String) -> [String: Any] in
-      guard let installMode = InstallMode(rawValue: mode) else { return ["status": "failed", "reason": "internal"] }
-      return try await self.call { try await $0.restoreBackup(mode: installMode) }
+    AsyncFunction("restoreBackup") { () -> [String: Any] in
+      try await self.call { try await $0.restoreBackup() }
     }
 
     AsyncFunction("erase") { (auth: String) -> String in

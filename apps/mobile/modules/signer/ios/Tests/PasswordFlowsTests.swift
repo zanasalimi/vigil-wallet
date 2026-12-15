@@ -40,17 +40,26 @@ private final class FakeSession: PasswordSession {
   var onSealOther: () throws -> SealedPersona = { throw KeyFailure(code: .internal) }
   var onClearOther: () throws -> SealedPersona = { throw KeyFailure(code: .internal) }
   private(set) var closed = false
+  /// The current password each call was given, as text, or nil when none was.
+  private(set) var currents: [String?] = []
 
   init(_ letter: SlotLetter) { self.letter = letter }
 
   func slot() -> SlotLetter { letter }
-  func changePassword(newPassword: Data, otherSlot: Data, hardware: HardwareDevice) throws -> Data {
-    try onChange(newPassword, otherSlot)
+  func changePassword(current: Data?, newPassword: Data, otherSlot: Data, hardware: HardwareDevice) throws -> Data {
+    currents.append(current.map { String(decoding: $0, as: UTF8.self) })
+    return try onChange(newPassword, otherSlot)
   }
-  func sealOther(newPassword: Data, presenceKey: Data?, hardware: HardwareDevice) throws -> SealedPersona {
-    try onSealOther()
+  func sealOther(current: Data?, newPassword: Data, presenceKey: Data?, hardware: HardwareDevice) throws
+    -> SealedPersona
+  {
+    currents.append(current.map { String(decoding: $0, as: UTF8.self) })
+    return try onSealOther()
   }
-  func clearOther(hardware: HardwareDevice) throws -> SealedPersona { try onClearOther() }
+  func clearOther(current: Data, hardware: HardwareDevice) throws -> SealedPersona {
+    currents.append(String(decoding: current, as: UTF8.self))
+    return try onClearOther()
+  }
   func lock() { closed = true }
 }
 
@@ -103,7 +112,7 @@ final class PasswordFlowsTests: XCTestCase {
   func testASecondPasswordFromSlotAReplacesSlotBAndItsStoreOnly() {
     let session = FakeSession(.a)
     session.onSealOther = { SealedPersona(slot: Data(repeating: 5, count: 8), store: Data(repeating: 6, count: 8)) }
-    XCTAssertEqual(flows.sealOther(session, newPassword: bytes("second one!"), presenceKey: nil, settable: core.settable), .done)
+    XCTAssertEqual(flows.sealOther(session, current: bytes("real one!!"), newPassword: bytes("second one!"), presenceKey: nil, settable: core.settable), .done)
     XCTAssertEqual(files.files[.slotA], Data(repeating: 1, count: 8))
     XCTAssertEqual(files.files[.slotB], Data(repeating: 5, count: 8))
     XCTAssertEqual(files.files[.storeA], Data(repeating: 3, count: 8))
@@ -113,7 +122,7 @@ final class PasswordFlowsTests: XCTestCase {
   func testASecondPasswordFromSlotBDoesTheSameWorkOnSlotA() {
     let session = FakeSession(.b)
     session.onSealOther = { SealedPersona(slot: Data(repeating: 5, count: 8), store: Data(repeating: 6, count: 8)) }
-    XCTAssertEqual(flows.sealOther(session, newPassword: bytes("second one!"), presenceKey: nil, settable: core.settable), .done)
+    XCTAssertEqual(flows.sealOther(session, current: bytes("real one!!"), newPassword: bytes("second one!"), presenceKey: nil, settable: core.settable), .done)
     XCTAssertEqual(files.files[.slotA], Data(repeating: 5, count: 8))
     XCTAssertEqual(files.files[.slotB], Data(repeating: 2, count: 8))
     XCTAssertEqual(files.files[.storeA], Data(repeating: 6, count: 8))
@@ -125,7 +134,7 @@ final class PasswordFlowsTests: XCTestCase {
     let session = FakeSession(.a)
     session.onSealOther = { throw KeyFailure(code: .passwordsEqual) }
     XCTAssertEqual(
-      flows.sealOther(session, newPassword: bytes("real one!!!"), presenceKey: nil, settable: core.settable),
+      flows.sealOther(session, current: bytes("real one!!"), newPassword: bytes("real one!!!"), presenceKey: nil, settable: core.settable),
       .differentRequired)
     XCTAssertEqual(files.files, before)
   }
@@ -137,7 +146,7 @@ final class PasswordFlowsTests: XCTestCase {
       called = true
       return SealedPersona(slot: Data(), store: Data())
     }
-    XCTAssertEqual(flows.sealOther(session, newPassword: bytes("password1234"), presenceKey: nil, settable: { _ in false }), .weak)
+    XCTAssertEqual(flows.sealOther(session, current: bytes("real one!!"), newPassword: bytes("password1234"), presenceKey: nil, settable: { _ in false }), .weak)
     XCTAssertFalse(called)
   }
 
@@ -145,13 +154,14 @@ final class PasswordFlowsTests: XCTestCase {
     let session = FakeSession(.a)
     session.onSealOther = { SealedPersona(slot: Data(), store: Data()) }
     let unavailable: (Data) throws -> Bool = { _ in throw KeyFailure(code: .notAvailable) }
-    XCTAssertEqual(flows.sealOther(session, newPassword: bytes("second one!"), presenceKey: nil, settable: unavailable), .weak)
+    XCTAssertEqual(flows.sealOther(session, current: bytes("real one!!"), newPassword: bytes("second one!"), presenceKey: nil, settable: unavailable), .weak)
   }
 
   func testRemovingTheSecondPasswordResealsTheOtherSlot() {
     let session = FakeSession(.b)
     session.onClearOther = { SealedPersona(slot: Data(repeating: 7, count: 8), store: Data(repeating: 8, count: 8)) }
-    XCTAssertEqual(flows.clearOther(session), .done)
+    XCTAssertEqual(flows.clearOther(session, current: bytes("real one!!")), .done)
+    XCTAssertEqual(session.currents, ["real one!!"])
     XCTAssertEqual(files.files[.slotA], Data(repeating: 7, count: 8))
     XCTAssertEqual(files.files[.storeA], Data(repeating: 8, count: 8))
     XCTAssertEqual(files.files[.slotB], Data(repeating: 2, count: 8))
@@ -164,16 +174,24 @@ final class PasswordFlowsTests: XCTestCase {
       other = slot
       return Data(repeating: 9, count: 8)
     }
-    XCTAssertEqual(flows.change(session, newPassword: bytes("new password"), settable: core.settable), .done)
+    XCTAssertEqual(flows.change(session, current: bytes("real one!!"), newPassword: bytes("new password"), settable: core.settable), .done)
     XCTAssertEqual(other, Data(repeating: 2, count: 8))
     XCTAssertEqual(files.files[.slotA], Data(repeating: 9, count: 8))
     XCTAssertEqual(store.record?.attempts, 0)
+    XCTAssertEqual(session.currents, ["real one!!"])
+  }
+
+  func testASessionAnOldPinOpenedChangesItsPasswordWithNoCurrentOne() {
+    let session = FakeSession(.a)
+    session.onChange = { _, _ in Data(repeating: 9, count: 8) }
+    XCTAssertEqual(flows.change(session, current: nil, newPassword: bytes("new password"), settable: core.settable), .done)
+    XCTAssertEqual(session.currents, [nil])
   }
 
   func testANewPasswordThatOpensTheOtherSlotAsksForADifferentOne() {
     let session = FakeSession(.a)
     session.onChange = { _, _ in throw KeyFailure(code: .passwordsEqual) }
-    XCTAssertEqual(flows.change(session, newPassword: bytes("other one!!"), settable: core.settable), .differentRequired)
+    XCTAssertEqual(flows.change(session, current: bytes("real one!!"), newPassword: bytes("other one!!"), settable: core.settable), .differentRequired)
     XCTAssertEqual(files.files[.slotA], Data(repeating: 1, count: 8))
   }
 
@@ -184,7 +202,7 @@ final class PasswordFlowsTests: XCTestCase {
       called = true
       return Data()
     }
-    XCTAssertEqual(flows.change(session, newPassword: bytes("short"), settable: core.settable), .weak)
+    XCTAssertEqual(flows.change(session, current: bytes("real one!!"), newPassword: bytes("short"), settable: core.settable), .weak)
     XCTAssertFalse(called)
   }
 

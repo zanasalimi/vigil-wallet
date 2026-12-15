@@ -63,13 +63,15 @@ final class PasswordFlows {
   }
 
   /// Re-seals the open slot under `newPassword`. The check against the other slot is a counted
-  /// attempt, and a password that opens it asks for a different one.
-  func change(_ session: PasswordSession, newPassword: Data, settable: Settable) -> SecretOutcome {
+  /// attempt, and a password that opens it asks for a different one. `current` is the verified password the core
+  /// checks again; it is nil only in a session an old PIN opened.
+  func change(_ session: PasswordSession, current: Data?, newPassword: Data, settable: Settable) -> SecretOutcome {
     guard (try? settable(newPassword)) == true else { return .weak }
     return counting {
       let slot = session.slot()
       let (a, b) = try files.slots()
-      let blob = try session.changePassword(newPassword: newPassword, otherSlot: slot == .a ? b : a, hardware: hardware)
+      let blob = try session.changePassword(
+        current: current, newPassword: newPassword, otherSlot: slot == .a ? b : a, hardware: hardware)
       try files.update([slot == .a ? .slotA : .slotB: blob])
       counter.passwordSucceeded()
       return .done
@@ -79,11 +81,12 @@ final class PasswordFlows {
   /// Seals the other slot under `newPassword` with an empty store. The same calls and writes from
   /// either slot, so nothing here depends on which persona is open.
   func sealOther(
-    _ session: PasswordSession, newPassword: Data, presenceKey: Data?, settable: Settable
+    _ session: PasswordSession, current: Data?, newPassword: Data, presenceKey: Data?, settable: Settable
   ) -> SecretOutcome {
     guard (try? settable(newPassword)) == true else { return .weak }
     return counting {
-      let sealed = try session.sealOther(newPassword: newPassword, presenceKey: presenceKey, hardware: hardware)
+      let sealed = try session.sealOther(
+        current: current, newPassword: newPassword, presenceKey: presenceKey, hardware: hardware)
       try writeOther(of: session.slot(), sealed)
       counter.passwordSucceeded()
       return .done
@@ -91,9 +94,9 @@ final class PasswordFlows {
   }
 
   /// Seals the other slot under a key nobody keeps, so no password opens it.
-  func clearOther(_ session: PasswordSession) -> SecretOutcome {
+  func clearOther(_ session: PasswordSession, current: Data) -> SecretOutcome {
     do {
-      try writeOther(of: session.slot(), try session.clearOther(hardware: hardware))
+      try writeOther(of: session.slot(), try session.clearOther(current: current, hardware: hardware))
       return .done
     } catch {
       return .failed

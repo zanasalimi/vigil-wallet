@@ -2,6 +2,17 @@ import Foundation
 import LocalAuthentication
 import SwiftUI
 
+/// How a guardian transaction or a release answer ended.
+enum GuardianSigning {
+  case signed(Data)
+  case answered([String])
+  case rejected
+  case blocked([String])
+  /// The Delay's counters moved since they were read: read again.
+  case stale
+  case failed
+}
+
 /// Thrown to JavaScript when a call cannot be served. Nothing here carries a secret.
 enum SignerError: Error, Equatable {
   case keysUnavailable
@@ -175,6 +186,25 @@ final class SignerController: SecretHost {
     }
   }
 
+  /// Like `askCurrentPassword`, but keeps a copy of the verified password for the one call that hands it to the core.
+  /// The copy is the caller's to wipe.
+  private func askCurrentPasswordKept(_ title: String, body: String = "") async -> Data? {
+    guard let core, let slot = session?.slot() else { return nil }
+    let flows = self.flows
+    let open = openWith(core)
+    var kept: Data?
+    let accepted = await askSecret(SecretWindowSpec(title: title, body: body, label: Copy.passwordCurrent)) { entered in
+      let outcome = flows.verify(entered, expected: slot, open: open)
+      if outcome == .done { kept = Data(entered) }
+      return outcome == .done ? .accepted : .retry(fieldState(for: outcome))
+    }
+    guard accepted else {
+      if var copy = kept { wipe(&copy) }
+      return nil
+    }
+    return kept
+  }
+
   /// A counted attempt for a check the core makes itself, such as a signature or the recovery phrase.
   private func beginAttempt() -> SecretAnswer? {
     do {
@@ -223,7 +253,7 @@ final class SignerController: SecretHost {
 
   // MARK: Provisioning
 
-  func provision(handle: String, mode: InstallMode) async throws -> [String: Any] {
+  func provision(handle: String) async throws -> [String: Any] {
     let core = try requireCore()
     let seed = try self.seed(handle)
     // Provisioning replaces the key slots. Over a live wallet it would destroy it, so the
@@ -247,11 +277,11 @@ final class SignerController: SecretHost {
         presenceB = crypto.publicKey(.presence(.b))
       }
       let blobs = try core.provision(
-        seed: seed, mode: mode, password: password, params: params, presenceKeyA: presenceA,
-        presenceKeyB: presenceB, hardware: hardware)
+        seed: seed, password: password, params: params, presenceKeyA: presenceA, presenceKeyB: presenceB,
+        hardware: hardware)
       try storage.saveProvisioned(blobs)
       try attempts.initialize()
-      session = try core.unlock(password: password, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
+      adopt(try core.unlock(password: password, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware))
       // The seed stays open: onboarding shows and checks the words after the password is set, and
       // JavaScript drops it with discardSeed once it is done.
       return ["status": "provisioned", "presenceKeys": presenceA != nil]
@@ -304,7 +334,7 @@ final class SignerController: SecretHost {
     guard biometricsUsable(), !passwordRequired(), attempts.gate() == .open,
       let opened = await unlockWithBiometrics(core, slotA, slotB)
     else { return ["status": "cancelled"] }
-    session = opened
+    adopt(opened)
     mustSetPassword = false
     attempts.biometricSucceeded()
     return ["status": "unlocked", "mustSetPassword": false]
@@ -346,8 +376,10 @@ final class SignerController: SecretHost {
     mustSetPassword = false
     stage.clear()
     storeToken = nil
-    pairing?.cancel()
-    pairing = nil
+    books?.cancel()
+    books = nil
+    ticket?.close()
+    ticket = nil
     presenter.dismissAll()
   }
 
@@ -381,7 +413,7 @@ final class SignerController: SecretHost {
       return outcome
     case let .opened(opened, mustSet):
       guard let open = opened as? CoreSession else { return .failed }
-      session = open
+      adopt(open)
       mustSetPassword = mustSet
       stage.clear()
       return .unlocked(mustSetPassword: mustSet)
@@ -406,7 +438,8 @@ final class SignerController: SecretHost {
   private func commitChange() -> SecretOutcome {
     guard let open = session, let core, var next = stage.take(.change) else { return .failed }
     defer { wipe(&next) }
-    let outcome = flows.change(open, newPassword: next, settable: core.passwordSettable)
+    // Only a session an old PIN opened changes its secret without the current one; the core checks that too.
+    let outcome = flows.change(open, current: nil, newPassword: next, settable: core.passwordSettable)
     if outcome == .done { mustSetPassword = false }
     return outcome
   }
@@ -497,12 +530,13 @@ final class SignerController: SecretHost {
   func changePassword() async throws -> String {
     let open = try requireSession()
     let core = try requireCore()
-    guard await askCurrentPassword(Copy.passwordChangeTitle) else { return "cancelled" }
+    guard var current = await askCurrentPasswordKept(Copy.passwordChangeTitle) else { return "cancelled" }
+    defer { wipe(&current) }
     var notice: String?
     while true {
       guard var next = await askNewPassword(title: Copy.passwordChangeTitle, notice: notice) else { return "cancelled" }
       defer { wipe(&next) }
-      switch flows.change(open, newPassword: next, settable: core.passwordSettable) {
+      switch flows.change(open, current: current, newPassword: next, settable: core.passwordSettable) {
       case .done:
         mustSetPassword = false
         return "changed"
@@ -567,7 +601,8 @@ final class SignerController: SecretHost {
   func setSecondPassword() async throws -> String {
     let open = try requireSession()
     let core = try requireCore()
-    guard await askCurrentPassword(Copy.duressSecondTitle) else { return "cancelled" }
+    guard var current = await askCurrentPasswordKept(Copy.duressSecondTitle) else { return "cancelled" }
+    defer { wipe(&current) }
     var notice: String?
     while true {
       var next: Data
@@ -591,7 +626,9 @@ final class SignerController: SecretHost {
         do { try crypto.ensure(.presence(other)) } catch { return "failed" }
         presence = crypto.publicKey(.presence(other))
       }
-      switch flows.sealOther(open, newPassword: next, presenceKey: presence, settable: core.passwordSettable) {
+      switch flows.sealOther(
+        open, current: current, newPassword: next, presenceKey: presence, settable: core.passwordSettable)
+      {
       case .done: return "set"
       case .differentRequired, .weak: notice = Copy.passwordDifferent
       default: return "failed"
@@ -601,9 +638,10 @@ final class SignerController: SecretHost {
 
   func removeSecondPassword() async throws -> String {
     let open = try requireSession()
-    guard await askCurrentPassword(Copy.duressSecondTitle) else { return "cancelled" }
+    guard var current = await askCurrentPasswordKept(Copy.duressSecondTitle) else { return "cancelled" }
+    defer { wipe(&current) }
     guard await holdAndPresence(Copy.duressHoldRemove) else { return "cancelled" }
-    return flows.clearOther(open) == .done ? "removed" : "failed"
+    return flows.clearOther(open, current: current) == .done ? "removed" : "failed"
   }
 
   /// A hold that cannot be done by accident, then the phone's own lock where there is one.
@@ -689,7 +727,7 @@ final class SignerController: SecretHost {
     }
   }
 
-  func restoreBackup(mode: InstallMode) async throws -> [String: Any] {
+  func restoreBackup() async throws -> [String: Any] {
     let core = try requireCore()
     guard !storage.isProvisioned else { return ["status": "failed", "reason": "internal"] }
     guard EnclaveCrypto.isHardwareBacked || Self.isDebugBuild else {
@@ -740,11 +778,11 @@ final class SignerController: SecretHost {
         presenceB = crypto.publicKey(.presence(.b))
       }
       let blobs = try core.restore(
-        backup: restoring, mode: mode, password: password, params: params, presenceKeyA: presenceA,
-        presenceKeyB: presenceB, hardware: hardware)
+        backup: restoring, password: password, params: params, presenceKeyA: presenceA, presenceKeyB: presenceB,
+        hardware: hardware)
       try storage.saveProvisioned(blobs, backupFile: file)
       try attempts.initialize()
-      session = try core.unlock(password: password, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
+      adopt(try core.unlock(password: password, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware))
       return ["status": "restored"]
     } catch {
       let reason = failureReason(error)
@@ -783,7 +821,7 @@ final class SignerController: SecretHost {
     var stored = try openOwnStore(open)
     defer { wipe(&stored) }
     // What the app sends never decides who this phone is paired with or which vaults it recognises.
-    guard var merged = try? PairedRecord.carryOver(stored: stored, incoming: incoming) else { throw SignerError.invalid }
+    guard var merged = try? BookSection.carryOver(stored: stored, incoming: incoming) else { throw SignerError.invalid }
     defer { wipe(&merged) }
     try storage.update([storeName: try open.storeSeal(merged)])
   }
@@ -816,7 +854,7 @@ final class SignerController: SecretHost {
     let open = try requireSession()
     var document = try openOwnStore(open)
     defer { wipe(&document) }
-    guard var previous = Data(base64Encoded: PairedRecord.previousInserts(document)) else { throw SignerError.invalid }
+    guard var previous = Data(base64Encoded: BookSection.inserts(document)) else { throw SignerError.invalid }
     defer { wipe(&previous) }
     let own = entries.compactMap { entry -> FilterEntry? in
       guard let chainId = entry["chainId"] as? String, let address = entry["address"] as? String
@@ -825,9 +863,16 @@ final class SignerController: SecretHost {
     }
     var inserts = try requireAlerts().updateFilter(session: open, previousInserts: previous, own: own)
     defer { wipe(&inserts) }
-    guard var record = try? PairedRecord.readStrict(document) else { throw SignerError.invalid }
-    record.filterInserts = inserts.base64EncodedString()
-    var updated = PairedRecord.write(document, record)
+    let book: Data
+    switch BookSection.read(document) {
+    case let .book(stored): book = stored
+    case .nothing: book = try requireCore().book.empty()
+    // The inserts of a persona whose record has not converted stay where the record keeps them.
+    case .record, .unreadable: throw SignerError.invalid
+    }
+    guard var updated = try? BookSection.write(document, book: book, inserts: inserts.base64EncodedString()) else {
+      throw SignerError.invalid
+    }
     defer { wipe(&updated) }
     try storage.update([storeName: try open.storeSeal(updated)])
   }
@@ -837,86 +882,148 @@ final class SignerController: SecretHost {
     return try requireSession().decoyAddress(UInt32(index))
   }
 
-  // MARK: Pairing and the vaults this phone recognises
+  // MARK: The pairing book and the vaults this phone recognises
 
-  private var pairing: PairingFlow?
+  private var books: BookFlow?
 
-  func installMode() throws -> String { try requireSession().installMode().rawValue }
+  /// The release request a guardian read last; only its ticket can be answered, once.
+  private var ticket: ReleaseTicket?
 
-  /// What the sealed store says this phone is paired with. Unreadable reads as nothing, which is the safe side.
-  func paired() -> PairedRecord {
-    guard let open = session else { return .empty }
-    return readPaired(open)
+  private static let notPaired = "safe_not_paired"
+  private static let replacementAttempts = "replacement_attempts"
+  private static let accountReserved = "account_reserved"
+  private static let balanceTooLow = "balance_too_low"
+  private static let guardianKeys = 64
+  private static let migrationAccounts = 64
+
+  private func slotName(_ slot: SlotLetter) -> VaultStorage.Name { slot == .a ? .slotA : .slotB }
+
+  /// The open persona's book, read from its sealed document. A section from before the book that has not converted,
+  /// or one that cannot be read, is no book: every pairing step then fails instead of starting from an empty one.
+  private func bookStore(_ open: CoreSession) throws -> BookStore {
+    SessionBookStore(open, storage: storage, core: try requireCore().book)
   }
 
-  private func readPaired(_ open: CoreSession) -> PairedRecord {
-    guard var document = try? openOwnStore(open) else { return .empty }
-    defer { wipe(&document) }
-    return PairedRecord.read(document)
-  }
-
-  // The pairing flow is plain synchronous code, so its store cannot be bound to the main actor.
-  // It takes what it needs from the session and storage instead of reaching back into the controller.
-  private final class SessionPairedStore: PairedStore {
-    private let open: CoreSession
-    private let storage: VaultStorage
-    private let name: VaultStorage.Name
-
-    init(_ open: CoreSession, storage: VaultStorage) {
-      self.open = open
-      self.storage = storage
-      name = VaultStorage.Name.store(of: open.slot())
-    }
-
-    func read() throws -> PairedRecord {
-      guard var document = try? openPersonaStore(open, from: storage, as: name) else { throw PairFailure(code: .internal) }
-      defer { wipe(&document) }
-      do { return try PairedRecord.readStrict(document) } catch { throw PairFailure(code: .internal) }
-    }
-
-    func write(_ record: PairedRecord) throws {
-      var document = try openPersonaStore(open, from: storage, as: name)
-      defer { wipe(&document) }
-      var updated = PairedRecord.write(document, record)
-      defer { wipe(&updated) }
-      try storage.update([name: try open.storeSeal(updated)])
-    }
-  }
-
-  private func pairingFlow() throws -> PairingFlow {
-    guard let open = session else { throw PairFailure(code: .locked) }
-    if let pairing { return pairing }
-    let flow = PairingFlow(
-      begin: { role, account, label, settings in
-        try open.beginPairing(role: role, account: account, label: label, settings: settings)
-      },
-      store: SessionPairedStore(open, storage: storage), plan: { peer, parts in try open.readPlan(peer: peer, parts) },
-      signPlan: { peer, salt in try open.signPlan(peer: peer, salt: salt) },
-      signMove: { peer, pin in try open.signMove(peer: peer, pin: pin) },
-      holds: { chainId, config, snapshot in open.vaultHolds(chainId: chainId, config: config, snapshot: snapshot) },
-      ownerOf: { account in try open.address(account) })
-    pairing = flow
+  private func bookFlow() throws -> BookFlow {
+    guard let open = session, let core else { throw PairFailure(code: .locked) }
+    if let books { return books }
+    let flow = BookFlow(core: core.book, session: open, store: try bookStore(open))
+    books = flow
     return flow
   }
 
-  func pairBegin(role: PairedRole, label: String, account: UInt32, settings: PairingSettings?) throws {
-    try pairingFlow().begin(role: role, account: account, label: label, settings: settings)
+  private func releaseFlow() throws -> ReleaseFlow {
+    guard let open = session, let core else { throw PairFailure(code: .locked) }
+    return ReleaseFlow(core: core.book, session: open, store: try bookStore(open))
   }
 
-  /// Main phone: pairs the guardian that is to take over; the pairing in force stays until the chain shows the change.
-  func pairBeginReplacement(label: String) throws {
-    try pairingFlow().beginReplacement(label: label)
+  /// Runs once a persona opens. A slot from an older version gets its guardian entropy and a section from before the
+  /// book is converted, both in one sealed write. A record that does not convert stays as it is, and `bookHealth`
+  /// says so; it is never replaced by an empty book.
+  private func migrate(_ open: CoreSession, _ core: KeyCore) throws {
+    let migrated = try open.migratedSlot()
+    var document = try openOwnStore(open)
+    defer { wipe(&document) }
+    var next: Data?
+    defer { next?.wipeInPlace() }
+    switch BookSection.read(document) {
+    case .book, .unreadable:
+      break
+    case .nothing:
+      next = try BookSection.write(document, book: core.book.empty(), inserts: "")
+    case let .record(json):
+      // Every persona derives the same number of accounts, so the work does not say how many it used.
+      let accounts = try (0..<Self.migrationAccounts).map { try open.address(UInt32($0)) }
+      do {
+        next = try BookSection.write(
+          document, book: try core.book.fromRecordJson(json, accounts: accounts), inserts: BookSection.inserts(document))
+      } catch is BookFailure {
+        next = nil
+      }
+    }
+    if migrated == nil && next == nil { return }
+    let store = try open.storeSeal(next ?? document)
+    let slot = open.slot()
+    if let migrated {
+      try storage.update([slotName(slot): migrated, .store(of: slot): store])
+    } else {
+      try storage.update([.store(of: slot): store])
+    }
   }
 
-  func pairFrames() throws -> [String] { try pairingFlow().frames() }
+  /// Opens `open` as the session and brings its stored state up to date.
+  private func adopt(_ open: CoreSession) {
+    session = open
+    guard let core else { return }
+    // An unlock is not undone by a migration that could not be written; it runs again at the next unlock.
+    try? migrate(open, core)
+  }
 
-  func pairAccept(_ parts: [String]) throws { try pairingFlow().accept(parts) }
+  /// "ok", or "conversion_failed" while a record from before the book has not converted.
+  func bookHealth() throws -> String {
+    var document = try openOwnStore(try requireSession())
+    defer { wipe(&document) }
+    switch BookSection.read(document) {
+    case .book, .nothing: return "ok"
+    case .record, .unreadable: return "conversion_failed"
+    }
+  }
 
-  /// Shows the six digits in a native window and returns what the user decided. The digits never
-  /// reach JavaScript, and neither does a way to confirm: only a tap in the window can.
-  func pairCompare() async throws -> PairedPeer? {
-    let flow = try pairingFlow()
-    return try await flow.compare { [presenter] digits in
+  /// What the book says this persona is paired with. Public data only.
+  func pairings() throws -> BookView { try bookFlow().view() }
+
+  /// `[0]` when wallet account 0 is kept as the guardian key of an older guardian install.
+  func reservedAccounts() throws -> [Int] { try requireSession().reservesAccountZero() ? [0] : [] }
+
+  func vaultLimits() throws -> (owned: Int, guarded: Int) {
+    let book = try requireCore().book
+    return (book.maxOwnedVaults(), book.maxGuardedVaults())
+  }
+
+  /// Every read of one chain's vault cycle: always the same number of slots, pads where the book has no vault.
+  func slotPlan(chainId: UInt64) throws -> SlotPlanData {
+    let open = try requireSession()
+    let book = try bookStore(open).read()
+    do {
+      return try requireCore().book.slotPlan(book, chainId: chainId)
+    } catch let failure as BookFailure {
+      throw failure.asPairFailure()
+    }
+  }
+
+  /// The 64 guardian key addresses, whose nonces and balances the app reads before a guardian pairing.
+  func guardianKeyAddresses() throws -> [String] {
+    let open = try requireSession()
+    return try (0..<Self.guardianKeys).map { try open.guardianAddress(.tree(index: $0)) }
+  }
+
+  func pairBeginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws {
+    try bookFlow().beginMain(account: account, label: label, ownerName: ownerName, settings: settings)
+  }
+
+  /// Guardian side. The guardian words are shown and checked first if they never were, because a guardian whose
+  /// words are lost cannot stop a withdrawal from a new phone. Returns false when the user left the words window.
+  func pairBeginGuardian(label: String, usedOnChain: [Bool]) async throws -> Bool {
+    if !(try guardianWordsChecked()) {
+      guard try await showGuardianWords() == "checked" else { return false }
+    }
+    try bookFlow().beginGuardian(label: label, usedOnChain: usedOnChain)
+    return true
+  }
+
+  /// Owner: pairs the guardian that is to take over a vault, with the terms of the pairing that holds it.
+  func pairBeginReplacement(vault: VaultKey, label: String) throws {
+    try bookFlow().beginReplacement(vault, label: label)
+  }
+
+  func pairFrames() throws -> [String] { try bookFlow().frames() }
+
+  func pairAccept(_ parts: [String]) throws { try bookFlow().accept(parts) }
+
+  /// Shows the six digits in a native window and returns the new pairing's id once the user says they match. The
+  /// digits never reach JavaScript, and neither does a way to confirm: only a tap in the window can.
+  func pairCompare() async throws -> Data? {
+    try await bookFlow().compare { [presenter] digits in
       // Locking while the digits are up closes the window, which counts as "different".
       await presenter.run(cancelValue: CompareOutcome.differ) { finish in
         PairCompareView(digits: digits, finish: finish)
@@ -924,85 +1031,253 @@ final class SignerController: SecretHost {
     }
   }
 
-  func pairJoin(_ parts: [String]) throws -> VaultPin { try pairingFlow().join(parts) }
+  func pairPlan(pairing: Data, salt: Data) throws -> [String] { try bookFlow().plan(pairing: pairing, salt: salt) }
 
-  func pairPlan(salt: Data) throws -> [String] { try pairingFlow().plan(salt: salt) }
-
-  /// Main phone: hands the vault to the guardian that has just replaced the old one.
-  func pairMove(chainId: UInt64, safe: String) throws -> [String] {
-    try pairingFlow().moveFrame(chainId: chainId, safe: safe)
+  func pairJoin(pairing: Data, parts: [String]) throws -> VaultPin {
+    try bookFlow().join(pairing: pairing, parts: parts)
   }
 
-  func pairCancel() { pairing?.cancel() }
+  func pairJoinMoved(pairing: Data, parts: [String], snapshot: [Data]) throws -> VaultPin {
+    try bookFlow().joinMoved(pairing: pairing, parts: parts, reads: snapshot)
+  }
+
+  /// Owner: hands a vault whose guardian was just replaced to the new guardian.
+  func pairMove(vault: VaultKey) throws -> [String] { try bookFlow().moveFrame(vault) }
+
+  func pairCancel() { books?.cancel() }
 
   // A transaction both owners sign, handed between the paired phones -------------------------------
 
-  private func releaseFlow() throws -> ReleaseFlow {
-    guard let open = session else { throw PairFailure(code: .locked) }
-    return ReleaseFlow(store: SessionPairedStore(open, storage: storage), core: open)
-  }
-
-  /// Main phone: the frame that asks the guardian to co-sign `tx`, carrying this phone's own signature.
+  /// Owner: the frame that asks the guardian to co-sign `tx`, carrying this phone's own signature.
   func pairRelease(chainId: UInt64, tx: SafeTxData, ownerSignature: Data) throws -> [String] {
     try releaseFlow().request(chainId: chainId, tx: tx, ownerSignature: ownerSignature)
   }
 
-  /// Guardian: the fields of a request that passed every check; the signing sheet shows what the core makes of them.
-  func pairReleaseRead(_ parts: [String]) throws -> ReleasedRequest { try releaseFlow().read(parts) }
-
-  /// Guardian: the frame that carries its signature back.
-  func pairReleaseAnswer(chainId: UInt64, tx: SafeTxData, signature: Data) throws -> [String] {
-    try releaseFlow().answer(chainId: chainId, tx: tx, signature: signature)
-  }
-
-  /// Main phone: the guardian's signature over `tx`, if the frame is for exactly that transaction.
+  /// Owner: the guardian's signature over `tx`, if the frame is for exactly that transaction.
   func pairReleaseAccept(chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data {
     try releaseFlow().accept(chainId: chainId, tx: tx, parts)
   }
 
-  /// The app's reads of this vault, which the core checks against the stored pin; if it agrees the pin is permanent.
-  func pairVerified(chainId: UInt64, safe: String, snapshot: [Data]) throws {
-    try pairingFlow().verified(chainId: chainId, safe: safe, snapshot: snapshot)
+  /// Guardian: reads a request and keeps its ticket here; the app gets what the request asks for.
+  func pairReleaseRead(_ parts: [String]) throws -> ReleaseTicket {
+    let read = try releaseFlow().read(parts)
+    ticket?.close()
+    ticket = read
+    return read
   }
 
-  /// The reads show the vault with its new guardian: the replacement this phone staged becomes its pin if the core agrees.
-  func pairReplaced(chainId: UInt64, safe: String, snapshot: [Data]) throws {
-    try pairingFlow().replaced(chainId: chainId, safe: safe, snapshot: snapshot)
-  }
-
-  /// A vault found again from the seed is pinned, so the core applies its vault rules to it. The user vouches for
-  /// the guardian in a native window the app cannot answer, unless this phone is paired with that guardian already.
-  func pairRecover(
-    chainId: UInt64, account: UInt32, safe: String, delay: String, canceller: String, guardian: String,
-    cooldownSecs: UInt32, snapshot: [Data]
-  ) async throws -> VaultPin? {
-    try await pairingFlow().recovered(
-      chainId: chainId, account: account, safe: safe, delay: delay, canceller: canceller, guardian: guardian,
-      cooldownSecs: cooldownSecs, snapshot: snapshot
-    ) { [presenter] address in
-      // Locking while the address is up closes the window, which counts as "no".
-      await presenter.run(cancelValue: GuardianOutcome.decline) { finish in
-        ConfirmGuardianView(guardian: address, finish: finish)
-      } == .confirm
+  /// Guardian: signs the release it read last, after the user confirms it in the signing sheet, and returns the
+  /// frame that carries the signature back. `replace` is set when the release replaces this guardian; the core
+  /// rebuilds it.
+  func pairReleaseApprove(vault: VaultKey, replace: ReplaceGuardianData?) async -> GuardianSigning {
+    guard let open = session, let core, let read = ticket else { return .failed }
+    guard read.vault.chainId == vault.chainId, read.vault.safe.lowercased() == vault.safe.lowercased() else {
+      return .failed
+    }
+    guard let store = try? bookStore(open), let book = try? store.read() else { return .failed }
+    let rebuilt: ReplaceGuardianData?
+    do {
+      rebuilt = try replace.map {
+        try PairingRules.replaceable($0, chainId: vault.chainId, view: try core.book.view(book))
+      }
+    } catch {
+      return .blocked([Self.notPaired])
+    }
+    let request: GuardianRequest
+    do {
+      request = try open.guardianRelease(book: book, ticket: read, chainId: vault.chainId, replace: rebuilt)
+    } catch {
+      return .failed
+    }
+    defer { request.close() }
+    let result = await guardianSheet(open, book, request)
+    guard case let .signed(signed) = result else { return result }
+    var signature = signed
+    defer { wipe(&signature) }
+    // The pin the vault takes once the replacement runs is staged before the answer leaves this phone.
+    if let rebuilt {
+      do {
+        let after = try open.replacement(chainId: vault.chainId, rebuilt).after
+        try bookFlow().stageReplacement(
+          VaultPin(
+            chainId: vault.chainId, safe: after.safe, delay: after.delay, canceller: after.canceller,
+            guardian: after.guardian, owner: after.owner),
+          safeNonce: rebuilt.safeNonce)
+      } catch let refused as PairFailure {
+        return .blocked([refused.code == .attemptsExhausted ? Self.replacementAttempts : Self.notPaired])
+      } catch {
+        return .blocked([Self.notPaired])
+      }
+    }
+    do {
+      let parts = try releaseFlow().answer(read, signature: signature)
+      ticket = nil
+      read.close()
+      return .answered(parts)
+    } catch {
+      return .failed
     }
   }
 
-  /// A guardian restored from its words pins the vault after the user vouches for the main phone's address.
-  func pairRecoverGuardian(
-    chainId: UInt64, safe: String, delay: String, canceller: String, owner: String, cooldownSecs: UInt32,
-    snapshot: [Data]
-  ) async throws -> VaultPin? {
-    try await pairingFlow().recoveredAsGuardian(
-      chainId: chainId, safe: safe, delay: delay, canceller: canceller, owner: owner, cooldownSecs: cooldownSecs,
-      snapshot: snapshot
-    ) { [self] address in await askAbout(address, .owner) }
+  /// The two Delay reads a cancel is built from, for a vault this persona guards.
+  func guardianCancelReads(vault: VaultKey) throws -> [ChainCallData] {
+    let open = try requireSession()
+    let book = try bookStore(open).read()
+    do {
+      return try requireCore().book.delayNonceReads(book, vault: vault)
+    } catch let failure as BookFailure {
+      throw failure.asPairFailure()
+    }
   }
 
-  /// The guardian drops a vault after the dialog, and after the password while it is still the vault's guardian.
-  func pairForget(chainId: UInt64, safe: String) async throws -> Bool {
-    try await pairingFlow().forgotten(
-      chainId: chainId, safe: safe,
-      confirm: { [self] stillGuarding in await askAbout(safe, stillGuarding ? .forget : .remove) },
+  /// Guardian: stops every queued withdrawal of `vault` up to `newTxNonce`. The core checks the number against the
+  /// Delay's own counters in `reads` and builds the transaction from the pin; the app gives only the fees.
+  func guardianCancel(vault: VaultKey, newTxNonce: String, reads: DelayReadsData, fee: FeeFields) async
+    -> GuardianSigning
+  {
+    await guardianTransaction { open, book in
+      try open.guardianCancel(book: book, vault: vault, newTxNonce: newTxNonce, reads: reads, fee: fee)
+    }
+  }
+
+  /// Guardian: the guardian address's balance, less the fee, to wallet account `toAccount` of this persona.
+  func guardianSweep(vault: VaultKey, toAccount: UInt32, balance: String, fee: FeeFields) async -> GuardianSigning {
+    // Account 0 of a reserved slot is a guardian key, not a wallet account to sweep into.
+    guard let reserved = try? session?.reservesAccountZero() else { return .failed }
+    if reserved && toAccount == 0 { return .blocked([Self.accountReserved]) }
+    return await guardianTransaction { open, book in
+      try open.guardianSweep(book: book, vault: vault, toAccount: toAccount, balance: balance, fee: fee)
+    }
+  }
+
+  private func guardianTransaction(_ build: (CoreSession, Data) throws -> GuardianRequest) async -> GuardianSigning {
+    guard let open = session, let store = try? bookStore(open), let book = try? store.read() else { return .failed }
+    let request: GuardianRequest
+    do {
+      request = try build(open, book)
+    } catch let failure as GuardianFailure {
+      switch failure.code {
+      case .notPaired: return .blocked([Self.notPaired])
+      case .nonceOutOfRange: return .stale
+      case .balanceTooLow: return .blocked([Self.balanceTooLow])
+      default: return .failed
+      }
+    } catch {
+      return .failed
+    }
+    defer { request.close() }
+    return await guardianSheet(open, book, request)
+  }
+
+  /// The signing sheet for a guardian request, confirmed with the password as every vault change is.
+  private func guardianSheet(_ open: CoreSession, _ book: Data, _ request: GuardianRequest) async -> GuardianSigning {
+    let context = ContextData(requester: .wallet, clientCautions: [], assets: [], head: nil, l1FeeEstimate: nil)
+    let prepared: Prepared
+    do {
+      prepared = try open.guardianPrepare(request: request, verdicts: [], context: context)
+    } catch let failure as SignFailure {
+      return failure.code == .refused || failure.code == .blocked ? .blocked(failure.reasons) : .failed
+    } catch {
+      return .failed
+    }
+    if prepared.outcome == .blocked { return .blocked(prepared.sheet.codes) }
+    var signature: Data?
+    var stale = false
+    var blocked: [String]?
+    let signed = await presenter.run(cancelValue: false) { finish in
+      ConfirmationSheetView(
+        model: ConfirmationSheetModel(
+          prepared: prepared, reverted: false,
+          confirm: { [weak self] in
+            guard let self else { return .failed }
+            switch await self.confirmGuardian(open, book, request, context, prepared) {
+            case let .signed(bytes):
+              signature = bytes
+              return .signed
+            case .cancelled: return .cancelled
+            case .stale:
+              stale = true
+              return .stale
+            case let .blocked(reasons):
+              blocked = reasons
+              return .stale
+            case .failed: return .failed
+            }
+          },
+          finish: finish))
+    }
+    if signed, let signature { return .signed(signature) }
+    if let blocked { return .blocked(blocked) }
+    return stale ? .stale : .rejected
+  }
+
+  /// A guardian request is always confirmed with the password; the core refuses presence alone for it.
+  private func confirmGuardian(
+    _ open: CoreSession, _ book: Data, _ request: GuardianRequest, _ context: ContextData, _ prepared: Prepared
+  ) async -> SignAttempt {
+    var signature: Data?
+    var stale = false
+    var blocked: [String]?
+    let spec = SecretWindowSpec(
+      title: Copy.passwordGuardedTitle, body: Copy.passwordGuardedBody, label: Copy.passwordCurrent,
+      purpose: .signFallback)
+    let accepted = await askSecret(spec) { [weak self] entered in
+      guard let self else { return .retry(.message(Copy.passwordFailed)) }
+      if let refused = self.beginAttempt() { return refused }
+      do {
+        signature = try open.guardianSign(
+          book: book, request: request, verdicts: [], context: context, confirmDigest: prepared.confirmDigest,
+          confirmation: .password(entered), hardware: self.hardware)
+        self.attempts.passwordSucceeded()
+        return .accepted
+      } catch let failure as SignFailure {
+        switch failure.code {
+        case .confirmationInvalid:
+          // The core says the same thing for a wrong password and a changed sheet; rebuilding tells them apart.
+          if let again = try? open.guardianPrepare(request: request, verdicts: [], context: context),
+            again.confirmDigest != prepared.confirmDigest
+          {
+            stale = true
+            return .accepted
+          }
+          return .retry(fieldState(for: self.flows.refusal(wrongPassword: true)))
+        case .refused, .blocked:
+          blocked = failure.reasons
+          return .accepted
+        default:
+          return .retry(.message(Copy.passwordFailed))
+        }
+      } catch {
+        return .retry(.message(Copy.passwordFailed))
+      }
+    }
+    if !accepted { return .cancelled }
+    if let blocked { return .blocked(blocked) }
+    if stale { return .stale }
+    return signature.map(SignAttempt.signed) ?? .failed
+  }
+
+  /// The app's reads show this vault as pinned and the core agrees: its provisional pin becomes permanent.
+  func pairVerified(vault: VaultKey, snapshot: [Data]) throws { try bookFlow().verified(vault, reads: snapshot) }
+
+  /// The app's reads show one of the staged replacements of this vault and the core agrees: it is applied.
+  func pairReplaced(vault: VaultKey, snapshot: [Data]) throws { try bookFlow().replaced(vault, reads: snapshot) }
+
+  /// A vault found again from the seed is pinned, so the core applies its vault rules to it. The user vouches for the
+  /// other key in a native window the app cannot answer, unless a pairing in the book vouches for it already.
+  func pairRecover(vault: RecoveredVaultData, snapshot: [Data]) async throws -> Bool {
+    let other = vault.role == .owner ? vault.config.guardian : vault.config.owner
+    let words: ConfirmGuardianView.Words = vault.role == .owner ? .guardian : .owner
+    return try await bookFlow().recovered(vault, reads: snapshot, other: other) { [self] address in
+      await askAbout(address, words)
+    }
+  }
+
+  /// Drops a vault after the dialog, and after the password while this phone still guards it.
+  func pairForget(vault: VaultKey) async throws -> Bool {
+    try await bookFlow().forgotten(
+      vault,
+      confirm: { [self] stillGuarding in await askAbout(vault.safe, stillGuarding ? .forget : .remove) },
       authorize: { [self] in
         guard session != nil else { return false }
         return await askCurrentPassword(Copy.passwordForgetTitle)
@@ -1017,7 +1292,122 @@ final class SignerController: SecretHost {
   }
 
   /// The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan.
-  func pairAbandon() throws { try pairingFlow().abandon() }
+  func pairAbandon() throws { try bookFlow().abandon() }
+
+  // MARK: Guardian words
+
+  func guardianWordsChecked() throws -> Bool {
+    var document = try openOwnStore(try requireSession())
+    defer { wipe(&document) }
+    return BookSection.guardianWordsChecked(document)
+  }
+
+  /// The guardian words, after the password and the device's own check, in the same capture-blocked window as the
+  /// wallet words, with the three-word check offered. A passed check is kept in the sealed section.
+  func showGuardianWords() async throws -> String {
+    let open = try requireSession()
+    let words = try lookup()
+    var text: Data?
+    let accepted = await askSecret(
+      SecretWindowSpec(title: Copy.passwordGuardianWordsTitle, label: Copy.passwordCurrent)
+    ) { [weak self] entered in
+      guard let self else { return .retry(.message(Copy.passwordFailed)) }
+      if let refused = self.beginAttempt() { return refused }
+      do {
+        text = try open.revealGuardianWords(password: entered, hardware: self.hardware)
+        self.attempts.passwordSucceeded()
+        return .accepted
+      } catch let failure as KeyFailure where failure.code == .wrongPassword {
+        return .retry(fieldState(for: self.flows.refusal(wrongPassword: true)))
+      } catch {
+        return .retry(.message(Copy.passwordFailed))
+      }
+    }
+    guard accepted, var revealed = text else { return "cancelled" }
+    defer { wipe(&revealed) }
+    if DeviceCapabilities.hasScreenLock() {
+      let ok = (try? await LAContext().evaluatePolicy(
+        .deviceOwnerAuthentication, localizedReason: Copy.presenceTitle)) ?? false
+      if !ok { return "cancelled" }
+    }
+    guard var phrase = SeedWords.fromText(revealed, lookup: words) else { return "failed" }
+    defer { phrase = Array(repeating: 0, count: phrase.count) }
+    let shown = phrase
+    var checked = false
+    var next: SeedRevealOutcome
+    repeat {
+      next = await presenter.run(cancelValue: SeedRevealOutcome.dismissed) { finish in
+        SeedRevealView(
+          indices: shown, lookup: words, doneTitle: Copy.done, offerCheck: true, expiresAfter: 60, finish: finish)
+      }
+      if next == .checkRequested {
+        let result = await presenter.run(cancelValue: SeedCheckOutcome.dismissed) { finish in
+          WordCheckView(phrase: shown, lookup: words, finish: finish)
+        }
+        if result == .passed { checked = true }
+      }
+    } while next == .checkRequested
+    if checked {
+      do { try markGuardianWordsChecked(open) } catch { return "failed" }
+      return "checked"
+    }
+    return next == .done ? "done" : "cancelled"
+  }
+
+  private func markGuardianWordsChecked(_ open: CoreSession) throws {
+    var document = try openOwnStore(open)
+    defer { wipe(&document) }
+    do {
+      var marked = try BookSection.markGuardianWordsChecked(document, unixSeconds: Int64(Date().timeIntervalSince1970))
+      defer { wipe(&marked) }
+      try storage.update([storeName: try open.storeSeal(marked)])
+    } catch is UnreadableDocument {
+      // A section from before the book keeps no check; the words are asked for again next time.
+    }
+  }
+
+  /// Replaces this persona's guardian words with ones the user types into the native word picker. Refused while the
+  /// book has a vault this persona guards, because that vault's key would change under it.
+  func restoreGuardianWords() async throws -> String {
+    let open = try requireSession()
+    let core = try requireCore()
+    let words = try lookup()
+    guard let store = try? bookStore(open), let book = try? store.read() else { return "failed" }
+    let name = slotName(open.slot())
+    let storage = self.storage
+    var outcome = "cancelled"
+    _ = await presenter.run(cancelValue: false) { finish in
+      WordPickerView(
+        model: WordPickerModel(
+          lookup: words,
+          importPhrase: { phrase in
+            guard var packed = try? SeedWords.pack(phrase) else { return .badChecksum }
+            defer { wipe(&packed) }
+            let seed: CoreSeed
+            do {
+              seed = try core.seedFromWordIndices(packed)
+            } catch let failure as KeyFailure where failure.code == .invalidChecksum || failure.code == .invalidWordCount {
+              return .badChecksum
+            } catch {
+              outcome = "failed"
+              return .accepted
+            }
+            defer { seed.close() }
+            do {
+              try storage.update([name: try open.restoreGuardianEntropy(words: seed, book: book)])
+              outcome = "restored"
+            } catch let failure as KeyFailure where failure.code == .guardingActive {
+              outcome = "guarding_active"
+            } catch {
+              outcome = "failed"
+            }
+            return .accepted
+          },
+          finish: finish))
+    }
+    if outcome == "restored" { try markGuardianWordsChecked(open) }
+    return outcome
+  }
 
   /// A vault this phone is about to sign the creation of is one it must recognise, with the
   /// addresses the core computes from the same request, until the chain check settles it. Nothing
@@ -1027,10 +1417,10 @@ final class SignerController: SecretHost {
     let planned = try open.planVault(
       chainId: input.chainId, owner: create.owner, guardian: create.guardian,
       cooldownSecs: create.cooldownSecs, salt: create.salt)
-    try pairingFlow().pinOwn(planned)
+    try bookFlow().pinOwn(planned)
   }
 
-  /// What the record must hold before this signature exists: a pin that cannot be kept (a full list) stops the
+  /// What the book must hold before this signature exists: a pin that cannot be kept (a full list) stops the
   /// signing instead of following it.
   private func keepVaultRecord(_ open: CoreSession, _ input: SignInput) throws {
     try pinCreatedVault(open, input)
@@ -1043,23 +1433,19 @@ final class SignerController: SecretHost {
     guard case let .replaceGuardian(replace)? = input.vault else { return }
     let built = try open.replacement(chainId: input.chainId, replace)
     let after = built.after
-    try pairingFlow().stageReplacement(
+    try bookFlow().stageReplacement(
       VaultPin(
         chainId: input.chainId, safe: after.safe, delay: after.delay, canceller: after.canceller,
         guardian: after.guardian, owner: after.owner),
-      nonce: built.tx.nonce)
+      safeNonce: built.tx.nonce)
   }
 
   /// Why a record that could not be kept stops the signature: too many attempts for one step is told apart,
-  /// anything else reads as a plain failure.
+  /// any other refusal means the pairing is not there, and anything else reads as a plain failure.
   private func refusal(_ error: Error) -> SignAttempt {
-    if let failure = error as? PairFailure, failure.code == .attemptsExhausted {
-      return .blocked([Self.replacementAttempts])
-    }
-    return .failed
+    guard let failure = error as? PairFailure else { return .failed }
+    return .blocked([failure.code == .attemptsExhausted ? Self.replacementAttempts : Self.notPaired])
   }
-
-  private static let replacementAttempts = "replacement_attempts"
 
   /// Signing runs one at a time, as it does on Android: a second request waits for the first to finish, so two
   /// attempts can never share the one replacement the signer holds for the attempt in progress.
@@ -1080,21 +1466,22 @@ final class SignerController: SecretHost {
   private func signOne(_ request: SignInput) async -> [String: Any] {
     guard let open = session else { return ["status": "error"] }
     var input = request
-    let paired = readPaired(open)
-    input.vaults = paired.vaults
+    // A persona whose book cannot be read signs with no vault known, so every vault rule refuses.
+    let view = try? bookFlow().view()
+    input.vaults = view?.activePins() ?? []
     // Which guardian goes into a new vault is decided here, from the pairing this phone stored,
     // and never by what the app sent.
     var guardian: VaultGuardian?
     if case let .create(create)? = input.vault {
-      guard let peer = try? PairingRules.creatable(create, chainId: input.chainId, peer: paired.peer) else {
-        return ["status": "blocked", "reasons": ["safe_not_paired"]]
+      guard let held = try? bookFlow().creationGuardian(create, chainId: input.chainId) else {
+        return ["status": "blocked", "reasons": [Self.notPaired]]
       }
-      guardian = VaultGuardian(label: peer.peerLabel, address: peer.peer)
+      guardian = held
     }
     // A guardian replacement is rebuilt from the stored pairing and pin; the app names only the new guardian.
     if case let .replaceGuardian(replace)? = input.vault {
-      guard let rebuilt = try? PairingRules.replaceable(replace, chainId: input.chainId, record: paired) else {
-        return ["status": "blocked", "reasons": ["safe_not_paired"]]
+      guard let view, let rebuilt = try? PairingRules.replaceable(replace, chainId: input.chainId, view: view) else {
+        return ["status": "blocked", "reasons": [Self.notPaired]]
       }
       input.vault = .replaceGuardian(rebuilt)
     }
@@ -1280,9 +1667,53 @@ final class SignerController: SecretHost {
   }
 }
 
-/// Opens the persona store a session owns. Free of the controller so the pairing store can use it
+/// Opens the persona store a session owns. Free of the controller so the book store can use it
 /// off the main actor.
 private func openPersonaStore(_ open: CoreSession, from storage: VaultStorage, as name: VaultStorage.Name) throws -> Data {
   guard let sealed = try storage.read(name) else { throw SignerError.notProvisioned }
   return try open.storeOpen(sealed)
+}
+
+// The book flow is plain synchronous code, so its store cannot be bound to the main actor. It takes what it
+// needs from the session and storage instead of reaching back into the controller.
+private final class SessionBookStore: BookStore {
+  private let open: CoreSession
+  private let storage: VaultStorage
+  private let core: BookCore
+  private let name: VaultStorage.Name
+
+  init(_ open: CoreSession, storage: VaultStorage, core: BookCore) {
+    self.open = open
+    self.storage = storage
+    self.core = core
+    name = VaultStorage.Name.store(of: open.slot())
+  }
+
+  func read() throws -> Data {
+    var document: Data
+    do {
+      document = try openPersonaStore(open, from: storage, as: name)
+    } catch { throw PairFailure(code: .internal) }
+    defer { wipe(&document) }
+    switch BookSection.read(document) {
+    case let .book(book): return book
+    case .nothing: return core.empty()
+    case .record, .unreadable: throw PairFailure(code: .notAvailable)
+    }
+  }
+
+  func write(_ book: Data) throws {
+    var document = try openPersonaStore(open, from: storage, as: name)
+    defer { wipe(&document) }
+    switch BookSection.read(document) {
+    case .record, .unreadable: throw PairFailure(code: .notAvailable)
+    case .nothing, .book: break
+    }
+    var updated: Data
+    do {
+      updated = try BookSection.write(document, book: book, inserts: BookSection.inserts(document))
+    } catch { throw PairFailure(code: .internal) }
+    defer { wipe(&updated) }
+    try storage.update([name: try open.storeSeal(updated)])
+  }
 }

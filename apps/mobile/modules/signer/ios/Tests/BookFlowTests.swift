@@ -1,0 +1,442 @@
+import XCTest
+
+@testable import VigilSigner
+
+private struct Unexpected: Error { let name: String }
+
+private final class MemoryBook: BookStore {
+  var book: Data
+  var writes = 0
+
+  init(_ book: Data) { self.book = book }
+
+  func read() throws -> Data { book }
+
+  func write(_ book: Data) throws {
+    writes += 1
+    self.book = book
+  }
+}
+
+/// A core whose transitions all return `next` unless `refuse` names them; `calls` lists what ran, in order.
+private final class FakeBookCore: BookCore {
+  static let accepted = Data([2])
+
+  let shown: BookView
+  let refuse: Set<String>
+  var calls: [String] = []
+  var args: [String: [Any]] = [:]
+
+  init(_ shown: BookView, refuse: Set<String> = []) {
+    self.shown = shown
+    self.refuse = refuse
+  }
+
+  private func call<T>(_ name: String, _ given: [Any], _ answer: () -> T) throws -> T {
+    calls.append(name)
+    args[name] = given
+    if refuse.contains(name) { throw BookFailure(code: .mismatch) }
+    return answer()
+  }
+
+  private func next(_ name: String, _ given: [Any]) throws -> Data { try call(name, given) { Self.accepted } }
+
+  func empty() -> Data { Self.accepted }
+  func view(_ book: Data) throws -> BookView { try call("view", [book]) { shown } }
+  func fromRecordJson(_ json: Data, accounts: [String]) throws -> Data { try next("fromRecordJson", [json, accounts]) }
+  func record(_ book: Data, pairing: Data) throws -> PairingRecord {
+    try call("record", [book, pairing]) { pairingRecord(pairing) }
+  }
+  func slotPlan(_ book: Data, chainId: UInt64) throws -> SlotPlanData { throw Unexpected(name: "slotPlan") }
+  func planned(_ book: Data, pairing: Data, salt: Data) throws -> Data { try next("planned", [book, pairing, salt]) }
+  func provisional(_ book: Data, pairing: Data, pin: VaultPin) throws -> Data {
+    try next("provisional", [book, pairing, pin])
+  }
+  func verified(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data { try next("verified", [book, vault, reads]) }
+  func staged(_ book: Data, vault: VaultKey, replacement: VaultPin, successor: PairingRecord, safeNonce: String) throws
+    -> Data
+  {
+    try next("staged", [book, vault, replacement, successor, safeNonce])
+  }
+  func handingOver(_ book: Data, vault: VaultKey, replacement: VaultPin, safeNonce: String) throws -> Data {
+    try next("handingOver", [book, vault, replacement, safeNonce])
+  }
+  func cosigned(_ book: Data, vault: VaultKey) throws -> Data { try next("cosigned", [book, vault]) }
+  func replaced(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data { try next("replaced", [book, vault, reads]) }
+  func joined(_ book: Data, pairing: Data, moved: [String], reads: [Data]) throws -> Data {
+    try next("joined", [book, pairing, moved, reads])
+  }
+  func forget(_ book: Data, vault: VaultKey) throws -> Data { try next("forget", [book, vault]) }
+  func abandon(_ book: Data) throws -> Data { try next("abandon", [book]) }
+  func renamed(_ book: Data, pairing: Data, name: String) throws -> Data { try next("renamed", [book, pairing, name]) }
+  func delayNonceReads(_ book: Data, vault: VaultKey) throws -> [ChainCallData] { throw Unexpected(name: "delayNonceReads") }
+  func maxOwnedVaults() -> Int { 2 }
+  func maxGuardedVaults() -> Int { 2 }
+}
+
+private final class FakeExchange: CorePairing {
+  var digits = "123456"
+  var confirmed: Confirmed?
+  var confirmedWith: (matches: Bool, book: Data)?
+  var closed = false
+
+  func frames() throws -> [String] { [] }
+  func accept(_ parts: [String]) throws {}
+  func code() throws -> String { digits }
+  func confirm(_ matches: Bool, book: Data) throws -> Confirmed? {
+    confirmedWith = (matches, book)
+    return matches ? confirmed : nil
+  }
+  func close() { closed = true }
+}
+
+private final class FakeSession: PairingSession {
+  var begunMain: (account: UInt32, label: String, ownerName: String, settings: PairingSettings)?
+  var exchange: CorePairing = FakeExchange()
+  var signPlanFrames: Result<[String], Error> = .failure(Unexpected(name: "signPlan"))
+  var recoveredBook: (Bool) -> RecoveredBook = { _ in RecoveredBook(book: FakeBookCore.accepted, reserveAccountZero: false, pinned: true) }
+  var recoveredVouched: [Bool] = []
+  var reservesZero = false
+  var askedReservation = false
+
+  func reservesAccountZero() throws -> Bool {
+    askedReservation = true
+    return reservesZero
+  }
+  func beginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws -> CorePairing {
+    begunMain = (account, label, ownerName, settings)
+    return exchange
+  }
+  func beginGuardian(label: String, book: Data, usedOnChain: [Bool]) throws -> CorePairing {
+    throw Unexpected(name: "beginGuardian")
+  }
+  func readPlan(record: PairingRecord, _ parts: [String]) throws -> PlannedVault { throw Unexpected(name: "readPlan") }
+  func signPlan(account: UInt32, record: PairingRecord, salt: Data) throws -> [String] {
+    try signPlanFrames.get()
+  }
+  func signMove(account: UInt32, record: PairingRecord, pin: VaultPin) throws -> [String] {
+    throw Unexpected(name: "signMove")
+  }
+  func recovered(book: Data, vault: RecoveredVaultData, reads: [Data], vouched: Bool) throws -> RecoveredBook {
+    recoveredVouched.append(vouched)
+    return recoveredBook(vouched)
+  }
+}
+
+private let stored = Data([1])
+private let ownerId = Data(repeating: 3, count: 32)
+private let guardianId = Data(repeating: 4, count: 32)
+private let successorId = Data(repeating: 5, count: 32)
+private let owner = "0x00000000000000000000000000000000000000a1"
+private let guardianAddress = "0x00000000000000000000000000000000000000b2"
+private let newGuardian = "0x00000000000000000000000000000000000000b3"
+private let safe = "0x00000000000000000000000000000000000000c3"
+private let delayModule = "0x00000000000000000000000000000000000000d4"
+private let canceller = "0x00000000000000000000000000000000000000e5"
+private let settings = PairingSettings(chainId: 11_155_111, cooldownSecs: 86_400, expirationSecs: 604_800)
+private let vault = VaultKey(chainId: 11_155_111, safe: safe)
+private let pin = VaultPin(
+  chainId: 11_155_111, safe: safe, delay: delayModule, canceller: canceller, guardian: guardianAddress, owner: owner)
+
+private func pairing(_ id: Data, _ role: VaultRole, own: String, peer: String, account: UInt32 = 2) -> BookPairing {
+  BookPairing(
+    id: id, role: role,
+    key: role == .owner ? .account(index: account) : .guardian(key: .tree(index: 0), address: own),
+    own: own, peer: peer, peerLabel: "Other phone", ownerName: "Sam", settings: settings, createdAt: 1, restored: false)
+}
+
+private func pairingRecord(_ id: Data) -> PairingRecord {
+  PairingRecord(
+    role: .main, own: owner, peer: guardianAddress, peerPubkey: Data(count: 33), peerLabel: "Other phone",
+    ownerName: "Sam", settings: settings, createdAt: 1, transcript: id)
+}
+
+private func bookView(_ vaults: [BookVault] = [], pairings: [BookPairing]? = nil) -> BookView {
+  BookView(
+    pairings: pairings ?? [pairing(ownerId, .owner, own: owner, peer: guardianAddress)], vaults: vaults, successors: [])
+}
+
+private func held(_ role: VaultRole, _ state: PinStatus = .checked) -> BookVault {
+  BookVault(pairing: role == .owner ? ownerId : guardianId, role: role, state: state, pin: pin, legacyKey: false)
+}
+
+private func guardedView() -> BookView {
+  bookView([held(.guardian)], pairings: [pairing(guardianId, .guardian, own: guardianAddress, peer: owner)])
+}
+
+private func expectFailure(
+  _ code: PairFailureCode, file: StaticString = #filePath, line: UInt = #line, _ body: () async throws -> Void
+) async {
+  do {
+    try await body()
+    XCTFail("expected \(code)", file: file, line: line)
+  } catch let failure as PairFailure {
+    XCTAssertEqual(failure.code, code, file: file, line: line)
+  } catch {
+    XCTFail("unexpected error \(error)", file: file, line: line)
+  }
+}
+
+final class BookFlowTests: XCTestCase {
+  private let found = RecoveredVaultData(
+    role: .owner, account: 2,
+    config: VaultConfigData(
+      safe: safe, delay: delayModule, canceller: canceller, owner: owner, guardian: guardianAddress,
+      cooldownSecs: 86_400, expirationSecs: 604_800),
+    chainId: 11_155_111, foundAt: 9)
+
+  func testARefusedTransitionStoresNothing() async {
+    let store = MemoryBook(stored)
+    let core = FakeBookCore(bookView([held(.owner, .provisional)]), refuse: ["verified"])
+    let flow = BookFlow(core: core, session: FakeSession(), store: store)
+
+    await expectFailure(.planMismatch) { try flow.verified(vault, reads: [Data(count: 32)]) }
+    XCTAssertEqual(store.writes, 0)
+    XCTAssertEqual(store.book, stored)
+  }
+
+  func testAnAcceptedTransitionStoresExactlyWhatTheCoreReturned() throws {
+    let store = MemoryBook(stored)
+
+    try BookFlow(core: FakeBookCore(bookView()), session: FakeSession(), store: store).verified(vault, reads: [])
+
+    XCTAssertEqual(store.book, FakeBookCore.accepted)
+  }
+
+  func testMatchingDigitsStoreTheConfirmedBookAndReturnTheTranscriptAsThePairingId() async throws {
+    let store = MemoryBook(stored)
+    let exchange = FakeExchange()
+    exchange.confirmed = Confirmed(record: pairingRecord(ownerId), book: FakeBookCore.accepted)
+    let session = FakeSession()
+    session.exchange = exchange
+    let flow = BookFlow(core: FakeBookCore(bookView()), session: session, store: store)
+
+    try flow.beginMain(account: 2, label: "This phone", ownerName: "Sam", settings: settings)
+    var shown: String?
+    let id = try await flow.compare {
+      shown = $0
+      return true
+    }
+
+    XCTAssertEqual(shown, "123456")
+    XCTAssertEqual(id, ownerId)
+    XCTAssertEqual(exchange.confirmedWith?.matches, true)
+    XCTAssertEqual(exchange.confirmedWith?.book, stored)
+    XCTAssertEqual(store.book, FakeBookCore.accepted)
+    XCTAssertTrue(exchange.closed)
+  }
+
+  func testDigitsThatDifferStoreNothing() async throws {
+    let store = MemoryBook(stored)
+    let flow = BookFlow(core: FakeBookCore(bookView()), session: FakeSession(), store: store)
+
+    try flow.beginMain(account: 2, label: "This phone", ownerName: "Sam", settings: settings)
+    let id = try await flow.compare { _ in false }
+
+    XCTAssertNil(id)
+    XCTAssertEqual(store.writes, 0)
+  }
+
+  func testAPlanIsStoredOnlyOnceItIsSigned() throws {
+    let store = MemoryBook(stored)
+    let core = FakeBookCore(bookView())
+    let failing = FakeSession()
+    failing.signPlanFrames = .failure(Unexpected(name: "refused"))
+
+    XCTAssertThrowsError(try BookFlow(core: core, session: failing, store: store).plan(pairing: ownerId, salt: Data(count: 32)))
+    XCTAssertEqual(store.writes, 0)
+
+    let signing = FakeSession()
+    signing.signPlanFrames = .success(["frame"])
+    let frames = try BookFlow(core: core, session: signing, store: store).plan(pairing: ownerId, salt: Data(count: 32))
+    XCTAssertEqual(frames, ["frame"])
+    XCTAssertEqual(store.book, FakeBookCore.accepted)
+  }
+
+  func testAPlanForAPairingTheBookDoesNotHoldIsRefusedBeforeAnythingIsSigned() async {
+    let store = MemoryBook(stored)
+    let flow = BookFlow(core: FakeBookCore(bookView()), session: FakeSession(), store: store)
+
+    await expectFailure(.notPaired) { _ = try flow.plan(pairing: guardianId, salt: Data(count: 32)) }
+  }
+
+  func testACreatedVaultIsPinnedUnderThePairingWithItsOwnerAndGuardian() throws {
+    let other = pairing(successorId, .owner, own: owner, peer: newGuardian)
+    let core = FakeBookCore(bookView(pairings: [other, pairing(ownerId, .owner, own: owner, peer: guardianAddress)]))
+    let store = MemoryBook(stored)
+    let upper = "0x" + String(guardianAddress.dropFirst(2)).uppercased()
+    let planned = PlannedVault(
+      chainId: 11_155_111, owner: owner, guardian: upper, cooldownSecs: 86_400, expirationSecs: 604_800, safe: safe,
+      delay: delayModule, canceller: canceller)
+
+    try BookFlow(core: core, session: FakeSession(), store: store).pinOwn(planned)
+
+    XCTAssertEqual(core.args["provisional"]?[1] as? Data, ownerId)
+    XCTAssertEqual(store.book, FakeBookCore.accepted)
+  }
+
+  func testACreatedVaultWithNoMatchingPairingIsNotPinned() async {
+    let store = MemoryBook(stored)
+    let planned = PlannedVault(
+      chainId: 11_155_111, owner: owner, guardian: newGuardian, cooldownSecs: 86_400, expirationSecs: 604_800, safe: safe,
+      delay: delayModule, canceller: canceller)
+    let flow = BookFlow(core: FakeBookCore(bookView()), session: FakeSession(), store: store)
+
+    await expectFailure(.notPaired) { try flow.pinOwn(planned) }
+    XCTAssertEqual(store.writes, 0)
+  }
+
+  func testForgettingAnOwnedVaultAsksOnceAndNeverForThePassword() async throws {
+    let store = MemoryBook(stored)
+    var guarding: Bool?
+    var authorized = false
+
+    let forgotten = try await BookFlow(core: FakeBookCore(bookView([held(.owner)])), session: FakeSession(), store: store)
+      .forgotten(
+        vault,
+        confirm: {
+          guarding = $0
+          return true
+        },
+        authorize: {
+          authorized = true
+          return true
+        })
+
+    XCTAssertTrue(forgotten)
+    XCTAssertEqual(guarding, false)
+    XCTAssertFalse(authorized)
+    XCTAssertEqual(store.book, FakeBookCore.accepted)
+  }
+
+  func testForgettingAGuardedVaultNeedsThePasswordAndKeepsThePinWithoutIt() async throws {
+    let store = MemoryBook(stored)
+    var guarding: Bool?
+
+    let forgotten = try await BookFlow(core: FakeBookCore(guardedView()), session: FakeSession(), store: store)
+      .forgotten(
+        vault,
+        confirm: {
+          guarding = $0
+          return true
+        },
+        authorize: { false })
+
+    XCTAssertFalse(forgotten)
+    XCTAssertEqual(guarding, true)
+    XCTAssertEqual(store.writes, 0)
+  }
+
+  func testARecoveredVaultAPairingVouchesForIsPinnedWithoutAsking() async throws {
+    let store = MemoryBook(stored)
+    let flow = BookFlow(core: FakeBookCore(bookView()), session: FakeSession(), store: store)
+
+    let pinned = try await flow.recovered(found, reads: [], other: guardianAddress) {
+      XCTFail("must not ask \($0)")
+      return false
+    }
+
+    XCTAssertTrue(pinned)
+    XCTAssertEqual(store.book, FakeBookCore.accepted)
+  }
+
+  func testARecoveredVaultIsPinnedOnlyAfterTheUserVouchesForTheOtherKey() async throws {
+    let answer: (Bool) -> RecoveredBook = { RecoveredBook(book: FakeBookCore.accepted, reserveAccountZero: false, pinned: $0) }
+
+    let declined = MemoryBook(stored)
+    let decliningSession = FakeSession()
+    decliningSession.recoveredBook = answer
+    var askedAbout: String?
+    let pinnedAfterNo = try await BookFlow(core: FakeBookCore(bookView()), session: decliningSession, store: declined)
+      .recovered(found, reads: [], other: guardianAddress) {
+        askedAbout = $0
+        return false
+      }
+    XCTAssertFalse(pinnedAfterNo)
+    XCTAssertEqual(askedAbout, guardianAddress)
+    XCTAssertEqual(declined.writes, 0)
+
+    let accepted = MemoryBook(stored)
+    let acceptingSession = FakeSession()
+    acceptingSession.recoveredBook = answer
+    let pinnedAfterYes = try await BookFlow(core: FakeBookCore(bookView()), session: acceptingSession, store: accepted)
+      .recovered(found, reads: [], other: guardianAddress) { _ in true }
+    XCTAssertTrue(pinnedAfterYes)
+    XCTAssertEqual(acceptingSession.recoveredVouched, [false, true])
+    XCTAssertEqual(accepted.book, FakeBookCore.accepted)
+  }
+
+  func testARecoveryThatWouldNeedAccountZeroReservedIsRefusedAndStoresNothing() async {
+    let store = MemoryBook(stored)
+    let session = FakeSession()
+    session.recoveredBook = { _ in RecoveredBook(book: FakeBookCore.accepted, reserveAccountZero: true, pinned: true) }
+    session.reservesZero = false
+    let flow = BookFlow(core: FakeBookCore(bookView()), session: session, store: store)
+
+    await expectFailure(.notAvailable) { _ = try await flow.recovered(self.found, reads: [], other: guardianAddress) { _ in true } }
+    XCTAssertEqual(store.writes, 0)
+  }
+
+  func testAnOwnerStagesAReplacementWithTheRecordOfThePairingWithTheNewGuardian() throws {
+    let successor = pairing(successorId, .owner, own: owner, peer: newGuardian)
+    let core = FakeBookCore(
+      bookView([held(.owner)], pairings: [pairing(ownerId, .owner, own: owner, peer: guardianAddress), successor]))
+    let store = MemoryBook(stored)
+    let after = VaultPin(
+      chainId: pin.chainId, safe: safe, delay: delayModule, canceller: canceller, guardian: newGuardian, owner: owner)
+
+    try BookFlow(core: core, session: FakeSession(), store: store).stageReplacement(after, safeNonce: "7")
+
+    XCTAssertTrue(core.calls.contains("staged"))
+    XCTAssertFalse(core.calls.contains("handingOver"))
+    XCTAssertEqual((core.args["staged"]?[3] as? PairingRecord)?.transcript, successorId)
+    XCTAssertEqual(store.book, FakeBookCore.accepted)
+  }
+
+  func testAnOwnerWithNoPairingForTheNewGuardianStagesNothing() async {
+    let store = MemoryBook(stored)
+    let after = VaultPin(
+      chainId: pin.chainId, safe: safe, delay: delayModule, canceller: canceller, guardian: newGuardian, owner: owner)
+    let flow = BookFlow(core: FakeBookCore(bookView([held(.owner)])), session: FakeSession(), store: store)
+
+    await expectFailure(.notPaired) { try flow.stageReplacement(after, safeNonce: "7") }
+    XCTAssertEqual(store.writes, 0)
+  }
+
+  func testAGuardianStagesTheHandOverOfTheVaultItGuards() throws {
+    let core = FakeBookCore(guardedView())
+    let after = VaultPin(
+      chainId: pin.chainId, safe: safe, delay: delayModule, canceller: canceller, guardian: newGuardian, owner: owner)
+
+    try BookFlow(core: core, session: FakeSession(), store: MemoryBook(stored)).stageReplacement(after, safeNonce: "7")
+
+    XCTAssertTrue(core.calls.contains("handingOver"))
+    XCTAssertFalse(core.calls.contains("staged"))
+  }
+
+  func testAReplacementPairingTakesTheAccountAndTermsOfThePairingThatHoldsTheVault() throws {
+    let core = FakeBookCore(
+      bookView([held(.owner)], pairings: [pairing(ownerId, .owner, own: owner, peer: guardianAddress, account: 5)]))
+    let session = FakeSession()
+
+    try BookFlow(core: core, session: session, store: MemoryBook(stored)).beginReplacement(vault, label: "New phone")
+
+    XCTAssertEqual(session.begunMain?.account, 5)
+    XCTAssertEqual(session.begunMain?.label, "New phone")
+    XCTAssertEqual(session.begunMain?.ownerName, "Sam")
+    XCTAssertEqual(session.begunMain?.settings, settings)
+  }
+
+  func testAVaultNotYetCheckedOnChainCannotGetAReplacementGuardian() async {
+    let flow = BookFlow(
+      core: FakeBookCore(bookView([held(.owner, .provisional)])), session: FakeSession(), store: MemoryBook(stored))
+
+    await expectFailure(.notAvailable) { try flow.beginReplacement(vault, label: "New phone") }
+  }
+
+  func testAStepWithNoExchangeInProgressIsRefused() async {
+    let flow = BookFlow(core: FakeBookCore(bookView()), session: FakeSession(), store: MemoryBook(stored))
+
+    await expectFailure(.notAvailable) { _ = try flow.frames() }
+  }
+}

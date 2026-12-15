@@ -8,6 +8,8 @@ import Foundation
 // trait is a protocol.
 
 final class CoreKeysAdapter: KeyCore {
+  let book: BookCore = UniffiBookCore()
+
   func bip39Words() -> [String] { CoreFfi.bip39Words() }
 
   func generateSeed(_ wordCount: WordCount) throws -> CoreSeed {
@@ -29,15 +31,15 @@ final class CoreKeysAdapter: KeyCore {
   }
 
   func provision(
-    seed: CoreSeed, mode: InstallMode, password: Data, params: KdfParams, presenceKeyA: Data?,
-    presenceKeyB: Data?, hardware: HardwareDevice
+    seed: CoreSeed, password: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
+    hardware: HardwareDevice
   ) throws -> Provisioned {
     guard let adapterSeed = seed as? AdapterSeed, let inner = adapterSeed.seed else {
       throw KeyFailure(code: .internal)
     }
     do {
       let blobs = try CoreFfi.provision(
-        seed: inner, mode: mode == .guardian ? .guardian : .wallet, pin: password,
+        seed: inner, password: password,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
@@ -57,7 +59,7 @@ final class CoreKeysAdapter: KeyCore {
   func unlock(password: Data, slotA: Data, slotB: Data, hardware: HardwareDevice) throws -> CoreSession {
     do {
       return try AdapterSession(
-        CoreFfi.unlock(pin: password, slotA: slotA, slotB: slotB, hardware: HardwareBridge(hardware)))
+        CoreFfi.unlock(password: password, slotA: slotA, slotB: slotB, hardware: HardwareBridge(hardware)))
     } catch { throw unlockFailure(error) }
   }
 
@@ -67,11 +69,15 @@ final class CoreKeysAdapter: KeyCore {
     } catch { throw unlockFailure(error) }
   }
 
-  // The bindings do not export the password rules yet, so both answer as unavailable and the
-  // callers fall back to refusing a new password rather than guessing at the rules.
-  func normalisePassword(_ text: String) throws -> Data { throw KeyFailure(code: .notAvailable) }
+  // Normalising and the rules for a new password are the core's alone.
+  func normalisePassword(_ text: String) throws -> Data { CoreFfi.normalisePassword(text: text) }
 
-  func passwordSettable(_ password: Data) throws -> Bool { throw KeyFailure(code: .notAvailable) }
+  func passwordSettable(_ password: Data) throws -> Bool {
+    do {
+      let rules = try CoreFfi.passwordRules(password: password)
+      return rules.length && rules.notCommon && rules.notRepeated
+    } catch { throw keyFailure(error) }
+  }
 
   func passphraseAcceptable(_ passphrase: Data) -> Bool {
     CoreFfi.passphraseStrength(passphrase: passphrase).acceptable
@@ -84,7 +90,7 @@ final class CoreKeysAdapter: KeyCore {
   }
 
   func restore(
-    backup: CoreBackup, mode: InstallMode, password: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
+    backup: CoreBackup, password: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
     hardware: HardwareDevice
   ) throws -> Provisioned {
     guard let adapterBackup = backup as? AdapterBackup, let inner = adapterBackup.backup else {
@@ -92,7 +98,7 @@ final class CoreKeysAdapter: KeyCore {
     }
     do {
       let blobs = try CoreFfi.restore(
-        backup: inner, mode: mode == .guardian ? .guardian : .wallet, pin: password,
+        backup: inner, password: password,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
@@ -131,7 +137,7 @@ private final class AdapterSession: CoreSession {
   // is read once here while the session is certainly open.
   private let letter: SlotLetter
   // The core draws a new salt on every mint, so a replacement is minted once per attempt. Preparing, signing,
-  // the re-check after a failed PIN and the staged pin must all name the same canceller.
+  // the re-check after a failed password and the staged pin must all name the same canceller.
   private let replacements = AttemptCache<CoreFfi.ReplaceGuardian>()
 
   private func minted(_ replace: ReplaceGuardianData, chainId: UInt64) throws -> CoreFfi.ReplaceGuardian {
@@ -158,137 +164,219 @@ private final class AdapterSession: CoreSession {
   func slot() -> SlotLetter { letter }
 
   func address(_ index: UInt32) throws -> String {
-    do { return try session.address(index: index) } catch { throw keyFailure(error) }
+    try guardKey { try session.address(index: index) }
   }
 
-  func installMode() throws -> InstallMode {
-    do { return try session.slotMode() == .guardian ? .guardian : .wallet } catch { throw keyFailure(error) }
+  func reservesAccountZero() throws -> Bool { try guardKey { try session.reservesAccountZero() } }
+
+  func migratedSlot() throws -> Data? { try guardKey { try session.migratedSlot() } }
+
+  func guardianAddress(_ key: GuardianKeyRef) throws -> String {
+    try guardKey { try session.guardianAddress(key: ffiGuardianKey(key)) }
   }
 
   func updateFilter(installSalt: Data, filter: Data, previousInserts: Data, own: [FilterEntry]) throws
     -> FilterUpdate
   {
-    do {
+    try guardKey {
       let updated = try session.updateFilter(
         installSalt: installSalt, filter: filter, previousInserts: previousInserts,
         own: own.map { CoreFfi.FilterEntry(chainId: $0.chainId, address: $0.address) })
       return FilterUpdate(filter: updated.filter, inserts: updated.inserts)
-    } catch { throw keyFailure(error) }
+    }
   }
 
   func decoyAddress(_ index: UInt32) throws -> String {
-    do { return try session.decoyAddress(accountIndex: index) } catch { throw keyFailure(error) }
+    try guardKey { try session.decoyAddress(accountIndex: index) }
   }
 
-  func beginPairing(role: PairedRole, account: UInt32, label: String, settings: PairingSettings?) throws
-    -> CorePairing
+  func beginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws -> CorePairing {
+    try guardPair {
+      AdapterExchange(
+        try CoreFfi.Pairing.beginMain(
+          session: session, account: account, label: label, ownerName: ownerName,
+          params: CoreFfi.PairParams(
+            chainId: settings.chainId, cooldownSecs: settings.cooldownSecs, expirationSecs: settings.expirationSecs)),
+        session: session)
+    }
+  }
+
+  func beginGuardian(label: String, book: Data, usedOnChain: [Bool]) throws -> CorePairing {
+    try guardPair {
+      AdapterExchange(
+        try CoreFfi.Pairing.beginGuardian(session: session, label: label, book: book, usedOnChain: usedOnChain),
+        session: session)
+    }
+  }
+
+  func readPlan(record: PairingRecord, _ parts: [String]) throws -> PlannedVault {
+    try guardPair {
+      try plannedVault(
+        try CoreFfi.pairVerifyPlan(record: ffiRecord(record), frame: try CoreFfi.frameDecode(parts: parts, now: nowSeconds())))
+    }
+  }
+
+  func signMove(account: UInt32, record: PairingRecord, pin: VaultPin) throws -> [String] {
+    try guardPair {
+      try CoreFfi.frameEncode(
+        frame: try CoreFfi.pairSignMove(
+          session: session, account: account, record: ffiRecord(record), safe: pin.safe, delay: pin.delay,
+          canceller: pin.canceller))
+    }
+  }
+
+  func signPlan(account: UInt32, record: PairingRecord, salt: Data) throws -> [String] {
+    try guardPair {
+      try CoreFfi.frameEncode(
+        frame: try CoreFfi.pairSignPlan(session: session, account: account, record: ffiRecord(record), salt: salt))
+    }
+  }
+
+  func signRelease(account: UInt32, record: PairingRecord, chainId: UInt64, tx: SafeTxData, ownerSignature: Data) throws
+    -> [String]
   {
-    do {
-      switch role {
-      case .main:
-        guard let settings else { throw PairFailure(code: .badParams) }
-        return AdapterExchange(
-          try CoreFfi.Pairing.beginMain(
-            session: session, account: account, label: label,
-            params: CoreFfi.PairParams(
-              chainId: settings.chainId, cooldownSecs: settings.cooldownSecs,
-              expirationSecs: settings.expirationSecs)),
-          session: session, account: account)
-      case .guardian:
-        return AdapterExchange(
-          try CoreFfi.Pairing.beginGuardian(session: session, label: label), session: session, account: 0)
-      }
-    } catch { throw pairFailure(error) }
+    try guardPair {
+      try CoreFfi.frameEncode(
+        frame: try CoreFfi.pairSignReleaseRequest(
+          session: session, account: account, record: ffiRecord(record), tx: mapSafeTx(tx, chainId: chainId),
+          ownerSignature: ownerSignature))
+    }
   }
 
-  func readPlan(peer: PairedPeer, _ parts: [String]) throws -> PlannedVault {
-    do {
-      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
-      if case .vaultMove = frame {
-        let moved = try CoreFfi.pairVerifyMove(record: ffiRecord(peer), frame: frame)
-        return PlannedVault(
-          chainId: moved.chainId, owner: moved.owner, guardian: moved.guardian, cooldownSecs: peer.cooldownSecs,
-          expirationSecs: peer.expirationSecs, safe: moved.safe, delay: moved.delay, canceller: moved.canceller)
-      }
-      return try plannedVault(try CoreFfi.pairVerifyPlan(record: ffiRecord(peer), frame: frame))
-    } catch { throw pairFailure(error) }
+  func readRelease(book: Data, _ parts: [String]) throws -> ReleaseTicket {
+    try guardPair { () -> ReleaseTicket in
+      let seen = try CoreFfi.pairVerifyReleaseRequest(
+        book: book, frame: try CoreFfi.frameDecode(parts: parts, now: nowSeconds()))
+      return AdapterTicket(
+        seen.ticket,
+        request: ReleasedRequest(chainId: seen.tx.chainId, tx: nativeSafeTx(seen.tx), hash: seen.safeTxHash))
+    }
   }
 
-  func signMove(peer: PairedPeer, pin: VaultPin) throws -> [String] {
-    do {
-      let frame = try CoreFfi.pairSignMove(
-        session: session, account: peer.account, record: ffiRecord(peer), safe: pin.safe, delay: pin.delay,
-        canceller: pin.canceller)
-      return try CoreFfi.frameEncode(frame: frame)
-    } catch { throw pairFailure(error) }
+  func answerRelease(book: Data, ticket: ReleaseTicket, signature: Data) throws -> [String] {
+    guard let adapter = ticket as? AdapterTicket, let inner = adapter.ticket else {
+      throw PairFailure(code: .notAvailable)
+    }
+    return try guardPair {
+      try CoreFfi.frameEncode(
+        frame: try CoreFfi.pairReleaseReply(book: book, ticket: inner, signature: signature))
+    }
   }
 
-  func signPlan(peer: PairedPeer, salt: Data) throws -> [String] {
-    do {
-      let frame = try CoreFfi.pairSignPlan(
-        session: session, account: peer.account, record: ffiRecord(peer), salt: salt)
-      return try CoreFfi.frameEncode(frame: frame)
-    } catch { throw pairFailure(error) }
-  }
-
-  func signRelease(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, ownerSignature: Data) throws -> [String] {
-    do {
-      let frame = try CoreFfi.pairSignReleaseRequest(
-        session: session, account: peer.account, record: ffiRecord(peer),
-        tx: mapSafeTx(tx, chainId: chainId), ownerSignature: ownerSignature)
-      return try CoreFfi.frameEncode(frame: frame)
-    } catch { throw pairFailure(error) }
-  }
-
-  func readRelease(peer: PairedPeer, _ parts: [String], vaults: [VaultPin]) throws -> ReleasedRequest {
-    do {
-      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
-      let refs = vaults.map {
-        CoreFfi.VaultRef(
-          chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller, guardian: $0.guardian,
-          owner: $0.owner)
-      }
-      let seen = try CoreFfi.pairVerifyReleaseRequest(record: ffiRecord(peer), frame: frame, vaults: refs)
-      return ReleasedRequest(
-        chainId: seen.tx.chainId,
-        tx: SafeTxData(
-          safe: seen.tx.safe, to: seen.tx.to, value: seen.tx.value, data: seen.tx.data,
-          operation: seen.tx.operation == .call ? .call : .delegateCall, nonce: seen.tx.nonce),
-        hash: seen.safeTxHash)
-    } catch { throw pairFailure(error) }
-  }
-
-  func answerRelease(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, signature: Data) throws -> [String] {
-    do {
-      let frame = try CoreFfi.pairReleaseReply(
-        record: ffiRecord(peer), tx: mapSafeTx(tx, chainId: chainId), signature: signature)
-      return try CoreFfi.frameEncode(frame: frame)
-    } catch { throw pairFailure(error) }
-  }
-
-  func readAnswer(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data {
-    do {
+  func readAnswer(record: PairingRecord, chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data {
+    try guardPair {
       // A signature carries no expiry, so the clock does not matter here.
-      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
-      return try CoreFfi.pairVerifyReleaseReply(
-        record: ffiRecord(peer), tx: mapSafeTx(tx, chainId: chainId), frame: frame
+      try CoreFfi.pairVerifyReleaseReply(
+        record: ffiRecord(record), tx: mapSafeTx(tx, chainId: chainId),
+        frame: try CoreFfi.frameDecode(parts: parts, now: nowSeconds())
       ).signature
-    } catch { throw pairFailure(error) }
+    }
   }
 
-  /// What the core needs of a stored pairing to check or sign a plan: the key and transcript native code kept.
-  private func ffiRecord(_ peer: PairedPeer) -> CoreFfi.PairedRecord {
-    CoreFfi.PairedRecord(
-      role: peer.role == .main ? .main : .guardian, own: peer.own, peer: peer.peer,
-      peerPubkey: peer.peerPubkeyBytes, peerLabel: peer.peerLabel,
-      params: CoreFfi.PairParams(
-        chainId: peer.chainId, cooldownSecs: peer.cooldownSecs, expirationSecs: peer.expirationSecs),
-      createdAt: peer.createdAt, transcript: peer.transcriptBytes)
+  func recovered(book: Data, vault: RecoveredVaultData, reads: [Data], vouched: Bool) throws -> RecoveredBook {
+    // Every guardian key this persona could hold, always all of them, so the time taken says nothing about which
+    // one matched.
+    let keys: [CoreFfi.GuardianKey] = (0..<guardianKeys).map { .tree(index: UInt8($0)) } + [.legacy]
+    let candidates = try guardKey {
+      try keys.map { CoreFfi.GuardianCandidate(key: $0, address: try session.guardianAddress(key: $0)) }
+    }
+    return try guardBook {
+      let found = try CoreFfi.bookRecovered(
+        book: book, candidates: candidates,
+        vault: CoreFfi.RecoveredVault(
+          role: vault.role == .owner ? .owner : .guardian, account: vault.account,
+          config: mapVaultConfig(vault.config, chainId: vault.chainId), foundAt: vault.foundAt),
+        reads: CoreFfi.VaultSnapshot(results: reads), vouched: vouched)
+      return RecoveredBook(book: found.book, reserveAccountZero: found.reserveAccountZero, pinned: found.pinned)
+    }
+  }
+
+  func guardianCancel(book: Data, vault: VaultKey, newTxNonce: String, reads: DelayReadsData, fee: FeeFields) throws
+    -> GuardianRequest
+  {
+    try guardGuardian { () -> GuardianRequest in
+      AdapterGuardianRequest(
+        try session.guardianCancel(
+          book: book, vault: ffiVaultKey(vault), newTxNonce: newTxNonce,
+          reads: CoreFfi.DelayReads(txNonce: reads.txNonce, queueNonce: reads.queueNonce), feeInput: ffiFee(fee)))
+    }
+  }
+
+  func guardianRelease(book: Data, ticket: ReleaseTicket, chainId: UInt64, replace: ReplaceGuardianData?) throws
+    -> GuardianRequest
+  {
+    guard let adapter = ticket as? AdapterTicket, let inner = adapter.ticket else {
+      throw GuardianFailure(code: .notPaired)
+    }
+    let admin: CoreFfi.AdminTicket?
+    do {
+      admin = try replace.map { try minted($0, chainId: chainId).ticket }
+    } catch { throw signFailure(error) }
+    return try guardGuardian { () -> GuardianRequest in
+      AdapterGuardianRequest(try session.guardianRelease(book: book, ticket: inner, admin: admin))
+    }
+  }
+
+  func guardianSweep(book: Data, vault: VaultKey, toAccount: UInt32, balance: String, fee: FeeFields) throws
+    -> GuardianRequest
+  {
+    try guardGuardian { () -> GuardianRequest in
+      AdapterGuardianRequest(
+        try session.guardianSweep(
+          book: book, vault: ffiVaultKey(vault), toAccount: toAccount, balance: balance, feeInput: ffiFee(fee)))
+    }
+  }
+
+  func guardianPrepare(request: GuardianRequest, verdicts: [VerdictData], context: ContextData) throws -> Prepared {
+    guard let adapter = request as? AdapterGuardianRequest, let inner = adapter.request else {
+      throw SignFailure(code: .internal)
+    }
+    do {
+      let prepared = try session.guardianPrepare(
+        request: inner, verdicts: mapVerdictData(verdicts), context: try mapContext(context, vaults: []))
+      return mapPrepared(prepared, context: context)
+    } catch { throw signFailure(error) }
+  }
+
+  func guardianSign(
+    book: Data, request: GuardianRequest, verdicts: [VerdictData], context: ContextData, confirmDigest: Data,
+    confirmation: Confirmation, hardware: HardwareDevice
+  ) throws -> Data {
+    guard let adapter = request as? AdapterGuardianRequest, let inner = adapter.request else {
+      throw SignFailure(code: .internal)
+    }
+    do {
+      return try session.guardianSign(
+        book: book, request: inner, verdicts: mapVerdictData(verdicts),
+        context: try mapContext(context, vaults: []), confirmed: confirmDigest,
+        confirmation: ffiConfirmation(confirmation), hardware: HardwareBridge(hardware))
+    } catch { throw signFailure(error) }
+  }
+
+  func revealGuardianWords(password: Data, hardware: HardwareDevice) throws -> Data {
+    try guardKey { try session.revealGuardianWords(password: password, hardware: HardwareBridge(hardware)) }
+  }
+
+  func checkGuardianWords(_ answers: [WordAnswerData]) throws -> Bool {
+    try guardKey {
+      try session.checkGuardianWords(
+        answers: answers.map {
+          CoreFfi.WordAnswer(position: UInt8(clamping: $0.position), word: UInt16(clamping: $0.word))
+        })
+    }
+  }
+
+  func restoreGuardianEntropy(words: CoreSeed, book: Data) throws -> Data {
+    guard let adapterSeed = words as? AdapterSeed, let inner = adapterSeed.seed else {
+      throw KeyFailure(code: .internal)
+    }
+    return try guardKey { try session.restoreGuardianEntropy(words: inner, book: book) }
   }
 
   func vaultHolds(chainId: UInt64, config: VaultConfigData, snapshot: [Data]) -> Bool {
     do {
-      try CoreFfi.vaultVerify(config: mapVaultConfig(config, chainId: chainId), snapshot: CoreFfi.VaultSnapshot(results: snapshot))
+      try CoreFfi.vaultVerify(
+        config: mapVaultConfig(config, chainId: chainId), snapshot: CoreFfi.VaultSnapshot(results: snapshot))
       return true
     } catch { return false }
   }
@@ -308,9 +396,7 @@ private final class AdapterSession: CoreSession {
       let built = try minted(replace, chainId: chainId)
       let config = built.config
       return GuardianReplacement(
-        tx: SafeTxData(
-          safe: built.tx.safe, to: built.tx.to, value: built.tx.value, data: built.tx.data,
-          operation: built.tx.operation == .call ? .call : .delegateCall, nonce: built.tx.nonce),
+        tx: nativeSafeTx(built.tx),
         after: VaultConfigData(
           safe: config.safe, delay: config.delay, canceller: config.canceller, owner: config.owner,
           guardian: config.guardian, cooldownSecs: config.cooldownSecs, expirationSecs: config.expirationSecs))
@@ -320,7 +406,8 @@ private final class AdapterSession: CoreSession {
   func prepare(_ input: SignInput) throws -> Prepared {
     do {
       let prepared = try session.prepare(
-        request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults))
+        request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input),
+        context: try mapContext(input.context, vaults: input.vaults))
       return mapPrepared(prepared, context: input.context)
     } catch { throw signFailure(error) }
   }
@@ -328,75 +415,109 @@ private final class AdapterSession: CoreSession {
   func sign(
     _ input: SignInput, confirmDigest: Data, confirmation: Confirmation, hardware: HardwareDevice
   ) throws -> Data {
-    let mapped: CoreFfi.Confirmation
-    switch confirmation {
-    case let .presence(signature): mapped = .presence(signature: signature)
-    case let .password(password): mapped = .pin(pin: password)
-    }
     do {
       return try session.sign(
-        request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input), context: try mapContext(input.context, vaults: input.vaults),
-        confirmed: confirmDigest, confirmation: mapped, hardware: HardwareBridge(hardware))
+        request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input),
+        context: try mapContext(input.context, vaults: input.vaults), confirmed: confirmDigest,
+        confirmation: ffiConfirmation(confirmation), hardware: HardwareBridge(hardware))
     } catch { throw signFailure(error) }
   }
 
   func storeOpen(_ sealed: Data) throws -> Data {
-    do { return try session.storeOpen(sealed: sealed) } catch { throw keyFailure(error) }
+    try guardKey { try session.storeOpen(sealed: sealed) }
   }
 
   func storeSeal(_ document: Data) throws -> Data {
-    do { return try session.storeSeal(document: document) } catch { throw keyFailure(error) }
+    try guardKey { try session.storeSeal(document: document) }
   }
 
-  func changePassword(newPassword: Data, otherSlot: Data, hardware: HardwareDevice) throws -> Data {
-    do {
-      return try session.changePin(newPin: newPassword, otherSlot: otherSlot, hardware: HardwareBridge(hardware))
-    } catch { throw keyFailure(error) }
+  func changePassword(current: Data?, newPassword: Data, otherSlot: Data, hardware: HardwareDevice) throws -> Data {
+    try guardKey {
+      try session.changePassword(
+        current: current, newPassword: newPassword, otherSlot: otherSlot, hardware: HardwareBridge(hardware))
+    }
   }
 
   func biometricKey() throws -> Data {
-    do { return try session.biometricKey() } catch { throw keyFailure(error) }
+    try guardKey { try session.biometricKey() }
   }
 
   func presenceKey() throws -> Data? {
-    do { return try session.presenceKey() } catch { throw keyFailure(error) }
+    try guardKey { try session.presenceKey() }
   }
 
   func replacePresenceKey(password: Data, presenceKey: Data?, hardware: HardwareDevice) throws -> Data {
-    do {
-      return try session.replacePresenceKey(pin: password, presenceKey: presenceKey, hardware: HardwareBridge(hardware))
-    } catch { throw keyFailure(error) }
+    try guardKey {
+      try session.replacePresenceKey(password: password, presenceKey: presenceKey, hardware: HardwareBridge(hardware))
+    }
   }
 
   func revealSeed(password: Data, hardware: HardwareDevice) throws -> Data {
-    do { return try session.revealSeed(pin: password, hardware: HardwareBridge(hardware)) } catch { throw keyFailure(error) }
+    try guardKey { try session.revealSeed(password: password, hardware: HardwareBridge(hardware)) }
   }
 
   func backupSeal(
     passphrase: Data, params: KdfParams, file: Data?, store: Data, hardware: HardwareDevice
   ) throws -> BackupWritten {
-    do {
+    try guardKey {
       let written = try session.backupSeal(
         passphrase: passphrase,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         file: file, store: store, hardware: HardwareBridge(hardware))
       return BackupWritten(file: written.file, slotBlob: written.slotBlob)
-    } catch { throw keyFailure(error) }
+    }
   }
 
-  // The bindings still seal from slot A only, so a request from slot B is refused by the core.
-  func sealOther(newPassword: Data, presenceKey: Data?, hardware: HardwareDevice) throws -> SealedPersona {
-    do {
-      let sealed = try session.sealDecoy(
-        duressPin: newPassword, presenceKeyB: presenceKey, hardware: HardwareBridge(hardware))
+  func sealOther(current: Data?, newPassword: Data, presenceKey: Data?, hardware: HardwareDevice) throws
+    -> SealedPersona
+  {
+    try guardKey {
+      let sealed = try session.sealOther(
+        current: current, newPassword: newPassword, presenceKey: presenceKey, hardware: HardwareBridge(hardware))
       return SealedPersona(slot: sealed.slot, store: sealed.store)
-    } catch { throw keyFailure(error) }
+    }
   }
 
-  func clearOther(hardware: HardwareDevice) throws -> SealedPersona { throw KeyFailure(code: .notAvailable) }
+  func clearOther(current: Data, hardware: HardwareDevice) throws -> SealedPersona {
+    try guardKey {
+      let sealed = try session.clearOther(current: current, hardware: HardwareBridge(hardware))
+      return SealedPersona(slot: sealed.slot, store: sealed.store)
+    }
+  }
 
-  func lock() { session.lock() }
+  func lock() {
+    replacements.clear()
+    session.lock()
+  }
+}
+
+/// A release request the core accepted. The ticket is the only thing an answer can be made from.
+private final class AdapterTicket: ReleaseTicket {
+  // Dropping the reference frees the Rust object.
+  private(set) var ticket: CoreFfi.ReleaseTicket?
+  let request: ReleasedRequest
+  let vault: VaultKey
+  let expiresAt: UInt64
+
+  init(_ ticket: CoreFfi.ReleaseTicket, request: ReleasedRequest) {
+    self.ticket = ticket
+    self.request = request
+    let held = ticket.vault()
+    vault = VaultKey(chainId: held.chainId, safe: held.safe)
+    expiresAt = ticket.expiresAt()
+  }
+
+  func close() { ticket = nil }
+}
+
+private final class AdapterGuardianRequest: GuardianRequest {
+  // Dropping the reference frees the Rust object.
+  private(set) var request: CoreFfi.GuardianRequest?
+
+  init(_ request: CoreFfi.GuardianRequest) { self.request = request }
+
+  func close() { request = nil }
 }
 
 /// The core calls back into this during key derivation, possibly from a background thread.
@@ -439,12 +560,10 @@ private func plannedVault(_ params: CoreFfi.VaultParams) throws -> PlannedVault 
 private final class AdapterExchange: CorePairing {
   private var pairing: CoreFfi.Pairing?
   private let session: CoreFfi.Session
-  private let account: UInt32
 
-  init(_ pairing: CoreFfi.Pairing, session: CoreFfi.Session, account: UInt32) {
+  init(_ pairing: CoreFfi.Pairing, session: CoreFfi.Session) {
     self.pairing = pairing
     self.session = session
-    self.account = account
   }
 
   private func open() throws -> CoreFfi.Pairing {
@@ -453,38 +572,50 @@ private final class AdapterExchange: CorePairing {
   }
 
   func frames() throws -> [String] {
-    do { return try CoreFfi.frameEncode(frame: try open().frame(session: session)) } catch { throw pairFailure(error) }
+    try guardPair { try CoreFfi.frameEncode(frame: try open().frame(session: session)) }
   }
 
   func accept(_ parts: [String]) throws {
-    do {
-      let frame = try CoreFfi.frameDecode(parts: parts, now: UInt64(Date().timeIntervalSince1970))
-      try open().accept(frame: frame)
-    } catch { throw pairFailure(error) }
+    try guardPair { try open().accept(frame: try CoreFfi.frameDecode(parts: parts, now: nowSeconds())) }
   }
 
   func code() throws -> String {
-    do { return try open().code() } catch { throw pairFailure(error) }
+    try guardPair { try open().code() }
   }
 
-  func confirm(_ matches: Bool) throws -> PairedPeer? {
-    do {
-      guard let record = try open().confirm(matches: matches) else { return nil }
-      return PairedPeer(
-        role: record.role == .main ? .main : .guardian, own: record.own, peer: record.peer,
-        peerLabel: record.peerLabel, chainId: record.params.chainId,
-        cooldownSecs: record.params.cooldownSecs, expirationSecs: record.params.expirationSecs,
-        createdAt: record.createdAt, account: account,
-        peerPubkey: record.peerPubkey.map { String(format: "%02x", $0) }.joined(),
-        transcript: record.transcript.map { String(format: "%02x", $0) }.joined())
-    } catch { throw pairFailure(error) }
+  func confirm(_ matches: Bool, book: Data) throws -> Confirmed? {
+    try guardPair {
+      guard let confirmed = try open().confirm(matches: matches, session: session, book: book) else { return nil }
+      return Confirmed(record: nativeRecord(confirmed.record), book: confirmed.book)
+    }
   }
 
   func close() { pairing = nil }
 }
 
+private func nowSeconds() -> UInt64 { UInt64(Date().timeIntervalSince1970) }
+
+private let guardianKeys = 64
+
+private func guardPair<T>(_ body: () throws -> T) throws -> T {
+  do { return try body() } catch { throw pairFailure(error) }
+}
+
+private func guardKey<T>(_ body: () throws -> T) throws -> T {
+  do { return try body() } catch { throw keyFailure(error) }
+}
+
+private func guardBook<T>(_ body: () throws -> T) throws -> T {
+  do { return try body() } catch { throw bookFailure(error) }
+}
+
+private func guardGuardian<T>(_ body: () throws -> T) throws -> T {
+  do { return try body() } catch { throw guardianFailure(error) }
+}
+
 private func pairFailure(_ error: Error) -> PairFailure {
   if let failure = error as? PairFailure { return failure }
+  if let failure = error as? BookFailure { return failure.asPairFailure() }
   let code: PairFailureCode
   if let mapped = error as? CoreFfi.PairError {
     switch mapped {
@@ -493,6 +624,7 @@ private func pairFailure(_ error: Error) -> PairFailure {
     case .Expired: code = .expired
     case .Failed: code = .failed
     case .BadLabel: code = .badLabel
+    case .BadName: code = .badName
     case .BadParams: code = .badParams
     case .SameKey: code = .sameKey
     case .BadFrame: code = .badFrame
@@ -500,8 +632,11 @@ private func pairFailure(_ error: Error) -> PairFailure {
     case .BadSignature: code = .badSignature
     case .Randomness: code = .randomness
     case .Locked: code = .locked
+    case let .Book(inner): return bookFailure(inner).asPairFailure()
     case .Internal: code = .internal
     }
+  } else if let mapped = error as? CoreFfi.BookError {
+    return bookFailure(mapped).asPairFailure()
   } else if let mapped = error as? CoreFfi.FrameError {
     switch mapped {
     case .BadPart: code = .badPart
@@ -521,24 +656,67 @@ private func pairFailure(_ error: Error) -> PairFailure {
   return PairFailure(code: code)
 }
 
+private func bookFailure(_ error: Error) -> BookFailure {
+  if let failure = error as? BookFailure { return failure }
+  guard let mapped = error as? CoreFfi.BookError else { return BookFailure(code: .internal) }
+  let code: BookFailureCode
+  switch mapped {
+  case .Unreadable: code = .unreadable
+  case .Malformed: code = .malformed
+  case .OwnedFull: code = .ownedFull
+  case .GuardingFull: code = .guardingFull
+  case .AlreadyPaired: code = .alreadyPaired
+  case .SelfGuarding: code = .selfGuarding
+  case .NotPaired: code = .notPaired
+  case .WrongState: code = .wrongState
+  case .Mismatch: code = .mismatch
+  case .KeysExhausted: code = .keysExhausted
+  case .NoMatchingKey: code = .noMatchingKey
+  case .AttemptsExhausted: code = .attemptsExhausted
+  case .Internal: code = .internal
+  }
+  return BookFailure(code: code)
+}
+
+private func guardianFailure(_ error: Error) -> GuardianFailure {
+  if let failure = error as? GuardianFailure { return failure }
+  guard let mapped = error as? CoreFfi.GuardianError else { return GuardianFailure(code: .internal) }
+  let code: GuardianFailureCode
+  switch mapped {
+  case .NotPaired: code = .notPaired
+  case .NonceOutOfRange: code = .nonceOutOfRange
+  case .BadInput: code = .badInput
+  case .BalanceTooLow: code = .balanceTooLow
+  case .Mismatch: code = .mismatch
+  case .Request: code = .request
+  case .Locked: code = .locked
+  case .Internal: code = .internal
+  }
+  return GuardianFailure(code: code)
+}
+
 // MARK: Errors
 
 /// Each generated error enum is switched exhaustively, so a variant the core adds or renames stops
 /// this file compiling instead of silently becoming an internal failure.
 private func keyFailure(_ error: Error) -> KeyFailure {
+  if let failure = error as? KeyFailure { return failure }
   guard let mapped = error as? CoreFfi.KeyError else { return KeyFailure(code: .internal) }
   let code: KeyFailureCode
   switch mapped {
   case .InvalidEntropy: code = .invalidEntropy
-  case .InvalidPin: code = .invalidPassword
+  case .InvalidPassword: code = .invalidPassword
+  case .WeakPassword: code = .weakPassword
   case .WrongPin: code = .wrongPassword
-  case .PinsEqual: code = .passwordsEqual
+  case .PasswordsEqual: code = .passwordsEqual
   case .IndexOutOfRange: code = .indexOutOfRange
   case .InvalidWordCount: code = .invalidWordCount
   case .InvalidChecksum: code = .invalidChecksum
   case .InvalidKey: code = .invalidKey
   case .DuplicateKey: code = .duplicateKey
   case .ImportSlotsFull: code = .importSlotsFull
+  case .OwnKey: code = .ownKey
+  case .GuardingActive: code = .guardingActive
   case .InvalidPresenceKey: code = .invalidPresenceKey
   case .WeakPassphrase: code = .weakPassphrase
   case .PassphraseInUse: code = .passphraseInUse
@@ -633,15 +811,28 @@ private func mapSafeTx(_ tx: SafeTxData, chainId: UInt64) -> CoreFfi.SafeTx {
     operation: tx.operation == .call ? .call : .delegateCall, nonce: tx.nonce)
 }
 
+private func nativeSafeTx(_ tx: CoreFfi.SafeTx) -> SafeTxData {
+  SafeTxData(
+    safe: tx.safe, to: tx.to, value: tx.value, data: tx.data,
+    operation: tx.operation == .call ? .call : .delegateCall, nonce: tx.nonce)
+}
+
 private func mapVaultConfig(_ config: VaultConfigData, chainId: UInt64) -> CoreFfi.VaultConfig {
   CoreFfi.VaultConfig(
     chainId: chainId, safe: config.safe, delay: config.delay, canceller: config.canceller, owner: config.owner,
     guardian: config.guardian, cooldownSecs: config.cooldownSecs, expirationSecs: config.expirationSecs)
 }
 
-private func mapVerdicts(_ input: SignInput) -> [CoreFfi.Verdict] {
-  input.verdicts.map {
-    CoreFfi.Verdict(envelope: $0.envelope, requestHash: $0.requestHash, minBlock: $0.minBlock)
+private func mapVerdicts(_ input: SignInput) -> [CoreFfi.Verdict] { mapVerdictData(input.verdicts) }
+
+private func mapVerdictData(_ verdicts: [VerdictData]) -> [CoreFfi.Verdict] {
+  verdicts.map { CoreFfi.Verdict(envelope: $0.envelope, requestHash: $0.requestHash, minBlock: $0.minBlock) }
+}
+
+private func ffiConfirmation(_ confirmation: Confirmation) -> CoreFfi.Confirmation {
+  switch confirmation {
+  case let .presence(signature): return .presence(signature: signature)
+  case let .password(password): return .password(password: password)
   }
 }
 
@@ -897,4 +1088,188 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   }
   return Prepared(
     sheet: model, outcome: outcome, digest: prepared.digest, confirmDigest: prepared.confirmDigest)
+}
+
+// MARK: Book
+
+private func ffiVaultKey(_ key: VaultKey) -> CoreFfi.VaultKey { CoreFfi.VaultKey(chainId: key.chainId, safe: key.safe) }
+
+private func ffiFee(_ fee: FeeFields) -> CoreFfi.FeeInput {
+  CoreFfi.FeeInput(
+    nonce: fee.nonce, maxFeePerGas: fee.maxFeePerGas, maxPriorityFeePerGas: fee.maxPriorityFeePerGas,
+    gasLimit: fee.gasLimit)
+}
+
+private func ffiPin(_ pin: VaultPin) -> CoreFfi.VaultRef {
+  CoreFfi.VaultRef(
+    chainId: pin.chainId, safe: pin.safe, delay: pin.delay, canceller: pin.canceller, guardian: pin.guardian,
+    owner: pin.owner)
+}
+
+private func nativePin(_ ref: CoreFfi.VaultRef) -> VaultPin {
+  VaultPin(
+    chainId: ref.chainId, safe: ref.safe, delay: ref.delay, canceller: ref.canceller, guardian: ref.guardian,
+    owner: ref.owner)
+}
+
+private func ffiGuardianKey(_ key: GuardianKeyRef) -> CoreFfi.GuardianKey {
+  switch key {
+  case .legacy: return .legacy
+  case let .tree(index): return .tree(index: UInt8(clamping: index))
+  }
+}
+
+private func nativeGuardianKey(_ key: CoreFfi.GuardianKey) -> GuardianKeyRef {
+  switch key {
+  case .legacy: return .legacy
+  case let .tree(index): return .tree(index: Int(index))
+  }
+}
+
+private func nativeSettings(_ params: CoreFfi.PairParams) -> PairingSettings {
+  PairingSettings(chainId: params.chainId, cooldownSecs: params.cooldownSecs, expirationSecs: params.expirationSecs)
+}
+
+private func ffiRecord(_ record: PairingRecord) -> CoreFfi.PairedRecord {
+  CoreFfi.PairedRecord(
+    role: record.role == .main ? .main : .guardian, own: record.own, peer: record.peer,
+    peerPubkey: record.peerPubkey, peerLabel: record.peerLabel, ownerName: record.ownerName,
+    params: CoreFfi.PairParams(
+      chainId: record.settings.chainId, cooldownSecs: record.settings.cooldownSecs,
+      expirationSecs: record.settings.expirationSecs),
+    createdAt: record.createdAt, transcript: record.transcript)
+}
+
+private func nativeRecord(_ record: CoreFfi.PairedRecord) -> PairingRecord {
+  PairingRecord(
+    role: record.role == .main ? .main : .guardian, own: record.own, peer: record.peer,
+    peerPubkey: record.peerPubkey, peerLabel: record.peerLabel, ownerName: record.ownerName,
+    settings: nativeSettings(record.params), createdAt: record.createdAt, transcript: record.transcript)
+}
+
+private func nativeRole(_ role: CoreFfi.VaultRole) -> VaultRole { role == .owner ? .owner : .guardian }
+
+private func nativePairing(_ pairing: CoreFfi.BookPairing) -> BookPairing {
+  let key: PairKeyRef
+  switch pairing.key {
+  case let .account(index): key = .account(index: index)
+  case let .guardian(guardianKey, address): key = .guardian(key: nativeGuardianKey(guardianKey), address: address)
+  }
+  return BookPairing(
+    id: pairing.id, role: nativeRole(pairing.role), key: key, own: pairing.own, peer: pairing.peer,
+    peerLabel: pairing.peerLabel, ownerName: pairing.ownerName, settings: nativeSettings(pairing.params),
+    createdAt: pairing.createdAt, restored: pairing.restored)
+}
+
+/// The book's transitions. Each takes the stored bytes and hands back new ones, or throws `BookFailure`.
+private struct UniffiBookCore: BookCore {
+  func empty() -> Data { CoreFfi.bookEmpty() }
+
+  func view(_ book: Data) throws -> BookView {
+    let view = try guardBook { try CoreFfi.bookView(book: book) }
+    return BookView(
+      pairings: view.pairings.map(nativePairing),
+      vaults: view.vaults.map { held -> BookVault in
+        let state: PinStatus
+        switch held.state {
+        case .provisional: state = .provisional
+        case .checked: state = .checked
+        case let .inactive(successor): state = .inactive(successor: successor)
+        }
+        return BookVault(
+          pairing: held.pairing, role: nativeRole(held.role), state: state, pin: nativePin(held.vault),
+          legacyKey: held.legacyKey)
+      },
+      successors: view.successors.map {
+        BookSuccessor(vault: VaultKey(chainId: $0.vault.chainId, safe: $0.vault.safe), pairing: nativePairing($0.pairing))
+      })
+  }
+
+  func fromRecordJson(_ json: Data, accounts: [String]) throws -> Data {
+    try guardBook { try CoreFfi.bookFromRecordJson(json: json, accounts: accounts) }
+  }
+
+  func record(_ book: Data, pairing: Data) throws -> PairingRecord {
+    try guardBook { nativeRecord(try CoreFfi.bookRecord(book: book, pairing: pairing)) }
+  }
+
+  func slotPlan(_ book: Data, chainId: UInt64) throws -> SlotPlanData {
+    try guardBook {
+      let plan = try CoreFfi.bookSlotPlan(book: book, chainId: chainId)
+      return SlotPlanData(
+        slots: plan.slots.map { VaultSlotData(chainId: $0.chainId, safe: $0.safe, delay: $0.delay, real: $0.real) },
+        reserves: plan.reserves)
+    }
+  }
+
+  func planned(_ book: Data, pairing: Data, salt: Data) throws -> Data {
+    try guardBook { try CoreFfi.bookPlanned(book: book, pairing: pairing, salt: salt) }
+  }
+
+  func provisional(_ book: Data, pairing: Data, pin: VaultPin) throws -> Data {
+    try guardBook { try CoreFfi.bookProvisional(book: book, pairing: pairing, pin: ffiPin(pin)) }
+  }
+
+  func verified(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data {
+    try guardBook {
+      try CoreFfi.bookVerified(book: book, vault: ffiVaultKey(vault), reads: CoreFfi.VaultSnapshot(results: reads))
+    }
+  }
+
+  func staged(_ book: Data, vault: VaultKey, replacement: VaultPin, successor: PairingRecord, safeNonce: String) throws
+    -> Data
+  {
+    try guardBook {
+      try CoreFfi.bookStaged(
+        book: book, vault: ffiVaultKey(vault), replacement: ffiPin(replacement), successor: ffiRecord(successor),
+        safeNonce: safeNonce)
+    }
+  }
+
+  func handingOver(_ book: Data, vault: VaultKey, replacement: VaultPin, safeNonce: String) throws -> Data {
+    try guardBook {
+      try CoreFfi.bookHandingOver(
+        book: book, vault: ffiVaultKey(vault), replacement: ffiPin(replacement), safeNonce: safeNonce)
+    }
+  }
+
+  func cosigned(_ book: Data, vault: VaultKey) throws -> Data {
+    try guardBook { try CoreFfi.bookCosigned(book: book, vault: ffiVaultKey(vault)) }
+  }
+
+  func replaced(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data {
+    try guardBook {
+      try CoreFfi.bookReplaced(book: book, vault: ffiVaultKey(vault), reads: CoreFfi.VaultSnapshot(results: reads))
+    }
+  }
+
+  func joined(_ book: Data, pairing: Data, moved: [String], reads: [Data]) throws -> Data {
+    let frame: CoreFfi.Frame
+    do {
+      frame = try CoreFfi.frameDecode(parts: moved, now: nowSeconds())
+    } catch { throw BookFailure(code: .mismatch) }
+    return try guardBook {
+      try CoreFfi.bookJoined(book: book, pairing: pairing, moved: frame, reads: CoreFfi.VaultSnapshot(results: reads))
+    }
+  }
+
+  func forget(_ book: Data, vault: VaultKey) throws -> Data {
+    try guardBook { try CoreFfi.bookForget(book: book, vault: ffiVaultKey(vault)) }
+  }
+
+  func abandon(_ book: Data) throws -> Data { try guardBook { try CoreFfi.bookAbandon(book: book) } }
+
+  func renamed(_ book: Data, pairing: Data, name: String) throws -> Data {
+    try guardBook { try CoreFfi.bookRenamed(book: book, pairing: pairing, name: name) }
+  }
+
+  func delayNonceReads(_ book: Data, vault: VaultKey) throws -> [ChainCallData] {
+    try guardBook {
+      try CoreFfi.bookDelayNonceReads(book: book, vault: ffiVaultKey(vault)).map { ChainCallData(to: $0.to, data: $0.data) }
+    }
+  }
+
+  func maxOwnedVaults() -> Int { Int(CoreFfi.maxOwnedVaults()) }
+
+  func maxGuardedVaults() -> Int { Int(CoreFfi.maxGuardedVaults()) }
 }

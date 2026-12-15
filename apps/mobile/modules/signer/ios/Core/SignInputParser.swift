@@ -77,18 +77,45 @@ enum SignInputParser {
           maxFeePerGas: try amount(map["maxFeePerGas"], "vaultCreate.maxFeePerGas"),
           maxPriorityFeePerGas: try amount(map["maxPriorityFeePerGas"], "vaultCreate.maxPriorityFeePerGas")))
     case .replaceGuardian:
-      guard let map = request["replaceGuardian"] as? [String: Any] else { throw bad("replaceGuardian") }
-      return .replaceGuardian(
-        ReplaceGuardianData(
-          config: try vaultConfig(map["config"]),
-          owners: try addresses(map["owners"], "replaceGuardian.owners"),
-          modules: try addresses(map["modules"], "replaceGuardian.modules"),
-          newGuardian: try address(map["newGuardian"], "replaceGuardian.newGuardian"),
-          safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce"),
-          proposed: try map["proposed"].map(parseSafe)))
+      return .replaceGuardian(try parseReplace(request["replaceGuardian"]))
     default: return nil
     }
   }
+
+  static func parseReplace(_ value: Any?) throws -> ReplaceGuardianData {
+    guard let map = value as? [String: Any] else { throw bad("replaceGuardian") }
+    return ReplaceGuardianData(
+      config: try vaultConfig(map["config"]),
+      owners: try addresses(map["owners"], "replaceGuardian.owners"),
+      modules: try addresses(map["modules"], "replaceGuardian.modules"),
+      newGuardian: try address(map["newGuardian"], "replaceGuardian.newGuardian"),
+      safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce"),
+      proposed: try map["proposed"].map(parseSafe))
+  }
+
+  /// The fee fields of a guardian transaction. Nonce and gas limit are decimal strings, fees decimal wei.
+  static func parseFee(_ value: Any?) throws -> FeeFields {
+    guard let map = value as? [String: Any] else { throw bad("fee") }
+    return FeeFields(
+      nonce: try decimal(map["nonce"], "fee.nonce"),
+      maxFeePerGas: try amount(map["maxFeePerGas"], "fee.maxFeePerGas"),
+      maxPriorityFeePerGas: try amount(map["maxPriorityFeePerGas"], "fee.maxPriorityFeePerGas"),
+      gasLimit: try decimal(map["gasLimit"], "fee.gasLimit"))
+  }
+
+  /// A vault the app found again from the seed. The core checks every field against the reads before it pins one.
+  static func parseRecovered(_ value: Any?) throws -> RecoveredVaultData {
+    guard let map = value as? [String: Any] else { throw bad("recovered") }
+    guard let name = map["role"] as? String, let role = VaultRole(rawValue: name) else { throw bad("recovered.role") }
+    return RecoveredVaultData(
+      role: role,
+      account: UInt32(try integer(map["account"], "recovered.account", max: 0x7fff_ffff)),
+      config: try vaultConfig(map["config"]),
+      chainId: try decimal(map["chainId"], "recovered.chainId"),
+      foundAt: try decimal(map["foundAt"], "recovered.foundAt"))
+  }
+
+  static func amountOf(_ value: Any?, _ field: String) throws -> String { try amount(value, field) }
 
   private static func vaultConfig(_ value: Any?) throws -> VaultConfigData {
     guard let map = value as? [String: Any] else { throw bad("replaceGuardian.config") }

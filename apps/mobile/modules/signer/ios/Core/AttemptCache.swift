@@ -7,6 +7,12 @@ final class AttemptCache<Value> {
   private let lock = NSLock()
   private var current: (id: UUID, value: Value)?
 
+  func clear() {
+    lock.lock()
+    defer { lock.unlock() }
+    current = nil
+  }
+
   func get(_ id: UUID, mint: () throws -> Value) rethrows -> Value {
     lock.lock()
     defer { lock.unlock() }
