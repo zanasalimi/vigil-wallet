@@ -27,8 +27,8 @@ env:
           id: tile-receive
           optional: true
 - assertVisible: Back up before you receive
-- assertVisible: If this phone is lost before you back up, anything you receive is gone for good.
-- tapOn: Show my address anyway
+- assertVisible: If you lose this phone before backing up, anything you receive is lost.
+- tapOn: Later
 - assertVisible:
     id: receive-address
 - tapOn:

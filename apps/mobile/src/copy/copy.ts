@@ -199,20 +199,20 @@ export const copy = {
   },
   receive: {
     title: 'Receive',
-    worksEverywhere: 'Works on every network',
-    sameAddress: (network: string) =>
-      `Ask the sender to choose ${network}. Tokens sent on another network still arrive, just there.`,
-    testnetWarning:
-      'Test network. Only send Sepolia test tokens here; real funds sent here are lost.',
+    onlySend: (network: string) => `Only send ${network} assets to this address.`,
+    testModeTitle: 'Test mode',
+    testModeBody: 'Test funds have no real value.',
     copied: 'Address copied',
     copy: 'Copy',
     share: 'Share',
+    qrLabel: 'QR code for your address',
+    gettingAddress: 'Getting your address...',
+    offline: "You're offline. Your address still works.",
     backupTitle: 'Back up before you receive',
-    backupBody: 'If this phone is lost before you back up, anything you receive is gone for good.',
+    backupBody: 'If you lose this phone before backing up, anything you receive is lost.',
     backupAction: 'Back up now',
-    backupLater: 'Show my address anyway',
+    backupLater: 'Later',
     network: 'Network',
-    testnetBadge: 'Testnet',
   },
   approvals: {
     title: 'Approvals',

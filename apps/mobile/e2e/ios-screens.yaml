@@ -89,7 +89,7 @@ env:
 - extendedWaitUntil:
     visible: Back up before you receive
 - takeScreenshot: receive-backup-first
-- tapOn: Show my address anyway
+- tapOn: Later
 - assertVisible:
     id: receive-qr
 - takeScreenshot: receive

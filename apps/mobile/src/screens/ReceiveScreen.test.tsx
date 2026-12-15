@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import type { ComponentProps } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testAccount, testServices } from '../../test/fakes/services';
 import { markPhraseChecked } from '../store/persona';
@@ -13,13 +14,18 @@ jest.mock('react-native-safe-area-context', () => ({
 
 const account = { ...testAccount, name: 'Account 1' };
 
-async function show(services: WalletServices, backedUp = true, onBackUp = () => undefined) {
+async function show(
+  services: WalletServices,
+  backedUp = true,
+  onBackUp = () => undefined,
+  props: Partial<ComponentProps<typeof ReceiveScreen>> = {},
+) {
   // The sheet follows the persona's real backup status.
   if (backedUp)
     services.persona.set((data) => ({ ...data, backup: markPhraseChecked(data.backup, 1) }));
   await render(
     <WalletProvider services={services}>
-      <ReceiveScreen account={account} onBackUp={onBackUp} onBack={() => undefined} />
+      <ReceiveScreen account={account} onBackUp={onBackUp} onBack={() => undefined} {...props} />
     </WalletProvider>,
   );
 }
@@ -33,18 +39,30 @@ describe('ReceiveScreen', () => {
     expect(remember).toHaveBeenCalledWith(testAccount.address);
   });
 
-  it('shows the address, the testnet warning and a testnet badge', async () => {
+  it('shows the code, the address in fours and which network to use', async () => {
     await show(testServices());
     expect(screen.getByTestId('receive-qr')).toBeOnTheScreen();
-    expect(screen.getByText(/Only send Sepolia test tokens here/)).toBeOnTheScreen();
-    expect(screen.getByText('Testnet')).toBeOnTheScreen();
+    expect(screen.getByLabelText('QR code for your address')).toBeOnTheScreen();
+    expect(screen.getByText('Only send Sepolia assets to this address.')).toBeOnTheScreen();
+    expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
-  it('names the account, tells the sender which network to pick and keeps the guardian on the code', async () => {
+  it('notes test mode on a test network', async () => {
     await show(testServices());
-    expect(screen.getByText('Works on every network')).toBeOnTheScreen();
-    expect(screen.getByText(/Ask the sender to choose Sepolia/)).toBeOnTheScreen();
-    expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('Test mode')).toBeOnTheScreen();
+    expect(screen.getByText('Test funds have no real value.')).toBeOnTheScreen();
+  });
+
+  it('shows network chips when there are two or more networks', async () => {
+    await show(testServices());
+    expect(screen.getByTestId('receive-network-picker')).toBeOnTheScreen();
+  });
+
+  it('hides network chips with a single network', async () => {
+    const services = testServices();
+    services.settings.set((value) => ({ ...value, enabledChainIds: [11155111] }));
+    await show(services);
+    expect(screen.queryByTestId('receive-network-picker')).toBeNull();
   });
 
   it('centres the address under the centred title', async () => {
@@ -73,7 +91,7 @@ describe('ReceiveScreen', () => {
     const onBackUp = jest.fn();
     await show(services, false, onBackUp);
     expect(screen.getByText('Back up before you receive')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Show my address anyway'));
+    await fireEvent.press(screen.getByText('Later'));
     expect(services.persona.get().receiveBackupSheetSeen).toBe(true);
     expect(onBackUp).not.toHaveBeenCalled();
   });
@@ -90,5 +108,61 @@ describe('ReceiveScreen', () => {
     services.persona.set((data) => ({ ...data, receiveBackupSheetSeen: true }));
     await show(services, false);
     expect(screen.queryByText('Back up before you receive')).toBeNull();
+  });
+
+  describe('loading', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('holds the code space with a skeleton until the address is derived', async () => {
+      await show(testServices(), true, undefined, { account: null });
+      expect(screen.queryByTestId('receive-qr')).toBeNull();
+      expect(screen.getByLabelText('Loading')).toBeOnTheScreen();
+      expect(screen.queryByText('Getting your address...')).toBeNull();
+    });
+
+    it('says what is happening after 2 s and offers Try again after 10 s', async () => {
+      const onRetry = jest.fn();
+      await show(testServices(), true, undefined, { account: null, onRetry });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2000);
+      });
+      expect(screen.getByText('Getting your address...')).toBeOnTheScreen();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(8000);
+      });
+      await fireEvent.press(screen.getByText('Try again'));
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers Try again at once when the address could not be derived', async () => {
+      await show(testServices(), true, undefined, { account: null, failed: true });
+      expect(screen.getByText('Try again')).toBeOnTheScreen();
+    });
+
+    it('does not ask for a backup before there is an address to receive on', async () => {
+      await show(testServices(), false, undefined, { account: null });
+      expect(screen.queryByText('Back up before you receive')).toBeNull();
+    });
+  });
+
+  describe('offline', () => {
+    it('keeps everything working and says the address still works', async () => {
+      const services = testServices();
+      services.connectivity.set({ offline: true });
+      await show(services);
+      expect(screen.getByText("You're offline. Your address still works.")).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Copy'));
+      expect(services.copied).toEqual([testAccount.address]);
+    });
+
+    it('stays quiet while online', async () => {
+      await show(testServices());
+      expect(screen.queryByTestId('receive-offline')).toBeNull();
+    });
   });
 });

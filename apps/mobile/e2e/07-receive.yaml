@@ -15,12 +15,10 @@ env:
 - tapOn: Receive
 - assertVisible:
     id: receive-qr
-# A banner is read out as one element on iOS (kind, title and message together), so its text is
-# matched as a part of that label.
-- assertVisible: .*Testnet.*
-- assertVisible: .*Test network. Only send Sepolia test tokens here; real funds sent here are lost..*
-- assertVisible: .*Works on every network.*
-- assertVisible: .*Ask the sender to choose Sepolia. Tokens sent on another network still arrive, just there..*
+# The note on a test network and the network to use are plain text under the code.
+- assertVisible: .*Test mode.*
+- assertVisible: .*Test funds have no real value.*
+- assertVisible: Only send Sepolia assets to this address.
 
 # The address is shown whole, in groups, and checksummed; the label reads it out the same way.
 - assertVisible:
@@ -33,7 +31,7 @@ env:
 # the field with that address and nothing else. The status line is not asserted by wording: the
 # public test account carries contract code on Sepolia, and a contract warning outranks the
 # "your own account" note.
-# The confirmation toast lasts four seconds and a tap on iOS can take longer than that to return,
+# The confirmation toast ("Address copied") lasts four seconds and a tap on iOS can take longer than that to return,
 # so the copy is proved by the paste below rather than by the toast.
 - tapOn:
     id: receive-copy
