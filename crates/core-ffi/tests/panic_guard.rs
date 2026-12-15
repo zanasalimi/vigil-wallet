@@ -23,6 +23,12 @@ const INFALLIBLE: &[&str] = &[
     "vault_slots",
     "book_empty",
     "normalise_password",
+    "attempt_state_new",
+    "attempt_begin",
+    "attempt_wait_secs",
+    "attempt_password_unlocked",
+    "attempt_biometric_result",
+    "password_required",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

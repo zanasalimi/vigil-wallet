@@ -4,6 +4,7 @@
 //! BIP-39 word indices.
 
 mod alerts;
+mod attempts;
 mod book;
 mod errors;
 mod guardian;
@@ -18,6 +19,10 @@ use vigil_core::keys as core;
 use zeroize::Zeroizing;
 
 pub use alerts::{FilterEntry, FilterUpdate, wake_matches};
+pub use attempts::{
+    AttemptCheck, Clock, attempt_begin, attempt_biometric_result, attempt_password_unlocked,
+    attempt_state_new, attempt_wait_secs, password_required,
+};
 pub use book::{
     BookError, BookPairing, BookView, CancelPlan, DelayReads, GuardianCandidate, GuardianKey,
     PairKey, PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan, SuccessorView, VaultKey,
@@ -27,15 +32,15 @@ pub use book::{
     book_renamed, book_replaced, book_slot_plan, book_staged, book_verified, book_view,
 };
 pub use errors::{BackupError, KeyError, UnlockError};
-pub use guardian::{DelayReads, FeeInput, GuardedVault, GuardianError, GuardianRequest};
+pub use guardian::{FeeInput, GuardianError, GuardianRequest};
 pub use hardware::{HardwareBinding, HardwareError, HardwareKind, SlotId};
 pub use pairing::{
-    PairError, PairedRecord, Pairing, ReleaseRequest, pair_release_reply,
+    Confirmed, PairError, PairedRecord, Pairing, ReleaseRequest, pair_release_reply,
     pair_sign_release_request, pair_verify_release_reply, pair_verify_release_request,
 };
 pub use session::{
-    BackupWritten, Confirmation, GatedSignError, GuardianKey, ImportedKey, KeyImported,
-    SealedPersona, Session, WordAnswer,
+    BackupWritten, Confirmation, GatedSignError, ImportedKey, KeyImported, SealedPersona, Session,
+    WordAnswer,
 };
 
 use crate::guard::guarded;

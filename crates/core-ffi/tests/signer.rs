@@ -14,10 +14,12 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use vigil_core::signing::{ConfirmGate, SignFailure};
 use vigil_core_ffi::{
-    BackupError, Confirmation, GatedSignError, GuardianKey, HardwareBinding, HardwareError,
+    BackupError, Clock, Confirmation, GatedSignError, GuardianKey, HardwareBinding, HardwareError,
     HardwareKind, KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, UnlockError, WordAnswer,
-    WordCount, bip39_words, normalise_password, open_backup, passphrase_strength, password_rules,
-    provision, restore, unlock, unlock_with_keys,
+    WordCount, attempt_begin, attempt_biometric_result, attempt_password_unlocked,
+    attempt_state_new, attempt_wait_secs, bip39_words, normalise_password, open_backup,
+    passphrase_strength, password_required, password_rules, provision, restore, unlock,
+    unlock_with_keys,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -472,4 +474,31 @@ fn guardian_words_are_shown_checked_and_restored_across_the_boundary() {
         session.check_guardian_words(vec![]).err(),
         Some(KeyError::Locked)
     );
+}
+
+#[test]
+fn the_attempt_counter_round_trips_through_stored_bytes_and_fails_closed() {
+    let clock = |uptime_secs| Clock {
+        wall_secs: 1_800_000_000 + uptime_secs,
+        boot_id: 3,
+        uptime_secs,
+    };
+    let mut state = attempt_state_new();
+    assert!(password_required(state.clone(), clock(0)));
+    for _ in 0..10 {
+        let check = attempt_begin(state, clock(10));
+        assert_eq!(check.wait_secs, 0);
+        state = check.state;
+    }
+    assert_eq!(attempt_wait_secs(state.clone(), clock(10)), 30);
+    assert_eq!(attempt_begin(state.clone(), clock(20)).wait_secs, 20);
+    state = attempt_password_unlocked(state, clock(40));
+    assert_eq!(attempt_wait_secs(state.clone(), clock(40)), 0);
+    assert!(!password_required(state.clone(), clock(41)));
+    for _ in 0..5 {
+        state = attempt_biometric_result(state, false);
+    }
+    assert!(password_required(state, clock(42)));
+
+    assert_eq!(attempt_begin(vec![], clock(50)).wait_secs, 3_600);
 }

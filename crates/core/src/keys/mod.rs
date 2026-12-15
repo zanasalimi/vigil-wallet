@@ -7,6 +7,7 @@
 //! `Clone`.
 
 mod aead;
+mod attempts;
 pub mod backup;
 mod common;
 mod error;
@@ -22,6 +23,9 @@ mod session_guardian;
 mod slot;
 mod store;
 
+pub use attempts::{
+    ATTEMPT_STATE_LEN, AttemptState, BIOMETRIC_FAILURES, Clock, PASSWORD_INTERVAL_SECS,
+};
 pub use backup::{
     BACKUP_FILE_LEN, OpenedBackup, PassphraseStrength, open_backup, passphrase_strength,
 };
