@@ -29,7 +29,7 @@ final class CoreKeysAdapter: KeyCore {
   }
 
   func provision(
-    seed: CoreSeed, mode: InstallMode, pin: Data, params: KdfParams, presenceKeyA: Data?,
+    seed: CoreSeed, mode: InstallMode, password: Data, params: KdfParams, presenceKeyA: Data?,
     presenceKeyB: Data?, hardware: HardwareDevice
   ) throws -> Provisioned {
     guard let adapterSeed = seed as? AdapterSeed, let inner = adapterSeed.seed else {
@@ -37,7 +37,7 @@ final class CoreKeysAdapter: KeyCore {
     }
     do {
       let blobs = try CoreFfi.provision(
-        seed: inner, mode: mode == .guardian ? .guardian : .wallet, pin: pin,
+        seed: inner, mode: mode == .guardian ? .guardian : .wallet, pin: password,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
@@ -54,10 +54,10 @@ final class CoreKeysAdapter: KeyCore {
     } catch { throw KeyFailure(code: .internal) }
   }
 
-  func unlock(pin: Data, slotA: Data, slotB: Data, hardware: HardwareDevice) throws -> CoreSession {
+  func unlock(password: Data, slotA: Data, slotB: Data, hardware: HardwareDevice) throws -> CoreSession {
     do {
       return try AdapterSession(
-        CoreFfi.unlock(pin: pin, slotA: slotA, slotB: slotB, hardware: HardwareBridge(hardware)))
+        CoreFfi.unlock(pin: password, slotA: slotA, slotB: slotB, hardware: HardwareBridge(hardware)))
     } catch { throw unlockFailure(error) }
   }
 
@@ -66,6 +66,12 @@ final class CoreKeysAdapter: KeyCore {
       return try AdapterSession(CoreFfi.unlockWithKeys(keyA: keyA, keyB: keyB, slotA: slotA, slotB: slotB))
     } catch { throw unlockFailure(error) }
   }
+
+  // The bindings do not export the password rules yet, so both answer as unavailable and the
+  // callers fall back to refusing a new password rather than guessing at the rules.
+  func normalisePassword(_ text: String) throws -> Data { throw KeyFailure(code: .notAvailable) }
+
+  func passwordSettable(_ password: Data) throws -> Bool { throw KeyFailure(code: .notAvailable) }
 
   func passphraseAcceptable(_ passphrase: Data) -> Bool {
     CoreFfi.passphraseStrength(passphrase: passphrase).acceptable
@@ -78,7 +84,7 @@ final class CoreKeysAdapter: KeyCore {
   }
 
   func restore(
-    backup: CoreBackup, mode: InstallMode, pin: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
+    backup: CoreBackup, mode: InstallMode, password: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
     hardware: HardwareDevice
   ) throws -> Provisioned {
     guard let adapterBackup = backup as? AdapterBackup, let inner = adapterBackup.backup else {
@@ -86,7 +92,7 @@ final class CoreKeysAdapter: KeyCore {
     }
     do {
       let blobs = try CoreFfi.restore(
-        backup: inner, mode: mode == .guardian ? .guardian : .wallet, pin: pin,
+        backup: inner, mode: mode == .guardian ? .guardian : .wallet, pin: password,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
         presenceKeyA: presenceKeyA, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
@@ -325,7 +331,7 @@ private final class AdapterSession: CoreSession {
     let mapped: CoreFfi.Confirmation
     switch confirmation {
     case let .presence(signature): mapped = .presence(signature: signature)
-    case let .pin(pin): mapped = .pin(pin: pin)
+    case let .password(password): mapped = .pin(pin: password)
     }
     do {
       return try session.sign(
@@ -342,9 +348,9 @@ private final class AdapterSession: CoreSession {
     do { return try session.storeSeal(document: document) } catch { throw keyFailure(error) }
   }
 
-  func changePin(newPin: Data, otherSlot: Data, hardware: HardwareDevice) throws -> Data {
+  func changePassword(newPassword: Data, otherSlot: Data, hardware: HardwareDevice) throws -> Data {
     do {
-      return try session.changePin(newPin: newPin, otherSlot: otherSlot, hardware: HardwareBridge(hardware))
+      return try session.changePin(newPin: newPassword, otherSlot: otherSlot, hardware: HardwareBridge(hardware))
     } catch { throw keyFailure(error) }
   }
 
@@ -356,14 +362,14 @@ private final class AdapterSession: CoreSession {
     do { return try session.presenceKey() } catch { throw keyFailure(error) }
   }
 
-  func replacePresenceKey(pin: Data, presenceKey: Data?, hardware: HardwareDevice) throws -> Data {
+  func replacePresenceKey(password: Data, presenceKey: Data?, hardware: HardwareDevice) throws -> Data {
     do {
-      return try session.replacePresenceKey(pin: pin, presenceKey: presenceKey, hardware: HardwareBridge(hardware))
+      return try session.replacePresenceKey(pin: password, presenceKey: presenceKey, hardware: HardwareBridge(hardware))
     } catch { throw keyFailure(error) }
   }
 
-  func revealSeed(pin: Data, hardware: HardwareDevice) throws -> Data {
-    do { return try session.revealSeed(pin: pin, hardware: HardwareBridge(hardware)) } catch { throw keyFailure(error) }
+  func revealSeed(password: Data, hardware: HardwareDevice) throws -> Data {
+    do { return try session.revealSeed(pin: password, hardware: HardwareBridge(hardware)) } catch { throw keyFailure(error) }
   }
 
   func backupSeal(
@@ -379,13 +385,16 @@ private final class AdapterSession: CoreSession {
     } catch { throw keyFailure(error) }
   }
 
-  func sealDecoy(duressPin: Data, presenceKeyB: Data?, hardware: HardwareDevice) throws -> SealedPersona {
+  // The bindings still seal from slot A only, so a request from slot B is refused by the core.
+  func sealOther(newPassword: Data, presenceKey: Data?, hardware: HardwareDevice) throws -> SealedPersona {
     do {
       let sealed = try session.sealDecoy(
-        duressPin: duressPin, presenceKeyB: presenceKeyB, hardware: HardwareBridge(hardware))
+        duressPin: newPassword, presenceKeyB: presenceKey, hardware: HardwareBridge(hardware))
       return SealedPersona(slot: sealed.slot, store: sealed.store)
     } catch { throw keyFailure(error) }
   }
+
+  func clearOther(hardware: HardwareDevice) throws -> SealedPersona { throw KeyFailure(code: .notAvailable) }
 
   func lock() { session.lock() }
 }
@@ -521,9 +530,9 @@ private func keyFailure(_ error: Error) -> KeyFailure {
   let code: KeyFailureCode
   switch mapped {
   case .InvalidEntropy: code = .invalidEntropy
-  case .InvalidPin: code = .invalidPin
-  case .WrongPin: code = .wrongPin
-  case .PinsEqual: code = .pinsEqual
+  case .InvalidPin: code = .invalidPassword
+  case .WrongPin: code = .wrongPassword
+  case .PinsEqual: code = .passwordsEqual
   case .IndexOutOfRange: code = .indexOutOfRange
   case .InvalidWordCount: code = .invalidWordCount
   case .InvalidChecksum: code = .invalidChecksum
@@ -555,7 +564,7 @@ private func backupFailure(_ error: Error) -> BackupFailure {
 private func unlockFailure(_ error: Error) -> UnlockFailure {
   guard let mapped = error as? CoreFfi.UnlockError else { return UnlockFailure(code: .internal) }
   switch mapped {
-  case .WrongPin: return UnlockFailure(code: .wrongPin)
+  case .WrongPin: return UnlockFailure(code: .wrongPassword)
   case .Corrupted: return UnlockFailure(code: .corrupted)
   case .UnsupportedVersion: return UnlockFailure(code: .unsupportedVersion)
   case .Hardware: return UnlockFailure(code: .hardware)

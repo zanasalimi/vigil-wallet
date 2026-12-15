@@ -1,0 +1,48 @@
+import Foundation
+
+/// What submitting the password field does. Chosen by the screen, carried out natively.
+enum SecretPurpose: String, CaseIterable {
+  case unlock
+  case set
+  case confirmSet = "confirm_set"
+  case change
+  case second
+  case signFallback = "sign_fallback"
+  case erase
+
+  /// The steps where a new password is chosen show the rule lines and the strength meter.
+  var choosesPassword: Bool { self == .set || self == .change || self == .second }
+}
+
+/// The submit button's text, named by key; the words themselves come from native copy.
+enum SubmitLabel: String, CaseIterable {
+  case unlock, `continue`, next, done
+}
+
+/// How a submit ended. Only the outcome crosses to JavaScript, never a character or a length.
+enum SecretOutcome: Equatable {
+  case unlocked(mustSetPassword: Bool)
+  /// `triesLeft` is drawn in the native view and not sent.
+  case wrong(triesLeft: Int?)
+  case lockedOut(remainingMillis: Int64)
+  case weak, mismatch, differentRequired, done, cancelled, failed
+
+  var event: [String: Any] {
+    switch self {
+    case let .unlocked(mustSet): return ["outcome": "unlocked", "mustSetPassword": mustSet]
+    case .wrong: return ["outcome": "wrong"]
+    case let .lockedOut(remaining): return ["outcome": "locked_out", "remainingMs": Double(remaining)]
+    case .weak: return ["outcome": "weak"]
+    case .mismatch: return ["outcome": "mismatch"]
+    case .differentRequired: return ["outcome": "different_required"]
+    case .done: return ["outcome": "done"]
+    case .cancelled: return ["outcome": "cancelled"]
+    case .failed: return ["outcome": "failed"]
+    }
+  }
+}
+
+/// Whether the field is empty, and only for the steps whose Next button needs it.
+func stateEvent(_ purpose: SecretPurpose, empty: Bool) -> [String: Any]? {
+  [.set, .confirmSet, .second].contains(purpose) ? ["empty": empty] : nil
+}

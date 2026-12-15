@@ -1,0 +1,247 @@
+import XCTest
+
+@testable import VigilSigner
+
+private final class MemoryFiles: SlotFiles {
+  var files: [VaultStorage.Name: Data] = [
+    .slotA: Data(repeating: 1, count: 8), .slotB: Data(repeating: 2, count: 8),
+    .storeA: Data(repeating: 3, count: 8), .storeB: Data(repeating: 4, count: 8),
+  ]
+
+  func slots() throws -> (a: Data, b: Data) {
+    guard let a = files[.slotA], let b = files[.slotB] else { throw SignerError.notProvisioned }
+    return (a, b)
+  }
+
+  func update(_ changes: [VaultStorage.Name: Data]) throws {
+    for (name, data) in changes { files[name] = data }
+  }
+}
+
+private final class MemoryStore: AttemptStore {
+  var record: AttemptRecord?
+  func read() -> AttemptRecord? { record }
+  func write(_ record: AttemptRecord) { self.record = record }
+}
+
+private final class FixedClock: BootClock {
+  func elapsedMillis() -> Int64 { 1_000 }
+  func bootId() -> String { "boot-1" }
+  func wallMillis() -> Int64 { 1_700_000_000_000 }
+}
+
+private final class NoHardware: HardwareDevice {
+  func derive(slot: SlotLetter, input: Data) throws -> Data { throw HardwareFailure(code: .unavailable) }
+}
+
+private final class FakeSession: PasswordSession {
+  let letter: SlotLetter
+  var onChange: (Data, Data) throws -> Data = { _, _ in throw KeyFailure(code: .internal) }
+  var onSealOther: () throws -> SealedPersona = { throw KeyFailure(code: .internal) }
+  var onClearOther: () throws -> SealedPersona = { throw KeyFailure(code: .internal) }
+  private(set) var closed = false
+
+  init(_ letter: SlotLetter) { self.letter = letter }
+
+  func slot() -> SlotLetter { letter }
+  func changePassword(newPassword: Data, otherSlot: Data, hardware: HardwareDevice) throws -> Data {
+    try onChange(newPassword, otherSlot)
+  }
+  func sealOther(newPassword: Data, presenceKey: Data?, hardware: HardwareDevice) throws -> SealedPersona {
+    try onSealOther()
+  }
+  func clearOther(hardware: HardwareDevice) throws -> SealedPersona { try onClearOther() }
+  func lock() { closed = true }
+}
+
+/// "real one!!" and the old PIN "123456" open slot A, "other one!!" opens slot B and "broken!!!!"
+/// fails in the hardware. The core accepts a new password of ten bytes or more.
+private final class FakeCore {
+  private(set) var unlocks = 0
+  private(set) var opened: [FakeSession] = []
+
+  func open(_ password: Data) throws -> PasswordSession {
+    unlocks += 1
+    let session: FakeSession
+    switch String(decoding: password, as: UTF8.self) {
+    case "real one!!", "123456": session = FakeSession(.a)
+    case "other one!!": session = FakeSession(.b)
+    case "broken!!!!": throw UnlockFailure(code: .hardware)
+    default: throw UnlockFailure(code: .wrongPassword)
+    }
+    opened.append(session)
+    return session
+  }
+
+  func settable(_ password: Data) throws -> Bool { password.count >= 10 }
+}
+
+final class PasswordFlowsTests: XCTestCase {
+  private let files = MemoryFiles()
+  private let store = MemoryStore()
+  private lazy var counter = AttemptCounter(store: store, clock: FixedClock())
+  private lazy var flows = PasswordFlows(files: files, counter: counter, hardware: NoHardware())
+  private let core = FakeCore()
+
+  override func setUpWithError() throws { try counter.initialize() }
+
+  private func bytes(_ text: String) -> Data { Data(text.utf8) }
+
+  private func unlock(_ text: String) -> PasswordUnlock {
+    flows.unlock(bytes(text), open: { password, _, _ in try core.open(password) }, settable: core.settable)
+  }
+
+  private func unlock(_ password: Data) -> PasswordUnlock {
+    flows.unlock(password, open: { password, _, _ in try core.open(password) }, settable: core.settable)
+  }
+
+  private func refused(_ result: PasswordUnlock) -> SecretOutcome? {
+    if case let .refused(outcome) = result { return outcome }
+    return nil
+  }
+
+  func testASecondPasswordFromSlotAReplacesSlotBAndItsStoreOnly() {
+    let session = FakeSession(.a)
+    session.onSealOther = { SealedPersona(slot: Data(repeating: 5, count: 8), store: Data(repeating: 6, count: 8)) }
+    XCTAssertEqual(flows.sealOther(session, newPassword: bytes("second one!"), presenceKey: nil, settable: core.settable), .done)
+    XCTAssertEqual(files.files[.slotA], Data(repeating: 1, count: 8))
+    XCTAssertEqual(files.files[.slotB], Data(repeating: 5, count: 8))
+    XCTAssertEqual(files.files[.storeA], Data(repeating: 3, count: 8))
+    XCTAssertEqual(files.files[.storeB], Data(repeating: 6, count: 8))
+  }
+
+  func testASecondPasswordFromSlotBDoesTheSameWorkOnSlotA() {
+    let session = FakeSession(.b)
+    session.onSealOther = { SealedPersona(slot: Data(repeating: 5, count: 8), store: Data(repeating: 6, count: 8)) }
+    XCTAssertEqual(flows.sealOther(session, newPassword: bytes("second one!"), presenceKey: nil, settable: core.settable), .done)
+    XCTAssertEqual(files.files[.slotA], Data(repeating: 5, count: 8))
+    XCTAssertEqual(files.files[.slotB], Data(repeating: 2, count: 8))
+    XCTAssertEqual(files.files[.storeA], Data(repeating: 6, count: 8))
+    XCTAssertEqual(files.files[.storeB], Data(repeating: 4, count: 8))
+  }
+
+  func testASecondPasswordEqualToThisOneAsksForADifferentOneAndWritesNothing() {
+    let before = files.files
+    let session = FakeSession(.a)
+    session.onSealOther = { throw KeyFailure(code: .passwordsEqual) }
+    XCTAssertEqual(
+      flows.sealOther(session, newPassword: bytes("real one!!!"), presenceKey: nil, settable: core.settable),
+      .differentRequired)
+    XCTAssertEqual(files.files, before)
+  }
+
+  func testASecondPasswordTheCoreWillNotSetIsWeakAndNeverReachesTheSession() {
+    var called = false
+    let session = FakeSession(.a)
+    session.onSealOther = {
+      called = true
+      return SealedPersona(slot: Data(), store: Data())
+    }
+    XCTAssertEqual(flows.sealOther(session, newPassword: bytes("password1234"), presenceKey: nil, settable: { _ in false }), .weak)
+    XCTAssertFalse(called)
+  }
+
+  func testACoreThatCannotJudgeThePasswordSetsNothing() {
+    let session = FakeSession(.a)
+    session.onSealOther = { SealedPersona(slot: Data(), store: Data()) }
+    let unavailable: (Data) throws -> Bool = { _ in throw KeyFailure(code: .notAvailable) }
+    XCTAssertEqual(flows.sealOther(session, newPassword: bytes("second one!"), presenceKey: nil, settable: unavailable), .weak)
+  }
+
+  func testRemovingTheSecondPasswordResealsTheOtherSlot() {
+    let session = FakeSession(.b)
+    session.onClearOther = { SealedPersona(slot: Data(repeating: 7, count: 8), store: Data(repeating: 8, count: 8)) }
+    XCTAssertEqual(flows.clearOther(session), .done)
+    XCTAssertEqual(files.files[.slotA], Data(repeating: 7, count: 8))
+    XCTAssertEqual(files.files[.storeA], Data(repeating: 8, count: 8))
+    XCTAssertEqual(files.files[.slotB], Data(repeating: 2, count: 8))
+  }
+
+  func testAPasswordChangeResealsThisSlotAgainstTheOtherOne() {
+    var other: Data?
+    let session = FakeSession(.a)
+    session.onChange = { _, slot in
+      other = slot
+      return Data(repeating: 9, count: 8)
+    }
+    XCTAssertEqual(flows.change(session, newPassword: bytes("new password"), settable: core.settable), .done)
+    XCTAssertEqual(other, Data(repeating: 2, count: 8))
+    XCTAssertEqual(files.files[.slotA], Data(repeating: 9, count: 8))
+    XCTAssertEqual(store.record?.attempts, 0)
+  }
+
+  func testANewPasswordThatOpensTheOtherSlotAsksForADifferentOne() {
+    let session = FakeSession(.a)
+    session.onChange = { _, _ in throw KeyFailure(code: .passwordsEqual) }
+    XCTAssertEqual(flows.change(session, newPassword: bytes("other one!!"), settable: core.settable), .differentRequired)
+    XCTAssertEqual(files.files[.slotA], Data(repeating: 1, count: 8))
+  }
+
+  func testAWeakNewPasswordIsRefusedBeforeTheSessionSeesIt() {
+    let session = FakeSession(.a)
+    var called = false
+    session.onChange = { _, _ in
+      called = true
+      return Data()
+    }
+    XCTAssertEqual(flows.change(session, newPassword: bytes("short"), settable: core.settable), .weak)
+    XCTAssertFalse(called)
+  }
+
+  func testAPasswordUnlockOpensTheSlotItBelongsToAndResetsTheCounter() {
+    store.record?.attempts = 3
+    guard case let .opened(session, mustSet) = unlock("other one!!") else { return XCTFail("not opened") }
+    XCTAssertEqual(session.slot(), .b)
+    XCTAssertFalse(mustSet)
+    XCTAssertEqual(store.record?.attempts, 0)
+    XCTAssertFalse(counter.passwordRequired())
+  }
+
+  func testAnOldPinStillOpensItsSlotAndAsksForAPasswordToBeSet() {
+    guard case let .opened(session, mustSet) = unlock("123456") else { return XCTFail("not opened") }
+    XCTAssertEqual(session.slot(), .a)
+    XCTAssertTrue(mustSet)
+  }
+
+  func testAWrongPasswordIsCountedBeforeTheCoreRuns() {
+    var seen = -1
+    let result = flows.unlock(
+      bytes("nope nope!"),
+      open: { _, _, _ in
+        seen = self.store.record?.attempts ?? -1
+        throw UnlockFailure(code: .wrongPassword)
+      }, settable: core.settable)
+    XCTAssertEqual(refused(result), .wrong(triesLeft: nil))
+    XCTAssertEqual(seen, 1)
+  }
+
+  func testTheTenthWrongPasswordLocksTheEntryAndTheNextOneIsNotTried() {
+    for _ in 0..<9 { _ = unlock("nope nope!") }
+    XCTAssertEqual(refused(unlock("nope nope!")), .lockedOut(remainingMillis: 30_000))
+    let tries = core.unlocks
+    XCTAssertEqual(refused(unlock("real one!!")), .lockedOut(remainingMillis: 30_000))
+    XCTAssertEqual(core.unlocks, tries)
+  }
+
+  func testTheNinthWrongPasswordSaysOneTryIsLeft() {
+    for _ in 0..<8 { _ = unlock("nope nope!") }
+    XCTAssertEqual(refused(unlock("nope nope!")), .wrong(triesLeft: 1))
+  }
+
+  func testEmptyOrOversizedInputCostsNoAttempt() {
+    XCTAssertEqual(refused(unlock(Data())), .wrong(triesLeft: nil))
+    XCTAssertEqual(refused(unlock(Data(repeating: 97, count: 257))), .wrong(triesLeft: nil))
+    XCTAssertEqual(core.unlocks, 0)
+    XCTAssertEqual(store.record?.attempts, 0)
+  }
+
+  func testAHardwareFailureIsNotAWrongPassword() {
+    XCTAssertEqual(refused(unlock("broken!!!!")), .failed)
+  }
+
+  func testCheckingTheCurrentPasswordAcceptsOnlyTheOpenSlotsOwn() {
+    XCTAssertEqual(flows.verify(bytes("real one!!"), expected: .a, open: { password, _, _ in try core.open(password) }), .done)
+    XCTAssertEqual(flows.verify(bytes("other one!!"), expected: .a, open: { password, _, _ in try core.open(password) }), .wrong(triesLeft: nil))
+    XCTAssertTrue(core.opened.allSatisfy(\.closed))
+  }
+}
