@@ -63,6 +63,26 @@ describe('composeHomeBanners', () => {
     });
   });
 
+  it('orders banners alerts, approvals, backup, mainnet, delay note, unreachable', () => {
+    const ids = composeHomeBanners({
+      ...base,
+      alerts: [permissionAlert],
+      approvals: { count: 1, signature: 'a' },
+      backedUp: false,
+      mainnetNetwork: 'Ethereum',
+      delayNote: true,
+      unreachable: ['Sepolia'],
+    }).map((banner) => banner.id);
+    expect(ids).toEqual([
+      'permission',
+      'approvals',
+      'backup',
+      'mainnet',
+      'delay-note',
+      'unreachable-Sepolia',
+    ]);
+  });
+
   it('counts approvals and lets the warning be dismissed', () => {
     const [banner] = composeHomeBanners({
       ...base,
