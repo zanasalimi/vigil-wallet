@@ -1,0 +1,182 @@
+import type { ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { AppText } from '../../components/AppText';
+import { Button } from '../../components/Button';
+import { EmptyState } from '../../components/EmptyState';
+import { HoldButton } from '../../components/HoldButton';
+import { ProgressLine } from '../../components/ProgressLine';
+import type { SlowOpPhase } from '../../components/slowOp';
+import { vaultActionCopy } from '../../copy/vaultActions';
+import { formatTokenDetail } from '../../money/amount';
+import type { CameraPermission } from '../../pairing/PairingView';
+import { FrameQr } from '../../pairing/FrameQr';
+import { Screen } from '../../screens/Screen';
+import { theme } from '../../theme';
+import { formatCountdown } from '../../vaults/format';
+import type { ReleaseRequest } from '../service';
+import type { FailReason } from '../types';
+import { ScanStage } from './ScanStage';
+
+const text = vaultActionCopy.release;
+
+export type ReleaseStage =
+  | { kind: 'scan' }
+  | { kind: 'verifying' }
+  | { kind: 'review'; request: ReleaseRequest }
+  | { kind: 'releasing' }
+  | { kind: 'answer'; frames: readonly string[] }
+  | { kind: 'error'; reason: FailReason };
+
+export interface ReleaseViewProps {
+  stage: ReleaseStage;
+  permission: CameraPermission;
+  onRequestPermission: () => void;
+  renderCamera: (onCode: (data: string) => void) => ReactNode;
+  onCode: (data: string) => void;
+  symbol: string;
+  decimals: number;
+  /** Seconds left before the owner's request stops working. */
+  secondsLeft: number;
+  phase: SlowOpPhase;
+  onRelease: () => void;
+  onDecline: () => void;
+  onKeepWaiting: () => void;
+  onRetry: () => void;
+  onShare: (text: string) => void;
+  onClose: () => void;
+}
+
+const shortAddress = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
+
+function errorWords(reason: FailReason): string {
+  if (reason === 'invalid') return text.invalid;
+  if (reason === 'expired') return text.expired;
+  if (reason === 'offline') return text.offline;
+  return text.error;
+}
+
+/** The guardian's side of an early release: read the request, check who asks, hold to answer. */
+export function ReleaseView(props: ReleaseViewProps) {
+  const { stage } = props;
+  const body = (() => {
+    switch (stage.kind) {
+      case 'scan':
+        return (
+          <ScanStage
+            permission={props.permission}
+            onRequestPermission={props.onRequestPermission}
+            renderCamera={props.renderCamera}
+            onCode={props.onCode}
+            hint={text.scanHint}
+          />
+        );
+      case 'verifying':
+        return (
+          <ProgressLine
+            phase={props.phase === 'idle' ? 'explain' : props.phase}
+            words={text.verifying}
+            actions={[{ label: text.tryAgain, onPress: props.onRetry }]}
+          />
+        );
+      case 'review': {
+        const expired = props.secondsLeft <= 0;
+        return (
+          <View style={styles.block}>
+            <AppText variant="callout" color="secondary">
+              {text.body(stage.request.ownerName)}
+            </AppText>
+            <View style={styles.card}>
+              <AppText variant="subhead" color="secondary">
+                {text.amountLabel}
+              </AppText>
+              <AppText variant="title-2" testID="release-amount">
+                {`${formatTokenDetail(stage.request.value, props.decimals)} ${props.symbol}`}
+              </AppText>
+              <AppText variant="subhead" color="secondary">
+                {text.toLabel}
+              </AppText>
+              <AppText variant="callout">{shortAddress(stage.request.to)}</AppText>
+            </View>
+            <AppText variant="callout" color={expired ? 'danger' : 'secondary'}>
+              {expired ? text.expired : text.expires(formatCountdown(props.secondsLeft))}
+            </AppText>
+            <HoldButton
+              verb="release"
+              variant="primary"
+              size="lg"
+              state={expired ? 'disabled' : 'default'}
+              onConfirm={props.onRelease}
+              testID="release-hold"
+            />
+            <Button
+              label={text.decline}
+              variant="ghost"
+              size="lg"
+              width="full"
+              onPress={props.onDecline}
+            />
+          </View>
+        );
+      }
+      case 'releasing':
+        return (
+          <ProgressLine
+            phase={props.phase}
+            words={text.releasing}
+            actions={[{ label: text.keepWaiting, onPress: props.onKeepWaiting }]}
+          />
+        );
+      case 'answer':
+        return (
+          <View style={styles.block}>
+            <AppText variant="callout" color="secondary">
+              {text.answerBody}
+            </AppText>
+            <FrameQr parts={stage.frames} onShare={props.onShare} />
+            <Button
+              label={text.done}
+              variant="primary"
+              size="lg"
+              width="full"
+              onPress={props.onClose}
+            />
+          </View>
+        );
+      case 'error':
+        return (
+          <EmptyState
+            mood="warn"
+            title={errorWords(stage.reason)}
+            body=""
+            actionLabel={text.tryAgain}
+            onAction={props.onRetry}
+          />
+        );
+    }
+  })();
+  return (
+    <Screen
+      title={
+        stage.kind === 'answer'
+          ? text.answerTitle
+          : stage.kind === 'scan'
+            ? text.scanTitle
+            : text.title
+      }
+      onBack={props.onClose}
+    >
+      {body}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  block: { gap: theme.space['4'] },
+  card: {
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.lg,
+    gap: theme.space['1'],
+    padding: theme.space['4'],
+  },
+});

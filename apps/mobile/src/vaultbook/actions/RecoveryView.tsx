@@ -1,0 +1,178 @@
+import { useEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { AppText } from '../../components/AppText';
+import { Button } from '../../components/Button';
+import { EmptyState } from '../../components/EmptyState';
+import { ProgressLine } from '../../components/ProgressLine';
+import { RoleChip } from '../../components/RoleChip';
+import type { SlowOpPhase } from '../../components/slowOp';
+import { displayVaultName } from '../../components/vaultName';
+import { vaultActionCopy } from '../../copy/vaultActions';
+import { Screen } from '../../screens/Screen';
+import { theme } from '../../theme';
+import type { RecoveryCandidate } from '../service';
+
+const text = vaultActionCopy.recovery;
+
+export type RecoveryStage =
+  | { kind: 'looking' }
+  | {
+      kind: 'list';
+      candidates: readonly RecoveryCandidate[];
+      /** The candidate whose native confirmation window is open. */
+      verifying: string | null;
+      verified: readonly string[];
+    }
+  | { kind: 'error' }
+  | { kind: 'offline' };
+
+export interface RecoveryViewProps {
+  stage: RecoveryStage;
+  phase: SlowOpPhase;
+  onVerify: (id: string) => void;
+  onNotMine: (id: string) => void;
+  onDone: () => void;
+  onLater: () => void;
+  onRetry: () => void;
+  onKeepWaiting: () => void;
+  /** Nothing was found, so the screen is never shown. */
+  onSkip: () => void;
+}
+
+/** After a restore: the vaults the network says belong to this wallet, to confirm one by one. */
+export function RecoveryView(props: RecoveryViewProps) {
+  const { stage } = props;
+  const empty = stage.kind === 'list' && stage.candidates.length === 0;
+  const { onSkip } = props;
+  useEffect(() => {
+    if (empty) onSkip();
+  }, [empty, onSkip]);
+  if (empty) return null;
+
+  const body = (() => {
+    switch (stage.kind) {
+      case 'looking':
+        return (
+          <ProgressLine
+            phase={props.phase}
+            words={text.looking}
+            actions={[
+              { label: text.keepWaiting, onPress: props.onKeepWaiting },
+              { label: text.later, onPress: props.onLater },
+            ]}
+          />
+        );
+      case 'list':
+        return (
+          <View style={styles.block}>
+            <AppText variant="callout" color="secondary">
+              {text.body}
+            </AppText>
+            {stage.candidates.map((candidate) => {
+              const confirmed = stage.verified.includes(candidate.id);
+              const busy = stage.verifying !== null;
+              return (
+                <View key={candidate.id} style={styles.card} testID={`candidate-${candidate.id}`}>
+                  <View style={styles.head}>
+                    <View style={styles.name}>
+                      <AppText variant="headline">{displayVaultName(candidate.name)}</AppText>
+                      <AppText variant="caption" color="secondary">
+                        {candidate.network}
+                      </AppText>
+                    </View>
+                    <RoleChip role={candidate.role} testID={`role-${candidate.id}`} />
+                  </View>
+                  {confirmed ? (
+                    <AppText variant="callout" color="success">
+                      {text.verified}
+                    </AppText>
+                  ) : (
+                    <>
+                      {stage.verifying === candidate.id ? (
+                        <AppText variant="callout" color="secondary">
+                          {text.verifying}
+                        </AppText>
+                      ) : null}
+                      <View style={styles.actions}>
+                        <Button
+                          label={text.verify}
+                          variant="primary"
+                          size="md"
+                          width="fill"
+                          state={busy ? 'disabled' : 'default'}
+                          onPress={() => {
+                            props.onVerify(candidate.id);
+                          }}
+                        />
+                        <Button
+                          label={text.notMine}
+                          variant="ghost"
+                          size="md"
+                          width="fill"
+                          state={busy ? 'disabled' : 'default'}
+                          onPress={() => {
+                            props.onNotMine(candidate.id);
+                          }}
+                        />
+                      </View>
+                    </>
+                  )}
+                </View>
+              );
+            })}
+            <Button
+              label={text.done}
+              variant="primary"
+              size="lg"
+              width="full"
+              onPress={props.onDone}
+            />
+          </View>
+        );
+      case 'error':
+        return (
+          <View style={styles.block}>
+            <EmptyState
+              mood="warn"
+              title={text.error}
+              body=""
+              actionLabel={text.tryAgain}
+              onAction={props.onRetry}
+            />
+            <Button
+              label={text.later}
+              variant="ghost"
+              size="lg"
+              width="full"
+              onPress={props.onLater}
+            />
+          </View>
+        );
+      case 'offline':
+        return (
+          <EmptyState
+            mood="sleep"
+            title={text.offlineTitle}
+            body={text.offlineBody}
+            actionLabel={text.later}
+            onAction={props.onLater}
+          />
+        );
+    }
+  })();
+  return <Screen title={text.title}>{body}</Screen>;
+}
+
+const styles = StyleSheet.create({
+  block: { gap: theme.space['4'] },
+  card: {
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.lg,
+    gap: theme.space['3'],
+    padding: theme.space['4'],
+  },
+  head: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
+  name: { flex: 1, gap: theme.space['1'] },
+  actions: { flexDirection: 'row', gap: theme.space['2'] },
+});
