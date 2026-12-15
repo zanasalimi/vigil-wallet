@@ -94,6 +94,8 @@ internal object Sizes {
   const val GUARDIAN_LG = 168
   const val GUARDIAN_XL = 200
   const val GUARDIAN_HERO = 240
+  const val ICON_XL = 56
+  const val ICON_PLATE = 112
   const val DISABLED_ALPHA = 0.35f
   const val SCRIM_ALPHA = 0.6f
 }

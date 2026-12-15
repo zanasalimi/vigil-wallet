@@ -20,4 +20,7 @@ export const migrationCopy = {
   securing: nativeCopy['duress.migrate_securing'],
   securingStuck: nativeCopy['duress.migrate_securing_stuck'],
   holdVerb: 'set',
+  doneTitle: "You're set",
+  doneBody: 'Use your password the next time you open Vigil. The old PIN no longer works.',
+  open: 'Open Vigil',
 } as const;

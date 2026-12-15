@@ -108,7 +108,7 @@ describe('SettingsScreen groups', () => {
   it('keeps password, biometrics and auto-lock together under Security', async () => {
     await mount();
     const rows = screen.getAllByTestId(/^settings-(change-password|biometrics|auto-lock)$/);
-    expect(rows.map((row) => row.props.testID)).toEqual([
+    expect(rows.map((row) => row.props['testID'])).toEqual([
       'settings-change-password',
       'settings-biometrics',
       'settings-auto-lock',

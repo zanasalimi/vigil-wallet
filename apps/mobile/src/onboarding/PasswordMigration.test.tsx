@@ -42,12 +42,12 @@ describe('S79 password after the update', () => {
     await setup();
     expect(screen.getByText(migrationCopy.title)).toBeOnTheScreen();
     expect(secretFieldHarness.latest().purpose).toBe('change');
-    expect(screen.getByTestId('migration-step')).toHaveTextContent(migrationCopy.step(1, 2));
+    expect(screen.getByTestId('onboarding-bar-title')).toHaveTextContent(migrationCopy.step(1, 2));
     await answer('done');
     expect(secretFieldHarness.latest().purpose).toBe('confirm_set');
     await answer('done');
     expect(await screen.findByTestId('migration-second')).toBeOnTheScreen();
-    expect(screen.getByTestId('migration-step')).toHaveTextContent(migrationCopy.step(2, 2));
+    expect(screen.getByTestId('onboarding-bar-title')).toHaveTextContent(migrationCopy.step(2, 2));
   });
 
   it('shows a refused entry in words and stays on the step', async () => {
@@ -62,6 +62,10 @@ describe('S79 password after the update', () => {
     await answer('done');
     await answer('done');
     await fireEvent.press(await screen.findByTestId('migration-skip'));
+    expect(shell.finishMigration).not.toHaveBeenCalled();
+    expect(screen.getByText(migrationCopy.doneTitle)).toBeOnTheScreen();
+    expect(screen.getByText(migrationCopy.doneBody)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('migration-open'));
     expect(shell.finishMigration).toHaveBeenCalled();
   });
 
@@ -76,6 +80,8 @@ describe('S79 password after the update', () => {
       await jest.advanceTimersByTimeAsync(1300);
     });
     expect(vault.calls).toContain('setSecondPassword');
+    expect(await screen.findByTestId('migration-done')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('migration-open'));
     expect(shell.finishMigration).toHaveBeenCalled();
     jest.useRealTimers();
   });

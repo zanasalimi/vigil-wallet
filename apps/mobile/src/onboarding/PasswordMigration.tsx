@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { VigilSecretField, type SecretOutcome } from '../../modules/signer';
-import { liveRegion } from '../components/a11y';
 import { Announce } from '../components/Announce';
-import { AppText } from '../components/AppText';
+import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
+import { GuardianMark } from '../components/GuardianMark';
 import { haptic } from '../components/haptics';
 import { HoldButton } from '../components/HoldButton';
-import { Icon } from '../components/Icon';
+import { IconPlate } from '../components/IconPlate';
 import { settle } from '../components/motion';
 import { ProgressLine } from '../components/ProgressLine';
 import { useReducedMotion } from '../components/useReducedMotion';
@@ -22,7 +22,7 @@ import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
 import { StepLayout } from './StepLayout';
 
-type Part = 'choose' | 'repeat' | 'second';
+type Part = 'choose' | 'repeat' | 'second' | 'done';
 
 export interface PasswordMigrationProps {
   shell: Pick<Shell, 'finishMigration'>;
@@ -84,8 +84,10 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
     setWorking(true);
     try {
       const result = await vault.setSecondPassword();
-      if (result === 'set') await shell.finishMigration();
-      else if (result === 'failed') refuse('second');
+      if (result === 'set') {
+        haptic('success');
+        setPart('done');
+      } else if (result === 'failed') refuse('second');
     } finally {
       setWorking(false);
     }
@@ -93,14 +95,28 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
 
   const stepNumber = part === 'second' ? 2 : 1;
   const stepLine = copy.step(stepNumber, total);
+  const centred = part === 'second' || part === 'done';
   const message =
     problem === 'failed' ? copy.failed : problem === 'second' ? copy.secondFailed : null;
 
   return (
     <StepLayout
-      testID={part === 'second' ? 'migration-second' : 'migration-password'}
-      title={part === 'second' ? copy.secondTitle : copy.title}
-      body={part === 'second' ? copy.secondBody : copy.body}
+      testID={
+        part === 'done'
+          ? 'migration-done'
+          : part === 'second'
+            ? 'migration-second'
+            : 'migration-password'
+      }
+      title={part === 'done' ? copy.doneTitle : part === 'second' ? copy.secondTitle : copy.title}
+      body={part === 'done' ? copy.doneBody : part === 'second' ? copy.secondBody : copy.body}
+      align={centred ? 'center' : 'start'}
+      {...(part === 'done' ? {} : { barTitle: stepLine })}
+      {...(part === 'second'
+        ? { mark: <IconPlate icon="lock" /> }
+        : part === 'done'
+          ? { mark: <GuardianMark size="lg" mood="ok" decorative /> }
+          : {})}
       actions={
         part === 'second' ? (
           <>
@@ -135,18 +151,29 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
               state={working ? 'disabled' : 'default'}
               testID="migration-skip"
               onPress={() => {
-                void shell.finishMigration();
+                setPart('done');
               }}
             />
           </>
+        ) : part === 'done' ? (
+          <Button
+            label={copy.open}
+            testID="migration-open"
+            onPress={() => {
+              void shell.finishMigration();
+            }}
+          />
         ) : undefined
       }
     >
-      <AppText variant="footnote" color="tertiary" testID="migration-step">
-        {stepLine}
-      </AppText>
-      <Announce message={`${stepLine}. ${part === 'second' ? copy.secondTitle : copy.title}`} />
-      {part === 'second' ? null : (
+      <Announce
+        message={
+          part === 'done'
+            ? copy.doneTitle
+            : `${stepLine}. ${part === 'second' ? copy.secondTitle : copy.title}`
+        }
+      />
+      {part === 'second' || part === 'done' ? null : (
         <Animated.View style={shakeStyle}>
           <VigilSecretField
             key={part}
@@ -158,13 +185,7 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
         </Animated.View>
       )}
       {message === null ? null : (
-        <View style={styles.problem} {...liveRegion('assertive')}>
-          <Icon name="alert" size={theme.size['icon-sm']} color={theme.color.status.danger} />
-          <AppText variant="callout" style={styles.problemText} testID="migration-problem">
-            {message}
-          </AppText>
-          <Announce message={message} />
-        </View>
+        <Banner variant="danger" title={message} message="" testID="migration-problem" />
       )}
     </StepLayout>
   );
@@ -172,6 +193,4 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
 
 const styles = StyleSheet.create({
   field: { minHeight: theme.size['button-lg'] * 4, width: '100%' },
-  problem: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
-  problemText: { color: theme.color.status.danger, flex: 1 },
 });

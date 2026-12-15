@@ -104,6 +104,8 @@ enum Size {
   static let guardianLg: CGFloat = 168
   static let guardianXl: CGFloat = 200
   static let guardianHero: CGFloat = 240
+  static let iconXl: CGFloat = 56
+  static let iconPlate: CGFloat = 112
   static let disabledOpacity: Double = 0.35
   static let scrim: Double = 0.6
 }

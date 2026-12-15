@@ -26,6 +26,8 @@ export interface StepLayoutProps {
   /** The large headline of the welcome step instead of a step title. */
   headline?: boolean;
   progress?: StepProgressProps;
+  /** A line centred in the top bar, such as "Step 1 of 2", for a flow with no progress segments. */
+  barTitle?: string;
   /** Shows the back chevron in the top bar. */
   onBack?: () => void;
   /** Shows a close control in the top bar, trailing, for a flow that asks before it is left. */
@@ -43,6 +45,7 @@ export function StepLayout({
   mark,
   headline = false,
   progress,
+  barTitle,
   onBack,
   onClose,
 }: StepLayoutProps) {
@@ -50,7 +53,11 @@ export function StepLayout({
   // At large text sizes a pinned footer would leave almost no room to read, so it scrolls.
   const scrollActions = useLargeText();
   const text = centered ? styles.centerText : undefined;
-  const bar = progress !== undefined || onBack !== undefined || onClose !== undefined;
+  const bar =
+    progress !== undefined ||
+    barTitle !== undefined ||
+    onBack !== undefined ||
+    onClose !== undefined;
   let index = 0;
   const next = () => index++;
   const actionPieces = Children.toArray(actions);
@@ -114,6 +121,11 @@ export function StepLayout({
             </View>
             <View style={styles.progress}>
               {progress === undefined ? null : <StepProgress {...progress} />}
+              {barTitle === undefined ? null : (
+                <AppText variant="headline" style={styles.barTitle} testID="onboarding-bar-title">
+                  {barTitle}
+                </AppText>
+              )}
             </View>
             <View style={styles.side}>
               {onClose === undefined ? null : (
@@ -160,6 +172,7 @@ const styles = StyleSheet.create({
   },
   side: { alignItems: 'center', justifyContent: 'center', width: theme.size['touch-min-android'] },
   progress: { flex: 1 },
+  barTitle: { textAlign: 'center' },
   content: {
     flexGrow: 1,
     paddingHorizontal: theme.space['6'],

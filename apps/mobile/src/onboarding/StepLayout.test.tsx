@@ -23,6 +23,13 @@ describe('StepLayout', () => {
     expect(screen.getByRole('header')).toHaveTextContent('Make your keys');
   });
 
+  it('draws a bar title without progress segments', async () => {
+    setFontScale(1);
+    await render(<StepLayout title="T" barTitle="Step 1 of 2" />);
+    expect(screen.getByTestId('onboarding-bar-title')).toHaveTextContent('Step 1 of 2');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
   it('pins actions below the content at normal text size', async () => {
     setFontScale(1);
     await render(
