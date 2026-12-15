@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { AppText } from './AppText';
 import { Disclosure } from './Disclosure';
@@ -33,7 +33,20 @@ describe('Disclosure', () => {
     expect(screen.getByRole('button', { name: 'Details' })).toBeExpanded();
     expect(haptic).toHaveBeenCalledWith('selection');
     await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
-    expect(screen.queryByText('Gas limit')).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByText('Gas limit')).toBeNull();
+    });
+  });
+
+  it('keeps the content mounted while it folds away', async () => {
+    await render(
+      <Disclosure label="Details" initiallyOpen>
+        <AppText>Gas limit</AppText>
+      </Disclosure>,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByRole('button', { name: 'Details' })).toBeCollapsed();
+    expect(screen.getByText('Gas limit')).toBeOnTheScreen();
   });
 
   it('can start open', async () => {

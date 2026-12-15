@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { StyleSheet } from 'react-native';
+
+import { theme } from '../../theme';
 import { ChecksStep, type ChecksStepProps, type ChecksSummary } from './ChecksStep';
 
 jest.mock('../../components/useReducedMotion', () => ({
@@ -61,6 +64,9 @@ describe('ChecksStep results', () => {
     expect(screen.getByText('−0.25 ETH')).toBeOnTheScreen();
     expect(screen.getByText('Ana receives')).toBeOnTheScreen();
     expect(screen.getByTestId('checks-recipient')).toBeOnTheScreen();
+    expect(StyleSheet.flatten(screen.getByTestId('checks-card').props['style']).borderRadius).toBe(
+      theme.radius.tile,
+    );
     expect(screen.getByText('About $0.03')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('checks-sign'));
     expect(handlers.onSign).toHaveBeenCalled();

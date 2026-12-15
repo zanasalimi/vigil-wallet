@@ -1,12 +1,18 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
-import { theme } from '../theme';
+import { reduceMotion } from '../motion/reduceMotion';
+import { reducedMotionDuration, spring, theme } from '../theme';
 import { AppText } from './AppText';
 import { haptic } from './haptics';
 import { Icon } from './Icon';
-import { settle } from './motion';
 
 export interface DisclosureProps {
   label: string;
@@ -16,8 +22,9 @@ export interface DisclosureProps {
 }
 
 /**
- * The "Details" row every screen uses for technical data: a chevron that turns and content that
- * grows on `smooth`. Closed content is not mounted, so a screen reader never lands in it.
+ * The "Details" row every screen uses for technical data: a chevron that turns and content whose
+ * height grows on `smooth`, as the kit's grid rows do. Fully closed content is not mounted, so a
+ * screen reader never lands in it.
  */
 export function Disclosure({
   label,
@@ -26,15 +33,31 @@ export function Disclosure({
   testID = 'disclosure',
 }: DisclosureProps) {
   const [open, setOpen] = useState(initiallyOpen);
-  const turn = useSharedValue(initiallyOpen ? 1 : 0);
+  const [mounted, setMounted] = useState(initiallyOpen);
+  const progress = useSharedValue(initiallyOpen ? 1 : 0);
+  const measured = useSharedValue(0);
   const chevron = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${String(turn.value * 180)}deg` }],
+    transform: [{ rotate: `${String(progress.value * 180)}deg` }],
   }));
+  // Until the content has been measured the box stays unconstrained, so it can never clip.
+  const box = useAnimatedStyle(() =>
+    measured.value === 0 || progress.value >= 1
+      ? { opacity: progress.value }
+      : { height: measured.value * progress.value, opacity: progress.value },
+  );
 
   function toggle() {
     haptic('selection');
-    turn.value = settle(open ? 0 : 1, 'smooth');
-    setOpen(!open);
+    const next = !open;
+    setOpen(next);
+    if (next) setMounted(true);
+    const finish = (finished?: boolean) => {
+      'worklet';
+      if (finished === true && !next) scheduleOnRN(setMounted, false);
+    };
+    progress.value = reduceMotion.value
+      ? withTiming(next ? 1 : 0, { duration: reducedMotionDuration }, finish)
+      : withSpring(next ? 1 : 0, spring('smooth'), finish);
   }
 
   return (
@@ -53,7 +76,18 @@ export function Disclosure({
           <Icon name="chevD" size={theme.size['icon-sm']} color={theme.color.text.secondary} />
         </Animated.View>
       </Pressable>
-      {open ? <View style={styles.body}>{children}</View> : null}
+      {mounted ? (
+        <Animated.View style={[styles.clip, box]}>
+          <View
+            style={styles.body}
+            onLayout={(event) => {
+              measured.value = event.nativeEvent.layout.height;
+            }}
+          >
+            {children}
+          </View>
+        </Animated.View>
+      ) : null}
     </View>
   );
 }
@@ -67,5 +101,6 @@ const styles = StyleSheet.create({
     minHeight: theme.size['touch-min-ios'],
     paddingHorizontal: theme.space['1'],
   },
+  clip: { overflow: 'hidden' },
   body: { paddingTop: theme.space['1'] },
 });

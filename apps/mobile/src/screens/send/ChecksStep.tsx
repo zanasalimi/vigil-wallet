@@ -184,7 +184,7 @@ export function ChecksStep({
       ) : null}
 
       <Enter index={1}>
-        <View style={styles.card}>
+        <View style={styles.card} testID="checks-card">
           <Row
             variant="transaction"
             surface="card"
@@ -345,7 +345,7 @@ const styles = StyleSheet.create({
   badge: { alignItems: 'center' },
   card: {
     backgroundColor: theme.color.background['surface-1'],
-    borderRadius: theme.radius.lg,
+    borderRadius: theme.radius.tile,
     paddingHorizontal: theme.space['4'],
     paddingVertical: theme.space['1.5'],
   },
