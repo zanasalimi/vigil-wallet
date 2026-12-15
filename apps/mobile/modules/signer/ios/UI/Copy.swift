@@ -324,6 +324,8 @@ enum Copy {
     "vault_request_external": "An app asked for a signature on your vault. Vault changes happen inside Vigil, so Vigil won't sign it.",
     "safe_not_paired": "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
     "replacement_attempts": "This guardian change was signed too many times without finishing. Wait for the network to settle, then start again.",
+    "account_reserved": "This account is kept for guarding a vault, so it signs nothing else. Vigil refuses it.",
+    "not_vault_owner": "Only the vault's owner account can sign for this vault. Vigil refuses it.",
     "spender_is_eoa": "The spender is a personal account, not a contract. Real apps use contracts, so Vigil blocks this.",
     "hidden_transfer": "Part of this sends your assets to a personal account you didn't pick. Vigil blocks it.",
     "order_no_payment": "You'd get nothing. This order gives away your assets and pays you nothing. Vigil blocks it.",
