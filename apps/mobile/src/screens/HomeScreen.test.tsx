@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
 import { fakeReader } from '../../test/fakes/reader';
@@ -10,6 +11,7 @@ import { approvalsController } from '../approvals/useApprovals';
 import { copy } from '../copy/copy';
 import { homeCopy, tokenCopy } from '../copy/home';
 import { protectionCopy } from '../copy/protection';
+import { theme } from '../theme';
 import { checkingStatus } from '../protection/status';
 import { createProtectionSource, setProtectionSource } from '../protection/source';
 import { WalletProvider } from '../wallet/context';
@@ -321,7 +323,7 @@ describe('HomeScreen', () => {
 
 describe('HomeScreen hidden tokens', () => {
   const stranger = '0x1111111111111111111111111111111111111111';
-  const seeded = (choice?: 'hidden') => {
+  const seeded = (choice?: 'hidden' | 'shown') => {
     const services = testServices({
       access: accessWith([
         fakeReader('a', {
@@ -370,6 +372,22 @@ describe('HomeScreen hidden tokens', () => {
     expect(await screen.findByText(tokenCopy.visibility.showTitle)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText(tokenCopy.visibility.showAction));
     expect(services.persona.get().tokenChoices[`11155111:${stranger}`]).toBe('shown');
+  });
+
+  it('shows a hidden row quieter than a shown one', async () => {
+    await show(seeded());
+    await fireEvent.press(await screen.findByTestId('hidden-toggle'));
+    const row = screen.getByTestId(`hidden-11155111:${stranger}-wrap`);
+    expect(StyleSheet.flatten(row.props['style']).opacity).toBe(theme.opacity.dimmed);
+  });
+
+  it('hides a shown token from a press and hold, after asking', async () => {
+    const services = seeded('shown');
+    await show(services);
+    await fireEvent(await screen.findByTestId(`token-11155111:${stranger}`), 'longPress');
+    expect(await screen.findByText(tokenCopy.visibility.hideTitle)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(tokenCopy.visibility.hideAction));
+    expect(services.persona.get().tokenChoices[`11155111:${stranger}`]).toBe('hidden');
   });
 
   it('keeps it hidden on Keep hidden', async () => {

@@ -76,6 +76,28 @@ describe('Row content by variant', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it('offers press and hold with a tick and as a screen reader action', async () => {
+    const onPress = jest.fn();
+    const onLongPress = jest.fn();
+    await render(
+      <Row
+        variant="navigation"
+        title="Token"
+        onPress={onPress}
+        onLongPress={onLongPress}
+        longPressLabel="Hide this token"
+        testID="held"
+      />,
+    );
+    await fireEvent(screen.getByTestId('held'), 'longPress');
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+    expect(onPress).not.toHaveBeenCalled();
+    expect(haptic).toHaveBeenCalledWith('selection');
+    expect(screen.getByTestId('held').props['accessibilityActions']).toEqual([
+      { name: 'longpress', label: 'Hide this token' },
+    ]);
+  });
+
   it('setting with a chevron navigates', async () => {
     const onPress = jest.fn();
     await render(<Row variant="setting" title="Currency" control="chevron" onPress={onPress} />);

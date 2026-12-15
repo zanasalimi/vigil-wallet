@@ -115,6 +115,7 @@ export const tokens = {
     },
   },
   opacity: {
+    dimmed: 0.6,
     disabled: 0.35,
     scrim: 0.6,
   },

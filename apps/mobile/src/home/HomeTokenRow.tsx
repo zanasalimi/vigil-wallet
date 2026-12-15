@@ -17,6 +17,8 @@ export interface HomeTokenRowProps {
   priceNote: boolean;
   dimmed?: boolean;
   onOpen: (row: HomeRow) => void;
+  /** Press and hold: the shortcut to hide or show the token, for tokens that can be hidden. */
+  onHold?: (row: HomeRow) => void;
 }
 
 /** One token line. Memoised on the row, so a balance poll re-renders only the rows that changed. */
@@ -27,6 +29,7 @@ export const HomeTokenRow = memo(function HomeTokenRow({
   priceNote,
   dimmed = false,
   onOpen,
+  onHold,
 }: HomeTokenRowProps) {
   const subtitle = dimmed
     ? row.lookalikeOf === null
@@ -37,9 +40,10 @@ export const HomeTokenRow = memo(function HomeTokenRow({
     : row.chainName;
   return (
     <Animated.View
+      testID={`${dimmed ? 'hidden' : 'token'}-${row.key}-wrap`}
       {...(stagger ? { entering: rowEntering(index) } : {})}
       // Hidden rows read as secondary: present, but quieter than what the user chose to show.
-      style={dimmed ? { opacity: theme.opacity.scrim } : undefined}
+      style={dimmed ? { opacity: theme.opacity.dimmed } : undefined}
     >
       <Row
         variant="token"
@@ -55,6 +59,14 @@ export const HomeTokenRow = memo(function HomeTokenRow({
         onPress={() => {
           onOpen(row);
         }}
+        {...(onHold === undefined
+          ? {}
+          : {
+              onLongPress: () => {
+                onHold(row);
+              },
+              longPressLabel: dimmed ? homeCopy.holdShow : homeCopy.holdHide,
+            })}
         testID={`${dimmed ? 'hidden' : 'token'}-${row.key}`}
       />
     </Animated.View>

@@ -85,7 +85,9 @@ export function HomeScreen({
   const [tab, setTab] = useState<Tab>('tokens');
   const [networkFilter, setNetworkFilter] = useState<number | null>(null);
   const [showHidden, setShowHidden] = useState(false);
-  const [confirming, setConfirming] = useState<HomeRow | null>(null);
+  const [confirming, setConfirming] = useState<{ row: HomeRow; mode: 'show' | 'hide' } | null>(
+    null,
+  );
   const [attempt, setAttempt] = useState(0);
   // Rows trail in on the first load only; once they have, a refresh or a tab change shows them at once.
   const [staggering, setStaggering] = useState(true);
@@ -133,7 +135,11 @@ export function HomeScreen({
     [onOpenToken],
   );
   const askToShow = useCallback((row: HomeRow) => {
-    setConfirming(row);
+    setConfirming({ row, mode: 'show' });
+  }, []);
+  // Only a token that was added can be hidden; the network's own coin always stays.
+  const askToHide = useCallback((row: HomeRow) => {
+    if (row.token !== null) setConfirming({ row, mode: 'hide' });
   }, []);
 
   const rows =
@@ -304,6 +310,7 @@ export function HomeScreen({
                     priceNote={false}
                     dimmed
                     onOpen={askToShow}
+                    onHold={askToShow}
                   />
                 ))
               : null}
@@ -324,6 +331,7 @@ export function HomeScreen({
             stagger={staggering}
             priceNote={mainnet}
             onOpen={openRow}
+            onHold={askToHide}
           />
         )}
         ListHeaderComponent={header}
@@ -344,12 +352,14 @@ export function HomeScreen({
 
       <TokenVisibilitySheet
         visible={confirming !== null}
-        mode="show"
-        symbol={confirming?.symbol ?? ''}
+        mode={confirming?.mode ?? 'show'}
+        symbol={confirming?.row.symbol ?? ''}
         onConfirm={() => {
-          if (confirming?.token !== undefined && confirming.token !== null) {
-            const { chainId, token } = confirming;
-            wallet.persona.set((data) => setTokenChoice(data, chainId, token, 'shown'));
+          if (confirming !== null && confirming.row.token !== null) {
+            const { chainId, token } = confirming.row;
+            wallet.persona.set((data) =>
+              setTokenChoice(data, chainId, token, confirming.mode === 'hide' ? 'hidden' : 'shown'),
+            );
           }
           setConfirming(null);
         }}

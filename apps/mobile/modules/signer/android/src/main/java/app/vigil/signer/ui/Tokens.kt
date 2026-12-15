@@ -99,6 +99,7 @@ internal object Sizes {
   const val ICON_PLATE = 112
   const val DISABLED_ALPHA = 0.35f
   const val SCRIM_ALPHA = 0.6f
+  const val DIMMED_ALPHA = 0.6f
 }
 
 internal object Press {

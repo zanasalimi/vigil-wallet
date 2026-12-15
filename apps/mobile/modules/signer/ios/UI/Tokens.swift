@@ -109,6 +109,7 @@ enum Size {
   static let iconPlate: CGFloat = 112
   static let disabledOpacity: Double = 0.35
   static let scrim: Double = 0.6
+  static let dimmedOpacity: Double = 0.6
 }
 
 enum Press {

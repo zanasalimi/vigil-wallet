@@ -59,6 +59,9 @@ export interface RowProps {
   checked?: boolean;
   onCheckedChange?: (checked: boolean) => void;
   onPress?: () => void;
+  /** A press-and-hold shortcut. It needs `longPressLabel` too, so a screen reader reaches it as an action. */
+  onLongPress?: () => void;
+  longPressLabel?: string;
   /** Approval rows only: swipe left past the threshold, or use the accessibility action. */
   onRevoke?: () => void;
   /** `card` for rows inside a grouped surface, where a press has to lift past the card itself. */
@@ -113,6 +116,8 @@ export function Row({
   checked = false,
   onCheckedChange,
   onPress,
+  onLongPress,
+  longPressLabel,
   onRevoke,
   state = 'default',
   expanded,
@@ -232,7 +237,14 @@ export function Row({
 
   function handleAction(event: AccessibilityActionEvent) {
     if (event.nativeEvent.actionName === 'revoke') onRevoke?.();
+    if (event.nativeEvent.actionName === 'longpress') onLongPress?.();
   }
+
+  const heldAction =
+    onLongPress !== undefined && longPressLabel !== undefined
+      ? [{ name: 'longpress', label: longPressLabel }]
+      : [];
+  const actions = [...(swipeable ? revokeAction : []), ...heldAction];
 
   const accessibleLabel = label([title, subtitle, value, subValue, badge?.label]);
   const rowStyle = [
@@ -350,9 +362,17 @@ export function Row({
       disabled={disabled}
       accessibilityRole={asSwitch ? 'switch' : 'button'}
       accessibilityLabel={accessibleLabel}
-      accessibilityActions={swipeable ? revokeAction : undefined}
-      onAccessibilityAction={swipeable ? handleAction : undefined}
+      accessibilityActions={actions.length > 0 ? actions : undefined}
+      onAccessibilityAction={actions.length > 0 ? handleAction : undefined}
       onPress={handlePress}
+      onLongPress={
+        onLongPress === undefined
+          ? undefined
+          : () => {
+              haptic('selection');
+              onLongPress();
+            }
+      }
       onPressIn={() => {
         setLivePressed(true);
       }}

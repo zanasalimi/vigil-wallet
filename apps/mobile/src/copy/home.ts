@@ -30,6 +30,8 @@ export const homeCopy = {
   hiddenRowNotOnList: "Vigil can't verify this token",
   hiddenRowCopy: (symbol: string) => `Not the real ${symbol}`,
   hiddenByYou: 'Hidden by you',
+  holdShow: 'Show this token',
+  holdHide: 'Hide this token',
   banners: {
     backup: {
       title: 'Back up your wallet',
