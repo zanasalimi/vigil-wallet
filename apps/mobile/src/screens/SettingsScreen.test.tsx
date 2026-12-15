@@ -135,6 +135,7 @@ describe('SettingsScreen groups', () => {
 
   it('shows the number of connected apps', async () => {
     const services = testServices();
+    jest.spyOn(services.walletConnect, 'ready').mockReturnValue(true);
     jest.spyOn(services.walletConnect, 'sessions').mockReturnValue([
       {
         topic: 't',
