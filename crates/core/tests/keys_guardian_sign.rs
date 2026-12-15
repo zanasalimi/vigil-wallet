@@ -25,11 +25,14 @@ use vigil_core::derivation::Entropy;
 use vigil_core::keys::{
     Confirmation, DEVICE_FLOOR, GuardianKey, GuardingBook, Session, provision, unlock,
 };
-use vigil_core::pairing::{PairParams, PairedRecord, Pairing, release_request};
+use vigil_core::pairing::{
+    DelayReads, PairKey, PairParams, PairedRecord, Pairing, PairingBook, PairingId, VaultKey,
+    release_request,
+};
 use vigil_core::policy::{SignRequest, Signer, VaultRef, signing_digest};
 use vigil_core::signing::{
-    ConfirmGate, DelayReads, FeeInput, GuardedVault, GuardedVaults, GuardianError, PairSignerKey,
-    SignFailure, VaultKey, release_ticket, sign_digest,
+    ConfirmGate, FeeInput, GuardedVault, GuardedVaults, GuardianError, PairSignerKey, SignFailure,
+    sign_digest,
 };
 use vigil_core::vault::{Operation, SafeTx, safe_tx_hash};
 use zeroize::Zeroizing;
@@ -62,7 +65,7 @@ impl GuardingBook for Book {
 }
 
 impl GuardedVaults for Book {
-    fn guarded(&self, vault: VaultKey) -> Option<GuardedVault> {
+    fn guarded_vault(&self, vault: VaultKey) -> Option<GuardedVault> {
         self.0
             .iter()
             .find(|pin| pin.vault.chain_id == vault.chain_id && pin.vault.safe == vault.safe)
@@ -122,7 +125,7 @@ fn pair(main: &Session, guardian: &Session) -> (PairedRecord, PairedRecord) {
     let guardian_signer = guardian
         .pairing_signer(PairSignerKey::Guardian(TREE))
         .unwrap();
-    let mut a = Pairing::begin_main(&main_signer, "Main", PARAMS, 100).unwrap();
+    let mut a = Pairing::begin_main(&main_signer, "Main", "", PARAMS, 100).unwrap();
     let mut b = Pairing::begin_guardian(&guardian_signer, "Guard", 100).unwrap();
     b.accept(a.frame(&main_signer, 100).unwrap(), 100).unwrap();
     a.accept(b.frame(&guardian_signer, 100).unwrap(), 100)
@@ -213,7 +216,7 @@ fn sender(unsigned: &[u8], signed: &[u8]) -> Address {
 
 fn sign(
     g: &Guardian,
-    book: &Book,
+    book: &dyn GuardedVaults,
     request: &vigil_core::signing::GuardianRequest,
 ) -> Result<Vec<u8>, SignFailure<()>> {
     let confirmed = Gate
@@ -409,13 +412,30 @@ fn withdrawal() -> SafeTx {
     }
 }
 
+/// The guardian's real pairing book holding `pin` under the pairing `record`.
+fn pairing_book(record: &PairedRecord, pin: &GuardedVault) -> PairingBook {
+    PairingBook::empty()
+        .paired(
+            record.clone(),
+            PairKey::Guardian {
+                key: pin.key,
+                address: record.own,
+            },
+        )
+        .unwrap()
+        .provisional(&PairingId(record.transcript), pin.vault)
+        .unwrap()
+}
+
 #[test]
 fn a_release_is_signed_only_for_the_transaction_the_owner_asked_for() {
     let g = guardian();
     let main = wallet();
     let (main_record, guardian_record) = pair(&main, &g.session);
     let owner = main.signer_address(Signer::Derived { index: 1 }).unwrap();
-    let book = Book(vec![pin(&g.session, owner, guardian_record, true)]);
+    let guarded = pin(&g.session, owner, guardian_record.clone(), true);
+    let book = pairing_book(&guardian_record, &guarded);
+    assert_eq!(book.guarded_vault(VAULT), Some(guarded.clone()));
 
     let tx = withdrawal();
     let owner_key = entropy().wallet().private_key(1).unwrap();
@@ -429,32 +449,68 @@ fn a_release_is_signed_only_for_the_transaction_the_owner_asked_for() {
         .as_secs();
     let frame =
         release_request(&main_signer, &main_record, &tx, &owner_signature, now + 300).unwrap();
-    let ticket = release_ticket(&book, &frame, now).unwrap();
-    assert_eq!(ticket.safe_tx_hash(), safe_tx_hash(&tx).0);
+    let ticket = book.verify_release_request(&frame, now).unwrap();
 
-    let mut other = withdrawal();
-    other.value = U256::from(999_999u64);
-    assert_eq!(
-        g.session
-            .guardian_release(&book, &ticket, &other, None)
-            .err(),
-        Some(GuardianError::Mismatch)
-    );
-    let request = g
-        .session
-        .guardian_release(&book, &ticket, &tx, None)
-        .unwrap();
+    let request = g.session.guardian_release(&book, &ticket, None).unwrap();
     let signature: [u8; 65] = sign(&g, &book, &request).unwrap().try_into().unwrap();
     assert_eq!(
         recover(&safe_tx_hash(&tx).0, &signature),
         g.session.guardian_address(TREE).unwrap()
     );
 
+    // A ticket from another pairing than the one that now holds the pin is refused.
+    let moved = Book(vec![GuardedVault {
+        pairing: PairedRecord {
+            transcript: [9; 32],
+            ..guardian_record
+        },
+        ..guarded.clone()
+    }]);
+    assert_eq!(
+        g.session.guardian_release(&moved, &ticket, None).err(),
+        Some(GuardianError::Mismatch)
+    );
     let inactive = Book(vec![GuardedVault {
         active: false,
-        ..book.0[0].clone()
+        ..guarded
     }]);
-    assert!(release_ticket(&inactive, &frame, now).is_err());
+    assert_eq!(
+        g.session.guardian_release(&inactive, &ticket, None).err(),
+        Some(GuardianError::NotPaired)
+    );
+}
+
+#[test]
+fn the_real_book_lends_an_inactive_pin_to_a_sweep_only() {
+    let g = guardian();
+    let main = wallet();
+    let (_, record) = pair(&main, &g.session);
+    let owner = main.signer_address(Signer::Derived { index: 1 }).unwrap();
+    let guarded = pin(&g.session, owner, record.clone(), true);
+    let book = pairing_book(&record, &guarded).forget(VAULT).unwrap();
+    assert_eq!(
+        book.guarded_vault(VAULT),
+        Some(GuardedVault {
+            active: false,
+            ..guarded
+        })
+    );
+    assert!(!book.guarding_active());
+    let reads = DelayReads {
+        tx_nonce: U256::from(1).to_be_bytes::<32>().to_vec(),
+        queue_nonce: U256::from(3).to_be_bytes::<32>().to_vec(),
+    };
+    assert_eq!(
+        g.session
+            .guardian_cancel(&book, VAULT, U256::from(2), &reads, FEE)
+            .err(),
+        Some(GuardianError::NotPaired)
+    );
+    assert!(
+        g.session
+            .guardian_sweep(&book, VAULT, 1, U256::from(10).pow(U256::from(18)), FEE)
+            .is_ok()
+    );
 }
 
 fn guardian_addresses(session: &Session) -> Vec<Address> {

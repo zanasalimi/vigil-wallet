@@ -13,10 +13,7 @@ mod vault_guardian;
 pub use eth::{SignatureError, address_of, sign_digest, sign_personal_message, sign_transaction};
 pub use gate::PolicyGate;
 pub use guardian::{PairSignerKey, SessionPairSigner};
-pub use vault_guardian::{
-    DelayReads, FeeInput, GuardedVault, GuardedVaults, GuardianError, GuardianRequest,
-    ReleaseTicket, VaultKey, release_ticket,
-};
+pub use vault_guardian::{FeeInput, GuardedVault, GuardedVaults, GuardianError, GuardianRequest};
 
 use alloy_primitives::Address;
 use p256::ecdsa::{

@@ -17,7 +17,7 @@ use vigil_core_ffi::{
     BackupError, Clock, Confirmation, GatedSignError, GuardianKey, HardwareBinding, HardwareError,
     HardwareKind, KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, UnlockError, WordAnswer,
     WordCount, attempt_begin, attempt_biometric_result, attempt_password_unlocked,
-    attempt_state_new, attempt_wait_secs, bip39_words, normalise_password, open_backup,
+    attempt_state_new, attempt_wait_secs, bip39_words, book_empty, normalise_password, open_backup,
     passphrase_strength, password_required, password_rules, provision, restore, unlock,
     unlock_with_keys,
 };
@@ -459,10 +459,14 @@ fn guardian_words_are_shown_checked_and_restored_across_the_boundary() {
     );
     let other = Seed::from_entropy(vec![9; 16]).unwrap();
     assert_eq!(
-        session.restore_guardian_entropy(other.clone(), true).err(),
-        Some(KeyError::GuardingActive)
+        session
+            .restore_guardian_entropy(other.clone(), vec![0xff])
+            .err(),
+        Some(KeyError::NotAvailable)
     );
-    session.restore_guardian_entropy(other, false).unwrap();
+    session
+        .restore_guardian_entropy(other, book_empty())
+        .unwrap();
     assert_ne!(
         session
             .guardian_address(GuardianKey::Tree { index: 0 })

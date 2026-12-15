@@ -1,31 +1,22 @@
 //! The guardian entry points on the native surface: cancel a queued withdrawal, co-sign a
 //! release the owner asked for, and sweep the guardian address back to a wallet account. The
-//! core builds every transaction from the vault's pin and the caller's fee fields; the native
-//! module passes the pins it holds for this persona, read from its sealed pairing records.
+//! core builds every transaction from the pin in this persona's pairing book and the caller's
+//! fee fields; the key is the one the book recorded for that pairing, never one the caller names.
 
 use std::sync::Arc;
 
 use alloy_primitives::U256;
-use vigil_core::signing::{self as core, PolicyGate};
+use vigil_core::pairing::PairingBook;
+use vigil_core::signing::{self as core, GuardedVaults, PolicyGate};
 use vigil_core::vault::AdminTicket as CoreAdminTicket;
 
+use super::book::{DelayReads, ReleaseTicket, VaultKey};
 use super::hardware::{HardwareBinding, Native};
-use super::pairing::{PairError, PairedRecord};
-use super::session::{Confirmation, GatedSignError, GuardianKey, Session, sign_error};
-use crate::frame::Frame;
+use super::pairing::PairError;
+use super::session::{Confirmation, GatedSignError, Session, sign_error};
 use crate::guard::{Internal, guarded};
-use crate::policy::{Inputs, Prepared, SignContext, SignError, VaultRef, Verdict, parse_amount};
-use crate::vault::{AdminTicket, SafeTx};
-
-/// A vault this persona guards, as its pairing record holds it.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct GuardedVault {
-    pub vault: VaultRef,
-    pub key: GuardianKey,
-    /// `false` once the pin was replaced or forgotten: only a sweep is still possible.
-    pub active: bool,
-    pub pairing: PairedRecord,
-}
+use crate::policy::{Inputs, Prepared, ReasonCode, SignContext, SignError, Verdict, parse_amount};
+use crate::vault::AdminTicket;
 
 /// The fee fields of a guardian transaction; amounts in wei as decimal strings.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -35,13 +26,6 @@ pub struct FeeInput {
     pub max_fee_per_gas: String,
     pub max_priority_fee_per_gas: String,
     pub gas_limit: u64,
-}
-
-/// The raw 32-byte results of the Delay's `txNonce()` and `queueNonce()` calls.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct DelayReads {
-    pub tx_nonce: Vec<u8>,
-    pub queue_nonce: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
@@ -98,44 +82,12 @@ pub struct GuardianRequest {
     vault: vigil_core::policy::VaultRef,
 }
 
-/// The pins the caller holds, as the pairing book the core asks.
-struct Pins(Vec<core::GuardedVault>);
-
-impl vigil_core::keys::GuardingBook for Pins {
-    fn guarding_active(&self) -> bool {
-        self.0.iter().any(|pin| pin.active)
-    }
+fn book_of(book: &[u8]) -> Result<PairingBook, GuardianError> {
+    PairingBook::decode(book).map_err(|_| GuardianError::BadInput)
 }
 
-impl core::GuardedVaults for Pins {
-    fn guarded(&self, vault: core::VaultKey) -> Option<core::GuardedVault> {
-        self.0
-            .iter()
-            .find(|pin| pin.vault.chain_id == vault.chain_id && pin.vault.safe == vault.safe)
-            .cloned()
-    }
-}
-
-fn pin(pin: &GuardedVault) -> Result<core::GuardedVault, GuardianError> {
-    Ok(core::GuardedVault {
-        vault: (&pin.vault)
-            .try_into()
-            .map_err(|_| GuardianError::BadInput)?,
-        key: pin.key.into(),
-        active: pin.active,
-        pairing: pin
-            .pairing
-            .clone()
-            .try_into()
-            .map_err(|_| GuardianError::BadInput)?,
-    })
-}
-
-fn vault_key(pin: &core::GuardedVault) -> core::VaultKey {
-    core::VaultKey {
-        chain_id: pin.vault.chain_id,
-        safe: pin.vault.safe,
-    }
+fn vault_key(vault: &VaultKey) -> Result<vigil_core::pairing::VaultKey, GuardianError> {
+    vault.try_into().map_err(|_| GuardianError::BadInput)
 }
 
 fn amount(text: &str) -> Result<U256, GuardianError> {
@@ -149,13 +101,6 @@ fn fee(fee: &FeeInput) -> Result<core::FeeInput, GuardianError> {
         max_priority_fee_per_gas: amount(&fee.max_priority_fee_per_gas)?,
         gas_limit: fee.gas_limit,
     })
-}
-
-fn now() -> Result<u64, GuardianError> {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .map_err(|_| GuardianError::Internal)
 }
 
 impl GuardianRequest {
@@ -176,21 +121,23 @@ impl GuardianRequest {
 impl Session {
     fn guardian_request(
         &self,
-        guarded_vault: &GuardedVault,
+        book: &[u8],
         build: impl FnOnce(
             &vigil_core::keys::Session,
-            &Pins,
-            core::VaultKey,
+            &PairingBook,
         ) -> Result<core::GuardianRequest, core::GuardianError>,
     ) -> Result<Arc<GuardianRequest>, GuardianError> {
         guarded(|| {
-            let pin = pin(guarded_vault)?;
-            let (key, vault) = (vault_key(&pin), pin.vault);
-            let pins = Pins(vec![pin]);
-            self.with_open(GuardianError::Locked, GuardianError::Internal, |session| {
-                build(session, &pins, key).map_err(GuardianError::from)
-            })
-            .map(|inner| Arc::new(GuardianRequest { inner, vault }))
+            let book = book_of(book)?;
+            let inner =
+                self.with_open(GuardianError::Locked, GuardianError::Internal, |session| {
+                    build(session, &book).map_err(GuardianError::from)
+                })?;
+            let vault = book
+                .guarded_vault(inner.vault())
+                .ok_or(GuardianError::NotPaired)?
+                .vault;
+            Ok(Arc::new(GuardianRequest { inner, vault }))
         })
     }
 }
@@ -198,61 +145,57 @@ impl Session {
 #[uniffi::export]
 impl Session {
     /// `cancel(new_tx_nonce)` to the vault's canceller, from its guardian address. Refused
-    /// with `NonceOutOfRange` unless the Delay's `txNonce < new_tx_nonce <= queueNonce`.
+    /// with `NonceOutOfRange` unless the Delay's `txNonce < new_tx_nonce <= queueNonce`, read
+    /// with `book_delay_nonce_reads`.
     pub fn guardian_cancel(
         &self,
-        pin: GuardedVault,
+        book: Vec<u8>,
+        vault: VaultKey,
         new_tx_nonce: String,
         reads: DelayReads,
         fee_input: FeeInput,
     ) -> Result<Arc<GuardianRequest>, GuardianError> {
+        let vault = vault_key(&vault)?;
         let new_tx_nonce = amount(&new_tx_nonce)?;
         let fee_input = fee(&fee_input)?;
-        let reads = core::DelayReads {
+        let reads = vigil_core::pairing::DelayReads {
             tx_nonce: reads.tx_nonce,
             queue_nonce: reads.queue_nonce,
         };
-        self.guardian_request(&pin, |session, pins, vault| {
-            session.guardian_cancel(pins, vault, new_tx_nonce, &reads, fee_input)
+        self.guardian_request(&book, |session, book| {
+            session.guardian_cancel(book, vault, new_tx_nonce, &reads, fee_input)
         })
     }
 
-    /// The co-signature for the release request in `frame`, checked against the pin's pairing
-    /// and the phone's clock; `tx` must be exactly the transaction it names. `admin` is the
-    /// ticket of a guardian replacement, as the owner's sheet takes it.
+    /// The co-signature for the release `ticket` that `pair_verify_release_request` issued.
+    /// `admin` is the ticket of a guardian replacement, as the owner's sheet takes it.
     pub fn guardian_release(
         &self,
-        pin: GuardedVault,
-        frame: Frame,
-        tx: SafeTx,
+        book: Vec<u8>,
+        ticket: Arc<ReleaseTicket>,
         admin: Option<Arc<AdminTicket>>,
     ) -> Result<Arc<GuardianRequest>, GuardianError> {
-        let frame =
-            vigil_core::pairing::Frame::try_from(&frame).map_err(|_| GuardianError::Request {
-                error: PairError::BadFrame,
-            })?;
-        let tx = vigil_core::vault::SafeTx::try_from(&tx).map_err(|_| GuardianError::BadInput)?;
         let admin: Option<CoreAdminTicket> = admin.map(|ticket| ticket.inner.clone());
-        let now = now()?;
-        self.guardian_request(&pin, |session, pins, _| {
-            let ticket = core::release_ticket(pins, &frame, now)?;
-            session.guardian_release(pins, &ticket, &tx, admin)
+        self.guardian_request(&book, |session, book| {
+            session.guardian_release(book, ticket.inner(), admin)
         })
     }
 
     /// The guardian address's whole `balance` less the most the fee can cost, to wallet account
-    /// `to_account`. Works for a pin that is no longer active.
+    /// `to_account`. Works for a vault this persona no longer guards.
     pub fn guardian_sweep(
         &self,
-        pin: GuardedVault,
+        book: Vec<u8>,
+        vault: VaultKey,
         to_account: u32,
         balance: String,
         fee_input: FeeInput,
     ) -> Result<Arc<GuardianRequest>, GuardianError> {
+        let vault = vault_key(&vault)?;
         let balance = amount(&balance)?;
         let fee_input = fee(&fee_input)?;
-        self.guardian_request(&pin, |session, pins, vault| {
-            session.guardian_sweep(pins, vault, to_account, balance, fee_input)
+        self.guardian_request(&book, |session, book| {
+            session.guardian_sweep(book, vault, to_account, balance, fee_input)
         })
     }
 
@@ -270,13 +213,13 @@ impl Session {
         })
     }
 
-    /// Signs a guardian request once `pin` still allows it and the rebuilt sheet's digest
-    /// equals `confirmed`. Returns the signed transaction, or the 65-byte signature over the
-    /// Safe transaction hash for a release.
-    #[allow(clippy::too_many_arguments, reason = "mirrors `sign` plus the pin")]
+    /// Signs a guardian request once `book` still holds its pin with the same key and the
+    /// rebuilt sheet's digest equals `confirmed`. Returns the signed transaction, or the
+    /// 65-byte signature over the Safe transaction hash for a release.
+    #[allow(clippy::too_many_arguments, reason = "mirrors `sign` plus the book")]
     pub fn guardian_sign(
         &self,
-        pin: GuardedVault,
+        book: Vec<u8>,
         request: Arc<GuardianRequest>,
         verdicts: Vec<Verdict>,
         context: SignContext,
@@ -285,9 +228,9 @@ impl Session {
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, SignError> {
         guarded(|| {
-            let pins = Pins(vec![self::pin(&pin).map_err(|_| SignError::Refused {
-                reasons: vec![crate::policy::ReasonCode::MalformedInput],
-            })?]);
+            let book = PairingBook::decode(&book).map_err(|_| SignError::Refused {
+                reasons: vec![ReasonCode::MalformedInput],
+            })?;
             let inputs = request.inputs(&verdicts, &context)?;
             let confirmation = vigil_core::keys::Confirmation::from(confirmation);
             inputs.with_environment(|verdicts, anchor, now| {
@@ -304,7 +247,7 @@ impl Session {
                     |session| {
                         session
                             .guardian_sign(
-                                &pins,
+                                &book,
                                 &request.inner,
                                 &gate,
                                 &confirmed,

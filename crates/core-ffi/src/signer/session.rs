@@ -6,6 +6,7 @@ use vigil_core::keys as core;
 use vigil_core::signing::{ConfirmGate, PairSignerKey, PolicyGate, SignFailure};
 use zeroize::Zeroizing;
 
+use super::book::GuardianKey;
 use super::errors::KeyError;
 use super::hardware::{HardwareBinding, Native, SlotId};
 use super::pairing::PairError;
@@ -93,32 +94,6 @@ pub struct WordAnswer {
     pub word: u16,
 }
 
-/// Which guardian key a pairing uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum GuardianKey {
-    /// Wallet account 0 of an install that was a guardian.
-    Legacy,
-    /// Tree key 0 to 63.
-    Tree { index: u8 },
-}
-
-impl From<GuardianKey> for core::GuardianKey {
-    fn from(key: GuardianKey) -> Self {
-        match key {
-            GuardianKey::Legacy => Self::Legacy,
-            GuardianKey::Tree { index } => Self::Tree { index },
-        }
-    }
-}
-
-struct GuardingFlag(bool);
-
-impl core::GuardingBook for GuardingFlag {
-    fn guarding_active(&self) -> bool {
-        self.0
-    }
-}
-
 /// Why a signature was not released through [`Session::sign_confirmed`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum GatedSignError<D> {
@@ -158,21 +133,10 @@ impl Session {
         .unwrap_or(Err(PairError::Internal))
     }
 
-    /// The persona's guardian key for a new guarding pairing: the legacy key on an install that
-    /// was a guardian, else the first tree key.
-    pub(super) fn guardian_pair_key(&self) -> Result<PairSignerKey, PairError> {
-        self.with(|session| {
-            Ok(PairSignerKey::Guardian(
-                if session.reserves_account_zero() {
-                    core::GuardianKey::Legacy
-                } else {
-                    core::GuardianKey::Tree { index: 0 }
-                },
-            ))
-        })
-        .map_err(|error| match error {
-            KeyError::Locked => PairError::Locked,
-            _ => PairError::Internal,
+    /// Every address this phone's words control, for the self-guarding check.
+    pub(super) fn own_keys(&self) -> Result<Vec<alloy_primitives::Address>, PairError> {
+        self.with_open(PairError::Locked, PairError::Internal, |session| {
+            session.own_keys().map_err(|_| PairError::Internal)
         })
     }
 
@@ -383,16 +347,16 @@ impl Session {
     }
 
     /// Replaces this persona's guardian entropy with the one `words` encode and returns the
-    /// resealed slot. `GuardingActive` while `guarding_active`, which the native module reads
-    /// from this persona's sealed pairing record.
+    /// resealed slot. `GuardingActive` while `book` holds any active guardian pin, and
+    /// `NotAvailable` for a book that cannot be read.
     pub fn restore_guardian_entropy(
         &self,
         words: Arc<Seed>,
-        guarding_active: bool,
+        book: Vec<u8>,
     ) -> Result<Vec<u8>, KeyError> {
-        self.with(|session| {
-            session.restore_guardian_entropy(&words.entropy, &GuardingFlag(guarding_active))
-        })
+        let book =
+            vigil_core::pairing::PairingBook::decode(&book).map_err(|_| KeyError::NotAvailable)?;
+        self.with(|session| session.restore_guardian_entropy(&words.entropy, &book))
     }
 
     /// The guardian address `key` signs from.

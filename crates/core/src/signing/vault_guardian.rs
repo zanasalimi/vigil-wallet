@@ -12,17 +12,12 @@ use subtle::ConstantTimeEq;
 
 use super::{ConfirmGate, SignFailure, sign_digest, sign_transaction};
 use crate::keys::{Confirmation, GuardianKey, GuardingBook, Hardware, KeyError, Session};
-use crate::pairing::{Frame, PairError, PairedRecord, verify_release_request};
+use crate::pairing::{
+    DelayReads, PairError, PairKey, PairedRecord, PairingBook, ReleaseTicket, VaultKey, VaultRole,
+};
 use crate::policy::{SignRequest, Signer, VaultRef};
 use crate::signing::address_of;
-use crate::vault::{AdminTicket, Eip1559, SafeTx, encode_eip1559, safe_tx_hash};
-
-/// A vault by chain and Safe address.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VaultKey {
-    pub chain_id: u64,
-    pub safe: Address,
-}
+use crate::vault::{AdminTicket, Eip1559, encode_eip1559, safe_tx_hash};
 
 /// What the caller chooses about a guardian transaction: only its fees and nonce.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,13 +26,6 @@ pub struct FeeInput {
     pub max_fee_per_gas: U256,
     pub max_priority_fee_per_gas: U256,
     pub gas_limit: u64,
-}
-
-/// The raw results of the Delay's `txNonce()` and `queueNonce()` calls, one 32-byte word each.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DelayReads {
-    pub tx_nonce: Vec<u8>,
-    pub queue_nonce: Vec<u8>,
 }
 
 /// A vault this persona guards, as the pairing book holds it.
@@ -54,7 +42,40 @@ pub struct GuardedVault {
 /// What the guardian entry points ask of the pairing book.
 pub trait GuardedVaults: GuardingBook {
     /// The pin for `vault` if this persona holds it in the guardian role.
-    fn guarded(&self, vault: VaultKey) -> Option<GuardedVault>;
+    fn guarded_vault(&self, vault: VaultKey) -> Option<GuardedVault>;
+}
+
+impl GuardedVaults for PairingBook {
+    /// The active guardian pin for `vault`, else the newest inactive one, which only a sweep
+    /// accepts.
+    fn guarded_vault(&self, vault: VaultKey) -> Option<GuardedVault> {
+        if let Ok((pin, pairing)) = self.guarded(vault) {
+            let PairKey::Guardian { key, .. } = pairing.key else {
+                return None;
+            };
+            return Some(GuardedVault {
+                vault: pin,
+                key,
+                active: true,
+                pairing: pairing.record(),
+            });
+        }
+        let PairKey::Guardian { key, .. } = self.guardian_key_for(vault).ok()? else {
+            return None;
+        };
+        let view = self.view();
+        let newest = view.vaults.iter().rev().find(|pinned| {
+            pinned.role == VaultRole::Guardian
+                && pinned.vault.chain_id == vault.chain_id
+                && pinned.vault.safe == vault.safe
+        })?;
+        Some(GuardedVault {
+            vault: newest.vault,
+            key,
+            active: false,
+            pairing: self.pairing(&newest.pairing)?.record(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -80,55 +101,8 @@ pub enum GuardianError {
     Key(KeyError),
 }
 
-/// A Safe transaction hash the owner of a guarded vault asked this phone to co-sign, checked
-/// against the peer key of the pairing that holds the vault's pin.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReleaseTicket {
-    vault: VaultKey,
-    safe_tx_hash: [u8; 32],
-    transcript: [u8; 32],
-}
-
-impl ReleaseTicket {
-    pub fn vault(&self) -> VaultKey {
-        self.vault
-    }
-
-    pub fn safe_tx_hash(&self) -> [u8; 32] {
-        self.safe_tx_hash
-    }
-}
-
-/// Checks a release request frame against the vault's pin in `book`.
-///
-/// # Errors
-///
-/// `NotPaired` for a vault this persona does not actively guard; otherwise the request check's
-/// own error.
-pub fn release_ticket(
-    book: &dyn GuardedVaults,
-    frame: &Frame,
-    now: u64,
-) -> Result<ReleaseTicket, GuardianError> {
-    let Frame::SafeTxRequest { tx, .. } = frame else {
-        return Err(GuardianError::Pair(PairError::BadFrame));
-    };
-    let vault = VaultKey {
-        chain_id: tx.chain_id,
-        safe: tx.safe,
-    };
-    let pin = active_pin(book, vault)?;
-    let request = verify_release_request(&pin.pairing, frame, &[pin.vault], now)
-        .map_err(GuardianError::Pair)?;
-    Ok(ReleaseTicket {
-        vault,
-        safe_tx_hash: request.safe_tx_hash,
-        transcript: pin.pairing.transcript,
-    })
-}
-
 fn active_pin(book: &dyn GuardedVaults, vault: VaultKey) -> Result<GuardedVault, GuardianError> {
-    book.guarded(vault)
+    book.guarded_vault(vault)
         .filter(|pin| {
             pin.active && pin.vault.chain_id == vault.chain_id && pin.vault.safe == vault.safe
         })
@@ -231,22 +205,23 @@ impl Session {
         )
     }
 
-    /// The co-signature the vault's owner asked for in `ticket`. `tx` must hash to the ticket's
-    /// hash; `admin` is the ticket for a guardian replacement, as the owner's sheet takes it.
+    /// The co-signature for the transaction in `ticket`, which the book issued after checking
+    /// the owner's request against the pairing that holds the vault's pin. `admin` is the
+    /// ticket for a guardian replacement, as the owner's sheet takes it.
     ///
     /// # Errors
     ///
-    /// See [`GuardianError`].
+    /// `Mismatch` when that pairing no longer holds the pin; otherwise see [`GuardianError`].
     pub fn guardian_release(
         &self,
         book: &dyn GuardedVaults,
         ticket: &ReleaseTicket,
-        tx: &SafeTx,
         admin: Option<AdminTicket>,
     ) -> Result<GuardianRequest, GuardianError> {
-        let pin = active_pin(book, ticket.vault)?;
-        let same_pairing = bool::from(pin.pairing.transcript.ct_eq(&ticket.transcript));
-        let same_tx = bool::from(safe_tx_hash(tx).0.ct_eq(&ticket.safe_tx_hash));
+        let pin = active_pin(book, ticket.vault())?;
+        let request = ticket.request();
+        let same_pairing = bool::from(pin.pairing.transcript.ct_eq(&ticket.pairing().0));
+        let same_tx = bool::from(safe_tx_hash(&request.tx).0.ct_eq(&request.safe_tx_hash));
         if !(same_pairing && same_tx) {
             return Err(GuardianError::Mismatch);
         }
@@ -255,7 +230,7 @@ impl Session {
             Purpose::Release,
             SignRequest::SafeTx {
                 signer: NO_WALLET_SIGNER,
-                tx: tx.clone(),
+                tx: request.tx.clone(),
                 ticket: admin,
             },
         )
@@ -277,7 +252,7 @@ impl Session {
         fee: FeeInput,
     ) -> Result<GuardianRequest, GuardianError> {
         let pin = book
-            .guarded(vault)
+            .guarded_vault(vault)
             .filter(|pin| pin.vault.chain_id == vault.chain_id && pin.vault.safe == vault.safe)
             .ok_or(GuardianError::NotPaired)?;
         if to_account == 0 && self.reserves_account_zero() {
@@ -355,7 +330,7 @@ impl Session {
         hardware: &dyn Hardware,
     ) -> Result<Vec<u8>, SignFailure<G::Denied>> {
         let pin = book
-            .guarded(request.vault)
+            .guarded_vault(request.vault)
             .filter(|pin| {
                 pin.key == request.key && (pin.active || request.purpose == Purpose::Sweep)
             })

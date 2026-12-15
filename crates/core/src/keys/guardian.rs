@@ -19,9 +19,8 @@ use zeroize::Zeroizing;
 use super::slot::SecretKey;
 use super::{KeyError, fill_random};
 use crate::derivation::Entropy;
+use crate::pairing::{GUARDIAN_KEYS, PairingBook};
 
-/// Tree keys per persona. An index is used for one guarding pairing and never again.
-pub const GUARDIAN_KEYS: u8 = 64;
 pub(crate) const GUARDIAN_ENTROPY_LEN: usize = 16;
 const GUARDIAN_SEED_INFO: &[u8] = b"vigil-guardian-seed-v1";
 const DECOY_GUARDIAN_INFO: &[u8] = b"vigil-decoy-guardian-v1";
@@ -32,18 +31,14 @@ pub trait GuardingBook {
     fn guarding_active(&self) -> bool;
 }
 
+impl GuardingBook for PairingBook {
+    fn guarding_active(&self) -> bool {
+        self.has_active_guardian()
+    }
+}
+
 /// No `Debug`, `Display` or `Clone`; zeroized on drop.
 pub struct GuardianEntropy(Zeroizing<[u8; GUARDIAN_ENTROPY_LEN]>);
-
-/// Which key a guarding pairing signs with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GuardianKey {
-    /// Wallet account 0 of an install that was a guardian before every install became a
-    /// wallet. Only on a slot that reserves it.
-    Legacy,
-    /// `k_index` of the guardian entropy.
-    Tree { index: u8 },
-}
 
 impl GuardianEntropy {
     /// Fresh entropy from the operating system's CSPRNG.

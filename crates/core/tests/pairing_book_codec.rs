@@ -123,7 +123,8 @@ fn a_book_whose_guardian_pairings_would_share_a_key_or_an_owner_is_refused() {
         pairing_fields(entry)[4] = Value::Bytes(vec![0x43; 20]);
     });
     assert_eq!(PairingBook::decode(&fine).unwrap().view().pairings.len(), 2);
-    let cases: [(&str, fn(&mut Vec<Value>)); 4] = [
+    type Edit = fn(&mut Vec<Value>);
+    let cases: [(&str, Edit); 4] = [
         ("same key index", |entry| {
             guardian_identity(entry, 0, 0x51);
             pairing_fields(entry)[4] = Value::Bytes(vec![0x43; 20]);

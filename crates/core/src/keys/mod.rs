@@ -23,6 +23,7 @@ mod session_guardian;
 mod slot;
 mod store;
 
+pub use crate::pairing::{GUARDIAN_KEYS, GuardianKey};
 pub use attempts::{
     ATTEMPT_STATE_LEN, AttemptState, BIOMETRIC_FAILURES, Clock, PASSWORD_INTERVAL_SECS,
 };
@@ -31,7 +32,7 @@ pub use backup::{
 };
 pub use error::{BackupError, KeyError, UnlockError};
 pub use filter::{FilterEntry, FilterUpdate};
-pub use guardian::{GUARDIAN_KEYS, GuardianEntropy, GuardianKey, GuardingBook};
+pub use guardian::{GuardianEntropy, GuardingBook};
 pub use hardware::{Hardware, HardwareError, HardwareKind, SlotId};
 pub use kdf::{BACKUP_FLOOR, DEVICE_FLOOR, KdfParams, calibrate_backup_kdf, calibrate_kdf};
 pub use password::{
@@ -40,7 +41,7 @@ pub use password::{
 };
 pub use provision::{Provisioned, provision, restore, unlock, unlock_with_keys};
 pub use session::{BackupWritten, Confirmation, ImportedKey, KeyImported, SealedPersona, Session};
-pub use session_guardian::{OwnKeys, RecoveredGuardian};
+pub use session_guardian::RecoveredGuardian;
 pub use slot::{AccountZero, MAX_IMPORTED_KEYS, SLOT_BLOB_LEN};
 pub use store::{STORE_BLOB_LEN, STORE_PLAINTEXT_LEN};
 

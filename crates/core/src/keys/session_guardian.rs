@@ -5,7 +5,8 @@ use alloy_primitives::Address;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-use super::guardian::{GuardianEntropy, GuardianKey, GuardingBook};
+use super::GuardianKey;
+use super::guardian::{GuardianEntropy, GuardingBook};
 use super::slot::{AccountZero, SecretKey};
 use super::{Hardware, KeyError, Session};
 use crate::derivation::Entropy;
@@ -23,31 +24,6 @@ const WORD_CHECKS: usize = 3;
 pub struct RecoveredGuardian {
     pub key: GuardianKey,
     pub resealed_slot: Option<Vec<u8>>,
-}
-
-/// The addresses one person controls through this phone's two sets of words: wallet accounts
-/// 0 to 63, imported keys and guardian keys 0 to 63 of this persona, and the same accounts and
-/// guardian keys of the second persona derived from it. A phone restored from the same words
-/// and opened with its second password holds the derived ones.
-pub struct OwnKeys {
-    addresses: Vec<Address>,
-}
-
-impl OwnKeys {
-    /// Compares against every address, so the time taken says nothing about which one matched.
-    pub fn contains(&self, address: Address) -> bool {
-        self.addresses
-            .iter()
-            .fold(false, |found, own| found | (*own == address))
-    }
-
-    pub fn len(&self) -> usize {
-        self.addresses.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.addresses.is_empty()
-    }
 }
 
 fn wallet_keys(entropy: &Entropy) -> Result<Vec<SecretKey>, KeyError> {
@@ -188,8 +164,14 @@ impl Session {
         }))
     }
 
-    /// See [`OwnKeys`]. Always derives the full set, so it costs the same in both personas.
-    pub fn own_keys(&self) -> Result<OwnKeys, KeyError> {
+    /// The addresses one person controls through this phone's two sets of words: wallet accounts
+    /// 0 to 63, imported keys and guardian keys 0 to 63 of this persona, and the same accounts and
+    /// guardian keys of the second persona derived from it. A phone restored from the same words
+    /// and opened with its second password holds the derived ones.
+    ///
+    /// Always derives the full set, so it costs the same in both personas; check a peer with
+    /// [`crate::pairing::check_not_self`].
+    pub fn own_keys(&self) -> Result<Vec<Address>, KeyError> {
         let entropy = self.entropy()?;
         let decoy = entropy.decoy().map_err(|_| KeyError::Internal)?;
         let guardian = self.guardian()?;
@@ -204,10 +186,6 @@ impl Session {
                 .flatten()
                 .map(|key| Zeroizing::new(**key)),
         );
-        let addresses = keys
-            .iter()
-            .map(|key| address_of(key))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(OwnKeys { addresses })
+        keys.iter().map(|key| address_of(key)).collect()
     }
 }
