@@ -12,13 +12,8 @@ import {
 
 import type { KeyboardAvoidingViewProps } from 'react-native';
 import { theme } from '../theme';
-import {
-  minTouchTarget,
-  sheetDismissFraction,
-  sheetFlingVelocity,
-  sheetMediumFraction,
-} from './metrics';
-import { Sheet, sheetDetents, sheetDismissed } from './Sheet';
+import { minTouchTarget } from './metrics';
+import { Sheet, sheetDetents } from './Sheet';
 import * as reduced from './useReducedMotion';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -30,6 +25,7 @@ const noop = () => undefined;
 
 afterEach(() => {
   jest.restoreAllMocks();
+  Platform.OS = 'ios';
 });
 
 function Basic({ onDismiss = noop }: { onDismiss?: () => void }) {
@@ -103,7 +99,8 @@ describe('Sheet shape and detents', () => {
     });
   });
 
-  it('draws a drag handle from the size tokens', async () => {
+  it('draws a drag handle from the size tokens on Android', async () => {
+    Platform.OS = 'android';
     await render(<Basic />);
     expect(screen.getByTestId('sheet-handle-bar')).toHaveStyle({
       width: theme.size['sheet-handle-width'],
@@ -136,7 +133,7 @@ describe('Sheet shape and detents', () => {
       </Sheet>,
     );
     expect(screen.getByTestId('sheet')).toHaveStyle({
-      height: windowHeight * sheetMediumFraction,
+      height: windowHeight * 0.5,
     });
   });
 
@@ -154,7 +151,7 @@ describe('Sheet shape and detents', () => {
   it('pins actions above the bottom safe area', async () => {
     await render(<Basic />);
     expect(screen.getByTestId('sheet-actions')).toHaveStyle({
-      paddingBottom: 34 + theme.space['4'],
+      paddingBottom: 34,
     });
   });
 });
@@ -167,7 +164,8 @@ describe('Sheet dismissal', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('dismisses from the handle, which is also the non-gesture way to close', async () => {
+  it('dismisses from the handle on Android, a non-gesture way to close', async () => {
+    Platform.OS = 'android';
     const onDismiss = jest.fn();
     await render(<Basic onDismiss={onDismiss} />);
     await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
@@ -192,23 +190,6 @@ describe('Sheet dismissal', () => {
     jest.spyOn(reduced, 'useReducedMotion').mockReturnValue(true);
     await render(<Basic />);
     expect(screen.getByText('Gas options')).toBeOnTheScreen();
-  });
-});
-
-describe('sheetDismissed', () => {
-  it('dismisses on a drag past a quarter of the height', () => {
-    expect(sheetDismissFraction).toBe(0.25);
-    expect(sheetDismissed(200, 0, 800)).toBe(true);
-    expect(sheetDismissed(199, 0, 800)).toBe(false);
-  });
-
-  it('dismisses on a fast downward fling of any length', () => {
-    expect(sheetDismissed(30, sheetFlingVelocity, 800)).toBe(true);
-    expect(sheetDismissed(30, sheetFlingVelocity - 0.01, 800)).toBe(false);
-  });
-
-  it('never dismisses on an upward drag', () => {
-    expect(sheetDismissed(-300, -2, 800)).toBe(false);
   });
 });
 
@@ -289,9 +270,57 @@ describe('Sheet accessibility', () => {
   });
 
   it('gives the handle a full touch target', async () => {
+    Platform.OS = 'android';
     await render(<Basic />);
     expect(screen.getByTestId('sheet-handle')).toHaveStyle({
       minHeight: minTouchTarget(),
     });
+  });
+});
+
+describe('Sheet kit and spec parity', () => {
+  it('has no grabber on iOS, only a rounded top', async () => {
+    Platform.OS = 'ios';
+    await render(<Basic />);
+    expect(screen.queryByTestId('sheet-handle')).toBeNull();
+  });
+
+  it('sets its title in title-2', async () => {
+    await render(<Basic />);
+    expect(screen.getByText('Speed up')).toHaveStyle({
+      fontSize: theme.typography['title-2'].fontSize,
+    });
+  });
+
+  it('is at most 480 wide and centred', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet')).toHaveStyle({ width: 480, alignSelf: 'center' });
+  });
+
+  it('ignores a scrim tap while a decision is pending', async () => {
+    const onDismiss = jest.fn();
+    await render(
+      <Sheet visible title="Hold to sign" onDismiss={onDismiss} mustDecide>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    await fireEvent.press(screen.getByTestId('sheet-scrim', { includeHiddenElements: true }));
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('still closes on Android back while a decision is pending', async () => {
+    const onDismiss = jest.fn();
+    await render(
+      <Sheet visible title="Hold to sign" onDismiss={onDismiss} mustDecide>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    expect(screen.getByTestId('sheet-modal')).toHaveProp('onRequestClose', onDismiss);
+  });
+
+  it('announces itself to screen readers when it opens', async () => {
+    const spy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    await render(<Basic />);
+    expect(spy).toHaveBeenCalledWith('Sheet, Speed up');
   });
 });

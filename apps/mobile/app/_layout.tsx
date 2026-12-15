@@ -3,7 +3,8 @@
 import 'react-native-get-random-values';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Linking } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useState } from 'react';
 
 import { useAlertsRefresh } from '../src/alerts/useAlerts';
@@ -37,28 +38,32 @@ export default function RootLayout() {
   const [app] = useState(createApp);
   useTapCapture(app.base.alerts.wakes, tapInbox);
   return (
-    <AppRoot
-      shell={app.shell}
-      vault={app.vault}
-      base={app.base}
-      openSystemSettings={() => {
-        void Linking.openSettings();
-      }}
-    >
-      <PriceRefresh
-        onLinkFailure={(message) => {
-          app.dappPrompts.notify(message);
+    <GestureHandlerRootView style={styles.root}>
+      <AppRoot
+        shell={app.shell}
+        vault={app.vault}
+        base={app.base}
+        openSystemSettings={() => {
+          void Linking.openSettings();
         }}
-      />
-      <SigningPromptHost bus={app.prompts} />
-      <DappPromptHost bus={app.dappPrompts} />
-      <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: theme.color.background.canvas },
-        }}
-      />
-    </AppRoot>
+      >
+        <PriceRefresh
+          onLinkFailure={(message) => {
+            app.dappPrompts.notify(message);
+          }}
+        />
+        <SigningPromptHost bus={app.prompts} />
+        <DappPromptHost bus={app.dappPrompts} />
+        <StatusBar style="light" />
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: theme.color.background.canvas },
+          }}
+        />
+      </AppRoot>
+    </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({ root: { flex: 1 } });

@@ -3,7 +3,10 @@ import {
   pressDepth,
   projectRelease,
   rubber,
+  sheetShouldClose,
+  shouldSwipeDismiss,
   swipeOffset,
+  switchCommit,
   thumbSprings,
 } from './physics';
 
@@ -92,5 +95,47 @@ describe('thumbSprings', () => {
     const left = thumbSprings(false);
     expect(left.left.stiffness).toBe(620);
     expect(left.right.stiffness).toBe(260);
+  });
+});
+
+describe('switchCommit', () => {
+  it('follows a fling whichever side the knob is on', () => {
+    expect(switchCommit(2, 400, 20)).toBe(true);
+    expect(switchCommit(18, -400, 20)).toBe(false);
+  });
+
+  it('otherwise goes to the nearer end', () => {
+    expect(switchCommit(11, 0, 20)).toBe(true);
+    expect(switchCommit(9, 100, 20)).toBe(false);
+    expect(switchCommit(10, 0, 20)).toBe(false);
+  });
+});
+
+describe('sheetShouldClose', () => {
+  it('closes on a drag past half the height', () => {
+    expect(sheetShouldClose(420, 0, 800)).toBe(true);
+    expect(sheetShouldClose(380, 0, 800)).toBe(false);
+  });
+
+  it('closes on a short fast flick down', () => {
+    expect(sheetShouldClose(100, 2000, 800)).toBe(true);
+  });
+
+  it('stays open after a long drag that ends moving back up', () => {
+    expect(sheetShouldClose(500, -1500, 800)).toBe(false);
+  });
+});
+
+describe('shouldSwipeDismiss', () => {
+  it('leaves at 90 dp in either direction', () => {
+    expect(shouldSwipeDismiss(90, 0)).toBe(true);
+    expect(shouldSwipeDismiss(-90, 0)).toBe(true);
+    expect(shouldSwipeDismiss(89, 0)).toBe(false);
+  });
+
+  it('leaves on a flick of 700 dp per second', () => {
+    expect(shouldSwipeDismiss(10, 700)).toBe(true);
+    expect(shouldSwipeDismiss(-10, -700)).toBe(true);
+    expect(shouldSwipeDismiss(10, 699)).toBe(false);
   });
 });

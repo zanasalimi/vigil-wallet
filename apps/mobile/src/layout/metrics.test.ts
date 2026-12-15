@@ -5,6 +5,8 @@ import {
   footerInset,
   isCompactHeight,
   maxContentWidth,
+  sheetClamp,
+  sheetDetentHeight,
   sideInset,
   windowClassFor,
 } from './metrics';
@@ -77,5 +79,28 @@ describe('clearanceAboveTabBar', () => {
 
   it('grows with a taller bar so large text never hides the last row', () => {
     expect(clearanceAboveTabBar(96, 0)).toBe(96 + theme.space['6']);
+  });
+});
+
+describe('sheet detents', () => {
+  it('clamps to the window less the top inset and 8 dp', () => {
+    expect(sheetClamp(800, 47)).toBe(800 - 47 - 8);
+  });
+
+  it('lets a content sheet size itself', () => {
+    expect(sheetDetentHeight('content', 800, 47)).toBeUndefined();
+  });
+
+  it('makes medium half the window on a tall one', () => {
+    expect(sheetDetentHeight('medium', 800, 47)).toBe(400);
+  });
+
+  it('clamps medium and large when the window is short', () => {
+    expect(sheetDetentHeight('medium', 640, 24)).toBe(640 - 24 - 8);
+    expect(sheetDetentHeight('large', 640, 24)).toBe(640 - 24 - 8);
+  });
+
+  it('makes large the clamp on a tall window', () => {
+    expect(sheetDetentHeight('large', 900, 47)).toBe(900 - 47 - 8);
   });
 });

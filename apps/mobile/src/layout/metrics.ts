@@ -55,3 +55,25 @@ export function footerInset(bottomInset: number): number {
 export function clearanceAboveTabBar(barHeight: number, bottomInset: number): number {
   return barHeight + bottomInset + theme.space['6'];
 }
+
+export type SheetDetentKind = 'content' | 'medium' | 'large';
+
+/** Largest a sheet may be: the window less the top inset and an 8 dp gap. */
+export function sheetClamp(windowHeight: number, topInset: number): number {
+  return windowHeight - topInset - theme.space['2'];
+}
+
+/**
+ * Fixed height for a detent, or undefined when the sheet sizes itself to its content. On a compact
+ * window `medium` is the same as `large`, since half of 640 dp holds almost nothing.
+ */
+export function sheetDetentHeight(
+  detent: SheetDetentKind,
+  windowHeight: number,
+  topInset: number,
+): number | undefined {
+  if (detent === 'content') return undefined;
+  const clamp = sheetClamp(windowHeight, topInset);
+  if (detent === 'large' || isCompactHeight(windowHeight)) return clamp;
+  return Math.min(windowHeight * 0.5, clamp);
+}

@@ -6,7 +6,7 @@ import { theme } from '../theme';
 export const toastDurationMs = 4000;
 
 /** Toasts with an action, or read by a screen reader, need more time than a glance takes. */
-export const toastExtendedDurationMs = 10000;
+export const toastExtendedDurationMs = 8000;
 
 /** Loads faster than this never show a skeleton, so quick responses do not flash (components.md). */
 export const skeletonDelayMs = 150;

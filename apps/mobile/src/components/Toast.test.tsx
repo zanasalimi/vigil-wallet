@@ -3,7 +3,10 @@ import { AccessibilityInfo, Platform } from 'react-native';
 
 import { theme } from '../theme';
 import { toastDurationMs, toastExtendedDurationMs } from './metrics';
-import { Toast, toastAppearances, type ToastAppearance } from './Toast';
+import { haptic } from './haptics';
+import { Toast, toastAppearances, toastKinds, type ToastAppearance } from './Toast';
+
+jest.mock('./haptics', () => ({ haptic: jest.fn() }));
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
@@ -128,7 +131,7 @@ describe('Toast appearances', () => {
     await ios.unmount();
     Platform.OS = 'android';
     await render(<Toast visible message="Hi" onDismiss={jest.fn()} />);
-    expect(screen.getByTestId('toast')).toHaveStyle({ bottom: 34 + theme.space['4'] });
+    expect(screen.getByTestId('toast')).toHaveStyle({ bottom: 34 + theme.space['2'] });
   });
 
   it.each(toastAppearances)('%s shows the message', async (appearance: ToastAppearance) => {
@@ -140,7 +143,7 @@ describe('Toast appearances', () => {
 
   it('is a fully rounded capsule', async () => {
     await render(<Toast visible appearance="capsule" message="Hi" onDismiss={jest.fn()} />);
-    expect(screen.getByTestId('toast')).toHaveStyle({ borderRadius: theme.radius.full });
+    expect(screen.getByTestId('toast-body')).toHaveStyle({ borderRadius: theme.radius.full });
   });
 
   it('is a rounded-rectangle snackbar with a visible action', async () => {
@@ -155,7 +158,7 @@ describe('Toast appearances', () => {
         onDismiss={jest.fn()}
       />,
     );
-    expect(screen.getByTestId('toast')).toHaveStyle({ borderRadius: theme.radius.sm });
+    expect(screen.getByTestId('toast-body')).toHaveStyle({ borderRadius: theme.radius.sm });
     await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
     expect(onAction).toHaveBeenCalledTimes(1);
   });
@@ -179,5 +182,28 @@ describe('Toast appearances', () => {
   it('has no action button when none is given', async () => {
     await render(<Toast visible message="Copied" onDismiss={jest.fn()} />);
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('Toast kit parity', () => {
+  it('stays 8 seconds with an action', () => {
+    expect(toastExtendedDurationMs).toBe(8000);
+  });
+
+  it.each(toastKinds)('taps the %s haptic when it appears', async (kind) => {
+    jest.mocked(haptic).mockClear();
+    await render(<Toast visible kind={kind} message="Hi" onDismiss={jest.fn()} />);
+    expect(haptic).toHaveBeenCalledWith(kind);
+  });
+
+  it('caps its width at 480 so a wide window keeps it a capsule', async () => {
+    await render(<Toast visible message="Hi" onDismiss={jest.fn()} />);
+    expect(screen.getByTestId('toast-body')).toHaveStyle({ maxWidth: 480 });
+  });
+
+  it('clears a tab bar by its measured height on Android', async () => {
+    Platform.OS = 'android';
+    await render(<Toast visible bottomOffset={64} message="Hi" onDismiss={jest.fn()} />);
+    expect(screen.getByTestId('toast')).toHaveStyle({ bottom: 34 + 64 + theme.space['2'] });
   });
 });

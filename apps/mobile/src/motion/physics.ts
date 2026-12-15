@@ -62,3 +62,37 @@ export function thumbSprings(movingRight: boolean): { left: SpringConfig; right:
   const trail = spring('stretch-trail');
   return movingRight ? { left: trail, right: lead } : { left: lead, right: trail };
 }
+
+const switchFlingSpeed = 200;
+
+/**
+ * Where a dragged switch lands when let go: a fling decides on its own, otherwise the knob goes to
+ * whichever end it is nearer.
+ */
+export function switchCommit(position: number, velocity: number, travel: number): boolean {
+  'worklet';
+  if (velocity > switchFlingSpeed) return true;
+  if (velocity < -switchFlingSpeed) return false;
+  return position > travel / 2;
+}
+
+/** Past this share of its height, a released sheet closes. */
+export const sheetCloseShare = 0.5;
+
+/**
+ * Whether a released sheet should close. The position is projected a fifth of a second ahead on
+ * the release velocity, so a short fast flick closes it and a long slow drag back up does not.
+ */
+export function sheetShouldClose(offset: number, velocity: number, height: number): boolean {
+  'worklet';
+  return projectRelease(offset, velocity) / height > sheetCloseShare;
+}
+
+const swipeDismissDistance = 90;
+const swipeDismissSpeed = 700;
+
+/** A toast leaves when it is swiped 90 dp or flicked at 700 dp per second. */
+export function shouldSwipeDismiss(translation: number, velocity: number): boolean {
+  'worklet';
+  return Math.abs(translation) >= swipeDismissDistance || Math.abs(velocity) >= swipeDismissSpeed;
+}

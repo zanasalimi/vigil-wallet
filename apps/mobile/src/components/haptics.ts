@@ -2,7 +2,15 @@ import * as Haptics from 'expo-haptics';
 import { Platform } from 'react-native';
 
 export type HapticEvent =
-  'selection' | 'primary-press' | 'success' | 'warning' | 'error' | 'hold-complete';
+  | 'selection'
+  | 'toggle'
+  | 'primary-press'
+  | 'success'
+  | 'warning'
+  | 'error'
+  | 'hold-complete'
+  | 'swipe-armed'
+  | 'swipe-disarmed';
 
 type Pulse = () => Promise<void>;
 
@@ -10,20 +18,28 @@ type Pulse = () => Promise<void>;
 // motors turn selection ticks into buzz, so selection is silent there.
 const ios: Readonly<Record<HapticEvent, Pulse>> = {
   selection: () => Haptics.selectionAsync(),
+  toggle: () => Haptics.selectionAsync(),
   'primary-press': () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light),
   success: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
   warning: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning),
   error: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
   'hold-complete': () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium),
+  'swipe-armed': () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid),
+  'swipe-disarmed': () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft),
 };
 
 const android: Readonly<Record<HapticEvent, Pulse | null>> = {
   selection: null,
+  toggle: () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Confirm),
   'primary-press': () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Confirm),
   success: () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Confirm),
   warning: () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Reject),
   error: () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Reject),
   'hold-complete': () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Long_Press),
+  // The threshold constants (API 34) are not in this version of expo-haptics, so Android stays
+  // silent here, which is also what the spec says for older releases.
+  'swipe-armed': null,
+  'swipe-disarmed': null,
 };
 
 /** Fires the platform haptic for an outcome. Feedback is a courtesy and never blocks the action. */
