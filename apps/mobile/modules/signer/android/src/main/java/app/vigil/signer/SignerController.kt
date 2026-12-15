@@ -1663,6 +1663,15 @@ class SignerController(
         return SignOutcome.Blocked(listOf(NOT_PAIRED))
       }
     }
+    // An owner names only the pairing that holds the new guardian; the vault and the guardian come from the book.
+    (input.vault as? VaultRequest.ReplaceOwn)?.let { own ->
+      val resolved = try {
+        bookFlow().ownReplacement(own, input.chainId)
+      } catch (refused: PairFailure) {
+        return SignOutcome.Blocked(listOf(NOT_PAIRED))
+      }
+      input = input.copy(vault = resolved)
+    }
     // A guardian replacement is rebuilt from the stored pairing and pin; the app names only the new guardian.
     (input.vault as? VaultRequest.ReplaceGuardian)?.let { replace ->
       val rebuilt = try {

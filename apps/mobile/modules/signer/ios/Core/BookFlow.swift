@@ -148,6 +148,27 @@ final class BookFlow {
     return try session.vaultCode(book: book, vault: vault)
   }
 
+  /// Owner: the guardian replacement of the vault `replace` names, with the vault and the new guardian read from the
+  /// stored book. The app names only the pairing that holds the new guardian, so it cannot pick a different one or
+  /// change the vault's terms, and the core builds the transaction from this same book.
+  func ownReplacement(_ replace: ReplaceOwnData, chainId: UInt64) throws -> ReplaceGuardianData {
+    let book = try store.read()
+    let view = try transition { try core.view(book) }
+    guard let held = view.vault(VaultKey(chainId: chainId, safe: replace.safe)), held.role == .owner, held.state == .checked
+    else { throw PairFailure(code: .notPaired) }
+    guard let holder = view.pairing(held.pairing) else { throw PairFailure(code: .notAvailable) }
+    guard let successor = view.pairing(replace.successor), successor.role == .owner else {
+      throw PairFailure(code: .notAvailable)
+    }
+    let pin = held.pin
+    let config = VaultConfigData(
+      safe: pin.safe, delay: pin.delay, canceller: pin.canceller, owner: pin.owner, guardian: pin.guardian,
+      cooldownSecs: holder.settings.cooldownSecs, expirationSecs: holder.settings.expirationSecs)
+    return ReplaceGuardianData(
+      config: config, owners: replace.owners, modules: replace.modules, newGuardian: successor.peer,
+      safeNonce: replace.safeNonce, own: OwnReplacement(book: book, successor: try record(book, successor.id)))
+  }
+
   /// This phone is about to sign a guardian replacement: the pin the vault will have is staged, not applied.
   func stageReplacement(_ after: VaultPin, safeNonce: String) throws {
     let book = try store.read()

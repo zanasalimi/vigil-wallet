@@ -1531,6 +1531,13 @@ final class SignerController: SecretHost {
       }
       guardian = held
     }
+    // An owner names only the pairing that holds the new guardian; the vault and the guardian come from the book.
+    if case let .replaceOwn(own)? = input.vault {
+      guard let resolved = try? bookFlow().ownReplacement(own, chainId: input.chainId) else {
+        return ["status": "blocked", "reasons": [Self.notPaired]]
+      }
+      input.vault = .replaceGuardian(resolved)
+    }
     // A guardian replacement is rebuilt from the stored pairing and pin; the app names only the new guardian.
     if case let .replaceGuardian(replace)? = input.vault {
       guard let view, let rebuilt = try? PairingRules.replaceable(replace, chainId: input.chainId, view: view) else {

@@ -25,6 +25,7 @@ object SignInputParser {
   private const val MAX_SAFE_DATA = 8_192
   private const val MAX_ADDRESS_LIST = 16
   private const val SALT_BYTES = 32
+  private const val PAIRING_ID_BYTES = 32
 
   fun parse(request: Map<String, Any?>, verdicts: List<Map<String, Any?>>, context: Map<String, Any?>): SignInput {
     val kind = when (request["kind"]) {
@@ -70,8 +71,19 @@ object SignInputParser {
       else -> null
     }
 
-  fun parseReplace(value: Any?): VaultRequest.ReplaceGuardian {
+  fun parseReplace(value: Any?): VaultRequest {
     val map = value.asMap() ?: throw InvalidSignInput("replaceGuardian")
+    if (map.containsKey("successor")) {
+      val id = hex(map["successor"], "replaceGuardian.successor")
+      if (id.size != PAIRING_ID_BYTES) throw InvalidSignInput("replaceGuardian.successor")
+      return VaultRequest.ReplaceOwn(
+        safe = address(map["safe"], "replaceGuardian.safe"),
+        successor = id,
+        owners = addresses(map["owners"], "replaceGuardian.owners"),
+        modules = addresses(map["modules"], "replaceGuardian.modules"),
+        safeNonce = amount(map["safeNonce"], "replaceGuardian.safeNonce"),
+      )
+    }
     return VaultRequest.ReplaceGuardian(
       config = vaultConfig(map["config"]),
       owners = addresses(map["owners"], "replaceGuardian.owners"),

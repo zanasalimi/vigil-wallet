@@ -438,6 +438,50 @@ final class BookFlowTests: XCTestCase {
     XCTAssertFalse(core.calls.contains("staged"))
   }
 
+  private var ownReplace: ReplaceOwnData {
+    ReplaceOwnData(safe: safe, successor: successorId, owners: [owner, guardianAddress], modules: [delayModule, canceller], safeNonce: "7")
+  }
+
+  func testAnOwnerReplacementIsNamedByThePairingWithTheNewGuardianAndNothingElse() throws {
+    let successor = pairing(successorId, .owner, own: owner, peer: newGuardian)
+    let core = FakeBookCore(
+      bookView([held(.owner)], pairings: [pairing(ownerId, .owner, own: owner, peer: guardianAddress), successor]))
+
+    let built = try BookFlow(core: core, session: FakeSession(), store: MemoryBook(stored)).ownReplacement(
+      ownReplace, chainId: pin.chainId)
+
+    XCTAssertEqual(built.newGuardian, newGuardian)
+    XCTAssertEqual(built.config.guardian, guardianAddress)
+    XCTAssertEqual(built.config.owner, owner)
+    XCTAssertEqual(built.config.cooldownSecs, settings.cooldownSecs)
+    XCTAssertEqual(built.own?.book, stored)
+    XCTAssertEqual(built.own?.successor.transcript, successorId)
+    XCTAssertNil(built.proposed)
+  }
+
+  func testAnOwnerReplacementWithAnUnknownOrGuardianSidePairingIsRefused() async {
+    let guardianSide = pairing(successorId, .guardian, own: owner, peer: newGuardian)
+    let core = FakeBookCore(
+      bookView([held(.owner)], pairings: [pairing(ownerId, .owner, own: owner, peer: guardianAddress), guardianSide]))
+    let flow = BookFlow(core: core, session: FakeSession(), store: MemoryBook(stored))
+
+    await expectFailure(.notAvailable) { try flow.ownReplacement(ownReplace, chainId: pin.chainId) }
+    let unknown = ReplaceOwnData(
+      safe: safe, successor: Data(repeating: 9, count: 32), owners: [], modules: [], safeNonce: "7")
+    await expectFailure(.notAvailable) { try flow.ownReplacement(unknown, chainId: pin.chainId) }
+  }
+
+  func testAnOwnerReplacementOfAVaultThisPhoneOnlyGuardsOrHasNotCheckedIsRefused() async {
+    let both = [
+      pairing(ownerId, .owner, own: owner, peer: guardianAddress),
+      pairing(successorId, .owner, own: owner, peer: newGuardian),
+    ]
+    for vault in [held(.guardian), held(.owner, .provisional)] {
+      let flow = BookFlow(core: FakeBookCore(bookView([vault], pairings: both)), session: FakeSession(), store: MemoryBook(stored))
+      await expectFailure(.notPaired) { try flow.ownReplacement(ownReplace, chainId: pin.chainId) }
+    }
+  }
+
   func testAReplacementPairingTakesTheAccountAndTermsOfThePairingThatHoldsTheVault() throws {
     let core = FakeBookCore(
       bookView([held(.owner)], pairings: [pairing(ownerId, .owner, own: owner, peer: guardianAddress, account: 5)]))

@@ -359,6 +359,42 @@ class BookFlowTest {
     assertFalse("staged" in core.calls)
   }
 
+  private fun ownReplace(successor: ByteArray = SUCCESSOR_ID) =
+    VaultRequest.ReplaceOwn(SAFE, successor, listOf(OWNER, GUARDIAN), listOf(PIN.delay, PIN.canceller), "7")
+
+  @Test
+  fun `an owner replacement is named by the pairing with the new guardian and nothing else`() {
+    val successor = pairing(SUCCESSOR_ID, VaultRole.Owner, OWNER, NEW_GUARDIAN)
+    val core = Core(view(held(VaultRole.Owner), pairings = listOf(pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN), successor)))
+    val built = BookFlow(core.book, session(), MemoryBook(STORED)).ownReplacement(ownReplace(), 11155111u)
+    assertEquals(NEW_GUARDIAN, built.newGuardian)
+    assertEquals(GUARDIAN, built.config.guardian)
+    assertEquals(OWNER, built.config.owner)
+    assertEquals(SETTINGS.cooldownSecs, built.config.cooldownSecs)
+    assertArrayEquals(STORED, built.own?.book)
+    assertArrayEquals(SUCCESSOR_ID, built.own?.successor?.transcript)
+    assertNull(built.proposed)
+  }
+
+  @Test
+  fun `an owner replacement with an unknown or guardian side pairing is refused`() {
+    val guardianSide = pairing(SUCCESSOR_ID, VaultRole.Guardian, OWNER, NEW_GUARDIAN)
+    val core = Core(view(held(VaultRole.Owner), pairings = listOf(pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN), guardianSide)))
+    val flow = BookFlow(core.book, session(), MemoryBook(STORED))
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { flow.ownReplacement(ownReplace(), 11155111u) }.code)
+    assertEquals(PairFailureCode.NotAvailable, assertThrows(PairFailure::class.java) { flow.ownReplacement(ownReplace(ByteArray(32) { 9 }), 11155111u) }.code)
+  }
+
+  @Test
+  fun `an owner replacement of a vault this phone only guards or has not checked is refused`() {
+    val successor = pairing(SUCCESSOR_ID, VaultRole.Owner, OWNER, NEW_GUARDIAN)
+    val both = listOf(pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN), successor)
+    for (vault in listOf(held(VaultRole.Guardian), held(VaultRole.Owner, PinStatus.Provisional))) {
+      val flow = BookFlow(Core(view(vault, pairings = both)).book, session(), MemoryBook(STORED))
+      assertEquals(PairFailureCode.NotPaired, assertThrows(PairFailure::class.java) { flow.ownReplacement(ownReplace(), 11155111u) }.code)
+    }
+  }
+
   @Test
   fun `a replacement pairing takes the account and terms of the pairing that holds the vault`() {
     var begun: List<Any?>? = null

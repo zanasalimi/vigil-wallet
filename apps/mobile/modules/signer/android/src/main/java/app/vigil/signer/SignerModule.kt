@@ -302,7 +302,7 @@ class SignerModule : Module() {
       pairOutcome {
         val replace = replacement?.let {
           try {
-            SignInputParser.parseReplace(it)
+            (SignInputParser.parseReplace(it) as? VaultRequest.ReplaceGuardian) ?: throw PairFailure(PairFailureCode.BadParams)
           } catch (invalid: InvalidSignInput) {
             throw PairFailure(PairFailureCode.BadParams)
           }

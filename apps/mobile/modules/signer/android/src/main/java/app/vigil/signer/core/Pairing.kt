@@ -107,7 +107,7 @@ object PairingRules {
     val modules = inOrderOf(replace.modules, listOf(pin.delay, pin.canceller))
     val settings = pairing.settings
     val config = VaultConfigData(pin.safe, pin.delay, pin.canceller, pin.owner, pin.guardian, settings.cooldownSecs, settings.expirationSecs)
-    return VaultRequest.ReplaceGuardian(config, owners, modules, newOne, replace.safeNonce, replace.proposed)
+    return VaultRequest.ReplaceGuardian(config, owners, modules, newOne, replace.safeNonce, replace.proposed, replace.own)
   }
 
   /** The stored addresses, listed as [theirs] lists them; anything that is not the same set is refused. */

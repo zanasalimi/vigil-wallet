@@ -55,6 +55,8 @@ struct ReplaceGuardianData: Equatable {
   let safeNonce: String
   /// Set on the guardian: the owner's transaction, which is signed only if the core builds exactly it.
   var proposed: SafeTxData? = nil
+  /// Set on the owner once the book has been read: what the core builds the replacement from.
+  var own: OwnReplacement? = nil
   /// Names one signing attempt. The core draws a new salt on every mint, so the native signer mints once per
   /// id; a value built again, even from equal fields, is a new attempt.
   let attempt = UUID()
@@ -65,6 +67,22 @@ struct ReplaceGuardianData: Equatable {
   }
 }
 
+/// What the owner's app may say about a replacement: which vault, which of its own pairings holds the new
+/// guardian, and the fresh list reads. The vault's terms and the guardian come from the book, not from here.
+struct ReplaceOwnData: Equatable {
+  let safe: String
+  let successor: Data
+  let owners: [String]
+  let modules: [String]
+  let safeNonce: String
+}
+
+/// The stored book and the pairing with the new guardian, which the core builds an owner's replacement from.
+struct OwnReplacement {
+  let book: Data
+  let successor: PairingRecord
+}
+
 /// The three vault requests. Gas, refund and gas token fields do not exist. The admin ticket is
 /// never an input: the native side asks the core for one when it builds a guardian replacement,
 /// so a request from JavaScript cannot name one.
@@ -72,6 +90,7 @@ enum VaultRequest: Equatable {
   case safe(SafeTxData)
   case create(VaultCreateData)
   case replaceGuardian(ReplaceGuardianData)
+  case replaceOwn(ReplaceOwnData)
 }
 
 enum SignerRef: Equatable {

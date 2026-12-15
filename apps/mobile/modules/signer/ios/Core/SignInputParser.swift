@@ -42,6 +42,7 @@ enum SignInputParser {
   static let maxSafeData = 8_192
   static let maxAddressList = 16
   static let saltBytes = 32
+  static let pairingIdBytes = 32
 
   /// A Safe transaction's fields as JavaScript names them; also the shape the frames between the phones are built from.
   static func parseSafe(_ value: Any?) throws -> SafeTxData {
@@ -77,20 +78,31 @@ enum SignInputParser {
           maxFeePerGas: try amount(map["maxFeePerGas"], "vaultCreate.maxFeePerGas"),
           maxPriorityFeePerGas: try amount(map["maxPriorityFeePerGas"], "vaultCreate.maxPriorityFeePerGas")))
     case .replaceGuardian:
-      return .replaceGuardian(try parseReplace(request["replaceGuardian"]))
+      return try parseReplace(request["replaceGuardian"])
     default: return nil
     }
   }
 
-  static func parseReplace(_ value: Any?) throws -> ReplaceGuardianData {
+  static func parseReplace(_ value: Any?) throws -> VaultRequest {
     guard let map = value as? [String: Any] else { throw bad("replaceGuardian") }
-    return ReplaceGuardianData(
+    if map["successor"] != nil {
+      let id = try hex(map["successor"], "replaceGuardian.successor")
+      guard id.count == pairingIdBytes else { throw bad("replaceGuardian.successor") }
+      return .replaceOwn(
+        ReplaceOwnData(
+          safe: try address(map["safe"], "replaceGuardian.safe"), successor: id,
+          owners: try addresses(map["owners"], "replaceGuardian.owners"),
+          modules: try addresses(map["modules"], "replaceGuardian.modules"),
+          safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce")))
+    }
+    return .replaceGuardian(
+      ReplaceGuardianData(
       config: try vaultConfig(map["config"]),
       owners: try addresses(map["owners"], "replaceGuardian.owners"),
       modules: try addresses(map["modules"], "replaceGuardian.modules"),
       newGuardian: try address(map["newGuardian"], "replaceGuardian.newGuardian"),
       safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce"),
-      proposed: try map["proposed"].map(parseSafe))
+      proposed: try map["proposed"].map(parseSafe)))
   }
 
   /// The fee fields of a guardian transaction. Nonce and gas limit are decimal strings, fees decimal wei.

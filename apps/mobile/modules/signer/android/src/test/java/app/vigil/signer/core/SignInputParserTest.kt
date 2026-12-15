@@ -283,6 +283,31 @@ class SignInputParserTest {
     assertEquals("9", replace.safeNonce)
   }
 
+  private fun ownBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =
+    mapOf(
+      "safe" to safe, "successor" to "ab".repeat(32), "owners" to listOf(holder, token),
+      "modules" to listOf(token, holder), "safeNonce" to "9",
+    ) + overrides
+
+  @Test
+  fun `an owner replacement names the vault and the pairing and brings no config or guardian`() {
+    val parsed = parseVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody()))
+    assertEquals(RequestKind.ReplaceGuardian, parsed.kind)
+    val own = parsed.vault as VaultRequest.ReplaceOwn
+    assertEquals(safe, own.safe)
+    assertEquals(32, own.successor.size)
+    assertEquals(listOf(token, holder), own.modules)
+    assertEquals("9", own.safeNonce)
+  }
+
+  @Test
+  fun `an owner replacement with a bad pairing id or list is refused`() {
+    assertEquals("replaceGuardian.successor", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody(mapOf("successor" to "abcd")))))
+    assertEquals("replaceGuardian.safe", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody(mapOf("safe" to "x")))))
+    assertEquals("replaceGuardian.owners", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody(mapOf("owners" to emptyList<String>())))))
+    assertEquals("replaceGuardian.safeNonce", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody(mapOf("safeNonce" to "1.0")))))
+  }
+
   private fun safeBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =
     mapOf(
       "safe" to safe, "to" to token, "value" to "0", "data" to "abcd01", "operation" to "delegate_call", "nonce" to "9",

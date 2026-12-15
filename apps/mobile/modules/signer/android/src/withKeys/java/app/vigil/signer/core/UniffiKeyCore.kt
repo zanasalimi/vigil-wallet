@@ -30,6 +30,7 @@ import uniffi.vigil_core_ffi.bookProvisional
 import uniffi.vigil_core_ffi.bookRecord
 import uniffi.vigil_core_ffi.bookRecovered
 import uniffi.vigil_core_ffi.bookRenamed
+import uniffi.vigil_core_ffi.bookReplaceGuardian
 import uniffi.vigil_core_ffi.bookReplaced
 import uniffi.vigil_core_ffi.bookSlotPlan
 import uniffi.vigil_core_ffi.bookStaged
@@ -222,14 +223,17 @@ class UniffiKeyCore : KeyCore {
 
     private fun minted(chainId: ULong, replace: VaultRequest.ReplaceGuardian): FfiReplaceGuardian =
       replacements.get(replace) {
-        val config = replace.config.toFfi(chainId)
+        val own = replace.own
         val proposed = replace.proposed
-        // The owner draws the canceller's salt; the guardian takes it from the owner's transaction and signs
-        // nothing the core does not rebuild byte for byte.
-        if (proposed == null) {
-          replaceGuardianRequest(config, replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
+        // The owner's replacement is built from the stored book and its pairing with the new guardian, so the vault
+        // and the guardian are the ones those hold and never ones the app named. The guardian takes the canceller's
+        // salt from the owner's transaction and signs nothing the core does not rebuild byte for byte.
+        if (own != null) {
+          bookReplaceGuardian(own.book, VaultKey(chainId, replace.config.safe).toFfi(), own.successor.toFfi(), replace.owners, replace.modules, replace.safeNonce)
+        } else if (proposed == null) {
+          replaceGuardianRequest(replace.config.toFfi(chainId), replace.owners, replace.modules, replace.newGuardian, replace.safeNonce)
         } else {
-          replaceGuardianRequestMatching(config, replace.owners, replace.modules, replace.newGuardian, replace.safeNonce, proposed.toFfi(chainId))
+          replaceGuardianRequestMatching(replace.config.toFfi(chainId), replace.owners, replace.modules, replace.newGuardian, replace.safeNonce, proposed.toFfi(chainId))
         }
       }
 

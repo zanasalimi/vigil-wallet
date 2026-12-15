@@ -143,6 +143,27 @@ class BookFlow(
     return session.signMove(account, record(book, pairing.id), held.pin)
   }
 
+  /**
+   * Owner: the guardian replacement of the vault [replace] names, with the vault and the new guardian read from the stored
+   * book. The app names only the pairing that holds the new guardian, so it cannot pick a different one or change
+   * the vault's terms, and the core builds the transaction from this same book.
+   */
+  fun ownReplacement(replace: VaultRequest.ReplaceOwn, chainId: ULong): VaultRequest.ReplaceGuardian {
+    val book = store.read()
+    val view = core.view(book)
+    val key = VaultKey(chainId, replace.safe)
+    val held = view.vault(key)
+    if (held == null || held.role != VaultRole.Owner || held.state != PinStatus.Checked) throw PairFailure(PairFailureCode.NotPaired)
+    val holder = view.pairing(held.pairing) ?: throw PairFailure(PairFailureCode.NotAvailable)
+    val successor = view.pairing(replace.successor)?.takeIf { it.role == VaultRole.Owner } ?: throw PairFailure(PairFailureCode.NotAvailable)
+    val pin = held.pin
+    val config = VaultConfigData(pin.safe, pin.delay, pin.canceller, pin.owner, pin.guardian, holder.settings.cooldownSecs, holder.settings.expirationSecs)
+    return VaultRequest.ReplaceGuardian(
+      config, replace.owners, replace.modules, successor.peer, replace.safeNonce,
+      own = OwnReplacement(book, record(book, successor.id)),
+    )
+  }
+
   /** Guardian: the code that shows a vault this phone guards, for the owner to scan again after a restore. */
   fun vaultCode(vault: VaultKey): List<String> {
     val book = store.read()

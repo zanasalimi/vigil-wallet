@@ -61,6 +61,20 @@ sealed interface VaultRequest {
     val safeNonce: String,
     /** Set on the guardian: the owner's transaction, which is signed only if the core builds exactly it. */
     val proposed: Safe? = null,
+    /** Set on the owner once the book has been read: what the core builds the replacement from. */
+    val own: OwnReplacement? = null,
+  ) : VaultRequest
+
+  /**
+   * What the owner's app may say about a replacement: which vault, which of its own pairings holds the new
+   * guardian, and the fresh list reads. The vault's terms and the guardian come from the book, not from here.
+   */
+  class ReplaceOwn(
+    val safe: String,
+    val successor: ByteArray,
+    val owners: List<String>,
+    val modules: List<String>,
+    val safeNonce: String,
   ) : VaultRequest
 }
 
@@ -118,3 +132,6 @@ sealed interface IntentData {
 
   data object NotSure : IntentData
 }
+
+/** The stored book and the pairing with the new guardian, which the core builds an owner's replacement from. */
+class OwnReplacement(val book: ByteArray, val successor: PairingRecord)

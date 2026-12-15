@@ -142,9 +142,16 @@ private final class AdapterSession: CoreSession {
 
   private func minted(_ replace: ReplaceGuardianData, chainId: UInt64) throws -> CoreFfi.ReplaceGuardian {
     try replacements.get(replace.attempt) {
+      // The owner's replacement is built from the stored book and its pairing with the new guardian, so the vault
+      // and the guardian are the ones those hold and never ones the app named. The guardian takes the canceller's
+      // salt from the owner's transaction and signs nothing the core does not rebuild byte for byte.
+      if let own = replace.own {
+        return try CoreFfi.bookReplaceGuardian(
+          book: own.book, vault: CoreFfi.VaultKey(chainId: chainId, safe: replace.config.safe),
+          successor: ffiRecord(own.successor), owners: replace.owners, modules: replace.modules,
+          safeNonce: replace.safeNonce)
+      }
       let config = mapVaultConfig(replace.config, chainId: chainId)
-      // The owner draws the canceller's salt; the guardian takes it from the owner's transaction and signs
-      // nothing the core does not rebuild byte for byte.
       guard let proposed = replace.proposed else {
         return try CoreFfi.replaceGuardianRequest(
           config: config, owners: replace.owners, modules: replace.modules, newGuardian: replace.newGuardian,

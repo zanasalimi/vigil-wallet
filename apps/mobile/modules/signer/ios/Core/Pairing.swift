@@ -124,7 +124,7 @@ enum PairingRules {
       cooldownSecs: settings.cooldownSecs, expirationSecs: settings.expirationSecs)
     return ReplaceGuardianData(
       config: config, owners: owners, modules: modules, newGuardian: replace.newGuardian,
-      safeNonce: replace.safeNonce, proposed: replace.proposed)
+      safeNonce: replace.safeNonce, proposed: replace.proposed, own: replace.own)
   }
 
   /// The stored addresses, listed as `theirs` lists them; anything that is not the same set is refused.

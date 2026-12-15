@@ -284,6 +284,39 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertEqual(replace.safeNonce, "9")
   }
 
+  private func ownBody(_ overrides: [String: Any] = [:]) -> [String: Any] {
+    var body: [String: Any] = [
+      "safe": safe, "successor": String(repeating: "ab", count: 32), "owners": [holder, token],
+      "modules": [token, holder], "safeNonce": "9",
+    ]
+    for (key, value) in overrides { body[key] = value }
+    return body
+  }
+
+  func testAnOwnerReplacementNamesTheVaultAndThePairingAndBringsNoConfigOrGuardian() throws {
+    let input = try parse(vaultRequest("replace_guardian", "replaceGuardian", ownBody()))
+    XCTAssertEqual(input.kind, .replaceGuardian)
+    guard case let .replaceOwn(own) = input.vault else { return XCTFail("expected an owner replacement") }
+    XCTAssertEqual(own.safe, safe)
+    XCTAssertEqual(own.successor.count, 32)
+    XCTAssertEqual(own.modules, [token, holder])
+    XCTAssertEqual(own.safeNonce, "9")
+  }
+
+  func testAnOwnerReplacementWithABadPairingIdOrListIsRefused() {
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", ownBody(["successor": "abcd"]))),
+      "replaceGuardian.successor")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", ownBody(["safe": "x"]))), "replaceGuardian.safe")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", ownBody(["owners": [String]()]))),
+      "replaceGuardian.owners")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", ownBody(["safeNonce": "1.0"]))),
+      "replaceGuardian.safeNonce")
+  }
+
   func testAGuardianReplacementMayCarryTheOwnersTransactionToBeMatched() throws {
     let input = try parse(
       vaultRequest("replace_guardian", "replaceGuardian", replaceBody(["proposed": safeTxBody(["nonce": "9"])])))

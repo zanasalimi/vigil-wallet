@@ -538,7 +538,12 @@ public class SignerModule: Module {
     AsyncFunction("pairReleaseApprove") {
       (chainId: String, safe: String, replacement: [String: Any]?) -> [String: Any] in
       try await self.pairCall { controller in
-        let replace = try replacement.map { raw in try parsed { try SignInputParser.parseReplace(raw) } }
+        let replace = try replacement.map { raw in
+          guard case let .replaceGuardian(data) = try parsed({ try SignInputParser.parseReplace(raw) }) else {
+            throw PairFailure(code: .badParams)
+          }
+          return data
+        }
         return guardianMap(
           await controller.pairReleaseApprove(vault: VaultKey(chainId: try releaseChain(chainId), safe: safe), replace: replace))
       }
