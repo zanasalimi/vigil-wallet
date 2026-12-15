@@ -1,4 +1,4 @@
-# Two phones, this is the main one. Queue a withdrawal, hear that the guardian stopped it, and
+# Two phones, this is the main one. Start a withdrawal, hear that the guardian stopped it, and
 # see it gone. Run it with vault-queue-and-cancel.guardian.yaml at the same time, on phones that
 # already hold the vault from vault-create. Nothing is cleared, so the vault is still there.
 appId: app.vigil.wallet
@@ -7,7 +7,7 @@ tags:
   - alerts
   - two-device
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   RELAY_URL: http://127.0.0.1:8787
   RUN: vault-queue-and-cancel
   RECIPIENT: '0x0000000000000000000000000000000000000B0b'
@@ -17,7 +17,7 @@ env:
 - runFlow:
     file: ../subflows/unlock-if-locked.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
       COLD: 'true'
 - tapOn:
     id: tab-vault
@@ -25,61 +25,62 @@ env:
     visible:
       id: vault-dashboard
     timeout: 60000
-# The button sits below the tab bar, and the dashboard redraws as its reads land.
+# The dashboard redraws as its reads land, and Withdraw wakes up once they have.
 - retry:
     maxRetries: 2
     commands:
       - scrollUntilVisible:
-          element:
-            id: vault-withdraw
+          element: Withdraw
           direction: DOWN
           centerElement: true
-      - tapOn:
-          id: vault-withdraw
+      - tapOn: Withdraw
       - extendedWaitUntil:
           visible:
-            id: vault-withdraw-sheet
+            id: withdraw-form
           timeout: 10000
 - tapOn:
-    id: vault-withdraw-to
-- eraseText: 100
-- inputText: ${RECIPIENT}
-- tapOn:
-    id: vault-withdraw-amount
-- eraseText: 100
+    id: text-field-box
+    index: 0
 - inputText: '0.0001'
-# Back would close the sheet, so the keyboard is put away by tapping the sheet's heading.
-- tapOn: Start a withdrawal
 - tapOn:
-    id: vault-withdraw-confirm
+    id: text-field-box
+    index: 1
+- inputText: ${RECIPIENT}
+# Back would leave the screen, so the keyboard is put away by tapping the heading.
+- tapOn: Start a withdrawal
+- tapOn: Review
+- extendedWaitUntil:
+    visible: You withdraw
+    timeout: 60000
+- longPressOn: Hold to start the wait
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 30000
+    optional: true
 - runFlow:
-    file: ../subflows/confirm-hold.yaml
-    env:
-      PIN: ${PIN}
+    when:
+      visible:
+        id: sign-sheet
+    commands:
+      - runFlow:
+          file: ../subflows/confirm-hold.yaml
+          env:
+            PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible:
+      id: withdraw-done
+    timeout: 120000
+- tapOn: Done
 - runFlow: ../subflows/find-vault-item.yaml
-# Only a waiting item can be cancelled. Its buttons can sit below the screen's edge, under the
-# row, once more than one waits.
-- scrollUntilVisible:
-    element:
-      id: vault-cancel-[0-9]+
-    direction: DOWN
-    timeout: 20000
-- assertVisible: Queued from this phone
 - runFlow:
     file: ../subflows/signal.yaml
     env:
       SLOT: ${RUN}-queued
       RELAY_URL: ${RELAY_URL}
 
-# Cancel here only points to the guardian; the guardian's phone is where it is done.
-- tapOn:
-    id: vault-cancel-[0-9]+
-- extendedWaitUntil:
-    visible:
-      id: vault-cancel-sheet
-- assertVisible: Cancel on your guardian phone
-- tapOn:
-    id: vault-cancel-ok
+# This phone has nothing that stops the withdrawal; the guardian's phone is where it is done.
+- assertNotVisible: Cancel.*
 - runFlow:
     file: ../subflows/await-signal.yaml
     env:
@@ -93,16 +94,14 @@ env:
       - runFlow:
           file: ../subflows/refresh-app.yaml
           env:
-            PIN: ${PIN}
+            PASSWORD: ${PASSWORD}
       - tapOn:
           id: tab-vault
       - extendedWaitUntil:
-          visible:
-            id: vault-queue-empty
+          visible: No withdrawals waiting
           timeout: 60000
 - assertNotVisible:
-    id: vault-item-[0-9]+
-- assertVisible: Nothing waiting
+    id: queue-[0-9]+
 - tapOn:
     id: tab-home
 - extendedWaitUntil:

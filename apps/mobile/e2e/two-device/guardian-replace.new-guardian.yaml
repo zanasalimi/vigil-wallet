@@ -1,38 +1,47 @@
-# Three phones, this is the new guardian. It pairs with the main phone, then waits for the vault
-# code and joins the vault only once the network shows it as one of the two keys. Run it with
-# guardian-replace.main.yaml and guardian-replace.old-guardian.yaml at the same time.
+# Three phones, this is the new guardian. It pairs with the main phone, then takes the handover
+# code and joins the vault. Run it with guardian-replace.main.yaml and
+# guardian-replace.old-guardian.yaml at the same time.
 appId: app.vigil.wallet
 tags:
   - vault
   - guardian
   - two-device
 env:
-  PIN: '159357'
+  PASSWORD: 'vigil e2e password 3'
   RELAY_URL: http://127.0.0.1:8787
   RUN: guardian-replace
 ---
 - runFlow:
-    file: ../subflows/create-guardian.yaml
+    file: ../subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
-- tapOn: Pair with the main phone
+      PASSWORD: ${PASSWORD}
 - runFlow:
-    file: ../subflows/pair-exchange-guardian.yaml
+    file: ../subflows/pair-guardian.yaml
     env:
       RUN: ${RUN}
       RELAY_URL: ${RELAY_URL}
+      PASSWORD: ${PASSWORD}
 
-# After the digits match this phone asks for the vault. The code is only shown once the old
-# guardian approved, so this waits, and the main phone can show the code again meanwhile.
-- extendedWaitUntil:
-    visible:
-      id: pair-scan
-- assertVisible: Scan the vault details
+# After pairing this phone asks for the code the main phone shows. It is typed in as words,
+# the way a user without a camera enters it.
 - runFlow:
     file: ../subflows/await-signal.yaml
     env:
       SLOT: ${RUN}-handover-shown
       RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: tab-vault
+- tapOn: Guarding.*
+- tapOn: Join a vault
+- extendedWaitUntil:
+    visible:
+      id: join-enter
+- tapOn:
+    id: join-enter
+- extendedWaitUntil:
+    visible:
+      id: pair-scan
+    timeout: 60000
 - runFlow:
     file: ../subflows/frame-in.yaml
     env:
@@ -42,19 +51,16 @@ env:
 - extendedWaitUntil:
     visible:
       id: pair-done
-    timeout: 60000
-- assertVisible: Joined
+    timeout: 90000
 - runFlow:
     file: ../subflows/signal.yaml
     env:
       SLOT: ${RUN}-joined
       RELAY_URL: ${RELAY_URL}
-- tapOn:
-    id: pair-close
+- tapOn: Back to Vault
+
 # The first read of the vault comes from the network, which a public node can take a while to answer.
+- tapOn: Guarding.*
 - extendedWaitUntil:
-    visible:
-      id: guardian-queue
+    visible: .*All quiet.*
     timeout: 120000
-- assertVisible:
-    id: guardian-vault-code

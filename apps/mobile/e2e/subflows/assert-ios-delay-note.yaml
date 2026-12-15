@@ -1,0 +1,13 @@
+# iPhone shows that vault updates and alerts can take about 20 seconds; Android shows nothing
+appId: app.vigil.wallet
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: Updates can take about 20 seconds
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible: Updates can take about 20 seconds

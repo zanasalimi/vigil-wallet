@@ -1,15 +1,13 @@
-# Protect the funds, up to the pairing: the explainer, the prerequisites and a setup form that
-# offers nothing but pairing a guardian phone. The signer creates a vault only for the guardian
-# of a stored pairing, so there is no address to type and Create stays off until a phone is
-# paired. Pairing, creating and the protected dashboard are the two-device flow in
-# two-device/vault-create.
+# The Vault tab of a funded, backed-up wallet up to the setup form: the intro, the choices, the
+# prerequisites and a Create vault button that wakes once they pass. Creating the vault, pairing
+# the guardian and the protected dashboard are the two-device flow in two-device/vault-create.
 # Needs FUNDED_MNEMONIC (a phrase whose first account holds Base Sepolia ETH, passed with -e,
 # never committed) so the fee prerequisite passes.
 appId: app.vigil.wallet
 tags:
   - vault
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - assertTrue:
     condition: ${FUNDED_MNEMONIC != undefined && FUNDED_MNEMONIC != ''}
@@ -19,17 +17,40 @@ env:
     env:
       MNEMONIC: ${FUNDED_MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - runFlow: subflows/assert-vault-explainer.yaml
 - runFlow: subflows/open-vault-setup.yaml
-- assertVisible:
-    id: vault-pair
-    text: Pair a guardian phone
+- assertVisible: Vault name
+- assertVisible: Waiting time
+- assertVisible: A withdrawal waits this long, so your guardian can stop it.
+- assertVisible: Before you start
+- assertVisible: Wallet backed up
+- assertVisible: Enough for the fee
+
+# Nothing here asks for a guardian: the vault is created first and the guardian is paired after.
+- assertNotVisible: Pair a guardian phone
 - assertNotVisible:
-    id: vault-gas-line
-- assertVisible: Withdrawal delay
-- assertVisible: 24 hours
-- assertVisible: 48 hours
+    id: vault-dashboard
+
+# The fee row passes once the balance has been read, and only then does Create vault wake up.
+- extendedWaitUntil:
+    visible:
+      text: Create vault
+      enabled: true
+    timeout: 60000
+
+# The two waiting times are radio cards, and choosing one never puts the button back to sleep.
+- tapOn: 24 hours
+- tapOn: 48 hours
 - assertVisible:
-    id: vault-create
-    enabled: false
+    text: Create vault
+    enabled: true
+
+# Leaving the form creates nothing: the intro is still what the tab shows.
+- tapOn:
+    id: nav-back
+- extendedWaitUntil:
+    visible:
+      id: vault-intro
+- assertNotVisible:
+    id: vault-dashboard

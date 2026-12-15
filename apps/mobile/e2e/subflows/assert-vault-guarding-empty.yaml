@@ -1,0 +1,21 @@
+# The Guarding side of the Vault tab of a wallet that guards nothing: the empty state and the two
+# ways in. Both wallets run the same assertions, and the tab is left on My vaults afterwards.
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: tab-vault
+- tapOn: Guarding.*
+- extendedWaitUntil:
+    visible:
+      id: guarding-empty
+    timeout: 60000
+- assertVisible: You're not guarding anyone yet
+- assertVisible: If someone you trust asks you to guard their vault.*
+- assertVisible: Join a vault
+- assertVisible: New phone\? Guard again
+- assertNotVisible:
+    id: vault-skeleton
+- tapOn: My vaults
+- extendedWaitUntil:
+    visible:
+      id: vault-intro

@@ -1,40 +1,31 @@
-# From the filled setup form to the protected dashboard: the one signing sheet, the check of
-# what the network built, and the dashboard that only shows once the check passed.
-# Pass PIN.
+# From the filled-in setup form to the step that names the guardian: choose the waiting time, press
+# Create vault, follow the two named steps and sign if the core asks for it. Pass PASSWORD and
+# DELAY_HOURS ('24' or '48'). The vault exists once this ends; pairing the guardian is next.
 appId: app.vigil.wallet
 ---
-- assertVisible: Keep the guardian apart
-- assertVisible: Keep the guardian phone somewhere else.*
-- assertVisible:
-    id: vault-gas-line
-- assertVisible: Gas for your guardian:.*
-- assertVisible: Sent to the guardian so it can stop withdrawals.
 - tapOn:
-    id: vault-create
-
-# One transaction creates the Safe, the delay and the canceller. It is Caution, so it takes a hold.
+    text: ${DELAY_HOURS} hours
+- assertVisible:
+    text: Create vault
+    enabled: true
+- tapOn: Create vault
+# The signing sheet shows only where the vault creation needs this phone's own signature.
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 60000
-- assertVisible:
-    id: sign-badge
-    text: Check this
-- assertVisible: Create a vault
+    timeout: 30000
+    optional: true
 - runFlow:
-    file: confirm-hold.yaml
-    env:
-      PIN: ${PIN}
-# The progress screens before and after the sheet can pass faster than a step reads the screen,
-# so only the dashboard, which shows once the check of what the network built passed, is awaited.
+    when:
+      visible:
+        id: sign-sheet
+    commands:
+      - runFlow:
+          file: confirm-hold.yaml
+          env:
+            PASSWORD: ${PASSWORD}
+# The progress screens can pass faster than a step reads the screen, so only the step that
+# follows them is awaited.
 - extendedWaitUntil:
-    visible:
-      id: vault-dashboard
+    visible: Your name for your guardian
     timeout: 120000
-- assertVisible: Protected, 48 hour delay
-- assertVisible:
-    id: vault-test-banner
-- assertVisible: Send only on Base Sepolia. This address has no vault on other networks.
-- scrollUntilVisible:
-    element: Nothing waiting
-    direction: DOWN

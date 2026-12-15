@@ -1,25 +1,24 @@
-# The Vault tab of a phone with no vault: three cards, then the way in. Both personas run the
-# same assertions, which is what keeps one from being told apart from the other.
+# The Vault tab of a wallet with no vault: the intro and its three steps. Both wallets run the
+# same assertions, which is what keeps one from being told apart from the other. Nothing here
+# depends on a platform: the iOS update note is shown on some screens of the tab and is never
+# asserted either way.
 appId: app.vigil.wallet
 ---
 - tapOn:
     id: tab-vault
 - extendedWaitUntil:
     visible:
-      id: vault-explainer
-- assertVisible: A safer place for most of your money
-- assertVisible: A vault holds your funds in a shared account that needs two phones to control.
-- assertVisible: Taking money out takes time
-- assertVisible: A withdrawal waits 48 hours before it can leave.*
-- assertVisible: You need a second phone
-- assertVisible: It's called the guardian.*
-- assertVisible:
-    id: vault-set-up
-    text: Set up a vault
+      id: vault-intro
+    timeout: 60000
+- assertVisible: My vaults
+- assertVisible: Guarding
+- assertVisible: Keep your main funds in a vault
+- assertVisible: A vault holds your main funds.*
+- assertVisible: Back up your wallet
+- assertVisible: Choose a waiting time
+- assertVisible: Pair a guardian
+- assertVisible: Create a vault
 - assertNotVisible:
     id: vault-dashboard
-# Nothing loads before the cards, so the screen looks the same however fast the network is.
 - assertNotVisible:
-    id: vault-progress
-- assertNotVisible: Reading the queue from the network
-- assertNotVisible: Checking your vault on the network
+    id: vault-skeleton

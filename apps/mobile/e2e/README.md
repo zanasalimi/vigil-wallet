@@ -19,24 +19,25 @@ the Rust core agree with each other and with the expected behaviour.
 | `12-walletconnect-request`                           | Chain switch, watch asset, expiry, queue, rate limit                                         |
 | `13-walletconnect-refusal`                           | `eth_sign`, typed data and other refused requests                                            |
 | `14-settings-network-mode`                           | Settings and the mainnet switch                                                              |
-| `15-vault-create`                                    | Vault explainer, prerequisites, a setup form that waits for a paired guardian phone          |
-| `16-vault-queue-alert`                               | On a phone with a vault: queue, Cancel points to the guardian, the alert opens to its detail |
-| `17-guardian-restore`                                | A guardian restored from its words finds its vault by address and vouches for the main phone |
-| `18-guardian-forget`                                 | Forget this vault: the dialog, Keep, and the PIN while the vault is live                     |
-| `19-recovery-discovery`                              | Finding a vault from text: invalid input, not a vault, the way into the camera               |
-| `20-vault-duress-parity`                             | The Vault tab and the second-PIN rows read the same in the decoy wallet                      |
+| `15-vault-create`                                    | The Vault tab intro, the setup form and a Create vault button that wakes once the prerequisites pass |
+| `16-vault-queue-alert`                               | On a phone with a vault: start a withdrawal, see it wait with no way to stop it here, open the alert |
+| `17-guardian-restore`                                | Guarding again asks for the guardian words first, then the vault code; leaving saves nothing |
+| `18-guardian-forget`                                 | Stop guarding: the detail, the dialog, Cancel, and the empty Guarding list after the stop     |
+| `19-recovery-discovery`                              | A restore lists the vaults the network finds, or goes straight to Home when there are none    |
+| `20-vault-duress-parity`                             | The Vault tab, its setup form and the Settings rows read the same in the decoy wallet         |
 | `21-permit2-revoke`                                  | Revoking a Permit2 allowance also invalidates the signed permits                             |
 
 Flows that need something from outside say so in their first lines and fail early without it.
 
-The flows from 15 on cover the vault, the guardian phone, recovery and alerts. Their extra
-environment, passed with `-e` and never committed:
+The flows from 15 on cover the Vault tab, guarding, recovery and alerts. Every install has the Vault
+tab, so a guardian phone is an ordinary wallet that joins a vault. Their extra environment, passed
+with `-e` and never committed:
 
 | Variable            | Used by        | What it is                                                            |
 | ------------------- | -------------- | --------------------------------------------------------------------- |
 | `FUNDED_MNEMONIC`   | 15, two-device | Phrase whose first account holds Base Sepolia ETH                     |
-| `GUARDIAN_MNEMONIC` | 17, 18         | Phrase of the guardian key of an existing vault                       |
-| `VAULT_ADDRESS`     | 17, 18         | That vault, on Base Sepolia                                           |
+| `GUARDIAN_MNEMONIC` | 17             | The guardian words of an existing vault's guardian                    |
+| `VAULT_OWNER_MNEMONIC` | 19 (optional) | Phrase of the wallet that owns the vault from `two-device/vault-create` |
 | `PERMIT2_MNEMONIC`  | 21             | Phrase whose first account has one Permit2 allowance and nothing else |
 
 ## Running on Android
@@ -141,10 +142,10 @@ matched by their real copy; the ids below are for everything that has no unique 
 | Signing sheet  | `sign-sheet`, `sign-requester`, `sign-badge`, `sign-confirm`, `sign-hold`, `sign-reject`, `sign-close`, `sign-anyway`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | WalletConnect  | `wc-connect-sheet`, `wc-domain`, `wc-connect`, `wc-connect-anyway`, `wc-cancel`, `wc-close`, `wc-refusal-sheet`, `watch-asset-sheet`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Settings       | `settings-mainnet-switch`, `network-turn-on`, `network-toggle-<chainId>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Vault          | `tab-vault`, `vault-set-up`, `vault-prerequisites`, `vault-prereq-phone-confirm`, `vault-prereq-continue`, `vault-setup`, `vault-pair`, `vault-create`, `vault-dashboard`, `vault-withdraw`, `vault-item-<nonce>`, `vault-cancel-<nonce>`, `vault-release`, `vault-replace`, `vault-handover-pending`, `handover-ready`, `handover-confirm`                                                                                                                                                                                                                                                                               |
-| Pairing        | `pair-show`, `pair-scan`, `pair-paste`, `pair-paste-submit`, `pair-next`, `pair-plan`, `pair-finish`, `pair-done`, `pair-close`, `frame-qr-share`                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Release        | `release-form`, `release-start`, `release-waiting`, `release-scan-paste`, `release-sent`, `guardian-release`, `guardian-release-frame-paste`, `guardian-release-approve`, `guardian-release-answered`                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Guardian       | `guardian-not-paired`, `guardian-queue`, `guardian-item-<nonce>`, `guardian-detail`, `guardian-stop-one`, `guardian-restore`, `guardian-forget`, `vault-address-input`                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Vault          | `tab-vault`, `vault-intro`, `vault-dashboard`, `vault-skeleton`, `guarding-empty`, `queue-<nonce>`, `vault-<id>` (a row), `withdraw-form`, `withdraw-review`, `withdraw-done`, `handover-words`, `candidate-<id>`, `role-<id>`; buttons, fields and segments are found by their text, and text fields by `text-field-box` and their order |
+| Pairing        | `join-scan`, `join-enter`, `pair-invite`, `pair-expiry`, `pair-scan`, `pair-paste`, `pair-invitation`, `pair-compare`, `pair-code`, `pair-matches`, `pair-confirm`, `pair-done`, `pair-close`, `frame-qr-share` |
+| Release        | `release-hold`, `release-amount` |
+| Guardian       | `dialog-confirm` (the hold or the confirm of a dialog), `detail-notice` |
 | Alerts         | `alerts`, `alerts-badge`, `alert-card-<key>`, `alert-handle`, `alerts-tab-handled`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Approvals      | `tab-approvals`, `approvals-list`, `approval-<key>`, `permit-note`, `approval-revoke`, `approvals-empty`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Second PIN     | `settings-second-pin`, `settings-second-wallet`, `duress-sheet`, `decoy-address`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -178,14 +179,18 @@ top-level files, and each one is named after the phone it drives.
 
 | Flow                     | Phones                                    | What it checks                                                     |
 | ------------------------ | ----------------------------------------- | ------------------------------------------------------------------ |
-| `vault-create`           | `.main`, `.guardian`                      | Pair, create the vault, protected dashboard, guardian joins        |
-| `vault-queue-and-cancel` | `.main`, `.guardian`                      | Queue, the guardian sees it and stops it, the main phone shows it  |
-| `vault-2of2-release`     | `.main`, `.guardian`                      | Both phones sign an early release, the main phone shows the result |
-| `guardian-replace`       | `.main`, `.old-guardian`, `.new-guardian` | Replace the guardian, show the vault code until the new one joins  |
+| `vault-create`           | `.main`, `.guardian`                      | Create the vault, pair the guardian, protected dashboard, guardian joins |
+| `vault-queue-and-cancel` | `.main`, `.guardian`                      | Start a withdrawal, the guardian stops it with a hold, the main phone shows it |
+| `guardian-replace`       | `.main`, `.old-guardian`, `.new-guardian` | Replace the guardian, show the handover code until the new one joins |
 
 The flows keep state: run them in this order and do not clear either install in between.
 `vault-create` makes the vault and the pairing the others use, `guardian-replace` goes last
 because it changes who the guardian is.
+
+Each phone has its own password, set when its wallet is created, and a flow that starts on an
+existing install passes the same one: `vigil e2e password 1` on the main phone, `... 2` on the
+guardian that created the vault and `... 3` on the new guardian. The vault flows need a debug
+build, which shows the guardian words for the first join through `seed-reveal-latch`.
 
 ### Running two-device flows
 
@@ -210,7 +215,7 @@ maestro --device emulator-5556 test apps/mobile/e2e/two-device/vault-create.guar
 
 Both files take `-e RELAY_URL=...` if the mailbox is not on `http://127.0.0.1:8787`.
 
-A new vault holds nothing, and the release and queue flows move 0.0001 ETH out of it, so send it
+A new vault holds nothing, and the queue flow moves 0.0001 ETH out of it, so send it
 a little Base Sepolia ETH first (on a local node, `anvil_setBalance` does the same).
 
 The alerts in `vault-queue-and-cancel` and `16-vault-queue-alert` come from `vigil-watcher`, which
@@ -220,7 +225,7 @@ whose `eth_getLogs` accepts the configured range without an address filter; a fr
 accepts ten blocks, so give each chain an `rpc_url` that does, and set `VIGIL_RPC_URLS` the same
 way for the approval scan in `21-permit2-revoke`.
 
-How a frame crosses: the sending phone opens the system share sheet from "Share as text", the
+How a code crosses: the main phone shows the invite, or the handover words, and the flow takes its text; the invite's text comes from the system share sheet's "Share as text", the
 flow copies the text from its preview and posts it to a slot named after the flow and the step;
 the receiving phone fetches it, has the mailbox put it on the host clipboard, presses Paste on
 the text field next to the camera and taps "Use text", the same text path a user without a camera

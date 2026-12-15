@@ -1,18 +1,21 @@
-# The Vault tab of the decoy wallet is the Vault tab of the real one: the same cards, the same
-# setup form, no vault, nothing that loads differently, and the same Settings rows. Setting the
-# second PIN inside the decoy runs the same screens and ends in the same generic refusal.
+# The Vault tab of the decoy wallet is the Vault tab of the real one: the same intro, the same
+# setup form, the same empty Guarding list, no vault, nothing that loads differently, and the
+# same Settings rows. Setting the second password inside the decoy runs the same screens and ends
+# in the same generic refusal.
+# Setting a second password ends in the phone's own screen-lock prompt, which needs a person, so
+# a run waits for it; see "On a phone with a screen lock" in the README.
 appId: app.vigil.wallet
 tags:
   - duress
   - vault
 env:
-  PIN: '482615'
-  DURESS_PIN: '739154'
+  PASSWORD: 'vigil e2e password 1'
+  DURESS_PASSWORD: 'vigil e2e second password'
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn:
     id: tab-settings
 - tapOn:
@@ -20,53 +23,68 @@ env:
 - tapOn: Immediately
 - tapOn: Done
 
-# The real wallet, before any second PIN exists.
+# The real wallet, before any second password exists.
 - runFlow: subflows/assert-vault-explainer.yaml
 - runFlow: subflows/assert-vault-setup-form.yaml
+- runFlow: subflows/assert-vault-guarding-empty.yaml
 - runFlow: subflows/assert-second-wallet-rows.yaml
 
-# Setting the second PIN: the explainer, the PIN twice, the saved toast and the biometric note.
+# Setting the second password: the explainer, the current password, the new one twice and the hold.
 - tapOn:
     id: settings-second-pin
 - extendedWaitUntil:
     visible:
       id: duress-sheet
-- assertVisible: If someone makes you unlock Vigil, enter this PIN instead.*
 - tapOn: Continue
+- extendedWaitUntil:
+    visible: Second password
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: Current password
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Continue
+- extendedWaitUntil:
+    visible: Repeat second password|Second password
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: Second password
+      PASSWORD: ${DURESS_PASSWORD}
+      SUBMIT: Next
+- extendedWaitUntil:
+    visible: Repeat second password
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: Repeat second password
+      PASSWORD: ${DURESS_PASSWORD}
+      SUBMIT: Next
+- extendedWaitUntil:
+    visible: Hold to set second password
+- longPressOn: Hold to set second password
+# The phone's own screen-lock prompt follows and needs a person.
+- extendedWaitUntil:
+    visible:
+      id: settings-second-pin
+    timeout: 180000
 - runFlow:
     when:
-      visible: Enter your current PIN
+      visible: Keep as it is
     commands:
-      - runFlow:
-          file: subflows/enter-pin.yaml
-          env:
-            PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Create a second PIN
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${DURESS_PIN}
-- extendedWaitUntil:
-    visible: Enter it again
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${DURESS_PIN}
-- extendedWaitUntil:
-    visible: Your fingerprint opens your main wallet
-- tapOn: Keep as it is
+      - tapOn: Keep as it is
 - runFlow: subflows/assert-second-wallet-rows.yaml
 
-# The decoy opens with the second PIN and shows the same Vault tab and the same Settings rows.
+# The decoy opens with the second password and shows the same Vault tab and the same Settings rows.
 - launchApp:
     stopApp: true
 - runFlow:
     file: subflows/unlock.yaml
     env:
-      PIN: ${DURESS_PIN}
+      PASSWORD: ${DURESS_PASSWORD}
 - runFlow: subflows/assert-vault-explainer.yaml
 - runFlow: subflows/assert-vault-setup-form.yaml
+- runFlow: subflows/assert-vault-guarding-empty.yaml
 - runFlow: subflows/assert-second-wallet-rows.yaml
 - assertNotVisible: .*[Dd]ecoy.*
 
@@ -84,35 +102,38 @@ env:
 - tapOn:
     id: nav-back
 
-# Setting a second PIN from inside the decoy runs the same screens and fails the same generic way.
+# Setting a second password from inside the decoy runs the same screens and fails the same way:
+# the new one may not be the password that opens the other wallet.
 - tapOn:
     id: settings-second-pin
 - extendedWaitUntil:
     visible:
       id: duress-sheet
-- assertVisible: If someone makes you unlock Vigil, enter this PIN instead.*
 - tapOn: Continue
-- runFlow:
-    when:
-      visible: Enter your current PIN
-    commands:
-      - runFlow:
-          file: subflows/enter-pin.yaml
-          env:
-            PIN: ${DURESS_PIN}
 - extendedWaitUntil:
-    visible: Create a second PIN
+    visible: Second password
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${PIN}
+      LABEL: Current password
+      PASSWORD: ${DURESS_PASSWORD}
+      SUBMIT: Continue
 - extendedWaitUntil:
-    visible: Enter it again
+    visible: Second password
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${PIN}
+      LABEL: Second password
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Next
 - extendedWaitUntil:
-    visible: Couldn't set this PIN
-- assertVisible: Try a different one.
+    visible: Repeat second password
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: Repeat second password
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Next
+- extendedWaitUntil:
+    visible: Choose a different password.
 - assertNotVisible: .*[Dd]ecoy.*
