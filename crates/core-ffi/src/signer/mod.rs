@@ -1,6 +1,6 @@
 //! The native signer surface: key storage, unlock and the signing gate. Present only with the
-//! `signer` feature, so the TypeScript bindings never see it. PINs and passphrases arrive as
-//! bytes and move into `Zeroizing` storage immediately; mnemonic words cross only as packed
+//! `signer` feature, so the TypeScript bindings never see it. Passwords and passphrases arrive
+//! as bytes and move into `Zeroizing` storage immediately; mnemonic words cross only as packed
 //! BIP-39 word indices.
 
 mod alerts;
@@ -215,24 +215,58 @@ impl From<core::Provisioned> for Provisioned {
 pub fn provision(
     seed: Arc<Seed>,
     mode: SlotMode,
-    pin: Vec<u8>,
+    password: Vec<u8>,
     params: KdfParams,
     presence_key_a: Option<Vec<u8>>,
     presence_key_b: Option<Vec<u8>>,
     hardware: Arc<dyn HardwareBinding>,
 ) -> Result<Provisioned, KeyError> {
     guarded(|| {
-        let pin = Zeroizing::new(pin);
+        let password = Zeroizing::new(password);
         Ok(core::provision(
             &seed.entropy,
             mode.into(),
-            &pin,
+            &password,
             &params.into(),
             presence_key_a.as_deref(),
             presence_key_b.as_deref(),
             &Native(hardware),
         )?
         .into())
+    })
+}
+
+/// The text of the native password field as NFC UTF-8, for every call that takes a password.
+/// The caller zeroes its own buffer; the returned bytes are its to zero after the call.
+#[uniffi::export]
+pub fn normalise_password(text: String) -> Vec<u8> {
+    let text = Zeroizing::new(text);
+    core::normalise(&text).to_vec()
+}
+
+/// The rule lines and strength meter of the native entry view when a password is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct PasswordRules {
+    /// 10 to 64 characters after NFC.
+    pub length: bool,
+    pub not_common: bool,
+    pub not_repeated: bool,
+    /// zxcvbn, 0 to 4.
+    pub score: u8,
+}
+
+/// `InvalidPassword` for empty, oversized or non-UTF-8 input.
+#[uniffi::export]
+pub fn password_rules(password: Vec<u8>) -> Result<PasswordRules, KeyError> {
+    guarded(|| {
+        let password = Zeroizing::new(password);
+        let rules = core::password_rules(&password)?;
+        Ok(PasswordRules {
+            length: rules.length,
+            not_common: rules.not_common,
+            not_repeated: rules.not_repeated,
+            score: rules.score,
+        })
     })
 }
 
@@ -277,18 +311,18 @@ pub fn open_backup(file: Vec<u8>, passphrase: Vec<u8>) -> Result<Arc<OpenedBacku
 pub fn restore(
     backup: Arc<OpenedBackup>,
     mode: SlotMode,
-    pin: Vec<u8>,
+    password: Vec<u8>,
     params: KdfParams,
     presence_key_a: Option<Vec<u8>>,
     presence_key_b: Option<Vec<u8>>,
     hardware: Arc<dyn HardwareBinding>,
 ) -> Result<Provisioned, KeyError> {
     guarded(|| {
-        let pin = Zeroizing::new(pin);
+        let password = Zeroizing::new(password);
         Ok(core::restore(
             &backup.inner,
             mode.into(),
-            &pin,
+            &password,
             &params.into(),
             presence_key_a.as_deref(),
             presence_key_b.as_deref(),
@@ -298,17 +332,18 @@ pub fn restore(
     })
 }
 
-/// Two Argon2id runs, two hardware derivations and two AEAD opens, whatever the PIN.
+/// Two Argon2id runs, two hardware derivations and two AEAD opens, whatever the password.
+/// Check `Session::must_set_password` before anything else.
 #[uniffi::export]
 pub fn unlock(
-    pin: Vec<u8>,
+    password: Vec<u8>,
     slot_a: Vec<u8>,
     slot_b: Vec<u8>,
     hardware: Arc<dyn HardwareBinding>,
 ) -> Result<Arc<Session>, UnlockError> {
     guarded(|| {
-        let pin = Zeroizing::new(pin);
-        let session = core::unlock(&pin, &slot_a, &slot_b, &Native(hardware))?;
+        let password = Zeroizing::new(password);
+        let session = core::unlock(&password, &slot_a, &slot_b, &Native(hardware))?;
         Ok(Arc::new(Session::new(session)))
     })
 }

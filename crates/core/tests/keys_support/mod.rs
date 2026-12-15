@@ -21,8 +21,8 @@ use vigil_core::keys::{
 };
 use zeroize::Zeroizing;
 
-pub const PIN: &[u8] = b"123456";
-pub const DURESS_PIN: &[u8] = b"654321";
+pub const PASSWORD: &[u8] = b"plum orbit cascade 48";
+pub const SECOND_PASSWORD: &[u8] = b"quiet harbour lantern 7";
 pub const TEST_JUNK: &str = "test test test test test test test test test test test junk";
 pub const TEST_JUNK_ADDRESS_0: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 
@@ -130,7 +130,7 @@ pub fn provisioned(hardware: &TestHardware) -> Provisioned {
     provision(
         &entropy(),
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         None,
         None,

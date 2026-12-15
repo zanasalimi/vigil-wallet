@@ -27,8 +27,8 @@ use vigil_core_ffi::{
     install_trust_anchor, max_risk_subjects, provision, summarize, unlock,
 };
 
-const PIN: &[u8] = b"123456";
-const DURESS_PIN: &[u8] = b"654321";
+const PASSWORD: &[u8] = b"plum orbit cascade 48";
+const SECOND_PASSWORD: &[u8] = b"quiet harbour lantern 7";
 const SEPOLIA: u64 = 11_155_111;
 const BOB: Address = address!("0000000000000000000000000000000000000B0b");
 /// An EIP-2612 permit on Sepolia: a document the core reads fully and still never signs.
@@ -117,7 +117,7 @@ fn wallet() -> Wallet {
     let provisioned = provision(
         Seed::from_entropy(vec![0x7f; 16]).unwrap(),
         SlotMode::Wallet,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         Some(presence.public()),
         Some(decoy_presence.public()),
@@ -125,7 +125,7 @@ fn wallet() -> Wallet {
     )
     .unwrap();
     let session = unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a.clone(),
         provisioned.slot_b,
         hardware(),
@@ -273,19 +273,21 @@ fn clean_verdict(address: &str, role: &str) -> Verdict {
     }
 }
 
-fn sign_with_pin(
+fn sign_with_password(
     session: &Session,
     request: &SignRequest,
     verdicts: &[Verdict],
     confirmed: &[u8],
-    pin: &[u8],
+    password: &[u8],
 ) -> Result<Vec<u8>, SignError> {
     session.sign(
         request.clone(),
         verdicts.to_vec(),
         context(),
         confirmed.to_vec(),
-        Confirmation::Pin { pin: pin.to_vec() },
+        Confirmation::Password {
+            password: password.to_vec(),
+        },
         hardware(),
     )
 }
@@ -342,7 +344,7 @@ fn reasons(outcome: &PolicyOutcome) -> &[ReasonCode] {
 }
 
 #[test]
-fn a_prepared_sheet_confirmed_with_the_pin_signs_a_valid_eip1559_transaction() {
+fn a_prepared_sheet_confirmed_with_the_password_signs_a_valid_eip1559_transaction() {
     trust_server();
     let w = wallet();
     let request = send(1_000);
@@ -365,12 +367,12 @@ fn a_prepared_sheet_confirmed_with_the_pin_signs_a_valid_eip1559_transaction() {
     );
     assert!(prepared.summary.simulation.is_some());
 
-    let signed = sign_with_pin(
+    let signed = sign_with_password(
         &w.session,
         &request,
         &[verdict, clean_target_verdict(BOB)],
         &prepared.confirm_digest,
-        PIN,
+        PASSWORD,
     )
     .unwrap();
     assert_eq!(signer_of(&signed, tx_of(&request)), address_of(&w.session));
@@ -424,7 +426,7 @@ fn a_presence_confirmation_signs_and_an_empty_or_foreign_one_does_not() {
 }
 
 #[test]
-fn a_missing_wrong_or_empty_pin_does_not_sign() {
+fn a_missing_wrong_or_empty_password_does_not_sign() {
     trust_server();
     let w = wallet();
     let request = send(5);
@@ -432,9 +434,15 @@ fn a_missing_wrong_or_empty_pin_does_not_sign() {
         .session
         .prepare(request.clone(), vec![], context())
         .unwrap();
-    for pin in [&b""[..], b"000000", b"12345", &[0xff; 64]] {
+    for password in [&b""[..], b"000000", b"12345", &[0xff; 64]] {
         assert_eq!(
-            sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, pin),
+            sign_with_password(
+                &w.session,
+                &request,
+                &[],
+                &prepared.confirm_digest,
+                password
+            ),
             Err(SignError::ConfirmationInvalid)
         );
     }
@@ -462,12 +470,12 @@ fn a_confirmation_for_another_sheet_is_refused() {
         )
         .unwrap();
     assert_eq!(
-        sign_with_pin(
+        sign_with_password(
             &w.session,
             &request,
             std::slice::from_ref(&verdict),
             &other_prepared.confirm_digest,
-            PIN
+            PASSWORD
         ),
         Err(SignError::ConfirmationInvalid)
     );
@@ -484,12 +492,12 @@ fn a_confirmation_for_another_sheet_is_refused() {
         vec![],
     ] {
         assert_eq!(
-            sign_with_pin(
+            sign_with_password(
                 &w.session,
                 &request,
                 std::slice::from_ref(&verdict),
                 &confirmed,
-                PIN
+                PASSWORD
             ),
             Err(SignError::ConfirmationInvalid)
         );
@@ -497,18 +505,24 @@ fn a_confirmation_for_another_sheet_is_refused() {
 
     // The verdict that made the sheet safe is gone: the sheet is now a different one.
     assert_eq!(
-        sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN),
+        sign_with_password(
+            &w.session,
+            &request,
+            &[],
+            &prepared.confirm_digest,
+            PASSWORD
+        ),
         Err(SignError::ConfirmationInvalid)
     );
 
     // The confirmed digest still signs the sheet it was made for.
     assert!(
-        sign_with_pin(
+        sign_with_password(
             &w.session,
             &request,
             &[verdict],
             &prepared.confirm_digest,
-            PIN
+            PASSWORD
         )
         .is_ok()
     );
@@ -531,7 +545,13 @@ fn a_refused_request_is_shown_but_never_signed() {
     assert!(matches!(&prepared.outcome, PolicyOutcome::Blocked { .. }));
     assert!(reasons(&prepared.outcome).contains(&ReasonCode::UnknownChain));
 
-    match sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN) {
+    match sign_with_password(
+        &w.session,
+        &request,
+        &[],
+        &prepared.confirm_digest,
+        PASSWORD,
+    ) {
         Err(SignError::Refused { reasons }) => assert!(reasons.contains(&ReasonCode::UnknownChain)),
         other => panic!("expected a refusal, got {other:?}"),
     }
@@ -571,7 +591,9 @@ fn a_red_request_is_blocked_whatever_is_confirmed() {
         )
     };
     for confirmation in [
-        Confirmation::Pin { pin: PIN.to_vec() },
+        Confirmation::Password {
+            password: PASSWORD.to_vec(),
+        },
         Confirmation::Presence {
             signature: w.presence.confirm(&prepared.confirm_digest),
         },
@@ -601,12 +623,12 @@ fn the_servers_risk_reasons_reach_the_sheet_and_the_gate() {
                 context(),
             )
             .unwrap();
-        let signed = sign_with_pin(
+        let signed = sign_with_password(
             &w.session,
             &request,
             &[verdict, clean_target_verdict(BOB)],
             &prepared.confirm_digest,
-            PIN,
+            PASSWORD,
         );
         (prepared, signed)
     };
@@ -653,12 +675,12 @@ fn a_permit_is_signed_after_confirmation_over_its_eip712_digest() {
     assert!(matches!(prepared.outcome, PolicyOutcome::Caution { .. }));
     assert_eq!(prepared.summary.kind, SummaryKind::TypedData);
     assert!(prepared.summary.typed_data.is_some());
-    let signature = sign_with_pin(
+    let signature = sign_with_password(
         &w.session,
         &request,
         &[spender],
         &prepared.confirm_digest,
-        PIN,
+        PASSWORD,
     )
     .unwrap();
     assert_eq!(signature.len(), 65);
@@ -677,7 +699,13 @@ fn an_unlimited_permit_to_an_unchecked_spender_is_blocked_and_never_signed() {
         .unwrap();
     assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
     assert!(matches!(
-        sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN),
+        sign_with_password(
+            &w.session,
+            &request,
+            &[],
+            &prepared.confirm_digest,
+            PASSWORD
+        ),
         Err(SignError::Blocked { .. })
     ));
 }
@@ -704,7 +732,13 @@ fn typed_data_for_another_account_or_chain_is_refused() {
         .unwrap();
     assert!(reasons(&prepared.outcome).contains(&ReasonCode::DomainChainMismatch));
     assert!(matches!(
-        sign_with_pin(&w.session, &wrong_chain, &[], &prepared.confirm_digest, PIN),
+        sign_with_password(
+            &w.session,
+            &wrong_chain,
+            &[],
+            &prepared.confirm_digest,
+            PASSWORD
+        ),
         Err(SignError::Refused { .. })
     ));
 }
@@ -716,14 +750,15 @@ fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
     let real = address_of(&w.session);
     let sealed = w
         .session
-        .seal_decoy(
-            DURESS_PIN.to_vec(),
+        .seal_other(
+            Some(PASSWORD.to_vec()),
+            SECOND_PASSWORD.to_vec(),
             Some(Presence::new(2).public()),
             hardware(),
         )
         .unwrap();
     let decoy = unlock(
-        DURESS_PIN.to_vec(),
+        SECOND_PASSWORD.to_vec(),
         w.slot_a.clone(),
         sealed.slot,
         hardware(),
@@ -759,34 +794,34 @@ fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
             vec![own.clone(), clean_target_verdict(BOB)],
             context(),
             prepared.confirm_digest.clone(),
-            Confirmation::Pin {
-                pin: DURESS_PIN.to_vec(),
+            Confirmation::Password {
+                password: SECOND_PASSWORD.to_vec(),
             },
             hardware(),
         )
         .unwrap();
     assert_eq!(signer_of(&signed, tx_of(&request)), decoy_address);
 
-    // The real PIN is not a confirmation in the duress session, nor the duress PIN a way to
+    // The real password is not a confirmation in the duress session, nor the duress password a way to
     // sign as the real persona.
     assert_eq!(
-        sign_with_pin(
+        sign_with_password(
             &decoy,
             &request,
             &[own, clean_target_verdict(BOB)],
             &prepared.confirm_digest,
-            PIN
+            PASSWORD
         ),
         Err(SignError::ConfirmationInvalid)
     );
     let real_prepared = w.session.prepare(send(1_000), vec![], context()).unwrap();
     assert_eq!(
-        sign_with_pin(
+        sign_with_password(
             &w.session,
             &send(1_000),
             &[],
             &real_prepared.confirm_digest,
-            DURESS_PIN
+            SECOND_PASSWORD
         ),
         Err(SignError::ConfirmationInvalid)
     );
@@ -807,7 +842,13 @@ fn a_locked_session_prepares_and_signs_nothing() {
         Some(SignError::Locked)
     );
     assert_eq!(
-        sign_with_pin(&w.session, &request, &[], &prepared.confirm_digest, PIN),
+        sign_with_password(
+            &w.session,
+            &request,
+            &[],
+            &prepared.confirm_digest,
+            PASSWORD
+        ),
         Err(SignError::Locked)
     );
 }

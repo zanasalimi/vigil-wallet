@@ -382,7 +382,7 @@ fn a_session_updates_its_share_of_the_filter_and_names_its_decoy() {
     let provisioned = provision(
         seed,
         SlotMode::Wallet,
-        b"123456".to_vec(),
+        b"plum orbit cascade 48".to_vec(),
         FLOOR,
         None,
         None,
@@ -390,7 +390,7 @@ fn a_session_updates_its_share_of_the_filter_and_names_its_decoy() {
     )
     .unwrap();
     let session = unlock(
-        b"123456".to_vec(),
+        b"plum orbit cascade 48".to_vec(),
         provisioned.slot_a.clone(),
         provisioned.slot_b.clone(),
         hardware,

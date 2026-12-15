@@ -30,14 +30,20 @@ fn install() -> Install {
     let provisioned = provision(
         &entropy(),
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         None,
         None,
         &hardware,
     )
     .unwrap();
-    let real = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
+    let real = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
     let own = [FilterEntry {
         chain_id: CHAIN,
         address: WATCHED,
@@ -164,14 +170,20 @@ fn the_filter_has_the_same_size_and_fill_with_one_persona_or_two() {
     let provisioned = provision(
         &entropy(),
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         None,
         None,
         &hardware,
     )
     .unwrap();
-    let real = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
+    let real = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
     let fill = |filter: &[u8]| -> usize {
         filter
             .iter()
@@ -181,8 +193,16 @@ fn the_filter_has_the_same_size_and_fill_with_one_persona_or_two() {
     let one = real
         .update_filter(&provisioned.install_salt, &provisioned.filter, &[], &[])
         .unwrap();
-    let sealed = real.seal_decoy(DURESS_PIN, None, &hardware).unwrap();
-    let decoy = unlock(DURESS_PIN, &provisioned.slot_a, &sealed.slot, &hardware).unwrap();
+    let sealed = real
+        .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &hardware)
+        .unwrap();
+    let decoy = unlock(
+        SECOND_PASSWORD,
+        &provisioned.slot_a,
+        &sealed.slot,
+        &hardware,
+    )
+    .unwrap();
     let busy: Vec<FilterEntry> = (0..=200u8)
         .map(|b| FilterEntry {
             chain_id: CHAIN,

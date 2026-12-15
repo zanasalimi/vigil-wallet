@@ -6,7 +6,7 @@
 )]
 
 //! Vault requests through the native signer: the one-transaction creation, and the admin
-//! change that only the PIN can confirm.
+//! change that only the password can confirm.
 
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ use vigil_core_ffi::{
     replace_guardian_request, replace_guardian_request_matching, unlock, vault_plan,
 };
 
-const PIN: &[u8] = b"123456";
+const PASSWORD: &[u8] = b"plum orbit cascade 48";
 const GUARDIAN: &str = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const NEW_GUARDIAN: &str = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 const FLOOR: KdfParams = KdfParams {
@@ -64,7 +64,7 @@ fn session() -> Arc<Session> {
     let provisioned = provision(
         Seed::from_entropy(vec![0x7f; 16]).unwrap(),
         SlotMode::Wallet,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         Some(public(1)),
         Some(public(2)),
@@ -72,7 +72,7 @@ fn session() -> Arc<Session> {
     )
     .unwrap();
     unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a,
         provisioned.slot_b,
         hardware(),
@@ -139,18 +139,20 @@ fn sign(
         vec![],
         context,
         confirmed.to_vec(),
-        Confirmation::Pin { pin: PIN.to_vec() },
+        Confirmation::Password {
+            password: PASSWORD.to_vec(),
+        },
         hardware(),
     )
 }
 
 #[test]
-fn a_vault_creation_is_prepared_and_signed_with_the_pin() {
+fn a_vault_creation_is_prepared_and_signed_with_the_password() {
     let session = session();
     let request = create(session.address(0).unwrap());
     let prepared = session.prepare(request.clone(), vec![], context()).unwrap();
     // Setting up a vault deploys contracts, so it is held as a contract call however clean
-    // the answers for its targets are; the PIN still signs it.
+    // the answers for its targets are; the password still signs it.
     assert_eq!(
         prepared.outcome,
         PolicyOutcome::Caution {
@@ -205,7 +207,7 @@ fn replacement(session: &Session) -> (VaultConfig, vigil_core_ffi::ReplaceGuardi
 }
 
 #[test]
-fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_pin() {
+fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_password() {
     let session = session();
     let (config, replacement) = replacement(&session);
     assert_eq!(replacement.tx.safe, config.safe);

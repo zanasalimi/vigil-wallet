@@ -1,7 +1,7 @@
-//! The PIN-to-key chain of the slots and the backup file's section keys.
+//! The password-to-key chain of the slots and the backup file's section keys.
 //!
 //! ```text
-//! a   = Argon2id(PIN, salt)
+//! a   = Argon2id(password, salt)
 //! hw  = hardware step over a (HMAC on Android, ECDH over a hashed-to-curve point on iOS)
 //! KEK = HKDF-SHA256(ikm = a || hw, salt = salt, info = "vigil-slot-kek-v1" || slot letter)
 //! ```
@@ -156,7 +156,7 @@ pub(crate) fn combine(
     Ok(Kek::from_bytes(kek))
 }
 
-/// PIN to slot key: the whole chain.
+/// Password to slot key: the whole chain.
 pub(crate) fn derive_kek(
     pin: &[u8],
     salt: &[u8; 16],

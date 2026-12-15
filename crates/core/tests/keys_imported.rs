@@ -17,7 +17,7 @@ const ABANDON: &str =
 
 fn session(hardware: &TestHardware) -> (Session, Vec<u8>) {
     let provisioned = provisioned(hardware);
-    let session = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, hardware).unwrap();
+    let session = unlock(PASSWORD, &provisioned.slot_a, &provisioned.slot_b, hardware).unwrap();
     (session, provisioned.slot_b)
 }
 
@@ -101,7 +101,7 @@ fn positions_stay_stable_when_a_key_is_removed() {
     let imported: Vec<_> = (2..6u8)
         .map(|n| session.import_key(&key(n)).unwrap().key)
         .collect();
-    session.remove_imported_key(1, PIN, &hardware).unwrap();
+    session.remove_imported_key(1, PASSWORD, &hardware).unwrap();
     let listed = session.imported_keys().unwrap();
     assert_eq!(
         listed,
@@ -118,7 +118,7 @@ fn positions_stay_stable_when_a_key_is_removed() {
 }
 
 #[test]
-fn removing_needs_the_pin_and_a_key_that_exists() {
+fn removing_needs_the_password_and_a_key_that_exists() {
     let hardware = TestHardware::android();
     let (mut session, _) = session(&hardware);
     session.import_key(&key(2)).unwrap();
@@ -129,17 +129,17 @@ fn removing_needs_the_pin_and_a_key_that_exists() {
     assert_eq!(
         session.imported_keys().unwrap().len(),
         1,
-        "a wrong PIN removes nothing"
+        "a wrong password removes nothing"
     );
     assert_eq!(
-        session.remove_imported_key(1, PIN, &hardware).err(),
+        session.remove_imported_key(1, PASSWORD, &hardware).err(),
         Some(KeyError::IndexOutOfRange)
     );
     assert_eq!(
-        session.remove_imported_key(8, PIN, &hardware).err(),
+        session.remove_imported_key(8, PASSWORD, &hardware).err(),
         Some(KeyError::IndexOutOfRange)
     );
-    session.remove_imported_key(0, PIN, &hardware).unwrap();
+    session.remove_imported_key(0, PASSWORD, &hardware).unwrap();
     assert!(session.imported_keys().unwrap().is_empty());
 }
 
@@ -147,11 +147,17 @@ fn removing_needs_the_pin_and_a_key_that_exists() {
 fn imported_keys_survive_resealing_and_unlocking() {
     let hardware = TestHardware::android();
     let provisioned = provisioned(&hardware);
-    let mut session = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
+    let mut session = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
     session.import_key(&key(2)).unwrap();
     session.import_key(&key(3)).unwrap();
-    let blob = session.remove_imported_key(0, PIN, &hardware).unwrap();
-    let reopened = unlock(PIN, &blob, &provisioned.slot_b, &hardware).unwrap();
+    let blob = session.remove_imported_key(0, PASSWORD, &hardware).unwrap();
+    let reopened = unlock(PASSWORD, &blob, &provisioned.slot_b, &hardware).unwrap();
     assert_eq!(
         reopened.imported_keys().unwrap(),
         session.imported_keys().unwrap()

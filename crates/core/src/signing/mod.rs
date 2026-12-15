@@ -42,8 +42,8 @@ pub trait ConfirmGate {
         &[]
     }
 
-    /// Whether the request may only be confirmed with the PIN, never with presence alone.
-    fn requires_pin(&self, _request: &SignRequest, _signer: Address) -> bool {
+    /// Whether the request may only be confirmed with the password, never with presence alone.
+    fn requires_password(&self, _request: &SignRequest, _signer: Address) -> bool {
         false
     }
 }
@@ -56,7 +56,7 @@ pub enum SignFailure<D> {
     /// was asked to sign anything. Refused before the gate runs.
     NotPaired,
     /// The rebuilt confirmation digest differs from the confirmed one, or the confirmation
-    /// does not verify. A wrong PIN lands here too.
+    /// does not verify. A wrong password lands here too.
     ConfirmationInvalid,
     Key(KeyError),
     Signature(SignatureError),
@@ -100,7 +100,7 @@ impl Session {
         hardware: &dyn Hardware,
     ) -> bool {
         match confirmation {
-            Confirmation::Pin { pin } => self.check_pin(pin, hardware).is_ok(),
+            Confirmation::Password { password } => self.check_password(password, hardware).is_ok(),
             Confirmation::Presence { signature } => {
                 let Some(key) = self.contents.presence_key else {
                     return false;
@@ -148,7 +148,8 @@ impl Session {
         if !bool::from(rebuilt.as_slice().ct_eq(confirmed)) {
             return Err(SignFailure::ConfirmationInvalid);
         }
-        if gate.requires_pin(request, address) && !matches!(confirmation, Confirmation::Pin { .. })
+        if gate.requires_password(request, address)
+            && !matches!(confirmation, Confirmation::Password { .. })
         {
             return Err(SignFailure::ConfirmationInvalid);
         }

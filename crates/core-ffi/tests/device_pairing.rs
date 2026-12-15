@@ -17,9 +17,9 @@ use vigil_core_ffi::{
     SignRequest, Signer, SlotId, SlotMode, frame_decode, frame_encode, provision, unlock,
 };
 
-const PIN: &[u8] = b"123456";
+const PASSWORD: &[u8] = b"plum orbit cascade 48";
 const NOW: u64 = 1_800_000_000;
-const DURESS_PIN: &[u8] = b"654321";
+const SECOND_PASSWORD: &[u8] = b"quiet harbour lantern 7";
 const FLOOR: KdfParams = KdfParams {
     memory_kib: 65_536,
     iterations: 3,
@@ -57,7 +57,7 @@ fn phone(mode: SlotMode, entropy: u8) -> Arc<Session> {
     let provisioned = provision(
         Seed::from_entropy(vec![entropy; 16]).unwrap(),
         mode,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
@@ -65,7 +65,7 @@ fn phone(mode: SlotMode, entropy: u8) -> Arc<Session> {
     )
     .unwrap();
     unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a,
         provisioned.slot_b,
         hardware(),
@@ -77,7 +77,7 @@ fn decoy_of_a_guardian() -> Arc<Session> {
     let provisioned = provision(
         Seed::from_entropy(vec![2; 16]).unwrap(),
         SlotMode::Guardian,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
@@ -85,17 +85,22 @@ fn decoy_of_a_guardian() -> Arc<Session> {
     )
     .unwrap();
     let real = unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a.clone(),
         provisioned.slot_b,
         hardware(),
     )
     .unwrap();
     let sealed = real
-        .seal_decoy(DURESS_PIN.to_vec(), None, hardware())
+        .seal_other(
+            Some(PASSWORD.to_vec()),
+            SECOND_PASSWORD.to_vec(),
+            None,
+            hardware(),
+        )
         .unwrap();
     unlock(
-        DURESS_PIN.to_vec(),
+        SECOND_PASSWORD.to_vec(),
         provisioned.slot_a,
         sealed.slot,
         hardware(),
@@ -176,7 +181,7 @@ fn the_wrong_install_cannot_take_a_part() {
 
 #[test]
 fn a_decoy_guardian_pairs_like_the_real_one() {
-    // A decoy that refused to pair would tell an observer which PIN was typed.
+    // A decoy that refused to pair would tell an observer which password was typed.
     let decoy = decoy_of_a_guardian();
     assert!(Pairing::begin_guardian(decoy, "Phone".into()).is_ok());
 }
@@ -261,7 +266,9 @@ fn refusal(session: &Session, request: SignRequest) -> Option<SignError> {
                 permit2_reads: vec![],
             },
             vec![0; 32],
-            Confirmation::Pin { pin: PIN.to_vec() },
+            Confirmation::Password {
+                password: PASSWORD.to_vec(),
+            },
             hardware(),
         )
         .err()

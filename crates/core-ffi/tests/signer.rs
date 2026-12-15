@@ -16,10 +16,11 @@ use vigil_core::signing::{ConfirmGate, SignFailure};
 use vigil_core_ffi::{
     BackupError, Confirmation, GatedSignError, HardwareBinding, HardwareError, HardwareKind,
     KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, SlotMode, UnlockError, WordCount,
-    bip39_words, open_backup, passphrase_strength, provision, restore, unlock, unlock_with_keys,
+    bip39_words, normalise_password, open_backup, passphrase_strength, password_rules, provision,
+    restore, unlock, unlock_with_keys,
 };
 
-const PIN: &[u8] = b"123456";
+const PASSWORD: &[u8] = b"plum orbit cascade 48";
 const FLOOR: KdfParams = KdfParams {
     memory_kib: 65_536,
     iterations: 3,
@@ -128,7 +129,7 @@ fn provision_unlock_and_lock() {
     let provisioned = provision(
         seed(),
         SlotMode::Wallet,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
@@ -138,7 +139,7 @@ fn provision_unlock_and_lock() {
     assert_eq!(provisioned.slot_a.len(), 582);
     assert_eq!(provisioned.install_salt.len(), 32);
     let session = unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a.clone(),
         provisioned.slot_b.clone(),
         hardware(),
@@ -165,7 +166,7 @@ fn provision_unlock_and_lock() {
         Some(UnlockError::WrongPin)
     );
     let key_a = unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a.clone(),
         provisioned.slot_b.clone(),
         hardware(),
@@ -188,7 +189,7 @@ fn core_failures_that_the_app_cannot_act_on_become_internal() {
         provision(
             seed(),
             SlotMode::Wallet,
-            PIN.to_vec(),
+            PASSWORD.to_vec(),
             too_weak,
             None,
             None,
@@ -208,7 +209,7 @@ fn core_failures_that_the_app_cannot_act_on_become_internal() {
             hardware()
         )
         .err(),
-        Some(KeyError::InvalidPin)
+        Some(KeyError::WeakPassword)
     );
 }
 
@@ -219,7 +220,7 @@ fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
         provision(
             seed(),
             SlotMode::Wallet,
-            PIN.to_vec(),
+            PASSWORD.to_vec(),
             FLOOR,
             None,
             None,
@@ -231,7 +232,7 @@ fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
     let provisioned = provision(
         seed(),
         SlotMode::Wallet,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
@@ -240,7 +241,7 @@ fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
     .unwrap();
     assert_eq!(
         unlock(
-            PIN.to_vec(),
+            PASSWORD.to_vec(),
             provisioned.slot_a.clone(),
             provisioned.slot_b.clone(),
             angry.clone()
@@ -249,14 +250,14 @@ fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
         Some(UnlockError::Internal)
     );
     let session = unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a,
         provisioned.slot_b,
         hardware(),
     )
     .unwrap();
     assert_eq!(
-        session.reveal_seed(PIN.to_vec(), angry).err(),
+        session.reveal_seed(PASSWORD.to_vec(), angry).err(),
         Some(KeyError::Internal)
     );
     // The session survives the failed call.
@@ -268,7 +269,7 @@ fn imports_and_the_decoy_work_through_the_object() {
     let provisioned = provision(
         seed(),
         SlotMode::Wallet,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
@@ -276,7 +277,7 @@ fn imports_and_the_decoy_work_through_the_object() {
     )
     .unwrap();
     let session = unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a.clone(),
         provisioned.slot_b.clone(),
         hardware(),
@@ -290,26 +291,55 @@ fn imports_and_the_decoy_work_through_the_object() {
         Some(KeyError::DuplicateKey)
     );
     session
-        .remove_imported_key(0, PIN.to_vec(), hardware())
+        .remove_imported_key(0, PASSWORD.to_vec(), hardware())
         .unwrap();
 
     let other = Seed::from_entropy(vec![1; 32]).unwrap();
     assert_eq!(session.import_key_from_seed(other).unwrap().key.slot, 0);
 
+    let second = b"quiet harbour lantern 7";
     let sealed = session
-        .seal_decoy(b"654321".to_vec(), None, hardware())
+        .seal_other(Some(PASSWORD.to_vec()), second.to_vec(), None, hardware())
         .unwrap();
     let decoy = unlock(
-        b"654321".to_vec(),
-        provisioned.slot_a,
-        sealed.slot,
+        second.to_vec(),
+        provisioned.slot_a.clone(),
+        sealed.slot.clone(),
         hardware(),
     )
     .unwrap();
     assert_eq!(decoy.slot().unwrap(), SlotId::B);
+    assert!(!decoy.must_set_password().unwrap());
     assert_eq!(
-        decoy.seal_decoy(b"111111".to_vec(), None, hardware()).err(),
-        Some(KeyError::NotAvailable)
+        decoy
+            .seal_other(Some(second.to_vec()), second.to_vec(), None, hardware())
+            .err(),
+        Some(KeyError::PasswordsEqual)
+    );
+    assert_eq!(
+        decoy
+            .clear_other(b"not the password".to_vec(), hardware())
+            .err(),
+        Some(KeyError::WrongPin)
+    );
+    let cleared = decoy.clear_other(second.to_vec(), hardware()).unwrap();
+    assert_eq!(
+        unlock(PASSWORD.to_vec(), cleared.slot, sealed.slot, hardware()).err(),
+        Some(UnlockError::WrongPin)
+    );
+}
+
+#[test]
+fn the_password_field_bytes_are_nfc_and_the_rules_are_reported_one_by_one() {
+    assert_eq!(
+        normalise_password("cafe\u{301}".to_owned()),
+        "caf\u{e9}".as_bytes()
+    );
+    let rules = password_rules(b"qwertyuiop".to_vec()).unwrap();
+    assert!(rules.length && !rules.not_common && rules.not_repeated);
+    assert_eq!(
+        password_rules(Vec::new()).err(),
+        Some(KeyError::InvalidPassword)
     );
 }
 
@@ -318,7 +348,7 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
     let provisioned = provision(
         seed(),
         SlotMode::Wallet,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
@@ -326,7 +356,7 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
     )
     .unwrap();
     let session = unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a,
         provisioned.slot_b,
         hardware(),
@@ -344,14 +374,16 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
         message: b"hello".to_vec(),
     };
     let confirmed = Gate.confirm_digest(&same_request, signer).unwrap();
-    let pin = || Confirmation::Pin { pin: PIN.to_vec() };
+    let password = || Confirmation::Password {
+        password: PASSWORD.to_vec(),
+    };
 
     let signature = session
-        .sign_confirmed(&request, &Gate, &confirmed, pin(), hardware())
+        .sign_confirmed(&request, &Gate, &confirmed, password(), hardware())
         .unwrap();
     assert_eq!(signature.len(), 65);
     assert_eq!(
-        session.sign_confirmed(&request, &Gate, &[0; 32], pin(), hardware()),
+        session.sign_confirmed(&request, &Gate, &[0; 32], password(), hardware()),
         Err(GatedSignError::Failed(SignFailure::ConfirmationInvalid))
     );
     assert_eq!(
@@ -359,8 +391,8 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
             &request,
             &Gate,
             &confirmed,
-            Confirmation::Pin {
-                pin: b"000000".to_vec()
+            Confirmation::Password {
+                password: b"000000".to_vec()
             },
             hardware()
         ),
@@ -368,7 +400,7 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
     );
     session.lock();
     assert_eq!(
-        session.sign_confirmed(&request, &Gate, &confirmed, pin(), hardware()),
+        session.sign_confirmed(&request, &Gate, &confirmed, password(), hardware()),
         Err(GatedSignError::Locked)
     );
 }
@@ -382,7 +414,7 @@ fn backups_round_trip_through_the_object_surface() {
     let provisioned = provision(
         seed(),
         SlotMode::Wallet,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
@@ -390,7 +422,7 @@ fn backups_round_trip_through_the_object_surface() {
     )
     .unwrap();
     let session = unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a.clone(),
         provisioned.slot_b.clone(),
         hardware(),
@@ -421,24 +453,38 @@ fn backups_round_trip_through_the_object_surface() {
     let restored = restore(
         opened,
         SlotMode::Wallet,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
         hardware(),
     )
     .unwrap();
-    let again = unlock(PIN.to_vec(), restored.slot_a, restored.slot_b, hardware()).unwrap();
+    let again = unlock(
+        PASSWORD.to_vec(),
+        restored.slot_a,
+        restored.slot_b,
+        hardware(),
+    )
+    .unwrap();
     assert_eq!(again.address(0).unwrap(), session.address(0).unwrap());
 }
 
 #[test]
 fn the_install_mode_is_chosen_at_provisioning_and_read_from_the_session() {
     for mode in [SlotMode::Wallet, SlotMode::Guardian] {
-        let provisioned =
-            provision(seed(), mode, PIN.to_vec(), FLOOR, None, None, hardware()).unwrap();
+        let provisioned = provision(
+            seed(),
+            mode,
+            PASSWORD.to_vec(),
+            FLOOR,
+            None,
+            None,
+            hardware(),
+        )
+        .unwrap();
         let session = unlock(
-            PIN.to_vec(),
+            PASSWORD.to_vec(),
             provisioned.slot_a,
             provisioned.slot_b,
             hardware(),
@@ -455,7 +501,7 @@ fn a_guardian_install_refuses_imported_keys() {
     let provisioned = provision(
         seed(),
         SlotMode::Guardian,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
@@ -463,7 +509,7 @@ fn a_guardian_install_refuses_imported_keys() {
     )
     .unwrap();
     let session = unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a,
         provisioned.slot_b,
         hardware(),

@@ -29,7 +29,13 @@ struct World {
 fn world() -> World {
     let hardware = TestHardware::android();
     let provisioned = provisioned(&hardware);
-    let session = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
+    let session = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
     World {
         hardware,
         session,
@@ -77,7 +83,7 @@ fn a_new_backup_is_the_documented_size_and_opens_with_its_passphrase() {
 
     let opened = open_backup(&written.file, PASSPHRASE).unwrap();
     // The file never says which section holds what; the slot remembers.
-    let reopened = unlock(PIN, &written.slot_blob, &world.slot_b, &world.hardware).unwrap();
+    let reopened = unlock(PASSWORD, &written.slot_blob, &world.slot_b, &world.hardware).unwrap();
     assert_eq!(reopened.address(0).unwrap(), TEST_JUNK_ADDRESS_0);
     drop(opened);
 }
@@ -97,14 +103,20 @@ fn restoring_rebuilds_both_personas_and_only_the_named_lists() {
     let restored = restore(
         &backup,
         SlotMode::Wallet,
-        b"482913",
+        b"lantern mosaic 9071",
         &DEVICE_FLOOR,
         None,
         None,
         &new_hardware,
     )
     .unwrap();
-    let session = unlock(b"482913", &restored.slot_a, &restored.slot_b, &new_hardware).unwrap();
+    let session = unlock(
+        b"lantern mosaic 9071",
+        &restored.slot_a,
+        &restored.slot_b,
+        &new_hardware,
+    )
+    .unwrap();
     assert_eq!(session.address(0).unwrap(), TEST_JUNK_ADDRESS_0);
     assert_eq!(session.imported_keys().unwrap().len(), 1);
 
@@ -121,8 +133,21 @@ fn restoring_rebuilds_both_personas_and_only_the_named_lists() {
 
     // The decoy is rebuilt from the same entropy, with empty lists.
     assert_eq!(restored.store_b.len(), STORE_BLOB_LEN);
-    let decoy_pin = session.seal_decoy(DURESS_PIN, None, &new_hardware).unwrap();
-    let decoy = unlock(DURESS_PIN, &restored.slot_a, &decoy_pin.slot, &new_hardware).unwrap();
+    let decoy_password = session
+        .seal_other(
+            Some(b"lantern mosaic 9071"),
+            SECOND_PASSWORD,
+            None,
+            &new_hardware,
+        )
+        .unwrap();
+    let decoy = unlock(
+        SECOND_PASSWORD,
+        &restored.slot_a,
+        &decoy_password.slot,
+        &new_hardware,
+    )
+    .unwrap();
     assert_ne!(decoy.address(0).unwrap(), TEST_JUNK_ADDRESS_0);
 }
 
@@ -140,14 +165,14 @@ fn the_restored_slot_keeps_the_section_link_so_later_writes_update_the_same_file
     let restored = restore(
         &backup,
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         None,
         None,
         &hardware,
     )
     .unwrap();
-    let mut session = unlock(PIN, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
+    let mut session = unlock(PASSWORD, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
     session.import_key(&[0x44; 32]).unwrap();
     let updated = session
         .backup_update(&written.file, &restored.store_a)
@@ -159,14 +184,14 @@ fn the_restored_slot_keeps_the_section_link_so_later_writes_update_the_same_file
     let again = restore(
         &reopened,
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         None,
         None,
         &hardware,
     )
     .unwrap();
-    let session = unlock(PIN, &again.slot_a, &again.slot_b, &hardware).unwrap();
+    let session = unlock(PASSWORD, &again.slot_a, &again.slot_b, &hardware).unwrap();
     assert_eq!(session.imported_keys().unwrap().len(), 1);
 }
 
@@ -260,13 +285,13 @@ fn weak_passphrases_are_refused_before_any_work() {
 }
 
 #[test]
-fn the_pin_cannot_be_the_backup_passphrase() {
+fn the_password_cannot_be_the_backup_passphrase() {
     let hardware = TestHardware::android();
-    let strong_pin = b"k9#Lm2$vQx7!pR4z";
+    let strong_password = b"k9#Lm2$vQx7!pR4z";
     let provisioned = vigil_core::keys::provision(
         &entropy(),
         vigil_core::keys::SlotMode::Wallet,
-        strong_pin,
+        strong_password,
         &DEVICE_FLOOR,
         None,
         None,
@@ -274,7 +299,7 @@ fn the_pin_cannot_be_the_backup_passphrase() {
     )
     .unwrap();
     let mut session = unlock(
-        strong_pin,
+        strong_password,
         &provisioned.slot_a,
         &provisioned.slot_b,
         &hardware,
@@ -283,7 +308,7 @@ fn the_pin_cannot_be_the_backup_passphrase() {
     assert_eq!(
         session
             .backup_seal(
-                strong_pin,
+                strong_password,
                 &BACKUP_FLOOR,
                 None,
                 &provisioned.store_a,
@@ -318,9 +343,15 @@ fn the_two_personas_keep_separate_sections_and_cannot_share_a_passphrase() {
 
     let sealed = world
         .session
-        .seal_decoy(DURESS_PIN, None, &world.hardware)
+        .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &world.hardware)
         .unwrap();
-    let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+    let mut decoy = unlock(
+        SECOND_PASSWORD,
+        &world.slot_a,
+        &sealed.slot,
+        &world.hardware,
+    )
+    .unwrap();
     // The decoy has no key for its section yet, so there is nothing to update.
     assert_eq!(
         decoy.backup_update(&real.file, &sealed.store).err(),
@@ -408,14 +439,14 @@ fn address_in(file: &[u8], passphrase: &[u8], hardware: &TestHardware) -> String
     let restored = restore(
         &backup,
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         None,
         None,
         hardware,
     )
     .unwrap();
-    unlock(PIN, &restored.slot_a, &restored.slot_b, hardware)
+    unlock(PASSWORD, &restored.slot_a, &restored.slot_b, hardware)
         .unwrap()
         .address(0)
         .unwrap()
@@ -436,9 +467,15 @@ fn the_decoy_claims_its_own_section_in_a_file_the_real_slot_created() {
             .unwrap();
         let sealed = world
             .session
-            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &world.hardware)
             .unwrap();
-        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+        let mut decoy = unlock(
+            SECOND_PASSWORD,
+            &world.slot_a,
+            &sealed.slot,
+            &world.hardware,
+        )
+        .unwrap();
 
         let both = decoy
             .backup_seal(
@@ -475,9 +512,15 @@ fn the_real_slot_claims_its_own_section_in_a_file_the_decoy_created() {
         let store = world.store.clone();
         let sealed = world
             .session
-            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &world.hardware)
             .unwrap();
-        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+        let mut decoy = unlock(
+            SECOND_PASSWORD,
+            &world.slot_a,
+            &sealed.slot,
+            &world.hardware,
+        )
+        .unwrap();
         let first = decoy
             .backup_seal(
                 DURESS_PASSPHRASE,
@@ -527,16 +570,18 @@ fn a_restored_install_keeps_the_two_sections_apart() {
     let restored = restore(
         &backup,
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         None,
         None,
         &hardware,
     )
     .unwrap();
-    let session = unlock(PIN, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
-    let sealed = session.seal_decoy(DURESS_PIN, None, &hardware).unwrap();
-    let mut decoy = unlock(DURESS_PIN, &restored.slot_a, &sealed.slot, &hardware).unwrap();
+    let session = unlock(PASSWORD, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
+    let sealed = session
+        .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &hardware)
+        .unwrap();
+    let mut decoy = unlock(SECOND_PASSWORD, &restored.slot_a, &sealed.slot, &hardware).unwrap();
     let both = decoy
         .backup_seal(
             DURESS_PASSPHRASE,
@@ -558,9 +603,15 @@ fn a_file_looks_the_same_whoever_wrote_first() {
         let store = world.store.clone();
         let sealed = world
             .session
-            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &world.hardware)
             .unwrap();
-        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+        let mut decoy = unlock(
+            SECOND_PASSWORD,
+            &world.slot_a,
+            &sealed.slot,
+            &world.hardware,
+        )
+        .unwrap();
         let (first, second) = if real_first {
             let real = world
                 .session
@@ -615,9 +666,15 @@ fn a_real_update_after_the_decoy_wrote_its_section_keeps_the_real_backup_openabl
             .unwrap();
         let sealed = world
             .session
-            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &world.hardware)
             .unwrap();
-        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+        let mut decoy = unlock(
+            SECOND_PASSWORD,
+            &world.slot_a,
+            &sealed.slot,
+            &world.hardware,
+        )
+        .unwrap();
         let both = decoy
             .backup_seal(
                 DURESS_PASSPHRASE,
@@ -652,9 +709,15 @@ fn a_real_update_refuses_a_file_whose_section_was_replaced() {
             .unwrap();
         let sealed = world
             .session
-            .seal_decoy(DURESS_PIN, None, &world.hardware)
+            .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &world.hardware)
             .unwrap();
-        let mut decoy = unlock(DURESS_PIN, &world.slot_a, &sealed.slot, &world.hardware).unwrap();
+        let mut decoy = unlock(
+            SECOND_PASSWORD,
+            &world.slot_a,
+            &sealed.slot,
+            &world.hardware,
+        )
+        .unwrap();
         // A new file made under coercion replaces the real section with random bytes.
         let replaced = decoy
             .backup_seal(

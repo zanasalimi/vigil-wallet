@@ -44,7 +44,7 @@ impl ConfirmGate for PolicyGate<'_> {
         &self.context.vaults
     }
 
-    fn requires_pin(&self, request: &SignRequest, signer: Address) -> bool {
+    fn requires_password(&self, request: &SignRequest, signer: Address) -> bool {
         prepare(&PrepareInputs {
             request,
             verdicts: self.verdicts,

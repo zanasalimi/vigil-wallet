@@ -12,20 +12,40 @@ use super::pairing::PairError;
 use super::{KdfParams, Seed, SlotMode};
 use crate::policy::{self, Inputs, Prepared, SignContext, SignError, SignRequest, Verdict};
 
-/// Carries a PIN, so it has neither `Debug` nor `Clone`.
+/// Carries a password, so it has neither `Debug` nor `Clone`.
 #[derive(uniffi::Enum)]
 pub enum Confirmation {
     /// DER P-256 signature by the slot's presence key over `"VIGIL-CONFIRM-V1\n" ||
     /// confirm_digest`.
     Presence { signature: Vec<u8> },
-    /// Native PIN pad: re-derives the slot key and counts as an attempt.
-    Pin { pin: Vec<u8> },
+    /// Native password entry, NFC UTF-8: re-derives the slot key and counts as an attempt.
+    Password { password: Vec<u8> },
+}
+
+impl From<Confirmation> for core::Confirmation {
+    fn from(confirmation: Confirmation) -> Self {
+        match confirmation {
+            Confirmation::Presence { signature } => Self::Presence { signature },
+            Confirmation::Password { password } => Self::Password {
+                password: Zeroizing::new(password),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SealedPersona {
     pub slot: Vec<u8>,
     pub store: Vec<u8>,
+}
+
+impl From<core::SealedPersona> for SealedPersona {
+    fn from(sealed: core::SealedPersona) -> Self {
+        Self {
+            slot: sealed.slot,
+            store: sealed.store,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -129,12 +149,7 @@ impl Session {
         confirmation: Confirmation,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, GatedSignError<G::Denied>> {
-        let confirmation = match confirmation {
-            Confirmation::Presence { signature } => core::Confirmation::Presence { signature },
-            Confirmation::Pin { pin } => core::Confirmation::Pin {
-                pin: Zeroizing::new(pin),
-            },
-        };
+        let confirmation = core::Confirmation::from(confirmation);
         // `sign` has parsed the request already; a caller that skipped it and passes a
         // malformed one gets `Internal` rather than a signature.
         let Ok(request) = vigil_core::policy::SignRequest::try_from(request) else {
@@ -282,33 +297,70 @@ impl Session {
         self.with(|session| session.store_seal(&document))
     }
 
-    /// Re-seals this slot. Refused if `new_pin` opens `other_slot`; the check is a counted
-    /// attempt.
-    pub fn change_pin(
+    /// The slot was opened with a PIN from before passwords: the app runs the required
+    /// password step, with `current` `None`, before anything else.
+    pub fn must_set_password(&self) -> Result<bool, KeyError> {
+        self.with(|session| Ok(session.must_set_password()))
+    }
+
+    /// Re-seals this slot under `new_password`. `current` is checked first (a counted attempt);
+    /// `None` only in a session a legacy PIN opened. Refused with `PasswordsEqual` if
+    /// `new_password` opens `other_slot`, a check that always runs. Returns the slot blob.
+    pub fn change_password(
         &self,
-        new_pin: Vec<u8>,
+        current: Option<Vec<u8>>,
+        new_password: Vec<u8>,
         other_slot: Vec<u8>,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, KeyError> {
-        let new_pin = Zeroizing::new(new_pin);
-        self.with(|session| session.change_pin(&new_pin, &other_slot, &Native(hardware)))
+        let current = current.map(Zeroizing::new);
+        let new_password = Zeroizing::new(new_password);
+        self.with(|session| {
+            session.change_password(
+                current.as_deref().map(Vec::as_slice),
+                &new_password,
+                &other_slot,
+                &Native(hardware),
+            )
+        })
     }
 
-    /// Slot A only (`NotAvailable` in B): seals the decoy persona under a duress PIN.
-    pub fn seal_decoy(
+    /// Sets the second password, from either persona: the other slot gets this slot's one-way
+    /// derivatives, a fresh persona key and an empty store under `new_password`. `current` as
+    /// for `change_password`. `PasswordsEqual` when `new_password` opens this slot.
+    pub fn seal_other(
         &self,
-        duress_pin: Vec<u8>,
-        presence_key_b: Option<Vec<u8>>,
+        current: Option<Vec<u8>>,
+        new_password: Vec<u8>,
+        presence_key: Option<Vec<u8>>,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<SealedPersona, KeyError> {
-        let duress_pin = Zeroizing::new(duress_pin);
+        let current = current.map(Zeroizing::new);
+        let new_password = Zeroizing::new(new_password);
         self.with(|session| {
             session
-                .seal_decoy(&duress_pin, presence_key_b.as_deref(), &Native(hardware))
-                .map(|sealed| SealedPersona {
-                    slot: sealed.slot,
-                    store: sealed.store,
-                })
+                .seal_other(
+                    current.as_deref().map(Vec::as_slice),
+                    &new_password,
+                    presence_key.as_deref(),
+                    &Native(hardware),
+                )
+                .map(SealedPersona::from)
+        })
+    }
+
+    /// Removes the second password: the other slot gets the same content as `seal_other`
+    /// writes, under a key nobody keeps. `current` is checked first (a counted attempt).
+    pub fn clear_other(
+        &self,
+        current: Vec<u8>,
+        hardware: Arc<dyn HardwareBinding>,
+    ) -> Result<SealedPersona, KeyError> {
+        let current = Zeroizing::new(current);
+        self.with(|session| {
+            session
+                .clear_other(&current, &Native(hardware))
+                .map(SealedPersona::from)
         })
     }
 
@@ -322,30 +374,30 @@ impl Session {
         self.with(|session| Ok(session.presence_key()))
     }
 
-    /// Counted PIN check, then seals a new presence public key into this slot; `None` leaves
-    /// the PIN as the only confirmation. Returns the slot blob.
+    /// Counted password check, then seals a new presence public key into this slot; `None`
+    /// leaves the password as the only confirmation. Returns the slot blob.
     pub fn replace_presence_key(
         &self,
-        pin: Vec<u8>,
+        password: Vec<u8>,
         presence_key: Option<Vec<u8>>,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, KeyError> {
-        let pin = Zeroizing::new(pin);
+        let password = Zeroizing::new(password);
         self.with(|session| {
-            session.replace_presence_key(&pin, presence_key.as_deref(), &Native(hardware))
+            session.replace_presence_key(&password, presence_key.as_deref(), &Native(hardware))
         })
     }
 
-    /// Counted PIN check, then this slot's own entropy as packed word indices.
+    /// Counted password check, then this slot's own entropy as packed word indices.
     pub fn reveal_seed(
         &self,
-        pin: Vec<u8>,
+        password: Vec<u8>,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, KeyError> {
-        let pin = Zeroizing::new(pin);
+        let password = Zeroizing::new(password);
         self.with(|session| {
             session
-                .reveal_seed(&pin, &Native(hardware))
+                .reveal_seed(&password, &Native(hardware))
                 .map(|indices| indices.to_vec())
         })
     }
@@ -375,21 +427,22 @@ impl Session {
         })
     }
 
-    /// Counted PIN check first, because the key may exist nowhere else. Returns the slot blob.
+    /// Counted password check first, because the key may exist nowhere else. Returns the slot
+    /// blob.
     pub fn remove_imported_key(
         &self,
         slot: u8,
-        pin: Vec<u8>,
+        password: Vec<u8>,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, KeyError> {
-        let pin = Zeroizing::new(pin);
-        self.with(|session| session.remove_imported_key(slot, &pin, &Native(hardware)))
+        let password = Zeroizing::new(password);
+        self.with(|session| session.remove_imported_key(slot, &password, &Native(hardware)))
     }
 
     /// Seals this slot's backup section from the slot and its sealed persona store. `file`
     /// `None` creates a new file that replaces any existing one; `Some` updates this slot's
     /// section (`NotAvailable` if this slot has none yet) and keeps the file's KDF parameters.
-    /// Always tries the passphrase as this slot's PIN (a counted attempt) and against the other
+    /// Always tries the passphrase as this slot's password (a counted attempt) and against the other
     /// section, and refuses with `PassphraseInUse` if either opens.
     pub fn backup_seal(
         &self,

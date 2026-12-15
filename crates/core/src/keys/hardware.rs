@@ -42,7 +42,7 @@ pub enum HardwareError {
     Failed,
 }
 
-/// The device's hardware-bound half of the PIN-to-key chain. Implemented natively; Rust never
+/// The device's hardware-bound half of the password-to-key chain. Implemented natively; Rust never
 /// sees the keys, only each operation's output.
 pub trait Hardware: Send + Sync {
     fn kind(&self) -> HardwareKind;

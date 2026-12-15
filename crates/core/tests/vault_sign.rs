@@ -1,5 +1,5 @@
 //! Signing vault requests with a real session: the one-transaction creation, a Safe
-//! transaction, and the PIN-only rule for admin changes.
+//! transaction, and the password-only rule for admin changes.
 #![allow(
     clippy::unwrap_used,
     clippy::indexing_slicing,
@@ -12,7 +12,7 @@ mod keys_support;
 mod policy_support;
 
 use alloy_primitives::{Address, U256};
-use keys_support::{PIN, PresenceDevice, TestHardware, entropy};
+use keys_support::{PASSWORD, PresenceDevice, TestHardware, entropy};
 use policy_support::{NOW, anchor, context};
 use vigil_core::keys::{Confirmation, DEVICE_FLOOR, Session, SlotMode, provision, unlock};
 use vigil_core::policy::{
@@ -43,14 +43,20 @@ fn fixture() -> Fixture {
     let provisioned = provision(
         &entropy(),
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         Some(&device.public()),
         Some(&other.public()),
         &hardware,
     )
     .unwrap();
-    let session = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
+    let session = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
     Fixture {
         hardware,
         session,
@@ -72,9 +78,9 @@ fn params(owner: Address) -> VaultParams {
     }
 }
 
-fn pin() -> Confirmation {
-    Confirmation::Pin {
-        pin: Zeroizing::new(PIN.to_vec()),
+fn password() -> Confirmation {
+    Confirmation::Password {
+        password: Zeroizing::new(PASSWORD.to_vec()),
     }
 }
 
@@ -141,7 +147,7 @@ fn create(owner: Address) -> SignRequest {
 fn the_creation_embeds_the_owners_signature_over_the_setup_transaction() {
     let f = fixture();
     let me = owner(&f);
-    let signed = sign(&f, &create(me), |_| pin()).unwrap();
+    let signed = sign(&f, &create(me), |_| password()).unwrap();
     assert_eq!(signed[0], 0x02);
     // Some 65 bytes of the batch are a signature of the owner over the nonce-0 hash; the Safe
     // would accept it.
@@ -191,7 +197,7 @@ fn the_creation_is_signed_only_by_the_owner_it_names() {
     };
     let result = f
         .session
-        .sign(&request, &gate, &[0; 32], &pin(), &f.hardware);
+        .sign(&request, &gate, &[0; 32], &password(), &f.hardware);
     assert!(matches!(
         result,
         Err(SignFailure::Denied(SignError::Refused { .. }))
@@ -217,7 +223,7 @@ fn a_safe_transaction_is_signed_over_its_hash() {
         tx: tx.clone(),
         ticket: None,
     };
-    let signature = sign(&f, &request, |_| pin()).unwrap();
+    let signature = sign(&f, &request, |_| password()).unwrap();
     assert_eq!(signature.len(), 65);
     let mut bytes = [0u8; 65];
     bytes.copy_from_slice(&signature);
@@ -241,7 +247,7 @@ fn a_safe_transaction_is_signed_over_its_hash() {
 }
 
 #[test]
-fn an_admin_change_needs_the_pin_not_just_presence() {
+fn an_admin_change_needs_the_password_not_just_presence() {
     let f = fixture();
     let me = owner(&f);
     let c = vault_plan(&params(me)).unwrap().config;
@@ -276,5 +282,5 @@ fn an_admin_change_needs_the_pin_not_just_presence() {
     });
     assert!(matches!(presence, Err(SignFailure::ConfirmationInvalid)));
     f.hardware.reset();
-    assert_eq!(sign(&f, &request, |_| pin()).unwrap().len(), 65);
+    assert_eq!(sign(&f, &request, |_| password()).unwrap().len(), 65);
 }

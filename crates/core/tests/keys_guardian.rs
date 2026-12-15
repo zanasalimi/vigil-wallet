@@ -77,14 +77,42 @@ struct Phone {
 
 fn open(mode: SlotMode, decoy: bool) -> Phone {
     let hardware = TestHardware::android();
-    let provisioned =
-        provision(&entropy(), mode, PIN, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let provisioned = provision(
+        &entropy(),
+        mode,
+        PASSWORD,
+        &DEVICE_FLOOR,
+        None,
+        None,
+        &hardware,
+    )
+    .unwrap();
     let session = if decoy {
-        let real = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
-        let sealed = real.seal_decoy(DURESS_PIN, None, &hardware).unwrap();
-        unlock(DURESS_PIN, &provisioned.slot_a, &sealed.slot, &hardware).unwrap()
+        let real = unlock(
+            PASSWORD,
+            &provisioned.slot_a,
+            &provisioned.slot_b,
+            &hardware,
+        )
+        .unwrap();
+        let sealed = real
+            .seal_other(Some(PASSWORD), SECOND_PASSWORD, None, &hardware)
+            .unwrap();
+        unlock(
+            SECOND_PASSWORD,
+            &provisioned.slot_a,
+            &sealed.slot,
+            &hardware,
+        )
+        .unwrap()
     } else {
-        unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap()
+        unlock(
+            PASSWORD,
+            &provisioned.slot_a,
+            &provisioned.slot_b,
+            &hardware,
+        )
+        .unwrap()
     };
     Phone { hardware, session }
 }
@@ -158,7 +186,7 @@ fn try_sign(phone: &Phone, request: &SignRequest) -> Result<Vec<u8>, SignFailure
 fn try_sign_as(
     phone: &Phone,
     request: &SignRequest,
-    pin: &[u8],
+    password: &[u8],
     gate: &Gate,
 ) -> Result<Vec<u8>, SignFailure<&'static str>> {
     let signer = phone.session.signer_address(request.signer());
@@ -168,8 +196,8 @@ fn try_sign_as(
         request,
         gate,
         &confirmed,
-        &Confirmation::Pin {
-            pin: Zeroizing::new(pin.to_vec()),
+        &Confirmation::Password {
+            password: Zeroizing::new(password.to_vec()),
         },
         &phone.hardware,
     )
@@ -187,8 +215,8 @@ fn try_sign_with(
         request,
         gate,
         &confirmed,
-        &Confirmation::Pin {
-            pin: Zeroizing::new(PIN.to_vec()),
+        &Confirmation::Password {
+            password: Zeroizing::new(PASSWORD.to_vec()),
         },
         &phone.hardware,
     )
@@ -293,8 +321,8 @@ fn a_guardian_refuses_before_the_policy_is_asked() {
         &message,
         &NeverAsked,
         &[0; 32],
-        &Confirmation::Pin {
-            pin: Zeroizing::new(PIN.to_vec()),
+        &Confirmation::Password {
+            password: Zeroizing::new(PASSWORD.to_vec()),
         },
         &guardian.hardware,
     );
@@ -305,14 +333,19 @@ fn a_guardian_refuses_before_the_policy_is_asked() {
 fn the_decoy_of_a_guardian_signs_for_its_own_paired_vaults_and_nothing_else() {
     let decoy = open(SlotMode::Guardian, true);
     let cancel = request(transaction(Some(CANCELLER), 0, &cancel_data(4)));
-    assert!(try_sign_as(&decoy, &cancel, DURESS_PIN, &Gate::recorded_by(&decoy)).is_ok());
+    assert!(try_sign_as(&decoy, &cancel, SECOND_PASSWORD, &Gate::recorded_by(&decoy)).is_ok());
     // A vault it did not pair is refused, as for the real persona.
     let stranger = Gate(vec![paired(Address::from([9; 20]))]);
-    let refused = try_sign_as(&decoy, &cancel, DURESS_PIN, &stranger);
+    let refused = try_sign_as(&decoy, &cancel, SECOND_PASSWORD, &stranger);
     assert!(matches!(refused, Err(SignFailure::NotPaired)));
     let transfer = request(transaction(Some([7; 20]), 5, &[]));
     assert!(matches!(
-        try_sign_as(&decoy, &transfer, DURESS_PIN, &Gate::recorded_by(&decoy)),
+        try_sign_as(
+            &decoy,
+            &transfer,
+            SECOND_PASSWORD,
+            &Gate::recorded_by(&decoy)
+        ),
         Err(SignFailure::NotPaired)
     ));
 }
@@ -386,14 +419,20 @@ fn two_real_sessions_with_different_phrases_pair() {
     let provisioned = provision(
         &other_entropy,
         SlotMode::Guardian,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         None,
         None,
         &hardware,
     )
     .unwrap();
-    let guardian = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
+    let guardian = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
     let wallet = open(SlotMode::Wallet, false);
     let main_signer = wallet.session.pairing_signer(PairRole::Main, 0).unwrap();
     let guardian_signer = guardian.pairing_signer(PairRole::Guardian, 0).unwrap();

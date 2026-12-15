@@ -39,7 +39,7 @@ fn setup(with_duress: bool, with_presence: bool) -> Setup {
     } = provision(
         &entropy(),
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         presence.map(|pair| pair.0),
         presence.map(|pair| pair.1),
@@ -55,9 +55,14 @@ fn setup(with_duress: bool, with_presence: bool) -> Setup {
             store_b,
         };
     }
-    let real = unlock(PIN, &slot_a, &slot_b, &hardware).unwrap();
+    let real = unlock(PASSWORD, &slot_a, &slot_b, &hardware).unwrap();
     let sealed = real
-        .seal_decoy(DURESS_PIN, presence.map(|pair| pair.1), &hardware)
+        .seal_other(
+            Some(PASSWORD),
+            SECOND_PASSWORD,
+            presence.map(|pair| pair.1),
+            &hardware,
+        )
         .unwrap();
     Setup {
         hardware,
@@ -69,8 +74,8 @@ fn setup(with_duress: bool, with_presence: bool) -> Setup {
 }
 
 impl Setup {
-    fn open(&self, pin: &[u8]) -> Result<Session, UnlockError> {
-        unlock(pin, &self.slot_a, &self.slot_b, &self.hardware)
+    fn open(&self, password: &[u8]) -> Result<Session, UnlockError> {
+        unlock(password, &self.slot_a, &self.slot_b, &self.hardware)
     }
 }
 
@@ -78,9 +83,9 @@ impl Setup {
 fn unlocking_either_persona_or_failing_costs_the_same_hardware_operations() {
     let setup = setup(true, true);
     let mut shapes = Vec::new();
-    for pin in [PIN, DURESS_PIN, b"000000", b"another passcode"] {
+    for password in [PASSWORD, SECOND_PASSWORD, b"000000", b"another passcode"] {
         setup.hardware.reset();
-        let _ = setup.open(pin);
+        let _ = setup.open(password);
         shapes.push(setup.hardware.calls());
     }
     assert_eq!(shapes[0], vec![(SlotId::A, 32), (SlotId::B, 32)]);
@@ -93,16 +98,21 @@ fn the_same_holds_on_ios_where_the_enclave_gets_a_curve_point() {
     let provisioned = provision(
         &entropy(),
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         None,
         None,
         &hardware,
     )
     .unwrap();
-    for pin in [PIN, &b"000000"[..]] {
+    for password in [PASSWORD, &b"000000"[..]] {
         hardware.reset();
-        let _ = unlock(pin, &provisioned.slot_a, &provisioned.slot_b, &hardware);
+        let _ = unlock(
+            password,
+            &provisioned.slot_a,
+            &provisioned.slot_b,
+            &hardware,
+        );
         assert_eq!(hardware.calls(), vec![(SlotId::A, 65), (SlotId::B, 65)]);
     }
 }
@@ -121,29 +131,30 @@ fn stored_sizes_do_not_depend_on_duress_or_presence_configuration() {
 #[test]
 fn writes_from_either_persona_produce_blobs_of_identical_length() {
     let setup = setup(true, true);
-    let (mut real, mut decoy) = (setup.open(PIN).unwrap(), setup.open(DURESS_PIN).unwrap());
+    let (mut real, mut decoy) = (
+        setup.open(PASSWORD).unwrap(),
+        setup.open(SECOND_PASSWORD).unwrap(),
+    );
     let device = PresenceDevice::new(5).public();
     let mut lengths = [Vec::new(), Vec::new()];
     for (session, out) in [&mut real, &mut decoy].into_iter().zip(&mut lengths) {
+        let own = if session.slot() == SlotId::A {
+            PASSWORD
+        } else {
+            SECOND_PASSWORD
+        };
         out.push(session.import_key(&[0x22; 32]).unwrap().slot_blob.len());
         out.push(
             session
-                .replace_presence_key(
-                    if session.slot() == SlotId::A {
-                        PIN
-                    } else {
-                        DURESS_PIN
-                    },
-                    Some(&device),
-                    &setup.hardware,
-                )
+                .replace_presence_key(own, Some(&device), &setup.hardware)
                 .unwrap()
                 .len(),
         );
         out.push(
             session
-                .change_pin(
-                    b"482913",
+                .change_password(
+                    Some(own),
+                    b"lantern mosaic 9071",
                     if session.slot() == SlotId::A {
                         &setup.slot_b
                     } else {
@@ -164,17 +175,25 @@ fn writes_from_either_persona_produce_blobs_of_identical_length() {
 #[test]
 fn both_personas_answer_the_same_calls_with_the_same_kinds_of_result() {
     let setup = setup(true, false);
-    for (pin, wrong) in [(PIN, DURESS_PIN), (DURESS_PIN, PIN)] {
-        let mut session = setup.open(pin).unwrap();
+    for (password, wrong) in [(PASSWORD, SECOND_PASSWORD), (SECOND_PASSWORD, PASSWORD)] {
+        let mut session = setup.open(password).unwrap();
         assert_eq!(
             session.reveal_seed(wrong, &setup.hardware).err(),
             Some(KeyError::WrongPin)
         );
-        assert_eq!(session.reveal_seed(pin, &setup.hardware).unwrap().len(), 24);
+        assert_eq!(
+            session
+                .reveal_seed(password, &setup.hardware)
+                .unwrap()
+                .len(),
+            24
+        );
         assert_eq!(session.imported_keys().unwrap(), vec![]);
         assert!(session.address(0).is_ok());
         assert_eq!(
-            session.remove_imported_key(3, pin, &setup.hardware).err(),
+            session
+                .remove_imported_key(3, password, &setup.hardware)
+                .err(),
             Some(KeyError::IndexOutOfRange)
         );
         assert!(session.import_key(&[7; 32]).is_ok());
@@ -182,12 +201,12 @@ fn both_personas_answer_the_same_calls_with_the_same_kinds_of_result() {
 }
 
 #[test]
-fn a_pin_check_in_the_decoy_costs_one_derivation_like_in_the_real_slot() {
+fn a_password_check_in_the_decoy_costs_one_derivation_like_in_the_real_slot() {
     let setup = setup(true, false);
-    for (pin, slot) in [(PIN, SlotId::A), (DURESS_PIN, SlotId::B)] {
-        let session = setup.open(pin).unwrap();
+    for (password, slot) in [(PASSWORD, SlotId::A), (SECOND_PASSWORD, SlotId::B)] {
+        let session = setup.open(password).unwrap();
         setup.hardware.reset();
-        session.reveal_seed(pin, &setup.hardware).unwrap();
+        session.reveal_seed(password, &setup.hardware).unwrap();
         assert_eq!(setup.hardware.calls(), vec![(slot, 32)]);
     }
 }
@@ -195,11 +214,11 @@ fn a_pin_check_in_the_decoy_costs_one_derivation_like_in_the_real_slot() {
 #[test]
 fn the_decoy_slot_blob_changes_on_every_unlock_free_write_like_the_real_one() {
     let setup = setup(true, false);
-    for pin in [PIN, DURESS_PIN] {
-        let mut session = setup.open(pin).unwrap();
+    for password in [PASSWORD, SECOND_PASSWORD] {
+        let mut session = setup.open(password).unwrap();
         let first = session.import_key(&[9; 32]).unwrap().slot_blob;
         let second = session
-            .remove_imported_key(0, pin, &setup.hardware)
+            .remove_imported_key(0, password, &setup.hardware)
             .unwrap();
         assert_ne!(first[54..], second[54..]);
         assert_eq!(first[..54].len(), second[..54].len());

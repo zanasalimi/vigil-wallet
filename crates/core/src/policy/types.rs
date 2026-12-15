@@ -401,7 +401,7 @@ pub enum PolicyOutcome {
     Blocked {
         reasons: Vec<ReasonCode>,
     },
-    /// An admin call the core built itself. It needs the PIN, never presence alone, and the
+    /// An admin call the core built itself. It needs the password, never presence alone, and the
     /// reasons are shown so the user knows what is being changed.
     Guarded {
         reasons: Vec<ReasonCode>,

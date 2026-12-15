@@ -1,17 +1,18 @@
 use super::backup::OpenedBackup;
 use super::filter::setup_filter;
 use super::kdf::{self, DEVICE_FLOOR, KdfParams, Kek};
+use super::password::normalised;
 use super::session::{Session, new_contents, parse_presence_key};
 use super::slot::{self, BackupLink, HeaderError, SlotContents, SlotMode};
 use super::store::{self, EMPTY_DOCUMENT};
-use super::{Hardware, KeyError, SlotId, UnlockError, fill_random, validate_pin};
+use super::{Hardware, KeyError, SlotId, UnlockError, fill_random, validate_for_set};
 use crate::derivation::Entropy;
 
 /// Inner blobs. The native module applies the outer hardware wrap before storing them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provisioned {
     pub slot_a: Vec<u8>,
-    /// Sealed under a random key nobody keeps, until a duress PIN replaces it.
+    /// Sealed under a random key nobody keeps, until a second password replaces it.
     pub slot_b: Vec<u8>,
     pub store_a: Vec<u8>,
     pub store_b: Vec<u8>,
@@ -34,7 +35,7 @@ fn presence_pair(a: Option<&[u8]>, b: Option<&[u8]>) -> Result<PresencePair, Key
 pub fn provision(
     entropy: &Entropy,
     mode: SlotMode,
-    pin: &[u8],
+    password: &[u8],
     params: &KdfParams,
     presence_key_a: Option<&[u8]>,
     presence_key_b: Option<&[u8]>,
@@ -44,7 +45,7 @@ pub fn provision(
     build(
         contents,
         None,
-        pin,
+        password,
         params,
         presence_key_a,
         presence_key_b,
@@ -56,7 +57,7 @@ pub fn provision(
 pub fn restore(
     backup: &OpenedBackup,
     mode: SlotMode,
-    pin: &[u8],
+    password: &[u8],
     params: &KdfParams,
     presence_key_a: Option<&[u8]>,
     presence_key_b: Option<&[u8]>,
@@ -68,7 +69,7 @@ pub fn restore(
     build(
         contents,
         Some(&backup.lists),
-        pin,
+        password,
         params,
         presence_key_a,
         presence_key_b,
@@ -79,13 +80,14 @@ pub fn restore(
 fn build(
     mut contents_a: SlotContents,
     lists: Option<&[u8]>,
-    pin: &[u8],
+    password: &[u8],
     params: &KdfParams,
     presence_key_a: Option<&[u8]>,
     presence_key_b: Option<&[u8]>,
     hardware: &dyn Hardware,
 ) -> Result<Provisioned, KeyError> {
-    validate_pin(pin)?;
+    validate_for_set(password)?;
+    let password = normalised(password)?;
     if !params.is_within(&DEVICE_FLOOR) {
         return Err(KeyError::InvalidParams);
     }
@@ -124,7 +126,7 @@ fn build(
     fill_random(&mut salt_b)?;
     fill_random(&mut install_salt)?;
 
-    let kek_a = kdf::derive_kek(pin, &salt_a, params, SlotId::A, hardware)?;
+    let kek_a = kdf::derive_kek(&password, &salt_a, params, SlotId::A, hardware)?;
     let kek_b = Kek::random()?;
     Ok(Provisioned {
         slot_a: slot::seal(&contents_a, &kek_a, &salt_a, params, SlotId::A)?,
@@ -154,19 +156,22 @@ fn key_error(error: KeyError) -> UnlockError {
     }
 }
 
-/// Two Argon2id runs, two hardware derivations and two AEAD opens, whatever the PIN. The
+/// Two Argon2id runs, two hardware derivations and two AEAD opens, whatever the password. The
 /// result comes from whichever slot opened, and no step branches on which one that was.
+/// Input that could never have been set is wrong without any work.
 pub fn unlock(
-    pin: &[u8],
+    password: &[u8],
     slot_a: &[u8],
     slot_b: &[u8],
     hardware: &dyn Hardware,
 ) -> Result<Session, UnlockError> {
+    let password = normalised(password).map_err(|_| UnlockError::WrongPin)?;
+    let legacy = validate_for_set(&password).is_err();
     let header_a = slot::parse_header(slot_a).map_err(header_error)?;
     let header_b = slot::parse_header(slot_b).map_err(header_error)?;
     let (a_a, a_b) = kdf::argon2id_both(
-        (pin, &header_a.salt, header_a.params),
-        (pin, &header_b.salt, header_b.params),
+        (&password, &header_a.salt, header_a.params),
+        (&password, &header_b.salt, header_b.params),
     );
     let a_a = a_a.map_err(key_error)?;
     let a_b = a_b.map_err(key_error)?;
@@ -177,6 +182,7 @@ pub fn unlock(
     select(
         (opened_a, kek_a, header_a.salt, header_a.params),
         (opened_b, kek_b, header_b.salt, header_b.params),
+        legacy,
     )
 }
 
@@ -201,16 +207,139 @@ pub fn unlock_with_keys(
     select(
         (opened_a, kek_a, header_a.salt, header_a.params),
         (opened_b, kek_b, header_b.salt, header_b.params),
+        false,
     )
 }
 
 type Attempt = (Option<SlotContents>, Kek, [u8; 16], KdfParams);
 
-fn select(a: Attempt, b: Attempt) -> Result<Session, UnlockError> {
+fn select(a: Attempt, b: Attempt, legacy: bool) -> Result<Session, UnlockError> {
     let (slot, (contents, kek, salt, params)) = match (a, b) {
         ((Some(contents), kek, salt, params), _) => (SlotId::A, (contents, kek, salt, params)),
         (_, (Some(contents), kek, salt, params)) => (SlotId::B, (contents, kek, salt, params)),
         _ => return Err(UnlockError::WrongPin),
     };
-    Ok(Session::new(slot, contents, kek, salt, params))
+    Ok(Session::new(slot, contents, kek, salt, params, legacy))
+}
+
+#[cfg(test)]
+mod tests {
+    use zeroize::Zeroizing;
+
+    use super::*;
+    use crate::keys::{HardwareError, HardwareKind, SLOT_BLOB_LEN};
+
+    struct Echo;
+
+    impl Hardware for Echo {
+        fn kind(&self) -> HardwareKind {
+            HardwareKind::Hmac
+        }
+
+        fn derive(&self, _: SlotId, input: &[u8]) -> Result<Zeroizing<Vec<u8>>, HardwareError> {
+            Ok(Zeroizing::new(input.to_vec()))
+        }
+    }
+
+    const LEGACY_PIN: &[u8] = b"482913";
+    const NEW_PASSWORD: &[u8] = b"plum orbit cascade 48";
+    const SECOND_PASSWORD: &[u8] = b"quiet harbour lantern 7";
+
+    /// Both slots of an install from before passwords: slot A under a 6-digit PIN, slot B
+    /// under a key nobody keeps.
+    fn legacy_install() -> (Vec<u8>, Vec<u8>) {
+        let entropy = Entropy::from_bytes(&[7; 16]).unwrap();
+        let mut contents_a = new_contents(entropy.as_bytes(), None, SlotMode::Wallet).unwrap();
+        contents_a.backup = Some(BackupLink {
+            key: None,
+            salt: [0; 16],
+            index: 0,
+        });
+        let decoy = entropy.decoy().unwrap();
+        let contents_b = new_contents(decoy.as_bytes(), None, SlotMode::Wallet).unwrap();
+        let params = DEVICE_FLOOR;
+        let kek_a = kdf::derive_kek(LEGACY_PIN, &[1; 16], &params, SlotId::A, &Echo).unwrap();
+        let slot_a = slot::seal(&contents_a, &kek_a, &[1; 16], &params, SlotId::A).unwrap();
+        let slot_b = slot::seal(
+            &contents_b,
+            &Kek::random().unwrap(),
+            &[2; 16],
+            &params,
+            SlotId::B,
+        )
+        .unwrap();
+        (slot_a, slot_b)
+    }
+
+    #[test]
+    fn a_legacy_pin_opens_its_slot_and_must_be_replaced_without_asking_for_it_again() {
+        let (slot_a, slot_b) = legacy_install();
+        let mut session = unlock(LEGACY_PIN, &slot_a, &slot_b, &Echo).unwrap();
+        assert!(session.must_set_password());
+        assert_eq!(
+            session
+                .change_password(None, b"123456", &slot_b, &Echo)
+                .err(),
+            Some(KeyError::WeakPassword)
+        );
+        let resealed = session
+            .change_password(None, NEW_PASSWORD, &slot_b, &Echo)
+            .unwrap();
+        assert_eq!(resealed.len(), SLOT_BLOB_LEN);
+        assert!(!session.must_set_password());
+
+        assert_eq!(
+            unlock(LEGACY_PIN, &resealed, &slot_b, &Echo).err(),
+            Some(UnlockError::WrongPin)
+        );
+        let reopened = unlock(NEW_PASSWORD, &resealed, &slot_b, &Echo).unwrap();
+        assert!(!reopened.must_set_password());
+        assert_eq!(reopened.address(0).unwrap(), session.address(0).unwrap());
+    }
+
+    #[test]
+    fn the_migration_sets_the_second_password_and_that_slot_needs_no_migration() {
+        let (slot_a, slot_b) = legacy_install();
+        let mut session = unlock(LEGACY_PIN, &slot_a, &slot_b, &Echo).unwrap();
+        let resealed = session
+            .change_password(None, NEW_PASSWORD, &slot_b, &Echo)
+            .unwrap();
+        let other = session
+            .seal_other(None, SECOND_PASSWORD, None, &Echo)
+            .unwrap();
+        let second = unlock(SECOND_PASSWORD, &resealed, &other.slot, &Echo).unwrap();
+        assert_eq!(second.slot(), SlotId::B);
+        assert!(!second.must_set_password());
+    }
+
+    #[test]
+    fn only_a_legacy_session_may_skip_the_current_password() {
+        let (slot_a, slot_b) = legacy_install();
+        let mut legacy = unlock(LEGACY_PIN, &slot_a, &slot_b, &Echo).unwrap();
+        let resealed = legacy
+            .change_password(None, NEW_PASSWORD, &slot_b, &Echo)
+            .unwrap();
+        let mut session = unlock(NEW_PASSWORD, &resealed, &slot_b, &Echo).unwrap();
+        assert_eq!(
+            session
+                .change_password(None, SECOND_PASSWORD, &slot_b, &Echo)
+                .err(),
+            Some(KeyError::WrongPin)
+        );
+        assert_eq!(
+            session.seal_other(None, SECOND_PASSWORD, None, &Echo).err(),
+            Some(KeyError::WrongPin)
+        );
+    }
+
+    #[test]
+    fn input_that_could_never_have_been_set_is_wrong_without_any_work() {
+        let (slot_a, slot_b) = legacy_install();
+        for input in [&b""[..], &[0xff; 8], &[b'a'; 257]] {
+            assert_eq!(
+                unlock(input, &slot_a, &slot_b, &Echo).err(),
+                Some(UnlockError::WrongPin)
+            );
+        }
+    }
 }

@@ -23,7 +23,7 @@ use vigil_core_ffi::{
     safe_exec_call, safe_tx_hash, unlock, vault_plan,
 };
 
-const PIN: &[u8] = b"123456";
+const PASSWORD: &[u8] = b"plum orbit cascade 48";
 const FLOOR: KdfParams = KdfParams {
     memory_kib: 65_536,
     iterations: 3,
@@ -59,7 +59,7 @@ fn phone(mode: SlotMode, entropy: u8) -> Arc<Session> {
     let provisioned = provision(
         Seed::from_entropy(vec![entropy; 16]).unwrap(),
         mode,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         None,
         None,
@@ -67,7 +67,7 @@ fn phone(mode: SlotMode, entropy: u8) -> Arc<Session> {
     )
     .unwrap();
     unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a,
         provisioned.slot_b,
         hardware(),
@@ -199,7 +199,9 @@ fn signed_by(session: &Session, tx: &SafeTx, config: &VaultConfig) -> (Vec<u8>, 
             vec![],
             context(config),
             prepared.confirm_digest,
-            Confirmation::Pin { pin: PIN.to_vec() },
+            Confirmation::Password {
+                password: PASSWORD.to_vec(),
+            },
             Arc::new(Android),
         )
         .unwrap();
@@ -402,7 +404,9 @@ fn a_guardian_refuses_to_sign_for_a_vault_that_names_another_guardian() {
             vec![],
             context(&elsewhere),
             digest,
-            Confirmation::Pin { pin: PIN.to_vec() },
+            Confirmation::Password {
+                password: PASSWORD.to_vec()
+            },
             Arc::new(Android),
         ),
         Err(SignError::Refused { .. })

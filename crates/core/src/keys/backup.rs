@@ -372,7 +372,7 @@ impl Session {
     /// `None` creates a new file that replaces any existing one; `Some` writes this slot's
     /// section of it, claiming the section the slot was given when it was created
     /// (`NotAvailable` if it was given none), and keeps the file's KDF parameters. The
-    /// passphrase is always tried as this slot's PIN (a counted attempt) and, with a file,
+    /// passphrase is always tried as this slot's password (a counted attempt) and, with a file,
     /// against the other section; either opening makes it `PassphraseInUse`.
     pub fn backup_seal(
         &mut self,
@@ -432,19 +432,22 @@ impl Session {
 
         let mut salt = [0u8; SALT_LEN];
         fill_random(&mut salt)?;
-        let as_pin = (passphrase.as_bytes(), self.salt.as_slice(), self.params);
+        let as_password = (passphrase.as_bytes(), self.salt.as_slice(), self.params);
         let other_salt = other.and_then(|section| section.get(..SALT_LEN));
-        let (pin_run, other_run) = match other_salt {
+        let (password_run, other_run) = match other_salt {
             Some(other_salt) => {
                 let (first, second) =
-                    kdf::argon2id_both(as_pin, (passphrase.as_bytes(), other_salt, params));
+                    kdf::argon2id_both(as_password, (passphrase.as_bytes(), other_salt, params));
                 (first, Some(second))
             }
-            None => (kdf::argon2id(as_pin.0, as_pin.1, &as_pin.2), None),
+            None => (
+                kdf::argon2id(as_password.0, as_password.1, &as_password.2),
+                None,
+            ),
         };
-        let pin_run = pin_run?;
-        let pin_kek = kdf::finish_kek(&pin_run, &self.salt, self.slot, hardware)?;
-        let in_use_as_pin = pin_kek.matches(&self.kek);
+        let password_run = password_run?;
+        let password_kek = kdf::finish_kek(&password_run, &self.salt, self.slot, hardware)?;
+        let in_use_as_password = password_kek.matches(&self.kek);
         let in_use_as_section = match (other, other_run) {
             (Some(section), Some(run)) => {
                 let run = run?;
@@ -452,7 +455,7 @@ impl Session {
             }
             _ => false,
         };
-        if in_use_as_pin || in_use_as_section {
+        if in_use_as_password || in_use_as_section {
             return Err(KeyError::PassphraseInUse);
         }
 
@@ -797,6 +800,7 @@ mod tests {
                 Kek::from_bytes([1; 32]),
                 [4; 16],
                 DEVICE_FLOOR,
+                false,
             );
             (session, store)
         }

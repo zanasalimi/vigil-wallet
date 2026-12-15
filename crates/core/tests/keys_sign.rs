@@ -68,14 +68,20 @@ fn fixture() -> Fixture {
     let provisioned = provision(
         &entropy(),
         SlotMode::Wallet,
-        PIN,
+        PASSWORD,
         &DEVICE_FLOOR,
         Some(&device.public()),
         Some(&other.public()),
         &hardware,
     )
     .unwrap();
-    let session = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
+    let session = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
     Fixture {
         hardware,
         session,
@@ -124,7 +130,7 @@ fn signer0(session: &Session) -> Address {
 }
 
 #[test]
-fn a_pin_confirmed_transaction_is_signed_by_the_derived_key() {
+fn a_password_confirmed_transaction_is_signed_by_the_derived_key() {
     let f = fixture();
     let tx = eip1559(1, 3);
     let request = SignRequest::Transaction {
@@ -139,8 +145,8 @@ fn a_pin_confirmed_transaction_is_signed_by_the_derived_key() {
             &request,
             &GATE,
             &confirmed,
-            &Confirmation::Pin {
-                pin: Zeroizing::new(PIN.to_vec()),
+            &Confirmation::Password {
+                password: Zeroizing::new(PASSWORD.to_vec()),
             },
             &f.hardware,
         )
@@ -205,7 +211,7 @@ fn a_presence_confirmed_personal_message_is_signed_by_an_imported_key() {
     );
     assert!(
         f.hardware.calls().is_empty(),
-        "presence needs no PIN derivation"
+        "presence needs no password derivation"
     );
 }
 
@@ -243,8 +249,8 @@ fn a_changed_sheet_needs_a_new_confirmation() {
         tx: tx.clone(),
     };
     let confirmed = confirm_for(&confirmed_for, signer0(&f.session), &GATE);
-    let pin = Confirmation::Pin {
-        pin: Zeroizing::new(PIN.to_vec()),
+    let password = Confirmation::Password {
+        password: Zeroizing::new(PASSWORD.to_vec()),
     };
 
     // A different transaction, a different chain, a different signer and a context change
@@ -281,7 +287,8 @@ fn a_changed_sheet_needs_a_new_confirmation() {
     ];
     for (request, gate) in &cases {
         assert_eq!(
-            f.session.sign(request, gate, &confirmed, &pin, &f.hardware),
+            f.session
+                .sign(request, gate, &confirmed, &password, &f.hardware),
             Err(SignFailure::ConfirmationInvalid)
         );
     }
@@ -293,7 +300,7 @@ fn a_changed_sheet_needs_a_new_confirmation() {
     ] {
         assert_eq!(
             f.session
-                .sign(&confirmed_for, &GATE, wrong, &pin, &f.hardware),
+                .sign(&confirmed_for, &GATE, wrong, &password, &f.hardware),
             Err(SignFailure::ConfirmationInvalid)
         );
     }
@@ -314,8 +321,8 @@ fn bad_confirmations_do_not_sign() {
     };
 
     assert_eq!(
-        attempt(Confirmation::Pin {
-            pin: Zeroizing::new(b"000000".to_vec())
+        attempt(Confirmation::Password {
+            password: Zeroizing::new(b"000000".to_vec())
         }),
         Err(SignFailure::ConfirmationInvalid)
     );
@@ -353,10 +360,16 @@ fn bad_confirmations_do_not_sign() {
 }
 
 #[test]
-fn a_slot_without_a_presence_key_accepts_only_the_pin() {
+fn a_slot_without_a_presence_key_accepts_only_the_password() {
     let hardware = TestHardware::android();
     let provisioned = provisioned(&hardware);
-    let session = unlock(PIN, &provisioned.slot_a, &provisioned.slot_b, &hardware).unwrap();
+    let session = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
     let request = SignRequest::PersonalMessage {
         signer: Signer::Derived { index: 0 },
         chain_id: 1,
@@ -382,8 +395,8 @@ fn a_slot_without_a_presence_key_accepts_only_the_pin() {
                 &request,
                 &GATE,
                 &confirmed,
-                &Confirmation::Pin {
-                    pin: Zeroizing::new(PIN.to_vec())
+                &Confirmation::Password {
+                    password: Zeroizing::new(PASSWORD.to_vec())
                 },
                 &hardware
             )
@@ -401,8 +414,8 @@ fn a_denied_request_never_reaches_the_confirmation() {
     };
     let confirmed = confirm_for(&request, signer0(&f.session), &GATE);
     f.hardware.reset();
-    let pin = Confirmation::Pin {
-        pin: Zeroizing::new(PIN.to_vec()),
+    let password = Confirmation::Password {
+        password: Zeroizing::new(PASSWORD.to_vec()),
     };
     assert_eq!(
         f.session.sign(
@@ -412,19 +425,19 @@ fn a_denied_request_never_reaches_the_confirmation() {
                 salt: 0
             },
             &confirmed,
-            &pin,
+            &password,
             &f.hardware
         ),
         Err(SignFailure::Denied("blocked"))
     );
     assert!(
         f.hardware.calls().is_empty(),
-        "no PIN attempt is spent on a request that cannot be signed"
+        "no password attempt is spent on a request that cannot be signed"
     );
 }
 
 #[test]
-fn a_pin_confirmation_costs_one_derivation_for_this_slot() {
+fn a_password_confirmation_costs_one_derivation_for_this_slot() {
     let f = fixture();
     let request = SignRequest::PersonalMessage {
         signer: Signer::Derived { index: 0 },
@@ -438,8 +451,8 @@ fn a_pin_confirmation_costs_one_derivation_for_this_slot() {
             &request,
             &GATE,
             &confirmed,
-            &Confirmation::Pin {
-                pin: Zeroizing::new(PIN.to_vec()),
+            &Confirmation::Password {
+                password: Zeroizing::new(PASSWORD.to_vec()),
             },
             &f.hardware,
         )
@@ -536,8 +549,8 @@ fn a_confirmed_typed_data_request_is_signed_over_its_eip712_digest() {
 #[test]
 fn typed_data_the_core_cannot_hash_is_not_signed_even_when_the_gate_allows_it() {
     let f = fixture();
-    let pin = Confirmation::Pin {
-        pin: Zeroizing::new(PIN.to_vec()),
+    let password = Confirmation::Password {
+        password: Zeroizing::new(PASSWORD.to_vec()),
     };
     let wrong_chain = SignRequest::TypedData {
         signer: Signer::Derived { index: 0 },
@@ -547,7 +560,7 @@ fn typed_data_the_core_cannot_hash_is_not_signed_even_when_the_gate_allows_it() 
     let confirmed = confirm_for(&wrong_chain, signer0(&f.session), &GATE);
     assert_eq!(
         f.session
-            .sign(&wrong_chain, &GATE, &confirmed, &pin, &f.hardware),
+            .sign(&wrong_chain, &GATE, &confirmed, &password, &f.hardware),
         Err(SignFailure::TypedDataUnreadable)
     );
 }
@@ -555,8 +568,8 @@ fn typed_data_the_core_cannot_hash_is_not_signed_even_when_the_gate_allows_it() 
 #[test]
 fn unknown_signers_are_not_signable() {
     let f = fixture();
-    let pin = Confirmation::Pin {
-        pin: Zeroizing::new(PIN.to_vec()),
+    let password = Confirmation::Password {
+        password: Zeroizing::new(PASSWORD.to_vec()),
     };
     let message = |signer| SignRequest::PersonalMessage {
         signer,
@@ -570,7 +583,7 @@ fn unknown_signers_are_not_signable() {
     ] {
         assert_eq!(
             f.session
-                .sign(&message(signer), &GATE, &[0; 32], &pin, &f.hardware),
+                .sign(&message(signer), &GATE, &[0; 32], &password, &f.hardware),
             Err(SignFailure::Key(KeyError::IndexOutOfRange))
         );
     }
@@ -591,8 +604,8 @@ fn a_transaction_for_a_different_chain_than_requested_is_not_signed() {
             &request,
             &GATE,
             &confirmed,
-            &Confirmation::Pin {
-                pin: Zeroizing::new(PIN.to_vec())
+            &Confirmation::Password {
+                password: Zeroizing::new(PASSWORD.to_vec())
             },
             &f.hardware
         ),

@@ -3,9 +3,10 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use super::kdf::{self, KdfParams, Kek};
+use super::password::normalised;
 use super::slot::{self, BackupLink, SecretKey, SlotContents, SlotMode};
 use super::store::{self, EMPTY_DOCUMENT};
-use super::{Hardware, KeyError, SlotId, fill_random, validate_pin};
+use super::{Hardware, KeyError, SlotId, fill_random, validate_for_set};
 use crate::derivation::{DerivationError, Entropy};
 use crate::signing;
 
@@ -33,15 +34,15 @@ pub struct BackupWritten {
     pub slot_blob: Vec<u8>,
 }
 
-/// How a signature is confirmed: the presence key's DER signature, or the PIN re-derived.
+/// How a signature is confirmed: the presence key's DER signature, or the password re-derived.
 pub enum Confirmation {
     Presence { signature: Vec<u8> },
-    Pin { pin: zeroize::Zeroizing<Vec<u8>> },
+    Password { password: Zeroizing<Vec<u8>> },
 }
 
 /// A slot's decrypted contents with the key that seals them. Dropping it zeroizes everything.
 ///
-/// Every function that takes a PIN is a counted attempt: the native module persists the
+/// Every function that takes a password is a counted attempt: the native module persists the
 /// attempt counter before calling it.
 pub struct Session {
     pub(crate) slot: SlotId,
@@ -49,6 +50,10 @@ pub struct Session {
     pub(crate) kek: Kek,
     pub(crate) salt: [u8; 16],
     pub(crate) params: KdfParams,
+    /// Opened with a secret that would not be accepted as a new password: a PIN from before
+    /// passwords. Fixed for the session's life.
+    opened_with_legacy_secret: bool,
+    password_set: bool,
 }
 
 pub(crate) fn parse_presence_key(bytes: &[u8]) -> Result<[u8; 65], KeyError> {
@@ -72,6 +77,7 @@ impl Session {
         kek: Kek,
         salt: [u8; 16],
         params: KdfParams,
+        opened_with_legacy_secret: bool,
     ) -> Self {
         Self {
             slot,
@@ -79,6 +85,29 @@ impl Session {
             kek,
             salt,
             params,
+            opened_with_legacy_secret,
+            password_set: false,
+        }
+    }
+
+    /// The slot was opened with a PIN from before passwords and no password has been set in this
+    /// session yet. The app then runs the required password step before anything else.
+    pub fn must_set_password(&self) -> bool {
+        self.opened_with_legacy_secret && !self.password_set
+    }
+
+    /// The re-authorisation behind changing the password and setting or removing the second
+    /// one. `None` is accepted only in a session that a legacy PIN opened, where the PIN was
+    /// entered moments ago and the migration asks only for the new password.
+    pub(crate) fn authorise(
+        &self,
+        current: Option<&[u8]>,
+        hardware: &dyn Hardware,
+    ) -> Result<(), KeyError> {
+        match current {
+            Some(password) => self.check_password(password, hardware),
+            None if self.opened_with_legacy_secret => Ok(()),
+            None => Err(KeyError::WrongPin),
         }
     }
 
@@ -133,10 +162,15 @@ impl Session {
         self.contents.presence_key.map(|key| key.to_vec())
     }
 
-    /// The PIN check behind every operation that must be re-authorised: the key derived from
-    /// the PIN must equal the one that opened this slot.
-    pub(crate) fn check_pin(&self, pin: &[u8], hardware: &dyn Hardware) -> Result<(), KeyError> {
-        let derived = kdf::derive_kek(pin, &self.salt, &self.params, self.slot, hardware)?;
+    /// The password check behind every operation that must be re-authorised: the key derived
+    /// from the password must equal the one that opened this slot.
+    pub(crate) fn check_password(
+        &self,
+        password: &[u8],
+        hardware: &dyn Hardware,
+    ) -> Result<(), KeyError> {
+        let password = normalised(password).map_err(|_| KeyError::WrongPin)?;
+        let derived = kdf::derive_kek(&password, &self.salt, &self.params, self.slot, hardware)?;
         if derived.matches(&self.kek) {
             Ok(())
         } else {
@@ -144,23 +178,26 @@ impl Session {
         }
     }
 
-    /// Re-seals this slot under a key derived from `new_pin` with a fresh salt. Refused with
-    /// `PinsEqual` if `new_pin` also opens `other_slot`; that check always runs, so the call
-    /// costs the same either way.
-    pub fn change_pin(
+    /// Re-seals this slot under a key derived from `new_password` with a fresh salt, after
+    /// [`Self::authorise`] with `current`. Refused with `PasswordsEqual` if `new_password` also
+    /// opens `other_slot`; that check always runs, so the call costs the same either way.
+    pub fn change_password(
         &mut self,
-        new_pin: &[u8],
+        current: Option<&[u8]>,
+        new_password: &[u8],
         other_slot: &[u8],
         hardware: &dyn Hardware,
     ) -> Result<Vec<u8>, KeyError> {
-        validate_pin(new_pin)?;
+        self.authorise(current, hardware)?;
+        validate_for_set(new_password)?;
+        let new_password = normalised(new_password)?;
         let other_id = self.slot.other();
         let other = slot::parse_header(other_slot).map_err(|_| KeyError::Corrupted)?;
         let mut new_salt = [0u8; 16];
         fill_random(&mut new_salt)?;
         let (against_other, for_self) = kdf::argon2id_both(
-            (new_pin, &other.salt, other.params),
-            (new_pin, &new_salt, self.params),
+            (&new_password, &other.salt, other.params),
+            (&new_password, &new_salt, self.params),
         );
         let against_other = against_other?;
         let for_self = for_self?;
@@ -168,73 +205,101 @@ impl Session {
         let new_kek = kdf::finish_kek(&for_self, &new_salt, self.slot, hardware)?;
         let equals_other = other.open(&other_kek, other_id).is_some();
         if equals_other {
-            return Err(KeyError::PinsEqual);
+            return Err(KeyError::PasswordsEqual);
         }
         self.kek = new_kek;
         self.salt = new_salt;
+        self.password_set = true;
         self.seal()
     }
 
-    /// Slot A only: seals the decoy persona under `duress_pin` and returns it with a fresh,
-    /// empty persona store.
-    pub fn seal_decoy(
+    /// Sets the second password: seals the other slot under `new_password` with this slot's
+    /// one-way derivatives, a fresh persona data key and an empty store, after
+    /// [`Self::authorise`] with `current`. The same code runs from either slot, so from the
+    /// second persona it replaces the first one on this phone. Refused with `PasswordsEqual`
+    /// when `new_password` opens this slot; that check always runs.
+    pub fn seal_other(
         &self,
-        duress_pin: &[u8],
-        presence_key_b: Option<&[u8]>,
+        current: Option<&[u8]>,
+        new_password: &[u8],
+        presence_key: Option<&[u8]>,
         hardware: &dyn Hardware,
     ) -> Result<SealedPersona, KeyError> {
-        if self.slot != SlotId::A {
-            return Err(KeyError::NotAvailable);
-        }
-        validate_pin(duress_pin)?;
-        let presence_key = presence_key_b.map(parse_presence_key).transpose()?;
-        let mut salt_b = [0u8; 16];
-        fill_random(&mut salt_b)?;
-        let (against_self, for_decoy) = kdf::argon2id_both(
-            (duress_pin, &self.salt, self.params),
-            (duress_pin, &salt_b, self.params),
+        self.authorise(current, hardware)?;
+        validate_for_set(new_password)?;
+        let new_password = normalised(new_password)?;
+        let presence_key = presence_key.map(parse_presence_key).transpose()?;
+        let other_id = self.slot.other();
+        let mut other_salt = [0u8; 16];
+        fill_random(&mut other_salt)?;
+        let (against_self, for_other) = kdf::argon2id_both(
+            (&new_password, &self.salt, self.params),
+            (&new_password, &other_salt, self.params),
         );
         let against_self = against_self?;
-        let for_decoy = for_decoy?;
+        let for_other = for_other?;
         let same_as_own = kdf::finish_kek(&against_self, &self.salt, self.slot, hardware)?;
-        let kek_b = kdf::finish_kek(&for_decoy, &salt_b, SlotId::B, hardware)?;
+        let other_kek = kdf::finish_kek(&for_other, &other_salt, other_id, hardware)?;
         if same_as_own.matches(&self.kek) {
-            return Err(KeyError::PinsEqual);
+            return Err(KeyError::PasswordsEqual);
         }
+        self.seal_other_persona(presence_key, &other_kek, &other_salt)
+    }
+
+    /// Removes the second password: the other slot gets the same content as
+    /// [`Self::seal_other`] writes, under a random key that is dropped here, so nothing opens it.
+    pub fn clear_other(
+        &self,
+        current: &[u8],
+        hardware: &dyn Hardware,
+    ) -> Result<SealedPersona, KeyError> {
+        self.check_password(current, hardware)?;
+        let mut other_salt = [0u8; 16];
+        fill_random(&mut other_salt)?;
+        self.seal_other_persona(None, &Kek::random()?, &other_salt)
+    }
+
+    fn seal_other_persona(
+        &self,
+        presence_key: Option<[u8; 65]>,
+        kek: &Kek,
+        salt: &[u8; 16],
+    ) -> Result<SealedPersona, KeyError> {
+        let other_id = self.slot.other();
         let decoy = self.entropy()?.decoy().map_err(derivation_error)?;
         let mut contents = new_contents(decoy.as_bytes(), presence_key, self.contents.mode)?;
-        // The decoy's backup section is the one this slot does not use, so the two personas
-        // can share a file without ever writing the same section.
+        // The other persona's backup section is the one this slot does not use, so the two
+        // personas can share a file without ever writing the same section.
         let own = self.contents.backup.as_ref().ok_or(KeyError::Internal)?;
         contents.backup = Some(BackupLink {
             key: None,
             salt: [0; 16],
             index: own.index ^ 1,
         });
-        let store = store::seal_store(&contents.persona_key, SlotId::B, EMPTY_DOCUMENT)?;
-        let slot = slot::seal(&contents, &kek_b, &salt_b, &self.params, SlotId::B)?;
+        let store = store::seal_store(&contents.persona_key, other_id, EMPTY_DOCUMENT)?;
+        let slot = slot::seal(&contents, kek, salt, &self.params, other_id)?;
         Ok(SealedPersona { slot, store })
     }
 
-    /// Counted PIN check, then seals a new presence public key into this slot.
+    /// Counted password check, then seals a new presence public key into this slot.
     pub fn replace_presence_key(
         &mut self,
-        pin: &[u8],
+        password: &[u8],
         presence_key: Option<&[u8]>,
         hardware: &dyn Hardware,
     ) -> Result<Vec<u8>, KeyError> {
-        self.check_pin(pin, hardware)?;
+        self.check_password(password, hardware)?;
         self.contents.presence_key = presence_key.map(parse_presence_key).transpose()?;
         self.seal()
     }
 
-    /// Counted PIN check, then this slot's own entropy as packed word indices.
+    /// Counted password check, then this slot's own entropy as packed word indices.
     pub fn reveal_seed(
         &self,
-        pin: &[u8],
+        password: &[u8],
         hardware: &dyn Hardware,
     ) -> Result<Zeroizing<Vec<u8>>, KeyError> {
-        self.check_pin(pin, hardware)?;
+        self.check_password(password, hardware)?;
         Ok(self.entropy()?.word_indices())
     }
 
@@ -304,14 +369,14 @@ impl Session {
         })
     }
 
-    /// Counted PIN check first, because the key may exist nowhere else.
+    /// Counted password check first, because the key may exist nowhere else.
     pub fn remove_imported_key(
         &mut self,
         slot: u8,
-        pin: &[u8],
+        password: &[u8],
         hardware: &dyn Hardware,
     ) -> Result<Vec<u8>, KeyError> {
-        self.check_pin(pin, hardware)?;
+        self.check_password(password, hardware)?;
         let entry = self
             .contents
             .imported

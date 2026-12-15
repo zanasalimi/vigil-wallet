@@ -515,7 +515,7 @@ pub enum PolicyOutcome {
     Blocked {
         reasons: Vec<ReasonCode>,
     },
-    /// An admin call the core built itself: signable with the PIN only, never with presence
+    /// An admin call the core built itself: signable with the password only, never with presence
     /// alone. The reasons say what is being changed.
     Guarded {
         reasons: Vec<ReasonCode>,
