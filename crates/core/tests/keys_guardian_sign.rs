@@ -556,6 +556,130 @@ fn a_pin_for_another_vault_is_never_used() {
     }
 }
 
+/// The policy gate's verdict for a sheet that needs the password itself, not presence.
+struct PasswordGate;
+
+impl ConfirmGate for PasswordGate {
+    type Denied = ();
+
+    fn confirm_digest(&self, request: &SignRequest, signer: Address) -> Result<[u8; 32], ()> {
+        Gate.confirm_digest(request, signer)
+    }
+
+    fn requires_password(&self, _: &SignRequest, _: Address) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_sheet_that_needs_the_password_takes_nothing_else() {
+    let g = guardian();
+    let book = book(&g, true);
+    let request = g
+        .session
+        .guardian_cancel(&book, VAULT, U256::from(5), &reads(3, 6), FEE)
+        .unwrap();
+    let confirmed = Gate
+        .confirm_digest(request.sign_request(), request.from())
+        .unwrap();
+    let presence = Confirmation::Presence {
+        signature: vec![0x30; 70],
+    };
+    assert_eq!(
+        g.session
+            .guardian_sign(
+                &book,
+                &request,
+                &PasswordGate,
+                &confirmed,
+                &presence,
+                &g.hardware
+            )
+            .err(),
+        Some(SignFailure::ConfirmationInvalid)
+    );
+    assert!(
+        g.session
+            .guardian_sign(
+                &book,
+                &request,
+                &PasswordGate,
+                &confirmed,
+                &password(),
+                &g.hardware
+            )
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_pin_whose_guardian_changed_since_the_sheet_is_refused() {
+    let g = guardian();
+    let honest = book(&g, true);
+    let request = g
+        .session
+        .guardian_cancel(&honest, VAULT, U256::from(5), &reads(3, 6), FEE)
+        .unwrap();
+    let mut pin = honest.0[0].clone();
+    pin.vault.guardian = Address::new([0x77; 20]);
+    assert_eq!(
+        sign(&g, &Book(vec![pin]), &request).err(),
+        Some(SignFailure::NotPaired)
+    );
+}
+
+#[test]
+fn the_real_book_finds_the_pin_of_the_vault_asked_for() {
+    let g = guardian();
+    let main = wallet();
+    let (_, record) = pair(&main, &g.session);
+    let owner = main.signer_address(Signer::Derived { index: 1 }).unwrap();
+    let first = pin(&g.session, owner, record.clone(), true);
+    let mut second = first.clone();
+    second.vault.safe = Address::new([0x0b; 20]);
+    let book = pairing_book(&record, &first)
+        .provisional(&PairingId(record.transcript), second.vault)
+        .unwrap();
+    assert!(book.guarding_active());
+    let book = book.forget(VAULT).unwrap();
+    assert!(book.guarding_active());
+    assert_eq!(
+        book.guarded_vault(VAULT),
+        Some(GuardedVault {
+            active: false,
+            ..first
+        })
+    );
+}
+
+#[test]
+fn a_sweep_reaches_account_zero_only_while_it_is_not_reserved() {
+    let mut g = guardian();
+    let book = book(&g, true);
+    let balance = U256::from(10).pow(U256::from(18));
+    assert!(
+        g.session
+            .guardian_sweep(&book, VAULT, 0, balance, FEE)
+            .is_ok()
+    );
+    let account_zero = g
+        .session
+        .signer_address(Signer::Derived { index: 0 })
+        .unwrap();
+    g.session.recover_guardian_key(account_zero).unwrap();
+    assert_eq!(
+        g.session
+            .guardian_sweep(&book, VAULT, 0, balance, FEE)
+            .err(),
+        Some(GuardianError::Key(vigil_core::keys::KeyError::NotAvailable))
+    );
+    assert!(
+        g.session
+            .guardian_sweep(&book, VAULT, 1, balance, FEE)
+            .is_ok()
+    );
+}
+
 fn guardian_addresses(session: &Session) -> Vec<Address> {
     let mut all: Vec<Address> = (0..64)
         .map(|index| {
