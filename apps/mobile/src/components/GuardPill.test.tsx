@@ -7,6 +7,8 @@ const background: Record<GuardPillTone, string> = {
   safe: theme.color.status['safe-bg'],
   warning: theme.color.status['warning-bg'],
   danger: theme.color.status['danger-bg'],
+  neutral: theme.color.background['surface-2'],
+  asleep: theme.color.background['surface-2'],
 };
 
 describe('GuardPill', () => {

@@ -5,7 +5,7 @@ import { AppText } from './AppText';
 import { GuardianMark } from './GuardianMark';
 import type { GuardianMood } from './guardian';
 
-export const guardPillTones = ['safe', 'warning', 'danger'] as const;
+export const guardPillTones = ['safe', 'warning', 'danger', 'neutral', 'asleep'] as const;
 export type GuardPillTone = (typeof guardPillTones)[number];
 
 export interface GuardPillProps {
@@ -22,6 +22,8 @@ const toneNames: Readonly<Record<GuardPillTone, string>> = {
   safe: 'Safe',
   warning: 'Needs a look',
   danger: 'Danger',
+  neutral: 'Checking',
+  asleep: 'Offline',
 };
 
 const looks: Readonly<
@@ -41,6 +43,16 @@ const looks: Readonly<
     mood: 'alarm',
     background: theme.color.status['danger-bg'],
     foreground: theme.color.status.danger,
+  },
+  neutral: {
+    mood: 'scan',
+    background: theme.color.background['surface-2'],
+    foreground: theme.color.text.secondary,
+  },
+  asleep: {
+    mood: 'sleep',
+    background: theme.color.background['surface-2'],
+    foreground: theme.color.status.asleep,
   },
 };
 
