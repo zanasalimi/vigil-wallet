@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { useRouter } from 'expo-router';
 
 import { ReceiveScreen } from '../src/screens/ReceiveScreen';
 import { useAccounts } from '../src/wallet/context';
+import { useNav } from '../src/nav/useNav';
 
 function ReceiveAccount({ onRetry }: { onRetry: () => void }) {
-  const router = useRouter();
+  const nav = useNav();
   const accounts = useAccounts();
   return (
     <ReceiveScreen
@@ -13,10 +13,10 @@ function ReceiveAccount({ onRetry }: { onRetry: () => void }) {
       failed={accounts.status === 'unavailable'}
       onRetry={onRetry}
       onBackUp={() => {
-        router.replace('/backup');
+        nav.replace('/backup');
       }}
       onBack={() => {
-        router.back();
+        nav.back();
       }}
     />
   );

@@ -1,13 +1,12 @@
-import { useRouter } from 'expo-router';
-
 import { NetworkSettingsScreen } from '../src/screens/NetworkSettingsScreen';
+import { useNav } from '../src/nav/useNav';
 
 export default function NetworksRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <NetworkSettingsScreen
       onBack={() => {
-        router.back();
+        nav.back();
       }}
     />
   );

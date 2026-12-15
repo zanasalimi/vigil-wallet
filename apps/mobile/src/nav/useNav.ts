@@ -20,6 +20,9 @@ export function useNav(): Nav {
         push: (route) => {
           router.push(href(route));
         },
+        navigate: (route) => {
+          router.navigate(href(route));
+        },
         pop: () => {
           router.back();
         },

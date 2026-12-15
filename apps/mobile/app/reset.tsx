@@ -1,16 +1,15 @@
-import { useRouter } from 'expo-router';
-
 import { ResetScreen } from '../src/screens/ResetScreen';
+import { useNav } from '../src/nav/useNav';
 
 export default function ResetRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <ResetScreen
       onBack={() => {
-        router.back();
+        nav.back();
       }}
       onBackUp={() => {
-        router.replace('/backup');
+        nav.replace('/backup');
       }}
     />
   );

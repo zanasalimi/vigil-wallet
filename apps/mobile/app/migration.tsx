@@ -1,17 +1,16 @@
-import { useRouter } from 'expo-router';
-
 import { MigrationScreen } from '../src/vaultbook/actions/MigrationScreen';
+import { useNav } from '../src/nav/useNav';
 
 export default function MigrationRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <MigrationScreen
       onBackUpWallet={() => {
-        router.push('/backup');
+        nav.open('/backup');
         return Promise.resolve();
       }}
       onOpen={() => {
-        router.replace('/');
+        nav.replace('/');
       }}
     />
   );

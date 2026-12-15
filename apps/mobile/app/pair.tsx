@@ -1,4 +1,4 @@
-import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 import { Linking } from 'react-native';
 
@@ -6,9 +6,10 @@ import { cooldownHandoff } from '../src/pairing/handoff';
 import { renderQrCamera, useCameraState } from '../src/pairing/camera';
 import { PairingScreen } from '../src/vaultbook/pair/PairingScreen';
 import { useWallet } from '../src/wallet/context';
+import { useNav } from '../src/nav/useNav';
 
 export default function PairRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const wallet = useWallet();
   const camera = useCameraState();
   const { role, entry, name } = useLocalSearchParams<{
@@ -29,7 +30,7 @@ export default function PairRoute() {
   if (owner && chosen === null) return <Redirect href="/vault" />;
 
   const close = () => {
-    router.back();
+    nav.back();
   };
   return (
     <>

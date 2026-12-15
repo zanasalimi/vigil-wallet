@@ -9,6 +9,9 @@ function fakePort(start: string, history: string[] = []) {
       calls.push(`push ${route}`);
       stack.push(route);
     },
+    navigate: (route) => {
+      calls.push(`navigate ${route}`);
+    },
     pop: () => {
       calls.push('pop');
       stack.pop();
@@ -27,6 +30,14 @@ function fakePort(start: string, history: string[] = []) {
 }
 
 describe('nav', () => {
+  it('replaces the current screen and returns to a known one', () => {
+    const { port, calls } = fakePort('/token', ['/']);
+    const nav = createNav(port);
+    nav.replace('/backup');
+    nav.goTo('/settings');
+    expect(calls).toEqual(['replace /backup', 'navigate /settings']);
+  });
+
   it('goes back to the previous screen when there is one', () => {
     const { port, calls } = fakePort('/token', ['/']);
     createNav(port).back();

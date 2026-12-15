@@ -1,11 +1,12 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
 import { renderQrCamera, useCameraState } from '../src/pairing/camera';
 import { WithdrawScreen } from '../src/vaultbook/withdraw/WithdrawScreen';
+import { useNav } from '../src/nav/useNav';
 import { useWallet } from '../src/wallet/context';
 
 export default function WithdrawRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const wallet = useWallet();
   const camera = useCameraState();
   const { vault } = useLocalSearchParams<{ vault?: string }>();
@@ -20,10 +21,10 @@ export default function WithdrawRoute() {
         void wallet.platform.shareText(text);
       }}
       onReceive={() => {
-        router.push('/receive');
+        nav.open('/receive');
       }}
       onClose={() => {
-        router.back();
+        nav.back();
       }}
     />
   );

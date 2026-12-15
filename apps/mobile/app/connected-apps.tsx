@@ -1,13 +1,13 @@
 import { useCameraPermissions } from 'expo-camera';
-import { useRouter } from 'expo-router';
 
 import { Toast } from '../src/components/Toast';
 import { useWallet } from '../src/wallet/context';
 import { ConnectedApps } from '../src/walletconnect/ui/ConnectedApps';
 import { useConnectedApps } from '../src/walletconnect/useConnectedApps';
+import { useNav } from '../src/nav/useNav';
 
 export default function ConnectedAppsRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const wallet = useWallet();
   const [permission] = useCameraPermissions();
   const data = useConnectedApps();
@@ -25,10 +25,10 @@ export default function ConnectedAppsRoute() {
           permission !== null && !permission.granted && !permission.canAskAgain ? 'denied' : 'ok'
         }
         onBack={() => {
-          router.back();
+          nav.back();
         }}
         onScan={() => {
-          router.push('/scan');
+          nav.open('/scan');
         }}
         onOpenSettings={wallet.platform.openSystemSettings}
         onRetry={data.retry}

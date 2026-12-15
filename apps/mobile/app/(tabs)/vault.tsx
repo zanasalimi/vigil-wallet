@@ -1,46 +1,46 @@
-import { useRouter } from 'expo-router';
-
 import { cooldownHandoff } from '../../src/pairing/handoff';
 import { VaultTabScreen } from '../../src/vaultbook/tab/VaultTabScreen';
+import { useNav } from '../../src/nav/useNav';
+import { withParams } from '../../src/nav/routes';
 
 export default function VaultRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <VaultTabScreen
       nav={{
         create: () => {
-          router.push('/vault-setup');
+          nav.open('/vault-setup');
         },
         openOwned: (id) => {
-          router.push({ pathname: '/vault/[id]', params: { id } });
+          nav.open(`/vault/${encodeURIComponent(id)}`);
         },
         openGuarded: (vault) => {
-          router.push({ pathname: '/guarding/[vault]', params: { vault } });
+          nav.open(`/guarding/${encodeURIComponent(vault)}`);
         },
         join: () => {
-          router.push('/join');
+          nav.open('/join');
         },
         guardAgain: () => {
-          router.push('/guardian-restore');
+          nav.open('/guardian-restore');
         },
         openNetworks: () => {
-          router.push('/networks');
+          nav.open('/networks');
         },
         withdraw: (vault) => {
-          router.push({ pathname: '/withdraw', params: { vault } });
+          nav.open(withParams('/withdraw', { vault }));
         },
         replace: (vault) => {
-          router.push({ pathname: '/replace', params: { vault } });
+          nav.open(withParams('/replace', { vault }));
         },
         handover: (vault) => {
-          router.push({ pathname: '/handover', params: { vault } });
+          nav.open(withParams('/handover', { vault }));
         },
         addGuardian: (_vault, hours) => {
           cooldownHandoff.put(hours === 24 ? 24 : 48);
-          router.push({ pathname: '/pair', params: { role: 'main' } });
+          nav.open(withParams('/pair', { role: 'main' }));
         },
         receive: () => {
-          router.push('/receive');
+          nav.open('/receive');
         },
       }}
     />

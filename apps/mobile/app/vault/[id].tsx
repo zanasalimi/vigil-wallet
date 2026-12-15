@@ -1,33 +1,35 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
 import { cooldownHandoff } from '../../src/pairing/handoff';
 import { OwnedVaultScreen } from '../../src/vaultbook/tab/OwnedVaultScreen';
+import { useNav } from '../../src/nav/useNav';
+import { withParams } from '../../src/nav/routes';
 
 export default function OwnedVaultRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const { id } = useLocalSearchParams<{ id?: string }>();
   return (
     <OwnedVaultScreen
       vaultId={id ?? ''}
       onBack={() => {
-        router.back();
+        nav.back();
       }}
       nav={{
         withdraw: (vault) => {
-          router.push({ pathname: '/withdraw', params: { vault } });
+          nav.open(withParams('/withdraw', { vault }));
         },
         replace: (vault) => {
-          router.push({ pathname: '/replace', params: { vault } });
+          nav.open(withParams('/replace', { vault }));
         },
         handover: (vault) => {
-          router.push({ pathname: '/handover', params: { vault } });
+          nav.open(withParams('/handover', { vault }));
         },
         addGuardian: (_vault, hours) => {
           cooldownHandoff.put(hours === 24 ? 24 : 48);
-          router.push({ pathname: '/pair', params: { role: 'main' } });
+          nav.open(withParams('/pair', { role: 'main' }));
         },
         receive: () => {
-          router.push('/receive');
+          nav.open('/receive');
         },
       }}
     />

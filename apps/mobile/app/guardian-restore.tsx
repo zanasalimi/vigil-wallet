@@ -1,11 +1,11 @@
-import { useRouter } from 'expo-router';
-
 import { renderQrCamera, useCameraState } from '../src/pairing/camera';
 import { RestoreScreen } from '../src/vaultbook/actions/RestoreScreen';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 import { useWallet } from '../src/wallet/context';
 
 export default function GuardianRestoreRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const wallet = useWallet();
   const camera = useCameraState();
   return (
@@ -15,10 +15,10 @@ export default function GuardianRestoreRoute() {
       renderCamera={renderQrCamera}
       readText={() => wallet.platform.readText()}
       onJoinNew={() => {
-        router.replace({ pathname: '/pair', params: { role: 'guardian' } });
+        nav.replace(withParams('/pair', { role: 'guardian' }));
       }}
       onClose={() => {
-        router.replace('/');
+        nav.replace('/');
       }}
     />
   );

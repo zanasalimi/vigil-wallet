@@ -1,13 +1,12 @@
-import { useRouter } from 'expo-router';
-
 import { RecoveryScreen } from '../src/vaultbook/actions/RecoveryScreen';
+import { useNav } from '../src/nav/useNav';
 
 export default function RecoveryRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <RecoveryScreen
       onFinish={() => {
-        router.back();
+        nav.back();
       }}
     />
   );

@@ -53,3 +53,11 @@ export function parentOf(route: string): string | null {
   if (Object.hasOwn(routeParents, route)) return routeParents[route] ?? null;
   return '/';
 }
+
+/** A route with query parameters; values are encoded so an address or a name cannot break the path. */
+export function withParams(route: string, params: Readonly<Record<string, string>>): string {
+  const query = Object.entries(params)
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+  return query === '' ? route : `${route}?${query}`;
+}

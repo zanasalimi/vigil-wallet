@@ -1,19 +1,18 @@
-import { useRouter } from 'expo-router';
-
 import { GuardianWordsRestore } from '../src/guardian/GuardianWordsRestore';
+import { useNav } from '../src/nav/useNav';
 
 export default function GuardianWordsRestoreRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <GuardianWordsRestore
       onRestored={() => {
-        router.replace('/guardian-restore');
+        nav.replace('/guardian-restore');
       }}
       onWalletWords={() => {
-        router.back();
+        nav.back();
       }}
       onBack={() => {
-        router.back();
+        nav.back();
       }}
     />
   );

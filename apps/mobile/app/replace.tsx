@@ -1,12 +1,14 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { Linking } from 'react-native';
 
 import { renderQrCamera, useCameraState } from '../src/pairing/camera';
 import { PairingScreen } from '../src/vaultbook/pair/PairingScreen';
 import { useWallet } from '../src/wallet/context';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 export default function ReplaceRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const wallet = useWallet();
   const camera = useCameraState();
   const { vault } = useLocalSearchParams<{ vault?: string }>();
@@ -30,11 +32,11 @@ export default function ReplaceRoute() {
         }}
         nowMs={wallet.nowMs}
         onClose={() => {
-          router.back();
+          nav.back();
         }}
         // A replaced guardian has not joined yet, so the next thing is the code to give them.
         onDone={() => {
-          router.replace({ pathname: '/handover', params: { vault: vaultId } });
+          nav.replace(withParams('/handover', { vault: vaultId }));
         }}
       />
     </>

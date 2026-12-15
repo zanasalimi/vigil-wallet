@@ -1,12 +1,14 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
 import { useHomeData } from '../src/home/useHomeData';
 import { AccountGate } from '../src/screens/AccountGate';
 import { TokenDetailScreen } from '../src/screens/TokenDetailScreen';
 import type { WalletAccount } from '../src/wallet/services';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 function TokenRoute({ account }: { account: WalletAccount }) {
-  const router = useRouter();
+  const nav = useNav();
   const params = useLocalSearchParams<{ chainId: string; token: string }>();
   const { model } = useHomeData(account.address);
   const row = model.rows
@@ -21,16 +23,16 @@ function TokenRoute({ account }: { account: WalletAccount }) {
       row={row}
       loading={!model.loaded}
       onBack={() => {
-        router.back();
+        nav.back();
       }}
       onSend={() => {
-        router.push({ pathname: '/send', params: { token: row?.token ?? 'native' } });
+        nav.open(withParams('/send', { token: row?.token ?? 'native' }));
       }}
       onReceive={() => {
-        router.push('/receive');
+        nav.open('/receive');
       }}
       onHome={() => {
-        router.navigate('/');
+        nav.goTo('/');
       }}
     />
   );

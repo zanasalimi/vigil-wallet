@@ -1,14 +1,16 @@
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
 import { useVaultsService } from '../src/vaultbook/context';
 import { JoinScreen } from '../src/vaultbook/join/JoinScreen';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 type Entry = 'scan' | 'code';
 
 /** Joining starts here from the Guarding list. No link opens it: scanning or typing is the only way in. */
 export default function JoinRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const service = useVaultsService();
   const [cancelled, setCancelled] = useState(false);
   // Set while the guardian words step is open, so coming back knows what the person asked for.
@@ -16,9 +18,9 @@ export default function JoinRoute() {
 
   const proceed = useCallback(
     (entry: Entry) => {
-      router.replace({ pathname: '/pair', params: { role: 'guardian', entry } });
+      nav.replace(withParams('/pair', { role: 'guardian', entry }));
     },
-    [router],
+    [nav],
   );
 
   useFocusEffect(
@@ -42,10 +44,10 @@ export default function JoinRoute() {
         onBackUpWords={(entry) => {
           away.current = entry;
           setCancelled(false);
-          router.push('/guardian-words');
+          nav.open('/guardian-words');
         }}
         onClose={() => {
-          router.back();
+          nav.back();
         }}
       />
     </>

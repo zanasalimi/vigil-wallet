@@ -1,15 +1,16 @@
 import { CameraView } from 'expo-camera';
-import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 import { useCameraAccess } from '../src/camera/useCameraAccess';
 import { ScannerScreen } from '../src/screens/send/ScannerScreen';
 import { useWallet } from '../src/wallet/context';
 import { setActiveChain } from '../src/wallet/settings';
 
 export default function ScanRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const wallet = useWallet();
   const { access, ready, request } = useCameraAccess();
   const [torchAvailable, setTorchAvailable] = useState(true);
@@ -26,22 +27,21 @@ export default function ScanRoute() {
       torchAvailable={torchAvailable}
       onRequestPermission={request}
       onPaired={() => {
-        router.dismissTo('/');
+        nav.goTo('/');
       }}
       onPaste={() => {
-        router.dismissTo('/send');
+        nav.goTo('/send');
       }}
       onBack={() => {
-        router.back();
+        nav.back();
       }}
       onResult={(outcome) => {
         if (outcome.chainId !== undefined) {
           const chainId = outcome.chainId;
           wallet.settings.set((value) => setActiveChain(value, chainId));
         }
-        router.dismissTo({
-          pathname: '/send',
-          params: {
+        nav.goTo(
+          withParams('/send', {
             ...(outcome.prefill.recipient === undefined
               ? {}
               : { recipient: outcome.prefill.recipient }),
@@ -49,8 +49,8 @@ export default function ScanRoute() {
               ? {}
               : { amount: outcome.prefill.amountText }),
             ...(typeof outcome.prefill.token === 'string' ? { token: outcome.prefill.token } : {}),
-          },
-        });
+          }),
+        );
       }}
       renderCamera={(onCode, torch, onReady) => (
         <CameraView

@@ -1,19 +1,19 @@
-import { useRouter } from 'expo-router';
-
 import { BackupScreen } from '../src/screens/BackupScreen';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 export default function BackupRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <BackupScreen
       onBack={() => {
-        router.back();
+        nav.back();
       }}
       onShowGuardianWords={() => {
-        router.push({ pathname: '/guardian-words', params: { mode: 'show' } });
+        nav.open(withParams('/guardian-words', { mode: 'show' }));
       }}
       onRestoreGuardianWords={() => {
-        router.push('/guardian-words-restore');
+        nav.open('/guardian-words-restore');
       }}
     />
   );

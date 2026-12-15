@@ -4,6 +4,8 @@ import { parentOf } from './routes';
 export interface RouterPort {
   current(): string;
   push(route: string): void;
+  /** Shows a screen that may already be in the stack by returning to it, as tab roots do. */
+  navigate(route: string): void;
   pop(): void;
   replace(route: string): void;
   canGoBack(): boolean;
@@ -13,6 +15,10 @@ export interface RouterPort {
 
 export interface Nav {
   open(route: string): void;
+  /** Opens a screen in place of this one. */
+  replace(route: string): void;
+  /** Returns to a screen already in the stack, or opens it. */
+  goTo(route: string): void;
   /** Starts a flow from the current screen, remembering where it began so `finish` can return. */
   openFlow(flow: string, route: string): void;
   back(): void;
@@ -44,6 +50,12 @@ export function createNav(port: RouterPort): Nav {
   return {
     open(route) {
       port.push(route);
+    },
+    replace(route) {
+      port.replace(route);
+    },
+    goTo(route) {
+      port.navigate(route);
     },
     openFlow(flow, route) {
       origins.set(flow, port.current());

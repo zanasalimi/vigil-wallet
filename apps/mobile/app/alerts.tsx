@@ -1,22 +1,22 @@
-import { useRouter } from 'expo-router';
-
 import { AlertsScreen } from '../src/screens/AlertsScreen';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 export default function AlertsRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <AlertsScreen
       onBack={() => {
-        router.back();
+        nav.back();
       }}
       onOpenAlert={(key) => {
-        router.push({ pathname: '/alert', params: { key } });
+        nav.open(withParams('/alert', { key }));
       }}
       onReviewApprovals={() => {
-        router.navigate('/approvals');
+        nav.goTo('/approvals');
       }}
       onOpenSettings={() => {
-        router.navigate('/settings');
+        nav.goTo('/settings');
       }}
     />
   );

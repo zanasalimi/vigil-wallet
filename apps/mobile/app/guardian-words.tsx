@@ -1,7 +1,9 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
 import { GuardianWordsGate } from '../src/guardian/GuardianWordsGate';
 import { GuardianWordsScreen } from '../src/guardian/GuardianWordsScreen';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 type Step = 'gate' | 'show' | 'check';
 
@@ -11,17 +13,17 @@ function stepFrom(value: string | string[] | undefined): Step {
 }
 
 export default function GuardianWordsRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   const step = stepFrom(mode);
   if (step === 'gate') {
     return (
       <GuardianWordsGate
         onBackUp={() => {
-          router.replace({ pathname: '/guardian-words', params: { mode: 'show' } });
+          nav.replace(withParams('/guardian-words', { mode: 'show' }));
         }}
         onCancel={() => {
-          router.back();
+          nav.back();
         }}
       />
     );
@@ -30,10 +32,10 @@ export default function GuardianWordsRoute() {
     <GuardianWordsScreen
       mode={step}
       onDone={() => {
-        router.back();
+        nav.back();
       }}
       onBack={() => {
-        router.back();
+        nav.back();
       }}
     />
   );

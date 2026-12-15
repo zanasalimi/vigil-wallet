@@ -1,10 +1,11 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
 import { HandoverScreen } from '../src/vaultbook/handover/HandoverScreen';
+import { useNav } from '../src/nav/useNav';
 import { useWallet } from '../src/wallet/context';
 
 export default function HandoverRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const wallet = useWallet();
   const { vault } = useLocalSearchParams<{ vault?: string }>();
   return (
@@ -14,7 +15,7 @@ export default function HandoverRoute() {
         void wallet.platform.shareText(text);
       }}
       onClose={() => {
-        router.back();
+        nav.back();
       }}
     />
   );

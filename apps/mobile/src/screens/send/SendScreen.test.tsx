@@ -332,7 +332,7 @@ describe('SendScreen', () => {
   });
 
   it('opens the sent transaction in the explorer through the system browser', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue();
     const wallet = services({ kind: 'signed', rawTransaction: '0x02' });
     await show(wallet);
     await toAmountStep();

@@ -1,13 +1,12 @@
-import { useRouter } from 'expo-router';
-
 import { SecondWalletScreen } from '../src/screens/SecondWalletScreen';
+import { useNav } from '../src/nav/useNav';
 
 export default function SecondWalletRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <SecondWalletScreen
       onBack={() => {
-        router.back();
+        nav.back();
       }}
     />
   );

@@ -1,25 +1,25 @@
-import { useRouter } from 'expo-router';
-
 import { cooldownHandoff } from '../src/pairing/handoff';
 import { VaultSetupScreen } from '../src/vaultbook/tab/VaultSetupScreen';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 export default function VaultSetupRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <VaultSetupScreen
       nav={{
         created: (hours, name) => {
           cooldownHandoff.put(hours);
-          router.replace({ pathname: '/pair', params: { role: 'main', name } });
+          nav.replace(withParams('/pair', { role: 'main', name }));
         },
         backUp: () => {
-          router.push('/backup');
+          nav.open('/backup');
         },
         receive: () => {
-          router.push('/receive');
+          nav.open('/receive');
         },
         close: () => {
-          router.back();
+          nav.back();
         },
       }}
     />

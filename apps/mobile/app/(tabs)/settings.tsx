@@ -1,33 +1,32 @@
-import { useRouter } from 'expo-router';
-
 import { SettingsScreen } from '../../src/screens/SettingsScreen';
+import { useNav } from '../../src/nav/useNav';
 
 export default function SettingsRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <SettingsScreen
       onNetworks={() => {
-        router.push('/networks');
+        nav.open('/networks');
       }}
       onConnectedApps={() => {
-        router.push('/connected-apps');
+        nav.open('/connected-apps');
       }}
       onBackup={() => {
-        router.push('/backup');
+        nav.open('/backup');
       }}
       onChangePassword={() => {
-        router.push('/change-password');
+        nav.open('/change-password');
       }}
       onAdvancedSecurity={() => {
-        router.push('/advanced-security');
+        nav.open('/advanced-security');
       }}
       onReset={() => {
-        router.push('/reset');
+        nav.open('/reset');
       }}
       {...(__DEV__
         ? {
             onVerification: () => {
-              router.push('/verification');
+              nav.open('/verification');
             },
           }
         : {})}

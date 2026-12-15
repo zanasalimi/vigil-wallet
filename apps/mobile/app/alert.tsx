@@ -1,10 +1,12 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
 import { AccountGate } from '../src/screens/AccountGate';
 import { AlertDetailScreen } from '../src/screens/AlertDetailScreen';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 export default function AlertRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const { key } = useLocalSearchParams<{ key: string }>();
   return (
     <AccountGate>
@@ -13,13 +15,13 @@ export default function AlertRoute() {
           account={account}
           alertKey={key}
           onBack={() => {
-            router.back();
+            nav.back();
           }}
           onOpenAlert={(next) => {
-            router.replace({ pathname: '/alert', params: { key: next } });
+            nav.replace(withParams('/alert', { key: next }));
           }}
           onOpenActivity={() => {
-            router.navigate('/history');
+            nav.goTo('/history');
           }}
         />
       )}

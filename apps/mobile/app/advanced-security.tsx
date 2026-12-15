@@ -1,16 +1,15 @@
-import { useRouter } from 'expo-router';
-
 import { AdvancedSecurityScreen } from '../src/screens/AdvancedSecurityScreen';
+import { useNav } from '../src/nav/useNav';
 
 export default function AdvancedSecurityRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <AdvancedSecurityScreen
       onBack={() => {
-        router.back();
+        nav.back();
       }}
       onSecondWallet={() => {
-        router.push('/second-wallet');
+        nav.open('/second-wallet');
       }}
     />
   );

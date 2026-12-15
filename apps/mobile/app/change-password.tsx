@@ -1,13 +1,12 @@
-import { useRouter } from 'expo-router';
-
 import { ChangePasswordScreen } from '../src/screens/ChangePasswordScreen';
+import { useNav } from '../src/nav/useNav';
 
 export default function ChangePasswordRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <ChangePasswordScreen
       onBack={() => {
-        router.back();
+        nav.back();
       }}
     />
   );

@@ -1,11 +1,10 @@
-import { useRouter } from 'expo-router';
-
 import { renderQrCamera, useCameraState } from '../src/pairing/camera';
 import { ReleaseScreen } from '../src/vaultbook/actions/ReleaseScreen';
 import { useWallet } from '../src/wallet/context';
+import { useNav } from '../src/nav/useNav';
 
 export default function ReleaseRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const wallet = useWallet();
   const camera = useCameraState();
   return (
@@ -18,7 +17,7 @@ export default function ReleaseRoute() {
         void wallet.platform.shareText(text);
       }}
       onClose={() => {
-        router.back();
+        nav.back();
       }}
     />
   );
