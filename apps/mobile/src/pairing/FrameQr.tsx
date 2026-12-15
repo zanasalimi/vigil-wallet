@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
+import { FrameDots } from '../components/FrameDots';
 import { QrCode } from '../components/QrCode';
 import { useReducedMotion } from '../components/useReducedMotion';
 import { copy } from '../copy/copy';
@@ -53,6 +54,13 @@ export function FrameQr({ parts, onShare, testID = 'frame-qr' }: FrameQrProps) {
       <QrCode value={value} label={copy.pairing.qrLabel(shown + 1, total)} />
       {total > 1 ? (
         <>
+          <FrameDots
+            total={total}
+            mode="showing"
+            value={shown}
+            label={copy.pairing.part(shown + 1, total)}
+            testID="pair-frame-dots"
+          />
           <AppText variant="footnote" color="secondary" testID="frame-qr-part">
             {copy.pairing.part(shown + 1, total)}
           </AppText>

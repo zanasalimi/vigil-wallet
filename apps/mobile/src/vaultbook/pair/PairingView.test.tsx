@@ -68,6 +68,11 @@ describe('PairingView', () => {
     await render(ui);
     expect(screen.getByTestId('pair-qr')).toBeOnTheScreen();
     expect(screen.getByText('Part 1 of 3')).toBeOnTheScreen();
+    expect(screen.getByTestId('pair-frame-dots')).toHaveAccessibilityValue({
+      min: 0,
+      max: 3,
+      now: 1,
+    });
     expect(screen.getByText('Invite expires in 02:05')).toBeOnTheScreen();
     expect(screen.getByText('Step 1 of 5')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('frame-qr-share'));
@@ -149,6 +154,11 @@ describe('PairingView', () => {
     const view = await render(setup(scan, { kind: 'guardian' }).ui);
     expect(screen.getByText('camera')).toBeOnTheScreen();
     expect(screen.getByText('Reading part 1 of 3')).toBeOnTheScreen();
+    expect(screen.getByTestId('pair-scan-dots')).toHaveAccessibilityValue({
+      min: 0,
+      max: 3,
+      now: 1,
+    });
     const denied = setup(scan, { kind: 'guardian', permission: 'denied' });
     await view.rerender(denied.ui);
     await fireEvent.press(screen.getByText('Open settings'));

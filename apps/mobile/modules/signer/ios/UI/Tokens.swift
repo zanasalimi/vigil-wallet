@@ -95,6 +95,7 @@ enum Size {
   static let checkbox: CGFloat = 26
   static let actionTile: CGFloat = 72
   static let qrCode: CGFloat = 224
+  static let frameDotWidth: CGFloat = 22
   static let chartHeight: CGFloat = 200
   static let tabBar: CGFloat = 64
   static let guardPill: CGFloat = 30

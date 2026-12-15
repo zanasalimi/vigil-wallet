@@ -85,6 +85,7 @@ internal object Sizes {
   const val CHECKBOX = 26
   const val ACTION_TILE = 72
   const val QR_CODE = 224
+  const val FRAME_DOT_WIDTH = 22
   const val CHART_HEIGHT = 200
   const val TAB_BAR = 64
   const val GUARD_PILL = 30

@@ -180,6 +180,7 @@ export const tokens = {
     'chart-height': 200,
     checkbox: 26,
     'field-min': 52,
+    'frame-dot-width': 22,
     'guard-pill': 30,
     'guardian-badge': 26,
     'guardian-hero': 240,

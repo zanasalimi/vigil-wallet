@@ -5,6 +5,7 @@ import { AppText } from '../../components/AppText';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { EmptyState } from '../../components/EmptyState';
+import { FrameDots } from '../../components/FrameDots';
 import { GuardianMark } from '../../components/GuardianMark';
 import { HoldButton } from '../../components/HoldButton';
 import { IconButton } from '../../components/IconButton';
@@ -316,6 +317,15 @@ function Scan(props: PairingViewProps & { frame: PairingFrame; have: number; fra
         {scanTitle(props.frame)}
       </AppText>
       <View style={styles.camera}>{props.renderCamera(props.onFeed)}</View>
+      {props.frames > 0 ? (
+        <FrameDots
+          total={props.frames}
+          mode="collected"
+          value={props.have}
+          label={text.scanProgress(props.have, props.frames)}
+          testID="pair-scan-dots"
+        />
+      ) : null}
       <AppText color="secondary" accessibilityLiveRegion="polite" testID="pair-scan-hint">
         {progress}
       </AppText>
