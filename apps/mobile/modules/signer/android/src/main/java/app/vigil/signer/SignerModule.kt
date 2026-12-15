@@ -7,16 +7,19 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import androidx.core.content.ContextCompat
-import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.InvalidSignInput
 import app.vigil.signer.core.KeyFailure
 import app.vigil.signer.core.KeyFailureCode
 import app.vigil.signer.core.PairFailure
 import app.vigil.signer.core.PairFailureCode
-import app.vigil.signer.core.PairedPeer
-import app.vigil.signer.core.PairedRecord
-import app.vigil.signer.core.PairedRole
+import app.vigil.signer.core.BookPairing
+import app.vigil.signer.core.BookView
+import app.vigil.signer.core.DelayReadsData
+import app.vigil.signer.core.GuardianKeyRef
+import app.vigil.signer.core.PairKeyRef
 import app.vigil.signer.core.PairingSettings
+import app.vigil.signer.core.PinStatus
+import app.vigil.signer.core.VaultKey
 import app.vigil.signer.core.SafeOperationData
 import app.vigil.signer.core.VaultRequest
 import app.vigil.signer.core.VaultPin
@@ -117,9 +120,8 @@ class SignerModule : Module() {
 
     AsyncFunction("discardSeed") { handle: String -> controller.discardSeed(handle) }
 
-    AsyncFunction("provision") Coroutine { handle: String, mode: String ->
-      val installMode = InstallMode.entries.firstOrNull { it.wire == mode } ?: return@Coroutine mapOf("status" to "failed", "reason" to "internal")
-      when (val outcome = controller.provision(handle, installMode)) {
+    AsyncFunction("provision") Coroutine { handle: String ->
+      when (val outcome = controller.provision(handle)) {
         is ProvisionOutcome.Provisioned -> mapOf("status" to "provisioned", "presenceKeys" to outcome.presenceKeys)
         ProvisionOutcome.Cancelled -> mapOf("status" to "cancelled")
         is ProvisionOutcome.Failed -> mapOf("status" to "failed", "reason" to outcome.reason)
@@ -145,10 +147,6 @@ class SignerModule : Module() {
 
     AsyncFunction("address") { index: Int -> controller.address(index) }
 
-    Function("installMode") { controller.installMode() }
-
-    Function("paired") { pairedMap(controller.paired()) }
-
     // Screens that show balances, addresses, words, codes or a request to approve. Recordings and
     // screenshots are blocked while one is open, which also blanks recents below Android 13.
     Function("setScreenSecure") { secure: Boolean ->
@@ -161,17 +159,51 @@ class SignerModule : Module() {
 
     Function("ownPromptAgeMs") { controller.ownPromptAgeMs()?.toDouble() }
 
-    AsyncFunction("pairBegin") { role: String, label: String, account: Int, settings: Map<String, Any?>? ->
+    // The book: what this persona is paired with and which vaults it pins. Public data only.
+    AsyncFunction("pairings") { pairOutcome { mapOf("status" to "ok", "book" to bookMap(controller.pairings())) } }
+
+    AsyncFunction("bookHealth") { pairOutcome { mapOf("status" to controller.bookHealth()) } }
+
+    AsyncFunction("reservedAccounts") { controller.reservedAccounts() }
+
+    Function("vaultLimits") {
+      val (owned, guarded) = controller.vaultLimits()
+      mapOf("owned" to owned, "guarded" to guarded)
+    }
+
+    AsyncFunction("bookSlotPlan") { chainId: String ->
       pairOutcome {
-        val pairRole = PairedRole.entries.firstOrNull { it.wire == role } ?: throw PairFailure(PairFailureCode.NotAvailable)
-        controller.pairBegin(pairRole, account.toUInt(), label, settings?.let(::pairingSettings))
+        val plan = controller.slotPlan(releaseChain(chainId))
+        mapOf(
+          "status" to "ok",
+          "slots" to plan.slots.map { mapOf("chainId" to it.chainId.toString(), "safe" to it.safe, "delay" to it.delay, "real" to it.real) },
+          "reserves" to plan.reserves,
+        )
+      }
+    }
+
+    AsyncFunction("guardianKeyAddresses") { controller.guardianKeyAddresses() }
+
+    // Only this phone's label, the account and the terms come from the app; the core checks each.
+    AsyncFunction("pairBeginMain") { label: String, account: Int, settings: Map<String, Any?>, ownerName: String ->
+      pairOutcome {
+        val index = account.takeIf { it >= 0 }?.toUInt() ?: throw PairFailure(PairFailureCode.BadParams)
+        controller.pairBeginMain(index, label, ownerName, pairingSettings(settings))
         mapOf("status" to "ok")
       }
     }
 
-    AsyncFunction("pairBeginReplacement") { label: String ->
+    // [usedOnChain] says which of the 64 guardian keys already have a nonce or a balance, so a fresh key is picked.
+    AsyncFunction("pairBeginGuardian") Coroutine { label: String, usedOnChain: List<Boolean> ->
       pairOutcome {
-        controller.pairBeginReplacement(label)
+        if (usedOnChain.size != GUARDIAN_KEYS) throw PairFailure(PairFailureCode.BadParams)
+        mapOf("status" to if (controller.pairBeginGuardian(label, usedOnChain)) "ok" else "cancelled")
+      }
+    }
+
+    AsyncFunction("pairBeginReplacement") { chainId: String, safe: String, label: String ->
+      pairOutcome {
+        controller.pairBeginReplacement(VaultKey(releaseChain(chainId), safe), label)
         mapOf("status" to "ok")
       }
     }
@@ -188,51 +220,41 @@ class SignerModule : Module() {
     // The digits are shown and confirmed in a native window; JavaScript only starts it and gets the outcome.
     AsyncFunction("pairCompare") Coroutine { ->
       pairOutcome {
-        controller.pairCompare()?.let { mapOf("status" to "paired", "peer" to peerMap(it)) } ?: mapOf("status" to "discarded")
+        controller.pairCompare()?.let { mapOf("status" to "paired", "pairingId" to Encoding.toHex(it)) } ?: mapOf("status" to "discarded")
       }
     }
 
     // Only the salt comes from the app; owner, guardian, network and delay come from the stored pairing.
-    AsyncFunction("pairPlan") { salt: String ->
+    AsyncFunction("pairPlan") { pairingId: String, salt: String ->
       pairOutcome {
         val bytes = Encoding.hex(salt.removePrefix("0x"))?.takeIf { it.size == PLAN_SALT_BYTES } ?: throw PairFailure(PairFailureCode.BadParams)
-        mapOf("status" to "ok", "parts" to controller.pairPlan(bytes))
+        mapOf("status" to "ok", "parts" to controller.pairPlan(pairingIdOf(pairingId), bytes))
       }
     }
 
-    // The vault comes from the stored pin; the app only says which one, and it must name the paired guardian.
-    AsyncFunction("pairMove") { chainId: String, safe: String ->
+    AsyncFunction("pairJoin") { pairingId: String, parts: List<String> ->
+      pairOutcome { mapOf("status" to "joined", "vault" to vaultMap(controller.pairJoin(pairingIdOf(pairingId), parts))) }
+    }
+
+    // A vault handed over by its owner after a replacement. The reads must show it with this phone as guardian.
+    AsyncFunction("pairJoinMoved") { pairingId: String, parts: List<String>, snapshot: List<String> ->
       pairOutcome {
-        val chain = releaseChain(chainId)
-        mapOf("status" to "ok", "parts" to controller.pairMove(chain, safe))
+        mapOf("status" to "joined", "vault" to vaultMap(controller.pairJoinMoved(pairingIdOf(pairingId), parts, snapshotOf(snapshot))))
       }
     }
 
-    AsyncFunction("pairJoin") { parts: List<String> ->
-      pairOutcome { mapOf("status" to "joined", "vault" to vaultMap(controller.pairJoin(parts))) }
+    // The vault comes from the stored pin; the app only says which one.
+    AsyncFunction("pairMove") { chainId: String, safe: String ->
+      pairOutcome { mapOf("status" to "ok", "parts" to controller.pairMove(VaultKey(releaseChain(chainId), safe))) }
     }
 
     AsyncFunction("pairCancel") { controller.pairCancel() }
 
-    // The four steps of a transaction both owners sign. Each is checked against the stored pairing and
-    // pins, so the fields below are only what the frames are built from, never who or what to trust.
+    // A transaction both keys sign. Each step is checked against the book, so the fields below are only what the
+    // frames are built from, never who or what to trust.
     AsyncFunction("pairRelease") { chainId: String, tx: Map<String, Any?>, ownerSignature: String ->
       pairOutcome {
         val parts = controller.pairRelease(releaseChain(chainId), releaseTx(tx), releaseSignature(ownerSignature))
-        mapOf("status" to "ok", "parts" to parts)
-      }
-    }
-
-    AsyncFunction("pairReleaseRead") { parts: List<String> ->
-      pairOutcome {
-        val request = controller.pairReleaseRead(parts)
-        mapOf("status" to "read", "chainId" to request.chainId.toString(), "safeTx" to safeTxMap(request.tx), "hash" to Encoding.toHex(request.hash))
-      }
-    }
-
-    AsyncFunction("pairReleaseAnswer") { chainId: String, tx: Map<String, Any?>, signature: String ->
-      pairOutcome {
-        val parts = controller.pairReleaseAnswer(releaseChain(chainId), releaseTx(tx), releaseSignature(signature))
         mapOf("status" to "ok", "parts" to parts)
       }
     }
@@ -244,63 +266,107 @@ class SignerModule : Module() {
       }
     }
 
-    // The app's reads of the vault, as raw bytes: the core decides whether they show the vault as pinned. What the
-    // app says about the chain is never taken on its word.
+    // The ticket the core issues for a request stays native; the app sees what the request asks for.
+    AsyncFunction("pairReleaseRead") { parts: List<String> ->
+      pairOutcome {
+        val ticket = controller.pairReleaseRead(parts)
+        val request = ticket.request
+        mapOf(
+          "status" to "read",
+          "chainId" to request.chainId.toString(),
+          "safeTx" to safeTxMap(request.tx),
+          "hash" to Encoding.toHex(request.hash),
+          "expiresAt" to ticket.expiresAt.toString(),
+        )
+      }
+    }
+
+    // Signs the request read last after the signing sheet, and returns the frame that carries the signature back.
+    AsyncFunction("pairReleaseApprove") Coroutine { chainId: String, safe: String, replacement: Map<String, Any?>? ->
+      pairOutcome {
+        val replace = replacement?.let {
+          try {
+            SignInputParser.parseReplace(it)
+          } catch (invalid: InvalidSignInput) {
+            throw PairFailure(PairFailureCode.BadParams)
+          }
+        }
+        guardianMap(controller.pairReleaseApprove(VaultKey(releaseChain(chainId), safe), replace))
+      }
+    }
+
+    AsyncFunction("guardianCancelReads") { chainId: String, safe: String ->
+      pairOutcome {
+        val reads = controller.guardianCancelReads(VaultKey(releaseChain(chainId), safe))
+        mapOf("status" to "ok", "reads" to reads.map { mapOf("to" to it.to, "data" to Encoding.toHex(it.data)) })
+      }
+    }
+
+    // The core checks the nonce against the Delay's own counters in the reads and builds the call from the pin.
+    AsyncFunction("guardianCancel") Coroutine { chainId: String, safe: String, newTxNonce: String, delayReads: List<String>, fee: Map<String, Any?> ->
+      pairOutcome {
+        val reads = snapshotOf(delayReads).takeIf { it.size == DELAY_READS } ?: throw PairFailure(PairFailureCode.BadParams)
+        val outcome = controller.guardianCancel(
+          VaultKey(releaseChain(chainId), safe), parsed { SignInputParser.amountOf(newTxNonce, "newTxNonce") },
+          DelayReadsData(reads[0], reads[1]), parsed { SignInputParser.parseFee(fee) },
+        )
+        guardianMap(outcome)
+      }
+    }
+
+    AsyncFunction("guardianSweep") Coroutine { chainId: String, safe: String, toAccount: Int, balance: String, fee: Map<String, Any?> ->
+      pairOutcome {
+        val account = toAccount.takeIf { it >= 0 }?.toUInt() ?: throw PairFailure(PairFailureCode.BadParams)
+        val outcome = controller.guardianSweep(
+          VaultKey(releaseChain(chainId), safe), account,
+          parsed { SignInputParser.amountOf(balance, "balance") }, parsed { SignInputParser.parseFee(fee) },
+        )
+        guardianMap(outcome)
+      }
+    }
+
+    // The app's reads of the vault, as raw bytes: the core decides whether they show the vault as pinned.
     AsyncFunction("pairVerified") { chainId: String, safe: String, snapshot: List<String> ->
       pairOutcome {
-        controller.pairVerified(releaseChain(chainId), safe, snapshotOf(snapshot))
+        controller.pairVerified(VaultKey(releaseChain(chainId), safe), snapshotOf(snapshot))
         mapOf("status" to "ok")
       }
     }
 
-    // The reads show the vault with its new guardian; the pin this phone staged when it signed the replacement takes
-    // over only if the core agrees they match it.
+    // The staged replacement takes over only if the core agrees the reads show it.
     AsyncFunction("pairReplaced") { chainId: String, safe: String, snapshot: List<String> ->
       pairOutcome {
-        controller.pairReplaced(releaseChain(chainId), safe, snapshotOf(snapshot))
+        controller.pairReplaced(VaultKey(releaseChain(chainId), safe), snapshotOf(snapshot))
         mapOf("status" to "ok")
       }
     }
 
-    // A vault found again from the seed. The owner comes from the derived account, never from the app, and the user
-    // vouches for the guardian in a native window unless this phone is paired with it already.
-    AsyncFunction("pairRecover") Coroutine { chainId: String, account: Int, vault: Map<String, Any?>, snapshot: List<String> ->
+    // A vault found again from the seed or the guardian words. The key is the one the core derives, never the app's,
+    // and the user vouches for the other key in a native window unless the book already does.
+    AsyncFunction("pairRecover") Coroutine { vault: Map<String, Any?>, snapshot: List<String> ->
       pairOutcome {
-        val chain = releaseChain(chainId)
-        val index = account.takeIf { it >= 0 }?.toUInt() ?: throw PairFailure(PairFailureCode.BadParams)
-        val cooldown = (vault["cooldownSecs"] as? Number)?.toLong()?.takeIf { it in 1..UInt.MAX_VALUE.toLong() } ?: throw PairFailure(PairFailureCode.BadParams)
-        fun field(name: String) = vault[name] as? String ?: throw PairFailure(PairFailureCode.BadParams)
-        val pin = controller.pairRecover(
-          chain, index, field("safe"), field("delay"), field("canceller"), field("guardian"), cooldown.toUInt(), snapshotOf(snapshot),
-        )
-        pin?.let { mapOf("status" to "pinned", "vault" to vaultMap(it)) } ?: mapOf("status" to "declined")
+        val recovered = parsed { SignInputParser.parseRecovered(vault) }
+        mapOf("status" to if (controller.pairRecover(recovered, snapshotOf(snapshot))) "pinned" else "declined")
       }
     }
 
-    // A guardian restored from its words. The guardian is this phone's own account; the app names only the other key,
-    // and the user vouches for it in a native window.
-    AsyncFunction("pairRecoverGuardian") Coroutine { chainId: String, vault: Map<String, Any?>, snapshot: List<String> ->
-      pairOutcome {
-        val chain = releaseChain(chainId)
-        val cooldown = (vault["cooldownSecs"] as? Number)?.toLong()?.takeIf { it in 1..UInt.MAX_VALUE.toLong() } ?: throw PairFailure(PairFailureCode.BadParams)
-        fun field(name: String) = vault[name] as? String ?: throw PairFailure(PairFailureCode.BadParams)
-        val pin = controller.pairRecoverGuardian(
-          chain, field("safe"), field("delay"), field("canceller"), field("owner"), cooldown.toUInt(), snapshotOf(snapshot),
-        )
-        pin?.let { mapOf("status" to "pinned", "vault" to vaultMap(it)) } ?: mapOf("status" to "declined")
-      }
-    }
-
-    // Drops a pin after the dialog and, while this phone is still the vault's guardian, the PIN.
+    // Drops a pin after the dialog and, while this phone is still the vault's guardian, the password.
     AsyncFunction("pairForget") Coroutine { chainId: String, safe: String ->
       pairOutcome {
-        val forgotten = controller.pairForget(releaseChain(chainId), safe)
+        val forgotten = controller.pairForget(VaultKey(releaseChain(chainId), safe))
         mapOf("status" to if (forgotten) "forgotten" else "declined")
       }
     }
 
     // The creation failed or the chain holds something else: the plan salt and the unchecked pin are dropped.
     AsyncFunction("pairAbandon") { pairOutcome { controller.pairAbandon(); mapOf("status" to "ok") } }
+
+    AsyncFunction("guardianWordsChecked") { controller.guardianWordsChecked() }
+
+    // The words are shown and checked in native windows; JavaScript gets the outcome only.
+    AsyncFunction("showGuardianWords") Coroutine { -> controller.showGuardianWords() }
+
+    AsyncFunction("restoreGuardianWords") Coroutine { -> controller.restoreGuardianWords() }
 
     AsyncFunction("openStore") { controller.openStore() }
 
@@ -348,9 +414,8 @@ class SignerModule : Module() {
 
     AsyncFunction("exportBackup") Coroutine { -> controller.exportBackup() }
 
-    AsyncFunction("restoreBackup") Coroutine { mode: String ->
-      val installMode = InstallMode.entries.firstOrNull { it.wire == mode } ?: return@Coroutine mapOf("status" to "failed", "reason" to "internal")
-      when (val outcome = controller.restoreBackup(installMode)) {
+    AsyncFunction("restoreBackup") Coroutine { ->
+      when (val outcome = controller.restoreBackup()) {
         RestoreOutcome.Restored -> mapOf("status" to "restored")
         RestoreOutcome.Cancelled -> mapOf("status" to "cancelled")
         is RestoreOutcome.Failed -> mapOf("status" to "failed", "reason" to outcome.reason)
@@ -405,6 +470,9 @@ class SignerModule : Module() {
     const val MAX_SNAPSHOT_READS = 16
     const val MAX_SNAPSHOT_READ_BYTES = 32 * 1024
     const val RELEASE_SIGNATURE_BYTES = 65
+    const val PAIRING_ID_BYTES = 32
+    const val GUARDIAN_KEYS = 64
+    const val DELAY_READS = 2
   }
 
   private inline fun pairOutcome(block: () -> Map<String, Any?>): Map<String, Any?> =
@@ -446,17 +514,6 @@ class SignerModule : Module() {
     return PairingSettings(chain, cooldown.toUInt(), expiration.toUInt())
   }
 
-  private fun peerMap(peer: PairedPeer) = mapOf(
-    "role" to peer.role.wire,
-    "own" to peer.own,
-    "peer" to peer.peer,
-    "peerLabel" to peer.peerLabel,
-    "chainId" to peer.chainId.toString(),
-    "cooldownSecs" to peer.cooldownSecs.toInt(),
-    "expirationSecs" to peer.expirationSecs.toInt(),
-    "createdAt" to peer.createdAt.toString(),
-  )
-
   private fun vaultMap(pin: VaultPin) = mapOf(
     "chainId" to pin.chainId.toString(),
     "safe" to pin.safe,
@@ -466,6 +523,66 @@ class SignerModule : Module() {
     "owner" to pin.owner,
   )
 
+  private fun pairingMap(pairing: BookPairing) = mapOf(
+    "id" to Encoding.toHex(pairing.id),
+    "role" to pairing.role.wire,
+    "key" to when (val key = pairing.key) {
+      is PairKeyRef.Account -> mapOf("kind" to "account", "index" to key.index.toInt())
+      is PairKeyRef.Guardian -> mapOf(
+        "kind" to "guardian",
+        "address" to key.address,
+        "index" to (key.key as? GuardianKeyRef.Tree)?.index,
+      )
+    },
+    "own" to pairing.own,
+    "peer" to pairing.peer,
+    "peerLabel" to pairing.peerLabel,
+    "ownerName" to pairing.ownerName,
+    "chainId" to pairing.settings.chainId.toString(),
+    "cooldownSecs" to pairing.settings.cooldownSecs.toInt(),
+    "expirationSecs" to pairing.settings.expirationSecs.toInt(),
+    "createdAt" to pairing.createdAt.toString(),
+    "restored" to pairing.restored,
+  )
+
+  private fun bookMap(view: BookView) = mapOf(
+    "pairings" to view.pairings.map(::pairingMap),
+    "vaults" to view.vaults.map { vault ->
+      mapOf(
+        "pairingId" to Encoding.toHex(vault.pairing),
+        "role" to vault.role.wire,
+        "state" to when (val state = vault.state) {
+          PinStatus.Provisional -> mapOf("kind" to "provisional")
+          PinStatus.Checked -> mapOf("kind" to "checked")
+          is PinStatus.Inactive -> mapOf("kind" to "inactive", "successor" to state.successor)
+        },
+        "vault" to vaultMap(vault.pin),
+        "legacyKey" to vault.legacyKey,
+      )
+    },
+    "successors" to view.successors.map { mapOf("chainId" to it.vault.chainId.toString(), "safe" to it.vault.safe, "pairing" to pairingMap(it.pairing)) },
+  )
+
+  private fun guardianMap(outcome: GuardianOutcome): Map<String, Any?> =
+    when (outcome) {
+      is GuardianOutcome.Signed -> mapOf("status" to "signed", "signedTx" to Encoding.toHex(outcome.signature))
+      is GuardianOutcome.Answered -> mapOf("status" to "approved", "parts" to outcome.parts)
+      GuardianOutcome.Rejected -> mapOf("status" to "rejected")
+      is GuardianOutcome.Blocked -> mapOf("status" to "blocked", "reasons" to outcome.reasons)
+      GuardianOutcome.Stale -> mapOf("status" to "stale")
+      GuardianOutcome.Failed -> mapOf("status" to "failed", "reason" to "internal")
+    }
+
+  private fun pairingIdOf(hex: String): ByteArray =
+    Encoding.hex(hex.removePrefix("0x"))?.takeIf { it.size == PAIRING_ID_BYTES } ?: throw PairFailure(PairFailureCode.BadParams)
+
+  private inline fun <T> parsed(block: () -> T): T =
+    try {
+      block()
+    } catch (invalid: InvalidSignInput) {
+      throw PairFailure(PairFailureCode.BadParams)
+    }
+
   /** The reads as bytes. A list that is long, has an odd or non-hex entry, or is too big is not a snapshot. */
   private fun snapshotOf(entries: List<String>): List<ByteArray> {
     if (entries.size > MAX_SNAPSHOT_READS) throw PairFailure(PairFailureCode.BadParams)
@@ -473,12 +590,6 @@ class SignerModule : Module() {
       entry.removePrefix("0x").takeIf { it.length <= MAX_SNAPSHOT_READ_BYTES * 2 }?.let(Encoding::hex) ?: throw PairFailure(PairFailureCode.BadParams)
     }
   }
-
-  private fun pairedMap(record: PairedRecord) = mapOf(
-    "peer" to record.peer?.let(::peerMap),
-    "successor" to record.successor?.let(::peerMap),
-    "vaults" to record.vaults.map(::vaultMap),
-  )
 
   // API 33 can leave a window out of the recents snapshot. Below it, the screens that show
   // something private set the secure flag themselves, which blanks recents for them.

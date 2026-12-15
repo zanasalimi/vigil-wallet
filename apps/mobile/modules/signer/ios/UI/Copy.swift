@@ -62,6 +62,7 @@ enum Copy {
   static let passwordGuardedTitle = "Enter your password to confirm"
   static let passwordGuardedBody = "Changing a vault needs your password, not only a tap."
   static let passwordForgetTitle = "Enter your password to forget this vault"
+  static let passwordGuardianWordsTitle = "Enter your password to see your guardian words"
 
   static let duressSecondTitle = "Second password"
   static let duressSecondBody = "A second password opens a different wallet on this phone."

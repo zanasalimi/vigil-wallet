@@ -1,0 +1,244 @@
+package app.vigil.signer.core
+
+/** Where the open persona's book is kept. [read] throws [PairFailure] when there is no usable book. */
+interface BookStore {
+  fun read(): ByteArray
+
+  fun write(book: ByteArray)
+}
+
+/**
+ * Drives pairings and vault pins for the open persona. Every rule is the core's: this class reads the stored book,
+ * hands it to one core transition and stores exactly the bytes that come back. A refused transition stores
+ * nothing, so a failure can never leave a book with fewer pins than before.
+ */
+class BookFlow(
+  private val core: BookCore,
+  private val session: CoreSession,
+  private val store: BookStore,
+) {
+  private var current: CorePairing? = null
+
+  fun view(): BookView = core.view(store.read())
+
+  fun beginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings) {
+    cancel()
+    current = session.beginMain(account, label, ownerName, settings)
+  }
+
+  /** [usedOnChain] answers, for each guardian key, whether its address has a nonce or a balance. */
+  fun beginGuardian(label: String, usedOnChain: List<Boolean>) {
+    cancel()
+    current = session.beginGuardian(label, store.read(), usedOnChain)
+  }
+
+  /**
+   * Owner: pairs the guardian that is to take over [vault]. The account and the settings are those of the pairing
+   * that holds it, which the app cannot change, so the new guardian is paired for the same vault terms.
+   */
+  fun beginReplacement(vault: VaultKey, label: String) {
+    val view = view()
+    val held = view.vault(vault)
+    if (held == null || held.role != VaultRole.Owner || held.state != PinStatus.Checked) throw PairFailure(PairFailureCode.NotAvailable)
+    val pairing = view.pairing(held.pairing) ?: throw PairFailure(PairFailureCode.NotAvailable)
+    val account = (pairing.key as? PairKeyRef.Account)?.index ?: throw PairFailure(PairFailureCode.NotAvailable)
+    beginMain(account, label, pairing.ownerName, pairing.settings)
+  }
+
+  fun frames(): List<String> = step { it.frames() }
+
+  fun accept(parts: List<String>) = step { it.accept(parts) }
+
+  /**
+   * The user's answer about the six digits. The digits go to [show] and nowhere else, so the app can neither read
+   * them nor say they match. Returns the new pairing's id, or null when the user said the codes differ.
+   */
+  suspend fun compare(show: suspend (String) -> Boolean): ByteArray? {
+    val digits = step { it.code() }
+    val matches = try {
+      show(digits)
+    } catch (gone: Throwable) {
+      cancel()
+      throw gone
+    }
+    val confirmed = step { it.confirm(matches, store.read()) }
+    cancel()
+    if (confirmed == null) return null
+    store.write(confirmed.book)
+    // A pairing's id in the book is the transcript both phones hold.
+    return confirmed.record.transcript
+  }
+
+  /**
+   * Owner: the frame that tells the guardian which vault to join. Everything in it except the salt comes from the
+   * pairing in the book and is signed over it; the salt is kept with the pairing, and a creation is pinned only
+   * with it.
+   */
+  fun plan(pairing: ByteArray, salt: ByteArray): List<String> {
+    val book = store.read()
+    val held = core.view(book).pairing(pairing) ?: throw PairFailure(PairFailureCode.NotPaired)
+    val account = (held.key as? PairKeyRef.Account)?.index ?: throw PairFailure(PairFailureCode.NotAvailable)
+    val next = transition { core.planned(book, pairing, salt) }
+    val frames = session.signPlan(account, record(book, pairing), salt)
+    store.write(next)
+    return frames
+  }
+
+  /** Guardian: the plan frame names the vault; the core pins it only if it fits the pairing and the plan. */
+  fun join(pairing: ByteArray, parts: List<String>): VaultPin {
+    val book = store.read()
+    val pin = session.readPlan(record(book, pairing), parts).pin()
+    store.write(transition { core.provisional(book, pairing, pin) })
+    return pin
+  }
+
+  /** Guardian: a vault its owner handed over after replacing its old guardian with this phone. */
+  fun joinMoved(pairing: ByteArray, parts: List<String>, reads: List<ByteArray>): VaultPin {
+    val book = store.read()
+    val next = transition { core.joined(book, pairing, parts, reads) }
+    store.write(next)
+    return core.view(next).vaults.lastOrNull { it.pairing.contentEquals(pairing) }?.pin ?: throw PairFailure(PairFailureCode.Internal)
+  }
+
+  /**
+   * Owner: the vault this phone is about to sign the creation of is pinned provisionally, under the pairing with
+   * its guardian, until [verified] says the chain holds it as planned. The core checks it against the plan's salt.
+   */
+  fun pinOwn(planned: PlannedVault) {
+    val book = store.read()
+    val pairing = core.view(book).pairings.firstOrNull {
+      it.role == VaultRole.Owner && it.peer.equals(planned.guardian, ignoreCase = true) && it.own.equals(planned.owner, ignoreCase = true)
+    } ?: throw PairFailure(PairFailureCode.NotPaired)
+    store.write(transition { core.provisional(book, pairing.id, planned.pin()) })
+  }
+
+  /** The guardian of the vault a creation names, as the book holds it, for the sheet. */
+  fun creationGuardian(create: VaultRequest.Create, chainId: ULong): VaultGuardian {
+    val pairing = view().pairings.firstOrNull {
+      it.role == VaultRole.Owner && it.peer.equals(create.guardian, ignoreCase = true) &&
+        it.own.equals(create.owner, ignoreCase = true) && it.settings.chainId == chainId &&
+        it.settings.cooldownSecs == create.cooldownSecs
+    } ?: throw PairFailure(PairFailureCode.NotPaired)
+    return VaultGuardian(pairing.peerLabel, pairing.peer)
+  }
+
+  /** The core accepts the reads as the pinned vault: its provisional pin becomes permanent. */
+  fun verified(vault: VaultKey, reads: List<ByteArray>) {
+    val book = store.read()
+    store.write(transition { core.verified(book, vault, reads) })
+  }
+
+  /**
+   * Owner: the frame that puts a vault whose guardian was just replaced in front of the new guardian, built from the
+   * pin and its pairing.
+   */
+  fun moveFrame(vault: VaultKey): List<String> {
+    val book = store.read()
+    val view = core.view(book)
+    val held = view.vault(vault)
+    if (held == null || held.role != VaultRole.Owner || held.state != PinStatus.Checked) throw PairFailure(PairFailureCode.PlanMismatch)
+    val pairing = view.pairing(held.pairing) ?: throw PairFailure(PairFailureCode.NotPaired)
+    if (!held.pin.guardian.equals(pairing.peer, ignoreCase = true)) throw PairFailure(PairFailureCode.PlanMismatch)
+    val account = (pairing.key as? PairKeyRef.Account)?.index ?: throw PairFailure(PairFailureCode.NotAvailable)
+    return session.signMove(account, record(book, pairing.id), held.pin)
+  }
+
+  /** This phone is about to sign a guardian replacement: the pin the vault will have is staged, not applied. */
+  fun stageReplacement(after: VaultPin, safeNonce: String) {
+    val book = store.read()
+    val view = core.view(book)
+    val held = view.vault(after.key) ?: throw PairFailure(PairFailureCode.NotPaired)
+    val next = when (held.role) {
+      VaultRole.Owner -> {
+        val successor = view.pairings.firstOrNull {
+          it.role == VaultRole.Owner && it.peer.equals(after.guardian, ignoreCase = true) && it.own.equals(after.owner, ignoreCase = true)
+        } ?: throw PairFailure(PairFailureCode.NotPaired)
+        transition { core.staged(book, after.key, after, record(book, successor.id), safeNonce) }
+      }
+      VaultRole.Guardian -> transition { core.handingOver(book, after.key, after, safeNonce) }
+    }
+    store.write(next)
+  }
+
+  /** The chain shows one of the staged replacements; the core decides which and applies it. */
+  fun replaced(vault: VaultKey, reads: List<ByteArray>) {
+    val book = store.read()
+    store.write(transition { core.replaced(book, vault, reads) })
+  }
+
+  /**
+   * A vault found again from the seed. The core compares it against every key of this persona and pins it when a
+   * pairing vouches for the other key; otherwise the user vouches in [confirm], a window the app cannot answer.
+   * Returns false when the user did not.
+   */
+  suspend fun recovered(vault: RecoveredVaultData, reads: List<ByteArray>, other: String, confirm: suspend (String) -> Boolean): Boolean {
+    val book = store.read()
+    val first = transition { session.recovered(book, vault, reads, vouched = false) }
+    val result = if (first.pinned) {
+      first
+    } else {
+      if (!confirm(other)) return false
+      transition { session.recovered(book, vault, reads, vouched = true) }
+    }
+    // Account 0 would have to become the guardian key here, and the core offers no call that reseals the slot
+    // for it; storing the pin without that would let the wallet spend from its own guardian key.
+    if (result.reserveAccountZero && !session.reservesAccountZero()) throw PairFailure(PairFailureCode.NotAvailable)
+    if (!result.pinned) return false
+    store.write(result.book)
+    return true
+  }
+
+  /**
+   * This phone stops recognising a vault; the chain is not touched. The user confirms in [confirm], told whether this
+   * phone still guards it; while it does, [authorize] asks for the password as well, because forgetting then removes
+   * the only means this phone has to stop a withdrawal. Returns false when either answer was no.
+   */
+  suspend fun forgotten(vault: VaultKey, confirm: suspend (stillGuarding: Boolean) -> Boolean, authorize: suspend () -> Boolean): Boolean {
+    val held = view().vault(vault) ?: throw PairFailure(PairFailureCode.NotPaired)
+    val guarding = held.role == VaultRole.Guardian
+    if (!confirm(guarding)) return false
+    if (guarding && !authorize()) return false
+    val book = store.read()
+    store.write(transition { core.forget(book, vault) })
+    return true
+  }
+
+  /** The setup failed or was given up: every pairing step that has not reached a vault goes. */
+  fun abandon() {
+    val book = store.read()
+    store.write(transition { core.abandon(book) })
+  }
+
+  /** Owner: the old guardian's signature for the staged replacement arrived. */
+  fun cosigned(vault: VaultKey) {
+    val book = store.read()
+    store.write(transition { core.cosigned(book, vault) })
+  }
+
+  fun cancel() {
+    current?.close()
+    current = null
+  }
+
+  private fun <T> step(call: (CorePairing) -> T): T {
+    val pairing = current ?: throw PairFailure(PairFailureCode.NotAvailable)
+    return try {
+      call(pairing)
+    } catch (failure: PairFailure) {
+      cancel()
+      throw failure
+    } catch (failure: BookFailure) {
+      cancel()
+      throw failure.asPairFailure()
+    }
+  }
+
+  private inline fun <T> transition(change: () -> T): T =
+    try {
+      change()
+    } catch (failure: BookFailure) {
+      throw failure.asPairFailure()
+    }
+
+  private fun record(book: ByteArray, pairing: ByteArray): PairingRecord = transition { core.record(book, pairing) }
+}

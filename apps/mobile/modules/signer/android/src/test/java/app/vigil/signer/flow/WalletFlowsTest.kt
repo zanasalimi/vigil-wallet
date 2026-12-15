@@ -15,16 +15,24 @@ import app.vigil.signer.core.FilterUpdate
 import app.vigil.signer.core.GuardianReplacement
 import app.vigil.signer.core.HardwareDevice
 import app.vigil.signer.core.CorePairing
-import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.KdfParams
-import app.vigil.signer.core.PairedPeer
-import app.vigil.signer.core.PairedRole
+import app.vigil.signer.core.BookCore
+import app.vigil.signer.core.ContextData
+import app.vigil.signer.core.DelayReadsData
+import app.vigil.signer.core.FeeFields
+import app.vigil.signer.core.GuardianKeyRef
+import app.vigil.signer.core.GuardianRequest
+import app.vigil.signer.core.PairingRecord
+import app.vigil.signer.core.RecoveredBook
+import app.vigil.signer.core.RecoveredVaultData
+import app.vigil.signer.core.ReleaseTicket
+import app.vigil.signer.core.VaultKey
+import app.vigil.signer.core.VerdictData
 import app.vigil.signer.core.PairingSettings
 import app.vigil.signer.core.PlannedVault
 import app.vigil.signer.core.KeyFailure
 import app.vigil.signer.core.KeyFailureCode
 import app.vigil.signer.core.Prepared
-import app.vigil.signer.core.ReleasedRequest
 import app.vigil.signer.core.Provisioned
 import app.vigil.signer.core.SealedPersona
 import app.vigil.signer.core.SignInput
@@ -98,6 +106,10 @@ private class FakeSession(
   private val onChange: (ByteArray, ByteArray) -> ByteArray = { _, _ -> ByteArray(0) },
 ) : CoreSession {
   var closed = false
+
+  /** The current password each call was given, as text, or null when none was. */
+  val currents = mutableListOf<String?>()
+
   override fun slot() = letter
 
   override fun backupSeal(
@@ -108,35 +120,84 @@ private class FakeSession(
     hardware: HardwareDevice,
   ) = onBackup(file, store)
 
-  override fun sealOther(newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice) = onSealOther(newPassword)
+  override fun sealOther(current: ByteArray?, newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): SealedPersona {
+    currents += current?.let(::String)
+    return onSealOther(newPassword)
+  }
 
-  override fun clearOther(hardware: HardwareDevice) = onClearOther()
+  override fun clearOther(current: ByteArray, hardware: HardwareDevice): SealedPersona {
+    currents += String(current)
+    return onClearOther()
+  }
+
+  override fun changePassword(current: ByteArray?, newPassword: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray {
+    currents += current?.let(::String)
+    return onChange(newPassword, otherSlot)
+  }
 
   override fun address(index: UInt): String = error("unused")
 
-  override fun installMode(): InstallMode = error("unused")
+  override fun reservesAccountZero(): Boolean = error("unused")
+
+  override fun migratedSlot(): ByteArray? = error("unused")
+
+  override fun guardianAddress(key: GuardianKeyRef): String = error("unused")
 
   override fun updateFilter(installSalt: ByteArray, filter: ByteArray, previousInserts: ByteArray, own: List<FilterEntry>): FilterUpdate =
     error("unused")
 
   override fun decoyAddress(index: UInt): String = error("unused")
 
-  override fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing = error("unused")
+  override fun beginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings): CorePairing = error("unused")
 
-  override fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault = error("unused")
+  override fun beginGuardian(label: String, book: ByteArray, usedOnChain: List<Boolean>): CorePairing = error("unused")
 
-  override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> = error("unused")
-  override fun signMove(peer: PairedPeer, pin: VaultPin): List<String> = error("unused")
+  override fun readPlan(record: PairingRecord, parts: List<String>): PlannedVault = error("unused")
 
-  override fun signRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> = error("unused")
+  override fun signPlan(account: UInt, record: PairingRecord, salt: ByteArray): List<String> = error("unused")
 
-  override fun readRelease(peer: PairedPeer, parts: List<String>, vaults: List<VaultPin>): ReleasedRequest = error("unused")
+  override fun signMove(account: UInt, record: PairingRecord, pin: VaultPin): List<String> = error("unused")
 
-  override fun answerRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, signature: ByteArray): List<String> = error("unused")
+  override fun signRelease(account: UInt, record: PairingRecord, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> =
+    error("unused")
 
-  override fun readAnswer(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray = error("unused")
+  override fun readRelease(book: ByteArray, parts: List<String>): ReleaseTicket = error("unused")
+
+  override fun answerRelease(book: ByteArray, ticket: ReleaseTicket, signature: ByteArray): List<String> = error("unused")
+
+  override fun readAnswer(record: PairingRecord, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray = error("unused")
+
+  override fun recovered(book: ByteArray, vault: RecoveredVaultData, reads: List<ByteArray>, vouched: Boolean): RecoveredBook = error("unused")
+
+  override fun guardianCancel(book: ByteArray, vault: VaultKey, newTxNonce: String, reads: DelayReadsData, fee: FeeFields): GuardianRequest =
+    error("unused")
+
+  override fun guardianRelease(book: ByteArray, ticket: ReleaseTicket, chainId: ULong, replace: VaultRequest.ReplaceGuardian?): GuardianRequest =
+    error("unused")
+
+  override fun guardianSweep(book: ByteArray, vault: VaultKey, toAccount: UInt, balance: String, fee: FeeFields): GuardianRequest =
+    error("unused")
+
+  override fun guardianPrepare(request: GuardianRequest, verdicts: List<VerdictData>, context: ContextData): Prepared = error("unused")
+
+  override fun guardianSign(
+    book: ByteArray,
+    request: GuardianRequest,
+    verdicts: List<VerdictData>,
+    context: ContextData,
+    confirmDigest: ByteArray,
+    confirmation: Confirmation,
+    hardware: HardwareDevice,
+  ): ByteArray = error("unused")
+
+  override fun revealGuardianWords(password: ByteArray, hardware: HardwareDevice): ByteArray = error("unused")
+
+  override fun checkGuardianWords(answers: List<Pair<Int, Int>>): Boolean = error("unused")
+
+  override fun restoreGuardianEntropy(words: CoreSeed, book: ByteArray): ByteArray = error("unused")
 
   override fun replacement(chainId: ULong, replace: VaultRequest.ReplaceGuardian): GuardianReplacement = error("unused")
+
   override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault = error("unused")
 
   override fun prepare(input: SignInput): Prepared = error("unused")
@@ -147,9 +208,6 @@ private class FakeSession(
   override fun storeOpen(sealed: ByteArray): ByteArray = error("unused")
 
   override fun storeSeal(document: ByteArray): ByteArray = error("unused")
-
-  override fun changePassword(newPassword: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray =
-    onChange(newPassword, otherSlot)
 
   override fun biometricKey(): ByteArray = error("unused")
 
@@ -186,6 +244,8 @@ private class FakeCore(private val settable: (String) -> Boolean = { it.length >
 
   override fun normalisePassword(text: String): ByteArray = text.toByteArray()
 
+  override val book: BookCore get() = error("unused")
+
   override fun bip39Words(): List<String> = error("unused")
 
   override fun generateSeed(wordCount: WordCount): CoreSeed = error("unused")
@@ -196,7 +256,6 @@ private class FakeCore(private val settable: (String) -> Boolean = { it.length >
 
   override fun provision(
     seed: CoreSeed,
-    mode: InstallMode,
     password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
@@ -212,7 +271,6 @@ private class FakeCore(private val settable: (String) -> Boolean = { it.length >
 
   override fun restore(
     backup: CoreBackup,
-    mode: InstallMode,
     password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
@@ -331,7 +389,7 @@ class WalletFlowsTest {
   fun `a second password from slot A replaces slot B and its store only`() {
     provision()
     val session = FakeSession(SlotLetter.A, onSealOther = { SealedPersona(ByteArray(8) { 5 }, ByteArray(8) { 6 }) })
-    assertEquals(SecretOutcome.Done, flows.sealOther(FakeCore(), session, bytes("second one!"), null, NoHardware))
+    assertEquals(SecretOutcome.Done, flows.sealOther(FakeCore(), session, bytes("real one!!"), bytes("second one!"), null, NoHardware))
     assertArrayEquals(ByteArray(8) { 1 }, vault.slots().first)
     assertArrayEquals(ByteArray(8) { 5 }, vault.slots().second)
     assertArrayEquals(ByteArray(8) { 3 }, vault.stores().first)
@@ -342,7 +400,7 @@ class WalletFlowsTest {
   fun `a second password from slot B does the same work on slot A`() {
     provision()
     val session = FakeSession(SlotLetter.B, onSealOther = { SealedPersona(ByteArray(8) { 5 }, ByteArray(8) { 6 }) })
-    assertEquals(SecretOutcome.Done, flows.sealOther(FakeCore(), session, bytes("second one!"), null, NoHardware))
+    assertEquals(SecretOutcome.Done, flows.sealOther(FakeCore(), session, bytes("real one!!"), bytes("second one!"), null, NoHardware))
     assertArrayEquals(ByteArray(8) { 5 }, vault.slots().first)
     assertArrayEquals(ByteArray(8) { 2 }, vault.slots().second)
     assertArrayEquals(ByteArray(8) { 6 }, vault.stores().first)
@@ -354,7 +412,7 @@ class WalletFlowsTest {
     provision()
     val before = files.files.mapValues { it.value.copyOf() }
     val session = FakeSession(SlotLetter.A, onSealOther = { throw KeyFailure(KeyFailureCode.PasswordsEqual) })
-    assertEquals(SecretOutcome.DifferentRequired, flows.sealOther(FakeCore(), session, bytes("real one!!!"), null, NoHardware))
+    assertEquals(SecretOutcome.DifferentRequired, flows.sealOther(FakeCore(), session, bytes("real one!!"), bytes("real one!!!"), null, NoHardware))
     before.forEach { (name, bytes) -> assertArrayEquals(bytes, files.files.getValue(name)) }
   }
 
@@ -363,7 +421,7 @@ class WalletFlowsTest {
     provision()
     var called = false
     val session = FakeSession(SlotLetter.A, onSealOther = { called = true; SealedPersona(ByteArray(0), ByteArray(0)) })
-    assertEquals(SecretOutcome.Weak, flows.sealOther(FakeCore { false }, session, bytes("password1234"), null, NoHardware))
+    assertEquals(SecretOutcome.Weak, flows.sealOther(FakeCore { false }, session, bytes("real one!!"), bytes("password1234"), null, NoHardware))
     assertFalse(called)
   }
 
@@ -371,7 +429,8 @@ class WalletFlowsTest {
   fun `removing the second password reseals the other slot`() {
     provision()
     val session = FakeSession(SlotLetter.B, onClearOther = { SealedPersona(ByteArray(8) { 7 }, ByteArray(8) { 8 }) })
-    assertEquals(SecretOutcome.Done, flows.clearOther(session, NoHardware))
+    assertEquals(SecretOutcome.Done, flows.clearOther(session, bytes("real one!!"), NoHardware))
+    assertEquals(listOf<String?>("real one!!"), session.currents)
     assertArrayEquals(ByteArray(8) { 7 }, vault.slots().first)
     assertArrayEquals(ByteArray(8) { 8 }, vault.stores().first)
     assertArrayEquals(ByteArray(8) { 2 }, vault.slots().second)
@@ -382,17 +441,26 @@ class WalletFlowsTest {
     provision()
     var other: ByteArray? = null
     val session = FakeSession(SlotLetter.A, onChange = { _, slot -> other = slot; ByteArray(8) { 9 } })
-    assertEquals(SecretOutcome.Done, flows.changePassword(FakeCore(), session, bytes("new password"), NoHardware))
+    assertEquals(SecretOutcome.Done, flows.changePassword(FakeCore(), session, bytes("real one!!"), bytes("new password"), NoHardware))
     assertArrayEquals(ByteArray(8) { 2 }, other)
     assertArrayEquals(ByteArray(8) { 9 }, vault.slots().first)
     assertEquals(0, attempts.record?.attempts)
+    assertEquals(listOf<String?>("real one!!"), session.currents)
+  }
+
+  @Test
+  fun `a session a legacy PIN opened changes its password with no current one`() {
+    provision()
+    val session = FakeSession(SlotLetter.A, onChange = { _, _ -> ByteArray(8) { 9 } })
+    assertEquals(SecretOutcome.Done, flows.changePassword(FakeCore(), session, null, bytes("new password"), NoHardware))
+    assertEquals(listOf<String?>(null), session.currents)
   }
 
   @Test
   fun `a new password that opens the other slot asks for a different one`() {
     provision()
     val session = FakeSession(SlotLetter.A, onChange = { _, _ -> throw KeyFailure(KeyFailureCode.PasswordsEqual) })
-    assertEquals(SecretOutcome.DifferentRequired, flows.changePassword(FakeCore(), session, bytes("other one!!"), NoHardware))
+    assertEquals(SecretOutcome.DifferentRequired, flows.changePassword(FakeCore(), session, bytes("real one!!"), bytes("other one!!"), NoHardware))
     assertArrayEquals(ByteArray(8) { 1 }, vault.slots().first)
   }
 
@@ -400,7 +468,7 @@ class WalletFlowsTest {
   fun `a weak new password is refused before the session sees it`() {
     provision()
     val session = FakeSession(SlotLetter.A, onChange = { _, _ -> error("must not run") })
-    assertEquals(SecretOutcome.Weak, flows.changePassword(FakeCore(), session, bytes("short"), NoHardware))
+    assertEquals(SecretOutcome.Weak, flows.changePassword(FakeCore(), session, bytes("real one!!"), bytes("short"), NoHardware))
   }
 
   @Test

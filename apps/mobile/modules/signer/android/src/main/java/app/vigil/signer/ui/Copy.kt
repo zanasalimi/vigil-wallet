@@ -53,6 +53,7 @@ internal object Copy {
   const val PASSWORD_GUARDED_TITLE = "Enter your password to confirm"
   const val PASSWORD_GUARDED_BODY = "Changing a vault needs your password, not only a tap."
   const val PASSWORD_FORGET_TITLE = "Enter your password to forget this vault"
+  const val PASSWORD_GUARDIAN_WORDS_TITLE = "Enter your password to see your guardian words"
 
   const val DURESS_SECOND_TITLE = "Second password"
   const val DURESS_SECOND_BODY = "A second password opens a different wallet on this phone."

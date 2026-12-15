@@ -4,6 +4,28 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import app.vigil.signer.core.BackupFailure
+import app.vigil.signer.core.BookFailure
+import app.vigil.signer.core.BookFlow
+import app.vigil.signer.core.BookSection
+import app.vigil.signer.core.BookStore
+import app.vigil.signer.core.BookView
+import app.vigil.signer.core.ChainCallData
+import app.vigil.signer.core.ContextData
+import app.vigil.signer.core.DelayReadsData
+import app.vigil.signer.core.FeeFields
+import app.vigil.signer.core.GuardianFailure
+import app.vigil.signer.core.GuardianFailureCode
+import app.vigil.signer.core.GuardianKeyRef
+import app.vigil.signer.core.GuardianRequest
+import app.vigil.signer.core.PairingSettings
+import app.vigil.signer.core.RecoveredVaultData
+import app.vigil.signer.core.ReleaseTicket
+import app.vigil.signer.core.RequesterData
+import app.vigil.signer.core.SlotPlanData
+import app.vigil.signer.core.UnreadableDocument
+import app.vigil.signer.core.VaultKey
+import app.vigil.signer.core.VaultRole
+import app.vigil.signer.core.asPairFailure
 import app.vigil.signer.core.BackupFailureCode
 import app.vigil.signer.core.Confirmation
 import app.vigil.signer.core.CoreBackup
@@ -12,26 +34,16 @@ import app.vigil.signer.core.CoreSession
 import app.vigil.signer.core.FilterEntry
 import app.vigil.signer.core.GuardianReplacement
 import app.vigil.signer.core.HardwareFailure
-import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.KeyCore
 import app.vigil.signer.core.KeyFailure
 import app.vigil.signer.core.KdfParams
 import app.vigil.signer.core.KeyFailureCode
 import app.vigil.signer.core.PairFailure
 import app.vigil.signer.core.PairFailureCode
-import app.vigil.signer.core.PairedPeer
-import app.vigil.signer.core.PairedRecord
-import app.vigil.signer.core.PairedRecordUnreadable
-import app.vigil.signer.core.UnreadableDocument
-import app.vigil.signer.core.PairedRole
-import app.vigil.signer.core.PairedStore
-import app.vigil.signer.core.PairingFlow
-import app.vigil.signer.core.PairingSettings
 import app.vigil.signer.core.VaultGuardian
 import app.vigil.signer.core.PairingRules
 import app.vigil.signer.core.Provisioned
 import app.vigil.signer.core.ReleaseFlow
-import app.vigil.signer.core.ReleasedRequest
 import app.vigil.signer.core.SignFailure
 import app.vigil.signer.core.SignFailureCode
 import app.vigil.signer.core.SignInput
@@ -139,6 +151,22 @@ sealed interface SignOutcome {
   data object Stale : SignOutcome
 
   data object Failed : SignOutcome
+}
+
+/** How a guardian transaction or release answer ended. */
+sealed interface GuardianOutcome {
+  class Signed(val signature: ByteArray) : GuardianOutcome
+
+  class Answered(val parts: List<String>) : GuardianOutcome
+
+  data object Rejected : GuardianOutcome
+
+  data class Blocked(val reasons: List<String>) : GuardianOutcome
+
+  /** The Delay's counters moved since they were read: read again. */
+  data object Stale : GuardianOutcome
+
+  data object Failed : GuardianOutcome
 }
 
 class SignerUnavailable : Exception("The key functions are not part of this build")
@@ -304,9 +332,9 @@ class SignerController(
 
   // Provisioning ---------------------------------------------------------------------------
 
-  suspend fun provision(handle: String, mode: InstallMode): ProvisionOutcome = flow.withLock { provisionLocked(handle, mode) }
+  suspend fun provision(handle: String): ProvisionOutcome = flow.withLock { provisionLocked(handle) }
 
-  private suspend fun provisionLocked(handle: String, mode: InstallMode): ProvisionOutcome {
+  private suspend fun provisionLocked(handle: String): ProvisionOutcome {
     val seed = seeds[handle] ?: return ProvisionOutcome.Failed("internal")
     // Provisioning replaces the key slots. Over a live wallet it would destroy it, so the
     // authenticated erase has to come first.
@@ -317,7 +345,7 @@ class SignerController(
     // JavaScript drops it with discardSeed once it is done.
     return withWiped(entered) {
       installKeys(entered, backupFile = null) { params, presenceA, presenceB ->
-        core.provision(seed, mode, entered, params, presenceA, presenceB, keys)
+        core.provision(seed, entered, params, presenceA, presenceB, keys)
       }
     }
   }
@@ -345,7 +373,7 @@ class SignerController(
       vault.writeProvisioned(provisioned, ByteArray(BioBlob.SIZE).also(random::nextBytes), backupFile)
       vault.writeFlags(Vault.Flags())
       counter.initialize()
-      session = openSession(password)
+      adopt(openSession(password))
       mustSetPassword = false
       ProvisionOutcome.Provisioned(presenceKeys = presence != null)
     } catch (failure: KeyFailure) {
@@ -438,7 +466,7 @@ class SignerController(
     val keyB = BioBlob.key(plaintext, SlotLetter.B)
     plaintext.wipe()
     return try {
-      session = withContext(Dispatchers.Default) { core.unlockWithKeys(keyA, keyB, slotA, slotB) }
+      adopt(withContext(Dispatchers.Default) { core.unlockWithKeys(keyA, keyB, slotA, slotB) })
       mustSetPassword = false
       counter.biometricSucceeded()
       true
@@ -489,7 +517,7 @@ class SignerController(
     if (session != null) return SecretOutcome.Failed
     return when (val result = withContext(Dispatchers.Default) { flows.unlockWithPassword(core, password, keys) }) {
       is WalletFlows.PasswordUnlock.Opened -> {
-        session = result.session
+        adopt(result.session)
         mustSetPassword = result.mustSetPassword
         stage.clear()
         SecretOutcome.Unlocked(result.mustSetPassword)
@@ -515,7 +543,8 @@ class SignerController(
     val open = session ?: return SecretOutcome.Failed
     val next = stage.take(StageKind.Change) ?: return SecretOutcome.Failed
     return withWiped(next) {
-      val outcome = withContext(Dispatchers.Default) { flows.changePassword(core, open, it, keys) }
+      // Only a session an old PIN opened changes its secret without the current one; the core checks that too.
+      val outcome = withContext(Dispatchers.Default) { flows.changePassword(core, open, null, it, keys) }
       if (outcome == SecretOutcome.Done) mustSetPassword = false
       outcome
     }
@@ -560,8 +589,10 @@ class SignerController(
     mustSetPassword = false
     stage.clear()
     storeToken = null
-    pairing?.cancel()
-    pairing = null
+    books?.cancel()
+    books = null
+    ticket?.close()
+    ticket = null
     aborts.toList().forEach { it() }
   }
 
@@ -636,11 +667,15 @@ class SignerController(
 
   private suspend fun changePasswordLocked(): String {
     val open = session ?: return "failed"
-    if (!askCurrentPassword(open.slot(), Copy.PASSWORD_CHANGE_TITLE)) return "cancelled"
+    val current = askCurrentPasswordKept(open.slot(), Copy.PASSWORD_CHANGE_TITLE) ?: return "cancelled"
+    return withWiped(current) { changeFrom(open, it) }
+  }
+
+  private suspend fun changeFrom(open: CoreSession, current: ByteArray): String {
     var notice: String? = null
     while (true) {
       val next = askNewPassword(Copy.PASSWORD_CHANGE_TITLE, "", Copy.PASSWORD_NEW, Copy.PASSWORD_REPEAT, notice = notice) ?: return "cancelled"
-      val outcome = withWiped(next) { withContext(Dispatchers.Default) { flows.changePassword(core, open, it, keys) } }
+      val outcome = withWiped(next) { withContext(Dispatchers.Default) { flows.changePassword(core, open, current, it, keys) } }
       when (outcome) {
         SecretOutcome.Done -> {
           mustSetPassword = false
@@ -760,7 +795,7 @@ class SignerController(
     try {
       // What the app sends never decides who this phone is paired with or which vaults it recognises.
       val document = try {
-        PairedRecord.carryOver(stored, incoming)
+        BookSection.carryOver(stored, incoming)
       } catch (unreadable: UnreadableDocument) {
         throw KeyFailure(KeyFailureCode.Internal)
       }
@@ -804,15 +839,16 @@ class SignerController(
     }
     val document = openOwnStore(open)
     try {
-      val previous = Encoding.base64(PairedRecord.previousInserts(document)) ?: throw KeyFailure(KeyFailureCode.Internal)
+      val previous = Encoding.base64(BookSection.inserts(document)) ?: throw KeyFailure(KeyFailureCode.Internal)
       val inserts = installAlerts.updateFilter(open, previous, own)
       try {
-        val record = try {
-          PairedRecord.readStrict(document)
-        } catch (unreadable: PairedRecordUnreadable) {
-          throw KeyFailure(KeyFailureCode.Internal)
+        val book = when (val stored = BookSection.read(document)) {
+          is BookSection.Stored.Book -> stored.book
+          BookSection.Stored.Nothing -> core.book.empty()
+          // The inserts of a persona whose record has not converted stay where the record keeps them.
+          else -> throw KeyFailure(KeyFailureCode.NotAvailable)
         }
-        val updated = PairedRecord.write(document, record.copy(filterInserts = Encoding.toBase64(inserts)))
+        val updated = BookSection.write(document, book, Encoding.toBase64(inserts))
         try {
           vault.writeStore(open.slot(), open.storeSeal(updated))
         } finally {
@@ -831,47 +867,41 @@ class SignerController(
     return open.decoyAddress(index.toUInt())
   }
 
-  // Pairing and the vaults this phone recognises ----------------------------------------------
+  // The pairing book and the vaults this phone recognises -------------------------------------
 
-  private var pairing: PairingFlow? = null
+  private var books: BookFlow? = null
 
-  fun installMode(): String = (session ?: throw KeyFailure(KeyFailureCode.Locked)).installMode().wire
+  /** The release request a guardian read last; only its ticket can be answered, once. */
+  private var ticket: ReleaseTicket? = null
 
-  /** What the sealed store says this phone is paired with. Unreadable reads as nothing, which is the safe side. */
-  fun paired(): PairedRecord {
-    val open = session ?: return PairedRecord.empty
-    return readPaired(open)
-  }
-
-  private fun readPaired(open: CoreSession): PairedRecord =
-    runCatching {
-      val document = openOwnStore(open)
-      try {
-        PairedRecord.read(document)
-      } finally {
-        document.wipe()
-      }
-    }.getOrDefault(PairedRecord.empty)
-
-  private fun pairedStore(open: CoreSession) = object : PairedStore {
-    override fun read(): PairedRecord =
-      try {
-        val document = openOwnStore(open)
-        try {
-          PairedRecord.readStrict(document)
-        } finally {
-          document.wipe()
-        }
-      } catch (unreadable: PairedRecordUnreadable) {
-        throw PairFailure(PairFailureCode.Internal)
+  /**
+   * The open persona's book, read from its sealed document. A section from before the book that has not converted,
+   * or one that cannot be read, is no book: every pairing step then fails instead of starting from an empty one.
+   */
+  private fun bookStore(open: CoreSession) = object : BookStore {
+    override fun read(): ByteArray {
+      val document = try {
+        openOwnStore(open)
       } catch (failure: KeyFailure) {
         throw PairFailure(PairFailureCode.Internal)
       }
+      return try {
+        when (val stored = BookSection.read(document)) {
+          is BookSection.Stored.Book -> stored.book
+          BookSection.Stored.Nothing -> core.book.empty()
+          is BookSection.Stored.Record, BookSection.Stored.Unreadable -> throw PairFailure(PairFailureCode.NotAvailable)
+        }
+      } finally {
+        document.wipe()
+      }
+    }
 
-    override fun write(record: PairedRecord) {
+    override fun write(book: ByteArray) {
       val document = openOwnStore(open)
       try {
-        val updated = PairedRecord.write(document, record)
+        val stored = BookSection.read(document)
+        if (stored is BookSection.Stored.Record || stored == BookSection.Stored.Unreadable) throw PairFailure(PairFailureCode.NotAvailable)
+        val updated = BookSection.write(document, book, BookSection.inserts(document))
         try {
           vault.writeStore(open.slot(), open.storeSeal(updated))
         } finally {
@@ -883,35 +913,134 @@ class SignerController(
     }
   }
 
-  private fun pairingFlow(): PairingFlow {
+  private fun bookFlow(): BookFlow {
     val open = session ?: throw PairFailure(PairFailureCode.Locked)
-    return pairing ?: PairingFlow(
-      begin = { role, account, label, settings -> open.beginPairing(role, account, label, settings) },
-      store = pairedStore(open),
-      plan = open::readPlan,
-      signPlan = open::signPlan,
-      signMove = open::signMove,
-      holds = open::vaultHolds,
-      ownerOf = open::address,
-    ).also { pairing = it }
+    return books ?: BookFlow(core.book, open, bookStore(open)).also { books = it }
   }
 
-  fun pairBegin(role: PairedRole, account: UInt, label: String, settings: PairingSettings?) =
-    pairingFlow().begin(role, account, label, settings)
-
-  /** Main phone: pairs the guardian that is to take over; the pairing in force stays until the chain shows the change. */
-  fun pairBeginReplacement(label: String) = pairingFlow().beginReplacement(label)
-
-  fun pairFrames(): List<String> = pairingFlow().frames()
-
-  fun pairAccept(parts: List<String>) = pairingFlow().accept(parts)
+  private fun releaseFlow(): ReleaseFlow {
+    val open = session ?: throw PairFailure(PairFailureCode.Locked)
+    return ReleaseFlow(core.book, open, bookStore(open))
+  }
 
   /**
-   * Shows the six digits in a native window and returns what the user decided. The digits never
-   * reach JavaScript, and neither does a way to confirm: only a tap in the window can.
+   * Runs once a persona opens. A slot from an older version gets its guardian entropy and a section from before the
+   * book is converted, both in one sealed write. A record that does not convert stays as it is, and [bookHealth]
+   * says so; it is never replaced by an empty book.
    */
-  suspend fun pairCompare(): PairedPeer? =
-    pairingFlow().compare { digits ->
+  private fun migrate(open: CoreSession) {
+    val migrated = open.migratedSlot()
+    val document = openOwnStore(open)
+    try {
+      val next = when (val stored = BookSection.read(document)) {
+        is BookSection.Stored.Book, BookSection.Stored.Unreadable -> null
+        BookSection.Stored.Nothing -> BookSection.write(document, core.book.empty(), "")
+        is BookSection.Stored.Record -> {
+          // Every persona derives the same number of accounts, so the work does not say how many it used.
+          val accounts = (0 until MIGRATION_ACCOUNTS).map { open.address(it.toUInt()) }
+          try {
+            BookSection.write(document, core.book.fromRecordJson(stored.json, accounts), BookSection.inserts(document))
+          } catch (unconverted: BookFailure) {
+            null
+          }
+        }
+      }
+      if (migrated == null && next == null) return
+      val store = open.storeSeal(next ?: document)
+      if (migrated == null) {
+        vault.writeStore(open.slot(), store)
+      } else {
+        vault.writePersona(open.slot(), migrated, store)
+      }
+      next?.wipe()
+    } finally {
+      document.wipe()
+    }
+  }
+
+  /** Opens [open] as the session and brings its stored state up to date. */
+  private fun adopt(open: CoreSession) {
+    session = open
+    try {
+      migrate(open)
+    } catch (failure: KeyFailure) {
+      // An unlock is not undone by a migration that could not be written; it runs again at the next unlock.
+    } catch (failure: GeneralSecurityException) {
+      // As above.
+    }
+  }
+
+  /** 'ok', or 'conversion_failed' while a record from before the book has not converted. */
+  fun bookHealth(): String {
+    val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    val document = openOwnStore(open)
+    return try {
+      when (BookSection.read(document)) {
+        is BookSection.Stored.Book, BookSection.Stored.Nothing -> "ok"
+        else -> "conversion_failed"
+      }
+    } finally {
+      document.wipe()
+    }
+  }
+
+  /** What the book says this persona is paired with. Public data only. */
+  fun pairings(): BookView = bookFlow().view()
+
+  /** `[0]` when wallet account 0 is kept as the guardian key of an older guardian install. */
+  fun reservedAccounts(): List<Int> {
+    val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    return if (open.reservesAccountZero()) listOf(0) else emptyList()
+  }
+
+  fun vaultLimits(): Pair<Int, Int> = core.book.maxOwnedVaults() to core.book.maxGuardedVaults()
+
+  /** Every read of one chain's vault cycle: always the same number of slots, pads where the book has no vault. */
+  fun slotPlan(chainId: ULong): SlotPlanData {
+    val open = session ?: throw PairFailure(PairFailureCode.Locked)
+    val book = bookStore(open).read()
+    return try {
+      core.book.slotPlan(book, chainId)
+    } catch (failure: BookFailure) {
+      throw failure.asPairFailure()
+    }
+  }
+
+  /** The 64 guardian key addresses, whose nonces and balances the app reads before a guardian pairing. */
+  fun guardianKeyAddresses(): List<String> {
+    val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    return (0 until GUARDIAN_KEYS).map { open.guardianAddress(GuardianKeyRef.Tree(it)) }
+  }
+
+  fun pairBeginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings) =
+    bookFlow().beginMain(account, label, ownerName, settings)
+
+  /**
+   * Guardian side. The guardian words are shown and checked first if they never were, because a guardian whose
+   * words are lost cannot stop a withdrawal from a new phone. Returns false when the user left the words window.
+   */
+  suspend fun pairBeginGuardian(label: String, usedOnChain: List<Boolean>): Boolean {
+    if (!guardianWordsChecked()) {
+      val result = flow.withLock { showGuardianWordsLocked() }
+      if (result != "checked") return false
+    }
+    bookFlow().beginGuardian(label, usedOnChain)
+    return true
+  }
+
+  /** Owner: pairs the guardian that is to take over a vault, with the terms of the pairing that holds it. */
+  fun pairBeginReplacement(vault: VaultKey, label: String) = bookFlow().beginReplacement(vault, label)
+
+  fun pairFrames(): List<String> = bookFlow().frames()
+
+  fun pairAccept(parts: List<String>) = bookFlow().accept(parts)
+
+  /**
+   * Shows the six digits in a native window and returns the new pairing's id once the user says they match. The
+   * digits never reach JavaScript, and neither does a way to confirm: only a tap in the window can.
+   */
+  suspend fun pairCompare(): ByteArray? =
+    bookFlow().compare { digits ->
       val screen = onMain { PairCompare(requireActivity(), digits).also { it.show() } }
       // Locking while the digits are up counts as "different".
       val unregister = register { screen.events.trySend(CompareEvent.Differ) }
@@ -923,85 +1052,218 @@ class SignerController(
       }
     }
 
-  fun pairJoin(parts: List<String>): VaultPin = pairingFlow().join(parts)
+  fun pairPlan(pairing: ByteArray, salt: ByteArray): List<String> = bookFlow().plan(pairing, salt)
 
-  fun pairPlan(salt: ByteArray): List<String> = pairingFlow().plan(salt)
+  fun pairJoin(pairing: ByteArray, parts: List<String>): VaultPin = bookFlow().join(pairing, parts)
 
-  /** Main phone: hands the vault to the guardian that has just replaced the old one. */
-  fun pairMove(chainId: ULong, safe: String): List<String> = pairingFlow().moveFrame(chainId, safe)
+  fun pairJoinMoved(pairing: ByteArray, parts: List<String>, snapshot: List<ByteArray>): VaultPin =
+    bookFlow().joinMoved(pairing, parts, snapshot)
+
+  /** Owner: hands a vault whose guardian was just replaced to the new guardian. */
+  fun pairMove(vault: VaultKey): List<String> = bookFlow().moveFrame(vault)
 
   fun pairCancel() {
-    pairing?.cancel()
+    books?.cancel()
   }
 
-  // A transaction both owners sign, handed between the paired phones --------------------------
-
-  private fun releaseFlow(): ReleaseFlow {
-    val open = session ?: throw PairFailure(PairFailureCode.Locked)
-    return ReleaseFlow(pairedStore(open), open)
-  }
-
-  /** Main phone: the frame that asks the guardian to co-sign [tx], carrying this phone's own signature. */
+  /** Owner: the frame that asks the guardian to co-sign [tx], carrying this phone's own signature. */
   fun pairRelease(chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> =
     releaseFlow().request(chainId, tx, ownerSignature)
 
-  /** Guardian: the fields of a request that passed every check; the signing sheet shows what the core makes of them. */
-  fun pairReleaseRead(parts: List<String>): ReleasedRequest = releaseFlow().read(parts)
-
-  /** Guardian: the frame that carries its signature back. */
-  fun pairReleaseAnswer(chainId: ULong, tx: VaultRequest.Safe, signature: ByteArray): List<String> =
-    releaseFlow().answer(chainId, tx, signature)
-
-  /** Main phone: the guardian's signature over [tx], if the frame is for exactly that transaction. */
+  /** Owner: the guardian's signature over [tx], if the frame is for exactly that transaction. */
   fun pairReleaseAccept(chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray =
     releaseFlow().accept(chainId, tx, parts)
 
-  /** The app's reads show this vault as pinned and the core agrees: its provisional pin becomes permanent. */
-  fun pairVerified(chainId: ULong, safe: String, snapshot: List<ByteArray>) = pairingFlow().verified(chainId, safe, snapshot)
-
-  /** The app's reads show this vault with the guardian this phone staged and the core agrees: the staged pin takes over. */
-  fun pairReplaced(chainId: ULong, safe: String, snapshot: List<ByteArray>) = pairingFlow().replaced(chainId, safe, snapshot)
+  /** Guardian: reads a request and keeps its ticket here; the app gets what the request asks for. */
+  fun pairReleaseRead(parts: List<String>): ReleaseTicket {
+    val read = releaseFlow().read(parts)
+    ticket?.close()
+    ticket = read
+    return read
+  }
 
   /**
-   * A vault found again from the seed is pinned, so the core applies its vault rules to it. The user vouches for
-   * the guardian in a native window the app cannot answer, unless this phone is paired with that guardian already.
+   * Guardian: signs the release it read last, after the user confirms it in the signing sheet, and returns the frame
+   * that carries the signature back. [replace] is set when the release replaces this guardian; the core rebuilds it.
    */
-  suspend fun pairRecover(
-    chainId: ULong,
-    account: UInt,
-    safe: String,
-    delay: String,
-    canceller: String,
-    guardian: String,
-    cooldownSecs: UInt,
-    snapshot: List<ByteArray>,
-  ): VaultPin? =
-    pairingFlow().recovered(chainId, account, safe, delay, canceller, guardian, cooldownSecs, snapshot) { address ->
-      askAboutAddress(address, GuardianWords.Guardian)
-    }
-
-  /** A guardian restored from its words pins the vault after the user vouches for the main phone's address. */
-  suspend fun pairRecoverGuardian(
-    chainId: ULong,
-    safe: String,
-    delay: String,
-    canceller: String,
-    owner: String,
-    cooldownSecs: UInt,
-    snapshot: List<ByteArray>,
-  ): VaultPin? =
-    pairingFlow().recoveredAsGuardian(chainId, safe, delay, canceller, owner, cooldownSecs, snapshot) { address ->
-      askAboutAddress(address, GuardianWords.Owner)
-    }
-
-  /** The guardian drops a vault after the dialog, and after the PIN while it is still the vault's guardian. */
-  suspend fun pairForget(chainId: ULong, safe: String): Boolean =
+  suspend fun pairReleaseApprove(vault: VaultKey, replace: VaultRequest.ReplaceGuardian?): GuardianOutcome =
     flow.withLock {
-      pairingFlow().forgotten(
-        chainId,
-        safe,
+      val open = session ?: return@withLock GuardianOutcome.Failed
+      val read = ticket ?: return@withLock GuardianOutcome.Failed
+      if (read.vault.chainId != vault.chainId || !read.vault.safe.equals(vault.safe, ignoreCase = true)) return@withLock GuardianOutcome.Failed
+      val store = bookStore(open)
+      val book = try {
+        store.read()
+      } catch (failure: PairFailure) {
+        return@withLock GuardianOutcome.Failed
+      }
+      val rebuilt = try {
+        replace?.let { PairingRules.replaceable(it, vault.chainId, core.book.view(book)) }
+      } catch (refused: PairFailure) {
+        return@withLock GuardianOutcome.Blocked(listOf(NOT_PAIRED))
+      }
+      val request = try {
+        open.guardianRelease(book, read, vault.chainId, rebuilt)
+      } catch (failure: GuardianFailure) {
+        return@withLock GuardianOutcome.Failed
+      }
+      request.use {
+        when (val signed = guardianSheet(open, book, it)) {
+          is GuardianOutcome.Signed -> {
+            // The pin the vault takes once the replacement runs is staged before the answer leaves this phone.
+            if (rebuilt != null) {
+              try {
+                val after = open.replacement(vault.chainId, rebuilt).after
+                bookFlow().stageReplacement(VaultPin(vault.chainId, after.safe, after.delay, after.canceller, after.guardian, after.owner), rebuilt.safeNonce)
+              } catch (refused: PairFailure) {
+                return@withLock GuardianOutcome.Blocked(listOf(if (refused.code == PairFailureCode.AttemptsExhausted) REPLACEMENT_ATTEMPTS else NOT_PAIRED))
+              } catch (refused: SignFailure) {
+                return@withLock GuardianOutcome.Blocked(listOf(NOT_PAIRED))
+              }
+            }
+            val parts = try {
+              releaseFlow().answer(read, signed.signature)
+            } catch (failure: PairFailure) {
+              return@withLock GuardianOutcome.Failed
+            } finally {
+              signed.signature.wipe()
+            }
+            ticket = null
+            read.close()
+            GuardianOutcome.Answered(parts)
+          }
+          else -> signed
+        }
+      }
+    }
+
+  /** The two Delay reads a cancel is built from, for a vault this persona guards. */
+  fun guardianCancelReads(vault: VaultKey): List<ChainCallData> {
+    val open = session ?: throw PairFailure(PairFailureCode.Locked)
+    val book = bookStore(open).read()
+    return try {
+      core.book.delayNonceReads(book, vault)
+    } catch (failure: BookFailure) {
+      throw failure.asPairFailure()
+    }
+  }
+
+  /**
+   * Guardian: stops every queued withdrawal of [vault] up to [newTxNonce]. The core checks the number against the
+   * Delay's own counters in [reads] and builds the transaction from the pin; the app gives only the fees.
+   */
+  suspend fun guardianCancel(vault: VaultKey, newTxNonce: String, reads: DelayReadsData, fee: FeeFields): GuardianOutcome =
+    guardianTransaction { open, book -> open.guardianCancel(book, vault, newTxNonce, reads, fee) }
+
+  /** Guardian: the guardian address's balance, less the fee, to wallet account [toAccount] of this persona. */
+  suspend fun guardianSweep(vault: VaultKey, toAccount: UInt, balance: String, fee: FeeFields): GuardianOutcome {
+    // Account 0 of a reserved slot is a guardian key, not a wallet account to sweep into.
+    val reserved = session?.reservesAccountZero() ?: return GuardianOutcome.Failed
+    if (reserved && toAccount == 0u) return GuardianOutcome.Blocked(listOf(ACCOUNT_RESERVED))
+    return guardianTransaction { open, book -> open.guardianSweep(book, vault, toAccount, balance, fee) }
+  }
+
+  private suspend fun guardianTransaction(build: (CoreSession, ByteArray) -> GuardianRequest): GuardianOutcome =
+    flow.withLock {
+      val open = session ?: return@withLock GuardianOutcome.Failed
+      val book = try {
+        bookStore(open).read()
+      } catch (failure: PairFailure) {
+        return@withLock GuardianOutcome.Failed
+      }
+      val request = try {
+        build(open, book)
+      } catch (failure: GuardianFailure) {
+        return@withLock when (failure.code) {
+          GuardianFailureCode.NotPaired -> GuardianOutcome.Blocked(listOf(NOT_PAIRED))
+          GuardianFailureCode.NonceOutOfRange -> GuardianOutcome.Stale
+          GuardianFailureCode.BalanceTooLow -> GuardianOutcome.Blocked(listOf(BALANCE_TOO_LOW))
+          else -> GuardianOutcome.Failed
+        }
+      }
+      request.use { guardianSheet(open, book, it) }
+    }
+
+  /** The signing sheet for a guardian request, confirmed with the password as every vault change is. */
+  private suspend fun guardianSheet(open: CoreSession, book: ByteArray, request: GuardianRequest): GuardianOutcome {
+    val context = ContextData(RequesterData.Wallet, emptyList(), emptyList(), null, null)
+    val prepared = try {
+      withContext(Dispatchers.Default) { open.guardianPrepare(request, emptyList(), context) }
+    } catch (failure: SignFailure) {
+      return if (failure.code == SignFailureCode.Refused || failure.code == SignFailureCode.Blocked) {
+        GuardianOutcome.Blocked(failure.reasons)
+      } else {
+        GuardianOutcome.Failed
+      }
+    }
+    if (prepared.outcome == OutcomeKind.Blocked) return GuardianOutcome.Blocked(prepared.sheet.codes)
+    val sheet = onMain { ConfirmationSheet(requireActivity(), prepared.sheet, prepared.outcome).also { it.show() } }
+    val unregister = register { sheet.events.trySend(SheetEvent.Reject) }
+    try {
+      while (true) {
+        when (sheet.events.receive()) {
+          SheetEvent.Reject -> return GuardianOutcome.Rejected
+          SheetEvent.RequestPresence -> {
+            val confirmation = passwordConfirmation(Copy.PASSWORD_GUARDED_TITLE, Copy.PASSWORD_GUARDED_BODY)
+            if (confirmation == null) {
+              onMain { sheet.presenceCancelled() }
+              continue
+            }
+            onMain { sheet.presenceConfirmed() }
+            val signed = try {
+              withContext(Dispatchers.Default) {
+                open.guardianSign(book, request, emptyList(), context, prepared.confirmDigest, confirmation, keys)
+              }
+            } catch (failure: SignFailure) {
+              when (failure.code) {
+                SignFailureCode.ConfirmationInvalid -> {
+                  onMain { sheet.signingFailed() }
+                  continue
+                }
+                SignFailureCode.Refused, SignFailureCode.Blocked -> return GuardianOutcome.Blocked(failure.reasons)
+                else -> {
+                  onMain { sheet.signingFailed() }
+                  continue
+                }
+              }
+            } finally {
+              confirmation.password.wipe()
+            }
+            counter.passwordSucceeded()
+            onMain { sheet.signed() }
+            return GuardianOutcome.Signed(signed)
+          }
+        }
+      }
+    } finally {
+      unregister()
+      onMain { sheet.dismiss() }
+    }
+  }
+
+  /** The app's reads show this vault as pinned and the core agrees: its provisional pin becomes permanent. */
+  fun pairVerified(vault: VaultKey, snapshot: List<ByteArray>) = bookFlow().verified(vault, snapshot)
+
+  /** The app's reads show one of the staged replacements of this vault and the core agrees: it is applied. */
+  fun pairReplaced(vault: VaultKey, snapshot: List<ByteArray>) = bookFlow().replaced(vault, snapshot)
+
+  /**
+   * A vault found again from the seed is pinned, so the core applies its vault rules to it. The user vouches for the
+   * other key in a native window the app cannot answer, unless a pairing in the book vouches for it already.
+   */
+  suspend fun pairRecover(vault: RecoveredVaultData, snapshot: List<ByteArray>): Boolean {
+    val other = if (vault.role == VaultRole.Owner) vault.config.guardian else vault.config.owner
+    val words = if (vault.role == VaultRole.Owner) GuardianWords.Guardian else GuardianWords.Owner
+    return bookFlow().recovered(vault, snapshot, other) { address -> askAboutAddress(address, words) }
+  }
+
+  /** Drops a vault after the dialog, and after the password while this phone still guards it. */
+  suspend fun pairForget(vault: VaultKey): Boolean =
+    flow.withLock {
+      bookFlow().forgotten(
+        vault,
         confirm = { stillGuarding ->
-          askAboutAddress(safe, if (stillGuarding) GuardianWords.Forget else GuardianWords.Remove)
+          askAboutAddress(vault.safe, if (stillGuarding) GuardianWords.Forget else GuardianWords.Remove)
         },
         authorize = {
           val slot = session?.slot() ?: return@forgotten false
@@ -1023,7 +1285,134 @@ class SignerController(
   }
 
   /** The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan. */
-  fun pairAbandon() = pairingFlow().abandon()
+  fun pairAbandon() = bookFlow().abandon()
+
+  // Guardian words ---------------------------------------------------------------------------
+
+  fun guardianWordsChecked(): Boolean {
+    val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
+    val document = openOwnStore(open)
+    return try {
+      BookSection.guardianWordsChecked(document)
+    } finally {
+      document.wipe()
+    }
+  }
+
+  /**
+   * The guardian words, after the password and the device's own check, in the same capture-blocked window as the
+   * wallet words, with the three-word check offered. A passed check is kept in the sealed section.
+   */
+  suspend fun showGuardianWords(): String = flow.withLock { showGuardianWordsLocked() }
+
+  private suspend fun showGuardianWordsLocked(): String {
+    val open = session ?: return "failed"
+    var indices: IntArray? = null
+    return try {
+      var text: ByteArray? = null
+      try {
+        val accepted = askPassword(currentSpec(Copy.PASSWORD_GUARDIAN_WORDS_TITLE)) { entered ->
+          try {
+            counter.begin()
+            text = withContext(Dispatchers.Default) { open.revealGuardianWords(entered, keys) }
+            counter.passwordSucceeded()
+            SecretOutcome.Done
+          } catch (locked: LockedOutException) {
+            SecretOutcome.LockedOut(locked.remainingMillis)
+          } catch (failure: KeyFailure) {
+            if (failure.code == KeyFailureCode.WrongPassword) flows.refusal(wrongPassword = true) else throw failure
+          }
+        }
+        if (!accepted) return "cancelled"
+        if (keys.hasScreenLock) {
+          val prompts = prompts() ?: return "failed"
+          if (onMain { prompts.deviceCredential(Copy.PRESENCE_TITLE) } !is PromptResult.Success) return "cancelled"
+        }
+        indices = SeedWords.fromText(text ?: return "failed", words) ?: return "failed"
+      } finally {
+        text?.wipe()
+      }
+      val phrase = indices ?: return "failed"
+      var checked = false
+      var event: SeedEvent
+      do {
+        event = showReveal(phrase, finishLabel = Copy.DONE, offerCheck = true, autoHideMillis = AUTO_HIDE_MILLIS)
+        if (event == SeedEvent.CheckMyWords && runSeedCheck(phrase) == "passed") checked = true
+      } while (event == SeedEvent.CheckMyWords)
+      if (checked) markGuardianWordsChecked(open)
+      if (checked) "checked" else if (event == SeedEvent.Done) "done" else "cancelled"
+    } catch (failure: KeyFailure) {
+      "failed"
+    } catch (locked: LockedOutException) {
+      "failed"
+    } finally {
+      indices?.fill(0)
+    }
+  }
+
+  private fun markGuardianWordsChecked(open: CoreSession) {
+    val document = openOwnStore(open)
+    try {
+      val marked = BookSection.markGuardianWordsChecked(document, System.currentTimeMillis() / MILLIS_PER_SECOND)
+      try {
+        vault.writeStore(open.slot(), open.storeSeal(marked))
+      } finally {
+        marked.wipe()
+      }
+    } catch (unreadable: UnreadableDocument) {
+      // A section from before the book keeps no check; the words are asked for again next time.
+    } finally {
+      document.wipe()
+    }
+  }
+
+  /**
+   * Replaces this persona's guardian words with ones the user types into the native word picker. Refused while the
+   * book has a vault this persona guards, because that vault's key would change under it.
+   */
+  suspend fun restoreGuardianWords(): String = flow.withLock { restoreGuardianWordsLocked() }
+
+  private suspend fun restoreGuardianWordsLocked(): String {
+    val open = session ?: return "failed"
+    val book = try {
+      bookStore(open).read()
+    } catch (failure: PairFailure) {
+      return "failed"
+    }
+    val picker = onMain { WordPickerView(requireActivity(), words).also { it.show() } }
+    val unregister = register { picker.events.trySend(PickerEvent.Cancel) }
+    try {
+      while (true) {
+        when (val event = picker.events.receive()) {
+          PickerEvent.Cancel -> return "cancelled"
+          is PickerEvent.Submit -> {
+            val seed = try {
+              core.seedFromWordIndices(event.packed)
+            } catch (failure: KeyFailure) {
+              if (failure.code != KeyFailureCode.InvalidChecksum && failure.code != KeyFailureCode.InvalidWordCount) return "failed"
+              onMain { picker.showChecksumError() }
+              continue
+            } finally {
+              event.packed.wipe()
+            }
+            return seed.use {
+              try {
+                val slot = withContext(Dispatchers.Default) { open.restoreGuardianEntropy(it, book) }
+                vault.writeSlot(open.slot(), slot)
+                markGuardianWordsChecked(open)
+                "restored"
+              } catch (failure: KeyFailure) {
+                if (failure.code == KeyFailureCode.GuardingActive) "guarding_active" else "failed"
+              }
+            }
+          }
+        }
+      }
+    } finally {
+      unregister()
+      onMain { picker.dismiss() }
+    }
+  }
 
   // Second password, backup file and restore --------------------------------------------------
 
@@ -1036,7 +1425,11 @@ class SignerController(
 
   private suspend fun setSecondPasswordLocked(): String {
     val open = session ?: return "failed"
-    if (!askCurrentPassword(open.slot(), Copy.DURESS_SECOND_TITLE)) return "cancelled"
+    val current = askCurrentPasswordKept(open.slot(), Copy.DURESS_SECOND_TITLE) ?: return "cancelled"
+    return withWiped(current) { sealSecond(open, it) }
+  }
+
+  private suspend fun sealSecond(open: CoreSession, current: ByteArray): String {
     var notice: String? = null
     while (true) {
       val next = stage.take(StageKind.Second)
@@ -1053,7 +1446,7 @@ class SignerController(
         if (!holdAndPresence(Copy.DURESS_HOLD_SET)) return "cancelled"
         // The other slot gets its own presence key; its public half is sealed into the slot.
         val presence = if (keys.hasScreenLock) keys.createPresenceKey(other(open.slot())) else null
-        withContext(Dispatchers.Default) { flows.sealOther(core, open, it, presence, keys) }
+        withContext(Dispatchers.Default) { flows.sealOther(core, open, current, it, presence, keys) }
       }
       when (outcome) {
         SecretOutcome.Done -> return "set"
@@ -1068,11 +1461,13 @@ class SignerController(
 
   private suspend fun removeSecondPasswordLocked(): String {
     val open = session ?: return "failed"
-    if (!askCurrentPassword(open.slot(), Copy.DURESS_SECOND_TITLE)) return "cancelled"
-    if (!holdAndPresence(Copy.DURESS_HOLD_REMOVE)) return "cancelled"
-    return when (withContext(Dispatchers.Default) { flows.clearOther(open, keys) }) {
-      SecretOutcome.Done -> "removed"
-      else -> "failed"
+    val current = askCurrentPasswordKept(open.slot(), Copy.DURESS_SECOND_TITLE) ?: return "cancelled"
+    return withWiped(current) {
+      if (!holdAndPresence(Copy.DURESS_HOLD_REMOVE)) return@withWiped "cancelled"
+      when (withContext(Dispatchers.Default) { flows.clearOther(open, current, keys) }) {
+        SecretOutcome.Done -> "removed"
+        else -> "failed"
+      }
     }
   }
 
@@ -1142,9 +1537,9 @@ class SignerController(
     }
   }
 
-  suspend fun restoreBackup(mode: InstallMode): RestoreOutcome = flow.withLock { restoreBackupLocked(mode) }
+  suspend fun restoreBackup(): RestoreOutcome = flow.withLock { restoreBackupLocked() }
 
-  private suspend fun restoreBackupLocked(mode: InstallMode): RestoreOutcome {
+  private suspend fun restoreBackupLocked(): RestoreOutcome {
     if (runCatching { vault.isProvisioned() }.getOrDefault(true) || !keys.supported) return RestoreOutcome.Failed("internal")
     val file = when (val picked = documents.pick()) {
       Picked.Cancelled -> return RestoreOutcome.Cancelled
@@ -1168,7 +1563,7 @@ class SignerController(
       val entered = newPassword() ?: return RestoreOutcome.Cancelled
       password = entered
       return when (val outcome = installKeys(entered, backupFile = file) { params, presenceA, presenceB ->
-        core.restore(restoring, mode, entered, params, presenceA, presenceB, keys)
+        core.restore(restoring, entered, params, presenceA, presenceB, keys)
       }) {
         is ProvisionOutcome.Provisioned -> RestoreOutcome.Restored
         ProvisionOutcome.Cancelled -> RestoreOutcome.Cancelled
@@ -1189,23 +1584,23 @@ class SignerController(
 
   private suspend fun signLocked(request: SignInput): SignOutcome {
     val open = session ?: return SignOutcome.Failed
-    val paired = readPaired(open)
-    var input = request.copy(vaults = paired.vaults)
+    // A persona whose book cannot be read signs with no vault known, so every vault rule refuses.
+    val view: BookView? = runCatching { bookFlow().view() }.getOrNull()
+    var input = request.copy(vaults = view?.activePins().orEmpty())
     // Which guardian goes into a new vault is decided here, from the pairing this phone stored,
     // and never by what the app sent.
     var guardian: VaultGuardian? = null
     (input.vault as? VaultRequest.Create)?.let { create ->
-      val peer = try {
-        PairingRules.creatable(create, input.chainId, paired.peer)
+      guardian = try {
+        bookFlow().creationGuardian(create, input.chainId)
       } catch (refused: PairFailure) {
         return SignOutcome.Blocked(listOf(NOT_PAIRED))
       }
-      guardian = VaultGuardian(peer.peerLabel, peer.peer)
     }
     // A guardian replacement is rebuilt from the stored pairing and pin; the app names only the new guardian.
     (input.vault as? VaultRequest.ReplaceGuardian)?.let { replace ->
       val rebuilt = try {
-        PairingRules.replaceable(replace, input.chainId, paired)
+        PairingRules.replaceable(replace, input.chainId, view ?: return SignOutcome.Blocked(listOf(NOT_PAIRED)))
       } catch (refused: PairFailure) {
         return SignOutcome.Blocked(listOf(NOT_PAIRED))
       }
@@ -1291,10 +1686,9 @@ class SignerController(
     val create = input.vault as? VaultRequest.Create ?: return true
     val planned = open.planVault(input.chainId, create.owner, create.guardian, create.cooldownSecs, create.salt)
     return try {
-      pairingFlow().pinOwn(planned)
+      bookFlow().pinOwn(planned)
       true
-    } catch (full: PairFailure) {
-      if (full.code != PairFailureCode.VaultsFull) throw full
+    } catch (refused: PairFailure) {
       false
     }
   }
@@ -1305,7 +1699,7 @@ class SignerController(
     val built = open.replacement(input.chainId, replace)
     val after = built.after
     return try {
-      pairingFlow().stageReplacement(
+      bookFlow().stageReplacement(
         VaultPin(input.chainId, after.safe, after.delay, after.canceller, after.guardian, after.owner),
         built.tx.nonce,
       )
@@ -1340,7 +1734,7 @@ class SignerController(
     return passwordConfirmation()
   }
 
-  private suspend fun passwordConfirmation(title: String = Copy.PASSWORD_SIGN_TITLE, body: String = Copy.PASSWORD_SIGN_BODY): Confirmation? {
+  private suspend fun passwordConfirmation(title: String = Copy.PASSWORD_SIGN_TITLE, body: String = Copy.PASSWORD_SIGN_BODY): Confirmation.Password? {
     val window = openSecret(SecretWindowSpec(title, body, Copy.PASSWORD_LABEL, SecretPurpose.SignFallback, SubmitLabel.Continue))
     val unregister = register { window.events.trySend(SecretEvent.Cancel) }
     try {
@@ -1431,6 +1825,21 @@ class SignerController(
     askPassword(currentSpec(title)) { entered ->
       withContext(Dispatchers.Default) { flows.verifyPassword(core, expected, entered, keys) }
     }
+
+  /**
+   * As [askCurrentPassword], keeping a copy of the accepted password for a core call that checks it again, such as
+   * a password change. The copy is the caller's to wipe; null when the user cancelled.
+   */
+  private suspend fun askCurrentPasswordKept(expected: SlotLetter, title: String): ByteArray? {
+    var kept: ByteArray? = null
+    val accepted = askPassword(currentSpec(title)) { entered ->
+      val outcome = withContext(Dispatchers.Default) { flows.verifyPassword(core, expected, entered, keys) }
+      if (outcome == SecretOutcome.Done) kept = entered.copyOf()
+      outcome
+    }
+    if (!accepted) kept?.wipe()
+    return if (accepted) kept else null
+  }
 
   /**
    * Asks until [check] answers Done or the user cancels. Each entry is wiped after its check;
@@ -1596,6 +2005,11 @@ class SignerController(
     const val HANDLE_BYTES = 16
     const val NOT_PAIRED = "safe_not_paired"
     const val REPLACEMENT_ATTEMPTS = "replacement_attempts"
+    const val ACCOUNT_RESERVED = "account_reserved"
+    const val BALANCE_TOO_LOW = "balance_too_low"
+    const val GUARDIAN_KEYS = 64
+    const val MIGRATION_ACCOUNTS = 64
+    const val MILLIS_PER_SECOND = 1000L
     const val AUTO_HIDE_MILLIS = 60_000L
     const val BACKUP_FILE_NAME = "vigil-backup.vigil"
     val CONFIRM_PREFIX = "VIGIL-CONFIRM-V1\n".toByteArray(Charsets.UTF_8)

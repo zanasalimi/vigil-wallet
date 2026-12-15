@@ -47,9 +47,6 @@ export type ProvisionResult =
   | { status: 'cancelled' }
   | { status: 'failed'; reason: 'hardware' | 'memory' | 'internal' | 'already_provisioned' };
 
-/** What an install is for. Both personas share it and it never changes. */
-export type InstallMode = 'wallet' | 'guardian';
-
 /**
  * The biometric unlock's answer. A password unlock reports through the field's own event. After
  * an unlock with a secret that may no longer be set, such as an old PIN, `mustSetPassword` asks
@@ -65,7 +62,8 @@ export type RecoveryPhraseResult = 'checked' | 'done' | 'cancelled' | 'failed';
 export type EraseAuth = 'password' | 'device';
 export type EraseResult = 'erased' | 'cancelled';
 
-export type PairRole = 'main' | 'guardian';
+/** Which side of a vault a pairing or a vault is on. */
+export type VaultRole = 'owner' | 'guardian';
 
 export type PairFailureReason =
   | 'not_available'
@@ -90,7 +88,15 @@ export type PairFailureReason =
   | 'malformed'
   | 'trailing_data'
   | 'plan_mismatch'
-  | 'vaults_full';
+  | 'bad_name'
+  | 'owned_full'
+  | 'guarding_full'
+  | 'already_paired'
+  | 'self_guarding'
+  | 'no_matching_key'
+  | 'keys_exhausted'
+  | 'not_paired'
+  | 'attempts_exhausted';
 
 export interface PairFailed {
   status: 'failed';
@@ -105,17 +111,28 @@ export interface PairSettings {
   expirationSecs: number;
 }
 
-/** Who this phone agreed on after both users confirmed the six digits. Public data. */
-export interface PairedPeer {
-  role: PairRole;
+/** The key a pairing signs with: a wallet account, or one of the guardian keys (index null for the old one). */
+export type PairingKey =
+  | { kind: 'account'; index: number }
+  | { kind: 'guardian'; address: string; index: number | null };
+
+/** One pairing as the signer's book holds it. Public data; labels and names are untrusted text. */
+export interface BookPairing {
+  /** The pairing transcript, 32 bytes in hex. */
+  id: string;
+  role: VaultRole;
+  key: PairingKey;
   own: string;
   peer: string;
   peerLabel: string;
+  ownerName: string;
   chainId: string;
   cooldownSecs: number;
   expirationSecs: number;
   /** Unix seconds, decimal. */
   createdAt: string;
+  /** Recovered from the seed or the guardian words rather than paired on this phone. */
+  restored: boolean;
 }
 
 /** A vault the native side recognises. Written by the signer alone, so the app only reads it. */
@@ -124,53 +141,122 @@ export interface PairedVault {
   safe: string;
   delay: string;
   canceller: string;
-  /** The guardian the vault was paired with. After a replacement it is the new one, on both phones. */
   guardian: string;
-  /** The owner account the vault was paired for. */
   owner: string;
 }
 
-export interface PairedState {
-  peer: PairedPeer | null;
-  vaults: PairedVault[];
-  /** On a main phone: the guardian paired to take over, held beside `peer` until the chain shows the change. */
-  successor?: PairedPeer | null;
+/** `inactive` vaults were forgotten or handed over; `successor` is the zero address after a forget. */
+export type BookVaultState =
+  { kind: 'provisional' } | { kind: 'checked' } | { kind: 'inactive'; successor: string };
+
+export interface BookVault {
+  pairingId: string;
+  role: VaultRole;
+  state: BookVaultState;
+  vault: PairedVault;
+  /** Guarded with wallet account 0 of an older guardian install, which stays reserved meanwhile. */
+  legacyKey: boolean;
 }
 
+/** On an owner phone: the guardian paired to take over a vault, held until the chain shows the change. */
+export interface BookSuccessor {
+  chainId: string;
+  safe: string;
+  pairing: BookPairing;
+}
+
+export interface PairingBook {
+  pairings: BookPairing[];
+  vaults: BookVault[];
+  successors: BookSuccessor[];
+}
+
+export type PairingsResult = { status: 'ok'; book: PairingBook } | PairFailed;
+/** `conversion_failed` while a record from before the book could not be converted; it is kept as it was. */
+export type BookHealthResult = { status: 'ok' } | { status: 'conversion_failed' } | PairFailed;
+
+export interface VaultLimits {
+  owned: number;
+  guarded: number;
+}
+
+/** One vault slot of a chain's read cycle. Every chain has the same number; pads are read and dropped. */
+export interface SlotPlanSlot {
+  chainId: string;
+  safe: string;
+  delay: string;
+  real: boolean;
+}
+
+export type SlotPlanResult =
+  { status: 'ok'; slots: SlotPlanSlot[]; reserves: string[] } | PairFailed;
+
 export type PairStepResult = { status: 'ok' } | PairFailed;
+/** `cancelled` when the user left the guardian words window that comes first on a phone that never checked them. */
+export type PairBeginGuardianResult = { status: 'ok' } | { status: 'cancelled' } | PairFailed;
 export type PairFramesResult = { status: 'ok'; parts: string[] } | PairFailed;
 /** What the user decided in the signer's own window; the digits are never part of it. */
 export type PairCompareResult =
-  { status: 'paired'; peer: PairedPeer } | { status: 'discarded' } | PairFailed;
+  { status: 'paired'; pairingId: string } | { status: 'discarded' } | PairFailed;
 export type PairJoinResult = { status: 'joined'; vault: PairedVault } | PairFailed;
-/** `declined` when the user did not vouch for the guardian address in the signer's own window. */
-export type PairRecoverResult =
-  { status: 'pinned'; vault: PairedVault } | { status: 'declined' } | PairFailed;
+/** `declined` when the user did not vouch for the other key in the signer's own window. */
+export type PairRecoverResult = { status: 'pinned' } | { status: 'declined' } | PairFailed;
 
-/** A vault found again from the seed, as the app read it from the chain. The owner is never part of it. */
-export interface RecoveredVault {
-  safe: string;
-  delay: string;
-  canceller: string;
-  guardian: string;
-  cooldownSecs: number;
+/** A vault found again from the seed or the guardian words, as the app read it from the chain. */
+export interface RecoveredVaultInput {
+  role: VaultRole;
+  /** The wallet account of an owned vault; ignored for a guarded one, whose key the core finds itself. */
+  account: number;
+  config: VaultConfigInput;
+  chainId: string;
+  /** The block the vault was found at, decimal. */
+  foundAt: string;
 }
-/** A vault found again on a guardian phone restored from its words. The guardian is this phone's own account. */
-export interface RecoveredGuardianVault {
-  safe: string;
-  delay: string;
-  canceller: string;
-  /** The vault's other key, which the user vouches for in the signer's own window. */
-  owner: string;
-  cooldownSecs: number;
-}
+
 /** `declined` when the user said no in the signer's own window; the signer changed nothing. */
 export type PairForgetResult = { status: 'forgotten' } | { status: 'declined' } | PairFailed;
 
-/** A request that passed every check: the fields, and the hash the core computed from them. */
+/** A request that passed every check: the fields, the hash the core computed and when it expires. */
 export type ReleaseReadResult =
-  { status: 'read'; chainId: string; safeTx: SafeTxInput; hash: string } | PairFailed;
+  | { status: 'read'; chainId: string; safeTx: SafeTxInput; hash: string; expiresAt: string }
+  | PairFailed;
 export type ReleaseAcceptResult = { status: 'accepted'; signature: string } | PairFailed;
+
+/** An `eth_call` the core asks for: `data` is lowercase hex without prefix. */
+export interface ChainCall {
+  to: string;
+  data: string;
+}
+
+export type CancelReadsResult = { status: 'ok'; reads: ChainCall[] } | PairFailed;
+
+/** The fee fields of a guardian transaction, all decimal. */
+export interface GuardianFee {
+  nonce: string;
+  maxFeePerGas: string;
+  maxPriorityFeePerGas: string;
+  gasLimit: string;
+}
+
+/** `stale`: the Delay's counters moved since they were read; read them again. */
+export type GuardianTxResult =
+  | { status: 'signed'; signedTx: string }
+  | { status: 'rejected' }
+  | { status: 'blocked'; reasons: string[] }
+  | { status: 'stale' }
+  | PairFailed;
+
+export type ReleaseApproveResult =
+  | { status: 'approved'; parts: string[] }
+  | { status: 'rejected' }
+  | { status: 'blocked'; reasons: string[] }
+  | { status: 'stale' }
+  | PairFailed;
+
+/** 'checked' means the 3-word check passed during this showing; viewing alone is only 'done'. */
+export type GuardianWordsResult = 'checked' | 'done' | 'cancelled' | 'failed';
+/** `guarding_active` while this persona guards a vault, whose key would change under it. */
+export type GuardianWordsRestoreResult = 'restored' | 'cancelled' | 'guarding_active' | 'failed';
 
 /** Which key signs. Mirrors the contract's `Signer`. */
 export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
@@ -352,7 +438,7 @@ interface SignerModule {
   checkSeed(handle: SeedHandle): Promise<SeedCheckResult>;
   pickSeed(): Promise<PickSeedResult>;
   discardSeed(handle: SeedHandle): Promise<void>;
-  provision(handle: SeedHandle, mode: InstallMode): Promise<ProvisionResult>;
+  provision(handle: SeedHandle): Promise<ProvisionResult>;
   /** Biometric only; resolves `cancelled` without a prompt while the password is required. */
   unlock(): Promise<UnlockResult>;
   /**
@@ -367,9 +453,6 @@ interface SignerModule {
   changePassword(): Promise<ChangePasswordResult>;
   showRecoveryPhrase(): Promise<RecoveryPhraseResult>;
   address(index: number): Promise<string>;
-  /** Throws while locked. Known only once a persona is open. */
-  installMode(): InstallMode;
-  paired(): PairedState;
   /**
    * Blocks screenshots and recording while a screen that shows balances, addresses, words, codes
    * or a request is open. Below Android 13 this is also what keeps it out of recents.
@@ -379,18 +462,33 @@ interface SignerModule {
   markOwnPrompt(): void;
   /** Milliseconds since a marked prompt opened, or null when none is live (at most 120 s). */
   ownPromptAgeMs(): number | null;
-  pairBegin(
-    role: PairRole,
+  /** What the open persona is paired with and which vaults it recognises. */
+  pairings(): Promise<PairingsResult>;
+  bookHealth(): Promise<BookHealthResult>;
+  /** `[0]` while wallet account 0 is the guardian key of an older guardian install. */
+  reservedAccounts(): Promise<number[]>;
+  vaultLimits(): VaultLimits;
+  /** The vaults to read on one chain: always the same number of slots, pads where there is no vault. */
+  bookSlotPlan(chainId: string): Promise<SlotPlanResult>;
+  /** The 64 guardian key addresses, whose nonces and balances the app reads before a guardian pairing. */
+  guardianKeyAddresses(): Promise<string[]>;
+  /** Owner: starts a pairing for wallet account `account` under the terms in `settings`. */
+  pairBeginMain(
     label: string,
     account: number,
-    settings: PairSettings | null,
+    settings: PairSettings,
+    ownerName: string,
   ): Promise<PairStepResult>;
   /**
-   * Main phone: pairs the guardian that is to take over a vault. The account and the vault terms come from
-   * the pairing in force, so the app chooses nothing but this phone's label. The result is kept beside that
-   * pairing, which stays until the chain shows the change.
+   * Guardian: starts a pairing. `usedOnChain[i]` says whether guardian key i has a nonce or a balance, so a
+   * fresh key is picked. On a phone that never checked its guardian words they are shown first.
    */
-  pairBeginReplacement(label: string): Promise<PairStepResult>;
+  pairBeginGuardian(label: string, usedOnChain: boolean[]): Promise<PairBeginGuardianResult>;
+  /**
+   * Owner: pairs the guardian that is to take over a vault. The account and the vault terms come from
+   * the pairing that holds it, so the app chooses nothing but this phone's label.
+   */
+  pairBeginReplacement(chainId: string, safe: string, label: string): Promise<PairStepResult>;
   /** The text parts of the frame to show next, as the core encoded them. */
   pairFrames(): Promise<PairFramesResult>;
   pairAccept(parts: string[]): Promise<PairStepResult>;
@@ -399,86 +497,90 @@ interface SignerModule {
    * never receives the digits and has no call that says they match.
    */
   pairCompare(): Promise<PairCompareResult>;
-  /** The guardian takes the vault plan frame; the signer pins the vault only if it fits the pairing. */
   /**
-   * The signed vault plan frame for the stored pairing, to show the guardian. Only the salt, 32
+   * Owner: the signed vault plan frame for a pairing, to show the guardian. Only the salt, 32
    * bytes in hex, comes from the app; the guardian, owner, network and delay come from the pairing.
    */
-  pairPlan(salt: string): Promise<PairFramesResult>;
-  pairJoin(parts: string[]): Promise<PairJoinResult>;
+  pairPlan(pairingId: string, salt: string): Promise<PairFramesResult>;
+  /** Guardian: takes the vault plan frame; the signer pins the vault only if it fits the pairing. */
+  pairJoin(pairingId: string, parts: string[]): Promise<PairJoinResult>;
+  /** Guardian: a vault handed over after a replacement; the reads must show this phone as its guardian. */
+  pairJoinMoved(pairingId: string, parts: string[], snapshot: string[]): Promise<PairJoinResult>;
   /**
-   * Main phone: the text parts that ask the guardian to co-sign a Safe transaction. `ownerSignature`
+   * Owner: the text parts that ask the guardian to co-sign a Safe transaction. `ownerSignature`
    * is this phone's own signature over it, 65 bytes in hex. The pairing and the vault come from the
-   * signer's stored record, so a transaction for any other vault is refused.
+   * signer's book, so a transaction for any other vault is refused.
    */
   pairRelease(
     chainId: string,
     safeTx: SafeTxInput,
     ownerSignature: string,
   ): Promise<PairFramesResult>;
-  /**
-   * Main phone: the frame that hands a vault whose guardian was just replaced to the new guardian. It is
-   * built from the pin and the pairing the signer stored, and only for a vault whose pinned guardian is
-   * the one this phone is now paired with.
-   */
+  /** Owner: the frame that hands a vault whose guardian was just replaced to the new guardian. */
   pairMove(chainId: string, safe: string): Promise<PairFramesResult>;
-  /** Guardian: the request in the scanned parts, if it is fresh, from the paired main phone and for a vault this phone guards. */
+  /** Guardian: the request in the scanned or pasted parts, if it is fresh and for a vault this phone guards. */
   pairReleaseRead(parts: string[]): Promise<ReleaseReadResult>;
-  /** Guardian: the text parts that carry its 65-byte signature over the transaction back. */
-  pairReleaseAnswer(
+  /**
+   * Guardian: signs the request read last after the signing sheet and returns the parts that carry the
+   * signature back. `replacement` is set when the request replaces this guardian; the core rebuilds it.
+   */
+  pairReleaseApprove(
     chainId: string,
-    safeTx: SafeTxInput,
-    signature: string,
-  ): Promise<PairFramesResult>;
-  /** Main phone: the guardian's signature in the scanned parts, if it is for exactly this transaction. */
+    safe: string,
+    replacement: ReplaceGuardianInput | null,
+  ): Promise<ReleaseApproveResult>;
+  /** Owner: the guardian's signature in the scanned parts, if it is for exactly this transaction. */
   pairReleaseAccept(
     chainId: string,
     safeTx: SafeTxInput,
     parts: string[],
   ): Promise<ReleaseAcceptResult>;
   pairCancel(): Promise<void>;
+  /** Guardian: the two Delay reads a cancel is built from. */
+  guardianCancelReads(chainId: string, safe: string): Promise<CancelReadsResult>;
+  /**
+   * Guardian: stops every queued withdrawal of a vault up to `newTxNonce`. The core checks it against the
+   * answers to the two reads and builds the call from the vault it holds; the app gives only the fees.
+   */
+  guardianCancel(
+    chainId: string,
+    safe: string,
+    newTxNonce: string,
+    delayReads: string[],
+    fee: GuardianFee,
+  ): Promise<GuardianTxResult>;
+  /** Guardian: the guardian key's balance, less the fee, to wallet account `toAccount` of this persona. */
+  guardianSweep(
+    chainId: string,
+    safe: string,
+    toAccount: number,
+    balance: string,
+    fee: GuardianFee,
+  ): Promise<GuardianTxResult>;
   /**
    * The app's reads of this vault, as the raw results of the core's read list in order (hex). The signer
-   * keeps the pin for good only if the core accepts them as the vault it stored; the app's word is not enough.
+   * keeps the vault for good only if the core accepts them as the one it stored.
    */
   pairVerified(chainId: string, safe: string, snapshot: string[]): Promise<PairStepResult>;
-  /**
-   * The app's reads of the vault after a replacement this phone signed, in the same form. The signer
-   * applies the pin it staged when it signed, and only if the core accepts the reads as that pin and,
-   * on a main phone, the old guardian's signature has arrived; otherwise it refuses and the pin stays.
-   */
+  /** The reads after a replacement this phone signed; the staged change applies only if the core agrees. */
   pairReplaced(chainId: string, safe: string, snapshot: string[]): Promise<PairStepResult>;
   /**
-   * A vault found again from the seed. The signer checks the reads with the core against the account it
-   * derives itself, then has the user vouch for the guardian address in its own window unless this phone
-   * is paired with that guardian already, and only then pins the vault.
+   * A vault found again from the seed or the guardian words. The core checks the reads against the keys it
+   * derives itself, and the user vouches for the other key in the signer's own window unless the book does.
    */
-  pairRecover(
-    chainId: string,
-    account: number,
-    vault: RecoveredVault,
-    snapshot: string[],
-  ): Promise<PairRecoverResult>;
+  pairRecover(vault: RecoveredVaultInput, snapshot: string[]): Promise<PairRecoverResult>;
   /**
-   * A guardian phone restored from its words. The signer checks the reads with the core against the account it
-   * derives itself as the guardian, has the user vouch for the owner's address in its own window, and only then pins
-   * the vault. Stopping a withdrawal works afterwards; anything that needs the main phone waits for a new pairing.
-   */
-  pairRecoverGuardian(
-    chainId: string,
-    vault: RecoveredGuardianVault,
-    snapshot: string[],
-  ): Promise<PairRecoverResult>;
-  /**
-   * The guardian drops a vault after a native dialog, and after the PIN while it is still the vault's guardian. The
-   * chain is not touched: the vault still needs this phone's key.
+   * Drops a vault after a native dialog, and after the password while this phone still guards it. The
+   * chain is not touched.
    */
   pairForget(chainId: string, safe: string): Promise<PairForgetResult>;
-  /**
-   * A setup failed or was given up: the signer drops the plan salt and the unchecked pin, so the
-   * next attempt needs a new plan. The salt cannot be dropped from JavaScript, which never holds it.
-   */
+  /** A setup failed or was given up: the plan salt and the unchecked vault are dropped. */
   pairAbandon(): Promise<PairStepResult>;
+  guardianWordsChecked(): Promise<boolean>;
+  /** The guardian words in the signer's own window after the password, with the 3-word check offered. */
+  showGuardianWords(): Promise<GuardianWordsResult>;
+  /** Replaces this persona's guardian words with ones typed into the signer's own word picker. */
+  restoreGuardianWords(): Promise<GuardianWordsRestoreResult>;
   /** `token` names this session; a later `sealStore` must present it or the write is refused. */
   openStore(): Promise<OpenedStore>;
   sealStore(token: string, document: string): Promise<void>;
@@ -510,7 +612,7 @@ interface FlowsModule {
   /** Hands the sealed file to the platform share sheet or document picker. */
   exportBackup(): Promise<BackupExportResult>;
   /** Document picker, native backup password field and password creation; restores and unlocks. */
-  restoreBackup(mode: InstallMode): Promise<RestoreResult>;
+  restoreBackup(): Promise<RestoreResult>;
 }
 
 /** One fetched page of the signed flag feed, kept exactly as the server sent it. */
@@ -644,8 +746,8 @@ export function discardSeed(handle: SeedHandle): Promise<void> {
   return signer().discardSeed(handle);
 }
 
-export function provision(handle: SeedHandle, mode: InstallMode): Promise<ProvisionResult> {
-  return signer().provision(handle, mode);
+export function provision(handle: SeedHandle): Promise<ProvisionResult> {
+  return signer().provision(handle);
 }
 
 export function unlock(): Promise<UnlockResult> {
@@ -688,33 +790,56 @@ export function address(index: number): Promise<string> {
   return signer().address(index);
 }
 
-export function installMode(): InstallMode {
-  return signer().installMode();
-}
-
-export function paired(): PairedState {
-  return signer().paired();
-}
-
 export function setScreenSecure(secure: boolean): void {
   signer().setScreenSecure(secure);
 }
 
-export function pairBegin(
-  role: PairRole,
+export function pairings(): Promise<PairingsResult> {
+  return signer().pairings();
+}
+
+export function bookHealth(): Promise<BookHealthResult> {
+  return signer().bookHealth();
+}
+
+export function reservedAccounts(): Promise<number[]> {
+  return signer().reservedAccounts();
+}
+
+export function vaultLimits(): VaultLimits {
+  return signer().vaultLimits();
+}
+
+export function bookSlotPlan(chainId: string): Promise<SlotPlanResult> {
+  return signer().bookSlotPlan(chainId);
+}
+
+export function guardianKeyAddresses(): Promise<string[]> {
+  return signer().guardianKeyAddresses();
+}
+
+export function pairBeginMain(
   label: string,
   account: number,
-  settings: PairSettings | null,
+  settings: PairSettings,
+  ownerName: string,
 ): Promise<PairStepResult> {
-  return signer().pairBegin(role, label, account, settings);
+  return signer().pairBeginMain(label, account, settings, ownerName);
 }
 
-export function pairBeginReplacement(label: string): Promise<PairStepResult> {
-  return signer().pairBeginReplacement(label);
+export function pairBeginGuardian(
+  label: string,
+  usedOnChain: boolean[],
+): Promise<PairBeginGuardianResult> {
+  return signer().pairBeginGuardian(label, usedOnChain);
 }
 
-export function pairMove(chainId: string, safe: string): Promise<PairFramesResult> {
-  return signer().pairMove(chainId, safe);
+export function pairBeginReplacement(
+  chainId: string,
+  safe: string,
+  label: string,
+): Promise<PairStepResult> {
+  return signer().pairBeginReplacement(chainId, safe, label);
 }
 
 export function pairFrames(): Promise<PairFramesResult> {
@@ -729,8 +854,24 @@ export function pairCompare(): Promise<PairCompareResult> {
   return signer().pairCompare();
 }
 
-export function pairJoin(parts: string[]): Promise<PairJoinResult> {
-  return signer().pairJoin(parts);
+export function pairPlan(pairingId: string, salt: string): Promise<PairFramesResult> {
+  return signer().pairPlan(pairingId, salt);
+}
+
+export function pairJoin(pairingId: string, parts: string[]): Promise<PairJoinResult> {
+  return signer().pairJoin(pairingId, parts);
+}
+
+export function pairJoinMoved(
+  pairingId: string,
+  parts: string[],
+  snapshot: string[],
+): Promise<PairJoinResult> {
+  return signer().pairJoinMoved(pairingId, parts, snapshot);
+}
+
+export function pairMove(chainId: string, safe: string): Promise<PairFramesResult> {
+  return signer().pairMove(chainId, safe);
 }
 
 export function pairRelease(
@@ -745,12 +886,12 @@ export function pairReleaseRead(parts: string[]): Promise<ReleaseReadResult> {
   return signer().pairReleaseRead(parts);
 }
 
-export function pairReleaseAnswer(
+export function pairReleaseApprove(
   chainId: string,
-  safeTx: SafeTxInput,
-  signature: string,
-): Promise<PairFramesResult> {
-  return signer().pairReleaseAnswer(chainId, safeTx, signature);
+  safe: string,
+  replacement: ReplaceGuardianInput | null,
+): Promise<ReleaseApproveResult> {
+  return signer().pairReleaseApprove(chainId, safe, replacement);
 }
 
 export function pairReleaseAccept(
@@ -761,12 +902,32 @@ export function pairReleaseAccept(
   return signer().pairReleaseAccept(chainId, safeTx, parts);
 }
 
-export function pairPlan(salt: string): Promise<PairFramesResult> {
-  return signer().pairPlan(salt);
-}
-
 export function pairCancel(): Promise<void> {
   return signer().pairCancel();
+}
+
+export function guardianCancelReads(chainId: string, safe: string): Promise<CancelReadsResult> {
+  return signer().guardianCancelReads(chainId, safe);
+}
+
+export function guardianCancel(
+  chainId: string,
+  safe: string,
+  newTxNonce: string,
+  delayReads: string[],
+  fee: GuardianFee,
+): Promise<GuardianTxResult> {
+  return signer().guardianCancel(chainId, safe, newTxNonce, delayReads, fee);
+}
+
+export function guardianSweep(
+  chainId: string,
+  safe: string,
+  toAccount: number,
+  balance: string,
+  fee: GuardianFee,
+): Promise<GuardianTxResult> {
+  return signer().guardianSweep(chainId, safe, toAccount, balance, fee);
 }
 
 export function pairVerified(
@@ -786,20 +947,10 @@ export function pairReplaced(
 }
 
 export function pairRecover(
-  chainId: string,
-  account: number,
-  vault: RecoveredVault,
+  vault: RecoveredVaultInput,
   snapshot: string[],
 ): Promise<PairRecoverResult> {
-  return signer().pairRecover(chainId, account, vault, snapshot);
-}
-
-export function pairRecoverGuardian(
-  chainId: string,
-  vault: RecoveredGuardianVault,
-  snapshot: string[],
-): Promise<PairRecoverResult> {
-  return signer().pairRecoverGuardian(chainId, vault, snapshot);
+  return signer().pairRecover(vault, snapshot);
 }
 
 export function pairForget(chainId: string, safe: string): Promise<PairForgetResult> {
@@ -808,6 +959,18 @@ export function pairForget(chainId: string, safe: string): Promise<PairForgetRes
 
 export function pairAbandon(): Promise<PairStepResult> {
   return signer().pairAbandon();
+}
+
+export function guardianWordsChecked(): Promise<boolean> {
+  return signer().guardianWordsChecked();
+}
+
+export function showGuardianWords(): Promise<GuardianWordsResult> {
+  return signer().showGuardianWords();
+}
+
+export function restoreGuardianWords(): Promise<GuardianWordsRestoreResult> {
+  return signer().restoreGuardianWords();
 }
 
 export function openStore(): Promise<OpenedStore> {
@@ -854,8 +1017,8 @@ export function exportBackup(): Promise<BackupExportResult> {
   return flows().exportBackup();
 }
 
-export function restoreBackup(mode: InstallMode): Promise<RestoreResult> {
-  return flows().restoreBackup(mode);
+export function restoreBackup(): Promise<RestoreResult> {
+  return flows().restoreBackup();
 }
 
 export function installFlagsLoad(): Promise<string | null> {

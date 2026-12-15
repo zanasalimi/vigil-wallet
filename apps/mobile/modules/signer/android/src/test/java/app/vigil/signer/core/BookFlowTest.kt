@@ -1,0 +1,370 @@
+package app.vigil.signer.core
+
+import java.lang.reflect.Proxy
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A stand-in for an interface where only the calls a test names answer. Kotlin adds a suffix to the JVM name of
+ * a function that takes an unsigned number, so names are compared without it.
+ */
+private inline fun <reified T> fake(crossinline answer: (name: String, args: List<Any?>) -> Any?): T =
+  Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, args ->
+    answer(method.name.substringBefore('-'), args?.toList().orEmpty())
+  } as T
+
+private class MemoryBook(var book: ByteArray) : BookStore {
+  var writes = 0
+
+  override fun read() = book.copyOf()
+
+  override fun write(book: ByteArray) {
+    writes += 1
+    this.book = book.copyOf()
+  }
+}
+
+private val STORED = byteArrayOf(1)
+private val NEXT = byteArrayOf(2)
+private val OWNER_ID = ByteArray(32) { 3 }
+private val GUARDIAN_ID = ByteArray(32) { 4 }
+private val SUCCESSOR_ID = ByteArray(32) { 5 }
+private const val OWNER = "0x00000000000000000000000000000000000000a1"
+private const val GUARDIAN = "0x00000000000000000000000000000000000000b2"
+private const val NEW_GUARDIAN = "0x00000000000000000000000000000000000000b3"
+private const val SAFE = "0x00000000000000000000000000000000000000c3"
+private val SETTINGS = PairingSettings(11155111u, 86_400u, 604_800u)
+private val VAULT = VaultKey(11155111u, SAFE)
+private val PIN = VaultPin(11155111u, SAFE, "0x00000000000000000000000000000000000000d4", "0x00000000000000000000000000000000000000e5", GUARDIAN, OWNER)
+
+private fun pairing(id: ByteArray, role: VaultRole, own: String, peer: String, account: UInt = 2u) =
+  BookPairing(
+    id = id,
+    role = role,
+    key = if (role == VaultRole.Owner) PairKeyRef.Account(account) else PairKeyRef.Guardian(GuardianKeyRef.Tree(0), own),
+    own = own,
+    peer = peer,
+    peerLabel = "Other phone",
+    ownerName = "Sam",
+    settings = SETTINGS,
+    createdAt = 1u,
+    restored = false,
+  )
+
+private fun record(id: ByteArray) =
+  PairingRecord(PairedRole.Main, OWNER, GUARDIAN, ByteArray(33), "Other phone", "Sam", SETTINGS, 1u, id)
+
+private fun view(vararg vaults: BookVault, pairings: List<BookPairing> = listOf(pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN))) =
+  BookView(pairings, vaults.toList(), emptyList())
+
+private fun held(role: VaultRole, state: PinStatus = PinStatus.Checked) =
+  BookVault(if (role == VaultRole.Owner) OWNER_ID else GUARDIAN_ID, role, state, PIN, legacyKey = false)
+
+/**
+ * A core whose transitions all return [NEXT] unless [refuse] names them; [calls] lists what ran, in order. Written
+ * out rather than proxied, because a proxy wraps the core's refusals in an undeclared-exception error.
+ */
+private class Core(private val shown: BookView, private val refuse: Set<String> = emptySet()) {
+  val calls = mutableListOf<String>()
+  val args = mutableMapOf<String, List<Any?>>()
+
+  private fun <T> call(name: String, vararg given: Any?, answer: () -> T): T {
+    calls += name
+    args[name] = given.toList()
+    if (name in refuse) throw BookFailure(BookFailureCode.Mismatch)
+    return answer()
+  }
+
+  private fun next(name: String, vararg given: Any?) = call(name, *given) { NEXT }
+
+  val book = object : BookCore {
+    override fun empty() = next("empty")
+
+    override fun view(book: ByteArray) = call("view", book) { shown }
+
+    override fun fromRecordJson(json: ByteArray, accounts: List<String>) = next("fromRecordJson", json, accounts)
+
+    override fun record(book: ByteArray, pairing: ByteArray) = call("record", book, pairing) { record(pairing) }
+
+    override fun slotPlan(book: ByteArray, chainId: ULong): SlotPlanData = error("unused")
+
+    override fun planned(book: ByteArray, pairing: ByteArray, salt: ByteArray) = next("planned", book, pairing, salt)
+
+    override fun provisional(book: ByteArray, pairing: ByteArray, pin: VaultPin) = next("provisional", book, pairing, pin)
+
+    override fun verified(book: ByteArray, vault: VaultKey, reads: List<ByteArray>) = next("verified", book, vault, reads)
+
+    override fun staged(book: ByteArray, vault: VaultKey, replacement: VaultPin, successor: PairingRecord, safeNonce: String) =
+      next("staged", book, vault, replacement, successor, safeNonce)
+
+    override fun handingOver(book: ByteArray, vault: VaultKey, replacement: VaultPin, safeNonce: String) =
+      next("handingOver", book, vault, replacement, safeNonce)
+
+    override fun cosigned(book: ByteArray, vault: VaultKey) = next("cosigned", book, vault)
+
+    override fun replaced(book: ByteArray, vault: VaultKey, reads: List<ByteArray>) = next("replaced", book, vault, reads)
+
+    override fun joined(book: ByteArray, pairing: ByteArray, moved: List<String>, reads: List<ByteArray>) =
+      next("joined", book, pairing, moved, reads)
+
+    override fun forget(book: ByteArray, vault: VaultKey) = next("forget", book, vault)
+
+    override fun abandon(book: ByteArray) = next("abandon", book)
+
+    override fun renamed(book: ByteArray, pairing: ByteArray, name: String) = next("renamed", book, pairing, name)
+
+    override fun delayNonceReads(book: ByteArray, vault: VaultKey): List<ChainCallData> = error("unused")
+
+    override fun maxOwnedVaults() = 2
+
+    override fun maxGuardedVaults() = 2
+  }
+}
+
+class BookFlowTest {
+  private fun session(answer: (String, List<Any?>) -> Any? = { name, _ -> error("unexpected $name") }): CoreSession =
+    fake { name, args -> if (name == "close") Unit else answer(name, args) }
+
+  @Test
+  fun `a refused transition stores nothing`() {
+    val store = MemoryBook(STORED)
+    val core = Core(view(held(VaultRole.Owner, PinStatus.Provisional)), refuse = setOf("verified"))
+    val flow = BookFlow(core.book, session(), store)
+    val failure = assertThrows(PairFailure::class.java) { flow.verified(VAULT, listOf(ByteArray(32))) }
+    assertEquals(PairFailureCode.PlanMismatch, failure.code)
+    assertEquals(0, store.writes)
+    assertArrayEquals(STORED, store.book)
+  }
+
+  @Test
+  fun `an accepted transition stores exactly what the core returned`() {
+    val store = MemoryBook(STORED)
+    BookFlow(Core(view()).book, session(), store).verified(VAULT, emptyList())
+    assertArrayEquals(NEXT, store.book)
+  }
+
+  @Test
+  fun `matching digits store the confirmed book and return the transcript as the pairing id`() = runBlocking {
+    val store = MemoryBook(STORED)
+    var confirmedWith: Pair<Boolean, ByteArray>? = null
+    var closed = false
+    val exchange: CorePairing = fake { name, args ->
+      when (name) {
+        "code" -> "123456"
+        "confirm" -> {
+          confirmedWith = (args[0] as Boolean) to (args[1] as ByteArray)
+          Confirmed(record(OWNER_ID), NEXT)
+        }
+        "close" -> { closed = true; Unit }
+        else -> error(name)
+      }
+    }
+    val flow = BookFlow(Core(view()).book, session { name, _ -> if (name == "beginMain") exchange else error(name) }, store)
+    flow.beginMain(2u, "This phone", "Sam", SETTINGS)
+    var shown: String? = null
+    val id = flow.compare { shown = it; true }
+    assertEquals("123456", shown)
+    assertArrayEquals(OWNER_ID, id)
+    assertEquals(true, confirmedWith?.first)
+    assertArrayEquals(STORED, confirmedWith?.second)
+    assertArrayEquals(NEXT, store.book)
+    assertTrue(closed)
+  }
+
+  @Test
+  fun `digits that differ store nothing`() = runBlocking {
+    val store = MemoryBook(STORED)
+    val exchange: CorePairing = fake { name, _ ->
+      when (name) {
+        "code" -> "123456"
+        "confirm" -> null
+        else -> Unit
+      }
+    }
+    val flow = BookFlow(Core(view()).book, session { _, _ -> exchange }, store)
+    flow.beginMain(2u, "This phone", "Sam", SETTINGS)
+    assertNull(flow.compare { false })
+    assertEquals(0, store.writes)
+  }
+
+  @Test
+  fun `a plan is stored only once it is signed`() {
+    val store = MemoryBook(STORED)
+    val core = Core(view())
+    val flow = BookFlow(core.book, session { name, _ -> if (name == "signPlan") throw IllegalStateException("refused") else error(name) }, store)
+    assertThrows(IllegalStateException::class.java) { flow.plan(OWNER_ID, ByteArray(32)) }
+    assertEquals(0, store.writes)
+
+    val signed = BookFlow(core.book, session { name, args -> if (name == "signPlan") listOf("frame:${args[0]}") else error(name) }, store)
+    assertEquals(listOf("frame:2"), signed.plan(OWNER_ID, ByteArray(32)))
+    assertArrayEquals(NEXT, store.book)
+  }
+
+  @Test
+  fun `a plan for a pairing the book does not hold is refused before anything is signed`() {
+    val store = MemoryBook(STORED)
+    val flow = BookFlow(Core(view()).book, session(), store)
+    val failure = assertThrows(PairFailure::class.java) { flow.plan(GUARDIAN_ID, ByteArray(32)) }
+    assertEquals(PairFailureCode.NotPaired, failure.code)
+  }
+
+  @Test
+  fun `a created vault is pinned under the pairing with its owner and guardian`() {
+    val other = pairing(SUCCESSOR_ID, VaultRole.Owner, OWNER, NEW_GUARDIAN)
+    val core = Core(view(pairings = listOf(other, pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN))))
+    val store = MemoryBook(STORED)
+    val planned = PlannedVault(11155111u, OWNER, GUARDIAN.uppercase().replace("0X", "0x"), 86_400u, 604_800u, SAFE, PIN.delay, PIN.canceller)
+    BookFlow(core.book, session(), store).pinOwn(planned)
+    assertArrayEquals(OWNER_ID, core.args.getValue("provisional")[1] as ByteArray)
+    assertArrayEquals(NEXT, store.book)
+  }
+
+  @Test
+  fun `a created vault with no matching pairing is not pinned`() {
+    val store = MemoryBook(STORED)
+    val planned = PlannedVault(11155111u, OWNER, NEW_GUARDIAN, 86_400u, 604_800u, SAFE, PIN.delay, PIN.canceller)
+    val failure = assertThrows(PairFailure::class.java) { BookFlow(Core(view()).book, session(), store).pinOwn(planned) }
+    assertEquals(PairFailureCode.NotPaired, failure.code)
+    assertEquals(0, store.writes)
+  }
+
+  @Test
+  fun `forgetting an owned vault asks once and never for the password`() = runBlocking {
+    val store = MemoryBook(STORED)
+    var guarding: Boolean? = null
+    var authorized = false
+    val forgotten = BookFlow(Core(view(held(VaultRole.Owner))).book, session(), store)
+      .forgotten(VAULT, confirm = { guarding = it; true }, authorize = { authorized = true; true })
+    assertTrue(forgotten)
+    assertEquals(false, guarding)
+    assertFalse(authorized)
+    assertArrayEquals(NEXT, store.book)
+  }
+
+  @Test
+  fun `forgetting a guarded vault needs the password and keeps the pin without it`() = runBlocking {
+    val store = MemoryBook(STORED)
+    val core = Core(view(held(VaultRole.Guardian), pairings = listOf(pairing(GUARDIAN_ID, VaultRole.Guardian, GUARDIAN, OWNER))))
+    var guarding: Boolean? = null
+    val forgotten = BookFlow(core.book, session(), store).forgotten(VAULT, confirm = { guarding = it; true }, authorize = { false })
+    assertFalse(forgotten)
+    assertEquals(true, guarding)
+    assertEquals(0, store.writes)
+  }
+
+  private val found = RecoveredVaultData(
+    VaultRole.Owner, 2u, VaultConfigData(SAFE, PIN.delay, PIN.canceller, OWNER, GUARDIAN, 86_400u, 604_800u), 11155111u, 9u,
+  )
+
+  @Test
+  fun `a recovered vault a pairing vouches for is pinned without asking`() = runBlocking {
+    val store = MemoryBook(STORED)
+    val flow = BookFlow(Core(view()).book, session { name, _ ->
+      if (name == "recovered") RecoveredBook(NEXT, reserveAccountZero = false, pinned = true) else error(name)
+    }, store)
+    assertTrue(flow.recovered(found, emptyList(), GUARDIAN) { error("must not ask") })
+    assertArrayEquals(NEXT, store.book)
+  }
+
+  @Test
+  fun `a recovered vault is pinned only after the user vouches for the other key`() = runBlocking {
+    val vouched = mutableListOf<Boolean>()
+    val answer = { name: String, args: List<Any?> ->
+      if (name != "recovered") error(name)
+      val asked = args[3] as Boolean
+      vouched += asked
+      RecoveredBook(NEXT, reserveAccountZero = false, pinned = asked)
+    }
+    val declined = MemoryBook(STORED)
+    var askedAbout: String? = null
+    assertFalse(BookFlow(Core(view()).book, session(answer), declined).recovered(found, emptyList(), GUARDIAN) { askedAbout = it; false })
+    assertEquals(GUARDIAN, askedAbout)
+    assertEquals(0, declined.writes)
+
+    val accepted = MemoryBook(STORED)
+    assertTrue(BookFlow(Core(view()).book, session(answer), accepted).recovered(found, emptyList(), GUARDIAN) { true })
+    assertEquals(listOf(false, false, true), vouched)
+    assertArrayEquals(NEXT, accepted.book)
+  }
+
+  @Test
+  fun `a recovery that would need account 0 reserved is refused and stores nothing`() = runBlocking {
+    val store = MemoryBook(STORED)
+    val flow = BookFlow(Core(view()).book, session { name, _ ->
+      when (name) {
+        "recovered" -> RecoveredBook(NEXT, reserveAccountZero = true, pinned = true)
+        "reservesAccountZero" -> false
+        else -> error(name)
+      }
+    }, store)
+    val failure = assertThrows(PairFailure::class.java) { runBlocking { flow.recovered(found, emptyList(), GUARDIAN) { true } } }
+    assertEquals(PairFailureCode.NotAvailable, failure.code)
+    assertEquals(0, store.writes)
+  }
+
+  @Test
+  fun `an owner stages a replacement with the record of the pairing with the new guardian`() {
+    val successor = pairing(SUCCESSOR_ID, VaultRole.Owner, OWNER, NEW_GUARDIAN)
+    val core = Core(view(held(VaultRole.Owner), pairings = listOf(pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN), successor)))
+    val store = MemoryBook(STORED)
+    BookFlow(core.book, session(), store).stageReplacement(PIN.copy(guardian = NEW_GUARDIAN), "7")
+    assertTrue("staged" in core.calls)
+    assertFalse("handingOver" in core.calls)
+    assertArrayEquals(SUCCESSOR_ID, (core.args.getValue("staged")[3] as PairingRecord).transcript)
+    assertArrayEquals(NEXT, store.book)
+  }
+
+  @Test
+  fun `an owner with no pairing for the new guardian stages nothing`() {
+    val store = MemoryBook(STORED)
+    val failure = assertThrows(PairFailure::class.java) {
+      BookFlow(Core(view(held(VaultRole.Owner))).book, session(), store).stageReplacement(PIN.copy(guardian = NEW_GUARDIAN), "7")
+    }
+    assertEquals(PairFailureCode.NotPaired, failure.code)
+    assertEquals(0, store.writes)
+  }
+
+  @Test
+  fun `a guardian stages the hand-over of the vault it guards`() {
+    val core = Core(view(held(VaultRole.Guardian), pairings = listOf(pairing(GUARDIAN_ID, VaultRole.Guardian, GUARDIAN, OWNER))))
+    val store = MemoryBook(STORED)
+    BookFlow(core.book, session(), store).stageReplacement(PIN.copy(guardian = NEW_GUARDIAN), "7")
+    assertTrue("handingOver" in core.calls)
+    assertFalse("staged" in core.calls)
+  }
+
+  @Test
+  fun `a replacement pairing takes the account and terms of the pairing that holds the vault`() {
+    var begun: List<Any?>? = null
+    val core = Core(view(held(VaultRole.Owner), pairings = listOf(pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN, account = 5u))))
+    val flow = BookFlow(core.book, session { name, args ->
+      if (name == "beginMain") {
+        begun = args
+        fake<CorePairing> { _, _ -> Unit }
+      } else {
+        error(name)
+      }
+    }, MemoryBook(STORED))
+    flow.beginReplacement(VAULT, "New phone")
+    assertEquals(listOf<Any?>(5, "New phone", "Sam", SETTINGS), begun)
+  }
+
+  @Test
+  fun `a vault not yet checked on chain cannot get a replacement guardian`() {
+    val flow = BookFlow(Core(view(held(VaultRole.Owner, PinStatus.Provisional))).book, session(), MemoryBook(STORED))
+    val failure = assertThrows(PairFailure::class.java) { flow.beginReplacement(VAULT, "New phone") }
+    assertEquals(PairFailureCode.NotAvailable, failure.code)
+  }
+
+  @Test
+  fun `a step with no exchange in progress is refused`() {
+    val failure = assertThrows(PairFailure::class.java) { BookFlow(Core(view()).book, session(), MemoryBook(STORED)).frames() }
+    assertEquals(PairFailureCode.NotAvailable, failure.code)
+  }
+}

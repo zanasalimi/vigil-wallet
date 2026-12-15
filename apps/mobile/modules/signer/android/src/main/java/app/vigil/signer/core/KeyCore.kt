@@ -18,7 +18,6 @@ interface KeyCore : WakeCore {
 
   fun provision(
     seed: CoreSeed,
-    mode: InstallMode,
     password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
@@ -37,6 +36,9 @@ interface KeyCore : WakeCore {
    */
   fun normalisePassword(text: String): ByteArray
 
+  /** The pairing book's pure functions. */
+  val book: BookCore
+
   /**
    * Whether [password] may be set: 10 to 64 characters, at most 256 bytes, not on the common
    * list and not one repeated character. Opening accepts more, so old PINs keep working.
@@ -52,7 +54,6 @@ interface KeyCore : WakeCore {
   /** Like [provision], from an opened backup instead of a fresh seed. */
   fun restore(
     backup: CoreBackup,
-    mode: InstallMode,
     password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
@@ -104,9 +105,6 @@ class BackupWritten(val file: ByteArray, val slotBlob: ByteArray)
 /** The second persona's slot and its empty store. */
 class SealedPersona(val slot: ByteArray, val store: ByteArray)
 
-/** What the install is for. Both personas of one install share it and it never changes. */
-enum class InstallMode(val wire: String) { Wallet("wallet"), Guardian("guardian") }
-
 enum class WordCount(val words: Int) { Twelve(12), TwentyFour(24) }
 
 enum class SlotLetter { A, B }
@@ -141,7 +139,7 @@ class HardwareFailure(val code: HardwareFailureCode) : Exception(code.name)
 
 enum class KeyFailureCode {
   InvalidEntropy, InvalidPassword, WeakPassword, WrongPassword, PasswordsEqual, IndexOutOfRange, InvalidWordCount,
-  InvalidChecksum, InvalidKey, DuplicateKey, ImportSlotsFull, InvalidPresenceKey,
+  InvalidChecksum, InvalidKey, DuplicateKey, ImportSlotsFull, OwnKey, GuardingActive, InvalidPresenceKey,
   WeakPassphrase, PassphraseInUse, BackupTooLarge, InsufficientMemory, Hardware, Locked,
   NotAvailable, Internal,
 }
@@ -153,27 +151,90 @@ enum class UnlockFailureCode { WrongPassword, Corrupted, UnsupportedVersion, Har
 class UnlockFailure(val code: UnlockFailureCode) : Exception(code.name)
 
 /** Decrypted slot contents. Every method throws [KeyFailure] with `Locked` after [lock]. */
-interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
+interface CoreSession : AutoCloseable, FilterSession {
   fun slot(): SlotLetter
 
   fun address(index: UInt): String
 
-  fun installMode(): InstallMode
+  /** Wallet account 0 is kept as the guardian key of an install that was a guardian; accounts then start at 1. */
+  fun reservesAccountZero(): Boolean
 
-  /** Starts the exchange that makes this phone the main phone or the guardian of a vault. Throws [PairFailure]. */
-  fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing
+  /** The slot blob to store once after the first unlock of a slot from an older version, or null. */
+  fun migratedSlot(): ByteArray?
+
+  /** The address guardian [key] of this persona signs from. */
+  fun guardianAddress(key: GuardianKeyRef): String
+
+  /** Starts the exchange that makes this phone the owner of a vault. Throws [PairFailure]. */
+  fun beginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings): CorePairing
+
+  /**
+   * Starts the exchange that makes this phone a guardian, with the lowest guardian key [book] does not use and the
+   * chain shows unused. [usedOnChain] holds one answer per guardian key. Throws [PairFailure].
+   */
+  fun beginGuardian(label: String, book: ByteArray, usedOnChain: List<Boolean>): CorePairing
 
   /**
    * The vault a plan frame describes, with the addresses the core computes for it, once the frame's
-   * signature checks out against [peer]'s key and the pairing's transcript. Throws [PairFailure].
+   * signature checks out against [record]'s key and transcript. Throws [PairFailure].
    */
-  fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault
+  fun readPlan(record: PairingRecord, parts: List<String>): PlannedVault
 
-  /** The text parts of the signed plan frame for [peer]'s pairing and a 32-byte [salt]. Throws [PairFailure]. */
-  fun signPlan(peer: PairedPeer, salt: ByteArray): List<String>
+  /** The text parts of the signed plan frame for [record] and a 32-byte [salt], signed by [account]. Throws [PairFailure]. */
+  fun signPlan(account: UInt, record: PairingRecord, salt: ByteArray): List<String>
 
-  /** The text parts of the signed frame that hands [pin]'s vault to the guardian of [peer]'s pairing. Throws [PairFailure]. */
-  fun signMove(peer: PairedPeer, pin: VaultPin): List<String>
+  /** The text parts of the signed frame that hands [pin]'s vault to the guardian of [record]. Throws [PairFailure]. */
+  fun signMove(account: UInt, record: PairingRecord, pin: VaultPin): List<String>
+
+  /** Owner: the request frame for [tx], carrying this phone's own signature. Throws [PairFailure]. */
+  fun signRelease(account: UInt, record: PairingRecord, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String>
+
+  /**
+   * Guardian: the request in [parts], if it is fresh and the owner of the pairing that holds its vault in [book] made
+   * it. The ticket alone lets this phone answer it. Throws [PairFailure].
+   */
+  fun readRelease(book: ByteArray, parts: List<String>): ReleaseTicket
+
+  /** Guardian: the answer frame for [signature], while the ticket's pairing still guards its vault. Throws [PairFailure]. */
+  fun answerRelease(book: ByteArray, ticket: ReleaseTicket, signature: ByteArray): List<String>
+
+  /** Owner: the guardian's 65-byte signature over [tx] in [parts]. Throws [PairFailure]. */
+  fun readAnswer(record: PairingRecord, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray
+
+  /** A vault found again from the seed, compared against every guardian key of this persona. Throws [BookFailure]. */
+  fun recovered(book: ByteArray, vault: RecoveredVaultData, reads: List<ByteArray>, vouched: Boolean): RecoveredBook
+
+  /** Throws [GuardianFailure]. */
+  fun guardianCancel(book: ByteArray, vault: VaultKey, newTxNonce: String, reads: DelayReadsData, fee: FeeFields): GuardianRequest
+
+  /** Throws [GuardianFailure]. [replace] is set when the release is a guardian replacement. */
+  fun guardianRelease(book: ByteArray, ticket: ReleaseTicket, chainId: ULong, replace: VaultRequest.ReplaceGuardian?): GuardianRequest
+
+  /** Throws [GuardianFailure]. */
+  fun guardianSweep(book: ByteArray, vault: VaultKey, toAccount: UInt, balance: String, fee: FeeFields): GuardianRequest
+
+  /** The sheet for a guardian request. Throws [SignFailure]. */
+  fun guardianPrepare(request: GuardianRequest, verdicts: List<VerdictData>, context: ContextData): Prepared
+
+  /** Signs once [book] still holds the request's pin and the rebuilt sheet matches. Throws [SignFailure]. */
+  fun guardianSign(
+    book: ByteArray,
+    request: GuardianRequest,
+    verdicts: List<VerdictData>,
+    context: ContextData,
+    confirmDigest: ByteArray,
+    confirmation: Confirmation,
+    hardware: HardwareDevice,
+  ): ByteArray
+
+  /** A counted password check, then the 12 guardian words as UTF-8, for the native words window only. */
+  fun revealGuardianWords(password: ByteArray, hardware: HardwareDevice): ByteArray
+
+  /** Three distinct positions from 0 to 11, each with the index of the word picked. */
+  fun checkGuardianWords(answers: List<Pair<Int, Int>>): Boolean
+
+  /** The resealed slot with the guardian entropy [words] encode. Throws [KeyFailure] with `GuardingActive`. */
+  fun restoreGuardianEntropy(words: CoreSeed, book: ByteArray): ByteArray
 
   /**
    * Whether the core accepts [snapshot], the raw results of the reads it asked for, as the vault [config] on
@@ -206,8 +267,11 @@ interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
 
   fun storeSeal(document: ByteArray): ByteArray
 
-  /** Re-seals this slot under [newPassword]. Refused with `PasswordsEqual` if it opens [otherSlot]. */
-  fun changePassword(newPassword: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray
+  /**
+   * Re-seals this slot under [newPassword]. [current] is checked first, as a counted attempt; it is null only in a
+   * session an old PIN opened. Refused with `PasswordsEqual` if [newPassword] opens [otherSlot].
+   */
+  fun changePassword(current: ByteArray?, newPassword: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray
 
   fun biometricKey(): ByteArray
 
@@ -231,16 +295,32 @@ interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
 
   /**
    * Seals the other slot under [newPassword] with this slot's one-way derivatives and an empty
-   * store. The same work from either slot. Refused with `PasswordsEqual` if [newPassword] opens
-   * this slot.
+   * store. The same work from either slot. [current] as for [changePassword]. Refused with
+   * `PasswordsEqual` if [newPassword] opens this slot.
    */
-  fun sealOther(newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): SealedPersona
+  fun sealOther(current: ByteArray?, newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): SealedPersona
 
-  /** Seals the other slot the same way under a random key that is then dropped. */
-  fun clearOther(hardware: HardwareDevice): SealedPersona
+  /** Seals the other slot the same way under a random key that is then dropped, after a counted check of [current]. */
+  fun clearOther(current: ByteArray, hardware: HardwareDevice): SealedPersona
 
   fun lock()
 }
+
+/** A release request that passed every check. Only the core makes one; closing it frees it. */
+interface ReleaseTicket : AutoCloseable {
+  val request: ReleasedRequest
+  val vault: VaultKey
+
+  /** Unix seconds. */
+  val expiresAt: ULong
+}
+
+/** A guardian transaction the core built from the book. Closing it frees it. */
+interface GuardianRequest : AutoCloseable
+
+enum class GuardianFailureCode { NotPaired, NonceOutOfRange, BadInput, BalanceTooLow, Mismatch, Request, Locked, Internal }
+
+class GuardianFailure(val code: GuardianFailureCode) : Exception(code.name)
 
 sealed interface Confirmation {
   /** DER P-256 signature by the slot's presence key. */

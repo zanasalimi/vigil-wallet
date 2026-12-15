@@ -118,12 +118,12 @@ class WalletFlows(private val vault: Vault, private val counter: AttemptCounter)
    * Re-seals the open slot under [newPassword]. The check against the other slot is a counted
    * attempt, and a password that opens it is refused in the same words as a weak one.
    */
-  fun changePassword(core: KeyCore, session: CoreSession, newPassword: ByteArray, hardware: HardwareDevice): SecretOutcome {
+  fun changePassword(core: KeyCore, session: CoreSession, current: ByteArray?, newPassword: ByteArray, hardware: HardwareDevice): SecretOutcome {
     if (!settable(core, newPassword)) return SecretOutcome.Weak
     val slot = session.slot()
     val (slotA, slotB) = vault.slots()
     return counted {
-      val blob = session.changePassword(newPassword, if (slot == SlotLetter.A) slotB else slotA, hardware)
+      val blob = session.changePassword(current, newPassword, if (slot == SlotLetter.A) slotB else slotA, hardware)
       vault.writeSlot(slot, blob)
       counter.passwordSucceeded()
       SecretOutcome.Done
@@ -137,13 +137,14 @@ class WalletFlows(private val vault: Vault, private val counter: AttemptCounter)
   fun sealOther(
     core: KeyCore,
     session: CoreSession,
+    current: ByteArray?,
     newPassword: ByteArray,
     presenceKey: ByteArray?,
     hardware: HardwareDevice,
   ): SecretOutcome {
     if (!settable(core, newPassword)) return SecretOutcome.Weak
     return counted {
-      val sealed = session.sealOther(newPassword, presenceKey, hardware)
+      val sealed = session.sealOther(current, newPassword, presenceKey, hardware)
       vault.writePersona(other(session.slot()), sealed.slot, sealed.store)
       counter.passwordSucceeded()
       SecretOutcome.Done
@@ -151,9 +152,9 @@ class WalletFlows(private val vault: Vault, private val counter: AttemptCounter)
   }
 
   /** Seals the other slot under a key nobody keeps, so no password opens it. */
-  fun clearOther(session: CoreSession, hardware: HardwareDevice): SecretOutcome =
+  fun clearOther(session: CoreSession, current: ByteArray, hardware: HardwareDevice): SecretOutcome =
     try {
-      val sealed = session.clearOther(hardware)
+      val sealed = session.clearOther(current, hardware)
       vault.writePersona(other(session.slot()), sealed.slot, sealed.store)
       SecretOutcome.Done
     } catch (failure: KeyFailure) {

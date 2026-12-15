@@ -1,11 +1,43 @@
 package app.vigil.signer.core
 
-import app.vigil.signer.logic.Encoding
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.ui.Copy
 import app.vigil.signer.ui.guardedReason
 import app.vigil.signer.ui.reason
 import uniffi.vigil_core_ffi.Asset
+import uniffi.vigil_core_ffi.BookException
+import uniffi.vigil_core_ffi.DelayReads
+import uniffi.vigil_core_ffi.FeeInput
+import uniffi.vigil_core_ffi.GuardianCandidate
+import uniffi.vigil_core_ffi.GuardianException
+import uniffi.vigil_core_ffi.GuardianKey
+import uniffi.vigil_core_ffi.PairKey
+import uniffi.vigil_core_ffi.WordAnswer
+import uniffi.vigil_core_ffi.bookAbandon
+import uniffi.vigil_core_ffi.bookCosigned
+import uniffi.vigil_core_ffi.bookDelayNonceReads
+import uniffi.vigil_core_ffi.bookEmpty
+import uniffi.vigil_core_ffi.bookForget
+import uniffi.vigil_core_ffi.bookFromRecordJson
+import uniffi.vigil_core_ffi.bookHandingOver
+import uniffi.vigil_core_ffi.bookJoined
+import uniffi.vigil_core_ffi.bookPlanned
+import uniffi.vigil_core_ffi.bookProvisional
+import uniffi.vigil_core_ffi.bookRecord
+import uniffi.vigil_core_ffi.bookRecovered
+import uniffi.vigil_core_ffi.bookRenamed
+import uniffi.vigil_core_ffi.bookReplaced
+import uniffi.vigil_core_ffi.bookSlotPlan
+import uniffi.vigil_core_ffi.bookStaged
+import uniffi.vigil_core_ffi.bookVerified
+import uniffi.vigil_core_ffi.bookView
+import uniffi.vigil_core_ffi.BookPairing as FfiBookPairing
+import uniffi.vigil_core_ffi.GuardianRequest as FfiGuardianRequest
+import uniffi.vigil_core_ffi.PinState as FfiPinState
+import uniffi.vigil_core_ffi.RecoveredVault as FfiRecoveredVault
+import uniffi.vigil_core_ffi.ReleaseTicket as FfiReleaseTicket
+import uniffi.vigil_core_ffi.VaultKey as FfiVaultKey
+import uniffi.vigil_core_ffi.VaultRole as FfiVaultRole
 import uniffi.vigil_core_ffi.Frame
 import uniffi.vigil_core_ffi.FrameException
 import uniffi.vigil_core_ffi.PairException
@@ -90,7 +122,6 @@ class UniffiKeyCore : KeyCore {
 
   override fun provision(
     seed: CoreSeed,
-    mode: InstallMode,
     password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
@@ -100,7 +131,7 @@ class UniffiKeyCore : KeyCore {
     guardKey {
       val held = seed as Held
       uniffi.vigil_core_ffi.provision(
-        held.seed, if (mode == InstallMode.Guardian) uniffi.vigil_core_ffi.SlotMode.GUARDIAN else uniffi.vigil_core_ffi.SlotMode.WALLET, password, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
+        held.seed, password, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
         presenceKeyA, presenceKeyB, Binding(hardware),
       ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
     }
@@ -115,11 +146,17 @@ class UniffiKeyCore : KeyCore {
   override fun unlock(password: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession =
     guardUnlock { Opened(uniffi.vigil_core_ffi.unlock(password, slotA, slotB, Binding(hardware))) }
 
-  // Normalising and the rules for a new password are the core's alone. A core built without
-  // them reports them as not available, and the module refuses to set a password.
-  override fun normalisePassword(text: String): ByteArray = throw KeyFailure(KeyFailureCode.NotAvailable)
+  // Normalising and the rules for a new password are the core's alone.
+  override fun normalisePassword(text: String): ByteArray = uniffi.vigil_core_ffi.normalisePassword(text)
 
-  override fun passwordSettable(password: ByteArray): Boolean = throw KeyFailure(KeyFailureCode.NotAvailable)
+  override fun passwordSettable(password: ByteArray): Boolean =
+    try {
+      uniffi.vigil_core_ffi.passwordRules(password).let { it.length && it.notCommon && it.notRepeated }
+    } catch (_: KeyException) {
+      false
+    }
+
+  override val book: BookCore = UniffiBookCore
 
   override fun unlockWithKeys(keyA: ByteArray, keyB: ByteArray, slotA: ByteArray, slotB: ByteArray): CoreSession =
     guardUnlock { Opened(uniffi.vigil_core_ffi.unlockWithKeys(keyA, keyB, slotA, slotB)) }
@@ -132,7 +169,6 @@ class UniffiKeyCore : KeyCore {
 
   override fun restore(
     backup: CoreBackup,
-    mode: InstallMode,
     password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
@@ -142,7 +178,7 @@ class UniffiKeyCore : KeyCore {
     guardKey {
       val opened = backup as OpenedFile
       uniffi.vigil_core_ffi.restore(
-        opened.backup, if (mode == InstallMode.Guardian) uniffi.vigil_core_ffi.SlotMode.GUARDIAN else uniffi.vigil_core_ffi.SlotMode.WALLET, password, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
+        opened.backup, password, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism),
         presenceKeyA, presenceKeyB, Binding(hardware),
       ).let { Provisioned(it.slotA, it.slotB, it.storeA, it.storeB, it.installSalt, it.filter) }
     }
@@ -199,9 +235,6 @@ class UniffiKeyCore : KeyCore {
 
     override fun address(index: UInt): String = guardKey { session.address(index) }
 
-    override fun installMode(): InstallMode =
-      guardKey { if (session.slotMode() == uniffi.vigil_core_ffi.SlotMode.GUARDIAN) InstallMode.Guardian else InstallMode.Wallet }
-
     override fun updateFilter(installSalt: ByteArray, filter: ByteArray, previousInserts: ByteArray, own: List<FilterEntry>): FilterUpdate =
       guardKey {
         session.updateFilter(installSalt, filter, previousInserts, own.map { FfiFilterEntry(it.chainId, it.address) })
@@ -210,55 +243,100 @@ class UniffiKeyCore : KeyCore {
 
     override fun decoyAddress(index: UInt): String = guardKey { session.decoyAddress(index) }
 
-    override fun beginPairing(role: PairedRole, account: UInt, label: String, settings: PairingSettings?): CorePairing =
+    override fun reservesAccountZero(): Boolean = guardKey { session.reservesAccountZero() }
+
+    override fun migratedSlot(): ByteArray? = guardKey { session.migratedSlot() }
+
+    override fun guardianAddress(key: GuardianKeyRef): String = guardKey { session.guardianAddress(key.toFfi()) }
+
+    override fun beginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings): CorePairing =
       guardPair {
-        val pairing = when (role) {
-          PairedRole.Main -> {
-            val agreed = settings ?: throw PairFailure(PairFailureCode.BadParams)
-            Pairing.beginMain(session, account, label, PairParams(agreed.chainId, agreed.cooldownSecs, agreed.expirationSecs))
-          }
-          PairedRole.Guardian -> Pairing.beginGuardian(session, label)
-        }
-        Exchange(pairing, session, account)
+        Exchange(Pairing.beginMain(session, account, label, ownerName, PairParams(settings.chainId, settings.cooldownSecs, settings.expirationSecs)), session)
       }
 
-    override fun readPlan(peer: PairedPeer, parts: List<String>): PlannedVault =
+    override fun beginGuardian(label: String, book: ByteArray, usedOnChain: List<Boolean>): CorePairing =
+      guardPair { Exchange(Pairing.beginGuardian(session, label, book, usedOnChain), session) }
+
+    override fun readPlan(record: PairingRecord, parts: List<String>): PlannedVault =
+      guardPair { planned(pairVerifyPlan(record.toFfi(), frameDecode(parts, nowSeconds()))) }
+
+    override fun signMove(account: UInt, record: PairingRecord, pin: VaultPin): List<String> =
+      guardPair { frameEncode(pairSignMove(session, account, record.toFfi(), pin.safe, pin.delay, pin.canceller)) }
+
+    override fun signPlan(account: UInt, record: PairingRecord, salt: ByteArray): List<String> =
+      guardPair { frameEncode(pairSignPlan(session, account, record.toFfi(), salt)) }
+
+    override fun signRelease(account: UInt, record: PairingRecord, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> =
+      guardPair { frameEncode(pairSignReleaseRequest(session, account, record.toFfi(), tx.toFfi(chainId), ownerSignature)) }
+
+    override fun readRelease(book: ByteArray, parts: List<String>): ReleaseTicket =
       guardPair {
-        val frame = frameDecode(parts, System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong())
-        if (frame is Frame.VaultMove) {
-          val moved = pairVerifyMove(peer.record(), frame)
-          PlannedVault(moved.chainId, moved.owner, moved.guardian, peer.cooldownSecs, peer.expirationSecs, moved.safe, moved.delay, moved.canceller)
-        } else {
-          planned(pairVerifyPlan(peer.record(), frame))
-        }
+        val seen = pairVerifyReleaseRequest(book, frameDecode(parts, nowSeconds()))
+        Ticket(seen.ticket, ReleasedRequest(seen.tx.chainId, seen.tx.toNative(), seen.safeTxHash))
       }
 
-    override fun signMove(peer: PairedPeer, pin: VaultPin): List<String> =
-      guardPair { frameEncode(pairSignMove(session, peer.account, peer.record(), pin.safe, pin.delay, pin.canceller)) }
+    override fun answerRelease(book: ByteArray, ticket: ReleaseTicket, signature: ByteArray): List<String> =
+      guardPair { frameEncode(pairReleaseReply(book, (ticket as Ticket).ticket, signature)) }
 
-    override fun signPlan(peer: PairedPeer, salt: ByteArray): List<String> =
-      guardPair { frameEncode(pairSignPlan(session, peer.account, peer.record(), salt)) }
-
-    override fun signRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, ownerSignature: ByteArray): List<String> =
-      guardPair { frameEncode(pairSignReleaseRequest(session, peer.account, peer.record(), tx.toFfi(chainId), ownerSignature)) }
-
-    override fun readRelease(peer: PairedPeer, parts: List<String>, vaults: List<VaultPin>): ReleasedRequest =
-      guardPair {
-        val frame = frameDecode(parts, System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong())
-        val refs = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller, it.guardian, it.owner) }
-        val seen = pairVerifyReleaseRequest(peer.record(), frame, refs)
-        ReleasedRequest(seen.tx.chainId, seen.tx.toNative(), seen.safeTxHash)
-      }
-
-    override fun answerRelease(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, signature: ByteArray): List<String> =
-      guardPair { frameEncode(pairReleaseReply(peer.record(), tx.toFfi(chainId), signature)) }
-
-    override fun readAnswer(peer: PairedPeer, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray =
+    override fun readAnswer(record: PairingRecord, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray =
       guardPair {
         // A signature carries no expiry, so the clock does not matter here.
-        val frame = frameDecode(parts, System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong())
-        pairVerifyReleaseReply(peer.record(), tx.toFfi(chainId), frame).signature
+        pairVerifyReleaseReply(record.toFfi(), tx.toFfi(chainId), frameDecode(parts, nowSeconds())).signature
       }
+
+    override fun recovered(book: ByteArray, vault: RecoveredVaultData, reads: List<ByteArray>, vouched: Boolean): RecoveredBook =
+      guardBook {
+        // Every guardian key this persona could hold, always all of them, so the time taken says nothing about which one matched.
+        val candidates = (0 until GUARDIAN_KEYS).map { index -> GuardianKey.Tree(index.toUByte()) } + GuardianKey.Legacy
+        val listed = guardKey { candidates.map { GuardianCandidate(it, session.guardianAddress(it)) } }
+        val found = bookRecovered(
+          book,
+          listed,
+          FfiRecoveredVault(if (vault.role == VaultRole.Owner) FfiVaultRole.OWNER else FfiVaultRole.GUARDIAN, vault.account, vault.config.toFfi(vault.chainId), vault.foundAt),
+          VaultSnapshot(reads),
+          vouched,
+        )
+        RecoveredBook(found.book, found.reserveAccountZero, found.pinned)
+      }
+
+    override fun guardianCancel(book: ByteArray, vault: VaultKey, newTxNonce: String, reads: DelayReadsData, fee: FeeFields): GuardianRequest =
+      guardGuardian { Built(session.guardianCancel(book, vault.toFfi(), newTxNonce, DelayReads(reads.txNonce, reads.queueNonce), fee.toFfi())) }
+
+    override fun guardianRelease(book: ByteArray, ticket: ReleaseTicket, chainId: ULong, replace: VaultRequest.ReplaceGuardian?): GuardianRequest =
+      guardGuardian {
+        val admin = replace?.let { guardSign { minted(chainId, it) }.ticket }
+        Built(session.guardianRelease(book, (ticket as Ticket).ticket, admin))
+      }
+
+    override fun guardianSweep(book: ByteArray, vault: VaultKey, toAccount: UInt, balance: String, fee: FeeFields): GuardianRequest =
+      guardGuardian { Built(session.guardianSweep(book, vault.toFfi(), toAccount, balance, fee.toFfi())) }
+
+    override fun guardianPrepare(request: GuardianRequest, verdicts: List<VerdictData>, context: ContextData): Prepared =
+      guardSign {
+        session.guardianPrepare((request as Built).request, verdicts.toFfi(), context.toFfi(emptyList())).let { toPrepared(it, context) }
+      }
+
+    override fun guardianSign(
+      book: ByteArray,
+      request: GuardianRequest,
+      verdicts: List<VerdictData>,
+      context: ContextData,
+      confirmDigest: ByteArray,
+      confirmation: Confirmation,
+      hardware: HardwareDevice,
+    ): ByteArray =
+      guardSign {
+        session.guardianSign(book, (request as Built).request, verdicts.toFfi(), context.toFfi(emptyList()), confirmDigest, confirmation.toFfi(), Binding(hardware))
+      }
+
+    override fun revealGuardianWords(password: ByteArray, hardware: HardwareDevice): ByteArray =
+      guardKey { session.revealGuardianWords(password, Binding(hardware)) }
+
+    override fun checkGuardianWords(answers: List<Pair<Int, Int>>): Boolean =
+      guardKey { session.checkGuardianWords(answers.map { WordAnswer(it.first.toUByte(), it.second.toUShort()) }) }
+
+    override fun restoreGuardianEntropy(words: CoreSeed, book: ByteArray): ByteArray =
+      guardKey { session.restoreGuardianEntropy((words as Held).seed, book) }
 
     override fun replacement(chainId: ULong, replace: VaultRequest.ReplaceGuardian): GuardianReplacement =
       guardSign {
@@ -289,7 +367,7 @@ class UniffiKeyCore : KeyCore {
       guardSign {
         val request = input.request(::minted)
         try {
-          session.prepare(request, input.verdicts(), input.context()).let { toPrepared(it, input.context) }
+          session.prepare(request, input.verdicts.toFfi(), input.context.toFfi(input.vaults)).let { toPrepared(it, input.context) }
         } finally {
           request.finish(input)
         }
@@ -304,11 +382,11 @@ class UniffiKeyCore : KeyCore {
       guardSign {
         val ffiConfirmation = when (confirmation) {
           is Confirmation.Presence -> FfiConfirmation.Presence(confirmation.signature)
-          is Confirmation.Password -> FfiConfirmation.Pin(confirmation.password)
+          is Confirmation.Password -> FfiConfirmation.Password(confirmation.password)
         }
         val request = input.request(::minted)
         try {
-          session.sign(request, input.verdicts(), input.context(), confirmDigest, ffiConfirmation, Binding(hardware))
+          session.sign(request, input.verdicts.toFfi(), input.context.toFfi(input.vaults), confirmDigest, ffiConfirmation, Binding(hardware))
         } finally {
           request.finish(input)
         }
@@ -318,8 +396,8 @@ class UniffiKeyCore : KeyCore {
 
     override fun storeSeal(document: ByteArray): ByteArray = guardKey { session.storeSeal(document) }
 
-    override fun changePassword(newPassword: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray =
-      guardKey { session.changePin(newPassword, otherSlot, Binding(hardware)) }
+    override fun changePassword(current: ByteArray?, newPassword: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray =
+      guardKey { session.changePassword(current, newPassword, otherSlot, Binding(hardware)) }
 
     override fun biometricKey(): ByteArray = guardKey { session.biometricKey() }
 
@@ -344,10 +422,11 @@ class UniffiKeyCore : KeyCore {
         ).let { BackupWritten(it.file, it.slotBlob) }
       }
 
-    override fun sealOther(newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): SealedPersona =
-      guardKey { session.sealDecoy(newPassword, presenceKey, Binding(hardware)).let { SealedPersona(it.slot, it.store) } }
+    override fun sealOther(current: ByteArray?, newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): SealedPersona =
+      guardKey { session.sealOther(current, newPassword, presenceKey, Binding(hardware)).let { SealedPersona(it.slot, it.store) } }
 
-    override fun clearOther(hardware: HardwareDevice): SealedPersona = throw KeyFailure(KeyFailureCode.NotAvailable)
+    override fun clearOther(current: ByteArray, hardware: HardwareDevice): SealedPersona =
+      guardKey { session.clearOther(current, Binding(hardware)).let { SealedPersona(it.slot, it.store) } }
 
     override fun lock() {
       replacements.clear()
@@ -374,8 +453,12 @@ private const val MILLIS_PER_SECOND = 1000L
 private inline fun <T> guardPair(block: () -> T): T =
   try {
     block()
+  } catch (error: PairException.Book) {
+    throw BookFailure(codeOf(error.error, BookFailureCode.entries, BookFailureCode.Internal)).asPairFailure()
   } catch (error: PairException) {
     throw PairFailure(codeOf(error, PairFailureCode.entries, PairFailureCode.Internal))
+  } catch (error: BookException) {
+    throw BookFailure(codeOf(error, BookFailureCode.entries, BookFailureCode.Internal)).asPairFailure()
   } catch (error: FrameException) {
     throw PairFailure(codeOf(error, PairFailureCode.entries, PairFailureCode.Internal))
   }
@@ -391,49 +474,35 @@ private fun planned(params: FfiVaultParams): PlannedVault =
     throw PairFailure(PairFailureCode.BadParams)
   }
 
-/** What the core needs of a stored pairing to check or sign a plan: the key and transcript native code kept. */
-private fun PairedPeer.record() = FfiPairedRecord(
-  role = if (role == PairedRole.Main) uniffi.vigil_core_ffi.PairRole.MAIN else uniffi.vigil_core_ffi.PairRole.GUARDIAN,
-  own = own,
-  peer = peer,
-  peerPubkey = Encoding.hex(peerPubkey) ?: ByteArray(0),
-  peerLabel = peerLabel,
-  params = PairParams(chainId, cooldownSecs, expirationSecs),
-  createdAt = createdAt,
-  transcript = Encoding.hex(transcript) ?: ByteArray(0),
-)
-
 /** The core's exchange object and the session whose key signs its statements, behind plain types. */
-private class Exchange(private val pairing: Pairing, private val session: FfiSession, private val account: UInt) : CorePairing {
+private class Exchange(private val pairing: Pairing, private val session: FfiSession) : CorePairing {
   override fun frames(): List<String> = guardPair { frameEncode(pairing.frame(session)) }
 
-  override fun accept(parts: List<String>) = guardPair {
-    pairing.accept(frameDecode(parts, System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong()))
-  }
+  override fun accept(parts: List<String>) = guardPair { pairing.accept(frameDecode(parts, nowSeconds())) }
 
   override fun code(): String = guardPair { pairing.code() }
 
-  override fun confirm(matches: Boolean): PairedPeer? =
-    guardPair {
-      pairing.confirm(matches)?.let {
-        PairedPeer(
-          role = if (it.role == uniffi.vigil_core_ffi.PairRole.MAIN) PairedRole.Main else PairedRole.Guardian,
-          own = it.own,
-          peer = it.peer,
-          peerLabel = it.peerLabel,
-          chainId = it.params.chainId,
-          cooldownSecs = it.params.cooldownSecs,
-          expirationSecs = it.params.expirationSecs,
-          createdAt = it.createdAt,
-          account = account,
-          peerPubkey = Encoding.toHex(it.peerPubkey),
-          transcript = Encoding.toHex(it.transcript),
-        )
-      }
-    }
+  override fun confirm(matches: Boolean, book: ByteArray): Confirmed? =
+    guardPair { pairing.confirm(matches, session, book)?.let { Confirmed(it.record.toNative(), it.book) } }
 
   override fun close() = pairing.close()
 }
+
+private class Ticket(val ticket: FfiReleaseTicket, override val request: ReleasedRequest) : ReleaseTicket {
+  override val vault: VaultKey get() = ticket.vault().let { VaultKey(it.chainId, it.safe) }
+
+  override val expiresAt: ULong get() = ticket.expiresAt()
+
+  override fun close() = ticket.close()
+}
+
+private class Built(val request: FfiGuardianRequest) : GuardianRequest {
+  override fun close() = request.close()
+}
+
+private fun nowSeconds(): ULong = System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong()
+
+private const val GUARDIAN_KEYS = 64
 
 private inline fun <T> guardBackup(block: () -> T): T =
   try {
@@ -528,22 +597,187 @@ private fun FfiSafeTx.toNative(): VaultRequest.Safe =
 private fun VaultConfigData.toFfi(chainId: ULong): FfiVaultConfig =
   FfiVaultConfig(chainId, safe, delay, canceller, owner, guardian, cooldownSecs, expirationSecs)
 
-private fun SignInput.verdicts(): List<Verdict> = verdicts.map { Verdict(it.envelope, it.requestHash, it.minBlock) }
+private fun List<VerdictData>.toFfi(): List<Verdict> = map { Verdict(it.envelope, it.requestHash, it.minBlock) }
 
-private fun SignInput.context(): SignContext =
+private fun ContextData.toFfi(vaults: List<VaultPin>): SignContext =
   SignContext(
-    requester = when (val r = context.requester) {
+    requester = when (val r = requester) {
       RequesterData.Wallet -> Requester.Wallet
       is RequesterData.Dapp -> Requester.Dapp(r.domain)
     },
-    clientCautions = context.clientCautions.map { ReasonCode.valueOf(it.uppercase()) },
-    assets = context.assets.map { AssetInfo(it.token, it.symbol, it.decimals, it.listed) },
-    head = context.head?.let { ChainHead(it.baseFeePerGas, it.gasLimit, it.timestamp) },
-    l1FeeEstimate = context.l1FeeEstimate,
-    intent = context.intent?.let(::ffiIntent),
-    vaults = vaults.map { VaultRef(it.chainId, it.safe, it.delay, it.canceller, it.guardian, it.owner) },
-    permit2Reads = context.permit2Reads.map { Permit2Read(it.token, it.spender, it.result) },
+    clientCautions = clientCautions.map { ReasonCode.valueOf(it.uppercase()) },
+    assets = assets.map { AssetInfo(it.token, it.symbol, it.decimals, it.listed) },
+    head = head?.let { ChainHead(it.baseFeePerGas, it.gasLimit, it.timestamp) },
+    l1FeeEstimate = l1FeeEstimate,
+    intent = intent?.let(::ffiIntent),
+    vaults = vaults.map { it.toFfi() },
+    permit2Reads = permit2Reads.map { Permit2Read(it.token, it.spender, it.result) },
   )
+
+private fun Confirmation.toFfi(): FfiConfirmation =
+  when (this) {
+    is Confirmation.Presence -> FfiConfirmation.Presence(signature)
+    is Confirmation.Password -> FfiConfirmation.Password(password)
+  }
+
+private fun VaultPin.toFfi() = VaultRef(chainId, safe, delay, canceller, guardian, owner)
+
+private fun VaultRef.toNative() = VaultPin(chainId, safe, delay, canceller, guardian, owner)
+
+private fun VaultKey.toFfi() = FfiVaultKey(chainId, safe)
+
+private fun FeeFields.toFfi() = FeeInput(nonce, maxFeePerGas, maxPriorityFeePerGas, gasLimit)
+
+private fun GuardianKeyRef.toFfi(): GuardianKey =
+  when (this) {
+    GuardianKeyRef.Legacy -> GuardianKey.Legacy
+    is GuardianKeyRef.Tree -> GuardianKey.Tree(index.toUByte())
+  }
+
+private fun GuardianKey.toNative(): GuardianKeyRef =
+  when (this) {
+    GuardianKey.Legacy -> GuardianKeyRef.Legacy
+    is GuardianKey.Tree -> GuardianKeyRef.Tree(index.toInt())
+  }
+
+private fun PairParams.toNative() = PairingSettings(chainId, cooldownSecs, expirationSecs)
+
+private fun PairedRole.toFfi() = if (this == PairedRole.Main) uniffi.vigil_core_ffi.PairRole.MAIN else uniffi.vigil_core_ffi.PairRole.GUARDIAN
+
+private fun PairingRecord.toFfi() = FfiPairedRecord(
+  role = role.toFfi(),
+  own = own,
+  peer = peer,
+  peerPubkey = peerPubkey,
+  peerLabel = peerLabel,
+  ownerName = ownerName,
+  params = PairParams(settings.chainId, settings.cooldownSecs, settings.expirationSecs),
+  createdAt = createdAt,
+  transcript = transcript,
+)
+
+private fun FfiPairedRecord.toNative() = PairingRecord(
+  role = if (role == uniffi.vigil_core_ffi.PairRole.MAIN) PairedRole.Main else PairedRole.Guardian,
+  own = own,
+  peer = peer,
+  peerPubkey = peerPubkey,
+  peerLabel = peerLabel,
+  ownerName = ownerName,
+  settings = params.toNative(),
+  createdAt = createdAt,
+  transcript = transcript,
+)
+
+private fun FfiVaultRole.toNative() = if (this == FfiVaultRole.OWNER) VaultRole.Owner else VaultRole.Guardian
+
+private fun FfiBookPairing.toNative() = BookPairing(
+  id = id,
+  role = role.toNative(),
+  key = when (val k = key) {
+    is PairKey.Account -> PairKeyRef.Account(k.index)
+    is PairKey.Guardian -> PairKeyRef.Guardian(k.key.toNative(), k.address)
+  },
+  own = own,
+  peer = peer,
+  peerLabel = peerLabel,
+  ownerName = ownerName,
+  settings = params.toNative(),
+  createdAt = createdAt,
+  restored = restored,
+)
+
+private inline fun <T> guardBook(block: () -> T): T =
+  try {
+    block()
+  } catch (error: BookException) {
+    throw BookFailure(codeOf(error, BookFailureCode.entries, BookFailureCode.Internal))
+  }
+
+private inline fun <T> guardGuardian(block: () -> T): T =
+  try {
+    block()
+  } catch (error: GuardianException) {
+    throw GuardianFailure(codeOf(error, GuardianFailureCode.entries, GuardianFailureCode.Internal))
+  }
+
+/** The book's transitions. Each takes the stored bytes and hands back new ones, or throws [BookFailure]. */
+private object UniffiBookCore : BookCore {
+  override fun empty(): ByteArray = bookEmpty()
+
+  override fun view(book: ByteArray): BookView =
+    guardBook {
+      val view = bookView(book)
+      BookView(
+        pairings = view.pairings.map { it.toNative() },
+        vaults = view.vaults.map {
+          BookVault(
+            pairing = it.pairing,
+            role = it.role.toNative(),
+            state = when (val state = it.state) {
+              FfiPinState.Provisional -> PinStatus.Provisional
+              FfiPinState.Checked -> PinStatus.Checked
+              is FfiPinState.Inactive -> PinStatus.Inactive(state.successor)
+            },
+            pin = it.vault.toNative(),
+            legacyKey = it.legacyKey,
+          )
+        },
+        successors = view.successors.map { BookSuccessor(VaultKey(it.vault.chainId, it.vault.safe), it.pairing.toNative()) },
+      )
+    }
+
+  override fun fromRecordJson(json: ByteArray, accounts: List<String>): ByteArray = guardBook { bookFromRecordJson(json, accounts) }
+
+  override fun record(book: ByteArray, pairing: ByteArray): PairingRecord = guardBook { bookRecord(book, pairing).toNative() }
+
+  override fun slotPlan(book: ByteArray, chainId: ULong): SlotPlanData =
+    guardBook {
+      bookSlotPlan(book, chainId).let { plan ->
+        SlotPlanData(plan.slots.map { VaultSlotData(it.chainId, it.safe, it.delay, it.real) }, plan.reserves)
+      }
+    }
+
+  override fun planned(book: ByteArray, pairing: ByteArray, salt: ByteArray): ByteArray = guardBook { bookPlanned(book, pairing, salt) }
+
+  override fun provisional(book: ByteArray, pairing: ByteArray, pin: VaultPin): ByteArray = guardBook { bookProvisional(book, pairing, pin.toFfi()) }
+
+  override fun verified(book: ByteArray, vault: VaultKey, reads: List<ByteArray>): ByteArray =
+    guardBook { bookVerified(book, vault.toFfi(), VaultSnapshot(reads)) }
+
+  override fun staged(book: ByteArray, vault: VaultKey, replacement: VaultPin, successor: PairingRecord, safeNonce: String): ByteArray =
+    guardBook { bookStaged(book, vault.toFfi(), replacement.toFfi(), successor.toFfi(), safeNonce) }
+
+  override fun handingOver(book: ByteArray, vault: VaultKey, replacement: VaultPin, safeNonce: String): ByteArray =
+    guardBook { bookHandingOver(book, vault.toFfi(), replacement.toFfi(), safeNonce) }
+
+  override fun cosigned(book: ByteArray, vault: VaultKey): ByteArray = guardBook { bookCosigned(book, vault.toFfi()) }
+
+  override fun replaced(book: ByteArray, vault: VaultKey, reads: List<ByteArray>): ByteArray =
+    guardBook { bookReplaced(book, vault.toFfi(), VaultSnapshot(reads)) }
+
+  override fun joined(book: ByteArray, pairing: ByteArray, moved: List<String>, reads: List<ByteArray>): ByteArray =
+    guardBook {
+      val frame = try {
+        frameDecode(moved, nowSeconds())
+      } catch (_: FrameException) {
+        throw BookFailure(BookFailureCode.Mismatch)
+      }
+      bookJoined(book, pairing, frame, VaultSnapshot(reads))
+    }
+
+  override fun forget(book: ByteArray, vault: VaultKey): ByteArray = guardBook { bookForget(book, vault.toFfi()) }
+
+  override fun abandon(book: ByteArray): ByteArray = guardBook { bookAbandon(book) }
+
+  override fun renamed(book: ByteArray, pairing: ByteArray, name: String): ByteArray = guardBook { bookRenamed(book, pairing, name) }
+
+  override fun delayNonceReads(book: ByteArray, vault: VaultKey): List<ChainCallData> =
+    guardBook { bookDelayNonceReads(book, vault.toFfi()).map { ChainCallData(it.to, it.data) } }
+
+  override fun maxOwnedVaults(): Int = uniffi.vigil_core_ffi.maxOwnedVaults().toInt()
+
+  override fun maxGuardedVaults(): Int = uniffi.vigil_core_ffi.maxGuardedVaults().toInt()
+}
 
 private fun ffiAsset(asset: IntentAsset): Asset =
   when (asset) {

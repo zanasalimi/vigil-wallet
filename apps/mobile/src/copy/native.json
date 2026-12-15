@@ -80,6 +80,7 @@
   "password.guarded_title": "Enter your password to confirm",
   "password.guarded_body": "Changing a vault needs your password, not only a tap.",
   "password.forget_title": "Enter your password to forget this vault",
+  "password.guardian_words_title": "Enter your password to see your guardian words",
   "duress.second_title": "Second password",
   "duress.second_body": "A second password opens a different wallet on this phone.",
   "duress.second_label": "Second password",

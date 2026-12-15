@@ -66,19 +66,47 @@ object SignInputParser {
           maxPriorityFeePerGas = amount(map["maxPriorityFeePerGas"], "vaultCreate.maxPriorityFeePerGas"),
         )
       }
-      RequestKind.ReplaceGuardian -> {
-        val map = request["replaceGuardian"].asMap() ?: throw InvalidSignInput("replaceGuardian")
-        VaultRequest.ReplaceGuardian(
-          config = vaultConfig(map["config"]),
-          owners = addresses(map["owners"], "replaceGuardian.owners"),
-          modules = addresses(map["modules"], "replaceGuardian.modules"),
-          newGuardian = address(map["newGuardian"], "replaceGuardian.newGuardian"),
-          safeNonce = amount(map["safeNonce"], "replaceGuardian.safeNonce"),
-          proposed = map["proposed"]?.let(::parseSafe),
-        )
-      }
+      RequestKind.ReplaceGuardian -> parseReplace(request["replaceGuardian"])
       else -> null
     }
+
+  fun parseReplace(value: Any?): VaultRequest.ReplaceGuardian {
+    val map = value.asMap() ?: throw InvalidSignInput("replaceGuardian")
+    return VaultRequest.ReplaceGuardian(
+      config = vaultConfig(map["config"]),
+      owners = addresses(map["owners"], "replaceGuardian.owners"),
+      modules = addresses(map["modules"], "replaceGuardian.modules"),
+      newGuardian = address(map["newGuardian"], "replaceGuardian.newGuardian"),
+      safeNonce = amount(map["safeNonce"], "replaceGuardian.safeNonce"),
+      proposed = map["proposed"]?.let(::parseSafe),
+    )
+  }
+
+  /** The fee fields of a guardian transaction. Nonce and gas limit are decimal strings, fees decimal wei. */
+  fun parseFee(value: Any?): FeeFields {
+    val map = value.asMap() ?: throw InvalidSignInput("fee")
+    return FeeFields(
+      nonce = u64(map["nonce"], "fee.nonce"),
+      maxFeePerGas = amount(map["maxFeePerGas"], "fee.maxFeePerGas"),
+      maxPriorityFeePerGas = amount(map["maxPriorityFeePerGas"], "fee.maxPriorityFeePerGas"),
+      gasLimit = u64(map["gasLimit"], "fee.gasLimit"),
+    )
+  }
+
+  /** A vault the app found again from the seed. The core checks every field against the reads before it pins one. */
+  fun parseRecovered(value: Any?): RecoveredVaultData {
+    val map = value.asMap() ?: throw InvalidSignInput("recovered")
+    val role = VaultRole.entries.firstOrNull { it.wire == map["role"] } ?: throw InvalidSignInput("recovered.role")
+    return RecoveredVaultData(
+      role = role,
+      account = integer(map["account"], "recovered.account", MAX_DERIVED_INDEX).toUInt(),
+      config = vaultConfig(map["config"]),
+      chainId = u64(map["chainId"], "recovered.chainId"),
+      foundAt = u64(map["foundAt"], "recovered.foundAt"),
+    )
+  }
+
+  fun amountOf(value: Any?, field: String): String = amount(value, field)
 
   /** A Safe transaction's fields as JavaScript names them; also the shape the frames between the phones are built from. */
   fun parseSafe(value: Any?): VaultRequest.Safe {
