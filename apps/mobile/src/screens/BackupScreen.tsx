@@ -14,6 +14,7 @@ import { Announce } from '../components/Announce';
 import { backupCopy } from '../copy/settings';
 import { isBackedUp, markFileExported, markPhraseChecked } from '../store/persona';
 import { useStore } from '../store/store';
+import { guardsAVault } from '../vaultbook/bookStore';
 import { theme } from '../theme';
 import { shortDate, walletBackupDate } from '../wallet/backupSummary';
 import { useWallet } from '../wallet/context';
@@ -35,7 +36,7 @@ export function BackupScreen({
   onCheckGuardianWords,
   onRestoreGuardianWords,
 }: BackupScreenProps) {
-  const { vault, persona, nowMs } = useWallet();
+  const { vault, persona, nowMs, book } = useWallet();
   const status = useStore(persona, (data) => data.backup);
   const guardianWords = useStore(persona, (data) => data.guardianWords);
   const { running, run } = useAsyncAction();
@@ -43,7 +44,7 @@ export function BackupScreen({
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const phase = useSlowOp({ running, attempt });
-  const guarding = vault.paired().peer?.role === 'guardian';
+  const guarding = useStore(book.store, (state) => guardsAVault(state.book));
   const backedUp = isBackedUp(status);
 
   function reveal(): void {

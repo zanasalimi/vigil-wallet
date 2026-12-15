@@ -269,7 +269,7 @@ describe('onboarding, import', () => {
     parts.onboarding.begin('restore');
     parts.onboarding.chooseSource('file');
     await parts.onboarding.restoreFile();
-    expect(parts.vault.restoredAs).toEqual(['wallet']);
+    expect(parts.vault.calls).toContain('restoreBackup');
     expect(parts.onboarding.outcome()).toEqual({ phrase: 'none', fileAtMs: 1234, restored: true });
     expect(state(parts.onboarding).step).toBe('biometrics');
   });

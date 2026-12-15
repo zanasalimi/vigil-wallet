@@ -20,6 +20,8 @@ export interface PairingScreenProps {
   onOpenSettings: () => void;
   renderCamera: (onCode: (data: string) => void) => ReactNode;
   readText: () => Promise<string>;
+  shareText: (text: string) => void;
+  nowMs: () => number;
   onClose: () => void;
   onDone: () => void;
 }
@@ -77,7 +79,10 @@ export function PairingScreen(props: PairingScreenProps) {
 
   const waiting =
     state !== null &&
-    (state.step === 'invite' || state.step === 'scan' || state.step === 'confirm');
+    (state.step === 'show' ||
+      state.step === 'scan' ||
+      state.step === 'compare' ||
+      (state.step === 'confirm' && state.busy));
   const phase = useSlowOp({ running: waiting, attempt });
 
   if (kind !== 'guardian' && names === null) {
@@ -91,10 +96,7 @@ export function PairingScreen(props: PairingScreenProps) {
       />
     );
   }
-  const peerName =
-    state !== null && (state.step === 'compare' || state.step === 'done')
-      ? state.peerName
-      : undefined;
+  const peerName = state !== null && state.step === 'done' ? state.peerName : undefined;
   return (
     <PairingView
       kind={kind}
@@ -106,24 +108,17 @@ export function PairingScreen(props: PairingScreenProps) {
       onOpenSettings={props.onOpenSettings}
       renderCamera={props.renderCamera}
       readText={props.readText}
+      nowMs={props.nowMs}
+      onShare={props.shareText}
       phase={phase}
       onFeed={(text) => {
         flow?.feed(text);
       }}
-      onAccept={() => {
-        flow?.accept();
-      }}
-      onDecline={() => {
-        flow?.decline();
-      }}
-      onMatches={() => {
-        flow?.matches();
+      onNext={() => {
+        flow?.next();
       }}
       onConfirm={() => {
         flow?.confirm();
-      }}
-      onMismatch={() => {
-        flow?.mismatch();
       }}
       onLeave={() => {
         flow?.cancel();

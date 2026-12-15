@@ -45,22 +45,24 @@ export function summarizeBook(
     const pairing = byPairing.get(id);
     if (pairing === undefined) continue;
     const reading = readings.get(id);
-    const ownerName = displayVaultName(pairing.ownerName);
+    const peerName = displayVaultName(pairing.peerLabel);
     const list = vault.role === 'owner' ? owned : guarded;
+    // On both phones the book's owner name is what the owner calls the vault. Only the owner's own
+    // list shows it; a guardian sees the owner's phone label instead, which is the person's name.
     const name =
       vault.role === 'owner'
         ? pairing.ownerName.trim() === ''
           ? owned.length === 0
             ? 'My vault'
             : `My vault ${String(owned.length + 1)}`
-          : ownerName
-        : `${ownerName}'s vault`;
+          : displayVaultName(pairing.ownerName)
+        : `${peerName}'s vault`;
     list.push({
       id,
       key: { chainId: vault.vault.chainId, safe: vault.vault.safe },
       role: vault.role,
       name,
-      peerName: displayVaultName(pairing.peerLabel),
+      peerName,
       status: statusOf(vault, reading),
       queue: reading?.queue ?? [],
       delayHours: Number(pairing.cooldownSecs / secondsPerHour),

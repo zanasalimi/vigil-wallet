@@ -30,7 +30,8 @@ export type StartStatus =
   | { status: 'idle' }
   | { status: 'working' }
   | { status: 'error'; reason: FailReason }
-  | { status: 'done'; hours: number };
+  | { status: 'done'; hours: number }
+  | { status: 'released' };
 
 export interface WithdrawViewProps {
   vaultName: string;
@@ -47,9 +48,9 @@ export interface WithdrawViewProps {
   quote: QuoteStatus;
   start: StartStatus;
   phase: SlowOpPhase;
-  /** The guardian's answer to scan when the quote asks for it. */
-  guardianStep?: ReactNode;
-  onQuote: (value: bigint, to: string) => void;
+  /** The guardian's part of an early release, shown once the quote asks for it. */
+  renderEarly: (value: bigint, to: string) => ReactNode;
+  onQuote: (value: bigint, to: string, early: boolean) => void;
   onStart: (value: bigint, to: string) => void;
   onReceive: () => void;
   onKeepWaiting: () => void;
@@ -97,6 +98,23 @@ export function WithdrawView(props: WithdrawViewProps) {
     !props.offline &&
     props.guardianName !== null;
 
+  if (props.start.status === 'released') {
+    return (
+      <Screen>
+        <View style={styles.done} testID="withdraw-released">
+          <GuardianMark size="lg" mood="ok" decorative />
+          <AppText variant="title-1" accessibilityRole="header" style={styles.centerText}>
+            {text.releasedTitle}
+          </AppText>
+          <AppText color="secondary" style={styles.centerText}>
+            {text.releasedBody}
+          </AppText>
+          <Button label={text.done} width="full" onPress={props.onDone} />
+        </View>
+      </Screen>
+    );
+  }
+
   if (props.start.status === 'done') {
     return (
       <Screen>
@@ -120,6 +138,7 @@ export function WithdrawView(props: WithdrawViewProps) {
       quote !== null && props.feeBalance !== null && props.feeBalance < quote.feeWei
         ? quote.feeWei - props.feeBalance
         : 0n;
+    const early = quote?.early === true;
     const waitingForGuardian = quote?.needsGuardianFrame === true;
     const working = props.start.status === 'working';
     const blocked = quote === null || short > 0n || props.offline || waitingForGuardian;
@@ -152,7 +171,7 @@ export function WithdrawView(props: WithdrawViewProps) {
                 variant="secondary"
                 width="full"
                 onPress={() => {
-                  props.onQuote(value, to);
+                  props.onQuote(value, to, false);
                 }}
               />
             </View>
@@ -164,19 +183,25 @@ export function WithdrawView(props: WithdrawViewProps) {
                 value={`${formatTokenDetail(value, decimals)} ${symbol}`}
                 note={to}
               />
-              <Line
-                label={text.arrives}
-                value={text.takes(quote.hours)}
-                note={text.afterWait(`${String(quote.hours)} h`)}
-              />
-              <Line
-                label={text.fee}
-                value={`${formatTokenDetail(quote.feeWei, decimals)} ${symbol}`}
-                note={text.feeNote(symbol)}
-              />
-              <AppText color="secondary">
-                {text.canStop(props.guardianName ?? props.vaultName)}
-              </AppText>
+              {early ? (
+                <Line label={text.arrives} value={text.arrivesNow} note={text.arrivesNowNote} />
+              ) : (
+                <>
+                  <Line
+                    label={text.arrives}
+                    value={text.takes(quote.hours)}
+                    note={text.afterWait(`${String(quote.hours)} h`)}
+                  />
+                  <Line
+                    label={text.fee}
+                    value={`${formatTokenDetail(quote.feeWei, decimals)} ${symbol}`}
+                    note={text.feeNote(symbol)}
+                  />
+                  <AppText color="secondary">
+                    {text.canStop(props.guardianName ?? props.vaultName)}
+                  </AppText>
+                </>
+              )}
               {short > 0n ? (
                 <View style={styles.content} testID="withdraw-low-fee">
                   <Banner
@@ -198,26 +223,46 @@ export function WithdrawView(props: WithdrawViewProps) {
                     {text.needsGuardian}
                   </AppText>
                   <AppText color="secondary">{text.needsGuardianBody}</AppText>
-                  {props.guardianStep}
+                  {props.renderEarly(value, to)}
+                  <Button
+                    label={text.waitInstead}
+                    variant="secondary"
+                    width="full"
+                    onPress={() => {
+                      props.onQuote(value, to, false);
+                    }}
+                  />
                 </View>
+              ) : null}
+              {!early && short === 0n && !props.offline ? (
+                <Button
+                  label={text.releaseNow}
+                  variant="secondary"
+                  width="full"
+                  onPress={() => {
+                    props.onQuote(value, to, true);
+                  }}
+                />
               ) : null}
             </>
           )}
-          <HoldButton
-            verb={text.hold}
-            state={
-              working
-                ? 'loading'
-                : props.start.status === 'error'
-                  ? 'error'
-                  : blocked
-                    ? 'disabled'
-                    : 'default'
-            }
-            onConfirm={() => {
-              props.onStart(value, to);
-            }}
-          />
+          {early ? null : (
+            <HoldButton
+              verb={text.hold}
+              state={
+                working
+                  ? 'loading'
+                  : props.start.status === 'error'
+                    ? 'error'
+                    : blocked
+                      ? 'disabled'
+                      : 'default'
+              }
+              onConfirm={() => {
+                props.onStart(value, to);
+              }}
+            />
+          )}
           {props.start.status === 'error' ? (
             <AppText color="secondary" testID="withdraw-start-error">
               {text.error}
@@ -284,7 +329,7 @@ export function WithdrawView(props: WithdrawViewProps) {
           onPress={() => {
             if (value === null) return;
             setReviewing(true);
-            props.onQuote(value, to);
+            props.onQuote(value, to, false);
           }}
         />
       </ScrollView>

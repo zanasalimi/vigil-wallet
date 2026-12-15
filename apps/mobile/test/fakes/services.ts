@@ -17,7 +17,7 @@ import { fakeSigner } from './signer';
 import { fakeVault } from './vault';
 
 import type { VaultCore } from '../../src/vaults/core';
-import type { PairedGuardian } from '../../src/vaults/types';
+import { createBookHandle } from '../../src/vaultbook/bookStore';
 import type { VaultSigner } from '../../src/signing/native';
 
 export const unavailableVaultCore: VaultCore = {
@@ -94,8 +94,10 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
   const clock = { now: 1_800_000_000_000 };
   const copied: string[] = [];
   const shared: string[] = [];
+  const vault = overrides.vault ?? fakeVault();
   return {
-    vault: fakeVault(),
+    vault,
+    book: createBookHandle(vault),
     lifecycle: { lock: () => Promise.resolve(), reset: () => Promise.resolve(true) },
     access: accessWith([]),
     signer: fakeSigner({ kind: 'unavailable' }, [testAccount]),
@@ -103,7 +105,6 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     vaultCore: unavailableVaultCore,
     vaultSigner: unavailableVaultSigner,
     randomSalt: () => `0x${'09'.repeat(32)}`,
-    pairedGuardian: createStore<PairedGuardian | null>(null),
     persona: createStore(emptyPersona),
     settings: createStore(defaultSettings),
     prices: createStore<PriceSnapshot | null>(null),

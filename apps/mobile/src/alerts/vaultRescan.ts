@@ -2,7 +2,7 @@ import { chainById, type SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readDelayState } from '../vaults/chainRead';
 import { shuffled, vaultSlots } from '../vaults/padding';
-import { vaultChainId } from '../vaults/useVault';
+import { vaultChainId } from '../vaultbook/network';
 import type { AlertDraft, WatchedVault } from './types';
 
 /** The most waiting items one vault turns into alerts; the newest are the ones kept. */

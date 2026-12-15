@@ -2,16 +2,17 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { HandoverView, type HandoverStatus } from './HandoverView';
 
-const code = { qr: 'vigil-handover', words: ['K7Q4', 'M2XD'], expiresAt: 9_999 };
+const code = { parts: ['vgp1:1/1:AAAA'], expiresAt: 9_999 };
 
 function setup(state: HandoverStatus, phase: 'idle' | 'explain' = 'idle') {
-  const calls = { fresh: jest.fn(), retry: jest.fn(), close: jest.fn() };
+  const calls = { fresh: jest.fn(), retry: jest.fn(), share: jest.fn(), close: jest.fn() };
   const ui = (
     <HandoverView
       state={state}
       phase={phase}
       onNewCode={calls.fresh}
       onRetry={calls.retry}
+      onShare={calls.share}
       onClose={calls.close}
     />
   );
@@ -25,10 +26,9 @@ describe('HandoverView', () => {
     expect(screen.getByText('Making your code...')).toBeOnTheScreen();
   });
 
-  it('shows the QR, the words, the expiry and the status line', async () => {
+  it('shows the code, the expiry and the status line', async () => {
     await render(setup({ status: 'ready', code, secondsLeft: 125 }).ui);
-    expect(screen.getByTestId('handover-qr')).toBeOnTheScreen();
-    expect(screen.getByTestId('handover-words')).toHaveTextContent('K7Q4 M2XD');
+    expect(screen.getByTestId('frame-qr')).toBeOnTheScreen();
     expect(screen.getByText('Expires in 02:05')).toBeOnTheScreen();
     expect(screen.getByText('Waiting for your new guardian...')).toBeOnTheScreen();
   });

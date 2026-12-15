@@ -41,16 +41,13 @@ jest.mock('react-native-safe-area-context', () => ({
 import TabsLayout from '../app/(tabs)/_layout.android';
 
 describe('tab layout', () => {
-  it.each(['wallet', 'guardian'] as const)(
-    'shows Home and Vault on an install that was once %s-only',
-    async (mode) => {
-      await render(
-        <WalletProvider services={testServices({ vault: fakeVault({ mode }) })}>
-          <TabsLayout />
-        </WalletProvider>,
-      );
-      expect(screen.getByText('Home')).toBeOnTheScreen();
-      expect(screen.getByText('Vault')).toBeOnTheScreen();
-    },
-  );
+  it('shows Home and Vault whatever the wallet holds', async () => {
+    await render(
+      <WalletProvider services={testServices({ vault: fakeVault() })}>
+        <TabsLayout />
+      </WalletProvider>,
+    );
+    expect(screen.getByText('Home')).toBeOnTheScreen();
+    expect(screen.getByText('Vault')).toBeOnTheScreen();
+  });
 });

@@ -17,30 +17,31 @@ export type SetupStep = 'creating' | 'confirming';
 
 export type PairingKind = 'owner' | 'guardian' | 'replace';
 
+/** The four frames of a pairing, in the order the two phones show them. */
+export type PairingFrame = 'invite' | 'reply' | 'reveal' | 'plan';
+
 export type PairingState =
-  /** Owner side: the invite QR is on screen. */
-  | { step: 'invite'; frame: number; frames: number; qr: string; secondsLeft: number }
-  /** Guardian side: the camera is looking for the invite. */
-  | { step: 'scan'; frame: number; frames: number }
-  /** Guardian side: the invite was read; the person decides whether to join. */
-  | { step: 'invitation'; ownerName: string; vaultName: string; hours: DelayHours }
-  | { step: 'compare'; code: string; peerName: string; own: boolean; peer: boolean }
-  | { step: 'confirm' }
+  | { step: 'preparing' }
+  /** One of this phone's frames is on screen for the other phone to read. */
+  | { step: 'show'; frame: PairingFrame; parts: readonly string[]; expiresAt: number }
+  /** This phone is reading the other phone's frame; `have` of `frames` parts are in. */
+  | { step: 'scan'; frame: PairingFrame; have: number; frames: number }
+  /** The six digits are in the signer's own window. They never reach this screen. */
+  | { step: 'compare' }
+  /** Owner side: the vault is created once the person holds to confirm. */
+  | { step: 'confirm'; busy: boolean }
   | { step: 'done'; peerName: string }
-  | { step: 'stopped'; reason: 'mismatch' | 'declined' | 'lost' | FailReason };
+  | { step: 'stopped'; reason: 'mismatch' | 'lost' | FailReason };
 
 export interface PairingFlow {
   state(): PairingState;
   subscribe(listener: () => void): () => void;
-  /** Guardian side: one scanned or pasted frame. */
+  /** One scanned or pasted frame part. */
   feed(text: string): 'taken' | 'invalid' | 'expired';
-  /** Guardian side: join after reading the invitation. */
-  accept(): void;
-  decline(): void;
-  matches(): void;
-  /** The held confirmation once both phones agreed. */
+  /** The other phone has read what this one shows; move on. */
+  next(): void;
+  /** The held confirmation that creates the vault. */
   confirm(): void;
-  mismatch(): void;
   cancel(): void;
 }
 
@@ -56,6 +57,8 @@ export interface WithdrawQuote {
   readyAt: number;
   /** The guardian has to answer a scanned frame before this one starts. */
   needsGuardianFrame: boolean;
+  /** Both phones release it now instead of waiting out the delay. */
+  early: boolean;
 }
 
 export type TopUpTarget =
@@ -90,9 +93,9 @@ export interface ReleaseRequest {
 }
 
 export interface HandoverCode {
-  qr: string;
-  words: readonly string[];
-  /** Unix seconds. */
+  /** The text parts of the frame the new guardian's phone reads. */
+  parts: readonly string[];
+  /** Unix seconds until which this phone keeps showing it. */
   expiresAt: number;
 }
 
@@ -121,8 +124,22 @@ export interface VaultsService {
 
   /** Sends a queued withdrawal that has waited long enough. Never retried on its own. */
   executeQueued(vaultId: string, nonce: bigint): Promise<Outcome<void>>;
-  quoteWithdraw(vaultId: string, value: bigint, to: string): Promise<Outcome<WithdrawQuote>>;
+  /** `early` asks for both phones to release it now instead of waiting out the delay. */
+  quoteWithdraw(
+    vaultId: string,
+    value: bigint,
+    to: string,
+    early: boolean,
+  ): Promise<Outcome<WithdrawQuote>>;
   startWithdraw(vaultId: string, value: bigint, to: string): Promise<Outcome<{ readyAt: number }>>;
+  /** Signs the release and returns the request the guardian's phone reads. */
+  startEarlyRelease(
+    vaultId: string,
+    value: bigint,
+    to: string,
+  ): Promise<Outcome<{ parts: readonly string[]; expiresAt: number }>>;
+  /** Takes the guardian's answer and, if it is for exactly that request, sends the release. */
+  finishEarlyRelease(parts: readonly string[]): Promise<Outcome<void>>;
 
   topUpPlan(target: TopUpTarget): Promise<Outcome<TopUpPlan>>;
   topUp(target: TopUpTarget, value: bigint): Promise<Outcome<void>>;
@@ -133,7 +150,8 @@ export interface VaultsService {
   /** Removes a vault whose owner replaced this phone as guardian. */
   removeReplaced(vaultId: string): Promise<Outcome<void>>;
 
-  verifyReleaseRequest(frame: string): Promise<Outcome<ReleaseRequest>>;
+  /** The parts of the owner's request as they were scanned or pasted. */
+  verifyReleaseRequest(parts: readonly string[]): Promise<Outcome<ReleaseRequest>>;
   /** Signs the answer and returns the frames to show the owner's phone. */
   approveRelease(): Promise<Outcome<readonly string[]>>;
   declineRelease(): void;
@@ -145,7 +163,7 @@ export interface VaultsService {
   guardianWordsChecked(): Promise<boolean>;
   restoreNeedsWords(): Promise<boolean>;
   restoreGuardianWords(): Promise<'restored' | 'cancelled' | 'guarding-active' | 'failed'>;
-  restoreVault(frame: string): Promise<Outcome<{ ownerName: string }>>;
+  restoreVault(parts: readonly string[]): Promise<Outcome<{ ownerName: string }>>;
 
   runMigration(): Promise<Outcome<void>>;
   /** Backups the migration still asks for. */

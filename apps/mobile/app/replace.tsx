@@ -25,6 +25,10 @@ export default function ReplaceRoute() {
         }}
         renderCamera={renderQrCamera}
         readText={() => wallet.platform.readText()}
+        shareText={(text) => {
+          void wallet.platform.shareText(text);
+        }}
+        nowMs={wallet.nowMs}
         onClose={() => {
           router.back();
         }}

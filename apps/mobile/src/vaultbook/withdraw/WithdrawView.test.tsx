@@ -11,6 +11,7 @@ const quote: WithdrawQuote = {
   hours: 24,
   readyAt: 9_000,
   needsGuardianFrame: false,
+  early: false,
 };
 
 function setup(over: Partial<WithdrawViewProps> = {}) {
@@ -36,6 +37,7 @@ function setup(over: Partial<WithdrawViewProps> = {}) {
       quote={{ status: 'idle' }}
       start={{ status: 'idle' }}
       phase="idle"
+      renderEarly={() => <Text>scan here</Text>}
       onQuote={calls.quote}
       onStart={calls.start}
       onReceive={calls.receive}
@@ -85,7 +87,7 @@ describe('WithdrawView form', () => {
     await render(ui);
     await fill('1.5', to);
     await fireEvent.press(screen.getByText('Review'));
-    expect(calls.quote).toHaveBeenCalledWith(1_500_000_000_000_000_000n, to);
+    expect(calls.quote).toHaveBeenCalledWith(1_500_000_000_000_000_000n, to, false);
     expect(screen.getByTestId('withdraw-review')).toBeOnTheScreen();
   });
 
@@ -133,7 +135,7 @@ describe('WithdrawView review', () => {
   it('error: a failed quote offers a retry', async () => {
     const { calls } = await toReview({ quote: { status: 'error', reason: 'timeout' } });
     await fireEvent.press(screen.getByText('Try again'));
-    expect(calls.quote).toHaveBeenLastCalledWith(eth, to);
+    expect(calls.quote).toHaveBeenLastCalledWith(eth, to, false);
   });
 
   it('disabled: low fee money lists what to add and offers Receive', async () => {
@@ -145,11 +147,23 @@ describe('WithdrawView review', () => {
 
   it('shows the guardian step when the quote needs the guardian first', async () => {
     await toReview({
-      quote: { status: 'ready', quote: { ...quote, needsGuardianFrame: true } },
-      guardianStep: <Text>scan here</Text>,
+      quote: { status: 'ready', quote: { ...quote, needsGuardianFrame: true, early: true } },
     });
     expect(screen.getByText('Your guardian answers first')).toBeOnTheScreen();
     expect(screen.getByText('scan here')).toBeOnTheScreen();
+    expect(screen.getByText('Right away')).toBeOnTheScreen();
+    expect(screen.queryByText(/Hold to/)).toBeNull();
+  });
+
+  it('offers to release now and goes back to waiting', async () => {
+    const { calls } = await toReview({ quote: { status: 'ready', quote } });
+    await fireEvent.press(screen.getByText('Release now with your guardian'));
+    expect(calls.quote).toHaveBeenLastCalledWith(eth, to, true);
+  });
+
+  it('a released withdrawal says it is sent', async () => {
+    await render(setup({ start: { status: 'released' } }).ui);
+    expect(screen.getByText('Sent')).toBeOnTheScreen();
   });
 
   it('slow: names the work, then offers Keep waiting and Check later', async () => {

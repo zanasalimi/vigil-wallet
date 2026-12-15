@@ -13,6 +13,7 @@ export default function ReleaseRoute() {
       permission={camera.permission}
       onRequestPermission={camera.request}
       renderCamera={renderQrCamera}
+      readText={() => wallet.platform.readText()}
       onShare={(text) => {
         void wallet.platform.shareText(text);
       }}

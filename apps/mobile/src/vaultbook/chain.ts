@@ -1,0 +1,106 @@
+import type { Address, Hex } from 'viem';
+
+import type { ChainCall, GuardianFee } from '../../modules/signer';
+import { chainById, type SupportedChain } from '../chains/chains';
+import type { ChainAccess, ReaderPair } from '../rpc/access';
+import { readBalance, readFees, readNonce } from '../rpc/crossCheck';
+import { maxFeePerGas as feeCap } from '../send/fees';
+import { vaultChainId } from './network';
+
+export function vaultChain(): SupportedChain {
+  return chainById(vaultChainId);
+}
+
+export function vaultPair(access: ChainAccess): ReaderPair | null {
+  return access.signingPair(vaultChain());
+}
+
+/**
+ * Runs each `eth_call` on both sources and returns the answers only when the two agree byte for
+ * byte, as lowercase hex with the prefix. A failed read or a disagreement is no answer.
+ */
+export async function agreedCalls(
+  pair: ReaderPair,
+  calls: readonly ChainCall[],
+): Promise<Hex[] | null> {
+  try {
+    const answers: Hex[] = [];
+    for (const call of calls) {
+      const to = call.to as Address;
+      const data: Hex = `0x${call.data}`;
+      const [first, second] = await Promise.all([pair[0].call(to, data), pair[1].call(to, data)]);
+      if (first.toLowerCase() !== second.toLowerCase()) return null;
+      answers.push(first.toLowerCase() as Hex);
+    }
+    return answers;
+  } catch {
+    return null;
+  }
+}
+
+const keyBatch = 8;
+
+/**
+ * Whether each address has ever sent a transaction or holds a balance, so a guardian pairing
+ * picks a key nobody has used. Both sources must have answered every question; a key that cannot
+ * be judged is an error, never "unused".
+ */
+export async function usedOnChain(
+  pair: ReaderPair,
+  addresses: readonly string[],
+): Promise<boolean[] | null> {
+  const used: boolean[] = [];
+  for (let start = 0; start < addresses.length; start += keyBatch) {
+    const batch = addresses.slice(start, start + keyBatch) as Address[];
+    const answers = await Promise.all(
+      batch.map(async (address) => {
+        const [nonce, balance] = await Promise.all([
+          readNonce(pair, address),
+          readBalance(pair, address),
+        ]);
+        if (nonce.kind === 'unavailable' || balance.kind === 'unavailable') return null;
+        if (balance.kind === 'single') return null;
+        return nonce.value > 0 || balance.value > 0n;
+      }),
+    );
+    for (const answer of answers) {
+      if (answer === null) return null;
+      used.push(answer);
+    }
+  }
+  return used;
+}
+
+export interface FeeRead {
+  fee: GuardianFee;
+  /** Wei the paying account holds, from two sources that agreed or the lower of two that did not. */
+  balance: bigint;
+  maxFeePerGas: bigint;
+}
+
+/** The nonce and fees a guardian transaction from `from` is built with, read from two sources. */
+export async function readGuardianFee(
+  pair: ReaderPair,
+  from: Address,
+  gasLimit: bigint,
+): Promise<FeeRead | null> {
+  const [nonce, fees, balance] = await Promise.all([
+    readNonce(pair, from),
+    readFees(pair),
+    readBalance(pair, from),
+  ]);
+  if (nonce.kind === 'unavailable' || nonce.kind === 'single') return null;
+  if (fees.kind === 'unavailable' || fees.kind === 'single') return null;
+  if (balance.kind === 'unavailable' || balance.kind === 'single') return null;
+  const maxFeePerGas = feeCap(fees.value.baseFee, fees.value.priorityFee);
+  return {
+    fee: {
+      nonce: String(nonce.value),
+      maxFeePerGas: maxFeePerGas.toString(),
+      maxPriorityFeePerGas: fees.value.priorityFee.toString(),
+      gasLimit: gasLimit.toString(),
+    },
+    balance: balance.value,
+    maxFeePerGas,
+  };
+}

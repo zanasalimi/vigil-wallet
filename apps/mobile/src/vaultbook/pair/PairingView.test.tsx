@@ -10,11 +10,9 @@ function setup(
 ) {
   const calls = {
     feed: jest.fn(),
-    accept: jest.fn(),
-    decline: jest.fn(),
-    matches: jest.fn(),
+    next: jest.fn(),
+    share: jest.fn(),
     confirm: jest.fn(),
-    mismatch: jest.fn(),
     leave: jest.fn(),
     restart: jest.fn(),
     keep: jest.fn(),
@@ -33,11 +31,10 @@ function setup(
     readText: () => Promise.resolve(''),
     phase: 'idle',
     onFeed: calls.feed,
-    onAccept: calls.accept,
-    onDecline: calls.decline,
-    onMatches: calls.matches,
+    nowMs: () => 1_800_000_000_000,
+    onShare: calls.share,
+    onNext: calls.next,
     onConfirm: calls.confirm,
-    onMismatch: calls.mismatch,
     onLeave: calls.leave,
     onRestart: calls.restart,
     onKeepWaiting: calls.keep,
@@ -47,12 +44,12 @@ function setup(
   return { calls, ui: <PairingView {...props} /> };
 }
 
-const compare = (own: boolean, peer: boolean): PairingState => ({
-  step: 'compare',
-  code: '481073',
-  peerName: 'Sam',
-  own,
-  peer,
+const comparing: PairingState = { step: 'compare' };
+const shown = (frame: 'invite' | 'reply' | 'reveal' | 'plan', parts = 3): PairingState => ({
+  step: 'show',
+  frame,
+  parts: Array.from({ length: parts }, (_, at) => `vgp1:${String(at + 1)}/${String(parts)}:AAAA`),
+  expiresAt: 1_800_000_125,
 });
 
 describe('PairingView', () => {
@@ -66,16 +63,33 @@ describe('PairingView', () => {
     expect(screen.queryByTestId('pair-progress')).toBeNull();
   });
 
-  it('owner invite: QR, part counter, expiry and step', async () => {
-    const state: PairingState = { step: 'invite', frame: 1, frames: 3, qr: 'x', secondsLeft: 125 };
-    await render(setup(state).ui);
-    expect(screen.getByText('Part 2 of 3')).toBeOnTheScreen();
+  it('owner invite: the code, its parts, the expiry and the step', async () => {
+    const { calls, ui } = setup(shown('invite'));
+    await render(ui);
+    expect(screen.getByTestId('pair-qr')).toBeOnTheScreen();
+    expect(screen.getByText('Part 1 of 3')).toBeOnTheScreen();
     expect(screen.getByText('Invite expires in 02:05')).toBeOnTheScreen();
-    expect(screen.getByText('Step 2 of 5')).toBeOnTheScreen();
+    expect(screen.getByText('Step 1 of 5')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('frame-qr-share'));
+    expect(calls.share).toHaveBeenCalledWith('vgp1:1/3:AAAA\nvgp1:2/3:AAAA\nvgp1:3/3:AAAA');
+    await fireEvent.press(screen.getByTestId('pair-next'));
+    expect(calls.next).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['reply', 'Show your reply', 'Done, next'],
+    ['reveal', 'Show the next code', 'Done, next'],
+    ['plan', 'Show the vault code', 'Done, next'],
+  ] as const)('shows the %s frame with its own title and a way on', async (frame, title, next) => {
+    const { calls, ui } = setup(shown(frame), { kind: frame === 'plan' ? 'owner' : 'guardian' });
+    await render(ui);
+    expect(screen.getByText(title)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(next));
+    expect(calls.next).toHaveBeenCalled();
   });
 
   it('slow: the invite waits with words, then offers Keep waiting and Start again', async () => {
-    const state: PairingState = { step: 'invite', frame: 0, frames: 3, qr: 'x', secondsLeft: 500 };
+    const state = shown('invite');
     const { calls, ui } = setup(state, { phase: 'explain' });
     const view = await render(ui);
     expect(screen.getByText('Waiting for Sam to scan...')).toBeOnTheScreen();
@@ -89,27 +103,20 @@ describe('PairingView', () => {
     expect(calls.restart).not.toHaveBeenCalled();
   });
 
-  it('compare: shows the code in groups and answers both ways', async () => {
-    const { calls, ui } = setup(compare(false, false));
-    await render(ui);
-    expect(screen.getByTestId('pair-code')).toHaveTextContent('481 073');
-    expect(screen.getByText('Sam is checking')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('pair-matches'));
-    await fireEvent.press(screen.getByTestId('pair-differ'));
-    expect(calls.matches).toHaveBeenCalled();
-    expect(calls.mismatch).toHaveBeenCalled();
-  });
-
-  it('compare, live: shows the other phone answering and disables No after our answer', async () => {
-    await render(setup(compare(true, true)).ui);
-    expect(screen.getByText('Sam says they match')).toBeOnTheScreen();
-    expect(screen.getByTestId('pair-differ')).toBeDisabled();
-    expect(screen.getByText('Waiting for Sam')).toBeOnTheScreen();
+  it('compare: points to the signer window and never shows the digits', async () => {
+    await render(setup(comparing, { phase: 'explain' }).ui);
+    expect(screen.getByTestId('pair-compare')).toBeOnTheScreen();
+    expect(screen.getByText('Compare the digits')).toBeOnTheScreen();
+    expect(screen.getByText('Waiting for your answer in the wallet window')).toBeOnTheScreen();
+    expect(screen.queryByTestId('pair-code')).toBeNull();
+    expect(screen.queryByText(/\d{3} \d{3}/)).toBeNull();
   });
 
   it('confirm: holds to finish', async () => {
-    await render(setup({ step: 'confirm' }, { phase: 'explain' }).ui);
+    const view = await render(setup({ step: 'confirm', busy: false }, { phase: 'explain' }).ui);
     expect(screen.getByTestId('pair-confirm')).toBeOnTheScreen();
+    expect(screen.queryByText("Connecting to Sam's phone...")).toBeNull();
+    await view.rerender(setup({ step: 'confirm', busy: true }, { phase: 'explain' }).ui);
     expect(screen.getByText("Connecting to Sam's phone...")).toBeOnTheScreen();
   });
 
@@ -122,7 +129,6 @@ describe('PairingView', () => {
 
   it.each([
     ['mismatch', 'Pairing stopped', /Someone nearby/],
-    ['declined', 'Invitation declined', /Nothing was shared/],
     ['lost', 'Lost the other phone', /online and close/],
     ['self-guarding', 'Pairing stopped', /same wallet that owns it/],
     ['peer-full', 'Pairing stopped', /can't guard another vault/],
@@ -139,7 +145,7 @@ describe('PairingView', () => {
   });
 
   it('scan: camera and progress; permission denied shows the permission state with paste', async () => {
-    const scan: PairingState = { step: 'scan', frame: 1, frames: 3 };
+    const scan: PairingState = { step: 'scan', frame: 'invite', have: 1, frames: 3 };
     const view = await render(setup(scan, { kind: 'guardian' }).ui);
     expect(screen.getByText('camera')).toBeOnTheScreen();
     expect(screen.getByText('Reading part 1 of 3')).toBeOnTheScreen();
@@ -150,17 +156,13 @@ describe('PairingView', () => {
     expect(screen.getByTestId('pair-paste')).toBeOnTheScreen();
   });
 
-  it('invitation: lists what a guardian can do and answers', async () => {
-    const { calls, ui } = setup(
-      { step: 'invitation', ownerName: 'Ana', vaultName: "Ana's vault", hours: 48 },
-      { kind: 'guardian' },
-    );
-    await render(ui);
-    expect(screen.getByText('Ana wants you as a guardian')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Continue'));
-    await fireEvent.press(screen.getByText('Decline'));
-    expect(calls.accept).toHaveBeenCalled();
-    expect(calls.decline).toHaveBeenCalled();
+  it.each([
+    ['reply', "Scan your guardian's reply"],
+    ['reveal', "Scan the owner's next code"],
+    ['plan', "Scan the owner's vault code"],
+  ] as const)('scan (%s): names what to scan', async (frame, title) => {
+    await render(setup({ step: 'scan', frame, have: 0, frames: 0 }, { kind: 'guardian' }).ui);
+    expect(screen.getByText(title)).toBeOnTheScreen();
   });
 
   it('locked: Back and close ask before leaving a pairing in progress', async () => {
@@ -169,7 +171,7 @@ describe('PairingView', () => {
       press = () => handler({} as never);
       return { remove: jest.fn() };
     });
-    const { calls, ui } = setup(compare(false, false));
+    const { calls, ui } = setup(comparing);
     await render(ui);
     await act(() => {
       press?.();
@@ -191,7 +193,7 @@ describe('PairingView', () => {
 
   it('scan, code entry: no camera, only the field', async () => {
     const { calls, ui } = setup(
-      { step: 'scan', frame: 0, frames: 3 },
+      { step: 'scan', frame: 'invite', have: 0, frames: 0 },
       { kind: 'guardian', entry: 'code' },
     );
     await render(ui);

@@ -13,7 +13,7 @@ import type { WalletConnectGateway } from '../walletconnect/gateway';
 import type { Vault } from '../vault/vault';
 import type { VaultSigner } from '../signing/native';
 import type { VaultCore } from '../vaults/core';
-import type { PairedGuardian } from '../vaults/types';
+import type { BookHandle } from '../vaultbook/bookStore';
 import type { PendingNativeCalls } from './native';
 import type { WalletSettings } from './settings';
 
@@ -66,10 +66,10 @@ export interface WalletServices {
   /** 32 random bytes, 0x-prefixed, for a new vault's salt. */
   randomSalt: () => `0x${string}`;
   /**
-   * The guardian a pairing just agreed on, until the vault is created or the phone locks. In
-   * memory and per unlock, so it never reaches the other persona and no link can set it.
+   * The signer's pairing book as this unlocked session last read it. Per unlock and in memory,
+   * so it never reaches the other persona; the vault screens refresh it after every change.
    */
-  pairedGuardian: Store<PairedGuardian | null>;
+  book: BookHandle;
   persona: Store<PersonaData>;
   settings: Store<WalletSettings>;
   /** Last verified prices, in memory only: they are public, display-only data. */

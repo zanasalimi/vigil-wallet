@@ -13,6 +13,7 @@ export interface RestoreScreenProps {
   permission: CameraPermission;
   onRequestPermission: () => void;
   renderCamera: (onCode: (data: string) => void) => ReactNode;
+  readText: () => Promise<string>;
   /** Opens the join flow for a vault that no longer lists this phone's key. */
   onJoinNew: () => void;
   onClose: () => void;
@@ -59,10 +60,11 @@ export function RestoreScreen(props: RestoreScreenProps) {
       permission={props.permission}
       onRequestPermission={props.onRequestPermission}
       renderCamera={props.renderCamera}
-      onCode={(frame) => {
+      readText={props.readText}
+      onParts={(parts) => {
         if (stage.kind !== 'scan') return;
         setStage(checking);
-        void service.restoreVault(frame).then((result) => {
+        void service.restoreVault(parts).then((result) => {
           setStage(
             result.ok ? { kind: 'done', ownerName: result.value.ownerName } : failed(result.reason),
           );

@@ -15,7 +15,7 @@ function setup(handoverCode: VaultsService['handoverCode']) {
   const ui = (
     <WalletProvider services={services}>
       <VaultsProvider service={service}>
-        <HandoverScreen vaultId="aa" onClose={jest.fn()} />
+        <HandoverScreen vaultId="aa" onShare={jest.fn()} onClose={jest.fn()} />
       </VaultsProvider>
     </WalletProvider>
   );
@@ -27,7 +27,7 @@ describe('HandoverScreen', () => {
     const { vault, ui } = setup(() =>
       Promise.resolve({
         ok: true,
-        value: { qr: 'q', words: ['AAAA', 'BBBB'], expiresAt: 2_000_000_000 },
+        value: { parts: ['vgp1:1/1:AAAA'], expiresAt: 2_000_000_000 },
       }),
     );
     const view = await render(ui);

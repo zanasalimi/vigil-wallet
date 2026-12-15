@@ -28,6 +28,7 @@ const restoreProps = {
     feed = onCode;
     return <Text>camera</Text>;
   },
+  readText: () => Promise.resolve(''),
   onJoinNew: jest.fn(),
   onClose: jest.fn(),
 } as const;
@@ -49,7 +50,7 @@ describe('RestoreScreen', () => {
     });
     await inApp(service, <RestoreScreen {...restoreProps} />);
     await act(() => {
-      feed('code');
+      feed('vgp1:1/1:AAAA');
     });
     expect(await screen.findByText("You're guarding Ana's vault again")).toBeOnTheScreen();
   });
@@ -60,7 +61,7 @@ describe('RestoreScreen', () => {
     });
     await inApp(service, <RestoreScreen {...restoreProps} />);
     await act(() => {
-      feed('code');
+      feed('vgp1:1/1:AAAA');
     });
     expect(await screen.findByText(/This phone is guarding 8 vaults/)).toBeOnTheScreen();
   });

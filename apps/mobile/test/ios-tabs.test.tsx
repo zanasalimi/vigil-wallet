@@ -37,9 +37,9 @@ jest.mock('expo-router/native-tabs', () => {
 
 import TabsLayout from '../app/(tabs)/_layout.ios';
 
-function inMode(mode: 'wallet' | 'guardian') {
+function tabs() {
   return (
-    <WalletProvider services={testServices({ vault: fakeVault({ mode }) })}>
+    <WalletProvider services={testServices({ vault: fakeVault() })}>
       <TabsLayout />
     </WalletProvider>
   );
@@ -47,20 +47,17 @@ function inMode(mode: 'wallet' | 'guardian') {
 
 describe('iOS tab layout', () => {
   it('lists the four tabs the end-to-end flows address', async () => {
-    await render(inMode('wallet'));
+    await render(tabs());
     for (const id of ['tab-home', 'tab-approvals', 'tab-vault', 'tab-settings']) {
       expect(screen.getByTestId(id)).toBeOnTheScreen();
     }
     expect(screen.getByText('Home')).toBeOnTheScreen();
   });
 
-  it.each(['wallet', 'guardian'] as const)(
-    'never hides the system bar (%s install)',
-    async (mode) => {
-      await render(inMode(mode));
-      expect(screen.getByTestId('native-tabs')).toHaveProp('accessibilityState', {
-        disabled: false,
-      });
-    },
-  );
+  it('never hides the system bar', async () => {
+    await render(tabs());
+    expect(screen.getByTestId('native-tabs')).toHaveProp('accessibilityState', {
+      disabled: false,
+    });
+  });
 });

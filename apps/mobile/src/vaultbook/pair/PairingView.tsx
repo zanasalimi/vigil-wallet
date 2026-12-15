@@ -8,19 +8,19 @@ import { EmptyState } from '../../components/EmptyState';
 import { GuardianMark } from '../../components/GuardianMark';
 import { HoldButton } from '../../components/HoldButton';
 import { IconButton } from '../../components/IconButton';
-import { Icon } from '../../components/Icon';
 import { PermissionState } from '../../components/PermissionState';
 import { ProgressLine } from '../../components/ProgressLine';
-import { QrCode } from '../../components/QrCode';
 import { Skeleton } from '../../components/Skeleton';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { vaultFlowCopy } from '../../copy/vaultFlows';
+import { FrameQr } from '../../pairing/FrameQr';
 import { FrameTextField } from '../../pairing/FrameTextField';
 import type { CameraPermission } from '../../pairing/camera';
 import { Screen } from '../../screens/Screen';
 import { theme } from '../../theme';
 import { clock } from '../clock';
-import type { PairingKind, PairingState } from '../service';
+import { useNowSeconds } from '../useNowSeconds';
+import type { PairingFrame, PairingKind, PairingState } from '../service';
 
 const text = vaultFlowCopy.pair;
 
@@ -39,12 +39,13 @@ export interface PairingViewProps {
   readText: () => Promise<string>;
   /** The wait ladder for the step that is waiting on the other phone. */
   phase: SlowOpPhase;
+  nowMs: () => number;
+  /** Hands the text of a frame to the system share sheet. Frames are public by design. */
+  onShare: (text: string) => void;
   onFeed: (text: string) => void;
-  onAccept: () => void;
-  onDecline: () => void;
-  onMatches: () => void;
+  /** The other phone has read the frame on screen. */
+  onNext: () => void;
   onConfirm: () => void;
-  onMismatch: () => void;
   /** Discards the pairing and closes. */
   onLeave: () => void;
   onRestart: () => void;
@@ -52,14 +53,15 @@ export interface PairingViewProps {
   onDone: () => void;
 }
 
+const frameStep: Record<PairingFrame, number> = { invite: 1, reply: 1, reveal: 2, plan: 4 };
+
 const stepNumber = (state: PairingState): number => {
   switch (state.step) {
-    case 'invite':
-      return 2;
-    case 'scan':
+    case 'preparing':
       return 1;
-    case 'invitation':
-      return 2;
+    case 'show':
+    case 'scan':
+      return frameStep[state.frame];
     case 'compare':
       return 3;
     case 'confirm':
@@ -145,7 +147,7 @@ export function PairingView(props: PairingViewProps) {
 function Body(props: PairingViewProps) {
   const { state, kind } = props;
   const other = props.peerName ?? 'the other phone';
-  if (state === null) {
+  if (state === null || state.step === 'preparing') {
     return (
       <View testID="pair-loading" style={styles.block}>
         <AppText variant="title-2" accessibilityRole="header">
@@ -157,117 +159,25 @@ function Body(props: PairingViewProps) {
     );
   }
   switch (state.step) {
-    case 'invite':
+    case 'show':
       return (
-        <View style={styles.block} testID="pair-invite">
-          <AppText variant="title-2" accessibilityRole="header">
-            {text.codeTitle}
-          </AppText>
-          <AppText color="secondary">{text.codeBody(state.frames)}</AppText>
-          <View style={styles.center}>
-            <QrCode value={state.qr} label={text.codeLabel(state.frame + 1, state.frames)} />
-          </View>
-          <AppText variant="callout" style={styles.centerText} testID="pair-part">
-            {text.part(state.frame + 1, state.frames)}
-          </AppText>
-          <AppText
-            variant="footnote"
-            color="secondary"
-            style={styles.centerText}
-            testID="pair-expiry"
-          >
-            {text.expires(clock(state.secondsLeft))}
-          </AppText>
-          <ProgressLine
-            phase={props.phase}
-            words={kind === 'owner' ? text.waitingFor(other) : text.waiting}
-            stuckWords={text.stillWaiting}
-            actions={[
-              { label: text.keepWaiting, onPress: props.onKeepWaiting },
-              { label: text.startAgain, onPress: props.onRestart },
-            ]}
-          />
-        </View>
+        <Show {...props} frame={state.frame} parts={state.parts} expiresAt={state.expiresAt} />
       );
     case 'scan':
-      return <Scan {...props} progress={`${String(state.frame)}/${String(state.frames)}`} />;
-    case 'invitation':
+      return <Scan {...props} frame={state.frame} have={state.have} frames={state.frames} />;
+    case 'compare':
       return (
-        <View style={styles.block} testID="pair-invitation">
+        <View style={styles.block} testID="pair-compare">
           <View style={styles.center}>
             <GuardianMark size="md" mood="idle" decorative />
           </View>
-          <AppText variant="title-2" accessibilityRole="header" style={styles.centerText}>
-            {text.invitationTitle(state.ownerName)}
-          </AppText>
-          <AppText color="secondary">{text.invitationBody}</AppText>
-          <AppText variant="subhead" color="secondary" accessibilityRole="header">
-            {text.canTitle}
-          </AppText>
-          {text.can.map((line) => (
-            <View key={line} style={styles.canRow}>
-              <Icon name="check" size={theme.size['icon-sm']} color={theme.color.text.secondary} />
-              <AppText style={styles.fill}>{line}</AppText>
-            </View>
-          ))}
-          <View style={styles.buttons}>
-            <Button
-              label={text.decline}
-              variant="secondary"
-              width="fill"
-              onPress={props.onDecline}
-            />
-            <Button label={text.continue} width="fill" onPress={props.onAccept} />
-          </View>
-        </View>
-      );
-    case 'compare': {
-      const spaced = `${state.code.slice(0, 3)} ${state.code.slice(3)}`;
-      return (
-        <View style={styles.block} testID="pair-compare">
           <AppText variant="title-2" accessibilityRole="header">
             {text.compareTitle}
           </AppText>
-          <AppText color="secondary">{text.compareBody(state.peerName)}</AppText>
-          <AppText
-            variant="display"
-            accessibilityLabel={text.compareQuestion(state.code.split('').join(' '))}
-            style={[styles.code, styles.centerText]}
-            testID="pair-code"
-          >
-            {spaced}
-          </AppText>
-          <View style={styles.centerRow} testID="pair-live">
-            <Icon
-              name={state.peer ? 'checkCircle' : 'timer'}
-              size={theme.size['icon-sm']}
-              color={state.peer ? theme.color.status.safe : theme.color.text.secondary}
-            />
-            <AppText variant="callout" color="secondary" accessibilityLiveRegion="polite">
-              {state.peer ? text.peerMatches(state.peerName) : text.checking(state.peerName)}
-            </AppText>
-          </View>
-          <View style={styles.buttons}>
-            <Button
-              label={text.differ}
-              hint={text.differHint}
-              variant="secondary"
-              width="fill"
-              state={state.own ? 'disabled' : 'default'}
-              onPress={props.onMismatch}
-              testID="pair-differ"
-            />
-            <Button
-              label={state.own ? text.waitingForPeer(state.peerName) : text.matches}
-              width="fill"
-              state={state.own ? 'loading' : 'default'}
-              onPress={props.onMatches}
-              testID="pair-matches"
-            />
-          </View>
+          <AppText color="secondary">{text.compareBody}</AppText>
+          <ProgressLine phase={props.phase} words={text.comparing} />
         </View>
       );
-    }
     case 'confirm':
       return (
         <View style={styles.block} testID="pair-confirm">
@@ -275,8 +185,14 @@ function Body(props: PairingViewProps) {
             {text.confirmTitle}
           </AppText>
           <AppText color="secondary">{text.confirmBody}</AppText>
-          <HoldButton verb={text.holdVerb} onConfirm={props.onConfirm} state="default" />
-          <ProgressLine phase={props.phase} words={vaultFlowCopy.pair.joiningWith(other)} />
+          <HoldButton
+            verb={text.holdVerb}
+            onConfirm={props.onConfirm}
+            state={state.busy ? 'loading' : 'default'}
+          />
+          {state.busy ? (
+            <ProgressLine phase={props.phase} words={vaultFlowCopy.pair.joiningWith(other)} />
+          ) : null}
         </View>
       );
     case 'done':
@@ -305,13 +221,78 @@ function Body(props: PairingViewProps) {
   }
 }
 
-function Scan(props: PairingViewProps & { progress: string }) {
+const showCopy = (frame: PairingFrame, parts: number) => {
+  switch (frame) {
+    case 'invite':
+      return { title: text.codeTitle, body: text.codeBody(parts), next: text.scannedIt };
+    case 'reply':
+      return { title: text.replyTitle, body: text.replyBody(parts), next: text.shownIt };
+    case 'reveal':
+      return { title: text.revealTitle, body: text.revealBody, next: text.shownIt };
+    case 'plan':
+      return { title: text.planTitle, body: text.planBody, next: text.shownIt };
+  }
+};
+
+function Show(
+  props: PairingViewProps & { frame: PairingFrame; parts: readonly string[]; expiresAt: number },
+) {
+  const now = useNowSeconds(props.nowMs);
+  const words = showCopy(props.frame, props.parts.length);
+  const other = props.peerName ?? 'the other phone';
+  return (
+    <View style={styles.block} testID={`pair-show-${props.frame}`}>
+      <AppText variant="title-2" accessibilityRole="header">
+        {words.title}
+      </AppText>
+      <AppText color="secondary">{words.body}</AppText>
+      <View style={styles.center}>
+        <FrameQr parts={props.parts} onShare={props.onShare} testID="pair-qr" />
+      </View>
+      <AppText variant="footnote" color="secondary" style={styles.centerText} testID="pair-expiry">
+        {text.expires(clock(props.expiresAt - now))}
+      </AppText>
+      <Button label={words.next} width="full" onPress={props.onNext} testID="pair-next" />
+      {props.frame === 'invite' ? (
+        <ProgressLine
+          phase={props.phase}
+          words={props.kind === 'owner' ? text.waitingFor(other) : text.waiting}
+          stuckWords={text.stillWaiting}
+          actions={[
+            { label: text.keepWaiting, onPress: props.onKeepWaiting },
+            { label: text.startAgain, onPress: props.onRestart },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const scanTitle = (frame: PairingFrame): string => {
+  switch (frame) {
+    case 'invite':
+      return text.scanTitle;
+    case 'reply':
+      return text.scanReplyTitle;
+    case 'reveal':
+      return text.scanRevealTitle;
+    case 'plan':
+      return text.scanPlanTitle;
+  }
+};
+
+function Scan(props: PairingViewProps & { frame: PairingFrame; have: number; frames: number }) {
   const { permission } = props;
-  const state = props.state;
-  const progress =
-    state !== null && state.step === 'scan' && state.frame > 0
-      ? text.scanProgress(state.frame, state.frames)
-      : text.scanHint;
+  const progress = props.have > 0 ? text.scanProgress(props.have, props.frames) : text.scanHint;
+  const paste = (
+    <FrameTextField
+      testID="pair-paste"
+      readText={props.readText}
+      onParts={(parts) => {
+        parts.forEach(props.onFeed);
+      }}
+    />
+  );
   if (props.entry === 'code' || permission === 'denied' || permission === 'undetermined') {
     return (
       <View style={styles.block} testID="pair-scan">
@@ -325,20 +306,14 @@ function Scan(props: PairingViewProps & { progress: string }) {
             onAction={permission === 'denied' ? props.onOpenSettings : props.onRequestPermission}
           />
         )}
-        <FrameTextField
-          testID="pair-paste"
-          readText={props.readText}
-          onParts={(parts) => {
-            parts.forEach(props.onFeed);
-          }}
-        />
+        {paste}
       </View>
     );
   }
   return (
     <View style={styles.block} testID="pair-scan">
       <AppText variant="title-2" accessibilityRole="header">
-        {text.scanTitle}
+        {scanTitle(props.frame)}
       </AppText>
       <View style={styles.camera}>{props.renderCamera(props.onFeed)}</View>
       <AppText color="secondary" accessibilityLiveRegion="polite" testID="pair-scan-hint">
@@ -347,13 +322,7 @@ function Scan(props: PairingViewProps & { progress: string }) {
       <AppText variant="footnote" color="secondary">
         {text.scanSub}
       </AppText>
-      <FrameTextField
-        testID="pair-paste"
-        readText={props.readText}
-        onParts={(parts) => {
-          parts.forEach(props.onFeed);
-        }}
-      />
+      {paste}
       <ProgressLine
         phase={props.phase}
         words={text.scanHint}
@@ -368,7 +337,6 @@ function Stopped(props: PairingViewProps & { reason: string; other: string }) {
   const { reason, other } = props;
   const known: Record<string, { title: string; body: string }> = {
     mismatch: { title: text.stopTitle, body: text.stopMismatch(other) },
-    declined: { title: text.declinedTitle, body: text.stopDeclined },
     lost: { title: text.lostTitle, body: text.stopLost },
   };
   const found = known[reason];

@@ -66,11 +66,8 @@ export function steerableFlow(initial: PairingState): PairingFlow & {
       calls.push(`feed:${text}`);
       return 'taken';
     },
-    accept: () => calls.push('accept'),
-    decline: () => calls.push('decline'),
-    matches: () => calls.push('matches'),
+    next: () => calls.push('next'),
     confirm: () => calls.push('confirm'),
-    mismatch: () => calls.push('mismatch'),
     cancel: () => calls.push('cancel'),
   };
 }
@@ -90,6 +87,8 @@ export function fakeVaultsService(overrides: Partial<VaultsService> = {}): Vault
     executeQueued: () => Promise.resolve(refused),
     quoteWithdraw: () => Promise.resolve(refused),
     startWithdraw: () => Promise.resolve(refused),
+    startEarlyRelease: () => Promise.resolve(refused),
+    finishEarlyRelease: () => Promise.resolve(refused),
     topUpPlan: () => Promise.resolve(refused),
     topUp: () => Promise.resolve(refused),
     returnLeftover: () => Promise.resolve(refused),

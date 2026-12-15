@@ -30,7 +30,8 @@ export interface RestoreViewProps {
   permission: CameraPermission;
   onRequestPermission: () => void;
   renderCamera: (onCode: (data: string) => void) => ReactNode;
-  onCode: (data: string) => void;
+  onParts: (parts: readonly string[]) => void;
+  readText: () => Promise<string>;
   /** The most vaults one phone guards, from the core. */
   maxGuarded: number;
   phase: SlowOpPhase;
@@ -77,7 +78,9 @@ export function RestoreView(props: RestoreViewProps) {
             permission={props.permission}
             onRequestPermission={props.onRequestPermission}
             renderCamera={props.renderCamera}
-            onCode={props.onCode}
+            onParts={props.onParts}
+            readText={props.readText}
+            testID="restore-scan"
             hint={text.scanHint}
             note={text.scanBodyUnnamed}
           />

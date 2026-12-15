@@ -1,12 +1,64 @@
+import type { AdapterDeps } from './deps';
+import { createGuardianActions } from './guardianActions';
+import { createOwnerActions } from './ownerActions';
+import { createPairingFlow } from './pairingFlow';
+import { createRecoveryActions } from './recoveryActions';
 import type { PairingFlow, PairingState, VaultsService } from './service';
+import { createSnapshotter } from './snapshot';
 import type { Outcome } from './types';
 
-// The one file that will call the generated core bindings (book_view, book_slot_plan,
-// pair_verify_release_request, pair_release_reply and the book transitions). Until they are
-// generated for this branch every action answers "unavailable", so the screens show their
-// plain error state with a retry instead of pretending to work.
-
 const unavailable: Outcome<never> = { ok: false, reason: 'unavailable' };
+
+/**
+ * The one place the vault screens meet the signer, the core and the chain. Every action asks the
+ * signer for what it decides, reads the chain from two sources, and reports a plain reason when
+ * anything cannot be verified: an answer it cannot check counts as unavailable, never as safe.
+ */
+export function createVaultsService(deps: AdapterDeps): VaultsService {
+  const snapshotter = createSnapshotter(deps);
+  const owner = createOwnerActions(deps, snapshotter);
+  const guardian = createGuardianActions(deps, snapshotter);
+  const recovery = createRecoveryActions(deps, snapshotter);
+  return {
+    snapshot: () => snapshotter.snapshot(),
+    subscribe: (listener) => snapshotter.subscribe(listener),
+    prerequisites: owner.prerequisites,
+    createVault: (_input, onStep) => owner.createVault(onStep),
+    continueSetup: owner.continueSetup,
+    startPairing: (input) => createPairingFlow(deps, input, snapshotter),
+    executeQueued: owner.executeQueued,
+    quoteWithdraw: owner.quoteWithdraw,
+    startWithdraw: owner.startWithdraw,
+    startEarlyRelease: owner.startEarlyRelease,
+    finishEarlyRelease: owner.finishEarlyRelease,
+    topUpPlan: owner.topUpPlan,
+    topUp: owner.topUp,
+    returnLeftover: guardian.returnLeftover,
+    stop: guardian.stop,
+    stopGuarding: guardian.stopGuarding,
+    removeReplaced: guardian.removeReplaced,
+    verifyReleaseRequest: guardian.verifyReleaseRequest,
+    approveRelease: guardian.approveRelease,
+    declineRelease: guardian.declineRelease,
+    handoverCode: guardian.handoverCode,
+    guardianWords: recovery.guardianWords,
+    guardianWordsChecked: recovery.guardianWordsChecked,
+    restoreNeedsWords: recovery.restoreNeedsWords,
+    restoreGuardianWords: recovery.restoreGuardianWords,
+    // The vault a moved frame names cannot be read from the frame in JavaScript, so the reads the
+    // signer needs to accept it cannot be made. It stays closed until the signer can name it.
+    restoreVault: () => Promise.resolve(unavailable),
+    runMigration: recovery.runMigration,
+    migrationBackups: recovery.migrationBackups,
+    discoverVaults: recovery.discoverVaults,
+    verifyCandidate: recovery.verifyCandidate,
+    dismissCandidate: recovery.dismissCandidate,
+    selectedSegment: () => deps.persona.get().vaultSegment,
+    selectSegment: (segment) => {
+      deps.persona.set((persona) => ({ ...persona, vaultSegment: segment }));
+    },
+  };
+}
 
 function stoppedFlow(): PairingFlow {
   const state: PairingState = { step: 'stopped', reason: 'unavailable' };
@@ -14,15 +66,13 @@ function stoppedFlow(): PairingFlow {
     state: () => state,
     subscribe: () => () => undefined,
     feed: () => 'invalid',
-    accept: () => undefined,
-    decline: () => undefined,
-    matches: () => undefined,
+    next: () => undefined,
     confirm: () => undefined,
-    mismatch: () => undefined,
     cancel: () => undefined,
   };
 }
 
+/** What a screen gets outside a provider: every action says it is unavailable. */
 export const unavailableVaultsService: VaultsService = {
   snapshot: () => Promise.resolve(unavailable),
   subscribe: () => () => undefined,
@@ -33,6 +83,8 @@ export const unavailableVaultsService: VaultsService = {
   executeQueued: () => Promise.resolve(unavailable),
   quoteWithdraw: () => Promise.resolve(unavailable),
   startWithdraw: () => Promise.resolve(unavailable),
+  startEarlyRelease: () => Promise.resolve(unavailable),
+  finishEarlyRelease: () => Promise.resolve(unavailable),
   topUpPlan: () => Promise.resolve(unavailable),
   topUp: () => Promise.resolve(unavailable),
   returnLeftover: () => Promise.resolve(unavailable),

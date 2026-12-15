@@ -8,7 +8,6 @@ import { Dialog } from '../../components/Dialog';
 import { EmptyState } from '../../components/EmptyState';
 import { GuardianMark } from '../../components/GuardianMark';
 import { ProgressLine } from '../../components/ProgressLine';
-import { QrCode } from '../../components/QrCode';
 import { RoleChip } from '../../components/RoleChip';
 import { SectionHeader } from '../../components/SectionHeader';
 import { Skeleton } from '../../components/Skeleton';
@@ -16,6 +15,7 @@ import type { SlowOpPhase } from '../../components/slowOp';
 import { displayVaultName } from '../../components/vaultName';
 import { vaultTabCopy } from '../../copy/vaults';
 import { formatTokenDetail } from '../../money/amount';
+import { FrameQr } from '../../pairing/FrameQr';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
@@ -32,6 +32,12 @@ export type GuardingDetailStage =
 export type StopProgress =
   { kind: 'idle' } | { kind: 'running'; step: StopStep; phase: SlowOpPhase } | { kind: 'failed' };
 
+export type VaultCodeState =
+  | { kind: 'hidden' }
+  | { kind: 'loading' }
+  | { kind: 'ready'; parts: readonly string[] }
+  | { kind: 'failed' };
+
 export interface GuardingDetailViewProps {
   stage: GuardingDetailStage;
   network: VaultNetwork;
@@ -42,6 +48,10 @@ export interface GuardingDetailViewProps {
   now: number;
   ios: boolean;
   stop: StopProgress;
+  code: VaultCodeState;
+  onShowCode: () => void;
+  onShare: (text: string) => void;
+  onRelease: () => void;
   onStop: (target: StopRequest['target']) => void;
   onTopUp: () => void;
   onStopGuarding: () => void;
@@ -226,9 +236,34 @@ export function GuardingDetailView(props: GuardingDetailViewProps) {
           <Detail label={text.network} value={props.network.name} />
           <Detail label={text.wait} value={`${String(current.delayHours)} hours`} />
         </View>
-        <View style={styles.qr}>
-          <QrCode value={current.key.safe} label={text.vaultCodeLabel} />
-        </View>
+        {props.code.kind === 'ready' ? (
+          <View style={styles.qr}>
+            <FrameQr parts={props.code.parts} onShare={props.onShare} testID="vault-code" />
+          </View>
+        ) : (
+          <>
+            <Button
+              label={text.showVaultCode}
+              variant="secondary"
+              width="full"
+              state={props.code.kind === 'loading' ? 'loading' : 'default'}
+              onPress={props.onShowCode}
+              testID="vault-code-show"
+            />
+            {props.code.kind === 'failed' ? (
+              <AppText variant="callout" accessibilityRole="alert">
+                {text.vaultCodeFailed}
+              </AppText>
+            ) : null}
+          </>
+        )}
+        <Button
+          label={text.releaseWithdrawal}
+          variant="secondary"
+          width="full"
+          onPress={props.onRelease}
+          testID="release-open"
+        />
 
         <Button
           label={text.stopGuarding}

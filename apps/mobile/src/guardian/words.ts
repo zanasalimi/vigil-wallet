@@ -21,3 +21,25 @@ export interface GuardianWordsCalls {
   check: () => Promise<GuardianWordsCheckResult>;
   restore: () => Promise<GuardianWordsRestoreResult>;
 }
+
+export function guardianWordsCalls(vault: {
+  showGuardianWords(): Promise<'checked' | 'done' | 'cancelled' | 'failed'>;
+  restoreGuardianWords(): Promise<'restored' | 'cancelled' | 'guarding_active' | 'failed'>;
+}): GuardianWordsCalls {
+  return {
+    reveal: () => vault.showGuardianWords(),
+    // The signer has no check-only window, so the check is the full showing and only a passed check counts.
+    check: async () => {
+      const result = await vault.showGuardianWords();
+      return result === 'checked' || result === 'cancelled' ? result : 'failed';
+    },
+    restore: async () => {
+      const result = await vault.restoreGuardianWords();
+      if (result === 'restored' || result === 'cancelled') return { status: result };
+      return {
+        status: 'failed',
+        reason: result === 'guarding_active' ? 'already_guarding' : 'internal',
+      };
+    },
+  };
+}

@@ -5,13 +5,12 @@ import type {
   ChangePasswordResult,
   EraseAuth,
   EraseResult,
-  InstallMode,
-  PairedState,
+  PairFailed,
   PairFramesResult,
   PairForgetResult,
+  PairingBook,
   PairRecoverResult,
-  RecoveredGuardianVault,
-  RecoveredVault,
+  RecoveredVaultInput,
   PickSeedResult,
   ProvisionResult,
   RecoveryPhraseResult,
@@ -33,14 +32,13 @@ export interface FakeVaultOptions {
   /** Which slot the next PIN opens. The app never learns it; only the test does. */
   slot?: 'A' | 'B';
   capabilities?: SignerCapabilities;
-  mode?: InstallMode;
-  paired?: PairedState;
+  /** The pairing book the signer holds; empty when absent. */
+  book?: PairingBook;
+  reserved?: number[];
   /** What the handover frame request answers; it fails as unavailable when absent. */
   move?: PairFramesResult;
   /** What the signer answers when asked to pin a recovered vault. */
   recover?: PairRecoverResult;
-  /** What the signer answers when asked to pin a vault on a restored guardian. */
-  recoverGuardian?: PairRecoverResult;
   /** What the signer answers when asked to forget a vault. */
   forget?: PairForgetResult;
   integrity?: DeviceIntegrity;
@@ -49,14 +47,10 @@ export interface FakeVaultOptions {
 export type FakeVault = Vault & {
   /** Every call, in order, with the name only: nothing a call returned or was given. */
   calls: string[];
-  /** What `pairRecover` was asked, since the screens must send reads and an account index but never an owner. */
-  recovered: { chainId: string; account: number; vault: RecoveredVault }[];
-  /** What `pairRecoverGuardian` was asked: reads and the other key, never this phone's own address. */
-  recoveredGuardian: { chainId: string; vault: RecoveredGuardianVault }[];
+  /** What `pairRecover` was asked: the vault as read from the chain and the raw reads. */
+  recovered: { vault: RecoveredVaultInput; snapshot: string[] }[];
   /** The vaults `pairForget` was asked about, as chain id and Safe. */
   forgotten: { chainId: string; safe: string }[];
-  /** The install mode each file restore asked for. */
-  restoredAs: InstallMode[];
   sealed: string[];
   /** Tokens of the writes that were accepted, in order. */
   sealedTokens: string[];
@@ -84,6 +78,7 @@ export type FakeVault = Vault & {
 };
 
 const handle = 'seed-1' as SeedHandle;
+const notAvailable: PairFailed = { status: 'failed', reason: 'not_available' };
 
 /** A native signer stand-in that records the order of calls and answers with set outcomes. */
 export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
@@ -91,17 +86,13 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
   const slot = options.slot ?? 'A';
   const calls: string[] = [];
   const recovered: FakeVault['recovered'] = [];
-  const recoveredGuardian: FakeVault['recoveredGuardian'] = [];
   const forgotten: FakeVault['forgotten'] = [];
-  const restoredAs: FakeVault['restoredAs'] = [];
   let opens = 0;
   let token = '';
   const fake: FakeVault = {
     calls,
     recovered,
-    recoveredGuardian,
     forgotten,
-    restoredAs,
     sealed: [],
     sealedTokens: [],
     unlocked: false,
@@ -196,63 +187,57 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       calls.push('showRecoveryPhrase');
       return Promise.resolve(fake.results.phrase);
     },
-    installMode: () => options.mode ?? 'wallet',
-    paired: () => options.paired ?? { peer: null, vaults: [] },
     setScreenSecure: (secure) => {
       calls.push(`setScreenSecure:${String(secure)}`);
     },
-    pairBegin: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairBeginReplacement: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairFrames: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairAccept: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairCompare: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairPlan: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairJoin: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairRelease: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairReleaseRead: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairReleaseAnswer: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
-    pairReleaseAccept: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    pairings: () =>
+      Promise.resolve({
+        status: 'ok',
+        book: options.book ?? { pairings: [], vaults: [], successors: [] },
+      }),
+    bookHealth: () => Promise.resolve({ status: 'ok' }),
+    reservedAccounts: () => Promise.resolve(options.reserved ?? []),
+    vaultLimits: () => ({ owned: 4, guarded: 8 }),
+    bookSlotPlan: () => Promise.resolve(notAvailable),
+    guardianKeyAddresses: () => Promise.resolve([]),
+    pairBeginMain: () => Promise.resolve(notAvailable),
+    pairBeginGuardian: () => Promise.resolve(notAvailable),
+    pairBeginReplacement: () => Promise.resolve(notAvailable),
+    pairFrames: () => Promise.resolve(notAvailable),
+    pairAccept: () => Promise.resolve(notAvailable),
+    pairCompare: () => Promise.resolve(notAvailable),
+    pairPlan: () => Promise.resolve(notAvailable),
+    pairJoin: () => Promise.resolve(notAvailable),
+    pairJoinMoved: () => Promise.resolve(notAvailable),
+    pairRelease: () => Promise.resolve(notAvailable),
+    pairReleaseRead: () => Promise.resolve(notAvailable),
+    pairReleaseApprove: () => Promise.resolve(notAvailable),
+    pairReleaseAccept: () => Promise.resolve(notAvailable),
     pairCancel: () => Promise.resolve(),
+    guardianCancelReads: () => Promise.resolve(notAvailable),
+    guardianCancel: () => Promise.resolve(notAvailable),
+    guardianSweep: () => Promise.resolve(notAvailable),
     pairVerified: () => Promise.resolve({ status: 'ok' }),
-    pairMove: () => Promise.resolve(options.move ?? { status: 'failed', reason: 'not_available' }),
+    pairMove: () => Promise.resolve(options.move ?? notAvailable),
     pairReplaced: () => Promise.resolve({ status: 'ok' }),
-    pairRecover: (chainId, account, vault) => {
-      recovered.push({ chainId, account, vault });
-      return Promise.resolve(
-        options.recover ?? {
-          status: 'pinned',
-          vault: {
-            chainId,
-            safe: vault.safe,
-            delay: vault.delay,
-            canceller: vault.canceller,
-            guardian: vault.guardian,
-            owner: '0x1111111111111111111111111111111111111111',
-          },
-        },
-      );
-    },
-    pairRecoverGuardian: (chainId, vault) => {
-      recoveredGuardian.push({ chainId, vault });
-      return Promise.resolve(
-        options.recoverGuardian ?? {
-          status: 'pinned',
-          vault: {
-            chainId,
-            safe: vault.safe,
-            delay: vault.delay,
-            canceller: vault.canceller,
-            guardian: '0x1111111111111111111111111111111111111111',
-            owner: vault.owner,
-          },
-        },
-      );
+    pairRecover: (vault, snapshot) => {
+      recovered.push({ vault, snapshot });
+      return Promise.resolve(options.recover ?? { status: 'pinned' });
     },
     pairForget: (chainId, safe) => {
       forgotten.push({ chainId, safe });
       return Promise.resolve(options.forget ?? { status: 'forgotten' });
     },
     pairAbandon: () => Promise.resolve({ status: 'ok' }),
+    guardianWordsChecked: () => Promise.resolve(true),
+    showGuardianWords: () => {
+      calls.push('showGuardianWords');
+      return Promise.resolve('checked');
+    },
+    restoreGuardianWords: () => {
+      calls.push('restoreGuardianWords');
+      return Promise.resolve('restored');
+    },
     openStore: () => {
       calls.push('openStore');
       opens += 1;
@@ -274,9 +259,8 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       calls.push('exportBackup');
       return Promise.resolve(fake.results.exportBackup);
     },
-    restoreBackup: (mode) => {
+    restoreBackup: () => {
       calls.push('restoreBackup');
-      restoredAs.push(mode);
       if (fake.results.restore.status === 'restored') {
         fake.exists = true;
         fake.unlocked = true;

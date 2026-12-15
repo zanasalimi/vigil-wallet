@@ -1,0 +1,308 @@
+import type { Address } from 'viem';
+
+import { vaultNews } from '../alerts/state';
+import { readBalance, readFees } from '../rpc/crossCheck';
+import { maxFeePerGas as feeCap } from '../send/fees';
+import { saveVault } from '../store/persona';
+import { verifyVault } from '../vaults/chainRead';
+import { findCreationBlock } from '../vaults/creationBlock';
+import { shuffled } from '../vaults/padding';
+import { loadQueue, queueMemoryFor, type QueueLoad } from '../vaults/queue';
+import { recordFor } from '../vaults/slots';
+import type { VaultRecord } from '../vaults/types';
+import { emptyBook } from './bookStore';
+import { vaultPair } from './chain';
+import { sleeper, type AdapterDeps } from './deps';
+import { summarizeBook } from './mapBook';
+import { vaultNetwork, vaultChainId } from './network';
+import { bookRecord } from './records';
+import { normalId, toBookView, vaultAt, type HeldVault } from './signerBook';
+import type { Outcome, QueuedWithdrawal, VaultReading, VaultsSnapshot } from './types';
+
+const pollMs = 30_000;
+// Screens that mount together share one read instead of each asking the network.
+const freshMs = 4_000;
+
+function queueOf(load: QueueLoad): QueuedWithdrawal[] | null {
+  if (load.kind !== 'ok') return null;
+  return load.items
+    .filter((item) => item.status !== 'expired')
+    .map((item) => ({
+      nonce: item.nonce,
+      value: item.fields.value,
+      to: item.fields.to,
+      readyAt: Number(item.unlocksAt),
+    }));
+}
+
+export interface Snapshotter {
+  snapshot(): Promise<Outcome<VaultsSnapshot>>;
+  subscribe(listener: () => void): () => void;
+  /** Tells every open screen to read again, after something here changed a vault. */
+  changed(): void;
+  /** Drops what was read, so the next snapshot asks the network. */
+  forget(): void;
+}
+
+/**
+ * Reads the book and, for every vault slot in a random order, the chain. A real vault and a pad
+ * vault are read the same way and only the real answers are kept, so the reads do not tell a
+ * persona with vaults from one without. What an unreachable chain could not answer keeps its last
+ * reading, shown as offline.
+ */
+export function createSnapshotter(deps: AdapterDeps): Snapshotter {
+  const readings = new Map<string, VaultReading>();
+  const mismatched = new Set<string>();
+  const listeners = new Set<() => void>();
+  let last: { at: number; value: VaultsSnapshot } | null = null;
+  let running: Promise<Outcome<VaultsSnapshot>> | null = null;
+  // What the screens were last handed, so a periodic read only speaks up when it saw something else.
+  let shown = '';
+  let lastFee: bigint | null = null;
+  let checkedAt: number | null = null;
+  let stopTimer: (() => void) | null = null;
+  let stopNews: (() => void) | null = null;
+
+  const sleep = sleeper(deps);
+
+  async function verifyProvisional(held: readonly HeldVault[]): Promise<boolean> {
+    const pair = vaultPair(deps.access);
+    if (pair === null) return false;
+    let moved = false;
+    for (const entry of held) {
+      if (entry.vault.state.kind !== 'provisional') continue;
+      const record = bookRecord(deps.persona.get(), entry);
+      const id = normalId(entry.vault.pairingId);
+      const check = await verifyVault(pair, deps.vaultCore, record.config);
+      if (check.kind === 'mismatch' && check.field !== 'notDeployed') {
+        mismatched.add(id);
+        continue;
+      }
+      if (check.kind !== 'protected') continue;
+      const confirmed = await deps.vault.pairVerified(String(vaultChainId), record.config.safe, [
+        ...check.evidence,
+      ]);
+      if (confirmed.status !== 'ok') continue;
+      mismatched.delete(id);
+      moved = true;
+      const createdBlock = (await findCreationBlock(pair, record.config.safe)) ?? 0n;
+      deps.persona.set((persona) =>
+        saveVault(persona, { ...record, createdBlock, createdAtMs: deps.nowMs() }),
+      );
+    }
+    return moved;
+  }
+
+  async function readSlots(held: readonly HeldVault[]): Promise<boolean> {
+    const pair = vaultPair(deps.access);
+    if (pair === null) return false;
+    const plan = await deps.vault.bookSlotPlan(String(vaultChainId));
+    const slots =
+      plan.status === 'ok'
+        ? plan.slots
+        : held.map((entry) => ({
+            chainId: entry.vault.vault.chainId,
+            safe: entry.vault.vault.safe,
+            delay: entry.vault.vault.delay,
+            real: true,
+          }));
+    const memory = queueMemoryFor(deps.book);
+    let answered = false;
+    for (const slot of shuffled(slots, deps.random)) {
+      const entry = held.find(
+        (candidate) => candidate.vault.vault.safe.toLowerCase() === slot.safe.toLowerCase(),
+      );
+      const record: VaultRecord =
+        slot.real && entry !== undefined
+          ? bookRecord(deps.persona.get(), entry)
+          : recordFor({
+              chainId: vaultChainId,
+              safe: slot.safe as Address,
+              delay: slot.delay as Address,
+            });
+      const [queue, balance] = await Promise.all([
+        loadQueue(
+          { pair, core: deps.vaultCore, vaultQueue: deps.backend.vaultQueue, sleep, memory },
+          record,
+        ),
+        readBalance(pair, record.config.safe),
+      ]);
+      if (!slot.real || entry === undefined) continue;
+      const waiting = queueOf(queue);
+      if (waiting === null || balance.kind === 'unavailable') continue;
+      readings.set(normalId(entry.vault.pairingId), {
+        queue: waiting,
+        readAt: Math.floor(deps.nowMs() / 1000),
+        balance: balance.value,
+      });
+      answered = true;
+    }
+    return answered;
+  }
+
+  async function payerBalances(held: readonly HeldVault[]): Promise<{
+    balance: bigint | null;
+    perStop: bigint;
+  }> {
+    const pair = vaultPair(deps.access);
+    if (pair === null || held.length === 0) return { balance: null, perStop: 0n };
+    const fees = await readFees(pair);
+    if (fees.kind !== 'unavailable') {
+      lastFee = feeCap(fees.value.baseFee, fees.value.priorityFee);
+    }
+    let lowest: bigint | null = null;
+    for (const entry of held) {
+      if (entry.vault.state.kind === 'inactive') continue;
+      const payer =
+        entry.vault.role === 'owner' ? entry.vault.vault.owner : entry.vault.vault.guardian;
+      const balance = await readBalance(pair, payer as Address);
+      if (balance.kind === 'unavailable') return { balance: null, perStop: perStop() };
+      if (lowest === null || balance.value < lowest) lowest = balance.value;
+    }
+    return { balance: lowest, perStop: perStop() };
+  }
+
+  function perStop(): bigint {
+    if (lastFee === null) return 0n;
+    const floor = deps.vaultCore.guardianGasFloor(vaultChainId, lastFee);
+    return floor === null ? 0n : floor / 3n;
+  }
+
+  async function read(): Promise<Outcome<VaultsSnapshot>> {
+    const state = await deps.book.refresh();
+    if (state.status === 'failed' && state.book === emptyBook) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    const health = await deps.vault.bookHealth();
+    if (health.status === 'failed') return { ok: false, reason: 'unavailable' };
+
+    const held = state.book.vaults.flatMap((entry) => {
+      const found = vaultAt(state.book, entry.pairingId);
+      return found === null ? [] : [found];
+    });
+    let book = state.book;
+    if (await verifyProvisional(held)) book = (await deps.book.refresh()).book;
+    const current = book.vaults.flatMap((entry) => {
+      const found = vaultAt(book, entry.pairingId);
+      return found === null ? [] : [found];
+    });
+    const fresh = await readSlots(current);
+    const online = vaultPair(deps.access) !== null;
+    const gas = await payerBalances(current);
+
+    const lists = summarizeBook(toBookView(book), readings);
+    const mark = (list: typeof lists.owned) =>
+      list.map((summary) => {
+        if (mismatched.has(summary.id)) return { ...summary, status: 'mismatch' as const };
+        if (online && summary.readAt === null && summary.status === 'quiet') {
+          return { ...summary, status: 'not-reachable' as const };
+        }
+        return summary;
+      });
+    if (online && (fresh || current.length === 0)) checkedAt = Math.floor(deps.nowMs() / 1000);
+    const limits = deps.vault.vaultLimits();
+    return {
+      ok: true,
+      value: {
+        owned: mark(lists.owned),
+        guarded: mark(lists.guarded),
+        limits: { owned: limits.owned, guarded: limits.guarded },
+        network: vaultNetwork(),
+        health: health.status === 'conversion_failed' ? 'conversion-failed' : 'ok',
+        gas,
+        offline: !online || (current.length > 0 && !fresh),
+        checkedAt,
+      },
+    };
+  }
+
+  const signatureOf = (value: VaultsSnapshot): string =>
+    JSON.stringify(
+      [...value.owned, ...value.guarded].map((entry) => [
+        entry.id,
+        entry.status,
+        entry.balance?.toString() ?? null,
+        entry.queue.map((item) => item.nonce.toString()),
+      ]),
+    ) +
+    value.offline.toString() +
+    value.health;
+
+  function notify(): void {
+    for (const listener of listeners) listener();
+  }
+
+  async function poll(): Promise<void> {
+    const result = await snapshot(true);
+    if (!result.ok) return;
+    if (signatureOf(result.value) !== shown) notify();
+  }
+
+  function snapshot(force = false): Promise<Outcome<VaultsSnapshot>> {
+    if (running !== null) return running;
+    if (!force && last !== null && deps.nowMs() - last.at < freshMs) {
+      return Promise.resolve({ ok: true, value: last.value });
+    }
+    const started = read()
+      .then((result) => {
+        if (result.ok) {
+          last = { at: deps.nowMs(), value: result.value };
+        }
+        return result;
+      })
+      .finally(() => {
+        running = null;
+      });
+    running = started;
+    return started;
+  }
+
+  const every =
+    deps.every ??
+    ((run: () => void, ms: number) => {
+      const timer = setInterval(run, ms);
+      return () => {
+        clearInterval(timer);
+      };
+    });
+
+  return {
+    async snapshot() {
+      const result = await snapshot();
+      if (result.ok) shown = signatureOf(result.value);
+      return result;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      if (listeners.size === 1) {
+        stopTimer = every(() => {
+          void poll();
+        }, pollMs);
+        // A stop on the guardian's phone reaches this one as an alert, so look again at once.
+        let news = vaultNews(deps.persona.get().alerts);
+        stopNews = deps.persona.subscribe(() => {
+          const next = vaultNews(deps.persona.get().alerts);
+          if (next === news) return;
+          news = next;
+          void poll();
+        });
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) {
+          stopTimer?.();
+          stopNews?.();
+          stopTimer = null;
+          stopNews = null;
+        }
+      };
+    },
+    changed() {
+      last = null;
+      notify();
+    },
+    forget() {
+      last = null;
+    },
+  };
+}

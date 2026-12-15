@@ -11,11 +11,12 @@ import { HandoverView } from './HandoverView';
 
 export interface HandoverScreenProps {
   vaultId: string;
+  onShare: (text: string) => void;
   onClose: () => void;
 }
 
 /** Makes the code once per visit, blocks screenshots while it is shown and drops it on leaving. */
-export function HandoverScreen({ vaultId, onClose }: HandoverScreenProps) {
+export function HandoverScreen({ vaultId, onShare, onClose }: HandoverScreenProps) {
   const wallet = useWallet();
   const service = useVaultsService();
   useSecureScreen(wallet.vault);
@@ -57,6 +58,7 @@ export function HandoverScreen({ vaultId, onClose }: HandoverScreenProps) {
       phase={phase}
       onNewCode={again}
       onRetry={again}
+      onShare={onShare}
       onClose={onClose}
     />
   );

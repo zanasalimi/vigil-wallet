@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Text } from 'react-native';
 
+import { testServices } from '../../../test/fakes/services';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
+import { WalletProvider } from '../../wallet/context';
 import { VaultsProvider } from '../context';
 import type { VaultsService } from '../service';
 import { WithdrawScreen } from './WithdrawScreen';
@@ -15,19 +18,36 @@ function setup(over: Partial<VaultsService> = {}) {
         ok: true,
         value: snapshotOf({ owned: [vaultSummary({ id: 'aa', peerName: 'Sam' })] }),
       }),
-    quoteWithdraw: () =>
+    quoteWithdraw: (_vault, _value, _to, early) =>
       Promise.resolve({
         ok: true,
-        value: { feeWei: 10n ** 12n, hours: 48, readyAt: 1, needsGuardianFrame: false },
+        value: {
+          feeWei: early ? 0n : 10n ** 12n,
+          hours: 48,
+          readyAt: 1,
+          needsGuardianFrame: early,
+          early,
+        },
       }),
     ...over,
   });
   return {
     onClose,
     ui: (
-      <VaultsProvider service={service}>
-        <WithdrawScreen vaultId="aa" onReceive={jest.fn()} onClose={onClose} />
-      </VaultsProvider>
+      <WalletProvider services={testServices()}>
+        <VaultsProvider service={service}>
+          <WithdrawScreen
+            vaultId="aa"
+            permission="granted"
+            onRequestPermission={jest.fn()}
+            renderCamera={() => <Text>camera</Text>}
+            readText={() => Promise.resolve('')}
+            onShare={jest.fn()}
+            onReceive={jest.fn()}
+            onClose={onClose}
+          />
+        </VaultsProvider>
+      </WalletProvider>
     ),
   };
 }
@@ -57,5 +77,74 @@ describe('WithdrawScreen', () => {
     await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     expect(await screen.findByTestId('withdraw-quote-error')).toBeOnTheScreen();
+  });
+
+  it('releases now: shows the request, takes the pasted answer and says it is sent', async () => {
+    const startEarlyRelease = jest.fn(() =>
+      Promise.resolve({
+        ok: true,
+        value: { parts: ['vgp1:1/1:REQ'], expiresAt: 2_000_000_000 },
+      } as const),
+    );
+    const finishEarlyRelease = jest.fn(() =>
+      Promise.resolve({ ok: true, value: undefined } as const),
+    );
+    const { ui } = setup({ startEarlyRelease, finishEarlyRelease });
+    await render(ui);
+    await fireEvent.changeText(await screen.findByLabelText('Amount (ETH)'), '1');
+    await fireEvent.changeText(screen.getByLabelText('Send to'), to);
+    await fireEvent.press(screen.getByText('Review'));
+    await fireEvent.press(await screen.findByText('Release now with your guardian'));
+    expect(await screen.findByTestId('early-show')).toBeOnTheScreen();
+    expect(startEarlyRelease).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId('early-next'));
+    await fireEvent.changeText(screen.getByTestId('early-answer-paste'), 'vgp1:1/1:ANS');
+    await fireEvent.press(screen.getByTestId('early-answer-paste-submit'));
+    expect(await screen.findByText('Sent')).toBeOnTheScreen();
+    expect(finishEarlyRelease).toHaveBeenCalledWith(['vgp1:1/1:ANS']);
+  });
+
+  it('keeps the request open when the scanned answer is not for it', async () => {
+    const startEarlyRelease = jest.fn(() =>
+      Promise.resolve({
+        ok: true,
+        value: { parts: ['vgp1:1/1:REQ'], expiresAt: 2_000_000_000 },
+      } as const),
+    );
+    const finishEarlyRelease = jest.fn(() =>
+      Promise.resolve({ ok: false, reason: 'invalid' } as const),
+    );
+    const { ui } = setup({ startEarlyRelease, finishEarlyRelease });
+    await render(ui);
+    await fireEvent.changeText(await screen.findByLabelText('Amount (ETH)'), '1');
+    await fireEvent.changeText(screen.getByLabelText('Send to'), to);
+    await fireEvent.press(screen.getByText('Review'));
+    await fireEvent.press(await screen.findByText('Release now with your guardian'));
+    await fireEvent.press(await screen.findByTestId('early-next'));
+    await fireEvent.changeText(screen.getByTestId('early-answer-paste'), 'vgp1:1/1:BAD');
+    await fireEvent.press(screen.getByTestId('early-answer-paste-submit'));
+    expect(await screen.findByRole('alert')).toBeOnTheScreen();
+    expect(screen.getByTestId('early-scan')).toBeOnTheScreen();
+    expect(startEarlyRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows why the request could not be made and tries again', async () => {
+    const startEarlyRelease = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, reason: 'offline' })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: { parts: ['vgp1:1/1:REQ'], expiresAt: 2_000_000_000 },
+      });
+    const { ui } = setup({ startEarlyRelease });
+    await render(ui);
+    await fireEvent.changeText(await screen.findByLabelText('Amount (ETH)'), '1');
+    await fireEvent.changeText(screen.getByLabelText('Send to'), to);
+    await fireEvent.press(screen.getByText('Review'));
+    await fireEvent.press(await screen.findByText('Release now with your guardian'));
+    expect(await screen.findByTestId('early-failed')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(await screen.findByTestId('early-show')).toBeOnTheScreen();
+    expect(startEarlyRelease).toHaveBeenCalledTimes(2);
   });
 });

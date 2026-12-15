@@ -33,7 +33,8 @@ export interface ReleaseViewProps {
   permission: CameraPermission;
   onRequestPermission: () => void;
   renderCamera: (onCode: (data: string) => void) => ReactNode;
-  onCode: (data: string) => void;
+  onParts: (parts: readonly string[]) => void;
+  readText: () => Promise<string>;
   symbol: string;
   decimals: number;
   /** Seconds left before the owner's request stops working. */
@@ -67,7 +68,9 @@ export function ReleaseView(props: ReleaseViewProps) {
             permission={props.permission}
             onRequestPermission={props.onRequestPermission}
             renderCamera={props.renderCamera}
-            onCode={props.onCode}
+            onParts={props.onParts}
+            readText={props.readText}
+            testID="release-scan"
             hint={text.scanHint}
           />
         );

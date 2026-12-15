@@ -5,53 +5,49 @@ import { VaultsProvider } from '../context';
 import type { VaultsService } from '../service';
 import { JoinScreen } from './JoinScreen';
 
-function setup(over: Partial<VaultsService> = {}) {
+function setup(over: Partial<VaultsService> = {}, props: { wordsCancelled?: boolean } = {}) {
   const onProceed = jest.fn();
+  const onBackUpWords = jest.fn();
   const service = fakeVaultsService(over);
   const ui = (
     <VaultsProvider service={service}>
-      <JoinScreen onProceed={onProceed} onClose={jest.fn()} />
+      <JoinScreen
+        onProceed={onProceed}
+        onBackUpWords={onBackUpWords}
+        onClose={jest.fn()}
+        {...props}
+      />
     </VaultsProvider>
   );
-  return { onProceed, ui };
+  return { onProceed, onBackUpWords, ui };
 }
 
 describe('JoinScreen', () => {
   it('goes straight on when the guardian words already passed', async () => {
-    const words = jest.fn();
-    const { onProceed, ui } = setup({
-      guardianWordsChecked: () => Promise.resolve(true),
-      guardianWords: words,
-    });
+    const { onProceed, ui } = setup({ guardianWordsChecked: () => Promise.resolve(true) });
     await render(ui);
     await fireEvent.press(await screen.findByText('Scan invite'));
     await waitFor(() => {
       expect(onProceed).toHaveBeenCalledWith('scan');
     });
-    expect(words).not.toHaveBeenCalled();
   });
 
-  it('opens the words first and goes on once they pass', async () => {
-    const { onProceed, ui } = setup({
+  it('sends the person to the guardian words first, and joins nothing yet', async () => {
+    const { onProceed, onBackUpWords, ui } = setup({
       guardianWordsChecked: () => Promise.resolve(false),
-      guardianWords: () => Promise.resolve('checked'),
     });
     await render(ui);
     await fireEvent.press(await screen.findByText('Enter code instead'));
     await waitFor(() => {
-      expect(onProceed).toHaveBeenCalledWith('code');
+      expect(onBackUpWords).toHaveBeenCalledWith('code');
     });
+    expect(onProceed).not.toHaveBeenCalled();
   });
 
-  it('joins nothing when the words window is cancelled', async () => {
-    const { onProceed, ui } = setup({
-      guardianWordsChecked: () => Promise.resolve(false),
-      guardianWords: () => Promise.resolve('cancelled'),
-    });
+  it('says so when the words step was left without a check', async () => {
+    const { ui } = setup({}, { wordsCancelled: true });
     await render(ui);
-    await fireEvent.press(await screen.findByText('Scan invite'));
     expect(await screen.findByTestId('join-cancelled')).toBeOnTheScreen();
-    expect(onProceed).not.toHaveBeenCalled();
   });
 
   it('shows the limit instead of starting when this phone guards as many as it can', async () => {

@@ -27,6 +27,10 @@ async function setup(overrides: Partial<GuardingDetailViewProps> = {}) {
     now,
     ios: false,
     stop: { kind: 'idle' },
+    code: { kind: 'hidden' },
+    onShowCode: jest.fn(),
+    onShare: jest.fn(),
+    onRelease: jest.fn(),
     onStop: jest.fn(),
     onTopUp: jest.fn(),
     onStopGuarding: jest.fn(),
@@ -193,10 +197,28 @@ describe('GuardingDetailView', () => {
   });
 
   describe('details and leaving', () => {
-    it('shows the vault code and who owns it', async () => {
-      await setup();
-      expect(screen.getByLabelText('QR code of this vault')).toBeOnTheScreen();
+    it('shows who owns it and makes the vault code on request', async () => {
+      const { props } = await setup();
       expect(screen.getByText('Owner')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Show vault code'));
+      expect(props.onShowCode).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the vault code once it is made', async () => {
+      await setup({ code: { kind: 'ready', parts: ['vgp1:1/1:AAAA'] } });
+      expect(screen.getByTestId('vault-code')).toBeOnTheScreen();
+      expect(screen.queryByText('Show vault code')).toBeNull();
+    });
+
+    it('says when the vault code could not be made', async () => {
+      await setup({ code: { kind: 'failed' } });
+      expect(screen.getByText("Couldn't make the vault code. Try again.")).toBeOnTheScreen();
+    });
+
+    it('opens the release screen for a withdrawal the owner asks to release', async () => {
+      const { props } = await setup();
+      await fireEvent.press(screen.getByText('Release a withdrawal'));
+      expect(props.onRelease).toHaveBeenCalledTimes(1);
     });
 
     it('confirms before it stops guarding and names the owner', async () => {

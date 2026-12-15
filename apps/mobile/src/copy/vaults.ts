@@ -147,7 +147,9 @@ export const vaultTabCopy = {
     wait: 'Wait before money leaves',
     since: 'Guarding since',
     vaultCode: 'Vault code',
-    vaultCodeLabel: 'QR code of this vault',
+    showVaultCode: 'Show vault code',
+    vaultCodeFailed: "Couldn't make the vault code. Try again.",
+    releaseWithdrawal: 'Release a withdrawal',
     queueEmptyTitle: 'Nothing waiting',
     queueEmptyBody: (name: string) =>
       `If ${name} starts a withdrawal, it shows here and you get an alert.`,

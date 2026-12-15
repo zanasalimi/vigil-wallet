@@ -16,9 +16,9 @@ export interface BookPairing {
   role: VaultRole;
   own: string;
   peer: string;
-  /** The other phone's name for itself. Untrusted text. */
+  /** The other phone's own label. Untrusted text. */
   peerLabel: string;
-  /** What the owner calls the vault. Untrusted text. */
+  /** What the owner calls the vault, the same on both phones. Untrusted text. */
   ownerName: string;
   cooldownSecs: bigint;
   createdAt: bigint;
@@ -72,7 +72,7 @@ export interface VaultSummary {
   id: string;
   key: BookVaultKey;
   role: VaultRole;
-  /** The owner's name for the vault. The guardian's list shows it as "{name}'s vault". */
+  /** The owner's own name for the vault; a guardian's list shows "{owner}'s vault" instead. */
   name: string;
   /** The other person: the guardian for an owner, the owner for a guardian. */
   peerName: string;
@@ -113,6 +113,7 @@ export interface VaultsSnapshot {
 /** Why a vault action or flow did not finish. Each has its own plain sentence in the copy. */
 export type FailReason =
   | 'offline'
+  | 'short-of-fee'
   | 'unavailable'
   | 'rejected'
   | 'timeout'

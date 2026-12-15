@@ -7,11 +7,10 @@ import { PairingScreen, type PairingScreenProps } from './PairingScreen';
 
 function setup(over: Partial<PairingScreenProps> = {}) {
   const flow = steerableFlow({
-    step: 'invite',
-    frame: 0,
-    frames: 3,
-    qr: 'x',
-    secondsLeft: 600,
+    step: 'show',
+    frame: 'invite',
+    parts: ['vgp1:1/1:AAAA'],
+    expiresAt: 1_800_000_600,
   });
   const inputs: PairingInput[] = [];
   const service = fakeVaultsService({
@@ -33,6 +32,8 @@ function setup(over: Partial<PairingScreenProps> = {}) {
         onOpenSettings={jest.fn()}
         renderCamera={() => null}
         readText={() => Promise.resolve('')}
+        shareText={jest.fn()}
+        nowMs={() => 1_800_000_000_000}
         onClose={onClose}
         onDone={onDone}
         {...over}
@@ -50,18 +51,24 @@ describe('PairingScreen', () => {
     await fireEvent.changeText(screen.getByLabelText('Your name for your guardian'), 'Ana');
     await fireEvent.press(screen.getByText('Show my code'));
     expect(inputs).toEqual([{ kind: 'owner', ownerName: 'Ana', vaultName: 'My vault', hours: 24 }]);
-    expect(screen.getByTestId('pair-invite')).toBeOnTheScreen();
+    expect(screen.getByTestId('pair-show-invite')).toBeOnTheScreen();
   });
 
-  it('follows the flow to the comparison and answers through it', async () => {
-    const { flow, ui } = setup({ kind: 'guardian' });
+  it('follows the flow and moves it on when the other phone has read a frame', async () => {
+    const { flow, ui } = setup();
     await render(ui);
+    await fireEvent.changeText(screen.getByLabelText('Your name for your guardian'), 'Ana');
+    await fireEvent.press(screen.getByText('Show my code'));
+    await fireEvent.press(screen.getByTestId('pair-next'));
     await act(() => {
-      flow.set({ step: 'compare', code: '123456', peerName: 'Ana', own: false, peer: false });
+      flow.set({ step: 'compare' });
     });
-    await fireEvent.press(screen.getByTestId('pair-matches'));
-    await fireEvent.press(screen.getByTestId('pair-differ'));
-    expect(flow.calls).toEqual(['matches', 'mismatch']);
+    expect(screen.getByTestId('pair-compare')).toBeOnTheScreen();
+    await act(() => {
+      flow.set({ step: 'confirm', busy: false });
+    });
+    expect(screen.getByTestId('pair-confirm')).toBeOnTheScreen();
+    expect(flow.calls).toEqual(['next']);
   });
 
   it('locked: throws an unfinished pairing away when the screen goes', async () => {

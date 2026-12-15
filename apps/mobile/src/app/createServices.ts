@@ -1,3 +1,4 @@
+import { guardianWordsCalls } from '../guardian/words';
 import { nativeCallsFrom } from '../wallet/native';
 import {
   nativeFilterPort,
@@ -25,7 +26,7 @@ import type { PriceSnapshot } from '../prices/prices';
 import type { NativeSigning } from '../signing/native';
 import { coreVault } from '../vaults/core';
 import { verifyRecoveryCandidate } from '../vaults/recovery';
-import type { PairedGuardian } from '../vaults/types';
+import { createBookHandle } from '../vaultbook/bookStore';
 import { toHex } from 'viem';
 import type { ConnectivityState, WalletServices } from '../wallet/services';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
@@ -40,7 +41,7 @@ function randomSalt32(): `0x${string}` {
 /** Everything a wallet screen needs that does not belong to one persona. */
 export type BaseServices = Omit<
   WalletServices,
-  'persona' | 'settings' | 'lifecycle' | 'clipboard' | 'pairedGuardian'
+  'persona' | 'settings' | 'lifecycle' | 'clipboard' | 'book'
 >;
 
 export function createBaseServices(
@@ -78,21 +79,23 @@ export function createBaseServices(
     walletConnect,
     alerts: createAlertServices({
       matcher: coreMatcher(),
-      paired: () => vault.paired(),
       ...createDeviceNotifications(),
       storage: nativeInstallStorage(install),
       filter: nativeFilterPort(install),
     }),
-    native: nativeCallsFrom(install, (candidate, account) =>
-      verifyRecoveryCandidate(
-        {
-          access,
-          vaultCore,
-          chainFor: (id) => supportedChains.find((chain) => chain.id === id) ?? null,
-        },
-        candidate,
-        account,
-      ),
+    native: nativeCallsFrom(
+      install,
+      (candidate, account) =>
+        verifyRecoveryCandidate(
+          {
+            access,
+            vaultCore,
+            chainFor: (id) => supportedChains.find((chain) => chain.id === id) ?? null,
+          },
+          candidate,
+          account,
+        ),
+      guardianWordsCalls(vault),
     ),
     connectivity: createStore<ConnectivityState>({ offline: false }),
     platform: createPlatform(),
@@ -113,7 +116,7 @@ export function bindSession(
     ...base,
     prices: createStore<PriceSnapshot | null>(null),
     connectivity: createStore<ConnectivityState>({ offline: false }),
-    pairedGuardian: createStore<PairedGuardian | null>(null),
+    book: createBookHandle(base.vault),
     lifecycle: {
       lock: () => shell.lock(),
       reset: async () => {

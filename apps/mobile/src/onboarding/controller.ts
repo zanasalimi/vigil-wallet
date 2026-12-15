@@ -163,7 +163,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       return;
     }
     go('securing');
-    const result = await vault.provision(seed, 'wallet');
+    const result = await vault.provision(seed);
     if (result.status === 'cancelled') {
       go('password');
       return;
@@ -258,7 +258,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       patch({ busy: 'file' });
       let result;
       try {
-        result = await vault.restoreBackup('wallet');
+        result = await vault.restoreBackup();
       } finally {
         patch({ busy: null });
       }

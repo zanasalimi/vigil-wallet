@@ -12,6 +12,7 @@ export interface ReleaseScreenProps {
   permission: CameraPermission;
   onRequestPermission: () => void;
   renderCamera: (onCode: (data: string) => void) => ReactNode;
+  readText: () => Promise<string>;
   onShare: (text: string) => void;
   onClose: () => void;
 }
@@ -43,9 +44,9 @@ export function ReleaseScreen(props: ReleaseScreenProps) {
     };
   }, [stage.kind, wallet]);
 
-  const verify = (frame: string) => {
+  const verify = (parts: readonly string[]) => {
     setStage({ kind: 'verifying' });
-    void service.verifyReleaseRequest(frame).then((result) => {
+    void service.verifyReleaseRequest(parts).then((result) => {
       setNow(Math.floor(wallet.nowMs() / 1000));
       setStage(
         result.ok
@@ -62,9 +63,10 @@ export function ReleaseScreen(props: ReleaseScreenProps) {
       permission={props.permission}
       onRequestPermission={props.onRequestPermission}
       renderCamera={props.renderCamera}
-      onCode={(frame) => {
-        if (stage.kind === 'scan') verify(frame);
+      onParts={(parts) => {
+        if (stage.kind === 'scan') verify(parts);
       }}
+      readText={props.readText}
       symbol={network.symbol}
       decimals={network.decimals}
       secondsLeft={Math.max(0, expiresAt - now)}

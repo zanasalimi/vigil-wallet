@@ -15,6 +15,9 @@ export default function GuardingRoute() {
         receive: () => {
           router.push('/receive');
         },
+        release: () => {
+          router.push('/release');
+        },
       }}
     />
   );

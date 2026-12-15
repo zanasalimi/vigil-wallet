@@ -4,6 +4,7 @@ import type { FailReason } from '../vaultbook/types';
 
 const failures: Readonly<Record<FailReason, string>> = {
   offline: 'Connect to the internet to pair, then try again.',
+  'short-of-fee': 'This wallet needs a little more to pay the network fee. Add some and try again.',
   unavailable: "Couldn't start. Nothing was shared. Try again.",
   rejected: 'That was cancelled. Nothing was shared.',
   timeout: 'That took too long. Nothing was shared. Try again.',
@@ -48,7 +49,9 @@ export const vaultFlowCopy = {
     preparing: 'Getting your invite ready',
     codeTitle: 'Your code',
     codeBody: (parts: number) =>
-      `Keep this screen open. The code comes in ${String(parts)} parts, so hold steady until all ${String(parts)} are read.`,
+      parts === 1
+        ? 'Keep this screen open until the other phone has read the code.'
+        : `Keep this screen open. The code comes in ${String(parts)} parts, so hold steady until all ${String(parts)} are read.`,
     codeLabel: (part: number, parts: number) =>
       `Pairing code, part ${String(part)} of ${String(parts)}`,
     part: (part: number, parts: number) => `Part ${String(part)} of ${String(parts)}`,
@@ -58,16 +61,25 @@ export const vaultFlowCopy = {
     stillWaiting: 'Still waiting. Make sure both phones are online.',
     keepWaiting: 'Keep waiting',
     startAgain: 'Start again',
-    compareTitle: 'Check the code',
-    compareBody: (name: string) =>
-      `${name}'s phone should show the same 6 digits. If anything is different, tap No.`,
-    compareQuestion: (code: string) => `Do both phones show ${code}?`,
-    checking: (name: string) => `${name} is checking`,
-    peerMatches: (name: string) => `${name} says they match`,
-    matches: 'They match',
-    waitingForPeer: (name: string) => `Waiting for ${name}`,
-    differ: 'No',
-    differHint: "They don't match",
+    compareTitle: 'Compare the digits',
+    compareBody:
+      'A window from your wallet shows six digits. The other phone shows the same six. If they differ, say so in that window.',
+    comparing: 'Waiting for your answer in the wallet window',
+    scannedIt: 'They scanned it',
+    shownIt: 'Done, next',
+    replyTitle: 'Show your reply',
+    replyBody: (parts: number) =>
+      parts === 1
+        ? "Hold your screen so the owner's phone can read it, then tap the button."
+        : `Hold your screen so the owner's phone can read all ${String(parts)} parts, then tap the button.`,
+    revealTitle: 'Show the next code',
+    revealBody:
+      'The other phone reads this so both phones can show the same six digits. Tap the button once it has.',
+    planTitle: 'Show the vault code',
+    planBody: 'The guardian reads this to join your vault. Tap the button once they have.',
+    scanReplyTitle: "Scan your guardian's reply",
+    scanRevealTitle: "Scan the owner's next code",
+    scanPlanTitle: "Scan the owner's vault code",
     confirmTitle: 'Finishing up',
     confirmBody: 'Both phones agree. Setting up your vault.',
     doneOwner: (name: string) => `${name} is your guardian`,
@@ -78,26 +90,14 @@ export const vaultFlowCopy = {
     offlineTitle: "You're offline",
     stopMismatch: (name: string) =>
       `The codes didn't match, so nothing was shared. Someone nearby may have tried to pair instead. Start again in person, close to ${name}.`,
-    stopDeclined: 'Nothing was shared. You can ask someone else, or ask them again later.',
     stopLost: 'Keep both phones online and close together, then start again. Nothing was shared.',
     lostTitle: 'Lost the other phone',
-    declinedTitle: 'Invitation declined',
     scanTitle: "Scan the owner's invite",
     scanHint: 'Scan the code on their phone',
     scanProgress: (have: number, total: number) =>
       `Reading part ${String(have)} of ${String(total)}`,
     codeEntryTitle: 'Enter the invite code',
     scanSub: "They'll find it under Vault, then Add a guardian.",
-    invitationTitle: (name: string) => `${name} wants you as a guardian`,
-    invitationBody: "You'll be a guardian: you can stop their withdrawals, never move their funds.",
-    canTitle: 'As a guardian you can',
-    can: [
-      'See when money is about to leave their vault',
-      'Stop a withdrawal before the wait ends',
-      'Never move their money. They never see yours.',
-    ],
-    decline: 'Decline',
-    continue: 'Continue',
     joiningWith: (name: string) => `Connecting to ${name}'s phone...`,
     doneGuardian: (name: string) => `You're now a guardian of ${name}'s vault`,
     doneGuardianBody: 'Find it under Vault, then Guarding.',
@@ -139,8 +139,21 @@ export const vaultFlowCopy = {
     fee: 'Network fee',
     feeNote: (symbol: string) => `Paid in ${symbol} from this wallet`,
     canStop: (name: string) => `${name} can stop it until then`,
+    arrivesNow: 'Right away',
+    arrivesNowNote: 'No wait. You and your guardian both release it.',
+    releaseNow: 'Release now with your guardian',
+    waitInstead: 'Wait instead',
     needsGuardian: 'Your guardian answers first',
-    needsGuardianBody: "Scan your guardian's answer to start this one.",
+    needsGuardianBody: 'Show the request to your guardian, then scan or paste their answer.',
+    releasedTitle: 'Sent',
+    releasedBody: 'You and your guardian released it. It arrives once the network confirms it.',
+    requestTitle: 'Show this to your guardian',
+    requestBody: 'They open Vigil, then Guarding, then Release a withdrawal.',
+    requestExpires: (left: string) => `The request works for ${left}`,
+    requestNext: "Scan the guardian's answer",
+    preparingRequest: 'Preparing the request...',
+    answerHint: "Scan the answer on your guardian's phone",
+    answerChecking: "Checking your guardian's answer...",
     lowFee: (need: string, symbol: string) => `Add ${need} ${symbol} for fees`,
     lowFeeTitle: 'Not enough for the fee',
     receive: 'Receive',
@@ -164,8 +177,6 @@ export const vaultFlowCopy = {
   handover: {
     title: 'Give this code to your new guardian',
     body: 'They scan it in Vigil under Guarding, then Join a vault. It works once.',
-    qrLabel: 'Handover code',
-    wordsLabel: 'Or type these words',
     expires: (left: string) => `Expires in ${left}`,
     expiredTitle: 'This code expired',
     expiredBody: 'Open this screen again for a new one.',

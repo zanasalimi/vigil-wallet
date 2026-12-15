@@ -1,19 +1,28 @@
 import { useState, type ReactNode } from 'react';
 
 import { useSlowOp } from '../../components/useSlowOp';
+import type { CameraPermission } from '../../pairing/camera';
+import { useWallet } from '../../wallet/context';
 import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { WithdrawQuote } from '../service';
+import { EarlyReleaseStep } from './EarlyReleaseStep';
 import { WithdrawView, type QuoteStatus, type StartStatus } from './WithdrawView';
 
 export interface WithdrawScreenProps {
   vaultId: string;
-  guardianStep?: ReactNode;
+  permission: CameraPermission;
+  onRequestPermission: () => void;
+  renderCamera: (onCode: (data: string) => void) => ReactNode;
+  readText: () => Promise<string>;
+  onShare: (text: string) => void;
   onReceive: () => void;
   onClose: () => void;
 }
 
 /** Quotes and starts a withdrawal through the service; a started one is never retried on its own. */
-export function WithdrawScreen({ vaultId, guardianStep, onReceive, onClose }: WithdrawScreenProps) {
+export function WithdrawScreen(props: WithdrawScreenProps) {
+  const { vaultId, onReceive, onClose } = props;
+  const wallet = useWallet();
   const service = useVaultsService();
   const { state } = useVaultsSnapshot();
   const [quote, setQuote] = useState<QuoteStatus>({ status: 'idle' });
@@ -23,9 +32,13 @@ export function WithdrawScreen({ vaultId, guardianStep, onReceive, onClose }: Wi
   const snapshot = state.status === 'ready' ? state.snapshot : null;
   const vault = snapshot?.owned.find((entry) => entry.id === vaultId);
 
-  const askQuote = async (value: bigint, to: string): Promise<WithdrawQuote | null> => {
+  const askQuote = async (
+    value: bigint,
+    to: string,
+    early: boolean,
+  ): Promise<WithdrawQuote | null> => {
     setQuote({ status: 'loading' });
-    const result = await service.quoteWithdraw(vaultId, value, to);
+    const result = await service.quoteWithdraw(vaultId, value, to, early);
     if (!result.ok) {
       setQuote({ status: 'error', reason: result.reason });
       return null;
@@ -47,9 +60,24 @@ export function WithdrawScreen({ vaultId, guardianStep, onReceive, onClose }: Wi
       quote={quote}
       start={start}
       phase={phase}
-      {...(guardianStep === undefined ? {} : { guardianStep })}
-      onQuote={(value, to) => {
-        void askQuote(value, to);
+      renderEarly={(value, to) => (
+        <EarlyReleaseStep
+          vaultId={vaultId}
+          value={value}
+          to={to}
+          permission={props.permission}
+          onRequestPermission={props.onRequestPermission}
+          renderCamera={props.renderCamera}
+          readText={props.readText}
+          onShare={props.onShare}
+          nowMs={wallet.nowMs}
+          onReleased={() => {
+            setStart({ status: 'released' });
+          }}
+        />
+      )}
+      onQuote={(value, to, early) => {
+        void askQuote(value, to, early);
       }}
       onStart={(value, to) => {
         setStart({ status: 'working' });

@@ -47,6 +47,10 @@ export default function PairRoute() {
         }}
         renderCamera={renderQrCamera}
         readText={() => wallet.platform.readText()}
+        shareText={(text) => {
+          void wallet.platform.shareText(text);
+        }}
+        nowMs={wallet.nowMs}
         onClose={close}
         onDone={close}
       />

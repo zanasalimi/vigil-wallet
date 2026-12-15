@@ -31,6 +31,7 @@ async function mount(service: VaultsService, vault = fakeVault({})) {
             feed = onCode;
             return <Text>camera</Text>;
           }}
+          readText={() => Promise.resolve('')}
           onShare={jest.fn()}
           onClose={onClose}
         />
@@ -53,16 +54,30 @@ describe('ReleaseScreen', () => {
       }),
     );
     await act(() => {
-      feed('frame');
+      feed('vgp1:1/1:AAAA');
     });
     expect(await screen.findByText('Release this withdrawal')).toBeOnTheScreen();
     expect(screen.getByText('1 ETH')).toBeOnTheScreen();
   });
 
+  it('takes the request pasted as text when the camera is not used', async () => {
+    const verifyReleaseRequest = jest.fn(() =>
+      Promise.resolve({ ok: true, value: request } as const),
+    );
+    await mount(fakeVaultsService({ verifyReleaseRequest }));
+    await fireEvent.changeText(
+      screen.getByTestId('release-scan-paste'),
+      'vgp1:1/2:AAAA vgp1:2/2:BBBB',
+    );
+    await fireEvent.press(screen.getByTestId('release-scan-paste-submit'));
+    expect(await screen.findByText('Release this withdrawal')).toBeOnTheScreen();
+    expect(verifyReleaseRequest).toHaveBeenCalledWith(['vgp1:1/2:AAAA', 'vgp1:2/2:BBBB']);
+  });
+
   it('shows the refusal when the request does not verify', async () => {
     await mount(fakeVaultsService());
     await act(() => {
-      feed('frame');
+      feed('vgp1:1/1:AAAA');
     });
     expect(
       await screen.findByText("Couldn't release it. Nothing moved. Try again."),
@@ -78,7 +93,7 @@ describe('ReleaseScreen', () => {
       }),
     );
     await act(() => {
-      feed('frame');
+      feed('vgp1:1/1:AAAA');
     });
     await fireEvent.press(await screen.findByText("Don't release"));
     expect(declineRelease).toHaveBeenCalled();

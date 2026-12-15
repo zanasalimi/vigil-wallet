@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { screenTexts } from '../../test/fakes/screenText';
 import { testServices } from '../../test/fakes/services';
+import type { PairingBook } from '../../modules/signer';
 import { fakeVault, type FakeVault } from '../../test/fakes/vault';
 import { backupCopy } from '../copy/settings';
 import { emptyPersona, type PersonaData } from '../store/persona';
@@ -19,18 +20,25 @@ jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
 const dec8 = Date.UTC(2026, 11, 8, 12);
 const dec10 = Date.UTC(2026, 11, 10, 12);
 
-const guardianPairing: ReturnType<FakeVault['paired']> = {
-  peer: {
-    role: 'guardian',
-    own: '0x1',
-    peer: '0x2',
-    peerLabel: 'Ana',
-    chainId: '1',
-    cooldownSecs: 1,
-    expirationSecs: 1,
-    createdAt: '1',
-  },
+const guardianBook: PairingBook = {
+  pairings: [
+    {
+      id: 'aa',
+      role: 'guardian',
+      key: { kind: 'guardian', address: '0x1', index: 0 },
+      own: '0x1',
+      peer: '0x2',
+      peerLabel: 'Ana',
+      ownerName: 'Savings',
+      chainId: '1',
+      cooldownSecs: 1,
+      expirationSecs: 1,
+      createdAt: '1',
+      restored: false,
+    },
+  ],
   vaults: [],
+  successors: [],
 };
 
 async function mount(
@@ -40,6 +48,7 @@ async function mount(
 ) {
   const persona = createStore<PersonaData>({ ...emptyPersona, ...data });
   const services = testServices({ vault, persona });
+  await services.book.refresh();
   const handlers = {
     onBack: jest.fn(),
     onShowGuardianWords: jest.fn(),
@@ -106,7 +115,7 @@ describe('BackupScreen cards', () => {
   });
 
   it('says plainly that the guardian words are missing on a phone that guards', async () => {
-    await mount({}, fakeVault({ paired: guardianPairing }));
+    await mount({}, fakeVault({ book: guardianBook }));
     expect(
       screen.getByLabelText(`${backupCopy.guardian.title}. ${backupCopy.guardian.missing}`),
     ).toBeOnTheScreen();

@@ -1,0 +1,504 @@
+import { getAddress } from 'viem';
+
+import { markPhraseChecked } from '../store/persona';
+import {
+  adapterDeps,
+  adapterReader,
+  guardianBook,
+  guardianKey,
+  ownerBook,
+  pairingA,
+  safeA,
+} from '../../test/fakes/adapter';
+import { testAccount } from '../../test/fakes/services';
+import { fakeSigner } from '../../test/fakes/signer';
+import type { AdapterDeps } from './deps';
+import { createOwnerActions } from './ownerActions';
+
+jest.mock('../vaults/operations', () => ({
+  sendCall: jest.fn(),
+  sendTopUp: jest.fn(),
+  sendVaultOperation: jest.fn(),
+}));
+jest.mock('../vaults/queue', () => ({
+  ...jest.requireActual<object>('../vaults/queue'),
+  loadQueue: jest.fn(),
+}));
+jest.mock('../send/prepare', () => ({ prepareCall: jest.fn() }));
+jest.mock('../vaults/chainRead', () => ({
+  ...jest.requireActual<object>('../vaults/chainRead'),
+  awaitReceipt: jest.fn(),
+  readVaultNonce: jest.fn(),
+  readSafeNonce: jest.fn(),
+}));
+jest.mock('../vaults/setup', () => ({
+  checkDeployed: jest.fn(),
+  startSetup: jest.fn(),
+  checkSetup: jest.fn(),
+}));
+import { prepareCall } from '../send/prepare';
+import { awaitReceipt, readSafeNonce, readVaultNonce } from '../vaults/chainRead';
+import { sendCall, sendTopUp, sendVaultOperation } from '../vaults/operations';
+import { loadQueue } from '../vaults/queue';
+import { checkDeployed } from '../vaults/setup';
+
+const sent = jest.mocked(sendVaultOperation);
+const sentCall = jest.mocked(sendCall);
+const sentTopUp = jest.mocked(sendTopUp);
+const queue = jest.mocked(loadQueue);
+const prepared = jest.mocked(prepareCall);
+const receipt = jest.mocked(awaitReceipt);
+const vaultNonce = jest.mocked(readVaultNonce);
+const safeNonce = jest.mocked(readSafeNonce);
+const deployed = jest.mocked(checkDeployed);
+
+const recipient = '0x00000000000000000000000000000000000000f1';
+const evenAccounts = [
+  { signer: { kind: 'derived' as const, index: 1 }, address: testAccount.address },
+];
+
+function setup(extra: Partial<AdapterDeps> = {}, book = ownerBook) {
+  const changed = jest.fn();
+  const deps = adapterDeps({
+    book,
+    deps: { signer: fakeSigner({ kind: 'unavailable' }, evenAccounts), ...extra },
+  });
+  return { deps, changed, actions: createOwnerActions(deps, { changed }) };
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  receipt.mockResolvedValue({ kind: 'success', blockNumber: 1n });
+});
+
+describe('prerequisites', () => {
+  it('says whether the wallet is backed up and what the creation fee is short by', async () => {
+    const { deps, actions } = setup({}, { pairings: [], vaults: [], successors: [] });
+    deps.vaultCore = {
+      ...deps.vaultCore,
+      plan: () => ({
+        ok: true,
+        config: {} as never,
+        gasReserve: 500n,
+        gasLimit: 1000n,
+      }),
+    };
+    const poor = { ...deps, access: { ...deps.access } };
+    expect((await createOwnerActions(poor, { changed: jest.fn() }).prerequisites()).backedUp).toBe(
+      false,
+    );
+    deps.persona.set((persona) => ({
+      ...persona,
+      backup: { ...persona.backup, phrase: markPhraseChecked(persona.backup, 1).phrase },
+    }));
+    const result = await actions.prerequisites();
+    expect(result.backedUp).toBe(true);
+    expect(result.feeShortfall).toBe(0n);
+  });
+
+  it('reports the shortfall when the account cannot pay', async () => {
+    const reader = (url: string) => adapterReader(url, { balance: () => Promise.resolve(100n) });
+    const base = adapterDeps({
+      book: { pairings: [], vaults: [], successors: [] },
+      readers: [reader('a'), reader('b')],
+    });
+    const deps: AdapterDeps = {
+      ...base,
+      signer: fakeSigner({ kind: 'unavailable' }, evenAccounts),
+      vaultCore: {
+        ...base.vaultCore,
+        plan: () => ({ ok: true, config: {} as never, gasReserve: 500n, gasLimit: 1000n }),
+      },
+    };
+    const result = await createOwnerActions(deps, { changed: jest.fn() }).prerequisites();
+    // 500 reserve + 1000 gas at a 2,100 cap, less the 100 held.
+    expect(result.feeShortfall).toBe(500n + 1000n * 2100n - 100n);
+  });
+});
+
+describe('createVault', () => {
+  const backedUp = (deps: AdapterDeps) => {
+    deps.persona.set((persona) => ({
+      ...persona,
+      backup: { ...persona.backup, phrase: markPhraseChecked(persona.backup, 1).phrase },
+    }));
+  };
+  const planned = (deps: AdapterDeps): AdapterDeps => ({
+    ...deps,
+    vaultCore: {
+      ...deps.vaultCore,
+      plan: () => ({ ok: true, config: {} as never, gasReserve: 1n, gasLimit: 1n }),
+    },
+  });
+
+  it('refuses until the wallet is backed up', async () => {
+    const { actions } = setup();
+    expect(await actions.createVault(jest.fn())).toEqual({ ok: false, reason: 'unavailable' });
+  });
+
+  it('refuses a fifth vault and an offline phone', async () => {
+    const { deps } = setup({}, { pairings: [], vaults: [], successors: [] });
+    backedUp(deps);
+    const full = planned({
+      ...deps,
+      vault: { ...deps.vault, vaultLimits: () => ({ owned: 0, guarded: 8 }) },
+    });
+    expect(await createOwnerActions(full, { changed: jest.fn() }).createVault(jest.fn())).toEqual({
+      ok: false,
+      reason: 'owned-full',
+    });
+    const offline: AdapterDeps = {
+      ...planned(deps),
+      access: { ...deps.access, signingPair: () => null },
+    };
+    expect(
+      await createOwnerActions(offline, { changed: jest.fn() }).createVault(jest.fn()),
+    ).toEqual({
+      ok: false,
+      reason: 'offline',
+    });
+  });
+
+  it('passes when the wallet can pay and has a free account', async () => {
+    const { deps } = setup({}, { pairings: [], vaults: [], successors: [] });
+    backedUp(deps);
+    const steps: string[] = [];
+    const result = await createOwnerActions(planned(deps), { changed: jest.fn() }).createVault(
+      (step) => steps.push(step),
+    );
+    expect(result).toEqual({ ok: true, value: undefined });
+    expect(steps).toEqual(['creating', 'confirming']);
+  });
+});
+
+describe('continueSetup', () => {
+  const provisional = {
+    ...ownerBook,
+    vaults: ownerBook.vaults.map((entry) => ({
+      ...entry,
+      state: { kind: 'provisional' as const },
+    })),
+  };
+
+  it('pins the vault once the chain shows it', async () => {
+    const pinned: string[][] = [];
+    const { deps, actions, changed } = setup({}, provisional);
+    deps.vault.pairVerified = (_c, _s, snapshot) => {
+      pinned.push(snapshot);
+      return Promise.resolve({ status: 'ok' });
+    };
+    deployed.mockResolvedValue({
+      kind: 'verified',
+      check: { kind: 'protected', evidence: ['0xaa'] },
+      createdBlock: 9n,
+    });
+    expect(await actions.continueSetup(jest.fn())).toEqual({ ok: true, value: undefined });
+    expect(pinned).toEqual([['0xaa']]);
+    expect(deps.persona.get().vaults[0]?.createdBlock).toBe(9n);
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it('abandons a vault the chain shows differently', async () => {
+    const { deps, actions } = setup({}, provisional);
+    const abandoned = jest.fn(() => Promise.resolve({ status: 'ok' as const }));
+    deps.vault.pairAbandon = abandoned;
+    deployed.mockResolvedValue({
+      kind: 'verified',
+      check: { kind: 'mismatch', field: 'owners' },
+      createdBlock: 1n,
+    });
+    expect(await actions.continueSetup(jest.fn())).toEqual({ ok: false, reason: 'mismatch' });
+    expect(abandoned).toHaveBeenCalled();
+  });
+
+  it('has nothing to do when no vault is waiting to be confirmed', async () => {
+    const { actions } = setup();
+    expect(await actions.continueSetup(jest.fn())).toEqual({ ok: true, value: undefined });
+    expect(deployed).not.toHaveBeenCalled();
+  });
+});
+
+describe('withdrawals', () => {
+  const item = {
+    nonce: 4n,
+    fields: {
+      to: recipient as `0x${string}`,
+      value: 7n,
+      data: '0x' as const,
+      operation: 0 as const,
+    },
+    txHash: '0x01' as const,
+    queuedAt: 1n,
+    unlocksAt: 2n,
+    expiresAt: null,
+    status: 'ready' as const,
+    executable: true,
+    foreign: false,
+  };
+
+  it('quotes the fee and the wait', async () => {
+    const { deps } = setup();
+    deps.vaultCore = {
+      ...deps.vaultCore,
+      queueCall: () => ({ to: safeA, data: '0x', value: 0n }),
+    };
+    const quoting = createOwnerActions(deps, { changed: jest.fn() });
+    prepared.mockResolvedValue({ ok: true, prepared: { maxTotalFee: 99n } as never });
+    const result = await quoting.quoteWithdraw(pairingA, 7n, recipient, false);
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        feeWei: 99n,
+        hours: 48,
+        readyAt: 1_800_000_000 + 172_800,
+        early: false,
+        needsGuardianFrame: false,
+      },
+    });
+  });
+
+  it('quotes an early release as needing the guardian', async () => {
+    const { actions } = setup();
+    const result = await actions.quoteWithdraw(pairingA, 7n, recipient, true);
+    expect(result).toMatchObject({ ok: true, value: { early: true, needsGuardianFrame: true } });
+  });
+
+  it('refuses a recipient that is not an address', async () => {
+    const { actions } = setup();
+    expect(await actions.quoteWithdraw(pairingA, 7n, 'nope', false)).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+  });
+
+  it('queues the withdrawal, remembers it, and says when it can go through', async () => {
+    const { deps, actions, changed } = setup();
+    sent.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: '0x77' });
+    const result = await actions.startWithdraw(pairingA, 7n, recipient);
+    expect(result).toEqual({ ok: true, value: { readyAt: 1_800_000_000 + 172_800 } });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      signer: { kind: 'derived', index: 1 },
+      operation: { kind: 'queue', item: { to: recipient, value: 7n } },
+    });
+    expect(deps.persona.get().vaults[0]?.queuedHere).toEqual(['0x77']);
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ kind: 'cancelled' as const }, 'rejected'],
+    [{ kind: 'unreachable' as const }, 'offline'],
+    [{ kind: 'short-of-fee' as const, shortfall: 1n }, 'unknown'],
+  ])('maps %p to %s', async (outcome, reason) => {
+    const { actions } = setup();
+    sent.mockResolvedValue(outcome);
+    expect(await actions.startWithdraw(pairingA, 7n, recipient)).toEqual({ ok: false, reason });
+  });
+
+  it('reports a transaction that was mined and reverted', async () => {
+    const { actions } = setup();
+    sent.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: null });
+    receipt.mockResolvedValue({ kind: 'reverted' });
+    expect(await actions.startWithdraw(pairingA, 7n, recipient)).toEqual({
+      ok: false,
+      reason: 'unknown',
+    });
+  });
+
+  it('executes a ready item by its nonce', async () => {
+    const { actions } = setup();
+    queue.mockResolvedValue({
+      kind: 'ok',
+      state: { txNonce: 4n, queueNonce: 5n, cooldown: 0n, expiration: 0n, headTimestamp: 0n },
+      items: [item],
+      source: 'chain',
+      serverIgnored: false,
+      truncated: false,
+      closed: [],
+      historyComplete: true,
+    });
+    sent.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: null });
+    expect(await actions.executeQueued(pairingA, 4n)).toEqual({ ok: true, value: undefined });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      operation: { kind: 'execute', item: item.fields },
+    });
+  });
+
+  it('does not execute an item that is not there', async () => {
+    const { actions } = setup();
+    queue.mockResolvedValue({ kind: 'unavailable' });
+    expect(await actions.executeQueued(pairingA, 4n)).toEqual({ ok: false, reason: 'unavailable' });
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('does not act on a vault this phone guards', async () => {
+    const { actions } = setup({}, guardianBook);
+    expect(await actions.startWithdraw(pairingA, 7n, recipient)).toEqual({
+      ok: false,
+      reason: 'not-paired',
+    });
+  });
+});
+
+describe('early release', () => {
+  function early() {
+    const asked: string[] = [];
+    const base = setup();
+    base.deps.vaultSigner = {
+      ...base.deps.vaultSigner,
+      signSafeTx: () => Promise.resolve({ kind: 'signed', signature: `0x${'ab'.repeat(65)}` }),
+    };
+    base.deps.vaultCore = {
+      ...base.deps.vaultCore,
+      execCall: () => ({ to: safeA, data: '0x01', value: 0n }),
+    };
+    base.deps.vault.pairRelease = (chain, tx) => {
+      asked.push(`${chain}:${tx.nonce}:${tx.to}`);
+      return Promise.resolve({ status: 'ok', parts: ['vgp1:1/1:AAAA'] });
+    };
+    base.deps.vault.pairReleaseAccept = () =>
+      Promise.resolve({ status: 'accepted', signature: 'cd'.repeat(65) });
+    return { ...base, actions: createOwnerActions(base.deps, { changed: base.changed }), asked };
+  }
+
+  it('signs, shows the request, takes the guardian answer and sends the release', async () => {
+    const { actions, asked, changed } = early();
+    vaultNonce.mockResolvedValue(6n);
+    safeNonce.mockResolvedValue(6n);
+    sentCall.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: null });
+    const start = await actions.startEarlyRelease(pairingA, 7n, recipient);
+    expect(start).toEqual({
+      ok: true,
+      value: { parts: ['vgp1:1/1:AAAA'], expiresAt: 1_800_000_000 + 240 },
+    });
+    expect(asked).toEqual([`84532:6:${recipient}`]);
+    expect(await actions.finishEarlyRelease(['vgp1:1/1:BBBB'])).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect(sentCall).toHaveBeenCalledTimes(1);
+    expect(changed).toHaveBeenCalled();
+    // The request is spent: the same answer cannot send it twice.
+    expect(await actions.finishEarlyRelease(['vgp1:1/1:BBBB'])).toEqual({
+      ok: false,
+      reason: 'expired',
+    });
+  });
+
+  it('does not send when the vault moved on after the request', async () => {
+    const { actions } = early();
+    vaultNonce.mockResolvedValue(6n);
+    safeNonce.mockResolvedValue(7n);
+    await actions.startEarlyRelease(pairingA, 7n, recipient);
+    expect(await actions.finishEarlyRelease(['vgp1:1/1:BBBB'])).toEqual({
+      ok: false,
+      reason: 'expired',
+    });
+    expect(sentCall).not.toHaveBeenCalled();
+  });
+
+  it('keeps the request open when the scan is not the guardian answer', async () => {
+    const { actions, deps } = early();
+    vaultNonce.mockResolvedValue(6n);
+    await actions.startEarlyRelease(pairingA, 7n, recipient);
+    deps.vault.pairReleaseAccept = () =>
+      Promise.resolve({ status: 'failed', reason: 'bad_signature' });
+    expect(await actions.finishEarlyRelease(['vgp1:1/1:BBBB'])).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+    deps.vault.pairReleaseAccept = () =>
+      Promise.resolve({ status: 'accepted', signature: 'cd'.repeat(65) });
+    safeNonce.mockResolvedValue(6n);
+    sentCall.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: null });
+    expect(await actions.finishEarlyRelease(['vgp1:1/1:BBBB'])).toEqual({
+      ok: true,
+      value: undefined,
+    });
+  });
+
+  it('refuses an answer after the window', async () => {
+    const { actions } = early();
+    expect(await actions.finishEarlyRelease([])).toEqual({ ok: false, reason: 'expired' });
+  });
+
+  it('fails when the vault is not the one agreed on', async () => {
+    const { actions } = early();
+    vaultNonce.mockResolvedValue('mismatch');
+    expect(await actions.startEarlyRelease(pairingA, 7n, recipient)).toEqual({
+      ok: false,
+      reason: 'mismatch',
+    });
+  });
+
+  it('stops when the owner declines the signing sheet', async () => {
+    const { actions, deps } = early();
+    vaultNonce.mockResolvedValue(6n);
+    deps.vaultSigner = {
+      ...deps.vaultSigner,
+      signSafeTx: () => Promise.resolve({ kind: 'cancelled' }),
+    };
+    expect(await actions.startEarlyRelease(pairingA, 7n, recipient)).toEqual({
+      ok: false,
+      reason: 'rejected',
+    });
+  });
+});
+
+describe('top up', () => {
+  it('plans a guardian top up from the guardian floor and the balance held', async () => {
+    const { actions } = setup({
+      vaultCore: {
+        ...adapterDeps().vaultCore,
+        guardianGasFloor: () => 900n,
+        plan: () => ({ ok: true, config: {} as never, gasReserve: 5_000n, gasLimit: 1n }),
+      },
+    });
+    expect(await actions.topUpPlan({ kind: 'guardian', vaultId: pairingA })).toEqual({
+      ok: true,
+      value: { have: 10n ** 18n, need: 300n, cap: 5_000n, leftover: 0n },
+    });
+  });
+
+  it('sends the guardian its fees from the owner account', async () => {
+    const { actions } = setup();
+    sentTopUp.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: null });
+    expect(await actions.topUp({ kind: 'guardian', vaultId: pairingA }, 5n)).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect(sentTopUp.mock.calls[0]?.[1]).toMatchObject({
+      guardian: getAddress(guardianKey),
+      amount: 5n,
+      from: expect.any(String) as string,
+    });
+  });
+
+  it('adds to the vault itself', async () => {
+    const { actions } = setup();
+    sentCall.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: null });
+    await actions.topUp({ kind: 'vault', vaultId: pairingA }, 5n);
+    expect(sentCall.mock.calls[0]?.[1].call).toEqual({
+      to: getAddress(safeA),
+      value: 5n,
+      data: '0x',
+    });
+  });
+
+  it('plans a vault deposit as what the wallet holds less the fee', async () => {
+    const { actions } = setup();
+    const result = await actions.topUpPlan({ kind: 'vault', vaultId: pairingA });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { have: 10n ** 18n, need: 10n ** 18n - 100_000n * 2100n },
+    });
+  });
+
+  it('on the guardian phone shows what could be returned', async () => {
+    const { actions } = setup(
+      { vaultCore: { ...adapterDeps().vaultCore, guardianGasFloor: () => 900n } },
+      guardianBook,
+    );
+    const result = await actions.topUpPlan({ kind: 'guardian', vaultId: pairingA });
+    expect(result).toMatchObject({ ok: true, value: { leftover: 10n ** 18n } });
+  });
+});

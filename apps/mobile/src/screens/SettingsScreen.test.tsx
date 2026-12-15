@@ -1,3 +1,4 @@
+import type { PairingBook } from '../../modules/signer';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
@@ -10,6 +11,27 @@ import { emptyPersona, markFileExported, type PersonaData } from '../store/perso
 import { createStore } from '../store/store';
 import { WalletProvider } from '../wallet/context';
 import { SettingsScreen, type SettingsScreenProps } from './SettingsScreen';
+
+const guardianBook: PairingBook = {
+  pairings: [
+    {
+      id: 'aa',
+      role: 'guardian',
+      key: { kind: 'guardian', address: '0x1', index: 0 },
+      own: '0x1',
+      peer: '0x2',
+      peerLabel: 'Ana',
+      ownerName: 'Savings',
+      chainId: '1',
+      cooldownSecs: 1,
+      expirationSecs: 1,
+      createdAt: '1',
+      restored: false,
+    },
+  ],
+  vaults: [],
+  successors: [],
+};
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
@@ -183,22 +205,10 @@ describe('SettingsScreen backup value', () => {
       ...emptyPersona,
       backup: markFileExported(emptyPersona.backup, 1),
     });
-    const vault = fakeVault({
-      paired: {
-        peer: {
-          role: 'guardian',
-          own: '0x1',
-          peer: '0x2',
-          peerLabel: 'Ana',
-          chainId: '1',
-          cooldownSecs: 1,
-          expirationSecs: 1,
-          createdAt: '1',
-        },
-        vaults: [],
-      },
-    });
-    await mount({}, testServices({ persona, vault }));
+    const vault = fakeVault({ book: guardianBook });
+    const services = testServices({ persona, vault });
+    await services.book.refresh();
+    await mount({}, services);
     expect(screen.getByTestId('settings-backup')).toHaveTextContent(
       settingsCopy.backupValue.guardian,
       { exact: false },

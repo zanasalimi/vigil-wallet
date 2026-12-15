@@ -134,6 +134,8 @@ export interface PersonaData {
   delayNoteDismissed: boolean;
   /** Set once the first-open line on the Approvals tab has been dismissed. */
   approvalsExplainerSeen: boolean;
+  /** The list the Vault tab opens on. Kept per persona so the other persona never sees the choice. */
+  vaultSegment: 'owned' | 'guarded';
 }
 
 export interface PushEvent {
@@ -170,6 +172,7 @@ export const emptyPersona: PersonaData = {
   stack: [],
   delayNoteDismissed: false,
   approvalsExplainerSeen: false,
+  vaultSegment: 'owned',
 };
 
 export function tokenKey(chainId: number, address: string): string {

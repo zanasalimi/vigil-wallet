@@ -7,12 +7,13 @@ import { useWallet } from '../../wallet/context';
 import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { StopRequest, StopStep } from '../service';
 import { useNowSeconds } from '../useNowSeconds';
-import { GuardingDetailView, type StopProgress } from './GuardingDetailView';
+import { GuardingDetailView, type StopProgress, type VaultCodeState } from './GuardingDetailView';
 import { TopUpHost } from './TopUpHost';
 
 export interface GuardingDetailNav {
   back: () => void;
   receive: () => void;
+  release: () => void;
 }
 
 /** One guarded vault. Stopping uses this wallet's own balance for the fee, topping up first if short. */
@@ -32,6 +33,7 @@ export function GuardingDetailScreen({
   const [stopping, setStopping] = useState<'idle' | 'running' | 'failed'>('idle');
   const [attempt, setAttempt] = useState(0);
   const [topUp, setTopUp] = useState(false);
+  const [code, setCode] = useState<VaultCodeState>({ kind: 'hidden' });
   const last = useRef<StopRequest['target'] | null>(null);
   const phase = useSlowOp({ running: stopping === 'running', attempt });
 
@@ -75,6 +77,17 @@ export function GuardingDetailScreen({
         ios={Platform.OS === 'ios'}
         stop={progress}
         onStop={stop}
+        code={code}
+        onShowCode={() => {
+          setCode({ kind: 'loading' });
+          void service.handoverCode(vaultId).then((result) => {
+            setCode(result.ok ? { kind: 'ready', parts: result.value.parts } : { kind: 'failed' });
+          });
+        }}
+        onShare={(text) => {
+          void wallet.platform.shareText(text);
+        }}
+        onRelease={nav.release}
         onTopUp={() => {
           setTopUp(true);
         }}

@@ -15,6 +15,7 @@ import { Toast } from '../components/Toast';
 import { autoLockCopy, settingsCopy } from '../copy/settings';
 import { isBackedUp } from '../store/persona';
 import { useStore } from '../store/store';
+import { guardsAVault } from '../vaultbook/bookStore';
 import { useTabBarClearance } from '../shell/FloatingTabBar';
 import { theme } from '../theme';
 import { useConnectedApps } from '../walletconnect/useConnectedApps';
@@ -312,11 +313,11 @@ const checkFailed = "Couldn't check your password. Try again.";
 
 /** Backup is one word on this row: the hub has the detail, and nothing here is colour only. */
 function useBackupValue(): string {
-  const { persona, vault } = useWallet();
+  const { persona, book } = useWallet();
   const backup = useStore(persona, (data) => data.backup);
   const guardianWords = useStore(persona, (data) => data.guardianWords);
   if (!isBackedUp(backup)) return settingsCopy.backupValue.missing;
-  const guarding = vault.paired().peer?.role === 'guardian';
+  const guarding = useStore(book.store, (state) => guardsAVault(state.book));
   if (guarding && guardianWords.state === 'none') return settingsCopy.backupValue.guardian;
   return settingsCopy.backupValue.done;
 }

@@ -23,7 +23,7 @@ const waiting = vaultSummary({
 async function setup(service: Partial<VaultsService> = {}) {
   const vault = fakeVault();
   const setScreenSecure = jest.spyOn(vault, 'setScreenSecure');
-  const nav = { back: jest.fn(), receive: jest.fn() };
+  const nav = { back: jest.fn(), receive: jest.fn(), release: jest.fn() };
   await render(
     <WalletProvider services={testServices({ vault })}>
       <VaultsProvider
@@ -56,6 +56,26 @@ describe('GuardingDetailScreen', () => {
   it('blocks screenshots while the vault code is on screen', async () => {
     const { setScreenSecure } = await setup();
     expect(setScreenSecure).toHaveBeenCalledWith(true);
+  });
+
+  it('makes the vault code only when asked and shows it as a code', async () => {
+    const handoverCode = jest.fn(() =>
+      Promise.resolve({
+        ok: true,
+        value: { parts: ['vgp1:1/1:AAAA'], expiresAt: 2_000_000_000 },
+      } as const),
+    );
+    await setup({ handoverCode });
+    expect(handoverCode).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Show vault code'));
+    expect(await screen.findByTestId('vault-code')).toBeOnTheScreen();
+    expect(handoverCode).toHaveBeenCalledWith('g1');
+  });
+
+  it('says so when the vault code cannot be made', async () => {
+    await setup({ handoverCode: () => Promise.resolve({ ok: false, reason: 'not-paired' }) });
+    await fireEvent.press(screen.getByText('Show vault code'));
+    expect(await screen.findByText("Couldn't make the vault code. Try again.")).toBeOnTheScreen();
   });
 
   it('shows the vault by its owner with the waiting withdrawal', async () => {

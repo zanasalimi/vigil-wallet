@@ -19,6 +19,7 @@ import { AppRoot } from '../src/shell/AppRoot';
 import { useOffline } from '../src/shell/useOffline';
 import { SigningPromptHost } from '../src/signing/ui/SigningPromptHost';
 import { theme } from '../src/theme';
+import { VaultsHost } from '../src/vaultbook/VaultsHost';
 import { linkInbox } from '../src/walletconnect/links';
 import { usePairingLinks } from '../src/walletconnect/usePairingLinks';
 import { ConnectedDappPromptHost } from '../src/walletconnect/ui/DappPromptHost';
@@ -61,12 +62,14 @@ export default function RootLayout() {
         <SigningPromptHost bus={app.prompts} />
         <ConnectedDappPromptHost bus={app.dappPrompts} />
         <StatusBar style="light" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: theme.color.background.canvas },
-          }}
-        />
+        <VaultsHost>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: theme.color.background.canvas },
+            }}
+          />
+        </VaultsHost>
       </AppRoot>
       <LinkWaitingCapsule inbox={linkInbox} />
     </GestureHandlerRootView>

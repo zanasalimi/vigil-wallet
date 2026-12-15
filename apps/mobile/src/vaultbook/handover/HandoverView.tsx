@@ -4,10 +4,10 @@ import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
 import { ProgressLine } from '../../components/ProgressLine';
-import { QrCode } from '../../components/QrCode';
 import { Skeleton } from '../../components/Skeleton';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { vaultFlowCopy } from '../../copy/vaultFlows';
+import { FrameQr } from '../../pairing/FrameQr';
 import { Screen } from '../../screens/Screen';
 import { theme } from '../../theme';
 import { clock } from '../clock';
@@ -26,11 +26,19 @@ export interface HandoverViewProps {
   phase: SlowOpPhase;
   onNewCode: () => void;
   onRetry: () => void;
+  onShare: (text: string) => void;
   onClose: () => void;
 }
 
 /** The one-time code a replaced guardian's successor scans. It works offline: it is made here. */
-export function HandoverView({ state, phase, onNewCode, onRetry, onClose }: HandoverViewProps) {
+export function HandoverView({
+  state,
+  phase,
+  onNewCode,
+  onRetry,
+  onShare,
+  onClose,
+}: HandoverViewProps) {
   const expired = state.status === 'ready' && state.secondsLeft <= 0;
   return (
     <Screen title={text.title} onBack={onClose}>
@@ -61,22 +69,7 @@ export function HandoverView({ state, phase, onNewCode, onRetry, onClose }: Hand
         {state.status === 'ready' ? (
           <View style={styles.content}>
             <View style={[styles.center, expired ? styles.dim : null]} testID="handover-qr">
-              <QrCode value={state.code.qr} label={text.qrLabel} />
-            </View>
-            <View
-              accessible
-              accessibilityLabel={`${text.wordsLabel}. ${state.code.words.join(' ')}`}
-            >
-              <AppText variant="footnote" color="secondary" style={styles.centerText}>
-                {text.wordsLabel}
-              </AppText>
-              <AppText
-                variant="headline"
-                style={[styles.centerText, styles.words]}
-                testID="handover-words"
-              >
-                {state.code.words.join('  ')}
-              </AppText>
+              <FrameQr parts={state.code.parts} onShare={onShare} />
             </View>
             {expired ? (
               <View style={styles.content} testID="handover-expired">
@@ -111,5 +104,4 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center' },
   centerText: { textAlign: 'center' },
   dim: { opacity: theme.opacity.disabled },
-  words: { fontVariant: ['tabular-nums'] },
 });
