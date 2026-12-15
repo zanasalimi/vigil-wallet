@@ -3,6 +3,7 @@ package app.vigil.signer.core
 import app.vigil.signer.logic.DateText
 import app.vigil.signer.logic.Units
 import app.vigil.signer.ui.Copy
+import app.vigil.signer.ui.reason
 
 enum class DetailField { Network, From, To, Recipient, TransferAmount, Nonce, NetworkFee, L1Fee, RawData }
 

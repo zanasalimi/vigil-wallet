@@ -2,6 +2,8 @@ package app.vigil.signer.core
 
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.ui.Copy
+import app.vigil.signer.ui.guardedReason
+import app.vigil.signer.ui.reason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

@@ -40,7 +40,7 @@ import uniffi.vigil_core_ffi.installTrustAnchor
  * and a test keeps the three lists identical.
  */
 class SignerModule : Module() {
-  private val controller by lazy {
+  private val controller: SignerController by lazy {
     SignerController(
       context = requireNotNull(appContext.reactContext) { "React context is not ready" },
       currentActivity = { appContext.currentActivity },
