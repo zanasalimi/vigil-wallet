@@ -25,7 +25,7 @@ env:
       id: approvals-list
     timeout: 60000
 - tapOn:
-    id: approval-.*
+    id: approval-[0-9]+.*
 
 # The detail says what the revoke does beyond zeroing the allowance, and what it costs.
 - extendedWaitUntil:
@@ -53,4 +53,4 @@ env:
     visible:
       id: approvals-empty
     timeout: 60000
-- assertVisible: No approvals
+- assertVisible: No approvals yet

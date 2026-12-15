@@ -136,9 +136,10 @@ env:
     id: alert-revoke
 - assertNotVisible:
     id: alert-expected
+- assertVisible: Mark as seen
 - tapOn:
     id: alert-handle
-- tapOn:
-    id: alerts-tab-handled
+# A seen alert stays in the list, under its own header and after the open ones.
+- assertVisible: Seen
 - assertVisible:
     id: alert-card-.*
