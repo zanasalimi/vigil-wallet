@@ -13,6 +13,7 @@ import {
   type RiskLevel,
 } from '../../components';
 import { ButtonRow } from '../../components/Button';
+import { Monogram } from '../../components/Monogram';
 import { Icon, type IconName } from '../../components/Icon';
 import { ProgressLine } from '../../components/ProgressLine';
 import { SectionHeader } from '../../components/SectionHeader';
@@ -148,7 +149,10 @@ export function ConnectSheet({
       testID="wc-connect-sheet"
     >
       <View style={styles.content}>
-        {assessment.host === null ? null : <DomainDisplay host={assessment.host} />}
+        <View style={styles.identity}>
+          <Monogram name={assessment.registrable ?? host} />
+          {assessment.host === null ? null : <DomainDisplay host={assessment.host} />}
+        </View>
         <View style={styles.badge}>
           <RiskBadge
             level={riskOf[outcome]}
@@ -282,6 +286,7 @@ function Line({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   content: { gap: theme.space['4'] },
   badge: { alignItems: 'flex-start' },
+  identity: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
   findings: { gap: theme.space['3'] },
   finding: { gap: theme.space['0.5'] },
   card: {

@@ -74,6 +74,7 @@ describe('ConnectSheet safe', () => {
     const { view, handlers } = setup(proposal());
     await render(view);
     expect(screen.getByText('example.org')).toBeOnTheScreen();
+    expect(screen.getByTestId('monogram', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByText('Sepolia')).toBeOnTheScreen();
     expect(screen.getByText('example.org wants to connect')).toBeOnTheScreen();
     expect(
