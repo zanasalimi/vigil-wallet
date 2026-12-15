@@ -8,6 +8,7 @@ import app.vigil.signer.logic.SecretOutcome
 import app.vigil.signer.logic.SecretPurpose
 import app.vigil.signer.logic.SubmitLabel
 import app.vigil.signer.logic.stateEvent
+import app.vigil.signer.logic.submittingEvent
 import app.vigil.signer.logic.toEvent
 import app.vigil.signer.ui.Copy
 import app.vigil.signer.ui.FieldState
@@ -39,6 +40,7 @@ internal interface SecretHost : SecretRules {
 class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onState by EventDispatcher()
   private val onResult by EventDispatcher()
+  private val onSubmitting by EventDispatcher()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var field: SecretField? = null
   private var built: Pair<SecretPurpose, SubmitLabel>? = null
@@ -81,9 +83,11 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       finish(SecretOutcome.Failed)
       return
     }
+    onSubmitting(submittingEvent(true))
     scope.launch {
       // The host wipes the bytes whatever the outcome.
       finish(target.submitSecret(purpose, secret))
+      onSubmitting(submittingEvent(false))
     }
   }
 

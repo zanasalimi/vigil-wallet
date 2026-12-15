@@ -93,13 +93,81 @@ struct SecretWindowView: View {
 
 enum HoldOutcome { case confirmed, cancelled }
 
+/// State behind the hold window. A screen reader or switch user cannot hold, so the control offers
+/// two steps instead: the button arms, and a second tap inside the window confirms. No single tap
+/// or accessibility activation ever confirms.
+final class HoldWindowModel: ObservableObject {
+  @Published private(set) var twoStep: Bool
+  @Published private(set) var armed = false
+
+  private let step = TwoStepConfirm()
+  private var expiry: Task<Void, Never>?
+  private var observers: [NSObjectProtocol] = []
+
+  init() {
+    twoStep = Announce.holdUnavailable
+    // Read again whenever one of them starts or stops, so the control never keeps a stale setting.
+    let names: [Notification.Name] = [
+      UIAccessibility.voiceOverStatusDidChangeNotification,
+      UIAccessibility.switchControlStatusDidChangeNotification,
+    ]
+    observers = names.map { name in
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        self?.assistiveTechChanged()
+      }
+    }
+  }
+
+  deinit {
+    observers.forEach(NotificationCenter.default.removeObserver)
+    expiry?.cancel()
+  }
+
+  private func assistiveTechChanged() {
+    twoStep = Announce.holdUnavailable
+    reset()
+  }
+
+  /// An activation on the hold button cannot hold, so it offers the two steps instead.
+  func useTwoSteps() {
+    twoStep = true
+    reset()
+  }
+
+  func tap(finish: (HoldOutcome) -> Void) {
+    if step.activate(nowMillis: Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000)) {
+      reset()
+      finish(.confirmed)
+      return
+    }
+    armed = true
+    Announce.say(Copy.duressTapAgain)
+    // A second step that stays armed forever could be hit by accident, so it lapses.
+    expiry?.cancel()
+    expiry = Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(TwoStepConfirm.windowMillis) * 1_000_000)
+      guard !Task.isCancelled else { return }
+      self?.reset()
+    }
+  }
+
+  private func reset() {
+    expiry?.cancel()
+    expiry = nil
+    step.disarm()
+    armed = false
+  }
+}
+
 /// A deliberate step before something that cannot be undone: hold the button, or cancel.
 struct HoldWindowView: View {
   let title: String
   let message: String
   let warning: String
   let holdLabel: String
+  let actionLabel: String
   let finish: (HoldOutcome) -> Void
+  @StateObject private var model = HoldWindowModel()
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s4) {
@@ -112,10 +180,22 @@ struct HoldWindowView: View {
         .background(Palette.warningBackground)
         .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
       Spacer(minLength: Space.s6)
-      HoldButton(title: holdLabel, onAssistiveSign: { finish(.confirmed) }, onComplete: { finish(.confirmed) })
+      control
     }
     .padding(Space.gutter)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .background(Palette.canvas.ignoresSafeArea())
+  }
+
+  @ViewBuilder
+  private var control: some View {
+    if model.twoStep {
+      // One button for both steps, so VoiceOver focus stays on it when its label changes.
+      Button(model.armed ? Copy.duressTapAgain : actionLabel) { model.tap(finish: finish) }
+        .buttonStyle(FilledButtonStyle(kind: model.armed ? .confirm : .secondary))
+        .accessibilityLabel(model.armed ? Copy.duressTapAgain : actionLabel)
+    } else {
+      HoldButton(title: holdLabel, onAssistiveSign: { model.useTwoSteps() }, onComplete: { finish(.confirmed) })
+    }
   }
 }

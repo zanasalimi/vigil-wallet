@@ -1,45 +1,43 @@
 import Foundation
 
-/// When the password last opened the wallet, on both clocks, so either one can expire it.
-struct PasswordStamp: Equatable {
-  var wallMillis: Int64
-  var elapsedMillis: Int64
-  var bootId: String
+/// The phone's clocks at one moment, as the core reads them: Unix seconds, a boot id and seconds since boot.
+struct AttemptClock: Equatable {
+  var wallSecs: UInt64
+  var bootId: UInt64
+  var uptimeSecs: UInt64
 }
 
-/// The persisted state shared by both slots: the attempt counter, the last password unlock and
-/// the biometric failures since the last success. Both personas read and write the same record,
-/// so nothing in it tells them apart.
-struct AttemptRecord: Equatable {
-  var attempts: Int
-  var startedAtMillis: Int64
-  var bootId: String
-  var passwordAt: PasswordStamp? = nil
-  var biometricFailures: Int = 0
+/// Where the clocks come from. The boot id changes on every restart and the uptime keeps counting
+/// through sleep.
+protocol BootClock: AnyObject {
+  func now() -> AttemptClock
+}
+
+/// What `AttemptCore.begin` returns: the state to store before the check runs, and the seconds left to wait.
+struct AttemptCheck: Equatable {
+  let state: Data
+  let waitSecs: UInt64
+}
+
+/// The core's attempt counter. The state is opaque bytes that this module only stores; every rule
+/// (free attempts, waits, the 72 hours, failed biometrics) lives in the core.
+protocol AttemptCore: AnyObject {
+  func stateNew() -> Data
+  func begin(_ state: Data, clock: AttemptClock) -> AttemptCheck
+  func waitSecs(_ state: Data, clock: AttemptClock) -> UInt64
+  func passwordUnlocked(_ state: Data, clock: AttemptClock) -> Data
+  func biometricResult(_ state: Data, matched: Bool) -> Data
+  func passwordRequired(_ state: Data, clock: AttemptClock) -> Bool
 }
 
 struct AttemptStoreError: Error, Equatable {}
 
-/// Where the counter survives restarts. The iOS implementation keeps it in the Keychain.
-/// `read` returns nil for a record that is missing or cannot be read; `write` throws when the
-/// record was not persisted.
+/// Where the state survives restarts, as the bytes the core wrote. The iOS implementation keeps it in
+/// the Keychain. `read` returns nil for a record that is missing or cannot be read; `write` throws
+/// when the record was not persisted.
 protocol AttemptStore: AnyObject {
-  func read() -> AttemptRecord?
-  func write(_ record: AttemptRecord) throws
-}
-
-/// Time that keeps running while the app is dead and restarts at boot, so a lock-out cannot be
-/// waited out by killing the process and cannot be shortened by changing the wall clock.
-protocol BootClock: AnyObject {
-  func elapsedMillis() -> Int64
-  /// Changes on every reboot.
-  func bootId() -> String
-  /// Only for the password's maximum age, which either clock can end.
-  func wallMillis() -> Int64
-}
-
-extension BootClock {
-  func wallMillis() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+  func read() -> Data?
+  func write(_ state: Data) throws
 }
 
 enum AttemptGate: Equatable {
@@ -52,96 +50,92 @@ struct LockedOutError: Error, Equatable {
 }
 
 /// One counter for both slots. It is written before the key derivation starts, so killing the
-/// app mid-attempt never gives a free guess, and cleared only by a correct password or a
-/// biometric unlock.
+/// app mid-attempt never gives a free guess, and cleared only by a correct password.
 ///
-/// The record is created when the wallet is provisioned. A missing or unreadable record means it
-/// was deleted or damaged, which an attacker gains from by resetting the count, so it reads as
-/// locked out at the longest delay rather than as zero attempts, and as needing the password.
+/// A missing or unreadable record means it was deleted or damaged, which an attacker gains from by
+/// resetting the count, so the core reads it as the longest wait and as needing the password.
+/// A record from before the core kept the counter is converted on first read and never to a lower count.
 final class AttemptCounter {
   private let store: AttemptStore
+  private let core: AttemptCore
   private let clock: BootClock
 
-  init(store: AttemptStore, clock: BootClock) {
+  init(store: AttemptStore, core: AttemptCore, clock: BootClock) {
     self.store = store
+    self.core = core
     self.clock = clock
   }
 
-  var failedAttempts: Int { store.read()?.attempts ?? Int.max }
+  /// How many wrong passwords have been counted since the last correct one; the maximum for a damaged record.
+  var failedAttempts: Int { AttemptStateView.failures(load()) }
 
   /// Creates the record for a freshly provisioned wallet, whose password was just set.
   func initialize() throws {
-    try store.write(AttemptRecord(attempts: 0, startedAtMillis: 0, bootId: clock.bootId(), passwordAt: stamp()))
+    try store.write(core.passwordUnlocked(core.stateNew(), clock: clock.now()))
   }
 
   func gate() -> AttemptGate {
-    guard let record = store.read() else { return .lockedOut(remainingMillis: AttemptSchedule.maxDelayMillis) }
-    let delay = AttemptSchedule.delayAfter(record.attempts)
-    if delay == 0 { return .open }
-    // After a reboot the elapsed clock restarted, so the delay starts over in full.
-    let waited = record.bootId == clock.bootId() ? clock.elapsedMillis() - record.startedAtMillis : 0
-    let remaining = delay - max(waited, 0)
-    return remaining > 0 ? .lockedOut(remainingMillis: remaining) : .open
+    let waitSecs = core.waitSecs(load(), clock: clock.now())
+    return waitSecs == 0 ? .open : .lockedOut(remainingMillis: Self.millis(waitSecs))
   }
 
   /// Counts an attempt and persists it. Throws while locked out, without counting, and throws
   /// when the count cannot be persisted, so no attempt runs that is not on record.
   func begin() throws {
+    let check = core.begin(load(), clock: clock.now())
+    // Stored even when the attempt is refused: the core may have restarted a wait that a reboot cut short.
+    try store.write(check.state)
+    if check.waitSecs > 0 { throw LockedOutError(remainingMillis: Self.millis(check.waitSecs)) }
+  }
+
+  /// Throws while locked out, for a step that is no guess at the password and so is not counted.
+  func ensureOpen() throws {
     if case let .lockedOut(remaining) = gate() { throw LockedOutError(remainingMillis: remaining) }
-    guard var record = store.read() else { throw LockedOutError(remainingMillis: AttemptSchedule.maxDelayMillis) }
-    record.attempts += 1
-    record.startedAtMillis = clock.elapsedMillis()
-    record.bootId = clock.bootId()
-    try store.write(record)
   }
 
   // A write that fails in the methods below leaves the old record in place, which only errs
   // towards locking or asking for the password, so the failure is not surfaced.
 
   func passwordSucceeded() {
-    try? store.write(AttemptRecord(attempts: 0, startedAtMillis: 0, bootId: clock.bootId(), passwordAt: stamp()))
+    try? store.write(core.passwordUnlocked(load(), clock: clock.now()))
   }
 
-  /// A counted check that succeeded without the password, such as a backup seal: only the count goes.
-  func cleared() {
-    guard var record = store.read() else { return }
-    record.attempts = 0
-    record.startedAtMillis = 0
-    try? store.write(record)
-  }
-
-  /// A biometric unlock clears the count but keeps the password's age running.
+  /// A biometric unlock keeps the count and the password's age; it only ends the run of failed scans.
   func biometricSucceeded() {
-    let previous = store.read()
-    try? store.write(
-      AttemptRecord(attempts: 0, startedAtMillis: 0, bootId: clock.bootId(), passwordAt: previous?.passwordAt))
+    try? store.write(core.biometricResult(load(), matched: true))
   }
 
   func biometricFailed() {
-    guard var record = store.read() else { return }
-    record.biometricFailures += 1
-    try? store.write(record)
+    try? store.write(core.biometricResult(load(), matched: false))
   }
 
   /// Whether only the password may open the wallet now; biometrics are not offered while true.
-  func passwordRequired() -> Bool { PasswordPolicy.required(store.read(), clock: clock) }
+  func passwordRequired() -> Bool { core.passwordRequired(load(), clock: clock.now()) }
 
-  private func stamp() -> PasswordStamp {
-    PasswordStamp(wallMillis: clock.wallMillis(), elapsedMillis: clock.elapsedMillis(), bootId: clock.bootId())
+  private func load() -> Data {
+    guard let raw = store.read() else { return Data() }
+    if AttemptStateView.isCurrent(raw) { return raw }
+    guard let legacy = LegacyAttempts.parse(raw) else { return raw }
+    let converted = LegacyAttempts.convert(legacy, core: core, now: clock.now())
+    // If this write fails the next read converts again, to the same state.
+    try? store.write(converted)
+    return converted
   }
+
+  private static func millis(_ secs: UInt64) -> Int64 { Int64(clamping: secs) * 1_000 }
 }
 
-enum PasswordPolicy {
-  static let maxAgeMillis: Int64 = 72 * 60 * 60 * 1000
-  static let biometricFailures = 5
+/// The one thing this module reads out of the core's state bytes: how many failures are counted.
+enum AttemptStateView {
+  static let length = 47
+  private static let version: UInt8 = 1
 
-  /// After a restart, after 72 hours on either clock, or after five failed biometric tries.
-  /// A wall clock moved backwards cannot extend the time, because the boot clock still runs.
-  static func required(_ record: AttemptRecord?, clock: BootClock) -> Bool {
-    guard let record, let stamp = record.passwordAt else { return true }
-    if stamp.bootId != clock.bootId() { return true }
-    if clock.elapsedMillis() - stamp.elapsedMillis >= maxAgeMillis { return true }
-    if clock.wallMillis() - stamp.wallMillis >= maxAgeMillis { return true }
-    return record.biometricFailures >= biometricFailures
+  static func isCurrent(_ state: Data) -> Bool { state.count == length && state.first == version }
+
+  /// Big-endian u32 after the version byte. Anything that is not the core's state counts as the maximum.
+  static func failures(_ state: Data) -> Int {
+    guard isCurrent(state) else { return Int.max }
+    let bytes = [UInt8](state)
+    return (1...4).reduce(0) { ($0 << 8) | Int(bytes[$1]) }
   }
 }

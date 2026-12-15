@@ -1,44 +1,43 @@
 package app.vigil.signer.logic
 
-/** When the password last opened the wallet, on both clocks, so either one can expire it. */
-data class PasswordStamp(val wallMillis: Long, val elapsedMillis: Long, val bootId: String)
+/** The phone's clocks at one moment, as the core reads them: Unix seconds, a boot id and seconds since boot. */
+data class AttemptClock(val wallSecs: Long, val bootId: Long, val uptimeSecs: Long)
+
+/** Where the clocks come from. The boot id changes on every restart and the uptime keeps counting through sleep. */
+interface BootClock {
+  fun now(): AttemptClock
+}
+
+/** What [AttemptCore.begin] returns: the state to store before the check runs, and the seconds left to wait. */
+class AttemptCheck(val state: ByteArray, val waitSecs: Long)
 
 /**
- * The persisted state shared by both slots: the attempt counter, the last password unlock and
- * the biometric failures since the last success. Both personas read and write the same record,
- * so nothing in it tells them apart.
+ * The core's attempt counter. The state is opaque bytes that this module only stores; every rule
+ * (free attempts, waits, the 72 hours, failed biometrics) lives in the core.
  */
-data class AttemptRecord(
-  val attempts: Int,
-  val startedAtMillis: Long,
-  val bootId: String,
-  val passwordAt: PasswordStamp? = null,
-  val biometricFailures: Int = 0,
-)
+interface AttemptCore {
+  fun stateNew(): ByteArray
 
-/**
- * Where the counter survives restarts. The Android implementation seals it under the `wrap` key.
- * [read] returns null for a missing record and may throw for one it cannot open; the counter
- * treats both as the worst case.
- */
-interface AttemptStore {
-  fun read(): AttemptRecord?
+  fun begin(state: ByteArray, clock: AttemptClock): AttemptCheck
 
-  fun write(record: AttemptRecord)
+  fun waitSecs(state: ByteArray, clock: AttemptClock): Long
+
+  fun passwordUnlocked(state: ByteArray, clock: AttemptClock): ByteArray
+
+  fun biometricResult(state: ByteArray, matched: Boolean): ByteArray
+
+  fun passwordRequired(state: ByteArray, clock: AttemptClock): Boolean
 }
 
 /**
- * Time that keeps running while the app is dead and restarts at boot, so a lock-out cannot be
- * waited out by killing the process and cannot be shortened by changing the wall clock.
+ * Where the state survives restarts, as the bytes the core wrote. The Android implementation
+ * seals it under the `wrap` key. [read] returns null for a missing record and may throw for one it
+ * cannot open; the counter treats both as the worst case.
  */
-interface BootClock {
-  fun elapsedMillis(): Long
+interface AttemptStore {
+  fun read(): ByteArray?
 
-  /** Changes on every reboot. */
-  fun bootId(): String
-
-  /** Only for the password's maximum age, which either clock can end. */
-  fun wallMillis(): Long = System.currentTimeMillis()
+  fun write(state: ByteArray)
 }
 
 sealed interface AttemptGate {
@@ -51,87 +50,110 @@ class LockedOutException(val remainingMillis: Long) : Exception("Password entry 
 
 /**
  * One counter for both slots. It is written before the key derivation starts, so killing the
- * app mid-attempt never gives a free guess, and cleared only by a correct password or a
- * biometric unlock.
+ * app mid-attempt never gives a free guess, and cleared only by a correct password.
  *
- * The record is created when the wallet is provisioned. A missing or unreadable record means it
- * was deleted or damaged, which an attacker gains from by resetting the count, so it reads as
- * locked out at the longest delay rather than as zero attempts, and as needing the password.
+ * A missing or unreadable record means it was deleted or damaged, which an attacker gains from by
+ * resetting the count, so the core reads it as the longest wait and as needing the password.
+ * A record from before the core kept the counter is converted on first read and never to a
+ * lower count.
  */
-class AttemptCounter(private val store: AttemptStore, private val clock: BootClock) {
+class AttemptCounter(
+  private val store: AttemptStore,
+  private val core: AttemptCore,
+  private val clock: BootClock,
+) {
+  /** How many wrong passwords have been counted since the last correct one; the maximum for a damaged record. */
   val failedAttempts: Int
-    get() = load()?.attempts ?: Int.MAX_VALUE
+    get() = AttemptStateView.failures(load())
 
   /** Creates the record for a freshly provisioned wallet, whose password was just set. */
   fun initialize() {
-    store.write(AttemptRecord(0, 0, clock.bootId(), stamp()))
-  }
-
-  // Any failure to open the record, whatever the keystore throws, must lock rather than open.
-  private fun load(): AttemptRecord? = try {
-    store.read()
-  } catch (_: Exception) {
-    null
+    store.write(core.passwordUnlocked(core.stateNew(), clock.now()))
   }
 
   fun gate(): AttemptGate {
-    val record = load() ?: return AttemptGate.LockedOut(AttemptSchedule.maxDelayMillis)
-    val delay = AttemptSchedule.delayAfter(record.attempts)
-    if (delay == 0L) return AttemptGate.Open
-    // After a reboot the elapsed clock restarted, so the delay starts over in full.
-    val waited = if (record.bootId == clock.bootId()) clock.elapsedMillis() - record.startedAtMillis else 0
-    val remaining = delay - waited.coerceAtLeast(0)
-    return if (remaining > 0) AttemptGate.LockedOut(remaining) else AttemptGate.Open
+    val waitSecs = try {
+      core.waitSecs(load(), clock.now())
+    } catch (_: Exception) {
+      return AttemptGate.LockedOut(LONGEST_WAIT_MILLIS)
+    }
+    return if (waitSecs == 0L) AttemptGate.Open else AttemptGate.LockedOut(waitSecs * MILLIS_PER_SECOND)
   }
 
   /** Counts an attempt and persists it. Throws while locked out, without counting. */
   fun begin() {
-    val gate = gate()
-    if (gate is AttemptGate.LockedOut) throw LockedOutException(gate.remainingMillis)
-    val record = load() ?: throw LockedOutException(AttemptSchedule.maxDelayMillis)
-    store.write(record.copy(attempts = record.attempts + 1, startedAtMillis = clock.elapsedMillis(), bootId = clock.bootId()))
+    val check = try {
+      core.begin(load(), clock.now())
+    } catch (_: Exception) {
+      throw LockedOutException(LONGEST_WAIT_MILLIS)
+    }
+    // Stored even when the attempt is refused: the core may have restarted a wait that a reboot cut short.
+    store.write(check.state)
+    if (check.waitSecs > 0) throw LockedOutException(check.waitSecs * MILLIS_PER_SECOND)
+  }
+
+  /** Throws while locked out, for a step that is no guess at the password and so is not counted. */
+  fun ensureOpen() {
+    (gate() as? AttemptGate.LockedOut)?.let { throw LockedOutException(it.remainingMillis) }
   }
 
   fun passwordSucceeded() {
-    store.write(AttemptRecord(0, 0, clock.bootId(), stamp()))
+    store.write(core.passwordUnlocked(load(), clock.now()))
   }
 
-  /** A counted check that succeeded without the password, such as a backup seal: only the count goes. */
-  fun cleared() {
-    val record = load() ?: return
-    store.write(record.copy(attempts = 0, startedAtMillis = 0))
-  }
-
-  /** A biometric unlock clears the count but keeps the password's age running. */
+  /** A biometric unlock keeps the count and the password's age; it only ends the run of failed scans. */
   fun biometricSucceeded() {
-    val previous = load()
-    store.write(AttemptRecord(0, 0, clock.bootId(), previous?.passwordAt))
+    store.write(core.biometricResult(load(), matched = true))
   }
 
   fun biometricFailed() {
-    val record = load() ?: return
-    store.write(record.copy(biometricFailures = record.biometricFailures + 1))
+    store.write(core.biometricResult(load(), matched = false))
   }
 
   /** Whether only the password may open the wallet now; biometrics are not offered while true. */
-  fun passwordRequired(): Boolean = PasswordPolicy.required(load(), clock)
+  fun passwordRequired(): Boolean =
+    try {
+      core.passwordRequired(load(), clock.now())
+    } catch (_: Exception) {
+      true
+    }
 
-  private fun stamp() = PasswordStamp(clock.wallMillis(), clock.elapsedMillis(), clock.bootId())
+  private fun load(): ByteArray {
+    val raw = try {
+      store.read()
+    } catch (_: Exception) {
+      null
+    } ?: return ByteArray(0)
+    if (AttemptStateView.isCurrent(raw)) return raw
+    val legacy = LegacyAttempts.parse(raw) ?: return raw
+    val converted = try {
+      LegacyAttempts.convert(legacy, core, clock.now())
+    } catch (_: Exception) {
+      return ByteArray(0)
+    }
+    // If this write fails the next read converts again, to the same state.
+    runCatching { store.write(converted) }
+    return converted
+  }
+
+  private companion object {
+    const val MILLIS_PER_SECOND = 1_000L
+    const val LONGEST_WAIT_MILLIS = AttemptSchedule.LONGEST_WAIT_MILLIS
+  }
 }
 
-object PasswordPolicy {
-  const val MAX_AGE_MILLIS = 72L * 60 * 60 * 1000
-  const val BIOMETRIC_FAILURES = 5
+/** The one thing this module reads out of the core's state bytes: how many failures are counted. */
+object AttemptStateView {
+  const val LENGTH = 47
+  private const val VERSION: Byte = 1
 
-  /**
-   * After a restart, after 72 hours on either clock, or after five failed biometric tries.
-   * A wall clock moved backwards cannot extend the time, because the boot clock still runs.
-   */
-  fun required(record: AttemptRecord?, clock: BootClock): Boolean {
-    val stamp = record?.passwordAt ?: return true
-    if (stamp.bootId != clock.bootId()) return true
-    if (clock.elapsedMillis() - stamp.elapsedMillis >= MAX_AGE_MILLIS) return true
-    if (clock.wallMillis() - stamp.wallMillis >= MAX_AGE_MILLIS) return true
-    return record.biometricFailures >= BIOMETRIC_FAILURES
+  fun isCurrent(state: ByteArray): Boolean = state.size == LENGTH && state[0] == VERSION
+
+  /** Big-endian u32 after the version byte. Anything that is not the core's state counts as the maximum. */
+  fun failures(state: ByteArray): Int {
+    if (!isCurrent(state)) return Int.MAX_VALUE
+    var value = 0L
+    for (index in 1..4) value = value shl 8 or (state[index].toLong() and 0xff)
+    return value.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
   }
 }

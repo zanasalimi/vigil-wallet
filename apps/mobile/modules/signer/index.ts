@@ -54,7 +54,11 @@ export type ProvisionResult =
  */
 export type UnlockResult =
   { status: 'unlocked'; mustSetPassword: boolean } | { status: 'cancelled' };
-export type BiometricEnrolResult = 'enrolled' | 'cancelled' | 'unavailable' | 'pin_rejected';
+export type BiometricEnrolResult = 'enrolled' | 'cancelled' | 'unavailable';
+/** Turning biometrics off asks for the password in a native window first. */
+export type BiometricDisableResult = 'disabled' | 'cancelled' | 'failed';
+/** What the phone offers, so the app can name it. Android cannot tell more than the sensor's kind. */
+export type BiometricSensor = 'face' | 'fingerprint' | 'none';
 export type ChangePasswordResult = 'changed' | 'cancelled' | 'failed';
 export type SecondPasswordResult = 'set' | 'removed' | 'cancelled' | 'failed';
 /** 'checked' means the 3-word check passed during this reveal; viewing alone is only 'done'. */
@@ -113,8 +117,7 @@ export interface PairSettings {
 
 /** The key a pairing signs with: a wallet account, or one of the guardian keys (index null for the old one). */
 export type PairingKey =
-  | { kind: 'account'; index: number }
-  | { kind: 'guardian'; address: string; index: number | null };
+  { kind: 'account'; index: number } | { kind: 'guardian'; address: string; index: number | null };
 
 /** One pairing as the signer's book holds it. Public data; labels and names are untrusted text. */
 export interface BookPairing {
@@ -255,6 +258,8 @@ export type ReleaseApproveResult =
 
 /** 'checked' means the 3-word check passed during this showing; viewing alone is only 'done'. */
 export type GuardianWordsResult = 'checked' | 'done' | 'cancelled' | 'failed';
+/** The check-only window: the 3-word check without showing the words. */
+export type GuardianWordsCheckResult = 'checked' | 'cancelled' | 'failed';
 /** `guarding_active` while this persona guards a vault, whose key would change under it. */
 export type GuardianWordsRestoreResult = 'restored' | 'cancelled' | 'guarding_active' | 'failed';
 
@@ -427,12 +432,28 @@ export type RestoreResult =
   | { status: 'cancelled' }
   | { status: 'failed'; reason: 'no_file' | 'unreadable' | 'memory' | 'internal' };
 
+/** The one event the module sends to the app itself; the field's events go to the field. */
+interface NativeEvents {
+  addListener(event: 'onDeviceLock', listener: () => void): { remove(): void };
+}
+
 interface SignerModule {
   devFixtures(): DevFixture[];
   capabilities(): SignerCapabilities;
   deviceIntegrity(): Promise<unknown>;
   isUnlocked(): boolean;
   biometricsEnrolled(): boolean;
+  /** Which sensor the phone has; the app uses it only to name the button. */
+  biometricKind(): BiometricSensor;
+  /** The enrolled biometrics changed since the last password unlock, so the lock screen says so (P10). */
+  biometricsChanged(): boolean;
+  /** Biometrics were turned off because they changed, until they are turned on again. */
+  biometricsOffByChange(): boolean;
+  /** Free tries left before the first wait, told only when few remain; null otherwise. */
+  triesLeft(): number | null;
+  /** The device-warning signal set the person has already been told about, or null. Install-level. */
+  deviceFactsLoad(): Promise<number | null>;
+  deviceFactsSave(signalSet: number): Promise<void>;
   generateSeed(wordCount: 12 | 24): Promise<SeedHandle>;
   revealSeed(handle: SeedHandle): Promise<RevealResult>;
   checkSeed(handle: SeedHandle): Promise<SeedCheckResult>;
@@ -448,7 +469,8 @@ interface SignerModule {
   passwordRequired(): boolean;
   lock(): Promise<void>;
   enrolBiometrics(): Promise<BiometricEnrolResult>;
-  disableBiometrics(): Promise<void>;
+  /** Asks for the password in a native window, then drops the biometric key. */
+  disableBiometrics(): Promise<BiometricDisableResult>;
   /** Native windows for the current password, then the new one and its repeat. */
   changePassword(): Promise<ChangePasswordResult>;
   showRecoveryPhrase(): Promise<RecoveryPhraseResult>;
@@ -579,6 +601,8 @@ interface SignerModule {
   guardianWordsChecked(): Promise<boolean>;
   /** The guardian words in the signer's own window after the password, with the 3-word check offered. */
   showGuardianWords(): Promise<GuardianWordsResult>;
+  /** The check alone, after the password, without showing the words. */
+  checkGuardianWords(): Promise<GuardianWordsCheckResult>;
   /** Replaces this persona's guardian words with ones typed into the signer's own word picker. */
   restoreGuardianWords(): Promise<GuardianWordsRestoreResult>;
   /** `token` names this session; a later `sealStore` must present it or the write is refused. */
@@ -649,7 +673,7 @@ interface AlertsModule {
 }
 
 const native = requireOptionalNativeModule<
-  SignerModule & Partial<FlowsModule> & Partial<AlertsModule>
+  SignerModule & Partial<FlowsModule> & Partial<AlertsModule> & NativeEvents
 >('VigilSigner');
 
 /** Raised when a build has no native signer. Callers treat it as "cannot sign". */
@@ -762,7 +786,43 @@ export function enrolBiometrics(): Promise<BiometricEnrolResult> {
   return signer().enrolBiometrics();
 }
 
-export function disableBiometrics(): Promise<void> {
+export function biometricKind(): BiometricSensor {
+  return signer().biometricKind();
+}
+
+export function biometricsChanged(): boolean {
+  return signer().biometricsChanged();
+}
+
+export function biometricsOffByChange(): boolean {
+  return signer().biometricsOffByChange();
+}
+
+export function triesLeft(): number | null {
+  return signer().triesLeft();
+}
+
+export function deviceFactsLoad(): Promise<number | null> {
+  return signer().deviceFactsLoad();
+}
+
+export function deviceFactsSave(signalSet: number): Promise<void> {
+  return signer().deviceFactsSave(signalSet);
+}
+
+/**
+ * Runs [listener] when the phone locks its screen, after the signer has already locked. Android and iOS
+ * both send it, so the shell follows the native lock instead of waiting for the next call to fail.
+ * Returns the way to stop listening.
+ */
+export function onDeviceLock(listener: () => void): () => void {
+  const subscription = native?.addListener('onDeviceLock', listener);
+  return () => {
+    subscription?.remove();
+  };
+}
+
+export function disableBiometrics(): Promise<BiometricDisableResult> {
   return signer().disableBiometrics();
 }
 
@@ -967,6 +1027,10 @@ export function guardianWordsChecked(): Promise<boolean> {
 
 export function showGuardianWords(): Promise<GuardianWordsResult> {
   return signer().showGuardianWords();
+}
+
+export function checkGuardianWords(): Promise<GuardianWordsCheckResult> {
+  return signer().checkGuardianWords();
 }
 
 export function restoreGuardianWords(): Promise<GuardianWordsRestoreResult> {

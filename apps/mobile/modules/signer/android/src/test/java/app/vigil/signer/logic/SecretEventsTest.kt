@@ -49,11 +49,23 @@ class SecretEventsTest {
   }
 
   @Test
+  fun `a submit in progress carries a flag and nothing else`() {
+    assertEquals(mapOf("submitting" to true), submittingEvent(true))
+    assertEquals(mapOf("submitting" to false), submittingEvent(false))
+  }
+
+  @Test
+  fun `the confirm purpose and the erase label are in the contract`() {
+    assertEquals(SecretPurpose.Confirm, SecretPurpose.fromWire("confirm"))
+    assertEquals(SubmitLabel.Erase, SubmitLabel.fromWire("erase"))
+  }
+
+  @Test
   fun `emptiness is reported only for the steps that enable a Next button`() {
     assertEquals(mapOf("empty" to true), stateEvent(SecretPurpose.Set, empty = true))
     assertEquals(mapOf("empty" to false), stateEvent(SecretPurpose.ConfirmSet, empty = false))
     assertEquals(mapOf("empty" to false), stateEvent(SecretPurpose.Second, empty = false))
-    listOf(SecretPurpose.Unlock, SecretPurpose.Change, SecretPurpose.SignFallback, SecretPurpose.Erase).forEach {
+    listOf(SecretPurpose.Unlock, SecretPurpose.Change, SecretPurpose.SignFallback, SecretPurpose.Erase, SecretPurpose.Confirm).forEach {
       assertNull(stateEvent(it, empty = false))
     }
   }

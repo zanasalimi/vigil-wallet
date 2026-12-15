@@ -1,12 +1,16 @@
 package app.vigil.signer.ui
 
 import android.app.Activity
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import app.vigil.signer.logic.SecretPurpose
 import app.vigil.signer.logic.SubmitLabel
+import app.vigil.signer.logic.TwoStepConfirm
 import kotlinx.coroutines.channels.Channel
 
 /** What a secret window reports. The bytes in [Submit] belong to the receiver, who wipes them. */
@@ -109,19 +113,29 @@ internal enum class HoldEvent { Confirmed, Cancelled }
 
 /**
  * The last step of setting or removing the second password: the warning both personas read in
- * the same words, and a hold. A screen reader or switch user gets the two-step button instead.
+ * the same words, and a hold. A screen reader or switch user cannot hold, so they get two steps
+ * instead: the button arms, and a second tap inside the window confirms. No single tap or
+ * accessibility click ever confirms.
  */
-internal class HoldWindow(host: Activity, title: String, body: String, warning: String, holdLabel: String) :
-  SecureDialog(host, onBack = { }) {
+internal class HoldWindow(
+  host: Activity,
+  title: String,
+  body: String,
+  warning: String,
+  private val holdLabel: String,
+  private val actionLabel: String,
+) : SecureDialog(host, onBack = { }) {
   val events = Channel<HoldEvent>(Channel.UNLIMITED)
 
+  private val twoStep = TwoStepConfirm()
+  private val control = FrameLayout(context)
+  private var stopWatching: () -> Unit = { }
+  private val disarm = Runnable {
+    twoStep.disarm()
+    renderControl(forceTwoStep = true)
+  }
+
   init {
-    val hold = HoldButton(
-      context,
-      holdLabel,
-      onAssistiveSign = { events.trySend(HoldEvent.Confirmed) },
-      onCompleted = { events.trySend(HoldEvent.Confirmed) },
-    )
     val content = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S8), context.dp(Space.GUTTER), context.dp(Space.S6))
@@ -129,13 +143,14 @@ internal class HoldWindow(host: Activity, title: String, body: String, warning: 
       addView(context.text(body, Typography.callout.size, Palette.textSecondary).spaced(top = Space.S2, bottom = Space.S6))
       addView(context.banner(BannerKind.Warning, title, warning).spaced(bottom = Space.S6))
       addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
-      addView(hold)
+      addView(control)
       addView(
         context.primaryButton(Copy.CANCEL, Palette.surface2, Palette.textPrimary) { events.trySend(HoldEvent.Cancelled) }
           .spaced(top = Space.S2),
       )
     }
     setScreen(content, title)
+    renderControl(forceTwoStep = false)
     onBackPressedDispatcher.addCallback(
       this,
       object : androidx.activity.OnBackPressedCallback(true) {
@@ -144,5 +159,48 @@ internal class HoldWindow(host: Activity, title: String, body: String, warning: 
         }
       },
     )
+  }
+
+  override fun onStart() {
+    super.onStart()
+    // Read again whenever a service starts or stops, so the control never keeps a stale setting.
+    stopWatching = context.watchAssistiveTech { renderControl(forceTwoStep = false) }
+  }
+
+  override fun onStop() {
+    stopWatching()
+    stopWatching = { }
+    control.removeCallbacks(disarm)
+    super.onStop()
+  }
+
+  private fun renderControl(forceTwoStep: Boolean) {
+    control.removeCallbacks(disarm)
+    twoStep.disarm()
+    control.removeAllViews()
+    val view = if (forceTwoStep || context.holdUnavailable()) {
+      context.primaryButton(actionLabel) { }.also { button -> button.setOnClickListener { tapped(button) } }
+    } else {
+      // An accessibility click on the hold button cannot hold, so it offers the two steps instead.
+      HoldButton(
+        context,
+        holdLabel,
+        onAssistiveSign = { renderControl(forceTwoStep = true) },
+        onCompleted = { events.trySend(HoldEvent.Confirmed) },
+      )
+    }
+    control.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+  }
+
+  private fun tapped(button: TextView) {
+    if (twoStep.activate(SystemClock.uptimeMillis())) {
+      events.trySend(HoldEvent.Confirmed)
+      return
+    }
+    button.text = Copy.DURESS_TAP_AGAIN
+    button.contentDescription = Copy.DURESS_TAP_AGAIN
+    button.announceForAccessibility(Copy.DURESS_TAP_AGAIN)
+    // A second step that stays armed forever could be hit by accident, so it lapses.
+    control.postDelayed(disarm, TwoStepConfirm.WINDOW_MILLIS)
   }
 }

@@ -3,7 +3,12 @@
 // empty. Characters and length never do, whatever the native side sends.
 import { render } from '@testing-library/react-native';
 
-import { parseSecretOutcome, parseSecretState, VigilSecretField } from '../secretField';
+import {
+  parseSecretOutcome,
+  parseSecretState,
+  parseSubmitting,
+  VigilSecretField,
+} from '../secretField';
 
 describe('parseSecretOutcome', () => {
   it.each(['wrong', 'weak', 'mismatch', 'different_required', 'done', 'cancelled', 'failed'])(
@@ -65,7 +70,24 @@ describe('parseSecretState', () => {
   });
 });
 
+describe('parseSubmitting', () => {
+  it('reads only whether a submit is running, never what was submitted', () => {
+    expect(parseSubmitting({ submitting: true, length: 4 })).toBe(true);
+    expect(parseSubmitting({ submitting: false })).toBe(false);
+  });
+
+  it('reads anything malformed as not running, so a spinner cannot stick', () => {
+    expect(parseSubmitting({ submitting: 'yes' })).toBe(false);
+    expect(parseSubmitting(null)).toBe(false);
+  });
+});
+
 describe('VigilSecretField', () => {
+  it('takes the confirm purpose and the erase label', async () => {
+    const screen = await render(<VigilSecretField purpose="confirm" submitLabel="erase" />);
+    expect(screen.toJSON()).toBeNull();
+  });
+
   it('renders nothing in a build without the native signer', async () => {
     const onResult = jest.fn();
     const screen = await render(

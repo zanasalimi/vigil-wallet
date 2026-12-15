@@ -9,6 +9,8 @@ enum SecretPurpose: String, CaseIterable {
   case second
   case signFallback = "sign_fallback"
   case erase
+  /// Checks the open persona's password and changes nothing, for an action the app guards.
+  case confirm
 
   /// The steps where a new password is chosen show the rule lines and the strength meter.
   var choosesPassword: Bool { self == .set || self == .change || self == .second }
@@ -16,7 +18,7 @@ enum SecretPurpose: String, CaseIterable {
 
 /// The submit button's text, named by key; the words themselves come from native copy.
 enum SubmitLabel: String, CaseIterable {
-  case unlock, `continue`, next, done
+  case unlock, `continue`, next, done, erase
 }
 
 /// How a submit ended. Only the outcome crosses to JavaScript, never a character or a length.
@@ -41,6 +43,9 @@ enum SecretOutcome: Equatable {
     }
   }
 }
+
+/// Whether a submit is running, so the app can show a spinner; no text and no length.
+func submittingEvent(_ submitting: Bool) -> [String: Any] { ["submitting": submitting] }
 
 /// Whether the field is empty, and only for the steps whose Next button needs it.
 func stateEvent(_ purpose: SecretPurpose, empty: Bool) -> [String: Any]? {

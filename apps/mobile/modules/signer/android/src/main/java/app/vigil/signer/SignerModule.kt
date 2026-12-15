@@ -108,6 +108,18 @@ class SignerModule : Module() {
 
     Function("biometricsEnrolled") { controller.biometricsEnrolled }
 
+    Function("biometricKind") { controller.biometricKind() }
+
+    Function("biometricsChanged") { controller.biometricsChanged() }
+
+    Function("biometricsOffByChange") { controller.biometricsOffByChange() }
+
+    Function("triesLeft") { controller.triesLeft() }
+
+    AsyncFunction("deviceFactsLoad") { controller.deviceFactsLoad() }
+
+    AsyncFunction("deviceFactsSave") { signalSet: Int -> controller.deviceFactsSave(signalSet) }
+
     AsyncFunction("generateSeed") { wordCount: Int -> controller.generateSeed(wordCount) }
 
     AsyncFunction("revealSeed") Coroutine { handle: String -> controller.revealSeed(handle) }
@@ -366,6 +378,8 @@ class SignerModule : Module() {
     // The words are shown and checked in native windows; JavaScript gets the outcome only.
     AsyncFunction("showGuardianWords") Coroutine { -> controller.showGuardianWords() }
 
+    AsyncFunction("checkGuardianWords") Coroutine { -> controller.checkGuardianWords() }
+
     AsyncFunction("restoreGuardianWords") Coroutine { -> controller.restoreGuardianWords() }
 
     AsyncFunction("openStore") { controller.openStore() }
@@ -427,7 +441,7 @@ class SignerModule : Module() {
     }
 
     View(SecretFieldView::class) {
-      Events("onState", "onResult")
+      Events("onState", "onResult", "onSubmitting")
 
       // Anything that is not a known key leaves the field unbuilt, so nothing JavaScript sends
       // becomes text on screen.

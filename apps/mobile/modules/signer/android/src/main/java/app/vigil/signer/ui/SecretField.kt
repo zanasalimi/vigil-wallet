@@ -413,6 +413,7 @@ internal fun SubmitLabel.text(): String =
     SubmitLabel.Continue -> Copy.PASSWORD_SUBMIT_CONTINUE
     SubmitLabel.Next -> Copy.PASSWORD_SUBMIT_NEXT
     SubmitLabel.Done -> Copy.PASSWORD_SUBMIT_DONE
+    SubmitLabel.Erase -> Copy.PASSWORD_SUBMIT_ERASE
   }
 
 internal fun PasswordStrength.word(): String =

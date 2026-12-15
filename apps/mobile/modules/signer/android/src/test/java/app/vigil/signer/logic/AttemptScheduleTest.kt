@@ -6,22 +6,6 @@ import org.junit.Test
 
 class AttemptScheduleTest {
   @Test
-  fun `the first ten attempts are free`() {
-    (0..9).forEach { assertEquals("after $it failures", 0L, AttemptSchedule.delayAfter(it)) }
-  }
-
-  @Test
-  fun `delays escalate from the tenth failure and stop at one hour`() {
-    val expected = listOf(
-      10 to 30_000L, 11 to 60_000L, 12 to 300_000L, 13 to 900_000L,
-      14 to 3_600_000L, 15 to 3_600_000L, 500 to 3_600_000L,
-    )
-    expected.forEach { (failures, delay) ->
-      assertEquals("after $failures failures", delay, AttemptSchedule.delayAfter(failures))
-    }
-  }
-
-  @Test
   fun `the tries left are told from the eighth failure until the wait starts`() {
     (0..7).forEach { assertNull("after $it failures", AttemptSchedule.triesLeftBeforeWait(it)) }
     assertEquals(2, AttemptSchedule.triesLeftBeforeWait(8))

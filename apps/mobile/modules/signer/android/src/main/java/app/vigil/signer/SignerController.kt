@@ -60,6 +60,7 @@ import app.vigil.signer.flow.Saved
 import app.vigil.signer.flow.WalletFlows
 import app.vigil.signer.hardware.BioBlob
 import app.vigil.signer.hardware.DeviceBootClock
+import app.vigil.signer.hardware.SealedInstallFacts
 import app.vigil.signer.hardware.DeviceIntegrityCheck
 import app.vigil.signer.hardware.FileBlobs
 import app.vigil.signer.hardware.HardwareLevel
@@ -70,6 +71,8 @@ import app.vigil.signer.hardware.SealedAttemptStore
 import app.vigil.signer.hardware.Vault
 import app.vigil.signer.logic.AttemptCounter
 import app.vigil.signer.logic.AttemptGate
+import app.vigil.signer.logic.AttemptSchedule
+import app.vigil.signer.logic.BiometricSensor
 import app.vigil.signer.logic.DeviceIntegrity
 import app.vigil.signer.logic.IntegrityCache
 import app.vigil.signer.logic.Encoding
@@ -188,7 +191,9 @@ class SignerController(
   private val files = FileBlobs(File(context.noBackupFilesDir, "vigil"))
   private val wrapper by lazy { keys.wrapper() }
   private val vault by lazy { Vault(files, wrapper) }
-  private val counter by lazy { AttemptCounter(SealedAttemptStore(files, wrapper), DeviceBootClock(context)) }
+  // Apart from the vault's directory, so erasing the wallet does not make the device warning show again.
+  private val installFacts by lazy { SealedInstallFacts(FileBlobs(File(context.noBackupFilesDir, "vigil-install")), wrapper) }
+  private val counter by lazy { AttemptCounter(SealedAttemptStore(files, wrapper), core.attempts, DeviceBootClock(context)) }
   private val flows by lazy { WalletFlows(vault, counter) }
   private val seeds = HashMap<String, CoreSeed>()
   private val flow = Mutex()
@@ -422,7 +427,8 @@ class SignerController(
 
   private fun passwordRequiredNow(): Boolean {
     dropChangedBiometrics()
-    return counter.passwordRequired()
+    // A change to the enrolled biometrics asks for the password until one is typed.
+    return counter.passwordRequired() || runCatching { vault.flags().biometricsChanged }.getOrDefault(false)
   }
 
   // A key invalidated by a change to the enrolled fingerprints or face can never open again.
@@ -437,7 +443,42 @@ class SignerController(
     }
     if (usable) return
     keys.deleteBioKey()
-    vault.writeFlags(flags.copy(biometricEnrolled = false))
+    vault.writeFlags(flags.copy(biometricEnrolled = false, biometricsChanged = true, biometricsOffByChange = true))
+  }
+
+  /** Whether the enrolled biometrics changed since the password last opened the wallet. */
+  fun biometricsChanged(): Boolean {
+    dropChangedBiometrics()
+    return runCatching { vault.flags().biometricsChanged }.getOrDefault(false)
+  }
+
+  /** Whether biometrics are off because they changed, until they are turned on again. */
+  fun biometricsOffByChange(): Boolean {
+    dropChangedBiometrics()
+    return runCatching { vault.flags().biometricsOffByChange }.getOrDefault(false)
+  }
+
+  /** Free tries left before the first wait, told only when few remain. */
+  fun triesLeft(): Int? = runCatching { AttemptSchedule.triesLeftBeforeWait(counter.failedAttempts) }.getOrNull()
+
+  /** The phone's biometric sensor, named only so the app can label the button. */
+  fun biometricKind(): String {
+    val packages = context.packageManager
+    return BiometricSensor.of(
+      hasFingerprint = packages.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT),
+      hasFace = packages.hasSystemFeature(FEATURE_FACE),
+    ).wire
+  }
+
+  /** The device-warning signal set the person has been told about, from the install-level record. */
+  fun deviceFactsLoad(): Int? = installFacts.warningSeen()
+
+  fun deviceFactsSave(signalSet: Int) = installFacts.saveWarningSeen(signalSet)
+
+  // The password has opened the wallet, so the lock screen's note about changed biometrics is done.
+  private fun clearChangedNotice() {
+    val flags = runCatching { vault.flags() }.getOrNull() ?: return
+    if (flags.biometricsChanged) vault.writeFlags(flags.copy(biometricsChanged = false))
   }
 
   private suspend fun openSession(password: ByteArray): CoreSession {
@@ -509,6 +550,7 @@ class SignerController(
       SecretPurpose.Second -> if (session != null) stageNew(StageKind.Second, secret) else SecretOutcome.Failed
       SecretPurpose.ConfirmSet -> confirmStaged(secret)
       SecretPurpose.Erase -> eraseWithPassword(secret)
+      SecretPurpose.Confirm -> confirmWithPassword(secret)
       // A signature is confirmed in the signing sheet, never from a screen JavaScript draws.
       SecretPurpose.SignFallback -> SecretOutcome.Failed
     }
@@ -519,6 +561,7 @@ class SignerController(
       is WalletFlows.PasswordUnlock.Opened -> {
         adopt(result.session)
         mustSetPassword = result.mustSetPassword
+        clearChangedNotice()
         stage.clear()
         SecretOutcome.Unlocked(result.mustSetPassword)
       }
@@ -548,6 +591,12 @@ class SignerController(
       if (outcome == SecretOutcome.Done) mustSetPassword = false
       outcome
     }
+  }
+
+  /** A counted check that [password] opens the slot that is open now, changing nothing. */
+  private suspend fun confirmWithPassword(password: ByteArray): SecretOutcome {
+    val slot = session?.slot() ?: return SecretOutcome.Failed
+    return withContext(Dispatchers.Default) { flows.verifyPassword(core, slot, password, keys) }
   }
 
   private suspend fun eraseWithPassword(password: ByteArray): SecretOutcome {
@@ -638,7 +687,7 @@ class SignerController(
       if (sealedPrompt !is PromptResult.Success) return "cancelled"
       val sealed = sealedPrompt.value.let { it.iv + it.doFinal(plaintext) }
       vault.writeBioBlob(BioBlob.compose(sealed, ByteArray(BioBlob.SIZE - BioBlob.SEALED_BYTES).also(random::nextBytes)))
-      vault.writeFlags(vault.flags().copy(biometricEnrolled = true))
+      vault.writeFlags(vault.flags().copy(biometricEnrolled = true, biometricsChanged = false, biometricsOffByChange = false))
       "enrolled"
     } finally {
       kek.wipe()
@@ -649,15 +698,17 @@ class SignerController(
 
   /**
    * One ciphertext holds both slots' keys, so turning biometrics off drops the key and the file
-   * for both personas without a prompt; the other persona simply falls back to its password. Which
-   * persona was enrolled is never revealed, so the shared flag stays on.
+   * for both personas, after the open persona's password; the other persona simply falls back to its
+   * password. The flag is shared, so it says nothing about which persona was enrolled.
    */
-  suspend fun disableBiometrics() {
-    flow.withLock {
-      session ?: return
-      keys.deleteBioKey()
-      vault.writeBioBlob(ByteArray(BioBlob.SIZE).also(random::nextBytes))
-    }
+  suspend fun disableBiometrics(): String = flow.withLock {
+    val open = session ?: return@withLock "failed"
+    if (!askCurrentPassword(open.slot(), Copy.BIOMETRIC_DISABLE_TITLE)) return@withLock "cancelled"
+    keys.deleteBioKey()
+    vault.writeBioBlob(ByteArray(BioBlob.SIZE).also(random::nextBytes))
+    // Written off at once, so the missing key is not read later as a change in the enrolled biometrics.
+    vault.writeFlags(vault.flags().copy(biometricEnrolled = false, biometricsOffByChange = false))
+    "disabled"
   }
 
   // Password change and recovery phrase -------------------------------------------------------
@@ -1021,7 +1072,7 @@ class SignerController(
    */
   suspend fun pairBeginGuardian(label: String, usedOnChain: List<Boolean>): Boolean {
     if (!guardianWordsChecked()) {
-      val result = flow.withLock { showGuardianWordsLocked() }
+      val result = flow.withLock { guardianWordsLocked(showWords = true) }
       if (result != "checked") return false
     }
     bookFlow().beginGuardian(label, usedOnChain)
@@ -1303,9 +1354,15 @@ class SignerController(
    * The guardian words, after the password and the device's own check, in the same capture-blocked window as the
    * wallet words, with the three-word check offered. A passed check is kept in the sealed section.
    */
-  suspend fun showGuardianWords(): String = flow.withLock { showGuardianWordsLocked() }
+  suspend fun showGuardianWords(): String = flow.withLock { guardianWordsLocked(showWords = true) }
 
-  private suspend fun showGuardianWordsLocked(): String {
+  /**
+   * The same password and presence, then only the three-word check, without the words on screen. A passed check
+   * is kept in the sealed section like one after showing.
+   */
+  suspend fun checkGuardianWords(): String = flow.withLock { guardianWordsLocked(showWords = false) }
+
+  private suspend fun guardianWordsLocked(showWords: Boolean): String {
     val open = session ?: return "failed"
     var indices: IntArray? = null
     return try {
@@ -1333,6 +1390,13 @@ class SignerController(
         text?.wipe()
       }
       val phrase = indices ?: return "failed"
+      if (!showWords) {
+        return when (runSeedCheck(phrase)) {
+          "passed" -> "checked".also { markGuardianWordsChecked(open) }
+          "failed" -> "failed"
+          else -> "cancelled"
+        }
+      }
       var checked = false
       var event: SeedEvent
       do {
@@ -1443,7 +1507,7 @@ class SignerController(
         )
         ?: return "cancelled"
       val outcome = withWiped(next) {
-        if (!holdAndPresence(Copy.DURESS_HOLD_SET)) return "cancelled"
+        if (!holdAndPresence(Copy.DURESS_HOLD_SET, Copy.DURESS_SET_ACTION)) return "cancelled"
         // The other slot gets its own presence key; its public half is sealed into the slot.
         val presence = if (keys.hasScreenLock) keys.createPresenceKey(other(open.slot())) else null
         withContext(Dispatchers.Default) { flows.sealOther(core, open, current, it, presence, keys) }
@@ -1463,7 +1527,7 @@ class SignerController(
     val open = session ?: return "failed"
     val current = askCurrentPasswordKept(open.slot(), Copy.DURESS_SECOND_TITLE) ?: return "cancelled"
     return withWiped(current) {
-      if (!holdAndPresence(Copy.DURESS_HOLD_REMOVE)) return@withWiped "cancelled"
+      if (!holdAndPresence(Copy.DURESS_HOLD_REMOVE, Copy.DURESS_REMOVE_ACTION)) return@withWiped "cancelled"
       when (withContext(Dispatchers.Default) { flows.clearOther(open, current, keys) }) {
         SecretOutcome.Done -> "removed"
         else -> "failed"
@@ -1471,9 +1535,9 @@ class SignerController(
     }
   }
 
-  private suspend fun holdAndPresence(holdLabel: String): Boolean {
+  private suspend fun holdAndPresence(holdLabel: String, actionLabel: String): Boolean {
     val window = onMain {
-      HoldWindow(requireActivity(), Copy.DURESS_SECOND_TITLE, Copy.DURESS_SECOND_BODY, Copy.DURESS_SECOND_WARNING, holdLabel)
+      HoldWindow(requireActivity(), Copy.DURESS_SECOND_TITLE, Copy.DURESS_SECOND_BODY, Copy.DURESS_SECOND_WARNING, holdLabel, actionLabel)
         .also { it.show() }
     }
     val unregister = register { window.events.trySend(HoldEvent.Cancelled) }
@@ -1503,9 +1567,8 @@ class SignerController(
         passphrase = chosen
         val params = withContext(Dispatchers.Default) { core.calibrateKdf() }
         try {
-          counter.begin()
+          counter.ensureOpen()
           withContext(Dispatchers.Default) { flows.sealBackup(open, chosen, params, keys) }
-          counter.cleared()
           return BackupSealOutcome.Sealed
         } catch (failure: KeyFailure) {
           notice = when (failure.code) {
@@ -2011,6 +2074,9 @@ class SignerController(
     const val MIGRATION_ACCOUNTS = 64
     const val MILLIS_PER_SECOND = 1000L
     const val AUTO_HIDE_MILLIS = 60_000L
+
+    // PackageManager.FEATURE_FACE needs API 29; the feature name is the same on every version.
+    const val FEATURE_FACE = "android.hardware.biometrics.face"
     const val BACKUP_FILE_NAME = "vigil-backup.vigil"
     val CONFIRM_PREFIX = "VIGIL-CONFIRM-V1\n".toByteArray(Charsets.UTF_8)
   }

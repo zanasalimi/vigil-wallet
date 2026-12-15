@@ -342,7 +342,7 @@ final class SignerController: SecretHost {
 
   /// True after a restart, after 72 hours without the password, after five failed biometric tries
   /// and after the enrolled biometrics changed. The lock screen then offers only the field.
-  func passwordRequired() -> Bool { attempts.passwordRequired() }
+  func passwordRequired() -> Bool { attempts.passwordRequired() || DeviceCapabilities.biometricsChanged() }
 
   private func unlockWithBiometrics(_ core: KeyCore, _ slotA: Data, _ slotB: Data) async -> CoreSession? {
     guard let blob = try? storage.read(.bio) else { return nil }
@@ -360,7 +360,9 @@ final class SignerController: SecretHost {
     } catch EnclaveError.unavailable {
       // The key is unreadable after the biometric set changed and never opens again. Biometric
       // unlock is switched off for both personas, so it is offered for enrolment again.
-      disableBiometrics()
+      removeBiometricKey()
+      Keychain.write(DeviceCapabilities.changedFlag, Data([1]))
+      Keychain.write(DeviceCapabilities.offByChangeFlag, Data([1]))
       return nil
     } catch let failure as LAError where failure.code == .authenticationFailed {
       attempts.biometricFailed()
@@ -401,6 +403,7 @@ final class SignerController: SecretHost {
     case .second: return session != nil ? stageNew(.second, secret) : .failed
     case .confirmSet: return confirmStaged(secret)
     case .erase: return eraseWithPassword(secret)
+    case .confirm: return confirmWithPassword(secret)
     // A signature is confirmed in the signing sheet, never from a screen JavaScript draws.
     case .signFallback: return .failed
     }
@@ -415,6 +418,8 @@ final class SignerController: SecretHost {
       guard let open = opened as? CoreSession else { return .failed }
       adopt(open)
       mustSetPassword = mustSet
+      // The password has opened the wallet, so the lock screen's note about changed biometrics is done.
+      Keychain.delete(DeviceCapabilities.changedFlag)
       stage.clear()
       return .unlocked(mustSetPassword: mustSet)
     }
@@ -442,6 +447,12 @@ final class SignerController: SecretHost {
     let outcome = flows.change(open, current: nil, newPassword: next, settable: core.passwordSettable)
     if outcome == .done { mustSetPassword = false }
     return outcome
+  }
+
+  /// A counted check that `password` opens the slot that is open now, changing nothing.
+  private func confirmWithPassword(_ password: Data) -> SecretOutcome {
+    guard let slot = session?.slot(), let core else { return .failed }
+    return flows.verify(password, expected: slot, open: openWith(core))
   }
 
   private func eraseWithPassword(_ password: Data) -> SecretOutcome {
@@ -506,6 +517,8 @@ final class SignerController: SecretHost {
       return "unavailable"
     }
     Keychain.write(DeviceCapabilities.biometricFlag, Data([1]))
+    Keychain.delete(DeviceCapabilities.changedFlag)
+    Keychain.delete(DeviceCapabilities.offByChangeFlag)
     return "enrolled"
   }
 
@@ -516,13 +529,26 @@ final class SignerController: SecretHost {
     return Data(bytes)
   }
 
-  func disableBiometrics() {
-    // There is one biometric enrolment; replacing the whole blob with random bytes removes it.
-    guard var random = randomBytes(64) else { return }
+  /// Removes the one biometric enrolment for both personas, after the open persona's password; the
+  /// other persona simply falls back to its password.
+  func disableBiometrics() async throws -> String {
+    _ = try requireSession()
+    guard await askCurrentPassword(Copy.biometricDisableTitle) else { return "cancelled" }
+    guard removeBiometricKey() else { return "failed" }
+    // Cleared at once, so the missing key is not read later as a change in the enrolled biometrics.
+    Keychain.delete(DeviceCapabilities.offByChangeFlag)
+    return "disabled"
+  }
+
+  /// There is one biometric enrolment; replacing the whole blob with random bytes removes it.
+  @discardableResult
+  private func removeBiometricKey() -> Bool {
+    guard var random = randomBytes(64) else { return false }
+    defer { wipe(&random) }
     crypto.delete(.bio)
     if let sealed = try? crypto.seal(random, with: .bio) { try? storage.write(.bio, sealed) }
-    wipe(&random)
     Keychain.delete(DeviceCapabilities.biometricFlag)
+    return true
   }
 
   // MARK: Password change and recovery phrase
@@ -617,7 +643,7 @@ final class SignerController: SecretHost {
         next = asked
       }
       defer { wipe(&next) }
-      guard await holdAndPresence(Copy.duressHoldSet) else { return "cancelled" }
+      guard await holdAndPresence(Copy.duressHoldSet, action: Copy.duressSetAction) else { return "cancelled" }
       // The other persona has its own presence key; its public half is sealed into its slot.
       let other: SlotLetter = open.slot() == .a ? .b : .a
       var presence: Data?
@@ -640,16 +666,16 @@ final class SignerController: SecretHost {
     let open = try requireSession()
     guard var current = await askCurrentPasswordKept(Copy.duressSecondTitle) else { return "cancelled" }
     defer { wipe(&current) }
-    guard await holdAndPresence(Copy.duressHoldRemove) else { return "cancelled" }
+    guard await holdAndPresence(Copy.duressHoldRemove, action: Copy.duressRemoveAction) else { return "cancelled" }
     return flows.clearOther(open, current: current) == .done ? "removed" : "failed"
   }
 
   /// A hold that cannot be done by accident, then the phone's own lock where there is one.
-  private func holdAndPresence(_ holdLabel: String) async -> Bool {
+  private func holdAndPresence(_ holdLabel: String, action actionLabel: String) async -> Bool {
     let held = await presenter.run(cancelValue: HoldOutcome.cancelled) { finish in
       HoldWindowView(
         title: Copy.duressSecondTitle, message: Copy.duressSecondBody, warning: Copy.duressSecondWarning,
-        holdLabel: holdLabel, finish: finish)
+        holdLabel: holdLabel, actionLabel: actionLabel, finish: finish)
     }
     guard held == .confirmed else { return false }
     guard DeviceCapabilities.hasScreenLock() else { return true }
@@ -693,7 +719,7 @@ final class SignerController: SecretHost {
         let params = try core.calibrateKdf()
         let slot = open.slot()
         guard let store = try storage.read(slot == .a ? .storeA : .storeB) else { throw SignerError.notProvisioned }
-        try attempts.begin()
+        try attempts.ensureOpen()
         // The existing file goes in whenever there is one; the core refuses a second new file.
         let written = try open.backupSeal(
           passphrase: passphrase, params: params, file: try storage.read(.backup), store: store,
@@ -702,7 +728,6 @@ final class SignerController: SecretHost {
         // it can still open, never the reverse.
         let slotName: VaultStorage.Name = slot == .a ? .slotA : .slotB
         try storage.update([.backup: written.file, slotName: written.slotBlob])
-        attempts.cleared()
         return ["status": "sealed"]
       } catch let failure as KeyFailure {
         switch failure.code {
@@ -1304,7 +1329,13 @@ final class SignerController: SecretHost {
 
   /// The guardian words, after the password and the device's own check, in the same capture-blocked window as the
   /// wallet words, with the three-word check offered. A passed check is kept in the sealed section.
-  func showGuardianWords() async throws -> String {
+  func showGuardianWords() async throws -> String { try await guardianWords(showWords: true) }
+
+  /// The same password and presence, then only the three-word check, without the words on screen. A passed
+  /// check is kept in the sealed section like one after showing.
+  func checkGuardianWords() async throws -> String { try await guardianWords(showWords: false) }
+
+  private func guardianWords(showWords: Bool) async throws -> String {
     let open = try requireSession()
     let words = try lookup()
     var text: Data?
@@ -1333,6 +1364,18 @@ final class SignerController: SecretHost {
     guard var phrase = SeedWords.fromText(revealed, lookup: words) else { return "failed" }
     defer { phrase = Array(repeating: 0, count: phrase.count) }
     let shown = phrase
+    if !showWords {
+      let result = await presenter.run(cancelValue: SeedCheckOutcome.dismissed) { finish in
+        WordCheckView(phrase: shown, lookup: words, finish: finish)
+      }
+      switch result {
+      case .passed:
+        do { try markGuardianWordsChecked(open) } catch { return "failed" }
+        return "checked"
+      case .failed: return "failed"
+      case .dismissed: return "cancelled"
+      }
+    }
     var checked = false
     var next: SeedRevealOutcome
     repeat {

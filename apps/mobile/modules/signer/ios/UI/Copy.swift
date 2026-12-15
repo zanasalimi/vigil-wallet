@@ -11,6 +11,7 @@ enum Copy {
   static let erasePrompt = "Erase Vigil from this phone"
   static let opening = "Opening"
 
+  static let biometricDisableTitle = "Turn off biometric unlock"
   static let biometricReason = "Turn on biometric unlock for Vigil"
 
   static let usePin = "Use a 6-digit PIN"
@@ -29,6 +30,7 @@ enum Copy {
   static let passwordSubmitContinue = "Continue"
   static let passwordSubmitNext = "Next"
   static let passwordSubmitDone = "Done"
+  static let passwordSubmitErase = "Erase Vigil"
   static let passwordVerifying = "Checking"
   static let passwordWrong = "That password isn't right."
   static func passwordTriesLeft(_ count: Int) -> String {
@@ -71,6 +73,9 @@ enum Copy {
   static let duressSecondWarning = "Setting or removing a second password erases the other wallet's data on this phone. You can get it back only with its own recovery phrase or backup file."
   static let duressHoldSet = "Hold to set second password"
   static let duressHoldRemove = "Hold to remove second password"
+  static let duressSetAction = "Set second password"
+  static let duressRemoveAction = "Remove second password"
+  static let duressTapAgain = "Tap again to confirm, within 5 seconds"
   static let duressMigrateTitle = "Vigil now uses a password"
   static let duressMigrateBody = "Choose a password to open Vigil from now on. Your wallet and funds are unchanged."
   static func duressMigrateStep(_ step: Int, _ total: Int) -> String {

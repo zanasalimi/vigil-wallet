@@ -9,6 +9,9 @@ enum class SecretPurpose(val wire: String) {
   Second("second"),
   SignFallback("sign_fallback"),
   Erase("erase"),
+
+  /** Checks the open persona's password and changes nothing, for an action the app guards. */
+  Confirm("confirm"),
   ;
 
   /** The steps where a new password is chosen show the rule lines and the strength meter. */
@@ -26,6 +29,7 @@ enum class SubmitLabel(val wire: String) {
   Continue("continue"),
   Next("next"),
   Done("done"),
+  Erase("erase"),
   ;
 
   companion object {
@@ -67,6 +71,9 @@ fun SecretOutcome.toEvent(): Map<String, Any> =
     SecretOutcome.Cancelled -> mapOf("outcome" to "cancelled")
     SecretOutcome.Failed -> mapOf("outcome" to "failed")
   }
+
+/** Whether a submit is running, so the app can show a spinner; no text and no length. */
+fun submittingEvent(submitting: Boolean): Map<String, Any> = mapOf("submitting" to submitting)
 
 /** Whether the field is empty, and only for the steps whose Next button needs it. */
 fun stateEvent(purpose: SecretPurpose, empty: Boolean): Map<String, Any>? =

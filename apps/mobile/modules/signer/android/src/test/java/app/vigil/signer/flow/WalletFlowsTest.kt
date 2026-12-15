@@ -43,7 +43,10 @@ import app.vigil.signer.hardware.BlobFiles
 import app.vigil.signer.hardware.Vault
 import app.vigil.signer.hardware.Wrapper
 import app.vigil.signer.logic.AttemptCounter
-import app.vigil.signer.logic.AttemptRecord
+import app.vigil.signer.logic.AttemptClock
+import app.vigil.signer.logic.AttemptCore
+import app.vigil.signer.logic.AttemptStateView
+import app.vigil.signer.logic.ModelAttemptCore
 import app.vigil.signer.logic.AttemptStore
 import app.vigil.signer.logic.BootClock
 import app.vigil.signer.logic.SecretOutcome
@@ -77,18 +80,16 @@ private object PlainWrapper : Wrapper {
   override fun unwrap(wrapped: ByteArray) = wrapped.copyOf()
 }
 
-private class MemoryAttempts(var record: AttemptRecord? = null) : AttemptStore {
-  override fun read() = record
+private class MemoryAttempts(var state: ByteArray? = null) : AttemptStore {
+  override fun read() = state
 
-  override fun write(record: AttemptRecord) {
-    this.record = record
+  override fun write(state: ByteArray) {
+    this.state = state
   }
 }
 
 private class FixedClock(var now: Long = 0) : BootClock {
-  override fun elapsedMillis() = now
-
-  override fun bootId() = "boot-1"
+  override fun now() = AttemptClock(1_700_000_000, 1, now / 1000)
 }
 
 private object NoHardware : HardwareDevice {
@@ -246,6 +247,8 @@ private class FakeCore(private val settable: (String) -> Boolean = { it.length >
 
   override val book: BookCore get() = error("unused")
 
+  override val attempts: AttemptCore get() = error("unused")
+
   override fun bip39Words(): List<String> = error("unused")
 
   override fun generateSeed(wordCount: WordCount): CoreSeed = error("unused")
@@ -286,7 +289,14 @@ class WalletFlowsTest {
   private val vault = Vault(files, PlainWrapper)
   private val attempts = MemoryAttempts()
   private val clock = FixedClock()
-  private val flows = WalletFlows(vault, AttemptCounter(attempts, clock))
+  private val attemptCore = ModelAttemptCore()
+  private val flows = WalletFlows(vault, AttemptCounter(attempts, attemptCore, clock))
+
+  private fun setFailures(count: Int) {
+    val counter = AttemptCounter(attempts, attemptCore, clock)
+    counter.initialize()
+    repeat(count) { counter.begin() }
+  }
 
   private fun provision() {
     vault.writeProvisioned(
@@ -300,7 +310,7 @@ class WalletFlowsTest {
       ),
       ByteArray(8),
     )
-    attempts.record = AttemptRecord(0, 0, "boot-1")
+    AttemptCounter(attempts, attemptCore, clock).initialize()
   }
 
   @Test
@@ -324,7 +334,7 @@ class WalletFlowsTest {
   @Test
   fun `the lock-out counts down against the boot clock`() {
     provision()
-    attempts.record = AttemptRecord(10, 0, "boot-1")
+    setFailures(10)
     val full = flows.lockoutRemainingMs()
     assertTrue(full > 0)
     clock.now = 10_000
@@ -336,7 +346,7 @@ class WalletFlowsTest {
   @Test
   fun `a deleted counter record on a live wallet reads as the longest lock-out`() {
     provision()
-    attempts.record = null
+    attempts.state = null
     assertTrue(flows.lockoutRemainingMs() > 0)
   }
 
@@ -444,7 +454,7 @@ class WalletFlowsTest {
     assertEquals(SecretOutcome.Done, flows.changePassword(FakeCore(), session, bytes("real one!!"), bytes("new password"), NoHardware))
     assertArrayEquals(ByteArray(8) { 2 }, other)
     assertArrayEquals(ByteArray(8) { 9 }, vault.slots().first)
-    assertEquals(0, attempts.record?.attempts)
+    assertEquals(0, attempts.state?.let(AttemptStateView::failures))
     assertEquals(listOf<String?>("real one!!"), session.currents)
   }
 
@@ -474,13 +484,13 @@ class WalletFlowsTest {
   @Test
   fun `a password unlock opens the slot it belongs to and resets the counter`() {
     provision()
-    attempts.record = AttemptRecord(3, 0, "boot-1")
+    setFailures(3)
     val result = flows.unlockWithPassword(FakeCore(), bytes("other one!!"), NoHardware)
     val opened = result as WalletFlows.PasswordUnlock.Opened
     assertEquals(SlotLetter.B, opened.session.slot())
     assertFalse(opened.mustSetPassword)
-    assertEquals(0, attempts.record?.attempts)
-    assertFalse(AttemptCounter(attempts, clock).passwordRequired())
+    assertEquals(0, attempts.state?.let(AttemptStateView::failures))
+    assertFalse(AttemptCounter(attempts, attemptCore, clock).passwordRequired())
   }
 
   @Test
@@ -497,7 +507,7 @@ class WalletFlowsTest {
     var seenAttempts = -1
     val core = object : KeyCore by FakeCore() {
       override fun unlock(password: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession {
-        seenAttempts = attempts.record?.attempts ?: -1
+        seenAttempts = this@WalletFlowsTest.attempts.state?.let(AttemptStateView::failures) ?: -1
         throw UnlockFailure(UnlockFailureCode.WrongPassword)
       }
     }
@@ -535,7 +545,7 @@ class WalletFlowsTest {
     assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.Wrong(null)), flows.unlockWithPassword(core, ByteArray(0), NoHardware))
     assertEquals(WalletFlows.PasswordUnlock.Refused(SecretOutcome.Wrong(null)), flows.unlockWithPassword(core, ByteArray(257) { 97 }, NoHardware))
     assertEquals(0, core.unlocks)
-    assertEquals(0, attempts.record?.attempts)
+    assertEquals(0, attempts.state?.let(AttemptStateView::failures))
   }
 
   @Test

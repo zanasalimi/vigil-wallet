@@ -451,6 +451,7 @@ extension SubmitLabel {
     case .continue: return Copy.passwordSubmitContinue
     case .next: return Copy.passwordSubmitNext
     case .done: return Copy.passwordSubmitDone
+    case .erase: return Copy.passwordSubmitErase
     }
   }
 }

@@ -1,5 +1,7 @@
 package app.vigil.signer.core
 
+import app.vigil.signer.logic.AttemptCore
+
 /**
  * The key functions of the Rust core as plain Kotlin types. The native module is written
  * against this interface; one small adapter maps it onto the generated uniffi bindings. That
@@ -38,6 +40,9 @@ interface KeyCore : WakeCore {
 
   /** The pairing book's pure functions. */
   val book: BookCore
+
+  /** The attempt counter's rules: free attempts, waits and when the password is required. */
+  val attempts: AttemptCore
 
   /**
    * Whether [password] may be set: 10 to 64 characters, at most 256 bytes, not on the common

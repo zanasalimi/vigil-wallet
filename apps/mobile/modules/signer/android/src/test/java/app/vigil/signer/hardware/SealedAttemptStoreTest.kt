@@ -1,21 +1,20 @@
 package app.vigil.signer.hardware
 
-import app.vigil.signer.logic.AttemptRecord
-import app.vigil.signer.logic.PasswordStamp
-import java.nio.ByteBuffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-private object PlainWrapper : Wrapper {
-  override fun wrap(plain: ByteArray) = plain.copyOf()
+private object FlippingWrapper : Wrapper {
+  override fun wrap(plain: ByteArray) = ByteArray(plain.size) { (plain[it].toInt() xor 0x5a).toByte() }
 
-  override fun unwrap(wrapped: ByteArray) = wrapped.copyOf()
+  override fun unwrap(wrapped: ByteArray) = wrap(wrapped)
 }
 
 class SealedAttemptStoreTest {
   private val files = MemoryFiles()
-  private val store = SealedAttemptStore(files, PlainWrapper)
+  private val store = SealedAttemptStore(files, FlippingWrapper)
 
   @Test
   fun `a missing record reads as missing`() {
@@ -23,25 +22,16 @@ class SealedAttemptStoreTest {
   }
 
   @Test
-  fun `a record with a password stamp comes back as written`() {
-    val record = AttemptRecord(3, 42, "17", PasswordStamp(1_700_000_000_000, 9_000, "17"), 2)
-    store.write(record)
-    assertEquals(record, store.read())
+  fun `the state comes back as written and is stored wrapped`() {
+    val state = ByteArray(47) { it.toByte() }
+    store.write(state)
+    assertArrayEquals(state, store.read())
+    assertFalse(state.contentEquals(files.read("attempts.record")))
   }
 
   @Test
-  fun `a record without a stamp comes back without one`() {
-    val record = AttemptRecord(0, 0, "4")
-    store.write(record)
-    assertEquals(record, store.read())
-  }
-
-  @Test
-  fun `a record written before the stamp existed reads as never stamped`() {
-    val boot = "9".toByteArray()
-    val old = ByteBuffer.allocate(Int.SIZE_BYTES + Long.SIZE_BYTES + 1 + boot.size)
-      .putInt(5).putLong(77).put(boot.size.toByte()).put(boot).array()
-    files.writeAll(mapOf("attempts.record" to old))
-    assertEquals(AttemptRecord(5, 77, "9"), store.read())
+  fun `the record keeps the name of the counter it replaces`() {
+    store.write(byteArrayOf(1))
+    assertEquals(listOf("attempts.record"), files.names())
   }
 }

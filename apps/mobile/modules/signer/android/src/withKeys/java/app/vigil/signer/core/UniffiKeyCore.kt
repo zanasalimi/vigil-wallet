@@ -1,5 +1,8 @@
 package app.vigil.signer.core
 
+import app.vigil.signer.logic.AttemptCheck
+import app.vigil.signer.logic.AttemptClock
+import app.vigil.signer.logic.AttemptCore
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.ui.Copy
 import app.vigil.signer.ui.guardedReason
@@ -12,6 +15,7 @@ import uniffi.vigil_core_ffi.GuardianCandidate
 import uniffi.vigil_core_ffi.GuardianException
 import uniffi.vigil_core_ffi.GuardianKey
 import uniffi.vigil_core_ffi.PairKey
+import uniffi.vigil_core_ffi.Clock as FfiClock
 import uniffi.vigil_core_ffi.WordAnswer
 import uniffi.vigil_core_ffi.bookAbandon
 import uniffi.vigil_core_ffi.bookCosigned
@@ -157,6 +161,8 @@ class UniffiKeyCore : KeyCore {
     }
 
   override val book: BookCore = UniffiBookCore
+
+  override val attempts: AttemptCore = UniffiAttemptCore
 
   override fun unlockWithKeys(keyA: ByteArray, keyB: ByteArray, slotA: ByteArray, slotB: ByteArray): CoreSession =
     guardUnlock { Opened(uniffi.vigil_core_ffi.unlockWithKeys(keyA, keyB, slotA, slotB)) }
@@ -966,4 +972,26 @@ private fun amount(value: FfiAmount): SheetAmount {
     is Asset.Erc1155 -> "${a.token} #${a.tokenId}"
   }
   return SheetAmount("${value.raw} ($asset)", readable = false)
+}
+
+/** The attempt counter's functions; the core owns every rule, so this only converts types. */
+private object UniffiAttemptCore : AttemptCore {
+  private fun AttemptClock.ffi() = FfiClock(wallSecs.toULong(), bootId.toULong(), uptimeSecs.toULong())
+
+  override fun stateNew(): ByteArray = uniffi.vigil_core_ffi.attemptStateNew()
+
+  override fun begin(state: ByteArray, clock: AttemptClock): AttemptCheck =
+    uniffi.vigil_core_ffi.attemptBegin(state, clock.ffi()).let { AttemptCheck(it.state, it.waitSecs.toLong()) }
+
+  override fun waitSecs(state: ByteArray, clock: AttemptClock): Long =
+    uniffi.vigil_core_ffi.attemptWaitSecs(state, clock.ffi()).toLong()
+
+  override fun passwordUnlocked(state: ByteArray, clock: AttemptClock): ByteArray =
+    uniffi.vigil_core_ffi.attemptPasswordUnlocked(state, clock.ffi())
+
+  override fun biometricResult(state: ByteArray, matched: Boolean): ByteArray =
+    uniffi.vigil_core_ffi.attemptBiometricResult(state, matched)
+
+  override fun passwordRequired(state: ByteArray, clock: AttemptClock): Boolean =
+    uniffi.vigil_core_ffi.passwordRequired(state, clock.ffi())
 }

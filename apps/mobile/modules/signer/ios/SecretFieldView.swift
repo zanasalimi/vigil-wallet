@@ -19,6 +19,7 @@ protocol SecretHost: SecretRules {
 final class SecretFieldView: ExpoView {
   let onState = EventDispatcher()
   let onResult = EventDispatcher()
+  let onSubmitting = EventDispatcher()
 
   weak var host: SecretHost?
   var purpose: SecretPurpose?
@@ -60,15 +61,17 @@ final class SecretFieldView: ExpoView {
       gate: { [weak host] in
         // Choosing a new password guesses nothing, and before a wallet exists there is no record
         // to wait on, so only the steps that check an existing password wait out a lock-out.
-        purpose == .unlock || purpose == .erase ? host?.attemptGate() ?? .open : .open
+        [.unlock, .erase, .confirm].contains(purpose) ? host?.attemptGate() ?? .open : .open
       })
     model.onSubmit = { [weak self, weak host] bytes in
       guard let host else {
         self?.onResult(SecretOutcome.failed.event)
         return fieldState(for: .failed)
       }
+      self?.onSubmitting(submittingEvent(true))
       let outcome = await host.submitSecret(purpose, bytes)
       self?.onResult(outcome.event)
+      self?.onSubmitting(submittingEvent(false))
       return fieldState(for: outcome)
     }
     model.onEmptyChanged = { [weak self] empty in

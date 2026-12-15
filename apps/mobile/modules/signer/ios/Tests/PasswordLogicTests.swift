@@ -3,20 +3,6 @@ import XCTest
 @testable import VigilSigner
 
 final class AttemptScheduleTests: XCTestCase {
-  func testTheFirstTenAttemptsAreFree() {
-    for failures in 0...9 { XCTAssertEqual(AttemptSchedule.delayAfter(failures), 0, "after \(failures)") }
-  }
-
-  func testDelaysEscalateFromTheTenthFailureAndStopAtOneHour() {
-    let expected: [(Int, Int64)] = [
-      (10, 30_000), (11, 60_000), (12, 300_000), (13, 900_000), (14, 3_600_000), (15, 3_600_000),
-      (500, 3_600_000),
-    ]
-    for (failures, delay) in expected {
-      XCTAssertEqual(AttemptSchedule.delayAfter(failures), delay, "after \(failures)")
-    }
-  }
-
   func testTheTriesLeftAreToldFromTheEighthFailureUntilTheWaitStarts() {
     for failures in 0...7 { XCTAssertNil(AttemptSchedule.triesLeftBeforeWait(failures), "after \(failures)") }
     XCTAssertEqual(AttemptSchedule.triesLeftBeforeWait(8), 2)
@@ -48,207 +34,330 @@ final class AttemptScheduleTests: XCTestCase {
 }
 
 private final class MemoryStore: AttemptStore {
-  var record: AttemptRecord?
+  var state: Data?
   var writes = 0
-  init(_ record: AttemptRecord? = nil) { self.record = record }
-  func read() -> AttemptRecord? { record }
-  func write(_ record: AttemptRecord) {
-    self.record = record
+  init(_ state: Data? = nil) { self.state = state }
+  func read() -> Data? { state }
+  func write(_ state: Data) {
+    self.state = state
     writes += 1
   }
 }
 
 private final class FakeClock: BootClock {
-  var now: Int64 = 0
-  var boot = "boot-1"
-  var wall: Int64 = 1_700_000_000_000
-  func elapsedMillis() -> Int64 { now }
-  func bootId() -> String { boot }
-  func wallMillis() -> Int64 { wall }
+  var uptime: UInt64 = 100
+  var boot: UInt64 = 5
+  var wall: UInt64 = 1_700_000_000
+  func now() -> AttemptClock { AttemptClock(wallSecs: wall, bootId: boot, uptimeSecs: uptime) }
 }
 
+private let hour: UInt64 = 3_600
+
 final class AttemptCounterTests: XCTestCase {
-  private let store = MemoryStore(AttemptRecord(attempts: 0, startedAtMillis: 0, bootId: "boot-1"))
+  private let core = ModelAttemptCore()
   private let clock = FakeClock()
-  private lazy var counter = AttemptCounter(store: store, clock: clock)
+  private let store = MemoryStore()
+  private lazy var counter = AttemptCounter(store: store, core: core, clock: clock)
+
+  private func provisioned() throws { try counter.initialize() }
 
   // Waits out any delay first, as a user would, then fails one second after the attempt starts.
   private func fail(_ times: Int) throws {
     for _ in 0..<times {
-      if case let .lockedOut(remaining) = counter.gate() { clock.now += remaining }
+      if case let .lockedOut(remaining) = counter.gate() { clock.uptime += UInt64(remaining / 1_000) }
       try counter.begin()
-      clock.now += 1_000
+      clock.uptime += 1
     }
   }
 
-  func testAMissingRecordIsLockedOutAtTheLongestDelay() {
-    let missing = AttemptCounter(store: MemoryStore(), clock: clock)
-    XCTAssertEqual(missing.gate(), .lockedOut(remainingMillis: AttemptSchedule.maxDelayMillis))
-    XCTAssertThrowsError(try missing.begin()) { XCTAssertTrue($0 is LockedOutError) }
+  func testAMissingRecordIsLockedOutAtTheLongestDelayNotZeroAttempts() {
+    XCTAssertEqual(counter.gate(), .lockedOut(remainingMillis: 3_600_000))
+    XCTAssertThrowsError(try counter.begin()) { XCTAssertTrue($0 is LockedOutError) }
   }
 
-  func testProvisioningCreatesARecordThatLeavesTheGateOpen() throws {
-    let fresh = AttemptCounter(store: MemoryStore(), clock: clock)
-    try fresh.initialize()
-    XCTAssertEqual(fresh.gate(), .open)
-    XCTAssertEqual(fresh.failedAttempts, 0)
+  func testProvisioningCreatesARecordThatLeavesTheGateOpenAndNeedsNoPasswordYet() throws {
+    try provisioned()
+    XCTAssertEqual(counter.gate(), .open)
+    XCTAssertEqual(counter.failedAttempts, 0)
+    XCTAssertFalse(counter.passwordRequired())
   }
 
-  func testAnAttemptThatCannotBePersistedDoesNotRun() {
+  func testAnAttemptThatCannotBePersistedDoesNotRun() throws {
     final class FailingStore: AttemptStore {
-      func read() -> AttemptRecord? { AttemptRecord(attempts: 0, startedAtMillis: 0, bootId: "boot-1") }
-      func write(_ record: AttemptRecord) throws { throw AttemptStoreError() }
+      let state: Data
+      init(_ state: Data) { self.state = state }
+      func read() -> Data? { state }
+      func write(_ state: Data) throws { throw AttemptStoreError() }
     }
-    XCTAssertThrowsError(try AttemptCounter(store: FailingStore(), clock: clock).begin())
+    let failing = AttemptCounter(store: FailingStore(core.passwordUnlocked(core.stateNew(), clock: clock.now())), core: core, clock: clock)
+    XCTAssertThrowsError(try failing.begin())
   }
 
-  func testAnAttemptIsPersistedBeforeItCanRun() throws {
-    try counter.begin()
-    XCTAssertEqual(store.record?.attempts, 1)
-  }
-
-  func testNineFailuresLeaveTheGateOpenAndTheTenthClosesItForThirtySeconds() throws {
+  func testTheFirstTenAttemptsAreFree() throws {
+    try provisioned()
     try fail(9)
     XCTAssertEqual(counter.gate(), .open)
     try fail(1)
+    XCTAssertEqual(counter.failedAttempts, 10)
     XCTAssertEqual(counter.gate(), .lockedOut(remainingMillis: 29_000))
   }
 
-  func testALockedOutAttemptIsRefusedAndNotCounted() throws {
+  func testWaitsGrowFromThirtySecondsToAnHourAndThenStayThere() throws {
+    try provisioned()
     try fail(10)
-    let writes = store.writes
-    XCTAssertThrowsError(try counter.begin()) { XCTAssertTrue($0 is LockedOutError) }
-    XCTAssertEqual(store.writes, writes)
+    var waits: [Int64] = []
+    for _ in 0..<6 {
+      guard case let .lockedOut(remaining) = counter.gate() else { return XCTFail("open") }
+      waits.append(remaining)
+      clock.uptime += UInt64(remaining / 1_000)
+      try counter.begin()
+      clock.uptime += 1
+    }
+    XCTAssertEqual(waits, [29_000, 59_000, 299_000, 899_000, 3_599_000, 3_599_000])
+  }
+
+  func testBeginRefusesWhileLockedOutWithoutCounting() throws {
+    try provisioned()
+    try fail(10)
+    let writesBefore = store.writes
+    XCTAssertThrowsError(try counter.begin()) { error in
+      XCTAssertEqual((error as? LockedOutError)?.remainingMillis, 29_000)
+    }
     XCTAssertEqual(counter.failedAttempts, 10)
+    XCTAssertEqual(store.writes, writesBefore + 1, "the refused attempt is still stored")
   }
 
-  func testTheGateReopensOnceTheDelayHasPassed() throws {
-    try fail(10)
-    clock.now += 29_000
-    XCTAssertEqual(counter.gate(), .open)
-  }
-
-  func testARebootRestartsTheCurrentDelayInFull() throws {
-    try fail(11)
-    clock.now = 10_000_000
-    clock.boot = "boot-2"
-    XCTAssertEqual(counter.gate(), .lockedOut(remainingMillis: 60_000))
-  }
-
-  func testAClockThatRunsBackwardsCannotShortenTheWait() throws {
-    try fail(10)
-    clock.now = 0
-    if case .open = counter.gate() { XCTFail("still locked out") }
-  }
-
-  func testACorrectPasswordResetsTheCounterAndNothingIsEverErased() throws {
-    try fail(13)
-    clock.now += 900_000
+  func testTheAttemptIsStoredBeforeTheCheckRuns() throws {
+    try provisioned()
+    let writes = store.writes
     try counter.begin()
+    XCTAssertEqual(store.writes, writes + 1)
+    XCTAssertEqual(AttemptStateView.failures(store.state ?? Data()), 1)
+  }
+
+  func testARestartStartsTheCurrentWaitAgainInFull() throws {
+    try provisioned()
+    try fail(10)
+    clock.boot += 1
+    clock.uptime = 5
+    XCTAssertEqual(counter.gate(), .lockedOut(remainingMillis: 30_000))
+  }
+
+  func testMovingTheWallClockShortensNoWait() throws {
+    try provisioned()
+    try fail(10)
+    clock.wall += 100_000
+    XCTAssertEqual(counter.gate(), .lockedOut(remainingMillis: 29_000))
+  }
+
+  func testACorrectPasswordClearsTheCountAndABiometricUnlockDoesNot() throws {
+    try provisioned()
+    try fail(4)
+    counter.biometricSucceeded()
+    XCTAssertEqual(counter.failedAttempts, 4)
     counter.passwordSucceeded()
     XCTAssertEqual(counter.failedAttempts, 0)
-    XCTAssertEqual(counter.gate(), .open)
+  }
+
+  func testEnsureOpenThrowsWhileLockedOutAndCountsNothing() throws {
+    try provisioned()
+    try counter.ensureOpen()
+    try fail(10)
+    let before = store.state
+    XCTAssertThrowsError(try counter.ensureOpen())
+    XCTAssertEqual(store.state, before)
   }
 
   func testAProcessKilledMidAttemptStillCounts() throws {
+    try provisioned()
     try fail(5)
     try counter.begin()
-    XCTAssertEqual(AttemptCounter(store: store, clock: clock).failedAttempts, 6)
+    XCTAssertEqual(AttemptCounter(store: store, core: core, clock: clock).failedAttempts, 6)
   }
 
-  func testABiometricUnlockResetsTheCounterToo() throws {
-    try fail(3)
-    counter.biometricSucceeded()
-    XCTAssertEqual(counter.failedAttempts, 0)
-  }
-}
-
-private let hour: Int64 = 3_600_000
-
-final class PasswordRequiredTests: XCTestCase {
-  private let store = MemoryStore()
-  private let clock = FakeClock()
-  private var counter: AttemptCounter!
-
-  override func setUpWithError() throws {
-    clock.now = 5_000
-    counter = AttemptCounter(store: store, clock: clock)
-    try counter.initialize()
-  }
-
-  func testAFreshlyProvisionedWalletHasJustHadItsPasswordSet() {
+  func testThePasswordIsAskedAfterARestartAfterSeventyTwoHoursAndAfterFiveFailedScans() throws {
+    try provisioned()
     XCTAssertFalse(counter.passwordRequired())
-  }
-
-  func testNoRecordOrAnUnstampedRecordAsksForThePassword() {
-    XCTAssertTrue(AttemptCounter(store: MemoryStore(), clock: clock).passwordRequired())
-    let unstamped = MemoryStore(AttemptRecord(attempts: 0, startedAtMillis: 0, bootId: "boot-1"))
-    XCTAssertTrue(AttemptCounter(store: unstamped, clock: clock).passwordRequired())
-  }
-
-  func testARestartAsksForThePassword() {
-    clock.boot = "boot-2"
-    clock.now = 1_000
-    XCTAssertTrue(counter.passwordRequired())
-  }
-
-  func testSeventyTwoHoursOnTheBootClockAskForThePassword() {
-    clock.now += 72 * hour - 1
+    clock.uptime += 72 * hour - 1
+    clock.wall += 72 * hour - 1
     XCTAssertFalse(counter.passwordRequired())
-    clock.now += 1
+    clock.uptime += 1
     XCTAssertTrue(counter.passwordRequired())
-  }
-
-  func testSeventyTwoHoursOnTheWallClockAskForThePasswordEvenIfTheBootClockDisagrees() {
+    counter.passwordSucceeded()
+    XCTAssertFalse(counter.passwordRequired())
     clock.wall += 72 * hour
     XCTAssertTrue(counter.passwordRequired())
-  }
-
-  func testAWallClockMovedBackDoesNotExtendTheTime() {
-    clock.wall -= 100 * hour
-    clock.now += 72 * hour
-    XCTAssertTrue(counter.passwordRequired())
-  }
-
-  func testFiveFailedBiometricTriesAskForThePasswordAndASuccessForgivesFewer() {
-    for _ in 0..<4 { counter.biometricFailed() }
-    XCTAssertFalse(counter.passwordRequired())
-    counter.biometricSucceeded()
+    counter.passwordSucceeded()
     for _ in 0..<4 { counter.biometricFailed() }
     XCTAssertFalse(counter.passwordRequired())
     counter.biometricFailed()
     XCTAssertTrue(counter.passwordRequired())
-  }
-
-  func testABiometricUnlockDoesNotRestartTheSeventyTwoHours() {
-    clock.now += 71 * hour
-    counter.biometricSucceeded()
-    clock.now += hour
+    counter.passwordSucceeded()
+    clock.boot += 1
     XCTAssertTrue(counter.passwordRequired())
   }
 
-  func testAPasswordUnlockClearsEveryReason() throws {
-    clock.now += 80 * hour
-    for _ in 0..<5 { counter.biometricFailed() }
-    try counter.begin()
+  func testAWallClockMovedBackAsksForThePassword() throws {
+    try provisioned()
+    clock.wall -= 10
+    XCTAssertTrue(counter.passwordRequired())
+  }
+
+  func testABiometricUnlockDoesNotRestartTheSeventyTwoHours() throws {
+    try provisioned()
+    clock.uptime += 71 * hour
+    clock.wall += 71 * hour
+    counter.biometricSucceeded()
+    clock.uptime += hour
+    clock.wall += hour
+    XCTAssertTrue(counter.passwordRequired())
+  }
+
+  // MARK: Records from before the core kept the counter
+
+  func testAnOldRecordKeepsItsCountWhenConvertedAndTheConversionIsStored() {
+    store.state = legacyRecord(attempts: 6, biometricFailures: 2)
+    XCTAssertEqual(counter.failedAttempts, 6)
+    XCTAssertEqual(store.state?.count, AttemptStateView.length)
+    XCTAssertEqual(counter.gate(), .open)
+    XCTAssertTrue(counter.passwordRequired(), "the password is asked once more")
+  }
+
+  func testAnOldRecordWithoutAStampConvertsToo() {
+    store.state = legacyRecord(attempts: 3)
+    XCTAssertEqual(counter.failedAttempts, 3)
+  }
+
+  func testAnOldRecordInAWaitNeverConvertsToFreeAttempts() {
+    store.state = legacyRecord(attempts: 12, biometricFailures: 0)
+    XCTAssertEqual(counter.failedAttempts, 12)
+    // The conversion cannot tell how much of the wait has run, so the current one starts again.
+    XCTAssertEqual(counter.gate(), .lockedOut(remainingMillis: 300_000))
+    XCTAssertThrowsError(try counter.begin())
+  }
+
+  func testAHugeOldCountConvertsToTheLongestWait() {
+    store.state = legacyRecord(attempts: Int.max - 1)
+    XCTAssertEqual(counter.gate(), .lockedOut(remainingMillis: 3_600_000))
+  }
+
+  func testOldFailedScansCarryOverUntilThePasswordIsEntered() {
+    store.state = legacyRecord(attempts: 0, biometricFailures: 5)
+    XCTAssertTrue(counter.passwordRequired())
     counter.passwordSucceeded()
     XCTAssertFalse(counter.passwordRequired())
   }
 
-  func testACountedCheckThatIsNotThePasswordClearsTheCountAndKeepsTheRest() throws {
-    counter.biometricFailed()
-    try counter.begin()
-    counter.cleared()
-    XCTAssertEqual(store.record?.attempts, 0)
-    XCTAssertEqual(store.record?.biometricFailures, 1)
-    XCTAssertEqual(store.record?.passwordAt?.elapsedMillis, 5_000)
+  func testBytesThatAreNeitherFormatReadAsTheLongestWait() {
+    store.state = Data([9, 9, 9])
+    XCTAssertEqual(counter.gate(), .lockedOut(remainingMillis: 3_600_000))
+    store.state = Data(repeating: 7, count: AttemptStateView.length)
+    XCTAssertEqual(counter.gate(), .lockedOut(remainingMillis: 3_600_000))
   }
 
-  func testWrongAttemptsKeepTheStampAndTheBiometricCount() throws {
-    counter.biometricFailed()
-    try counter.begin()
-    XCTAssertEqual(store.record?.biometricFailures, 1)
-    XCTAssertEqual(store.record?.passwordAt?.elapsedMillis, 5_000)
+  func testANegativeOldCountIsNotAnOldRecord() {
+    store.state = legacyRecord(attempts: -1)
+    XCTAssertEqual(counter.failedAttempts, Int.max)
+  }
+}
+
+final class LegacyAttemptsTests: XCTestCase {
+  func testARecordWithoutThePasswordStampHasNoFailedScans() {
+    let parsed = LegacyAttempts.parse(legacyRecord(attempts: 5))
+    XCTAssertEqual(parsed?.attempts, 5)
+    XCTAssertEqual(parsed?.biometricFailures, 0)
+  }
+
+  func testARecordWithTheStampKeepsItsFailedScans() {
+    XCTAssertEqual(LegacyAttempts.parse(legacyRecord(attempts: 2, biometricFailures: 3))?.biometricFailures, 3)
+  }
+
+  func testATruncatedOrEmptyRecordIsNotParsed() {
+    XCTAssertNil(LegacyAttempts.parse(Data()))
+    XCTAssertNil(LegacyAttempts.parse(legacyRecord(attempts: 2, biometricFailures: 3).prefix(20)))
+  }
+
+  func testTheReplayLeavesTheCurrentBootOutSoTheCurrentWaitStartsAgain() {
+    let core = ModelAttemptCore()
+    let now = AttemptClock(wallSecs: 1_700_000_000, bootId: 5, uptimeSecs: 100)
+    let state = LegacyAttempts.convert(LegacyAttempts(attempts: 11, biometricFailures: 0), core: core, now: now)
+    XCTAssertEqual(AttemptStateView.failures(state), 11)
+    XCTAssertEqual(core.waitSecs(state, clock: now), 60)
+  }
+}
+
+final class TwoStepConfirmTests: XCTestCase {
+  private let step = TwoStepConfirm(windowMillis: 5_000)
+
+  func testTheFirstActivationOnlyArms() {
+    XCTAssertFalse(step.activate(nowMillis: 0))
+    XCTAssertTrue(step.armed)
+  }
+
+  func testASecondActivationInsideTheWindowConfirmsOnce() {
+    _ = step.activate(nowMillis: 0)
+    XCTAssertTrue(step.activate(nowMillis: 5_000))
+    XCTAssertFalse(step.armed)
+    XCTAssertFalse(step.activate(nowMillis: 5_001), "the next one starts over")
+  }
+
+  func testASecondActivationAfterTheWindowArmsAgainInsteadOfConfirming() {
+    _ = step.activate(nowMillis: 0)
+    XCTAssertFalse(step.activate(nowMillis: 5_001))
+    XCTAssertTrue(step.armed)
+    XCTAssertTrue(step.activate(nowMillis: 6_000))
+  }
+
+  func testDisarmingReturnsToTheFirstStep() {
+    _ = step.activate(nowMillis: 0)
+    step.disarm()
+    XCTAssertFalse(step.armed)
+    XCTAssertFalse(step.activate(nowMillis: 100))
+  }
+
+  func testTheDefaultWindowIsTheSigningSheets() {
+    XCTAssertEqual(TwoStepConfirm.windowMillis, SheetController.armWindowMillis)
+  }
+}
+
+final class BiometricSensorTests: XCTestCase {
+  func testTheSystemsBiometryTypeIsNamedForTheButton() {
+    XCTAssertEqual(BiometricSensor.of(.faceID), .face)
+    XCTAssertEqual(BiometricSensor.of(.opticID), .face)
+    XCTAssertEqual(BiometricSensor.of(.touchID), .fingerprint)
+    XCTAssertEqual(BiometricSensor.of(.none), .none)
+  }
+
+  func testTheWireNamesAreTheContracts() {
+    XCTAssertEqual(BiometricSensor.allCases.map(\.rawValue), ["face", "fingerprint", "none"])
+  }
+}
+
+final class InstallFactsTests: XCTestCase {
+  private var directory: URL!
+
+  override func setUpWithError() throws {
+    directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  }
+
+  override func tearDownWithError() throws { try? FileManager.default.removeItem(at: directory) }
+
+  func testNothingIsSeenOnANewInstall() {
+    XCTAssertNil(InstallFacts(directory: directory).warningSeen())
+  }
+
+  func testTheSetComesBackAsSavedAndIsReplacedByTheNextOne() throws {
+    let facts = InstallFacts(directory: directory)
+    try facts.saveWarningSeen(6)
+    XCTAssertEqual(facts.warningSeen(), 6)
+    try facts.saveWarningSeen(0x7fff_ffff)
+    XCTAssertEqual(InstallFacts(directory: directory).warningSeen(), 0x7fff_ffff)
+  }
+
+  func testARecordThatCannotBeReadReadsAsNeverSeen() throws {
+    try Data(count: 2).write(to: directory.appendingPathComponent("install.facts"))
+    XCTAssertNil(InstallFacts(directory: directory).warningSeen())
   }
 }
 
@@ -443,7 +552,7 @@ final class SecretEventsTests: XCTestCase {
     XCTAssertEqual(stateEvent(.set, empty: true)?["empty"] as? Bool, true)
     XCTAssertEqual(stateEvent(.confirmSet, empty: false)?["empty"] as? Bool, false)
     XCTAssertEqual(stateEvent(.second, empty: false)?["empty"] as? Bool, false)
-    for purpose in [SecretPurpose.unlock, .change, .signFallback, .erase] {
+    for purpose in [SecretPurpose.unlock, .change, .signFallback, .erase, .confirm] {
       XCTAssertNil(stateEvent(purpose, empty: false))
     }
   }
@@ -454,6 +563,18 @@ final class SecretEventsTests: XCTestCase {
     XCTAssertEqual(SecretPurpose(rawValue: "sign_fallback"), .signFallback)
     XCTAssertNil(SecretPurpose(rawValue: "Unlock"))
     XCTAssertNil(SubmitLabel(rawValue: "Unlock Vigil"))
+  }
+
+  func testASubmitInProgressCarriesOnlyThatFact() {
+    XCTAssertEqual(submittingEvent(true).keys.sorted(), ["submitting"])
+    XCTAssertEqual(submittingEvent(true)["submitting"] as? Bool, true)
+    XCTAssertEqual(submittingEvent(false)["submitting"] as? Bool, false)
+  }
+
+  func testTheConfirmPurposeAndTheEraseLabelHaveWireNames() {
+    XCTAssertEqual(SecretPurpose(rawValue: "confirm"), .confirm)
+    XCTAssertEqual(SubmitLabel(rawValue: "erase"), .erase)
+    XCTAssertFalse(SecretPurpose.confirm.choosesPassword)
   }
 
   func testRulesAndTheMeterShowOnlyWhereANewPasswordIsChosen() {

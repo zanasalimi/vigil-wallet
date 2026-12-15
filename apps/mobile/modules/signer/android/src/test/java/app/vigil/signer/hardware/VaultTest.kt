@@ -140,6 +140,11 @@ class VaultTest {
     assertEquals(Vault.Flags(), vault.flags())
     vault.writeFlags(Vault.Flags(biometricEnrolled = true))
     assertEquals(Vault.Flags(biometricEnrolled = true), vault.flags())
+    val changed = Vault.Flags(biometricEnrolled = false, biometricsChanged = true, biometricsOffByChange = true)
+    vault.writeFlags(changed)
+    assertEquals(changed, vault.flags())
+    vault.writeFlags(Vault.Flags(biometricEnrolled = true, biometricsOffByChange = true))
+    assertEquals(Vault.Flags(biometricEnrolled = true, biometricsOffByChange = true), vault.flags())
     assertTrue(vault.isProvisioned())
   }
 

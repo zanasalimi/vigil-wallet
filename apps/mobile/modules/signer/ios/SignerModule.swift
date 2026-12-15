@@ -169,7 +169,8 @@ public class SignerModule: Module {
     let made = SharedStores(
       crypto: crypto,
       storage: VaultStorage(crypto: crypto, directory: try VaultStorage.standardDirectory()),
-      attempts: AttemptCounter(store: KeychainAttemptStore(), clock: DeviceBootClock()))
+      attempts: AttemptCounter(
+        store: KeychainAttemptStore(), core: CoreKeysProvider.makeAttempts(), clock: DeviceBootClock()))
     shared = made
     return made
   }
@@ -271,6 +272,27 @@ public class SignerModule: Module {
 
     Function("biometricsEnrolled") { () -> Bool in DeviceCapabilities.biometricsEnrolled() }
 
+    Function("biometricKind") { () -> String in DeviceCapabilities.biometricKind().rawValue }
+
+    Function("biometricsChanged") { () -> Bool in DeviceCapabilities.biometricsChanged() }
+
+    Function("biometricsOffByChange") { () -> Bool in DeviceCapabilities.biometricsOffByChange() }
+
+    // A device with no wallet has no record, which reads as no free tries to warn about.
+    Function("triesLeft") { () -> Int? in
+      guard let parts = try? self.stores() else { return nil }
+      return AttemptSchedule.triesLeftBeforeWait(parts.attempts.failedAttempts)
+    }
+
+    // Read from the install-level record, which erasing the wallet does not touch.
+    AsyncFunction("deviceFactsLoad") { () -> Int? in
+      InstallFacts(directory: try InstallFacts.standardDirectory()).warningSeen()
+    }
+
+    AsyncFunction("deviceFactsSave") { (signalSet: Int) in
+      try InstallFacts(directory: try InstallFacts.standardDirectory()).saveWarningSeen(signalSet)
+    }
+
     Function("walletExists") { () -> Bool in
       (try? self.stores().storage.isProvisioned) ?? false
     }
@@ -313,7 +335,7 @@ public class SignerModule: Module {
 
     // A device with no wallet has no record, which reads as needing the password.
     Function("passwordRequired") { () -> Bool in
-      (try? self.stores().attempts.passwordRequired()) ?? true
+      ((try? self.stores().attempts.passwordRequired()) ?? true) || DeviceCapabilities.biometricsChanged()
     }
 
     AsyncFunction("lock") { () in
@@ -324,8 +346,8 @@ public class SignerModule: Module {
       try await self.call { try await $0.enrolBiometrics() }
     }
 
-    AsyncFunction("disableBiometrics") { () in
-      try await self.call { $0.disableBiometrics() }
+    AsyncFunction("disableBiometrics") { () -> String in
+      try await self.call { try await $0.disableBiometrics() }
     }
 
     AsyncFunction("changePassword") { () -> String in
@@ -603,6 +625,10 @@ public class SignerModule: Module {
       try await self.call { try await $0.showGuardianWords() }
     }
 
+    AsyncFunction("checkGuardianWords") { () -> String in
+      try await self.call { try await $0.checkGuardianWords() }
+    }
+
     AsyncFunction("restoreGuardianWords") { () -> String in
       try await self.call { try await $0.restoreGuardianWords() }
     }
@@ -667,7 +693,7 @@ public class SignerModule: Module {
     }
 
     View(SecretFieldView.self) {
-      Events("onState", "onResult")
+      Events("onState", "onResult", "onSubmitting")
 
       // Anything that is not a known key leaves the field unbuilt, so nothing JavaScript sends
       // can name a purpose of its own.

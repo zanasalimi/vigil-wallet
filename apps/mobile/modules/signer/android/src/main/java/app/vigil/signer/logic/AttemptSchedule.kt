@@ -1,27 +1,17 @@
 package app.vigil.signer.logic
 
 /**
- * How long a wrong password costs. The first ten attempts are free because typos are common
- * with text; from the tenth failure on, each failure adds a longer wait. The wallet is never
- * erased at any count.
+ * What the entry says about the attempts. The waits themselves are the core's; only the wording
+ * around them is here. The wallet is never erased at any count.
  */
 object AttemptSchedule {
-  const val FREE_ATTEMPTS = 10
-
   /** From this many failures on, the entry says how many free tries are left. */
   private const val WARN_FROM = 8
 
-  private val delaysMillis = longArrayOf(30_000, 60_000, 300_000, 900_000, 3_600_000)
+  private const val FREE_ATTEMPTS = 10
 
-  /** The longest wait, imposed when the counter's record is missing or cannot be read. */
-  val maxDelayMillis: Long = delaysMillis.last()
-
-  /** Wait imposed after [failedAttempts] failures in a row, zero while attempts are still free. */
-  fun delayAfter(failedAttempts: Int): Long {
-    if (failedAttempts < FREE_ATTEMPTS) return 0
-    val step = (failedAttempts - FREE_ATTEMPTS).coerceAtMost(delaysMillis.lastIndex)
-    return delaysMillis[step]
-  }
+  /** The longest wait the core imposes, assumed when the counter cannot be read at all. */
+  const val LONGEST_WAIT_MILLIS: Long = 3_600_000
 
   /** Free tries left before the first wait, told only when few remain. */
   fun triesLeftBeforeWait(failedAttempts: Int): Int? =

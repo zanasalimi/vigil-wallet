@@ -11,6 +11,7 @@ internal object Copy {
   const val ERASE_TITLE = "Erase Vigil from this phone"
 
   const val BIOMETRIC_ENROL_TITLE = "Turn on biometric unlock"
+  const val BIOMETRIC_DISABLE_TITLE = "Turn off biometric unlock"
   const val USE_DEVICE_PIN = "Use PIN"
 
   const val USE_PIN = "Use a 6-digit PIN"
@@ -26,6 +27,7 @@ internal object Copy {
   const val PASSWORD_SUBMIT_CONTINUE = "Continue"
   const val PASSWORD_SUBMIT_NEXT = "Next"
   const val PASSWORD_SUBMIT_DONE = "Done"
+  const val PASSWORD_SUBMIT_ERASE = "Erase Vigil"
   const val PASSWORD_VERIFYING = "Checking"
   const val PASSWORD_WRONG = "That password isn't right."
   fun passwordTriesLeft(count: Int) = "${count} tries left before a short wait."
@@ -62,6 +64,9 @@ internal object Copy {
   const val DURESS_SECOND_WARNING = "Setting or removing a second password erases the other wallet's data on this phone. You can get it back only with its own recovery phrase or backup file."
   const val DURESS_HOLD_SET = "Hold to set second password"
   const val DURESS_HOLD_REMOVE = "Hold to remove second password"
+  const val DURESS_SET_ACTION = "Set second password"
+  const val DURESS_REMOVE_ACTION = "Remove second password"
+  const val DURESS_TAP_AGAIN = "Tap again to confirm, within 5 seconds"
   const val DURESS_MIGRATE_TITLE = "Vigil now uses a password"
   const val DURESS_MIGRATE_BODY = "Choose a password to open Vigil from now on. Your wallet and funds are unchanged."
   fun duressMigrateStep(step: Int, total: Int) = "Step ${step} of ${total}"

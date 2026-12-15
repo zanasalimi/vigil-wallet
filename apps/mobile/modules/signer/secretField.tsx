@@ -4,10 +4,18 @@ import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 
 /** What submitting the field does. The work happens natively; only the outcome comes back. */
 export type SecretPurpose =
-  'unlock' | 'set' | 'confirm_set' | 'change' | 'second' | 'sign_fallback' | 'erase';
+  | 'unlock'
+  | 'set'
+  | 'confirm_set'
+  | 'change'
+  | 'second'
+  | 'sign_fallback'
+  | 'erase'
+  /** Checks the open persona's password and answers `done`, for a sensitive action the app guards. */
+  | 'confirm';
 
 /** The submit button's text by key; the words are compiled into the native side. */
-export type SecretSubmitLabel = 'unlock' | 'continue' | 'next' | 'done';
+export type SecretSubmitLabel = 'unlock' | 'continue' | 'next' | 'done' | 'erase';
 
 export type SecretOutcome =
   | { outcome: 'unlocked'; mustSetPassword: boolean }
@@ -27,6 +35,8 @@ export interface VigilSecretFieldProps {
   submitLabel: SecretSubmitLabel;
   onState?: (state: SecretFieldState) => void;
   onResult?: (result: SecretOutcome) => void;
+  /** True from the moment a submit starts until its outcome arrives, for a spinner. No text, no length. */
+  onSubmitting?: (submitting: boolean) => void;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -71,11 +81,17 @@ export function parseSecretState(raw: unknown): SecretFieldState {
   return { empty: !isRecord(raw) || raw['empty'] !== false };
 }
 
+/** Only whether a submit is running. */
+export function parseSubmitting(raw: unknown): boolean {
+  return isRecord(raw) && raw['submitting'] === true;
+}
+
 interface NativeProps {
   purpose: SecretPurpose;
   submitLabel: SecretSubmitLabel;
   onState: (event: NativeSyntheticEvent<unknown>) => void;
   onResult: (event: NativeSyntheticEvent<unknown>) => void;
+  onSubmitting: (event: NativeSyntheticEvent<unknown>) => void;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -101,6 +117,7 @@ export function VigilSecretField({
   submitLabel,
   onState,
   onResult,
+  onSubmitting,
   style,
 }: VigilSecretFieldProps): React.JSX.Element | null {
   const Field = field();
@@ -112,6 +129,7 @@ export function VigilSecretField({
       style={style}
       onState={(event) => onState?.(parseSecretState(event.nativeEvent))}
       onResult={(event) => onResult?.(parseSecretOutcome(event.nativeEvent))}
+      onSubmitting={(event) => onSubmitting?.(parseSubmitting(event.nativeEvent))}
     />
   );
 }

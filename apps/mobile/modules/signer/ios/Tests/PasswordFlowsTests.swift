@@ -19,15 +19,13 @@ private final class MemoryFiles: SlotFiles {
 }
 
 private final class MemoryStore: AttemptStore {
-  var record: AttemptRecord?
-  func read() -> AttemptRecord? { record }
-  func write(_ record: AttemptRecord) { self.record = record }
+  var state: Data?
+  func read() -> Data? { state }
+  func write(_ state: Data) { self.state = state }
 }
 
 private final class FixedClock: BootClock {
-  func elapsedMillis() -> Int64 { 1_000 }
-  func bootId() -> String { "boot-1" }
-  func wallMillis() -> Int64 { 1_700_000_000_000 }
+  func now() -> AttemptClock { AttemptClock(wallSecs: 1_700_000_000, bootId: 1, uptimeSecs: 1) }
 }
 
 private final class NoHardware: HardwareDevice {
@@ -88,13 +86,15 @@ private final class FakeCore {
 final class PasswordFlowsTests: XCTestCase {
   private let files = MemoryFiles()
   private let store = MemoryStore()
-  private lazy var counter = AttemptCounter(store: store, clock: FixedClock())
+  private lazy var counter = AttemptCounter(store: store, core: ModelAttemptCore(), clock: FixedClock())
   private lazy var flows = PasswordFlows(files: files, counter: counter, hardware: NoHardware())
   private let core = FakeCore()
 
   override func setUpWithError() throws { try counter.initialize() }
 
   private func bytes(_ text: String) -> Data { Data(text.utf8) }
+
+  private var failures: Int { AttemptStateView.failures(store.state ?? Data()) }
 
   private func unlock(_ text: String) -> PasswordUnlock {
     flows.unlock(bytes(text), open: { password, _, _ in try core.open(password) }, settable: core.settable)
@@ -177,7 +177,7 @@ final class PasswordFlowsTests: XCTestCase {
     XCTAssertEqual(flows.change(session, current: bytes("real one!!"), newPassword: bytes("new password"), settable: core.settable), .done)
     XCTAssertEqual(other, Data(repeating: 2, count: 8))
     XCTAssertEqual(files.files[.slotA], Data(repeating: 9, count: 8))
-    XCTAssertEqual(store.record?.attempts, 0)
+    XCTAssertEqual(failures, 0)
     XCTAssertEqual(session.currents, ["real one!!"])
   }
 
@@ -207,11 +207,12 @@ final class PasswordFlowsTests: XCTestCase {
   }
 
   func testAPasswordUnlockOpensTheSlotItBelongsToAndResetsTheCounter() {
-    store.record?.attempts = 3
+    for _ in 0..<3 { try? counter.begin() }
+    XCTAssertEqual(failures, 3)
     guard case let .opened(session, mustSet) = unlock("other one!!") else { return XCTFail("not opened") }
     XCTAssertEqual(session.slot(), .b)
     XCTAssertFalse(mustSet)
-    XCTAssertEqual(store.record?.attempts, 0)
+    XCTAssertEqual(failures, 0)
     XCTAssertFalse(counter.passwordRequired())
   }
 
@@ -226,7 +227,7 @@ final class PasswordFlowsTests: XCTestCase {
     let result = flows.unlock(
       bytes("nope nope!"),
       open: { _, _, _ in
-        seen = self.store.record?.attempts ?? -1
+        seen = self.failures
         throw UnlockFailure(code: .wrongPassword)
       }, settable: core.settable)
     XCTAssertEqual(refused(result), .wrong(triesLeft: nil))
@@ -250,7 +251,7 @@ final class PasswordFlowsTests: XCTestCase {
     XCTAssertEqual(refused(unlock(Data())), .wrong(triesLeft: nil))
     XCTAssertEqual(refused(unlock(Data(repeating: 97, count: 257))), .wrong(triesLeft: nil))
     XCTAssertEqual(core.unlocks, 0)
-    XCTAssertEqual(store.record?.attempts, 0)
+    XCTAssertEqual(failures, 0)
   }
 
   func testAHardwareFailureIsNotAWrongPassword() {

@@ -19,6 +19,7 @@
     "text": "Turn on biometric unlock",
     "platform": "android"
   },
+  "biometric.disable_title": "Turn off biometric unlock",
   "biometric.use_device_pin": {
     "text": "Use PIN",
     "platform": "android",
@@ -53,6 +54,7 @@
   "password.submit.continue": "Continue",
   "password.submit.next": "Next",
   "password.submit.done": "Done",
+  "password.submit.erase": "Erase Vigil",
   "password.verifying": "Checking",
   "password.wrong": "That password isn't right.",
   "password.tries_left": "{count:Int} tries left before a short wait.",
@@ -88,6 +90,9 @@
   "duress.second_warning": "Setting or removing a second password erases the other wallet's data on this phone. You can get it back only with its own recovery phrase or backup file.",
   "duress.hold_set": "Hold to set second password",
   "duress.hold_remove": "Hold to remove second password",
+  "duress.set_action": "Set second password",
+  "duress.remove_action": "Remove second password",
+  "duress.tap_again": "Tap again to confirm, within 5 seconds",
   "duress.migrate_title": "Vigil now uses a password",
   "duress.migrate_body": "Choose a password to open Vigil from now on. Your wallet and funds are unchanged.",
   "duress.migrate_step": "Step {step:Int} of {total:Int}",

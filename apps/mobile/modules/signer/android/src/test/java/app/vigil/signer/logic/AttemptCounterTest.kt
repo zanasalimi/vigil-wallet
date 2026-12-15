@@ -1,226 +1,261 @@
 package app.vigil.signer.logic
 
+import java.nio.ByteBuffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class MemoryStore(var record: AttemptRecord? = null, var writes: Int = 0) : AttemptStore {
-  override fun read(): AttemptRecord? = record
+private class MemoryStore(var state: ByteArray? = null, var writes: Int = 0) : AttemptStore {
+  override fun read(): ByteArray? = state
 
-  override fun write(record: AttemptRecord) {
-    this.record = record
+  override fun write(state: ByteArray) {
+    this.state = state
     writes += 1
   }
 }
 
-private class FakeClock(var now: Long = 0, var boot: String = "boot-1", var wall: Long = 1_700_000_000_000) : BootClock {
-  override fun elapsedMillis(): Long = now
-
-  override fun bootId(): String = boot
-
-  override fun wallMillis(): Long = wall
+private class FakeClock(var uptime: Long = 100, var boot: Long = 5, var wall: Long = 1_700_000_000) : BootClock {
+  override fun now() = AttemptClock(wall, boot, uptime)
 }
 
 class AttemptCounterTest {
-  private val store = MemoryStore(AttemptRecord(0, 0, "boot-1"))
+  private val core = ModelAttemptCore()
   private val clock = FakeClock()
-  private val counter = AttemptCounter(store, clock)
+  private val store = MemoryStore()
+  private val counter = AttemptCounter(store, core, clock)
+
+  private fun provisioned() = counter.initialize()
 
   // Waits out any delay first, as a user would, then fails one second after the attempt starts.
   private fun fail(times: Int) = repeat(times) {
-    (counter.gate() as? AttemptGate.LockedOut)?.let { clock.now += it.remainingMillis }
+    (counter.gate() as? AttemptGate.LockedOut)?.let { clock.uptime += it.remainingMillis / 1000 }
     counter.begin()
-    clock.now += 1_000
+    clock.uptime += 1
   }
 
   @Test
   fun `a missing record is locked out at the longest delay, not zero attempts`() {
-    val missing = AttemptCounter(MemoryStore(), clock)
-    assertEquals(AttemptGate.LockedOut(AttemptSchedule.maxDelayMillis), missing.gate())
-    assertThrows(LockedOutException::class.java) { missing.begin() }
+    assertEquals(AttemptGate.LockedOut(3_600_000), counter.gate())
+    assertThrows(LockedOutException::class.java) { counter.begin() }
   }
 
   @Test
   fun `a record that cannot be read is locked out like a missing one`() {
     val unreadable = object : AttemptStore {
-      override fun read(): AttemptRecord? = throw IllegalStateException("cannot unwrap")
+      override fun read(): ByteArray? = throw IllegalStateException("cannot unwrap")
 
-      override fun write(record: AttemptRecord) = Unit
+      override fun write(state: ByteArray) = Unit
     }
-    assertEquals(AttemptGate.LockedOut(AttemptSchedule.maxDelayMillis), AttemptCounter(unreadable, clock).gate())
+    assertEquals(AttemptGate.LockedOut(3_600_000), AttemptCounter(unreadable, core, clock).gate())
   }
 
   @Test
-  fun `provisioning creates a record that leaves the gate open`() {
-    val fresh = MemoryStore()
-    val provisioned = AttemptCounter(fresh, clock)
-    provisioned.initialize()
-    assertEquals(AttemptGate.Open, provisioned.gate())
-    assertEquals(0, provisioned.failedAttempts)
+  fun `a core that fails closes the gate instead of opening it`() {
+    val broken = object : AttemptCore by core {
+      override fun waitSecs(state: ByteArray, clock: AttemptClock): Long = throw IllegalStateException("library")
+
+      override fun begin(state: ByteArray, clock: AttemptClock): AttemptCheck = throw IllegalStateException("library")
+
+      override fun passwordRequired(state: ByteArray, clock: AttemptClock): Boolean = throw IllegalStateException("library")
+    }
+    val closed = AttemptCounter(store, broken, clock)
+    assertEquals(AttemptGate.LockedOut(3_600_000), closed.gate())
+    assertThrows(LockedOutException::class.java) { closed.begin() }
+    assertTrue(closed.passwordRequired())
   }
 
   @Test
-  fun `an attempt is persisted before it can run`() {
-    counter.begin()
-    assertEquals(1, store.record?.attempts)
+  fun `provisioning creates a record that leaves the gate open and needs no password yet`() {
+    provisioned()
+    assertEquals(AttemptGate.Open, counter.gate())
+    assertEquals(0, counter.failedAttempts)
+    assertFalse(counter.passwordRequired())
   }
 
   @Test
-  fun `nine failures leave the gate open and the tenth closes it for thirty seconds`() {
+  fun `the first ten attempts are free`() {
+    provisioned()
     fail(9)
     assertEquals(AttemptGate.Open, counter.gate())
     fail(1)
-    assertEquals(AttemptGate.LockedOut(30_000 - 1_000), counter.gate())
-  }
-
-  @Test
-  fun `a locked out attempt is refused and not counted`() {
-    fail(10)
-    val writes = store.writes
-    assertThrows(LockedOutException::class.java) { counter.begin() }
-    assertEquals(writes, store.writes)
     assertEquals(10, counter.failedAttempts)
+    assertEquals(AttemptGate.LockedOut(29_000), counter.gate())
   }
 
   @Test
-  fun `the gate reopens once the delay has passed`() {
+  fun `waits grow from 30 seconds to an hour and then stay there`() {
+    provisioned()
     fail(10)
-    clock.now += 29_000
-    assertEquals(AttemptGate.Open, counter.gate())
+    val waits = (0 until 6).map {
+      val locked = (counter.gate() as AttemptGate.LockedOut).remainingMillis
+      clock.uptime += locked / 1000
+      counter.begin()
+      clock.uptime += 1
+      locked
+    }
+    assertEquals(listOf(29_000L, 59_000L, 299_000L, 899_000L, 3_599_000L, 3_599_000L), waits)
   }
 
   @Test
-  fun `a reboot restarts the current delay in full`() {
-    fail(11)
-    clock.now = 10_000_000
-    clock.boot = "boot-2"
-    assertEquals(AttemptGate.LockedOut(60_000), counter.gate())
-  }
-
-  @Test
-  fun `a clock that runs backwards cannot shorten the wait`() {
+  fun `begin refuses while locked out without counting`() {
+    provisioned()
     fail(10)
-    clock.now = 0
-    assertTrue(counter.gate() is AttemptGate.LockedOut)
+    val before = counter.failedAttempts
+    val refused = assertThrows(LockedOutException::class.java) { counter.begin() }
+    assertEquals(29_000, refused.remainingMillis)
+    assertEquals(before, counter.failedAttempts)
   }
 
   @Test
-  fun `a correct password resets the counter and nothing is ever erased`() {
-    fail(13)
-    clock.now += 900_000
+  fun `the attempt is stored before the check runs`() {
+    provisioned()
+    val writes = store.writes
     counter.begin()
+    assertEquals(writes + 1, store.writes)
+    assertEquals(1, AttemptStateView.failures(store.state!!))
+  }
+
+  @Test
+  fun `a restart starts the current wait again in full`() {
+    provisioned()
+    fail(10)
+    clock.boot += 1
+    clock.uptime = 5
+    assertEquals(AttemptGate.LockedOut(30_000), counter.gate())
+  }
+
+  @Test
+  fun `moving the wall clock shortens no wait`() {
+    provisioned()
+    fail(10)
+    clock.wall += 100_000
+    assertEquals(AttemptGate.LockedOut(29_000), counter.gate())
+  }
+
+  @Test
+  fun `a correct password clears the count and a biometric unlock does not`() {
+    provisioned()
+    fail(4)
+    counter.biometricSucceeded()
+    assertEquals(4, counter.failedAttempts)
     counter.passwordSucceeded()
     assertEquals(0, counter.failedAttempts)
-    assertEquals(AttemptGate.Open, counter.gate())
   }
 
   @Test
-  fun `a process killed mid attempt still counts`() {
-    fail(5)
-    counter.begin()
-    val reopened = AttemptCounter(store, clock)
-    assertEquals(6, reopened.failedAttempts)
+  fun `ensure open throws while locked out and counts nothing`() {
+    provisioned()
+    counter.ensureOpen()
+    fail(10)
+    val before = store.state!!.copyOf()
+    assertThrows(LockedOutException::class.java) { counter.ensureOpen() }
+    assertArrayEquals(before, store.state)
   }
 
   @Test
-  fun `a biometric unlock resets the counter too`() {
-    fail(3)
-    counter.biometricSucceeded()
-    assertEquals(0, counter.failedAttempts)
-  }
-}
-
-private const val HOUR = 3_600_000L
-
-class PasswordRequiredTest {
-  private val store = MemoryStore()
-  private val clock = FakeClock(now = 5_000)
-  private val counter = AttemptCounter(store, clock).also { it.initialize() }
-
-  @Test
-  fun `a freshly provisioned wallet has just had its password set`() {
+  fun `the password is asked after a restart, after 72 hours and after five failed scans`() {
+    provisioned()
     assertFalse(counter.passwordRequired())
-  }
-
-  @Test
-  fun `no record, or a record from before passwords were stamped, asks for the password`() {
-    assertTrue(AttemptCounter(MemoryStore(), clock).passwordRequired())
-    assertTrue(AttemptCounter(MemoryStore(AttemptRecord(0, 0, "boot-1")), clock).passwordRequired())
-  }
-
-  @Test
-  fun `a restart asks for the password`() {
-    clock.boot = "boot-2"
-    clock.now = 1_000
-    assertTrue(counter.passwordRequired())
-  }
-
-  @Test
-  fun `seventy two hours on the boot clock ask for the password`() {
-    clock.now += 72 * HOUR - 1
+    clock.uptime += 72 * 3_600 - 1
+    clock.wall += 72 * 3_600 - 1
     assertFalse(counter.passwordRequired())
-    clock.now += 1
+    clock.uptime += 1
     assertTrue(counter.passwordRequired())
-  }
-
-  @Test
-  fun `seventy two hours on the wall clock ask for the password even if the boot clock disagrees`() {
-    clock.wall += 72 * HOUR
-    assertTrue(counter.passwordRequired())
-  }
-
-  @Test
-  fun `a wall clock moved back does not extend the time`() {
-    clock.wall -= 100 * HOUR
-    clock.now += 72 * HOUR
-    assertTrue(counter.passwordRequired())
-  }
-
-  @Test
-  fun `five failed biometric tries ask for the password and a biometric success forgives fewer`() {
-    repeat(4) { counter.biometricFailed() }
+    counter.passwordSucceeded()
     assertFalse(counter.passwordRequired())
-    counter.biometricSucceeded()
+    clock.wall += 72 * 3_600
+    assertTrue(counter.passwordRequired())
+    counter.passwordSucceeded()
     repeat(4) { counter.biometricFailed() }
     assertFalse(counter.passwordRequired())
     counter.biometricFailed()
     assertTrue(counter.passwordRequired())
-  }
-
-  @Test
-  fun `a biometric unlock does not restart the seventy two hours`() {
-    clock.now += 71 * HOUR
-    counter.biometricSucceeded()
-    clock.now += HOUR
+    counter.passwordSucceeded()
+    clock.boot += 1
     assertTrue(counter.passwordRequired())
   }
 
   @Test
-  fun `a password unlock clears every reason`() {
-    clock.now += 80 * HOUR
-    repeat(5) { counter.biometricFailed() }
-    counter.begin()
+  fun `a wall clock moved back asks for the password`() {
+    provisioned()
+    clock.wall -= 10
+    assertTrue(counter.passwordRequired())
+  }
+
+  // The record the counter wrote before the core kept it.
+  private fun legacy(attempts: Int, boot: String = "5", biometricFailures: Int? = null): ByteArray {
+    val bootBytes = boot.toByteArray()
+    val buffer = ByteBuffer.allocate(64)
+    buffer.putInt(attempts).putLong(123).put(bootBytes.size.toByte()).put(bootBytes)
+    if (biometricFailures != null) {
+      buffer.put(1).putLong(1_700_000_000_000).putLong(9_000).put(bootBytes.size.toByte()).put(bootBytes).putInt(biometricFailures)
+    }
+    return buffer.array().copyOf(buffer.position())
+  }
+
+  @Test
+  fun `an old record keeps its count when it is converted, and the conversion is stored`() {
+    store.state = legacy(6, biometricFailures = 2)
+    assertEquals(6, counter.failedAttempts)
+    assertEquals(AttemptStateView.LENGTH, store.state!!.size)
+    assertEquals(AttemptGate.Open, counter.gate())
+    assertTrue("the password is asked once more", counter.passwordRequired())
+  }
+
+  @Test
+  fun `an old record without a stamp converts too`() {
+    store.state = legacy(3)
+    assertEquals(3, counter.failedAttempts)
+  }
+
+  @Test
+  fun `an old record in a wait never converts to free attempts`() {
+    store.state = legacy(12, biometricFailures = 0)
+    assertEquals(12, counter.failedAttempts)
+    // The conversion cannot tell how much of the wait has run, so the current one starts again.
+    assertEquals(AttemptGate.LockedOut(300_000), counter.gate())
+    assertThrows(LockedOutException::class.java) { counter.begin() }
+  }
+
+  @Test
+  fun `a huge old count converts to the longest wait`() {
+    store.state = legacy(Int.MAX_VALUE - 1)
+    assertEquals(AttemptGate.LockedOut(3_600_000), counter.gate())
+  }
+
+  @Test
+  fun `old failed scans carry over until the password is entered`() {
+    store.state = legacy(0, biometricFailures = 5)
+    assertTrue(counter.passwordRequired())
     counter.passwordSucceeded()
     assertFalse(counter.passwordRequired())
   }
 
   @Test
-  fun `a counted check that is not the password clears the count and keeps the rest`() {
-    counter.biometricFailed()
-    counter.begin()
-    counter.cleared()
-    assertEquals(0, store.record?.attempts)
-    assertEquals(1, store.record?.biometricFailures)
-    assertEquals(5_000L, store.record?.passwordAt?.elapsedMillis)
+  fun `bytes that are neither format read as the longest wait`() {
+    store.state = byteArrayOf(9, 9, 9)
+    assertEquals(AttemptGate.LockedOut(3_600_000), counter.gate())
+    store.state = ByteArray(AttemptStateView.LENGTH) { 7 }
+    assertEquals(AttemptGate.LockedOut(3_600_000), counter.gate())
   }
 
   @Test
-  fun `wrong attempts keep the stamp and the biometric count`() {
-    counter.biometricFailed()
-    counter.begin()
-    assertEquals(1, store.record?.biometricFailures)
-    assertEquals(5_000L, store.record?.passwordAt?.elapsedMillis)
+  fun `a negative old count is not an old record`() {
+    store.state = legacy(-1)
+    assertEquals(Int.MAX_VALUE, counter.failedAttempts)
+  }
+
+  @Test
+  fun `a failed write of the conversion still answers from the converted state`() {
+    val raw = legacy(7)
+    val failing = object : AttemptStore {
+      override fun read(): ByteArray = raw
+
+      override fun write(state: ByteArray) = throw IllegalStateException("disk")
+    }
+    assertEquals(7, AttemptCounter(failing, core, clock).failedAttempts)
   }
 }
