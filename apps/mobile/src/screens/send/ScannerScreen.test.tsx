@@ -3,6 +3,7 @@ import { Pressable } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../../test/fakes/services';
+import { theme } from '../../theme';
 import { WalletProvider } from '../../wallet/context';
 import { createWalletConnectGateway, type WalletConnectGateway } from '../../walletconnect/gateway';
 import type { CameraAccess } from '../../camera/useCameraAccess';
@@ -113,7 +114,10 @@ describe('ScannerScreen', () => {
   describe('camera', () => {
     it('frames the code at 240 and says what to do', async () => {
       await show('granted');
-      expect(screen.getByTestId('scan-frame')).toHaveStyle({ width: 240, height: 240 });
+      expect(screen.getByTestId('scan-frame')).toHaveStyle({
+        width: theme.size['scan-frame'],
+        height: theme.size['scan-frame'],
+      });
       expect(screen.getByText('Scan a code')).toBeOnTheScreen();
       expect(screen.getByText('Point the camera at a QR code.')).toBeOnTheScreen();
     });

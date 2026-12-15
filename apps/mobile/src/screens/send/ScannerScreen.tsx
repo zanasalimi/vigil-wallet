@@ -20,9 +20,6 @@ import { interpretScan, type ScanOutcome } from '../../send/scan';
 import { theme } from '../../theme';
 import { useSettings, useWallet } from '../../wallet/context';
 
-/** Side of the square that frames the code, from the design system's scan guide. */
-const frameSide = 240;
-
 export interface ScanProgress {
   done: number;
   total: number;
@@ -224,8 +221,8 @@ const styles = StyleSheet.create({
   barActions: { flexDirection: 'row', gap: theme.space['2'] },
   middle: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   frame: {
-    width: frameSide,
-    height: frameSide,
+    width: theme.size['scan-frame'],
+    height: theme.size['scan-frame'],
     borderRadius: theme.radius.lg,
     borderWidth: theme.space['0.5'],
     borderColor: theme.color.text.primary,

@@ -196,6 +196,7 @@ export const tokens = {
     'icon-xl': 56,
     'qr-code': 224,
     'row-min': 60,
+    'scan-frame': 240,
     'sheet-handle-height': 5,
     'sheet-handle-width': 38,
     'tab-bar': 64,
