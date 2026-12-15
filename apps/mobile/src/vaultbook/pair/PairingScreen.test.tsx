@@ -114,4 +114,36 @@ describe('PairingScreen', () => {
     await fireEvent.press(screen.getByText('Show my code'));
     expect(inputs).toEqual([{ kind: 'replace', vaultId: 'aa', ownerName: 'Ana' }]);
   });
+
+  it('replace: hands the vault, now under the new guardian, to the next screen', async () => {
+    const { flow, onDone, ui } = setup({ kind: 'replace', vaultId: 'aa' });
+    await render(ui);
+    await fireEvent.changeText(screen.getByLabelText('Your name for your guardian'), 'Ana');
+    await fireEvent.press(screen.getByText('Show my code'));
+    await act(() => {
+      flow.set({ step: 'done', peerName: 'Sam', vaultId: 'bb' });
+    });
+    await fireEvent.press(screen.getByText('Show the vault code'));
+    expect(onDone).toHaveBeenCalledWith('bb');
+  });
+
+  it('replace: finishing the change waits with the ladder and Keep waiting restarts it', async () => {
+    const { flow, ui } = setup({ kind: 'replace', vaultId: 'aa' });
+    jest.useFakeTimers();
+    await render(ui);
+    await fireEvent.changeText(screen.getByLabelText('Your name for your guardian'), 'Ana');
+    await fireEvent.press(screen.getByText('Show my code'));
+    await act(() => {
+      flow.set({ step: 'replacing' });
+    });
+    await act(() => {
+      jest.advanceTimersByTime(2_500);
+    });
+    expect(screen.getByText('Replacing your guardian...')).toBeOnTheScreen();
+    await act(() => {
+      jest.advanceTimersByTime(8_000);
+    });
+    await fireEvent.press(screen.getByText('Keep waiting'));
+    jest.useRealTimers();
+  });
 });

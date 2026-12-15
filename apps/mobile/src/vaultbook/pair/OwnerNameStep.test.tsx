@@ -32,7 +32,7 @@ describe('OwnerNameStep', () => {
         onSubmit={jest.fn()}
       />,
     );
-    expect(screen.getByText(/lost their phone/)).toBeOnTheScreen();
+    expect(screen.getByText(/Your current guardian approves this once/)).toBeOnTheScreen();
     expect(screen.queryByLabelText('Name of this vault')).toBeNull();
   });
 

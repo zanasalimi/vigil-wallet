@@ -1,3 +1,5 @@
+import { getAddress } from 'viem';
+
 import type { PairFramesResult } from '../../modules/signer';
 import {
   adapterDeps,
@@ -19,10 +21,13 @@ jest.mock('../vaults/setup', () => ({
   startSetup: jest.fn(),
   checkSetup: jest.fn(),
 }));
+jest.mock('./replacement', () => ({ createReplacement: jest.fn() }));
+import { createReplacement } from './replacement';
 import { checkSetup, startSetup } from '../vaults/setup';
 
 const setup = jest.mocked(startSetup);
 const check = jest.mocked(checkSetup);
+const mockedReplacement = jest.mocked(createReplacement);
 
 const part = (n: number, of: number) => `vgp1:${String(n)}/${String(of)}:AAAA`;
 const frames = (...parts: string[]): PairFramesResult => ({ status: 'ok', parts });
@@ -277,16 +282,6 @@ describe('owner pairing', () => {
     expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'short-of-fee' });
   });
 
-  it('does not offer a replacement it cannot finish', async () => {
-    const { deps } = ownerVault();
-    const flow = createPairingFlow(
-      deps,
-      { kind: 'replace', vaultId: pairingA, ownerName: 'Ana' },
-      hooks(),
-    );
-    expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'unavailable' });
-  });
-
   it('leaving throws the pairing away in the signer', async () => {
     const { deps, calls } = ownerVault();
     const flow = createPairingFlow(
@@ -387,5 +382,174 @@ describe('guardian pairing', () => {
     clock.now += 601_000;
     expect(flow.feed(part(1, 1))).toBe('expired');
     expect(flow.state()).toEqual({ step: 'stopped', reason: 'expired' });
+  });
+});
+
+describe('replace pairing', () => {
+  const answerParts = [part(1, 1)];
+
+  function replaceVault(extra: Record<string, unknown> = {}) {
+    const calls: string[] = [];
+    const base = ownerVault({
+      pairings: () => Promise.resolve({ status: 'ok', book: bookOf([pairingOf()], [vaultOf()]) }),
+      pairBeginReplacement: (...args: string[]) => {
+        calls.push(`replace:${args.join(':')}`);
+        return Promise.resolve({ status: 'ok' });
+      },
+      pairCompare: () => Promise.resolve({ status: 'paired', pairingId: 'bb'.repeat(32) }),
+      ...extra,
+    });
+    return { ...base, calls };
+  }
+
+  const prepare = jest.fn();
+  const finish = jest.fn();
+  beforeEach(() => {
+    prepare.mockReset();
+    finish.mockReset();
+    mockedReplacement.mockReset();
+    mockedReplacement.mockReturnValue({ prepare, finish });
+    prepare.mockResolvedValue({
+      ok: true,
+      value: { parts: [part(1, 1)], expiresAt: 1_800_000_240 },
+    });
+    finish.mockResolvedValue({
+      kind: 'done',
+      guardianLabel: 'New phone',
+      vaultId: 'cc'.repeat(32),
+    });
+  });
+
+  async function reachRelease(flow: PairingFlow) {
+    await until(flow, 'show');
+    flow.next();
+    await until(flow, 'scan');
+    flow.feed(part(1, 1));
+    await until(flow, 'show');
+    flow.next();
+    await untilFrame(flow, 'release');
+  }
+
+  const input = { kind: 'replace', vaultId: pairingA, ownerName: 'Ana' } as const;
+
+  it('pairs the new guardian for the same vault, then shows the request for the old one', async () => {
+    const { deps, calls } = replaceVault();
+    const flow = createPairingFlow(deps, input, hooks());
+    await reachRelease(flow);
+    expect(calls[0]).toBe(`replace:84532:${getAddress(safeA)}:Ana`);
+    expect(flow.state()).toEqual({
+      step: 'show',
+      frame: 'release',
+      parts: [part(1, 1)],
+      expiresAt: 1_800_000_240,
+    });
+    expect(mockedReplacement).toHaveBeenCalledWith(
+      deps,
+      { vaultId: pairingA, successorId: 'bb'.repeat(32) },
+      expect.anything(),
+    );
+  });
+
+  it('never shows the plan frame or asks for the vault to be created', async () => {
+    const { deps } = replaceVault();
+    const flow = createPairingFlow(deps, input, hooks());
+    await reachRelease(flow);
+    flow.next();
+    expect(await until(flow, 'scan')).toMatchObject({ frame: 'answer' });
+    expect(setup).not.toHaveBeenCalled();
+  });
+
+  it('takes the old guardian answer even after the invite has run out, then finishes', async () => {
+    const { deps } = replaceVault();
+    const flow = createPairingFlow(deps, input, hooks());
+    await reachRelease(flow);
+    flow.next();
+    await until(flow, 'scan');
+    deps.nowMs = () => 1_800_000_000_000 + 700_000;
+    expect(flow.feed(answerParts[0] ?? '')).toBe('taken');
+    expect(await until(flow, 'done')).toEqual({
+      step: 'done',
+      peerName: 'New phone',
+      vaultId: 'cc'.repeat(32),
+    });
+    expect(finish).toHaveBeenCalledWith([part(1, 1)]);
+  });
+
+  it('shows that the answer is being checked and sent while it works', async () => {
+    const { deps } = replaceVault();
+    let release: (value: unknown) => void = () => undefined;
+    finish.mockReturnValue(new Promise((resolve) => (release = resolve)));
+    const flow = createPairingFlow(deps, input, hooks());
+    await reachRelease(flow);
+    flow.next();
+    await until(flow, 'scan');
+    flow.feed(part(1, 1));
+    expect(await until(flow, 'replacing')).toEqual({ step: 'replacing' });
+    release({ kind: 'done', guardianLabel: 'New phone', vaultId: pairingA });
+    await until(flow, 'done');
+  });
+
+  it('goes back to scanning with the reason when the scan was not the answer', async () => {
+    const { deps } = replaceVault();
+    finish.mockResolvedValueOnce({ kind: 'again', reason: 'invalid' });
+    const flow = createPairingFlow(deps, input, hooks());
+    await reachRelease(flow);
+    flow.next();
+    await until(flow, 'scan');
+    flow.feed(part(1, 1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await until(flow, 'scan')).toEqual({
+      step: 'scan',
+      frame: 'answer',
+      have: 0,
+      frames: 0,
+      problem: 'invalid',
+    });
+    flow.feed(part(1, 1));
+    await until(flow, 'done');
+  });
+
+  it.each(['expired', 'stale', 'reverted', 'mismatch', 'offline', 'timeout'] as const)(
+    'stops with %s when finishing fails that way',
+    async (reason) => {
+      const { deps } = replaceVault();
+      finish.mockResolvedValue({ kind: 'failed', reason });
+      const flow = createPairingFlow(deps, input, hooks());
+      await reachRelease(flow);
+      flow.next();
+      await until(flow, 'scan');
+      flow.feed(part(1, 1));
+      expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason });
+    },
+  );
+
+  it('stops when the request cannot be made', async () => {
+    const { deps } = replaceVault();
+    prepare.mockResolvedValue({ ok: false, reason: 'rejected' });
+    const flow = createPairingFlow(deps, input, hooks());
+    await until(flow, 'show');
+    flow.next();
+    await until(flow, 'scan');
+    flow.feed(part(1, 1));
+    await until(flow, 'show');
+    flow.next();
+    expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'rejected' });
+  });
+
+  it('stops before pairing when this phone does not own that vault', async () => {
+    const { deps, calls } = replaceVault({
+      pairings: () => Promise.resolve({ status: 'ok', book: bookOf() }),
+    });
+    const flow = createPairingFlow(deps, input, hooks());
+    expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'not-paired' });
+    expect(calls).toEqual([]);
+  });
+
+  it('stops with the signer reason when the new pairing cannot begin', async () => {
+    const { deps } = replaceVault({
+      pairBeginReplacement: () => Promise.resolve({ status: 'failed', reason: 'not_available' }),
+    });
+    const flow = createPairingFlow(deps, input, hooks());
+    expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'unavailable' });
   });
 });

@@ -212,3 +212,91 @@ describe('PairingView', () => {
     expect(calls.feed).not.toHaveBeenCalled();
   });
 });
+
+describe('PairingView, replacing a guardian', () => {
+  const release: PairingState = {
+    step: 'show',
+    frame: 'release',
+    parts: ['vgp1:1/2:AAAA', 'vgp1:2/2:AAAA'],
+    expiresAt: 1_800_000_125,
+  };
+
+  it('asks the owner to show the request to the current guardian', async () => {
+    const { calls, ui } = setup(release, { kind: 'replace' });
+    await render(ui);
+    expect(screen.getByText('Replace your guardian')).toBeOnTheScreen();
+    expect(screen.getByText('Ask your current guardian')).toBeOnTheScreen();
+    expect(screen.getByTestId('pair-qr')).toBeOnTheScreen();
+    expect(screen.getByText('Step 4 of 5')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('frame-qr-share'));
+    expect(calls.share).toHaveBeenCalledWith('vgp1:1/2:AAAA\nvgp1:2/2:AAAA');
+    await fireEvent.press(screen.getByText('They approved'));
+    expect(calls.next).toHaveBeenCalled();
+  });
+
+  it('waits for the approval with the slow ladder: words at 2 seconds, Keep waiting at 10', async () => {
+    const scan: PairingState = { step: 'scan', frame: 'answer', have: 0, frames: 0 };
+    const view = await render(setup(scan, { kind: 'replace', phase: 'explain' }).ui);
+    expect(screen.getByText("Scan your guardian's approval")).toBeOnTheScreen();
+    expect(screen.getByText('Replacing your guardian...')).toBeOnTheScreen();
+    const stuck = setup(scan, { kind: 'replace', phase: 'stuck' });
+    await view.rerender(stuck.ui);
+    await fireEvent.press(screen.getByText('Keep waiting'));
+    expect(stuck.calls.keep).toHaveBeenCalled();
+    expect(screen.queryByText('Start again')).toBeNull();
+  });
+
+  it('says in plain words when the last scan was not the approval', async () => {
+    const scan: PairingState = {
+      step: 'scan',
+      frame: 'answer',
+      have: 0,
+      frames: 0,
+      problem: 'invalid',
+    };
+    await render(setup(scan, { kind: 'replace' }).ui);
+    expect(screen.getByRole('alert')).toHaveTextContent("That isn't a Vigil vault code.");
+  });
+
+  it('checks, sends and confirms with the same words, and offers Keep waiting when slow', async () => {
+    const view = await render(
+      setup({ step: 'replacing' }, { kind: 'replace', phase: 'explain' }).ui,
+    );
+    expect(screen.getByTestId('pair-replacing')).toBeOnTheScreen();
+    expect(screen.getByText('Replacing your guardian...')).toBeOnTheScreen();
+    const stuck = setup({ step: 'replacing' }, { kind: 'replace', phase: 'stuck' });
+    await view.rerender(stuck.ui);
+    await fireEvent.press(screen.getByText('Keep waiting'));
+    expect(stuck.calls.keep).toHaveBeenCalled();
+  });
+
+  it('done: names the new guardian and leads to the vault code', async () => {
+    const { calls, ui } = setup({ step: 'done', peerName: 'Sam' }, { kind: 'replace' });
+    await render(ui);
+    expect(screen.getByText('Guardian replaced')).toBeOnTheScreen();
+    expect(screen.getByText(/Sam is recorded as your guardian/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Show the vault code'));
+    expect(calls.done).toHaveBeenCalled();
+  });
+
+  it('stopped, expired: keeps the words about a guardian that never answered', async () => {
+    const { calls, ui } = setup({ step: 'stopped', reason: 'expired' }, { kind: 'replace' });
+    await render(ui);
+    expect(screen.getByText("The current guardian didn't answer")).toBeOnTheScreen();
+    expect(screen.getByText(/Only the current guardian can approve this/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(calls.restart).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['stale', /The vault changed since the request was made/],
+    ['reverted', /The network refused the change/],
+    ['mismatch', /doesn't match what was set up/],
+    ['offline', /Connect to the internet/],
+    ['timeout', /took too long/],
+  ] as const)('stopped (%s): says nothing changed and offers another try', async (reason, body) => {
+    await render(setup({ step: 'stopped', reason }, { kind: 'replace' }).ui);
+    expect(screen.getByText('Nothing changed')).toBeOnTheScreen();
+    expect(screen.getByText(body)).toBeOnTheScreen();
+  });
+});

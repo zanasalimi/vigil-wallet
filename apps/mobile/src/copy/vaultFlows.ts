@@ -43,7 +43,7 @@ export const vaultFlowCopy = {
     ownerIntro:
       'A guardian is someone you trust, with Vigil on their own phone. If money starts to leave your vault, they can stop it during the wait. They can never move it.',
     replaceIntro:
-      'Use this if your guardian lost their phone or you no longer trust them. Any waiting withdrawal stays until the new guardian joins.',
+      'Move your vault to a new guardian. Your current guardian approves this once, from their phone or after restoring their guardian words on a new one. Any waiting withdrawal stays until the new guardian joins.',
     nameLabel: 'Your name for your guardian',
     nameHelper: 'They see this when they join. It can be a first name.',
     vaultNameLabel: 'Name of this vault',
@@ -79,6 +79,27 @@ export const vaultFlowCopy = {
       'The other phone reads this so both phones can show the same six digits. Tap the button once it has.',
     planTitle: 'Show the vault code',
     planBody: 'The guardian reads this to join your vault. Tap the button once they have.',
+    releaseTitle: 'Ask your current guardian',
+    releaseBody: (parts: number) =>
+      `Your current guardian opens Vigil, then Guarding, then Release a withdrawal, and scans this code. It shows the change in plain words and they approve it once. ${
+        parts === 1 ? '' : `The code comes in ${String(parts)} parts. `
+      }Tap the button once they have approved.`,
+    approved: 'They approved',
+    scanApprovalTitle: "Scan your guardian's approval",
+    replacingTitle: 'Finishing the change',
+    replacing: 'Replacing your guardian...',
+    replacingStuck:
+      'Still working. Nothing is lost: the vault keeps its current guardian until the network shows the change.',
+    replaceDoneTitle: 'Guardian replaced',
+    replaceDoneBody: (name: string) =>
+      `${name} is recorded as your guardian. It can't stop a withdrawal until it has scanned the vault code.`,
+    showVaultCode: 'Show the vault code',
+    replaceStopTitle: 'Nothing changed',
+    expiredTitle: "The current guardian didn't answer",
+    // The old guardian is needed. Declined, away and lost all end here, so nothing says which.
+    expired:
+      "Only the current guardian can approve this, and it didn't in time. If that phone is lost, restore it from its recovery words, or withdraw everything through the waiting time to a new vault. Nothing changed.",
+    tryAgain: 'Try again',
     scanReplyTitle: "Scan your guardian's reply",
     scanRevealTitle: "Scan the owner's next code",
     scanPlanTitle: "Scan the owner's vault code",

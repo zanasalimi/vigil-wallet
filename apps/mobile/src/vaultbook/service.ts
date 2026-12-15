@@ -17,20 +17,39 @@ export type SetupStep = 'creating' | 'confirming';
 
 export type PairingKind = 'owner' | 'guardian' | 'replace';
 
-/** The four frames of a pairing, in the order the two phones show them. */
-export type PairingFrame = 'invite' | 'reply' | 'reveal' | 'plan';
+/**
+ * The four frames of a pairing, in the order the two phones show them. A replacement adds the request the
+ * old guardian approves (`release`) and the approval that comes back (`answer`) in place of the plan.
+ */
+export type PairingFrame = 'invite' | 'reply' | 'reveal' | 'plan' | 'release' | 'answer';
+
+/** What this phone shows: the approval comes back from the other phone, never from here. */
+export type ShownFrame = Exclude<PairingFrame, 'answer'>;
+
+/** What this phone reads: the request goes out from here, so it is never read here. */
+export type ScannedFrame = Exclude<PairingFrame, 'release'>;
 
 export type PairingState =
   | { step: 'preparing' }
   /** One of this phone's frames is on screen for the other phone to read. */
-  | { step: 'show'; frame: PairingFrame; parts: readonly string[]; expiresAt: number }
+  | { step: 'show'; frame: ShownFrame; parts: readonly string[]; expiresAt: number }
   /** This phone is reading the other phone's frame; `have` of `frames` parts are in. */
-  | { step: 'scan'; frame: PairingFrame; have: number; frames: number }
+  | {
+      step: 'scan';
+      frame: ScannedFrame;
+      have: number;
+      frames: number;
+      /** The last scan was not what this step needs, so it is asked for again. */
+      problem?: FailReason;
+    }
   /** The six digits are in the signer's own window. They never reach this screen. */
   | { step: 'compare' }
   /** Owner side: the vault is created once the person holds to confirm. */
   | { step: 'confirm'; busy: boolean }
-  | { step: 'done'; peerName: string }
+  /** Replace: the old guardian approved and the request is being checked, sent and confirmed. */
+  | { step: 'replacing' }
+  /** `vaultId` is set on a replacement: the vault now lives under the new guardian's pairing. */
+  | { step: 'done'; peerName: string; vaultId?: string }
   | { step: 'stopped'; reason: 'mismatch' | 'lost' | FailReason };
 
 export interface PairingFlow {

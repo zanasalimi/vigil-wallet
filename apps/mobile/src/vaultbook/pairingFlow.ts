@@ -10,12 +10,20 @@ import { receiptPollMs } from '../vaults/chainRead';
 import { checkSetup, startSetup } from '../vaults/setup';
 import type { CooldownHours } from '../vaults/types';
 import { usedOnChain, vaultChain, vaultPair } from './chain';
-import { pickOwnerAccount } from './held';
+import { heldVault, pickOwnerAccount } from './held';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, operationFailure, signingFailure } from './failures';
 import { vaultChainId } from './network';
+import { createReplacement } from './replacement';
 import { normalId } from './signerBook';
-import type { PairingFlow, PairingFrame, PairingInput, PairingState } from './service';
+import type {
+  PairingFlow,
+  PairingFrame,
+  PairingInput,
+  PairingState,
+  ScannedFrame,
+  ShownFrame,
+} from './service';
 import type { FailReason } from './types';
 
 /** How long an invite stays good, which the signer enforces on its side too. */
@@ -51,6 +59,7 @@ export function createPairingFlow(
   const expiresAt = Math.floor(deps.nowMs() / 1000) + inviteSeconds;
   let busy = false;
   let ended = false;
+  let replacement: ReturnType<typeof createReplacement> | null = null;
 
   const set = (next: PairingState): void => {
     if (!ended) store.set(next);
@@ -68,7 +77,7 @@ export function createPairingFlow(
 
   const label = (): string => sanitizeLabel(deps.label?.() ?? deviceLabel());
 
-  async function show(frame: PairingFrame): Promise<void> {
+  async function show(frame: ShownFrame): Promise<void> {
     const frames: PairFramesResult = await deps.vault.pairFrames();
     if (frames.status === 'failed') {
       stopOn(frames);
@@ -77,15 +86,29 @@ export function createPairingFlow(
     set({ step: 'show', frame, parts: frames.parts, expiresAt });
   }
 
-  function scan(frame: PairingFrame): void {
+  function scan(frame: ScannedFrame): void {
     collector.reset();
     set({ step: 'scan', frame, have: 0, frames: 0 });
   }
 
   async function begin(): Promise<void> {
     if (input.kind === 'replace') {
-      // The swap transaction that completes a replacement has no path through the signer yet.
-      stop('unavailable');
+      const held = await heldVault(deps, input.vaultId, 'owner');
+      if (held === null) {
+        stop('not-paired');
+        return;
+      }
+      // The signer pairs the new guardian for this vault's own account and terms, so only the name is the app's.
+      const started = await deps.vault.pairBeginReplacement(
+        String(vaultChainId),
+        held.config.safe,
+        sanitizeLabel(input.ownerName),
+      );
+      if (started.status === 'failed') {
+        stopOn(started);
+        return;
+      }
+      await show('invite');
       return;
     }
     if (input.kind === 'owner') {
@@ -158,6 +181,10 @@ export function createPairingFlow(
       scan('plan');
       return;
     }
+    if (input.kind === 'replace') {
+      await requestApproval(result.pairingId);
+      return;
+    }
     salt = deps.randomSalt();
     const plan = await deps.vault.pairPlan(result.pairingId, salt);
     if (plan.status === 'failed') {
@@ -167,7 +194,54 @@ export function createPairingFlow(
     set({ step: 'show', frame: 'plan', parts: plan.parts, expiresAt });
   }
 
+  /** The new guardian is paired; the request the old guardian has to approve is signed and shown. */
+  async function requestApproval(successorId: string): Promise<void> {
+    if (input.kind !== 'replace') return;
+    set({ step: 'replacing' });
+    replacement = createReplacement(
+      deps,
+      { vaultId: input.vaultId, successorId },
+      { changed: hooks.changed },
+    );
+    const prepared = await replacement.prepare();
+    if (!prepared.ok) {
+      stop(prepared.reason);
+      return;
+    }
+    set({
+      step: 'show',
+      frame: 'release',
+      parts: prepared.value.parts,
+      expiresAt: prepared.value.expiresAt,
+    });
+  }
+
+  async function answered(parts: string[]): Promise<void> {
+    if (replacement === null) return;
+    set({ step: 'replacing' });
+    const finished = await replacement.finish(parts);
+    if (finished.kind === 'again') {
+      collector.reset();
+      set({ step: 'scan', frame: 'answer', have: 0, frames: 0, problem: finished.reason });
+      return;
+    }
+    if (finished.kind === 'failed') {
+      stop(finished.reason);
+      return;
+    }
+    set({
+      step: 'done',
+      peerName: displayVaultName(finished.guardianLabel),
+      vaultId: finished.vaultId,
+    });
+    ended = true;
+  }
+
   async function received(parts: string[], frame: PairingFrame): Promise<void> {
+    if (frame === 'answer') {
+      await answered(parts);
+      return;
+    }
     if (frame === 'plan') {
       if (pairingId === null) return;
       const joined = await deps.vault.pairJoin(pairingId, parts);
@@ -298,7 +372,8 @@ export function createPairingFlow(
     feed(text) {
       const current = store.get();
       if (current.step !== 'scan' || busy) return 'invalid';
-      if (Math.floor(deps.nowMs() / 1000) > expiresAt) {
+      // The old guardian's answer has its own, shorter window, which the replacement checks.
+      if (current.frame !== 'answer' && Math.floor(deps.nowMs() / 1000) > expiresAt) {
         stop('expired');
         return 'expired';
       }
@@ -316,6 +391,7 @@ export function createPairingFlow(
       if (current.step !== 'show') return;
       void guard(async () => {
         if (current.frame === 'invite') scan('reply');
+        else if (current.frame === 'release') scan('answer');
         else if (current.frame === 'reply') scan('reveal');
         else if (current.frame === 'reveal') await compare();
         else set({ step: 'confirm', busy: false });

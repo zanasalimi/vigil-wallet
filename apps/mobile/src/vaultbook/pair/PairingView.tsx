@@ -21,7 +21,8 @@ import { Screen } from '../../screens/Screen';
 import { theme } from '../../theme';
 import { clock } from '../clock';
 import { useNowSeconds } from '../useNowSeconds';
-import type { PairingFrame, PairingKind, PairingState } from '../service';
+import type { PairingFrame, PairingKind, PairingState, ScannedFrame, ShownFrame } from '../service';
+import type { FailReason } from '../types';
 
 const text = vaultFlowCopy.pair;
 
@@ -54,7 +55,14 @@ export interface PairingViewProps {
   onDone: () => void;
 }
 
-const frameStep: Record<PairingFrame, number> = { invite: 1, reply: 1, reveal: 2, plan: 4 };
+const frameStep: Record<PairingFrame, number> = {
+  invite: 1,
+  reply: 1,
+  reveal: 2,
+  plan: 4,
+  release: 4,
+  answer: 4,
+};
 
 const stepNumber = (state: PairingState): number => {
   switch (state.step) {
@@ -65,6 +73,8 @@ const stepNumber = (state: PairingState): number => {
       return frameStep[state.frame];
     case 'compare':
       return 3;
+    case 'replacing':
+      return 4;
     case 'confirm':
       return 4;
     case 'done':
@@ -165,7 +175,29 @@ function Body(props: PairingViewProps) {
         <Show {...props} frame={state.frame} parts={state.parts} expiresAt={state.expiresAt} />
       );
     case 'scan':
-      return <Scan {...props} frame={state.frame} have={state.have} frames={state.frames} />;
+      return (
+        <Scan
+          {...props}
+          frame={state.frame}
+          have={state.have}
+          frames={state.frames}
+          {...(state.problem === undefined ? {} : { problem: state.problem })}
+        />
+      );
+    case 'replacing':
+      return (
+        <View style={styles.block} testID="pair-replacing">
+          <AppText variant="title-2" accessibilityRole="header">
+            {text.replacingTitle}
+          </AppText>
+          <ProgressLine
+            phase={props.phase}
+            words={text.replacing}
+            stuckWords={text.replacingStuck}
+            actions={[{ label: text.keepWaiting, onPress: props.onKeepWaiting }]}
+          />
+        </View>
+      );
     case 'compare':
       return (
         <View style={styles.block} testID="pair-compare">
@@ -205,24 +237,40 @@ function Body(props: PairingViewProps) {
           <AppText variant="title-1" accessibilityRole="header" style={styles.centerText}>
             {kind === 'guardian'
               ? text.doneGuardian(state.peerName)
-              : text.doneOwner(state.peerName)}
+              : kind === 'replace'
+                ? text.replaceDoneTitle
+                : text.doneOwner(state.peerName)}
           </AppText>
           <AppText color="secondary" style={styles.centerText}>
-            {kind === 'guardian' ? text.doneGuardianBody : text.doneOwnerBody(state.peerName)}
+            {kind === 'guardian'
+              ? text.doneGuardianBody
+              : kind === 'replace'
+                ? text.replaceDoneBody(state.peerName)
+                : text.doneOwnerBody(state.peerName)}
           </AppText>
           <Button
-            label={kind === 'guardian' ? text.backToVault : text.done}
+            label={
+              kind === 'guardian'
+                ? text.backToVault
+                : kind === 'replace'
+                  ? text.showVaultCode
+                  : text.done
+            }
             width="full"
             onPress={props.onDone}
           />
         </View>
       );
     case 'stopped':
-      return <Stopped {...props} reason={state.reason} other={other} />;
+      return kind === 'replace' ? (
+        <ReplaceStopped {...props} reason={state.reason} />
+      ) : (
+        <Stopped {...props} reason={state.reason} other={other} />
+      );
   }
 }
 
-const showCopy = (frame: PairingFrame, parts: number) => {
+const showCopy = (frame: ShownFrame, parts: number) => {
   switch (frame) {
     case 'invite':
       return { title: text.codeTitle, body: text.codeBody(parts), next: text.scannedIt };
@@ -232,11 +280,13 @@ const showCopy = (frame: PairingFrame, parts: number) => {
       return { title: text.revealTitle, body: text.revealBody, next: text.shownIt };
     case 'plan':
       return { title: text.planTitle, body: text.planBody, next: text.shownIt };
+    case 'release':
+      return { title: text.releaseTitle, body: text.releaseBody(parts), next: text.approved };
   }
 };
 
 function Show(
-  props: PairingViewProps & { frame: PairingFrame; parts: readonly string[]; expiresAt: number },
+  props: PairingViewProps & { frame: ShownFrame; parts: readonly string[]; expiresAt: number },
 ) {
   const now = useNowSeconds(props.nowMs);
   const words = showCopy(props.frame, props.parts.length);
@@ -269,7 +319,7 @@ function Show(
   );
 }
 
-const scanTitle = (frame: PairingFrame): string => {
+const scanTitle = (frame: ScannedFrame): string => {
   switch (frame) {
     case 'invite':
       return text.scanTitle;
@@ -279,11 +329,27 @@ const scanTitle = (frame: PairingFrame): string => {
       return text.scanRevealTitle;
     case 'plan':
       return text.scanPlanTitle;
+    case 'answer':
+      return text.scanApprovalTitle;
   }
 };
 
-function Scan(props: PairingViewProps & { frame: PairingFrame; have: number; frames: number }) {
+function Scan(
+  props: PairingViewProps & {
+    frame: ScannedFrame;
+    have: number;
+    frames: number;
+    problem?: FailReason;
+  },
+) {
   const { permission } = props;
+  const answering = props.frame === 'answer';
+  const notice =
+    props.problem === undefined ? null : (
+      <AppText variant="callout" accessibilityRole="alert">
+        {vaultFlowCopy.failure(props.problem)}
+      </AppText>
+    );
   const progress = props.have > 0 ? text.scanProgress(props.have, props.frames) : text.scanHint;
   const paste = (
     <FrameTextField
@@ -307,6 +373,7 @@ function Scan(props: PairingViewProps & { frame: PairingFrame; have: number; fra
             onAction={permission === 'denied' ? props.onOpenSettings : props.onRequestPermission}
           />
         )}
+        {notice}
         {paste}
       </View>
     );
@@ -316,6 +383,7 @@ function Scan(props: PairingViewProps & { frame: PairingFrame; have: number; fra
       <AppText variant="title-2" accessibilityRole="header">
         {scanTitle(props.frame)}
       </AppText>
+      {notice}
       <View style={styles.camera}>{props.renderCamera(props.onFeed)}</View>
       {props.frames > 0 ? (
         <FrameDots
@@ -329,15 +397,45 @@ function Scan(props: PairingViewProps & { frame: PairingFrame; have: number; fra
       <AppText color="secondary" accessibilityLiveRegion="polite" testID="pair-scan-hint">
         {progress}
       </AppText>
-      <AppText variant="footnote" color="secondary">
-        {text.scanSub}
-      </AppText>
+      {answering ? null : (
+        <AppText variant="footnote" color="secondary">
+          {text.scanSub}
+        </AppText>
+      )}
       {paste}
-      <ProgressLine
-        phase={props.phase}
-        words={text.scanHint}
-        stuckWords={text.stillWaiting}
-        actions={[{ label: text.startAgain, onPress: props.onRestart }]}
+      {answering ? (
+        <ProgressLine
+          phase={props.phase}
+          words={text.replacing}
+          stuckWords={text.replacingStuck}
+          actions={[{ label: text.keepWaiting, onPress: props.onKeepWaiting }]}
+        />
+      ) : (
+        <ProgressLine
+          phase={props.phase}
+          words={text.scanHint}
+          stuckWords={text.stillWaiting}
+          actions={[{ label: text.startAgain, onPress: props.onRestart }]}
+        />
+      )}
+    </View>
+  );
+}
+
+function ReplaceStopped(props: PairingViewProps & { reason: string }) {
+  const expired = props.reason === 'expired';
+  return (
+    <View testID="pair-stopped" style={styles.block}>
+      <EmptyState
+        mood="warn"
+        title={expired ? text.expiredTitle : text.replaceStopTitle}
+        body={
+          expired
+            ? text.expired
+            : vaultFlowCopy.failure(props.reason as Parameters<typeof vaultFlowCopy.failure>[0])
+        }
+        actionLabel={text.tryAgain}
+        onAction={props.onRestart}
       />
     </View>
   );

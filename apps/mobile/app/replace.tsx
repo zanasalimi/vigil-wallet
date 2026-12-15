@@ -34,9 +34,10 @@ export default function ReplaceRoute() {
         onClose={() => {
           nav.back();
         }}
-        // A replaced guardian has not joined yet, so the next thing is the code to give them.
-        onDone={() => {
-          nav.replace(withParams('/handover', { vault: vaultId }));
+        // A replaced guardian has not joined yet, so the next thing is the code to give them. The vault now
+        // lives under the pairing with the new guardian.
+        onDone={(moved) => {
+          nav.replace(withParams('/handover', { vault: moved ?? vaultId }));
         }}
       />
     </>

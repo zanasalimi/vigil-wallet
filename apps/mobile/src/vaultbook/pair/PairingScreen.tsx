@@ -23,7 +23,8 @@ export interface PairingScreenProps {
   shareText: (text: string) => void;
   nowMs: () => number;
   onClose: () => void;
-  onDone: () => void;
+  /** `vaultId` is set when a replacement ends: the vault now lives under the new guardian's pairing. */
+  onDone: (vaultId?: string) => void;
 }
 
 /** Runs one pairing flow: asks for the owner's name first, then follows the flow's own steps. */
@@ -82,6 +83,7 @@ export function PairingScreen(props: PairingScreenProps) {
     (state.step === 'show' ||
       state.step === 'scan' ||
       state.step === 'compare' ||
+      state.step === 'replacing' ||
       (state.step === 'confirm' && state.busy));
   const phase = useSlowOp({ running: waiting, attempt });
 
@@ -96,7 +98,8 @@ export function PairingScreen(props: PairingScreenProps) {
       />
     );
   }
-  const peerName = state !== null && state.step === 'done' ? state.peerName : undefined;
+  const done = state !== null && state.step === 'done' ? state : null;
+  const peerName = done?.peerName;
   return (
     <PairingView
       kind={kind}
@@ -131,7 +134,9 @@ export function PairingScreen(props: PairingScreenProps) {
       onKeepWaiting={() => {
         setAttempt((value) => value + 1);
       }}
-      onDone={props.onDone}
+      onDone={() => {
+        props.onDone(done?.vaultId);
+      }}
     />
   );
 }
