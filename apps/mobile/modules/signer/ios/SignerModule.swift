@@ -1,5 +1,6 @@
 import CoreFfi
 import ExpoModulesCore
+import UIKit
 
 /// What JavaScript is told when a call cannot be served. It carries no secret.
 private func exception(_ error: SignerError) -> Exception {
@@ -92,6 +93,7 @@ public class SignerModule: Module {
   private var shared: SharedStores?
   private let sharedLock = NSLock()
   private let privacyCover = PrivacyCover()
+  private var lifecycle: [NSObjectProtocol] = []
 
   /// What the controller and the plain status reads share. Built once, from any thread.
   private struct SharedStores {
@@ -160,9 +162,19 @@ public class SignerModule: Module {
     // The trust anchor is set here, below JavaScript, before any response is verified.
     // Bundled keys cannot fail to install; if they somehow did, verification reports
     // NoTrustAnchor and every response is treated as unavailable.
+    Events("onDeviceLock")
+
     OnCreate {
       try? installTrustAnchor(anchor: .bundled)
-      DispatchQueue.main.async { self.privacyCover.install() }
+      DispatchQueue.main.async {
+        self.privacyCover.install()
+        self.watchLifecycle()
+      }
+    }
+
+    OnDestroy {
+      self.lifecycle.forEach(NotificationCenter.default.removeObserver)
+      self.lifecycle = []
     }
 
     Function("devFixtures") { () -> [[String: String?]] in
@@ -239,6 +251,11 @@ public class SignerModule: Module {
       try await self.call { try await $0.unlock() }
     }
 
+    // A device with no wallet has no record, which reads as needing the password.
+    Function("passwordRequired") { () -> Bool in
+      (try? self.stores().attempts.passwordRequired()) ?? true
+    }
+
     AsyncFunction("lock") { () in
       try await self.call { $0.lock() }
     }
@@ -251,8 +268,8 @@ public class SignerModule: Module {
       try await self.call { $0.disableBiometrics() }
     }
 
-    AsyncFunction("changePin") { () -> String in
-      try await self.call { try await $0.changePin() }
+    AsyncFunction("changePassword") { () -> String in
+      try await self.call { try await $0.changePassword() }
     }
 
     AsyncFunction("showRecoveryPhrase") { () -> String in
@@ -278,6 +295,14 @@ public class SignerModule: Module {
     // every screen already.
     Function("setScreenSecure") { (secure: Bool) in
       DispatchQueue.main.async { self.privacyCover.setSecure(secure) }
+    }
+
+    Function("markOwnPrompt") { () in
+      self.onMain { _ in (try? self.controller())?.markOwnPrompt() }
+    }
+
+    Function("ownPromptAgeMs") { () -> Double? in
+      self.onMain { _ in (try? self.controller())?.ownPromptAgeMs().map(Double.init) }
     }
 
     AsyncFunction("pairBegin") {
@@ -492,8 +517,12 @@ public class SignerModule: Module {
       try await self.call { try $0.decoyAddress(index: index) }
     }
 
-    AsyncFunction("setDuress") { () -> String in
-      try await self.call { try await $0.setDuress() }
+    AsyncFunction("setSecondPassword") { () -> String in
+      try await self.call { try await $0.setSecondPassword() }
+    }
+
+    AsyncFunction("removeSecondPassword") { () -> String in
+      try await self.call { try await $0.removeSecondPassword() }
     }
 
     AsyncFunction("sealBackup") { () -> [String: Any] in
@@ -512,5 +541,47 @@ public class SignerModule: Module {
     AsyncFunction("erase") { (auth: String) -> String in
       try await self.call { try await $0.erase(auth: auth) }
     }
+
+    View(SecretFieldView.self) {
+      Events("onState", "onResult")
+
+      // Anything that is not a known key leaves the field unbuilt, so nothing JavaScript sends
+      // can name a purpose of its own.
+      Prop("purpose") { (view: SecretFieldView, value: String) in
+        view.purpose = SecretPurpose(rawValue: value)
+      }
+
+      Prop("submitLabel") { (view: SecretFieldView, value: String) in
+        view.submitLabel = SubmitLabel(rawValue: value)
+      }
+
+      OnViewDidUpdateProps { (view: SecretFieldView) in
+        view.host = try? self.controller()
+        view.build()
+      }
+    }
+  }
+
+  /// Auto-lock timing, and a lock the moment the device locks, whatever was marked.
+  @MainActor
+  private func watchLifecycle() {
+    let center = NotificationCenter.default
+    lifecycle = [
+      center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) {
+        [weak self] _ in MainActor.assumeIsolated { self?.built?.onBackground() }
+      },
+      center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) {
+        [weak self] _ in MainActor.assumeIsolated { self?.built?.onForeground() }
+      },
+      center.addObserver(
+        forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.built?.onDeviceLocked()
+          self.sendEvent("onDeviceLock", [:])
+        }
+      },
+    ]
   }
 }

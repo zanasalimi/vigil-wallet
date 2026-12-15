@@ -1005,7 +1005,7 @@ class SignerController(
         },
         authorize = {
           val slot = session?.slot() ?: return@forgotten false
-          askCurrentPassword(slot, Copy.FORGET_PIN_TITLE)
+          askCurrentPassword(slot, Copy.PASSWORD_FORGET_TITLE)
         },
       )
     }
@@ -1228,7 +1228,7 @@ class SignerController(
           SheetEvent.Reject -> return SignOutcome.Rejected
           SheetEvent.RequestPresence -> {
             val confirmation = if (prepared.outcome == OutcomeKind.Guarded) {
-              passwordConfirmation(Copy.GUARDED_PIN_TITLE, Copy.GUARDED_PIN_BODY)
+              passwordConfirmation(Copy.PASSWORD_GUARDED_TITLE, Copy.PASSWORD_GUARDED_BODY)
             } else {
               confirm(open, prepared.confirmDigest, prepared.sheet.chainName)
             }
@@ -1340,7 +1340,7 @@ class SignerController(
     return passwordConfirmation()
   }
 
-  private suspend fun passwordConfirmation(title: String = Copy.PASSWORD_SIGN_TITLE, body: String = Copy.SIGN_PIN_BODY): Confirmation? {
+  private suspend fun passwordConfirmation(title: String = Copy.PASSWORD_SIGN_TITLE, body: String = Copy.PASSWORD_SIGN_BODY): Confirmation? {
     val window = openSecret(SecretWindowSpec(title, body, Copy.PASSWORD_LABEL, SecretPurpose.SignFallback, SubmitLabel.Continue))
     val unregister = register { window.events.trySend(SecretEvent.Cancel) }
     try {
@@ -1459,7 +1459,7 @@ class SignerController(
 
   /** The new password a screen staged and confirmed, or one chosen now in a native window. */
   private suspend fun newPassword(): ByteArray? =
-    stage.take(StageKind.New) ?: askNewPassword(Copy.CREATE_PIN_TITLE, "", Copy.PASSWORD_NEW, Copy.PASSWORD_REPEAT)
+    stage.take(StageKind.New) ?: askNewPassword(Copy.PASSWORD_CREATE_TITLE, "", Copy.PASSWORD_NEW, Copy.PASSWORD_REPEAT)
 
   /**
    * A new password and its repeat in one window. The core's rules refuse it before the repeat;

@@ -1,0 +1,94 @@
+import ExpoModulesCore
+import SwiftUI
+import UIKit
+
+/// What the embedded field needs from the signer: the core's rules, the attempt gate and the
+/// work each purpose does.
+@MainActor
+protocol SecretHost: SecretRules {
+  /// Carries out `purpose` with `secret`. The field wipes `secret` afterwards; a purpose that keeps
+  /// it, such as a staged new password, keeps its own copy.
+  func submitSecret(_ purpose: SecretPurpose, _ secret: Data) async -> SecretOutcome
+  func attemptGate() -> AttemptGate
+}
+
+/// `VigilSecretField`: the password field embedded in a React Native screen. JavaScript chooses
+/// the purpose and the submit label by key; the characters, the rules and the submit stay here.
+/// Events carry only the outcome, and on the steps that enable a Next button, whether the field
+/// is empty. The field draws inside the capture-blocking container.
+final class SecretFieldView: ExpoView {
+  let onState = EventDispatcher()
+  let onResult = EventDispatcher()
+
+  weak var host: SecretHost?
+  var purpose: SecretPurpose?
+  var submitLabel: SubmitLabel?
+
+  private let container = SecureContainerView()
+  private var hosting: UIHostingController<SecretFieldContent>?
+  private var model: SecretFieldModel?
+  private var built: (SecretPurpose, SubmitLabel)?
+  private var observer: NSObjectProtocol?
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    container.frame = bounds
+    container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addSubview(container)
+    // Shown text is hidden the moment the app leaves the foreground.
+    observer = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.model?.hide() }
+    }
+  }
+
+  deinit {
+    if let observer { NotificationCenter.default.removeObserver(observer) }
+  }
+
+  /// Builds the field once both props and the host are known, and again only if a prop changes.
+  @MainActor
+  func build() {
+    guard let purpose, let submitLabel, let host else { return }
+    if let built, built == (purpose, submitLabel) { return }
+    built = (purpose, submitLabel)
+    hosting?.view.removeFromSuperview()
+
+    let model = SecretFieldModel(
+      purpose: purpose, label: Copy.passwordLabel, submitTitle: submitLabel.text, rules: host,
+      gate: { [weak host] in
+        // Choosing a new password guesses nothing, and before a wallet exists there is no record
+        // to wait on, so only the steps that check an existing password wait out a lock-out.
+        purpose == .unlock || purpose == .erase ? host?.attemptGate() ?? .open : .open
+      })
+    model.onSubmit = { [weak self, weak host] bytes in
+      guard let host else {
+        self?.onResult(SecretOutcome.failed.event)
+        return fieldState(for: .failed)
+      }
+      let outcome = await host.submitSecret(purpose, bytes)
+      self?.onResult(outcome.event)
+      return fieldState(for: outcome)
+    }
+    model.onEmptyChanged = { [weak self] empty in
+      if let event = stateEvent(purpose, empty: empty) { self?.onState(event) }
+    }
+    let controller = UIHostingController(rootView: SecretFieldContent(model: model, autoFocus: false))
+    controller.view.backgroundColor = .clear
+    controller.view.frame = container.contentView.bounds
+    controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    container.contentView.addSubview(controller.view)
+    hosting = controller
+    self.model = model
+    if let event = stateEvent(purpose, empty: true) { onState(event) }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil {
+      model?.clearInput()
+      model?.hide()
+    }
+  }
+}

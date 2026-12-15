@@ -1,0 +1,471 @@
+import SwiftUI
+import UIKit
+
+/// What the field shows under the text. The owner decides it after each submit.
+enum FieldState: Equatable {
+  case idle
+  case busy
+  /// `triesLeft` is set only when the first wait is close.
+  case wrong(triesLeft: Int?)
+  case lockedOut(remainingMillis: Int64)
+  case message(String)
+}
+
+/// How the typed text becomes bytes: a password is normalised by the core; a backup passphrase
+/// is taken as typed on the ASCII keyboard, as the backup format expects.
+enum SecretEncoding { case password, ascii }
+
+/// The password rules the field asks about while a new password is typed. The core answers.
+@MainActor
+protocol SecretRules: AnyObject {
+  /// The normalised bytes, which the caller wipes, or nil when the core cannot answer.
+  func normalise(_ text: String) -> Data?
+  func settable(_ password: Data) -> Bool
+}
+
+/// The state behind one password field. The text itself stays in the UIKit field until submit,
+/// when it is read out once, turned into bytes for the owner and cleared.
+@MainActor
+final class SecretFieldModel: ObservableObject {
+  @Published private(set) var state: FieldState = .idle
+  @Published private(set) var isEmpty = true
+  @Published private(set) var check: PasswordCheck?
+  @Published private(set) var revealed = false
+  @Published private(set) var shakes = 0
+  @Published private(set) var showsBusyLabel = false
+
+  let purpose: SecretPurpose
+  @Published private(set) var label: String
+  let submitTitle: String?
+  let encoding: SecretEncoding
+  private weak var rules: SecretRules?
+  private let gate: () -> AttemptGate
+  /// Receives the bytes of each submit and says what to show next. The model wipes them after.
+  var onSubmit: (Data) async -> FieldState
+  var onEmptyChanged: (Bool) -> Void = { _ in }
+  /// Set by the input view: reads the UIKit field's text, empties it, or focuses it.
+  var readInput: () -> String = { "" }
+  var clearInput: () -> Void = {}
+  var focusInput: () -> Void = {}
+
+  private var ruleTask: Task<Void, Never>?
+  private var revealTask: Task<Void, Never>?
+  private var busyTask: Task<Void, Never>?
+  private var ticker: Timer?
+
+  /// The rule lines wait for a pause in typing rather than asking the core on every key.
+  var ruleDelayNanos: UInt64 = 150_000_000
+  static let busyLabelNanos: UInt64 = 300_000_000
+  static let revealNanos: UInt64 = 10_000_000_000
+
+  init(
+    purpose: SecretPurpose, label: String, submitTitle: String?, encoding: SecretEncoding = .password,
+    rules: SecretRules?, gate: @escaping () -> AttemptGate = { .open },
+    onSubmit: @escaping (Data) async -> FieldState = { _ in .idle }
+  ) {
+    self.purpose = purpose
+    self.label = label
+    self.submitTitle = submitTitle
+    self.encoding = encoding
+    self.rules = rules
+    self.gate = gate
+    self.onSubmit = onSubmit
+    refreshLockout()
+  }
+
+  deinit { ticker?.invalidate() }
+
+  var acceptsInput: Bool {
+    switch state {
+    case .busy, .lockedOut: return false
+    default: return true
+    }
+  }
+
+  var canSubmit: Bool { acceptsInput && !isEmpty }
+
+  func textChanged(_ text: String) {
+    setEmpty(text.isEmpty)
+    switch state {
+    case .wrong, .message: state = .idle
+    default: break
+    }
+    guard purpose.choosesPassword else { return }
+    ruleTask?.cancel()
+    ruleTask = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: self?.ruleDelayNanos ?? 0)
+      guard !Task.isCancelled, let self else { return }
+      self.check = text.isEmpty ? nil : PasswordRules.check(text, settable: self.settable(text))
+    }
+  }
+
+  // Only a password of the right length is sent to the core, so short input costs no work.
+  private func settable(_ text: String) -> Bool {
+    guard PasswordRules.lengthInRange(PasswordRules.characters(text)), let rules,
+      var bytes = rules.normalise(text)
+    else { return false }
+    defer { wipe(&bytes) }
+    return rules.settable(bytes)
+  }
+
+  /// The submit button reads the field here, so the button itself never holds the text.
+  func submitFromButton() { submit(readInput()) }
+
+  /// Takes the text once. The field is cleared before the owner sees the bytes, and the bytes are
+  /// wiped here once the owner has answered; an owner that keeps them keeps its own copy.
+  func submit(_ text: String) {
+    guard acceptsInput, !text.isEmpty else { return }
+    clearInput()
+    setEmpty(true)
+    ruleTask?.cancel()
+    check = nil
+    hide()
+    state = .busy
+    busyTask = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: Self.busyLabelNanos)
+      guard !Task.isCancelled, let self, self.state == .busy else { return }
+      self.showsBusyLabel = true
+    }
+    Task { [weak self] in
+      guard let self else { return }
+      guard var bytes = self.encoding == .password ? self.rules?.normalise(text) : Data(text.utf8) else {
+        self.apply(.message(Copy.passwordFailed))
+        return
+      }
+      let next = await self.onSubmit(bytes)
+      wipe(&bytes)
+      self.apply(next)
+    }
+  }
+
+  /// Shows `next`, with a shake and a haptic for a refusal and the wait for a lock-out.
+  func apply(_ next: FieldState) {
+    busyTask?.cancel()
+    showsBusyLabel = false
+    state = next
+    switch next {
+    case .wrong, .message:
+      Haptics.error()
+      shakes += 1
+      Announce.say(statusText ?? "")
+      focusInput()
+    case .lockedOut:
+      Haptics.error()
+      Announce.say(Copy.passwordLockedTitle)
+      startTicker()
+    case .idle, .busy:
+      break
+    }
+  }
+
+  func refreshLockout() {
+    if case let .lockedOut(remaining) = gate() {
+      state = .lockedOut(remainingMillis: remaining)
+      startTicker()
+    } else if case .lockedOut = state {
+      state = .idle
+      ticker?.invalidate()
+      ticker = nil
+      focusInput()
+    }
+  }
+
+  private func startTicker() {
+    guard ticker == nil else { return }
+    ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+      Task { @MainActor in self?.refreshLockout() }
+    }
+  }
+
+  /// Shows the text for a short while. Typing is closed while it shows, so every character is
+  /// typed into a secure field, which iOS keeps away from third-party keyboards.
+  func toggleReveal() {
+    if revealed {
+      hide()
+      focusInput()
+      return
+    }
+    revealed = true
+    revealTask = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: Self.revealNanos)
+      guard !Task.isCancelled, let self, self.revealed else { return }
+      self.hide()
+    }
+  }
+
+  /// The repeat of a new password is typed into the same field under a new label.
+  func relabel(_ label: String) {
+    self.label = label
+  }
+
+  func hide() {
+    revealTask?.cancel()
+    revealed = false
+  }
+
+  private func setEmpty(_ empty: Bool) {
+    guard empty != isEmpty else { return }
+    isEmpty = empty
+    onEmptyChanged(empty)
+  }
+
+  var statusText: String? {
+    switch state {
+    case .idle: return nil
+    case .busy: return showsBusyLabel ? Copy.passwordVerifying : nil
+    case let .wrong(triesLeft): return triesLeft.map { "\(Copy.passwordWrong) \(Copy.passwordTriesLeft($0))" } ?? Copy.passwordWrong
+    case let .lockedOut(remaining): return Copy.passwordLockedBody(AttemptSchedule.countdown(remaining))
+    case let .message(text): return text
+    }
+  }
+}
+
+/// A secure text field with nothing that could keep or move the text: no autofill, no
+/// suggestions, no learning, no spellcheck, and no menu at all, so paste, copy, cut, share and
+/// text from the camera are off.
+final class SecretTextField: UITextField {
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
+
+  override func paste(_ sender: Any?) {}
+
+  override func copy(_ sender: Any?) {}
+
+  override func cut(_ sender: Any?) {}
+
+  // Drops are another way to put text in.
+  override var textDropDelegate: UITextDropDelegate? {
+    get { nil }
+    set {}
+  }
+}
+
+struct SecretInput: UIViewRepresentable {
+  @ObservedObject var model: SecretFieldModel
+  let autoFocus: Bool
+
+  func makeUIView(context: Context) -> SecretTextField {
+    let field = SecretTextField()
+    field.isSecureTextEntry = true
+    field.textContentType = nil
+    field.passwordRules = nil
+    field.autocorrectionType = .no
+    field.autocapitalizationType = .none
+    field.spellCheckingType = .no
+    field.smartQuotesType = .no
+    field.smartDashesType = .no
+    field.smartInsertDeleteType = .no
+    if #available(iOS 17.0, *) { field.inlinePredictionType = .no }
+    field.keyboardType = model.encoding == .ascii ? .asciiCapable : .default
+    field.returnKeyType = model.submitTitle == nil ? .done : .go
+    field.textColor = UIColor(Palette.textPrimary)
+    field.font = .preferredFont(forTextStyle: .body)
+    field.adjustsFontForContentSizeCategory = true
+    field.accessibilityLabel = model.label
+    field.delegate = context.coordinator
+    field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+    model.readInput = { [weak field] in field?.text ?? "" }
+    model.clearInput = { [weak field] in field?.text = "" }
+    model.focusInput = { [weak field, weak model] in
+      guard let field, let model, model.acceptsInput, !model.revealed else { return }
+      field.becomeFirstResponder()
+    }
+    if autoFocus { DispatchQueue.main.async { model.focusInput() } }
+    return field
+  }
+
+  func updateUIView(_ field: SecretTextField, context: Context) {
+    field.accessibilityLabel = model.label
+    if field.isSecureTextEntry == model.revealed {
+      if model.revealed { field.resignFirstResponder() }
+      field.isSecureTextEntry = !model.revealed
+    }
+    field.isEnabled = model.acceptsInput && !model.revealed
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(model) }
+
+  @MainActor final class Coordinator: NSObject, UITextFieldDelegate {
+    private let model: SecretFieldModel
+    init(_ model: SecretFieldModel) { self.model = model }
+
+    @objc func changed(_ field: UITextField) { model.textChanged(field.text ?? "") }
+
+    // The edit is applied here rather than by UIKit: a secure field otherwise empties itself when
+    // typing resumes after the text was shown, and the length is capped at what opening accepts.
+    func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String)
+      -> Bool
+    {
+      let current = field.text ?? ""
+      guard let bounds = Range(range, in: current) else { return false }
+      let next = current.replacingCharacters(in: bounds, with: string)
+      guard next.utf8.count <= PasswordRules.maxBytes else { return false }
+      field.text = next
+      let end = field.endOfDocument
+      field.selectedTextRange = field.textRange(from: end, to: end)
+      field.sendActions(for: .editingChanged)
+      return false
+    }
+
+    func textFieldShouldReturn(_ field: UITextField) -> Bool {
+      model.submit(field.text ?? "")
+      return false
+    }
+  }
+}
+
+/// The field with its label, the show button, the rules and meter where a password is chosen,
+/// the status line and the submit button.
+struct SecretFieldContent: View {
+  @ObservedObject var model: SecretFieldModel
+  var autoFocus = true
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s3) {
+      Text(model.label).font(.subheadline.weight(.medium)).foregroundColor(Palette.textSecondary)
+        .accessibilityHidden(true)
+      HStack(spacing: Space.s2) {
+        SecretInput(model: model, autoFocus: autoFocus).frame(minHeight: Size.fieldMin)
+        Button { model.toggleReveal() } label: {
+          Image(systemName: model.revealed ? "eye.slash" : "eye").font(.body)
+            .frame(width: Size.touchMin, height: Size.touchMin)
+        }
+        .foregroundColor(Palette.textSecondary)
+        .accessibilityLabel(model.revealed ? Copy.passwordHide : Copy.passwordShow)
+      }
+      .padding(.leading, Space.s4)
+      .background(Palette.surface1)
+      .overlay(
+        RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+          .strokeBorder(borderColour, lineWidth: 1))
+      .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+      .modifier(ShakeEffect(travel: reduceMotion ? 0 : 10, shakes: CGFloat(model.shakes)))
+      .animation(reduceMotion ? nil : Motion.snappy, value: model.shakes)
+      .opacity(model.acceptsInput ? 1 : Size.disabledOpacity)
+
+      if model.purpose.choosesPassword {
+        RuleLine(text: Copy.passwordRuleLength, met: model.check?.longEnough == true)
+        RuleLine(text: Copy.passwordRuleCommon, met: model.check?.notCommon == true)
+        StrengthMeter(strength: model.check?.strength)
+      }
+
+      status
+
+      if let title = model.submitTitle {
+        Button(title) { model.submitFromButton() }
+        .buttonStyle(FilledButtonStyle(kind: .primary))
+        .disabled(!model.canSubmit)
+        .opacity(model.canSubmit ? 1 : Size.disabledOpacity)
+      }
+    }
+  }
+
+  private var borderColour: Color {
+    switch model.state {
+    case .wrong, .message: return Palette.danger
+    default: return Palette.borderControl
+    }
+  }
+
+  // Colour is never the only signal: every state carries its sentence.
+  @ViewBuilder private var status: some View {
+    if case .lockedOut = model.state {
+      VStack(alignment: .leading, spacing: Space.s1) {
+        Text(Copy.passwordLockedTitle).font(.headline).foregroundColor(Palette.danger)
+        Text(model.statusText ?? "").font(.callout).foregroundColor(Palette.textSecondary)
+      }
+      .accessibilityElement(children: .combine)
+    } else {
+      Text(model.statusText ?? " ").font(.callout)
+        .foregroundColor(model.state == .busy ? Palette.textSecondary : Palette.danger)
+        .frame(minHeight: Space.s6, alignment: .topLeading)
+    }
+  }
+}
+
+private struct RuleLine: View {
+  let text: String
+  let met: Bool
+
+  var body: some View {
+    HStack(spacing: Space.s2) {
+      Image(systemName: met ? "checkmark.circle.fill" : "circle")
+        .foregroundColor(met ? Palette.safe : Palette.textTertiary)
+      Text(text).font(.footnote).foregroundColor(Palette.textSecondary)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(text), \(met ? Copy.passwordRuleMet : Copy.passwordRuleUnmet)")
+  }
+}
+
+/// Four segments and a word, so the level never rests on colour alone.
+private struct StrengthMeter: View {
+  let strength: PasswordStrength?
+
+  private var filled: Int {
+    switch strength {
+    case nil: return 0
+    case .tooShort?: return 1
+    case .weak?: return 2
+    case .okay?: return 3
+    case .strong?: return 4
+    }
+  }
+
+  private var colour: Color {
+    switch strength {
+    case .strong?: return Palette.safe
+    case .okay?: return Palette.warning
+    default: return Palette.danger
+    }
+  }
+
+  var body: some View {
+    HStack(spacing: Space.s2) {
+      HStack(spacing: Space.s1) {
+        ForEach(0..<4, id: \.self) { index in
+          Capsule().fill(index < filled ? colour : Palette.surface3).frame(height: 4)
+        }
+      }
+      Text(strength.map(strengthWord) ?? " ").font(.footnote.weight(.medium)).foregroundColor(Palette.textSecondary)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(strength.map { Copy.passwordStrengthSpoken(strengthWord($0)) } ?? "")
+    .accessibilityHidden(strength == nil)
+  }
+}
+
+func strengthWord(_ strength: PasswordStrength) -> String {
+  switch strength {
+  case .tooShort: return Copy.passwordStrengthTooShort
+  case .weak: return Copy.passwordStrengthWeak
+  case .okay: return Copy.passwordStrengthOkay
+  case .strong: return Copy.passwordStrengthStrong
+  }
+}
+
+extension SubmitLabel {
+  var text: String {
+    switch self {
+    case .unlock: return Copy.passwordSubmitUnlock
+    case .continue: return Copy.passwordSubmitContinue
+    case .next: return Copy.passwordSubmitNext
+    case .done: return Copy.passwordSubmitDone
+    }
+  }
+}
+
+/// A horizontal shake that settles after `shakes` increments.
+struct ShakeEffect: GeometryEffect {
+  var travel: CGFloat
+  var shakes: CGFloat
+
+  var animatableData: CGFloat {
+    get { shakes }
+    set { shakes = newValue }
+  }
+
+  func effectValue(size: CGSize) -> ProjectionTransform {
+    ProjectionTransform(CGAffineTransform(translationX: travel * sin(shakes * .pi * 3), y: 0))
+  }
+}

@@ -1,38 +1,5 @@
 {
   "lock.title": "Welcome back",
-  "lock.pin": {
-    "text": "Enter your PIN",
-    "swift": "lockPinSubtitle"
-  },
-  "lock.passcode": {
-    "text": "Enter your passcode",
-    "swift": "lockPasscodeSubtitle"
-  },
-  "lock.unlocking": {
-    "text": "Unlocking",
-    "kotlin": "UNLOCKING",
-    "swift": "unlocking"
-  },
-  "lock.wrong_pin": {
-    "text": "Wrong PIN. Try again.",
-    "kotlin": "WRONG_PIN",
-    "swift": "wrongPin"
-  },
-  "lock.wrong_pin_warning": {
-    "text": "Wrong PIN. One more wrong try adds a 30-second wait.",
-    "kotlin": "WRONG_PIN_WARNING",
-    "swift": "wrongPinWarning"
-  },
-  "lock.locked_out_title": {
-    "text": "Too many tries",
-    "kotlin": "LOCKED_OUT_TITLE",
-    "swift": "lockedOutTitle"
-  },
-  "lock.locked_out_body": {
-    "text": "Try again in {countdown:String}. Your wallet stays safe and is never erased.",
-    "kotlin": "lockedOutBody",
-    "swift": "lockedOutBody"
-  },
   "lock.unlock_title": {
     "text": "Unlock Vigil",
     "kotlin": "UNLOCK_TITLE",
@@ -48,26 +15,8 @@
     "platform": "ios",
     "swift": "opening"
   },
-  "lock.unlock_failed": {
-    "text": "Couldn't unlock Vigil. Restart the app and try again.",
-    "platform": "ios",
-    "swift": "unlockFailed"
-  },
-  "biometric.key_fingerprint": {
-    "text": "Use fingerprint",
-    "platform": "android"
-  },
   "biometric.enrol_title": {
     "text": "Turn on biometric unlock",
-    "platform": "android"
-  },
-  "biometric.changed_title": {
-    "text": "Fingerprints changed on this phone",
-    "platform": "android"
-  },
-  "biometric.changed_body": "For your safety, unlock with your PIN.",
-  "biometric.locked": {
-    "text": "Fingerprint is locked after too many tries. Use your PIN.",
     "platform": "android"
   },
   "biometric.use_device_pin": {
@@ -79,97 +28,15 @@
     "text": "Turn on biometric unlock for Vigil",
     "platform": "ios"
   },
-  "biometric.changed_title_ios": {
-    "text": "Biometrics changed on this phone",
-    "platform": "ios",
-    "swift": "biometricChangedTitle"
-  },
-  "pin.create_pin_title": {
-    "text": "Create a PIN",
-    "kotlin": "CREATE_PIN_TITLE",
-    "swift": "createPinTitle"
-  },
-  "pin.create_pin_body": {
-    "text": "6 digits to unlock Vigil.",
-    "kotlin": "CREATE_PIN_BODY",
-    "swift": "createPinSubtitle"
-  },
-  "pin.confirm_pin_title": {
-    "text": "Enter it again",
-    "kotlin": "CONFIRM_PIN_TITLE",
-    "swift": "confirmPinTitle"
-  },
-  "pin.confirm_pin_body": {
-    "text": "So we know it's the one you meant.",
-    "kotlin": "CONFIRM_PIN_BODY",
-    "swift": "confirmPinSubtitle"
-  },
-  "pin.create_passcode_title": {
-    "text": "Create a passcode",
-    "kotlin": "CREATE_PASSCODE_TITLE",
-    "swift": "createPasscodeTitle"
-  },
-  "pin.create_passcode_body": {
-    "text": "8 or more characters. Harder to guess than a PIN.",
-    "kotlin": "CREATE_PASSCODE_BODY",
-    "swift": "createPasscodeSubtitle"
-  },
-  "pin.use_passcode": {
-    "text": "Use a passcode instead",
-    "kotlin": "USE_PASSCODE",
-    "swift": "usePasscode"
-  },
   "pin.use_pin": {
     "text": "Use a 6-digit PIN",
     "kotlin": "USE_PIN",
     "swift": "usePin"
   },
-  "pin.mismatch": "Those PINs don't match. Try again.",
-  "pin.weak_pin": {
-    "text": "This PIN is too easy to guess. Choose another.",
-    "kotlin": "WEAK_PIN",
-    "swift": "weakPin"
-  },
-  "pin.passcode_short": {
-    "text": "Use at least 8 characters.",
-    "kotlin": "PASSCODE_SHORT",
-    "swift": "passcodeShort"
-  },
   "pin.passcode_chars": {
     "text": "Use letters, numbers and symbols from a standard keyboard.",
     "kotlin": "PASSCODE_CHARS",
     "swift": "passcodeChars"
-  },
-  "pin.current_pin_title": {
-    "text": "Enter your current PIN",
-    "kotlin": "CURRENT_PIN_TITLE",
-    "swift": "currentPinTitle"
-  },
-  "pin.new_pin_title": {
-    "text": "Create a new PIN",
-    "kotlin": "NEW_PIN_TITLE",
-    "swift": "newPinTitle"
-  },
-  "pin.sign_pin_title": {
-    "text": "Confirm with your PIN",
-    "kotlin": "SIGN_PIN_TITLE",
-    "swift": "signPinTitle"
-  },
-  "pin.sign_pin_body": {
-    "text": "This phone has no screen lock, so your PIN confirms every signature.",
-    "kotlin": "SIGN_PIN_BODY",
-    "swift": "signPinBody"
-  },
-  "pin.erase_pin_title": {
-    "text": "Enter your PIN to erase",
-    "kotlin": "ERASE_PIN_TITLE",
-    "swift": "erasePinTitle"
-  },
-  "pin.failed": "Couldn't check that. Try again.",
-  "pin.entered_format": {
-    "text": "%d of %d digits entered",
-    "platform": "android",
-    "kotlin": "ENTERED_FORMAT"
   },
   "pin.entered": {
     "text": "{count:Int} of {total:Int} digits entered",
@@ -208,8 +75,11 @@
   "password.change_title": "Change password",
   "password.erase_title": "Enter your password to erase",
   "password.sign_title": "Enter your password to sign",
-  "password.saved": "Password changed",
-  "duress.title": "Create a second PIN",
+  "password.create_title": "Create a password",
+  "password.sign_body": "This phone has no screen lock, so your password confirms every signature.",
+  "password.guarded_title": "Enter your password to confirm",
+  "password.guarded_body": "Changing a vault needs your password, not only a tap.",
+  "password.forget_title": "Enter your password to forget this vault",
   "duress.second_title": "Second password",
   "duress.second_body": "A second password opens a different wallet on this phone.",
   "duress.second_label": "Second password",
@@ -217,13 +87,8 @@
   "duress.second_warning": "Setting or removing a second password erases the other wallet's data on this phone. You can get it back only with its own recovery phrase or backup file.",
   "duress.hold_set": "Hold to set second password",
   "duress.hold_remove": "Hold to remove second password",
-  "duress.migrate_title": "Vigil now uses a password",
-  "duress.migrate_body": "Choose a password to open Vigil from now on. Your wallet and funds are unchanged.",
-  "duress.migrate_second": "If you use a second password, set it again now",
-  "duress.migrate_second_body": "Setting it clears the other wallet's local data on this phone (its contacts, connections and pairings). Its funds stay on the network, and you can restore that wallet from its recovery phrase or backup file.",
-  "duress.migrate_error": "Couldn't save your password. Your old PIN still works. Try again.",
   "backup.title": "Choose a backup password",
-  "backup.body": "12 or more characters. You need it to open this backup, and it can't be your PIN.",
+  "backup.body": "12 or more characters. You need it to open this backup, and it can't be your password.",
   "backup.confirm_title": "Enter it again",
   "backup.confirm_body": "So we know it's the one you meant.",
   "backup.weak": "Too easy to guess. Use 12 or more characters that aren't a common phrase.",
@@ -512,11 +377,6 @@
     "text": "Remove",
     "kotlin": "REMOVE_CONFIRM",
     "swift": "removeConfirm"
-  },
-  "vault.forget_pin_title": {
-    "text": "Enter your PIN to forget this vault",
-    "kotlin": "FORGET_PIN_TITLE",
-    "swift": "forgetPinTitle"
   },
   "sheet.badge_safe": {
     "text": "Looks safe",
@@ -812,16 +672,6 @@
     "text": "Hold to confirm",
     "kotlin": "GUARDED_HOLD",
     "swift": "guardedHold"
-  },
-  "sheet.guarded_pin_title": {
-    "text": "Enter your PIN to confirm",
-    "kotlin": "GUARDED_PIN_TITLE",
-    "swift": "guardedPinTitle"
-  },
-  "sheet.guarded_pin_body": {
-    "text": "Changing a vault needs your PIN, not only a tap.",
-    "kotlin": "GUARDED_PIN_BODY",
-    "swift": "guardedPinBody"
   },
   "sheet.unknown_token": {
     "text": "Unknown token",

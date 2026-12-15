@@ -152,8 +152,10 @@ final class SecureHostingController<Content: View>: UIViewController {
   }
 }
 
-/// Covers the window when the app resigns active so the app switcher shows a black card with
-/// the mark and never an account, balance or address.
+/// Covers the window with plain black when the app goes to the background, before the system takes
+/// the app switcher snapshot, so the snapshot never shows an account, balance or address. It is
+/// not shown while the app is only inactive, such as under Control Center or a system prompt, and
+/// it is removed before the first frame on return.
 final class PrivacyCover {
   private var window: UIWindow?
   private var observers: [NSObjectProtocol] = []
@@ -167,7 +169,7 @@ final class PrivacyCover {
     if on && UIScreen.main.isCaptured { show() } else if !on && !isBackgrounded { hide() }
   }
 
-  private var isBackgrounded: Bool { UIApplication.shared.applicationState != .active }
+  private var isBackgrounded: Bool { UIApplication.shared.applicationState == .background }
 
   func install() {
     let center = NotificationCenter.default
@@ -178,11 +180,11 @@ final class PrivacyCover {
         if UIScreen.main.isCaptured { self.show() } else if !self.isBackgrounded { self.hide() }
       })
     observers.append(
-      center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) {
+      center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) {
         [weak self] _ in self?.show()
       })
     observers.append(
-      center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) {
+      center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) {
         [weak self] _ in
         // A recording that went on while the app was away must still see the cover on a secure screen.
         guard let self, !(self.secure && UIScreen.main.isCaptured) else { return }
@@ -196,21 +198,15 @@ final class PrivacyCover {
     else { return }
     let cover = UIWindow(windowScene: scene)
     cover.windowLevel = .alert + 1
-    let controller = UIHostingController(
-      rootView: ZStack {
-        Palette.canvas.ignoresSafeArea()
-        Image(systemName: "shield.lefthalf.filled")
-          .font(.largeTitle)
-          .foregroundColor(Palette.textPrimary)
-          .accessibilityHidden(true)
-      })
+    let controller = UIViewController()
+    controller.view.backgroundColor = .black
     cover.rootViewController = controller
-    cover.isHidden = false
+    UIView.performWithoutAnimation { cover.isHidden = false }
     window = cover
   }
 
   private func hide() {
-    window?.isHidden = true
+    UIView.performWithoutAnimation { window?.isHidden = true }
     window = nil
   }
 }
