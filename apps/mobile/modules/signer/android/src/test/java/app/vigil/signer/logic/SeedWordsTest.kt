@@ -2,6 +2,7 @@ package app.vigil.signer.logic
 
 import java.util.Random
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -15,6 +16,20 @@ class SeedWordsTest {
     it[2] = "able"
   }
   private val lookup = WordLookup(list)
+
+  @Test
+  fun `the core's twelve guardian words read as indices`() {
+    val text = (List(11) { "abandon" } + "able").joinToString(" ").toByteArray()
+    assertArrayEquals(IntArray(11) { 0 } + 2, SeedWords.fromText(text, lookup))
+  }
+
+  @Test
+  fun `anything but twelve listed words separated by one space reads as nothing`() {
+    assertNull(SeedWords.fromText(List(11) { "abandon" }.joinToString(" ").toByteArray(), lookup))
+    assertNull(SeedWords.fromText((List(11) { "abandon" } + "nope").joinToString(" ").toByteArray(), lookup))
+    assertNull(SeedWords.fromText(List(12) { "abandon" }.joinToString("  ").toByteArray(), lookup))
+    assertNull(SeedWords.fromText(ByteArray(0), lookup))
+  }
 
   @Test
   fun `indices pack as big endian u16 and unpack unchanged`() {

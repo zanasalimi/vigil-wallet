@@ -8,6 +8,8 @@ import java.util.Random
  */
 object SeedWords {
   const val LIST_SIZE = 2048
+  private const val GUARDIAN_WORDS = 12
+  private const val SPACE = ' '.code.toByte()
   val validCounts = intArrayOf(12, 24)
 
   fun pack(indices: IntArray): ByteArray {
@@ -18,6 +20,22 @@ object SeedWords {
       bytes[position * 2 + 1] = index.toByte()
     }
     return bytes
+  }
+
+  /**
+   * The core's words, UTF-8 separated by single spaces, as indices into [lookup]. Null for anything that is not 12
+   * words from the list. Each word passes through a short-lived string, which cannot be wiped.
+   */
+  fun fromText(text: ByteArray, lookup: WordLookup): IntArray? {
+    val indices = ArrayList<Int>(validCounts.last())
+    var start = 0
+    for (end in 0..text.size) {
+      if (end < text.size && text[end] != SPACE) continue
+      if (end == start) return null
+      indices += lookup.indexOf(String(text, start, end - start, Charsets.UTF_8)) ?: return null
+      start = end + 1
+    }
+    return if (indices.size == GUARDIAN_WORDS) indices.toIntArray() else null
   }
 
   fun unpack(bytes: ByteArray): IntArray {
