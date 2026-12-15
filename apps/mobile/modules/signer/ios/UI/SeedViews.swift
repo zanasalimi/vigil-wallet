@@ -42,7 +42,7 @@ struct SeedRevealView: View {
       Button(doneTitle) { finish(.done) }
         .buttonStyle(FilledButtonStyle(kind: .primary))
       if offerCheck {
-        Button("Check my words") { finish(.checkRequested) }.buttonStyle(GhostButtonStyle())
+        Button(Copy.checkMyWords) { finish(.checkRequested) }.buttonStyle(GhostButtonStyle())
       }
     }
     .padding(Space.gutter)

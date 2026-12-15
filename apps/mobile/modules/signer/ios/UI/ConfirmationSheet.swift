@@ -235,8 +235,8 @@ struct ConfirmationSheetView: View {
   /// Who receives the funds, in full and above the fold; the details toggle must never hide it.
   private var recipientBlock: some View {
     VStack(alignment: .leading, spacing: Space.s1) {
-      Text("To").font(.caption).foregroundColor(Palette.textSecondary)
-      Text(SheetFacts.recipient(model.sheet) ?? "New contract").font(.callout.monospaced().weight(.semibold))
+      Text(Copy.to).font(.caption).foregroundColor(Palette.textSecondary)
+      Text(SheetFacts.recipient(model.sheet) ?? Copy.contractCreation).font(.callout.monospaced().weight(.semibold))
         .foregroundColor(Palette.textPrimary).textSelection(.enabled)
     }
     .accessibilityElement(children: .combine)
@@ -454,7 +454,7 @@ struct ConfirmationSheetView: View {
   }
 
   private var details: some View {
-    DisclosureGroup("Details", isExpanded: $detailsOpen) {
+    DisclosureGroup(Copy.details, isExpanded: $detailsOpen) {
       VStack(alignment: .leading, spacing: Space.s2) {
         ForEach(Array(SheetFacts.detailRows(model.sheet).enumerated()), id: \.offset) { _, row in
           detail(row.name, row.value)

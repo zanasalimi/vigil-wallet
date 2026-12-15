@@ -136,8 +136,8 @@ struct WordPickerView: View {
         .accessibilityAddTraits(.isHeader)
       Text(Copy.pickerBody).font(.footnote).foregroundColor(Palette.textSecondary)
       Picker("Length", selection: $model.wordCount) {
-        Text("12 words").tag(12)
-        Text("24 words").tag(24)
+        Text(Copy.words12).tag(12)
+        Text(Copy.words24).tag(24)
       }
       .pickerStyle(.segmented)
       ScrollView { slotGrid }
@@ -154,11 +154,11 @@ struct WordPickerView: View {
     .padding(Space.gutter)
     .background(Palette.canvas.ignoresSafeArea())
     .opacity(capture.isCaptured ? 0 : 1)
-    .confirmationDialog("Clear these words?", isPresented: $confirmCancel, titleVisibility: .visible) {
-      Button("Clear", role: .destructive) { model.cancel() }
-      Button("Keep editing", role: .cancel) {}
+    .confirmationDialog(Copy.clearWordsTitle, isPresented: $confirmCancel, titleVisibility: .visible) {
+      Button(Copy.clear, role: .destructive) { model.cancel() }
+      Button(Copy.keepEditing, role: .cancel) {}
     } message: {
-      Text("The words you picked won't be saved.")
+      Text(Copy.clearWordsBody)
     }
   }
 
@@ -180,9 +180,9 @@ struct WordPickerView: View {
               .stroke(model.current == slot ? Palette.textPrimary : Color.clear, lineWidth: 1))
           .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
         }
-        .accessibilityLabel("Word \(slot + 1)")
+        .accessibilityLabel(Copy.wordSlot(slot + 1))
         .accessibilityIdentifier("word-slot-\(slot + 1)")
-        .accessibilityValue(model.slots[slot] == nil ? "empty" : "filled")
+        .accessibilityValue(model.slots[slot] == nil ? Copy.emptySlot : "filled")
       }
     }
   }
@@ -233,7 +233,7 @@ struct WordPickerView: View {
                 .background(Palette.surface2)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             }
-            .accessibilityLabel("Delete")
+            .accessibilityLabel(Copy.delete)
             .accessibilityIdentifier("word-key-Delete")
           }
         }

@@ -79,6 +79,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # The native screens read generated token and copy files. Fail by name, before the long
+      # checks, when a token or string changed without running its generator.
+      - name: Check the generated native files
+        run: |
+          pnpm --filter @vigil/mobile run check:theme
+          pnpm --filter @vigil/mobile run check:native-copy
+
       - run: just check
 
   # The signer module's Kotlin logic has JVM unit tests that nothing else runs. The Android
