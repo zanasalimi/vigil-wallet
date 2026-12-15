@@ -29,113 +29,22 @@ export const copy = {
     stale: 'Network data is more than 2 minutes old.',
   },
   send: {
-    title: 'Send',
-    placeholder: 'Address or ENS name',
-    paste: 'Paste',
-    scan: 'Scan',
-    addressBook: 'Address book',
-    recent: 'Recent',
-    newAddress: "You haven't sent to this address before. Check it with the person you're paying.",
-    knownAddress: (name: string, times: number) =>
-      `${name} \u00b7 sent ${String(times)} time${times === 1 ? '' : 's'}`,
-    ownAccount: (name: string) => `This is your account, ${name}.`,
-    lookalikeTitle: (name: string) => `This looks like ${name}, but it isn't`,
-    lookalikeBody:
-      "The start and end match an address you've used, the middle doesn't. Scammers make lookalike addresses to catch people who copy from their history.",
-    clipboardTitle: 'The address changed after you copied it',
-    clipboardBody:
-      'The address you pasted is not the one you copied in Vigil. Pick the one you meant.',
-    clipboardCopied: 'You copied',
-    clipboardPasted: 'You pasted',
-    clipboardUseCopied: 'Use the address I copied',
-    clipboardCheck: 'I checked every character. The pasted address is the one I meant.',
-    lookalikeCheck: 'I checked every character. This is the address I meant.',
-    nameChanged: (name: string) =>
-      `${name} now points to a different address than last time you sent. Make sure the owner changed it on purpose.`,
-    contract:
-      'This is a contract, not a personal wallet. Tokens sent to the wrong contract usually can\u2019t be recovered.',
-    chainRecordMissing: (name: string, network: string) =>
-      `${name} has no address set for ${network}. Using its main address.`,
-    delegated:
-      'This wallet is controlled by contract code. Make sure the owner expects funds here.',
-    burn: 'Nobody controls this address. Anything sent here is gone for good.',
-    tokenContract: (symbol: string) =>
-      `This is the ${symbol} contract itself. Tokens sent here are lost. Use the recipient's wallet address.`,
-    typo: 'This address has a typo. Check it and try again.',
-    notAddress: "That's not an address or a name.",
-    unverified: "Couldn't check this address on two sources right now. Try again in a moment.",
-    unusualName: "This name uses unusual characters and can't be used safely.",
-    nameUnconfirmed: "Couldn't confirm this name right now. Try again, or use the address.",
-    nameHasNoAddress: (name: string) => `${name} doesn't point to an address.`,
-    lookingUp: 'Looking up name\u2026',
-    badCode: "This QR code isn't a payment request Vigil can use.",
     unknownNetworkCode: "This code is for a network Vigil doesn't support.",
     otherModeCode: (network: string, mainnet: boolean) =>
       mainnet
         ? `This code is for ${network}, a mainnet. Turn on mainnet in Settings to use it.`
         : `This code is for ${network}, a test network. Turn off mainnet in Settings to use it.`,
     feesIgnored: 'Vigil sets the network fee itself. Fee values in the code were ignored.',
-    amountFromCode: 'Amount from QR code',
     tokenNotHeld: (symbol: string, network: string) => `You don't hold ${symbol} on ${network}.`,
-    assetOn: (symbol: string, network: string) => `${symbol} on ${network}`,
-    balance: (amount: string) => `Balance ${amount}`,
-    max: 'Max',
-    invalidAmount: 'Enter an amount like 0.5.',
-    fee: (amount: string, fiat: string | null) =>
-      `Network fee \u00b7 up to ${amount}${fiat === null ? '' : ` (${fiat})`}`,
-    feeIncludesData: (network: string) => `Includes ${network} data fee`,
-    tooManyDecimals: (symbol: string, places: number) =>
-      `${symbol} allows up to ${String(places)} decimal place${places === 1 ? '' : 's'}.`,
-    overBalance: (amount: string) => `That's more than your balance of ${amount}.`,
-    feeNotCovered: "Your balance doesn't cover the network fee.",
-    missingForFee: (amount: string, network: string) =>
-      `You need ${amount} more on ${network} to pay the network fee.`,
-    wouldFail: (reason: string | null) =>
-      reason === null
-        ? 'This transfer would fail. Nothing was sent.'
-        : `This transfer would fail: ${reason}. Nothing was sent.`,
-    broadcastSlotUsed: 'Another transaction already used this slot. Review again to send.',
-    broadcastFeeUp: 'The network fee went up. Review again.',
-    broadcastBalanceChanged: 'Your balance changed. Review again.',
     broadcastUnreachable: "Couldn't reach the network. Your transaction wasn't sent. Try again.",
-    contactExists: (name: string) => `This address is already saved as ${name}.`,
-    offline: "You're offline. Connect to send.",
-    sent: (amount: string, to: string) => `Sent ${amount} to ${to}`,
-    view: 'View',
-    savePrompt: 'Save this address?',
-    save: 'Save',
-    review: 'Review',
-    continue: 'Continue',
-    next: 'Next',
-    amount: 'Amount',
-    to: 'To',
-    from: 'From',
-    cameraTitle: 'Scan',
-    cameraHint: 'Address, payment or WalletConnect code',
-    cameraDeniedTitle: 'Camera access is off',
-    cameraDeniedBody: 'Turn it on in Settings to scan, or paste instead.',
-    openSettings: 'Open Settings',
-    pasteInstead: 'Paste instead',
-    cameraAsk: 'Allow camera',
     tokenCodeNoNetwork:
       "This code asks for a token but doesn't say which network. Ask the sender for a new code.",
     tokenCodeUnlisted:
       "This code asks for a token Vigil doesn't list. Ask the sender for a new code, or add the token first.",
     scanNotUsable: "This code isn't an address, payment request or WalletConnect code.",
-    discard: 'Discard this send?',
-    discardBody: 'What you entered will be lost.',
-    keepEditing: 'Keep editing',
     signerUnavailable: "Signing isn't available in this build yet.",
     locked: 'Vigil is locked. Unlock to send.',
     blocked: 'This send was stopped. Nothing was sent.',
-    sending: 'Sending\u2026',
-    networkDown: 'Sending is off on this network until it is reachable again.',
-    networkDownTitle: 'Network unreachable',
-    reviewNeedsAmount: 'Enter an amount first.',
-    reviewNeedsFee: 'Waiting for the network fee.',
-    continueNeedsRecipient: 'Enter or pick a recipient first.',
-    continueNeedsTick: 'Tick the box above first.',
-    watchOnly: "This is a watch-only account. Vigil can show it, but can't send from it.",
   },
   receive: {
     title: 'Receive',
