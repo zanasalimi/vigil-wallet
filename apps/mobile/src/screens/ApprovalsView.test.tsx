@@ -1,8 +1,15 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import type { ApprovalsState, ChainView } from '../approvals/controller';
+import { permit2 } from '../approvals/confirm';
+import type { RevokedItem } from '../approvals/revoked';
 import type { ApprovalRow } from '../approvals/rows';
+import type { RevokeAllState } from '../approvals/useRevokeAll';
+import { approvalsCopy } from '../copy/approvals';
+import { componentCopy } from '../copy/components';
 import { copy } from '../copy/copy';
+import { theme } from '../theme';
+import { formatUpdated } from '../time/time';
 import { ApprovalsView, type ApprovalsViewProps } from './ApprovalsView';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -12,13 +19,14 @@ jest.mock('react-native-safe-area-context', () => ({
 
 const now = 1_800_000_000_000;
 const day = 86_400_000;
+const spender = '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E';
 
 function row(overrides: Partial<ApprovalRow> = {}): ApprovalRow {
   return {
     key: '11155111|erc20|usdc|router|',
     chainId: 11155111,
     token: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
-    spender: '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E',
+    spender,
     standard: 'erc20',
     tokenId: null,
     amount: 5_000_000n,
@@ -46,6 +54,8 @@ function chain(overrides: Partial<ChainView> = {}): ChainView {
   };
 }
 
+const idle: RevokeAllState = { phase: 'idle', place: 0, total: 0, revoked: 0, keeps: 0 };
+
 function props(
   chains: ChainView[],
   overrides: Partial<ApprovalsViewProps> = {},
@@ -58,6 +68,18 @@ function props(
     onRevoke: jest.fn(),
     onRetry: jest.fn(),
     onDismissNotice: jest.fn(),
+    explainerSeen: true,
+    onDismissExplainer: jest.fn(),
+    revoked: [],
+    refreshing: false,
+    onRefresh: jest.fn(),
+    revokeAll: {
+      state: idle,
+      onStart: jest.fn(),
+      onStop: jest.fn(),
+      onKeepWaiting: jest.fn(),
+      onReset: jest.fn(),
+    },
     ...overrides,
   };
 }
@@ -69,20 +91,49 @@ const risky = row({
   amount: 2n ** 256n - 1n,
 });
 
-describe('ApprovalsView', () => {
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe('ApprovalsView list', () => {
   it('lists each approval with its amount, age and badge word', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row(), risky] })])} />);
     expect(screen.getByText('Verified')).toBeOnTheScreen();
     expect(screen.getByText('Not a contract')).toBeOnTheScreen();
-    expect(screen.getByText('5 USDC · 3 days')).toBeOnTheScreen();
-    expect(screen.getByText('Unlimited USDC · 3 days')).toBeOnTheScreen();
-    expect(screen.getByText('2 approvals')).toBeOnTheScreen();
+    expect(screen.getByText('0x3bFA…e48E · 5 USDC · 3 days')).toBeOnTheScreen();
+    expect(screen.getByText('0x7a9F…2cE0 · USDC · 3 days')).toBeOnTheScreen();
+    expect(screen.getByText('2 apps can spend your tokens')).toBeOnTheScreen();
+  });
+
+  it('says Unlimited in red, with the word, on an unlimited approval', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [risky] })])} />);
+    expect(
+      within(screen.getByTestId('approval-risky')).getByText(approvalsCopy.unlimited),
+    ).toHaveStyle({
+      color: theme.color.status.danger,
+    });
+  });
+
+  it('names an app "An app" with its short address, never a name taken from the app', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    expect(screen.getByText(approvalsCopy.anAppTitle)).toBeOnTheScreen();
+  });
+
+  it('names only what the app itself knows, such as Permit2', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row({ spender: permit2 })] })])} />);
+    expect(screen.getByText('Permit2')).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.anAppTitle)).toBeNull();
+  });
+
+  it('says one app in the singular', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    expect(screen.getByText('1 app can spend your tokens')).toBeOnTheScreen();
   });
 
   it('says Unverified token on the row and in the detail for a token outside the list', async () => {
     const odd = row({ key: 'odd', tokenListed: false });
     await render(<ApprovalsView {...props([chain({ rows: [odd] })])} />);
-    expect(screen.getByText('5 USDC · 3 days · Unverified token')).toBeOnTheScreen();
+    expect(screen.getByText('0x3bFA…e48E · 5 USDC · 3 days · Unverified token')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('approval-odd'));
     expect(screen.getAllByText('Unverified token').length).toBeGreaterThan(0);
   });
@@ -94,29 +145,17 @@ describe('ApprovalsView', () => {
 
   it('puts the riskiest row first', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row(), risky] })])} />);
-    const rows = screen.getAllByTestId(/^approval-/);
+    const rows = screen.getAllByTestId(/^approval-(?!progress)/);
     expect(rows[0]).toHaveProp('testID', 'approval-risky');
-  });
-
-  it('says there are no approvals when the scan found none', async () => {
-    await render(<ApprovalsView {...props([chain()])} />);
-    expect(screen.getByText('No approvals')).toBeOnTheScreen();
-    expect(screen.getByText('No contract can move your tokens right now.')).toBeOnTheScreen();
-    expect(screen.getByText('0 approvals')).toBeOnTheScreen();
   });
 
   it('filters, and offers all approvals when a filter has none', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
     await fireEvent.press(screen.getByText('Risky'));
     expect(screen.getByText('Nothing in this filter')).toBeOnTheScreen();
+    expect(screen.getByText(copy.approvals.filterEmptyBody)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Show all approvals'));
-    expect(screen.getByText('5 USDC · 3 days')).toBeOnTheScreen();
-  });
-
-  it('shows skeletons and the looking-for text on the first scan', async () => {
-    await render(<ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })])} />);
-    expect(screen.getByText('Looking for approvals on Sepolia')).toBeOnTheScreen();
-    expect(screen.queryByText('No approvals')).toBeNull();
+    expect(screen.getByText('0x3bFA…e48E · 5 USDC · 3 days')).toBeOnTheScreen();
   });
 
   it('shows the rows so far and the scanning footer while backfilling', async () => {
@@ -125,15 +164,94 @@ describe('ApprovalsView', () => {
     expect(screen.getByText('Still scanning older activity. Showing 1 so far.')).toBeOnTheScreen();
   });
 
-  it('keeps the cached list when offline, says when it was updated and disables revoke', async () => {
-    const view = props([
-      chain({ status: 'offline', cached: true, rows: [row()], updatedAtMs: now - 5 * 60_000 }),
-    ]);
-    await render(<ApprovalsView {...view} />);
-    expect(screen.getByText('Updated 5 min ago')).toBeOnTheScreen();
+  it('shows the network chips only with more than one network, and filters by them', async () => {
+    const other = chain({ chainId: 84532, name: 'Base Sepolia', rows: [risky] });
+    await render(<ApprovalsView {...props([chain({ rows: [row()] }), other])} />);
+    await fireEvent.press(screen.getByLabelText('Base Sepolia'));
+    expect(screen.queryByText('0x3bFA…e48E · 5 USDC · 3 days')).toBeNull();
+    expect(screen.getByText('Not a contract')).toBeOnTheScreen();
+  });
+
+  it('refreshes on pull', async () => {
+    const onRefresh = jest.fn();
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })], { onRefresh })} />);
+    const list = screen.getByTestId('approvals-list');
+    await act(() => {
+      (
+        list.props as { refreshControl: { props: { onRefresh: () => void } } }
+      ).refreshControl.props.onRefresh();
+    });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the same words in the same order for any install', async () => {
+    const words = () =>
+      screen.queryAllByText(/.+/).map((node) => String(node.props['children'] as unknown));
+    const first = await render(<ApprovalsView {...props([chain({ rows: [row(), risky] })])} />);
+    const one = words();
+    await first.unmount();
+    await render(<ApprovalsView {...props([chain({ rows: [row(), risky] })])} />);
+    expect(words()).toEqual(one);
+    expect(words().join(' ')).not.toMatch(/decoy|duress|demo|fake/i);
+  });
+});
+
+describe('ApprovalsView first open', () => {
+  it('shows the one calm line, and Got it dismisses it for good', async () => {
+    const onDismissExplainer = jest.fn();
+    await render(
+      <ApprovalsView
+        {...props([chain({ rows: [row()] })], { explainerSeen: false, onDismissExplainer })}
+      />,
+    );
+    expect(screen.getByText(approvalsCopy.explainer.line)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('approvals-explainer-dismiss'));
+    expect(onDismissExplainer).toHaveBeenCalledTimes(1);
+  });
+
+  it('is dismissed by use: opening an approval counts', async () => {
+    const onDismissExplainer = jest.fn();
+    await render(
+      <ApprovalsView
+        {...props([chain({ rows: [row()] })], { explainerSeen: false, onDismissExplainer })}
+      />,
+    );
     await fireEvent.press(screen.getByTestId('approval-' + row().key));
-    expect(screen.getByText("You're offline. Revoking needs a connection.")).toBeOnTheScreen();
-    expect(screen.getByTestId('approval-revoke')).toBeDisabled();
+    expect(onDismissExplainer).toHaveBeenCalled();
+  });
+
+  it('does not come back once it was seen', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    expect(screen.queryByTestId('approvals-explainer')).toBeNull();
+  });
+});
+
+describe('ApprovalsView empty, loading and error', () => {
+  it('says there are no approvals yet when the scan found none', async () => {
+    await render(<ApprovalsView {...props([chain()])} />);
+    expect(screen.getByText(approvalsCopy.empty.title)).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.empty.body)).toBeOnTheScreen();
+    expect(screen.queryByTestId('approvals-summary')).toBeNull();
+  });
+
+  it('shows skeletons, then Getting your approvals at 2 s and Try again at 10 s', async () => {
+    jest.useFakeTimers();
+    const onRetry = jest.fn();
+    await render(
+      <ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })], { onRetry })} />,
+    );
+    expect(screen.getByText('Looking for approvals on Sepolia')).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
+    expect(screen.queryByText(approvalsCopy.loadingWords)).toBeNull();
+    await act(() => {
+      jest.advanceTimersByTime(2100);
+    });
+    expect(screen.getByText(approvalsCopy.loadingWords)).toBeOnTheScreen();
+    await act(() => {
+      jest.advanceTimersByTime(8000);
+    });
+    await fireEvent.press(screen.getByText(approvalsCopy.tryAgain));
+    expect(onRetry).toHaveBeenCalledWith(11155111);
   });
 
   it('says so when offline with nothing cached', async () => {
@@ -143,23 +261,7 @@ describe('ApprovalsView', () => {
       />,
     );
     expect(screen.getByText("You're offline. Connect to see your approvals.")).toBeOnTheScreen();
-  });
-
-  it('keeps the list and warns of limited protection when the server is down', async () => {
-    await render(
-      <ApprovalsView
-        {...props([
-          chain({
-            status: 'unavailable',
-            cached: true,
-            rows: [row()],
-            updatedAtMs: now - 2 * 3600_000,
-          }),
-        ])}
-      />,
-    );
-    expect(screen.getByText('Limited protection')).toBeOnTheScreen();
-    expect(screen.getByText('Verified')).toBeOnTheScreen();
+    expect(screen.getByText(copy.approvals.offlineEmptyBody)).toBeOnTheScreen();
   });
 
   it('shows the retry error with no cache when the server is down', async () => {
@@ -172,6 +274,7 @@ describe('ApprovalsView', () => {
     expect(
       screen.getByText("Couldn't load approvals. Vigil's server didn't answer."),
     ).toBeOnTheScreen();
+    expect(screen.getByText(copy.approvals.backendDownBody)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Retry'));
     expect(onRetry).toHaveBeenCalledWith(11155111);
   });
@@ -191,17 +294,69 @@ describe('ApprovalsView', () => {
     expect(onRetry).toHaveBeenCalledWith(84532);
     expect(screen.getByText('Verified')).toBeOnTheScreen();
   });
+});
 
-  it('opens a detail sheet with the full address, the reasons and a revoke button', async () => {
+describe('ApprovalsView offline and stale', () => {
+  const offlineView = () =>
+    props([
+      chain({ status: 'offline', cached: true, rows: [row()], updatedAtMs: now - 5 * 60_000 }),
+    ]);
+
+  it('keeps the cached list and says when it was seen, with how to refresh', async () => {
+    await render(<ApprovalsView {...offlineView()} />);
+    expect(screen.getByText(approvalsCopy.stale('5 min ago'))).toBeOnTheScreen();
+    expect(screen.getByText('Verified')).toBeOnTheScreen();
+  });
+
+  it('says the same when the server is down but the list is cached', async () => {
+    const seen = now - 2 * 3600_000;
+    await render(
+      <ApprovalsView
+        {...props([
+          chain({ status: 'unavailable', cached: true, rows: [row()], updatedAtMs: seen }),
+        ])}
+      />,
+    );
+    expect(screen.getByText(approvalsCopy.stale(formatUpdated(seen, now)))).toBeOnTheScreen();
+  });
+
+  it('turns the swipe off and disables Revoke with the reason in text', async () => {
+    await render(<ApprovalsView {...offlineView()} />);
+    expect(screen.getByTestId('approval-' + row().key)).not.toHaveProp('accessibilityActions');
+    await fireEvent.press(screen.getByTestId('approval-' + row().key));
+    expect(screen.getByTestId('approval-offline')).toHaveTextContent(approvalsCopy.offlineReason);
+    expect(screen.getByTestId('approval-revoke')).toBeDisabled();
+  });
+
+  it('disables Revoke all, and says why in text', async () => {
+    await render(<ApprovalsView {...offlineView()} />);
+    expect(screen.getByTestId('approvals-revoke-all')).toBeDisabled();
+    expect(screen.getByText(approvalsCopy.offlineReason)).toBeOnTheScreen();
+  });
+});
+
+describe('ApprovalsView revoke', () => {
+  it('opens a detail with the full address, the reasons and a visible Revoke button', async () => {
     const onRevoke = jest.fn();
     await render(<ApprovalsView {...props([chain({ rows: [risky] })], { onRevoke })} />);
     await fireEvent.press(screen.getByTestId('approval-risky'));
     expect(screen.getByText(copy.reasons.spender_is_eoa.title)).toBeOnTheScreen();
     expect(screen.getByTestId('approval-address')).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.detail.appAddress)).toBeOnTheScreen();
     await act(async () => {
       await fireEvent.press(screen.getByTestId('approval-revoke'));
     });
     expect(onRevoke).toHaveBeenCalledWith(risky);
+  });
+
+  it('offers Revoke as an accessibility action that opens the same detail, never signing', async () => {
+    const onRevoke = jest.fn();
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })], { onRevoke })} />);
+    await fireEvent(screen.getByTestId('approval-' + row().key), 'accessibilityAction', {
+      nativeEvent: { actionName: 'revoke' },
+    });
+    expect(onRevoke).not.toHaveBeenCalled();
+    expect(screen.getByTestId('approval-revoke')).toBeOnTheScreen();
   });
 
   it('explains a reason with the shared reason copy, and says so for one it does not know', async () => {
@@ -213,16 +368,6 @@ describe('ApprovalsView', () => {
     await fireEvent.press(screen.getByTestId('approval-odd'));
     expect(screen.getByText(copy.reasons.spender_young.title)).toBeOnTheScreen();
     expect(screen.getByText(copy.approvals.unknownReason)).toBeOnTheScreen();
-  });
-
-  it('opens the same sheet from the swipe action, never signing', async () => {
-    const onRevoke = jest.fn();
-    await render(<ApprovalsView {...props([chain({ rows: [row()] })], { onRevoke })} />);
-    await fireEvent(screen.getByTestId('approval-' + row().key), 'accessibilityAction', {
-      nativeEvent: { actionName: 'revoke' },
-    });
-    expect(onRevoke).not.toHaveBeenCalled();
-    expect(screen.getByTestId('approval-revoke')).toBeOnTheScreen();
   });
 
   it('explains a badge in one line', async () => {
@@ -247,38 +392,65 @@ describe('ApprovalsView', () => {
     expect(screen.getByTestId('approval-revoke')).toBeDisabled();
   });
 
-  it('shows a row that is being revoked as busy, without a second revoke', async () => {
-    const view = props([chain({ rows: [row()] })]);
-    view.state.revoking = new Set([row().key]);
-    await render(<ApprovalsView {...view} />);
-    expect(screen.getByText('Revoking…', { exact: false })).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('approval-' + row().key));
-    expect(screen.queryByTestId('approval-revoke')).toBeNull();
-  });
-
-  it('replaces revoke with the watch-only line', async () => {
+  it('replaces revoke with the watch-only line and offers no Revoke all', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row()] })], { watchOnly: true })} />);
+    expect(screen.queryByTestId('approvals-revoke-all')).toBeNull();
     await fireEvent.press(screen.getByTestId('approval-' + row().key));
     expect(screen.getByText('Watch-only account. Import its key to revoke.')).toBeOnTheScreen();
     expect(screen.queryByTestId('approval-revoke')).toBeNull();
   });
 
-  it('keeps a failed revoke on screen as a banner until it is dismissed', async () => {
+  it('shows a row being revoked with a spinner, and no second revoke', async () => {
+    const view = props([chain({ rows: [row()] })]);
+    view.state.revoking = new Set([row().key]);
+    await render(<ApprovalsView {...view} />);
+    expect(screen.getByText(approvalsCopy.revoking, { exact: false })).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId('approval-' + row().key)).getByTestId(/^spinner/, {
+        includeHiddenElements: true,
+      }),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('approval-' + row().key));
+    expect(screen.queryByTestId('approval-revoke')).toBeNull();
+  });
+
+  it('climbs the wait on that row: Removing access at 2 s, Keep waiting at 10 s', async () => {
+    jest.useFakeTimers();
+    const view = props([chain({ rows: [row()] })]);
+    view.state.revoking = new Set([row().key]);
+    await render(<ApprovalsView {...view} />);
+    await act(() => {
+      jest.advanceTimersByTime(2100);
+    });
+    expect(screen.getByText(approvalsCopy.removing)).toBeOnTheScreen();
+    await act(() => {
+      jest.advanceTimersByTime(8000);
+    });
+    expect(screen.getByText(componentCopy.slowOp.stuck)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(approvalsCopy.keepWaiting));
+    expect(screen.queryByText(componentCopy.slowOp.stuck)).toBeNull();
+  });
+
+  it('names the app in the error after a failed revoke, until it is dismissed', async () => {
     const onDismissNotice = jest.fn();
     const view = props([chain({ rows: [row()] })], { onDismissNotice });
-    view.state.notice = { kind: 'revoke-failed' };
-    await render(<ApprovalsView {...view} />);
+    const { rerender } = await render(<ApprovalsView {...view} />);
+    await fireEvent.press(screen.getByTestId('approval-' + row().key));
+    await act(async () => {
+      await fireEvent.press(screen.getByTestId('approval-revoke'));
+    });
+    await rerender(
+      <ApprovalsView {...view} state={{ ...view.state, notice: { kind: 'revoke-failed' } }} />,
+    );
     expect(screen.getByTestId('approvals-notice')).toBeOnTheScreen();
-    expect(
-      screen.getByText("The revoke didn't go through. The approval is still active. Try again."),
-    ).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.revokeError('0x3bFA…e48E'))).toBeOnTheScreen();
     expect(screen.queryByTestId('toast')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
     expect(onDismissNotice).toHaveBeenCalledTimes(1);
   });
 
   it.each([
-    ['revoke-offline', "You're offline. Revoking needs a connection."],
+    ['revoke-offline', approvalsCopy.offlineReason],
     ['short-of-fee', 'You need 0.00042 ETH more on Sepolia to pay the network fee.'],
   ] as const)('shows %s as a banner, not a toast', async (kind, text) => {
     const view = props([chain({ rows: [row()] })]);
@@ -291,65 +463,9 @@ describe('ApprovalsView', () => {
     expect(screen.queryByTestId('toast')).toBeNull();
   });
 
-  it('describes the pill with the risky count and the tone as a value', async () => {
-    await render(
-      <ApprovalsView
-        {...props([
-          chain({
-            rows: [
-              row(),
-              row({
-                key: 'x',
-                risk: { level: 'red', badge: 'reported', reasons: ['phishing_address'] },
-              }),
-            ],
-          }),
-        ])}
-      />,
-    );
-    const pill = screen.getByTestId('guard-pill');
-    expect(pill).toHaveProp('accessibilityLabel', '2 approvals, 1 risky');
-    expect(pill).toHaveProp('accessibilityValue', { text: 'Danger' });
-  });
-
-  it('gives the empty filter and the failed states a body, not just a title', async () => {
-    const first = await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
-    await fireEvent.press(screen.getByText('Risky'));
-    expect(screen.getByText(copy.approvals.filterEmptyBody)).toBeOnTheScreen();
-    await first.unmount();
-    const second = await render(
-      <ApprovalsView
-        {...props([chain({ status: 'offline', updatedAtMs: null, cached: false })])}
-      />,
-    );
-    expect(screen.getByText(copy.approvals.offlineEmptyBody)).toBeOnTheScreen();
-    await second.unmount();
-    await render(
-      <ApprovalsView {...props([chain({ status: 'unavailable', updatedAtMs: null })])} />,
-    );
-    expect(screen.getByText(copy.approvals.backendDownBody)).toBeOnTheScreen();
-  });
-
-  it('announces what a revoke did and the exact fee shortfall', async () => {
-    const view = props([chain({ rows: [row()] })]);
-    view.state.notice = {
-      kind: 'short-of-fee',
-      chainId: 11155111,
-      shortfall: 420_000_000_000_000n,
-    };
-    await render(<ApprovalsView {...view} />);
-    expect(
-      screen.getByText('You need 0.00042 ETH more on Sepolia to pay the network fee.'),
-    ).toBeOnTheScreen();
-  });
-
   it('toasts a finished revoke with the spender and token', async () => {
     const view = props([chain()]);
-    view.state.notice = {
-      kind: 'revoked',
-      spender: '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E',
-      symbol: 'USDC',
-    };
+    view.state.notice = { kind: 'revoked', spender, symbol: 'USDC' };
     await render(<ApprovalsView {...view} />);
     expect(
       screen.getByText('Revoked. 0x3bFA…e48E can no longer move your USDC.'),
@@ -369,31 +485,83 @@ describe('ApprovalsView', () => {
     expect(screen.queryByText(copy.approvals.permitNote)).toBeNull();
   });
 
-  it('tells the owner when permits they signed could not be cancelled', async () => {
+  it.each([
+    ['not-cancelled', copy.approvals.revokedPermitsLeft('0x3bFA…e48E', 'USDC')],
+    ['cancelled', copy.approvals.revokedPermitsEnded('0x3bFA…e48E', 'USDC')],
+  ] as const)('tells the owner about permits that were %s', async (permits, text) => {
     const view = props([chain()]);
-    view.state.notice = {
-      kind: 'revoked',
-      spender: '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E',
-      symbol: 'USDC',
-      permits: 'not-cancelled',
-    };
+    view.state.notice = { kind: 'revoked', spender, symbol: 'USDC', permits };
     await render(<ApprovalsView {...view} />);
-    expect(
-      screen.getByText(copy.approvals.revokedPermitsLeft('0x3bFA…e48E', 'USDC')),
-    ).toBeOnTheScreen();
+    expect(screen.getByText(text)).toBeOnTheScreen();
+  });
+});
+
+describe('ApprovalsView revoked', () => {
+  it('lists closed items under Revoked', async () => {
+    const revoked: RevokedItem[] = [
+      { key: '0xaa', chainId: 11155111, spender, symbol: 'USDC', atMs: now - 60_000 },
+    ];
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })], { revoked })} />);
+    const section = screen.getByTestId('approvals-revoked');
+    expect(within(section).getByTestId('approvals-revoked-header')).toBeOnTheScreen();
+    expect(within(section).getByText('0x3bFA…e48E · USDC · 1 min ago')).toBeOnTheScreen();
   });
 
-  it('says the signed permits stopped working when they were cancelled', async () => {
-    const view = props([chain()]);
-    view.state.notice = {
-      kind: 'revoked',
-      spender: '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E',
-      symbol: 'USDC',
-      permits: 'cancelled',
-    };
+  it('shows no Revoked section when nothing was revoked', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    expect(screen.queryByTestId('approvals-revoked')).toBeNull();
+  });
+});
+
+describe('ApprovalsView revoke all', () => {
+  it('sits at the foot of the list and asks before it does anything', async () => {
+    const view = props([chain({ rows: [row(), risky] })]);
     await render(<ApprovalsView {...view} />);
-    expect(
-      screen.getByText(copy.approvals.revokedPermitsEnded('0x3bFA…e48E', 'USDC')),
-    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('approvals-revoke-all'));
+    expect(view.revokeAll.onStart).not.toHaveBeenCalled();
+    expect(screen.getByText(approvalsCopy.revokeAll.title)).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.revokeAll.body(2))).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('revoke-all-dialog-confirm'));
+    expect(view.revokeAll.onStart).toHaveBeenCalledWith([risky, row()]);
+  });
+
+  it('cancels from the ghost button without starting', async () => {
+    const view = props([chain({ rows: [row()] })]);
+    await render(<ApprovalsView {...view} />);
+    await fireEvent.press(screen.getByTestId('approvals-revoke-all'));
+    await fireEvent.press(screen.getByTestId('revoke-all-dialog-cancel'));
+    expect(view.revokeAll.onStart).not.toHaveBeenCalled();
+  });
+
+  it('shows Revoking k of n, then Keep waiting and Stop here after 10 s on one approval', async () => {
+    jest.useFakeTimers();
+    const view = props([chain({ rows: [row(), risky] })]);
+    view.revokeAll.state = { ...idle, phase: 'running', place: 2, total: 3 };
+    await render(<ApprovalsView {...view} />);
+    expect(screen.getByText('Revoking 2 of 3')).toBeOnTheScreen();
+    expect(screen.getByTestId('approvals-revoke-all')).toBeDisabled();
+    await act(() => {
+      jest.advanceTimersByTime(10_100);
+    });
+    await fireEvent.press(screen.getByText(approvalsCopy.revokeAll.keepWaiting));
+    expect(view.revokeAll.onKeepWaiting).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText(approvalsCopy.revokeAll.stop));
+    expect(view.revokeAll.onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what stayed revoked after Stop here', async () => {
+    const view = props([chain({ rows: [row()] })]);
+    view.revokeAll.state = { ...idle, phase: 'stopped', revoked: 2, total: 3 };
+    await render(<ApprovalsView {...view} />);
+    expect(screen.getByText(approvalsCopy.revokeAll.stopped(2))).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('approvals-revoke-all-done'));
+    expect(view.revokeAll.onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when every approval was revoked', async () => {
+    const view = props([chain()]);
+    view.revokeAll.state = { ...idle, phase: 'finished', revoked: 3, total: 3 };
+    await render(<ApprovalsView {...view} />);
+    expect(screen.getByText(approvalsCopy.revokeAll.finished)).toBeOnTheScreen();
   });
 });
