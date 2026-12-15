@@ -72,3 +72,7 @@ workspace = true
 [[test]]
 name = "device_release"
 required-features = ["signer"]
+
+[[test]]
+name = "book"
+required-features = ["signer"]

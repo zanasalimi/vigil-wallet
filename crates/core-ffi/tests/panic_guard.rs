@@ -21,6 +21,7 @@ const INFALLIBLE: &[&str] = &[
     "max_owned_vaults",
     "max_guarded_vaults",
     "vault_slots",
+    "book_empty",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vigil_core::pairing as core;
 
+use super::book::{ReleaseTicket, guarding_book};
 use super::session::Session;
 use crate::frame::{Frame, PairParams, PairRole};
 use crate::guard::{Internal, guarded};
@@ -212,14 +213,16 @@ pub fn pair_verify_move(
 /// accepts, so a little clock difference between the phones cannot make it unusable.
 const RELEASE_WINDOW_SECS: u64 = 240;
 
-/// What a request that passed every check says, for the guardian to show and sign.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+/// What a request that passed every check says, for the guardian to show and sign, with the
+/// ticket that alone lets the guardian answer it.
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct ReleaseRequest {
     pub tx: crate::vault::SafeTx,
     /// 32 bytes, computed here from `tx`.
     pub safe_tx_hash: Vec<u8>,
     /// 65 bytes, already checked against the main phone's account.
     pub owner_signature: Vec<u8>,
+    pub ticket: Arc<ReleaseTicket>,
 }
 
 fn signature_bytes(bytes: &[u8]) -> Result<[u8; 65], PairError> {
@@ -255,42 +258,38 @@ pub fn pair_sign_release_request(
     })
 }
 
-/// The request in `frame`, if it is fresh, was made by the main phone this guardian paired with
-/// and names a vault in `vaults` that records this phone as its guardian.
+/// The request in `frame`, if it is fresh, names a vault this persona guards and was made by
+/// the owner of the pairing that holds that vault, and no other.
 #[uniffi::export]
 pub fn pair_verify_release_request(
-    record: PairedRecord,
+    book: Vec<u8>,
     frame: Frame,
-    vaults: Vec<crate::policy::VaultRef>,
 ) -> Result<ReleaseRequest, PairError> {
     guarded(|| {
-        let record = core::PairedRecord::try_from(record)?;
+        let book = guarding_book(&book)?;
         let frame = core::Frame::try_from(&frame).map_err(|_| PairError::BadFrame)?;
-        let vaults = vaults
-            .iter()
-            .map(vigil_core::policy::VaultRef::try_from)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| PairError::BadFrame)?;
-        let request = core::verify_release_request(&record, &frame, &vaults, now()?)
-            .map_err(PairError::from)?;
+        let ticket = book.verify_release_request(&frame, now()?)?;
+        let request = ticket.request();
         Ok(ReleaseRequest {
             tx: (&request.tx).into(),
             safe_tx_hash: request.safe_tx_hash.to_vec(),
             owner_signature: request.owner_signature.to_vec(),
+            ticket: ReleaseTicket::new(ticket),
         })
     })
 }
 
-/// The answer frame carrying the guardian's signature over `tx`.
+/// The answer frame carrying the guardian's signature over the ticket's transaction, while the
+/// ticket's pairing still guards its vault and the ticket has not expired.
 #[uniffi::export]
 pub fn pair_release_reply(
-    record: PairedRecord,
-    tx: crate::vault::SafeTx,
+    book: Vec<u8>,
+    ticket: Arc<ReleaseTicket>,
     signature: Vec<u8>,
 ) -> Result<Frame, PairError> {
     guarded(|| {
-        let record = core::PairedRecord::try_from(record)?;
-        core::release_reply(&record, &safe_tx(&tx)?, &signature_bytes(&signature)?)
+        guarding_book(&book)?
+            .release_reply(ticket.inner(), &signature_bytes(&signature)?, now()?)
             .map(Into::into)
             .map_err(PairError::from)
     })

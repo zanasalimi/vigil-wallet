@@ -4,6 +4,7 @@
 //! BIP-39 word indices.
 
 mod alerts;
+mod book;
 mod errors;
 mod hardware;
 mod pairing;
@@ -16,6 +17,14 @@ use vigil_core::keys as core;
 use zeroize::Zeroizing;
 
 pub use alerts::{FilterEntry, FilterUpdate, wake_matches};
+pub use book::{
+    BookError, BookPairing, BookView, CancelPlan, DelayReads, GuardianCandidate, GuardianKey,
+    PairKey, PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan, SuccessorView, VaultKey,
+    VaultRole, VaultSlot, VaultView, book_abandon, book_cosigned, book_delay_nonce_reads,
+    book_empty, book_forget, book_from_record_json, book_guardian_cancel_plan, book_handing_over,
+    book_joined, book_paired, book_planned, book_provisional, book_record, book_recovered,
+    book_renamed, book_replaced, book_slot_plan, book_staged, book_verified, book_view,
+};
 pub use errors::{BackupError, KeyError, UnlockError};
 pub use hardware::{HardwareBinding, HardwareError, HardwareKind, SlotId};
 pub use pairing::{

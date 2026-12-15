@@ -14,10 +14,11 @@ use std::sync::Arc;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
-    Confirmation, Frame, HardwareBinding, HardwareError, HardwareKind, KdfParams, PairError,
-    PairParams, PairedRecord, Pairing, PolicyOutcome, Requester, SafeOperation, SafeSignature,
-    SafeTx, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId, SlotMode, Summary,
-    VaultConfig, VaultParams, VaultRef, frame_decode, frame_encode, pair_release_reply,
+    Confirmation, Frame, GuardianKey, HardwareBinding, HardwareError, HardwareKind, KdfParams,
+    PairError, PairKey, PairParams, PairedRecord, Pairing, PolicyOutcome, Requester, SafeOperation,
+    SafeSignature, SafeTx, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
+    SlotMode, Summary, VaultConfig, VaultKey, VaultParams, VaultRef, book_empty, book_forget,
+    book_paired, book_provisional, frame_decode, frame_encode, pair_release_reply,
     pair_sign_release_request, pair_verify_release_reply, pair_verify_release_request, provision,
     safe_exec_call, safe_tx_hash, unlock, vault_plan,
 };
@@ -90,6 +91,8 @@ struct Pair {
     guardian: Arc<Session>,
     main_record: PairedRecord,
     guardian_record: PairedRecord,
+    /// The guardian's book, holding the vault as a provisional pin.
+    guardian_book: Vec<u8>,
     config: VaultConfig,
 }
 
@@ -125,10 +128,22 @@ fn paired(main_entropy: u8, guardian_entropy: u8) -> Pair {
     Pair {
         main,
         guardian,
+        guardian_book: guardian_book(&guardian_record, &config),
         main_record,
         guardian_record,
         config,
     }
+}
+
+/// The book only checks that the key's address is the one the pairing proved; which key the
+/// session derives it from is the session's concern, so any index stands in here.
+fn guardian_book(record: &PairedRecord, config: &VaultConfig) -> Vec<u8> {
+    let key = PairKey::Guardian {
+        key: GuardianKey::Tree { index: 0 },
+        address: record.own.clone(),
+    };
+    let book = book_paired(book_empty(), record.clone(), key).unwrap();
+    book_provisional(book, record.transcript.clone(), vault_ref(config)).unwrap()
 }
 
 fn vault_ref(config: &VaultConfig) -> VaultRef {
@@ -207,12 +222,7 @@ fn a_withdrawal_both_owners_sign_is_summarised_alike_and_assembles() {
         )
         .unwrap(),
     );
-    let seen = pair_verify_release_request(
-        pair.guardian_record.clone(),
-        request,
-        vec![vault_ref(&pair.config)],
-    )
-    .unwrap();
+    let seen = pair_verify_release_request(pair.guardian_book.clone(), request).unwrap();
     assert_eq!(seen.tx, tx);
     assert_eq!(seen.safe_tx_hash, safe_tx_hash(tx.clone()).unwrap());
 
@@ -223,7 +233,7 @@ fn a_withdrawal_both_owners_sign_is_summarised_alike_and_assembles() {
     assert_eq!(guardian_summary.vault, main_summary.vault);
     assert_eq!(guardian_summary.transaction, main_summary.transaction);
     let reply = across(
-        pair_release_reply(pair.guardian_record.clone(), seen.tx, guardian_signature).unwrap(),
+        pair_release_reply(pair.guardian_book.clone(), seen.ticket, guardian_signature).unwrap(),
     );
     let theirs = pair_verify_release_reply(pair.main_record.clone(), tx.clone(), reply).unwrap();
     let ours = SafeSignature {
@@ -266,15 +276,65 @@ fn a_guardian_install_cannot_start_a_request_and_a_wallet_cannot_read_one() {
         )
         .unwrap(),
     );
+    // The owner's book holds no vault it guards, so it reads no request.
+    let owner_book = book_paired(
+        book_empty(),
+        pair.main_record.clone(),
+        PairKey::Account { index: 0 },
+    )
+    .unwrap();
     assert_eq!(
-        pair_verify_release_request(
-            pair.main_record.clone(),
-            request,
-            vec![vault_ref(&pair.config)]
-        )
-        .err(),
+        pair_verify_release_request(owner_book, request.clone()).err(),
+        Some(PairError::BadParams)
+    );
+    assert_eq!(
+        pair_verify_release_request(vec![0xff], request).err(),
         Some(PairError::NotAvailable)
     );
+}
+
+#[test]
+fn a_ticket_answers_only_while_its_pairing_still_guards_the_vault() {
+    let pair = paired(1, 2);
+    let tx = withdrawal(&pair.config);
+    let (owner_signature, _) = signed_by(&pair.main, &tx, &pair.config);
+    let request = across(
+        pair_sign_release_request(
+            pair.main.clone(),
+            0,
+            pair.main_record.clone(),
+            tx,
+            owner_signature,
+        )
+        .unwrap(),
+    );
+    let seen = pair_verify_release_request(pair.guardian_book.clone(), request).unwrap();
+    assert_eq!(
+        seen.ticket.vault(),
+        VaultKey {
+            chain_id: pair.config.chain_id,
+            safe: pair.config.safe.clone(),
+        }
+    );
+    assert!(seen.ticket.expires_at() > now());
+    let (guardian_signature, _) = signed_by(&pair.guardian, &seen.tx, &pair.config);
+    let forgotten = book_forget(pair.guardian_book.clone(), seen.ticket.vault()).unwrap();
+    assert_eq!(
+        pair_release_reply(forgotten, seen.ticket.clone(), guardian_signature.clone()).err(),
+        Some(PairError::NotAvailable)
+    );
+    // A signature by any other key is not the guardian's answer.
+    let (owner_signature, _) = signed_by(&pair.main, &seen.tx, &pair.config);
+    assert_eq!(
+        pair_release_reply(
+            pair.guardian_book.clone(),
+            seen.ticket.clone(),
+            owner_signature
+        )
+        .err(),
+        Some(PairError::BadSignature)
+    );
+    assert!(pair_release_reply(pair.guardian_book, seen.ticket, guardian_signature).is_ok());
 }
 
 #[test]
