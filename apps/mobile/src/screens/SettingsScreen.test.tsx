@@ -148,13 +148,13 @@ describe('SettingsScreen', () => {
     it('changes the PIN natively and confirms with a toast', async () => {
       const { vault } = await mount();
       await fireEvent.press(screen.getByTestId('settings-change-pin'));
-      expect(vault.calls).toContain('changePin');
+      expect(vault.calls).toContain('changePassword');
       expect(await screen.findByText(copy.security.pinChanged)).toBeOnTheScreen();
     });
 
     it('says nothing when the PIN change is cancelled', async () => {
       const vault = fakeVault();
-      vault.results.changePin = 'cancelled';
+      vault.results.changePassword = 'cancelled';
       await mount({}, vault);
       await fireEvent.press(screen.getByTestId('settings-change-pin'));
       expect(screen.queryByText(copy.security.pinChanged)).toBeNull();
@@ -201,7 +201,7 @@ describe('SettingsScreen', () => {
       expect(vault.calls).toEqual([]);
       expect(screen.getByText(duressCopy.explainerBody)).toBeOnTheScreen();
       await fireEvent.press(screen.getByText(duressCopy.explainerContinue));
-      expect(vault.calls).toEqual(['setDuress']);
+      expect(vault.calls).toEqual(['setSecondPassword']);
     });
 
     it('confirms, remembers it in the persona and then explains biometrics', async () => {

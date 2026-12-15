@@ -247,8 +247,8 @@ describe('app shell', () => {
       const parts = harness();
       parts.shell.start();
       await parts.shell.unlock();
-      await parts.shell.erase('pin', 'welcome');
-      expect(parts.vault.calls).toContain('erase:pin');
+      await parts.shell.erase('password', 'welcome');
+      expect(parts.vault.calls).toContain('erase:password');
       expect(parts.shell.phase.get()).toEqual({ kind: 'onboarding', entry: 'welcome' });
       expect(parts.walletConnect.stop).toHaveBeenCalled();
     });

@@ -2,8 +2,7 @@ import type {
   BackupExportResult,
   BackupSealResult,
   BiometricEnrolResult,
-  ChangePinResult,
-  DuressResult,
+  ChangePasswordResult,
   EraseAuth,
   EraseResult,
   InstallMode,
@@ -18,6 +17,7 @@ import type {
   RecoveryPhraseResult,
   RestoreResult,
   RevealResult,
+  SecondPasswordResult,
   SeedCheckResult,
   SeedHandle,
   SignerCapabilities,
@@ -67,13 +67,13 @@ export type FakeVault = Vault & {
     reveal: RevealResult;
     check: SeedCheckResult;
     pick: PickSeedResult;
-    duress: DuressResult;
+    duress: SecondPasswordResult;
     sealBackup: BackupSealResult;
     exportBackup: BackupExportResult;
     restore: RestoreResult;
     erase: EraseResult;
     enrol: BiometricEnrolResult;
-    changePin: ChangePinResult;
+    changePassword: ChangePasswordResult;
     phrase: RecoveryPhraseResult;
   };
 };
@@ -103,7 +103,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     exists: options.exists ?? true,
     lockout: 0,
     results: {
-      unlock: { status: 'unlocked' },
+      unlock: { status: 'unlocked', mustSetPassword: false },
       provision: { status: 'provisioned', presenceKeys: true },
       reveal: 'done',
       check: 'passed',
@@ -114,7 +114,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       restore: { status: 'restored' },
       erase: 'erased',
       enrol: 'enrolled',
-      changePin: 'changed',
+      changePassword: 'changed',
       phrase: 'done',
     },
     capabilities: () =>
@@ -151,8 +151,8 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       }
       return Promise.resolve(fake.results.provision);
     },
-    setDuress: () => {
-      calls.push('setDuress');
+    setSecondPassword: () => {
+      calls.push('setSecondPassword');
       return Promise.resolve(fake.results.duress);
     },
     unlock: () => {
@@ -174,9 +174,9 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       calls.push('disableBiometrics');
       return Promise.resolve();
     },
-    changePin: () => {
-      calls.push('changePin');
-      return Promise.resolve(fake.results.changePin);
+    changePassword: () => {
+      calls.push('changePassword');
+      return Promise.resolve(fake.results.changePassword);
     },
     showRecoveryPhrase: () => {
       calls.push('showRecoveryPhrase');

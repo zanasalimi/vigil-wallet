@@ -39,7 +39,7 @@ describe('signer JavaScript surface', () => {
         'address',
         'biometricsEnrolled',
         'capabilities',
-        'changePin',
+        'changePassword',
         'checkSeed',
         'decoyAddress',
         'deviceIntegrity',
@@ -56,6 +56,8 @@ describe('signer JavaScript surface', () => {
         'isUnlocked',
         'lock',
         'lockoutRemainingMs',
+        'markOwnPrompt',
+        'ownPromptAgeMs',
         'openStore',
         'pairAbandon',
         'pairAccept',
@@ -77,13 +79,15 @@ describe('signer JavaScript surface', () => {
         'pairReplaced',
         'pairVerified',
         'paired',
+        'passwordRequired',
         'pickSeed',
         'provision',
+        'removeSecondPassword',
         'restoreBackup',
         'revealSeed',
         'sealBackup',
         'sealStore',
-        'setDuress',
+        'setSecondPassword',
         'setScreenSecure',
         'showRecoveryPhrase',
         'sign',
@@ -91,6 +95,7 @@ describe('signer JavaScript surface', () => {
         'updateFilter',
         'wakeMatches',
         'walletExists',
+        'VigilSecretField',
       ].sort(),
     );
   });
@@ -111,13 +116,31 @@ describe('signer JavaScript surface', () => {
     expect(names).toEqual(nativeMethods());
   });
 
-  it('has no name or type that could carry key material, a PIN or a word', () => {
+  it('has no name or type that could carry key material, a password or a word', () => {
     // String literals are outcomes and tags, not values; only identifiers can carry data.
     const code = withoutComments(indexSource).replace(/'[^']*'/g, "''");
     const forbidden =
-      /\b\w*(pin|passphrase|passcode|mnemonic|entropy|privateKey|secret|words?)\w*\b/i;
-    // Flow names and a count, not values: nothing here holds a PIN or a word.
-    const allowed = new Set(['changePin', 'ChangePinResult', 'showRecoveryPhrase', 'wordCount']);
+      /\b\w*(pin|password|passphrase|passcode|mnemonic|entropy|privateKey|secret|words?)\w*\b/i;
+    // Flow names, a flag, a count and the field's outcome types, not values: nothing here
+    // holds a password or a word.
+    const allowed = new Set([
+      'changePassword',
+      'ChangePasswordResult',
+      'setSecondPassword',
+      'removeSecondPassword',
+      'SecondPasswordResult',
+      'passwordRequired',
+      'mustSetPassword',
+      'showRecoveryPhrase',
+      'wordCount',
+      'VigilSecretField',
+      'VigilSecretFieldProps',
+      'SecretFieldState',
+      'SecretOutcome',
+      'SecretPurpose',
+      'SecretSubmitLabel',
+      'secretField',
+    ]);
     const offenders = (code.match(new RegExp(forbidden, 'gi')) ?? []).filter(
       (name) => !allowed.has(name),
     );

@@ -124,7 +124,7 @@ describe('LockScreen', () => {
     vault.unlock = () =>
       new Promise((resolve) => {
         finish = () => {
-          resolve({ status: 'unlocked' });
+          resolve({ status: 'unlocked', mustSetPassword: false });
         };
       });
     await setup(vault);
@@ -194,7 +194,7 @@ describe('LockScreen', () => {
         await jest.advanceTimersByTimeAsync(1300);
       });
       expect(vault.calls).toContain('erase:device');
-      expect(vault.calls).not.toContain('erase:pin');
+      expect(vault.calls).not.toContain('erase:password');
     });
 
     it('can be cancelled without erasing', async () => {

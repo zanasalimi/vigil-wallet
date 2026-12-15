@@ -544,6 +544,6 @@ describe('RecoveryReview', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(vault.calls).toContain('setDuress');
+    expect(vault.calls).toContain('setSecondPassword');
   });
 });

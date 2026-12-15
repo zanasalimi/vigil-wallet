@@ -426,13 +426,13 @@ describe('onboarding, second PIN and finish', () => {
     const { onboarding, vault } = await toDuress();
     onboarding.skipDuress();
     expect(state(onboarding).step).toBe('done');
-    expect(vault.calls).not.toContain('setDuress');
+    expect(vault.calls).not.toContain('setSecondPassword');
   });
 
   it('opens the native entry and moves on once it is set', async () => {
     const { onboarding, vault } = await toDuress();
     await onboarding.setDuress();
-    expect(vault.calls).toContain('setDuress');
+    expect(vault.calls).toContain('setSecondPassword');
     expect(state(onboarding).step).toBe('done');
   });
 

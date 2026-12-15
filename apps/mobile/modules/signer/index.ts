@@ -3,6 +3,14 @@ import { requireOptionalNativeModule } from 'expo';
 import { parseDeviceIntegrity, UNKNOWN_INTEGRITY, type DeviceIntegrity } from './integrity';
 
 export type { AppState, DeviceIntegrity, DeviceState, IntegritySignal } from './integrity';
+export { VigilSecretField } from './secretField';
+export type {
+  SecretFieldState,
+  SecretOutcome,
+  SecretPurpose,
+  SecretSubmitLabel,
+  VigilSecretFieldProps,
+} from './secretField';
 
 /** A response signed natively with the development key, and how to verify it. */
 export interface DevFixture {
@@ -14,9 +22,9 @@ export interface DevFixture {
 }
 
 // Everything below is the whole surface JavaScript has to the signer. It deals in opaque
-// handles, display data and outcomes. No PIN, passphrase, recovery word, seed byte or key
-// crosses it in either direction: PINs and words are typed and shown in native views, and a
-// seed lives in native memory behind a handle until it is provisioned or discarded.
+// handles, display data and outcomes. No password, passphrase, recovery word, seed byte or key
+// crosses it in either direction: passwords and words are typed and shown in native views, and
+// a seed lives in native memory behind a handle until it is provisioned or discarded.
 
 /** Names a seed held in native memory. Meaningless to JavaScript and valid once. */
 export type SeedHandle = string & { readonly __seed: unique symbol };
@@ -42,12 +50,19 @@ export type ProvisionResult =
 /** What an install is for. Both personas share it and it never changes. */
 export type InstallMode = 'wallet' | 'guardian';
 
-export type UnlockResult = { status: 'unlocked' } | { status: 'cancelled' };
+/**
+ * The biometric unlock's answer. A password unlock reports through the field's own event. After
+ * an unlock with a secret that may no longer be set, such as an old PIN, `mustSetPassword` asks
+ * the app to run the password step before anything else.
+ */
+export type UnlockResult =
+  { status: 'unlocked'; mustSetPassword: boolean } | { status: 'cancelled' };
 export type BiometricEnrolResult = 'enrolled' | 'cancelled' | 'unavailable' | 'pin_rejected';
-export type ChangePinResult = 'changed' | 'cancelled' | 'failed';
+export type ChangePasswordResult = 'changed' | 'cancelled' | 'failed';
+export type SecondPasswordResult = 'set' | 'removed' | 'cancelled' | 'failed';
 /** 'checked' means the 3-word check passed during this reveal; viewing alone is only 'done'. */
 export type RecoveryPhraseResult = 'checked' | 'done' | 'cancelled' | 'failed';
-export type EraseAuth = 'pin' | 'device';
+export type EraseAuth = 'password' | 'device';
 export type EraseResult = 'erased' | 'cancelled';
 
 export type PairRole = 'main' | 'guardian';
@@ -316,8 +331,6 @@ export interface OpenedStore {
   document: string;
 }
 
-/** Whether a native flow finished, was closed by the user, or failed. */
-export type DuressResult = 'set' | 'cancelled' | 'failed';
 export type BackupSealResult =
   | { status: 'sealed' }
   | { status: 'cancelled' }
@@ -340,18 +353,32 @@ interface SignerModule {
   pickSeed(): Promise<PickSeedResult>;
   discardSeed(handle: SeedHandle): Promise<void>;
   provision(handle: SeedHandle, mode: InstallMode): Promise<ProvisionResult>;
+  /** Biometric only; resolves `cancelled` without a prompt while the password is required. */
   unlock(): Promise<UnlockResult>;
+  /**
+   * True after a restart, 72 hours without the password, five failed biometric scans or a change
+   * to the enrolled biometrics. The lock screen then shows the field without a biometric prompt.
+   */
+  passwordRequired(): boolean;
   lock(): Promise<void>;
   enrolBiometrics(): Promise<BiometricEnrolResult>;
   disableBiometrics(): Promise<void>;
-  changePin(): Promise<ChangePinResult>;
+  /** Native windows for the current password, then the new one and its repeat. */
+  changePassword(): Promise<ChangePasswordResult>;
   showRecoveryPhrase(): Promise<RecoveryPhraseResult>;
   address(index: number): Promise<string>;
   /** Throws while locked. Known only once a persona is open. */
   installMode(): InstallMode;
   paired(): PairedState;
-  /** Blocks screenshots and recording while a screen that shows a pairing code or a request is open. */
+  /**
+   * Blocks screenshots and recording while a screen that shows balances, addresses, words, codes
+   * or a request is open. Below Android 13 this is also what keeps it out of recents.
+   */
   setScreenSecure(secure: boolean): void;
+  /** Marks a system prompt the app is about to open as its own, so it starts no auto-lock. */
+  markOwnPrompt(): void;
+  /** Milliseconds since a marked prompt opened, or null when none is live (at most 120 s). */
+  ownPromptAgeMs(): number | null;
   pairBegin(
     role: PairRole,
     label: string,
@@ -469,15 +496,20 @@ interface SignerModule {
  */
 interface FlowsModule {
   walletExists(): boolean;
-  /** Milliseconds left of the current PIN lock-out, zero when there is none. */
+  /** Milliseconds left of the current password lock-out, zero when there is none. */
   lockoutRemainingMs(): number;
-  /** Native entry of the second PIN. Weak or equal PINs are refused inside the native view. */
-  setDuress(): Promise<DuressResult>;
+  /**
+   * Seals the other slot under a new second password, the same from either persona: the open
+   * persona's password, the new one (or the one a field staged), a hold and presence.
+   */
+  setSecondPassword(): Promise<SecondPasswordResult>;
+  /** Seals the other slot under a key nobody keeps, after the password, a hold and presence. */
+  removeSecondPassword(): Promise<SecondPasswordResult>;
   /** Native password field, Rust strength check and KDF; keeps the sealed file in native memory. */
   sealBackup(): Promise<BackupSealResult>;
   /** Hands the sealed file to the platform share sheet or document picker. */
   exportBackup(): Promise<BackupExportResult>;
-  /** Document picker, native password field and PIN creation; restores and unlocks. */
+  /** Document picker, native backup password field and password creation; restores and unlocks. */
   restoreBackup(mode: InstallMode): Promise<RestoreResult>;
 }
 
@@ -535,7 +567,8 @@ function flows(): FlowsModule {
   if (
     native?.walletExists === undefined ||
     native.lockoutRemainingMs === undefined ||
-    native.setDuress === undefined ||
+    native.setSecondPassword === undefined ||
+    native.removeSecondPassword === undefined ||
     native.sealBackup === undefined ||
     native.exportBackup === undefined ||
     native.restoreBackup === undefined
@@ -631,8 +664,20 @@ export function disableBiometrics(): Promise<void> {
   return signer().disableBiometrics();
 }
 
-export function changePin(): Promise<ChangePinResult> {
-  return signer().changePin();
+export function changePassword(): Promise<ChangePasswordResult> {
+  return signer().changePassword();
+}
+
+export function passwordRequired(): boolean {
+  return signer().passwordRequired();
+}
+
+export function markOwnPrompt(): void {
+  signer().markOwnPrompt();
+}
+
+export function ownPromptAgeMs(): number | null {
+  return signer().ownPromptAgeMs();
 }
 
 export function showRecoveryPhrase(): Promise<RecoveryPhraseResult> {
@@ -793,8 +838,12 @@ export function lockoutRemainingMs(): number {
   return flows().lockoutRemainingMs();
 }
 
-export function setDuress(): Promise<DuressResult> {
-  return flows().setDuress();
+export function setSecondPassword(): Promise<SecondPasswordResult> {
+  return flows().setSecondPassword();
+}
+
+export function removeSecondPassword(): Promise<SecondPasswordResult> {
+  return flows().removeSecondPassword();
 }
 
 export function sealBackup(): Promise<BackupSealResult> {
