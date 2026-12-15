@@ -122,6 +122,7 @@ export const tokens = {
     full: 9999,
     lg: 22,
     md: 18,
+    plate: 36,
     sm: 14,
     tile: 24,
     xl: 28,

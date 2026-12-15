@@ -1,6 +1,7 @@
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 
 import { iconGlyphs } from './iconGlyphs';
+import { roundedRectPath } from './roundedRect';
 
 export type IconName = keyof typeof iconGlyphs;
 
@@ -50,13 +51,9 @@ export function Icon({ name, size = 22, color, testID }: IconProps) {
             );
           case 'rect':
             return (
-              <Rect
+              <Path
                 key={`${String(glyph.x)}${String(glyph.y)}${String(glyph.width)}`}
-                x={glyph.x}
-                y={glyph.y}
-                width={glyph.width}
-                height={glyph.height}
-                rx={glyph.rx}
+                d={roundedRectPath(glyph.x, glyph.y, glyph.width, glyph.height, glyph.rx)}
                 {...stroke}
               />
             );

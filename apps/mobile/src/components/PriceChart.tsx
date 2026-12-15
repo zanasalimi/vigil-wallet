@@ -1,12 +1,27 @@
-import { useMemo, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  StyleSheet,
+  View,
+  type AccessibilityActionEvent,
+  type LayoutChangeEvent,
+} from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  useAnimatedProps,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import Svg, { ClipPath, Circle, Defs, Line, Path, Rect } from 'react-native-svg';
 
 import { formatPrice } from '../money/amount';
 import type { PricePoint } from '../prices/prices';
 import { theme } from '../theme';
 import { formatAbsolute } from '../time/time';
 import { AppText } from './AppText';
+import { reduceMotion } from '../motion/reduceMotion';
 
 /** Plot coordinates are the one place floating point is allowed; prices stay bigint. */
 export function chartCoordinates(
@@ -40,6 +55,7 @@ export function chartPath(points: readonly PricePoint[], width: number, height: 
 }
 
 export function nearestPoint(count: number, x: number, width: number): number {
+  'worklet';
   if (count <= 1 || width <= 0) return 0;
   const index = Math.round((x / width) * (count - 1));
   return Math.min(count - 1, Math.max(0, index));
@@ -52,52 +68,115 @@ export interface PriceChartProps {
   testID?: string;
 }
 
-/** A line chart that follows a finger. Touch only moves a readout; it never changes any value. */
+const AnimatedRect = Animated.createAnimatedComponent(Rect);
+const AnimatedLine = Animated.createAnimatedComponent(Line);
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+const pulseMs = 1800;
+const idle = -1;
+
+/**
+ * A line chart that follows a finger. The cursor, the dimmed future and the dot ride on the UI
+ * thread; only the readout above crosses to JavaScript, and only when the sample changes. Touch
+ * moves a readout and never changes any value.
+ */
 export function PriceChart({ points, label, testID = 'price-chart' }: PriceChartProps) {
   const [width, setWidth] = useState(0);
   const [active, setActive] = useState<number | null>(null);
-  const widthRef = useRef(0);
   const height = theme.size['chart-height'];
-
-  const responder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: (event) => {
-          setActive(nearestPoint(points.length, event.nativeEvent.locationX, widthRef.current));
-        },
-        onPanResponderMove: (event) => {
-          setActive(nearestPoint(points.length, event.nativeEvent.locationX, widthRef.current));
-        },
-        onPanResponderRelease: () => {
-          setActive(null);
-        },
-        onPanResponderTerminate: () => {
-          setActive(null);
-        },
-      }),
-    [points.length],
-  );
-
-  function onLayout(event: LayoutChangeEvent) {
-    widthRef.current = event.nativeEvent.layout.width;
-    setWidth(event.nativeEvent.layout.width);
-  }
+  const cursor = useSharedValue(idle);
+  const pulse = useSharedValue(0);
 
   const coordinates = useMemo(
     () => chartCoordinates(points, width, height),
     [points, width, height],
   );
   const path = useMemo(() => chartPath(points, width, height), [points, width, height]);
+  const xs = useMemo(() => coordinates.map((at) => at.x), [coordinates]);
+  const ys = useMemo(() => coordinates.map((at) => at.y), [coordinates]);
+  const count = points.length;
+
+  useEffect(() => {
+    if (reduceMotion.value) {
+      pulse.value = 0;
+      return;
+    }
+    pulse.value = withRepeat(
+      withTiming(1, { duration: pulseMs, easing: Easing.inOut(Easing.ease) }),
+      -1,
+      true,
+    );
+  }, [pulse]);
+
+  const show = (index: number) => {
+    setActive(index);
+  };
+  const hide = () => {
+    setActive(null);
+  };
+
+  const pan = usePanGesture({
+    activeOffsetX: [-1, 1],
+    failOffsetY: [-48, 48],
+    onActivate: (event) => {
+      'worklet';
+      const at = nearestPoint(count, event.x, width);
+      cursor.value = xs[at] ?? idle;
+      scheduleOnRN(show, at);
+    },
+    onUpdate: (event) => {
+      'worklet';
+      const at = nearestPoint(count, event.x, width);
+      cursor.value = xs[at] ?? idle;
+      scheduleOnRN(show, at);
+    },
+    onFinalize: () => {
+      'worklet';
+      cursor.value = idle;
+      scheduleOnRN(hide);
+    },
+  });
+
+  const clip = useAnimatedProps(() => ({ width: cursor.value === idle ? width : cursor.value }));
+  const line = useAnimatedProps(() => ({
+    x1: cursor.value,
+    x2: cursor.value,
+    opacity: cursor.value === idle ? 0 : 1,
+  }));
+  const endDot = useAnimatedProps(() => ({
+    r: 4 + (reduceMotion.value ? 0 : pulse.value * 2),
+    opacity: cursor.value === idle ? 1 : 0,
+  }));
+  const scrubDot = useAnimatedProps(() => {
+    const at = nearestPoint(count, cursor.value, width);
+    return { cx: cursor.value, cy: ys[at] ?? 0, opacity: cursor.value === idle ? 0 : 1 };
+  });
+
   const selected = active === null ? undefined : points[active];
-  const marker = active === null ? undefined : coordinates[active];
   const first = points[0];
   const last = points.at(-1);
+  const end = coordinates.at(-1);
+  const baseline = coordinates[0]?.y ?? height / 2;
   const summary =
     first === undefined || last === undefined
       ? label
       : `${label}, from ${formatPrice(first.usdE18)} to ${formatPrice(last.usdE18)}`;
+  const step = Math.max(1, Math.floor(count / 10));
+  const readout =
+    selected === undefined
+      ? undefined
+      : `${formatPrice(selected.usdE18)} \u00b7 ${formatAbsolute(selected.atMs)}`;
+
+  // A screen reader cannot drag, so increment and decrement walk the samples instead.
+  function onAccessibilityAction(event: AccessibilityActionEvent) {
+    const from = active ?? count - 1;
+    if (event.nativeEvent.actionName === 'increment') setActive(Math.min(count - 1, from + step));
+    if (event.nativeEvent.actionName === 'decrement') setActive(Math.max(0, from - step));
+  }
+
+  function onLayout(event: LayoutChangeEvent) {
+    setWidth(event.nativeEvent.layout.width);
+  }
 
   return (
     <View>
@@ -108,32 +187,71 @@ export function PriceChart({ points, label, testID = 'price-chart' }: PriceChart
         style={styles.readout}
         accessibilityElementsHidden={selected === undefined}
       >
-        {selected === undefined
-          ? ' '
-          : `${formatPrice(selected.usdE18)} \u00b7 ${formatAbsolute(selected.atMs)}`}
+        {readout ?? ' '}
       </AppText>
-      <View
-        testID={testID}
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={summary}
-        onLayout={onLayout}
-        style={{ height }}
-        {...responder.panHandlers}
-      >
-        <Svg width={width} height={height}>
-          <Path
-            d={path}
-            stroke={theme.color.text.primary}
-            strokeWidth={2}
-            fill="none"
-            strokeLinejoin="round"
-          />
-          {marker === undefined ? null : (
-            <Circle cx={marker.x} cy={marker.y} r={4} fill={theme.color.text.primary} />
-          )}
-        </Svg>
-      </View>
+      <GestureDetector gesture={pan}>
+        <View
+          testID={testID}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={summary}
+          accessibilityValue={readout === undefined ? {} : { text: readout }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={onAccessibilityAction}
+          onLayout={onLayout}
+          style={{ height }}
+        >
+          <Svg width={width} height={height}>
+            <Defs>
+              <ClipPath id="chart-past">
+                <AnimatedRect height={height} animatedProps={clip} />
+              </ClipPath>
+            </Defs>
+            <Line
+              x1={0}
+              x2={width}
+              y1={baseline}
+              y2={baseline}
+              stroke={theme.color.border.hairline}
+              strokeWidth={1}
+              strokeDasharray="4 4"
+            />
+            <Path
+              d={path}
+              stroke={theme.color.text.tertiary}
+              strokeWidth={2}
+              fill="none"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+            <Path
+              d={path}
+              clipPath="url(#chart-past)"
+              stroke={theme.color.text.primary}
+              strokeWidth={2}
+              fill="none"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+            <AnimatedLine
+              y1={0}
+              y2={height}
+              stroke={theme.color.text.tertiary}
+              strokeWidth={1}
+              animatedProps={line}
+            />
+            {end === undefined ? null : (
+              <AnimatedCircle
+                cx={end.x}
+                cy={end.y}
+                fill={theme.color.text.primary}
+                animatedProps={endDot}
+              />
+            )}
+            <AnimatedCircle r={4} fill={theme.color.text.primary} animatedProps={scrubDot} />
+          </Svg>
+        </View>
+      </GestureDetector>
     </View>
   );
 }

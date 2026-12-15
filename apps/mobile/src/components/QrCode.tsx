@@ -1,50 +1,125 @@
-import QRCode from 'qrcode';
 import { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { theme } from '../theme';
-
-/** Dark modules of the QR code for `text`, row by row. High error correction survives glare. */
-export function qrModules(text: string): { size: number; dark: boolean[] } {
-  const code = QRCode.create(text, { errorCorrectionLevel: 'Q' });
-  return { size: code.modules.size, dark: Array.from(code.modules.data, (value) => value === 1) };
-}
-
-const quietModules = 4;
+import { roundedRectPath } from './roundedRect';
+import {
+  alignmentModules,
+  alignmentRingRadius,
+  alignmentStroke,
+  dotRadius,
+  finderCoreRadius,
+  finderModules,
+  finderRingRadius,
+  qrGeometry,
+  type QrGeometry,
+} from './qrGeometry';
 
 export interface QrCodeProps {
-  /** The plain checksummed address, nothing else: no URL, no amount. */
+  /** The text the code carries, for example the plain checksummed address. */
   value: string;
   /** Shown to screen readers; the code itself is not readable by them. */
   label: string;
   testID?: string;
 }
 
-/** Black modules on a white card with the quiet zone the format needs. */
+const ink = theme.color.background.canvas;
+const plate = theme.color.text.primary;
+
+function dotsPath(dots: QrGeometry['dots']): string {
+  const r = dotRadius;
+  return dots
+    .map(
+      ({ x, y }) =>
+        `M${String(x - r)} ${String(y)}a${String(r)} ${String(r)} 0 1 0 ${String(r * 2)} 0a${String(r)} ${String(r)} 0 1 0 ${String(-r * 2)} 0`,
+    )
+    .join('');
+}
+
+/**
+ * Round dots, rounded finder patterns and a centre mark on a white plate. Error correction is
+ * level H so the mark costs no reliability; the plate keeps the quiet zone scanners need.
+ */
 export function QrCode({ value, label, testID = 'qr-code' }: QrCodeProps) {
-  const { size, dark } = useMemo(() => qrModules(value), [value]);
-  const total = size + quietModules * 2;
-  const path = useMemo(() => {
-    let d = '';
-    dark.forEach((on, index) => {
-      if (!on) return;
-      const x = (index % size) + quietModules;
-      const y = Math.floor(index / size) + quietModules;
-      d += `M${String(x)} ${String(y)}h1v1h-1z`;
-    });
-    return d;
-  }, [dark, size]);
+  const geometry = useMemo(() => qrGeometry(value), [value]);
+  const { width } = useWindowDimensions();
+  const side = Math.min(theme.size['qr-code'], width - theme.space['screen-gutter'] * 2);
+  const { total, finders, mark } = geometry;
+  const path = useMemo(() => dotsPath(geometry.dots), [geometry.dots]);
+  const eye = { width: mark.size * 0.2, height: mark.size * 0.36, radius: mark.size * 0.1 };
+  const eyeY = mark.y + (mark.size - eye.height) / 2;
   return (
     <View
       testID={testID}
       accessible
       accessibilityRole="image"
       accessibilityLabel={label}
-      style={styles.card}
+      style={[styles.card, { height: side, width: side }]}
     >
       <Svg width="100%" height="100%" viewBox={`0 0 ${String(total)} ${String(total)}`}>
-        <Path d={path} fill={theme.color.text.inverse} />
+        <Path d={path} fill={ink} />
+        {finders.map((finder) => (
+          <Path
+            key={`ring-${String(finder.x)}-${String(finder.y)}`}
+            d={roundedRectPath(
+              finder.x + 0.5,
+              finder.y + 0.5,
+              finderModules - 1,
+              finderModules - 1,
+              finderRingRadius,
+            )}
+            fill="none"
+            stroke={ink}
+            strokeWidth={1}
+          />
+        ))}
+        {geometry.alignments.map((a) => (
+          <Path
+            key={`align-${String(a.x)}-${String(a.y)}`}
+            d={roundedRectPath(
+              a.x + 0.5,
+              a.y + 0.5,
+              alignmentModules - 1,
+              alignmentModules - 1,
+              alignmentRingRadius,
+            )}
+            fill="none"
+            stroke={ink}
+            strokeWidth={alignmentStroke}
+          />
+        ))}
+        {finders.map((finder) => (
+          <Path
+            key={`core-${String(finder.x)}-${String(finder.y)}`}
+            d={roundedRectPath(finder.x + 2, finder.y + 2, 3, 3, finderCoreRadius)}
+            fill={ink}
+          />
+        ))}
+        <Path
+          d={roundedRectPath(mark.x, mark.y, mark.size, mark.size, mark.size * 0.32)}
+          fill={ink}
+        />
+        <Path
+          d={roundedRectPath(
+            mark.x + mark.size * 0.28 - eye.width / 2,
+            eyeY,
+            eye.width,
+            eye.height,
+            eye.radius,
+          )}
+          fill={plate}
+        />
+        <Path
+          d={roundedRectPath(
+            mark.x + mark.size * 0.72 - eye.width / 2,
+            eyeY,
+            eye.width,
+            eye.height,
+            eye.radius,
+          )}
+          fill={plate}
+        />
       </Svg>
     </View>
   );
@@ -52,10 +127,8 @@ export function QrCode({ value, label, testID = 'qr-code' }: QrCodeProps) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: theme.color.text.primary,
-    borderRadius: theme.radius.xl,
-    height: theme.size['qr-code'],
+    backgroundColor: plate,
+    borderRadius: theme.radius.plate,
     overflow: 'hidden',
-    width: theme.size['qr-code'],
   },
 });

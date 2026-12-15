@@ -1,4 +1,6 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+
+import { setReduceMotion } from '../motion/reduceMotion';
 
 import type { PricePoint } from '../prices/prices';
 import { chartPath, nearestPoint, PriceChart } from './PriceChart';
@@ -42,5 +44,29 @@ describe('PriceChart', () => {
   it('describes the movement for screen readers', async () => {
     await render(<PriceChart points={points} label="ETH price, 1 day" />);
     expect(screen.getByLabelText(/ETH price, 1 day/)).toBeOnTheScreen();
+  });
+});
+
+describe('PriceChart accessibility', () => {
+  it('is an adjustable control whose increment steps back one sample', async () => {
+    await render(<PriceChart points={points} label="ETH price, 1 day" />);
+    const chart = screen.getByTestId('price-chart');
+    expect(chart).toHaveProp('accessibilityRole', 'adjustable');
+    await fireEvent(chart, 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+    expect(screen.getByTestId('chart-readout')).toHaveTextContent(/^\$3\.00/);
+  });
+
+  it('shows the readout empty until something is selected', async () => {
+    await render(<PriceChart points={points} label="ETH price, 1 day" />);
+    expect(screen.getByTestId('chart-readout', { includeHiddenElements: true })).toHaveTextContent(
+      '',
+    );
+  });
+
+  it('renders without a pulse under reduced motion', async () => {
+    setReduceMotion(true);
+    await render(<PriceChart points={points} label="ETH price, 1 day" />);
+    expect(screen.getByTestId('price-chart')).toBeOnTheScreen();
+    setReduceMotion(false);
   });
 });
