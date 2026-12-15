@@ -82,7 +82,7 @@ Money is the content of a wallet, so it gets its own rules.
 - Addresses in lists: first 6 and last 4 characters (`0x71C7…976F`). In any confirmation
   the full checksummed address is shown, grouped in fours, with the differing characters
   highlighted when it resembles a known address.
-- Changing values roll digit by digit (odometer) on the `gentle` spring.
+- Changing values roll digit by digit (odometer) on the `gentle` spring, each digit 22 ms after its neighbour.
 
 ## Spacing and layout
 
@@ -102,7 +102,9 @@ A 4 px grid with half steps for tight component internals.
 | `radius.sm` | 14 | Inputs, snackbars |
 | `radius.md` | 18 | Small cards, list groups |
 | `radius.lg` | 22 | Cards, banners, radio cards |
+| `radius.tile` | 24 | Quick-action tiles |
 | `radius.xl` | 28 | Sheets, large buttons |
+| `radius.plate` | 36 | The white plate behind a QR code |
 | `radius.full` | 9999 | Pills, avatars, switches |
 
 Nested corners follow `inner = outer − padding` so curves stay concentric.

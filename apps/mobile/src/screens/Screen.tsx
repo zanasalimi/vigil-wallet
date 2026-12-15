@@ -1,5 +1,12 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText } from '../components/AppText';
@@ -7,7 +14,19 @@ import { IconButton } from '../components/IconButton';
 import { componentCopy } from '../copy/components';
 import { footerInset } from '../layout/metrics';
 import { useLayout } from '../layout/useLayout';
+import { reduceMotion } from '../motion/reduceMotion';
 import { theme } from '../theme';
+
+// Past this much scroll the large title has moved under the bar, so the bar takes over.
+export const largeTitleCollapseAt = 32;
+const crossFadeMs = 160;
+
+const ScrollOffsetContext = createContext<SharedValue<number> | null>(null);
+
+/** The scroll offset a `ScreenScroll` reports, or null when the screen has no large title. */
+export function useScreenScrollOffset(): SharedValue<number> | null {
+  return useContext(ScrollOffsetContext);
+}
 
 export interface ScreenProps {
   title?: string;
@@ -32,6 +51,13 @@ export function Screen({
   const { side, column, insets } = useLayout();
   const centred = Platform.OS === 'ios';
   const large = heading === 'large' && title !== undefined;
+  const offset = useSharedValue(0);
+  const collapsed = useDerivedValue(() => {
+    const target = offset.value > largeTitleCollapseAt ? 1 : 0;
+    return reduceMotion.value ? target : withTiming(target, { duration: crossFadeMs });
+  });
+  const barTitle = useAnimatedStyle(() => ({ opacity: collapsed.value }));
+  const bigTitle = useAnimatedStyle(() => ({ opacity: 1 - collapsed.value }));
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <KeyboardAvoidingView
@@ -57,7 +83,20 @@ export function Screen({
                 )}
               </View>
               {large ? (
-                <View style={styles.spacer} />
+                <Animated.View
+                  testID="bar-title"
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  style={[styles.title, barTitle]}
+                >
+                  <AppText
+                    variant="headline"
+                    numberOfLines={2}
+                    style={{ textAlign: centred ? 'center' : 'left' }}
+                  >
+                    {title}
+                  </AppText>
+                </Animated.View>
               ) : (
                 <AppText
                   variant="headline"
@@ -72,11 +111,13 @@ export function Screen({
             </View>
           )}
           {large ? (
-            <AppText variant="title-1" accessibilityRole="header" style={styles.largeTitle}>
-              {title}
-            </AppText>
+            <Animated.View style={bigTitle}>
+              <AppText variant="title-1" accessibilityRole="header" style={styles.largeTitle}>
+                {title}
+              </AppText>
+            </Animated.View>
           ) : null}
-          {children}
+          <ScrollOffsetContext value={large ? offset : null}>{children}</ScrollOffsetContext>
           {footer === undefined ? null : (
             <View style={[styles.footer, { paddingBottom: footerInset(insets.bottom) }]}>
               {footer}

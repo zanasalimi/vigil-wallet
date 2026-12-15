@@ -64,3 +64,18 @@ describe('Screen footer', () => {
     expect(screen.getByText('Continue')).toBeOnTheScreen();
   });
 });
+
+describe('Screen large title', () => {
+  it('keeps a bar title for the collapsed state, hidden from screen readers', async () => {
+    await render(
+      <Screen title="Activity" heading="large">
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByTestId('bar-title', { includeHiddenElements: true })).toHaveProp(
+      'importantForAccessibility',
+      'no-hide-descendants',
+    );
+    expect(screen.getAllByRole('header')).toHaveLength(1);
+  });
+});

@@ -39,7 +39,7 @@ jest.mock('../src/screens/HomeScreen', () => {
 });
 
 import HomeRoute from '../app/(tabs)/index';
-import TabsLayout from '../app/(tabs)/_layout';
+import TabsLayout from '../app/(tabs)/_layout.android';
 
 function inMode(mode: 'wallet' | 'guardian', children: ReactNode) {
   return (

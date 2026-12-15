@@ -6,8 +6,12 @@ import { haptic } from './haptics';
 
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
 
-const make = (id: string, variant: StackedBanner['variant']): StackedBanner =>
-  ({ id, variant, title: `T ${id}`, message: `M ${id}` });
+const make = (id: string, variant: StackedBanner['variant']): StackedBanner => ({
+  id,
+  variant,
+  title: `T ${id}`,
+  message: `M ${id}`,
+});
 
 describe('orderBanners', () => {
   it('puts danger first and information last, and keeps arrival order within a rank', () => {

@@ -7,7 +7,8 @@ the current one and continues from its current velocity.
 
 ## Springs
 
-Four springs cover every movement. Durations are a result, not an input.
+Four general springs cover most movement and a few named ones give a gesture its own character.
+Durations are a result, not an input.
 
 | Token | Stiffness | Damping | Mass | Use |
 | --- | --- | --- | --- | --- |
@@ -15,13 +16,20 @@ Four springs cover every movement. Durations are a result, not an input.
 | `motion.spring.smooth` | 320 | 32 | 1 | Sheets, screen transitions, tab indicators |
 | `motion.spring.bouncy` | 420 | 20 | 1 | Press release, toasts, success states |
 | `motion.spring.gentle` | 170 | 24 | 1 | Numbers, charts, layout changes |
+| `motion.spring.jelly` | 300 | 15 | 1 | Switch knob: wobbles once before it rests |
+| `motion.spring.stretch-lead` | 620 | 34 | 1 | Edge of a tab or segment thumb that moves first |
+| `motion.spring.stretch-trail` | 260 | 24 | 1 | Edge of the thumb that follows, so the thumb stretches |
+| `motion.spring.heavy` | 220 | 30 | 1.6 | Slide to confirm and swipe release: slow to start, hard to stop |
+| `motion.spring.shake-field` | 900 | 14 | 1 | Field error kick, rings out in under half a second |
+| `motion.spring.blink` | 1100 | 42 | 1 | Eyelids of the guardian mark |
+| `motion.spring.shake` | 700 | 7 | 1 | Alarm shake of the guardian mark |
 
 Opacity-only changes use `motion.duration.fade` (160 ms) with `motion.easing.out`.
 
 ## Press physics
 
-- **Down:** the control compresses on `snappy`. Smaller targets compress more, from
-  0.94 for small controls to 0.985 for full-width buttons, so large things feel heavier.
+- **Down:** the control compresses on `snappy`. The depth follows the measured height,
+  `clamp(1 - 2 / height, 0.94, 0.985)`, so small controls sink further and large ones feel heavier.
 - **Up:** released on `bouncy`, overshooting slightly past 1.
 - Moving more than 8 px cancels the press; it was a scroll.
 - Disabled controls do not react to presses.
@@ -43,7 +51,12 @@ Opacity-only changes use `motion.duration.fade` (160 ms) with `motion.easing.out
   (`motion.duration.hold-to-confirm`); releasing early drains it on `smooth`.
 - **Balance and price:** digits roll individually on `gentle`; only digits that change move.
 - **Chart:** switching range morphs the line between datasets instead of redrawing it.
-- **Error:** fields shake horizontally once, with a velocity-driven spring, never a loop.
+- **Error:** fields shake horizontally once on `shake-field`, with a velocity-driven kick, never a loop.
+- **Tabs and segments:** the thumb stretches. The edge it travels towards moves on `stretch-lead`,
+  the other on `stretch-trail`; dragging across the control selects as the finger passes each segment.
+- **Switch:** the knob widens while held and settles on `jelly`.
+- **Reduced motion:** read once at boot, before the first frame. Springs become instant, loops stop,
+  and the guardian mark holds its mood without blinking.
 
 ## Haptics
 

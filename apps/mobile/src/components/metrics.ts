@@ -39,20 +39,5 @@ export const holdPreviewProgress = 0.6;
 /** One slow breath of the skeleton shimmer, in either direction. */
 export const skeletonPulseMs = 1400;
 
-/** Horizontal travel of the error shake, in points. */
-export const shakeDistance = 6;
-
 /** Share of a row's width a swipe must cover before revoke is armed. */
 export const swipeArmFraction = 0.4;
-
-/** Travel before a touch counts as a swipe rather than a tap or a scroll (motion.md). */
-export const swipeSlop = 8;
-
-/** Share of the window a medium sheet covers. */
-export const sheetMediumFraction = 0.5;
-
-/** A drag past this share of the sheet's height, or a fast fling, dismisses it. */
-export const sheetDismissFraction = 0.25;
-
-/** Downward speed in points per millisecond that counts as a dismissing fling. */
-export const sheetFlingVelocity = 1;

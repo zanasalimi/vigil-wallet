@@ -84,3 +84,14 @@ describe('ComponentGallery', () => {
     expect(screen.getByTestId('sheet')).toBeOnTheScreen();
   });
 });
+
+describe('ComponentGallery newer components', () => {
+  it('shows selection, vault and permission components', async () => {
+    await render(<ComponentGallery />);
+    expect(screen.getByText('Selection')).toBeOnTheScreen();
+    expect(screen.getByText('Vaults')).toBeOnTheScreen();
+    expect(screen.getByTestId('gallery-switch')).toBeOnTheScreen();
+    expect(screen.getByTestId('gallery-vault-loading')).toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: 'Open settings' })).toHaveLength(2);
+  });
+});
