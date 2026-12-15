@@ -1097,6 +1097,14 @@ export const copy = {
       title: 'Too many tries',
       body: 'This guardian change was signed too many times without finishing. Wait for the network to settle, then start again.',
     },
+    account_reserved: {
+      title: 'Kept for guarding',
+      body: 'This account is kept for guarding a vault, so it signs nothing else. Vigil refuses it.',
+    },
+    not_vault_owner: {
+      title: "Not this vault's owner",
+      body: "Only the vault's owner account can sign for this vault. Vigil refuses it.",
+    },
     vault_wrong_chain: {
       title: 'No vault on this network',
       body: 'This address has no vault here, so money sent to it may be lost. Vigil blocks it.',
