@@ -16,6 +16,7 @@ import { useSlowOp } from '../components/useSlowOp';
 import { slowOpTimeouts } from '../components/slowOp';
 import { copy } from '../copy/copy';
 import { homeCopy } from '../copy/home';
+import { SpeedUpSheet } from '../history/SpeedUpSheet';
 import { useActivity } from '../history/useActivity';
 import type { HistoryEntry } from '../history/build';
 import { HomeBanners } from '../home/HomeBanners';
@@ -33,6 +34,7 @@ import { useTabBarClearance } from '../shell/FloatingTabBar';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 import { TokenVisibilitySheet } from '../tokens/TokenVisibilitySheet';
+import { useStore } from '../store/store';
 import { useEnabledChains, useSettings, useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
 import { ActivityList } from './ActivityList';
@@ -369,16 +371,43 @@ function HomeActivity({
   nowMs: number;
   onOpen: (entry: HistoryEntry) => void;
 }) {
+  const wallet = useWallet();
   const activity = useActivity(account.address);
+  const offline = useStore(wallet.connectivity, (value) => value.offline);
+  const [replacing, setReplacing] = useState<{
+    entry: HistoryEntry;
+    kind: 'speed-up' | 'cancel';
+  } | null>(null);
   return (
-    <ActivityList
-      activity={activity}
-      nowMs={nowMs}
-      onOpen={onOpen}
-      onRetry={() => {
-        void activity.refresh();
-      }}
-    />
+    <>
+      <ActivityList
+        activity={activity}
+        nowMs={nowMs}
+        onOpen={onOpen}
+        onRetry={() => {
+          void activity.refresh();
+        }}
+        onSpeedUp={(entry) => {
+          setReplacing({ entry, kind: 'speed-up' });
+        }}
+        onCancel={(entry) => {
+          setReplacing({ entry, kind: 'cancel' });
+        }}
+        offline={offline}
+      />
+      <SpeedUpSheet
+        entry={replacing?.entry ?? null}
+        kind={replacing?.kind ?? 'speed-up'}
+        account={account}
+        offline={offline}
+        onClose={() => {
+          setReplacing(null);
+        }}
+        onSent={() => {
+          void activity.refresh();
+        }}
+      />
+    </>
   );
 }
 
