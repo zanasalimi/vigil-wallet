@@ -7,22 +7,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-private class MemoryFiles : BlobFiles {
-  val files = linkedMapOf<String, ByteArray>()
-
-  override fun read(name: String) = files[name]
-
-  override fun writeAll(blobs: Map<String, ByteArray>) {
-    files.putAll(blobs)
-  }
-
-  override fun delete(name: String) {
-    files.remove(name)
-  }
-
-  override fun names() = files.keys.sorted()
-}
-
 private object PlainWrapper : Wrapper {
   override fun wrap(plain: ByteArray) = plain.copyOf()
 

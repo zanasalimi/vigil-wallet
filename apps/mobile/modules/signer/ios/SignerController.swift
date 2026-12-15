@@ -533,7 +533,7 @@ final class SignerController: SecretHost {
         return .retry(.message(Copy.passwordFailed))
       }
     }
-    guard accepted, var revealed = packed else { return "cancelled" }    guard outcome == .accepted, var revealed = packed else { return "cancelled" }
+    guard accepted, var revealed = packed else { return "cancelled" }
     defer { wipe(&revealed) }
     if DeviceCapabilities.hasScreenLock() {
       let context = LAContext()
