@@ -16,7 +16,8 @@ use book_support::*;
 use pairing_support::Key;
 use vigil_core::pairing::{
     BookError, DelayReads, GuardianKey, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS,
-    PairKey, PairingBook, PinState, RecoveredVault, VaultRole, check_not_self, move_frame,
+    PairKey, PairingBook, PinState, RecoveredVault, VaultPin, VaultRole, check_not_self,
+    move_frame,
 };
 use vigil_core::vault::VaultSnapshot;
 
@@ -280,6 +281,49 @@ fn a_new_owner_pairing_drops_only_the_owner_pairing_that_never_reached_a_vault()
     let mut expected = vec![id(&waiting_guardian), id(&next)];
     expected.sort();
     assert_eq!(ids, expected);
+}
+
+#[test]
+fn pinning_the_same_vault_again_changes_nothing_and_a_different_one_is_refused() {
+    let p = pairing(1, 2);
+    let pin = pin_of(&planned(&p.guardian, salt(1)));
+    let book = PairingBook::empty()
+        .paired(p.guardian.clone(), guardian_key(&p.guardian, 0))
+        .unwrap()
+        .provisional(&id(&p.guardian), pin)
+        .unwrap();
+    assert_eq!(book.provisional(&id(&p.guardian), pin), Ok(book.clone()));
+    let mut other_canceller = pin;
+    other_canceller.canceller = Address::repeat_byte(0x44);
+    assert_eq!(
+        book.provisional(&id(&p.guardian), other_canceller),
+        Err(BookError::AlreadyPaired)
+    );
+}
+
+#[test]
+fn an_owner_pins_only_the_contracts_its_plan_derives() {
+    let p = pairing(1, 2);
+    let pin = pin_of(&planned(&p.owner, salt(1)));
+    let book = PairingBook::empty()
+        .paired(p.owner.clone(), owner_key())
+        .unwrap()
+        .planned(&id(&p.owner), salt(1))
+        .unwrap();
+    let edits: [fn(&mut VaultPin); 3] = [
+        |pin| pin.safe = Address::repeat_byte(0x51),
+        |pin| pin.delay = Address::repeat_byte(0x52),
+        |pin| pin.canceller = Address::repeat_byte(0x53),
+    ];
+    for edit in edits {
+        let mut wrong = pin;
+        edit(&mut wrong);
+        assert_eq!(
+            book.provisional(&id(&p.owner), wrong),
+            Err(BookError::Mismatch)
+        );
+    }
+    assert!(book.provisional(&id(&p.owner), pin).is_ok());
 }
 
 #[test]
