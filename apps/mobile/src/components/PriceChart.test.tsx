@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { setReduceMotion } from '../motion/reduceMotion';
 
 import type { PricePoint } from '../prices/prices';
-import { chartPath, nearestPoint, PriceChart } from './PriceChart';
+import { chartPath, morphPath, nearestPoint, PriceChart, resampleYs } from './PriceChart';
 
 const e18 = 10n ** 18n;
 const points: PricePoint[] = [
@@ -11,6 +11,24 @@ const points: PricePoint[] = [
   { atMs: 2000, usdE18: 3n * e18 },
   { atMs: 3000, usdE18: 2n * e18 },
 ];
+
+describe('range morph', () => {
+  it('resamples a line to a fixed number of heights, ends kept', () => {
+    expect(resampleYs([0, 10], 3)).toEqual([0, 5, 10]);
+    expect(resampleYs([4, 8, 2], 5)).toEqual([4, 6, 8, 5, 2]);
+  });
+
+  it('holds a single height flat', () => {
+    expect(resampleYs([7], 3)).toEqual([7, 7, 7]);
+    expect(resampleYs([], 2)).toEqual([0, 0]);
+  });
+
+  it('draws the start at 0, the target at 1 and the blend between', () => {
+    expect(morphPath([0, 0], [10, 20], 0, 100)).toBe('M0 0L100 0');
+    expect(morphPath([0, 0], [10, 20], 1, 100)).toBe('M0 10L100 20');
+    expect(morphPath([0, 0], [10, 20], 0.5, 100)).toBe('M0 5L100 10');
+  });
+});
 
 describe('chartPath', () => {
   it('maps the lowest price to the bottom and the highest to the top', () => {

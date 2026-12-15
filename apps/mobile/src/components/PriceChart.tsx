@@ -11,6 +11,7 @@ import Animated, {
   useAnimatedProps,
   useSharedValue,
   withRepeat,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -18,7 +19,7 @@ import Svg, { ClipPath, Circle, Defs, Line, Path, Rect } from 'react-native-svg'
 
 import { formatPrice } from '../money/amount';
 import type { PricePoint } from '../prices/prices';
-import { theme } from '../theme';
+import { spring, theme } from '../theme';
 import { formatAbsolute } from '../time/time';
 import { AppText } from './AppText';
 import { reduceMotion } from '../motion/reduceMotion';
@@ -54,6 +55,50 @@ export function chartPath(points: readonly PricePoint[], width: number, height: 
     .join('');
 }
 
+// A range change redraws the line from this many heights, so lines of different length can blend.
+const morphSamples = 64;
+
+/** The heights re-read at `count` evenly spaced positions, ends kept, so any two lines can blend. */
+export function resampleYs(ys: readonly number[], count: number): number[] {
+  'worklet';
+  const out: number[] = [];
+  const last = ys.length - 1;
+  for (let at = 0; at < count; at += 1) {
+    if (last < 0) {
+      out.push(0);
+    } else if (last === 0) {
+      out.push(ys[0] ?? 0);
+    } else {
+      const place = (at / Math.max(count - 1, 1)) * last;
+      const below = Math.floor(place);
+      const above = Math.min(last, below + 1);
+      const lowY = ys[below] ?? 0;
+      const highY = ys[above] ?? 0;
+      out.push(lowY + (highY - lowY) * (place - below));
+    }
+  }
+  return out;
+}
+
+/** The line part-way from one set of heights to another, `t` running 0 to 1. */
+export function morphPath(
+  from: readonly number[],
+  to: readonly number[],
+  t: number,
+  width: number,
+): string {
+  'worklet';
+  const last = Math.max(to.length - 1, 1);
+  let d = '';
+  for (let at = 0; at < to.length; at += 1) {
+    const start = from[at] ?? 0;
+    const y = start + ((to[at] ?? 0) - start) * t;
+    const x = Math.round((at / last) * width * 100) / 100;
+    d += `${at === 0 ? 'M' : 'L'}${String(x)} ${String(Math.round(y * 100) / 100)}`;
+  }
+  return d;
+}
+
 export function nearestPoint(count: number, x: number, width: number): number {
   'worklet';
   if (count <= 1 || width <= 0) return 0;
@@ -73,6 +118,8 @@ export interface PriceChartProps {
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 const AnimatedLine = Animated.createAnimatedComponent(Line);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+const morphSpring = spring('gentle');
 
 // The design system gives the compact chart its own height; the token set has no name for it.
 const compactChartHeight = 160;
@@ -99,6 +146,10 @@ export function PriceChart({
   const height = chartHeight(compact);
   const cursor = useSharedValue(idle);
   const pulse = useSharedValue(0);
+  const progress = useSharedValue(1);
+  const fromYs = useSharedValue<number[]>([]);
+  const toYs = useSharedValue<number[]>([]);
+  const settledPath = useSharedValue('');
 
   const coordinates = useMemo(
     () => chartCoordinates(points, width, height),
@@ -108,6 +159,28 @@ export function PriceChart({
   const xs = useMemo(() => coordinates.map((at) => at.x), [coordinates]);
   const ys = useMemo(() => coordinates.map((at) => at.y), [coordinates]);
   const count = points.length;
+
+  // A new range blends from what is on screen to the new line on the gentle spring; the first
+  // draw and reduced motion go straight to the line.
+  useEffect(() => {
+    if (width === 0 || ys.length === 0) return;
+    // The line's x positions follow the width, so the settled drawing is kept current even when no morph runs.
+    settledPath.value = path;
+    const next = resampleYs(ys, morphSamples);
+    const was = toYs.value;
+    if (was.length === next.length && was.every((value, at) => value === next[at])) return;
+    const instant = was.length === 0 || reduceMotion.value;
+    fromYs.value = instant
+      ? next
+      : fromYs.value.map((from, at) => from + ((was[at] ?? from) - from) * progress.value);
+    toYs.value = next;
+    if (instant) {
+      progress.value = 1;
+      return;
+    }
+    progress.value = 0;
+    progress.value = withSpring(1, morphSpring);
+  }, [ys, width, path, progress, fromYs, toYs, settledPath]);
 
   useEffect(() => {
     if (reduceMotion.value) {
@@ -150,16 +223,28 @@ export function PriceChart({
     },
   });
 
+  const drawn = useAnimatedProps(() => ({
+    d:
+      progress.value >= 1
+        ? settledPath.value
+        : morphPath(fromYs.value, toYs.value, progress.value, width),
+  }));
   const clip = useAnimatedProps(() => ({ width: cursor.value === idle ? width : cursor.value }));
   const line = useAnimatedProps(() => ({
     x1: cursor.value,
     x2: cursor.value,
     opacity: cursor.value === idle ? 0 : 1,
   }));
-  const endDot = useAnimatedProps(() => ({
-    r: 4 + (reduceMotion.value ? 0 : pulse.value * 2),
-    opacity: cursor.value === idle ? 1 : 0,
-  }));
+  const endDot = useAnimatedProps(() => {
+    const lastAt = toYs.value.length - 1;
+    const from = fromYs.value[lastAt] ?? 0;
+    return {
+      cx: width,
+      cy: from + ((toYs.value[lastAt] ?? 0) - from) * progress.value,
+      r: 4 + (reduceMotion.value ? 0 : pulse.value * 2),
+      opacity: cursor.value === idle ? 1 : 0,
+    };
+  });
   const scrubDot = useAnimatedProps(() => {
     const at = nearestPoint(count, cursor.value, width);
     return { cx: cursor.value, cy: ys[at] ?? 0, opacity: cursor.value === idle ? 0 : 1 };
@@ -229,16 +314,16 @@ export function PriceChart({
               strokeWidth={1}
               strokeDasharray="4 4"
             />
-            <Path
-              d={path}
+            <AnimatedPath
+              animatedProps={drawn}
               stroke={theme.color.text.tertiary}
               strokeWidth={2}
               fill="none"
               strokeLinejoin="round"
               strokeLinecap="round"
             />
-            <Path
-              d={path}
+            <AnimatedPath
+              animatedProps={drawn}
               clipPath="url(#chart-past)"
               stroke={theme.color.text.primary}
               strokeWidth={2}
@@ -254,12 +339,7 @@ export function PriceChart({
               animatedProps={line}
             />
             {end === undefined ? null : (
-              <AnimatedCircle
-                cx={end.x}
-                cy={end.y}
-                fill={theme.color.text.primary}
-                animatedProps={endDot}
-              />
+              <AnimatedCircle fill={theme.color.text.primary} animatedProps={endDot} />
             )}
             <AnimatedCircle r={4} fill={theme.color.text.primary} animatedProps={scrubDot} />
           </Svg>
