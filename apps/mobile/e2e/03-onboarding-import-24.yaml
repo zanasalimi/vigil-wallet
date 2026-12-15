@@ -35,7 +35,7 @@ env:
       WORD_COUNT: '24'
       PIN: ${PIN}
 - assertNotVisible:
-    id: home-banner-backup
+    id: banner-backup
 - tapOn: Receive
 - assertVisible:
     id: receive-address

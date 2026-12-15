@@ -1,0 +1,92 @@
+import { useMemo } from 'react';
+import { Platform } from 'react-native';
+
+import { bannersFor } from '../alerts/banners';
+import { openAlerts } from '../alerts/state';
+import { useAlerts } from '../alerts/useAlerts';
+import { flaggedRows, flaggedSignature } from '../approvals/banner';
+import { useApprovals } from '../approvals/useApprovals';
+import { protectionBanner } from '../protection/banner';
+import { useProtectionStatus } from '../protection/source';
+import { useNotificationPermission } from '../push/usePermission';
+import { isBackedUp } from '../store/persona';
+import { useStore } from '../store/store';
+import { useActiveChain, useEnabledChains, useSettings, useWallet } from '../wallet/context';
+import type { WalletAccount } from '../wallet/services';
+import { composeHomeBanners, type HomeBannerSpec } from './banners';
+
+export interface HomeBanners {
+  banners: readonly HomeBannerSpec[];
+  /** Closes a dismissible banner and remembers it for this persona. */
+  dismiss: (kind: 'approvals' | 'delay-note') => void;
+  permission: ReturnType<typeof useNotificationPermission>;
+}
+
+/** The one list of notices Home may show, from the protection status and the other sources. */
+export function useHomeBanners(
+  account: WalletAccount,
+  unreachable: readonly string[],
+  offline: boolean,
+): HomeBanners {
+  const wallet = useWallet();
+  const settings = useSettings();
+  const chains = useEnabledChains();
+  const active = useActiveChain();
+  const status = useProtectionStatus();
+  const permission = useNotificationPermission();
+  const { data: alertsData, state: alertState } = useAlerts();
+  const { state: approvalState } = useApprovals(account);
+  const backedUp = useStore(wallet.persona, (data) => isBackedUp(data.backup));
+  const dismissedSet = useStore(wallet.persona, (data) => data.approvalBannerDismissed);
+  const delayDismissed = useStore(wallet.persona, (data) => data.delayNoteDismissed);
+
+  const flagged = useMemo(() => {
+    const rows = approvalState.chains.flatMap((chain) => chain.rows);
+    return { count: flaggedRows(rows).length, signature: flaggedSignature(rows) };
+  }, [approvalState.chains]);
+
+  const banners = useMemo(() => {
+    const topRed = openAlerts(alertsData).find((alert) => alert.level === 'red');
+    const network = (chainId: number | null) =>
+      chains.find((chain) => chain.id === chainId)?.name ?? chains[0]?.name ?? '';
+    return composeHomeBanners({
+      alerts: bannersFor({
+        state: alertState,
+        permission: permission.permission,
+        topRed: topRed ?? null,
+        surface: 'home',
+      }),
+      protection: protectionBanner(status, { networkName: network }),
+      approvals: flagged.count > 0 && flagged.signature !== dismissedSet ? flagged : null,
+      backedUp,
+      mainnetNetwork: settings.mode === 'mainnet' ? active.name : null,
+      delayNote: Platform.OS === 'ios' && !delayDismissed,
+      unreachable,
+      offline,
+    });
+  }, [
+    alertsData,
+    alertState,
+    permission.permission,
+    status,
+    flagged,
+    dismissedSet,
+    backedUp,
+    settings.mode,
+    chains,
+    active.name,
+    delayDismissed,
+    unreachable,
+    offline,
+  ]);
+
+  const dismiss: HomeBanners['dismiss'] = (kind) => {
+    wallet.persona.set((data) =>
+      kind === 'approvals'
+        ? { ...data, approvalBannerDismissed: flagged.signature }
+        : { ...data, delayNoteDismissed: true },
+    );
+  };
+
+  return { banners, dismiss, permission };
+}

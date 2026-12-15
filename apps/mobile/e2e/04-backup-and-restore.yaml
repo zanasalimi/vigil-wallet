@@ -15,7 +15,7 @@ env:
 
 # Without a backup the banner shows and the first Receive warns once.
 - assertVisible:
-    id: home-banner-backup
+    id: banner-backup
 - tapOn:
     id: tile-receive
 # A tap on a Home that has only just appeared can be dropped, so ask once more if nothing opened.
@@ -39,8 +39,7 @@ env:
     id: nav-back
 
 # The banner opens the backup screen; the phrase row starts the reveal and the check.
-- tapOn:
-    id: home-banner-backup
+- tapOn: Back up now
 - tapOn:
     id: backup-phrase
 # Showing the phrase asks for the PIN first.
@@ -84,7 +83,7 @@ env:
 - tapOn:
     id: nav-back
 - assertNotVisible:
-    id: home-banner-backup
+    id: banner-backup
 
 # Restore: a new install and the same phrase give the same wallet back.
 - runFlow:

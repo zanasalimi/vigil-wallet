@@ -43,7 +43,7 @@ env:
 
 # Imported means the words are already safe: no backup banner, and the account is the known one.
 - assertNotVisible:
-    id: home-banner-backup
+    id: banner-backup
 - tapOn: Receive
 - assertVisible:
     id: receive-address

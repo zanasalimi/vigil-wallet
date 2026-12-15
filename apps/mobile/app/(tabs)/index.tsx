@@ -47,6 +47,10 @@ function WalletHomeRoute() {
           onBackUp={() => {
             router.push('/backup');
           }}
+          // Protection lives in Settings until it has a screen of its own.
+          onProtection={() => {
+            router.navigate('/settings');
+          }}
           onOpenActivity={() => {
             router.push('/history');
           }}

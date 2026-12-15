@@ -120,7 +120,7 @@ env:
       id: home-balance
 - assertVisible: Sepolia
 - assertVisible:
-    id: home-banner-backup
+    id: banner-backup
 
 # A killed app comes back to the lock screen, not to Welcome: the wallet exists now.
 - stopApp
