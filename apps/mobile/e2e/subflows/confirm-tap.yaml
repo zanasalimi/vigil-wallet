@@ -1,6 +1,6 @@
 # Signs what the native sheet shows when the sheet is Allowed: a tap, then presence. On a phone
 # with no screen lock the native password window stands in for the prompt. Pass PASSWORD
-# (PIN is still read by flows that have not moved over).
+#.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
@@ -17,4 +17,4 @@ appId: app.vigil.wallet
 - runFlow:
     file: presence.yaml
     env:
-      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      PASSWORD: ${PASSWORD}

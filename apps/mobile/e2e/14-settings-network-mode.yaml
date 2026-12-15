@@ -4,12 +4,12 @@ appId: app.vigil.wallet
 tags:
   - settings
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn:
     id: tab-settings
 - assertVisible: Settings

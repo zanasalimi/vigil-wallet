@@ -7,7 +7,7 @@ appId: app.vigil.wallet
 tags:
   - approvals
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - assertTrue:
     condition: ${PERMIT2_MNEMONIC != undefined && PERMIT2_MNEMONIC != ''}
@@ -17,7 +17,7 @@ env:
     env:
       MNEMONIC: ${PERMIT2_MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn:
     id: tab-approvals
 - extendedWaitUntil:
@@ -40,11 +40,11 @@ env:
 - runFlow:
     file: subflows/confirm-tap.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - runFlow:
     file: subflows/confirm-tap.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - extendedWaitUntil:
     visible: Revoked\. .*the permits you signed for it earlier were cancelled\..*
     timeout: 120000

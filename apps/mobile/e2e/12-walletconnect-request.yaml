@@ -5,7 +5,7 @@ appId: app.vigil.wallet
 tags:
   - walletconnect
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   LISTED_TOKEN: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'
 ---
 - assertTrue:
@@ -14,7 +14,7 @@ env:
 - runFlow:
     file: subflows/connect-dapp.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
 # A chain switch to a built-in chain answers null and says so.
 - runFlow:

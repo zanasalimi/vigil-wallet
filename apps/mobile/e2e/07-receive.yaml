@@ -3,7 +3,7 @@ appId: app.vigil.wallet
 tags:
   - receive
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
 ---
 - runFlow:
@@ -11,7 +11,7 @@ env:
     env:
       MNEMONIC: ${MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn: Receive
 - assertVisible:
     id: receive-qr

@@ -1,5 +1,4 @@
-# Welcome to Home on Sepolia through "Create a new wallet", skipping the backup. Pass PASSWORD
-# (PIN is still read by flows that have not moved over).
+# Welcome to Home on Sepolia through "Create a new wallet", skipping the backup. Pass PASSWORD.
 appId: app.vigil.wallet
 ---
 - runFlow: launch.yaml
@@ -13,7 +12,7 @@ appId: app.vigil.wallet
     file: enter-password.yaml
     env:
       LABEL: New password
-      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      PASSWORD: ${PASSWORD}
       SUBMIT: Next
 - extendedWaitUntil:
     visible:
@@ -22,7 +21,7 @@ appId: app.vigil.wallet
     file: enter-password.yaml
     env:
       LABEL: Repeat password
-      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      PASSWORD: ${PASSWORD}
       SUBMIT: Continue
 # Biometrics are offered only when something is enrolled; the backup is offered once.
 - extendedWaitUntil:

@@ -1,10 +1,10 @@
-# A wallet with the default test dapp connected. Pass PIN.
+# A wallet with the default test dapp connected. Pass PASSWORD.
 appId: app.vigil.wallet
 ---
 - runFlow:
     file: create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - runFlow:
     file: pair-dapp.yaml
     env:

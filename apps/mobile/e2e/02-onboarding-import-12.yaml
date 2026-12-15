@@ -4,7 +4,7 @@ appId: app.vigil.wallet
 tags:
   - onboarding
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
   EXPECTED_ADDRESS_START: 9858
   EXPECTED_ADDRESS_END: da94
@@ -39,7 +39,7 @@ env:
     env:
       MNEMONIC: ${MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
 # Imported means the words are already safe: no backup banner, and the account is the known one.
 - assertNotVisible:

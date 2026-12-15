@@ -1,7 +1,6 @@
 # Proves presence once the sheet's control is used. A phone with no screen lock shows Vigil's
 # own password window, which this fills in. One with a screen lock shows the system prompt
-# instead, which needs a person, so the caller waits for the sheet to close. Pass PASSWORD
-# (PIN is still read by flows that have not moved over).
+# instead, which needs a person, so the caller waits for the sheet to close. Pass PASSWORD.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
@@ -13,7 +12,7 @@ appId: app.vigil.wallet
     file: enter-password.yaml
     env:
       LABEL: Password
-      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      PASSWORD: ${PASSWORD}
       SUBMIT: Continue
 - extendedWaitUntil:
     notVisible:

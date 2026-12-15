@@ -1,6 +1,5 @@
 # Signs a vault change the core allowed only because this app asked for it: a hold, then the
-# password itself and not a biometric prompt. Pass PASSWORD (PIN is still read by flows that
-# have not moved over).
+# password itself and not a biometric prompt. Pass PASSWORD.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
@@ -18,7 +17,7 @@ appId: app.vigil.wallet
     file: enter-password.yaml
     env:
       LABEL: Password
-      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      PASSWORD: ${PASSWORD}
       SUBMIT: Continue
 - extendedWaitUntil:
     notVisible:

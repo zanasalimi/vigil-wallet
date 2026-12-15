@@ -1,10 +1,9 @@
 # Leaves the app and comes back, which is what makes it read the chain again, then unlocks it
-# if it locked itself meanwhile. Pass PASSWORD (PIN is still read by flows that have not moved
-# over).
+# if it locked itself meanwhile. Pass PASSWORD.
 appId: app.vigil.wallet
 ---
 - pressKey: home
 - runFlow:
     file: unlock-if-locked.yaml
     env:
-      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      PASSWORD: ${PASSWORD}

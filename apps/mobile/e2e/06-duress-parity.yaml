@@ -1,40 +1,43 @@
 # A decoy wallet cannot be told from the real one. This flow checks that the lock screen,
-# the wrong-PIN refusal, Change PIN and Settings give nothing away about a second PIN.
-# Set DURESS_PIN to a configured duress PIN and the same checks also run after unlocking with it.
+# the wrong-password refusal, Change password and Settings give nothing away about a second password.
+# Set DURESS_PASSWORD to a configured second password and the same checks also run after unlocking with it.
 appId: app.vigil.wallet
 tags:
   - duress
 env:
-  PIN: '482615'
-  UNSET_PIN: '951753'
+  PASSWORD: 'vigil e2e password 1'
+  UNSET_PASSWORD: 'vigil e2e password 9'
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
-# A PIN that opens no slot looks exactly like a wrong guess: same words, no extra hint.
+# A password that opens no wallet looks exactly like a wrong guess: same words, no extra hint.
 - tapOn:
     id: tab-settings
 - tapOn:
     id: settings-auto-lock
 - tapOn: Immediately
+- tapOn: Done
 - pressKey: home
 - launchApp
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${UNSET_PIN}
-- assertVisible: Wrong PIN. Try again.
+      LABEL: Password
+      PASSWORD: ${UNSET_PASSWORD}
+      SUBMIT: Unlock
+- assertVisible: That password isn.t right.
 - assertNotVisible: .*[Dd]uress.*
 - assertNotVisible: .*[Dd]ecoy.*
 - assertNotVisible: .*[Ss]lot.*
 
-# Changing to a weak PIN and changing to "the other slot's" PIN give the same refusal.
+# Changing to a weak password gives the same refusal whatever the other wallet holds.
 - runFlow:
     file: subflows/unlock.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn:
     id: tab-settings
 - scrollUntilVisible:
@@ -43,32 +46,36 @@ env:
 - tapOn:
     id: settings-change-password
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${PIN}
+      LABEL: Current password
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Next
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: '123456'
-- assertVisible: This PIN is too easy to guess. Choose another.
+      LABEL: New password
+      PASSWORD: password1234
+      SUBMIT: Next
+- assertVisible: Too easy to guess.*
 
 # The Advanced security row is always present and reads the same: no setting, label or
 # accessible text names the decoy.
-# The pad stays open after the refusal; Cancel is its only way out.
+# The sheet stays open after the refusal; Cancel is its only way out.
 - tapOn: Cancel
 - runFlow: subflows/assert-second-wallet-rows.yaml
 
-# With a duress PIN configured, both PINs reach a Home with identical chrome and timing.
+# With a second password configured, both passwords reach a Home with identical chrome and timing.
 - runFlow:
     when:
-      true: ${DURESS_PIN != undefined && DURESS_PIN != ''}
+      true: ${DURESS_PASSWORD != undefined && DURESS_PASSWORD != ''}
     commands:
       - pressKey: home
       - launchApp
       - runFlow:
           file: subflows/unlock.yaml
           env:
-            PIN: ${DURESS_PIN}
+            PASSWORD: ${DURESS_PASSWORD}
       - assertVisible: Sepolia
       - assertVisible:
           id: home-balance

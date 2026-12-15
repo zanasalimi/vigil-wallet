@@ -6,12 +6,12 @@ appId: app.vigil.wallet
 tags:
   - backup
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
 # Without a backup the banner shows and the first Receive warns once.
 - assertVisible:
@@ -42,11 +42,13 @@ env:
 - tapOn: Back up now
 - tapOn:
     id: backup-phrase
-# Showing the phrase asks for the PIN first.
+# Showing the phrase asks for the password first.
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${PIN}
+      LABEL: Password
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Continue
 - assertVisible: Your recovery phrase
 - assertVisible: Hidden · screenshots blocked
 - assertNotVisible:
@@ -91,7 +93,7 @@ env:
     env:
       MNEMONIC: ${output.words.join(' ')}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn: Receive
 - assertVisible:
     id: receive-address

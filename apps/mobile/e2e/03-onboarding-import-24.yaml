@@ -3,7 +3,7 @@ appId: app.vigil.wallet
 tags:
   - onboarding
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art
   EXPECTED_ADDRESS_START: F278
   EXPECTED_ADDRESS_END: 1cdb
@@ -33,7 +33,7 @@ env:
     env:
       MNEMONIC: ${MNEMONIC}
       WORD_COUNT: '24'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - assertNotVisible:
     id: banner-backup
 - tapOn: Receive

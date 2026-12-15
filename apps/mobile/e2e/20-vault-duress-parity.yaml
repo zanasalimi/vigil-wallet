@@ -6,13 +6,13 @@ tags:
   - duress
   - vault
 env:
-  PIN: '482615'
-  DURESS_PIN: '739154'
+  PASSWORD: 'vigil e2e password 1'
+  DURESS_PASSWORD: 'vigil e2e password 2'
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn:
     id: tab-settings
 - tapOn:
@@ -20,7 +20,7 @@ env:
 - tapOn: Immediately
 - tapOn: Done
 
-# The real wallet, before any second PIN exists.
+# The real wallet, before any second password exists.
 - runFlow: subflows/assert-vault-explainer.yaml
 - runFlow: subflows/assert-vault-setup-form.yaml
 - runFlow: subflows/assert-second-wallet-rows.yaml
@@ -35,13 +35,13 @@ env:
 - pressKey: back
 - runFlow: subflows/assert-second-wallet-rows.yaml
 
-# The decoy opens with the second PIN and shows the same Vault tab and the same Settings rows.
+# The decoy opens with the second password and shows the same Vault tab and the same Settings rows.
 - launchApp:
     stopApp: true
 - runFlow:
     file: subflows/unlock.yaml
     env:
-      PIN: ${DURESS_PIN}
+      PASSWORD: ${DURESS_PASSWORD}
 - runFlow: subflows/assert-vault-explainer.yaml
 - runFlow: subflows/assert-vault-setup-form.yaml
 - runFlow: subflows/assert-second-wallet-rows.yaml

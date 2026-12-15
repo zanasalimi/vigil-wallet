@@ -1,5 +1,5 @@
 # Brings an existing install back to where it was, whether or not it locked itself meanwhile.
-# Nothing is cleared, so a vault or a pairing made by an earlier flow is still there. Pass PASSWORD (or PIN),
+# Nothing is cleared, so a vault or a pairing made by an earlier flow is still there. Pass PASSWORD,
 # and COLD: 'true' right after a stopApp.
 appId: app.vigil.wallet
 ---
@@ -25,4 +25,4 @@ appId: app.vigil.wallet
       - runFlow:
           file: unlock.yaml
           env:
-            PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+            PASSWORD: ${PASSWORD}

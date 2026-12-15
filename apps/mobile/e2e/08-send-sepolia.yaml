@@ -6,7 +6,7 @@ appId: app.vigil.wallet
 tags:
   - send
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   FRIEND: '0x0000000000000000000000000000000000000B0b'
   # Mixed case with a wrong checksum; an all-upper-case address would count as unchecked.
   FRIEND_TYPO: '0x0000000000000000000000000000000000000b0B'
@@ -21,7 +21,7 @@ env:
     env:
       MNEMONIC: ${FUNDED_MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn: Send
 - assertVisible: Address or name
 - assertVisible: People you send to will appear here.
@@ -118,7 +118,7 @@ env:
 - runFlow:
     file: subflows/presence.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 # The result screen names the amount and the recipient and says it is waiting to confirm.
 - extendedWaitUntil:
     visible:

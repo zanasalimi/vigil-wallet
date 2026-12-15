@@ -11,7 +11,7 @@ appId: app.vigil.wallet
           file: enter-password.yaml
           env:
             LABEL: Password
-            PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+            PASSWORD: ${PASSWORD}
             SUBMIT: Continue
 - tapOn:
     id: seed-reveal-latch

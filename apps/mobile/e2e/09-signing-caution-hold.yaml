@@ -4,13 +4,13 @@ appId: app.vigil.wallet
 tags:
   - signing
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   MESSAGE: Sign in to app.example.org today.
 ---
 - runFlow:
     file: subflows/connect-dapp.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
 # A message: shown as untrusted text under the dapp's own domain.
 - runFlow:
@@ -49,10 +49,10 @@ env:
 - longPressOn:
     id: sign-hold
 - extendedWaitUntil:
-    visible: (Confirm with|Enter) your PIN|Confirm to sign
+    visible: (Confirm with|Enter) your password|Confirm to sign
     timeout: 30000
 # This is the cancel path, so it does not use presence.yaml, which completes the confirmation.
-# With a screen lock the system prompt shows instead of the PIN pad, and Back dismisses it.
+# With a screen lock the system prompt shows instead of the password window, and Back dismisses it.
 - runFlow:
     when:
       visible: Confirm to sign
@@ -60,7 +60,7 @@ env:
       - pressKey: back
 - runFlow:
     when:
-      visible: (Confirm with|Enter) your PIN
+      visible: (Confirm with|Enter) your password
     commands:
       - tapOn: Cancel
 - assertVisible:
@@ -68,13 +68,13 @@ env:
 - assertVisible:
     id: sign-hold
 
-# A full hold and the PIN sign it. The dapp gets a 65-byte signature.
+# A full hold and the password sign it. The dapp gets a 65-byte signature.
 - longPressOn:
     id: sign-hold
 - runFlow:
     file: subflows/presence.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - runScript:
     file: scripts/dapp.js
     env:
