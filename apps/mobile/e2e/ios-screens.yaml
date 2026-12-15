@@ -4,72 +4,81 @@ appId: app.vigil.wallet
 tags:
   - screens
 env:
-  PIN: '482615'
-  WRONG_PIN: '951753'
+  PASSWORD: 'vigil e2e password 1'
+  WRONG_PASSWORD: 'not the password at all'
 ---
 - runFlow: subflows/launch.yaml
 - takeScreenshot: welcome
-- tapOn: Create a new wallet
+- tapOn:
+    id: have-wallet
 - extendedWaitUntil:
-    visible: Back up your wallet
-    timeout: 30000
+    visible:
+      id: step-source
+- takeScreenshot: source
+- tapOn:
+    id: onboarding-back
+- tapOn:
+    id: create
+- extendedWaitUntil:
+    visible:
+      id: step-password
+    timeout: 60000
+- takeScreenshot: password-create
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: New password
+      PASSWORD: 'password'
+      SUBMIT: Next
+- takeScreenshot: password-weak
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: New password
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Next
+- extendedWaitUntil:
+    visible:
+      id: step-password-repeat
+- takeScreenshot: password-repeat
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: Repeat password
+      PASSWORD: 'vigil e2e password 2'
+      SUBMIT: Continue
+- assertVisible: Those passwords don't match.
+- takeScreenshot: password-mismatch
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: Repeat password
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Continue
+- extendedWaitUntil:
+    visible:
+      id: biometrics-skip|backup-later
+    timeout: 60000
+- takeScreenshot: biometrics-or-backup
+- runFlow:
+    when:
+      visible:
+        id: biometrics-skip
+    commands:
+      - tapOn:
+          id: biometrics-skip
 - takeScreenshot: backup-choice
-- tapOn: Do it later
+- tapOn:
+    id: backup-later
+- takeScreenshot: backup-later-dialog
+- tapOn:
+    id: leave-dialog-confirm
 - extendedWaitUntil:
-    visible: Create a PIN
-    timeout: 20000
-- takeScreenshot: pin-create
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: '123456'
-- assertVisible: This PIN is too easy to guess. Choose another.
-- takeScreenshot: pin-weak
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Enter it again
-- takeScreenshot: pin-confirm
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: '482616'
-- assertVisible: Those PINs don't match. Try again.
-- takeScreenshot: pin-mismatch
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Enter it again
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Not now|Set a screen lock first|Add a second PIN\?
-    timeout: 30000
-- runFlow:
-    when:
-      visible: Not now
-    commands:
-      - tapOn: Not now
-- runFlow:
-    when:
-      visible: Set a screen lock first
-    commands:
-      - tapOn: Continue
-- extendedWaitUntil:
-    visible: Add a second PIN?
-    timeout: 30000
-- takeScreenshot: second-pin-offer
-- tapOn: Skip
-- extendedWaitUntil:
-    visible: You're protected
+    visible:
+      id: step-done
 - takeScreenshot: ready
-- tapOn: Open wallet
+- tapOn:
+    id: open-wallet
 - extendedWaitUntil:
     visible:
       id: home-balance
@@ -100,33 +109,24 @@ env:
 - takeScreenshot: settings-auto-lock
 - tapOn: Immediately
 
-# The lock screen, a wrong PIN, the warning before a wait, and the wait itself.
+# The lock screen, a wrong password, and the forgot-password sheet.
 - pressKey: home
 - launchApp
-- assertVisible: Enter your PIN
+- assertVisible:
+    id: lock-screen
 - takeScreenshot: lock
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${WRONG_PIN}
-- assertVisible: Wrong PIN. Try again.
-- takeScreenshot: lock-wrong-pin
-- repeat:
-    times: 3
-    commands:
-      - runFlow:
-          file: subflows/enter-pin.yaml
-          env:
-            PIN: ${WRONG_PIN}
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${WRONG_PIN}
-- assertVisible: Wrong PIN. One more wrong try adds a 30-second wait.
-- takeScreenshot: lock-last-try
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${WRONG_PIN}
-- assertVisible: .*Too many tries.*
-- takeScreenshot: lock-too-many-tries
+      LABEL: Password
+      PASSWORD: ${WRONG_PASSWORD}
+      SUBMIT: Unlock
+- assertVisible: That password isn't right.
+- takeScreenshot: lock-wrong-password
+- tapOn:
+    id: forgot-password
+- assertVisible: Forgot your password?
+- takeScreenshot: forgot-password
+- tapOn:
+    id: forgot-understood
+- takeScreenshot: forgot-password-ticked

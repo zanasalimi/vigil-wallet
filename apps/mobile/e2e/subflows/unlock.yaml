@@ -1,12 +1,15 @@
-# From the lock screen to Home. Pass PIN.
+# From the lock screen to Home with the password. Pass PASSWORD (PIN is still read by flows that
+# have not moved over). Biometrics are not set up in the runners, so the field is always there.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
     visible: Welcome back
 - runFlow:
-    file: enter-pin.yaml
+    file: enter-password.yaml
     env:
-      PIN: ${PIN}
+      LABEL: Password
+      PASSWORD: '${PASSWORD != undefined ? PASSWORD : PIN}'
+      SUBMIT: Unlock
 - extendedWaitUntil:
     visible:
       id: home-balance

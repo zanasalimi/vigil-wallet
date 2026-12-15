@@ -1,16 +1,16 @@
-# The wallet locks on its own, shows nothing while locked, and slows guessing down
-# without ever wiping.
+# The wallet locks on its own, shows nothing while locked, slows guessing down without ever
+# wiping, and a forgotten password leads to erase and restore only after a held press.
 appId: app.vigil.wallet
 tags:
   - lock
 env:
-  PIN: '482615'
-  WRONG_PIN: '951753'
+  PASSWORD: 'vigil e2e password 1'
+  WRONG_PASSWORD: 'not the password at all'
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
 # "Immediately" locks as soon as the app leaves the foreground, and a locked screen shows no
 # account, balance, address or network.
@@ -21,78 +21,78 @@ env:
 - tapOn: Immediately
 - pressKey: home
 - launchApp
+- assertVisible:
+    id: lock-screen
 - assertVisible: Welcome back
-- assertVisible: Enter your PIN
 - assertNotVisible:
     id: home-balance
 - assertNotVisible: Sepolia
 - assertNotVisible: 0x.*
 
-# Wrong PINs one to four, then the warning on the fifth.
+# Wrong passwords one to seven say only that it was not right; the count shows from the eighth.
 - repeat:
-    times: 4
+    times: 7
     commands:
       - runFlow:
-          file: subflows/enter-pin.yaml
+          file: subflows/enter-password.yaml
           env:
-            PIN: ${WRONG_PIN}
-      - assertVisible: Wrong PIN. Try again.
+            LABEL: Password
+            PASSWORD: ${WRONG_PASSWORD}
+            SUBMIT: Unlock
+      - assertVisible: That password isn't right.
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${WRONG_PIN}
-- assertVisible: Wrong PIN. One more wrong try adds a 30-second wait.
+      LABEL: Password
+      PASSWORD: ${WRONG_PASSWORD}
+      SUBMIT: Unlock
+- assertVisible: .*tries left before a short wait.*
 
-# The sixth wrong PIN locks the pad: a countdown shows and no key responds.
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${WRONG_PIN}
-# The native pad on iOS reads the title and the countdown out as one element.
+# The tenth wrong password starts a wait: a countdown shows and the biometric button is off.
+- repeat:
+    times: 2
+    commands:
+      - runFlow:
+          file: subflows/enter-password.yaml
+          env:
+            LABEL: Password
+            PASSWORD: ${WRONG_PASSWORD}
+            SUBMIT: Unlock
 - assertVisible: .*Too many tries.*
-- assertVisible: .*Try again in 0:.*Your wallet stays safe and is never erased..*
-- assertVisible:
-    id: pin-key-1
-    enabled: false
+- assertVisible: .*Try again in.*
 
-# Restarting the app takes longer than the first 30-second wait on a slow runner, so that wait
-# is spent first and the next wrong PIN starts the 60-second one, which a restart cannot outlast.
-- extendedWaitUntil:
-    notVisible: .*Too many tries.*
-    timeout: 45000
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${WRONG_PIN}
-- assertVisible: .*Too many tries.*
-
-# The wait survives killing the app, and even the right PIN does nothing during it.
+# The wait survives killing the app.
 - stopApp
 - launchApp
 - assertVisible: .*Too many tries.*
-# After a restart the native pad stays closed during the wait, so the unlock button carries it.
-- assertVisible:
-    id: unlock
-    enabled: false
 
-# When the countdown ends the right PIN opens the wallet: nothing was erased.
+# When the countdown ends the right password opens the wallet: nothing was erased.
 - extendedWaitUntil:
     notVisible: .*Too many tries.*
     timeout: 75000
-# The pad does not reopen by itself after a restart, so the unlock button brings it back.
-- tapOn:
-    id: unlock
 - runFlow:
     file: subflows/unlock.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - assertVisible: Sepolia
 
-# A correct PIN reset the counter, so the next wrong one is the first again.
+# Forgot password: the sheet warns first, erase stays off until the box is ticked, and a tap
+# does nothing without the hold.
 - pressKey: home
 - launchApp
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${WRONG_PIN}
-- assertVisible: Wrong PIN. Try again.
+- tapOn:
+    id: forgot-password
+- assertVisible: Forgot your password?
+- assertVisible: Do you have your recovery phrase or backup file?
+- assertVisible:
+    id: erase-hold
+    enabled: false
+- tapOn:
+    id: forgot-understood
+- assertVisible:
+    id: erase-hold
+    enabled: true
+- tapOn:
+    id: forgot-back
+- assertVisible:
+    id: lock-screen

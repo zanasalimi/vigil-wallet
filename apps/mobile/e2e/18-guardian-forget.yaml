@@ -1,13 +1,13 @@
 # Forgetting a vault on the guardian phone: the dialog says the phone is still one of the two
-# keys, Keep changes nothing, and Forget needs the PIN while the vault is live.
+# keys, Keep changes nothing, and Forget asks for the password while the vault is live.
 # Needs the same environment as 17-guardian-restore; the restore is how the vault gets here.
 appId: app.vigil.wallet
 tags:
   - vault
   - guardian
 env:
-  PIN: '739154'
-  WRONG_PIN: '951753'
+  PASSWORD: 'vigil e2e password 1'
+  WRONG_PASSWORD: 'not the password at all'
 ---
 - assertTrue:
     condition: ${GUARDIAN_MNEMONIC != undefined && GUARDIAN_MNEMONIC != '' && VAULT_ADDRESS != undefined && VAULT_ADDRESS != ''}
@@ -17,7 +17,7 @@ env:
     env:
       MNEMONIC: ${GUARDIAN_MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn:
     id: guardian-restore
 - runFlow:
@@ -53,21 +53,25 @@ env:
     id: guardian-queue
 - assertNotVisible: Not paired yet
 
-# Forget asks for the PIN, a wrong one forgets nothing, the right one does.
+# Forget asks for the password, a wrong one forgets nothing, the right one does.
 - tapOn:
     id: guardian-forget
 - tapOn: Forget
 - extendedWaitUntil:
-    visible: Enter your PIN to forget this vault
+    visible: Enter your password to forget this vault
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${WRONG_PIN}
-- assertVisible: Wrong PIN. Try again.
+      LABEL: Password
+      PASSWORD: ${WRONG_PASSWORD}
+      SUBMIT: Continue
+- assertVisible: That password isn't right.
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${PIN}
+      LABEL: Password
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Continue
 - extendedWaitUntil:
     visible:
       id: guardian-not-paired
