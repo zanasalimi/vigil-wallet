@@ -1,4 +1,5 @@
 import {
+  indexAtX,
   heavyDrag,
   pressDepth,
   projectRelease,
@@ -137,5 +138,20 @@ describe('shouldSwipeDismiss', () => {
     expect(shouldSwipeDismiss(10, 700)).toBe(true);
     expect(shouldSwipeDismiss(-10, -700)).toBe(true);
     expect(shouldSwipeDismiss(10, 699)).toBe(false);
+  });
+});
+
+describe('indexAtX', () => {
+  it('maps a position to its segment and clamps beyond both ends', () => {
+    expect(indexAtX(0, 300, 3)).toBe(0);
+    expect(indexAtX(150, 300, 3)).toBe(1);
+    expect(indexAtX(299, 300, 3)).toBe(2);
+    expect(indexAtX(-40, 300, 3)).toBe(0);
+    expect(indexAtX(900, 300, 3)).toBe(2);
+  });
+
+  it('returns the first segment when there is nothing to measure', () => {
+    expect(indexAtX(10, 0, 3)).toBe(0);
+    expect(indexAtX(10, 300, 1)).toBe(0);
   });
 });

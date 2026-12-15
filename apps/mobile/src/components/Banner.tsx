@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { componentCopy } from '../copy/components';
 import { theme } from '../theme';
 import { liveRegion, useAnnounceChange } from './a11y';
 import { AppText } from './AppText';
@@ -12,6 +13,9 @@ export const bannerVariants = [
   'danger',
   'backup',
   'limited-protection',
+  'delay-note',
+  'device',
+  'permission',
 ] as const;
 
 export type BannerVariant = (typeof bannerVariants)[number];
@@ -31,7 +35,11 @@ interface BannerBase {
 // type refuses a way to dismiss them. Hiding them would hide the risk.
 export type BannerProps =
   | (BannerBase & { variant: 'info' | 'warning'; onDismiss?: () => void })
-  | (BannerBase & { variant: 'danger' | 'backup' | 'limited-protection'; onDismiss?: never });
+  | (BannerBase & {
+      variant: 'danger' | 'backup' | 'limited-protection' | 'device';
+      onDismiss?: never;
+    })
+  | (BannerBase & { variant: 'delay-note' | 'permission'; onDismiss?: () => void });
 
 interface Look {
   name: string;
@@ -83,6 +91,31 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
     iconForeground: theme.color.text.inverse,
     alert: true,
   },
+  // A phone that may be compromised cannot be dismissed: hiding it would hide the risk.
+  device: {
+    name: 'Device',
+    icon: 'secWarn',
+    background: theme.color.status['danger-bg'],
+    iconBackground: theme.color.status.danger,
+    iconForeground: theme.color.action['on-destructive'],
+    alert: true,
+  },
+  'delay-note': {
+    name: 'Delay',
+    icon: 'timer',
+    background: theme.color.background['surface-1'],
+    iconBackground: theme.color.background['surface-3'],
+    iconForeground: theme.color.text.primary,
+    alert: false,
+  },
+  permission: {
+    name: 'Permission needed',
+    icon: 'bellOff',
+    background: theme.color.status['warning-bg'],
+    iconBackground: theme.color.status.warning,
+    iconForeground: theme.color.text.inverse,
+    alert: false,
+  },
 };
 
 const iconSize = theme.size['button-md'] - theme.space['2'];
@@ -109,7 +142,7 @@ export function Banner({
         <AppText variant="callout" weight="600">
           {title}
         </AppText>
-        <AppText variant="footnote" color="secondary">
+        <AppText variant="callout" color="secondary">
           {message}
         </AppText>
       </View>
@@ -158,7 +191,7 @@ export function Banner({
       {onDismiss === undefined ? null : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Dismiss"
+          accessibilityLabel={componentCopy.banner.dismiss}
           onPress={onDismiss}
           style={styles.action}
         >
@@ -177,9 +210,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.space['3'],
-    paddingVertical: theme.space['3'],
-    paddingLeft: theme.space['3.5'],
-    paddingRight: theme.space['3'],
+    padding: theme.space['4'],
     borderRadius: theme.radius.lg,
   },
   pressable: { minHeight: minTouchTarget() },

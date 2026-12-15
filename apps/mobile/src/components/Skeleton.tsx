@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { StyleSheet, View, type DimensionValue } from 'react-native';
+import { PixelRatio, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -12,17 +12,35 @@ import { theme } from '../theme';
 import { skeletonDelayMs, skeletonPulseMs } from './metrics';
 import { useReducedMotion } from './useReducedMotion';
 
-export interface SkeletonProps {
-  width: DimensionValue;
-  height: number;
+interface SkeletonBase {
   radius?: keyof typeof theme.radius;
+}
+
+export type SkeletonProps =
+  | (SkeletonBase & { width: DimensionValue; height: number; text?: never })
+  | (SkeletonBase & {
+      /** The type token this line stands in for: the height is its line height at the user's text size. */
+      text: keyof typeof theme.typography;
+      /** Share of the available width the final text is expected to fill. */
+      ratio?: number;
+      width?: never;
+      height?: never;
+    });
+
+/** Line height of a type token at the current system text size, so the swap to text never jumps. */
+export function textSkeletonHeight(variant: keyof typeof theme.typography): number {
+  return Math.ceil(theme.typography[variant].lineHeight * PixelRatio.getFontScale());
 }
 
 /**
  * A placeholder at the final size of what it stands in for. It stays invisible for the first
  * 150 ms so quick responses never flash it, but it holds its space from the start.
  */
-export function Skeleton({ width, height, radius = 'xs' }: SkeletonProps) {
+export function Skeleton(props: SkeletonProps) {
+  const { radius = 'xs' } = props;
+  const height = props.text === undefined ? props.height : textSkeletonHeight(props.text);
+  const width: DimensionValue =
+    props.text === undefined ? props.width : `${String(Math.round((props.ratio ?? 1) * 100))}%`;
   const reduced = useReducedMotion();
   const [visible, setVisible] = useState(false);
   const pulse = useSharedValue(0);

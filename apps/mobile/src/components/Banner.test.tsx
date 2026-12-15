@@ -10,6 +10,9 @@ const background: Record<BannerVariant, string> = {
   danger: theme.color.status['danger-bg'],
   backup: theme.color.status['warning-bg'],
   'limited-protection': theme.color.status['warning-bg'],
+  'delay-note': theme.color.background['surface-1'],
+  device: theme.color.status['danger-bg'],
+  permission: theme.color.status['warning-bg'],
 };
 
 const names: Record<BannerVariant, string> = {
@@ -18,6 +21,9 @@ const names: Record<BannerVariant, string> = {
   danger: 'Danger',
   backup: 'Backup needed',
   'limited-protection': 'Limited protection',
+  'delay-note': 'Delay',
+  device: 'Device',
+  permission: 'Permission needed',
 };
 
 describe('Banner variants', () => {
@@ -33,7 +39,7 @@ describe('Banner variants', () => {
     expect(screen.getByLabelText(`${names[variant]}. Title here. Detail.`)).toBeOnTheScreen();
   });
 
-  it.each(['danger', 'limited-protection'] as const)(
+  it.each(['danger', 'limited-protection', 'device'] as const)(
     '%s is announced as an alert',
     async (variant) => {
       await render(<Banner variant={variant} title="Title here" message="Detail." />);
@@ -52,7 +58,7 @@ describe('Banner announcements', () => {
     jest.restoreAllMocks();
   });
 
-  it.each(['danger', 'limited-protection'] as const)(
+  it.each(['danger', 'limited-protection', 'device'] as const)(
     '%s uses an assertive live region on Android and does not announce twice',
     async (variant) => {
       jest.replaceProperty(Platform, 'OS', 'android');

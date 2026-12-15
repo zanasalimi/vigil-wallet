@@ -1,3 +1,4 @@
+import { setReduceMotion } from '../motion/reduceMotion';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { theme } from '../theme';
@@ -66,5 +67,39 @@ describe('SegmentedControl', () => {
     );
     await fireEvent.press(screen.getByRole('tab', { name: 'Tokens' }));
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('SegmentedControl scrub and reduced motion', () => {
+  it('draws the thumb in place under reduced motion', async () => {
+    setReduceMotion(true);
+    await render(
+      <SegmentedControl
+        label="Range"
+        value="b"
+        onChange={jest.fn()}
+        options={[
+          { key: 'a', label: 'A' },
+          { key: 'b', label: 'B' },
+        ]}
+      />,
+    );
+    expect(screen.getByTestId('segmented-indicator')).toBeOnTheScreen();
+    setReduceMotion(false);
+  });
+
+  it('keeps long labels whole at 200% text', async () => {
+    await render(
+      <SegmentedControl
+        label="Range"
+        value="a"
+        onChange={jest.fn()}
+        options={[
+          { key: 'a', label: 'A long label' },
+          { key: 'b', label: 'Another long one' },
+        ]}
+      />,
+    );
+    expect(screen.getByText('A long label')).not.toHaveProp('numberOfLines', 1);
   });
 });

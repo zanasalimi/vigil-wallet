@@ -1,8 +1,9 @@
 import { act, render, screen } from '@testing-library/react-native';
+import { PixelRatio } from 'react-native';
 
 import { theme } from '../theme';
 import { skeletonDelayMs } from './metrics';
-import { Skeleton, SkeletonGroup } from './Skeleton';
+import { Skeleton, SkeletonGroup, textSkeletonHeight } from './Skeleton';
 import * as reduced from './useReducedMotion';
 
 // The skeleton is hidden from assistive tech on purpose, so queries must look past that.
@@ -105,5 +106,31 @@ describe('SkeletonGroup', () => {
       </SkeletonGroup>,
     );
     expect(screen.getByTestId('group')).toHaveProp('accessibilityLabel', 'Loading');
+  });
+});
+
+describe('Skeleton from type tokens', () => {
+  it('takes the line height of the token it replaces', async () => {
+    await render(<Skeleton text="title-1" ratio={0.5} />);
+    expect(screen.getByTestId('skeleton', { includeHiddenElements: true })).toHaveStyle({
+      height: textSkeletonHeight('title-1'),
+      width: '50%',
+    });
+    expect(textSkeletonHeight('title-1')).toBe(
+      Math.ceil(theme.typography['title-1'].lineHeight * PixelRatio.getFontScale()),
+    );
+  });
+
+  it('grows with the system text size', () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
+    expect(textSkeletonHeight('body')).toBe(theme.typography.body.lineHeight * 2);
+    jest.restoreAllMocks();
+  });
+
+  it('fills the width when no ratio is given', async () => {
+    await render(<Skeleton text="body" />);
+    expect(screen.getByTestId('skeleton', { includeHiddenElements: true })).toHaveStyle({
+      width: '100%',
+    });
   });
 });

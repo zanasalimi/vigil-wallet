@@ -20,6 +20,7 @@ export const componentCopy = {
   banner: {
     more: (count: number) => `${String(count)} more`,
     moreHint: 'Shows the other notices',
+    less: 'Show fewer',
     dismiss: 'Dismiss',
   },
   toast: { dismiss: 'Dismiss' },

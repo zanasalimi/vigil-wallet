@@ -98,3 +98,11 @@ export function shouldSwipeDismiss(translation: number, velocity: number): boole
   'worklet';
   return Math.abs(translation) >= swipeDismissDistance || Math.abs(velocity) >= swipeDismissSpeed;
 }
+
+/** The segment under a finger, clamped so a drag past either end keeps the first or last one. */
+export function indexAtX(x: number, width: number, count: number): number {
+  'worklet';
+  if (count <= 1 || width <= 0) return 0;
+  const raw = Math.floor((x / width) * count);
+  return Math.min(count - 1, Math.max(0, raw));
+}
