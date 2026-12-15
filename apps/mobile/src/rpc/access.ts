@@ -13,6 +13,10 @@ export interface ChainAccess {
   /** The mainnet or testnet ENS registry chain's readers, two sources. */
   ensPair(mode: NetworkMode): ReaderPair | null;
   allDown(chain: SupportedChain): boolean;
+  /** Replaces the person's own endpoint per chain id; the pools take it up at once. */
+  setUserUrls(urls: Readonly<Record<number, string>>): void;
+  /** Which network an address says it is, asked once and never kept as a reader. */
+  probeChainId(chain: SupportedChain, url: string): Promise<number>;
 }
 
 export interface ConnectivitySource {
@@ -27,8 +31,6 @@ export interface AccessOptions {
    * endpoint's rest, since failures during an outage say nothing about the endpoints.
    */
   connectivity?: ConnectivitySource;
-  /** Endpoints the user added, per chain id. */
-  userUrls?: Readonly<Record<number, readonly string[]>>;
   /** Endpoints that replace a chain's built-in ones, per chain id: a development build's local node. */
   builtInUrls?: Readonly<Record<number, readonly string[]>>;
   /** Pause before asking a rate-limited endpoint again; defaults to a real timer. */
@@ -125,6 +127,7 @@ export function createChainAccess(options: AccessOptions): ChainAccess {
     options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const pools = new Map<number, EndpointPool>();
   const readers = new Map<string, ChainReader>();
+  let userUrls: Readonly<Record<number, string>> = {};
   let online = true;
   options.connectivity?.subscribe((next) => {
     const returned = !online && next;
@@ -135,12 +138,17 @@ export function createChainAccess(options: AccessOptions): ChainAccess {
       });
   });
 
+  function userUrlsOf(chainId: number): string[] {
+    const url = userUrls[chainId];
+    return url === undefined ? [] : [url];
+  }
+
   function poolFor(chain: SupportedChain): EndpointPool {
     let pool = pools.get(chain.id);
     if (pool === undefined) {
       pool = new EndpointPool(options.builtInUrls?.[chain.id] ?? chain.rpcUrls, {
         now: options.now,
-        userUrls: options.userUrls?.[chain.id] ?? [],
+        userUrls: userUrlsOf(chain.id),
       });
       pools.set(chain.id, pool);
     }
@@ -171,5 +179,12 @@ export function createChainAccess(options: AccessOptions): ChainAccess {
         .map((url) => readerFor(chain, url)),
     ensPair: (mode) => signingPair(chainById(registryChain[mode])),
     allDown: (chain) => poolFor(chain).allDown(),
+    setUserUrls(next) {
+      userUrls = next;
+      pools.forEach((pool, chainId) => {
+        pool.setUser(userUrlsOf(chainId));
+      });
+    },
+    probeChainId: (chain, url) => options.makeReader(chain, url).chainId(),
   };
 }

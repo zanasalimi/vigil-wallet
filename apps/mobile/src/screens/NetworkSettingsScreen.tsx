@@ -11,12 +11,15 @@ import { SectionHeader } from '../components/SectionHeader';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SettingsGroup } from '../components/SettingsGroup';
 import { Toast } from '../components/Toast';
-import { chainsForMode, type NetworkMode } from '../chains/chains';
+import { chainsForMode, type NetworkMode, type SupportedChain } from '../chains/chains';
 import { networksCopy } from '../copy/settings';
+import { hostOf } from '../rpc/userEndpoint';
+import { setRpcUrl } from '../store/persona';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { useSettings, useWallet } from '../wallet/context';
 import { setMode, toggleChain } from '../wallet/settings';
+import { RpcAddressSheet } from './RpcAddressSheet';
 import { Screen } from './Screen';
 
 const serverWords = {
@@ -35,6 +38,9 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
   const [advanced, setAdvanced] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const server = useBackendStatus();
+  const [editing, setEditing] = useState<SupportedChain | null>(null);
+  const ownUrls = useStore(wallet.persona, (data) => data.rpcUrls);
+  const offline = useStore(wallet.connectivity, (value) => value.offline);
   useStore(wallet.settings, (value) => value);
 
   function choose(next: 'real' | 'test'): void {
@@ -100,7 +106,7 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
             testID="networks-advanced"
           />
           {advanced
-            ? chainsForMode(mode).map((chain) => (
+            ? chainsForMode(mode).flatMap((chain) => [
                 <Row
                   key={chain.id}
                   variant="setting"
@@ -115,8 +121,24 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
                     else setToast(networksCopy.keepOne);
                   }}
                   testID={`network-toggle-${String(chain.id)}`}
-                />
-              ))
+                />,
+                <Row
+                  key={`${String(chain.id)}-address`}
+                  variant="setting"
+                  surface="card"
+                  control="chevron"
+                  title={networksCopy.rpc.row(chain.name)}
+                  value={
+                    ownUrls[String(chain.id)] === undefined
+                      ? networksCopy.rpc.builtIn
+                      : hostOf(ownUrls[String(chain.id)] ?? '')
+                  }
+                  onPress={() => {
+                    setEditing(chain);
+                  }}
+                  testID={`network-address-${String(chain.id)}`}
+                />,
+              ])
             : null}
         </SettingsGroup>
       </ScrollView>
@@ -140,6 +162,30 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
         }}
         testID="networks-switch"
       />
+
+      {editing === null ? null : (
+        <RpcAddressSheet
+          visible
+          network={editing.name}
+          chainId={editing.id}
+          current={ownUrls[String(editing.id)]}
+          offline={offline}
+          probe={(url) => wallet.access.probeChainId(editing, url)}
+          onSave={(url) => {
+            wallet.persona.set((data) => setRpcUrl(data, editing.id, url));
+            setEditing(null);
+            setToast(networksCopy.rpc.saved);
+          }}
+          onReset={() => {
+            wallet.persona.set((data) => setRpcUrl(data, editing.id, null));
+            setEditing(null);
+            setToast(networksCopy.rpc.resetDone);
+          }}
+          onDismiss={() => {
+            setEditing(null);
+          }}
+        />
+      )}
 
       <Toast
         visible={toast !== null}

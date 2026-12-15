@@ -15,6 +15,7 @@ import { readBackendConfig } from '../api/config';
 import { nativeProtection } from '../api/nativeProtection';
 import { coreRevokeBuilder } from '../approvals/coreRevoke';
 import { supportedChains } from '../chains/chains';
+import { rpcUrlsByChain } from '../store/persona';
 import { createChainAccess } from '../rpc/access';
 import { readLocalNodes } from '../rpc/localNode';
 import { netInfoConnectivity } from '../rpc/netInfoConnectivity';
@@ -112,6 +113,13 @@ export function bindSession(
   session: ShellSession,
   shell: Shell,
 ): WalletServices {
+  // The own node address belongs to the unlocked persona, so each unlock puts its own (or none) in
+  // the pools, and an edit takes effect at once.
+  const useOwnNodes = () => {
+    base.access.setUserUrls(rpcUrlsByChain(session.persona.get()));
+  };
+  useOwnNodes();
+  session.persona.subscribe(useOwnNodes);
   return {
     ...base,
     prices: createStore<PriceSnapshot | null>(null),

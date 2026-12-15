@@ -10,7 +10,9 @@ import {
   markPhraseImported,
   recordSend,
   rememberResolution,
+  rpcUrlsByChain,
   saveVault,
+  setRpcUrl,
   setPendingVault,
   clearPendingVault,
   updateVault,
@@ -183,5 +185,22 @@ describe('pending vaults', () => {
     const set = setPendingVault(emptyPersona, pending(bob, hash(1)));
     expect(clearPendingVault(set, bob.toUpperCase().replace('0X', '0x')).pendingVaults).toEqual([]);
     expect(clearPendingVault(set, alice).pendingVaults).toHaveLength(1);
+  });
+});
+
+describe('own node address', () => {
+  it('sets one per network and clears it again', () => {
+    const set = setRpcUrl(emptyPersona, 11155111, 'https://mine.example.org');
+    expect(rpcUrlsByChain(set)).toEqual({ 11155111: 'https://mine.example.org' });
+    expect(rpcUrlsByChain(setRpcUrl(set, 11155111, null))).toEqual({});
+  });
+
+  it('leaves the other networks alone', () => {
+    const set = setRpcUrl(
+      setRpcUrl(emptyPersona, 1, 'https://a.example'),
+      84532,
+      'https://b.example',
+    );
+    expect(rpcUrlsByChain(setRpcUrl(set, 1, null))).toEqual({ 84532: 'https://b.example' });
   });
 });

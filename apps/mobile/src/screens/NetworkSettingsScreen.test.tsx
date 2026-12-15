@@ -148,3 +148,62 @@ describe('NetworkSettingsScreen in both wallets', () => {
     expect(screenTexts()).toEqual(first);
   });
 });
+
+describe('NetworkSettingsScreen own node address', () => {
+  async function openSheet(services = testServices()) {
+    await show(services);
+    await fireEvent.press(screen.getByTestId('networks-advanced'));
+    await fireEvent.press(screen.getByTestId('network-address-11155111'));
+    return services;
+  }
+
+  it('shows the built-in address until one is set', async () => {
+    await show();
+    await fireEvent.press(screen.getByTestId('networks-advanced'));
+    expect(screen.getByTestId('network-address-11155111')).toHaveTextContent(
+      networksCopy.rpc.builtIn,
+      { exact: false },
+    );
+  });
+
+  it('keeps a checked address in this wallet only and shows its host', async () => {
+    const services = await openSheet();
+    await fireEvent.changeText(
+      screen.getByLabelText(networksCopy.rpc.label),
+      'https://mine.example.org/v1/secret',
+    );
+    await fireEvent.press(screen.getByTestId('rpc-save'));
+    await waitFor(() => {
+      expect(services.persona.get().rpcUrls['11155111']).toBe('https://mine.example.org/v1/secret');
+    });
+    expect(services.settings.get()).not.toHaveProperty('rpcUrls');
+    expect(screen.getByTestId('network-address-11155111')).toHaveTextContent('mine.example.org', {
+      exact: false,
+    });
+    expect(screen.queryByText(/secret/)).toBeNull();
+  });
+
+  it('does not keep an address that belongs to another network', async () => {
+    const services = testServices();
+    services.access.probeChainId = () => Promise.resolve(1);
+    await openSheet(services);
+    await fireEvent.changeText(
+      screen.getByLabelText(networksCopy.rpc.label),
+      'https://mine.example.org',
+    );
+    await fireEvent.press(screen.getByTestId('rpc-save'));
+    expect(await screen.findByText(networksCopy.rpc.errors.mismatch)).toBeOnTheScreen();
+    expect(services.persona.get().rpcUrls).toEqual({});
+  });
+
+  it('goes back to the default address', async () => {
+    const services = testServices();
+    services.persona.set((data) => ({
+      ...data,
+      rpcUrls: { '11155111': 'https://mine.example.org' },
+    }));
+    await openSheet(services);
+    await fireEvent.press(screen.getByTestId('rpc-reset'));
+    expect(services.persona.get().rpcUrls).toEqual({});
+  });
+});

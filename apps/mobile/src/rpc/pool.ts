@@ -21,7 +21,7 @@ export interface PoolOptions {
  */
 export class EndpointPool {
   private readonly builtIn: readonly string[];
-  private readonly user: readonly string[];
+  private user: readonly string[];
   private readonly health = new Map<string, Health>();
   private readonly disabled = new Set<string>();
   private readonly now: () => number;
@@ -31,6 +31,11 @@ export class EndpointPool {
     this.builtIn = builtIn;
     this.user = options.userUrls ?? [];
     this.now = options.now;
+  }
+
+  /** Replaces the person's own endpoints, as when they edit the address in Settings. */
+  setUser(urls: readonly string[]): void {
+    this.user = urls;
   }
 
   private stateOf(url: string): Health {

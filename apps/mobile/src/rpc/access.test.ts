@@ -23,6 +23,35 @@ function setup() {
   return { access, made };
 }
 
+describe('user endpoints', () => {
+  const mine = 'https://mine.example.org';
+
+  it("reads from the person's own endpoint first once it is set, and drops it when cleared", () => {
+    const { access } = setup();
+    access.setUserUrls({ 11155111: mine });
+    expect(access.display(sepolia, 1).map((reader) => reader.url)).toEqual([mine]);
+    access.setUserUrls({});
+    expect(access.display(sepolia, 3).map((reader) => reader.url)).not.toContain(mine);
+  });
+
+  it('never lets the own endpoint stand in for the built-in side of a signing pair', () => {
+    const { access } = setup();
+    access.setUserUrls({ 11155111: mine });
+    const urls = access.signingPair(sepolia)?.map((reader) => reader.url) ?? [];
+    expect(urls.filter((url) => url === mine).length).toBeLessThanOrEqual(1);
+    expect(urls.some((url) => url !== mine)).toBe(true);
+  });
+
+  it('asks an address which network it is, without keeping it', async () => {
+    const access = createChainAccess({
+      now: () => 0,
+      makeReader: (_chain, url) => fakeReader(url, { chainId: () => Promise.resolve(84532) }),
+    });
+    await expect(access.probeChainId(sepolia, mine)).resolves.toBe(84532);
+    expect(access.display(sepolia, 3).map((reader) => reader.url)).not.toContain(mine);
+  });
+});
+
 describe('createChainAccess', () => {
   it('gives two built-in readers for reads that gate signing', () => {
     const { access } = setup();

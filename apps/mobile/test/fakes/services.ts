@@ -83,6 +83,8 @@ export function accessWith(readers: readonly ChainReader[]): ChainAccess {
       return first === undefined || second === undefined ? null : [first, second];
     },
     allDown: () => readers.length === 0,
+    setUserUrls: () => undefined,
+    probeChainId: (chain) => Promise.resolve(chain.id),
   };
 }
 

@@ -136,6 +136,8 @@ export interface PersonaData {
   approvalsExplainerSeen: boolean;
   /** The list the Vault tab opens on. Kept per persona so the other persona never sees the choice. */
   vaultSegment: 'owned' | 'guarded';
+  /** The person's own node address per network, by chain id. Kept per persona like every other choice. */
+  rpcUrls: Readonly<Record<string, string>>;
 }
 
 export interface PushEvent {
@@ -173,7 +175,21 @@ export const emptyPersona: PersonaData = {
   delayNoteDismissed: false,
   approvalsExplainerSeen: false,
   vaultSegment: 'owned',
+  rpcUrls: {},
 };
+
+/** Sets or, with null, clears the own node address of one network. */
+export function setRpcUrl(data: PersonaData, chainId: number, url: string | null): PersonaData {
+  const { [String(chainId)]: _removed, ...rest } = data.rpcUrls;
+  return { ...data, rpcUrls: url === null ? rest : { ...rest, [String(chainId)]: url } };
+}
+
+/** The stored addresses keyed by chain id, as the chain access takes them. */
+export function rpcUrlsByChain(data: PersonaData): Record<number, string> {
+  const out: Record<number, string> = {};
+  for (const [key, url] of Object.entries(data.rpcUrls)) out[Number(key)] = url;
+  return out;
+}
 
 export function tokenKey(chainId: number, address: string): string {
   return `${String(chainId)}:${address.toLowerCase()}`;
