@@ -12,10 +12,10 @@ enum SignerError: Error, Equatable {
 }
 
 /// Everything the native signer does that is more than a rule: it owns the unlocked session,
-/// the pending seeds, the storage and the screens, and it is the only place where a PIN is
+/// the pending seeds, the storage and the screens, and it is the only place where a password is
 /// turned into bytes for the core. JavaScript sees outcomes and opaque handles only.
 @MainActor
-final class SignerController {
+final class SignerController: SecretHost {
   private let core: KeyCore?
   private let crypto: EnclaveCrypto
   private let storage: VaultStorage
@@ -27,7 +27,12 @@ final class SignerController {
   private var session: CoreSession? { didSet { unlocked.set(session != nil) } }
   private let unlocked: UnlockFlag
   private var seeds: [String: CoreSeed] = [:]
-  private var biometricInvalidated = false
+  private lazy var flows = PasswordFlows(files: storage, counter: attempts, hardware: hardware)
+  /// A new password between the step that chose it and the step that repeated it.
+  private let stage = SecretStage()
+  /// Set when an old PIN opened the wallet: the next step chooses a password without the current one.
+  private var mustSetPassword = false
+  private let marker = OwnPromptMarker { DeviceBootClock().elapsedMillis() }
 
   init(
     core: KeyCore?, crypto: EnclaveCrypto, storage: VaultStorage, attempts: AttemptCounter,
@@ -138,78 +143,82 @@ final class SignerController {
     seeds.removeValue(forKey: handle)?.close()
   }
 
-  // MARK: PIN screens
+  // MARK: Password windows
 
-  private func pinTexts(create: Bool) -> (PinPadConfig.Texts, PinPadConfig.Texts) {
-    create
-      ? (.init(title: Copy.createPinTitle, subtitle: Copy.createPinSubtitle),
-        .init(title: Copy.createPasscodeTitle, subtitle: Copy.createPasscodeSubtitle))
-      : (.init(title: Copy.lockTitle, subtitle: Copy.lockPinSubtitle),
-        .init(title: Copy.lockTitle, subtitle: Copy.lockPasscodeSubtitle))
-  }
-
-  /// One pad. `submit` receives the entered bytes and decides; the pad wipes its own copy.
-  private func runPad(
-    _ config: PinPadConfig, submit: @escaping ([UInt8]) async -> PinSubmitResult
-  ) async -> PinPadOutcome {
-    await presenter.run(cancelValue: PinPadOutcome.cancelled) { finish in
-      PinPadView(
-        model: PinPadModel(
-          config: config, gate: config.gate { [attempts = self.attempts] in attempts.gate() }, submit: submit,
-          finish: finish))
+  /// Shows a window until `answer` accepts or the person cancels. The field wipes each entry after
+  /// its answer; an answer that keeps the bytes keeps its own copy.
+  private func askSecret(
+    _ spec: SecretWindowSpec, counted: Bool = true, answer: @escaping (Data) async -> SecretAnswer
+  ) async -> Bool {
+    let attempts = self.attempts
+    // Choosing a new secret guesses nothing, so only checks of an existing one wait out a lock-out.
+    let gate: () -> AttemptGate = counted ? { attempts.gate() } : { .open }
+    return await presenter.run(cancelValue: false) { finish in
+      SecretWindowView(spec: spec, rules: self, gate: gate, answer: answer, finish: finish)
     }
   }
 
-  /// Create then confirm. The two entries must match and the PIN must pass the rules; a
-  /// mismatch wipes both and starts again. Returns nil when the person backs out.
-  private func collectNewPin(initialNotice: String? = nil) async -> [UInt8]? {
-    var notice = initialNotice
-    while true {
-      var first: [UInt8]?
-      var kindUsed = PinKind.digits
-      let (digits, passcode) = pinTexts(create: true)
-      var createConfig = PinPadConfig(digits: digits, passcode: passcode)
-      createConfig.allowKindToggle = true
-      createConfig.cancellable = true
-      createConfig.initialMessage = notice
-      createConfig.countsAttempts = false
-      let created = await runPad(createConfig) { entered in
-        // The pad does not know which kind it is on; the length tells.
-        let kind: PinKind = entered.count == PinRules.digitCount && entered.allSatisfy { $0 >= 48 && $0 <= 57 }
-          ? .digits : .passcode
-        switch PinRules.check(kind, entered) {
-        case .valid:
-          first = entered
-          kindUsed = kind
-          return .accepted
-        case .weak, .badCharacters: return .rejected(message: kind == .digits ? Copy.weakPin : Copy.passcodeChars)
-        case .tooShort: return .rejected(message: Copy.passcodeShort)
-        }
-      }
-      guard created == .accepted, var firstEntry = first else { return nil }
-      first = nil
-
-      var second: [UInt8]?
-      var confirmConfig = PinPadConfig(
-        digits: .init(title: Copy.confirmPinTitle, subtitle: Copy.confirmPinSubtitle),
-        passcode: .init(title: Copy.confirmPinTitle, subtitle: Copy.confirmPinSubtitle))
-      confirmConfig.initialKind = kindUsed
-      confirmConfig.cancellable = true
-      confirmConfig.countsAttempts = false
-      let confirmed = await runPad(confirmConfig) { entered in
-        second = entered
-        return .accepted
-      }
-      guard confirmed == .accepted, var secondEntry = second else {
-        wipe(&firstEntry)
-        return nil
-      }
-      second = nil
-      defer { wipe(&secondEntry) }
-      if firstEntry == secondEntry { return firstEntry }
-      wipe(&firstEntry)
-      notice = Copy.pinMismatch
+  private func openWith(_ core: KeyCore) -> PasswordFlows.Open {
+    { [hardware] password, slotA, slotB in
+      try core.unlock(password: password, slotA: slotA, slotB: slotB, hardware: hardware)
     }
+  }
+
+  /// A counted check of the open persona's password, by opening both slots again.
+  private func askCurrentPassword(_ title: String, body: String = "") async -> Bool {
+    guard let core, let slot = session?.slot() else { return false }
+    let flows = self.flows
+    let open = openWith(core)
+    return await askSecret(SecretWindowSpec(title: title, body: body, label: Copy.passwordCurrent)) { entered in
+      let outcome = flows.verify(entered, expected: slot, open: open)
+      return outcome == .done ? .accepted : .retry(fieldState(for: outcome))
+    }
+  }
+
+  /// A counted attempt for a check the core makes itself, such as a signature or the recovery phrase.
+  private func beginAttempt() -> SecretAnswer? {
+    do {
+      try attempts.begin()
+      return nil
+    } catch let locked as LockedOutError {
+      return .retry(.lockedOut(remainingMillis: locked.remainingMillis))
+    } catch {
+      return .retry(.message(Copy.passwordFailed))
+    }
+  }
+
+  /// A new password and its repeat in one window. The core's rules refuse it before the repeat; a
+  /// repeat that differs starts over. The accepted password is the caller's to wipe.
+  private func askNewPassword(
+    title: String, body: String = "", label: String = Copy.passwordNew, repeatLabel: String = Copy.passwordRepeat,
+    warning: String? = nil, notice: String? = nil
+  ) async -> Data? {
+    let held = SecretStage()
+    let spec = SecretWindowSpec(
+      title: title, body: body, label: label, purpose: .set, submitLabel: .next, warning: warning, notice: notice)
+    let accepted = await askSecret(spec, counted: false) { [weak self] entered in
+      guard let self else { return .retry(.message(Copy.passwordFailed)) }
+      if held.kind == nil {
+        guard self.settable(entered) else { return .retry(.message(Copy.passwordDifferent)) }
+        held.stage(.new, entered)
+        return .next(label: repeatLabel, notice: nil)
+      }
+      var repeated = entered
+      if case .matched = held.confirm(&repeated) { return .accepted }
+      held.clear()
+      return .next(label: label, notice: Copy.passwordMismatch)
+    }
+    guard accepted else {
+      held.clear()
+      return nil
+    }
+    return held.take(.new)
+  }
+
+  /// The new password a screen staged and confirmed, or one chosen now in a native window.
+  private func newPassword() async -> Data? {
+    if let staged = stage.take(.new) { return staged }
+    return await askNewPassword(title: Copy.passwordCreateTitle)
   }
 
   // MARK: Provisioning
@@ -223,8 +232,8 @@ final class SignerController {
     guard EnclaveCrypto.isHardwareBacked || Self.isDebugBuild else {
       return ["status": "failed", "reason": "hardware"]
     }
-    guard var pin = await collectNewPin() else { return ["status": "cancelled"] }
-    defer { wipe(&pin) }
+    guard var password = await newPassword() else { return ["status": "cancelled"] }
+    defer { wipe(&password) }
 
     do {
       let params = try core.calibrateKdf()
@@ -237,15 +246,13 @@ final class SignerController {
         presenceA = crypto.publicKey(.presence(.a))
         presenceB = crypto.publicKey(.presence(.b))
       }
-      var pinData = Data(pin)
-      defer { wipe(&pinData) }
       let blobs = try core.provision(
-        seed: seed, mode: mode, pin: pinData, params: params, presenceKeyA: presenceA,
+        seed: seed, mode: mode, password: password, params: params, presenceKeyA: presenceA,
         presenceKeyB: presenceB, hardware: hardware)
       try storage.saveProvisioned(blobs)
       try attempts.initialize()
-      session = try core.unlock(pin: pinData, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
-      // The seed stays open: onboarding shows and checks the words after the PIN is set, and
+      session = try core.unlock(password: password, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
+      // The seed stays open: onboarding shows and checks the words after the password is set, and
       // JavaScript drops it with discardSeed once it is done.
       return ["status": "provisioned", "presenceKeys": presenceA != nil]
     } catch {
@@ -283,58 +290,29 @@ final class SignerController {
     return (a, b)
   }
 
-  private func biometricLabel() -> String? {
-    guard DeviceCapabilities.biometricsEnrolled(), !biometricInvalidated else { return nil }
-    if case .lockedOut = attempts.gate() { return nil }
-    let context = LAContext()
+  private func biometricsUsable() -> Bool {
+    guard DeviceCapabilities.biometricsEnrolled() else { return false }
     var error: NSError?
-    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else { return nil }
-    return context.biometryType == .faceID ? "Use Face ID" : "Use Touch ID"
+    return LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
   }
 
+  /// Biometrics only. The password is typed in the embedded field, whose submit opens the wallet.
   func unlock() async throws -> [String: Any] {
-    if session != nil { return ["status": "unlocked"] }
+    if session != nil { return ["status": "unlocked", "mustSetPassword": mustSetPassword] }
     let core = try requireCore()
     let (slotA, slotB) = try storedSlots()
-    var offerBiometric = true
-    while true {
-      if offerBiometric, biometricLabel() != nil, let opened = await unlockWithBiometrics(core, slotA, slotB) {
-        session = opened
-        return ["status": "unlocked"]
-      }
-      offerBiometric = false
-      let (digits, passcode) = pinTexts(create: false)
-      var config = PinPadConfig(digits: digits, passcode: passcode)
-      config.biometricLabel = biometricLabel()
-      config.initialMessage = biometricInvalidated ? Copy.biometricChangedBody : nil
-      let outcome = await runPad(config) { [weak self] entered in
-        guard let self else { return .rejected(message: Copy.unlockFailed) }
-        return await self.tryPin(entered, core: core, slotA: slotA, slotB: slotB)
-      }
-      switch outcome {
-      case .accepted: return ["status": "unlocked"]
-      case .cancelled: return ["status": "cancelled"]
-      case .biometric: offerBiometric = true
-      }
-    }
+    guard biometricsUsable(), !passwordRequired(), attempts.gate() == .open,
+      let opened = await unlockWithBiometrics(core, slotA, slotB)
+    else { return ["status": "cancelled"] }
+    session = opened
+    mustSetPassword = false
+    attempts.biometricSucceeded()
+    return ["status": "unlocked", "mustSetPassword": false]
   }
 
-  /// The attempt is counted and persisted before the derivation starts.
-  private func tryPin(_ entered: [UInt8], core: KeyCore, slotA: Data, slotB: Data) async -> PinSubmitResult {
-    var pin = Data(entered)
-    defer { wipe(&pin) }
-    if let refused = attempts.beginForPad() { return refused }
-    do {
-      session = try core.unlock(pin: pin, slotA: slotA, slotB: slotB, hardware: hardware)
-      attempts.succeeded()
-      return .accepted
-    } catch let failure as UnlockFailure where failure.code == .wrongPin {
-      return .rejected(message: attempts.failedAttempts == AttemptSchedule.freeAttempts
-        ? Copy.wrongPinWarning : Copy.wrongPin)
-    } catch {
-      return .rejected(message: Copy.unlockFailed)
-    }
-  }
+  /// True after a restart, after 72 hours without the password, after five failed biometric tries
+  /// and after the enrolled biometrics changed. The lock screen then offers only the field.
+  func passwordRequired() -> Bool { attempts.passwordRequired() }
 
   private func unlockWithBiometrics(_ core: KeyCore, _ slotA: Data, _ slotB: Data) async -> CoreSession? {
     guard let blob = try? storage.read(.bio) else { return nil }
@@ -350,9 +328,12 @@ final class SignerController {
       return try core.unlockWithKeys(
         keyA: keys.prefix(32), keyB: keys.suffix(32), slotA: slotA, slotB: slotB)
     } catch EnclaveError.unavailable {
-      // The key is unreadable after the biometric set changed: only the PIN works until the
-      // person turns biometrics on again.
-      biometricInvalidated = true
+      // The key is unreadable after the biometric set changed and never opens again. Biometric
+      // unlock is switched off for both personas, so it is offered for enrolment again.
+      disableBiometrics()
+      return nil
+    } catch let failure as LAError where failure.code == .authenticationFailed {
+      attempts.biometricFailed()
       return nil
     } catch {
       return nil
@@ -362,47 +343,103 @@ final class SignerController {
   func lock() {
     session?.lock()
     session = nil
+    mustSetPassword = false
+    stage.clear()
     storeToken = nil
     pairing?.cancel()
     pairing = nil
     presenter.dismissAll()
   }
 
+  // MARK: The embedded password field
+
+  func normalise(_ text: String) -> Data? { try? core?.normalisePassword(text) }
+
+  func settable(_ password: Data) -> Bool { (try? core?.passwordSettable(password)) == true }
+
+  func attemptGate() -> AttemptGate { attempts.gate() }
+
+  /// Carries out what the field's purpose says with `secret`.
+  func submitSecret(_ purpose: SecretPurpose, _ secret: Data) async -> SecretOutcome {
+    switch purpose {
+    case .unlock: return unlockWithPassword(secret)
+    case .set: return stageNew(.new, secret)
+    // Only the step that replaces an old PIN may set a password without the current one.
+    case .change: return session != nil && mustSetPassword ? stageNew(.change, secret) : .failed
+    case .second: return session != nil ? stageNew(.second, secret) : .failed
+    case .confirmSet: return confirmStaged(secret)
+    case .erase: return eraseWithPassword(secret)
+    // A signature is confirmed in the signing sheet, never from a screen JavaScript draws.
+    case .signFallback: return .failed
+    }
+  }
+
+  private func unlockWithPassword(_ password: Data) -> SecretOutcome {
+    guard session == nil, let core else { return .failed }
+    switch flows.unlock(password, open: openWith(core), settable: core.passwordSettable) {
+    case let .refused(outcome):
+      return outcome
+    case let .opened(opened, mustSet):
+      guard let open = opened as? CoreSession else { return .failed }
+      session = open
+      mustSetPassword = mustSet
+      stage.clear()
+      return .unlocked(mustSetPassword: mustSet)
+    }
+  }
+
+  private func stageNew(_ kind: StageKind, _ secret: Data) -> SecretOutcome {
+    guard settable(secret) else { return .weak }
+    stage.stage(kind, secret)
+    return .done
+  }
+
+  private func confirmStaged(_ repeated: Data) -> SecretOutcome {
+    var entry = repeated
+    switch stage.confirm(&entry) {
+    case .mismatch: return .mismatch
+    case .nothingStaged: return .failed
+    case let .matched(kind): return kind == .change ? commitChange() : .done
+    }
+  }
+
+  private func commitChange() -> SecretOutcome {
+    guard let open = session, let core, var next = stage.take(.change) else { return .failed }
+    defer { wipe(&next) }
+    let outcome = flows.change(open, newPassword: next, settable: core.passwordSettable)
+    if outcome == .done { mustSetPassword = false }
+    return outcome
+  }
+
+  private func eraseWithPassword(_ password: Data) -> SecretOutcome {
+    guard let slot = session?.slot(), let core else { return .failed }
+    let outcome = flows.verify(password, expected: slot, open: openWith(core))
+    if outcome == .done {
+      lock()
+      storage.eraseEverything()
+    }
+    return outcome
+  }
+
+  // MARK: Leaving the app
+
+  func onBackground() { marker.enteredBackground() }
+
+  func onForeground() { marker.becameActive() }
+
+  /// The device locked: the wallet locks whether or not a prompt was marked.
+  func onDeviceLocked() {
+    marker.deviceLocked()
+    lock()
+  }
+
+  /// Marks a system prompt JavaScript is about to open as the app's own.
+  func markOwnPrompt() { marker.mark() }
+
+  /// How long ago a marked prompt opened, or nil when none is live.
+  func ownPromptAgeMs() -> Int64? { marker.ageMillis() }
+
   // MARK: Biometrics
-
-  /// A counted PIN check against the open slot, through the same two-slot unlock as the lock
-  /// screen so it cannot be used as an uncounted oracle.
-  private func verifyPin(_ entered: [UInt8]) async -> PinSubmitResult {
-    guard let core, let open = session, let slots = try? storedSlots() else {
-      return .rejected(message: Copy.unlockFailed)
-    }
-    var pin = Data(entered)
-    defer { wipe(&pin) }
-    if let refused = attempts.beginForPad() { return refused }
-    do {
-      let probe = try core.unlock(pin: pin, slotA: slots.0, slotB: slots.1, hardware: hardware)
-      let same = probe.slot() == open.slot()
-      probe.lock()
-      guard same else { return .rejected(message: Copy.wrongPin) }
-      attempts.succeeded()
-      return .accepted
-    } catch let failure as UnlockFailure where failure.code == .wrongPin {
-      return .rejected(message: Copy.wrongPin)
-    } catch {
-      return .rejected(message: Copy.unlockFailed)
-    }
-  }
-
-  private func verifyPinPad(title: String) async -> PinPadOutcome {
-    let (digits, passcode) = pinTexts(create: false)
-    var config = PinPadConfig(
-      digits: .init(title: title, subtitle: digits.subtitle),
-      passcode: .init(title: title, subtitle: passcode.subtitle))
-    config.cancellable = true
-    return await runPad(config) { [weak self] entered in
-      await self?.verifyPin(entered) ?? .rejected(message: Copy.unlockFailed)
-    }
-  }
 
   func enrolBiometrics() async throws -> String {
     let open = try requireSession()
@@ -411,11 +448,7 @@ final class SignerController {
     guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
       return "unavailable"
     }
-    switch await verifyPinPad(title: Copy.lockTitle) {
-    case .accepted: break
-    case .cancelled: return "cancelled"
-    case .biometric: return "pin_rejected"
-    }
+    guard await askCurrentPassword(Copy.lockTitle) else { return "cancelled" }
     do {
       guard try await context.evaluatePolicy(
         .deviceOwnerAuthenticationWithBiometrics, localizedReason: Copy.biometricReason)
@@ -440,7 +473,6 @@ final class SignerController {
       return "unavailable"
     }
     Keychain.write(DeviceCapabilities.biometricFlag, Data([1]))
-    biometricInvalidated = false
     return "enrolled"
   }
 
@@ -460,35 +492,24 @@ final class SignerController {
     Keychain.delete(DeviceCapabilities.biometricFlag)
   }
 
-  // MARK: PIN change and recovery phrase
+  // MARK: Password change and recovery phrase
 
-  func changePin() async throws -> String {
+  func changePassword() async throws -> String {
     let open = try requireSession()
-    guard let slots = try? storedSlots() else { throw SignerError.notProvisioned }
-    switch await verifyPinPad(title: Copy.currentPinTitle) {
-    case .accepted: break
-    case .cancelled, .biometric: return "cancelled"
-    }
+    let core = try requireCore()
+    guard await askCurrentPassword(Copy.passwordChangeTitle) else { return "cancelled" }
     var notice: String?
     while true {
-      guard var newPin = await collectNewPin(initialNotice: notice) else { return "cancelled" }
-      defer { wipe(&newPin) }
-      let other = open.slot() == .a ? slots.1 : slots.0
-      // Opening the other slot with the new PIN is refused with the same copy as a weak PIN,
-      // so the refusal does not reveal that another slot exists.
-      do {
-        try attempts.begin()
-        var data = Data(newPin)
-        defer { wipe(&data) }
-        let blob = try open.changePin(newPin: data, otherSlot: other, hardware: hardware)
-        let name: VaultStorage.Name = open.slot() == .a ? .slotA : .slotB
-        try storage.update([name: blob])
-        attempts.succeeded()
+      guard var next = await askNewPassword(title: Copy.passwordChangeTitle, notice: notice) else { return "cancelled" }
+      defer { wipe(&next) }
+      switch flows.change(open, newPassword: next, settable: core.passwordSettable) {
+      case .done:
+        mustSetPassword = false
         return "changed"
-      } catch let failure as KeyFailure where failure.code == .pinsEqual {
-        notice = Copy.weakPin
-        continue
-      } catch {
+      // A password that opens the other slot is refused in the same words as a weak one.
+      case .differentRequired, .weak:
+        notice = Copy.passwordDifferent
+      default:
         return "failed"
       }
     }
@@ -498,25 +519,21 @@ final class SignerController {
     let open = try requireSession()
     let words = try lookup()
     var packed: Data?
-    let (digits, passcode) = pinTexts(create: false)
-    var config = PinPadConfig(digits: digits, passcode: passcode)
-    config.cancellable = true
-    let outcome = await runPad(config) { [weak self] entered in
-      guard let self else { return .rejected(message: Copy.unlockFailed) }
-      var pin = Data(entered)
-      defer { wipe(&pin) }
-      if let refused = self.attempts.beginForPad() { return refused }
+    let accepted = await askSecret(SecretWindowSpec(title: Copy.revealTitle, label: Copy.passwordCurrent)) {
+      [weak self] entered in
+      guard let self else { return .retry(.message(Copy.passwordFailed)) }
+      if let refused = self.beginAttempt() { return refused }
       do {
-        packed = try open.revealSeed(pin: pin, hardware: self.hardware)
-        self.attempts.succeeded()
+        packed = try open.revealSeed(password: entered, hardware: self.hardware)
+        self.attempts.passwordSucceeded()
         return .accepted
-      } catch let failure as KeyFailure where failure.code == .wrongPin {
-        return .rejected(message: Copy.wrongPin)
+      } catch let failure as KeyFailure where failure.code == .wrongPassword {
+        return .retry(fieldState(for: self.flows.refusal(wrongPassword: true)))
       } catch {
-        return .rejected(message: Copy.unlockFailed)
+        return .retry(.message(Copy.passwordFailed))
       }
     }
-    guard outcome == .accepted, var revealed = packed else { return "cancelled" }
+    guard accepted, var revealed = packed else { return "cancelled" }    guard outcome == .accepted, var revealed = packed else { return "cancelled" }
     defer { wipe(&revealed) }
     if DeviceCapabilities.hasScreenLock() {
       let context = LAContext()
@@ -544,83 +561,85 @@ final class SignerController {
     return checked ? "checked" : "done"
   }
 
-  // MARK: Second PIN, backup file and restore
+  // MARK: Second password, backup file and restore
 
-  func setDuress() async throws -> String {
+  /// The same steps and writes from either persona, so nothing here tells them apart.
+  func setSecondPassword() async throws -> String {
     let open = try requireSession()
-    // Only slot A can seal the decoy; from B the core answers like any other failure.
-    guard open.slot() == .a else { return "failed" }
+    let core = try requireCore()
+    guard await askCurrentPassword(Copy.duressSecondTitle) else { return "cancelled" }
     var notice: String?
     while true {
-      guard var pin = await collectNewPin(initialNotice: notice) else { return "cancelled" }
-      defer { wipe(&pin) }
-      do {
-        // The second persona has its own presence key; its public half is sealed into the slot.
-        var presenceB: Data?
-        if DeviceCapabilities.hasScreenLock() {
-          crypto.delete(.presence(.b))
-          try crypto.ensure(.presence(.b))
-          presenceB = crypto.publicKey(.presence(.b))
-        }
-        try attempts.begin()
-        var data = Data(pin)
-        defer { wipe(&data) }
-        let sealed = try open.sealDecoy(duressPin: data, presenceKeyB: presenceB, hardware: hardware)
-        try storage.update([.slotB: sealed.slot, .storeB: sealed.store])
-        attempts.succeeded()
-        return "set"
-      } catch let failure as KeyFailure where failure.code == .pinsEqual {
-        // A PIN equal to the real one is refused with the same wording as a weak PIN.
-        notice = Copy.weakPin
-        continue
-      } catch {
-        return "failed"
+      var next: Data
+      if let staged = stage.take(.second) {
+        next = staged
+      } else {
+        guard
+          let asked = await askNewPassword(
+            title: Copy.duressSecondTitle, body: Copy.duressSecondBody, label: Copy.duressSecondLabel,
+            repeatLabel: Copy.duressSecondRepeat, warning: Copy.duressSecondWarning, notice: notice)
+        else { return "cancelled" }
+        next = asked
+      }
+      defer { wipe(&next) }
+      guard await holdAndPresence(Copy.duressHoldSet) else { return "cancelled" }
+      // The other persona has its own presence key; its public half is sealed into its slot.
+      let other: SlotLetter = open.slot() == .a ? .b : .a
+      var presence: Data?
+      if DeviceCapabilities.hasScreenLock() {
+        crypto.delete(.presence(other))
+        do { try crypto.ensure(.presence(other)) } catch { return "failed" }
+        presence = crypto.publicKey(.presence(other))
+      }
+      switch flows.sealOther(open, newPassword: next, presenceKey: presence, settable: core.passwordSettable) {
+      case .done: return "set"
+      case .differentRequired, .weak: notice = Copy.passwordDifferent
+      default: return "failed"
       }
     }
   }
 
-  /// Create and confirm a backup password. A refused one comes back here with `initialNotice`.
-  private func collectNewPassphrase(_ core: KeyCore, initialNotice: String? = nil) async -> [UInt8]? {
-    var notice = initialNotice
-    while true {
-      var first: [UInt8]?
-      let texts = PinPadConfig.Texts(title: Copy.backupTitle, subtitle: Copy.backupBody)
-      var createConfig = PinPadConfig(digits: texts, passcode: texts)
-      createConfig.initialKind = .passcode
-      createConfig.cancellable = true
-      createConfig.initialMessage = notice
-      createConfig.busyText = Copy.opening
-      createConfig.countsAttempts = false
-      let created = await runPad(createConfig) { entered in
-        guard !entered.isEmpty, core.passphraseAcceptable(Data(entered)) else {
-          return .rejected(message: Copy.backupWeak)
-        }
-        first = entered
-        return .accepted
-      }
-      guard created == .accepted, var firstEntry = first else { return nil }
-      first = nil
+  func removeSecondPassword() async throws -> String {
+    let open = try requireSession()
+    guard await askCurrentPassword(Copy.duressSecondTitle) else { return "cancelled" }
+    guard await holdAndPresence(Copy.duressHoldRemove) else { return "cancelled" }
+    return flows.clearOther(open) == .done ? "removed" : "failed"
+  }
 
-      var second: [UInt8]?
-      let confirmTexts = PinPadConfig.Texts(title: Copy.backupConfirmTitle, subtitle: Copy.confirmPinSubtitle)
-      var confirmConfig = PinPadConfig(digits: confirmTexts, passcode: confirmTexts)
-      confirmConfig.initialKind = .passcode
-      confirmConfig.cancellable = true
-      confirmConfig.countsAttempts = false
-      let confirmed = await runPad(confirmConfig) { entered in
-        second = entered
-        return .accepted
-      }
-      guard confirmed == .accepted, var secondEntry = second else {
-        wipe(&firstEntry)
-        return nil
-      }
-      second = nil
-      defer { wipe(&secondEntry) }
-      if firstEntry == secondEntry { return firstEntry }
-      wipe(&firstEntry)
-      notice = Copy.backupMismatch
+  /// A hold that cannot be done by accident, then the phone's own lock where there is one.
+  private func holdAndPresence(_ holdLabel: String) async -> Bool {
+    let held = await presenter.run(cancelValue: HoldOutcome.cancelled) { finish in
+      HoldWindowView(
+        title: Copy.duressSecondTitle, message: Copy.duressSecondBody, warning: Copy.duressSecondWarning,
+        holdLabel: holdLabel, finish: finish)
     }
+    guard held == .confirmed else { return false }
+    guard DeviceCapabilities.hasScreenLock() else { return true }
+    return (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: holdLabel)) ?? false
+  }
+
+  /// Create and confirm a backup password. `notice` explains why the previous one was refused.
+  private func askNewPassphrase(_ core: KeyCore, notice: String?) async -> Data? {
+    let held = SecretStage()
+    let spec = SecretWindowSpec(
+      title: Copy.backupTitle, body: Copy.backupBody, label: Copy.passwordLabel, submitLabel: .next,
+      encoding: .ascii, notice: notice)
+    let accepted = await askSecret(spec, counted: false) { entered in
+      if held.kind == nil {
+        guard core.passphraseAcceptable(entered) else { return .retry(.message(Copy.backupWeak)) }
+        held.stage(.new, entered)
+        return .next(label: Copy.passwordRepeat, notice: nil)
+      }
+      var repeated = entered
+      if case .matched = held.confirm(&repeated) { return .accepted }
+      held.clear()
+      return .next(label: Copy.passwordLabel, notice: Copy.backupMismatch)
+    }
+    guard accepted else {
+      held.clear()
+      return nil
+    }
+    return held.take(.new)
   }
 
   func sealBackup() async throws -> [String: Any] {
@@ -628,7 +647,7 @@ final class SignerController {
     let open = try requireSession()
     var notice: String?
     while true {
-      guard var passphrase = await collectNewPassphrase(core, initialNotice: notice) else {
+      guard var passphrase = await askNewPassphrase(core, notice: notice) else {
         return ["status": "cancelled"]
       }
       defer { wipe(&passphrase) }
@@ -637,17 +656,15 @@ final class SignerController {
         let slot = open.slot()
         guard let store = try storage.read(slot == .a ? .storeA : .storeB) else { throw SignerError.notProvisioned }
         try attempts.begin()
-        var data = Data(passphrase)
-        defer { wipe(&data) }
         // The existing file goes in whenever there is one; the core refuses a second new file.
         let written = try open.backupSeal(
-          passphrase: data, params: params, file: try storage.read(.backup), store: store,
+          passphrase: passphrase, params: params, file: try storage.read(.backup), store: store,
           hardware: hardware)
         // The file goes first: a kill between the two leaves a slot that is a step behind a file
         // it can still open, never the reverse.
         let slotName: VaultStorage.Name = slot == .a ? .slotA : .slotB
         try storage.update([.backup: written.file, slotName: written.slotBlob])
-        attempts.succeeded()
+        attempts.cleared()
         return ["status": "sealed"]
       } catch let failure as KeyFailure {
         switch failure.code {
@@ -688,33 +705,28 @@ final class SignerController {
     var opened: CoreBackup?
     defer { opened?.close() }
     var memoryShort = false
-    let texts = PinPadConfig.Texts(title: Copy.restoreTitle, subtitle: Copy.restoreBody)
-    var config = PinPadConfig(digits: texts, passcode: texts)
-    config.initialKind = .passcode
-    config.cancellable = true
-    config.busyText = Copy.opening
-    let outcome = await runPad(config) { entered in
-      var data = Data(entered)
-      defer { wipe(&data) }
+    let spec = SecretWindowSpec(
+      title: Copy.restoreTitle, body: Copy.restoreBody, label: Copy.passwordLabel, encoding: .ascii)
+    let accepted = await askSecret(spec, counted: false) { entered in
       do {
-        opened = try core.openBackup(file: file, passphrase: data)
+        opened = try core.openBackup(file: file, passphrase: entered)
         return .accepted
       } catch let failure as BackupFailure where failure.code == .unreadable {
         // A wrong password, a damaged file and a file that is no backup look alike by design.
-        return .rejected(message: Copy.restoreWrong)
+        return .retry(.message(Copy.restoreWrong))
       } catch let failure as BackupFailure {
         memoryShort = failure.code == .insufficientMemory
         return .accepted
       } catch {
-        return .rejected(message: Copy.restoreWrong)
+        return .retry(.message(Copy.restoreWrong))
       }
     }
-    guard outcome == .accepted else { return ["status": "cancelled"] }
+    guard accepted else { return ["status": "cancelled"] }
     guard let restoring = opened else {
       return ["status": "failed", "reason": memoryShort ? "memory" : "internal"]
     }
-    guard var pin = await collectNewPin() else { return ["status": "cancelled"] }
-    defer { wipe(&pin) }
+    guard var password = await newPassword() else { return ["status": "cancelled"] }
+    defer { wipe(&password) }
 
     do {
       let params = try core.calibrateKdf()
@@ -727,14 +739,12 @@ final class SignerController {
         presenceA = crypto.publicKey(.presence(.a))
         presenceB = crypto.publicKey(.presence(.b))
       }
-      var pinData = Data(pin)
-      defer { wipe(&pinData) }
       let blobs = try core.restore(
-        backup: restoring, mode: mode, pin: pinData, params: params, presenceKeyA: presenceA,
+        backup: restoring, mode: mode, password: password, params: params, presenceKeyA: presenceA,
         presenceKeyB: presenceB, hardware: hardware)
       try storage.saveProvisioned(blobs, backupFile: file)
       try attempts.initialize()
-      session = try core.unlock(pin: pinData, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
+      session = try core.unlock(password: password, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
       return ["status": "restored"]
     } catch {
       let reason = failureReason(error)
@@ -988,14 +998,14 @@ final class SignerController {
     ) { [self] address in await askAbout(address, .owner) }
   }
 
-  /// The guardian drops a vault after the dialog, and after the PIN while it is still the vault's guardian.
+  /// The guardian drops a vault after the dialog, and after the password while it is still the vault's guardian.
   func pairForget(chainId: UInt64, safe: String) async throws -> Bool {
     try await pairingFlow().forgotten(
       chainId: chainId, safe: safe,
       confirm: { [self] stillGuarding in await askAbout(safe, stillGuarding ? .forget : .remove) },
       authorize: { [self] in
         guard session != nil else { return false }
-        return await verifyPinPad(title: Copy.forgetPinTitle) == .accepted
+        return await askCurrentPassword(Copy.passwordForgetTitle)
       })
   }
 
@@ -1171,7 +1181,7 @@ final class SignerController {
 
   private func confirmAndSign(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
     let slot = open.slot()
-    // A guarded change is confirmed with the PIN; the core rejects presence alone for it.
+    // A guarded change is confirmed with the password; the core rejects presence alone for it.
     let hasPresence = prepared.outcome != .guarded && (try? open.presenceKey()) != nil && crypto.exists(.presence(slot))
     if hasPresence {
       let message = presenceMessage(prepared.confirmDigest)
@@ -1197,26 +1207,26 @@ final class SignerController {
           return .failed
         }
       case let .failure(error):
-        // A key that stopped working (lock removed, set changed) falls back to the PIN.
+        // A key that stopped working (lock removed, set changed) falls back to the password.
         if error != .unavailable { return error == .cancelled ? .cancelled : .failed }
       }
     }
-    return await signWithPin(open, input, prepared)
+    return await signWithPassword(open, input, prepared)
   }
 
-  private func signWithPin(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
+  private func signWithPassword(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
     var signature: Data?
     var stale = false
     var blocked: [String]?
-    let (digits, passcode) = pinTexts(create: false)
-    var config = PinPadConfig(digits: digits, passcode: passcode)
-    config.cancellable = true
-    let outcome = await runPad(config) { [weak self] entered in
-      guard let self else { return .rejected(message: Copy.unlockFailed) }
-      var pin = Data(entered)
-      defer { wipe(&pin) }
-      if let refused = self.attempts.beginForPad() { return refused }
-      // Written only after the PIN was entered, so a cancelled pad leaves the record as it was.
+    let guarded = prepared.outcome == .guarded
+    let spec = SecretWindowSpec(
+      title: guarded ? Copy.passwordGuardedTitle : Copy.passwordSignTitle,
+      body: guarded ? Copy.passwordGuardedBody : Copy.passwordSignBody, label: Copy.passwordCurrent,
+      purpose: .signFallback)
+    let accepted = await askSecret(spec) { [weak self] entered in
+      guard let self else { return .retry(.message(Copy.passwordFailed)) }
+      if let refused = self.beginAttempt() { return refused }
+      // Written only after the password was entered, so a cancelled window leaves the record as it was.
       do {
         try self.keepVaultRecord(open, input)
       } catch {
@@ -1225,22 +1235,22 @@ final class SignerController {
       }
       do {
         signature = try open.sign(
-          input, confirmDigest: prepared.confirmDigest, confirmation: .pin(pin), hardware: self.hardware)
-        self.attempts.succeeded()
+          input, confirmDigest: prepared.confirmDigest, confirmation: .password(entered), hardware: self.hardware)
+        self.attempts.passwordSucceeded()
         return .accepted
       } catch let failure as SignFailure where failure.code == .confirmationInvalid {
-        // The core says the same thing for a wrong PIN and a changed sheet; rebuilding tells
-        // them apart.
+        // The core says the same thing for a wrong password and a changed sheet; rebuilding
+        // tells them apart.
         if let again = try? open.prepare(input), again.confirmDigest != prepared.confirmDigest {
           stale = true
           return .accepted
         }
-        return .rejected(message: Copy.wrongPin)
+        return .retry(fieldState(for: self.flows.refusal(wrongPassword: true)))
       } catch {
-        return .rejected(message: Copy.unlockFailed)
+        return .retry(.message(Copy.passwordFailed))
       }
     }
-    if outcome != .accepted { return .cancelled }
+    if !accepted { return .cancelled }
     if let blocked { return .blocked(blocked) }
     if stale { return .stale }
     return signature.map(SignAttempt.signed) ?? .failed
@@ -1252,9 +1262,9 @@ final class SignerController {
 
   func erase(auth: String) async throws -> String {
     switch auth {
-    case "pin":
+    case "password":
       guard session != nil else { throw SignerError.locked }
-      if await verifyPinPad(title: Copy.lockTitle) != .accepted { return "cancelled" }
+      if !(await askCurrentPassword(Copy.passwordEraseTitle)) { return "cancelled" }
     case "device":
       if DeviceCapabilities.hasScreenLock() {
         let ok = (try? await LAContext().evaluatePolicy(
