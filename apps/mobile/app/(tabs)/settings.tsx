@@ -20,6 +20,9 @@ export default function SettingsRoute() {
       onAdvancedSecurity={() => {
         nav.open('/advanced-security');
       }}
+      onProtection={() => {
+        nav.open('/protection');
+      }}
       onReset={() => {
         nav.open('/reset');
       }}

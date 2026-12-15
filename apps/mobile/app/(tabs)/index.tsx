@@ -58,9 +58,8 @@ export default function HomeRoute() {
           onBackUp={() => {
             nav.open('/backup');
           }}
-          // Protection lives in Settings until it has a screen of its own.
           onProtection={() => {
-            nav.goTo('/settings');
+            nav.open('/protection');
           }}
           onOpenActivity={() => {
             nav.open('/history');

@@ -9,6 +9,16 @@ export const protectionCopy = {
     limited: 'Limited protection',
     offline: 'Offline',
   } satisfies Record<ProtectionLevel, string>,
+  screen: {
+    title: 'Protection',
+    safe: 'Everything is working',
+    safeBody: 'Vigil can reach its alert service and is watching your wallet.',
+    limitedBody:
+      'Some checks are not working right now. Sending and receiving still work, and risky actions ask for extra care.',
+    checkingBody: 'Vigil is checking its connection to the alert service.',
+    offlineBody:
+      'This phone is offline, so Vigil cannot check for new threats until it reconnects.',
+  },
   openSettings: 'Open settings',
   tryAgain: 'Try again',
   details: 'Details',
