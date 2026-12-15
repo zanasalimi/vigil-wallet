@@ -1,5 +1,5 @@
 # What Vigil will not do over WalletConnect. Each refusal is an
-# informational sheet with no confirm control, and the dapp gets the code the protocol expects.
+# informational sheet with no confirm control, closed with OK, and the dapp gets the code the protocol expects.
 appId: app.vigil.wallet
 tags:
   - walletconnect
@@ -20,8 +20,8 @@ env:
     visible:
       id: wc-refusal-sheet
     timeout: 60000
-- assertVisible: Vigil never signs eth_sign
-- assertVisible: This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.
+- assertVisible: Vigil won't sign blind messages
+- assertVisible: This request would let an app sign anything, even a transfer you can't see.
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - tapOn:
     id: wc-close
@@ -74,7 +74,7 @@ env:
     env:
       REQUEST_BODY: '{"method":"wallet_sendCalls","params":[]}'
 - extendedWaitUntil:
-    visible: app.example.org asked for something Vigil doesn't support (wallet_sendCalls). Nothing was signed.
+    visible: app.example.org asked for something Vigil doesn't support. Nothing was signed.
 - tapOn:
     id: wc-close
 
@@ -84,7 +84,7 @@ env:
     env:
       REQUEST_BODY: '{"fixture":"d3-add-unknown-chain"}'
 - extendedWaitUntil:
-    visible: This app needs a network Vigil doesn't support (chain 174065).
+    visible: Vigil doesn't support that network yet
 - tapOn:
     id: wc-close
 - runFlow: subflows/last-dapp-answer.yaml

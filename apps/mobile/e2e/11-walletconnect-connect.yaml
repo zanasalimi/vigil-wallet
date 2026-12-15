@@ -1,5 +1,5 @@
 # Connect to a dapp and see what Vigil knows about it first.
-# Caution needs "Connect anyway", Blocked has only "Close".
+# Caution needs a hold to connect, Blocked has only Cancel.
 appId: app.vigil.wallet
 tags:
   - walletconnect
@@ -13,8 +13,8 @@ env:
 
 # Verify's VALID and INVALID results come from WalletConnect's server for a page in a browser,
 # which a test dapp cannot produce, so the connect sheet tests cover Safe and the Verify block.
-# Every dapp here is Caution: the domain cannot be confirmed, so the safe choice is the big
-# button, and connecting takes "Connect anyway".
+# Every dapp here is Caution: the domain cannot be confirmed, so the safe choice is the quiet
+# button is Cancel, and connecting takes a hold on "Hold to connect".
 - runFlow:
     file: subflows/pair-dapp.yaml
     env:
@@ -29,12 +29,13 @@ env:
 - assertVisible: Couldn't confirm the domain. The request may not come from this site.
 - assertVisible: See your address and balances
 - assertVisible: Ask you to approve transactions
-- assertVisible: Never move funds without asking you
+- assertVisible: Never move funds without asking
+- assertVisible: Hold to connect
 - assertNotVisible:
     id: wc-connect
 - assertVisible:
     id: wc-cancel
-- tapOn:
+- longPressOn:
     id: wc-connect-anyway
 - extendedWaitUntil:
     notVisible:
@@ -53,8 +54,13 @@ env:
 - tapOn: app.example.org
 - assertVisible: Disconnect
 - tapOn: Disconnect
-- assertVisible: No connected apps
-- assertVisible: Connect to a dapp by scanning its WalletConnect code.
+# The question comes first and nothing is disconnected until it is answered.
+- assertVisible: Disconnect app.example.org?
+- assertVisible: It can't see your address or ask you to sign until you connect again.
+- tapOn:
+    id: dialog-confirm
+- assertVisible: No apps connected
+- assertVisible: Connect Vigil to a site by scanning its WalletConnect code.
 
 # Caution: an internationalised domain is shown as punycode, never as the lookalike letters.
 - runFlow:
@@ -72,7 +78,7 @@ env:
 - tapOn:
     id: wc-cancel
 
-# Blocked: a name only Vigil may use. Nothing but Close.
+# Blocked: a name only Vigil may use. Nothing but Cancel.
 - runFlow:
     file: subflows/pair-dapp.yaml
     env:
@@ -86,8 +92,9 @@ env:
     id: wc-connect
 - assertNotVisible:
     id: wc-connect-anyway
+- assertVisible: This app is flagged as unsafe.
 - tapOn:
-    id: wc-close
+    id: wc-cancel
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.proposalRejected == true}
