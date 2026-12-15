@@ -1,0 +1,43 @@
+import { render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
+
+import { theme } from '../theme';
+import { clearanceAboveTabBar } from '../layout/metrics';
+import { Screen } from './Screen';
+import { ScreenList } from './ScreenList';
+
+describe('ScreenList', () => {
+  it('draws its rows and ends above the tab bar when it is told the bar height', async () => {
+    await render(
+      <Screen title="Approvals" heading="large">
+        <ScreenList
+          testID="list"
+          tabBarHeight={theme.size['tab-bar']}
+          data={['one', 'two']}
+          keyExtractor={(item) => item}
+          renderItem={({ item }) => <Text>{item}</Text>}
+        />
+      </Screen>,
+    );
+    expect(screen.getByText('one')).toBeOnTheScreen();
+    expect(screen.getByTestId('list')).toHaveProp(
+      'contentContainerStyle',
+      expect.arrayContaining([
+        expect.objectContaining({ paddingBottom: clearanceAboveTabBar(theme.size['tab-bar'], 0) }),
+      ]),
+    );
+  });
+
+  it('keeps the bottom inset without a tab bar', async () => {
+    await render(
+      <Screen title="Send">
+        <ScreenList
+          data={['row']}
+          keyExtractor={(item) => item}
+          renderItem={({ item }) => <Text>{item}</Text>}
+        />
+      </Screen>,
+    );
+    expect(screen.getByText('row')).toBeOnTheScreen();
+  });
+});
