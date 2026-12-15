@@ -18,6 +18,9 @@ const INFALLIBLE: &[&str] = &[
     "max_risk_subjects",
     "bip39_words",
     "passphrase_strength",
+    "max_owned_vaults",
+    "max_guarded_vaults",
+    "vault_slots",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
