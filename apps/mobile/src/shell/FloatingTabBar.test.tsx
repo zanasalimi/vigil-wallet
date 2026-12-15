@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import { theme } from '../theme';
 import { FloatingTabBar, type TabBarItem } from './FloatingTabBar';
@@ -67,5 +67,23 @@ describe('FloatingTabBar spoken label', () => {
       screen.getByRole('tab', { name: 'Vault, tab 1 of 2, selected, 3 waiting' }),
     ).toBeOnTheScreen();
     expect(screen.getByRole('tab', { name: 'Home, tab 2 of 2' })).toBeOnTheScreen();
+  });
+});
+
+describe('FloatingTabBar badge', () => {
+  it('draws the waiting count on the tab, capped so it stays small', async () => {
+    await render(
+      <FloatingTabBar
+        items={[
+          { key: 'a', label: 'Vault', focused: true, icon: null, badge: 3, testID: 'tab-vault' },
+          { key: 'b', label: 'Home', focused: false, icon: null, badge: 40, testID: 'tab-home' },
+          { key: 'c', label: 'Settings', focused: false, icon: null, testID: 'tab-settings' },
+        ]}
+        onSelect={jest.fn()}
+      />,
+    );
+    expect(within(screen.getByTestId('tab-vault-badge')).getByText('3')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('tab-home-badge')).getByText('9+')).toBeOnTheScreen();
+    expect(screen.queryByTestId('tab-settings-badge')).toBeNull();
   });
 });

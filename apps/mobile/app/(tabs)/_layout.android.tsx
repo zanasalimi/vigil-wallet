@@ -3,10 +3,12 @@ import { Tabs } from 'expo-router';
 import { Icon } from '../../src/components/Icon';
 import { FloatingTabBar } from '../../src/shell/FloatingTabBar';
 import { theme } from '../../src/theme';
+import { useGuardWaiting } from '../../src/vaultbook/useGuardWaiting';
 
 const tint = (focused: boolean) => (focused ? theme.color.text.primary : theme.color.text.tertiary);
 
 export default function TabsLayout() {
+  const waiting = useGuardWaiting();
   return (
     <Tabs
       screenOptions={{
@@ -25,6 +27,7 @@ export default function TabsLayout() {
                 ? {}
                 : { testID: options.tabBarButtonTestID }),
               focused,
+              ...(route.name === 'vault' && waiting > 0 ? { badge: waiting } : {}),
               icon: options?.tabBarIcon?.({
                 focused,
                 color: tint(focused),

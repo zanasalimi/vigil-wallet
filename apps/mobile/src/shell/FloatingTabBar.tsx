@@ -98,7 +98,16 @@ export function FloatingTabBar({ items, onSelect }: FloatingTabBarProps) {
             }}
             style={styles.item}
           >
-            {item.icon}
+            <View>
+              {item.icon}
+              {item.badge === undefined || item.badge <= 0 ? null : (
+                <View style={styles.badge} testID={`${item.testID ?? item.key}-badge`}>
+                  <AppText variant="caption" weight="600" style={styles.badgeText}>
+                    {item.badge > badgeCap ? `${String(badgeCap)}+` : String(item.badge)}
+                  </AppText>
+                </View>
+              )}
+            </View>
             <AppText
               variant="caption"
               weight="600"
@@ -114,7 +123,20 @@ export function FloatingTabBar({ items, onSelect }: FloatingTabBarProps) {
   );
 }
 
+const badgeCap = 9;
+
 const styles = StyleSheet.create({
+  badge: {
+    alignItems: 'center',
+    backgroundColor: theme.color.status.warning,
+    borderRadius: theme.radius.full,
+    minWidth: theme.space['4'],
+    paddingHorizontal: theme.space['1'],
+    position: 'absolute',
+    right: -theme.space['2'],
+    top: -theme.space['1'],
+  },
+  badgeText: { color: theme.color.text.inverse },
   dock: { alignItems: 'center', position: 'absolute' },
   bar: {
     alignSelf: 'stretch',

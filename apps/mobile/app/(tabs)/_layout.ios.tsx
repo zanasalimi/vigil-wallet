@@ -1,10 +1,12 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { theme } from '../../src/theme';
+import { useGuardWaiting } from '../../src/vaultbook/useGuardWaiting';
 
 // The system draws this bar: Liquid Glass on iOS 26 and later, the standard blur below. Only the
 // tint is ours, so the bar keeps the platform's own touch, scroll-edge and accessibility behaviour.
 export default function TabsLayout() {
+  const waiting = useGuardWaiting();
   return (
     <NativeTabs tintColor={theme.color.text.primary}>
       <NativeTabs.Trigger name="index" testID="tab-home">
@@ -20,6 +22,9 @@ export default function TabsLayout() {
       <NativeTabs.Trigger name="vault" testID="tab-vault">
         <NativeTabs.Trigger.Icon sf={{ default: 'lock', selected: 'lock.fill' }} />
         <NativeTabs.Trigger.Label>Vault</NativeTabs.Trigger.Label>
+        {waiting > 0 ? (
+          <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
+        ) : null}
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="settings" testID="tab-settings">
         <NativeTabs.Trigger.Icon sf={{ default: 'gearshape', selected: 'gearshape.fill' }} />
