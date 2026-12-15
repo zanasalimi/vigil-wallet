@@ -45,6 +45,13 @@ describe('PriceChart', () => {
     await render(<PriceChart points={points} label="ETH price, 1 day" />);
     expect(screen.getByLabelText(/ETH price, 1 day/)).toBeOnTheScreen();
   });
+
+  it('is 200 tall, and 160 on a short screen', async () => {
+    const { rerender } = await render(<PriceChart points={points} label="ETH price" />);
+    expect(screen.getByLabelText(/ETH price/)).toHaveStyle({ height: 200 });
+    await rerender(<PriceChart points={points} label="ETH price" compact />);
+    expect(screen.getByLabelText(/ETH price/)).toHaveStyle({ height: 160 });
+  });
 });
 
 describe('PriceChart accessibility', () => {

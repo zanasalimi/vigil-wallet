@@ -65,6 +65,8 @@ export interface PriceChartProps {
   points: readonly PricePoint[];
   /** Spoken in place of the drawing, for example "ETH price, 1 day". */
   label: string;
+  /** Short screens draw the chart lower so the balance and actions stay in view. */
+  compact?: boolean;
   testID?: string;
 }
 
@@ -72,6 +74,12 @@ const AnimatedRect = Animated.createAnimatedComponent(Rect);
 const AnimatedLine = Animated.createAnimatedComponent(Line);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
+// The design system gives the compact chart its own height; the token set has no name for it.
+const compactChartHeight = 160;
+
+export function chartHeight(compact: boolean): number {
+  return compact ? compactChartHeight : theme.size['chart-height'];
+}
 const pulseMs = 1800;
 const idle = -1;
 
@@ -80,10 +88,15 @@ const idle = -1;
  * thread; only the readout above crosses to JavaScript, and only when the sample changes. Touch
  * moves a readout and never changes any value.
  */
-export function PriceChart({ points, label, testID = 'price-chart' }: PriceChartProps) {
+export function PriceChart({
+  points,
+  label,
+  compact = false,
+  testID = 'price-chart',
+}: PriceChartProps) {
   const [width, setWidth] = useState(0);
   const [active, setActive] = useState<number | null>(null);
-  const height = theme.size['chart-height'];
+  const height = chartHeight(compact);
   const cursor = useSharedValue(idle);
   const pulse = useSharedValue(0);
 

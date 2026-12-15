@@ -16,19 +16,21 @@ function TokenRoute({ account }: { account: WalletAccount }) {
         String(entry.chainId) === params.chainId &&
         (entry.token ?? 'native').toLowerCase() === params.token.toLowerCase(),
     );
-  if (row === undefined) return null;
   return (
     <TokenDetailScreen
-      account={account}
       row={row}
+      loading={!model.loaded}
       onBack={() => {
         router.back();
       }}
       onSend={() => {
-        router.push({ pathname: '/send', params: { token: row.token ?? 'native' } });
+        router.push({ pathname: '/send', params: { token: row?.token ?? 'native' } });
       }}
       onReceive={() => {
         router.push('/receive');
+      }}
+      onHome={() => {
+        router.navigate('/');
       }}
     />
   );
