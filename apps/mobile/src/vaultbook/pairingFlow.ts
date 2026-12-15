@@ -14,7 +14,7 @@ import { heldVault, pickOwnerAccount } from './held';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, operationFailure, signingFailure } from './failures';
 import { vaultChainId } from './network';
-import { createReplacement } from './replacement';
+import { createReplacement, resumeReplacement } from './replacement';
 import { normalId } from './signerBook';
 import type {
   PairingFlow,
@@ -96,6 +96,21 @@ export function createPairingFlow(
       const held = await heldVault(deps, input.vaultId, 'owner');
       if (held === null) {
         stop('not-paired');
+        return;
+      }
+      // A replacement that already ran is finished from the chain, never paired or requested again.
+      const resumed = await resumeReplacement(deps, input.vaultId, { changed: hooks.changed });
+      if (resumed.kind === 'done') {
+        set({
+          step: 'done',
+          peerName: displayVaultName(resumed.guardianLabel),
+          vaultId: resumed.vaultId,
+        });
+        ended = true;
+        return;
+      }
+      if (resumed.kind === 'failed') {
+        stop(resumed.reason);
         return;
       }
       // The signer pairs the new guardian for this vault's own account and terms, so only the name is the app's.

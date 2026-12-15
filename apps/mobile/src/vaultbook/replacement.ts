@@ -12,7 +12,7 @@ import {
   verifyVault,
 } from '../vaults/chainRead';
 import { sendCall } from '../vaults/operations';
-import { readSafeLists } from '../vaults/recovery';
+import { readSafeLists, verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultConfig } from '../vaults/types';
 import { vaultChain, vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
@@ -145,33 +145,6 @@ export function createReplacement(
     return { ok: true, value: { parts: request.parts, expiresAt: Math.floor(expiresAtMs / 1000) } };
   }
 
-  /** The chain must show the vault with the new guardian before the signer applies the new pin. */
-  async function settle(waiting: Pending): Promise<FailReason | null> {
-    const pair = vaultPair(deps.access);
-    if (pair === null) return 'offline';
-    const { after } = waiting;
-    for (let attempt = 0; attempt < settleAttempts; attempt += 1) {
-      const check = await verifyVault(pair, deps.vaultCore, after);
-      if (check.kind === 'unavailable') return 'offline';
-      if (check.kind === 'protected') {
-        const kept = await deps.vault.pairReplaced(String(after.chainId), after.safe, [
-          ...check.evidence,
-        ]);
-        if (kept.status !== 'ok') return 'unknown';
-        deps.persona.set((persona) =>
-          updateVault(persona, after.safe, (record) => ({
-            ...record,
-            config: after,
-            guardianLabel: waiting.guardianLabel,
-          })),
-        );
-        return null;
-      }
-      await sleep(receiptPollMs);
-    }
-    return 'mismatch';
-  }
-
   async function finish(parts: readonly string[]): Promise<Finished> {
     const waiting = pending;
     if (waiting === null || deps.nowMs() >= waiting.expiresAtMs) return fail('expired');
@@ -223,24 +196,114 @@ export function createReplacement(
     const look = await awaitReceipt(pair, sent.hash, confirmAttempts, sleep);
     if (look.kind === 'reverted') return fail('reverted');
     if (look.kind === 'pending') return fail('timeout');
-    const unsettled = await settle(waiting);
+    const unsettled = await settleReplacement(deps, waiting.after, waiting.guardianLabel);
     if (unsettled !== null) return fail(unsettled);
-    const state = await deps.book.refresh();
-    const active = state.book.vaults.find(
-      (entry) =>
-        entry.role === 'owner' &&
-        entry.state.kind !== 'inactive' &&
-        entry.vault.safe.toLowerCase() === config.safe.toLowerCase(),
-    );
     hooks.changed();
     return {
       kind: 'done',
       guardianLabel: waiting.guardianLabel,
-      vaultId: active?.pairingId ?? target.vaultId,
+      vaultId: await movedVaultId(deps, config.safe, target.vaultId),
     };
   }
 
   return { prepare, finish };
+}
+
+/** The chain must show the vault with the new guardian before the signer applies the new pin. */
+async function settleReplacement(
+  deps: AdapterDeps,
+  after: VaultConfig,
+  guardianLabel: string,
+): Promise<FailReason | null> {
+  const sleep = sleeper(deps);
+  const pair = vaultPair(deps.access);
+  if (pair === null) return 'offline';
+  for (let attempt = 0; attempt < settleAttempts; attempt += 1) {
+    const check = await verifyVault(pair, deps.vaultCore, after);
+    if (check.kind === 'unavailable') return 'offline';
+    if (check.kind === 'protected') {
+      const kept = await deps.vault.pairReplaced(String(after.chainId), after.safe, [
+        ...check.evidence,
+      ]);
+      if (kept.status !== 'ok') return 'unknown';
+      deps.persona.set((persona) =>
+        updateVault(persona, after.safe, (record) => ({ ...record, config: after, guardianLabel })),
+      );
+      return null;
+    }
+    await sleep(receiptPollMs);
+  }
+  return 'mismatch';
+}
+
+/** The vault lives under the new guardian's pairing once the signer has applied the pin. */
+async function movedVaultId(deps: AdapterDeps, safe: string, fallback: string): Promise<string> {
+  const state = await deps.book.refresh();
+  const active = state.book.vaults.find(
+    (entry) =>
+      entry.role === 'owner' &&
+      entry.state.kind !== 'inactive' &&
+      entry.vault.safe.toLowerCase() === safe.toLowerCase(),
+  );
+  return active?.pairingId ?? fallback;
+}
+
+export type Resumed =
+  | { kind: 'none' }
+  | { kind: 'done'; guardianLabel: string; vaultId: string }
+  | { kind: 'failed'; reason: FailReason };
+
+/**
+ * A replacement that ran while the app was away or died before the new pin was applied: the vault no longer
+ * reads as the book says. The chain is asked what the vault is now, and it counts only if that is a guardian
+ * this owner paired. Nothing is requested or sent again; the signer only applies the pin it staged.
+ */
+export async function resumeReplacement(
+  deps: AdapterDeps,
+  vaultId: string,
+  hooks: ReplacementHooks,
+): Promise<Resumed> {
+  const held = await heldVault(deps, vaultId, 'owner');
+  if (held === null) return { kind: 'none' };
+  const pair = vaultPair(deps.access);
+  if (pair === null) return { kind: 'failed', reason: 'offline' };
+  const { config } = held;
+  const check = await verifyVault(pair, deps.vaultCore, config);
+  if (check.kind === 'protected') return { kind: 'none' };
+  if (check.kind === 'unavailable') return { kind: 'failed', reason: 'offline' };
+  const chain = vaultChain();
+  const seen = await verifyRecoveryCandidate(
+    {
+      access: deps.access,
+      vaultCore: deps.vaultCore,
+      chainFor: (id) => (id === chain.id ? chain : null),
+    },
+    { chainId: config.chainId, safe: config.safe },
+    config.owner,
+  );
+  if (seen.kind === 'unreadable') return { kind: 'failed', reason: 'offline' };
+  if (seen.kind !== 'verified') return { kind: 'failed', reason: 'mismatch' };
+  const { book } = await deps.book.refresh();
+  const successor = book.pairings.find(
+    (entry) =>
+      entry.role === 'owner' &&
+      entry.peer.toLowerCase() === seen.guardian.toLowerCase() &&
+      entry.own.toLowerCase() === config.owner.toLowerCase(),
+  );
+  if (successor === undefined) return { kind: 'failed', reason: 'mismatch' };
+  const after: VaultConfig = {
+    ...config,
+    guardian: getAddress(seen.guardian),
+    canceller: getAddress(seen.canceller),
+  };
+  const unsettled = await settleReplacement(deps, after, successor.peerLabel);
+  if (unsettled !== null) return { kind: 'failed', reason: unsettled };
+  hooks.changed();
+  return {
+    kind: 'done',
+    guardianLabel: successor.peerLabel,
+    vaultId: await movedVaultId(deps, config.safe, vaultId),
+  };
 }
 
 function sendFailure(

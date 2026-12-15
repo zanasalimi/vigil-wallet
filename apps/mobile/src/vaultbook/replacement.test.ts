@@ -1,3 +1,5 @@
+import { getAddress } from 'viem';
+
 import {
   adapterDeps,
   bookOf,
@@ -12,10 +14,13 @@ import { testAccount } from '../../test/fakes/services';
 import { fakeSigner } from '../../test/fakes/signer';
 import { emptyPersona, saveVault } from '../store/persona';
 import type { AdapterDeps } from './deps';
-import { createReplacement } from './replacement';
+import { createReplacement, resumeReplacement } from './replacement';
 
 jest.mock('../vaults/operations', () => ({ sendCall: jest.fn() }));
-jest.mock('../vaults/recovery', () => ({ readSafeLists: jest.fn() }));
+jest.mock('../vaults/recovery', () => ({
+  readSafeLists: jest.fn(),
+  verifyRecoveryCandidate: jest.fn(),
+}));
 jest.mock('../vaults/chainRead', () => ({
   ...jest.requireActual<object>('../vaults/chainRead'),
   awaitReceipt: jest.fn(),
@@ -25,7 +30,7 @@ jest.mock('../vaults/chainRead', () => ({
 }));
 import { awaitReceipt, readHasCode, readSafeNonce, verifyVault } from '../vaults/chainRead';
 import { sendCall } from '../vaults/operations';
-import { readSafeLists } from '../vaults/recovery';
+import { readSafeLists, verifyRecoveryCandidate } from '../vaults/recovery';
 
 const send = jest.mocked(sendCall);
 const receipt = jest.mocked(awaitReceipt);
@@ -33,6 +38,7 @@ const nonce = jest.mocked(readSafeNonce);
 const hasCode = jest.mocked(readHasCode);
 const verify = jest.mocked(verifyVault);
 const lists = jest.mocked(readSafeLists);
+const found = jest.mocked(verifyRecoveryCandidate);
 
 const successorId = 'bb'.repeat(32);
 const newGuardian = '0x00000000000000000000000000000000000000c2';
@@ -307,5 +313,118 @@ describe('finishing with the old guardian answer', () => {
     await replacement.prepare();
     await replacement.finish(['a']);
     expect(await replacement.finish(['a'])).toEqual({ kind: 'failed', reason: 'expired' });
+  });
+});
+
+describe('resuming after the transaction was mined', () => {
+  const swapped = {
+    kind: 'verified' as const,
+    safe: getAddress(safeA),
+    delay: getAddress(after.delay),
+    canceller: getAddress(newCanceller),
+    owner: getAddress(ownerKey),
+    guardian: getAddress(newGuardian),
+    cooldownSecs: 172_800,
+    evidence: ['0xaa'] as const,
+  };
+
+  function reopened(
+    pairReplaced?: () => Promise<{ status: 'ok' } | { status: 'failed'; reason: 'failed' }>,
+  ) {
+    const { deps } = setup();
+    const kept: string[] = [];
+    deps.vault.pairReplaced = (chain, safe, snapshot) => {
+      kept.push(`${chain}:${safe}:${snapshot.join(',')}`);
+      return pairReplaced?.() ?? Promise.resolve({ status: 'ok' });
+    };
+    deps.vault.pairRelease = jest.fn();
+    return { deps, kept, changed: jest.fn() };
+  }
+
+  it('finishes the pin and gives the handover when the chain already shows the new guardian', async () => {
+    const { deps, kept, changed } = reopened();
+    verify.mockImplementation((_pair, _core, config) =>
+      Promise.resolve(
+        config.guardian === getAddress(newGuardian)
+          ? { kind: 'protected', evidence: ['0xaa'] }
+          : { kind: 'mismatch', field: 'owners' },
+      ),
+    );
+    found.mockResolvedValue(swapped);
+    expect(await resumeReplacement(deps, pairingA, { changed })).toEqual({
+      kind: 'done',
+      guardianLabel: 'New phone',
+      vaultId: pairingA,
+    });
+    expect(kept).toEqual([`84532:${getAddress(safeA)}:0xaa`]);
+    expect(changed).toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(deps.vault.pairRelease).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the vault still has its old guardian, so a new request can be made', async () => {
+    const { deps, kept } = reopened();
+    expect(await resumeReplacement(deps, pairingA, { changed: jest.fn() })).toEqual({
+      kind: 'none',
+    });
+    expect(kept).toEqual([]);
+    expect(found).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a vault this phone does not own', async () => {
+    const { deps } = reopened();
+    expect(await resumeReplacement(deps, 'cc'.repeat(32), { changed: jest.fn() })).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('is offline when the chain cannot be read', async () => {
+    const { deps } = reopened();
+    verify.mockResolvedValue({ kind: 'unavailable' });
+    expect(await resumeReplacement(deps, pairingA, { changed: jest.fn() })).toEqual({
+      kind: 'failed',
+      reason: 'offline',
+    });
+    verify.mockResolvedValue({ kind: 'mismatch', field: 'owners' });
+    found.mockResolvedValue({ kind: 'unreadable' });
+    expect(await resumeReplacement(deps, pairingA, { changed: jest.fn() })).toEqual({
+      kind: 'failed',
+      reason: 'offline',
+    });
+  });
+
+  it('stops when the chain shows a guardian this phone never paired', async () => {
+    const { deps, kept } = reopened();
+    verify.mockResolvedValue({ kind: 'mismatch', field: 'owners' });
+    found.mockResolvedValue({
+      ...swapped,
+      guardian: getAddress('0x00000000000000000000000000000000000000f9'),
+    });
+    expect(await resumeReplacement(deps, pairingA, { changed: jest.fn() })).toEqual({
+      kind: 'failed',
+      reason: 'mismatch',
+    });
+    found.mockResolvedValue({ kind: 'not-a-vault' });
+    expect(await resumeReplacement(deps, pairingA, { changed: jest.fn() })).toEqual({
+      kind: 'failed',
+      reason: 'mismatch',
+    });
+    expect(kept).toEqual([]);
+  });
+
+  it('keeps failing closed when the signer will not apply the pin', async () => {
+    const { deps } = reopened(() => Promise.resolve({ status: 'failed', reason: 'failed' }));
+    verify.mockImplementation((_pair, _core, config) =>
+      Promise.resolve(
+        config.guardian === getAddress(newGuardian)
+          ? { kind: 'protected', evidence: ['0xaa'] }
+          : { kind: 'mismatch', field: 'owners' },
+      ),
+    );
+    found.mockResolvedValue(swapped);
+    expect(await resumeReplacement(deps, pairingA, { changed: jest.fn() })).toEqual({
+      kind: 'failed',
+      reason: 'unknown',
+    });
   });
 });

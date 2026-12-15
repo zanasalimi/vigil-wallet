@@ -21,13 +21,14 @@ jest.mock('../vaults/setup', () => ({
   startSetup: jest.fn(),
   checkSetup: jest.fn(),
 }));
-jest.mock('./replacement', () => ({ createReplacement: jest.fn() }));
-import { createReplacement } from './replacement';
+jest.mock('./replacement', () => ({ createReplacement: jest.fn(), resumeReplacement: jest.fn() }));
+import { createReplacement, resumeReplacement } from './replacement';
 import { checkSetup, startSetup } from '../vaults/setup';
 
 const setup = jest.mocked(startSetup);
 const check = jest.mocked(checkSetup);
 const mockedReplacement = jest.mocked(createReplacement);
+const mockedResume = jest.mocked(resumeReplacement);
 
 const part = (n: number, of: number) => `vgp1:${String(n)}/${String(of)}:AAAA`;
 const frames = (...parts: string[]): PairFramesResult => ({ status: 'ok', parts });
@@ -408,6 +409,8 @@ describe('replace pairing', () => {
     prepare.mockReset();
     finish.mockReset();
     mockedReplacement.mockReset();
+    mockedResume.mockReset();
+    mockedResume.mockResolvedValue({ kind: 'none' });
     mockedReplacement.mockReturnValue({ prepare, finish });
     prepare.mockResolvedValue({
       ok: true,
@@ -522,6 +525,32 @@ describe('replace pairing', () => {
       expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason });
     },
   );
+
+  it('finishes a replacement the chain already shows, without pairing or asking again', async () => {
+    const { deps, calls } = replaceVault();
+    mockedResume.mockResolvedValue({
+      kind: 'done',
+      guardianLabel: 'New phone',
+      vaultId: 'dd'.repeat(32),
+    });
+    const changed = hooks();
+    const flow = createPairingFlow(deps, input, changed);
+    expect(await until(flow, 'done')).toEqual({
+      step: 'done',
+      peerName: 'New phone',
+      vaultId: 'dd'.repeat(32),
+    });
+    expect(calls).toEqual([]);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('stops with the reason when the chain cannot confirm the replacement that ran', async () => {
+    const { deps, calls } = replaceVault();
+    mockedResume.mockResolvedValue({ kind: 'failed', reason: 'offline' });
+    const flow = createPairingFlow(deps, input, hooks());
+    expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'offline' });
+    expect(calls).toEqual([]);
+  });
 
   it('stops when the request cannot be made', async () => {
     const { deps } = replaceVault();
