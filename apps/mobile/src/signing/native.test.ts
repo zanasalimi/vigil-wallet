@@ -580,6 +580,28 @@ describe('vault signing', () => {
       });
     });
 
+    it('names only the vault and the pairing on the owner, with no config or guardian', async () => {
+      const { native, captured } = deps([{ status: 'signed', signature, replacement }]);
+      const outcome = await createNativeSigning(native).signReplaceGuardian({
+        ...request,
+        successor: 'ab'.repeat(32),
+      });
+      expect(outcome.kind).toBe('signed');
+      const sent = captured[0]?.request;
+      expect(sent).toMatchObject({
+        kind: 'replace_guardian',
+        chainId: '84532',
+        replaceGuardian: {
+          safe,
+          successor: 'ab'.repeat(32),
+          owners: [owner, guardian],
+          safeNonce: '3',
+        },
+      });
+      const body = JSON.stringify(sent);
+      expect(body).not.toMatch(/newGuardian|canceller|cooldownSecs/);
+    });
+
     it('is unavailable when the signer reports no replacement', async () => {
       const { native } = deps([{ status: 'signed', signature }]);
       expect(await createNativeSigning(native).signReplaceGuardian(request)).toEqual({

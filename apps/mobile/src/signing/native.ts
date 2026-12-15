@@ -11,6 +11,8 @@ import {
 
 import type {
   IntentInput,
+  OwnReplacementInput,
+  ReplaceGuardianInput,
   SafeTxInput,
   SignContextInput,
   SignRequestInput,
@@ -135,6 +137,11 @@ export interface ReplaceGuardianRequest {
   modules: readonly Address[];
   newGuardian: Address;
   safeNonce: bigint;
+  /**
+   * Owner only: the id of the pairing that holds the new guardian. The signer then reads the vault's terms and the
+   * guardian from its own book and `config` and `newGuardian` serve only to check what comes back.
+   */
+  successor?: string;
   /** The owner's transaction, on the guardian: signed only if the signer builds exactly this one. */
   proposed?: SafeTxFields;
 }
@@ -290,6 +297,34 @@ function signedReplacement(
       cooldownSecs: config.cooldownSecs,
       expirationSecs: config.expirationSecs,
     },
+  };
+}
+
+function replaceGuardianWire(
+  request: ReplaceGuardianRequest,
+): ReplaceGuardianInput | OwnReplacementInput {
+  const owners = [...request.owners];
+  const modules = [...request.modules];
+  const safeNonce = request.safeNonce.toString();
+  if (request.successor !== undefined) {
+    return { safe: request.config.safe, successor: request.successor, owners, modules, safeNonce };
+  }
+  const { config } = request;
+  return {
+    config: {
+      safe: config.safe,
+      delay: config.delay,
+      canceller: config.canceller,
+      owner: config.owner,
+      guardian: config.guardian,
+      cooldownSecs: config.cooldownSecs,
+      expirationSecs: config.expirationSecs,
+    },
+    owners,
+    modules,
+    newGuardian: request.newGuardian,
+    safeNonce,
+    ...(request.proposed === undefined ? {} : { proposed: safeTxWire(request.proposed) }),
   };
 }
 
@@ -520,22 +555,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
           kind: 'replace_guardian',
           signer: request.signer,
           chainId: String(config.chainId),
-          replaceGuardian: {
-            config: {
-              safe: config.safe,
-              delay: config.delay,
-              canceller: config.canceller,
-              owner: config.owner,
-              guardian: config.guardian,
-              cooldownSecs: config.cooldownSecs,
-              expirationSecs: config.expirationSecs,
-            },
-            owners: [...request.owners],
-            modules: [...request.modules],
-            newGuardian: request.newGuardian,
-            safeNonce: request.safeNonce.toString(),
-            ...(request.proposed === undefined ? {} : { proposed: safeTxWire(request.proposed) }),
-          },
+          replaceGuardian: replaceGuardianWire(request),
         },
         [],
         contextOf({ kind: 'wallet' }),

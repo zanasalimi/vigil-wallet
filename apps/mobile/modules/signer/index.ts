@@ -313,6 +313,16 @@ export interface VaultConfigInput {
  * Fresh reads of the vault for a guardian replacement. The admin ticket is not an input: the
  * native side asks the core for one, so JavaScript cannot name it.
  */
+/** An owner's replacement: the vault and the pairing that holds the new guardian, and nothing the signer can read from its book. */
+export interface OwnReplacementInput {
+  safe: string;
+  /** Lowercase hex of the pairing id. */
+  successor: string;
+  owners: string[];
+  modules: string[];
+  safeNonce: string;
+}
+
 export interface ReplaceGuardianInput {
   config: VaultConfigInput;
   owners: string[];
@@ -334,7 +344,10 @@ export type SignRequestInput =
     })
   | (SignRequestBase & { kind: 'safe_tx'; safeTx: SafeTxInput })
   | (SignRequestBase & { kind: 'vault_create'; vaultCreate: VaultCreateInput })
-  | (SignRequestBase & { kind: 'replace_guardian'; replaceGuardian: ReplaceGuardianInput });
+  | (SignRequestBase & {
+      kind: 'replace_guardian';
+      replaceGuardian: ReplaceGuardianInput | OwnReplacementInput;
+    });
 
 export interface VerdictInput {
   /** Base64 of the signed envelope exactly as the server returned it. */
