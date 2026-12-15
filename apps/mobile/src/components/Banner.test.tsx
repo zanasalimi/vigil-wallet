@@ -132,6 +132,27 @@ describe('Banner action', () => {
     expect(screen.getByText('Title here')).toBeOnTheScreen();
   });
 
+  it('swaps the action for a spinner while it works and refuses a second press', async () => {
+    const onAction = jest.fn();
+    await render(
+      <Banner
+        variant="info"
+        title="Offline"
+        message="Back soon"
+        actionLabel="Retry"
+        onAction={onAction}
+        loading
+      />,
+    );
+    const action = screen.getByRole('button', { name: 'Retry' });
+    expect(action).toBeBusy();
+    expect(action).toBeDisabled();
+    expect(screen.getByTestId('banner-spinner', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByText('Retry')).toBeNull();
+    await fireEvent.press(action);
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
   it('has no action button without an action', async () => {
     await render(<Banner variant="info" title="Title here" message="Detail." />);
     expect(screen.queryByRole('button')).toBeNull();

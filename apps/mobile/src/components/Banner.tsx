@@ -6,6 +6,7 @@ import { liveRegion, useAnnounceChange } from './a11y';
 import { AppText } from './AppText';
 import { Icon, type IconName } from './Icon';
 import { minTouchTarget } from './metrics';
+import { Spinner } from './Spinner';
 
 export const bannerVariants = [
   'info',
@@ -28,6 +29,8 @@ interface BannerBase {
   onAction?: () => void;
   /** Makes the whole banner the button, with a chevron instead of the action text. */
   link?: boolean;
+  /** The action is working: it shows a spinner, says so to a screen reader and cannot be pressed again. */
+  loading?: boolean;
   testID?: string;
 }
 
@@ -128,6 +131,7 @@ export function Banner({
   onAction,
   onDismiss,
   link = false,
+  loading = false,
   testID = 'banner',
 }: BannerProps) {
   const look = looks[variant];
@@ -180,12 +184,18 @@ export function Banner({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
+          accessibilityState={{ busy: loading, disabled: loading }}
+          disabled={loading}
           onPress={onAction}
           style={styles.action}
         >
-          <AppText variant="subhead" weight="600">
-            {actionLabel}
-          </AppText>
+          {loading ? (
+            <Spinner size={theme.size['icon-sm']} testID="banner-spinner" />
+          ) : (
+            <AppText variant="subhead" weight="600">
+              {actionLabel}
+            </AppText>
+          )}
         </Pressable>
       ) : null}
       {onDismiss === undefined ? null : (
