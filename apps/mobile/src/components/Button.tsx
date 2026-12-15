@@ -13,6 +13,7 @@ export const buttonVariants = [
   'primary',
   'secondary',
   'ghost',
+  'ghost-destructive',
   'destructive',
   'destructive-soft',
   'confirm',
@@ -70,6 +71,12 @@ export const buttonColors: Readonly<Record<ButtonVariant, Colors>> = {
   ghost: {
     background: 'transparent',
     foreground: theme.color.text.secondary,
+    pressedBackground: theme.color.background['surface-1'],
+  },
+  // The quiet way to a destructive choice that must not weigh as much as the main action.
+  'ghost-destructive': {
+    background: 'transparent',
+    foreground: theme.color.status.danger,
     pressedBackground: theme.color.background['surface-1'],
   },
   destructive: {

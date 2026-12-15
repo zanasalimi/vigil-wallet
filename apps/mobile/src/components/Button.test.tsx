@@ -11,6 +11,7 @@ const filled = {
   primary: { bg: theme.color.action.primary, fg: theme.color.action['on-primary'] },
   secondary: { bg: theme.color.action.secondary, fg: theme.color.action['on-secondary'] },
   ghost: { bg: 'transparent', fg: theme.color.text.secondary },
+  'ghost-destructive': { bg: 'transparent', fg: theme.color.status.danger },
   destructive: { bg: theme.color.action.destructive, fg: theme.color.action['on-destructive'] },
   'destructive-soft': { bg: theme.color.status['danger-bg'], fg: theme.color.status.danger },
   confirm: { bg: theme.color.action.confirm, fg: theme.color.action['on-confirm'] },
@@ -167,7 +168,7 @@ describe('Button haptics', () => {
     expect(haptic).toHaveBeenCalledWith('primary-press');
   });
 
-  it.each(['secondary', 'ghost', 'destructive', 'destructive-soft', 'confirm'] as const)(
+  it.each(['secondary', 'ghost', 'ghost-destructive', 'destructive', 'destructive-soft', 'confirm'] as const)(
     'stays quiet for %s because the outcome owns its feedback',
     async (variant) => {
       await render(<Button label="Go" variant={variant} onPress={jest.fn()} />);
