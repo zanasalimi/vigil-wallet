@@ -47,6 +47,8 @@ function setup(broadcast: () => Promise<`0x${string}`>) {
     display: () => [reader],
     ensPair: () => null,
     allDown: () => false,
+    setUserUrls: () => undefined,
+    probeChainId: () => Promise.resolve(0),
   };
   return { access, persona: createStore(emptyPersona) };
 }
@@ -340,6 +342,8 @@ describe('executeSend before broadcast', () => {
       display: () => [reader, reader],
       ensPair: () => null,
       allDown: () => false,
+      setUserUrls: () => undefined,
+      probeChainId: () => Promise.resolve(0),
     };
     const result = await executeSend(
       {

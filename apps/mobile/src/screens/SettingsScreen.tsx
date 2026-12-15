@@ -64,7 +64,7 @@ export function SettingsScreen({
   const protectedNow = useStore(wallet.backend.status, (status) => status.available);
   const backendLabel = settingsCopy.backendStatus[useBackendStatus()];
   const backupValue = useBackupValue();
-  const guarding = vault.paired().peer?.role === 'guardian';
+  const guarding = useStore(wallet.book.store, (state) => guardsAVault(state.book));
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );

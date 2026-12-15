@@ -16,6 +16,8 @@ function accessOf(first: ChainReader, second: ChainReader): ChainAccess {
     display: () => [first, second],
     ensPair: () => null,
     allDown: () => false,
+    setUserUrls: () => undefined,
+    probeChainId: () => Promise.resolve(0),
   };
 }
 

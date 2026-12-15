@@ -45,6 +45,8 @@ const access = (a: ChainReader, b: ChainReader): ChainAccess => ({
   display: () => [a, b],
   ensPair: () => null,
   allDown: () => false,
+  setUserUrls: () => undefined,
+  probeChainId: () => Promise.resolve(0),
 });
 
 const revokeData =

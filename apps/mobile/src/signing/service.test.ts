@@ -29,6 +29,8 @@ const access: ChainAccess = {
   display: () => [],
   ensPair: () => null,
   allDown: () => false,
+  setUserUrls: () => undefined,
+  probeChainId: () => Promise.resolve(0),
 };
 
 const prepared = {

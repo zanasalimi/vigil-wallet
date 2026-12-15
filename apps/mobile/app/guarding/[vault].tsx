@@ -17,7 +17,7 @@ export default function GuardingRoute() {
           nav.open('/receive');
         },
         release: () => {
-          router.push('/release');
+          nav.open('/release');
         },
       }}
     />

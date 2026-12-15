@@ -181,7 +181,7 @@ export const emptyPersona: PersonaData = {
 /** Sets or, with null, clears the own node address of one network. */
 export function setRpcUrl(data: PersonaData, chainId: number, url: string | null): PersonaData {
   const kept = Object.entries(data.rpcUrls).filter(([key]) => key !== String(chainId));
-  const next = url === null ? kept : [...kept, [String(chainId), url]];
+  const next: [string, string][] = url === null ? kept : [...kept, [String(chainId), url]];
   return { ...data, rpcUrls: Object.fromEntries(next) };
 }
 

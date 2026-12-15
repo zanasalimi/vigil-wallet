@@ -22,9 +22,10 @@ describe('StatusCard', () => {
 
   it('rounds its corners with the hero radius', async () => {
     await render(<StatusCard icon="wallet" title="Wallet words" subtitle="Done" testID="card" />);
-    expect(StyleSheet.flatten(screen.getByTestId('card').props['style']).borderRadius).toBe(
-      theme.radius.hero,
-    );
+    const style = StyleSheet.flatten(screen.getByTestId('card').props['style']) as {
+      borderRadius: number;
+    };
+    expect(style.borderRadius).toBe(theme.radius.hero);
   });
 
   it('tints the warning card and keeps the words', async () => {

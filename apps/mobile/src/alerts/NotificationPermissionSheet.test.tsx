@@ -7,10 +7,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
 }));
 
-async function setup(
-  permission: 'undetermined' | 'settings',
-  turnOnTo: 'granted' | 'settings' = 'granted',
-) {
+async function setup(permission: 'ask' | 'settings', turnOnTo: 'granted' | 'settings' = 'granted') {
   const turnOn = jest.fn(() => Promise.resolve(turnOnTo));
   const openSettings = jest.fn();
   const onDismiss = jest.fn();
@@ -28,7 +25,7 @@ async function setup(
 
 describe('NotificationPermissionSheet', () => {
   it('asks first and closes once allowed', async () => {
-    const { view, turnOn, onDismiss } = await setup('undetermined');
+    const { view, turnOn, onDismiss } = await setup('ask');
     expect(view.getByText(alertsCopy.permission.sheetBody)).toBeTruthy();
     await fireEvent.press(view.getByText(alertsCopy.permission.turnOn));
     await waitFor(() => {
@@ -38,7 +35,7 @@ describe('NotificationPermissionSheet', () => {
   });
 
   it('stays open after a refusal', async () => {
-    const { view, turnOn, onDismiss } = await setup('undetermined', 'settings');
+    const { view, turnOn, onDismiss } = await setup('ask', 'settings');
     await fireEvent.press(view.getByText(alertsCopy.permission.turnOn));
     await waitFor(() => {
       expect(turnOn).toHaveBeenCalled();
@@ -55,7 +52,7 @@ describe('NotificationPermissionSheet', () => {
   });
 
   it('can be put off', async () => {
-    const { view, onDismiss } = await setup('undetermined');
+    const { view, onDismiss } = await setup('ask');
     await fireEvent.press(view.getByText(alertsCopy.permission.notNow));
     expect(onDismiss).toHaveBeenCalled();
   });

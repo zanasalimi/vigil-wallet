@@ -21,6 +21,8 @@ function access(readers: ChainReader[]): ChainAccess {
     display: () => readers,
     ensPair: () => null,
     allDown: () => false,
+    setUserUrls: () => undefined,
+    probeChainId: () => Promise.resolve(0),
   };
 }
 const reading = (value: string) =>

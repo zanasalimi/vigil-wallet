@@ -91,7 +91,7 @@ describe('WithdrawScreen', () => {
     );
     const { ui } = setup({ startEarlyRelease, finishEarlyRelease });
     await render(ui);
-    await fireEvent.changeText(await screen.findByLabelText('Amount (ETH)'), '1');
+    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
     await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     await fireEvent.press(await screen.findByText('Release now with your guardian'));
@@ -116,7 +116,7 @@ describe('WithdrawScreen', () => {
     );
     const { ui } = setup({ startEarlyRelease, finishEarlyRelease });
     await render(ui);
-    await fireEvent.changeText(await screen.findByLabelText('Amount (ETH)'), '1');
+    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
     await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     await fireEvent.press(await screen.findByText('Release now with your guardian'));
@@ -138,7 +138,7 @@ describe('WithdrawScreen', () => {
       });
     const { ui } = setup({ startEarlyRelease });
     await render(ui);
-    await fireEvent.changeText(await screen.findByLabelText('Amount (ETH)'), '1');
+    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
     await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     await fireEvent.press(await screen.findByText('Release now with your guardian'));
