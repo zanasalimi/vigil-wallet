@@ -5,13 +5,12 @@ import { AppText } from './AppText';
 import { Button } from './Button';
 import { GuardianMark } from './GuardianMark';
 import type { GuardianMood } from './guardian';
-import { Icon, type IconName } from './Icon';
+import { useLayout } from '../layout/useLayout';
 
 export interface EmptyStateProps {
   title: string;
   body: string;
-  icon?: IconName;
-  /** Shows the guardian in this mood instead of an icon, for states that are calm rather than broken. */
+  /** Idle for a calm empty list, asleep when something is paused, warn for a blocked state. */
   mood?: GuardianMood;
   /** At most one action, as the design system allows. */
   actionLabel?: string;
@@ -22,28 +21,22 @@ export interface EmptyStateProps {
 export function EmptyState({
   title,
   body,
-  icon = 'info',
-  mood,
+  mood = 'idle',
   actionLabel,
   onAction,
   testID = 'empty-state',
 }: EmptyStateProps) {
+  const { compactHeight } = useLayout();
   return (
     <View testID={testID} accessibilityRole="summary" style={styles.container}>
-      {mood === undefined ? (
-        <View style={styles.mark}>
-          <Icon name={icon} size={theme.size['icon-lg']} color={theme.color.text.secondary} />
-        </View>
-      ) : (
-        <View style={styles.guardian}>
-          <GuardianMark size="md" mood={mood} decorative />
-        </View>
-      )}
-      <AppText variant="headline" accessibilityRole="header" style={styles.center}>
+      <View style={styles.guardian}>
+        <GuardianMark size={compactHeight ? 'sm' : 'md'} mood={mood} decorative />
+      </View>
+      <AppText variant="title-2" accessibilityRole="header" style={styles.center}>
         {title}
       </AppText>
       {body === '' ? null : (
-        <AppText variant="subhead" color="secondary" style={styles.center}>
+        <AppText variant="callout" color="secondary" style={styles.center}>
           {body}
         </AppText>
       )}
@@ -67,15 +60,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: theme.space['2'],
     padding: theme.space['6'],
-  },
-  mark: {
-    alignItems: 'center',
-    backgroundColor: theme.color.background['surface-2'],
-    borderRadius: theme.radius.full,
-    height: theme.size['button-lg'],
-    justifyContent: 'center',
-    marginBottom: theme.space['2'],
-    width: theme.size['button-lg'],
   },
   guardian: { marginBottom: theme.space['2'] },
   // An auto-width button aligns itself to the start, so it needs its own centred slot.

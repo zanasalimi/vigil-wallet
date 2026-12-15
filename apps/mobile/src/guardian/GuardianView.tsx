@@ -98,7 +98,7 @@ export function GuardianView(props: GuardianViewProps) {
     if (stage.kind === 'replaced') {
       return (
         <EmptyState
-          icon="check"
+          mood="happy"
           title={text.replacedTitle}
           body={text.replacedBody}
           actionLabel={text.replacedAction}
@@ -110,7 +110,7 @@ export function GuardianView(props: GuardianViewProps) {
     if (stage.kind === 'mismatch') {
       return (
         <EmptyState
-          icon="alert"
+          mood="warn"
           title={text.mismatchTitle}
           body={text.mismatchBody}
           testID="guardian-mismatch"
@@ -135,7 +135,7 @@ export function GuardianView(props: GuardianViewProps) {
     if (state.queue.kind !== 'ok') {
       return (
         <EmptyState
-          icon="alert"
+          mood="warn"
           title={state.queue.kind === 'unavailable' ? text.offlineTitle : text.queueFailedTitle}
           body={state.queue.kind === 'unavailable' ? text.offlineBody : text.queueFailedBody}
           actionLabel={copy.common.retry}

@@ -157,7 +157,6 @@ function Body(props: GuardianReleaseViewProps): ReactNode {
       return (
         <View style={styles.centered}>
           <EmptyState
-            icon="info"
             title={text.declinedTitle}
             body={text.declinedBody}
             testID="guardian-release-declined"
@@ -176,7 +175,7 @@ function Body(props: GuardianReleaseViewProps): ReactNode {
       return (
         <View style={styles.centered}>
           <EmptyState
-            icon="alert"
+            mood="warn"
             title={stage.reason === 'expired' ? text.expiredTitle : text.failedTitle}
             body={releaseFailureText(stage.reason)}
             testID="guardian-release-failed"

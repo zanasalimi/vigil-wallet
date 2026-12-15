@@ -112,7 +112,6 @@ function Scanner({
     return (
       <View style={styles.block}>
         <EmptyState
-          icon="camera"
           title={denied ? copy.send.cameraDeniedTitle : copy.send.cameraTitle}
           body={denied ? copy.send.cameraDeniedBody : recoveryCopy.vault.cameraHint}
           actionLabel={denied ? copy.send.openSettings : copy.send.cameraAsk}

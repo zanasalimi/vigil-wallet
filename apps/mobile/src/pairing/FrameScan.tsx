@@ -58,7 +58,6 @@ export function FrameScan(props: FrameScanProps) {
       <View style={styles.denied} testID={testID}>
         {permission === 'denied' ? (
           <EmptyState
-            icon="camera"
             title={copy.pairing.cameraDeniedTitle}
             body={copy.pairing.cameraDeniedBody}
             actionLabel={copy.pairing.openSettings}
@@ -66,7 +65,6 @@ export function FrameScan(props: FrameScanProps) {
           />
         ) : (
           <EmptyState
-            icon="camera"
             title={props.title}
             body={copy.pairing.scanHint}
             actionLabel={copy.pairing.cameraAsk}

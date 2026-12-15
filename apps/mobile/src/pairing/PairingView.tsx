@@ -140,7 +140,7 @@ function Body(props: PairingViewProps) {
       return (
         <View style={styles.centered}>
           <EmptyState
-            icon="alert"
+            mood="warn"
             title={copy.pairing.mismatchTitle}
             body={copy.pairing.mismatchBody}
             testID="pair-mismatch"
@@ -157,7 +157,7 @@ function Body(props: PairingViewProps) {
       const text = failureCopy(state.reason);
       return (
         <View style={styles.centered}>
-          <EmptyState icon="alert" title={text.title} body={text.body} testID="pair-failed" />
+          <EmptyState mood="warn" title={text.title} body={text.body} testID="pair-failed" />
           <Button
             label={copy.pairing.tryAgain}
             width="full"
@@ -171,7 +171,6 @@ function Body(props: PairingViewProps) {
       return (
         <View style={styles.centered}>
           <EmptyState
-            icon="info"
             title={copy.pairing.cancelledTitle}
             body={copy.pairing.cancelledBody}
             testID="pair-cancelled"
@@ -225,7 +224,7 @@ function Scan(props: PairingViewProps & { state: Extract<PairingState, { kind: '
     <View style={styles.centered} testID="pair-scan">
       {permission === 'denied' ? (
         <EmptyState
-          icon="camera"
+          mood="warn"
           title={copy.pairing.cameraDeniedTitle}
           body={copy.pairing.cameraDeniedBody}
           actionLabel={copy.pairing.openSettings}
@@ -233,7 +232,6 @@ function Scan(props: PairingViewProps & { state: Extract<PairingState, { kind: '
         />
       ) : (
         <EmptyState
-          icon="camera"
           title={stepTitle(props.role, state)}
           body={copy.pairing.scanHint}
           actionLabel={copy.pairing.cameraAsk}

@@ -157,7 +157,7 @@ function Body(props: ReleaseViewProps): ReactNode {
       return (
         <View style={styles.centered}>
           <EmptyState
-            icon="alert"
+            mood="warn"
             title={stage.reason === 'expired' ? text.expiredTitle : text.failedTitle}
             body={releaseFailureText(stage.reason)}
             testID="release-failed"

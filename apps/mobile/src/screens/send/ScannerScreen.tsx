@@ -78,7 +78,6 @@ export function ScannerScreen({
       ) : permission === 'denied' ? (
         <View style={styles.centered}>
           <EmptyState
-            icon="camera"
             title={copy.send.cameraDeniedTitle}
             body={copy.send.cameraDeniedBody}
             actionLabel={copy.send.openSettings}
@@ -89,7 +88,6 @@ export function ScannerScreen({
       ) : (
         <View style={styles.centered}>
           <EmptyState
-            icon="camera"
             title={copy.send.cameraTitle}
             body={copy.send.cameraHint}
             actionLabel={copy.send.cameraAsk}

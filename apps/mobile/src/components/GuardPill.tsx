@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { theme } from '../theme';
 import { AppText } from './AppText';
@@ -13,6 +13,8 @@ export interface GuardPillProps {
   label: string;
   /** Said by a screen reader in place of the label, for example "3 approvals, 1 risky". */
   description?: string;
+  /** Makes the pill a button, for example to open Settings > Protection. */
+  onPress?: () => void;
   testID?: string;
 }
 
@@ -47,22 +49,40 @@ export function GuardPill({
   tone = 'safe',
   label,
   description,
+  onPress,
   testID = 'guard-pill',
 }: GuardPillProps) {
   const look = looks[tone];
-  return (
-    <View
-      testID={testID}
-      accessible
-      accessibilityLabel={description ?? label}
-      accessibilityValue={{ text: toneNames[tone] }}
-      style={[styles.pill, { backgroundColor: look.background }]}
-    >
+  const content = (
+    <>
       <GuardianMark size="badge" mood={look.mood} decorative />
-      <AppText variant="footnote" weight="600" style={[styles.label, { color: look.foreground }]}>
+      <AppText variant="subhead" weight="600" style={[styles.label, { color: look.foreground }]}>
         {label}
       </AppText>
-    </View>
+    </>
+  );
+  const common = {
+    testID,
+    accessible: true,
+    accessibilityLabel: description ?? label,
+    accessibilityValue: { text: toneNames[tone] },
+  } as const;
+  if (onPress === undefined) {
+    return (
+      <View {...common} style={[styles.pill, { backgroundColor: look.background }]}>
+        {content}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      {...common}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={[styles.pill, { backgroundColor: look.background }]}
+    >
+      {content}
+    </Pressable>
   );
 }
 

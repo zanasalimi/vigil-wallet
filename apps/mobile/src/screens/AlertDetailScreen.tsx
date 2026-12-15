@@ -101,7 +101,6 @@ export function AlertDetailScreen({ account, alertKey, onBack }: AlertDetailScre
     return (
       <Screen onBack={onBack}>
         <EmptyState
-          icon="info"
           title={alertsCopy.empty.title}
           body={alertsCopy.empty.body}
           testID="alert-missing"

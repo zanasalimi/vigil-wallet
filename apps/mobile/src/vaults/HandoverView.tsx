@@ -35,7 +35,7 @@ export function HandoverView({ parts, onRetry, onShare, onConfirm, onClose }: Ha
       ) : parts === null ? (
         <View style={styles.centered}>
           <EmptyState
-            icon="alert"
+            mood="warn"
             title={text.showHandover}
             body={text.handoverUnavailable}
             testID="handover-unavailable"

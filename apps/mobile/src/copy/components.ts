@@ -49,4 +49,37 @@ export const componentCopy = {
   },
   more: 'More',
   moreCount: (count: number) => (count > 9 ? '9+' : String(count)),
+  role: {
+    owner: 'Owner',
+    guardian: 'Guardian',
+    ownerSpoken: 'you are the owner',
+    guardianSpoken: 'you are a guardian',
+  },
+  vault: {
+    unnamed: 'A vault',
+    waiting: (count: number) => `${String(count)} waiting`,
+  },
+  permission: {
+    cameraUndetermined: {
+      title: 'Allow the camera to scan',
+      body: 'Vigil uses it only to read QR codes. Nothing is saved or sent.',
+      action: 'Allow camera',
+    },
+    cameraDenied: {
+      title: 'Camera is off for Vigil',
+      body: 'To scan, turn the camera on for Vigil in your phone settings. You can also paste the code instead.',
+      action: 'Open settings',
+      alternative: 'Paste instead',
+    },
+    notificationsDenied: {
+      title: 'Notifications are off',
+      body: "Vigil can't warn you about approvals or vault activity.",
+      action: 'Open settings',
+    },
+    fileDenied: {
+      title: 'No file chosen',
+      body: 'Nothing was opened. You can choose the file again whenever you are ready.',
+      action: 'Choose a file',
+    },
+  },
 } as const;

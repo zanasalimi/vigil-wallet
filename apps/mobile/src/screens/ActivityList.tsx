@@ -77,7 +77,7 @@ export function ActivityList({ activity, nowMs, onOpen, onRetry }: ActivityListP
   if (activity.status === 'error') {
     return (
       <EmptyState
-        icon="alert"
+        mood="warn"
         title={copy.history.partial(activity.failedChains.join(', '))}
         body=""
         actionLabel={copy.common.retry}

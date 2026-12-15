@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { theme } from '../theme';
 import { GuardPill, guardPillTones, type GuardPillTone } from './GuardPill';
@@ -39,5 +39,19 @@ describe('GuardPill', () => {
     expect(pill).toHaveProp('accessibilityLabel', '3 approvals, 1 risky');
     expect(pill).toHaveProp('accessibilityValue', { text: 'Danger' });
     expect(screen.getByText('3 approvals')).toBeOnTheScreen();
+  });
+});
+
+describe('GuardPill pressable', () => {
+  it('is a plain label without onPress', async () => {
+    await render(<GuardPill label="All clear" />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('becomes a button that runs onPress', async () => {
+    const onPress = jest.fn();
+    await render(<GuardPill label="All clear" onPress={onPress} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'All clear' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 });

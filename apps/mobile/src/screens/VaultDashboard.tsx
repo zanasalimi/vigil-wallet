@@ -212,7 +212,6 @@ export function VaultDashboard({
       ) : null}
       {queue?.kind === 'unavailable' ? (
         <EmptyState
-          icon="cloud"
           title={copy.vault.queueFailedTitle}
           body={copy.vault.queueUnavailable}
           actionLabel={copy.vault.retry}
@@ -222,7 +221,7 @@ export function VaultDashboard({
       ) : null}
       {queue?.kind === 'items-failed' ? (
         <EmptyState
-          icon="alert"
+          mood="warn"
           title={copy.vault.queueFailedTitle}
           body={copy.vault.queueFailedBody}
           actionLabel={copy.vault.retry}

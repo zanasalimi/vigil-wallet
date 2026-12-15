@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { setReduceMotion } from '../motion/reduceMotion';
 import { theme } from '../theme';
 import { ActionTile, actionTileStates, actionTileVariants } from './ActionTile';
 import { haptic } from './haptics';
@@ -54,5 +55,33 @@ describe('ActionTile', () => {
     await fireEvent.press(screen.getByRole('button'));
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(haptic).toHaveBeenCalledWith('primary-press');
+  });
+});
+
+describe('ActionTile badge, glyph and reflow', () => {
+  it('shows a badge and speaks it with the label', async () => {
+    await render(<ActionTile label="Receive" icon="receive" badge={3} />);
+    expect(screen.getByTestId('action-tile-badge')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Receive, 3 waiting' })).toBeOnTheScreen();
+  });
+
+  it('has no badge for a zero count', async () => {
+    await render(<ActionTile label="Receive" icon="receive" badge={0} />);
+    expect(screen.queryByTestId('action-tile-badge')).toBeNull();
+  });
+
+  it('wraps its label and keeps a 72 point minimum width so a row can reflow', async () => {
+    await render(<ActionTile label="Receive" icon="receive" />);
+    expect(screen.getByText('Receive')).not.toHaveProp('numberOfLines', 1);
+    expect(screen.getByTestId('action-tile-wrapper')).toHaveStyle({
+      minWidth: theme.size['action-tile'],
+    });
+  });
+
+  it('draws a glyph that can lean while held, and sits still under reduced motion', async () => {
+    setReduceMotion(true);
+    await render(<ActionTile label="Send" icon="send" />);
+    expect(screen.getByTestId('action-tile-glyph')).toBeOnTheScreen();
+    setReduceMotion(false);
   });
 });

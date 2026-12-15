@@ -1,0 +1,138 @@
+import { Pressable, StyleSheet, View } from 'react-native';
+
+import { componentCopy } from '../copy/components';
+import { theme } from '../theme';
+import { AppText } from './AppText';
+import { Icon, type IconName } from './Icon';
+import { haptic } from './haptics';
+import { minTouchTarget } from './metrics';
+import { RoleChip, type VaultRole } from './RoleChip';
+import { Skeleton } from './Skeleton';
+import { displayVaultName, vaultSpoken } from './vaultName';
+
+export const vaultRowStates = ['default', 'pressed', 'disabled', 'loading'] as const;
+export type VaultRowState = (typeof vaultRowStates)[number];
+
+export interface VaultRowCardProps {
+  /** As the owner wrote it; the card cleans it before it is drawn or spoken. */
+  name: string | undefined;
+  role: VaultRole;
+  /** One line, for example "Guarding since March". */
+  status: string;
+  statusIcon: IconName;
+  /** The word beside the icon, so the status is never a colour or a glyph alone. */
+  statusWord: string;
+  /** Requests waiting for this phone. */
+  waiting?: number;
+  state?: VaultRowState;
+  onPress?: () => void;
+  testID?: string;
+}
+
+/** One vault in a list: who it belongs to, how it is doing, and how many requests wait on this phone. */
+export function VaultRowCard({
+  name,
+  role,
+  status,
+  statusIcon,
+  statusWord,
+  waiting = 0,
+  state = 'default',
+  onPress,
+  testID = 'vault-row',
+}: VaultRowCardProps) {
+  if (state === 'loading') {
+    return (
+      <View testID={testID} style={styles.card}>
+        <Skeleton text="headline" ratio={0.5} />
+        <Skeleton text="callout" ratio={0.7} />
+      </View>
+    );
+  }
+  const shown = displayVaultName(name);
+  const disabled = state === 'disabled';
+  const count = waiting > 0 ? componentCopy.vault.waiting(waiting) : undefined;
+  const spoken = [vaultSpoken(shown, role), status, statusWord, count]
+    .filter((part) => part !== undefined)
+    .join('. ');
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={() => {
+        haptic('selection');
+        onPress?.();
+      }}
+      style={({ pressed }) => [
+        styles.card,
+        {
+          backgroundColor:
+            pressed || state === 'pressed'
+              ? theme.color.background['surface-2']
+              : theme.color.background['surface-1'],
+          opacity: disabled ? theme.opacity.disabled : 1,
+        },
+      ]}
+    >
+      <View style={styles.main}>
+        <View style={styles.title}>
+          <AppText variant="headline" style={styles.name}>
+            {shown}
+          </AppText>
+          <RoleChip role={role} testID={`${testID}-role`} />
+        </View>
+        <AppText variant="callout" color="secondary">
+          {status}
+        </AppText>
+      </View>
+      <View style={styles.trail}>
+        <View style={styles.statusLine}>
+          <Icon name={statusIcon} size={theme.size['icon-sm']} color={theme.color.text.secondary} />
+          <AppText variant="footnote" weight="600" color="secondary">
+            {statusWord}
+          </AppText>
+        </View>
+        {count === undefined ? null : (
+          <View testID={`${testID}-count`} style={styles.badge}>
+            <AppText variant="caption" weight="600" style={styles.badgeText}>
+              {count}
+            </AppText>
+          </View>
+        )}
+      </View>
+      <Icon name="chevR" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    borderRadius: theme.radius.lg,
+    flexDirection: 'row',
+    gap: theme.space['3'],
+    minHeight: minTouchTarget() + theme.space['6'],
+    padding: theme.space['4'],
+  },
+  main: { flex: 1, gap: theme.space['1'], minWidth: 0 },
+  title: {
+    alignItems: 'center',
+    columnGap: theme.space['2'],
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  name: { flexShrink: 1 },
+  trail: { alignItems: 'flex-end', gap: theme.space['1'] },
+  statusLine: { alignItems: 'center', flexDirection: 'row', gap: theme.space['1'] },
+  badge: {
+    backgroundColor: theme.color.status.danger,
+    borderRadius: theme.radius.full,
+    paddingHorizontal: theme.space['2'],
+    paddingVertical: theme.space['0.5'],
+  },
+  badgeText: { color: theme.color.action['on-destructive'] },
+});

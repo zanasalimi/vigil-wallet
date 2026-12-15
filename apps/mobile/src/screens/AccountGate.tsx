@@ -26,7 +26,7 @@ export function AccountGate({ children }: { children: (account: WalletAccount) =
           <Skeleton width="100%" height={theme.size['row-min']} radius="md" />
         </View>
       ) : (
-        <EmptyState icon="alert" title={copy.account.unavailable} body="" testID="no-account" />
+        <EmptyState mood="warn" title={copy.account.unavailable} body="" testID="no-account" />
       )}
     </Screen>
   );
