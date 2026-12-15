@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import type { RecoveryCandidate } from '../service';
 import { RecoveryView, type RecoveryViewProps } from './RecoveryView';
@@ -37,9 +37,9 @@ describe('RecoveryView', () => {
 
   it('verifies one vault and dismisses another', async () => {
     const { props } = await setup();
-    await fireEvent.press(screen.getAllByText('Verify')[0]!);
+    await fireEvent.press(within(screen.getByTestId('candidate-a')).getByText('Verify'));
     expect(props.onVerify).toHaveBeenCalledWith('a');
-    await fireEvent.press(screen.getAllByText('Not mine')[1]!);
+    await fireEvent.press(within(screen.getByTestId('candidate-b')).getByText('Not mine'));
     expect(props.onNotMine).toHaveBeenCalledWith('b');
   });
 

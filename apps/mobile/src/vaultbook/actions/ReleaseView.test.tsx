@@ -92,7 +92,7 @@ describe('ReleaseView', () => {
     jest.useFakeTimers();
     await setup({ stage: { kind: 'answer', frames: ['a', 'b', 'c'] } });
     expect(screen.getByText(copy.pairing.part(1, 3))).toBeOnTheScreen();
-    await act(async () => {
+    await act(() => {
       jest.advanceTimersByTime(1_200);
     });
     expect(screen.getByText(copy.pairing.part(2, 3))).toBeOnTheScreen();

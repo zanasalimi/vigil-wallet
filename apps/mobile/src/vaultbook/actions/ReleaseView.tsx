@@ -98,7 +98,11 @@ export function ReleaseView(props: ReleaseViewProps) {
               </AppText>
               <AppText variant="callout">{shortAddress(stage.request.to)}</AppText>
             </View>
-            <AppText variant="callout" color={expired ? 'danger' : 'secondary'}>
+            <AppText
+              variant="callout"
+              color="secondary"
+              style={expired ? styles.danger : undefined}
+            >
               {expired ? text.expired : text.expires(formatCountdown(props.secondsLeft))}
             </AppText>
             <HoldButton
@@ -172,6 +176,7 @@ export function ReleaseView(props: ReleaseViewProps) {
 }
 
 const styles = StyleSheet.create({
+  danger: { color: theme.color.status.danger },
   block: { gap: theme.space['4'] },
   card: {
     backgroundColor: theme.color.background['surface-1'],

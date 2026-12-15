@@ -84,7 +84,7 @@ export function RecoveryView(props: RecoveryViewProps) {
                     <RoleChip role={candidate.role} testID={`role-${candidate.id}`} />
                   </View>
                   {confirmed ? (
-                    <AppText variant="callout" color="success">
+                    <AppText variant="callout" style={styles.success}>
                       {text.verified}
                     </AppText>
                   ) : (
@@ -165,6 +165,7 @@ export function RecoveryView(props: RecoveryViewProps) {
 }
 
 const styles = StyleSheet.create({
+  success: { color: theme.color.status.safe },
   block: { gap: theme.space['4'] },
   card: {
     backgroundColor: theme.color.background['surface-1'],

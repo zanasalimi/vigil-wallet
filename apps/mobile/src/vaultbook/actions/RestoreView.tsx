@@ -58,7 +58,7 @@ export function RestoreView(props: RestoreViewProps) {
               {text.wordsBody}
             </AppText>
             {stage.problem === undefined ? null : (
-              <AppText variant="callout" color="danger" accessibilityRole="alert">
+              <AppText variant="callout" style={styles.danger} accessibilityRole="alert">
                 {stage.problem === 'guarding-active' ? text.wordsGuardingActive : text.wordsFailed}
               </AppText>
             )}
@@ -182,5 +182,6 @@ export function RestoreView(props: RestoreViewProps) {
 }
 
 const styles = StyleSheet.create({
+  danger: { color: theme.color.status.danger },
   block: { gap: theme.space['4'] },
 });

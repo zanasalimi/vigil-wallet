@@ -67,7 +67,7 @@ export function TopUpSheet(props: TopUpSheetProps) {
           </AppText>
         ) : null}
         {status === 'error' ? (
-          <AppText variant="callout" color="danger" accessibilityRole="alert">
+          <AppText variant="callout" style={styles.danger} accessibilityRole="alert">
             {text.error}
           </AppText>
         ) : null}
@@ -132,7 +132,7 @@ export function TopUpSheet(props: TopUpSheetProps) {
         size="lg"
         width="full"
         state={busy ? 'loading' : status === 'offline' ? 'disabled' : 'default'}
-        reason={status === 'offline' ? text.offline : undefined}
+        {...(status === 'offline' ? { reason: text.offline } : {})}
         onPress={() => {
           props.onTopUp(plan.need);
         }}
@@ -148,5 +148,6 @@ export function TopUpSheet(props: TopUpSheetProps) {
 }
 
 const styles = StyleSheet.create({
+  danger: { color: theme.color.status.danger },
   block: { gap: theme.space['3'] },
 });

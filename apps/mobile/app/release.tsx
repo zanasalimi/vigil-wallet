@@ -1,25 +1,24 @@
 import { useRouter } from 'expo-router';
 
-import { GuardianReleaseScreen } from '../src/guardian/ReleaseScreen';
 import { renderQrCamera, useCameraState } from '../src/pairing/camera';
-import { AccountGate } from '../src/screens/AccountGate';
+import { ReleaseScreen } from '../src/vaultbook/actions/ReleaseScreen';
+import { useWallet } from '../src/wallet/context';
 
 export default function ReleaseRoute() {
   const router = useRouter();
+  const wallet = useWallet();
   const camera = useCameraState();
   return (
-    <AccountGate>
-      {(account) => (
-        <GuardianReleaseScreen
-          account={account}
-          permission={camera.permission}
-          onRequestPermission={camera.request}
-          renderCamera={renderQrCamera}
-          onClose={() => {
-            router.back();
-          }}
-        />
-      )}
-    </AccountGate>
+    <ReleaseScreen
+      permission={camera.permission}
+      onRequestPermission={camera.request}
+      renderCamera={renderQrCamera}
+      onShare={(text) => {
+        void wallet.platform.shareText(text);
+      }}
+      onClose={() => {
+        router.back();
+      }}
+    />
   );
 }

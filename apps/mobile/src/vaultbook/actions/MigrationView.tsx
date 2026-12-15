@@ -99,7 +99,7 @@ export function MigrationView(props: MigrationViewProps) {
             </AppText>
             {warning === stage.which ? (
               <View style={styles.block}>
-                <AppText variant="callout" color="danger" accessibilityRole="alert">
+                <AppText variant="callout" style={styles.danger} accessibilityRole="alert">
                   {wallet ? text.laterWalletWarning : text.laterWarning}
                 </AppText>
                 <Button
@@ -144,7 +144,7 @@ export function MigrationView(props: MigrationViewProps) {
             {stage.missing.wallet ? (
               <View style={styles.missing}>
                 <AppText variant="callout">{text.walletTitle}</AppText>
-                <AppText variant="callout" color="warning">
+                <AppText variant="callout" style={styles.warning}>
                   {text.notBackedUp}
                 </AppText>
               </View>
@@ -152,7 +152,7 @@ export function MigrationView(props: MigrationViewProps) {
             {stage.missing.guardian ? (
               <View style={styles.missing}>
                 <AppText variant="callout">{text.guardianTitle}</AppText>
-                <AppText variant="callout" color="warning">
+                <AppText variant="callout" style={styles.warning}>
                   {text.notBackedUp}
                 </AppText>
               </View>
@@ -183,6 +183,8 @@ export function MigrationView(props: MigrationViewProps) {
 }
 
 const styles = StyleSheet.create({
+  warning: { color: theme.color.status.warning },
+  danger: { color: theme.color.status.danger },
   block: { gap: theme.space['4'] },
   center: { textAlign: 'center' },
   mark: { alignItems: 'center' },
