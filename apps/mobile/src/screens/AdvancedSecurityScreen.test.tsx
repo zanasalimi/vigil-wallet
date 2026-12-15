@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
-import { secretProbe } from '../../test/fakes/secretField';
+import { secretFieldHarness } from '../../test/fakes/secretField';
 import { screenTexts } from '../../test/fakes/screenText';
 import { testServices } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
@@ -15,9 +15,11 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
-jest.mock('../../modules/signer/secretField', () =>
-  jest.requireActual<typeof import('../../test/fakes/secretField')>('../../test/fakes/secretField'),
-);
+jest.mock('../../modules/signer/secretField', () => ({
+  VigilSecretField: jest.requireActual<typeof import('../../test/fakes/secretField')>(
+    '../../test/fakes/secretField',
+  ).FakeSecretField,
+}));
 
 async function mount(duress = false) {
   const vault = fakeVault();
@@ -32,7 +34,7 @@ async function mount(duress = false) {
 }
 
 beforeEach(() => {
-  secretProbe.reset();
+  secretFieldHarness.reset();
 });
 
 describe('AdvancedSecurityScreen', () => {

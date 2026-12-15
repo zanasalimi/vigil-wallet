@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
 import type { HealthResult } from '../api/health';
-import { secretProbe } from '../../test/fakes/secretField';
+import { secretFieldHarness } from '../../test/fakes/secretField';
 import { testServices } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
 import { autoLockCopy, settingsCopy } from '../copy/settings';
@@ -16,9 +16,11 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
-jest.mock('../../modules/signer/secretField', () =>
-  jest.requireActual<typeof import('../../test/fakes/secretField')>('../../test/fakes/secretField'),
-);
+jest.mock('../../modules/signer/secretField', () => ({
+  VigilSecretField: jest.requireActual<typeof import('../../test/fakes/secretField')>(
+    '../../test/fakes/secretField',
+  ).FakeSecretField,
+}));
 
 const handlers = (): SettingsScreenProps => ({
   onNetworks: jest.fn(),
@@ -51,7 +53,7 @@ async function mount(
 }
 
 beforeEach(() => {
-  secretProbe.reset();
+  secretFieldHarness.reset();
 });
 
 afterEach(() => {
@@ -259,11 +261,11 @@ describe('SettingsScreen biometrics', () => {
     expect(vault.calls).not.toContain('disableBiometrics');
     expect(screen.getByText(settingsCopy.biometricsOffBody)).toBeOnTheScreen();
     await act(() => {
-      secretProbe.emit({ outcome: 'wrong' });
+      secretFieldHarness.emit({ outcome: 'wrong' });
     });
     expect(vault.calls).not.toContain('disableBiometrics');
     await act(() => {
-      secretProbe.emit({ outcome: 'unlocked', mustSetPassword: false });
+      secretFieldHarness.emit({ outcome: 'unlocked', mustSetPassword: false });
     });
     expect(vault.calls).toContain('disableBiometrics');
   });

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { secretProbe } from '../../test/fakes/secretField';
+import { secretFieldHarness } from '../../test/fakes/secretField';
 import { screenTexts } from '../../test/fakes/screenText';
 import { testServices } from '../../test/fakes/services';
 import { fakeVault, type FakeVault } from '../../test/fakes/vault';
@@ -14,13 +14,15 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
-jest.mock('../../modules/signer/secretField', () =>
-  jest.requireActual<typeof import('../../test/fakes/secretField')>('../../test/fakes/secretField'),
-);
+jest.mock('../../modules/signer/secretField', () => ({
+  VigilSecretField: jest.requireActual<typeof import('../../test/fakes/secretField')>(
+    '../../test/fakes/secretField',
+  ).FakeSecretField,
+}));
 
 beforeEach(() => {
   jest.useFakeTimers();
-  secretProbe.reset();
+  secretFieldHarness.reset();
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -47,7 +49,7 @@ async function hold(id: string) {
 
 async function typed() {
   await act(() => {
-    secretProbe.state({ empty: false });
+    secretFieldHarness.state(false);
   });
 }
 
@@ -57,7 +59,7 @@ describe('SecondPasswordSheet', () => {
     expect(screen.getByText(secondPasswordCopy.title)).toBeOnTheScreen();
     expect(screen.getByText(secondPasswordCopy.body)).toBeOnTheScreen();
     expect(screen.getByText(secondPasswordCopy.warning)).toBeOnTheScreen();
-    expect(secretProbe.last()?.purpose).toBe('second');
+    expect(secretFieldHarness.latest().purpose).toBe('second');
     expect(screen.queryByText(/decoy|duress|fake/i)).toBeNull();
   });
 
@@ -106,7 +108,7 @@ describe('SecondPasswordSheet', () => {
   ] as const)('shows %s from the field in words', async (outcome, words) => {
     await mount();
     await act(() => {
-      secretProbe.emit({ outcome });
+      secretFieldHarness.emit({ outcome });
     });
     expect(screen.getByText(words)).toBeOnTheScreen();
   });

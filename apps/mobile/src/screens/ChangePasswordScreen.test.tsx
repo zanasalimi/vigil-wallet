@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { secretProbe } from '../../test/fakes/secretField';
+import { secretFieldHarness } from '../../test/fakes/secretField';
 import { testServices } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
 import { changePasswordCopy } from '../copy/settings';
@@ -12,9 +12,11 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
-jest.mock('../../modules/signer/secretField', () =>
-  jest.requireActual<typeof import('../../test/fakes/secretField')>('../../test/fakes/secretField'),
-);
+jest.mock('../../modules/signer/secretField', () => ({
+  VigilSecretField: jest.requireActual<typeof import('../../test/fakes/secretField')>(
+    '../../test/fakes/secretField',
+  ).FakeSecretField,
+}));
 
 async function mount() {
   const vault = fakeVault();
@@ -28,7 +30,7 @@ async function mount() {
 }
 
 beforeEach(() => {
-  secretProbe.reset();
+  secretFieldHarness.reset();
 });
 
 describe('ChangePasswordScreen', () => {
@@ -36,7 +38,7 @@ describe('ChangePasswordScreen', () => {
     const { vault } = await mount();
     expect(screen.getByRole('header', { name: changePasswordCopy.title })).toBeOnTheScreen();
     expect(screen.getByText(changePasswordCopy.body)).toBeOnTheScreen();
-    expect(secretProbe.last()?.purpose).toBe('change');
+    expect(secretFieldHarness.latest().purpose).toBe('change');
     expect(vault.calls).toContain('setScreenSecure:true');
   });
 
@@ -49,7 +51,7 @@ describe('ChangePasswordScreen', () => {
   ] as const)('says %s in words and keeps the field', async (outcome, words) => {
     await mount();
     await act(() => {
-      secretProbe.emit({ outcome });
+      secretFieldHarness.emit({ outcome });
     });
     expect(screen.getByText(words)).toBeOnTheScreen();
     expect(screen.getByTestId('secret-field-change')).toBeOnTheScreen();
@@ -58,7 +60,7 @@ describe('ChangePasswordScreen', () => {
   it('says a lock-out in words', async () => {
     await mount();
     await act(() => {
-      secretProbe.emit({ outcome: 'locked_out', remainingMs: 30_000 });
+      secretFieldHarness.emit({ outcome: 'locked_out', remainingMs: 30_000 });
     });
     expect(screen.getByText(changePasswordCopy.lockedOut)).toBeOnTheScreen();
   });
@@ -66,10 +68,10 @@ describe('ChangePasswordScreen', () => {
   it('clears the error when the person types again', async () => {
     await mount();
     await act(() => {
-      secretProbe.emit({ outcome: 'wrong' });
+      secretFieldHarness.emit({ outcome: 'wrong' });
     });
     await act(() => {
-      secretProbe.state({ empty: false });
+      secretFieldHarness.state(false);
     });
     expect(screen.queryByText(changePasswordCopy.wrong)).toBeNull();
   });
@@ -77,7 +79,7 @@ describe('ChangePasswordScreen', () => {
   it('confirms the change and leaves with Done', async () => {
     const { onBack } = await mount();
     await act(() => {
-      secretProbe.emit({ outcome: 'done' });
+      secretFieldHarness.emit({ outcome: 'done' });
     });
     expect(screen.getAllByText(changePasswordCopy.saved).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('secret-field-change')).toBeNull();
@@ -88,7 +90,7 @@ describe('ChangePasswordScreen', () => {
   it('goes back when the native field is cancelled', async () => {
     const { onBack } = await mount();
     await act(() => {
-      secretProbe.emit({ outcome: 'cancelled' });
+      secretFieldHarness.emit({ outcome: 'cancelled' });
     });
     expect(onBack).toHaveBeenCalledTimes(1);
   });
