@@ -1,10 +1,14 @@
 import type {
   BackupExportResult,
   BackupSealResult,
+  BiometricDisableResult,
   BiometricEnrolResult,
+  BiometricSensor,
   ChangePasswordResult,
   EraseAuth,
   EraseResult,
+  GuardianWordsCheckResult,
+  GuardianWordsResult,
   PairFailed,
   PairFramesResult,
   PairForgetResult,
@@ -42,6 +46,9 @@ export interface FakeVaultOptions {
   /** What the signer answers when asked to forget a vault. */
   forget?: PairForgetResult;
   integrity?: DeviceIntegrity;
+  biometricKind?: BiometricSensor;
+  /** The device-warning signal set already seen, as the install-level slot holds it. */
+  deviceFacts?: number | null;
 }
 
 export type FakeVault = Vault & {
@@ -59,6 +66,16 @@ export type FakeVault = Vault & {
   lockout: number;
   /** True after a restart or 72 hours: the lock screen then shows the field and no biometric prompt. */
   passwordNeeded: boolean;
+  /** The enrolled biometrics changed since the last password unlock. */
+  biometricsChangedFlag: boolean;
+  /** Biometrics are off because they changed; Settings says so until they are turned on again. */
+  offByChange: boolean;
+  /** What the native counter says is left before the first wait. */
+  triesLeftValue: number | null;
+  /** The install-level device-warning slot. */
+  deviceFacts: number | null;
+  /** Locks the way the native screen-off does: the phone locks, then the app hears of it. */
+  fireDeviceLock: () => void;
   results: {
     unlock: UnlockResult;
     provision: ProvisionResult;
@@ -72,6 +89,9 @@ export type FakeVault = Vault & {
     restore: RestoreResult;
     erase: EraseResult;
     enrol: BiometricEnrolResult;
+    disable: BiometricDisableResult;
+    showGuardian: GuardianWordsResult;
+    checkGuardian: GuardianWordsCheckResult;
     changePassword: ChangePasswordResult;
     phrase: RecoveryPhraseResult;
   };
@@ -89,6 +109,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
   const forgotten: FakeVault['forgotten'] = [];
   let opens = 0;
   let token = '';
+  const lockListeners = new Set<() => void>();
   const fake: FakeVault = {
     calls,
     recovered,
@@ -99,6 +120,16 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     exists: options.exists ?? true,
     lockout: 0,
     passwordNeeded: false,
+    biometricsChangedFlag: false,
+    offByChange: false,
+    triesLeftValue: null,
+    deviceFacts: options.deviceFacts ?? null,
+    fireDeviceLock: () => {
+      fake.unlocked = false;
+      lockListeners.forEach((listener) => {
+        listener();
+      });
+    },
     results: {
       unlock: { status: 'unlocked', mustSetPassword: false },
       provision: { status: 'provisioned', presenceKeys: true },
@@ -112,6 +143,9 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       restore: { status: 'restored' },
       erase: 'erased',
       enrol: 'enrolled',
+      disable: 'disabled',
+      showGuardian: 'checked',
+      checkGuardian: 'checked',
       changePassword: 'changed',
       phrase: 'done',
     },
@@ -124,6 +158,22 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     isUnlocked: () => fake.unlocked,
     lockoutRemainingMs: () => fake.lockout,
     biometricsEnrolled: () => true,
+    biometricKind: () => options.biometricKind ?? 'face',
+    biometricsChanged: () => fake.biometricsChangedFlag,
+    biometricsOffByChange: () => fake.offByChange,
+    triesLeft: () => fake.triesLeftValue,
+    deviceFactsLoad: () => Promise.resolve(fake.deviceFacts),
+    deviceFactsSave: (signalSet) => {
+      calls.push('deviceFactsSave');
+      fake.deviceFacts = signalSet;
+      return Promise.resolve();
+    },
+    onDeviceLock: (listener) => {
+      lockListeners.add(listener);
+      return () => {
+        lockListeners.delete(listener);
+      };
+    },
     generateSeed: () => {
       calls.push('generateSeed');
       return Promise.resolve(handle);
@@ -177,7 +227,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     },
     disableBiometrics: () => {
       calls.push('disableBiometrics');
-      return Promise.resolve();
+      return Promise.resolve(fake.results.disable);
     },
     changePassword: () => {
       calls.push('changePassword');
@@ -232,7 +282,11 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     guardianWordsChecked: () => Promise.resolve(true),
     showGuardianWords: () => {
       calls.push('showGuardianWords');
-      return Promise.resolve('checked');
+      return Promise.resolve(fake.results.showGuardian);
+    },
+    checkGuardianWords: () => {
+      calls.push('checkGuardianWords');
+      return Promise.resolve(fake.results.checkGuardian);
     },
     restoreGuardianWords: () => {
       calls.push('restoreGuardianWords');

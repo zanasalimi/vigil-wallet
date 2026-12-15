@@ -301,7 +301,13 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       }));
     },
     async turnOnBiometrics() {
-      const result = await vault.enrolBiometrics();
+      let result: Awaited<ReturnType<typeof vault.enrolBiometrics>>;
+      try {
+        result = await vault.enrolBiometrics();
+      } catch {
+        patch({ biometrics: 'failed' });
+        return;
+      }
       if (result === 'enrolled') {
         patch({ biometrics: 'on' });
         await sleep(biometricsDoneMs);
@@ -311,7 +317,7 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       }
       // A closed prompt is not an error; a refusal says so in words, and the password always works.
       if (result === 'cancelled') return;
-      patch({ biometrics: result === 'unavailable' ? 'denied' : 'failed' });
+      patch({ biometrics: 'denied' });
     },
     skipBiometrics() {
       patch({ biometrics: 'idle' });

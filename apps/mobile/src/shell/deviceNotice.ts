@@ -35,15 +35,23 @@ export interface DeviceFacts {
   save(set: number): Promise<void>;
 }
 
-/** Keeps the set in memory only. Used until the signer has an install-level slot for device facts. */
-export function memoryDeviceFacts(): DeviceFacts {
-  let stored: number | null = null;
+/**
+ * The set lives in the signer's install-level sealed slot, which no persona owns, so both personas
+ * on the phone see the same record and the warning shows once per set, not once per password.
+ */
+export function nativeDeviceFacts(
+  vault: Pick<Vault, 'deviceFactsLoad' | 'deviceFactsSave'>,
+): DeviceFacts {
   return {
-    load: () => Promise.resolve(stored),
-    save: (set) => {
-      stored = set;
-      return Promise.resolve();
+    load: async () => {
+      try {
+        return await vault.deviceFactsLoad();
+      } catch {
+        // A slot that cannot be opened counts as never seen, which shows the warning again.
+        return null;
+      }
     },
+    save: (set) => vault.deviceFactsSave(set),
   };
 }
 

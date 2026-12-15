@@ -5,6 +5,7 @@ import type { BaseServices } from '../app/createServices';
 import { testServices } from '../../test/fakes/services';
 import { fakeVault, type FakeVault } from '../../test/fakes/vault';
 import { copy } from '../copy/copy';
+import { createLinkInbox, type LinkInbox } from '../walletconnect/links';
 import { encodeDocument } from '../store/document';
 import { emptyPersona } from '../store/persona';
 import { useStore } from '../store/store';
@@ -57,7 +58,7 @@ function Wallet() {
   return <Text testID="wallet">{seen ? 'seen' : 'unseen'}</Text>;
 }
 
-async function mount(vault: FakeVault) {
+async function mount(vault: FakeVault, inbox?: LinkInbox) {
   const stop = jest.fn(() => Promise.resolve());
   const walletConnect = {
     start: jest.fn(() => Promise.resolve()),
@@ -74,7 +75,13 @@ async function mount(vault: FakeVault) {
   });
   const base: BaseServices = { ...testServices() };
   await render(
-    <AppRoot shell={shell} vault={vault} base={base} openSystemSettings={jest.fn()}>
+    <AppRoot
+      shell={shell}
+      vault={vault}
+      base={base}
+      openSystemSettings={jest.fn()}
+      {...(inbox ? { inbox } : {})}
+    >
       <Wallet />
     </AppRoot>,
   );
@@ -148,6 +155,43 @@ describe('AppRoot', () => {
     expect(await screen.findByTestId('lock-screen')).toBeOnTheScreen();
     expect(screen.queryByTestId('wallet')).toBeNull();
     expect(parts.stop).toHaveBeenCalled();
+  });
+
+  it('follows the phone locking: the wallet closes at once and the lock screen shows', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    const parts = await mount(vault);
+    await screen.findByTestId('wallet');
+    vault.results.unlock = { status: 'cancelled' };
+    await act(() => {
+      vault.fireDeviceLock();
+    });
+    expect(await screen.findByTestId('lock-screen')).toBeOnTheScreen();
+    expect(screen.queryByTestId('wallet')).toBeNull();
+    expect(parts.stop).toHaveBeenCalled();
+  });
+
+  it('stops listening for the phone locking when it unmounts', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    await mount(vault);
+    await screen.findByTestId('wallet');
+    await screen.unmount();
+    await act(() => {
+      vault.fireDeviceLock();
+    });
+    expect(vault.calls).not.toContain('lock');
+  });
+
+  it('tells the lock screen when a connection link is waiting, and not before', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.results.unlock = { status: 'cancelled' };
+    const inbox = createLinkInbox();
+    await mount(vault, inbox);
+    await screen.findByTestId('lock-screen');
+    expect(screen.queryByTestId('lock-notice')).toBeNull();
+    await act(() => {
+      inbox.put('wc:topic@2?relay-protocol=irn&symKey=abc');
+    });
+    expect(screen.getByText(copy.lock.connectionNotice)).toBeOnTheScreen();
   });
 
   it('closes an unreadable store and offers to try again', async () => {

@@ -7,7 +7,6 @@ import { useBackendStatus } from '../api/useBackendStatus';
 import { Icon, type IconName } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { Monogram } from '../components/Monogram';
-import { PasswordConfirmSheet } from '../components/PasswordConfirmSheet';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { SettingsGroup } from '../components/SettingsGroup';
@@ -52,7 +51,6 @@ export function SettingsScreen({
   const clearance = useTabBarClearance();
   const { mode, autoLock } = useSettings();
   const [picking, setPicking] = useState(false);
-  const [confirmingOff, setConfirmingOff] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   // The native side is the only place that knows the enrolment, so it is read once per render.
   const biometrics = vault.capabilities().biometrics;
@@ -148,7 +146,11 @@ export function SettingsScreen({
                 : settingsCopy.biometricsRow.android
             }
             subtitle={
-              biometrics === 'none' ? settingsCopy.biometricsNone : settingsCopy.biometricsSubtitle
+              biometrics === 'none'
+                ? settingsCopy.biometricsNone
+                : !biometricsOn && vault.biometricsOffByChange()
+                  ? settingsCopy.biometricsChangedNote
+                  : settingsCopy.biometricsSubtitle
             }
             checked={biometricsOn}
             state={biometrics === 'none' ? 'disabled' : 'default'}
@@ -158,7 +160,10 @@ export function SettingsScreen({
                   setBiometricsOn(result === 'enrolled');
                 });
               } else {
-                setConfirmingOff(true);
+                // The signer asks for the password in its own window before it turns anything off.
+                void vault.disableBiometrics().then((result) => {
+                  if (result === 'disabled') setBiometricsOn(false);
+                });
               }
             }}
             testID="settings-biometrics"
@@ -313,23 +318,6 @@ export function SettingsScreen({
         }}
       />
 
-      <PasswordConfirmSheet
-        visible={confirmingOff}
-        title={settingsCopy.biometricsOffTitle}
-        body={settingsCopy.biometricsOffBody}
-        wrong={changeWrong}
-        failed={checkFailed}
-        onConfirmed={() => {
-          setConfirmingOff(false);
-          void vault.disableBiometrics().then(() => {
-            setBiometricsOn(false);
-          });
-        }}
-        onDismiss={() => {
-          setConfirmingOff(false);
-        }}
-      />
-
       <Toast
         visible={toast !== null}
         message={toast ?? ''}
@@ -340,9 +328,6 @@ export function SettingsScreen({
     </Screen>
   );
 }
-
-const changeWrong = "That password isn't right.";
-const checkFailed = "Couldn't check your password. Try again.";
 
 /** Backup is one word on this row: the hub has the detail, and nothing here is colour only. */
 function useBackupValue(): string {

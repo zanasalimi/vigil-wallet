@@ -281,20 +281,42 @@ describe('SettingsScreen biometrics', () => {
     expect(vault.calls).toContain('enrolBiometrics');
   });
 
-  it('asks for the password before turning off', async () => {
+  it('turns off through the signer, which asks for the password in its own window', async () => {
     const vault = fakeVault();
     await mount({}, testServices({ vault }));
     await fireEvent(screen.getByTestId('settings-biometrics'), 'checkedChange', false);
-    expect(vault.calls).not.toContain('disableBiometrics');
-    expect(screen.getByText(settingsCopy.biometricsOffBody)).toBeOnTheScreen();
-    await act(() => {
-      secretFieldHarness.emit({ outcome: 'wrong' });
-    });
-    expect(vault.calls).not.toContain('disableBiometrics');
-    await act(() => {
-      secretFieldHarness.emit({ outcome: 'unlocked', mustSetPassword: false });
+    await act(async () => {
+      await Promise.resolve();
     });
     expect(vault.calls).toContain('disableBiometrics');
+    expect(screen.queryByTestId('password-confirm')).toBeNull();
+    expect(screen.getByTestId('settings-biometrics')).not.toBeChecked();
+  });
+
+  it('stays on when the password window is cancelled', async () => {
+    const vault = fakeVault();
+    vault.results.disable = 'cancelled';
+    await mount({}, testServices({ vault }));
+    await fireEvent(screen.getByTestId('settings-biometrics'), 'checkedChange', false);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('settings-biometrics')).toBeChecked();
+  });
+
+  it('says why biometrics are off after they changed, until they are turned on again', async () => {
+    const vault = fakeVault();
+    vault.biometricsEnrolled = () => false;
+    vault.offByChange = true;
+    await mount({}, testServices({ vault }));
+    expect(screen.getByText(settingsCopy.biometricsChangedNote)).toBeOnTheScreen();
+  });
+
+  it('says nothing of a change when biometrics were never on or were turned off by hand', async () => {
+    const vault = fakeVault();
+    vault.biometricsEnrolled = () => false;
+    await mount({}, testServices({ vault }));
+    expect(screen.queryByText(settingsCopy.biometricsChangedNote)).toBeNull();
   });
 
   it('is disabled with the reason when the phone has none enrolled', async () => {

@@ -8,14 +8,21 @@ describe('guardianWordsCalls', () => {
     await expect(guardianWordsCalls(vault).reveal()).resolves.toBe('checked');
   });
 
-  it('checks by running the same window and never reports it as merely viewed', async () => {
+  it('checks in the check-only window and never opens the showing window', async () => {
     const vault = fakeVault({});
-    vault.showGuardianWords = () => Promise.resolve('done');
-    await expect(guardianWordsCalls(vault).check()).resolves.toBe('failed');
-    vault.showGuardianWords = () => Promise.resolve('checked');
-    await expect(guardianWordsCalls(vault).check()).resolves.toBe('checked');
-    vault.showGuardianWords = () => Promise.resolve('cancelled');
-    await expect(guardianWordsCalls(vault).check()).resolves.toBe('cancelled');
+    const calls = guardianWordsCalls(vault);
+    await expect(calls.check()).resolves.toBe('checked');
+    vault.results.checkGuardian = 'cancelled';
+    await expect(calls.check()).resolves.toBe('cancelled');
+    vault.results.checkGuardian = 'failed';
+    await expect(calls.check()).resolves.toBe('failed');
+    expect(vault.calls).not.toContain('showGuardianWords');
+  });
+
+  it('reveals in the showing window and never opens the check-only one', async () => {
+    const vault = fakeVault({});
+    await guardianWordsCalls(vault).reveal();
+    expect(vault.calls).toEqual(['showGuardianWords']);
   });
 
   it.each([

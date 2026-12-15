@@ -8,7 +8,7 @@ import { encodeDocument } from '../store/document';
 import { emptyPersona } from '../store/persona';
 import { defaultSettings } from '../wallet/settings';
 import { createShell } from './controller';
-import { freeAttempts, LockScreen, triesWarningFrom, type LockScreenProps } from './LockScreen';
+import { LockScreen, type LockScreenProps } from './LockScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
@@ -89,6 +89,25 @@ describe('S02 lock, default', () => {
   });
 });
 
+describe('S02 lock, biometric kind', () => {
+  afterEach(() => {
+    Platform.OS = 'ios';
+  });
+
+  it.each([
+    ['ios', 'face', 'Use Face ID'],
+    ['ios', 'fingerprint', 'Use Touch ID'],
+    ['android', 'face', 'Use face unlock'],
+    ['android', 'fingerprint', 'Use fingerprint'],
+  ] as const)('names the %s %s sensor on the button', async (os, sensor, label) => {
+    Platform.OS = os;
+    const vault = fakeVault({ stores: { A: document, B: document }, biometricKind: sensor });
+    vault.results.unlock = { status: 'cancelled' };
+    await setup(vault);
+    expect(screen.getByLabelText(label)).toBeOnTheScreen();
+  });
+});
+
 describe('S02 lock, password required', () => {
   it('hides the biometric button and asks for the password with the longer line', async () => {
     const vault = fakeVault({ stores: { A: document, B: document } });
@@ -107,12 +126,24 @@ describe('S02 lock, error', () => {
     expect(screen.getByText(lockCopy.wrong)).toBeOnTheScreen();
   });
 
-  it('adds the tries left from the warning count on', async () => {
+  it('adds the tries left as the signer counts them', async () => {
+    const { vault } = await setup();
+    vault.triesLeftValue = 2;
+    await answer({ outcome: 'wrong' });
+    expect(screen.getByText(`${lockCopy.wrong} ${lockCopy.triesLeft(2)}`)).toBeOnTheScreen();
+  });
+
+  it('counts a restart too: the signer, not the screen, knows the earlier misses', async () => {
+    const { vault } = await setup();
+    vault.triesLeftValue = 1;
+    await answer({ outcome: 'wrong' });
+    expect(screen.getByText(`${lockCopy.wrong} ${lockCopy.triesLeft(1)}`)).toBeOnTheScreen();
+  });
+
+  it('names no count while the signer has none to tell', async () => {
     await setup();
-    for (let miss = 1; miss <= triesWarningFrom; miss += 1) await answer({ outcome: 'wrong' });
-    expect(
-      screen.getByText(`${lockCopy.wrong} ${lockCopy.triesLeft(freeAttempts - triesWarningFrom)}`),
-    ).toBeOnTheScreen();
+    await answer({ outcome: 'wrong' });
+    expect(screen.queryByText(/tries left/)).toBeNull();
   });
 
   it('fails closed on an unknown answer without claiming the password was wrong', async () => {
@@ -171,10 +202,17 @@ describe('S02 lock, notices and S04 card', () => {
     expect(screen.getByText(lockCopy.connectionNotice)).toBeOnTheScreen();
   });
 
-  it('shows the biometrics changed card and removes the biometric button', async () => {
-    await setup(undefined, { biometricsChanged: true });
+  it('shows the biometrics changed card and removes the biometric button when the signer says so', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.biometricsChangedFlag = true;
+    await setup(vault);
     expect(screen.getByTestId('lock-biometrics-changed')).toBeOnTheScreen();
     expect(screen.queryByTestId('lock-biometric')).toBeNull();
+  });
+
+  it('shows no card when the biometrics are as they were', async () => {
+    await setup();
+    expect(screen.queryByTestId('lock-biometrics-changed')).toBeNull();
   });
 });
 

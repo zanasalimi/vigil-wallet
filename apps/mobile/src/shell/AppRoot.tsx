@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { AccessibilityInfo, AppState, StyleSheet, View } from 'react-native';
 
 import { bindSession, type BaseServices } from '../app/createServices';
@@ -9,10 +16,11 @@ import { useStore } from '../store/store';
 import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
 import { WalletProvider } from '../wallet/context';
+import { linkInbox, type LinkInbox } from '../walletconnect/links';
 import { PasswordMigration } from '../onboarding/PasswordMigration';
 import type { AppActivity, Shell } from './controller';
 import { DeviceWarning, SigningUnavailable, WalletUnreadable } from './DeviceStates';
-import { memoryDeviceFacts, useDeviceGate, type DeviceFacts } from './deviceNotice';
+import { nativeDeviceFacts, useDeviceGate, type DeviceFacts } from './deviceNotice';
 import { ForgotSheet } from './ForgotSheet';
 import { LockScreen } from './LockScreen';
 import { isOwnSheet } from './ownSheet';
@@ -28,8 +36,10 @@ export interface AppRootProps {
   openSystemSettings: () => void;
   /** The phone has no connection. Setup says so and carries on. */
   offline?: boolean;
-  /** Where the device-warning record is kept between launches. */
+  /** Where the device-warning record is kept between launches; the signer's own slot unless a test gives one. */
   deviceFacts?: DeviceFacts;
+  /** Where an opened connection link waits while the wallet is locked. */
+  inbox?: LinkInbox;
   /** The wallet itself: the navigator, rendered only while a persona is unlocked. */
   children: ReactNode;
 }
@@ -49,14 +59,21 @@ export function AppRoot({
   openSystemSettings,
   offline = false,
   deviceFacts,
+  inbox = linkInbox,
   children,
 }: AppRootProps) {
   const phase = useStore(shell.phase, (value) => value);
-  const facts = useMemo(() => deviceFacts ?? memoryDeviceFacts(), [deviceFacts]);
+  const facts = useMemo(() => deviceFacts ?? nativeDeviceFacts(vault), [deviceFacts, vault]);
   const gate = useDeviceGate(vault, facts);
+  const subscribeInbox = useCallback((listener: () => void) => inbox.subscribe(listener), [inbox]);
+  const linkPending = useCallback(() => inbox.pending(), [inbox]);
+  const linkWaiting = useSyncExternalStore(subscribeInbox, linkPending, linkPending);
   const [splashDone, setSplashDone] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
+
+  // The phone locking closes the wallet natively first; this brings the screens along at once.
+  useEffect(() => vault.onDeviceLock(() => void shell.lock()), [vault, shell]);
 
   useEffect(() => {
     shell.start();
@@ -114,6 +131,7 @@ export function AppRoot({
         revealed={revealed || splashDone}
         timedOut={timedOut}
         offline={offline}
+        linkWaiting={linkWaiting}
         openSystemSettings={openSystemSettings}
       >
         {children}
@@ -132,6 +150,8 @@ interface ContentProps extends Pick<AppRootProps, 'shell' | 'vault' | 'openSyste
   revealed: boolean;
   timedOut: boolean;
   offline: boolean;
+  /** A connection link was opened while locked and waits for the password. */
+  linkWaiting: boolean;
   children: ReactNode;
 }
 
@@ -144,6 +164,7 @@ function Content({
   revealed,
   timedOut,
   offline,
+  linkWaiting,
   openSystemSettings,
   children,
 }: ContentProps) {
@@ -221,7 +242,7 @@ function Content({
           shell={shell}
           vault={vault}
           revealed={revealed}
-          notice={gate.notice === null ? null : 'device'}
+          notice={gate.notice !== null ? 'device' : linkWaiting ? 'connection' : null}
           onDeviceDetails={gate.reopen}
         />
       );

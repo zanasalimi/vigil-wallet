@@ -21,13 +21,13 @@ import { Icon } from '../components/Icon';
 import { settle } from '../components/motion';
 import { ProgressLine } from '../components/ProgressLine';
 import { useSlowOp } from '../components/useSlowOp';
-import { lockCopy, type BiometricKind } from '../copy/lock';
+import { lockCopy } from '../copy/lock';
 import { useLayout } from '../layout/useLayout';
 import { Reveal, reveal } from '../motion/Reveal';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
-import { biometricKind as platformBiometricKind } from './biometricKind';
+import { biometricKind as sensorKind } from './biometricKind';
 import { formatCountdown } from './autoLock';
 import type { Shell } from './controller';
 import { ForgotSheet } from './ForgotSheet';
@@ -37,9 +37,6 @@ import { useLockout } from './useLockout';
 import { useSecureScreen } from './useSecureScreen';
 
 /** Wrong tries from which the screen starts to count them down; the native side owns the real counter. */
-export const triesWarningFrom = 8;
-export const freeAttempts = 10;
-
 /** The native field draws its own rules and, on Android, a keyboard warning above itself. */
 const fieldHeight = theme.size['button-lg'] + theme.space['2'];
 const bioPlate = 74;
@@ -52,10 +49,7 @@ export interface LockScreenProps {
   /** False while the splash still covers the screen; the pieces rise once it turns true. */
   revealed?: boolean;
   notice?: LockNotice;
-  /** The phone's biometrics changed: biometric unlock is off until the password is used (P10). */
-  biometricsChanged?: boolean;
   onDeviceDetails?: () => void;
-  biometricKind?: BiometricKind;
 }
 
 /**
@@ -68,9 +62,7 @@ export function LockScreen({
   vault,
   revealed = true,
   notice = null,
-  biometricsChanged = false,
   onDeviceDetails,
-  biometricKind = platformBiometricKind(),
 }: LockScreenProps) {
   useSecureScreen(vault);
   const { height, fontScale } = useWindowDimensions();
@@ -81,6 +73,8 @@ export function LockScreen({
   const [localWait, setLocalWait] = useState<{ until: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [wrong, setWrong] = useState(0);
+  // Counted by the signer, so a restart does not forget the earlier misses.
+  const [triesLeft, setTriesLeft] = useState<number | null>(null);
   const [failedOnce, setFailedOnce] = useState(false);
   const [mood, setMood] = useState<'idle' | 'happy' | 'warn'>('idle');
   const [forgot, setForgot] = useState(false);
@@ -101,7 +95,10 @@ export function LockScreen({
   const remaining = Math.max(polled, localRemaining);
   const lockedOut = remaining > 0;
   const unlocking = phase === 'unlocking';
-  const passwordNeeded = vault.passwordRequired() || biometricsChanged;
+  // Read first: it is what notices that the enrolled biometrics changed.
+  const mustUsePassword = vault.passwordRequired();
+  const [biometricsChanged] = useState(() => vault.biometricsChanged());
+  const passwordNeeded = mustUsePassword || biometricsChanged;
   const offerBiometrics = !passwordNeeded && vault.biometricsEnrolled();
   const slow = useSlowOp({ running: unlocking, attempt });
 
@@ -125,6 +122,7 @@ export function LockScreen({
         haptic('success');
         setMood('happy');
         setWrong(0);
+        setTriesLeft(null);
         fade.value = withTiming(0, { duration: theme.motion.duration.fade });
         void shell.opened(result.mustSetPassword);
         return;
@@ -133,6 +131,7 @@ export function LockScreen({
         setMood('warn');
         setFailedOnce(false);
         setWrong((count) => count + 1);
+        setTriesLeft(vault.triesLeft());
         shake.value = 14;
         shake.value = settle(0, 'shake-field');
         return;
@@ -153,18 +152,17 @@ export function LockScreen({
     }
   }
 
-  const triesLeft = freeAttempts - wrong;
   const message = lockedOut
     ? lockCopy.lockedOut(formatCountdown(remaining))
     : wrong > 0 && !failedOnce
-      ? wrong >= triesWarningFrom && triesLeft > 0
+      ? triesLeft !== null
         ? `${lockCopy.wrong} ${lockCopy.triesLeft(triesLeft)}`
         : lockCopy.wrong
       : passwordNeeded
         ? lockCopy.reauth
         : lockCopy.prompt;
 
-  const kind = biometricKind;
+  const kind = sensorKind(vault);
   const faceMood = lockedOut ? 'sleep' : mood;
   const noticeText =
     notice === 'connection'

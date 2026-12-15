@@ -166,7 +166,7 @@ describe('onboarding, biometrics', () => {
     parts.vault.results.enrol = 'unavailable';
     await parts.onboarding.turnOnBiometrics();
     expect(state(parts.onboarding).biometrics).toBe('denied');
-    parts.vault.results.enrol = 'pin_rejected';
+    parts.vault.enrolBiometrics = () => Promise.reject(new Error('keystore'));
     await parts.onboarding.turnOnBiometrics();
     expect(state(parts.onboarding).biometrics).toBe('failed');
     expect(state(parts.onboarding).step).toBe('biometrics');
