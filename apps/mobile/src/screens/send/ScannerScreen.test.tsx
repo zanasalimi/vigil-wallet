@@ -1,11 +1,12 @@
-import type { ComponentProps } from 'react';
+import { useEffect, type ComponentProps } from 'react';
 import { Pressable } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../../test/fakes/services';
 import { WalletProvider } from '../../wallet/context';
 import { createWalletConnectGateway, type WalletConnectGateway } from '../../walletconnect/gateway';
-import { ScannerScreen, type CameraPermission } from './ScannerScreen';
+import type { CameraAccess } from '../../camera/useCameraAccess';
+import { ScannerScreen } from './ScannerScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
@@ -14,10 +15,34 @@ jest.mock('react-native-safe-area-context', () => ({
 
 const to = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 
+function FakeCamera({
+  onCode,
+  torch,
+  onReady,
+  scanned,
+}: {
+  onCode: (data: string) => void;
+  torch: boolean;
+  onReady: () => void;
+  scanned: string;
+}) {
+  useEffect(onReady, [onReady]);
+  return (
+    <Pressable
+      testID="camera"
+      accessibilityState={{ selected: torch }}
+      onPress={() => {
+        onCode(scanned);
+      }}
+    />
+  );
+}
+
 async function show(
-  permission: CameraPermission,
+  permission: CameraAccess,
   scanned = to,
   walletConnect?: WalletConnectGateway,
+  extra: Partial<ComponentProps<typeof ScannerScreen>> = {},
 ) {
   const services = testServices(walletConnect === undefined ? {} : { walletConnect });
   const opened = jest.fn();
@@ -29,14 +54,10 @@ async function show(
     onPaired: jest.fn(),
     onPaste: jest.fn(),
     onBack: jest.fn(),
-    renderCamera: (onCode: (data: string) => void) => (
-      <Pressable
-        testID="camera"
-        onPress={() => {
-          onCode(scanned);
-        }}
-      />
+    renderCamera: (onCode: (data: string) => void, torch: boolean, onReady: () => void) => (
+      <FakeCamera onCode={onCode} torch={torch} onReady={onReady} scanned={scanned} />
     ),
+    ...extra,
   } satisfies ComponentProps<typeof ScannerScreen>;
   await render(
     <WalletProvider services={services}>
@@ -47,19 +68,118 @@ async function show(
 }
 
 describe('ScannerScreen', () => {
-  it('asks before using the camera the first time', async () => {
-    const { props } = await show('undetermined');
-    await fireEvent.press(screen.getByText('Allow camera'));
-    expect(props.onRequestPermission).toHaveBeenCalledTimes(1);
+  describe('permission', () => {
+    it('asks before using the camera the first time', async () => {
+      const { props } = await show('undetermined');
+      expect(screen.getByText('Allow the camera to scan')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Allow camera'));
+      expect(props.onRequestPermission).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again after a first refusal the system still allows asking about', async () => {
+      const { props } = await show('denied-can-ask');
+      await fireEvent.press(screen.getByText('Allow camera'));
+      expect(props.onRequestPermission).toHaveBeenCalledTimes(1);
+    });
+
+    it('says to open settings once the system will not ask again, and offers paste', async () => {
+      const { opened, props } = await show('denied-blocked');
+      expect(screen.getByText('Camera is off for Vigil')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Open settings'));
+      expect(opened).toHaveBeenCalledTimes(1);
+      await fireEvent.press(screen.getByText('Paste instead'));
+      expect(props.onPaste).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets the user paste while the camera has not been allowed yet', async () => {
+      const { props } = await show('undetermined');
+      await fireEvent.press(screen.getByText('Paste instead'));
+      expect(props.onPaste).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays black until the system has answered', async () => {
+      await show('undetermined', to, undefined, { ready: false });
+      expect(screen.queryByText('Allow camera')).toBeNull();
+      expect(screen.queryByText('Camera is off for Vigil')).toBeNull();
+    });
+
+    it('closes from the bar', async () => {
+      const { props } = await show('denied-blocked');
+      await fireEvent.press(screen.getByLabelText('Close'));
+      expect(props.onBack).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it('explains a denied permission and offers Settings or paste', async () => {
-    const { opened, props } = await show('denied');
-    expect(screen.getByText('Camera access is off')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Open Settings'));
-    expect(opened).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByText('Paste instead'));
-    expect(props.onPaste).toHaveBeenCalledTimes(1);
+  describe('camera', () => {
+    it('frames the code at 240 and says what to do', async () => {
+      await show('granted');
+      expect(screen.getByTestId('scan-frame')).toHaveStyle({ width: 240, height: 240 });
+      expect(screen.getByText('Scan a code')).toBeOnTheScreen();
+      expect(screen.getByText('Point the camera at a QR code.')).toBeOnTheScreen();
+    });
+
+    it('keeps Paste instead within reach', async () => {
+      const { props } = await show('granted');
+      await fireEvent.press(screen.getByText('Paste instead'));
+      expect(props.onPaste).toHaveBeenCalledTimes(1);
+    });
+
+    it('turns the torch on and off', async () => {
+      await show('granted');
+      await fireEvent.press(screen.getByLabelText('Turn the torch on'));
+      expect(screen.getByLabelText('Turn the torch off')).toBeOnTheScreen();
+    });
+
+    it('hides the torch toggle when the phone has no torch', async () => {
+      await show('granted', to, undefined, { torchAvailable: false });
+      expect(screen.queryByTestId('scan-torch')).toBeNull();
+    });
+
+    it('shows how far a code that spans several frames has been read', async () => {
+      await show('granted', to, undefined, { progress: { done: 2, total: 5 } });
+      expect(screen.getByText('Reading code, 2 of 5')).toBeOnTheScreen();
+    });
+  });
+
+  describe('camera start', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    async function showStarting() {
+      await show('granted', to, undefined, {
+        renderCamera: () => <Pressable testID="camera" />,
+      });
+    }
+
+    it('is plain black before 300 ms', async () => {
+      await showStarting();
+      expect(screen.getByTestId('scan-starting')).toBeOnTheScreen();
+      expect(screen.queryByTestId('spinner', { includeHiddenElements: true })).toBeNull();
+    });
+
+    it('shows a spinner after 300 ms and words after 2 s', async () => {
+      await showStarting();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(300);
+      });
+      expect(screen.getByTestId('spinner', { includeHiddenElements: true })).toBeOnTheScreen();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1700);
+      });
+      expect(screen.getByText('Starting the camera...')).toBeOnTheScreen();
+    });
+
+    it('still offers Paste instead after 10 s', async () => {
+      await showStarting();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+      expect(screen.getByText('Paste instead')).toBeOnTheScreen();
+    });
   });
 
   it('passes a usable code on', async () => {
@@ -71,9 +191,7 @@ describe('ScannerScreen', () => {
   it('shows why a code cannot be used and keeps scanning', async () => {
     const { props } = await show('granted', 'https://example.com');
     await fireEvent.press(screen.getByTestId('camera'));
-    expect(
-      screen.getByText("This code isn't an address, payment request or WalletConnect code."),
-    ).toBeOnTheScreen();
+    expect(screen.getByText("That code isn't one Vigil can use.")).toBeOnTheScreen();
     expect(props.onResult).not.toHaveBeenCalled();
   });
 

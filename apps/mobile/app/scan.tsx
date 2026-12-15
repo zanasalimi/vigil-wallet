@@ -1,30 +1,30 @@
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView } from 'expo-camera';
 import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
-import { ScannerScreen, type CameraPermission } from '../src/screens/send/ScannerScreen';
+import { useCameraAccess } from '../src/camera/useCameraAccess';
+import { ScannerScreen } from '../src/screens/send/ScannerScreen';
 import { useWallet } from '../src/wallet/context';
 import { setActiveChain } from '../src/wallet/settings';
 
 export default function ScanRoute() {
   const router = useRouter();
   const wallet = useWallet();
-  const [permission, request] = useCameraPermissions();
-  const state: CameraPermission =
-    permission === null
-      ? 'undetermined'
-      : permission.granted
-        ? 'granted'
-        : permission.canAskAgain
-          ? 'undetermined'
-          : 'denied';
+  const { access, ready, request } = useCameraAccess();
+  const [torchAvailable, setTorchAvailable] = useState(true);
+
+  useEffect(() => {
+    // A phone without a usable camera has no torch either, so the toggle goes.
+    void CameraView.isAvailableAsync().then(setTorchAvailable);
+  }, []);
 
   return (
     <ScannerScreen
-      permission={state}
-      onRequestPermission={() => {
-        void request();
-      }}
+      permission={access}
+      ready={ready}
+      torchAvailable={torchAvailable}
+      onRequestPermission={request}
       onPaired={() => {
         router.dismissTo('/');
       }}
@@ -52,10 +52,12 @@ export default function ScanRoute() {
           },
         });
       }}
-      renderCamera={(onCode) => (
+      renderCamera={(onCode, torch, onReady) => (
         <CameraView
           style={StyleSheet.absoluteFill}
           facing="back"
+          enableTorch={torch}
+          onCameraReady={onReady}
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
           onBarcodeScanned={(event) => {
             onCode(event.data);
