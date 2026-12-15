@@ -739,6 +739,40 @@ fn attempts_for_one_safe_step_are_kept_up_to_eight_and_a_later_step_starts_afres
 }
 
 #[test]
+fn a_guardian_hands_over_only_to_a_real_new_guardian_of_the_same_vault() {
+    let p = pairing(1, 2);
+    let (book, pin) = guarding(&PairingBook::empty(), &p.guardian, 0, 1);
+    let mut replacement = pin;
+    replacement.guardian = Address::repeat_byte(0x11);
+    replacement.canceller = Address::repeat_byte(0x22);
+    let edits: [fn(&mut VaultPin); 5] = [
+        |pin| pin.chain_id = 1,
+        |pin| pin.safe = Address::repeat_byte(0x61),
+        |pin| pin.delay = Address::repeat_byte(0x62),
+        |pin| pin.owner = Address::repeat_byte(0x63),
+        |pin| pin.guardian = Address::ZERO,
+    ];
+    for edit in edits {
+        let mut wrong = replacement;
+        edit(&mut wrong);
+        assert_eq!(
+            book.handing_over(key_of(&pin), wrong, U256::from(2)),
+            Err(BookError::Mismatch)
+        );
+    }
+    let mut same_guardian = replacement;
+    same_guardian.guardian = pin.guardian;
+    assert_eq!(
+        book.handing_over(key_of(&pin), same_guardian, U256::from(2)),
+        Err(BookError::Mismatch)
+    );
+    assert!(
+        book.handing_over(key_of(&pin), replacement, U256::from(2))
+            .is_ok()
+    );
+}
+
+#[test]
 fn the_guardian_that_was_replaced_stops_guarding_only_when_the_chain_shows_the_staged_change() {
     let p = pairing(1, 2);
     let (book, pin) = guarding(&PairingBook::empty(), &p.guardian, 0, 1);
