@@ -335,6 +335,11 @@ async fn flags_page_with_a_cursor_and_report_watcher_heads() {
         all["watcher_head"],
         json!([{"chain_id": "1", "block_number": "42"}])
     );
+    // No probe has run in the test app, so every served chain is listed and none is live.
+    let simulation = all["simulation"].as_array().unwrap();
+    assert_eq!(simulation.len(), vigil_api::chain::SUPPORTED_CHAINS.len());
+    assert!(simulation.iter().all(|entry| entry["ok"] == false));
+    assert_eq!(simulation[1], json!({"chain_id": "84532", "ok": false}));
 
     let first = flags[0]["id"].as_str().unwrap();
     let (_, rest) = common::call(&app, &Protected::get(&format!("/v1/flags?since={first}"))).await;

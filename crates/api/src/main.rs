@@ -179,6 +179,11 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
             },
         },
     );
+    tokio::spawn(vigil_api::simulation_health::probe_forever(
+        Arc::clone(&chain),
+        Arc::clone(&clock),
+        state.simulation_health(),
+    ));
     tokio::spawn(sweep_forever(
         Store::new(pool.clone()),
         chain,

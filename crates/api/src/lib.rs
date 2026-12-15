@@ -31,6 +31,7 @@ mod risk;
 pub mod server;
 pub mod signing;
 mod simulate;
+pub mod simulation_health;
 pub mod store;
 pub mod telemetry;
 mod time;
@@ -101,6 +102,7 @@ pub struct AppState {
     redis: ConnectionManager,
     ip_hasher: Arc<rate_limit::IpHasher>,
     simulations: Arc<tokio::sync::Semaphore>,
+    simulation_health: simulation_health::SimulationHealth,
     services: Arc<Services>,
 }
 
@@ -111,8 +113,15 @@ impl AppState {
             redis,
             ip_hasher: Arc::default(),
             simulations: Arc::new(tokio::sync::Semaphore::new(busy::MAX_SIMULATIONS)),
+            simulation_health: simulation_health::SimulationHealth::default(),
             services: Arc::new(services),
         }
+    }
+
+    /// The record the liveness probe writes and the flag feed reads.
+    #[must_use]
+    pub fn simulation_health(&self) -> simulation_health::SimulationHealth {
+        self.simulation_health.clone()
     }
 
     pub(crate) fn store(&self) -> store::Store {

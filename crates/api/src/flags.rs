@@ -12,6 +12,7 @@ use vigil_watcher::types::Flag;
 use crate::error::ApiError;
 use crate::request::{no_body, since_cursor};
 use crate::respond::{self, Binding};
+use crate::simulation_health::SimulationHealth;
 use crate::time::rfc3339;
 use crate::{AppState, RequestHash};
 
@@ -25,6 +26,7 @@ struct Body<'a> {
     next: String,
     has_more: bool,
     watcher_head: Vec<HeadJson>,
+    simulation: Vec<SimulationJson>,
 }
 
 #[derive(Serialize)]
@@ -37,6 +39,24 @@ struct FlagJson<'a> {
     block_number: String,
     published_at: String,
     facts: &'a FlagFacts,
+}
+
+/// Whether the server's last simulation probe on the chain succeeded recently. Liveness only.
+#[derive(Serialize)]
+struct SimulationJson {
+    chain_id: String,
+    ok: bool,
+}
+
+fn simulation(health: &SimulationHealth) -> Vec<SimulationJson> {
+    health
+        .entries()
+        .into_iter()
+        .map(|(chain_id, ok)| SimulationJson {
+            chain_id: chain_id.to_string(),
+            ok,
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -94,6 +114,7 @@ pub(crate) async fn feed(
                 block_number: head.block_number.to_string(),
             })
             .collect(),
+        simulation: simulation(&state.simulation_health()),
     };
     respond::signed(
         &state,
@@ -101,4 +122,21 @@ pub(crate) async fn feed(
         Binding::chain_independent(LIFETIME_SECS),
         &body,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chain::SUPPORTED_CHAINS;
+
+    #[test]
+    fn the_feed_lists_simulation_for_every_served_chain() {
+        let json =
+            serde_json::to_value(simulation(&SimulationHealth::default())).unwrap_or_default();
+        let expected: Vec<serde_json::Value> = SUPPORTED_CHAINS
+            .iter()
+            .map(|id| serde_json::json!({ "chain_id": id.to_string(), "ok": false }))
+            .collect();
+        assert_eq!(json, serde_json::Value::Array(expected));
+    }
 }
