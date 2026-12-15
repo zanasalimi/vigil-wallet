@@ -1140,15 +1140,42 @@ fn a_guardian_may_rename_an_owner_on_its_own_phone_only_with_plain_text() {
 fn abandoning_drops_the_owners_unchecked_pin_and_salt_but_never_a_checked_one() {
     let a = pairing(1, 2);
     let b = pairing(1, 3);
+    let g = pairing(7, 8);
+    let guarded = pin_of(&planned(&g.guardian, salt(6)));
     let (book, kept) = owning(&PairingBook::empty(), &a.owner, 1);
+    // A guarded vault waiting for its check is the owner's to abandon, not this phone's.
+    let book = book
+        .paired(g.guardian.clone(), guardian_key(&g.guardian, 0))
+        .unwrap()
+        .provisional(&id(&g.guardian), guarded)
+        .unwrap();
     let book = book.paired(b.owner.clone(), owner_key()).unwrap();
     let book = book.planned(&id(&b.owner), salt(5)).unwrap();
     let book = book
         .provisional(&id(&b.owner), pin_of(&planned(&b.owner, salt(5))))
         .unwrap();
     let abandoned = book.abandon();
-    assert_eq!(abandoned.vault_refs(), vec![kept]);
-    assert_eq!(abandoned.view().pairings.len(), 1);
+    assert_eq!(abandoned.vault_refs(), vec![kept, guarded]);
+    assert_eq!(abandoned.view().pairings.len(), 2);
+}
+
+#[test]
+fn forgetting_a_vault_drops_its_staged_replacement_and_nothing_else() {
+    let old = pairing(1, 2);
+    let new = pairing(1, 3);
+    let (book, pin) = owning(&PairingBook::empty(), &old.owner, 1);
+    let (book, other) = owning(&book, &pairing(1, 4).owner, 2);
+    let mut replacement = pin;
+    replacement.guardian = new.owner.peer;
+    replacement.canceller = Address::repeat_byte(0x44);
+    let book = book
+        .staged(key_of(&pin), replacement, new.owner.clone(), U256::from(4))
+        .unwrap();
+    let forgotten = book.forget(key_of(&pin)).unwrap();
+    assert!(forgotten.view().successors.is_empty());
+    assert_eq!(forgotten.vault_refs(), vec![other]);
+    let forgotten_other = book.forget(key_of(&other)).unwrap();
+    assert_eq!(forgotten_other.view().successors.len(), 1);
 }
 
 #[test]
