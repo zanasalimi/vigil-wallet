@@ -28,3 +28,16 @@ describe('BalanceText', () => {
     expect(screen.getByRole('header')).toHaveTextContent('Price unavailable');
   });
 });
+
+describe('BalanceText figures', () => {
+  it('sets tabular figures so a changing balance does not shimmy', async () => {
+    await render(<BalanceText text="$12,480.32" />);
+    expect(screen.getByRole('header')).toHaveStyle({ fontVariant: ['tabular-nums'] });
+  });
+
+  it('rolls its digits when animated and still reads the whole amount', async () => {
+    await render(<BalanceText text="$12,480.32" animated />);
+    expect(screen.getByRole('header', { name: '$12,480.32' })).toBeOnTheScreen();
+    expect(screen.getByTestId('odometer')).toBeOnTheScreen();
+  });
+});

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from 'react-native';
 
 import { theme } from '../theme';
@@ -98,17 +99,16 @@ describe('Row content by variant', () => {
     expect(row).not.toBeChecked();
     await fireEvent.press(row);
     expect(onChange).toHaveBeenCalledWith(true);
-    expect(haptic).toHaveBeenCalledWith('selection');
+    expect(haptic).toHaveBeenCalledWith('toggle');
   });
 
   it('draws the off switch track at 3:1 against the canvas', async () => {
     await render(
       <Row variant="setting" title="Alerts" control="switch" onCheckedChange={jest.fn()} />,
     );
-    expect(screen.getByTestId('row-switch', { includeHiddenElements: true })).toHaveProp(
-      'tintColor',
-      theme.color.border.control,
-    );
+    expect(screen.getByTestId('row-switch', { includeHiddenElements: true })).toHaveStyle({
+      borderColor: theme.color.border.control,
+    });
   });
 
   it('reads out whether the rows it controls are shown', async () => {
@@ -285,5 +285,47 @@ describe('Row badge', () => {
       'accessibilityLabel',
       expect.stringContaining('Not a contract'),
     );
+  });
+});
+
+describe('Row kit parity', () => {
+  it('has a minimum height and padding, never a fixed height', async () => {
+    await render(<Row variant="token" title="ETH" value="$12.00" />);
+    const style = StyleSheet.flatten(
+      screen.getByTestId('row').props['style'] as StyleProp<ViewStyle>,
+    );
+    expect(style?.minHeight).toBe(theme.size['row-min']);
+    expect(style?.height).toBeUndefined();
+    expect(style?.paddingVertical).toBe(theme.space['2.5']);
+  });
+
+  it('centres the trailing value against the title block', async () => {
+    await render(<Row variant="token" title="ETH" value="$12.00" subValue="0.0042 ETH" />);
+    expect(screen.getByTestId('row')).toHaveStyle({ alignItems: 'center' });
+  });
+
+  it('sets money in tabular figures and never shrinks it', async () => {
+    await render(<Row variant="token" title="ETH" value="$12,480.52" />);
+    expect(screen.getByText('$12,480.52')).toHaveStyle({
+      fontVariant: ['tabular-nums'],
+      flexShrink: 0,
+    });
+  });
+
+  it('lets the value drop under the title when it would take too much of the row', async () => {
+    await render(<Row variant="token" title="Ether" value="$12,480.52" />);
+    expect(screen.getByTestId('row')).toHaveStyle({ flexWrap: 'wrap' });
+  });
+
+  it('labels the swipe layer before it arms', async () => {
+    await render(<Row variant="approval" title="USDC" onRevoke={jest.fn()} />);
+    expect(screen.getByText('Swipe to revoke', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it('draws the setting switch with the kit switch, not the platform one', async () => {
+    await render(
+      <Row variant="setting" title="Alerts" control="switch" onCheckedChange={jest.fn()} />,
+    );
+    expect(screen.getByTestId('row-switch-knob', { includeHiddenElements: true })).toBeTruthy();
   });
 });

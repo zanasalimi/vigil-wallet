@@ -18,11 +18,11 @@ import { useReducedMotion } from './useReducedMotion';
  * Moves a shared value to a target on a named spring, or cross-fades when motion is reduced. The
  * setting is read on the UI thread, so a change in system settings applies to the next move.
  */
-export function settle(target: number, name: SpringName): number {
+export function settle(target: number, name: SpringName, velocity = 0): number {
   'worklet';
   return reduceMotion.value
     ? withTiming(target, { duration: reducedMotionDuration })
-    : withSpring(target, spring(name));
+    : withSpring(target, { ...spring(name), velocity });
 }
 
 /**

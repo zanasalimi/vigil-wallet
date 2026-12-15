@@ -26,6 +26,7 @@ export const iconNames = [
   'approvals',
   'vault',
   'bell',
+  'revoke',
 ] as const;
 export type IconName = (typeof iconNames)[number];
 
@@ -55,6 +56,7 @@ const paths: Readonly<Record<IconName, string>> = {
   approvals: 'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6zM9 12l2.2 2.2L15.5 10',
   vault: 'M4 5h16v14H4zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 19v2M16 19v2',
   bell: 'M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4',
+  revoke: 'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6zM9.5 9.5l5 5M14.5 9.5l-5 5',
   globe: 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
 };
 

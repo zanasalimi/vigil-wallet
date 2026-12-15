@@ -41,14 +41,16 @@ export function heavyDrag(raw: number, track: number): number {
   return knee + rubber(raw - knee, track - knee, heavyFall);
 }
 
-const swipeLimit = 240;
 const swipeBounce = 12;
 
-/** Swipe row travel: resistance grows with the pull, asymptotic to 240 dp the way the kit does. */
-export function swipeOffset(raw: number): number {
+/**
+ * Swipe row travel: resistance grows with the pull and the row never passes `limit`. The kit uses
+ * 240 dp on a 390 dp row, which is about 0.6 of the row's width.
+ */
+export function swipeOffset(raw: number, limit = 240): number {
   'worklet';
   const left = Math.min(0, raw);
-  const pulled = -swipeLimit * (1 - Math.exp(left / swipeLimit));
+  const pulled = -limit * (1 - Math.exp(left / limit));
   return raw > 0 ? pulled + rubber(raw, swipeBounce) : pulled;
 }
 

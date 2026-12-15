@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 
+import { setReduceMotion } from '../motion/reduceMotion';
 import { FrameQr, partIntervalMs } from './FrameQr';
 
 const noop = () => undefined;
@@ -81,10 +82,15 @@ describe('FrameQr', () => {
   });
 
   it('shows no pause control when reduced motion already holds the code still', async () => {
-    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    await act(() => {
+      setReduceMotion(true);
+    });
     await render(<FrameQr parts={parts} onShare={noop} />);
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
     expect(screen.getByTestId('frame-qr-next')).toBeOnTheScreen();
+    await act(() => {
+      setReduceMotion(false);
+    });
   });
 
   it('labels each code for screen readers', async () => {

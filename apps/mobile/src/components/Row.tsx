@@ -1,22 +1,32 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
-  PanResponder,
   Pressable,
   StyleSheet,
-  Switch,
   View,
   type AccessibilityActionEvent,
   type LayoutChangeEvent,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
-import { theme } from '../theme';
+import { componentCopy } from '../copy/components';
+import { swipeOffset } from '../motion/physics';
+import { reduceMotion } from '../motion/reduceMotion';
+import { spring, theme } from '../theme';
 import { AppText } from './AppText';
 import { Badge, type BadgeVariant } from './Badge';
 import { haptic } from './haptics';
-import { swipeArmFraction, swipeSlop } from './metrics';
-import { settle } from './motion';
+import { Icon } from './Icon';
+import { swipeArmFraction } from './metrics';
 import { Skeleton } from './Skeleton';
+import { Switch } from './Switch';
 
 export const rowVariants = [
   'token',
@@ -74,6 +84,18 @@ const toneColors: Readonly<Record<RowValueTone, string>> = {
 
 const revokeAction = [{ name: 'revoke', label: 'Revoke approval' }];
 
+// A flick this fast arms the row even before it reaches the line, and a row pulled less than this
+// far is not flicked at all.
+const flickSpeed = -900;
+const flickMinimum = 60;
+// Share of the row's width the swipe can travel at most; the kit's 240 dp on a 390 dp row.
+const limitShare = 0.6;
+// The icon starts small and grows with the pull, and wiggles once when the row arms.
+const iconFrom = 0.55;
+const wiggle = 16;
+
+const noop = () => undefined;
+
 function label(parts: readonly (string | undefined)[]): string {
   return parts.filter((part): part is string => part !== undefined && part !== '').join(', ');
 }
@@ -99,10 +121,30 @@ export function Row({
 }: RowProps) {
   const [livePressed, setLivePressed] = useState(false);
   const [armed, setArmed] = useState(false);
-  const width = useRef(0);
+  const width = useSharedValue(0);
   const translateX = useSharedValue(0);
+  const start = useSharedValue(0);
+  const isArmed = useSharedValue(false);
+  const rowHeight = useSharedValue(0);
+  const collapse = useSharedValue(1);
+  const wobble = useSharedValue(0);
   const slideStyle = useAnimatedStyle(() => ({ transform: [{ translateX: translateX.value }] }));
-  const revokeStyle = useAnimatedStyle(() => ({ opacity: translateX.value < 0 ? 1 : 0 }));
+  const revokeStyle = useAnimatedStyle(() => {
+    const progress = Math.min(1, Math.max(0, -translateX.value / (width.value * swipeArmFraction)));
+    return { opacity: Math.min(1, progress * 1.5) };
+  });
+  const iconStyle = useAnimatedStyle(() => {
+    const progress = Math.min(1, Math.max(0, -translateX.value / (width.value * swipeArmFraction)));
+    return {
+      transform: [
+        { scale: iconFrom + (1 - iconFrom) * progress },
+        { rotate: `${String(wobble.value)}deg` },
+      ],
+    };
+  });
+  const collapseStyle = useAnimatedStyle(() =>
+    collapse.value < 1 ? { height: rowHeight.value * collapse.value, opacity: collapse.value } : {},
+  );
 
   const loading = state === 'loading';
   const disabled = state === 'disabled';
@@ -112,43 +154,76 @@ export function Row({
   const showChevron = variant === 'navigation' || (variant === 'setting' && control === 'chevron');
   const pressed = !loading && !disabled && (state === 'pressed' || livePressed);
 
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_event, gesture) =>
-          gesture.dx < -swipeSlop && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 2,
-        onPanResponderMove: (_event, gesture) => {
-          translateX.value = Math.min(0, gesture.dx);
-          const next = swipeArmed(gesture.dx, width.current);
-          setArmed((current) => {
-            if (current !== next) haptic('selection');
-            return next;
-          });
-        },
-        onPanResponderRelease: (_event, gesture) => {
-          const fire = swipeArmed(gesture.dx, width.current);
-          translateX.value = settle(0, 'bouncy', false);
-          setArmed(false);
-          if (fire) {
-            haptic('warning');
-            onRevoke?.();
-          }
-        },
-        onPanResponderTerminate: () => {
-          translateX.value = settle(0, 'bouncy', false);
-          setArmed(false);
-        },
-      }),
-    [onRevoke, translateX],
-  );
+  function setArmedFromUi(next: boolean) {
+    setArmed(next);
+    haptic(next ? 'swipe-armed' : 'swipe-disarmed');
+  }
+
+  function revoked() {
+    haptic('success');
+    onRevoke?.();
+  }
+
+  const pan = usePanGesture({
+    enabled: swipeable,
+    activeOffsetX: [-8, 8],
+    failOffsetY: [-12, 12],
+    onActivate: () => {
+      'worklet';
+      start.value = translateX.value;
+    },
+    onUpdate: (event) => {
+      'worklet';
+      translateX.value = swipeOffset(start.value + event.translationX, width.value * limitShare);
+      const next = -translateX.value >= width.value * swipeArmFraction;
+      if (next !== isArmed.value) {
+        isArmed.value = next;
+        wobble.value = next
+          ? withSequence(
+              withTiming(-wiggle, { duration: 90 }),
+              withTiming(wiggle * 0.75, { duration: 120 }),
+              withTiming(0, { duration: 150 }),
+            )
+          : 0;
+        scheduleOnRN(setArmedFromUi, next);
+      }
+    },
+    onDeactivate: (event) => {
+      'worklet';
+      const flicked = event.velocityX < flickSpeed && -translateX.value > flickMinimum;
+      if (isArmed.value || flicked) {
+        if (!isArmed.value) scheduleOnRN(setArmedFromUi, true);
+        isArmed.value = true;
+        translateX.value = withSpring(
+          -(width.value + 40),
+          { ...spring('heavy'), velocity: event.velocityX },
+          (finished) => {
+            if (finished !== true) return;
+            scheduleOnRN(revoked);
+            collapse.value = reduceMotion.value
+              ? withTiming(0, { duration: 150 })
+              : withSpring(0, spring('gentle'));
+          },
+        );
+        return;
+      }
+      translateX.value = withSpring(0, { ...spring('bouncy'), velocity: event.velocityX });
+    },
+    onFinalize: () => {
+      'worklet';
+      if (isArmed.value) return;
+      if (translateX.value !== 0) translateX.value = withSpring(0, spring('bouncy'));
+    },
+  });
 
   function handleLayout(event: LayoutChangeEvent) {
-    width.current = event.nativeEvent.layout.width;
+    width.value = event.nativeEvent.layout.width;
+    if (collapse.value === 1) rowHeight.value = event.nativeEvent.layout.height;
   }
 
   function handlePress() {
     if (asSwitch) {
-      haptic('selection');
+      haptic('toggle');
       onCheckedChange?.(!checked);
       return;
     }
@@ -186,65 +261,75 @@ export function Row({
     </>
   ) : (
     <>
-      {leading === undefined ? null : (
-        <View
-          testID="row-leading"
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-        >
-          {leading}
-        </View>
-      )}
-      <View style={styles.text}>
-        <AppText variant="body" weight="600">
-          {title}
-        </AppText>
-        {subtitle === undefined ? null : (
-          <AppText variant="subhead" color="secondary">
-            {subtitle}
-          </AppText>
+      <View style={styles.main}>
+        {leading === undefined ? null : (
+          <View
+            testID="row-leading"
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          >
+            {leading}
+          </View>
         )}
-      </View>
-      {value === undefined ? null : (
-        <View style={styles.value}>
-          <AppText variant="body" weight="600" style={{ color: toneColors[valueTone] }}>
-            {value}
+        <View style={styles.text}>
+          <AppText variant="body" weight="600">
+            {title}
           </AppText>
-          {subValue === undefined ? null : (
-            <AppText variant="subhead" color="secondary">
-              {subValue}
+          {subtitle === undefined ? null : (
+            <AppText variant="callout" color="secondary">
+              {subtitle}
             </AppText>
           )}
         </View>
+      </View>
+      {value === undefined && badge === undefined && !asSwitch && !showChevron ? null : (
+        <View style={styles.trail}>
+          {value === undefined ? null : (
+            <View style={styles.value}>
+              <AppText
+                variant="body"
+                weight="600"
+                style={[styles.money, { color: toneColors[valueTone] }]}
+              >
+                {value}
+              </AppText>
+              {subValue === undefined ? null : (
+                <AppText variant="footnote" color="secondary" style={styles.money}>
+                  {subValue}
+                </AppText>
+              )}
+            </View>
+          )}
+          {badge === undefined ? null : (
+            <Badge variant={badge.variant} label={badge.label} testID="row-badge" />
+          )}
+          {asSwitch ? (
+            <View
+              pointerEvents="none"
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
+            >
+              <Switch
+                testID={`${testID}-switch`}
+                label={title}
+                value={checked}
+                onValueChange={noop}
+              />
+            </View>
+          ) : null}
+          {showChevron ? (
+            <AppText
+              testID="row-chevron"
+              variant="title-3"
+              color="secondary"
+              importantForAccessibility="no"
+              accessibilityElementsHidden
+            >
+              {'\u203a'}
+            </AppText>
+          ) : null}
+        </View>
       )}
-      {badge === undefined ? null : (
-        <Badge variant={badge.variant} label={badge.label} testID="row-badge" />
-      )}
-      {asSwitch ? (
-        <Switch
-          testID={`${testID}-switch`}
-          value={checked}
-          pointerEvents="none"
-          importantForAccessibility="no-hide-descendants"
-          trackColor={{
-            false: theme.color.border.control,
-            true: theme.color.action.confirm,
-          }}
-          thumbColor={theme.color.text.primary}
-          ios_backgroundColor={theme.color.border.control}
-        />
-      ) : null}
-      {showChevron ? (
-        <AppText
-          testID="row-chevron"
-          variant="title-3"
-          color="secondary"
-          importantForAccessibility="no"
-          accessibilityElementsHidden
-        >
-          {'\u203a'}
-        </AppText>
-      ) : null}
     </>
   );
 
@@ -292,7 +377,7 @@ export function Row({
   if (!swipeable) return body;
 
   return (
-    <View style={styles.swipe} onLayout={handleLayout}>
+    <Animated.View style={[styles.swipe, collapseStyle]} onLayout={handleLayout}>
       <Animated.View
         testID="row-revoke-layer"
         importantForAccessibility="no-hide-descendants"
@@ -312,27 +397,55 @@ export function Row({
             color: armed ? theme.color.action['on-destructive'] : theme.color.status.danger,
           }}
         >
-          {armed ? 'Release to revoke' : 'Revoke'}
+          {armed ? componentCopy.swipe.release : componentCopy.swipe.swipe}
         </AppText>
+        <Animated.View style={iconStyle}>
+          <Icon
+            name="revoke"
+            size={theme.size['icon-md']}
+            color={armed ? theme.color.action['on-destructive'] : theme.color.status.danger}
+          />
+        </Animated.View>
       </Animated.View>
-      <Animated.View style={slideStyle} {...pan.panHandlers}>
-        {body}
-      </Animated.View>
-    </View>
+      <GestureDetector gesture={pan}>
+        <Animated.View style={slideStyle}>{body}</Animated.View>
+      </GestureDetector>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
+    // Wrapping is the large-text rule: when the value would take more than 40% of the row it
+    // moves under the title instead of squeezing it.
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: theme.space['3'],
+    columnGap: theme.space['3'],
+    rowGap: theme.space['1'],
     paddingHorizontal: theme.space['4'],
     paddingVertical: theme.space['2.5'],
     borderRadius: theme.radius.md,
   },
+  main: {
+    alignItems: 'center',
+    columnGap: theme.space['3'],
+    flexDirection: 'row',
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: '60%',
+  },
   text: { flex: 1, minWidth: 0, gap: theme.space['0.5'] },
+  trail: {
+    alignItems: 'center',
+    columnGap: theme.space['3'],
+    flexDirection: 'row',
+    flexShrink: 0,
+    marginLeft: 'auto',
+  },
   value: { alignItems: 'flex-end', gap: theme.space['0.5'] },
+  // Money is never truncated, shrunk or wrapped inside its number group.
+  money: { fontVariant: ['tabular-nums'], flexShrink: 0 },
   swipe: { alignSelf: 'stretch', borderRadius: theme.radius.md, overflow: 'hidden' },
   revoke: {
     position: 'absolute',
@@ -340,8 +453,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.space['2'],
+    justifyContent: 'flex-end',
     paddingRight: theme.space['4'],
   },
 });
