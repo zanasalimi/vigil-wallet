@@ -55,8 +55,12 @@ fn another_version_or_spelling_of_a_book_is_refused() {
     );
 }
 
-/// A book with a second entry spliced in: the same pairing under another id and peer.
-fn with_twin_entry(book: &PairingBook) -> Vec<u8> {
+/// A book with a second entry spliced in: a copy of the first under another id, changed by
+/// `edit`, which gets the entry as `[pairing, plan salt, retired]`.
+fn with_twin_entry_edited(
+    book: &PairingBook,
+    edit: impl FnOnce(&mut Vec<ciborium::Value>),
+) -> Vec<u8> {
     use ciborium::Value;
     let mut value: Value = ciborium::from_reader(book.encode().as_slice()).unwrap();
     let Value::Array(parts) = &mut value else {
@@ -73,11 +77,82 @@ fn with_twin_entry(book: &PairingBook) -> Vec<u8> {
         panic!("a pairing is an array")
     };
     pairing[0] = Value::Bytes(vec![0x42; 32]);
-    pairing[4] = Value::Bytes(vec![0x43; 20]);
+    edit(entry);
     entries.push(twin);
     let mut bytes = Vec::new();
     ciborium::into_writer(&value, &mut bytes).unwrap();
     bytes
+}
+
+fn pairing_fields(entry: &mut [ciborium::Value]) -> &mut Vec<ciborium::Value> {
+    let ciborium::Value::Array(pairing) = &mut entry[0] else {
+        panic!("a pairing is an array")
+    };
+    pairing
+}
+
+/// The twin under a new peer, so only the rule a test aims at can fail.
+fn with_twin_entry(book: &PairingBook) -> Vec<u8> {
+    with_twin_entry_edited(book, |entry| {
+        pairing_fields(entry)[4] = ciborium::Value::Bytes(vec![0x43; 20]);
+    })
+}
+
+/// A guardian key `[2, index, address]` and the pairing's own address set together.
+fn guardian_identity(entry: &mut [ciborium::Value], index: u64, own: u8) {
+    use ciborium::Value;
+    let pairing = pairing_fields(entry);
+    pairing[2] = Value::Array(vec![
+        Value::Integer(2.into()),
+        Value::Integer(index.into()),
+        Value::Bytes(vec![own; 20]),
+    ]);
+    pairing[3] = Value::Bytes(vec![own; 20]);
+}
+
+#[test]
+fn a_book_whose_guardian_pairings_would_share_a_key_or_an_owner_is_refused() {
+    use ciborium::Value;
+    let p = pairing(1, 2);
+    let waiting = PairingBook::empty()
+        .paired(p.guardian.clone(), guardian_key(&p.guardian, 0))
+        .unwrap();
+    // A second guardian pairing with its own key and owner is a valid book.
+    let fine = with_twin_entry_edited(&waiting, |entry| {
+        guardian_identity(entry, 1, 0x51);
+        pairing_fields(entry)[4] = Value::Bytes(vec![0x43; 20]);
+    });
+    assert_eq!(PairingBook::decode(&fine).unwrap().view().pairings.len(), 2);
+    let cases: [(&str, fn(&mut Vec<Value>)); 4] = [
+        ("same key index", |entry| {
+            guardian_identity(entry, 0, 0x51);
+            pairing_fields(entry)[4] = Value::Bytes(vec![0x43; 20]);
+        }),
+        ("same guardian address", |entry| {
+            let own = pairing_fields(entry)[3].clone();
+            let Value::Bytes(own) = own else { panic!() };
+            let pairing = pairing_fields(entry);
+            pairing[2] = Value::Array(vec![
+                Value::Integer(2.into()),
+                Value::Integer(1.into()),
+                Value::Bytes(own),
+            ]);
+            pairing[4] = Value::Bytes(vec![0x43; 20]);
+        }),
+        ("same owner", |entry| guardian_identity(entry, 1, 0x51)),
+        ("a plan salt on a guardian", |entry| {
+            guardian_identity(entry, 1, 0x51);
+            pairing_fields(entry)[4] = Value::Bytes(vec![0x43; 20]);
+            entry[1] = Value::Bytes(vec![9; 32]);
+        }),
+    ];
+    for (name, edit) in cases {
+        assert_eq!(
+            PairingBook::decode(&with_twin_entry_edited(&waiting, edit)),
+            Err(BookError::Unreadable),
+            "{name}"
+        );
+    }
 }
 
 #[test]
