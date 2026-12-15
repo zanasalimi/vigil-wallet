@@ -1,0 +1,316 @@
+import { StyleSheet, View } from 'react-native';
+
+import { AppText } from '../../components/AppText';
+import { Badge } from '../../components/Badge';
+import { Banner } from '../../components/Banner';
+import { Button } from '../../components/Button';
+import { EmptyState } from '../../components/EmptyState';
+import { ProgressLine } from '../../components/ProgressLine';
+import { SegmentedControl } from '../../components/SegmentedControl';
+import type { SlowOpPhase } from '../../components/slowOp';
+import { VaultRowCard } from '../../components/VaultRowCard';
+import { vaultTabCopy } from '../../copy/vaults';
+import { Screen } from '../../screens/Screen';
+import { ScreenScroll } from '../../screens/ScreenScroll';
+import { theme } from '../../theme';
+import { formatCountdown } from '../../vaults/format';
+import type { VaultsSnapshot, VaultSummary } from '../types';
+import { guardedRow, ownedRow } from './rows';
+import { OwnedDashboard, type OwnedDashboardProps } from './OwnedDashboard';
+import { VaultIntro } from './VaultIntro';
+
+const text = vaultTabCopy;
+
+export type VaultTabStage =
+  { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; snapshot: VaultsSnapshot };
+
+export interface VaultTabViewProps {
+  stage: VaultTabStage;
+  /** The slow ladder of the load. */
+  phase: SlowOpPhase;
+  segment: 'owned' | 'guarded';
+  ios: boolean;
+  noteDismissed: boolean;
+  /** Unix seconds. */
+  now: number;
+  /** A vault action is running. */
+  busy: boolean;
+  actionPhase: SlowOpPhase;
+  tabBarHeight?: number;
+  onSegment: (segment: 'owned' | 'guarded') => void;
+  onRetry: () => void;
+  onDismissNote: () => void;
+  onCreate: () => void;
+  onOpenOwned: (id: string) => void;
+  onOpenGuarded: (id: string) => void;
+  onJoin: () => void;
+  onGuardAgain: () => void;
+  onOpenNetworks: () => void;
+  /** Handlers for the dashboard shown when exactly one vault is owned. */
+  dashboard: Pick<
+    OwnedDashboardProps,
+    | 'onWithdraw'
+    | 'onTopUp'
+    | 'onReplace'
+    | 'onHandover'
+    | 'onAddGuardian'
+    | 'onRelease'
+    | 'onKeepWaiting'
+    | 'onCheckLater'
+  >;
+}
+
+const age = (now: number, then: number): string => {
+  const seconds = Math.max(0, now - then);
+  return seconds < 60 ? 'just now' : `${formatCountdown(seconds)} ago`;
+};
+
+/** The Vault tab: my vaults and the ones I guard, always visible, one component set for both. */
+export function VaultTabView(props: VaultTabViewProps) {
+  const { stage, segment } = props;
+  const snapshot = stage.kind === 'ready' ? stage.snapshot : null;
+  const waiting = snapshot?.guarded.reduce((sum, vault) => sum + vault.queue.length, 0) ?? 0;
+  const test = snapshot?.network.test ?? true;
+
+  const banners =
+    snapshot === null ? null : (
+      <View style={styles.banners}>
+        {snapshot.offline && snapshot.checkedAt !== null ? (
+          <Banner
+            variant="info"
+            title={text.offlineBanner.title}
+            message={text.offlineBanner.message(age(props.now, snapshot.checkedAt))}
+            testID="offline-banner"
+          />
+        ) : null}
+        {props.ios && !props.noteDismissed ? (
+          <Banner
+            variant="delay-note"
+            title={text.iosNote.title}
+            message={text.iosNote.message}
+            onDismiss={props.onDismissNote}
+            testID="ios-note"
+          />
+        ) : null}
+        {snapshot.health === 'conversion-failed' ? (
+          <Banner
+            variant="warning"
+            title={text.conversionFailed.title}
+            message={text.conversionFailed.message}
+            testID="conversion-banner"
+          />
+        ) : null}
+      </View>
+    );
+
+  const loading = (
+    <View style={styles.list} testID="vault-skeleton">
+      <VaultRowCard
+        name={undefined}
+        role="owner"
+        status=""
+        statusIcon="vault"
+        statusWord=""
+        state="loading"
+      />
+      <VaultRowCard
+        name={undefined}
+        role="owner"
+        status=""
+        statusIcon="vault"
+        statusWord=""
+        state="loading"
+      />
+      <ProgressLine
+        phase={props.phase}
+        words={text.slow.explain}
+        stuckWords={text.slow.stuck}
+        actions={[{ label: text.slow.tryAgain, onPress: props.onRetry }]}
+      />
+    </View>
+  );
+
+  const ownedBody = (data: VaultsSnapshot) => {
+    if (!data.network.test) {
+      return <VaultIntro mainnet onStart={props.onCreate} onOpenNetworks={props.onOpenNetworks} />;
+    }
+    const [only] = data.owned;
+    if (data.owned.length === 0) {
+      return (
+        <VaultIntro
+          mainnet={false}
+          onStart={props.onCreate}
+          onOpenNetworks={props.onOpenNetworks}
+        />
+      );
+    }
+    if (data.owned.length === 1 && only !== undefined) {
+      return (
+        <>
+          <OwnedDashboard
+            vault={only}
+            network={data.network}
+            gas={data.gas}
+            offline={data.offline}
+            checkedAt={data.checkedAt}
+            now={props.now}
+            ios={props.ios}
+            busy={props.busy}
+            phase={props.actionPhase}
+            {...props.dashboard}
+          />
+          {data.limits.owned > 1 ? (
+            <Button
+              label={vaultTabCopy.dashboard.createAnother}
+              variant="ghost"
+              onPress={props.onCreate}
+            />
+          ) : null}
+        </>
+      );
+    }
+    const full = data.owned.length >= data.limits.owned;
+    return (
+      <View style={styles.list}>
+        {data.owned.map((vault) => (
+          <ListRow key={vault.id} vault={vault} owned now={props.now} onOpen={props.onOpenOwned} />
+        ))}
+        {full ? (
+          <AppText variant="callout" color="secondary">
+            {text.dashboard.limit(data.limits.owned)}
+          </AppText>
+        ) : (
+          <Button label={text.intro.start} variant="secondary" onPress={props.onCreate} />
+        )}
+      </View>
+    );
+  };
+
+  const guardedBody = (data: VaultsSnapshot) => {
+    if (!data.network.test) {
+      return <VaultIntro mainnet onStart={props.onJoin} onOpenNetworks={props.onOpenNetworks} />;
+    }
+    const full = data.guarded.length >= data.limits.guarded;
+    const none = data.guarded.length === 0;
+    return (
+      <View style={styles.list}>
+        {none ? (
+          <EmptyState
+            mood="sleep"
+            title={text.guarding.emptyTitle}
+            body={text.guarding.emptyBody}
+            testID="guarding-empty"
+          />
+        ) : (
+          data.guarded.map((vault) => (
+            <ListRow
+              key={vault.id}
+              vault={vault}
+              owned={false}
+              now={props.now}
+              onOpen={props.onOpenGuarded}
+            />
+          ))
+        )}
+        {full ? (
+          <AppText variant="callout" color="secondary">
+            {text.guarding.limit(data.limits.guarded)}
+          </AppText>
+        ) : (
+          <Button
+            label={text.guarding.join}
+            variant={none ? 'primary' : 'secondary'}
+            onPress={props.onJoin}
+          />
+        )}
+        <Button label={text.guarding.guardAgain} variant="ghost" onPress={props.onGuardAgain} />
+      </View>
+    );
+  };
+
+  const body = (() => {
+    if (stage.kind === 'loading') return loading;
+    if (stage.kind === 'error') {
+      return (
+        <EmptyState
+          mood="warn"
+          title={text.error}
+          body=""
+          actionLabel={text.slow.tryAgain}
+          onAction={props.onRetry}
+          testID="vault-error"
+        />
+      );
+    }
+    return (
+      <View testID={`${segment}-section`} style={styles.list}>
+        {segment === 'owned' ? ownedBody(stage.snapshot) : guardedBody(stage.snapshot)}
+      </View>
+    );
+  })();
+
+  return (
+    <Screen title={text.title} heading="large">
+      <ScreenScroll
+        {...(props.tabBarHeight === undefined ? {} : { tabBarHeight: props.tabBarHeight })}
+      >
+        <View style={styles.content}>
+          {test && snapshot !== null ? <Badge variant="neutral" label={text.testMode} /> : null}
+          <SegmentedControl
+            label={text.segments.label}
+            value={segment}
+            onChange={props.onSegment}
+            options={[
+              { key: 'owned', label: text.segments.owned },
+              {
+                key: 'guarded',
+                label: waiting > 0 ? text.segments.guardedCount(waiting) : text.segments.guarded,
+              },
+            ]}
+          />
+          {banners}
+          {body}
+          {test && snapshot !== null && segment === 'owned' && snapshot.owned.length === 0 ? (
+            <AppText variant="footnote" color="secondary">
+              {text.testNote}
+            </AppText>
+          ) : null}
+        </View>
+      </ScreenScroll>
+    </Screen>
+  );
+}
+
+function ListRow({
+  vault,
+  owned,
+  now,
+  onOpen,
+}: {
+  vault: VaultSummary;
+  owned: boolean;
+  now: number;
+  onOpen: (id: string) => void;
+}) {
+  const look = owned ? ownedRow(vault, now) : guardedRow(vault);
+  return (
+    <VaultRowCard
+      testID={`vault-${vault.id}`}
+      name={vault.name}
+      role={vault.role}
+      status={look.status}
+      statusIcon={look.statusIcon}
+      statusWord={look.statusWord}
+      waiting={look.waiting}
+      onPress={() => {
+        onOpen(vault.id);
+      }}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { gap: theme.space['4'], paddingTop: theme.space['2'] },
+  banners: { gap: theme.space['2'] },
+  list: { gap: theme.space['3'] },
+});
