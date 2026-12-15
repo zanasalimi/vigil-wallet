@@ -102,14 +102,24 @@ export interface StopRequest {
 
 export type StopStep = 'adding-fees' | 'signing' | 'sending';
 
-export interface ReleaseRequest {
-  ownerName: string;
-  vaultName: string;
-  value: bigint;
-  to: string;
-  /** Unix seconds after which the owner's request no longer works. */
-  expiresAt: number;
-}
+/** What the owner's request asks this guardian to approve: a payment, or a new guardian in its place. */
+export type ReleaseRequest =
+  | {
+      kind: 'payment';
+      ownerName: string;
+      vaultName: string;
+      value: bigint;
+      to: string;
+      /** Unix seconds after which the owner's request no longer works. */
+      expiresAt: number;
+    }
+  | {
+      kind: 'replacement';
+      ownerName: string;
+      vaultName: string;
+      /** Unix seconds after which the owner's request no longer works. */
+      expiresAt: number;
+    };
 
 export interface HandoverCode {
   /** The text parts of the frame the new guardian's phone reads. */

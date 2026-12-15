@@ -6,6 +6,13 @@ import { broadcastTransaction } from '../send/broadcast';
 import { agreedCalls, readGuardianFee, vaultChain, vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, operationFailure } from './failures';
+import {
+  readReplacement,
+  recheckReplacement,
+  replacementInput,
+  txOf,
+  type GuardianReplacement,
+} from './guardianReplacement';
 import { heldVault, pickWalletAccount, type Held } from './held';
 import { vaultChainId } from './network';
 import type { HandoverCode, ReleaseRequest, StopRequest, StopStep } from './service';
@@ -34,7 +41,8 @@ function declined(result: SignedFailure): FailReason {
 
 export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'changed'>) {
   const sleep = sleeper(deps);
-  let waiting: { chainId: string; safe: string } | null = null;
+  let waiting: { chainId: string; safe: string; replacement: GuardianReplacement | null } | null =
+    null;
 
   async function guarded(vaultId: string, withInactive = false): Promise<Held | null> {
     return heldVault(deps, vaultId, 'guardian', withInactive);
@@ -151,9 +159,12 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     waiting = null;
     const read = await deps.vault.pairReleaseRead([...parts]);
     if (read.status === 'failed') return fail(failReasonOf(read.reason));
-    // Only a plain payment can be released from here. A call with data, or a change of guardian,
-    // is not something the screen can show in plain words, so it is not offered.
-    if (read.safeTx.operation !== 'call' || read.safeTx.data !== '') return fail('invalid');
+    // A change of guardian is a batch the core can rebuild and compare. Any other call with data is not
+    // something the screen can show in plain words, so it is not offered.
+    const replacing = read.safeTx.operation === 'delegate_call';
+    if (!replacing && (read.safeTx.operation !== 'call' || read.safeTx.data !== '')) {
+      return fail('invalid');
+    }
     const expiresAt = Number(read.expiresAt);
     if (!Number.isFinite(expiresAt) || expiresAt * 1000 <= deps.nowMs()) return fail('expired');
     const { book } = await deps.book.refresh();
@@ -168,20 +179,48 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
       (entry) => pairing !== undefined && normalId(entry.id) === normalId(pairing.pairingId),
     );
     if (pairing === undefined || owner === undefined) return fail('no-matching-key');
-    waiting = { chainId: read.chainId, safe: read.safeTx.safe };
-    return ok({
+    const names = {
       ownerName: displayVaultName(owner.peerLabel),
       vaultName: displayVaultName(owner.ownerName),
+      expiresAt,
+    };
+    if (replacing) {
+      const held = await guarded(pairing.pairingId);
+      if (held === null) return fail('no-matching-key');
+      const replacement = await readReplacement(
+        deps,
+        held.config,
+        txOf(Number(read.chainId), read.safeTx),
+      );
+      if (!replacement.ok) return fail(replacement.reason);
+      waiting = { chainId: read.chainId, safe: read.safeTx.safe, replacement: replacement.value };
+      return ok({ kind: 'replacement', ...names });
+    }
+    waiting = { chainId: read.chainId, safe: read.safeTx.safe, replacement: null };
+    return ok({
+      kind: 'payment',
+      ...names,
       value: BigInt(read.safeTx.value),
       to: read.safeTx.to,
-      expiresAt,
     });
   }
 
   async function approveRelease(): Promise<Outcome<readonly string[]>> {
     const request = waiting;
     if (request === null) return fail('expired');
-    const result = await deps.vault.pairReleaseApprove(request.chainId, request.safe, null);
+    const { replacement } = request;
+    if (replacement !== null) {
+      const moved = await recheckReplacement(deps, replacement);
+      if (moved !== null) {
+        waiting = null;
+        return fail(moved);
+      }
+    }
+    const result = await deps.vault.pairReleaseApprove(
+      request.chainId,
+      request.safe,
+      replacement === null ? null : replacementInput(replacement),
+    );
     waiting = null;
     switch (result.status) {
       case 'approved':

@@ -47,6 +47,13 @@ export const vaultActionCopy = {
     invalid: "That isn't a Vigil withdrawal request.",
     offline: 'Connect to the internet to release a withdrawal.',
     tryAgain: 'Try again',
+    replacementTitle: 'Approve a new guardian?',
+    replacementBody: (name: string) =>
+      `${name} wants to replace you as guardian of this vault. Approve only if they asked you.`,
+    replacementHold: 'approve',
+    replacementDecline: "Don't approve",
+    stale: 'The vault changed since this request was made. Nothing was signed. Ask for a new one.',
+    mismatch: "This isn't the change the two phones agreed on. Nothing was signed.",
   },
   restore: {
     title: 'Guard again',

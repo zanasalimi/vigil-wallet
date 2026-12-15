@@ -12,6 +12,7 @@ import { ReleaseScreen } from './ReleaseScreen';
 let feed: (data: string) => void = () => undefined;
 
 const request = {
+  kind: 'payment' as const,
   ownerName: 'Ana',
   vaultName: "Ana's vault",
   value: 10n ** 18n,
@@ -98,5 +99,31 @@ describe('ReleaseScreen', () => {
     await fireEvent.press(await screen.findByText("Don't release"));
     expect(declineRelease).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('approves a replacement and shows the answer for the owner phone', async () => {
+    const approveRelease = jest.fn(() =>
+      Promise.resolve({ ok: true, value: ['vgp1:1/1:CCCC'] } as const),
+    );
+    await mount(
+      fakeVaultsService({
+        approveRelease,
+        verifyReleaseRequest: () =>
+          Promise.resolve({
+            ok: true,
+            value: {
+              kind: 'replacement',
+              ownerName: 'Ana',
+              vaultName: "Ana's vault",
+              expiresAt: request.expiresAt,
+            },
+          }),
+      }),
+    );
+    await act(() => {
+      feed('vgp1:1/1:AAAA');
+    });
+    expect(await screen.findByText('Approve a new guardian?')).toBeOnTheScreen();
+    expect(screen.queryByText('1 ETH')).toBeNull();
   });
 });

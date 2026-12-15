@@ -54,6 +54,8 @@ function errorWords(reason: FailReason): string {
   if (reason === 'invalid') return text.invalid;
   if (reason === 'expired') return text.expired;
   if (reason === 'offline') return text.offline;
+  if (reason === 'stale') return text.stale;
+  if (reason === 'mismatch') return text.mismatch;
   return text.error;
 }
 
@@ -84,23 +86,32 @@ export function ReleaseView(props: ReleaseViewProps) {
         );
       case 'review': {
         const expired = props.secondsLeft <= 0;
+        const { request } = stage;
         return (
           <View style={styles.block}>
-            <AppText variant="callout" color="secondary">
-              {text.body(stage.request.ownerName)}
-            </AppText>
-            <View style={styles.card}>
-              <AppText variant="subhead" color="secondary">
-                {text.amountLabel}
+            {request.kind === 'replacement' ? (
+              <AppText variant="callout" color="secondary">
+                {text.replacementBody(request.ownerName)}
               </AppText>
-              <AppText variant="title-2" testID="release-amount">
-                {`${formatTokenDetail(stage.request.value, props.decimals)} ${props.symbol}`}
-              </AppText>
-              <AppText variant="subhead" color="secondary">
-                {text.toLabel}
-              </AppText>
-              <AppText variant="callout">{shortAddress(stage.request.to)}</AppText>
-            </View>
+            ) : (
+              <>
+                <AppText variant="callout" color="secondary">
+                  {text.body(request.ownerName)}
+                </AppText>
+                <View style={styles.card}>
+                  <AppText variant="subhead" color="secondary">
+                    {text.amountLabel}
+                  </AppText>
+                  <AppText variant="title-2" testID="release-amount">
+                    {`${formatTokenDetail(request.value, props.decimals)} ${props.symbol}`}
+                  </AppText>
+                  <AppText variant="subhead" color="secondary">
+                    {text.toLabel}
+                  </AppText>
+                  <AppText variant="callout">{shortAddress(request.to)}</AppText>
+                </View>
+              </>
+            )}
             <AppText
               variant="callout"
               color="secondary"
@@ -109,7 +120,7 @@ export function ReleaseView(props: ReleaseViewProps) {
               {expired ? text.expired : text.expires(formatCountdown(props.secondsLeft))}
             </AppText>
             <HoldButton
-              verb="release"
+              verb={request.kind === 'replacement' ? text.replacementHold : 'release'}
               variant="primary"
               size="lg"
               state={expired ? 'disabled' : 'default'}
@@ -117,7 +128,7 @@ export function ReleaseView(props: ReleaseViewProps) {
               testID="release-hold"
             />
             <Button
-              label={text.decline}
+              label={request.kind === 'replacement' ? text.replacementDecline : text.decline}
               variant="ghost"
               size="lg"
               width="full"
@@ -169,7 +180,9 @@ export function ReleaseView(props: ReleaseViewProps) {
           ? text.answerTitle
           : stage.kind === 'scan'
             ? text.scanTitle
-            : text.title
+            : stage.kind === 'review' && stage.request.kind === 'replacement'
+              ? text.replacementTitle
+              : text.title
       }
       onBack={props.onClose}
     >

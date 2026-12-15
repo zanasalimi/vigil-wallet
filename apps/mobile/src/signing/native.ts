@@ -300,15 +300,13 @@ function signedReplacement(
   };
 }
 
-function replaceGuardianWire(
-  request: ReplaceGuardianRequest,
-): ReplaceGuardianInput | OwnReplacementInput {
-  const owners = [...request.owners];
-  const modules = [...request.modules];
-  const safeNonce = request.safeNonce.toString();
-  if (request.successor !== undefined) {
-    return { safe: request.config.safe, successor: request.successor, owners, modules, safeNonce };
-  }
+/** The replacement a guardian is asked to approve: fresh reads, the new guardian and the owner's transaction. */
+export function guardianReplacementWire(
+  request: Pick<
+    ReplaceGuardianRequest,
+    'config' | 'owners' | 'modules' | 'newGuardian' | 'safeNonce' | 'proposed'
+  >,
+): ReplaceGuardianInput {
   const { config } = request;
   return {
     config: {
@@ -320,11 +318,24 @@ function replaceGuardianWire(
       cooldownSecs: config.cooldownSecs,
       expirationSecs: config.expirationSecs,
     },
-    owners,
-    modules,
+    owners: [...request.owners],
+    modules: [...request.modules],
     newGuardian: request.newGuardian,
-    safeNonce,
+    safeNonce: request.safeNonce.toString(),
     ...(request.proposed === undefined ? {} : { proposed: safeTxWire(request.proposed) }),
+  };
+}
+
+function replaceGuardianWire(
+  request: ReplaceGuardianRequest,
+): ReplaceGuardianInput | OwnReplacementInput {
+  if (request.successor === undefined) return guardianReplacementWire(request);
+  return {
+    safe: request.config.safe,
+    successor: request.successor,
+    owners: [...request.owners],
+    modules: [...request.modules],
+    safeNonce: request.safeNonce.toString(),
   };
 }
 

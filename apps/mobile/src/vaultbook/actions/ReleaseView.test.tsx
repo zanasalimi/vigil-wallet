@@ -5,6 +5,7 @@ import { copy } from '../../copy/copy';
 import { ReleaseView, type ReleaseViewProps } from './ReleaseView';
 
 const request = {
+  kind: 'payment' as const,
   ownerName: 'Ana',
   vaultName: "Ana's vault",
   value: 2n * 10n ** 18n,
@@ -35,6 +36,13 @@ async function setup(overrides: Partial<ReleaseViewProps> = {}) {
   const view = await render(<ReleaseView {...props} />);
   return { props, ...view };
 }
+
+const replacement = {
+  kind: 'replacement' as const,
+  ownerName: 'Ana',
+  vaultName: "Ana's vault",
+  expiresAt: 1_000,
+};
 
 describe('ReleaseView', () => {
   it('scans the owner request', async () => {
@@ -110,5 +118,43 @@ describe('ReleaseView', () => {
     expect(screen.getByText(words)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Try again'));
     expect(props.onRetry).toHaveBeenCalled();
+  });
+
+  describe('a request to replace this guardian', () => {
+    it('asks whether to approve a new guardian, with no amount, and the countdown', async () => {
+      await setup({ stage: { kind: 'review', request: replacement }, secondsLeft: 125 });
+      expect(screen.getByText('Approve a new guardian?')).toBeOnTheScreen();
+      expect(
+        screen.getByText(
+          'Ana wants to replace you as guardian of this vault. Approve only if they asked you.',
+        ),
+      ).toBeOnTheScreen();
+      expect(screen.queryByTestId('release-amount')).toBeNull();
+      expect(screen.getByText('2 min left to answer')).toBeOnTheScreen();
+      expect(screen.getByText('Hold to approve')).toBeOnTheScreen();
+    });
+
+    it('approves with the hold and declines with its own words', async () => {
+      const { props } = await setup({ stage: { kind: 'review', request: replacement } });
+      await fireEvent.press(screen.getByText("Don't approve"));
+      expect(props.onDecline).toHaveBeenCalled();
+      expect(props.onRelease).not.toHaveBeenCalled();
+    });
+
+    it('turns the hold off once the request expired', async () => {
+      await setup({ stage: { kind: 'review', request: replacement }, secondsLeft: 0 });
+      expect(screen.getByTestId('release-hold')).toBeDisabled();
+    });
+
+    it.each([
+      [
+        'stale',
+        'The vault changed since this request was made. Nothing was signed. Ask for a new one.',
+      ],
+      ['mismatch', "This isn't the change the two phones agreed on. Nothing was signed."],
+    ] as const)('says %s in plain words', async (reason, words) => {
+      await setup({ stage: { kind: 'error', reason } });
+      expect(screen.getByText(words)).toBeOnTheScreen();
+    });
   });
 });

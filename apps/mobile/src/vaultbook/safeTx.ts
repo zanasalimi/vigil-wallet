@@ -1,3 +1,5 @@
+import { isAddressEqual, type Address } from 'viem';
+
 import type { SafeTxInput } from '../../modules/signer';
 import type { SafeTxFields } from '../signing/native';
 
@@ -14,4 +16,12 @@ export function safeTxInput(tx: SafeTxFields): SafeTxInput {
     operation: tx.operation,
     nonce: tx.nonce.toString(),
   };
+}
+
+/** Whether two lists name the same addresses in the same order, which a Safe's own list order needs. */
+export function sameAddresses(a: readonly Address[], b: readonly Address[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((entry, at) => b[at] !== undefined && isAddressEqual(entry, b[at]))
+  );
 }

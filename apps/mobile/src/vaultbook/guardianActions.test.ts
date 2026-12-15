@@ -1,12 +1,15 @@
-import type { Hex } from 'viem';
+import { getAddress, type Hex } from 'viem';
 
 import type { GuardianTxResult } from '../../modules/signer';
 import {
   adapterDeps,
   adapterReader,
   bookOf,
+  delayA,
   guardianBook,
+  guardianKey,
   ownerBook,
+  ownerKey,
   pairingA,
   pairingOf,
   safeA,
@@ -21,12 +24,19 @@ jest.mock('../send/broadcast', () => ({ broadcastTransaction: jest.fn() }));
 jest.mock('../vaults/chainRead', () => ({
   ...jest.requireActual<object>('../vaults/chainRead'),
   awaitReceipt: jest.fn(),
+  readSafeNonce: jest.fn(),
+  readHasCode: jest.fn(),
 }));
+jest.mock('../vaults/recovery', () => ({ readSafeLists: jest.fn() }));
 import { broadcastTransaction } from '../send/broadcast';
-import { awaitReceipt } from '../vaults/chainRead';
+import { awaitReceipt, readHasCode, readSafeNonce } from '../vaults/chainRead';
+import { readSafeLists } from '../vaults/recovery';
 
 const broadcast = jest.mocked(broadcastTransaction);
 const receipt = jest.mocked(awaitReceipt);
+const nonceOf = jest.mocked(readSafeNonce);
+const codeAt = jest.mocked(readHasCode);
+const listsOf = jest.mocked(readSafeLists);
 
 const word = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 const accounts = [
@@ -287,6 +297,7 @@ describe('release requests', () => {
       value: {
         ownerName: 'Sam phone',
         vaultName: 'Savings',
+        kind: 'payment',
         value: 7n,
         to: '0x00000000000000000000000000000000000000f1',
         expiresAt: 1_800_000_100,
@@ -317,7 +328,6 @@ describe('release requests', () => {
   });
 
   it.each([
-    [{ ...read, safeTx: { ...read.safeTx, operation: 'delegate_call' as const } }, 'invalid'],
     [{ ...read, safeTx: { ...read.safeTx, data: 'a9059cbb' } }, 'invalid'],
     [{ ...read, expiresAt: '1' }, 'expired'],
     [{ ...read, chainId: '1' }, 'no-matching-key'],
@@ -351,6 +361,182 @@ describe('release requests', () => {
   });
 });
 
+describe('a request to replace this guardian', () => {
+  const swap = 'e318b52b';
+  const word = (address: string) => address.slice(2).toLowerCase().padStart(64, '0');
+  const newGuardian = '0x00000000000000000000000000000000000000c2';
+  const newCanceller = '0x00000000000000000000000000000000000000e2';
+  const owners = [ownerKey, guardianKey] as const;
+  const modules = [safeA, newCanceller] as const;
+  const data = `${swap}${word(ownerKey)}${word(guardianKey)}${word(newGuardian)}`;
+  const read = {
+    status: 'read' as const,
+    chainId: '84532',
+    safeTx: {
+      safe: safeA,
+      to: '0x9641d764fc13c8B624c04430C7356C1C7C8102e2',
+      value: '0',
+      data,
+      operation: 'delegate_call' as const,
+      nonce: '3',
+    },
+    hash: 'aa',
+    expiresAt: String(1_800_000_000 + 100),
+  };
+  const tx = {
+    chainId: 84532,
+    safe: safeA,
+    to: '0x9641d764fc13c8B624c04430C7356C1C7C8102e2',
+    value: 0n,
+    data: `0x${data}`,
+    operation: 'delegate_call',
+    nonce: 3n,
+  } as const;
+  const after = {
+    chainId: 84532,
+    safe: safeA,
+    delay: delayA,
+    canceller: newCanceller,
+    owner: ownerKey,
+    guardian: newGuardian,
+    cooldownSecs: 172_800,
+    expirationSecs: 604_800,
+  } as const;
+
+  function armed() {
+    const base = setup();
+    base.deps.vault.pairReleaseRead = () => Promise.resolve(read);
+    base.deps.vaultCore = {
+      ...base.deps.vaultCore,
+      replaceGuardianMatching: () => ({ tx, after }),
+    };
+    return base;
+  }
+
+  beforeEach(() => {
+    nonceOf.mockResolvedValue(3n);
+    listsOf.mockResolvedValue({ owners, modules });
+    codeAt.mockResolvedValue(false);
+  });
+
+  it('shows the owner and the vault, with no amount, once the core rebuilds the same change', async () => {
+    const { actions } = armed();
+    expect(await actions.verifyReleaseRequest(['x'])).toEqual({
+      ok: true,
+      value: {
+        kind: 'replacement',
+        ownerName: 'Sam phone',
+        vaultName: 'Savings',
+        expiresAt: 1_800_000_100,
+      },
+    });
+  });
+
+  it('hands the signer the new guardian, fresh reads and the owner transaction to compare', async () => {
+    const { deps, actions } = armed();
+    const sent: unknown[] = [];
+    deps.vault.pairReleaseApprove = (_chain, _safe, replacement) => {
+      sent.push(replacement);
+      return Promise.resolve({ status: 'approved', parts: ['vgp1:1/1:CCCC'] });
+    };
+    await actions.verifyReleaseRequest(['x']);
+    expect(await actions.approveRelease()).toEqual({ ok: true, value: ['vgp1:1/1:CCCC'] });
+    expect(sent).toMatchObject([
+      {
+        newGuardian: getAddress(newGuardian),
+        owners,
+        modules,
+        safeNonce: '3',
+        proposed: { operation: 'delegate_call', nonce: '3', data },
+        config: { safe: getAddress(safeA), guardian: getAddress(guardianKey) },
+      },
+    ]);
+  });
+
+  it('refuses a batch that does not swap exactly one owner, or swaps in this phone or the owner', async () => {
+    for (const bad of [
+      '',
+      swap,
+      `${data}${data}`,
+      `${swap}${word(ownerKey)}${word(guardianKey)}${word('0x0000000000000000000000000000000000000000')}`,
+      `${swap}${word(ownerKey)}${word(guardianKey)}${word(ownerKey)}`,
+      `${swap}${word(ownerKey)}${word(guardianKey)}${word(guardianKey)}`,
+    ]) {
+      const { deps, actions } = armed();
+      deps.vault.pairReleaseRead = () =>
+        Promise.resolve({ ...read, safeTx: { ...read.safeTx, data: bad } });
+      expect(await actions.verifyReleaseRequest(['x'])).toEqual({ ok: false, reason: 'invalid' });
+    }
+  });
+
+  it('refuses what the core does not build from the same reads', async () => {
+    const { deps, actions } = armed();
+    deps.vaultCore.replaceGuardianMatching = () => null;
+    expect(await actions.verifyReleaseRequest(['x'])).toEqual({ ok: false, reason: 'mismatch' });
+    deps.vaultCore.replaceGuardianMatching = () => ({ tx: { ...tx, data: '0xdead' }, after });
+    expect(await actions.verifyReleaseRequest(['x'])).toEqual({ ok: false, reason: 'mismatch' });
+  });
+
+  it('is stale when the vault moved on or the new canceller address is taken', async () => {
+    const first = armed();
+    nonceOf.mockResolvedValue(4n);
+    expect(await first.actions.verifyReleaseRequest(['x'])).toEqual({ ok: false, reason: 'stale' });
+    nonceOf.mockResolvedValue(3n);
+    codeAt.mockResolvedValue(true);
+    expect(await armed().actions.verifyReleaseRequest(['x'])).toEqual({
+      ok: false,
+      reason: 'stale',
+    });
+  });
+
+  it('is offline when the chain cannot be read from two sources', async () => {
+    nonceOf.mockResolvedValue(null);
+    expect(await armed().actions.verifyReleaseRequest(['x'])).toEqual({
+      ok: false,
+      reason: 'offline',
+    });
+    nonceOf.mockResolvedValue(3n);
+    listsOf.mockResolvedValue(null);
+    expect(await armed().actions.verifyReleaseRequest(['x'])).toEqual({
+      ok: false,
+      reason: 'offline',
+    });
+    listsOf.mockResolvedValue({ owners, modules });
+    codeAt.mockResolvedValue(null);
+    expect(await armed().actions.verifyReleaseRequest(['x'])).toEqual({
+      ok: false,
+      reason: 'offline',
+    });
+  });
+
+  it('reads the chain again at approval and refuses if it moved while the sheet was open', async () => {
+    const { deps, actions } = armed();
+    const approve = jest.fn();
+    deps.vault.pairReleaseApprove = approve;
+    await actions.verifyReleaseRequest(['x']);
+    listsOf.mockResolvedValue({ owners: [guardianKey, ownerKey], modules });
+    expect(await actions.approveRelease()).toEqual({ ok: false, reason: 'stale' });
+    expect(approve).not.toHaveBeenCalled();
+  });
+
+  it('maps a signer that will not sign the rebuilt change', async () => {
+    const { deps, actions } = armed();
+    deps.vault.pairReleaseApprove = () =>
+      Promise.resolve({ status: 'blocked', reasons: ['safe_not_paired'] });
+    await actions.verifyReleaseRequest(['x']);
+    expect(await actions.approveRelease()).toEqual({ ok: false, reason: 'rejected' });
+  });
+
+  it('is not offered on a vault this phone does not guard', async () => {
+    const { deps, actions } = armed();
+    deps.vault.pairReleaseRead = () => Promise.resolve({ ...read, chainId: '1' });
+    expect(await actions.verifyReleaseRequest(['x'])).toEqual({
+      ok: false,
+      reason: 'no-matching-key',
+    });
+  });
+});
+
 describe('handoverCode', () => {
   it('shows the signer frame that moves the vault, for ten minutes', async () => {
     const { deps, actions } = setup({ book: ownerBook });
@@ -372,7 +558,7 @@ describe('handoverCode', () => {
     });
   });
 
-  it('passes the signer\'s refusal of a vault code on', async () => {
+  it("passes the signer's refusal of a vault code on", async () => {
     const { deps, actions } = setup();
     deps.vault.pairVaultCode = () => Promise.resolve({ status: 'failed', reason: 'internal' });
     expect(await actions.handoverCode(pairingA)).toEqual({ ok: false, reason: 'unknown' });

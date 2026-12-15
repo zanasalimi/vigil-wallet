@@ -19,7 +19,7 @@ import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, signingFailure } from './failures';
 import { heldVault, ownerSigner, type Held } from './held';
 import { vaultChainId } from './network';
-import { releaseWindowMs, safeTxInput } from './safeTx';
+import { releaseWindowMs, safeTxInput, sameAddresses } from './safeTx';
 import { normalId } from './signerBook';
 import type { FailReason, Outcome } from './types';
 
@@ -49,10 +49,6 @@ interface Pending {
   guardianLabel: string;
   expiresAtMs: number;
 }
-
-const sameList = (a: readonly Address[], b: readonly Address[]): boolean =>
-  a.length === b.length &&
-  a.every((entry, at) => b[at] !== undefined && isAddressEqual(entry, b[at]));
 
 /**
  * The owner's side of replacing a guardian, once the new guardian is paired. The vault and the new
@@ -197,8 +193,8 @@ export function createReplacement(
     if (nonce === null || lists === null) return fail('offline');
     if (
       nonce !== waiting.tx.nonce ||
-      !sameList(lists.owners, waiting.owners) ||
-      !sameList(lists.modules, waiting.modules)
+      !sameAddresses(lists.owners, waiting.owners) ||
+      !sameAddresses(lists.modules, waiting.modules)
     ) {
       return fail('stale');
     }
