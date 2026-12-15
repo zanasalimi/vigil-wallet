@@ -1,0 +1,67 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
+
+import { ProgressLine } from './ProgressLine';
+
+let announce: jest.SpyInstance;
+
+beforeEach(() => {
+  announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+describe('ProgressLine', () => {
+  it.each(['idle', 'quick', 'working', 'timeout'] as const)(
+    'says nothing in the %s phase',
+    async (phase) => {
+      await render(<ProgressLine phase={phase} words="Checking this transaction..." />);
+      expect(screen.queryByTestId('progress-line')).toBeNull();
+    },
+  );
+
+  it('says what is happening at the explain step and announces it once', async () => {
+    const { rerender } = await render(
+      <ProgressLine phase="explain" words="Checking this transaction..." />,
+    );
+    expect(screen.getByText('Checking this transaction...')).toBeOnTheScreen();
+    await rerender(<ProgressLine phase="explain" words="Checking this transaction..." />);
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith('Checking this transaction...');
+  });
+
+  it('uses the default words when the screen names only the operation', async () => {
+    await render(<ProgressLine phase="explain" />);
+    expect(screen.getByText('Working on it...')).toBeOnTheScreen();
+  });
+
+  it('offers only the choices it is given once stuck, and each works', async () => {
+    const wait = jest.fn();
+    const retry = jest.fn();
+    await render(
+      <ProgressLine
+        phase="stuck"
+        stuckWords="Still waiting for the network."
+        actions={[
+          { label: 'Keep waiting', onPress: wait },
+          { label: 'Try again', onPress: retry },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Still waiting for the network.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep waiting' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no buttons before the stuck step', async () => {
+    await render(
+      <ProgressLine phase="explain" actions={[{ label: 'Try again', onPress: jest.fn() }]} />,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});

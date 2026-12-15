@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSequence } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { theme } from '../theme';
 import { liveRegion, useAnnounceChange } from './a11y';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
-import { settle } from './motion';
-import { shakeDistance } from './metrics';
-import { useReducedMotion } from './useReducedMotion';
+import { haptic } from './haptics';
+import { useShake } from './motion';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export const textFieldStates = ['default', 'focused', 'filled', 'error', 'disabled'] as const;
 export type TextFieldState = (typeof textFieldStates)[number];
@@ -78,24 +79,26 @@ export function TextField({
   testID,
   ...inputProps
 }: TextFieldProps) {
-  const reduced = useReducedMotion();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
-  const offset = useSharedValue(0);
-  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
+  const shaker = useShake();
+  const flashStyle = useAnimatedStyle(() => ({
+    backgroundColor:
+      shaker.flash.value > 0
+        ? theme.color.status['danger-bg']
+        : theme.color.background['surface-1'],
+  }));
   const previousError = useRef(error);
 
-  // A new error shakes the box once, then it settles. Reduced motion relies on the colour.
+  // A new error rattles the box once on `shake-field` and taps the error haptic. Reduced motion
+  // swaps the rattle for a two-frame flash; the red border and the words carry the rest.
   useEffect(() => {
     const changed = error !== undefined && error !== previousError.current;
     previousError.current = error;
-    if (!changed || reduced) return;
-    offset.value = withSequence(
-      settle(-shakeDistance, 'snappy', false),
-      settle(shakeDistance, 'snappy', false),
-      settle(0, 'bouncy', false),
-    );
-  }, [error, reduced, offset]);
+    if (!changed) return;
+    shaker.shake();
+    haptic('error');
+  }, [error, shaker]);
 
   const state = forced ?? resolveFieldState({ disabled, error, focused, filled: value !== '' });
   const isDisabled = state === 'disabled';
@@ -105,11 +108,11 @@ export function TextField({
 
   return (
     <View style={styles.container}>
-      <AppText variant="footnote" color="secondary">
+      <AppText variant="subhead" color="secondary">
         {label}
       </AppText>
-      <Animated.View style={shakeStyle}>
-        <Pressable
+      <Animated.View style={shaker.style}>
+        <AnimatedPressable
           testID="text-field-box"
           accessible={false}
           disabled={isDisabled}
@@ -118,9 +121,9 @@ export function TextField({
             styles.box,
             {
               borderColor: borderColors[state],
-              backgroundColor: theme.color.background['surface-1'],
               opacity: isDisabled ? theme.opacity.disabled : 1,
             },
+            flashStyle,
           ]}
         >
           <TextInput
@@ -148,7 +151,7 @@ export function TextField({
             style={[styles.input, theme.typography.body, { color: theme.color.text.primary }]}
           />
           {trailing}
-        </Pressable>
+        </AnimatedPressable>
       </Animated.View>
       {message === undefined ? null : (
         <View {...liveRegion('polite')} style={styles.message}>
@@ -161,7 +164,7 @@ export function TextField({
             />
           ) : null}
           <AppText
-            variant="footnote"
+            variant={showError ? 'callout' : 'footnote'}
             color="secondary"
             style={[styles.messageText, showError ? { color: theme.color.status.danger } : null]}
           >

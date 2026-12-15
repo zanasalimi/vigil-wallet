@@ -189,7 +189,7 @@ describe('HoldButton variants and states', () => {
   it('loading shows a spinner in place of the label and cannot start a hold', async () => {
     const onConfirm = jest.fn();
     await render(<HoldButton onConfirm={onConfirm} state="loading" />);
-    expect(screen.getByTestId('hold-spinner')).toBeOnTheScreen();
+    expect(screen.getByTestId('hold-spinner', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByRole('button')).toBeBusy();
     await press(holdMs * 2);
     expect(onConfirm).not.toHaveBeenCalled();
@@ -320,5 +320,34 @@ describe('HoldButton accessibility', () => {
       await fireEvent.press(screen.getByRole('button'));
       expect(screen.getByText('Tap again to sign')).toBeOnTheScreen();
     });
+  });
+});
+
+describe('HoldButton kit parity', () => {
+  it('draws the dot ring beside the label', async () => {
+    await render(<HoldButton onConfirm={jest.fn()} />);
+    expect(screen.getByTestId('hold-ring', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it('washes primary lightly and destructive more heavily', async () => {
+    const { rerender } = await render(<HoldButton onConfirm={jest.fn()} />);
+    expect(screen.getByTestId('hold-progress')).toHaveStyle({ opacity: 0.1 });
+    await rerender(<HoldButton onConfirm={jest.fn()} variant="destructive" />);
+    expect(screen.getByTestId('hold-progress')).toHaveStyle({ opacity: 0.18 });
+  });
+
+  it('names its action everywhere from one verb', async () => {
+    await render(<HoldButton onConfirm={jest.fn()} verb="revoke" />);
+    expect(screen.getByText('Hold to revoke')).toBeOnTheScreen();
+    expect(screen.getByRole('button')).toHaveProp('accessibilityActions', [
+      { name: 'activate', label: 'Revoke' },
+    ]);
+  });
+
+  it('taps the error haptic when it enters the error state', async () => {
+    const { rerender } = await render(<HoldButton onConfirm={jest.fn()} />);
+    jest.mocked(haptic).mockClear();
+    await rerender(<HoldButton onConfirm={jest.fn()} state="error" />);
+    expect(haptic).toHaveBeenCalledWith('error');
   });
 });

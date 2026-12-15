@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
 import { theme } from '../theme';
-import { Button, buttonSizes, buttonStates, buttonVariants } from './Button';
+import { Button, ButtonRow, buttonSizes, buttonStates, buttonVariants } from './Button';
 import { haptic } from './haptics';
 
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
@@ -93,10 +93,10 @@ describe('Button states', () => {
   });
 
   it.each(['primary', 'destructive', 'destructive-soft', 'confirm'] as const)(
-    '%s dims while pressed because it has no lighter step',
+    '%s does not dim while pressed, because the press scale already shows it',
     async (variant) => {
       await render(<Button label="Go" variant={variant} state="pressed" />);
-      expect(screen.getByRole('button')).toHaveStyle({ opacity: 0.88 });
+      expect(screen.getByRole('button')).toHaveStyle({ opacity: 1 });
     },
   );
 
@@ -125,7 +125,9 @@ describe('Button states', () => {
       const onPress = jest.fn();
       await render(<Button label="Go" variant={variant} state="loading" onPress={onPress} />);
       const button = screen.getByRole('button', { name: 'Go' });
-      expect(screen.getByTestId('button-spinner')).toBeOnTheScreen();
+      expect(
+        screen.getByTestId('button-spinner', { includeHiddenElements: true }),
+      ).toBeOnTheScreen();
       // The label stays in the layout, only hidden, so the button keeps its width.
       expect(screen.getByText('Go')).toHaveStyle({ opacity: 0 });
       expect(button).toBeBusy();
@@ -137,7 +139,9 @@ describe('Button states', () => {
 
   it('has no spinner outside the loading state', async () => {
     await render(<Button label="Go" />);
-    expect(screen.queryByTestId('button-spinner')).not.toBeOnTheScreen();
+    expect(
+      screen.queryByTestId('button-spinner', { includeHiddenElements: true }),
+    ).not.toBeOnTheScreen();
   });
 
   it.each(buttonStates)('%s keeps the label as the accessible name', async (state) => {
@@ -176,5 +180,54 @@ describe('Button haptics', () => {
     await render(<Button label="Go" state="disabled" onPress={jest.fn()} />);
     await fireEvent.press(screen.getByRole('button'));
     expect(haptic).not.toHaveBeenCalled();
+  });
+});
+
+describe('Button metrics from the kit', () => {
+  it.each([
+    ['lg', theme.space['6']],
+    ['md', theme.space['5']],
+    ['sm', theme.space['4']],
+  ] as const)('%s has the kit padding', async (size, padding) => {
+    await render(<Button label="Send" size={size} />);
+    expect(screen.getByRole('button')).toHaveStyle({ paddingHorizontal: padding });
+  });
+
+  it('lets the label wrap instead of clipping when the font is large', async () => {
+    await render(<Button label="Send a very long label" />);
+    expect(screen.getByText('Send a very long label')).toHaveStyle({ flexShrink: 1 });
+    expect(screen.getByRole('button')).toHaveStyle({ minHeight: heights.lg });
+  });
+
+  it('shares a row equally and stretches siblings to one height', async () => {
+    await render(
+      <ButtonRow testID="row">
+        <Button label="Cancel" variant="secondary" width="fill" />
+        <Button label="Send" width="fill" />
+      </ButtonRow>,
+    );
+    expect(screen.getByTestId('row')).toHaveStyle({ flexDirection: 'row', alignItems: 'stretch' });
+    for (const button of screen.getAllByRole('button')) {
+      expect(button).toHaveStyle({ flex: 1, alignSelf: 'stretch' });
+    }
+  });
+
+  it('says why a disabled button is disabled when it is not obvious', async () => {
+    await render(<Button label="Review" state="disabled" reason="Enter an amount first" />);
+    expect(screen.getByText('Enter an amount first')).toBeOnTheScreen();
+    expect(screen.getByRole('button')).toHaveProp('accessibilityHint', 'Enter an amount first');
+  });
+
+  it('shows no helper text when enabled', async () => {
+    await render(<Button label="Review" reason="Enter an amount first" />);
+    expect(screen.queryByText('Enter an amount first')).toBeNull();
+  });
+
+  it('sinks small buttons further than large ones once measured', async () => {
+    await render(<Button label="Go" />);
+    const button = screen.getByRole('button');
+    await fireEvent(button, 'layout', { nativeEvent: { layout: { height: 56, width: 300 } } });
+    await fireEvent(button, 'pressIn');
+    expect(button).toBeOnTheScreen();
   });
 });

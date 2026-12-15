@@ -14,9 +14,6 @@ export const skeletonDelayMs = 150;
 /** How long a hold must last before it signs (motion.md). */
 export const holdDurationMs = theme.motion.duration['hold-to-confirm'];
 
-/** Filled controls have no lighter step to move to, so a press dims them instead. */
-export const pressedDim = 0.88;
-
 /** Smallest touch target on the running platform. */
 export function minTouchTarget(): number {
   return Platform.OS === 'android' ? theme.size['touch-min-android'] : theme.size['touch-min-ios'];
@@ -33,8 +30,8 @@ export function hitSlopFor(height: number): {
   return { top: slop, bottom: slop, left: slop, right: slop };
 }
 
-/** Opacity of the progress fill drawn over a hold button. */
-export const holdFillOpacity = 0.18;
+/** Opacity of the progress fill drawn over a hold button: a faint wash, heavier on red. */
+export const holdFillOpacity = { primary: 0.1, destructive: 0.18 } as const;
 
 /** Fill shown when a hold button is previewed mid-hold. */
 export const holdPreviewProgress = 0.6;

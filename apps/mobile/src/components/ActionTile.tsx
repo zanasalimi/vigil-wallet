@@ -33,7 +33,7 @@ export function ActionTile({
   onPress,
   testID = 'action-tile',
 }: ActionTileProps) {
-  const physics = usePressPhysics('large');
+  const physics = usePressPhysics();
   const disabled = state === 'disabled';
   const primary = variant === 'primary';
   return (

@@ -72,10 +72,25 @@ export const tokens = {
         mass: 1,
         stiffness: 170,
       },
+      heavy: {
+        damping: 30,
+        mass: 1.6,
+        stiffness: 220,
+      },
+      jelly: {
+        damping: 15,
+        mass: 1,
+        stiffness: 300,
+      },
       shake: {
         damping: 7,
         mass: 1,
         stiffness: 700,
+      },
+      'shake-field': {
+        damping: 14,
+        mass: 1,
+        stiffness: 900,
       },
       smooth: {
         damping: 32,
@@ -86,6 +101,16 @@ export const tokens = {
         damping: 36,
         mass: 1,
         stiffness: 520,
+      },
+      'stretch-lead': {
+        damping: 34,
+        mass: 1,
+        stiffness: 620,
+      },
+      'stretch-trail': {
+        damping: 24,
+        mass: 1,
+        stiffness: 260,
       },
     },
   },

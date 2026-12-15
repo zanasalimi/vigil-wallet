@@ -1,21 +1,29 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform, Text } from 'react-native';
 import * as Reanimated from 'react-native-reanimated';
 
 import { theme } from '../theme';
-import * as reduced from './useReducedMotion';
+import { haptic } from './haptics';
+import { setReduceMotion } from '../motion/reduceMotion';
 import { TextField, resolveFieldState, textFieldStates } from './TextField';
 
 jest.mock('react-native-reanimated', () => {
   const actual =
     jest.requireActual<typeof import('react-native-reanimated')>('react-native-reanimated');
-  return { __esModule: true, ...actual, withSequence: jest.fn(actual.withSequence) };
+  return { __esModule: true, ...actual, withSpring: jest.fn(actual.withSpring) };
 });
 
+jest.mock('./haptics', () => ({ haptic: jest.fn() }));
+
 const noop = () => undefined;
+const shakeSpring: unknown = expect.objectContaining({
+  stiffness: 900,
+  damping: 14,
+  velocity: -900,
+});
 
 afterEach(() => {
-  jest.mocked(Reanimated.withSequence).mockClear();
+  jest.mocked(Reanimated.withSpring).mockClear();
   jest.restoreAllMocks();
 });
 
@@ -170,13 +178,21 @@ describe('TextField states', () => {
 });
 
 describe('TextField error motion', () => {
-  it('shakes once when an error appears', async () => {
+  afterEach(async () => {
+    await act(() => {
+      setReduceMotion(false);
+    });
+  });
+
+  it('shakes once on the shake spring when an error appears, with the error haptic', async () => {
     const { rerender } = await render(<TextField label="L" value="x" onChangeText={noop} />);
-    expect(Reanimated.withSequence).not.toHaveBeenCalled();
+    expect(Reanimated.withSpring).not.toHaveBeenCalled();
     await rerender(<TextField label="L" value="x" error="Bad." onChangeText={noop} />);
-    expect(Reanimated.withSequence).toHaveBeenCalledTimes(1);
+    expect(Reanimated.withSpring).toHaveBeenCalledTimes(1);
+    expect(Reanimated.withSpring).toHaveBeenCalledWith(0, shakeSpring);
+    expect(haptic).toHaveBeenCalledWith('error');
     await rerender(<TextField label="L" value="xy" error="Bad." onChangeText={noop} />);
-    expect(Reanimated.withSequence).toHaveBeenCalledTimes(1);
+    expect(Reanimated.withSpring).toHaveBeenCalledTimes(1);
   });
 
   it('shakes again when a new error replaces the old one', async () => {
@@ -184,14 +200,17 @@ describe('TextField error motion', () => {
       <TextField label="L" value="x" error="Bad." onChangeText={noop} />,
     );
     await rerender(<TextField label="L" value="x" error="Worse." onChangeText={noop} />);
-    expect(Reanimated.withSequence).toHaveBeenCalledTimes(1);
+    expect(Reanimated.withSpring).toHaveBeenCalledTimes(1);
   });
 
-  it('does not shake under reduce motion, the colour change carries the error', async () => {
-    jest.spyOn(reduced, 'useReducedMotion').mockReturnValue(true);
+  it('does not move under reduce motion, the colour change and haptic carry the error', async () => {
+    await act(() => {
+      setReduceMotion(true);
+    });
     const { rerender } = await render(<TextField label="L" value="x" onChangeText={noop} />);
     await rerender(<TextField label="L" value="x" error="Bad." onChangeText={noop} />);
-    expect(Reanimated.withSequence).not.toHaveBeenCalled();
+    expect(Reanimated.withSpring).not.toHaveBeenCalled();
+    expect(haptic).toHaveBeenCalledWith('error');
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
       borderColor: theme.color.status.danger,
     });

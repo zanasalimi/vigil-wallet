@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { theme } from '../theme';
 import { AppText, type TextVariant } from './AppText';
 import { haptic } from './haptics';
-import { hitSlopFor, pressedDim } from './metrics';
-import { usePressPhysics, type PressScale } from './motion';
+import { hitSlopFor } from './metrics';
+import { usePressPhysics } from './motion';
+import { Spinner } from './Spinner';
 
 export const buttonVariants = [
   'primary',
@@ -39,9 +40,12 @@ export interface ButtonProps {
   size?: ButtonSize;
   /** Forces a state for previews; a live press shows the pressed treatment on its own. */
   state?: ButtonState;
-  width?: 'full' | 'auto';
+  /** `fill` shares a row equally with its siblings, which then end up the same height. */
+  width?: 'full' | 'auto' | 'fill';
   icon?: ReactNode;
   hint?: string;
+  /** Why the button is disabled, shown under it when the cause is not obvious. */
+  reason?: string;
   testID?: string;
 }
 
@@ -90,7 +94,6 @@ interface Metrics {
   paddingX: number;
   gap: number;
   type: TextVariant;
-  press: PressScale;
 }
 
 const metrics: Readonly<Record<ButtonSize, Metrics>> = {
@@ -99,21 +102,18 @@ const metrics: Readonly<Record<ButtonSize, Metrics>> = {
     paddingX: theme.space['6'],
     gap: theme.space['2'],
     type: 'headline',
-    press: 'large',
   },
   md: {
     height: theme.size['button-md'],
     paddingX: theme.space['5'],
     gap: theme.space['2'],
     type: 'body',
-    press: 'medium',
   },
   sm: {
     height: theme.size['button-sm'],
-    paddingX: theme.space['3.5'],
+    paddingX: theme.space['4'],
     gap: theme.space['1.5'],
     type: 'subhead',
-    press: 'small',
   },
 };
 
@@ -140,10 +140,11 @@ export function Button({
   width = 'full',
   icon,
   hint,
+  reason,
   testID,
 }: ButtonProps) {
   const [livePressed, setLivePressed] = useState(false);
-  const physics = usePressPhysics(metrics[size].press);
+  const physics = usePressPhysics();
   const { height, paddingX, gap, type } = metrics[size];
   const palette = buttonColors[variant];
 
@@ -151,6 +152,7 @@ export function Button({
   const pressed = !inert && (state === 'pressed' || livePressed);
   const background =
     pressed && palette.pressedBackground !== null ? palette.pressedBackground : palette.background;
+  const showReason = state === 'disabled' && reason !== undefined;
 
   function handlePress() {
     if (inert) return;
@@ -158,16 +160,17 @@ export function Button({
     onPress?.();
   }
 
-  return (
+  const button = (
     <AnimatedPressable
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint={hint}
+      accessibilityHint={hint ?? (showReason ? reason : undefined)}
       accessibilityState={{ disabled: inert, busy: state === 'loading' }}
       disabled={inert}
       hitSlop={hitSlopFor(height)}
       onPress={handlePress}
+      onLayout={physics.onLayout}
       onPressIn={() => {
         setLivePressed(true);
         physics.pressIn();
@@ -179,19 +182,16 @@ export function Button({
       style={[
         styles.base,
         {
+          // A minimum, so a larger system font grows the button instead of clipping its text.
           minHeight: height,
           borderRadius: height / 2,
           paddingHorizontal: paddingX,
           gap,
           backgroundColor: background,
-          alignSelf: width === 'full' ? 'stretch' : 'flex-start',
-          opacity:
-            state === 'disabled'
-              ? theme.opacity.disabled
-              : pressed && palette.pressedBackground === null
-                ? pressedDim
-                : 1,
+          alignSelf: width === 'auto' ? 'flex-start' : 'stretch',
+          opacity: state === 'disabled' ? theme.opacity.disabled : 1,
         },
+        width === 'fill' ? styles.fill : null,
         physics.style,
       ]}
     >
@@ -199,18 +199,32 @@ export function Button({
       <AppText
         variant={type}
         weight="600"
-        style={[{ color: palette.foreground }, state === 'loading' ? styles.hidden : null]}
+        style={[
+          styles.label,
+          { color: palette.foreground },
+          state === 'loading' ? styles.hidden : null,
+        ]}
       >
         {label}
       </AppText>
       {state === 'loading' ? (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <View style={styles.spinner}>
-            <ActivityIndicator testID="button-spinner" color={palette.foreground} />
+            <Spinner testID="button-spinner" color={palette.foreground} />
           </View>
         </View>
       ) : null}
     </AnimatedPressable>
+  );
+
+  if (!showReason) return button;
+  return (
+    <View style={[styles.reasoned, width === 'auto' ? null : styles.fillRow]}>
+      {button}
+      <AppText variant="footnote" color="secondary" style={styles.reason}>
+        {reason}
+      </AppText>
+    </View>
   );
 }
 
@@ -218,6 +232,32 @@ Button.Icon = Icon;
 
 const styles = StyleSheet.create({
   base: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  fill: { flex: 1 },
+  fillRow: { alignSelf: 'stretch' },
+  label: { flexShrink: 1, textAlign: 'center' },
   hidden: { opacity: 0 },
   spinner: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  reasoned: { gap: theme.space['2'] },
+  reason: { textAlign: 'center' },
+});
+
+export interface ButtonRowProps {
+  children: ReactNode;
+  testID?: string;
+}
+
+/**
+ * Buttons side by side. Every child takes an equal share and the row stretches them to the height
+ * of the tallest, so a label that wraps at a large font size never leaves its sibling shorter.
+ */
+export function ButtonRow({ children, testID }: ButtonRowProps) {
+  return (
+    <View testID={testID} style={rowStyles.row}>
+      {children}
+    </View>
+  );
+}
+
+const rowStyles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'stretch', gap: theme.space['2'] },
 });

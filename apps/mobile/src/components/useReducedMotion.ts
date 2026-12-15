@@ -1,23 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo } from 'react-native';
 
-/** Follows the system reduce-motion setting live, unlike Reanimated's start-up snapshot. */
+import { getReduceMotion, subscribeReduceMotion } from '../motion/reduceMotion';
+
+/** Follows the system reduce-motion setting live; the first render already has the real value. */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (active) setReduced(enabled);
-      })
-      .catch(() => undefined);
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
-  return reduced;
+  return useSyncExternalStore(subscribeReduceMotion, getReduceMotion, getReduceMotion);
 }
 
 /** Follows whether a screen reader is running, which swaps gestures for explicit actions. */

@@ -1,0 +1,81 @@
+import { theme } from '../theme';
+import {
+  clearanceAboveTabBar,
+  columnWidth,
+  footerInset,
+  isCompactHeight,
+  maxContentWidth,
+  sideInset,
+  windowClassFor,
+} from './metrics';
+
+const none = { top: 0, bottom: 0, left: 0, right: 0 };
+
+describe('windowClassFor', () => {
+  it.each([
+    [344, 'narrow'],
+    [360, 'narrow'],
+    [361, 'standard'],
+    [599, 'standard'],
+    [600, 'medium'],
+    [839, 'medium'],
+    [840, 'expanded'],
+    [1280, 'expanded'],
+  ] as const)('puts %d dp in %s', (width, expected) => {
+    expect(windowClassFor(width)).toBe(expected);
+  });
+});
+
+describe('isCompactHeight', () => {
+  it('flags a 640 dp window and not a 700 dp one', () => {
+    expect(isCompactHeight(640)).toBe(true);
+    expect(isCompactHeight(699)).toBe(true);
+    expect(isCompactHeight(700)).toBe(false);
+  });
+});
+
+describe('maxContentWidth', () => {
+  it('is 560 for screens and 480 for sheets, dialogs and the lock screen', () => {
+    expect(maxContentWidth('screen')).toBe(560);
+    expect(maxContentWidth('sheet')).toBe(480);
+  });
+});
+
+describe('columnWidth', () => {
+  it('uses the whole window below the cap and centres the capped column above it', () => {
+    expect(columnWidth(390, 'screen')).toBe(390);
+    expect(columnWidth(900, 'screen')).toBe(560);
+    expect(columnWidth(900, 'sheet')).toBe(480);
+  });
+});
+
+describe('sideInset', () => {
+  it('never drops below the gutter', () => {
+    expect(sideInset(none)).toBe(theme.space['screen-gutter']);
+  });
+
+  it('follows the larger of the two sides when a cutout is wider than the gutter', () => {
+    expect(sideInset({ ...none, left: 47, right: 0 })).toBe(47);
+    expect(sideInset({ ...none, left: 0, right: 52 })).toBe(52);
+  });
+});
+
+describe('footerInset', () => {
+  it('keeps the gutter under a button when there is no system inset', () => {
+    expect(footerInset(0)).toBe(theme.space['4']);
+  });
+
+  it('uses the system inset when it is larger', () => {
+    expect(footerInset(34)).toBe(34);
+  });
+});
+
+describe('clearanceAboveTabBar', () => {
+  it('is the measured bar, the bottom inset and the section gap', () => {
+    expect(clearanceAboveTabBar(64, 34)).toBe(64 + 34 + theme.space['6']);
+  });
+
+  it('grows with a taller bar so large text never hides the last row', () => {
+    expect(clearanceAboveTabBar(96, 0)).toBe(96 + theme.space['6']);
+  });
+});
