@@ -139,8 +139,7 @@ class VaultTest {
     vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
     assertEquals(Vault.Flags(), vault.flags())
     vault.writeFlags(Vault.Flags(biometricEnrolled = true))
-    vault.writeFlags(vault.flags().copy(passcode = true))
-    assertEquals(Vault.Flags(biometricEnrolled = true, passcode = true), vault.flags())
+    assertEquals(Vault.Flags(biometricEnrolled = true), vault.flags())
     assertTrue(vault.isProvisioned())
   }
 

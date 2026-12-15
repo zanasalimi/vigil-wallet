@@ -63,21 +63,27 @@ import app.vigil.signer.logic.IntegrityCache
 import app.vigil.signer.logic.Encoding
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.logic.LockedOutException
-import app.vigil.signer.logic.PadVerdict
-import app.vigil.signer.logic.PinCheck
-import app.vigil.signer.logic.PinKind
-import app.vigil.signer.logic.PinRules
+import app.vigil.signer.logic.ConfirmResult
+import app.vigil.signer.logic.OwnPromptMarker
+import app.vigil.signer.logic.SecretOutcome
+import app.vigil.signer.logic.SecretPurpose
+import app.vigil.signer.logic.SecretStage
+import app.vigil.signer.logic.StageKind
+import app.vigil.signer.logic.SubmitLabel
+import app.vigil.signer.logic.withWiped
 import app.vigil.signer.logic.SeedWords
 import app.vigil.signer.logic.WordCheckFactory
-import app.vigil.signer.logic.padVerdict
 import app.vigil.signer.logic.wipe
 import app.vigil.signer.ui.ConfirmationSheet
 import app.vigil.signer.ui.Copy
-import app.vigil.signer.ui.PadState
+import app.vigil.signer.ui.FieldState
+import app.vigil.signer.ui.HoldEvent
+import app.vigil.signer.ui.HoldWindow
+import app.vigil.signer.ui.SecretEncoding
+import app.vigil.signer.ui.SecretEvent
+import app.vigil.signer.ui.SecretWindow
+import app.vigil.signer.ui.SecretWindowSpec
 import app.vigil.signer.ui.PickerEvent
-import app.vigil.signer.ui.PinEvent
-import app.vigil.signer.ui.PinPad
-import app.vigil.signer.ui.PinPadSpec
 import app.vigil.signer.ui.SeedCheck
 import app.vigil.signer.ui.SeedEvent
 import app.vigil.signer.ui.CompareEvent
@@ -89,6 +95,7 @@ import app.vigil.signer.ui.SeedReveal
 import app.vigil.signer.ui.SheetEvent
 import app.vigil.signer.ui.WordPickerView
 import app.vigil.signer.ui.toLookup
+import android.os.SystemClock
 import java.io.File
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
@@ -146,7 +153,9 @@ class SignerController(
   private val currentActivity: () -> Activity?,
   private val keyCore: KeyCore?,
   private val documents: Documents,
-) {
+  /** Marks the system prompts this controller opens, so they start no auto-lock. */
+  private val marker: OwnPromptMarker = OwnPromptMarker { SystemClock.elapsedRealtime() },
+) : SecretHost {
   private val keys = KeystoreKeys(context)
   private val files = FileBlobs(File(context.noBackupFilesDir, "vigil"))
   private val wrapper by lazy { keys.wrapper() }
@@ -159,6 +168,10 @@ class SignerController(
   private val hideHooks = LinkedHashSet<() -> Unit>()
   private val random = SecureRandom()
   private var session: CoreSession? = null
+  private val stage = SecretStage()
+
+  /** The open slot was opened with a secret that may no longer be set, such as an old PIN. */
+  private var mustSetPassword = false
 
   private val core: KeyCore
     get() = keyCore ?: throw SignerUnavailable()
@@ -299,23 +312,19 @@ class SignerController(
     // authenticated erase has to come first.
     if (runCatching { vault.isProvisioned() }.getOrDefault(true)) return ProvisionOutcome.Failed("already_provisioned")
     if (!keys.supported) return ProvisionOutcome.Failed("hardware")
-    var pin: ByteArray? = null
-    return try {
-      val entered = askNewPin() ?: return ProvisionOutcome.Cancelled
-      pin = entered
-      // The seed stays open: onboarding shows and checks the words after the PIN is set, and
-      // JavaScript drops it with discardSeed once it is done.
+    val entered = newPassword() ?: return ProvisionOutcome.Cancelled
+    // The seed stays open: onboarding shows and checks the words after the password is set, and
+    // JavaScript drops it with discardSeed once it is done.
+    return withWiped(entered) {
       installKeys(entered, backupFile = null) { params, presenceA, presenceB ->
         core.provision(seed, mode, entered, params, presenceA, presenceB, keys)
       }
-    } finally {
-      pin?.wipe()
     }
   }
 
   /** Creates the slot keys, lets [derive] build the sealed blobs, stores them and opens the session. */
   private suspend fun installKeys(
-    pin: ByteArray,
+    password: ByteArray,
     backupFile: ByteArray?,
     derive: (KdfParams, ByteArray?, ByteArray?) -> Provisioned,
   ): ProvisionOutcome {
@@ -326,7 +335,7 @@ class SignerController(
         cleanUpProvisioning()
         return ProvisionOutcome.Failed("hardware")
       }
-      // A device with no screen lock gets no presence keys; every signature then takes the PIN.
+      // A device with no screen lock gets no presence keys; every signature then takes the password.
       val presence = if (keys.hasScreenLock) {
         SlotLetter.entries.map { keys.createPresenceKey(it) }
       } else {
@@ -334,9 +343,10 @@ class SignerController(
       }
       val provisioned = withContext(Dispatchers.Default) { derive(params, presence?.get(0), presence?.get(1)) }
       vault.writeProvisioned(provisioned, ByteArray(BioBlob.SIZE).also(random::nextBytes), backupFile)
-      vault.writeFlags(Vault.Flags(passcode = pin.size != PinRules.DIGITS))
+      vault.writeFlags(Vault.Flags())
       counter.initialize()
-      session = openSession(pin)
+      session = openSession(password)
+      mustSetPassword = false
       ProvisionOutcome.Provisioned(presenceKeys = presence != null)
     } catch (failure: KeyFailure) {
       cleanUpProvisioning()
@@ -363,107 +373,62 @@ class SignerController(
 
   // Unlock and lock ------------------------------------------------------------------------
 
-  /** Shows the lock screen and returns once the wallet is open. It cannot be dismissed. */
+  /**
+   * The biometric unlock. The password is typed into the lock screen's own field and arrives in
+   * [submitSecret]. While the password is required, or the attempts are locked out, this resolves
+   * false without showing a prompt.
+   */
   suspend fun unlock(): Boolean = flow.withLock { unlockLocked() }
 
   private suspend fun unlockLocked(): Boolean {
-    val passcode = vault.flags().passcode
-    val spec = PinPadSpec(
-      title = Copy.LOCK_TITLE,
-      body = if (passcode) Copy.LOCK_PASSCODE else Copy.LOCK_PIN,
-      kind = if (passcode) PinKind.Passcode else PinKind.Digits,
-      canSwitchKind = true,
-      biometricKey = vault.flags().biometricEnrolled,
-      cancellable = false,
-    )
-    var pad = openPad(spec)
-    val unregister = register { pad.events.trySend(PinEvent.Cancel) }
-    try {
-      renderGate(pad)
-      if (vault.flags().biometricEnrolled && counter.gate() == AttemptGate.Open && tryBiometricUnlock(pad)) return true
-      while (true) {
-        when (val event = pad.events.receive()) {
-          PinEvent.Cancel -> return false
-          PinEvent.Biometric -> if (counter.gate() == AttemptGate.Open && tryBiometricUnlock(pad)) return true
-          is PinEvent.SwitchKind -> {
-            onMain { pad.dismiss() }
-            pad = openPad(spec.copy(kind = event.kind, body = if (event.kind == PinKind.Passcode) Copy.LOCK_PASSCODE else Copy.LOCK_PIN))
-            renderGate(pad)
-          }
-          is PinEvent.Submit -> if (submitUnlock(pad, event.pin)) return true
-        }
-      }
-    } finally {
-      unregister()
-      onMain { pad.dismiss() }
+    if (session != null) return true
+    if (!vault.flags().biometricEnrolled || passwordRequiredNow() || counter.gate() is AttemptGate.LockedOut) return false
+    return tryBiometricUnlock()
+  }
+
+  /**
+   * True after a restart, after 72 hours without the password, after five failed biometric scans
+   * and after the enrolled biometrics changed. The lock screen then offers only the field.
+   */
+  fun passwordRequired(): Boolean = passwordRequiredNow()
+
+  private fun passwordRequiredNow(): Boolean {
+    dropChangedBiometrics()
+    return counter.passwordRequired()
+  }
+
+  // A key invalidated by a change to the enrolled fingerprints or face can never open again.
+  // Biometric unlock is switched off for both personas, so it is offered for enrolment again.
+  private fun dropChangedBiometrics() {
+    val flags = runCatching { vault.flags() }.getOrNull() ?: return
+    if (!flags.biometricEnrolled) return
+    val usable = keys.hasBioKey() && try {
+      keys.bioCipher(Cipher.DECRYPT_MODE, BioBlob.nonce(vault.bioBlob())) != null
+    } catch (failure: HardwareFailure) {
+      false
     }
+    if (usable) return
+    keys.deleteBioKey()
+    vault.writeFlags(flags.copy(biometricEnrolled = false))
   }
 
-  private suspend fun submitUnlock(pad: PinPad, pin: ByteArray): Boolean {
-    try {
-      // Input that cannot be any PIN is turned away without costing an attempt.
-      val format = PinRules.check(if (pin.size == PinRules.DIGITS) PinKind.Digits else PinKind.Passcode, pin)
-      if (format == PinCheck.BadCharacters || format == PinCheck.TooShort) {
-        onMain { pad.render(PadState.Wrong(Copy.WRONG_PIN)) }
-        return false
-      }
-      counter.begin()
-      onMain { pad.render(PadState.Unlocking) }
-      val opened = try {
-        openSession(pin)
-      } catch (failure: UnlockFailure) {
-        onMain { pad.render(failedPadState(failure)) }
-        return false
-      }
-      counter.succeeded()
-      session = opened
-      return true
-    } catch (locked: LockedOutException) {
-      onMain { pad.render(lockedOutState()) }
-      return false
-    } finally {
-      pin.wipe()
-    }
-  }
-
-  private fun failedPadState(failure: UnlockFailure): PadState {
-    return when (padVerdict(counter.gate(), failure.code == UnlockFailureCode.WrongPin, counter.failedAttempts)) {
-      PadVerdict.LockedOut -> lockedOutState()
-      PadVerdict.Failed -> PadState.Wrong(Copy.PIN_FAILED)
-      PadVerdict.WrongPinWarning -> PadState.Wrong(Copy.WRONG_PIN_WARNING)
-      PadVerdict.WrongPin -> PadState.Wrong(Copy.WRONG_PIN)
-    }
-  }
-
-  private fun lockedOutState(): PadState =
-    PadState.LockedOut { (counter.gate() as? AttemptGate.LockedOut)?.remainingMillis ?: 0 }
-
-  private suspend fun renderGate(pad: PinPad) {
-    if (counter.gate() is AttemptGate.LockedOut) onMain { pad.render(lockedOutState()) }
-  }
-
-  private suspend fun openSession(pin: ByteArray): CoreSession {
+  private suspend fun openSession(password: ByteArray): CoreSession {
     val (slotA, slotB) = vault.slots()
-    return withContext(Dispatchers.Default) { core.unlock(pin, slotA, slotB, keys) }
+    return withContext(Dispatchers.Default) { core.unlock(password, slotA, slotB, keys) }
   }
 
   /** One biometric prompt, bound to the cipher that opens both slots' keys. */
-  private suspend fun tryBiometricUnlock(pad: PinPad): Boolean {
+  private suspend fun tryBiometricUnlock(): Boolean {
     val prompts = prompts() ?: return false
     val (slotA, slotB) = vault.slots()
     val blob = vault.bioBlob()
     val cipher = try {
       keys.bioCipher(Cipher.DECRYPT_MODE, BioBlob.nonce(blob)) ?: return false
     } catch (failure: HardwareFailure) {
-      return biometricChanged(pad)
-    }
-    val result = onMain {
-      prompts.biometricCipher(Copy.UNLOCK_TITLE, "", Copy.USE_DEVICE_PIN, cipher)
-    }
-    if (result !is PromptResult.Success) {
-      if (result == PromptResult.LockedOut) onMain { pad.render(PadState.Wrong(Copy.BIOMETRIC_LOCKED)) }
       return false
     }
+    val result = onMain { prompts.biometricCipher(Copy.UNLOCK_TITLE, "", Copy.CANCEL, cipher) }
+    if (result !is PromptResult.Success) return false
     val plaintext = try {
       result.value.doFinal(BioBlob.ciphertext(blob))
     } catch (failure: GeneralSecurityException) {
@@ -474,7 +439,8 @@ class SignerController(
     plaintext.wipe()
     return try {
       session = withContext(Dispatchers.Default) { core.unlockWithKeys(keyA, keyB, slotA, slotB) }
-      counter.succeeded()
+      mustSetPassword = false
+      counter.biometricSucceeded()
       true
     } catch (failure: UnlockFailure) {
       false
@@ -484,21 +450,115 @@ class SignerController(
     }
   }
 
-  // The fingerprints changed: biometric unlock is off until the PIN is used and it is offered again.
-  private suspend fun biometricChanged(pad: PinPad): Boolean {
-    keys.deleteBioKey()
-    onMain { pad.render(PadState.Wrong(Copy.BIOMETRIC_CHANGED_BODY)) }
-    return false
+  // The embedded password field -------------------------------------------------------------
+
+  override fun normalise(text: String): ByteArray? = runCatching { core.normalisePassword(text) }.getOrNull()
+
+  override fun settable(password: ByteArray): Boolean = runCatching { core.passwordSettable(password) }.getOrDefault(false)
+
+  /** Carries out what the field's purpose says with [secret], which is wiped here whatever happens. */
+  override suspend fun submitSecret(purpose: SecretPurpose, secret: ByteArray): SecretOutcome =
+    flow.withLock {
+      withWiped(secret) {
+        try {
+          submitLocked(purpose, it)
+        } catch (unavailable: SignerUnavailable) {
+          SecretOutcome.Failed
+        } catch (failure: KeyFailure) {
+          SecretOutcome.Failed
+        } catch (failure: GeneralSecurityException) {
+          SecretOutcome.Failed
+        }
+      }
+    }
+
+  private suspend fun submitLocked(purpose: SecretPurpose, secret: ByteArray): SecretOutcome =
+    when (purpose) {
+      SecretPurpose.Unlock -> unlockWithPassword(secret)
+      SecretPurpose.Set -> stageNew(StageKind.New, secret)
+      // Only the step that replaces an old PIN may set a password without the current one.
+      SecretPurpose.Change -> if (session != null && mustSetPassword) stageNew(StageKind.Change, secret) else SecretOutcome.Failed
+      SecretPurpose.Second -> if (session != null) stageNew(StageKind.Second, secret) else SecretOutcome.Failed
+      SecretPurpose.ConfirmSet -> confirmStaged(secret)
+      SecretPurpose.Erase -> eraseWithPassword(secret)
+      // A signature is confirmed in the signing sheet, never from a screen JavaScript draws.
+      SecretPurpose.SignFallback -> SecretOutcome.Failed
+    }
+
+  private suspend fun unlockWithPassword(password: ByteArray): SecretOutcome {
+    if (session != null) return SecretOutcome.Failed
+    return when (val result = withContext(Dispatchers.Default) { flows.unlockWithPassword(core, password, keys) }) {
+      is WalletFlows.PasswordUnlock.Opened -> {
+        session = result.session
+        mustSetPassword = result.mustSetPassword
+        stage.clear()
+        SecretOutcome.Unlocked(result.mustSetPassword)
+      }
+      is WalletFlows.PasswordUnlock.Refused -> result.outcome
+    }
+  }
+
+  private suspend fun stageNew(kind: StageKind, secret: ByteArray): SecretOutcome {
+    if (!withContext(Dispatchers.Default) { settable(secret) }) return SecretOutcome.Weak
+    stage.stage(kind, secret.copyOf())
+    return SecretOutcome.Done
+  }
+
+  private suspend fun confirmStaged(repeat: ByteArray): SecretOutcome =
+    when (val result = stage.confirm(repeat.copyOf())) {
+      ConfirmResult.Mismatch -> SecretOutcome.Mismatch
+      ConfirmResult.NothingStaged -> SecretOutcome.Failed
+      is ConfirmResult.Matched -> if (result.kind == StageKind.Change) commitChange() else SecretOutcome.Done
+    }
+
+  private suspend fun commitChange(): SecretOutcome {
+    val open = session ?: return SecretOutcome.Failed
+    val next = stage.take(StageKind.Change) ?: return SecretOutcome.Failed
+    return withWiped(next) {
+      val outcome = withContext(Dispatchers.Default) { flows.changePassword(core, open, it, keys) }
+      if (outcome == SecretOutcome.Done) mustSetPassword = false
+      outcome
+    }
+  }
+
+  private suspend fun eraseWithPassword(password: ByteArray): SecretOutcome {
+    val slot = session?.slot() ?: return SecretOutcome.Failed
+    val outcome = withContext(Dispatchers.Default) { flows.verifyPassword(core, slot, password, keys) }
+    if (outcome == SecretOutcome.Done) eraseEverything()
+    return outcome
   }
 
   /** Words hide the moment the app leaves the foreground. */
   fun onBackground() {
+    marker.enteredBackground()
     hideHooks.toList().forEach { it() }
+  }
+
+  fun onForeground() = marker.becameActive()
+
+  /** The device screen went off: the wallet locks whether or not a prompt was marked. */
+  fun onDeviceLocked() {
+    marker.deviceLocked()
+    lock()
+  }
+
+  /** Marks a system prompt JavaScript is about to open as the app's own. */
+  fun markOwnPrompt() = marker.mark()
+
+  /** How long ago a marked prompt opened, or null when none is live. */
+  fun ownPromptAgeMs(): Long? = marker.ageMillis()
+
+  /** Runs [hide] when the app leaves the foreground, until the returned handle is called. */
+  override fun onHide(hide: () -> Unit): () -> Unit {
+    hideHooks += hide
+    return { hideHooks -= hide }
   }
 
   fun lock() {
     session?.close()
     session = null
+    mustSetPassword = false
+    stage.clear()
     storeToken = null
     pairing?.cancel()
     pairing = null
@@ -513,7 +573,7 @@ class SignerController(
     val open = session ?: return "unavailable"
     val prompts = prompts() ?: return "unavailable"
     if (!prompts.biometricsEnrolled) return "unavailable"
-    if (!confirmCurrentPin(open.slot(), Copy.CURRENT_PIN_TITLE)) return "cancelled"
+    if (!askCurrentPassword(open.slot(), Copy.BIOMETRIC_ENROL_TITLE)) return "cancelled"
     val blob = vault.bioBlob()
     // The other slot's key lives in the same ciphertext, so it is read out first to be sealed again.
     var other: ByteArray? = null
@@ -558,7 +618,7 @@ class SignerController(
 
   /**
    * One ciphertext holds both slots' keys, so turning biometrics off drops the key and the file
-   * for both personas without a prompt; the other persona simply falls back to its PIN. Which
+   * for both personas without a prompt; the other persona simply falls back to its password. Which
    * persona was enrolled is never revealed, so the shared flag stays on.
    */
   suspend fun disableBiometrics() {
@@ -569,39 +629,27 @@ class SignerController(
     }
   }
 
-  // PIN change and recovery phrase -------------------------------------------------------------
+  // Password change and recovery phrase -------------------------------------------------------
 
-  suspend fun changePin(): String = flow.withLock { changePinLocked() }
+  /** The current password, then a new one and its repeat, all in native windows. */
+  suspend fun changePassword(): String = flow.withLock { changePasswordLocked() }
 
-  private suspend fun changePinLocked(): String {
+  private suspend fun changePasswordLocked(): String {
     val open = session ?: return "failed"
-    var current: ByteArray? = null
-    var next: ByteArray? = null
-    try {
-      current = askExistingPin(Copy.CURRENT_PIN_TITLE) { pin -> verify(open.slot(), pin) } ?: return "cancelled"
-      while (true) {
-        next = askNewPin(Copy.NEW_PIN_TITLE) ?: return "cancelled"
-        val (slotA, slotB) = vault.slots()
-        val otherSlot = if (open.slot() == SlotLetter.A) slotB else slotA
-        try {
-          counter.begin()
-          val blob = withContext(Dispatchers.Default) { open.changePin(next, otherSlot, keys) }
-          vault.writeSlot(open.slot(), blob)
-          counter.succeeded()
-          vault.writeFlags(vault.flags().copy(passcode = next.size != PinRules.DIGITS))
+    if (!askCurrentPassword(open.slot(), Copy.PASSWORD_CHANGE_TITLE)) return "cancelled"
+    var notice: String? = null
+    while (true) {
+      val next = askNewPassword(Copy.PASSWORD_CHANGE_TITLE, "", Copy.PASSWORD_NEW, Copy.PASSWORD_REPEAT, notice = notice) ?: return "cancelled"
+      val outcome = withWiped(next) { withContext(Dispatchers.Default) { flows.changePassword(core, open, it, keys) } }
+      when (outcome) {
+        SecretOutcome.Done -> {
+          mustSetPassword = false
           return "changed"
-        } catch (failure: KeyFailure) {
-          // A refusal because the new PIN opens the other slot reads exactly like a weak PIN.
-          if (failure.code != KeyFailureCode.PinsEqual) return "failed"
-          next.wipe()
-          next = null
-        } catch (locked: LockedOutException) {
-          return "failed"
         }
+        // A password that opens the other slot is refused in the same words as a weak one.
+        SecretOutcome.DifferentRequired, SecretOutcome.Weak -> notice = Copy.PASSWORD_DIFFERENT
+        else -> return "failed"
       }
-    } finally {
-      current?.wipe()
-      next?.wipe()
     }
   }
 
@@ -611,26 +659,27 @@ class SignerController(
     val open = session ?: return "failed"
     var indices: IntArray? = null
     return try {
-      var pin: ByteArray? = null
       var packed: ByteArray? = null
       try {
-        pin = askExistingPin(Copy.CURRENT_PIN_TITLE) { entered ->
-          counter.begin()
+        val accepted = askPassword(currentSpec(Copy.PASSWORD_CURRENT)) { entered ->
           try {
+            counter.begin()
             packed = withContext(Dispatchers.Default) { open.revealSeed(entered, keys) }
-            counter.succeeded()
-            true
+            counter.passwordSucceeded()
+            SecretOutcome.Done
+          } catch (locked: LockedOutException) {
+            SecretOutcome.LockedOut(locked.remainingMillis)
           } catch (failure: KeyFailure) {
-            if (failure.code == KeyFailureCode.WrongPin) false else throw failure
+            if (failure.code == KeyFailureCode.WrongPassword) flows.refusal(wrongPassword = true) else throw failure
           }
-        } ?: return "cancelled"
+        }
+        if (!accepted) return "cancelled"
         if (keys.hasScreenLock) {
           val prompts = prompts() ?: return "failed"
           if (onMain { prompts.deviceCredential(Copy.PRESENCE_TITLE) } !is PromptResult.Success) return "cancelled"
         }
         indices = SeedWords.unpack(packed ?: return "failed")
       } finally {
-        pin?.wipe()
         packed?.wipe()
       }
       val phrase = indices ?: return "failed"
@@ -956,7 +1005,7 @@ class SignerController(
         },
         authorize = {
           val slot = session?.slot() ?: return@forgotten false
-          confirmCurrentPin(slot, Copy.FORGET_PIN_TITLE)
+          askCurrentPassword(slot, Copy.FORGET_PIN_TITLE)
         },
       )
     }
@@ -976,41 +1025,76 @@ class SignerController(
   /** The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan. */
   fun pairAbandon() = pairingFlow().abandon()
 
-  // Second PIN, backup file and restore ------------------------------------------------------
+  // Second password, backup file and restore --------------------------------------------------
 
-  suspend fun setDuress(): String = flow.withLock { setDuressLocked() }
+  /**
+   * Seals the other slot under a new second password, from either persona with the same work:
+   * the open persona's password, the new password and its repeat (or the one a screen staged),
+   * a hold, the user's presence, then the seal.
+   */
+  suspend fun setSecondPassword(): String = flow.withLock { setSecondPasswordLocked() }
 
-  private suspend fun setDuressLocked(): String {
+  private suspend fun setSecondPasswordLocked(): String {
     val open = session ?: return "failed"
-    var pin: ByteArray? = null
-    try {
-      while (true) {
-        val entered = askNewPin(Copy.DURESS_TITLE) ?: return "cancelled"
-        pin = entered
-        // The second persona has its own presence key; its public half is sealed into the slot.
-        val presence = if (keys.hasScreenLock) keys.createPresenceKey(SlotLetter.B) else null
-        try {
-          counter.begin()
-          withContext(Dispatchers.Default) { flows.sealDecoy(open, entered, presence, keys) }
-          counter.succeeded()
-          return "set"
-        } catch (failure: KeyFailure) {
-          // A PIN equal to the real one is refused with the same wording as a weak PIN.
-          if (failure.code != KeyFailureCode.PinsEqual) return "failed"
-          entered.wipe()
-          pin = null
-        }
+    if (!askCurrentPassword(open.slot(), Copy.DURESS_SECOND_TITLE)) return "cancelled"
+    var notice: String? = null
+    while (true) {
+      val next = stage.take(StageKind.Second)
+        ?: askNewPassword(
+          Copy.DURESS_SECOND_TITLE,
+          Copy.DURESS_SECOND_BODY,
+          Copy.DURESS_SECOND_LABEL,
+          Copy.DURESS_SECOND_REPEAT,
+          warning = Copy.DURESS_SECOND_WARNING,
+          notice = notice,
+        )
+        ?: return "cancelled"
+      val outcome = withWiped(next) {
+        if (!holdAndPresence(Copy.DURESS_HOLD_SET)) return "cancelled"
+        // The other slot gets its own presence key; its public half is sealed into the slot.
+        val presence = if (keys.hasScreenLock) keys.createPresenceKey(other(open.slot())) else null
+        withContext(Dispatchers.Default) { flows.sealOther(core, open, it, presence, keys) }
       }
-    } catch (failure: KeyFailure) {
-      return "failed"
-    } catch (failure: GeneralSecurityException) {
-      return "failed"
-    } catch (locked: LockedOutException) {
-      return "failed"
-    } finally {
-      pin?.wipe()
+      when (outcome) {
+        SecretOutcome.Done -> return "set"
+        SecretOutcome.DifferentRequired, SecretOutcome.Weak -> notice = Copy.PASSWORD_DIFFERENT
+        else -> return "failed"
+      }
     }
   }
+
+  /** Seals the other slot under a key nobody keeps, after the password, a hold and presence. */
+  suspend fun removeSecondPassword(): String = flow.withLock { removeSecondPasswordLocked() }
+
+  private suspend fun removeSecondPasswordLocked(): String {
+    val open = session ?: return "failed"
+    if (!askCurrentPassword(open.slot(), Copy.DURESS_SECOND_TITLE)) return "cancelled"
+    if (!holdAndPresence(Copy.DURESS_HOLD_REMOVE)) return "cancelled"
+    return when (withContext(Dispatchers.Default) { flows.clearOther(open, keys) }) {
+      SecretOutcome.Done -> "removed"
+      else -> "failed"
+    }
+  }
+
+  private suspend fun holdAndPresence(holdLabel: String): Boolean {
+    val window = onMain {
+      HoldWindow(requireActivity(), Copy.DURESS_SECOND_TITLE, Copy.DURESS_SECOND_BODY, Copy.DURESS_SECOND_WARNING, holdLabel)
+        .also { it.show() }
+    }
+    val unregister = register { window.events.trySend(HoldEvent.Cancelled) }
+    val held = try {
+      window.events.receive() == HoldEvent.Confirmed
+    } finally {
+      unregister()
+      onMain { window.dismiss() }
+    }
+    if (!held) return false
+    if (!keys.hasScreenLock) return true
+    val prompts = prompts() ?: return false
+    return onMain { prompts.deviceCredential(Copy.DURESS_SECOND_TITLE) } is PromptResult.Success
+  }
+
+  private fun other(slot: SlotLetter) = if (slot == SlotLetter.A) SlotLetter.B else SlotLetter.A
 
   suspend fun sealBackup(): BackupSealOutcome = flow.withLock { sealBackupLocked() }
 
@@ -1026,7 +1110,7 @@ class SignerController(
         try {
           counter.begin()
           withContext(Dispatchers.Default) { flows.sealBackup(open, chosen, params, keys) }
-          counter.succeeded()
+          counter.cleared()
           return BackupSealOutcome.Sealed
         } catch (failure: KeyFailure) {
           notice = when (failure.code) {
@@ -1068,7 +1152,7 @@ class SignerController(
       is Picked.Bytes -> picked.bytes
     }
     var backup: CoreBackup? = null
-    var pin: ByteArray? = null
+    var password: ByteArray? = null
     try {
       val opened = askExistingPassphrase { passphrase ->
         try {
@@ -1081,8 +1165,8 @@ class SignerController(
       } ?: return RestoreOutcome.Cancelled
       opened.wipe()
       val restoring = backup ?: return RestoreOutcome.Failed("internal")
-      val entered = askNewPin() ?: return RestoreOutcome.Cancelled
-      pin = entered
+      val entered = newPassword() ?: return RestoreOutcome.Cancelled
+      password = entered
       return when (val outcome = installKeys(entered, backupFile = file) { params, presenceA, presenceB ->
         core.restore(restoring, mode, entered, params, presenceA, presenceB, keys)
       }) {
@@ -1094,7 +1178,7 @@ class SignerController(
       return RestoreOutcome.Failed(if (failure.code == BackupFailureCode.InsufficientMemory) "memory" else "internal")
     } finally {
       backup?.close()
-      pin?.wipe()
+      password?.wipe()
       file.fill(0)
     }
   }
@@ -1144,7 +1228,7 @@ class SignerController(
           SheetEvent.Reject -> return SignOutcome.Rejected
           SheetEvent.RequestPresence -> {
             val confirmation = if (prepared.outcome == OutcomeKind.Guarded) {
-              pinConfirmation(Copy.GUARDED_PIN_TITLE, Copy.GUARDED_PIN_BODY)
+              passwordConfirmation(Copy.GUARDED_PIN_TITLE, Copy.GUARDED_PIN_BODY)
             } else {
               confirm(open, prepared.confirmDigest, prepared.sheet.chainName)
             }
@@ -1155,12 +1239,12 @@ class SignerController(
             onMain { sheet.presenceConfirmed() }
             // Pinned before signing so that a pin that cannot be kept stops the signature instead of following it.
             if (!pinCreatedVault(open, input)) {
-              (confirmation as? Confirmation.Pin)?.pin?.wipe()
+              (confirmation as? Confirmation.Password)?.password?.wipe()
               return SignOutcome.Blocked(listOf(NOT_PAIRED))
             }
             // The pin the vault takes after the replacement is staged here, and applied only once the chain shows it.
             stageReplacement(open, input)?.let { refused ->
-              (confirmation as? Confirmation.Pin)?.pin?.wipe()
+              (confirmation as? Confirmation.Password)?.password?.wipe()
               return refused
             }
             val signed = try {
@@ -1168,8 +1252,8 @@ class SignerController(
             } catch (failure: SignFailure) {
               when (failure.code) {
                 SignFailureCode.ConfirmationInvalid -> {
-                  // A wrong PIN and a changed sheet look alike to the caller; only a changed sheet needs a new check.
-                  if (confirmation is Confirmation.Pin && sameSheet(open, input, prepared.confirmDigest)) {
+                  // A wrong password and a changed sheet look alike to the caller; only a changed sheet needs a new check.
+                  if (confirmation is Confirmation.Password && sameSheet(open, input, prepared.confirmDigest)) {
                     onMain { sheet.signingFailed() }
                     continue
                   }
@@ -1182,9 +1266,9 @@ class SignerController(
                 }
               }
             } finally {
-              (confirmation as? Confirmation.Pin)?.pin?.wipe()
+              (confirmation as? Confirmation.Password)?.password?.wipe()
             }
-            if (confirmation is Confirmation.Pin) counter.succeeded()
+            if (confirmation is Confirmation.Password) counter.passwordSucceeded()
             onMain { sheet.signed() }
             // The replacement was built once for this attempt; the app must use that one, never build its own.
             val replacement = (input.vault as? VaultRequest.ReplaceGuardian)?.let { open.replacement(input.chainId, it) }
@@ -1248,29 +1332,30 @@ class SignerController(
         val result = onMain { prompts.signPresence(signature, message, Copy.PRESENCE_TITLE, summary, Copy.USE_DEVICE_PIN) }
         return when (result) {
           is PromptResult.Success -> Confirmation.Presence(result.value)
-          PromptResult.UsePin -> pinConfirmation()
+          PromptResult.UsePin -> passwordConfirmation()
           else -> null
         }
       }
     }
-    return pinConfirmation()
+    return passwordConfirmation()
   }
 
-  private suspend fun pinConfirmation(title: String = Copy.SIGN_PIN_TITLE, body: String = Copy.SIGN_PIN_BODY): Confirmation? {
-    val pad = openPad(PinPadSpec(title, body, if (vault.flags().passcode) PinKind.Passcode else PinKind.Digits))
-    val unregister = register { pad.events.trySend(PinEvent.Cancel) }
+  private suspend fun passwordConfirmation(title: String = Copy.PASSWORD_SIGN_TITLE, body: String = Copy.SIGN_PIN_BODY): Confirmation? {
+    val window = openSecret(SecretWindowSpec(title, body, Copy.PASSWORD_LABEL, SecretPurpose.SignFallback, SubmitLabel.Continue))
+    val unregister = register { window.events.trySend(SecretEvent.Cancel) }
     try {
+      renderGate(window)
       while (true) {
-        when (val event = pad.events.receive()) {
-          PinEvent.Cancel, PinEvent.Biometric -> return null
-          is PinEvent.SwitchKind -> Unit
-          is PinEvent.Submit -> {
+        when (val event = window.events.receive()) {
+          SecretEvent.Cancel -> return null
+          is SecretEvent.Submit -> {
             return try {
+              // Counted here; the core checks it when it signs.
               counter.begin()
-              Confirmation.Pin(event.pin)
+              Confirmation.Password(event.secret)
             } catch (locked: LockedOutException) {
-              event.pin.wipe()
-              onMain { pad.render(lockedOutState()) }
+              event.secret.wipe()
+              onMain { window.render(lockedOutState()) }
               continue
             }
           }
@@ -1278,28 +1363,32 @@ class SignerController(
       }
     } finally {
       unregister()
-      onMain { pad.dismiss() }
+      onMain { window.dismiss() }
     }
   }
 
   // Erase ----------------------------------------------------------------------------------
 
-  suspend fun erase(authWithPin: Boolean): Boolean = flow.withLock { eraseLocked(authWithPin) }
+  suspend fun erase(authWithPassword: Boolean): Boolean = flow.withLock { eraseLocked(authWithPassword) }
 
-  private suspend fun eraseLocked(authWithPin: Boolean): Boolean {
-    if (authWithPin) {
+  private suspend fun eraseLocked(authWithPassword: Boolean): Boolean {
+    if (authWithPassword) {
       val slot = session?.slot() ?: return false
-      if (!confirmCurrentPin(slot, Copy.ERASE_PIN_TITLE)) return false
+      if (!askCurrentPassword(slot, Copy.PASSWORD_ERASE_TITLE)) return false
     } else if (keys.hasScreenLock) {
       val prompts = prompts() ?: return false
       if (onMain { prompts.deviceCredential(Copy.ERASE_TITLE) } !is PromptResult.Success) return false
     }
+    eraseEverything()
+    return true
+  }
+
+  private fun eraseEverything() {
     lock()
     seeds.values.forEach { it.close() }
     seeds.clear()
     keys.deleteAll()
     vault.erase()
-    return true
   }
 
   // Shared helpers ---------------------------------------------------------------------------
@@ -1308,7 +1397,8 @@ class SignerController(
 
   private fun requireActivity(): Activity = currentActivity() ?: error("No activity to show the screen in")
 
-  private fun prompts(): Prompts? = activity()?.let(::Prompts)
+  private fun prompts(): Prompts? =
+    activity()?.let { Prompts(it, onOpen = marker::mark, onFailedScan = { runCatching { counter.biometricFailed() } }) }
 
   private suspend fun <T> onMain(block: suspend () -> T): T = withContext(Dispatchers.Main) { block() }
 
@@ -1317,144 +1407,130 @@ class SignerController(
     return { aborts -= abort }
   }
 
-  private suspend fun openPad(spec: PinPadSpec): PinPad = onMain { PinPad(requireActivity(), spec).also { it.show() } }
+  private suspend fun openSecret(spec: SecretWindowSpec): SecretWindow =
+    onMain { SecretWindow(requireActivity(), spec, this@SignerController).also { it.show() } }
 
-  /** A counted check of the current PIN by opening both slots again and comparing which one opened. */
-  private suspend fun confirmCurrentPin(expected: SlotLetter, title: String): Boolean {
-    val pin = askExistingPin(title) { entered -> verify(expected, entered) }
-    pin?.wipe()
-    return pin != null
+  private fun currentSpec(title: String) = SecretWindowSpec(title, "", Copy.PASSWORD_CURRENT, SecretPurpose.Unlock)
+
+  private fun lockedOutState(): FieldState =
+    FieldState.LockedOut { (counter.gate() as? AttemptGate.LockedOut)?.remainingMillis ?: 0 }
+
+  private suspend fun renderGate(window: SecretWindow) {
+    if (counter.gate() is AttemptGate.LockedOut) onMain { window.render(lockedOutState()) }
   }
 
-  private suspend fun verify(expected: SlotLetter, pin: ByteArray): Boolean {
-    counter.begin()
-    return try {
-      val opened = openSession(pin)
-      val matches = opened.slot() == expected
-      opened.close()
-      if (matches) counter.succeeded()
-      matches
-    } catch (failure: UnlockFailure) {
-      false
+  private fun fieldState(outcome: SecretOutcome): FieldState =
+    when (outcome) {
+      is SecretOutcome.Wrong -> FieldState.Wrong(outcome.triesLeft)
+      is SecretOutcome.LockedOut -> lockedOutState()
+      else -> FieldState.Message(Copy.PASSWORD_FAILED)
     }
-  }
+
+  /** A counted check of the open persona's password, by opening both slots again. */
+  private suspend fun askCurrentPassword(expected: SlotLetter, title: String): Boolean =
+    askPassword(currentSpec(title)) { entered ->
+      withContext(Dispatchers.Default) { flows.verifyPassword(core, expected, entered, keys) }
+    }
 
   /**
-   * Asks for the current PIN until [check] accepts it. The accepted PIN comes back to the
-   * caller, who wipes it; null means the user cancelled.
+   * Asks until [check] answers Done or the user cancels. Each entry is wiped after its check;
+   * a check that needs to keep anything copies it out first.
    */
-  private suspend fun askExistingPin(title: String, check: suspend (ByteArray) -> Boolean): ByteArray? {
-    val passcode = vault.flags().passcode
-    val pad = openPad(PinPadSpec(title, if (passcode) Copy.LOCK_PASSCODE else Copy.LOCK_PIN, if (passcode) PinKind.Passcode else PinKind.Digits))
-    val unregister = register { pad.events.trySend(PinEvent.Cancel) }
+  private suspend fun askPassword(spec: SecretWindowSpec, check: suspend (ByteArray) -> SecretOutcome): Boolean {
+    val window = openSecret(spec)
+    val unregister = register { window.events.trySend(SecretEvent.Cancel) }
     try {
-      renderGate(pad)
+      renderGate(window)
       while (true) {
-        when (val event = pad.events.receive()) {
-          PinEvent.Cancel -> return null
-          PinEvent.Biometric, is PinEvent.SwitchKind -> Unit
-          is PinEvent.Submit -> {
-            val accepted = try {
-              onMain { pad.render(PadState.Unlocking) }
-              check(event.pin)
-            } catch (locked: LockedOutException) {
-              event.pin.wipe()
-              onMain { pad.render(lockedOutState()) }
-              continue
-            } catch (failure: UnlockFailure) {
-              event.pin.wipe()
-              onMain { pad.render(failedPadState(failure)) }
-              continue
-            }
-            if (accepted) return event.pin
-            event.pin.wipe()
-            onMain { pad.render(if (counter.gate() is AttemptGate.LockedOut) lockedOutState() else PadState.Wrong(Copy.WRONG_PIN)) }
+        when (val event = window.events.receive()) {
+          SecretEvent.Cancel -> return false
+          is SecretEvent.Submit -> {
+            val outcome = withWiped(event.secret) { check(it) }
+            if (outcome == SecretOutcome.Done) return true
+            onMain { window.render(fieldState(outcome)) }
           }
         }
       }
     } finally {
       unregister()
-      onMain { pad.dismiss() }
+      onMain { window.dismiss() }
     }
   }
 
-  /** Create and confirm a new PIN or passcode. Weak or mismatched entries are refused with the specified copy. */
-  private suspend fun askNewPin(createTitle: String = Copy.CREATE_PIN_TITLE): ByteArray? {
-    var kind = if (vault.flagsOrDefault().passcode) PinKind.Passcode else PinKind.Digits
-    var pad = openPad(createSpec(createTitle, kind))
-    val unregister = register { pad.events.trySend(PinEvent.Cancel) }
+  /** The new password a screen staged and confirmed, or one chosen now in a native window. */
+  private suspend fun newPassword(): ByteArray? =
+    stage.take(StageKind.New) ?: askNewPassword(Copy.CREATE_PIN_TITLE, "", Copy.PASSWORD_NEW, Copy.PASSWORD_REPEAT)
+
+  /**
+   * A new password and its repeat in one window. The core's rules refuse it before the repeat;
+   * a repeat that differs starts over. The accepted password is the caller's to wipe.
+   */
+  private suspend fun askNewPassword(
+    title: String,
+    body: String,
+    label: String,
+    repeatLabel: String,
+    warning: String? = null,
+    notice: String? = null,
+  ): ByteArray? {
+    val window = openSecret(SecretWindowSpec(title, body, label, SecretPurpose.Set, SubmitLabel.Next, warning = warning))
+    val unregister = register { window.events.trySend(SecretEvent.Cancel) }
+    var first: ByteArray? = null
     try {
-      var first: ByteArray? = null
+      if (notice != null) onMain { window.render(FieldState.Message(notice)) }
       while (true) {
-        when (val event = pad.events.receive()) {
-          PinEvent.Cancel -> {
-            first?.wipe()
-            return null
-          }
-          PinEvent.Biometric -> Unit
-          is PinEvent.SwitchKind -> {
-            first?.wipe()
-            first = null
-            kind = event.kind
-            onMain { pad.dismiss() }
-            pad = openPad(createSpec(createTitle, kind))
-          }
-          is PinEvent.Submit -> {
-            val entered = event.pin
+        when (val event = window.events.receive()) {
+          SecretEvent.Cancel -> return null
+          is SecretEvent.Submit -> {
+            val entered = event.secret
             val held = first
-            if (held == null) {
-              when (PinRules.check(kind, entered)) {
-                PinCheck.Valid -> {
-                  first = entered
-                  onMain { pad.setPrompt(Copy.CONFIRM_PIN_TITLE, Copy.CONFIRM_PIN_BODY) }
-                }
-                else -> {
-                  val message = when (PinRules.check(kind, entered)) {
-                    PinCheck.TooShort -> Copy.PASSCODE_SHORT
-                    PinCheck.BadCharacters -> if (kind == PinKind.Passcode) Copy.PASSCODE_CHARS else Copy.WEAK_PIN
-                    else -> Copy.WEAK_PIN
-                  }
-                  entered.wipe()
-                  onMain { pad.render(PadState.Wrong(message)) }
-                }
+            when {
+              held == null && withContext(Dispatchers.Default) { settable(entered) } -> {
+                first = entered
+                onMain { window.setPrompt(title, body, repeatLabel) }
               }
-            } else if (held.contentEquals(entered)) {
-              entered.wipe()
-              return held
-            } else {
-              entered.wipe()
-              held.wipe()
-              first = null
-              onMain {
-                pad.render(PadState.Wrong(Copy.PIN_MISMATCH))
-                pad.setPrompt(createTitle, if (kind == PinKind.Passcode) Copy.CREATE_PASSCODE_BODY else Copy.CREATE_PIN_BODY)
+              held == null -> {
+                entered.wipe()
+                onMain { window.render(FieldState.Message(Copy.PASSWORD_DIFFERENT)) }
+              }
+              java.security.MessageDigest.isEqual(held, entered) -> {
+                entered.wipe()
+                first = null
+                return held
+              }
+              else -> {
+                entered.wipe()
+                held.wipe()
+                first = null
+                onMain {
+                  window.setPrompt(title, body, label)
+                  window.render(FieldState.Message(Copy.PASSWORD_MISMATCH))
+                }
               }
             }
           }
         }
       }
     } finally {
+      first?.wipe()
       unregister()
-      onMain { pad.dismiss() }
+      onMain { window.dismiss() }
     }
   }
 
   /** Create and confirm a backup password. [notice] explains why the previous one was refused. */
   private suspend fun askNewPassphrase(notice: String? = null): ByteArray? {
-    val pad = openPad(PinPadSpec(Copy.BACKUP_TITLE, Copy.BACKUP_BODY, PinKind.Passcode))
-    val unregister = register { pad.events.trySend(PinEvent.Cancel) }
+    val spec = SecretWindowSpec(Copy.BACKUP_TITLE, Copy.BACKUP_BODY, Copy.PASSWORD_LABEL, SecretPurpose.Unlock, SubmitLabel.Next, SecretEncoding.Ascii)
+    val window = openSecret(spec)
+    val unregister = register { window.events.trySend(SecretEvent.Cancel) }
+    var first: ByteArray? = null
     try {
-      if (notice != null) onMain { pad.render(PadState.Wrong(notice)) }
-      var first: ByteArray? = null
+      if (notice != null) onMain { window.render(FieldState.Message(notice)) }
       while (true) {
-        when (val event = pad.events.receive()) {
-          PinEvent.Cancel -> {
-            first?.wipe()
-            return null
-          }
-          PinEvent.Biometric, is PinEvent.SwitchKind -> Unit
-          is PinEvent.Submit -> {
-            val entered = event.pin
+        when (val event = window.events.receive()) {
+          SecretEvent.Cancel -> return null
+          is SecretEvent.Submit -> {
+            val entered = event.secret
             val held = first
             if (held == null) {
               // Empty means the field held characters outside 7-bit ASCII.
@@ -1465,64 +1541,56 @@ class SignerController(
               }
               if (problem == null) {
                 first = entered
-                onMain { pad.setPrompt(Copy.BACKUP_CONFIRM_TITLE, Copy.BACKUP_CONFIRM_BODY) }
+                onMain { window.setPrompt(Copy.BACKUP_CONFIRM_TITLE, Copy.BACKUP_CONFIRM_BODY, Copy.PASSWORD_REPEAT) }
               } else {
                 entered.wipe()
-                onMain { pad.render(PadState.Wrong(problem)) }
+                onMain { window.render(FieldState.Message(problem)) }
               }
-            } else if (held.contentEquals(entered)) {
+            } else if (java.security.MessageDigest.isEqual(held, entered)) {
               entered.wipe()
+              first = null
               return held
             } else {
               entered.wipe()
               held.wipe()
               first = null
               onMain {
-                pad.render(PadState.Wrong(Copy.BACKUP_MISMATCH))
-                pad.setPrompt(Copy.BACKUP_TITLE, Copy.BACKUP_BODY)
+                window.setPrompt(Copy.BACKUP_TITLE, Copy.BACKUP_BODY, Copy.PASSWORD_LABEL)
+                window.render(FieldState.Message(Copy.BACKUP_MISMATCH))
               }
             }
           }
         }
       }
     } finally {
+      first?.wipe()
       unregister()
-      onMain { pad.dismiss() }
+      onMain { window.dismiss() }
     }
   }
 
   /** Asks for the backup password until [check] accepts it; the accepted one comes back to be wiped. */
   private suspend fun askExistingPassphrase(check: suspend (ByteArray) -> Boolean): ByteArray? {
-    val pad = openPad(PinPadSpec(Copy.RESTORE_TITLE, Copy.RESTORE_BODY, PinKind.Passcode))
-    val unregister = register { pad.events.trySend(PinEvent.Cancel) }
+    val spec = SecretWindowSpec(Copy.RESTORE_TITLE, Copy.RESTORE_BODY, Copy.PASSWORD_LABEL, SecretPurpose.Unlock, encoding = SecretEncoding.Ascii)
+    val window = openSecret(spec)
+    val unregister = register { window.events.trySend(SecretEvent.Cancel) }
     try {
       while (true) {
-        when (val event = pad.events.receive()) {
-          PinEvent.Cancel -> return null
-          PinEvent.Biometric, is PinEvent.SwitchKind -> Unit
-          is PinEvent.Submit -> {
-            onMain { pad.render(PadState.Unlocking) }
-            if (event.pin.isNotEmpty() && check(event.pin)) return event.pin
-            event.pin.wipe()
-            onMain { pad.render(PadState.Wrong(Copy.RESTORE_WRONG)) }
+        when (val event = window.events.receive()) {
+          SecretEvent.Cancel -> return null
+          is SecretEvent.Submit -> {
+            if (event.secret.isNotEmpty() && check(event.secret)) return event.secret
+            event.secret.wipe()
+            onMain { window.render(FieldState.Message(Copy.RESTORE_WRONG)) }
           }
         }
       }
     } finally {
       unregister()
-      onMain { pad.dismiss() }
+      onMain { window.dismiss() }
     }
   }
 
-  private fun createSpec(title: String, kind: PinKind) =
-    PinPadSpec(
-      title = if (kind == PinKind.Passcode && title == Copy.CREATE_PIN_TITLE) Copy.CREATE_PASSCODE_TITLE else title,
-      body = if (kind == PinKind.Passcode) Copy.CREATE_PASSCODE_BODY else Copy.CREATE_PIN_BODY,
-      kind = kind,
-      canSwitchKind = true,
-    )
-
-  private fun Vault.flagsOrDefault(): Vault.Flags = runCatching { flags() }.getOrDefault(Vault.Flags())
 
   private companion object {
     const val HANDLE_BYTES = 16

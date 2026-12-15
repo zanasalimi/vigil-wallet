@@ -1,8 +1,12 @@
 package app.vigil.signer
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
-import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import app.vigil.signer.core.InstallMode
 import app.vigil.signer.core.InvalidSignInput
 import app.vigil.signer.core.KeyFailure
@@ -20,6 +24,8 @@ import app.vigil.signer.core.wire
 import app.vigil.signer.core.SignInputParser
 import app.vigil.signer.flow.SafDocuments
 import app.vigil.signer.logic.Encoding
+import app.vigil.signer.logic.SecretPurpose
+import app.vigil.signer.logic.SubmitLabel
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -42,7 +48,8 @@ class SignerModule : Module() {
       documents = documents,
     )
   }
-  private val documents = SafDocuments { appContext.currentActivity }
+  private val documents = SafDocuments({ appContext.currentActivity }, onOpen = { controller.markOwnPrompt() })
+  private var screenOff: BroadcastReceiver? = null
 
   override fun definition() = ModuleDefinition {
     Name("VigilSigner")
@@ -50,13 +57,24 @@ class SignerModule : Module() {
     // The trust anchor is set here, below JavaScript, before any response is verified.
     // Bundled keys cannot fail to install; if they somehow did, verification reports
     // NoTrustAnchor and every response is treated as unavailable.
+    Events("onDeviceLock")
+
     OnCreate {
       installTrustAnchor(TrustAnchor.Bundled)
       controller.discardIncompleteProvisioning()
+      watchScreenOff()
+    }
+
+    OnDestroy {
+      screenOff?.let { receiver -> runCatching { appContext.reactContext?.unregisterReceiver(receiver) } }
+      screenOff = null
     }
 
     // Keep the app switcher from showing a snapshot of any screen, locked or not.
-    OnActivityEntersForeground { appContext.currentActivity?.let(::coverRecents) }
+    OnActivityEntersForeground {
+      appContext.currentActivity?.let(::coverRecents)
+      controller.onForeground()
+    }
 
     OnActivityEntersBackground { controller.onBackground() }
 
@@ -108,9 +126,12 @@ class SignerModule : Module() {
       }
     }
 
+    // Biometric unlock only. A password unlock happens in the field and reports through its events.
     AsyncFunction("unlock") Coroutine { ->
-      mapOf("status" to if (controller.unlock()) "unlocked" else "cancelled")
+      if (controller.unlock()) mapOf("status" to "unlocked", "mustSetPassword" to false) else mapOf("status" to "cancelled")
     }
+
+    Function("passwordRequired") { controller.passwordRequired() }
 
     AsyncFunction("lock") { controller.lock() }
 
@@ -118,7 +139,7 @@ class SignerModule : Module() {
 
     AsyncFunction("disableBiometrics") Coroutine { -> controller.disableBiometrics() }
 
-    AsyncFunction("changePin") Coroutine { -> controller.changePin() }
+    AsyncFunction("changePassword") Coroutine { -> controller.changePassword() }
 
     AsyncFunction("showRecoveryPhrase") Coroutine { -> controller.showRecoveryPhrase() }
 
@@ -128,9 +149,17 @@ class SignerModule : Module() {
 
     Function("paired") { pairedMap(controller.paired()) }
 
-    // Screens that show a pairing code or a request to approve. Recordings and screenshots are
-    // blocked while one is open; the app switcher is covered for every screen already.
-    Function("setScreenSecure") { secure: Boolean -> setSecure(secure) }
+    // Screens that show balances, addresses, words, codes or a request to approve. Recordings and
+    // screenshots are blocked while one is open, which also blanks recents below Android 13.
+    Function("setScreenSecure") { secure: Boolean ->
+      appContext.currentActivity?.let { ScreenSecurity.setScreen(it, secure) }
+    }
+
+    // Called just before the app opens a system prompt of its own (permission, picker, share
+    // sheet), so the trip to the background it causes starts no auto-lock.
+    Function("markOwnPrompt") { controller.markOwnPrompt() }
+
+    Function("ownPromptAgeMs") { controller.ownPromptAgeMs()?.toDouble() }
 
     AsyncFunction("pairBegin") { role: String, label: String, account: Int, settings: Map<String, Any?>? ->
       pairOutcome {
@@ -305,7 +334,9 @@ class SignerModule : Module() {
 
     AsyncFunction("decoyAddress") { index: Int -> controller.decoyAddress(index) }
 
-    AsyncFunction("setDuress") Coroutine { -> controller.setDuress() }
+    AsyncFunction("setSecondPassword") Coroutine { -> controller.setSecondPassword() }
+
+    AsyncFunction("removeSecondPassword") Coroutine { -> controller.removeSecondPassword() }
 
     AsyncFunction("sealBackup") Coroutine { ->
       when (val outcome = controller.sealBackup()) {
@@ -327,8 +358,43 @@ class SignerModule : Module() {
     }
 
     AsyncFunction("erase") Coroutine { auth: String ->
-      if (controller.erase(authWithPin = auth == "pin")) "erased" else "cancelled"
+      if (controller.erase(authWithPassword = auth == "password")) "erased" else "cancelled"
     }
+
+    View(SecretFieldView::class) {
+      Events("onState", "onResult")
+
+      // Anything that is not a known key leaves the field unbuilt, so nothing JavaScript sends
+      // becomes text on screen.
+      Prop("purpose") { view: SecretFieldView, value: String ->
+        view.purpose = SecretPurpose.fromWire(value)
+      }
+
+      Prop("submitLabel") { view: SecretFieldView, value: String ->
+        view.submitLabel = SubmitLabel.fromWire(value)
+      }
+
+      OnViewDidUpdateProps { view: SecretFieldView ->
+        view.host = controller
+        view.build()
+      }
+
+      OnViewDestroys { view: SecretFieldView -> view.destroy() }
+    }
+  }
+
+  // The screen going off locks the wallet, marked prompt or not.
+  private fun watchScreenOff() {
+    val context = appContext.reactContext ?: return
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+        controller.onDeviceLocked()
+        sendEvent("onDeviceLock", emptyMap<String, Any>())
+      }
+    }
+    ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+    screenOff = receiver
   }
 
   private companion object {
@@ -414,25 +480,9 @@ class SignerModule : Module() {
     "vaults" to record.vaults.map(::vaultMap),
   )
 
-  private fun setSecure(secure: Boolean) {
-    val activity = appContext.currentActivity ?: return
-    activity.runOnUiThread {
-      if (secure) {
-        activity.window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        // Before API 33 the whole window stays secure, because that is how the app switcher is covered.
-        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-      }
-    }
-  }
-
-  // API 33 can opt a window out of the recents snapshot. Older versions can only block capture
-  // for the whole window, which also blocks screenshots there; that is accepted for them.
+  // API 33 can leave a window out of the recents snapshot. Below it, the screens that show
+  // something private set the secure flag themselves, which blanks recents for them.
   private fun coverRecents(activity: Activity) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      activity.setRecentsScreenshotEnabled(false)
-    } else {
-      activity.window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) activity.setRecentsScreenshotEnabled(false)
   }
 }

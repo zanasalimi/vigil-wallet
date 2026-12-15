@@ -19,16 +19,29 @@ interface KeyCore : WakeCore {
   fun provision(
     seed: CoreSeed,
     mode: InstallMode,
-    pin: ByteArray,
+    password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
     presenceKeyB: ByteArray?,
     hardware: HardwareDevice,
   ): Provisioned
 
-  fun unlock(pin: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession
+  /** [password] is normalised by [normalisePassword]; an old 6-digit PIN typed as text still opens its slot. */
+  fun unlock(password: ByteArray, slotA: ByteArray, slotB: ByteArray, hardware: HardwareDevice): CoreSession
 
   fun unlockWithKeys(keyA: ByteArray, keyB: ByteArray, slotA: ByteArray, slotB: ByteArray): CoreSession
+
+  /**
+   * NFC-normalised UTF-8 of what was typed. The text is an immutable copy the caller drops at
+   * once; the returned bytes are the caller's to wipe.
+   */
+  fun normalisePassword(text: String): ByteArray
+
+  /**
+   * Whether [password] may be set: 10 to 64 characters, at most 256 bytes, not on the common
+   * list and not one repeated character. Opening accepts more, so old PINs keep working.
+   */
+  fun passwordSettable(password: ByteArray): Boolean
 
   /** Whether the core accepts [passphrase] for a backup: long enough and not easy to guess. */
   fun passphraseAcceptable(passphrase: ByteArray): Boolean
@@ -40,7 +53,7 @@ interface KeyCore : WakeCore {
   fun restore(
     backup: CoreBackup,
     mode: InstallMode,
-    pin: ByteArray,
+    password: ByteArray,
     params: KdfParams,
     presenceKeyA: ByteArray?,
     presenceKeyB: ByteArray?,
@@ -127,7 +140,7 @@ enum class HardwareFailureCode { Unavailable, Invalidated, Failed }
 class HardwareFailure(val code: HardwareFailureCode) : Exception(code.name)
 
 enum class KeyFailureCode {
-  InvalidEntropy, InvalidPin, WrongPin, PinsEqual, IndexOutOfRange, InvalidWordCount,
+  InvalidEntropy, InvalidPassword, WeakPassword, WrongPassword, PasswordsEqual, IndexOutOfRange, InvalidWordCount,
   InvalidChecksum, InvalidKey, DuplicateKey, ImportSlotsFull, InvalidPresenceKey,
   WeakPassphrase, PassphraseInUse, BackupTooLarge, InsufficientMemory, Hardware, Locked,
   NotAvailable, Internal,
@@ -135,7 +148,7 @@ enum class KeyFailureCode {
 
 class KeyFailure(val code: KeyFailureCode) : Exception(code.name)
 
-enum class UnlockFailureCode { WrongPin, Corrupted, UnsupportedVersion, Hardware, Internal }
+enum class UnlockFailureCode { WrongPassword, Corrupted, UnsupportedVersion, Hardware, Internal }
 
 class UnlockFailure(val code: UnlockFailureCode) : Exception(code.name)
 
@@ -193,15 +206,16 @@ interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
 
   fun storeSeal(document: ByteArray): ByteArray
 
-  fun changePin(newPin: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray
+  /** Re-seals this slot under [newPassword]. Refused with `PasswordsEqual` if it opens [otherSlot]. */
+  fun changePassword(newPassword: ByteArray, otherSlot: ByteArray, hardware: HardwareDevice): ByteArray
 
   fun biometricKey(): ByteArray
 
   fun presenceKey(): ByteArray?
 
-  fun replacePresenceKey(pin: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray
+  fun replacePresenceKey(password: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray
 
-  fun revealSeed(pin: ByteArray, hardware: HardwareDevice): ByteArray
+  fun revealSeed(password: ByteArray, hardware: HardwareDevice): ByteArray
 
   /**
    * Seals this slot's backup section. [file] is the existing backup file whenever there is one,
@@ -215,8 +229,15 @@ interface CoreSession : AutoCloseable, FilterSession, ReleaseCore {
     hardware: HardwareDevice,
   ): BackupWritten
 
-  /** Slot A only: seals the decoy persona under [duressPin]. */
-  fun sealDecoy(duressPin: ByteArray, presenceKeyB: ByteArray?, hardware: HardwareDevice): SealedPersona
+  /**
+   * Seals the other slot under [newPassword] with this slot's one-way derivatives and an empty
+   * store. The same work from either slot. Refused with `PasswordsEqual` if [newPassword] opens
+   * this slot.
+   */
+  fun sealOther(newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): SealedPersona
+
+  /** Seals the other slot the same way under a random key that is then dropped. */
+  fun clearOther(hardware: HardwareDevice): SealedPersona
 
   fun lock()
 }
@@ -225,7 +246,7 @@ sealed interface Confirmation {
   /** DER P-256 signature by the slot's presence key. */
   class Presence(val signature: ByteArray) : Confirmation
 
-  class Pin(val pin: ByteArray) : Confirmation
+  class Password(val password: ByteArray) : Confirmation
 }
 
 enum class SignFailureCode { Refused, Blocked, ConfirmationInvalid, Locked, Internal }
