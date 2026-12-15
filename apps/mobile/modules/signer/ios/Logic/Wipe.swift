@@ -23,3 +23,9 @@ func withWiped<T>(_ secret: inout [UInt8], _ body: ([UInt8]) throws -> T) rethro
   defer { wipe(&secret) }
   return try body(secret)
 }
+
+extension Data {
+  /// `wipe` for an optional held in a property, through optional chaining, so the stored buffer
+  /// itself is cleared rather than a copy of it.
+  mutating func wipeInPlace() { wipe(&self) }
+}
