@@ -70,6 +70,12 @@ describe('RecoveryView', () => {
     expect(props.onSkip).toHaveBeenCalled();
   });
 
+  it('looks around with the guardian and one check row that is still running', async () => {
+    await setup({ stage: { kind: 'looking' }, phase: 'quick' });
+    expect(screen.getByText('Looking around')).toBeOnTheScreen();
+    expect(screen.getByTestId('recovery-looking-row')).toHaveAccessibilityValue({ text: 'Checking' });
+  });
+
   it('looks with words and then offers Keep waiting and Later', async () => {
     const { props, rerender } = await setup({ stage: { kind: 'looking' }, phase: 'explain' });
     expect(screen.getByText('Looking for your vaults...')).toBeOnTheScreen();

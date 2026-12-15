@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../../components/AppText';
+import { CheckRow } from '../../components/CheckRow';
+import { GuardianMark } from '../../components/GuardianMark';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { ProgressLine } from '../../components/ProgressLine';
@@ -54,14 +56,26 @@ export function RecoveryView(props: RecoveryViewProps) {
     switch (stage.kind) {
       case 'looking':
         return (
-          <ProgressLine
-            phase={props.phase}
-            words={text.looking}
-            actions={[
-              { label: text.keepWaiting, onPress: props.onKeepWaiting },
-              { label: text.later, onPress: props.onLater },
-            ]}
-          />
+          <View style={styles.looking} testID="recovery-looking">
+            <GuardianMark size="lg" mood="scan" decorative />
+            <AppText variant="title-2" accessibilityRole="header" style={styles.centred}>
+              {text.lookingTitle}
+            </AppText>
+            <AppText color="secondary" style={styles.centred}>
+              {text.lookingBody}
+            </AppText>
+            <View style={styles.rows}>
+              <CheckRow label={text.lookingRow} state="loading" testID="recovery-looking-row" />
+            </View>
+            <ProgressLine
+              phase={props.phase}
+              words={text.looking}
+              actions={[
+                { label: text.keepWaiting, onPress: props.onKeepWaiting },
+                { label: text.later, onPress: props.onLater },
+              ]}
+            />
+          </View>
         );
       case 'list':
         return (
@@ -167,6 +181,9 @@ export function RecoveryView(props: RecoveryViewProps) {
 const styles = StyleSheet.create({
   success: { color: theme.color.status.safe },
   block: { gap: theme.space['4'] },
+  looking: { alignItems: 'center', gap: theme.space['4'], paddingTop: theme.space['8'] },
+  centred: { textAlign: 'center' },
+  rows: { alignSelf: 'stretch' },
   card: {
     backgroundColor: theme.color.background['surface-1'],
     borderRadius: theme.radius.lg,
