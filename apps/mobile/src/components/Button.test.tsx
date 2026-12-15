@@ -168,14 +168,18 @@ describe('Button haptics', () => {
     expect(haptic).toHaveBeenCalledWith('primary-press');
   });
 
-  it.each(['secondary', 'ghost', 'ghost-destructive', 'destructive', 'destructive-soft', 'confirm'] as const)(
-    'stays quiet for %s because the outcome owns its feedback',
-    async (variant) => {
-      await render(<Button label="Go" variant={variant} onPress={jest.fn()} />);
-      await fireEvent.press(screen.getByRole('button'));
-      expect(haptic).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    'secondary',
+    'ghost',
+    'ghost-destructive',
+    'destructive',
+    'destructive-soft',
+    'confirm',
+  ] as const)('stays quiet for %s because the outcome owns its feedback', async (variant) => {
+    await render(<Button label="Go" variant={variant} onPress={jest.fn()} />);
+    await fireEvent.press(screen.getByRole('button'));
+    expect(haptic).not.toHaveBeenCalled();
+  });
 
   it('does not tap while disabled', async () => {
     await render(<Button label="Go" state="disabled" onPress={jest.fn()} />);
