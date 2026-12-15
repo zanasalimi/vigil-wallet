@@ -70,6 +70,19 @@ enum Copy {
   static let duressSecondWarning = "Setting or removing a second password erases the other wallet's data on this phone. You can get it back only with its own recovery phrase or backup file."
   static let duressHoldSet = "Hold to set second password"
   static let duressHoldRemove = "Hold to remove second password"
+  static let duressMigrateTitle = "Vigil now uses a password"
+  static let duressMigrateBody = "Choose a password to open Vigil from now on. Your wallet and funds are unchanged."
+  static func duressMigrateStep(_ step: Int, _ total: Int) -> String {
+    "Step \(step) of \(total)"
+  }
+  static let duressMigrateSecond = "If you use a second password, set it again now"
+  static let duressMigrateSecondBody = "Setting it clears the other wallet's local data on this phone (its contacts, connections and pairings). Its funds stay on the network, and you can restore that wallet from its recovery phrase or backup file."
+  static let duressMigrateSet = "Set second password"
+  static let duressMigrateSkip = "I don't use one"
+  static let duressMigrateFailed = "Couldn't save your password. Your old PIN still works. Try again."
+  static let duressMigrateSecondFailed = "Couldn't set the second password. Try again, or choose I don't use one."
+  static let duressMigrateSecuring = "Securing your wallet..."
+  static let duressMigrateSecuringStuck = "Securing is taking longer than usual."
 
   static let backupTitle = "Choose a backup password"
   static let backupBody = "12 or more characters. You need it to open this backup, and it can't be your password."

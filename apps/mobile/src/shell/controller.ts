@@ -4,10 +4,11 @@ import { createStore, type Store } from '../store/store';
 import { autoLockDelayMs } from '../wallet/settings';
 import type { EraseAuth } from '../../modules/signer';
 import type { Vault } from '../vault/vault';
+import { stackToSave } from '../nav/stack';
 import { shouldLockOnReturn, type ClockReading } from './autoLock';
 import { createSessionStores, type SessionStores } from './persistence';
 
-/** What the wallet shows while a PIN check and the store read are under way, at the least. */
+/** What the wallet shows while a password check and the store read are under way, at the least. */
 export const unlockFloorMs = 500;
 
 export interface ShellSession {
@@ -22,6 +23,8 @@ export type ShellPhase =
   | { kind: 'locked' }
   | { kind: 'unlocking' }
   | { kind: 'unlocked'; session: ShellSession }
+  /** Opened with a secret that may no longer be set, such as an old PIN: the password step comes first. */
+  | { kind: 'migrating' }
   /** This build has no native signer, so nothing can be opened or created. */
   | { kind: 'unavailable' }
   /** The sealed store opened but its contents were not valid. */
@@ -43,13 +46,19 @@ export interface ShellDeps {
   sleep: (ms: number) => Promise<void>;
   walletConnect: WalletConnectHooks | null;
   onSaveError: (error: unknown) => void;
+  /** The screens open right now, written to the persona's own store when the wallet locks. */
+  stack?: () => readonly string[];
 }
 
 export interface Shell {
   phase: Store<ShellPhase>;
   start(): void;
-  /** Opens the native PIN screen and, once the wallet is open, loads the persona store. */
+  /** Biometric unlock: the system prompt, then the persona store. A password goes through `opened`. */
   unlock(): Promise<void>;
+  /** The native password field opened the wallet; `mustSetPassword` sends the person to the password step first. */
+  opened(mustSetPassword: boolean): Promise<void>;
+  /** The password step is done: loads the persona store. */
+  finishMigration(): Promise<void>;
   /** Called when onboarding or a restore has provisioned the wallet. */
   finishSetup(initial?: (persona: PersonaData) => PersonaData): Promise<void>;
   appState(next: AppActivity): Promise<void>;
@@ -97,6 +106,25 @@ export function createShell(deps: ShellDeps): Shell {
     }
   }
 
+  // The same floor for every password, so how long the store took to read says nothing.
+  async function floor(began: number): Promise<void> {
+    const spent = deps.clock().monotonicMs - began;
+    if (spent < unlockFloorMs) await deps.sleep(unlockFloorMs - spent);
+  }
+
+  async function open(mustSetPassword: boolean): Promise<void> {
+    const began = deps.clock().monotonicMs;
+    if (mustSetPassword) {
+      await floor(began);
+      phase.set({ kind: 'migrating' });
+      return;
+    }
+    phase.set({ kind: 'unlocking' });
+    const next = await loadSession();
+    await floor(began);
+    phase.set(next);
+  }
+
   async function teardown(flush: boolean): Promise<void> {
     const current = stores;
     stores = null;
@@ -111,6 +139,12 @@ export function createShell(deps: ShellDeps): Shell {
 
   async function lock(): Promise<void> {
     if (phase.get().kind !== 'unlocked') return;
+    // The same write for either persona, so the saved stack says nothing about which one locked.
+    const open = phase.get();
+    if (open.kind === 'unlocked') {
+      const routes = stackToSave(deps.stack?.() ?? []);
+      open.session.persona.set((persona) => ({ ...persona, stack: routes }));
+    }
     // The phase changes only after teardown so no screen reads state that is being dropped.
     await teardown(true);
     await vault.lock();
@@ -139,21 +173,28 @@ export function createShell(deps: ShellDeps): Shell {
       if (busy) return;
       busy = true;
       try {
-        const began = deps.clock().monotonicMs;
-        phase.set({ kind: 'unlocking' });
         const result = await vault.unlock();
-        if (result.status === 'cancelled') {
-          phase.set({ kind: 'locked' });
-          return;
-        }
-        const next = await loadSession();
-        // The same floor for every PIN, so how long the store took to read says nothing.
-        const spent = deps.clock().monotonicMs - began;
-        if (spent < unlockFloorMs) await deps.sleep(unlockFloorMs - spent);
-        phase.set(next);
+        if (result.status === 'cancelled') return;
+        await open(result.mustSetPassword);
       } finally {
         busy = false;
       }
+    },
+    async opened(mustSetPassword) {
+      if (busy) return;
+      busy = true;
+      try {
+        await open(mustSetPassword);
+      } finally {
+        busy = false;
+      }
+    },
+    async finishMigration() {
+      phase.set({ kind: 'unlocking' });
+      const began = deps.clock().monotonicMs;
+      const next = await loadSession();
+      await floor(began);
+      phase.set(next);
     },
     async finishSetup(initial) {
       if (vault.isUnlocked()) {

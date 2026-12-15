@@ -8,6 +8,8 @@ import type * as signerModule from '../../modules/signer';
 export type Vault = Pick<
   typeof signerModule,
   | 'capabilities'
+  | 'deviceIntegrity'
+  | 'passwordRequired'
   | 'walletExists'
   | 'isUnlocked'
   | 'lockoutRemainingMs'

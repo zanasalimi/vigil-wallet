@@ -1,37 +1,61 @@
-import type { InstallMode, SeedHandle } from '../../modules/signer';
+import type { SecretOutcome, SeedHandle } from '../../modules/signer';
+import type { FailureCode } from '../copy/onboarding';
 import { createStore, type Store } from '../store/store';
 import type { Vault } from '../vault/vault';
 
+export type { FailureCode };
+
 /** The animation reads as work being done, so it never flashes by. */
-export const makingKeysMinMs = 600;
+export const makingKeysMinMs = 1500;
+/** How long "Done" shows before the password step, as in the kit. */
+export const makingDoneMs = 1000;
+/** How long "Turned on" shows before the next step. */
+export const biometricsDoneMs = 700;
 
 export type OnboardingStep =
   | 'welcome'
-  | 'import-choice'
-  | 'making'
-  | 'backup-choice'
-  | 'working'
+  | 'source'
+  | 'phrase'
+  | 'file'
   | 'no-lock'
+  | 'making'
+  | 'password'
+  | 'password-repeat'
+  | 'securing'
   | 'biometrics'
-  | 'file-offer'
-  | 'duress'
+  | 'backup'
+  | 'words'
+  | 'file-backup'
   | 'done'
   | 'failed';
 
-export type FailureCode = 'keys' | 'memory' | 'upload' | 'no-file' | 'unreadable';
+/** What the password step shows under the field after the native field answered. */
+export type PasswordProblem = 'refused' | 'mismatch' | 'failed' | null;
 
 export interface OnboardingState {
   step: OnboardingStep;
   failure: FailureCode | null;
-  duressFailed: boolean;
+  /** The second half of the keys or the file: a native window is open and nothing else is allowed. */
+  busy: 'phrase' | 'file' | 'words' | 'file-backup' | null;
+  passwordProblem: PasswordProblem;
+  /** Bumps on each refusal so the field shakes again for the same kind of problem. */
+  problemCount: number;
+  biometrics: 'idle' | 'on' | 'denied' | 'failed';
+  /** The keys are made and the screen says so before it moves on. */
+  makingDone: boolean;
+  /** Whether the first reveal of the words ended without a passed check. */
+  wordsUnchecked: boolean;
+  fileResult: 'none' | 'saved' | 'failed';
+  /** The way back from the screen asking for a screen lock: what the person was about to do. */
+  lockFor: 'create' | 'import' | null;
+  /** "Leave this?" or "Stop setting up?" is showing. */
+  leaving: 'stop' | 'leave' | 'later' | null;
 }
 
 /** What the persona records once the wallet is open: the data is not available before. */
 export interface BackupOutcome {
   phrase: 'none' | 'checked' | 'imported';
   fileAtMs: number | null;
-  /** A second PIN was set during setup, so the persona can remember to offer it after a restore. */
-  duressSet: boolean;
   /** The wallet came from its words or a backup file, so the recovery review is due. */
   restored: boolean;
 }
@@ -48,68 +72,100 @@ export interface Onboarding {
   /** True once the native side holds the keys; the seed handle may still be open until then. */
   provisioned(): boolean;
   begin(entry: 'welcome' | 'restore'): void;
-  /** `guardian` restores this phone as the guardian of a vault, from its words or its file. */
-  chooseImport(mode?: InstallMode): void;
-  /** `guardian` makes this phone watch one vault instead of holding a wallet. */
-  create(mode?: InstallMode): Promise<void>;
-  continueWith(choice: 'phrase' | 'file'): Promise<void>;
-  skipBackup(): Promise<void>;
-  /** Drops the unsaved seed and returns to the welcome screen. */
-  discard(): Promise<void>;
-  importPhrase(): Promise<void>;
+  goTo(step: 'welcome' | 'source' | 'file' | 'password'): void;
+  /** The making or securing screen waited thirty seconds without an answer. */
+  timeOut(): void;
+  /** The one action the failed screen offers, which depends on what failed. */
+  failureAction(): Promise<void>;
+  create(): Promise<void>;
+  /** Whether the phone has a screen lock now, after the screen that asks for one. */
+  hasScreenLock(): boolean;
+  /** The screen lock is set: setup carries on from where it was waiting. */
+  continueAfterLock(): Promise<void>;
+  chooseSource(choice: 'phrase' | 'file'): void;
+  /** Opens the native word picker, then carries on to the password. */
+  enterPhrase(): Promise<void>;
   restoreFile(): Promise<void>;
+  /** The native password field answered the first or the repeated entry. */
+  passwordResult(entry: 'set' | 'confirm', result: SecretOutcome): Promise<void>;
+  turnOnBiometrics(): Promise<void>;
+  skipBiometrics(): void;
+  chooseBackup(choice: 'phrase' | 'file'): Promise<void>;
+  /** The "Do it later" dialog: asks first, then moves on with no backup. */
+  askLater(): void;
+  confirmLater(): void;
+  cancelLeaving(): void;
+  /** Back or the close control: the right dialog for how far setup has got. */
+  requestLeave(): void;
+  confirmLeave(): Promise<void>;
   /** Repeats whichever step failed. */
   retry(): Promise<void>;
   skipFailure(): void;
-  acknowledgeNoLock(): void;
-  turnOnBiometrics(): Promise<void>;
-  skipBiometrics(): Promise<void>;
-  acceptFileOffer(): Promise<void>;
-  declineFileOffer(): void;
-  setDuress(): Promise<void>;
-  skipDuress(): void;
+  /** Drops the unsaved seed and returns to the welcome screen. */
+  discard(): Promise<void>;
 }
 
 type Source = 'created' | 'imported' | 'restored';
-type Retry = 'provision' | 'file' | 'restore';
+type Retry = 'create' | 'provision' | 'restore';
+
+const initial: OnboardingState = {
+  step: 'welcome',
+  failure: null,
+  busy: null,
+  passwordProblem: null,
+  problemCount: 0,
+  biometrics: 'idle',
+  makingDone: false,
+  wordsUnchecked: false,
+  fileResult: 'none',
+  lockFor: null,
+  leaving: null,
+};
 
 export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboarding {
-  const state = createStore<OnboardingState>({
-    step: 'welcome',
-    failure: null,
-    duressFailed: false,
-  });
+  const state = createStore<OnboardingState>(initial);
   let seed: SeedHandle | null = null;
-  let mode: InstallMode = 'wallet';
   let source: Source = 'created';
   let phrase: BackupOutcome['phrase'] = 'none';
   let fileAtMs: number | null = null;
-  let duressSet = false;
-  let wantsFile = false;
-  let wantsPhrase = false;
   let isProvisioned = false;
-  let hasPresenceKeys = true;
   let retrying: Retry | null = null;
-  let afterFailure: OnboardingStep = 'duress';
+  let afterFailure: OnboardingStep = 'welcome';
 
+  const patch = (change: Partial<OnboardingState>): void => {
+    state.set((current) => ({ ...current, ...change }));
+  };
   const go = (step: OnboardingStep): void => {
-    state.set((current) => ({ ...current, step, failure: null }));
+    patch({ step, failure: null, leaving: null });
   };
   const fail = (failure: FailureCode, again: Retry | null, skipTo: OnboardingStep): void => {
     retrying = again;
     afterFailure = skipTo;
-    state.set((current) => ({ ...current, step: 'failed', failure }));
+    patch({ step: 'failed', failure, busy: null });
   };
+
+  async function discardSeed(): Promise<void> {
+    if (seed !== null) await vault.discardSeed(seed);
+    seed = null;
+  }
+
+  // Where setup goes once the wallet is open and biometrics are settled: a new wallet is offered a
+  // backup, a restored one already has its way back.
+  const afterSecuring = (): OnboardingStep => {
+    if (vault.capabilities().biometrics === 'enrolled') return 'biometrics';
+    return afterBiometrics();
+  };
+  const afterBiometrics = (): OnboardingStep => (source === 'created' ? 'backup' : 'done');
 
   async function provision(): Promise<void> {
     if (seed === null) {
       fail('keys', null, 'welcome');
       return;
     }
-    go('working');
-    const result = await vault.provision(seed, mode);
+    go('securing');
+    const result = await vault.provision(seed, 'wallet');
     if (result.status === 'cancelled') {
-      go(source === 'created' ? 'backup-choice' : 'import-choice');
+      go('password');
       return;
     }
     if (result.status === 'failed') {
@@ -117,69 +173,33 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       return;
     }
     isProvisioned = true;
-    hasPresenceKeys = result.presenceKeys;
-    await finishBackupChoice();
+    // A new wallet keeps its seed until the words are shown; an imported one is not needed again.
+    if (source !== 'created') await discardSeed();
+    go(afterSecuring());
   }
 
-  // Provisioning keeps the seed until here, so the phrase is shown only after the PIN is set
-  // and a closed reveal can be repeated without making the keys twice.
-  async function finishBackupChoice(): Promise<void> {
-    if (wantsPhrase) {
-      go('working');
-      if (!(await revealAndCheck())) {
-        go('backup-choice');
+  async function startKeys(from: 'create' | 'import'): Promise<void> {
+    if (!vault.capabilities().screenLock) {
+      patch({ step: 'no-lock', lockFor: from });
+      return;
+    }
+    go('making');
+    if (from === 'create') {
+      try {
+        seed = await vault.generateSeed(12);
+        await sleep(makingKeysMinMs);
+      } catch {
+        fail('keys', 'create', 'welcome');
         return;
       }
-      phrase = 'checked';
-    }
-    if (seed !== null) await vault.discardSeed(seed);
-    seed = null;
-    go(hasPresenceKeys ? nextAfterLock() : 'no-lock');
-  }
-
-  function nextAfterLock(): OnboardingStep {
-    return vault.capabilities().biometrics === 'enrolled' ? 'biometrics' : afterBiometrics();
-  }
-
-  // Where the flow goes once biometrics are settled. A backup chosen earlier is made now,
-  // because a sealed backup needs the open wallet.
-  function afterBiometrics(): OnboardingStep {
-    if (wantsFile) return 'working';
-    return source === 'imported' ? 'file-offer' : 'duress';
-  }
-
-  async function advanceAfterBiometrics(): Promise<void> {
-    const next = afterBiometrics();
-    if (next === 'working') {
-      wantsFile = false;
-      await makeFileBackup();
+      source = 'created';
     } else {
-      go(next);
+      await sleep(makingKeysMinMs);
     }
-  }
-
-  async function makeFileBackup(): Promise<void> {
-    go('working');
-    const sealed = await vault.sealBackup();
-    if (sealed.status === 'cancelled') {
-      go('file-offer');
-      return;
-    }
-    if (sealed.status === 'failed') {
-      fail(sealed.reason === 'memory' ? 'memory' : 'upload', 'file', 'duress');
-      return;
-    }
-    const exported = await vault.exportBackup();
-    if (exported === 'cancelled') {
-      go('file-offer');
-      return;
-    }
-    if (exported === 'failed') {
-      fail('upload', 'file', 'duress');
-      return;
-    }
-    fileAtMs = nowMs();
-    go('duress');
+    patch({ makingDone: true });
+    await sleep(makingDoneMs);
+    patch({ makingDone: false });
+    go('password');
   }
 
   async function revealAndCheck(): Promise<boolean> {
@@ -189,73 +209,60 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       const checked = await vault.checkSeed(seed);
       if (checked === 'passed') return true;
       if (checked === 'dismissed') return false;
-      // Too many wrong taps: the words are shown again, as on the check screen's own rule.
+      // Too many wrong taps: the words are shown again.
     }
+  }
+
+  async function finishDone(): Promise<void> {
+    await discardSeed();
+    go('done');
   }
 
   return {
     state,
-    outcome: () => ({ phrase, fileAtMs, duressSet, restored: source !== 'created' }),
+    outcome: () => ({ phrase, fileAtMs, restored: source !== 'created' }),
     provisioned: () => isProvisioned,
     begin(entry) {
-      mode = 'wallet';
-      go(entry === 'restore' ? 'import-choice' : 'welcome');
+      go(entry === 'restore' ? 'source' : 'welcome');
     },
-    chooseImport(chosen = 'wallet') {
-      mode = chosen;
-      go('import-choice');
+    goTo(step) {
+      go(step);
     },
-    async create(chosen = 'wallet') {
-      mode = chosen;
-      go('making');
+    async create() {
+      await startKeys('create');
+    },
+    hasScreenLock: () => vault.capabilities().screenLock,
+    async continueAfterLock() {
+      const from = state.get().lockFor;
+      patch({ lockFor: null });
+      await startKeys(from ?? 'create');
+    },
+    chooseSource(choice) {
+      go(choice === 'phrase' ? 'phrase' : 'file');
+    },
+    async enterPhrase() {
+      patch({ busy: 'phrase' });
       try {
-        seed = await vault.generateSeed(12);
-        await sleep(makingKeysMinMs);
-      } catch {
-        fail('keys', null, 'welcome');
-        return;
+        const picked = await vault.pickSeed();
+        if (picked.status === 'cancelled') return;
+        seed = picked.handle;
+        source = 'imported';
+        phrase = 'imported';
+      } finally {
+        patch({ busy: null });
       }
-      source = 'created';
-      go('backup-choice');
-    },
-    async continueWith(choice) {
-      wantsPhrase = choice === 'phrase';
-      wantsFile = choice === 'file';
-      await (isProvisioned ? finishBackupChoice() : provision());
-    },
-    skipBackup() {
-      wantsPhrase = false;
-      wantsFile = false;
-      return isProvisioned ? finishBackupChoice() : provision();
-    },
-    async discard() {
-      if (seed !== null) await vault.discardSeed(seed);
-      seed = null;
-      mode = 'wallet';
-      phrase = 'none';
-      wantsFile = false;
-      wantsPhrase = false;
-      go('welcome');
-    },
-    async importPhrase() {
-      const picked = await vault.pickSeed();
-      if (picked.status === 'cancelled') {
-        go('import-choice');
-        return;
-      }
-      seed = picked.handle;
-      source = 'imported';
-      phrase = 'imported';
-      wantsPhrase = false;
-      await provision();
+      await startKeys('import');
     },
     async restoreFile() {
       retrying = 'restore';
-      const result = await vault.restoreBackup(mode);
-      if (result.status === 'cancelled') {
-        go('import-choice');
-        return;
+      patch({ busy: 'file' });
+      let result;
+      try {
+        result = await vault.restoreBackup('wallet');
+      } finally {
+        patch({ busy: null });
       }
+      if (result.status === 'cancelled') return;
       if (result.status === 'failed') {
         const failure: FailureCode =
           result.reason === 'no_file'
@@ -265,19 +272,119 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
               : result.reason === 'memory'
                 ? 'memory'
                 : 'keys';
-        fail(failure, 'restore', 'import-choice');
+        fail(failure, 'restore', 'source');
         return;
       }
       source = 'restored';
       fileAtMs = nowMs();
-      go(vault.capabilities().biometrics === 'enrolled' ? 'biometrics' : 'duress');
+      isProvisioned = true;
+      go(afterSecuring());
+    },
+    async passwordResult(entry, result) {
+      const { outcome } = result;
+      if (outcome === 'done') {
+        patch({ passwordProblem: null });
+        if (entry === 'set') go('password-repeat');
+        else await provision();
+        return;
+      }
+      const problem: PasswordProblem =
+        outcome === 'weak' || outcome === 'different_required'
+          ? 'refused'
+          : outcome === 'mismatch'
+            ? 'mismatch'
+            : 'failed';
+      state.set((current) => ({
+        ...current,
+        passwordProblem: problem,
+        problemCount: current.problemCount + 1,
+      }));
+    },
+    async turnOnBiometrics() {
+      const result = await vault.enrolBiometrics();
+      if (result === 'enrolled') {
+        patch({ biometrics: 'on' });
+        await sleep(biometricsDoneMs);
+        patch({ biometrics: 'idle' });
+        go(afterBiometrics());
+        return;
+      }
+      // A closed prompt is not an error; a refusal says so in words, and the password always works.
+      if (result === 'cancelled') return;
+      patch({ biometrics: result === 'unavailable' ? 'denied' : 'failed' });
+    },
+    skipBiometrics() {
+      patch({ biometrics: 'idle' });
+      go(afterBiometrics());
+    },
+    async chooseBackup(choice) {
+      if (choice === 'phrase') {
+        go('words');
+        patch({ busy: 'words', wordsUnchecked: false });
+        let passed: boolean;
+        try {
+          passed = await revealAndCheck();
+        } finally {
+          patch({ busy: null });
+        }
+        if (!passed) {
+          patch({ step: 'backup', wordsUnchecked: true });
+          return;
+        }
+        phrase = 'checked';
+        await finishDone();
+        return;
+      }
+      patch({ step: 'file-backup', fileResult: 'none' });
+      patch({ busy: 'file-backup' });
+      try {
+        const sealed = await vault.sealBackup();
+        if (sealed.status === 'cancelled') return;
+        if (sealed.status === 'failed') {
+          patch({ fileResult: 'failed' });
+          return;
+        }
+        const exported = await vault.exportBackup();
+        if (exported === 'cancelled') return;
+        if (exported === 'failed') {
+          patch({ fileResult: 'failed' });
+          return;
+        }
+        fileAtMs = nowMs();
+        patch({ fileResult: 'saved' });
+      } finally {
+        patch({ busy: null });
+      }
+      await sleep(biometricsDoneMs);
+      await finishDone();
+    },
+    askLater() {
+      patch({ leaving: 'later' });
+    },
+    confirmLater() {
+      void finishDone();
+    },
+    cancelLeaving() {
+      patch({ leaving: null });
+    },
+    requestLeave() {
+      patch({ leaving: isProvisioned ? 'leave' : 'stop' });
+    },
+    async confirmLeave() {
+      const kind = state.get().leaving;
+      patch({ leaving: null });
+      if (kind === 'stop') {
+        await this.discard();
+        return;
+      }
+      await finishDone();
     },
     retry() {
       switch (retrying) {
+        case 'create':
+          return startKeys('create');
         case 'provision':
           return provision();
-        case 'file':
-          return makeFileBackup();
         case 'restore':
           return this.restoreFile();
         case null:
@@ -287,33 +394,30 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     skipFailure() {
       go(afterFailure);
     },
-    acknowledgeNoLock() {
-      go(nextAfterLock());
+    timeOut() {
+      if (state.get().step === 'securing') fail('keys', 'provision', 'welcome');
+      else fail('keys', 'create', 'welcome');
     },
-    async turnOnBiometrics() {
-      // A refusal or a closed prompt is not an error here: the PIN always works.
-      await vault.enrolBiometrics();
-      await advanceAfterBiometrics();
-    },
-    skipBiometrics() {
-      return advanceAfterBiometrics();
-    },
-    acceptFileOffer() {
-      return makeFileBackup();
-    },
-    declineFileOffer() {
-      go('duress');
-    },
-    async setDuress() {
-      const result = await vault.setSecondPassword();
-      state.set((current) => ({ ...current, duressFailed: result === 'failed' }));
-      if (result === 'set') {
-        duressSet = true;
-        go('done');
+    async failureAction() {
+      switch (state.get().failure) {
+        case 'keys':
+        case 'memory':
+          await this.retry();
+          return;
+        case 'upload':
+          this.skipFailure();
+          return;
+        case 'no-file':
+        case 'unreadable':
+        case null:
+          go('file');
       }
     },
-    skipDuress() {
-      go('done');
+    async discard() {
+      await discardSeed();
+      phrase = 'none';
+      source = 'created';
+      patch({ ...initial });
     },
   };
 }

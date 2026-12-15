@@ -1,11 +1,15 @@
-import type { ReactNode } from 'react';
+import { Children, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { useLargeText } from '../components/a11y';
 import { AppText } from '../components/AppText';
 import { FocusedHeading } from '../components/FocusedHeading';
+import { IconButton } from '../components/IconButton';
+import { componentCopy } from '../copy/components';
+import { Reveal } from '../motion/Reveal';
 import { theme } from '../theme';
 import { Screen } from '../screens/Screen';
+import { onboardingMetrics } from './metrics';
 import { StepProgress, type StepProgressProps } from './StepProgress';
 
 export interface StepLayoutProps {
@@ -22,6 +26,10 @@ export interface StepLayoutProps {
   /** The large headline of the welcome step instead of a step title. */
   headline?: boolean;
   progress?: StepProgressProps;
+  /** Shows the back chevron in the top bar. */
+  onBack?: () => void;
+  /** Shows a close control in the top bar, trailing, for a flow that asks before it is left. */
+  onClose?: () => void;
 }
 
 /** The shape every onboarding step shares: a mark, a heading, a sentence, content and actions. */
@@ -35,43 +43,106 @@ export function StepLayout({
   mark,
   headline = false,
   progress,
+  onBack,
+  onClose,
 }: StepLayoutProps) {
   const centered = align === 'center';
   // At large text sizes a pinned footer would leave almost no room to read, so it scrolls.
   const scrollActions = useLargeText();
   const text = centered ? styles.centerText : undefined;
+  const bar = progress !== undefined || onBack !== undefined || onClose !== undefined;
+  let index = 0;
+  const next = () => index++;
+  const actionPieces = Children.toArray(actions);
+
+  const pieces = (
+    <>
+      {mark === undefined ? null : (
+        <Reveal
+          index={next()}
+          style={[
+            styles.mark,
+            {
+              paddingBottom: centered
+                ? onboardingMetrics.centredTitleGap
+                : onboardingMetrics.welcomeMarkBelow,
+            },
+          ]}
+        >
+          {mark}
+        </Reveal>
+      )}
+      <Reveal index={next()}>
+        <FocusedHeading variant={headline ? 'display-md' : 'title-1'} style={text}>
+          {title}
+        </FocusedHeading>
+      </Reveal>
+      {body === undefined ? null : (
+        <Reveal index={next()}>
+          <AppText variant="body" color="secondary" style={text}>
+            {body}
+          </AppText>
+        </Reveal>
+      )}
+      {children === undefined ? null : (
+        <Reveal index={next()} style={styles.children}>
+          {children}
+        </Reveal>
+      )}
+    </>
+  );
+  const actionRows = actionPieces.map((piece, position) => (
+    <Reveal key={position} index={next()}>
+      {piece}
+    </Reveal>
+  ));
+
   return (
     <Screen>
       <View style={styles.fill} testID={testID}>
-        {progress === undefined ? null : (
-          <View style={styles.progress}>
-            <StepProgress {...progress} />
+        {bar ? (
+          <View style={styles.bar}>
+            <View style={styles.side}>
+              {onBack === undefined ? null : (
+                <IconButton
+                  icon="back"
+                  label={componentCopy.back}
+                  onPress={onBack}
+                  testID="onboarding-back"
+                />
+              )}
+            </View>
+            <View style={styles.progress}>
+              {progress === undefined ? null : <StepProgress {...progress} />}
+            </View>
+            <View style={styles.side}>
+              {onClose === undefined ? null : (
+                <IconButton
+                  icon="close"
+                  label={componentCopy.close}
+                  onPress={onClose}
+                  testID="onboarding-close"
+                />
+              )}
+            </View>
           </View>
-        )}
+        ) : null}
         <ScrollView
           testID={testID === undefined ? undefined : `${testID}-scroll`}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             styles.content,
+            bar ? styles.contentBelowBar : styles.contentWithoutBar,
             centered ? styles.contentCentered : undefined,
-            mark !== undefined && headline ? styles.contentWithHero : undefined,
           ]}
         >
-          {mark === undefined ? null : <View style={styles.mark}>{mark}</View>}
-          <FocusedHeading variant={headline ? 'display-md' : 'title-1'} style={text}>
-            {title}
-          </FocusedHeading>
-          {body === undefined ? null : (
-            <AppText variant="body" color="secondary" style={text}>
-              {body}
-            </AppText>
-          )}
-          {children}
+          {pieces}
           {scrollActions && actions !== undefined ? (
-            <View style={styles.scrolledActions}>{actions}</View>
+            <View style={styles.scrolledActions}>{actionRows}</View>
           ) : null}
         </ScrollView>
         {!scrollActions && actions !== undefined ? (
-          <View style={styles.actions}>{actions}</View>
+          <View style={styles.actions}>{actionRows}</View>
         ) : null}
       </View>
     </Screen>
@@ -80,20 +151,26 @@ export function StepLayout({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  progress: {
-    paddingHorizontal: theme.space['6'],
-    paddingTop: theme.space['4'],
+  bar: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.space['2.5'],
+    height: onboardingMetrics.topBar,
+    paddingHorizontal: theme.space['3'],
   },
+  side: { alignItems: 'center', justifyContent: 'center', width: theme.size['touch-min-android'] },
+  progress: { flex: 1 },
   content: {
     flexGrow: 1,
     paddingHorizontal: theme.space['6'],
-    paddingTop: theme.space['8'],
     gap: theme.space['2.5'],
   },
+  contentBelowBar: { paddingTop: onboardingMetrics.contentBelowBar },
+  contentWithoutBar: { paddingTop: onboardingMetrics.contentWithoutBar },
   contentCentered: { alignItems: 'center', justifyContent: 'center', paddingTop: 0 },
-  contentWithHero: { paddingTop: theme.space['10'] },
   centerText: { textAlign: 'center' },
-  mark: { alignItems: 'center', alignSelf: 'center', paddingBottom: theme.space['8'] },
+  mark: { alignItems: 'center', alignSelf: 'center' },
+  children: { alignSelf: 'stretch', gap: theme.space['2.5'] },
   scrolledActions: {
     gap: theme.space['2.5'],
     paddingBottom: theme.space['6'],
@@ -101,7 +178,7 @@ const styles = StyleSheet.create({
   },
   actions: {
     paddingHorizontal: theme.space['6'],
-    paddingBottom: theme.space['6'],
+    paddingBottom: theme.space['10'],
     gap: theme.space['2.5'],
   },
 });

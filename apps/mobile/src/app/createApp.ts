@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 
 import * as signerModule from '../../modules/signer';
 import { readBackendConfig } from '../api/config';
+import { createStackTracker, type StackTracker } from '../nav/stackTracker';
 import { createShell, type Shell } from '../shell/controller';
 import { listedTokensFor } from '../tokens/lists';
 import { chainById, nativeInfo } from '../chains/chains';
@@ -35,6 +36,8 @@ export interface App {
   prompts: PromptBus;
   /** What WalletConnect asks the user: connect sheets, refusals and toasts. */
   dappPrompts: DappBus;
+  /** The open screens, read when the app locks so they can be put back after the next unlock. */
+  stack: StackTracker;
 }
 
 const monotonicMs = (): number => performance.now();
@@ -119,8 +122,10 @@ export function createApp(): App {
     pairingTimeoutMs: 15_000,
   });
 
+  const stack = createStackTracker();
   const shell = createShell({
     vault,
+    stack: () => stack.get(),
     clock: () => ({ wallMs: Date.now(), monotonicMs: monotonicMs() }),
     sleep: (ms) =>
       new Promise<void>((resolve) => {
@@ -147,5 +152,5 @@ export function createApp(): App {
     // A failed write stays pending and is retried by the next write and by the flush on lock.
     onSaveError: () => undefined,
   });
-  return { shell, vault, base, prompts, dappPrompts, signing };
+  return { shell, vault, base, prompts, dappPrompts, signing, stack };
 }

@@ -12,7 +12,6 @@ import { useWallet } from '../wallet/context';
 import { defaultSettings } from '../wallet/settings';
 import { AppRoot } from './AppRoot';
 import { createShell } from './controller';
-import { markOwnSheet } from './ownSheet';
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
@@ -24,6 +23,11 @@ jest.mock('../api/nativeProtection', () => ({ nativeProtection: jest.fn() }));
 jest.mock('../approvals/coreRevoke', () => ({ coreRevokeBuilder: jest.fn() }));
 jest.mock('../vaults/core', () => ({ coreVault: jest.fn() }));
 jest.mock('../alerts/coreMatch', () => ({ coreMatcher: jest.fn() }));
+jest.mock('../../modules/signer/secretField', () => ({
+  VigilSecretField: jest.requireActual<typeof import('../../test/fakes/secretField')>(
+    '../../test/fakes/secretField',
+  ).FakeSecretField,
+}));
 
 const document = encodeDocument({
   persona: { ...emptyPersona, historyNoteSeen: true },
@@ -78,6 +82,37 @@ async function mount(vault: FakeVault) {
 }
 
 describe('AppRoot', () => {
+  it('draws no cover of its own: the app-switcher cover is native', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    await mount(vault);
+    await screen.findByTestId('wallet');
+    await act(() => {
+      changeAppState?.('inactive');
+    });
+    expect(screen.queryByTestId('privacy-cover', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('asks for the new password after the update before the wallet shows', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.results.unlock = { status: 'unlocked', mustSetPassword: true };
+    await mount(vault);
+    expect(await screen.findByTestId('migration-password')).toBeOnTheScreen();
+    expect(screen.queryByTestId('wallet')).toBeNull();
+  });
+
+  it('shows the device warning once before the lock screen and never blocks', async () => {
+    const vault = fakeVault({
+      stores: { A: document, B: document },
+      integrity: { device: 'compromised', app: 'verified', signals: ['su_binary'] },
+    });
+    vault.results.unlock = { status: 'cancelled' };
+    await mount(vault);
+    expect(await screen.findByTestId('device-warning')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('device-understand'));
+    expect(await screen.findByTestId('lock-screen')).toBeOnTheScreen();
+    expect(screen.getByTestId('lock-notice')).toBeOnTheScreen();
+  });
+
   it('shows the welcome flow when no wallet exists', async () => {
     await mount(fakeVault({ exists: false }));
     expect(await screen.findByText(copy.onboarding.welcomeTitle)).toBeOnTheScreen();
@@ -96,44 +131,6 @@ describe('AppRoot', () => {
     await mount(vault);
     expect(await screen.findByTestId('lock-screen')).toBeOnTheScreen();
     expect(screen.queryByTestId('wallet')).toBeNull();
-  });
-
-  it('covers the app while it is in the background and uncovers it on return', async () => {
-    const vault = fakeVault({ stores: { A: document, B: document } });
-    await mount(vault);
-    await screen.findByTestId('wallet');
-    await act(() => {
-      changeAppState?.('inactive');
-    });
-    expect(screen.getByTestId('privacy-cover', { includeHiddenElements: true })).toBeOnTheScreen();
-    await act(() => {
-      changeAppState?.('active');
-    });
-    expect(screen.queryByTestId('privacy-cover', { includeHiddenElements: true })).toBeNull();
-  });
-
-  it('keeps the screen in view behind a share sheet the app opened itself', async () => {
-    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    const vault = fakeVault({ stores: { A: document, B: document } });
-    await mount(vault);
-    await screen.findByTestId('wallet');
-    await act(() => {
-      changeAppState?.('active');
-    });
-    markOwnSheet();
-    await act(() => {
-      changeAppState?.('background');
-    });
-    expect(screen.queryByTestId('privacy-cover', { includeHiddenElements: true })).toBeNull();
-    await act(() => {
-      changeAppState?.('active');
-    });
-    now.mockReturnValue(1_000_000 + 60_000);
-    await act(() => {
-      changeAppState?.('background');
-    });
-    expect(screen.getByTestId('privacy-cover', { includeHiddenElements: true })).toBeOnTheScreen();
-    now.mockRestore();
   });
 
   it('locks after the delay, tears down WalletConnect and shows the lock screen', async () => {
@@ -158,7 +155,7 @@ describe('AppRoot', () => {
     await mount(vault);
     expect(await screen.findByTestId('shell-unreadable')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText(copy.common.retry));
-    // Trying again goes back through the PIN, as any open does.
+    // Trying again goes back through the password, as any open does.
     await screen.findByTestId('shell-unreadable');
     expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(2);
   });

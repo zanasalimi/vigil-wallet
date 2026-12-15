@@ -1,153 +1,405 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type HostInstance,
+} from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { liveRegion } from '../components/a11y';
+import { VigilSecretField, type SecretOutcome } from '../../modules/signer';
+import { focusNode, liveRegion } from '../components/a11y';
 import { Announce } from '../components/Announce';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
-import { HoldButton } from '../components/HoldButton';
-import { Sheet } from '../components/Sheet';
-import { copy } from '../copy/copy';
-import { Screen } from '../screens/Screen';
+import { haptic } from '../components/haptics';
+import { Icon } from '../components/Icon';
+import { settle } from '../components/motion';
+import { ProgressLine } from '../components/ProgressLine';
+import { useSlowOp } from '../components/useSlowOp';
+import { lockCopy, type BiometricKind } from '../copy/lock';
+import { useLayout } from '../layout/useLayout';
+import { Reveal, reveal } from '../motion/Reveal';
 import { useStore } from '../store/store';
-import { spring, theme } from '../theme';
+import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
+import { biometricKind as platformBiometricKind } from './biometricKind';
 import { formatCountdown } from './autoLock';
 import type { Shell } from './controller';
+import { ForgotSheet } from './ForgotSheet';
+import { lockFaceSize, lockFaceOffset, lockKeyboardScale } from './lockMetrics';
+import { useKeyboardVisible } from './useKeyboardVisible';
 import { useLockout } from './useLockout';
+import { useSecureScreen } from './useSecureScreen';
+
+/** Wrong tries from which the screen starts to count them down; the native side owns the real counter. */
+export const triesWarningFrom = 8;
+export const freeAttempts = 10;
+
+/** The native field draws its own rules and, on Android, a keyboard warning above itself. */
+const fieldHeight = theme.size['button-lg'] + theme.space['2'];
+const bioPlate = 74;
+
+export type LockNotice = 'connection' | 'device' | null;
 
 export interface LockScreenProps {
   shell: Shell;
   vault: Vault;
+  /** False while the splash still covers the screen; the pieces rise once it turns true. */
+  revealed?: boolean;
+  notice?: LockNotice;
+  /** The phone's biometrics changed: biometric unlock is off until the password is used (P10). */
+  biometricsChanged?: boolean;
+  onDeviceDetails?: () => void;
+  biometricKind?: BiometricKind;
 }
 
 /**
- * Shows nothing of the wallet: no account, balance, address or network. The native PIN pad
- * does the checking; this screen opens it, shows the wait after too many wrong tries and
- * offers the way out for someone who forgot the PIN.
+ * Shows nothing of the wallet. The password is typed into the native field, which checks it and
+ * reports only an outcome; this screen lays the page out around it, owns the wait after too many
+ * tries and offers biometrics and the way out for a forgotten password.
  */
-export function LockScreen({ shell, vault }: LockScreenProps) {
+export function LockScreen({
+  shell,
+  vault,
+  revealed = true,
+  notice = null,
+  biometricsChanged = false,
+  onDeviceDetails,
+  biometricKind = platformBiometricKind(),
+}: LockScreenProps) {
+  useSecureScreen(vault);
+  const { height, fontScale } = useWindowDimensions();
+  const { column } = useLayout('sheet');
+  const keyboard = useKeyboardVisible();
   const phase = useStore(shell.phase, (value) => value.kind);
-  const remaining = useLockout(vault);
+  const polled = useLockout(vault);
+  const [localWait, setLocalWait] = useState<{ until: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [wrong, setWrong] = useState(0);
+  const [failedOnce, setFailedOnce] = useState(false);
+  const [mood, setMood] = useState<'idle' | 'happy' | 'warn'>('idle');
   const [forgot, setForgot] = useState(false);
-  const lockedOut = remaining > 0;
-  const unlocking = phase === 'unlocking';
-  const message = lockedOut
-    ? copy.lock.lockedOut(formatCountdown(remaining))
-    : unlocking
-      ? copy.lock.unlocking
-      : copy.lock.pin;
+  const [attempt, setAttempt] = useState(0);
+  const field = useRef<HostInstance>(null);
 
   useEffect(() => {
-    // Opens the PIN pad (and the biometric prompt inside it) as soon as the screen appears.
-    // Setup that finishes with the wallet already open shows this screen while it loads the
-    // store, and asking for the PIN again there would make the new user type it twice.
-    if (!lockedOut && phase !== 'unlocking') void shell.unlock();
-    // Only on appearing: a dismissed pad must not reopen itself in a loop.
+    if (localWait === null) return undefined;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [localWait]);
+
+  const localRemaining = localWait === null ? 0 : Math.max(0, localWait.until - now);
+  const remaining = Math.max(polled, localRemaining);
+  const lockedOut = remaining > 0;
+  const unlocking = phase === 'unlocking';
+  const passwordNeeded = vault.passwordRequired() || biometricsChanged;
+  const offerBiometrics = !passwordNeeded && vault.biometricsEnrolled();
+  const slow = useSlowOp({ running: unlocking, attempt });
+
+  const small = lockFaceSize(height) === 'md';
+  const hideFace = keyboard && (small || fontScale >= lockKeyboardScale);
+
+  useEffect(() => {
+    // Biometric first: the system prompt opens as the screen settles. A cancelled prompt leaves the
+    // field as it is. Never while the password is required.
+    if (offerBiometrics && !lockedOut && phase === 'locked') void shell.unlock();
   }, []);
 
+  const shake = useSharedValue(0);
+  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
+  const fade = useSharedValue(1);
+  const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
+
+  function onResult(result: SecretOutcome) {
+    switch (result.outcome) {
+      case 'unlocked':
+        haptic('success');
+        setMood('happy');
+        setWrong(0);
+        fade.value = withTiming(0, { duration: theme.motion.duration.fade });
+        void shell.opened(result.mustSetPassword);
+        return;
+      case 'wrong':
+        haptic('error');
+        setMood('warn');
+        setFailedOnce(false);
+        setWrong((count) => count + 1);
+        shake.value = 14;
+        shake.value = settle(0, 'shake-field');
+        return;
+      case 'locked_out':
+        haptic('error');
+        setMood('warn');
+        setLocalWait({ until: Date.now() + result.remainingMs });
+        setNow(Date.now());
+        return;
+      case 'cancelled':
+      case 'different_required':
+      case 'done':
+      case 'failed':
+      case 'mismatch':
+      case 'weak':
+        // Anything else fails closed: the field stays and nothing is claimed about the password.
+        setFailedOnce(true);
+    }
+  }
+
+  const triesLeft = freeAttempts - wrong;
+  const message = lockedOut
+    ? lockCopy.lockedOut(formatCountdown(remaining))
+    : wrong > 0 && !failedOnce
+      ? wrong >= triesWarningFrom && triesLeft > 0
+        ? `${lockCopy.wrong} ${lockCopy.triesLeft(triesLeft)}`
+        : lockCopy.wrong
+      : passwordNeeded
+        ? lockCopy.reauth
+        : lockCopy.prompt;
+
+  const kind = biometricKind;
+  const faceMood = lockedOut ? 'sleep' : mood;
+  const noticeText =
+    notice === 'connection'
+      ? lockCopy.connectionNotice
+      : notice === 'device'
+        ? lockCopy.deviceNotice
+        : null;
+
   return (
-    <Screen>
-      <View style={styles.body} testID="lock-screen">
-        <GuardianMark
-          size="lg"
-          mood={lockedOut ? 'warn' : unlocking ? 'scan' : 'idle'}
-          testID="lock-guardian"
-        />
-        <Announce message={message} />
-        <Animated.View entering={rise(0)} style={styles.text}>
-          <AppText variant="title-1" accessibilityRole="header" style={styles.center}>
-            {lockedOut ? copy.lock.lockedOutTitle : copy.lock.title}
-          </AppText>
-          <AppText
-            color="secondary"
-            {...liveRegion('polite')}
-            testID="lock-message"
-            style={styles.center}
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        testID="lock-screen"
+      >
+        <View style={[styles.column, { maxWidth: column, paddingTop: lockFaceOffset }]}>
+          {hideFace ? null : (
+            <Reveal index={0} revealed={revealed} start={reveal.lockStart} step={reveal.lockStep}>
+              <GuardianMark
+                size={lockFaceSize(height)}
+                mood={faceMood}
+                decorative
+                testID="lock-guardian"
+              />
+            </Reveal>
+          )}
+          <Reveal
+            index={1}
+            revealed={revealed}
+            start={reveal.lockStart}
+            step={reveal.lockStep}
+            style={styles.titleBlock}
           >
-            {message}
-          </AppText>
-        </Animated.View>
-      </View>
-      <Animated.View entering={rise(1)} style={styles.actions}>
-        <Button
-          label={copy.lock.unlock}
-          testID="unlock"
-          state={lockedOut ? 'disabled' : unlocking ? 'loading' : 'default'}
-          onPress={() => {
-            void shell.unlock();
-          }}
-        />
-        <Button
-          label={copy.lock.forgot}
-          variant="ghost"
-          testID="forgot-pin"
-          onPress={() => {
-            setForgot(true);
-          }}
-        />
-      </Animated.View>
-      <Sheet
+            <AppText variant="title-1" accessibilityRole="header" style={styles.center}>
+              {lockedOut ? lockCopy.lockedOutTitle : lockCopy.title}
+            </AppText>
+            {noticeText === null ? null : (
+              <View style={styles.notice} testID="lock-notice">
+                <AppText variant="callout" style={styles.noticeText}>
+                  {noticeText}
+                </AppText>
+                {notice === 'device' && onDeviceDetails !== undefined ? (
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={onDeviceDetails}
+                    hitSlop={theme.space['2']}
+                    testID="lock-device-details"
+                  >
+                    <AppText variant="callout" weight="600" style={styles.noticeText}>
+                      {lockCopy.deviceDetails}
+                    </AppText>
+                  </Pressable>
+                ) : null}
+              </View>
+            )}
+            {biometricsChanged ? (
+              <View style={styles.changed} testID="lock-biometrics-changed">
+                <GuardianMark size="sm" mood="warn" decorative />
+                <View style={styles.changedText}>
+                  <AppText variant="headline" accessibilityRole="header">
+                    {lockCopy.changed.title}
+                  </AppText>
+                  <AppText variant="callout" color="secondary">
+                    {lockCopy.changed.body}
+                  </AppText>
+                  <Button
+                    label={lockCopy.changed.action}
+                    variant="secondary"
+                    size="sm"
+                    width="auto"
+                    testID="lock-use-password"
+                    onPress={() => {
+                      focusNode(field.current);
+                    }}
+                  />
+                </View>
+                <Announce message={`${lockCopy.changed.title}. ${lockCopy.changed.body}`} />
+              </View>
+            ) : null}
+            <AppText
+              color="secondary"
+              style={[styles.center, styles.message]}
+              {...liveRegion(wrong > 0 || lockedOut ? 'assertive' : 'polite')}
+              testID="lock-message"
+            >
+              {message}
+            </AppText>
+            <Announce message={message} />
+          </Reveal>
+          <Reveal
+            index={2}
+            revealed={revealed}
+            start={reveal.lockStart}
+            step={reveal.lockStep}
+            style={styles.fieldBlock}
+          >
+            <Animated.View
+              pointerEvents={lockedOut ? 'none' : 'auto'}
+              style={[styles.field, shakeStyle, fadeStyle, lockedOut ? styles.fieldOff : undefined]}
+            >
+              <View ref={field} collapsable={false}>
+                <VigilSecretField
+                  purpose="unlock"
+                  submitLabel="unlock"
+                  style={styles.native}
+                  onResult={onResult}
+                />
+              </View>
+            </Animated.View>
+            {unlocking ? (
+              <ProgressLine
+                phase={slow}
+                words={lockCopy.checking}
+                stuckWords={lockCopy.checkingStuck}
+                actions={[
+                  {
+                    label: lockCopy.tryAgain,
+                    onPress: () => {
+                      setAttempt((count) => count + 1);
+                    },
+                  },
+                ]}
+                testID="lock-slow"
+              />
+            ) : null}
+          </Reveal>
+          <Reveal
+            index={3}
+            revealed={revealed}
+            start={reveal.lockStart}
+            step={reveal.lockStep}
+            style={styles.bottom}
+          >
+            {offerBiometrics ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={lockCopy.biometric(kind)}
+                accessibilityState={{ disabled: lockedOut }}
+                disabled={lockedOut}
+                onPress={() => {
+                  void shell.unlock();
+                }}
+                style={[styles.bio, lockedOut ? styles.fieldOff : undefined]}
+                testID="lock-biometric"
+              >
+                {({ pressed }) => (
+                  <>
+                    <View style={[styles.bioPlate, pressed ? styles.bioPlatePressed : undefined]}>
+                      <Icon
+                        name={kind === 'face-id' || kind === 'face' ? 'faceid' : 'finger'}
+                        size={theme.size['icon-lg']}
+                        color={theme.color.text.primary}
+                      />
+                    </View>
+                    <AppText variant="callout" weight="600" color="secondary">
+                      {lockCopy.biometric(kind)}
+                    </AppText>
+                  </>
+                )}
+              </Pressable>
+            ) : null}
+            <Button
+              label={lockCopy.forgot}
+              variant="ghost"
+              size="sm"
+              width="auto"
+              testID="forgot-password"
+              onPress={() => {
+                setForgot(true);
+              }}
+            />
+          </Reveal>
+        </View>
+      </ScrollView>
+      <ForgotSheet
         visible={forgot}
-        title={copy.lock.forgotTitle}
+        shell={shell}
         onDismiss={() => {
           setForgot(false);
         }}
-        actions={
-          <>
-            <HoldButton
-              variant="destructive"
-              label={copy.lock.forgotHold}
-              testID="erase-hold"
-              onConfirm={() => {
-                setForgot(false);
-                // The device passcode prompt comes from the native erase, before anything goes.
-                void shell.erase('device', 'restore');
-              }}
-            />
-            <Button
-              label={copy.lock.cancel}
-              variant="ghost"
-              testID="forgot-cancel"
-              onPress={() => {
-                setForgot(false);
-              }}
-            />
-          </>
-        }
-      >
-        <AppText color="secondary">{copy.lock.forgotBody}</AppText>
-      </Sheet>
-    </Screen>
+      />
+    </SafeAreaView>
   );
 }
 
-// The lock UI rises under the guardian one piece at a time, on the same spring as sheets.
-function rise(index: number) {
-  return FadeInDown.delay(index * lockStagger)
-    .springify()
-    .stiffness(spring('smooth').stiffness)
-    .damping(spring('smooth').damping)
-    .reduceMotion(ReduceMotion.System);
-}
-
-const lockStagger = 45;
-
 const styles = StyleSheet.create({
-  body: {
+  screen: { backgroundColor: theme.color.background.canvas, flex: 1 },
+  scroll: { flexGrow: 1 },
+  column: {
     alignItems: 'center',
-    flex: 1,
-    gap: theme.space['6'],
-    justifyContent: 'center',
-    paddingHorizontal: theme.space['screen-gutter'],
-  },
-  text: { alignItems: 'center', gap: theme.space['1.5'] },
-  center: { textAlign: 'center' },
-  actions: {
-    paddingHorizontal: theme.space['screen-gutter'],
+    alignSelf: 'center',
+    flexGrow: 1,
     paddingBottom: theme.space['6'],
+    width: '100%',
+  },
+  titleBlock: {
+    alignItems: 'center',
+    gap: theme.space['1.5'],
+    marginTop: theme.space['5'],
+    width: '100%',
+  },
+  center: { textAlign: 'center' },
+  message: { paddingHorizontal: theme.space['6'] },
+  notice: { alignItems: 'center', gap: theme.space['0.5'], marginHorizontal: theme.space['6'] },
+  noticeText: { color: theme.color.status.warning, textAlign: 'center' },
+  changed: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.lg,
+    flexDirection: 'row',
     gap: theme.space['3'],
+    marginHorizontal: theme.space['4'],
+    padding: theme.space['4'],
+  },
+  changedText: { flex: 1, gap: theme.space['1.5'] },
+  fieldBlock: { gap: theme.space['3'], marginTop: theme.space['6'], width: '100%' },
+  field: { paddingHorizontal: theme.space['6'] },
+  fieldOff: { opacity: theme.opacity.disabled },
+  native: { height: fieldHeight, width: '100%' },
+  bottom: {
+    alignItems: 'center',
+    flexGrow: 1,
+    gap: theme.space['3'],
+    justifyContent: 'flex-end',
+    marginTop: theme.space['6'],
+    width: '100%',
+  },
+  bio: { alignItems: 'center', gap: theme.space['2.5'], minHeight: theme.size['touch-min-ios'] },
+  bioPlatePressed: { backgroundColor: theme.color.background['surface-3'] },
+  bioPlate: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: bioPlate / 2,
+    height: bioPlate,
+    justifyContent: 'center',
+    width: bioPlate,
   },
 });

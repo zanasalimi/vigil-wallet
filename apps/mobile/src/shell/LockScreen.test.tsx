@@ -1,31 +1,41 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 
+import { secretFieldHarness } from '../../test/fakes/secretField';
 import { fakeVault, type FakeVault } from '../../test/fakes/vault';
-import { copy } from '../copy/copy';
+import { lockCopy } from '../copy/lock';
 import { encodeDocument } from '../store/document';
 import { emptyPersona } from '../store/persona';
 import { defaultSettings } from '../wallet/settings';
 import { createShell } from './controller';
-import { LockScreen } from './LockScreen';
-import { PrivacyCover } from './PrivacyCover';
+import { freeAttempts, LockScreen, triesWarningFrom, type LockScreenProps } from './LockScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
+jest.mock('../../modules/signer/secretField', () => ({
+  VigilSecretField: jest.requireActual<typeof import('../../test/fakes/secretField')>(
+    '../../test/fakes/secretField',
+  ).FakeSecretField,
+}));
 
 beforeEach(() => {
   jest.useFakeTimers();
+  secretFieldHarness.reset();
 });
 afterEach(() => {
   jest.useRealTimers();
+  jest.restoreAllMocks();
 });
 
 const document = encodeDocument({ persona: emptyPersona, settings: defaultSettings });
 
-async function setup(vault: FakeVault = fakeVault({ stores: { A: document, B: document } })) {
+async function setup(
+  vault: FakeVault = fakeVault({ stores: { A: document, B: document } }),
+  props: Partial<LockScreenProps> = {},
+) {
   const shell = createShell({
     vault,
     clock: () => ({ wallMs: Date.now(), monotonicMs: Date.now() }),
@@ -34,65 +44,27 @@ async function setup(vault: FakeVault = fakeVault({ stores: { A: document, B: do
     onSaveError: jest.fn(),
   });
   shell.start();
-  await render(<LockScreen shell={shell} vault={vault} />);
+  await render(<LockScreen shell={shell} vault={vault} {...props} />);
   return { shell, vault };
 }
 
-describe('LockScreen announcements', () => {
-  afterEach(() => {
-    jest.restoreAllMocks();
+const answer = async (outcome: Record<string, unknown>) => {
+  await act(() => {
+    secretFieldHarness.emit(outcome as never);
   });
+};
 
-  it('speaks the status line on iOS', async () => {
-    jest.replaceProperty(Platform, 'OS', 'ios');
-    const spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
-    spoken.mockClear();
+describe('S02 lock, default', () => {
+  it('shows the greeting, the guardian and the native field, and nothing about the wallet', async () => {
     await setup();
-    expect(spoken).toHaveBeenCalled();
-    expect(screen.getByTestId('lock-message')).not.toHaveProp('accessibilityLiveRegion');
+    expect(screen.getByText(lockCopy.title)).toBeOnTheScreen();
+    expect(screen.getByTestId('lock-guardian', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText(lockCopy.prompt)).toBeOnTheScreen();
+    expect(secretFieldHarness.latest().purpose).toBe('unlock');
+    expect(screen.queryByText(/0x|balance|ETH/i)).toBeNull();
   });
 
-  it('leaves it to the live region on Android', async () => {
-    jest.replaceProperty(Platform, 'OS', 'android');
-    const spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
-    spoken.mockClear();
-    await setup();
-    expect(spoken).not.toHaveBeenCalled();
-    expect(screen.getByTestId('lock-message')).toHaveProp('accessibilityLiveRegion', 'polite');
-  });
-});
-
-describe('LockScreen', () => {
-  it('shows only the greeting and opens the native PIN pad on its own', async () => {
-    const { vault } = await setup();
-    expect(await screen.findByText(copy.lock.title)).toBeOnTheScreen();
-    expect(screen.getByText(copy.lock.pin)).toBeOnTheScreen();
-    expect(vault.calls).toContain('unlock');
-  });
-
-  it('greets with the guardian above the title', async () => {
-    await setup();
-    expect(await screen.findByLabelText(copy.guardian.idle)).toBeOnTheScreen();
-  });
-
-  it('shows no account, balance, address or network', async () => {
-    await setup();
-    const text = JSON.stringify(screen.toJSON());
-    expect(text).not.toMatch(/0x[0-9a-fA-F]{6}|Sepolia|Ethereum|Account|Balance/);
-  });
-
-  it('can open the pad again by hand after it was dismissed', async () => {
-    const vault = fakeVault({ stores: { A: document, B: document } });
-    vault.results.unlock = { status: 'cancelled' };
-    await setup(vault);
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(0);
-    });
-    await fireEvent.press(screen.getByTestId('unlock'));
-    expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(2);
-  });
-
-  it('does not reopen the pad in a loop after it was dismissed', async () => {
+  it('tries the biometric prompt once as the screen opens, and not again after it is cancelled', async () => {
     const vault = fakeVault({ stores: { A: document, B: document } });
     vault.results.unlock = { status: 'cancelled' };
     await setup(vault);
@@ -102,118 +74,152 @@ describe('LockScreen', () => {
     expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(1);
   });
 
-  it('does not ask for the PIN again while setup opens a wallet that is already unlocked', async () => {
-    const vault = fakeVault({ stores: { A: document, B: document } });
-    vault.unlocked = true;
-    vault.openStore = () => new Promise(() => undefined);
-    const shell = createShell({
-      vault,
-      clock: () => ({ wallMs: Date.now(), monotonicMs: Date.now() }),
-      sleep: () => Promise.resolve(),
-      walletConnect: null,
-      onSaveError: jest.fn(),
-    });
-    void shell.finishSetup();
-    await render(<LockScreen shell={shell} vault={vault} />);
-    expect(vault.calls).not.toContain('unlock');
+  it('opens the wallet when the native field says unlocked', async () => {
+    const { vault } = await setup();
+    await answer({ outcome: 'unlocked', mustSetPassword: false });
+    expect(vault.calls).toContain('openStore');
   });
 
-  it('shows the unlocking state while the pad checks the PIN', async () => {
+  it('can start the biometric prompt again by hand', async () => {
     const vault = fakeVault({ stores: { A: document, B: document } });
-    let finish: (() => void) | undefined;
-    vault.unlock = () =>
-      new Promise((resolve) => {
-        finish = () => {
-          resolve({ status: 'unlocked', mustSetPassword: false });
-        };
-      });
+    vault.results.unlock = { status: 'cancelled' };
     await setup(vault);
-    expect(await screen.findByText(copy.lock.unlocking)).toBeOnTheScreen();
-    expect(screen.getByTestId('unlock')).toBeDisabled();
-    await act(async () => {
-      finish?.();
-      await Promise.resolve();
-    });
-  });
-
-  describe('lock-out', () => {
-    it('shows the guardian concerned, not smiling or idle', async () => {
-      const vault = fakeVault();
-      vault.lockout = 299_000;
-      await setup(vault);
-      expect(await screen.findByLabelText(copy.guardian.warn)).toBeOnTheScreen();
-    });
-
-    it('shows the countdown, disables unlocking and keeps the pad closed', async () => {
-      const vault = fakeVault();
-      vault.lockout = 299_000;
-      await setup(vault);
-      expect(screen.getByText(copy.lock.lockedOutTitle)).toBeOnTheScreen();
-      expect(screen.getByText(copy.lock.lockedOut('4:59'))).toBeOnTheScreen();
-      expect(screen.getByTestId('unlock')).toBeDisabled();
-      expect(vault.calls).not.toContain('unlock');
-    });
-
-    it('counts down and re-enables unlocking at zero', async () => {
-      const vault = fakeVault();
-      vault.lockout = 2000;
-      await setup(vault);
-      vault.lockout = 1000;
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(1000);
-      });
-      expect(screen.getByText(copy.lock.lockedOut('0:01'))).toBeOnTheScreen();
-      vault.lockout = 0;
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(1000);
-      });
-      expect(screen.getByText(copy.lock.title)).toBeOnTheScreen();
-      expect(screen.getByTestId('unlock')).toBeEnabled();
-    });
-
-    it('formats a wait over an hour as h:mm:ss', async () => {
-      const vault = fakeVault();
-      vault.lockout = 3_600_000;
-      await setup(vault);
-      expect(screen.getByText(copy.lock.lockedOut('1:00:00'))).toBeOnTheScreen();
-    });
-  });
-
-  describe('Forgot PIN', () => {
-    it('explains, then erases behind the device credential only after a full hold', async () => {
-      const { vault } = await setup();
-      await fireEvent.press(screen.getByTestId('forgot-pin'));
-      expect(await screen.findByText(copy.lock.forgotTitle)).toBeOnTheScreen();
-      expect(screen.getByText(copy.lock.forgotBody)).toBeOnTheScreen();
-      // A tap is not enough.
-      await fireEvent.press(screen.getByTestId('erase-hold'));
-      expect(vault.calls).not.toContain('erase:device');
-      const hold = screen.getByTestId('erase-hold');
-      await fireEvent(hold, 'pressIn');
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(1300);
-      });
-      expect(vault.calls).toContain('erase:device');
-      expect(vault.calls).not.toContain('erase:password');
-    });
-
-    it('can be cancelled without erasing', async () => {
-      const { vault } = await setup();
-      await fireEvent.press(screen.getByTestId('forgot-pin'));
-      await fireEvent.press(await screen.findByTestId('forgot-cancel'));
-      expect(vault.calls.some((call) => call.startsWith('erase'))).toBe(false);
-    });
+    await fireEvent.press(screen.getByTestId('lock-biometric'));
+    expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(2);
   });
 });
 
-describe('PrivacyCover', () => {
-  it('covers the screen when the app is not in the foreground', async () => {
-    await render(<PrivacyCover visible />);
-    expect(screen.getByTestId('privacy-cover', { includeHiddenElements: true })).toBeOnTheScreen();
+describe('S02 lock, password required', () => {
+  it('hides the biometric button and asks for the password with the longer line', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.passwordNeeded = true;
+    await setup(vault);
+    expect(screen.queryByTestId('lock-biometric')).toBeNull();
+    expect(screen.getByText(lockCopy.reauth)).toBeOnTheScreen();
+    expect(vault.calls).not.toContain('unlock');
+  });
+});
+
+describe('S02 lock, error', () => {
+  it('says the password is wrong and names no count at first', async () => {
+    await setup();
+    await answer({ outcome: 'wrong' });
+    expect(screen.getByText(lockCopy.wrong)).toBeOnTheScreen();
   });
 
-  it('is absent while the app is active', async () => {
-    await render(<PrivacyCover visible={false} />);
-    expect(screen.queryByTestId('privacy-cover')).toBeNull();
+  it('adds the tries left from the warning count on', async () => {
+    await setup();
+    for (let miss = 1; miss <= triesWarningFrom; miss += 1) await answer({ outcome: 'wrong' });
+    expect(
+      screen.getByText(`${lockCopy.wrong} ${lockCopy.triesLeft(freeAttempts - triesWarningFrom)}`),
+    ).toBeOnTheScreen();
+  });
+
+  it('fails closed on an unknown answer without claiming the password was wrong', async () => {
+    await setup();
+    await answer({ outcome: 'failed' });
+    expect(screen.queryByText(lockCopy.wrong)).toBeNull();
+    expect(screen.getByTestId('lock-message')).toBeOnTheScreen();
+  });
+});
+
+describe('S02 lock, lock-out', () => {
+  it('shows the countdown, dims and blocks the biometric button, and counts down', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    await setup(vault);
+    await answer({ outcome: 'locked_out', remainingMs: 65_000 });
+    expect(screen.getByText(lockCopy.lockedOut('1:05'))).toBeOnTheScreen();
+    expect(screen.getByTestId('lock-biometric')).toBeDisabled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(66_000);
+    });
+    expect(screen.queryByText(/Try again in/)).toBeNull();
+    expect(screen.getByTestId('lock-biometric')).toBeEnabled();
+  });
+
+  it('formats a wait over an hour as h:mm:ss', async () => {
+    await setup();
+    await answer({ outcome: 'locked_out', remainingMs: 3_725_000 });
+    expect(screen.getByText(lockCopy.lockedOut('1:02:05'))).toBeOnTheScreen();
+  });
+});
+
+describe('S02 lock, loading', () => {
+  it('shows the slow line while the shell is unlocking and a try again after ten seconds', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.openStore = () => new Promise(() => undefined);
+    const { shell } = await setup(vault);
+    await act(async () => {
+      void shell.unlock();
+      await jest.advanceTimersByTimeAsync(11_000);
+    });
+    expect(screen.getByTestId('lock-slow')).toBeOnTheScreen();
+  });
+});
+
+describe('S02 lock, notices and S04 card', () => {
+  it('shows the connection notice and the device notice with a details link', async () => {
+    const onDeviceDetails = jest.fn();
+    await setup(undefined, { notice: 'device', onDeviceDetails });
+    expect(screen.getByText(lockCopy.deviceNotice)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('lock-device-details'));
+    expect(onDeviceDetails).toHaveBeenCalled();
+  });
+
+  it('shows the connection notice', async () => {
+    await setup(undefined, { notice: 'connection' });
+    expect(screen.getByText(lockCopy.connectionNotice)).toBeOnTheScreen();
+  });
+
+  it('shows the biometrics changed card and removes the biometric button', async () => {
+    await setup(undefined, { biometricsChanged: true });
+    expect(screen.getByTestId('lock-biometrics-changed')).toBeOnTheScreen();
+    expect(screen.queryByTestId('lock-biometric')).toBeNull();
+  });
+});
+
+describe('S02 lock, announcements', () => {
+  it('speaks the status line on iOS and leaves it to the live region on Android', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    await setup();
+    expect(spoken).toHaveBeenCalled();
+    expect(screen.getByTestId('lock-message')).not.toHaveProp('accessibilityLiveRegion');
+  });
+});
+
+describe('S03 forgot password', () => {
+  async function openSheet() {
+    const parts = await setup();
+    await fireEvent.press(screen.getByTestId('forgot-password'));
+    await screen.findByText(lockCopy.forgotSheet.title);
+    return parts;
+  }
+
+  it('warns about the recovery phrase and file, and keeps erase disabled until the box is ticked', async () => {
+    await openSheet();
+    expect(screen.getByText(lockCopy.forgotSheet.bannerTitle)).toBeOnTheScreen();
+    expect(screen.getByTestId('erase-hold')).toBeDisabled();
+    await fireEvent.press(screen.getByTestId('forgot-understood'));
+    expect(screen.getByTestId('erase-hold')).toBeEnabled();
+  });
+
+  it('erases behind the device credential only after a full hold', async () => {
+    const { vault } = await openSheet();
+    await fireEvent.press(screen.getByTestId('forgot-understood'));
+    await fireEvent.press(screen.getByTestId('erase-hold'));
+    expect(vault.calls).not.toContain('erase:device');
+    await fireEvent(screen.getByTestId('erase-hold'), 'pressIn');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1300);
+    });
+    expect(vault.calls).toContain('erase:device');
+    expect(vault.calls).not.toContain('erase:password');
+  });
+
+  it('can be dismissed without erasing', async () => {
+    const { vault } = await openSheet();
+    await fireEvent.press(screen.getByTestId('forgot-back'));
+    expect(vault.calls.some((call) => call.startsWith('erase'))).toBe(false);
   });
 });

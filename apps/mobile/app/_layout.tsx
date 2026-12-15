@@ -10,11 +10,13 @@ import { useState } from 'react';
 import { useAlertsRefresh } from '../src/alerts/useAlerts';
 import { useBackendRefresh } from '../src/api/useBackendRefresh';
 import { createApp } from '../src/app/createApp';
+import { StackKeeper } from '../src/nav/StackKeeper';
 import { usePrices } from '../src/prices/usePrices';
 import { tapInbox } from '../src/push/tapInbox';
 import { useTapCapture } from '../src/push/useTapCapture';
 import { useTapRouting } from '../src/push/useTapRouting';
 import { AppRoot } from '../src/shell/AppRoot';
+import { useOffline } from '../src/shell/useOffline';
 import { SigningPromptHost } from '../src/signing/ui/SigningPromptHost';
 import { theme } from '../src/theme';
 import { linkInbox } from '../src/walletconnect/links';
@@ -37,12 +39,14 @@ function PriceRefresh({ onLinkFailure }: { onLinkFailure: (message: string) => v
 export default function RootLayout() {
   const [app] = useState(createApp);
   useTapCapture(app.base.alerts.wakes, tapInbox);
+  const offline = useOffline();
   return (
     <GestureHandlerRootView style={styles.root}>
       <AppRoot
         shell={app.shell}
         vault={app.vault}
         base={app.base}
+        offline={offline}
         openSystemSettings={() => {
           void Linking.openSettings();
         }}
@@ -52,6 +56,7 @@ export default function RootLayout() {
             app.dappPrompts.notify(message);
           }}
         />
+        <StackKeeper tracker={app.stack} />
         <SigningPromptHost bus={app.prompts} />
         <DappPromptHost bus={app.dappPrompts} />
         <StatusBar style="light" />

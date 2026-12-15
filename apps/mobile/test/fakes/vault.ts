@@ -23,6 +23,7 @@ import type {
   SignerCapabilities,
   UnlockResult,
 } from '../../modules/signer';
+import type { DeviceIntegrity } from '../../modules/signer';
 import type { Vault } from '../../src/vault/vault';
 
 export interface FakeVaultOptions {
@@ -42,6 +43,7 @@ export interface FakeVaultOptions {
   recoverGuardian?: PairRecoverResult;
   /** What the signer answers when asked to forget a vault. */
   forget?: PairForgetResult;
+  integrity?: DeviceIntegrity;
 }
 
 export type FakeVault = Vault & {
@@ -61,6 +63,8 @@ export type FakeVault = Vault & {
   unlocked: boolean;
   exists: boolean;
   lockout: number;
+  /** True after a restart or 72 hours: the lock screen then shows the field and no biometric prompt. */
+  passwordNeeded: boolean;
   results: {
     unlock: UnlockResult;
     provision: ProvisionResult;
@@ -102,6 +106,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     unlocked: false,
     exists: options.exists ?? true,
     lockout: 0,
+    passwordNeeded: false,
     results: {
       unlock: { status: 'unlocked', mustSetPassword: false },
       provision: { status: 'provisioned', presenceKeys: true },
@@ -119,6 +124,9 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     },
     capabilities: () =>
       options.capabilities ?? { screenLock: true, biometrics: 'enrolled', hardware: 'strongbox' },
+    deviceIntegrity: () =>
+      Promise.resolve(options.integrity ?? { device: 'clean', app: 'verified', signals: [] }),
+    passwordRequired: () => fake.passwordNeeded,
     walletExists: () => fake.exists,
     isUnlocked: () => fake.unlocked,
     lockoutRemainingMs: () => fake.lockout,

@@ -337,10 +337,12 @@ describe('store writes across a lock', () => {
     parts.shell.start();
     await parts.shell.unlock();
     await parts.shell.lock();
+    // The lock itself saves the screen stack once, before the token dies.
+    const afterLock = parts.vault.sealed.length;
     // A delayed write still holding the first session's token, as a late timer would.
     await expect(parts.vault.sealStore('token-1', 'x')).rejects.toThrow();
     await parts.shell.unlock();
     await expect(parts.vault.sealStore('token-1', 'x')).rejects.toThrow();
-    expect(parts.vault.sealed).toEqual([]);
+    expect(parts.vault.sealed).toHaveLength(afterLock);
   });
 });
