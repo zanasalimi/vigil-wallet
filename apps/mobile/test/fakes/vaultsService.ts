@@ -69,6 +69,7 @@ export function steerableFlow(initial: PairingState): PairingFlow & {
     accept: () => calls.push('accept'),
     decline: () => calls.push('decline'),
     matches: () => calls.push('matches'),
+    confirm: () => calls.push('confirm'),
     mismatch: () => calls.push('mismatch'),
     cancel: () => calls.push('cancel'),
   };

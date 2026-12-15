@@ -17,6 +17,7 @@ function stoppedFlow(): PairingFlow {
     accept: () => undefined,
     decline: () => undefined,
     matches: () => undefined,
+    confirm: () => undefined,
     mismatch: () => undefined,
     cancel: () => undefined,
   };

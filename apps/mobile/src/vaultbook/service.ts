@@ -38,6 +38,8 @@ export interface PairingFlow {
   accept(): void;
   decline(): void;
   matches(): void;
+  /** The held confirmation once both phones agreed. */
+  confirm(): void;
   mismatch(): void;
   cancel(): void;
 }
