@@ -250,6 +250,21 @@ fn pairing_again_with_the_same_guardian_carries_an_unchecked_vault_along() {
 }
 
 #[test]
+fn another_account_takes_over_a_guardian_that_holds_no_vault_yet() {
+    let first = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(first.owner.clone(), owner_key())
+        .unwrap();
+    let other_account = pairing(3, 2);
+    let book = book
+        .paired(other_account.owner.clone(), owner_key())
+        .unwrap();
+    let view = book.view();
+    assert_eq!(view.pairings.len(), 1);
+    assert_eq!(view.pairings[0].own, other_account.owner.own);
+}
+
+#[test]
 fn another_account_cannot_take_over_a_guardian_whose_vault_is_waiting_for_its_check() {
     let first = pairing(1, 2);
     let book = PairingBook::empty()
