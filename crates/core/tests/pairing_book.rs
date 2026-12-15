@@ -16,8 +16,8 @@ use book_support::*;
 use pairing_support::Key;
 use vigil_core::pairing::{
     BookError, DelayReads, GuardianKey, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS,
-    PairKey, PairRole, PairedRecord, PairingBook, PinState, RecoveredVault, VaultPin, VaultRole,
-    check_not_self, move_frame,
+    PairKey, PairRole, PairedRecord, PairingBook, PinState, RecoveredVault, VaultKey, VaultPin,
+    VaultRole, check_not_self, move_frame,
 };
 use vigil_core::vault::VaultSnapshot;
 
@@ -940,6 +940,51 @@ fn a_guarded_vault_found_again_signs_with_the_key_that_guards_it() {
             .map(|r| r.pinned),
         Err(BookError::Mismatch)
     );
+}
+
+#[test]
+fn recovered_guarded_vaults_fill_the_slots_and_a_forgotten_one_comes_back() {
+    let found = |n: u8| {
+        let p = pairing(60 + n, 160 + n);
+        let config = planned(&p.guardian, salt(n));
+        let vault = RecoveredVault {
+            role: VaultRole::Guardian,
+            account: 0,
+            config: config.clone(),
+            found_at: 5,
+        };
+        let candidates = vec![(GuardianKey::Tree { index: n }, config.guardian)];
+        (vault, candidates, healthy(&config))
+    };
+    let mut book = PairingBook::empty();
+    for n in 1..MAX_GUARDED_VAULTS {
+        let seed = u8::try_from(n).unwrap();
+        book = guarding(&book, &pairing(40 + seed, 140 + seed).guardian, seed, seed).0;
+    }
+    let (vault, candidates, reads) = found(20);
+    let book = book
+        .recovered(&candidates, &vault, &reads, true)
+        .unwrap()
+        .book;
+    assert_eq!(book.vault_refs().len(), MAX_GUARDED_VAULTS);
+    let (ninth, ninth_keys, ninth_reads) = found(21);
+    assert_eq!(
+        book.recovered(&ninth_keys, &ninth, &ninth_reads, true)
+            .map(|r| r.pinned),
+        Err(BookError::GuardingFull)
+    );
+
+    let key = VaultKey {
+        chain_id: vault.config.chain_id,
+        safe: vault.config.safe,
+    };
+    let forgotten = book.forget(key).unwrap();
+    let back = forgotten
+        .recovered(&candidates, &vault, &reads, true)
+        .unwrap();
+    assert!(back.pinned);
+    assert_eq!(back.book.vault_refs().len(), MAX_GUARDED_VAULTS);
+    assert_eq!(back.book.role_of(key), Some(VaultRole::Guardian));
 }
 
 #[test]
