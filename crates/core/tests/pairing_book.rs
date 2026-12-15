@@ -216,6 +216,25 @@ fn a_second_pairing_with_a_peer_that_holds_a_checked_vault_is_refused() {
 }
 
 #[test]
+fn a_paired_record_reads_back_whole_for_the_exchange_checks() {
+    let p = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(p.owner.clone(), owner_key())
+        .unwrap()
+        .paired(p.guardian.clone(), guardian_key(&p.guardian, 0));
+    // One persona cannot hold both ends of the same pairing.
+    assert_eq!(book, Err(BookError::AlreadyPaired));
+    for (record, key) in [
+        (&p.owner, owner_key()),
+        (&p.guardian, guardian_key(&p.guardian, 0)),
+    ] {
+        let book = PairingBook::empty().paired(record.clone(), key).unwrap();
+        assert_eq!(book.pairing(&id(record)).unwrap().record(), *record);
+        assert_eq!(book.pairing(&id(&pairing(1, 3).owner)), None);
+    }
+}
+
+#[test]
 fn a_newer_owner_pairing_with_the_same_guardian_takes_over_an_unused_one() {
     let first = pairing(1, 2);
     let book = PairingBook::empty()
