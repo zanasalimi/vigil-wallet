@@ -1,0 +1,27 @@
+export const replaceCopy = {
+  speedUpTitle: 'Speed up this transfer',
+  speedUpBody: 'Pay a higher fee so it confirms sooner.',
+  speedUp: 'Speed up',
+  extra: (cost: string) => `About ${cost} more`,
+  cancelTitle: 'Cancel this transfer',
+  cancelBody:
+    "Vigil sends a replacement that does nothing. You pay another small fee, and it only works if the first hasn't confirmed yet.",
+  cancelVerb: 'cancel',
+  cancelling: 'Cancelling',
+  doneTitle: 'It already went through',
+  doneBody: "There's nothing left to speed up or cancel.",
+  close: 'Close',
+  failed: "Couldn't replace the transfer. Check your connection and try again.",
+  preparing: 'Getting the fee...',
+  sending: 'Sending the replacement...',
+  checkActivity: 'You can check Activity.',
+  keepWaiting: 'Keep waiting',
+  details: 'Details',
+  levels: { slow: 'Slow', normal: 'Normal', fast: 'Fast' },
+  upTo: (cost: string) => `Up to ${cost}`,
+  nonce: (nonce: number) => `Transfer number ${String(nonce)}, read from the network`,
+  feeTooHigh:
+    'That fee is far above what the network needs right now. Wait a minute and try again.',
+  missing: (amount: string, symbol: string) => `You need ${amount} more ${symbol} for this fee.`,
+  needsConnection: 'Needs a connection',
+} as const;
