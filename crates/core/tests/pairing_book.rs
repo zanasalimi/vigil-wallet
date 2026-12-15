@@ -228,6 +228,47 @@ fn a_newer_owner_pairing_with_the_same_guardian_takes_over_an_unused_one() {
 }
 
 #[test]
+fn pairing_again_with_the_same_guardian_carries_an_unchecked_vault_along() {
+    let first = pairing(1, 2);
+    let pin = pin_of(&planned(&first.owner, salt(1)));
+    // A checked vault with another guardian does not hold this one back.
+    let (book, _) = owning(&PairingBook::empty(), &pairing(1, 5).owner, 9);
+    let book = book
+        .paired(first.owner.clone(), owner_key())
+        .unwrap()
+        .planned(&id(&first.owner), salt(1))
+        .unwrap()
+        .provisional(&id(&first.owner), pin)
+        .unwrap();
+    let again = pairing(1, 2);
+    let book = book.paired(again.owner.clone(), owner_key()).unwrap();
+    let view = book.view();
+    assert_eq!(view.pairings.len(), 2);
+    let moved = view.vaults.iter().find(|v| v.vault == pin).unwrap();
+    assert_eq!(moved.pairing, id(&again.owner));
+    assert_eq!(moved.state, PinState::Provisional);
+}
+
+#[test]
+fn another_account_cannot_take_over_a_guardian_whose_vault_is_waiting_for_its_check() {
+    let first = pairing(1, 2);
+    let book = PairingBook::empty()
+        .paired(first.owner.clone(), owner_key())
+        .unwrap()
+        .planned(&id(&first.owner), salt(1))
+        .unwrap();
+    let book = book
+        .provisional(&id(&first.owner), pin_of(&planned(&first.owner, salt(1))))
+        .unwrap();
+    let other_account = pairing(3, 2);
+    assert_eq!(other_account.owner.peer, first.owner.peer);
+    assert_eq!(
+        book.paired(other_account.owner.clone(), owner_key()),
+        Err(BookError::AlreadyPaired)
+    );
+}
+
+#[test]
 fn a_persona_owns_at_most_four_vaults() {
     let mut book = PairingBook::empty();
     for n in 0..MAX_OWNED_VAULTS {
