@@ -86,7 +86,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'stretch',
     aspectRatio: boxAspect,
-    borderRadius: theme.radius.lg,
+    borderRadius: theme.radius.tile,
     justifyContent: 'center',
     minHeight: theme.size['action-tile'],
   },
