@@ -307,6 +307,54 @@ describe('SettingsScreen biometrics', () => {
   });
 });
 
+describe('SettingsScreen device check', () => {
+  it('shows nothing on a clean phone', async () => {
+    await mount();
+    expect(screen.queryByTestId('settings-device-check')).toBeNull();
+  });
+
+  it('says so on a modified phone', async () => {
+    await mount(
+      {},
+      testServices({
+        vault: fakeVault({
+          integrity: { device: 'compromised', app: 'verified', signals: ['su_binary'] },
+        }),
+      }),
+    );
+    expect(await screen.findByTestId('settings-device-check')).toHaveTextContent(
+      settingsCopy.deviceCheck.modified,
+      { exact: false },
+    );
+  });
+
+  it('says so on a changed copy of the app', async () => {
+    await mount(
+      {},
+      testServices({
+        vault: fakeVault({ integrity: { device: 'clean', app: 'tampered', signals: [] } }),
+      }),
+    );
+    expect(await screen.findByTestId('settings-device-check')).toHaveTextContent(
+      settingsCopy.deviceCheck.tampered,
+      { exact: false },
+    );
+  });
+
+  it('says quietly when the check could not run', async () => {
+    await mount(
+      {},
+      testServices({
+        vault: fakeVault({ integrity: { device: 'unknown', app: 'verified', signals: [] } }),
+      }),
+    );
+    expect(await screen.findByTestId('settings-device-check')).toHaveTextContent(
+      settingsCopy.deviceCheck.unknown,
+      { exact: false },
+    );
+  });
+});
+
 describe('SettingsScreen protection and backend', () => {
   it('reads Protected while the server answers and Limited protection when it does not', async () => {
     const services = testServices();

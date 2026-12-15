@@ -16,6 +16,7 @@ import { autoLockCopy, settingsCopy } from '../copy/settings';
 import { isBackedUp } from '../store/persona';
 import { useStore } from '../store/store';
 import { guardsAVault } from '../vaultbook/bookStore';
+import { useDeviceCheck } from '../shell/useDeviceCheck';
 import { useTabBarClearance } from '../shell/FloatingTabBar';
 import { theme } from '../theme';
 import { useConnectedApps } from '../walletconnect/useConnectedApps';
@@ -57,6 +58,7 @@ export function SettingsScreen({
   const biometrics = vault.capabilities().biometrics;
   const [biometricsOn, setBiometricsOn] = useState(() => vault.biometricsEnrolled());
 
+  const deviceCheck = useDeviceCheck(vault);
   const accounts = useAccounts();
   const connectedApps = useConnectedApps().sessions.length;
   const protectedNow = useStore(wallet.backend.status, (status) => status.available);
@@ -189,6 +191,16 @@ export function SettingsScreen({
             testID="settings-protection"
           />
           <AlertSettingsRows />
+          {deviceCheck === null ? null : (
+            <Row
+              variant="setting"
+              surface="card"
+              leading={glyph('secWarn')}
+              title={settingsCopy.deviceCheck.title}
+              value={settingsCopy.deviceCheck[deviceCheck]}
+              testID="settings-device-check"
+            />
+          )}
         </SettingsGroup>
 
         {guarding ? (
@@ -224,7 +236,7 @@ export function SettingsScreen({
           <Row
             variant="setting"
             surface="card"
-            leading={glyph('shield')}
+            leading={glyph('secWarn')}
             title={settingsCopy.backendRow}
             subtitle={wallet.backend.host ?? settingsCopy.backendSubtitle}
             value={backendLabel}

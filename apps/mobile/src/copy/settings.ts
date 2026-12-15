@@ -13,6 +13,12 @@ export const settingsCopy = {
     advanced: 'Advanced',
     about: 'About',
   },
+  deviceCheck: {
+    title: 'Device check',
+    modified: 'This phone may be modified',
+    tampered: 'This copy of Vigil may have been changed',
+    unknown: "Couldn't check this phone",
+  },
   backupRow: 'Backup',
   backupSubtitle: 'Wallet words and backup file',
   backupValue: { done: 'Backed up', missing: 'Not backed up', guardian: 'Guardian words needed' },
