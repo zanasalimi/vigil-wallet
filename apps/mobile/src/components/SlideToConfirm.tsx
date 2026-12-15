@@ -246,11 +246,7 @@ export function SlideToConfirm({
           {state === 'loading' ? (
             <Spinner testID={`${testID}-spinner`} color={onKnob} />
           ) : (
-            <Icon
-              name={done ? 'check' : 'chevron-right'}
-              size={theme.size['icon-lg']}
-              color={onKnob}
-            />
+            <Icon name={done ? 'check' : 'chevR'} size={theme.size['icon-lg']} color={onKnob} />
           )}
         </Animated.View>
       </GestureDetector>

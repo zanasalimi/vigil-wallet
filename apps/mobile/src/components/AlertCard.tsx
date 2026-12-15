@@ -85,7 +85,7 @@ export function AlertCard({
       >
         <View style={[styles.icon, { backgroundColor: look.icon, opacity: look.opacity }]}>
           <Icon
-            name={variant === 'critical' || variant === 'warning' ? 'warning' : 'check'}
+            name={variant === 'critical' || variant === 'warning' ? 'alert' : 'check'}
             size={theme.size['icon-md']}
             color={look.iconForeground}
           />

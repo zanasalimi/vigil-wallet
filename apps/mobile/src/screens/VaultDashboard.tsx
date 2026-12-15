@@ -222,7 +222,7 @@ export function VaultDashboard({
       ) : null}
       {queue?.kind === 'items-failed' ? (
         <EmptyState
-          icon="warning"
+          icon="alert"
           title={copy.vault.queueFailedTitle}
           body={copy.vault.queueFailedBody}
           actionLabel={copy.vault.retry}

@@ -76,7 +76,7 @@ export function Checkbox({
         <View style={styles.error}>
           <Icon
             testID={`${testID}-error-icon`}
-            name="warning"
+            name="alert"
             size={theme.size['icon-sm']}
             color={theme.color.status.danger}
           />

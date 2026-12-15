@@ -215,7 +215,7 @@ function Body(props: ReplaceViewProps): ReactNode {
       return (
         <View style={styles.centered}>
           <EmptyState
-            icon="warning"
+            icon="alert"
             title={stage.reason === 'expired' ? text.expiredTitle : text.failedTitle}
             body={failureText(stage.reason)}
             testID="replace-failed"

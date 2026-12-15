@@ -71,7 +71,7 @@ export function GuardianRestoreView({
           </>
         ) : (
           <EmptyState
-            icon="warning"
+            icon="alert"
             title={text[failures[status.kind][0]]}
             body={text[failures[status.kind][1]]}
             actionLabel={copy.common.retry}

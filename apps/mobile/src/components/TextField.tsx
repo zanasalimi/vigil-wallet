@@ -158,7 +158,7 @@ export function TextField({
           {showError ? (
             <Icon
               testID="text-field-error-icon"
-              name="warning"
+              name="alert"
               size={theme.size['icon-sm']}
               color={theme.color.status.danger}
             />

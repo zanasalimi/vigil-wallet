@@ -140,7 +140,7 @@ function Body(props: PairingViewProps) {
       return (
         <View style={styles.centered}>
           <EmptyState
-            icon="warning"
+            icon="alert"
             title={copy.pairing.mismatchTitle}
             body={copy.pairing.mismatchBody}
             testID="pair-mismatch"
@@ -157,7 +157,7 @@ function Body(props: PairingViewProps) {
       const text = failureCopy(state.reason);
       return (
         <View style={styles.centered}>
-          <EmptyState icon="warning" title={text.title} body={text.body} testID="pair-failed" />
+          <EmptyState icon="alert" title={text.title} body={text.body} testID="pair-failed" />
           <Button
             label={copy.pairing.tryAgain}
             width="full"

@@ -100,7 +100,7 @@ export function SettingsScreen({
             variant="setting"
             surface="card"
             control="chevron"
-            leading={glyph('clock')}
+            leading={glyph('timer')}
             title={copy.security.autoLock}
             value={copy.security.autoLockValues[autoLock]}
             onPress={() => {
@@ -253,7 +253,7 @@ export function SettingsScreen({
               variant="setting"
               surface="card"
               control="chevron"
-              leading={glyph('warning')}
+              leading={glyph('alert')}
               title={copy.security.reset}
               onPress={onReset}
               testID="settings-reset"

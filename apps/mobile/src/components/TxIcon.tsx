@@ -15,10 +15,10 @@ export interface TxIconProps {
 }
 
 const badges: Readonly<
-  Record<TxStatus, { icon: 'check' | 'close' | 'clock'; background: string; foreground: string }>
+  Record<TxStatus, { icon: 'check' | 'close' | 'timer'; background: string; foreground: string }>
 > = {
   pending: {
-    icon: 'clock',
+    icon: 'timer',
     background: theme.color.status.warning,
     foreground: theme.color.text.inverse,
   },

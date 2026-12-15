@@ -27,7 +27,7 @@ export function CheckRow({ label, state, testID }: CheckRowProps) {
       testID={testID}
     >
       <Icon
-        name={state === 'pass' ? 'check' : state === 'fail' ? 'close' : 'clock'}
+        name={state === 'pass' ? 'check' : state === 'fail' ? 'close' : 'timer'}
         size={theme.size['icon-md']}
         color={state === 'pass' ? theme.color.text.primary : theme.color.text.secondary}
       />

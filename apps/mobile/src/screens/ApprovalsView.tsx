@@ -239,7 +239,7 @@ export function ApprovalsView({
 
         {everyFailed ? (
           <EmptyState
-            icon={chains.some((chain) => chain.status === 'offline') ? 'wifi-off' : 'cloud'}
+            icon={chains.some((chain) => chain.status === 'offline') ? 'wifiOff' : 'cloud'}
             title={
               chains.every((chain) => chain.status === 'offline')
                 ? copy.approvals.offlineEmpty

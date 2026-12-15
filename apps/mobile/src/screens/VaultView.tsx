@@ -77,7 +77,7 @@ export function VaultView(props: VaultViewProps) {
     if (stage.kind === 'mismatch') {
       return (
         <EmptyState
-          icon="warning"
+          icon="alert"
           title={copy.vault.mismatchTitle}
           body={`${copy.vault.mismatchBody} ${copy.vault.mismatchField(
             copy.vault.mismatchFields[stage.field],
@@ -95,7 +95,7 @@ export function VaultView(props: VaultViewProps) {
       return (
         <View style={styles.unfinished}>
           <EmptyState
-            icon="warning"
+            icon="alert"
             title={copy.vault.unfinishedTitle}
             body={copy.vault.unfinishedBody}
             actionLabel={copy.vault.checkAgain}

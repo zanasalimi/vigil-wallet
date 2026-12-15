@@ -119,7 +119,7 @@ function Content({ phase, shell, vault, services, openSystemSettings, children }
       return (
         <Screen>
           <EmptyState
-            icon="warning"
+            icon="alert"
             title={copy.lock.unavailableTitle}
             body={copy.lock.unavailableBody}
             testID="shell-unavailable"
@@ -130,7 +130,7 @@ function Content({ phase, shell, vault, services, openSystemSettings, children }
       return (
         <Screen>
           <EmptyState
-            icon="warning"
+            icon="alert"
             title={copy.lock.unreadableTitle}
             body={copy.lock.unreadableBody}
             actionLabel={copy.common.retry}

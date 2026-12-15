@@ -53,7 +53,7 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
   },
   warning: {
     name: 'Warning',
-    icon: 'warning',
+    icon: 'alert',
     background: theme.color.status['warning-bg'],
     iconBackground: theme.color.status.warning,
     iconForeground: theme.color.text.inverse,
@@ -61,7 +61,7 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
   },
   danger: {
     name: 'Danger',
-    icon: 'warning',
+    icon: 'alert',
     background: theme.color.status['danger-bg'],
     iconBackground: theme.color.status.danger,
     iconForeground: theme.color.action['on-destructive'],
@@ -77,7 +77,7 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
   },
   'limited-protection': {
     name: 'Limited protection',
-    icon: 'warning',
+    icon: 'alert',
     background: theme.color.status['warning-bg'],
     iconBackground: theme.color.status.warning,
     iconForeground: theme.color.text.inverse,
@@ -133,7 +133,7 @@ export function Banner({
         style={[container, styles.pressable]}
       >
         {content}
-        <Icon name="chevron-right" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
+        <Icon name="chevR" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
       </Pressable>
     );
   }

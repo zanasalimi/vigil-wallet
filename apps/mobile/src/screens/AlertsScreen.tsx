@@ -96,7 +96,7 @@ export function AlertsScreen({ onBack, onOpenAlert, onReviewApprovals }: AlertsS
 
         {failedFirst ? (
           <EmptyState
-            icon="warning"
+            icon="alert"
             title={alertsCopy.cantCheck.title}
             body={alertsCopy.cantCheck.body}
             actionLabel={alertsCopy.cantCheck.retry}

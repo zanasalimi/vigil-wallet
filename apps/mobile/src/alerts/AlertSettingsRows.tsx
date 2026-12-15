@@ -9,7 +9,7 @@ import { useAlerts } from './useAlerts';
 export function AlertSettingsRows() {
   const { permission, turnOn, openSettings } = useNotificationPermission();
   const { state } = useAlerts();
-  const glyph = (name: 'bell' | 'clock') => (
+  const glyph = (name: 'bell' | 'timer') => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
   const { watcher } = state;
@@ -47,7 +47,7 @@ export function AlertSettingsRows() {
       <Row
         variant="setting"
         surface="card"
-        leading={glyph('clock')}
+        leading={glyph('timer')}
         title={alertsCopy.watcher.lastSeen}
         value={watcherValue}
         testID="settings-watcher"

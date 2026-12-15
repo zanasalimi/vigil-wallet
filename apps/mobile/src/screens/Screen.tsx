@@ -49,7 +49,7 @@ export function Screen({
               <View style={styles.side}>
                 {onBack === undefined ? null : (
                   <IconButton
-                    icon="chevron-left"
+                    icon="back"
                     label={componentCopy.back}
                     onPress={onBack}
                     testID="nav-back"
