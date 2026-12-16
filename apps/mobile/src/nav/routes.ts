@@ -48,6 +48,16 @@ const secretRoutes: ReadonlySet<string> = new Set([
   '/wc',
 ]);
 
+/**
+ * Routes that say nothing without their parameters: the saved stack keeps only paths, so one of
+ * these would come back pointing at an item it no longer knows.
+ */
+const parameterRoutes: ReadonlySet<string> = new Set(['/token', '/alert', '/withdraw', '/replace']);
+
+export function needsParams(route: string): boolean {
+  return parameterRoutes.has(route);
+}
+
 export function isKnownRoute(route: string): boolean {
   return Object.hasOwn(routeParents, route);
 }

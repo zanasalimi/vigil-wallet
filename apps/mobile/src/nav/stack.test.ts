@@ -1,4 +1,4 @@
-import { holdsSecret, isKnownRoute, parentOf } from './routes';
+import { holdsSecret, isKnownRoute, needsParams, parentOf } from './routes';
 import { maxSavedRoutes, stackToRestore, stackToSave } from './stack';
 
 describe('saved stack', () => {
@@ -6,12 +6,18 @@ describe('saved stack', () => {
     expect(stackToSave(['/', '/pair', '/settings', '/handover'])).toEqual(['/', '/settings']);
   });
 
+  it('drops a screen that cannot be drawn from its path alone, so Home shows instead of a missing item', () => {
+    expect(stackToSave(['/', '/token', '/alerts', '/alert'])).toEqual(['/', '/alerts']);
+    expect(stackToRestore(['/token'])).toEqual(['/']);
+    expect(stackToRestore(['/alerts', '/alert'])).toEqual(['/', '/alerts']);
+  });
+
   it('drops routes the table does not know, so a stored value cannot open a screen', () => {
     expect(stackToSave(['/', '/gallery', '/settings'])).toEqual(['/', '/settings']);
   });
 
   it('keeps a fixed number of routes, the newest', () => {
-    const many = Array.from({ length: 12 }, () => '/token');
+    const many = Array.from({ length: 12 }, () => '/history');
     expect(stackToSave(many)).toHaveLength(maxSavedRoutes);
   });
 
@@ -21,11 +27,11 @@ describe('saved stack', () => {
   });
 
   it('refuses anything stored that is not a known, safe route', () => {
-    expect(stackToRestore(['/pair', 'javascript:1', '/wc', '/token'])).toEqual(['/', '/token']);
+    expect(stackToRestore(['/pair', 'javascript:1', '/wc', '/history'])).toEqual(['/', '/history']);
   });
 
   it('gives the same shape for an empty store as for a full one', () => {
-    expect(stackToRestore([])[0]).toBe(stackToRestore(['/token'])[0]);
+    expect(stackToRestore([])[0]).toBe(stackToRestore(['/history'])[0]);
   });
 });
 
@@ -35,6 +41,8 @@ describe('route table', () => {
     expect(isKnownRoute('/nope')).toBe(false);
     expect(holdsSecret('/handover')).toBe(true);
     expect(holdsSecret('/token')).toBe(false);
+    expect(needsParams('/token')).toBe(true);
+    expect(needsParams('/history')).toBe(false);
     expect(parentOf('/second-password')).toBe('/advanced-security');
     expect(parentOf('/second-password-new')).toBe('/second-password');
     expect(parentOf('/second-wallet')).toBe('/advanced-security');
