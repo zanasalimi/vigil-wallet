@@ -61,6 +61,10 @@ name = "keys_imported"
 required-features = ["signer"]
 
 [[test]]
+name = "wallets_session"
+required-features = ["signer"]
+
+[[test]]
 name = "keys_backup"
 required-features = ["signer"]
 

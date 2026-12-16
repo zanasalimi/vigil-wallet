@@ -20,3 +20,5 @@ pub mod signing;
 pub(crate) mod tokens;
 pub(crate) mod unicode;
 pub mod vault;
+#[cfg(feature = "signer")]
+pub mod wallets;

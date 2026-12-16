@@ -510,6 +510,24 @@ impl PairingBook {
             .any(|pin| pin.state.is_active() && self.role_of_pin(pin) == Some(VaultRole::Guardian))
     }
 
+    /// Wallet account indices that key an owner pairing still in force, whether or not its
+    /// vault is set up yet: the account must stay, because the vault names its address.
+    #[must_use]
+    pub fn owner_indices(&self) -> Vec<u32> {
+        let mut indices: Vec<u32> = self
+            .pairings
+            .iter()
+            .filter(|e| !e.retired && e.pairing.role == VaultRole::Owner)
+            .filter_map(|e| match e.pairing.key {
+                PairKey::Account { index } => Some(index),
+                PairKey::Guardian { .. } => None,
+            })
+            .collect();
+        indices.sort_unstable();
+        indices.dedup();
+        indices
+    }
+
     /// The pairing `id`, active or retired.
     #[must_use]
     pub fn pairing(&self, id: &PairingId) -> Option<BookPairing> {

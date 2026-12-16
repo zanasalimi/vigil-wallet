@@ -20,6 +20,7 @@ mod provision;
 mod session;
 mod session_alerts;
 mod session_guardian;
+mod session_wallets;
 mod slot;
 mod store;
 

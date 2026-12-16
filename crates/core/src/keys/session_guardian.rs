@@ -26,7 +26,7 @@ pub struct RecoveredGuardian {
     pub resealed_slot: Option<Vec<u8>>,
 }
 
-fn wallet_keys(entropy: &Entropy) -> Result<Vec<SecretKey>, KeyError> {
+pub(super) fn wallet_keys(entropy: &Entropy) -> Result<Vec<SecretKey>, KeyError> {
     entropy
         .wallet()
         .private_keys(OWN_ACCOUNTS)
