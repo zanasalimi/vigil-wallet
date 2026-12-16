@@ -88,11 +88,7 @@ export function Screen({
                   importantForAccessibility="no-hide-descendants"
                   style={[styles.title, barTitle]}
                 >
-                  <AppText
-                    variant="headline"
-                    numberOfLines={2}
-                    style={styles.centred}
-                  >
+                  <AppText variant="headline" numberOfLines={2} style={styles.centred}>
                     {title}
                   </AppText>
                 </Animated.View>
