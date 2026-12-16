@@ -90,23 +90,63 @@ describe('Sheet content', () => {
 });
 
 describe('Sheet shape and detents', () => {
-  it('has a 28 radius at the top only', async () => {
+  it('has a 36 radius at the top only on iOS', async () => {
     await render(<Basic />);
     expect(screen.getByTestId('sheet')).toHaveStyle({
-      borderTopLeftRadius: theme.radius.xl,
-      borderTopRightRadius: theme.radius.xl,
+      borderTopLeftRadius: theme.radius.plate,
+      borderTopRightRadius: theme.radius.plate,
       backgroundColor: theme.color.background.sheet,
     });
   });
 
-  it('draws a drag handle from the size tokens on Android', async () => {
+  it('has a 28 radius at the top only on Android', async () => {
     Platform.OS = 'android';
     await render(<Basic />);
-    expect(screen.getByTestId('sheet-handle-bar')).toHaveStyle({
-      width: theme.size['sheet-handle-width'],
-      height: theme.size['sheet-handle-height'],
+    expect(screen.getByTestId('sheet')).toHaveStyle({
+      borderTopLeftRadius: theme.radius.xl,
+      borderTopRightRadius: theme.radius.xl,
+    });
+  });
+
+  it('draws a 38 by 5 grabber on iOS', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle-bar', { includeHiddenElements: true })).toHaveStyle({
+      width: 38,
+      height: 5,
       backgroundColor: theme.color.background['surface-4'],
     });
+  });
+
+  it('draws a smaller 32 by 4 grabber on Android', async () => {
+    Platform.OS = 'android';
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle-bar', { includeHiddenElements: true })).toHaveStyle({
+      width: 32,
+      height: 4,
+    });
+  });
+
+  it('keeps the grabber out of the screen reader, which has the Close button instead', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle', { includeHiddenElements: true })).toHaveProp(
+      'importantForAccessibility',
+      'no-hide-descendants',
+    );
+  });
+
+  it('centres the title between a spacer and a small close button', async () => {
+    await render(<Basic />);
+    expect(screen.getByText('Speed up')).toHaveStyle({ textAlign: 'center' });
+    expect(screen.getByTestId('sheet-close')).toHaveStyle({ width: 36, height: 36 });
+  });
+
+  it('has no close button while a decision is pending', async () => {
+    await render(
+      <Sheet visible title="Hold to sign" onDismiss={noop} mustDecide>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    expect(screen.queryByTestId('sheet-close')).toBeNull();
   });
 
   it.each(sheetDetents)('%s detent renders', async (detent) => {
@@ -164,8 +204,7 @@ describe('Sheet dismissal', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('dismisses from the handle on Android, a non-gesture way to close', async () => {
-    Platform.OS = 'android';
+  it('dismisses from the close button, a non-gesture way to close', async () => {
     const onDismiss = jest.fn();
     await render(<Basic onDismiss={onDismiss} />);
     await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
@@ -269,26 +308,28 @@ describe('Sheet accessibility', () => {
     jest.useRealTimers();
   });
 
-  it('gives the handle a full touch target', async () => {
-    Platform.OS = 'android';
+  it('gives the close button a full touch target', async () => {
     await render(<Basic />);
-    expect(screen.getByTestId('sheet-handle')).toHaveStyle({
-      minHeight: minTouchTarget(),
+    const slop = Math.ceil((minTouchTarget() - 36) / 2);
+    expect(screen.getByTestId('sheet-close')).toHaveProp('hitSlop', {
+      top: slop,
+      bottom: slop,
+      left: slop,
+      right: slop,
     });
   });
 });
 
 describe('Sheet kit and spec parity', () => {
-  it('has no grabber on iOS, only a rounded top', async () => {
-    Platform.OS = 'ios';
+  it('has the grabber on both platforms', async () => {
     await render(<Basic />);
-    expect(screen.queryByTestId('sheet-handle')).toBeNull();
+    expect(screen.getByTestId('sheet-handle', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
-  it('sets its title in title-2', async () => {
+  it('sets its title in title-3, 18 points', async () => {
     await render(<Basic />);
     expect(screen.getByText('Speed up')).toHaveStyle({
-      fontSize: theme.typography['title-2'].fontSize,
+      fontSize: theme.typography['title-3'].fontSize,
     });
   });
 

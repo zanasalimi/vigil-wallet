@@ -30,11 +30,12 @@ import { componentCopy } from '../copy/components';
 import { columnWidth, footerInset, sheetDetentHeight } from '../layout/metrics';
 import { rubber, sheetShouldClose } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
-import { reducedMotionDuration, spring, theme } from '../theme';
+import { reducedMotionDuration, scrimOpacity, spring, theme } from '../theme';
 import { AppText } from './AppText';
 import { announce, useFocusOnChange } from './a11y';
 import { haptic } from './haptics';
-import { minTouchTarget } from './metrics';
+import { IconButton } from './IconButton';
+import { iconButtonSmall, sheetGrabHeight, sheetHandleMaterial } from './metrics';
 import { useReducedMotion } from './useReducedMotion';
 
 export const sheetDetents = ['content', 'medium', 'large'] as const;
@@ -95,7 +96,7 @@ export function Sheet({
     if (visible) {
       setMounted(true);
       announce(componentCopy.sheet.announce(title));
-      haptic('selection');
+      haptic('primary-press');
       if (reduceMotion.value) {
         offset.value = 0;
         fade.value = withTiming(1, { duration: reducedMotionDuration });
@@ -161,14 +162,17 @@ export function Sheet({
     const open = reduceMotion.value
       ? fade.value
       : 1 - Math.min(1, Math.max(0, offset.value / range));
-    return { opacity: open * theme.opacity.scrim };
+    return { opacity: open * scrimOpacity };
   });
 
   if (!mounted) return null;
 
   const fixedHeight = sheetDetentHeight(detent, window.height, insets.top);
   const width = columnWidth(window.width, 'sheet');
-  const handle = Platform.OS === 'android';
+  const ios = Platform.OS === 'ios';
+  const grabber = ios
+    ? { width: theme.size['sheet-handle-width'], height: theme.size['sheet-handle-height'] }
+    : sheetHandleMaterial;
 
   const entering = reduced
     ? FadeIn.duration(reducedMotionDuration)
@@ -221,42 +225,52 @@ export function Sheet({
                 {
                   width,
                   backgroundColor: theme.color.background.sheet,
-                  borderTopLeftRadius: theme.radius.xl,
-                  borderTopRightRadius: theme.radius.xl,
+                  borderTopLeftRadius: ios ? theme.radius.plate : theme.radius.xl,
+                  borderTopRightRadius: ios ? theme.radius.plate : theme.radius.xl,
                 },
                 fixedHeight === undefined ? null : { height: fixedHeight },
                 sheetStyle,
               ]}
             >
-              {handle ? (
-                <Pressable
-                  testID="sheet-handle"
-                  accessibilityRole="button"
-                  accessibilityLabel={componentCopy.close}
-                  onPress={mustDecide ? undefined : onDismiss}
-                  style={[styles.handleArea, { minHeight: minTouchTarget() }]}
-                >
-                  <View
-                    testID="sheet-handle-bar"
-                    style={{
-                      width: theme.size['sheet-handle-width'],
-                      height: theme.size['sheet-handle-height'],
-                      borderRadius: theme.size['sheet-handle-height'] / 2,
-                      backgroundColor: theme.color.background['surface-4'],
-                    }}
-                  />
-                </Pressable>
-              ) : null}
-              <View style={[styles.header, handle ? null : styles.headerTop]}>
+              <View
+                testID="sheet-handle"
+                importantForAccessibility="no-hide-descendants"
+                accessibilityElementsHidden
+                style={styles.grab}
+              >
+                <View
+                  testID="sheet-handle-bar"
+                  style={{
+                    width: grabber.width,
+                    height: grabber.height,
+                    borderRadius: grabber.height / 2,
+                    backgroundColor: theme.color.background['surface-4'],
+                  }}
+                />
+              </View>
+              <View style={styles.header}>
+                <View style={styles.headerSide} />
                 <View
                   ref={titleRef}
                   accessible
                   accessibilityRole="header"
                   accessibilityLabel={title}
+                  style={styles.titleBlock}
                 >
-                  <AppText variant="title-2" importantForAccessibility="no">
+                  <AppText variant="title-3" importantForAccessibility="no" style={styles.title}>
                     {title}
                   </AppText>
+                </View>
+                <View style={styles.headerSide}>
+                  {mustDecide ? null : (
+                    <IconButton
+                      testID="sheet-close"
+                      icon="close"
+                      label={componentCopy.close}
+                      size="sm"
+                      onPress={onDismiss}
+                    />
+                  )}
                 </View>
               </View>
               <Animated.View key={step} {...(step === 0 ? {} : { entering })} style={styles.body}>
@@ -290,10 +304,31 @@ export function Sheet({
 
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'flex-end' },
-  sheet: { alignSelf: 'center', paddingHorizontal: theme.space['4'], maxHeight: '100%' },
-  handleArea: { alignItems: 'center', justifyContent: 'center' },
-  header: { minHeight: theme.size['touch-min-ios'], justifyContent: 'center' },
-  headerTop: { paddingTop: theme.space['4'] },
+  sheet: {
+    alignSelf: 'center',
+    paddingHorizontal: theme.space['4'],
+    paddingTop: theme.space['2'],
+    maxHeight: '100%',
+  },
+  // Decoration, not a control: the close button in the header is the way out without a gesture.
+  grab: {
+    alignItems: 'center',
+    height: sheetGrabHeight,
+    justifyContent: 'center',
+    marginBottom: theme.space['0.5'],
+    marginTop: -theme.space['0.5'],
+  },
+  header: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.space['2'],
+    justifyContent: 'space-between',
+    marginBottom: theme.space['2'],
+    minHeight: theme.size['touch-min-ios'],
+  },
+  headerSide: { alignItems: 'flex-end', width: iconButtonSmall },
+  titleBlock: { alignItems: 'center', flex: 1 },
+  title: { textAlign: 'center' },
   body: { flexShrink: 1 },
   scroll: { gap: theme.space['3'] },
   actions: { gap: theme.space['2'], paddingTop: theme.space['3'] },
