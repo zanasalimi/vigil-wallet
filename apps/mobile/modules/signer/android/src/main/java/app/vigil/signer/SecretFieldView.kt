@@ -44,13 +44,14 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
   private val onSubmitting by EventDispatcher()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var field: SecretField? = null
-  private var built: Pair<SecretPurpose, SubmitLabel>? = null
+  private var built: Triple<SecretPurpose, SubmitLabel, Boolean>? = null
   private var secured: Activity? = null
   private var unhook: (() -> Unit)? = null
 
   internal var host: SecretHost? = null
   internal var purpose: SecretPurpose? = null
   internal var submitLabel: SubmitLabel? = null
+  internal var repeat: Boolean = false
 
   override val shouldUseAndroidLayout = true
 
@@ -64,19 +65,21 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     val purpose = purpose ?: return
     val label = submitLabel ?: return
     val rules = host ?: return
-    if (built == purpose to label) return
-    built = purpose to label
+    if (built == Triple(purpose, label, repeat)) return
+    built = Triple(purpose, label, repeat)
     removeAllViews()
     val next = SecretField(
       context,
       purpose,
-      Copy.PASSWORD_LABEL,
+      placeholderFor(purpose),
       label,
       rules,
       onSubmit = { secret -> submit(purpose, secret) },
       onEmptyChanged = { empty -> stateEvent(purpose, empty)?.let { onState(it) } },
       // The lock screen puts the submit beside the field and words the outcome itself.
       inline = purpose == SecretPurpose.Unlock,
+      repeat = repeat,
+      onSubmitPair = { first, second -> submitPair(purpose, first, second) },
     )
     field = next
     unhook?.invoke()
@@ -99,17 +102,48 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     }
   }
 
+  /** The password and its repeat in one go: the repeat is only sent once the first was accepted. */
+  private fun submitPair(purpose: SecretPurpose, first: ByteArray, second: ByteArray) {
+    val target = host ?: run {
+      first.fill(0)
+      second.fill(0)
+      finish(SecretOutcome.Failed)
+      return
+    }
+    onSubmitting(submittingEvent(true))
+    scope.launch {
+      // The host wipes the bytes it is given; the repeat is wiped here when it is not given.
+      val staged = target.submitSecret(purpose, first)
+      val outcome = if (staged == SecretOutcome.Done) target.submitSecret(SecretPurpose.ConfirmSet, second) else staged
+      if (staged != SecretOutcome.Done) second.fill(0)
+      finish(outcome)
+      onSubmitting(submittingEvent(false))
+    }
+  }
+
+  private fun placeholderFor(purpose: SecretPurpose): String =
+    when (purpose) {
+      SecretPurpose.Set, SecretPurpose.Change, SecretPurpose.Second -> Copy.PASSWORD_NEW
+      SecretPurpose.ConfirmSet -> Copy.PASSWORD_REPEAT
+      else -> Copy.PASSWORD_LABEL
+    }
+
   private fun finish(outcome: SecretOutcome) {
-    field?.render(
-      when (outcome) {
-        is SecretOutcome.Wrong -> FieldState.Wrong(outcome.triesLeft)
-        is SecretOutcome.LockedOut -> FieldState.LockedOut(lockedOutClock(outcome.remainingMillis))
-        SecretOutcome.Weak, SecretOutcome.DifferentRequired -> FieldState.Message(Copy.PASSWORD_DIFFERENT)
-        SecretOutcome.Mismatch -> FieldState.Message(Copy.PASSWORD_MISMATCH)
-        SecretOutcome.Failed -> FieldState.Message(Copy.PASSWORD_FAILED)
-        else -> FieldState.Idle
-      },
-    )
+    // A failure on the pair is the screen's to word, so the person sees one message, not two.
+    if (outcome == SecretOutcome.Failed && repeat) {
+      field?.renderQuiet()
+    } else {
+      field?.render(
+        when (outcome) {
+          is SecretOutcome.Wrong -> FieldState.Wrong(outcome.triesLeft)
+          is SecretOutcome.LockedOut -> FieldState.LockedOut(lockedOutClock(outcome.remainingMillis))
+          SecretOutcome.Weak, SecretOutcome.DifferentRequired -> FieldState.Message(Copy.PASSWORD_DIFFERENT)
+          SecretOutcome.Mismatch -> FieldState.Message(Copy.PASSWORD_MISMATCH)
+          SecretOutcome.Failed -> FieldState.Message(Copy.PASSWORD_FAILED)
+          else -> FieldState.Idle
+        },
+      )
+    }
     onResult(outcome.toEvent())
   }
 

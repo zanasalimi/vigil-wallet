@@ -42,15 +42,18 @@ enum Copy {
   }
   static let passwordDifferent = "Choose a different password."
   static let passwordMismatch = "Those passwords don't match."
+  static let passwordPairMismatch = "Those don't match. Type it again."
+  static let passwordTypeAgain = "Type it again"
   static let passwordFailed = "Couldn't check that. Try again."
   static let passwordRuleLength = "At least 10 characters"
-  static let passwordRuleCommon = "Not a very common password"
+  static let passwordRuleCommon = "Not a common password"
   static let passwordRuleMet = "Done"
   static let passwordRuleUnmet = "Not yet"
-  static let passwordStrengthTooShort = "Too short"
-  static let passwordStrengthWeak = "Weak"
-  static let passwordStrengthOkay = "Okay"
-  static let passwordStrengthStrong = "Strong"
+  static let passwordStrengthIdle = "How strong it is"
+  static let passwordStrengthTooShort = "Too easy to guess"
+  static let passwordStrengthWeak = "Getting there"
+  static let passwordStrengthOkay = "Strong"
+  static let passwordStrengthStrong = "Very strong"
   static func passwordStrengthSpoken(_ level: String) -> String {
     "Password strength: \(level)"
   }

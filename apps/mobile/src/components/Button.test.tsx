@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
 import { theme } from '../theme';
@@ -130,7 +130,9 @@ describe('Button states', () => {
         screen.getByTestId('button-spinner', { includeHiddenElements: true }),
       ).toBeOnTheScreen();
       // The label stays in the layout, only hidden, so the button keeps its width.
-      expect(screen.getByText('Go')).toHaveStyle({ opacity: 0 });
+      expect(screen.getByTestId('button-label', { includeHiddenElements: true })).toHaveStyle({
+        opacity: 0,
+      });
       expect(button).toBeBusy();
       expect(button).toBeDisabled();
       await fireEvent.press(button);
@@ -200,7 +202,7 @@ describe('Button metrics from the kit', () => {
 
   it('lets the label wrap instead of clipping when the font is large', async () => {
     await render(<Button label="Send a very long label" />);
-    expect(screen.getByText('Send a very long label')).toHaveStyle({ flexShrink: 1 });
+    expect(screen.getByTestId('button-label')).toHaveStyle({ flexShrink: 1 });
     expect(screen.getByRole('button')).toHaveStyle({ minHeight: heights.lg });
   });
 
@@ -234,5 +236,39 @@ describe('Button metrics from the kit', () => {
     await fireEvent(button, 'layout', { nativeEvent: { layout: { height: 56, width: 300 } } });
     await fireEvent(button, 'pressIn');
     expect(button).toBeOnTheScreen();
+  });
+});
+
+describe('Button label and spinner swap', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('morphs the label when it changes, the old one lifting away', async () => {
+    const { rerender } = await render(<Button label="Copy" />);
+    await rerender(<Button label="Copied" />);
+    expect(screen.getByText('Copied')).toBeOnTheScreen();
+    expect(screen.getByText('Copy', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it('draws the label at rest, nothing lifted or shrunk', async () => {
+    await render(<Button label="Send" />);
+    expect(screen.getByTestId('button-label')).toHaveStyle({
+      opacity: 1,
+      transform: [{ translateY: -0 }, { scale: 1 }],
+    });
+  });
+
+  it('brings the spinner in when loading starts and lets it go once the swap is done', async () => {
+    jest.useFakeTimers();
+    const { rerender } = await render(<Button label="Save" />);
+    expect(screen.queryByTestId('button-spinner', { includeHiddenElements: true })).toBeNull();
+    await rerender(<Button label="Save" state="loading" />);
+    expect(screen.getByTestId('button-spinner', { includeHiddenElements: true })).toBeOnTheScreen();
+    await rerender(<Button label="Save" />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.queryByTestId('button-spinner', { includeHiddenElements: true })).toBeNull();
   });
 });

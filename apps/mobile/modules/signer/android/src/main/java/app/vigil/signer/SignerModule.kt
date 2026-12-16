@@ -457,6 +457,10 @@ class SignerModule : Module() {
         view.submitLabel = SubmitLabel.fromWire(value)
       }
 
+      Prop("repeat") { view: SecretFieldView, value: Boolean ->
+        view.repeat = value
+      }
+
       OnViewDidUpdateProps { view: SecretFieldView ->
         view.host = controller
         view.build()

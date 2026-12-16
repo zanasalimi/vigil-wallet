@@ -88,6 +88,13 @@ describe('VigilSecretField', () => {
     expect(screen.toJSON()).toBeNull();
   });
 
+  it('takes the repeat flag for a password asked twice in one field', async () => {
+    const screen = await render(
+      <VigilSecretField purpose="change" submitLabel="continue" repeat />,
+    );
+    expect(screen.toJSON()).toBeNull();
+  });
+
   it('renders nothing in a build without the native signer', async () => {
     const onResult = jest.fn();
     const screen = await render(

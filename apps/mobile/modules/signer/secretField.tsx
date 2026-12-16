@@ -33,6 +33,11 @@ export interface SecretFieldState {
 export interface VigilSecretFieldProps {
   purpose: SecretPurpose;
   submitLabel: SecretSubmitLabel;
+  /**
+   * Asks for the password twice in one native field, with the strength meter and the rule list,
+   * and sends both to the signer. The two are compared natively, so only an outcome comes back.
+   */
+  repeat?: boolean;
   onState?: (state: SecretFieldState) => void;
   onResult?: (result: SecretOutcome) => void;
   /** True from the moment a submit starts until its outcome arrives, for a spinner. No text, no length. */
@@ -89,6 +94,7 @@ export function parseSubmitting(raw: unknown): boolean {
 interface NativeProps {
   purpose: SecretPurpose;
   submitLabel: SecretSubmitLabel;
+  repeat: boolean;
   onState: (event: NativeSyntheticEvent<unknown>) => void;
   onResult: (event: NativeSyntheticEvent<unknown>) => void;
   onSubmitting: (event: NativeSyntheticEvent<unknown>) => void;
@@ -115,6 +121,7 @@ function field(): ComponentType<NativeProps> | null {
 export function VigilSecretField({
   purpose,
   submitLabel,
+  repeat = false,
   onState,
   onResult,
   onSubmitting,
@@ -126,6 +133,7 @@ export function VigilSecretField({
     <Field
       purpose={purpose}
       submitLabel={submitLabel}
+      repeat={repeat}
       style={style}
       onState={(event) => onState?.(parseSecretState(event.nativeEvent))}
       onResult={(event) => onResult?.(parseSecretOutcome(event.nativeEvent))}

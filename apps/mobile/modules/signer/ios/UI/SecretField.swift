@@ -34,6 +34,10 @@ final class SecretFieldModel: ObservableObject {
   @Published private(set) var shakes = 0
   @Published private(set) var showsBusyLabel = false
   @Published var isFocused = false
+  /// The repeat of a password typed on the same page, held only between the submit and its answer.
+  private var pendingRepeat: String?
+  /// Called after every edit, so a page with two entries can clear what it said about the pair.
+  var onTextChanged: () -> Void = {}
 
   let purpose: SecretPurpose
   @Published private(set) var label: String
@@ -87,10 +91,8 @@ final class SecretFieldModel: ObservableObject {
 
   func textChanged(_ text: String) {
     setEmpty(text.isEmpty)
-    switch state {
-    case .wrong, .message: state = .idle
-    default: break
-    }
+    clearMessage()
+    onTextChanged()
     guard purpose.choosesPassword else { return }
     ruleTask?.cancel()
     ruleTask = Task { [weak self] in
@@ -107,6 +109,53 @@ final class SecretFieldModel: ObservableObject {
     else { return false }
     defer { wipe(&bytes) }
     return rules.settable(bytes)
+  }
+
+  /// Typing again takes the error away, as in the kit.
+  func clearMessage() {
+    switch state {
+    case .wrong, .message: state = .idle
+    default: break
+    }
+  }
+
+  var showsError: Bool {
+    switch state {
+    case .wrong, .message: return true
+    default: return false
+    }
+  }
+
+  var isPairMismatch: Bool { state == .message(Copy.passwordPairMismatch) }
+
+  /// The entries are compared here, so a typo never reaches the core. The repeat travels with the
+  /// first only after they agree.
+  func submitPair(repeat again: SecretFieldModel) {
+    let text = readInput()
+    let repeated = again.readInput()
+    guard acceptsInput, !text.isEmpty, !repeated.isEmpty else { return }
+    guard text == repeated else {
+      state = .message(Copy.passwordPairMismatch)
+      Announce.say(Copy.passwordPairMismatch)
+      again.rattle()
+      again.focusInput()
+      return
+    }
+    pendingRepeat = repeated
+    again.clearInput()
+    again.setEmpty(true)
+    submit(text)
+  }
+
+  /// The repeat, once, for the owner that sends it after the first was accepted.
+  func takeRepeat() -> String? {
+    defer { pendingRepeat = nil }
+    return pendingRepeat
+  }
+
+  func rattle() {
+    Haptics.error()
+    shakes += 1
   }
 
   /// The submit button reads the field here, so the button itself never holds the text.
@@ -204,7 +253,7 @@ final class SecretFieldModel: ObservableObject {
     revealed = false
   }
 
-  private func setEmpty(_ empty: Bool) {
+  fileprivate func setEmpty(_ empty: Bool) {
     guard empty != isEmpty else { return }
     isEmpty = empty
     onEmptyChanged(empty)
@@ -328,60 +377,39 @@ struct SecretInput: UIViewRepresentable {
 
 /// The pill with a lock icon and the show button, the rules and meter where a password is chosen,
 /// the status line and the submit button. With `inline` the submit is a round button beside the
-/// pill, as on the lock screen, and the words about the outcome are the screen's own.
+/// pill, as on the lock screen, and the words about the outcome are the screen's own. With
+/// `repeatModel` a second pill asks for the password again on the same page.
 struct SecretFieldContent: View {
   @ObservedObject var model: SecretFieldModel
   var autoFocus = true
   var inline = false
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  var repeatModel: SecretFieldModel?
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.s3) {
-      HStack(spacing: Space.s2_5) {
-        pill
-        if inline, let title = model.submitTitle { goButton(title) }
-      }
+    if let repeatModel {
+      PairContent(model: model, again: repeatModel, autoFocus: autoFocus)
+    } else {
+      VStack(alignment: .leading, spacing: Space.s3) {
+        HStack(spacing: Space.s2_5) {
+          SecretPill(model: model, autoFocus: autoFocus, errored: model.showsError, inline: inline)
+          if inline, let title = model.submitTitle { goButton(title) }
+        }
 
-      if model.purpose.choosesPassword {
-        RuleLine(text: Copy.passwordRuleLength, met: model.check?.longEnough == true)
-        RuleLine(text: Copy.passwordRuleCommon, met: model.check?.notCommon == true)
-        StrengthMeter(strength: model.check?.strength)
-      }
+        if model.purpose.choosesPassword {
+          StrengthMeter(strength: model.check?.strength)
+          RuleLines(check: model.check).padding(.horizontal, Space.s1)
+        }
 
-      if !inline { status }
+        if !inline { StatusLine(model: model) }
 
-      if !inline, let title = model.submitTitle {
-        Button(title) { model.submitFromButton() }
-        .buttonStyle(FilledButtonStyle(kind: .primary))
-        .disabled(!model.canSubmit)
-        .opacity(model.canSubmit ? 1 : Size.disabledOpacity)
+        if !inline, let title = model.submitTitle {
+          Button(title) { model.submitFromButton() }
+          .buttonStyle(FilledButtonStyle(kind: .primary))
+          .disabled(!model.canSubmit)
+          .opacity(model.canSubmit ? 1 : Size.disabledOpacity)
+        }
       }
     }
-  }
-
-  private var pill: some View {
-    HStack(spacing: Space.s2_5) {
-      Image(systemName: "lock").font(.system(size: Size.iconField, weight: .light))
-        .foregroundColor(Palette.textTertiary).accessibilityHidden(true)
-      SecretInput(model: model, autoFocus: autoFocus)
-      Button { model.toggleReveal() } label: {
-        Image(systemName: model.revealed ? "eye.slash" : "eye")
-          .font(.system(size: Size.iconField, weight: .light))
-          .frame(width: Size.touchMin, height: Size.touchMin)
-      }
-      .foregroundColor(Palette.textTertiary)
-      .accessibilityLabel(model.revealed ? Copy.passwordHide : Copy.passwordShow)
-    }
-    .padding(.leading, Space.s5)
-    .padding(.trailing, Space.s1)
-    .frame(minHeight: Size.fieldPill)
-    .background(Capsule(style: .continuous).fill(pillFill))
-    .overlay(Capsule(style: .continuous).strokeBorder(Palette.danger, lineWidth: 1.5).opacity(errored ? 1 : 0))
-    .contentShape(Capsule(style: .continuous))
-    .onTapGesture { model.focusInput() }
-    .modifier(ShakeEffect(travel: reduceMotion ? 0 : 10, shakes: CGFloat(model.shakes)))
-    .animation(reduceMotion ? nil : Motion.shakeField, value: model.shakes)
-    .opacity(model.acceptsInput || inline ? 1 : Size.disabledOpacity)
   }
 
   // Round, white, with a chevron: the kit's go button, named for what it does.
@@ -401,22 +429,79 @@ struct SecretFieldContent: View {
     .disabled(!model.acceptsInput && model.state != .busy)
     .accessibilityLabel(title)
   }
+}
 
-  private var errored: Bool {
-    switch model.state {
-    case .wrong, .message: return true
-    default: return false
+/// The password and its repeat on one page: the meter and rules follow the first, the submit
+/// waits for the rules and a repeat, and one message under the pair says what is wrong.
+private struct PairContent: View {
+  @ObservedObject var model: SecretFieldModel
+  @ObservedObject var again: SecretFieldModel
+  let autoFocus: Bool
+
+  private var ready: Bool { model.check?.acceptable == true && !again.isEmpty && model.acceptsInput }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s3) {
+      SecretPill(model: model, autoFocus: autoFocus, errored: model.showsError && !model.isPairMismatch, inline: false)
+      StrengthMeter(strength: model.check?.strength)
+      RuleLines(check: model.check).padding(.horizontal, Space.s1).padding(.bottom, Space.s4)
+      SecretPill(model: again, autoFocus: false, errored: model.isPairMismatch, inline: false)
+      StatusLine(model: model)
+      if let title = model.submitTitle {
+        Button(title) { model.submitPair(repeat: again) }
+        .buttonStyle(FilledButtonStyle(kind: .primary))
+        .disabled(!ready)
+        .opacity(ready ? 1 : Size.disabledOpacity)
+      }
     }
+  }
+}
+
+/// One pill: lock icon, the entry and the show button.
+private struct SecretPill: View {
+  @ObservedObject var model: SecretFieldModel
+  let autoFocus: Bool
+  let errored: Bool
+  let inline: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    HStack(spacing: Space.s2_5) {
+      Image(systemName: "lock").font(.system(size: Size.iconField, weight: .light))
+        .foregroundColor(Palette.textTertiary).accessibilityHidden(true)
+      SecretInput(model: model, autoFocus: autoFocus)
+      Button { model.toggleReveal() } label: {
+        Image(systemName: model.revealed ? "eye.slash" : "eye")
+          .font(.system(size: Size.iconField, weight: .light))
+          .frame(width: Size.touchMin, height: Size.touchMin)
+      }
+      .foregroundColor(Palette.textTertiary)
+      .accessibilityLabel(model.revealed ? Copy.passwordHide : Copy.passwordShow)
+    }
+    .padding(.leading, Space.s5)
+    .padding(.trailing, Space.s1)
+    .frame(minHeight: Size.fieldPill)
+    .background(Capsule(style: .continuous).fill(fill))
+    .overlay(Capsule(style: .continuous).strokeBorder(Palette.danger, lineWidth: 1.5).opacity(errored ? 1 : 0))
+    .contentShape(Capsule(style: .continuous))
+    .onTapGesture { model.focusInput() }
+    .modifier(ShakeEffect(travel: reduceMotion ? 0 : 10, shakes: CGFloat(model.shakes)))
+    .animation(reduceMotion ? nil : Motion.shakeField, value: model.shakes)
+    .opacity(model.acceptsInput || inline ? 1 : Size.disabledOpacity)
   }
 
   // Raised while focused, red after a miss; the ring is inside the pill so nothing grows.
-  private var pillFill: Color {
+  private var fill: Color {
     if errored { return Palette.dangerBackground }
     return model.isFocused ? Palette.surface2 : Palette.surface1
   }
+}
 
-  // Colour is never the only signal: every state carries its sentence.
-  @ViewBuilder private var status: some View {
+// Colour is never the only signal: every state carries its sentence.
+private struct StatusLine: View {
+  @ObservedObject var model: SecretFieldModel
+
+  var body: some View {
     if case .lockedOut = model.state {
       VStack(alignment: .leading, spacing: Space.s1) {
         Text(Copy.passwordLockedTitle).font(.headline).foregroundColor(Palette.danger)
@@ -424,31 +509,53 @@ struct SecretFieldContent: View {
       }
       .accessibilityElement(children: .combine)
     } else {
-      Text(model.statusText ?? " ").font(.callout)
+      Text(model.statusText ?? " ").font(.footnote.weight(.medium))
         .foregroundColor(model.state == .busy ? Palette.textSecondary : Palette.danger)
-        .frame(minHeight: Space.s6, alignment: .topLeading)
+        .padding(.leading, Space.s1)
+        .frame(minHeight: Space.s5, alignment: .topLeading)
     }
   }
 }
 
+/// The two rule lines.
+private struct RuleLines: View {
+  let check: PasswordCheck?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s1_5) {
+      RuleLine(text: Copy.passwordRuleLength, met: check?.longEnough == true)
+      RuleLine(text: Copy.passwordRuleCommon, met: check?.notCommon == true)
+    }
+  }
+}
+
+/// A ring that fills green with a tick when the rule is met, and a sentence that brightens.
 private struct RuleLine: View {
   let text: String
   let met: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    HStack(spacing: Space.s2) {
-      Image(systemName: met ? "checkmark.circle.fill" : "circle")
-        .foregroundColor(met ? Palette.safe : Palette.textTertiary)
-      Text(text).font(.footnote).foregroundColor(Palette.textSecondary)
+    HStack(spacing: Space.s2_5) {
+      ZStack {
+        Circle().strokeBorder(Palette.surface4, lineWidth: 1.5)
+        Circle().fill(Palette.safe).scaleEffect(met ? 1 : 0.01)
+        Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy))
+          .foregroundColor(Palette.onConfirm).scaleEffect(met ? 1 : 0.01)
+      }
+      .frame(width: 16, height: 16)
+      .animation(reduceMotion ? nil : Motion.bouncy, value: met)
+      Text(text).font(.subheadline).foregroundColor(met ? Palette.textPrimary : Palette.textSecondary)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(text), \(met ? Copy.passwordRuleMet : Copy.passwordRuleUnmet)")
   }
 }
 
-/// Four segments and a word, so the level never rests on colour alone.
+/// Four bars that fill on a spring and a word, so the level never rests on colour alone.
 private struct StrengthMeter: View {
   let strength: PasswordStrength?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var filled: Int {
     switch strength {
@@ -462,20 +569,28 @@ private struct StrengthMeter: View {
 
   private var colour: Color {
     switch strength {
-    case .strong?: return Palette.safe
-    case .okay?: return Palette.warning
-    default: return Palette.danger
+    case .tooShort?: return Palette.danger
+    case .weak?: return Palette.warning
+    default: return Palette.safe
     }
   }
 
   var body: some View {
-    HStack(spacing: Space.s2) {
-      HStack(spacing: Space.s1) {
+    HStack(spacing: Space.s3) {
+      HStack(spacing: Space.s1_5) {
         ForEach(0..<4, id: \.self) { index in
-          Capsule().fill(index < filled ? colour : Palette.surface3).frame(height: 4)
+          Capsule().fill(Palette.surface3).frame(height: Space.s1)
+            .overlay(alignment: .leading) {
+              GeometryReader { box in
+                Capsule().fill(colour).frame(width: index < filled ? box.size.width : 0)
+              }
+            }
+            .clipShape(Capsule())
         }
       }
-      Text(strength.map(strengthWord) ?? " ").font(.footnote.weight(.medium)).foregroundColor(Palette.textSecondary)
+      .animation(reduceMotion ? nil : Motion.smooth, value: filled)
+      Text(strength.map(strengthWord) ?? Copy.passwordStrengthIdle).font(.footnote.weight(.semibold))
+        .foregroundColor(Palette.textSecondary).frame(minWidth: 96, alignment: .trailing)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(strength.map { Copy.passwordStrengthSpoken(strengthWord($0)) } ?? "")

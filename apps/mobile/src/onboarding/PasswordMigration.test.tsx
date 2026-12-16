@@ -3,6 +3,7 @@ import { BackHandler } from 'react-native';
 
 import { secretFieldHarness } from '../../test/fakes/secretField';
 import { fakeVault } from '../../test/fakes/vault';
+import { toastDurationMs } from '../components/metrics';
 import { migrationCopy } from '../copy/migration';
 import { PasswordMigration } from './PasswordMigration';
 
@@ -38,28 +39,52 @@ async function setup() {
 }
 
 describe('S79 password after the update', () => {
-  it('changes the password with the native field, repeats it, then asks about a second one', async () => {
+  it('asks for the password and its repeat in one native field, then asks about a second one', async () => {
     await setup();
     expect(screen.getByText(migrationCopy.title)).toBeOnTheScreen();
     expect(secretFieldHarness.latest().purpose).toBe('change');
+    expect(secretFieldHarness.latest().repeat).toBe(true);
     expect(screen.getByTestId('onboarding-bar-title')).toHaveTextContent(migrationCopy.step(1, 2));
-    await answer('done');
-    expect(secretFieldHarness.latest().purpose).toBe('confirm_set');
     await answer('done');
     expect(await screen.findByTestId('migration-second')).toBeOnTheScreen();
     expect(screen.getByTestId('onboarding-bar-title')).toHaveTextContent(migrationCopy.step(2, 2));
   });
 
-  it('shows a refused entry in words and stays on the step', async () => {
+  it.each(['weak', 'different_required', 'mismatch'])(
+    'leaves a %s entry to the field, which words it once, and shows nothing else',
+    async (outcome) => {
+      await setup();
+      await answer(outcome);
+      expect(screen.queryByText(migrationCopy.failed)).toBeNull();
+      expect(screen.queryByTestId('migration-problem')).toBeNull();
+      expect(secretFieldHarness.latest().purpose).toBe('change');
+    },
+  );
+
+  it('says a save failure once, in a toast that goes by itself', async () => {
+    jest.useFakeTimers();
     await setup();
-    await answer('weak');
+    await answer('failed');
     expect(screen.getByText(migrationCopy.failed)).toBeOnTheScreen();
-    expect(secretFieldHarness.latest().purpose).toBe('change');
+    expect(screen.getAllByText(migrationCopy.failed)).toHaveLength(1);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(toastDurationMs + 1000);
+    });
+    expect(screen.queryByText(migrationCopy.failed)).toBeNull();
+    jest.useRealTimers();
+  });
+
+  it('clears the failure when the person tries again', async () => {
+    await setup();
+    await answer('failed');
+    await act(() => {
+      secretFieldHarness.latest().onSubmitting?.(true);
+    });
+    expect(screen.queryByText(migrationCopy.failed)).toBeNull();
   });
 
   it('finishes without a second password on "I do not use one"', async () => {
     const { shell } = await setup();
-    await answer('done');
     await answer('done');
     await fireEvent.press(await screen.findByTestId('migration-skip'));
     expect(shell.finishMigration).not.toHaveBeenCalled();
@@ -72,7 +97,6 @@ describe('S79 password after the update', () => {
   it('sets a second password after a full hold, then finishes', async () => {
     jest.useFakeTimers();
     const { vault, shell } = await setup();
-    await answer('done');
     await answer('done');
     const hold = await screen.findByTestId('migration-set-second');
     await fireEvent(hold, 'pressIn');
@@ -90,7 +114,6 @@ describe('S79 password after the update', () => {
     jest.useFakeTimers();
     const { vault, shell } = await setup();
     vault.results.duress = 'failed';
-    await answer('done');
     await answer('done');
     await fireEvent(await screen.findByTestId('migration-set-second'), 'pressIn');
     await act(async () => {

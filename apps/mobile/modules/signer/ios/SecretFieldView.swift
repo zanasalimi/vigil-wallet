@@ -24,11 +24,12 @@ final class SecretFieldView: ExpoView {
   weak var host: SecretHost?
   var purpose: SecretPurpose?
   var submitLabel: SubmitLabel?
+  var repeatsPassword = false
 
   private let container = SecureContainerView()
   private var hosting: UIHostingController<SecretFieldContent>?
   private var model: SecretFieldModel?
-  private var built: (SecretPurpose, SubmitLabel)?
+  private var built: (SecretPurpose, SubmitLabel, Bool)?
   private var observer: NSObjectProtocol?
 
   required init(appContext: AppContext? = nil) {
@@ -52,12 +53,13 @@ final class SecretFieldView: ExpoView {
   @MainActor
   func build() {
     guard let purpose, let submitLabel, let host else { return }
-    if let built, built == (purpose, submitLabel) { return }
-    built = (purpose, submitLabel)
+    let repeats = repeatsPassword
+    if let built, built == (purpose, submitLabel, repeats) { return }
+    built = (purpose, submitLabel, repeats)
     hosting?.view.removeFromSuperview()
 
     let model = SecretFieldModel(
-      purpose: purpose, label: Copy.passwordLabel, submitTitle: submitLabel.text, rules: host,
+      purpose: purpose, label: placeholder(for: purpose), submitTitle: submitLabel.text, rules: host,
       gate: { [weak host] in
         // Choosing a new password guesses nothing, and before a wallet exists there is no record
         // to wait on, so only the steps that check an existing password wait out a lock-out.
@@ -69,15 +71,28 @@ final class SecretFieldView: ExpoView {
         return fieldState(for: .failed)
       }
       self?.onSubmitting(submittingEvent(true))
-      let outcome = await host.submitSecret(purpose, bytes)
+      var outcome = await host.submitSecret(purpose, bytes)
+      // The repeat is only sent once the first was accepted.
+      if outcome == .done, let again = model?.takeRepeat(), var second = host.normalise(again) {
+        outcome = await host.submitSecret(.confirmSet, second)
+        wipe(&second)
+      }
       self?.onResult(outcome.event)
       self?.onSubmitting(submittingEvent(false))
-      return fieldState(for: outcome)
+      // A failure on the pair is the screen's to word, so the person sees one message, not two.
+      return repeats && outcome == .failed ? .idle : fieldState(for: outcome)
     }
     model.onEmptyChanged = { [weak self] empty in
       if let event = stateEvent(purpose, empty: empty) { self?.onState(event) }
     }
-    let controller = UIHostingController(rootView: SecretFieldContent(model: model, autoFocus: false, inline: purpose == .unlock))
+    var again: SecretFieldModel?
+    if repeats {
+      let second = SecretFieldModel(purpose: .confirmSet, label: Copy.passwordTypeAgain, submitTitle: nil, rules: host)
+      second.onTextChanged = { [weak model] in model?.clearMessage() }
+      again = second
+    }
+    let controller = UIHostingController(
+      rootView: SecretFieldContent(model: model, autoFocus: false, inline: purpose == .unlock, repeatModel: again))
     controller.view.backgroundColor = .clear
     controller.view.frame = container.contentView.bounds
     controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -85,6 +100,14 @@ final class SecretFieldView: ExpoView {
     hosting = controller
     self.model = model
     if let event = stateEvent(purpose, empty: true) { onState(event) }
+  }
+
+  private func placeholder(for purpose: SecretPurpose) -> String {
+    switch purpose {
+    case .set, .change, .second: return Copy.passwordNew
+    case .confirmSet: return Copy.passwordRepeat
+    default: return Copy.passwordLabel
+    }
   }
 
   override func didMoveToWindow() {

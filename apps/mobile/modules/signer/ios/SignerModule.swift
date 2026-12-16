@@ -716,6 +716,10 @@ public class SignerModule: Module {
         view.submitLabel = SubmitLabel(rawValue: value)
       }
 
+      Prop("repeat") { (view: SecretFieldView, value: Bool) in
+        view.repeatsPassword = value
+      }
+
       OnViewDidUpdateProps { (view: SecretFieldView) in
         view.host = try? self.controller()
         view.build()

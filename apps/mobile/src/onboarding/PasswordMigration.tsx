@@ -1,18 +1,15 @@
 import { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { VigilSecretField, type SecretOutcome } from '../../modules/signer';
 import { Announce } from '../components/Announce';
-import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
 import { haptic } from '../components/haptics';
 import { HoldButton } from '../components/HoldButton';
 import { IconPlate } from '../components/IconPlate';
-import { settle } from '../components/motion';
 import { ProgressLine } from '../components/ProgressLine';
-import { useReducedMotion } from '../components/useReducedMotion';
+import { Toast } from '../components/Toast';
 import { useSlowOp } from '../components/useSlowOp';
 import { componentCopy } from '../copy/components';
 import { migrationCopy } from '../copy/migration';
@@ -22,31 +19,31 @@ import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
 import { StepLayout } from './StepLayout';
 
-type Part = 'choose' | 'repeat' | 'second' | 'done';
+type Part = 'choose' | 'second' | 'done';
 
 export interface PasswordMigrationProps {
   shell: Pick<Shell, 'finishMigration'>;
   vault: Pick<Vault, 'setScreenSecure' | 'setSecondPassword'>;
 }
 
-const shakeKick = 14;
 const total = 2;
+// The native field draws both entries, the meter, the rules, its own message and the button.
+const pairHeight = theme.size['field-pill'] * 2 + theme.size['button-lg'] + theme.space['12'] * 4;
 
 /**
  * The first unlock after the update that replaces the PIN. The old PIN is already checked, so the
- * native field only asks for the new password, twice; then the second-password question is asked.
- * It cannot be skipped or closed, and both wallets see the same steps, words and timing.
+ * native field only asks for the new password, twice, on one page; then the second-password
+ * question is asked. A refused entry is worded once by the field; only a failure to save is worded
+ * here, in a toast that goes by itself. It cannot be skipped or closed, and both wallets see the
+ * same steps, words and timing.
  */
 export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
   useSecureScreen(vault);
-  const reduced = useReducedMotion();
   const [part, setPart] = useState<Part>('choose');
   const [problem, setProblem] = useState<'failed' | 'second' | null>(null);
   const [working, setWorking] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const slow = useSlowOp({ running: working, attempt });
-  const shake = useSharedValue(0);
-  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
   const copy = migrationCopy;
 
   useEffect(() => {
@@ -57,26 +54,26 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
     };
   }, []);
 
+  // The toast carries the error haptic itself.
   function refuse(kind: 'failed' | 'second') {
-    haptic('error');
     setProblem(kind);
-    if (reduced) return;
-    shake.value = shakeKick;
-    shake.value = settle(0, 'shake-field');
   }
 
   function onField(result: SecretOutcome) {
-    if (result.outcome !== 'done') {
-      refuse('failed');
-      return;
+    switch (result.outcome) {
+      case 'done':
+        setProblem(null);
+        haptic('success');
+        setPart('second');
+        return;
+      case 'weak':
+      case 'different_required':
+      case 'mismatch':
+        // The field words these under itself and rattles; saying them again here would be a second message.
+        return;
+      default:
+        refuse('failed');
     }
-    setProblem(null);
-    if (part === 'choose') {
-      setPart('repeat');
-      return;
-    }
-    haptic('success');
-    setPart('second');
   }
 
   async function setSecond() {
@@ -95,7 +92,7 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
 
   const stepNumber = part === 'second' ? 2 : 1;
   const stepLine = copy.step(stepNumber, total);
-  const centred = part === 'second' || part === 'done';
+  const centred = part === 'done';
   const message =
     problem === 'failed' ? copy.failed : problem === 'second' ? copy.secondFailed : null;
 
@@ -113,7 +110,7 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
       align={centred ? 'center' : 'start'}
       {...(part === 'done' ? {} : { barTitle: stepLine })}
       {...(part === 'second'
-        ? { mark: <IconPlate icon="lock" /> }
+        ? { mark: <IconPlate icon="lock" />, markGap: theme.space['6'] + theme.space['1'] }
         : part === 'done'
           ? { mark: <GuardianMark size="lg" mood="ok" decorative /> }
           : {})}
@@ -173,24 +170,30 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
             : `${stepLine}. ${part === 'second' ? copy.secondTitle : copy.title}`
         }
       />
-      {part === 'second' || part === 'done' ? null : (
-        <Animated.View style={shakeStyle}>
-          <VigilSecretField
-            key={part}
-            purpose={part === 'choose' ? 'change' : 'confirm_set'}
-            submitLabel={part === 'choose' ? 'next' : 'continue'}
-            style={styles.field}
-            onResult={onField}
-          />
-        </Animated.View>
-      )}
-      {message === null ? null : (
-        <Banner variant="danger" title={message} message="" testID="migration-problem" />
-      )}
+      {part === 'choose' ? (
+        <VigilSecretField
+          purpose="change"
+          submitLabel="continue"
+          repeat
+          style={styles.field}
+          onResult={onField}
+          onSubmitting={(submitting) => {
+            if (submitting) setProblem(null);
+          }}
+        />
+      ) : null}
+      <Toast
+        visible={message !== null}
+        kind="error"
+        message={message ?? ''}
+        onDismiss={() => {
+          setProblem(null);
+        }}
+      />
     </StepLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  field: { minHeight: theme.size['button-lg'] * 4, width: '100%' },
+  field: { height: pairHeight, width: '100%' },
 });

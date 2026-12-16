@@ -1,12 +1,15 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
+import { reduceMotion } from '../motion/reduceMotion';
+import { morphDistance, morphScale } from '../motion/rise';
 import { theme } from '../theme';
 import { AppText, type TextVariant } from './AppText';
 import { haptic } from './haptics';
 import { hitSlopFor } from './metrics';
-import { usePressPhysics } from './motion';
+import { MorphText } from './MorphText';
+import { settle, usePressPhysics } from './motion';
 import { Spinner } from './Spinner';
 
 export const buttonVariants = [
@@ -126,6 +129,46 @@ const metrics: Readonly<Record<ButtonSize, Metrics>> = {
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+/**
+ * The label and the spinner trade places like the kit's morph button: the one leaving lifts 10
+ * points and shrinks to 96 percent, the one arriving rises from below. `away` is how far the layer
+ * is from showing, and `sign` which way it travels (+1 up and out, -1 up from below).
+ */
+function swapStyle(away: number, sign: 1 | -1) {
+  'worklet';
+  if (reduceMotion.value) return { opacity: 1 - away };
+  return {
+    opacity: 1 - away,
+    transform: [
+      { translateY: -sign * away * morphDistance },
+      { scale: 1 - away * (1 - morphScale) },
+    ],
+  };
+}
+
+// The spring is done well inside this, and the spinner stops drawing when it is over.
+const swapSettleMs = 700;
+
+function useSpinnerSwap(busy: boolean) {
+  const [spinning, setSpinning] = useState(busy);
+  const swap = useSharedValue(busy ? 1 : 0);
+  useEffect(() => {
+    if (busy) {
+      setSpinning(true);
+      swap.value = settle(1, 'smooth');
+      return;
+    }
+    swap.value = settle(0, 'smooth');
+    const timer = setTimeout(() => {
+      setSpinning(false);
+    }, swapSettleMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [busy, swap]);
+  return { spinning, swap };
+}
+
 function Icon({ glyph, color }: { glyph: string; color?: string }) {
   return (
     <AppText
@@ -152,6 +195,10 @@ export function Button({
 }: ButtonProps) {
   const [livePressed, setLivePressed] = useState(false);
   const physics = usePressPhysics();
+  const busy = state === 'loading';
+  const { spinning, swap } = useSpinnerSwap(busy);
+  const labelSwap = useAnimatedStyle(() => swapStyle(swap.value, 1));
+  const spinnerSwap = useAnimatedStyle(() => swapStyle(1 - swap.value, -1));
   const { height, paddingX, gap, type } = metrics[size];
   const palette = buttonColors[variant];
 
@@ -203,23 +250,19 @@ export function Button({
       ]}
     >
       {icon}
-      <AppText
-        variant={type}
-        weight="600"
-        style={[
-          styles.label,
-          { color: palette.foreground },
-          state === 'loading' ? styles.hidden : null,
-        ]}
-      >
-        {label}
-      </AppText>
-      {state === 'loading' ? (
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <View style={styles.spinner}>
-            <Spinner testID="button-spinner" color={palette.foreground} />
-          </View>
-        </View>
+      <Animated.View testID="button-label" style={[styles.label, labelSwap]}>
+        <MorphText
+          variant={type}
+          weight="600"
+          style={{ color: palette.foreground, textAlign: 'center' }}
+        >
+          {label}
+        </MorphText>
+      </Animated.View>
+      {spinning ? (
+        <Animated.View style={[styles.spinner, spinnerSwap]} pointerEvents="none">
+          <Spinner testID="button-spinner" color={palette.foreground} />
+        </Animated.View>
       ) : null}
     </AnimatedPressable>
   );
@@ -241,9 +284,16 @@ const styles = StyleSheet.create({
   base: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   fill: { flex: 1 },
   fillRow: { alignSelf: 'stretch' },
-  label: { flexShrink: 1, textAlign: 'center' },
-  hidden: { opacity: 0 },
-  spinner: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  label: { flexShrink: 1 },
+  spinner: {
+    alignItems: 'center',
+    bottom: 0,
+    justifyContent: 'center',
+    left: 0,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
   reasoned: { gap: theme.space['2'] },
   reason: { textAlign: 'center' },
 });

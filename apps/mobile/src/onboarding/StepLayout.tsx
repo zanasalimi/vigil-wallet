@@ -23,6 +23,8 @@ export interface StepLayoutProps {
   align?: 'start' | 'center';
   /** The guardian, drawn above the heading. */
   mark?: ReactNode;
+  /** Overrides the gap between the mark and the heading. */
+  markGap?: number;
   /** The large headline of the welcome step instead of a step title. */
   headline?: boolean;
   progress?: StepProgressProps;
@@ -43,6 +45,7 @@ export function StepLayout({
   testID,
   align = 'start',
   mark,
+  markGap,
   headline = false,
   progress,
   barTitle,
@@ -70,9 +73,9 @@ export function StepLayout({
           style={[
             styles.mark,
             {
-              paddingBottom: centered
-                ? onboardingMetrics.centredTitleGap
-                : onboardingMetrics.welcomeMarkBelow,
+              paddingBottom:
+                markGap ??
+                (centered ? onboardingMetrics.centredTitleGap : onboardingMetrics.welcomeMarkBelow),
             },
           ]}
         >

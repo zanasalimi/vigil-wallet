@@ -56,6 +56,38 @@ final class SecretFieldModelTests: XCTestCase {
     XCTAssertEqual(field.state, .idle)
   }
 
+  func testAPairThatDiffersIsRefusedHereAndNothingIsSent() async {
+    let first = model(.change)
+    let again = model(.confirmSet)
+    first.readInput = { "correct horse battery" }
+    again.readInput = { "correct horse batery" }
+    first.submitPair(repeat: again)
+    XCTAssertTrue(received.isEmpty)
+    XCTAssertTrue(first.isPairMismatch)
+    XCTAssertEqual(again.shakes, 1)
+    XCTAssertEqual(first.shakes, 0)
+  }
+
+  func testAPairThatAgreesSendsTheFirstAndKeepsTheRepeatForTheOwner() async {
+    let first = model(.change)
+    let again = model(.confirmSet)
+    first.readInput = { "correct horse battery" }
+    again.readInput = { "correct horse battery" }
+    first.submitPair(repeat: again)
+    await settle(first)
+    XCTAssertEqual(received, [Data("n:correct horse battery".utf8)])
+    XCTAssertEqual(first.takeRepeat(), "correct horse battery")
+    XCTAssertNil(first.takeRepeat())
+  }
+
+  func testTypingTakesTheErrorAway() {
+    let field = model(.change)
+    field.apply(.message("Choose a different password."))
+    XCTAssertTrue(field.showsError)
+    field.textChanged("a")
+    XCTAssertFalse(field.showsError)
+  }
+
   func testABackupPassphraseIsTakenAsTypedWithoutTheCore() async {
     let field = model(encoding: .ascii)
     field.submit("correct horse")
