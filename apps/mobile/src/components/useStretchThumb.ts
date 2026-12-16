@@ -1,5 +1,5 @@
-import { useRef } from 'react';
-import { useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import { useEffect, useRef } from 'react';
+import { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { usePanGesture } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -23,18 +23,32 @@ interface ThumbArgs {
 export function useStretchThumb({ index, count, width, offset, onSelect }: ThumbArgs) {
   const segment = width / Math.max(count, 1);
   const previous = useRef(index);
-  const movingRight = index >= previous.current;
-  previous.current = index;
+  const placed = useRef(false);
+  const left = useSharedValue(offset);
+  const right = useSharedValue(offset);
 
-  const style = useAnimatedStyle(() => {
-    const left = offset + index * segment;
-    const right = left + segment;
-    if (reduceMotion.value) return { left, width: right - left };
-    const springs = thumbSprings(movingRight);
-    const nextLeft = withSpring(left, springs.left);
-    const nextRight = withSpring(right, springs.right);
-    return { left: nextLeft, width: nextRight - nextLeft };
-  });
+  useEffect(() => {
+    const nextLeft = offset + index * segment;
+    const nextRight = nextLeft + segment;
+    // The first measured position is where the thumb starts, not somewhere it travels to.
+    if (!placed.current || reduceMotion.value) {
+      left.value = nextLeft;
+      right.value = nextRight;
+      placed.current = segment > 0;
+      previous.current = index;
+      return;
+    }
+    const springs = thumbSprings(index >= previous.current);
+    previous.current = index;
+    left.value = withSpring(nextLeft, springs.left);
+    right.value = withSpring(nextRight, springs.right);
+  }, [index, segment, offset, left, right]);
+
+  // Each edge is its own spring, so the width is whatever lies between them.
+  const style = useAnimatedStyle(() => ({
+    left: left.value,
+    width: Math.max(right.value - left.value, 0),
+  }));
 
   const pan = usePanGesture({
     activeOffsetX: [-6, 6],
