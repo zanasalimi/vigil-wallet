@@ -1,4 +1,4 @@
-import { dotLayout, dotValue, type DotPattern } from './dotPatterns';
+import { dotLayout, dotValue, scanPeriodMs, type DotPattern } from './dotPatterns';
 
 const lit = (pattern: DotPattern, progress = 0, time = 0) =>
   dotLayout(9).filter((dot) => dotValue(pattern, dot.x, dot.y, time, progress) > 0.5).length;
@@ -73,5 +73,34 @@ describe('spin pattern', () => {
 
   it('keeps the centre dark', () => {
     expect(dotValue('spin', 0, 0, 0.2, 0)).toBe(0);
+  });
+});
+
+describe('scan pattern', () => {
+  it('lights a band across the middle at the start of a sweep', () => {
+    const band = dotLayout(9).filter((dot) => dotValue('scan', dot.x, dot.y, 0, 0) > 0.5);
+    expect(band.length).toBeGreaterThan(0);
+    for (const dot of band) expect(Math.abs(dot.y)).toBeLessThan(0.3);
+  });
+
+  it('moves the band towards the bottom as time passes and back again', () => {
+    const centreOfLight = (time: number) => {
+      const dots = dotLayout(9);
+      const total = dots.reduce((sum, dot) => sum + dotValue('scan', dot.x, dot.y, time, 0), 0);
+      return (
+        dots.reduce((sum, dot) => sum + dot.y * dotValue('scan', dot.x, dot.y, time, 0), 0) / total
+      );
+    };
+    expect(centreOfLight(0.3)).toBeGreaterThan(0.3);
+    expect(centreOfLight(((Math.PI * 3) / 2 / 3.2) * 1)).toBeLessThan(-0.3);
+  });
+
+  it('repeats after one sweep', () => {
+    expect(scanPeriodMs).toBe(Math.round(((Math.PI * 2) / 3.2) * 1000));
+    const dot = { x: 0.25, y: 0.5 };
+    expect(dotValue('scan', dot.x, dot.y, 0.4, 0)).toBeCloseTo(
+      dotValue('scan', dot.x, dot.y, 0.4 + scanPeriodMs / 1000, 0),
+      3,
+    );
   });
 });

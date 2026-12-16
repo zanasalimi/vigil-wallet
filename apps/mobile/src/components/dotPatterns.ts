@@ -1,7 +1,7 @@
 // The kit draws its spinner, hold ring and result glyphs on one small grid of dots. These are the
 // same patterns as pure worklets, so a component can evaluate them per dot on the UI thread.
 
-export type DotPattern = 'ring' | 'check' | 'cross' | 'bang' | 'spin' | 'off';
+export type DotPattern = 'ring' | 'check' | 'cross' | 'bang' | 'spin' | 'scan' | 'off';
 
 export interface Dot {
   /** Position on the unit disc, -1 to 1. */
@@ -81,6 +81,11 @@ export function dotValue(
       if (behind < 0) behind += Math.PI * 2;
       return behind < 2.4 ? 1 - behind / 2.4 : 0;
     }
+    case 'scan': {
+      // A soft band that sweeps down and back across the disc while checks run.
+      const d = y - Math.sin(time * 3.2) * 1.15;
+      return Math.exp(-d * d * 12);
+    }
     case 'off':
       return 0;
   }
@@ -88,3 +93,6 @@ export function dotValue(
 
 /** Full turn of the spinner, in milliseconds, at the kit's seven radians per second. */
 export const spinPeriodMs = Math.round((TAU / 7) * 1000);
+
+/** One down-and-back sweep of the scan band, in milliseconds. */
+export const scanPeriodMs = Math.round((TAU / 3.2) * 1000);

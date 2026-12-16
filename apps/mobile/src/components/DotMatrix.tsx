@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -10,7 +10,14 @@ import Animated, {
 import Svg, { Circle } from 'react-native-svg';
 
 import { reduceMotion } from '../motion/reduceMotion';
-import { dotLayout, dotValue, spinPeriodMs, type Dot, type DotPattern } from './dotPatterns';
+import {
+  dotLayout,
+  dotValue,
+  scanPeriodMs,
+  spinPeriodMs,
+  type Dot,
+  type DotPattern,
+} from './dotPatterns';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -31,6 +38,12 @@ export interface DotMatrixProps {
   testID?: string;
 }
 
+interface Origin {
+  pattern: DotPattern;
+  time: number;
+  progress: number;
+}
+
 interface DotViewProps {
   dot: Dot;
   size: number;
@@ -38,7 +51,8 @@ interface DotViewProps {
   color: string;
   floor: number;
   pattern: DotPattern;
-  from: number;
+  /** The figure the morph starts from, frozen at the moment the pattern changed. */
+  origin: SharedValue<Origin>;
   clock: SharedValue<number>;
   time: SharedValue<number>;
   progress: SharedValue<number>;
@@ -51,7 +65,7 @@ const DotView = memo(function DotView({
   color,
   floor,
   pattern,
-  from,
+  origin,
   clock,
   time,
   progress,
@@ -62,6 +76,8 @@ const DotView = memo(function DotView({
   const cy = ((dot.y + 1) / 2) * (size - step) + step / 2;
   const animatedProps = useAnimatedProps(() => {
     const target = dotValue(pattern, dot.x, dot.y, time.value, progress.value);
+    const start = origin.value;
+    const from = dotValue(start.pattern, dot.x, dot.y, start.time, start.progress);
     const k = Math.min(1, Math.max(0, (clock.value - dot.r * morphDelayPerRadius) / morphMs));
     const eased = 1 - Math.pow(1 - k, 3);
     const value = from + (target - from) * eased;
@@ -88,36 +104,29 @@ export function DotMatrix({
   const ringProgress = progress ?? fallbackProgress;
   const time = useSharedValue(0);
   const clock = useSharedValue(morphTotalMs);
-  const previous = useRef<{ pattern: DotPattern; from: number[] }>({
-    pattern,
-    from: dots.map((dot) => dotValue(pattern, dot.x, dot.y, 0, 0)),
-  });
+  const origin = useSharedValue<Origin>({ pattern, time: 0, progress: 0 });
+  const shown = useRef(pattern);
 
-  // Values the dots start the next morph from: the figure that was showing when the pattern changed.
-  const from = useMemo(() => {
-    if (previous.current.pattern === pattern) return previous.current.from;
-    const settled = dots.map((dot) =>
-      dotValue(previous.current.pattern, dot.x, dot.y, time.value, ringProgress.value),
-    );
-    previous.current = { pattern, from: settled };
-    return settled;
-  }, [pattern, dots]);
-
-  useEffect(() => {
-    if (from === previous.current.from && clock.value >= morphTotalMs) return;
+  // A new pattern morphs from whatever figure was on screen, so remember it before the clock restarts.
+  // This runs before paint, or one frame would show the finished figure.
+  useLayoutEffect(() => {
+    if (shown.current === pattern) return;
+    origin.value = { pattern: shown.current, time: time.value, progress: ringProgress.value };
+    shown.current = pattern;
     clock.value = 0;
     clock.value = reduceMotion.value
       ? morphTotalMs
       : withTiming(morphTotalMs, { duration: morphTotalMs, easing: Easing.linear });
-  }, [pattern, from, clock]);
+  }, [pattern, origin, time, ringProgress, clock]);
 
   useEffect(() => {
-    if (pattern !== 'spin' || reduceMotion.value) {
+    if ((pattern !== 'spin' && pattern !== 'scan') || reduceMotion.value) {
       time.value = 0;
       return;
     }
+    const period = pattern === 'spin' ? spinPeriodMs : scanPeriodMs;
     time.value = withRepeat(
-      withTiming(spinPeriodMs / 1000, { duration: spinPeriodMs, easing: Easing.linear }),
+      withTiming(period / 1000, { duration: period, easing: Easing.linear }),
       -1,
       false,
     );
@@ -132,7 +141,7 @@ export function DotMatrix({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      {dots.map((dot, index) => (
+      {dots.map((dot) => (
         <DotView
           key={`${String(dot.x)}:${String(dot.y)}`}
           dot={dot}
@@ -141,7 +150,7 @@ export function DotMatrix({
           color={color}
           floor={floor}
           pattern={pattern}
-          from={from[index] ?? 0}
+          origin={origin}
           clock={clock}
           time={time}
           progress={ringProgress}
