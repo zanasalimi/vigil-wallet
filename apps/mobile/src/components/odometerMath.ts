@@ -47,3 +47,25 @@ export function throttleLabel(current: SpokenLabel | null, next: string, now: nu
   if (current === null || now - current.at >= labelIntervalMs) return { label: next, at: now };
   return current;
 }
+
+const frameRate = 60;
+
+/** How fast a column is moving, in digits per second, from its step since the last frame. */
+export function columnSpeed(position: number, previous: number): number {
+  'worklet';
+  return Math.abs(position - previous) * frameRate;
+}
+
+/** A moving column softens with its speed, so a fast roll reads as a smear and a slow one stays crisp. */
+export function motionBlur(speed: number): number {
+  'worklet';
+  return Math.min(2.4, speed * 0.09);
+}
+
+export function motionFade(speed: number): number {
+  'worklet';
+  return Math.min(0.45, speed * 0.016);
+}
+
+/** The colour of a change fades out over this long, as the kit's does. */
+export const flashMs = 900;

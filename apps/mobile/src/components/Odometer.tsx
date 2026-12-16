@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import Animated, {
+  Easing,
+  interpolateColor,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -14,7 +17,11 @@ import { reduceMotion } from '../motion/reduceMotion';
 import { reducedMotionDuration, spring, theme } from '../theme';
 import { useTextStyle, type TextColor, type TextVariant } from './AppText';
 import {
+  columnSpeed,
   directionOf,
+  flashMs,
+  motionBlur,
+  motionFade,
   pairFromRight,
   rollDelta,
   throttleLabel,
@@ -47,7 +54,8 @@ export interface CellStyle {
   style?: TextStyle;
 }
 
-const flashMs = 600;
+// The kit's CSS ease-out, which the colour fade uses.
+const flashEasing = Easing.bezier(0, 0, 0.58, 1);
 // A digit starts rolling a beat after the one to its right, so a change ripples through the number.
 const staggerMs = 22;
 const digits = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const;
@@ -78,6 +86,7 @@ function Digit({
   const base = [useTextStyle(variant, color), style];
   const position = useSharedValue(Number(cell.char));
   const unit = useSharedValue(0);
+  const speed = useSharedValue(0);
   const fade = useSharedValue(fresh ? 0 : 1);
 
   useEffect(() => {
@@ -99,18 +108,29 @@ function Digit({
     fade.value = reduceMotion.value ? 1 : withTiming(1, { duration: reducedMotionDuration });
   }, [fresh, fade]);
 
+  useAnimatedReaction(
+    () => position.value,
+    (current, previous) => {
+      speed.value = previous === null ? 0 : columnSpeed(current, previous);
+    },
+  );
+
   const columnStyle = useAnimatedStyle(() => {
     const wrapped = ((position.value % 10) + 10) % 10;
-    return { transform: [{ translateY: -wrapped * unit.value }] };
+    const blur = motionBlur(speed.value);
+    return {
+      transform: [{ translateY: -wrapped * unit.value }],
+      opacity: 1 - motionFade(speed.value),
+      filter: blur > 0.08 ? [{ blur }] : [],
+    };
   });
   const cellStyle = useAnimatedStyle(() => ({
     opacity: fade.value,
-    color:
-      flashColor.value > 0
-        ? theme.color.status.safe
-        : flashColor.value < 0
-          ? theme.color.status.danger
-          : theme.color.text[color],
+    color: interpolateColor(
+      flashColor.value,
+      [-1, 0, 1],
+      [theme.color.status.danger, theme.color.text[color], theme.color.status.safe],
+    ),
   }));
 
   function measure(event: LayoutChangeEvent) {
@@ -185,7 +205,7 @@ export function Odometer({
     setArrow(directionOf(before, text) > 0 ? 'up' : 'down');
     flashColor.value = withSequence(
       withTiming(directionOf(before, text), { duration: 0 }),
-      withDelay(flashMs, withTiming(0, { duration: 0 })),
+      withTiming(0, { duration: flashMs, easing: flashEasing }),
     );
   }, [text, flash, flashColor]);
 

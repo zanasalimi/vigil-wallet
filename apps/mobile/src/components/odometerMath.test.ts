@@ -1,4 +1,12 @@
-import { directionOf, pairFromRight, rollDelta, throttleLabel } from './odometerMath';
+import {
+  columnSpeed,
+  directionOf,
+  motionBlur,
+  motionFade,
+  pairFromRight,
+  rollDelta,
+  throttleLabel,
+} from './odometerMath';
 
 describe('rollDelta', () => {
   it('rolls the short way in the direction of the change', () => {
@@ -68,5 +76,24 @@ describe('throttleLabel', () => {
       label: '$2.00',
       at: 6000,
     });
+  });
+});
+
+describe('motion blur and fade', () => {
+  it('blurs a moving column by speed up to 2.4 points', () => {
+    expect(motionBlur(0)).toBe(0);
+    expect(motionBlur(10)).toBeCloseTo(0.9);
+    expect(motionBlur(100)).toBe(2.4);
+  });
+
+  it('fades a moving column by speed up to 45 percent', () => {
+    expect(motionFade(0)).toBe(0);
+    expect(motionFade(10)).toBeCloseTo(0.16);
+    expect(motionFade(100)).toBe(0.45);
+  });
+
+  it('measures speed in digits per second from the step between two frames', () => {
+    expect(columnSpeed(1.5, 1.25)).toBeCloseTo(15);
+    expect(columnSpeed(1.25, 1.5)).toBeCloseTo(15);
   });
 });

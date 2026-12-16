@@ -32,12 +32,12 @@ describe('Odometer', () => {
     expect(screen.queryByTestId('odometer-arrow')).toBeNull();
   });
 
-  it('shows an up arrow when the value rises and clears it after 600 ms', async () => {
+  it('shows an up arrow when the value rises and clears it after 900 ms', async () => {
     const { rerender } = await render(<Odometer text="$5.00" variant="display-lg" />);
     await rerender(<Odometer text="$6.00" variant="display-lg" />);
     expect(screen.getByTestId('odometer-arrow')).toHaveTextContent('\u25B2');
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(600);
+      await jest.advanceTimersByTimeAsync(900);
     });
     expect(screen.queryByTestId('odometer-arrow')).toBeNull();
   });
