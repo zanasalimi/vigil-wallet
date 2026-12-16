@@ -261,21 +261,21 @@ export const tokens = {
       fontFamily: 'Geist',
       fontSize: 15,
       fontWeight: '500',
-      letterSpacing: -0.075,
+      letterSpacing: -0.15,
       lineHeight: 20,
     },
     caption: {
       fontFamily: 'Geist',
       fontSize: 12,
       fontWeight: '500',
-      letterSpacing: 0.12,
+      letterSpacing: -0.12,
       lineHeight: 16,
     },
     detail: {
       fontFamily: 'Geist',
       fontSize: 13.5,
       fontWeight: '500',
-      letterSpacing: 0,
+      letterSpacing: -0.135,
       lineHeight: 19,
     },
     display: {
@@ -303,7 +303,7 @@ export const tokens = {
       fontFamily: 'Geist',
       fontSize: 13,
       fontWeight: '500',
-      letterSpacing: 0,
+      letterSpacing: -0.13,
       lineHeight: 18,
     },
     headline: {
@@ -324,7 +324,7 @@ export const tokens = {
       fontFamily: 'Geist',
       fontSize: 14.5,
       fontWeight: '500',
-      letterSpacing: 0,
+      letterSpacing: -0.145,
       lineHeight: 21,
     },
     'row-title': {
@@ -345,7 +345,7 @@ export const tokens = {
       fontFamily: 'Geist',
       fontSize: 14,
       fontWeight: '500',
-      letterSpacing: 0,
+      letterSpacing: -0.14,
       lineHeight: 20,
     },
     'title-1': {

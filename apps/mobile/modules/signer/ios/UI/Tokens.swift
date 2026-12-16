@@ -176,14 +176,14 @@ enum Typography {
   static let headline = TypeStyle(size: 17, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .headline)
   static let body = TypeStyle(size: 16, weight: .medium, lineHeight: 22, letterSpacing: -0.01, textStyle: .body)
   static let rowTitle = TypeStyle(size: 16.5, weight: .medium, lineHeight: 23, letterSpacing: -0.015, textStyle: .headline)
-  static let callout = TypeStyle(size: 15, weight: .medium, lineHeight: 20, letterSpacing: -0.005, textStyle: .callout)
+  static let callout = TypeStyle(size: 15, weight: .medium, lineHeight: 20, letterSpacing: -0.01, textStyle: .callout)
   static let lead = TypeStyle(size: 16, weight: .regular, lineHeight: 23, letterSpacing: -0.01, textStyle: .callout)
   static let sub = TypeStyle(size: 15, weight: .regular, lineHeight: 22, letterSpacing: -0.01, textStyle: .subheadline)
-  static let message = TypeStyle(size: 14.5, weight: .medium, lineHeight: 21, letterSpacing: 0, textStyle: .subheadline)
-  static let subhead = TypeStyle(size: 14, weight: .medium, lineHeight: 20, letterSpacing: 0, textStyle: .subheadline)
-  static let detail = TypeStyle(size: 13.5, weight: .medium, lineHeight: 19, letterSpacing: 0, textStyle: .footnote)
-  static let footnote = TypeStyle(size: 13, weight: .medium, lineHeight: 18, letterSpacing: 0, textStyle: .footnote)
-  static let caption = TypeStyle(size: 12, weight: .medium, lineHeight: 16, letterSpacing: 0.01, textStyle: .caption1)
+  static let message = TypeStyle(size: 14.5, weight: .medium, lineHeight: 21, letterSpacing: -0.01, textStyle: .subheadline)
+  static let subhead = TypeStyle(size: 14, weight: .medium, lineHeight: 20, letterSpacing: -0.01, textStyle: .subheadline)
+  static let detail = TypeStyle(size: 13.5, weight: .medium, lineHeight: 19, letterSpacing: -0.01, textStyle: .footnote)
+  static let footnote = TypeStyle(size: 13, weight: .medium, lineHeight: 18, letterSpacing: -0.01, textStyle: .footnote)
+  static let caption = TypeStyle(size: 12, weight: .medium, lineHeight: 16, letterSpacing: -0.01, textStyle: .caption1)
 }
 
 enum Motion {
