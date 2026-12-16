@@ -31,6 +31,12 @@ describe('TokenAvatar', () => {
     expect(screen.getByTestId('token-avatar-network', hidden)).toBeOnTheScreen();
   });
 
+  it('draws the kit small 32 point logo with a smaller badge', async () => {
+    await render(<TokenAvatar symbol="ETH" size="sm" networkLogo={{ uri: 'bundled' }} />);
+    expect(screen.getByTestId('token-avatar', hidden)).toHaveStyle({ height: 32, width: 32 });
+    expect(screen.getByTestId('token-avatar-network', hidden)).toHaveStyle({ width: 14 + 2 * 2 });
+  });
+
   it('is hidden from screen readers because the row names the token', async () => {
     await render(<TokenAvatar symbol="ETH" />);
     expect(screen.getByTestId('token-avatar', hidden)).toHaveProp(

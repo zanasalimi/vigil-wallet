@@ -2,7 +2,16 @@ import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native'
 
 import { theme } from '../theme';
 import { AppText } from './AppText';
-import { tokenBadgeOverhang, tokenBadgeRing, tokenBadgeSize, tokenLogoSize } from './metrics';
+import {
+  tokenBadgeOverhang,
+  tokenBadgeOverhangSmall,
+  tokenBadgeRing,
+  tokenBadgeRingSmall,
+  tokenBadgeSize,
+  tokenBadgeSizeSmall,
+  tokenLogoSize,
+  tokenLogoSizeSmall,
+} from './metrics';
 
 export interface TokenAvatarProps {
   symbol: string;
@@ -10,6 +19,8 @@ export interface TokenAvatarProps {
   logo?: ImageSourcePropType;
   /** The network's own logo, drawn in the corner badge. */
   networkLogo?: ImageSourcePropType;
+  /** `sm` is the 32 point logo beside a label; `md` is the 44 point logo of a list row. */
+  size?: 'sm' | 'md';
   testID?: string;
 }
 
@@ -23,8 +34,10 @@ export function TokenAvatar({
   symbol,
   logo,
   networkLogo,
+  size = 'md',
   testID = 'token-avatar',
 }: TokenAvatarProps) {
+  const styles = stylesBySize[size];
   return (
     <View
       testID={testID}
@@ -50,33 +63,49 @@ export function TokenAvatar({
   );
 }
 
-const size = tokenLogoSize;
-const badge = tokenBadgeSize;
+const dimensions = {
+  md: {
+    logo: tokenLogoSize,
+    badge: tokenBadgeSize,
+    overhang: tokenBadgeOverhang,
+    ring: tokenBadgeRing,
+  },
+  sm: {
+    logo: tokenLogoSizeSmall,
+    badge: tokenBadgeSizeSmall,
+    overhang: tokenBadgeOverhangSmall,
+    ring: tokenBadgeRingSmall,
+  },
+} as const;
 
-const styles = StyleSheet.create({
-  frame: { height: size, width: size },
-  circle: {
-    alignItems: 'center',
-    backgroundColor: theme.color.background['surface-2'],
-    borderRadius: theme.radius.full,
-    height: size,
-    justifyContent: 'center',
-    overflow: 'hidden',
-    width: size,
-  },
-  badge: {
-    alignItems: 'center',
-    backgroundColor: theme.color.background['surface-2'],
-    borderRadius: theme.radius.full,
-    // A ring of the screen's own colour cuts the badge out of the logo behind it.
-    borderColor: theme.color.background.canvas,
-    borderWidth: tokenBadgeRing,
-    bottom: -(tokenBadgeOverhang + tokenBadgeRing),
-    height: badge + 2 * tokenBadgeRing,
-    justifyContent: 'center',
-    position: 'absolute',
-    right: -(tokenBadgeOverhang + tokenBadgeRing),
-    width: badge + 2 * tokenBadgeRing,
-  },
-  badgeLogo: { borderRadius: theme.radius.full, height: '100%', width: '100%' },
-});
+function build({ logo, badge, overhang, ring }: (typeof dimensions)[keyof typeof dimensions]) {
+  return StyleSheet.create({
+    frame: { height: logo, width: logo },
+    circle: {
+      alignItems: 'center',
+      backgroundColor: theme.color.background['surface-2'],
+      borderRadius: theme.radius.full,
+      height: logo,
+      justifyContent: 'center',
+      overflow: 'hidden',
+      width: logo,
+    },
+    badge: {
+      alignItems: 'center',
+      backgroundColor: theme.color.background['surface-2'],
+      borderRadius: theme.radius.full,
+      // A ring of the screen's own colour cuts the badge out of the logo behind it.
+      borderColor: theme.color.background.canvas,
+      borderWidth: ring,
+      bottom: -(overhang + ring),
+      height: badge + 2 * ring,
+      justifyContent: 'center',
+      position: 'absolute',
+      right: -(overhang + ring),
+      width: badge + 2 * ring,
+    },
+    badgeLogo: { borderRadius: theme.radius.full, height: '100%', width: '100%' },
+  });
+}
+
+const stylesBySize = { md: build(dimensions.md), sm: build(dimensions.sm) };

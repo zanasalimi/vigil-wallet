@@ -141,12 +141,10 @@ export function AmountPad({
                 },
               ]}
             >
-              {empty ? '0' : `${text} `}
-              {empty ? null : (
-                <AppText variant="title-2" color="tertiary" style={styles.unit}>
-                  {symbol}
-                </AppText>
-              )}
+              {empty ? '0 ' : `${text} `}
+              <AppText variant="title-2" color="tertiary" style={styles.unit}>
+                {symbol}
+              </AppText>
             </Animated.Text>
           </Animated.View>
         </Animated.View>
@@ -210,7 +208,7 @@ export function AmountPad({
             {key === 'del' ? (
               <Icon name="back" size={theme.size['icon-lg']} color={theme.color.text.primary} />
             ) : (
-              <AppText variant="title-2" weight="500">
+              <AppText variant="title-1" weight="500">
                 {key}
               </AppText>
             )}
@@ -225,7 +223,7 @@ const keyBasis = '33.333%';
 
 const styles = StyleSheet.create({
   column: { gap: theme.space['1.5'] },
-  amount: { alignItems: 'center', gap: theme.space['1.5'], paddingTop: theme.space['4'] },
+  amount: { alignItems: 'center', gap: theme.space['1.5'], paddingTop: theme.space['1'] },
   value: {
     fontSize: amountFontSize,
     lineHeight: amountLineHeight,

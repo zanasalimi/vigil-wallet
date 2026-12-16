@@ -148,6 +148,17 @@ describe('AmountStep', () => {
     expect(handlers.onFeeNoteSeen).toHaveBeenCalled();
   });
 
+  it('puts the token logo in the asset pill', async () => {
+    await render(setup().view);
+    expect(screen.getByTestId('token-avatar', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it('rounds the available balance down to four places as the kit does', async () => {
+    const dust: HomeRow = { ...eth, balance: 1_699_973_199_044_000n };
+    await render(setup({ assets: [dust], asset: dust }).view);
+    expect(screen.getByText('Available 0.0016 ETH')).toBeOnTheScreen();
+  });
+
   it('offers each asset the wallet holds', async () => {
     const usdc: HomeRow = {
       ...eth,

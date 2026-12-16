@@ -33,7 +33,7 @@ describe('AmountPad', () => {
 
   it('shows a dim zero before anything is typed', async () => {
     await render(setup().view);
-    expect(screen.getByTestId('amount-value')).toHaveTextContent('0');
+    expect(screen.getByTestId('amount-value')).toHaveTextContent('0 ETH');
     expect(screen.getByTestId('amount-value')).toHaveAccessibilityValue({ text: 'Amount, empty' });
   });
 

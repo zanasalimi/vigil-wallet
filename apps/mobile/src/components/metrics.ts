@@ -121,6 +121,11 @@ export const tokenLogoSize = 44;
 export const tokenBadgeSize = 18;
 export const tokenBadgeOverhang = 3;
 export const tokenBadgeRing = 2.5;
+/** The 32 point variant, used in the pill that names the asset being sent. */
+export const tokenLogoSizeSmall = 32;
+export const tokenBadgeSizeSmall = 14;
+export const tokenBadgeOverhangSmall = 2;
+export const tokenBadgeRingSmall = 2;
 
 /** The balance on Home: tracking and line box in em of its font size, and the symbol's share of it. */
 export const balanceTracking = -0.05;

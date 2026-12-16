@@ -11,6 +11,7 @@ import { Disclosure } from '../../components/Disclosure';
 import { Icon } from '../../components/Icon';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Skeleton } from '../../components/Skeleton';
+import { TokenAvatar } from '../../components/TokenAvatar';
 import { useSlowOp } from '../../components/useSlowOp';
 import { componentCopy } from '../../copy/components';
 import { sendCopy } from '../../copy/send';
@@ -20,6 +21,7 @@ import { maxSendable, validateAmount, type AmountState } from '../../send/amount
 import { networkFee } from '../../send/feeText';
 import type { FeeEstimate } from '../../send/useFeeEstimate';
 import { theme } from '../../theme';
+import { avatarLogos } from '../../tokens/logos';
 
 export type ReviewProblem = string | null;
 
@@ -150,6 +152,11 @@ export function AmountStep({
   return (
     <View style={styles.step}>
       <View style={styles.asset} testID="send-asset">
+        <TokenAvatar
+          size="sm"
+          symbol={asset.symbol}
+          {...avatarLogos(asset.chainId, asset.token, asset.symbol)}
+        />
         <AppText variant="callout" weight="600">
           {sendCopy.amount.asset(asset.symbol, chainName)}
         </AppText>
@@ -183,7 +190,7 @@ export function AmountStep({
         symbol={asset.symbol}
         over={over}
         alt={alt}
-        available={`${formatTokenDetail(asset.balance, asset.decimals)} ${asset.symbol}`}
+        available={`${formatTokenList(asset.balance, asset.decimals)} ${asset.symbol}`}
         onPreset={preset}
         disabled={reviewing}
       />
@@ -284,9 +291,12 @@ const styles = StyleSheet.create({
     backgroundColor: theme.color.background['surface-1'],
     borderRadius: theme.radius.full,
     flexDirection: 'row',
-    gap: theme.space['1.5'],
-    paddingHorizontal: theme.space['4'],
-    paddingVertical: theme.space['2'],
+    gap: theme.space['2'],
+    height: theme.size['touch-min-ios'],
+    // The kit sits the pad's number 10 points under the pill; the step's own gap is 12.
+    marginBottom: -theme.space['1.5'],
+    paddingLeft: theme.space['1.5'],
+    paddingRight: theme.space['3'],
   },
   chips: {
     flexDirection: 'row',
