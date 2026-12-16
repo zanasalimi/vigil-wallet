@@ -51,9 +51,21 @@ describe('TabBar', () => {
     expect(theme.size['nav-bar']).toBe(72);
     expect(screen.getByTestId('tab-bar')).toHaveStyle({
       backgroundColor: theme.color.background.navigation,
-      height: theme.size['nav-bar'] + 20,
-      paddingBottom: 20,
+      height: theme.size['nav-bar'] + navBarMinInset,
+      paddingBottom: navBarMinInset,
     });
+  });
+
+  it("treats a gesture-navigation inset of up to 24 as the kit's 16", async () => {
+    mockInsetBottom = 24;
+    await render(<TabBar items={items('home')} onSelect={jest.fn()} />);
+    expect(screen.getByTestId('tab-bar')).toHaveStyle({ paddingBottom: navBarMinInset });
+  });
+
+  it('keeps a tall inset such as the iPhone home indicator', async () => {
+    mockInsetBottom = 34;
+    await render(<TabBar items={items('home')} onSelect={jest.fn()} />);
+    expect(screen.getByTestId('tab-bar')).toHaveStyle({ paddingBottom: 34 });
   });
 
   it('keeps 16 below the icons on a phone with no bottom inset', async () => {
@@ -100,10 +112,10 @@ describe('TabBar', () => {
 });
 
 describe('useTabBarClearance', () => {
-  it('clears the bar and the system inset', async () => {
-    mockInsetBottom = 20;
+  it('clears the bar and a tall system inset', async () => {
+    mockInsetBottom = 34;
     const { result } = await renderHook(() => useTabBarClearance());
-    expect(result.current).toBe(clearanceAboveTabBar(theme.size['nav-bar'], 20));
+    expect(result.current).toBe(clearanceAboveTabBar(theme.size['nav-bar'], 34));
   });
 
   it('clears the 16 minimum when there is no inset', async () => {

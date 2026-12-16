@@ -1,22 +1,20 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '../components/AppText';
 import { haptic } from '../components/haptics';
-import { navBarMinInset, navIndicator } from '../components/metrics';
+import { navBarInset, navIndicator } from '../components/metrics';
+import { useStretchStyle } from '../components/useStretchThumb';
 import { componentCopy } from '../copy/components';
 import { clearanceAboveTabBar } from '../layout/metrics';
-import { useLayout } from '../layout/useLayout';
 import { reduceMotion } from '../motion/reduceMotion';
-import { thumbSprings } from '../motion/physics';
 import { reducedMotionDuration, theme } from '../theme';
 
 export interface TabBarItem {
@@ -49,7 +47,7 @@ const labelMoveMs = 300;
 /** Room a scrolling screen must leave at its end so the last row clears the navigation bar. */
 export function useTabBarClearance(): number {
   const { bottom } = useSafeAreaInsets();
-  return clearanceAboveTabBar(theme.size['nav-bar'], Math.max(bottom, navBarMinInset));
+  return clearanceAboveTabBar(theme.size['nav-bar'], navBarInset(bottom));
 }
 
 function spokenLabel(item: TabBarItem, position: number, total: number): string {
@@ -98,28 +96,20 @@ function TabLabel({ item }: { item: TabBarItem }) {
  * catches up on a softer spring.
  */
 export function TabBar({ items, onSelect }: TabBarProps) {
-  const { bottom } = useSafeAreaInsets();
-  const { side } = useLayout();
-  const inset = Math.max(bottom, navBarMinInset);
+  const { bottom, left, right } = useSafeAreaInsets();
+  const inset = navBarInset(bottom);
   const [width, setWidth] = useState(0);
-  const pad = theme.space['2'] + side;
-  const inner = width - pad * 2;
-  const segment = inner / Math.max(items.length, 1);
+  // The kit pads the bar by 8; only a cutout on a side adds to that, not the page gutter.
+  const pad = theme.space['2'] + Math.max(left, right);
   const index = Math.max(
     0,
     items.findIndex((item) => item.focused),
   );
-  const previous = useRef(index);
-  const movingRight = index >= previous.current;
-  previous.current = index;
-
-  const thumb = useAnimatedStyle(() => {
-    const target = { left: pad + index * segment, right: pad + (index + 1) * segment };
-    if (reduceMotion.value) return { left: target.left, width: target.right - target.left };
-    const springs = thumbSprings(movingRight);
-    const left = withSpring(target.left, springs.left);
-    const right = withSpring(target.right, springs.right);
-    return { left, width: right - left };
+  const thumb = useStretchStyle({
+    index,
+    count: items.length,
+    width: width - pad * 2,
+    offset: pad,
   });
 
   return (

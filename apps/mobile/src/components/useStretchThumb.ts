@@ -16,11 +16,13 @@ interface ThumbArgs {
   onSelect: (index: number) => void;
 }
 
+type StretchArgs = Omit<ThumbArgs, 'onSelect'>;
+
 /**
- * A thumb that stretches towards where it is going: the leading edge is stiff and arrives first,
- * the far edge catches up. Also returns the drag-to-select gesture for the same track.
+ * The style of a thumb that stretches towards where it is going: the leading edge is stiff and
+ * arrives first, the far edge catches up.
  */
-export function useStretchThumb({ index, count, width, offset, onSelect }: ThumbArgs) {
+export function useStretchStyle({ index, count, width, offset }: StretchArgs) {
   const segment = width / Math.max(count, 1);
   const previous = useRef(index);
   const placed = useRef(false);
@@ -45,10 +47,15 @@ export function useStretchThumb({ index, count, width, offset, onSelect }: Thumb
   }, [index, segment, offset, left, right]);
 
   // Each edge is its own spring, so the width is whatever lies between them.
-  const style = useAnimatedStyle(() => ({
+  return useAnimatedStyle(() => ({
     left: left.value,
     width: Math.max(right.value - left.value, 0),
   }));
+}
+
+/** The stretching thumb plus the drag-to-select gesture for the same track. */
+export function useStretchThumb({ index, count, width, offset, onSelect }: ThumbArgs) {
+  const style = useStretchStyle({ index, count, width, offset });
 
   const pan = usePanGesture({
     activeOffsetX: [-6, 6],

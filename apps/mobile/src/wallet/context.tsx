@@ -39,6 +39,11 @@ export type AccountsState =
   | { status: 'ready'; accounts: readonly WalletAccount[]; active: WalletAccount }
   | { status: 'unavailable' };
 
+/** The first wallet is "Main"; the others count up from 2, as the kit and the wallet rules say. */
+export function defaultWalletName(index: number): string {
+  return index === 0 ? 'Main' : `Wallet ${String(index + 1)}`;
+}
+
 /** Accounts come from the native signer; names are placeholders until the accounts slice stores them. */
 export function useAccounts(): AccountsState {
   const { signer } = useWallet();
@@ -53,7 +58,7 @@ export function useAccounts(): AccountsState {
           ...entry,
           name:
             entry.signer.kind === 'derived'
-              ? `Account ${String(entry.signer.index + 1)}`
+              ? defaultWalletName(entry.signer.index)
               : `Imported ${String(at + 1)}`,
         }));
         const first = accounts[0];

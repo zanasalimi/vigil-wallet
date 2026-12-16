@@ -46,6 +46,19 @@ describe('HomeHero', () => {
     expect(screen.getByText(homeCopy.testModeChip)).toBeOnTheScreen();
   });
 
+  it('sets the unit tight against the figures but speaks it with a space', async () => {
+    await render(
+      <HomeHero
+        {...handlers}
+        hero={{ kind: 'native', text: '0.51 ETH', chainName: 'Sepolia' }}
+        compact={false}
+        pill={pill}
+      />,
+    );
+    expect(screen.getByLabelText('0.51 ETH')).toBeOnTheScreen();
+    expect(screen.queryByText('0.51 ETH')).toBeNull();
+  });
+
   it('keeps the balance id the end-to-end flows wait on, in every state', async () => {
     const { rerender } = await render(
       <HomeHero {...handlers} hero={null} compact={false} pill={pill} />,

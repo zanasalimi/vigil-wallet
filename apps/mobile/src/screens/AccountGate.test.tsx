@@ -19,7 +19,7 @@ describe('AccountGate', () => {
         <AccountGate>{(account) => <Text>{account.name}</Text>}</AccountGate>
       </WalletProvider>,
     );
-    expect(await screen.findByText('Account 1')).toBeOnTheScreen();
+    expect(await screen.findByText('Main')).toBeOnTheScreen();
   });
 
   it('says so when there is no account', async () => {

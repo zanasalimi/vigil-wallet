@@ -9,6 +9,8 @@ import { Odometer, type CellStyle } from './Odometer';
 export interface BalanceTextProps {
   /** Already formatted by the shared formatter. */
   text: string;
+  /** What a screen reader says, when it should differ from the drawn text. */
+  label?: string;
   /** Rolls the digits when the value changes. Off where a number is only ever replaced. */
   animated?: boolean;
   testID?: string;
@@ -26,9 +28,11 @@ const symbol: TextStyle = {
   lineHeight: balanceLine * balanceSymbolScale * size,
 };
 
-function cellStyleFor(_char: string, index: number, text: string): CellStyle {
+function cellStyleFor(char: string, index: number, text: string): CellStyle {
   const { symbol: lead } = splitBalance(text);
   if (index < lead.length) return { color: 'tertiary', style: symbol };
+  // A unit after the figures (ETH) is as quiet as the decimals.
+  if (/\p{L}/u.test(char)) return { color: 'tertiary', style: figures };
   const point = text.indexOf('.');
   // The decimal point itself stays as bright as the whole part; only what follows it is dimmed.
   if (point !== -1 && index > point) return { color: 'tertiary', style: figures };
@@ -36,13 +40,13 @@ function cellStyleFor(_char: string, index: number, text: string): CellStyle {
 }
 
 /** The big balance: the sign is small and the cents are quiet so the whole amount leads. */
-export function BalanceText({ text, animated = false, testID }: BalanceTextProps) {
+export function BalanceText({ text, label = text, animated = false, testID }: BalanceTextProps) {
   if (animated) {
     return (
       <View
         accessibilityRole="header"
         accessible
-        accessibilityLabel={text}
+        accessibilityLabel={label}
         {...(testID === undefined ? {} : { testID })}
       >
         <Odometer text={text} variant="display-lg" styleFor={cellStyleFor} tracking={tracking} />
@@ -54,7 +58,7 @@ export function BalanceText({ text, animated = false, testID }: BalanceTextProps
     <AppText
       variant="display-lg"
       accessibilityRole="header"
-      accessibilityLabel={text}
+      accessibilityLabel={label}
       style={styles.figures}
       {...(testID === undefined ? {} : { testID })}
     >

@@ -194,7 +194,13 @@ export function HomeScreen({
         pill={pill}
       />
 
-      <View style={styles.tiles}>
+      {/* The kit's test-mode frame leaves 22 above the tiles and its dollar frame leaves 26. */}
+      <View
+        style={[
+          styles.tiles,
+          model.loaded && model.hero.kind === 'native' ? { marginTop: homeSectionGap } : null,
+        ]}
+      >
         <ActionTile
           label={copy.home.send}
           icon="send"

@@ -5,7 +5,7 @@ import { parseRecipient } from '../address/address';
 import { readCode } from '../rpc/crossCheck';
 import { useStore } from '../store/store';
 import { listedTokensFor } from '../tokens/lists';
-import { useActiveChain, useSettings, useWallet } from '../wallet/context';
+import { defaultWalletName, useActiveChain, useSettings, useWallet } from '../wallet/context';
 import { analyzeRecipient, type RecipientAnalysis } from './recipient';
 import { resolveName, type NameResult } from './ens';
 
@@ -81,7 +81,7 @@ export function useRecipient(
         contacts: persona.contacts,
         recents: recentsOf(persona.sent),
         own: (ownKey === '' ? [] : ownKey.split(',')).map((entry, at) => ({
-          name: `Account ${String(at + 1)}`,
+          name: defaultWalletName(at),
           address: entry,
         })),
         tokenContracts: [

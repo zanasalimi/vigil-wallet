@@ -75,6 +75,14 @@ export const sheetGrabHeight = 22;
 export const sheetHandleMaterial = { width: 32, height: 4 } as const;
 /** The navigation bar keeps at least this much below its icons, even with no system inset. */
 export const navBarMinInset = 16;
+const gestureInsetMax = 24;
+/**
+ * Gesture navigation reports 16 to 24 below the bar; the kit reserves 16 for it, so anything up
+ * to 24 counts as 16. Three-button navigation and the iPhone home indicator are taller and stay.
+ */
+export function navBarInset(bottom: number): number {
+  return bottom <= gestureInsetMax ? navBarMinInset : bottom;
+}
 export const navIndicator = { width: 64, height: 32 } as const;
 export const navIconSize = 24;
 /** The iOS toast starts as the Dynamic Island and grows to a capsule. */

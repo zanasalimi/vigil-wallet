@@ -67,7 +67,8 @@ export const HomeHero = memo(function HomeHero({
   if (hero.kind === 'native') {
     return (
       <View style={styles.hero} testID="home-balance">
-        <BalanceText text={hero.text} animated />
+        {/* The kit sets the unit tight against the figures; the spoken label keeps the space. */}
+        <BalanceText text={hero.text.replace(' ', '')} label={hero.text} animated />
         <View style={styles.meta}>
           <AppText variant="callout" color="secondary">
             {homeCopy.testFunds}
@@ -142,7 +143,7 @@ function Delta({ text, negative }: { text: string; negative: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  hero: { gap: theme.space['3'], paddingTop: heroTop },
+  hero: { gap: theme.space['3'], paddingHorizontal: theme.space['0.5'], paddingTop: heroTop },
   meta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2.5'] },
   delta: { alignItems: 'center', flexDirection: 'row', gap: theme.space['1'] },
   money: { fontVariant: ['tabular-nums'] },
