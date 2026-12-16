@@ -99,6 +99,8 @@ final class SecretFieldView: ExpoView {
       // A failure on the pair is the screen's to word, so the person sees one message, not two.
       return repeats && outcome == .failed ? .idle : fieldState(for: outcome)
     }
+    // The lock screen's eyes follow the length, natively; the characters stay in the field.
+    if purpose == .unlock { model.onLengthChanged = { unlockGaze.typed($0) } }
     model.onEmptyChanged = { [weak self] empty in
       if let event = stateEvent(purpose, empty: empty) { self?.onState(event) }
     }

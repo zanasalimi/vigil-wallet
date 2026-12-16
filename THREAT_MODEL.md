@@ -100,6 +100,9 @@ Derived properties the design relies on:
   and requests carry no client identity.
 - Push notifications are content-free wakes; anything shown comes from a verified, locally
   matched flag.
+- Keystroke-derived visuals, such as the lock screen's eyes following the password as it is typed,
+  are rendered natively and are not observable from JavaScript: the view has no event or prop
+  that carries a length, a position or a direction, and a test pins that.
 
 ## 6. Threats and mitigations
 

@@ -194,3 +194,61 @@ describe('signer JavaScript surface', () => {
     });
   });
 });
+
+// Keystroke-derived visuals, such as eyes that follow the password being typed, are drawn by
+// native code. Nothing about how long a password is, where its caret sits or where the eyes look
+// may become an event, a prop or a method that JavaScript can reach.
+describe('keystroke-derived visuals stay native', () => {
+  const sources = [
+    'android/src/main/java/app/vigil/signer/SignerModule.kt',
+    'ios/SignerModule.swift',
+  ];
+  const typingNames = /gaze|length|caret|cursor|look|typing|typed|keystroke|keypress|direction/i;
+
+  function registeredNames(source: string): string[] {
+    const code = withoutComments(source);
+    const quoted = (list: string): string[] =>
+      [...list.matchAll(/"(\w+)"/g)].map((m) => m[1] ?? '');
+    return [
+      ...[...code.matchAll(/\bEvents\(([^)]*)\)/g)].flatMap((m) => quoted(m[1] ?? '')),
+      ...[...code.matchAll(/\b(?:Prop|Function|AsyncFunction)\("(\w+)"\)/g)].map((m) => m[1] ?? ''),
+    ];
+  }
+
+  it.each(sources)(
+    'registers no event, prop or function named for a typing signal in %s',
+    (path) => {
+      const names = registeredNames(read(path));
+      expect(names.length).toBeGreaterThan(30);
+      expect(names.filter((name) => typingNames.test(name))).toEqual([]);
+    },
+  );
+
+  it.each(sources)('gives the password field the same three events and no more in %s', (path) => {
+    const field = /View\(SecretFieldView(?:::class|\.self)\)\s*\{\s*Events\(([^)]*)\)/.exec(
+      withoutComments(read(path)),
+    );
+    expect([...(field?.[1] ?? '').matchAll(/"(\w+)"/g)].map((m) => m[1])).toEqual([
+      'onState',
+      'onResult',
+      'onSubmitting',
+    ]);
+  });
+
+  it.each(sources)('gives the eyes a mood and nothing else, and no events, in %s', (path) => {
+    const code = withoutComments(read(path));
+    const start = code.search(/View\(GuardianEyesView(?:::class|\.self)\)/);
+    expect(start).toBeGreaterThan(-1);
+    const rest = code.slice(start + 1);
+    const next = rest.search(/\n {4}View\(/);
+    const block = next === -1 ? rest.slice(0, 600) : rest.slice(0, next);
+    expect(block).not.toMatch(/Events\(/);
+    expect([...block.matchAll(/Prop\("(\w+)"\)/g)].map((m) => m[1])).toEqual(['mood']);
+  });
+
+  it('keeps the eyes out of the JavaScript surface except as a view that takes a mood', () => {
+    const wrapper = withoutComments(read('guardianEyes.tsx'));
+    expect(wrapper).not.toMatch(/\bon[A-Z]\w*\s*[=:?]/);
+    expect(Object.keys(signer).filter((name) => typingNames.test(name))).toEqual([]);
+  });
+});

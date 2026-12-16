@@ -478,6 +478,13 @@ class SignerModule : Module() {
 
       OnViewDestroys { view: SecretFieldView -> view.destroy() }
     }
+
+    // No events and one prop, the mood's key: what the eyes follow is not something a script sees.
+    View(GuardianEyesView::class) {
+      Prop("mood") { view: GuardianEyesView, value: String ->
+        view.showMood(value)
+      }
+    }
   }
 
   // The screen going off locks the wallet, marked prompt or not.

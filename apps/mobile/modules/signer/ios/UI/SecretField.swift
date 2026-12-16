@@ -44,6 +44,9 @@ final class SecretFieldModel: ObservableObject {
   @Published var currentIsEmpty = true
   /// Called after every edit, so a page with two entries can clear what it said about the pair.
   var onTextChanged: () -> Void = {}
+  /// Called after every edit with how many characters there are now, for what is drawn beside the
+  /// field. It is native only: the characters are not passed and nothing reaches JavaScript.
+  var onLengthChanged: (Int) -> Void = { _ in }
 
   let purpose: SecretPurpose
   @Published private(set) var label: String
@@ -99,6 +102,7 @@ final class SecretFieldModel: ObservableObject {
     setEmpty(text.isEmpty)
     clearMessage()
     onTextChanged()
+    onLengthChanged(text.count)
     guard purpose.choosesPassword else { return }
     ruleTask?.cancel()
     ruleTask = Task { [weak self] in

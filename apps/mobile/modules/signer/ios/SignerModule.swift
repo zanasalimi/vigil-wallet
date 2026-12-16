@@ -734,6 +734,13 @@ public class SignerModule: Module {
         view.build()
       }
     }
+
+    // No events and one prop, the mood's key: what the eyes follow is not something a script sees.
+    View(GuardianEyesView.self) {
+      Prop("mood") { (view: GuardianEyesView, value: String) in
+        view.moodKey = value
+      }
+    }
   }
 
   /// Auto-lock timing, and a lock the moment the device locks, whatever was marked.

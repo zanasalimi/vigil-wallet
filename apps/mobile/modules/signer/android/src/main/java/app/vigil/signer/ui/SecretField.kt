@@ -136,6 +136,7 @@ internal class SecretField(
   private var ready = !repeat
   private var acceptable = false
   private var spokenStrength: PasswordStrength? = null
+  private var clearing = false
 
   private val hideAgain = Runnable { hideText() }
   private val checkRules = Runnable { refreshRules() }
@@ -267,7 +268,10 @@ internal class SecretField(
 
   /** Empties the field and hides any shown text. The field's own buffer cannot be overwritten in place. */
   fun clear() {
+    // Emptying the field after an answer is not typing, so the eyes are not turned by it.
+    clearing = true
     entries.forEach { it.field.text?.clear() }
+    clearing = false
     hideText()
   }
 
@@ -368,6 +372,8 @@ internal class SecretField(
                 onEmptyChanged(nowEmpty)
               }
             }
+            // The lock screen's eyes follow the length, natively; the characters stay in this field.
+            if (this@Entry === first && purpose == SecretPurpose.Unlock && !clearing) unlockGaze.typed(s?.length ?: 0)
             if (purpose.choosesPassword) {
               removeCallbacks(checkRules)
               postDelayed(checkRules, RULES_DELAY_MILLIS)
