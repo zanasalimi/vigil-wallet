@@ -859,6 +859,8 @@ mod tests {
             restored_store_document(&decoded.lists).unwrap(),
             EMPTY_DOCUMENT
         );
+        let other_key = cbor(&Value::Map(vec![(text("watch_only"), text("[]"))]));
+        assert_eq!(restored_store_document(&other_key).unwrap(), EMPTY_DOCUMENT);
         let unreadable_book = cbor(&Value::Map(vec![(text("address_book"), text("{"))]));
         assert_eq!(
             restored_store_document(&unreadable_book).unwrap(),

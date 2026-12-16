@@ -81,8 +81,12 @@ fn own_addresses_are_this_personas_accounts_imports_and_guardian_keys_only() {
 }
 
 #[test]
-fn the_first_wallet_index_is_zero_on_a_new_install() {
-    assert_eq!(session().first_wallet_index(), 0);
+fn the_first_wallet_index_moves_past_a_reserved_account_zero() {
+    let mut session = session();
+    assert_eq!(session.first_wallet_index(), 0);
+    let account_zero = derived(&session, 0);
+    session.reserve_legacy_guardian(account_zero).unwrap();
+    assert_eq!(session.first_wallet_index(), 1);
 }
 
 #[test]

@@ -1394,3 +1394,15 @@ fn a_vault_named_without_its_delay_settings_takes_them_from_the_chain_and_must_m
         .is_err()
     );
 }
+
+#[test]
+fn owner_indices_name_owner_pairings_in_force_only() {
+    let pairing = pairing(1, 10);
+    let (book, pin) = owning(&PairingBook::empty(), &pairing.owner, 1);
+    assert_eq!(book.owner_indices(), [0]);
+    // A forgotten vault retires its pairing: the account no longer keys a vault.
+    let book = book.forget(key_of(&pin)).unwrap();
+    assert!(book.owner_indices().is_empty());
+    let guardian = guarding(&PairingBook::empty(), &pairing.guardian, 0, 1).0;
+    assert!(guardian.owner_indices().is_empty());
+}

@@ -198,6 +198,8 @@ fn names_that_look_like_addresses_are_refused() {
         "Wallet 2",
         "vitalik.eth",
         "abc, def",
+        "ab..def",
+        "abc..de",
         "add to bed",
     ] {
         assert!(WalletName::parse(input).is_ok(), "{input:?}");
@@ -227,6 +229,8 @@ fn own_addresses_match_any_entry_and_nothing_else() {
     }
     assert!(!own.contains(&addr(4)));
     assert!(!OwnAddresses::new(vec![]).contains(&addr(1)));
+    // An address held twice, as a key imported before the rule against it would be.
+    assert!(OwnAddresses::new(vec![addr(1), addr(1)]).contains(&addr(1)));
 }
 
 #[test]
