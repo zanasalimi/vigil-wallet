@@ -20,9 +20,11 @@ env:
     visible:
       id: sign-sheet
     timeout: 60000
-- assertVisible:
-    id: sign-badge
-    text: Blocked
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: Blocked. Nothing was signed.
+    timeout: 10000
 - assertVisible: .*The message looks like a hash, which could stand for anything
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - assertVisible:

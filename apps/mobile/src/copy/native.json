@@ -150,8 +150,8 @@
     "swift": "done"
   },
   "words.reveal_title": {
-    "text": "Your recovery phrase",
-    "kotlin": "REVEAL_TITLE",
+    "text": "Your {count:Int} words",
+    "kotlin": "revealTitle",
     "swift": "revealTitle"
   },
   "words.reveal_body": {
@@ -179,11 +179,6 @@
     "kotlin": "WROTE_DOWN",
     "swift": "wroteDown"
   },
-  "words.check_my_words": {
-    "text": "Check my words",
-    "kotlin": "CHECK_MY_WORDS",
-    "swift": "checkMyWords"
-  },
   "words.screen_reader_title": {
     "text": "Your screen reader will read the words aloud.",
     "kotlin": "SCREEN_READER_TITLE",
@@ -205,7 +200,7 @@
     "swift": "checkTitle"
   },
   "words.check_body": {
-    "text": "Tap {positions:String}. This proves your paper copy is right.",
+    "text": "Tap word {positions:String}. This proves the paper copy is right.",
     "kotlin": "checkBody",
     "swift": "checkBody"
   },
@@ -309,24 +304,29 @@
   "words.keyboard_third_party": "Your keyboard app can see what you type here. Switch to your phone's own keyboard to enter your password.",
   "words.keyboard_change": "Change keyboard",
   "vault.compare_title": {
-    "text": "Compare the codes",
+    "text": "Check the code",
     "kotlin": "COMPARE_TITLE",
     "swift": "compareTitle"
   },
   "vault.compare_body": {
-    "text": "Look at the other phone. Both phones must show the same six digits.",
+    "text": "The other phone should show the same 6 digits. If anything is different, tap No.",
     "kotlin": "COMPARE_BODY",
     "swift": "compareBody"
   },
   "vault.codes_match": {
-    "text": "The codes match",
+    "text": "They match",
     "kotlin": "CODES_MATCH",
     "swift": "codesMatch"
   },
   "vault.codes_differ": {
-    "text": "They're different",
+    "text": "No",
     "kotlin": "CODES_DIFFER",
     "swift": "codesDiffer"
+  },
+  "vault.compare_peer_checking": {
+    "text": "The other phone is checking",
+    "kotlin": "COMPARE_PEER_CHECKING",
+    "swift": "comparePeerChecking"
   },
   "vault.guardian_title": {
     "text": "Is this your guardian phone?",
@@ -398,26 +398,6 @@
     "kotlin": "REMOVE_CONFIRM",
     "swift": "removeConfirm"
   },
-  "sheet.badge_safe": {
-    "text": "Looks safe",
-    "kotlin": "BADGE_SAFE",
-    "swift": "badgeSafe"
-  },
-  "sheet.badge_caution": {
-    "text": "Check this",
-    "kotlin": "BADGE_CAUTION",
-    "swift": "badgeCaution"
-  },
-  "sheet.badge_blocked": {
-    "text": "Blocked",
-    "kotlin": "BADGE_BLOCKED",
-    "swift": "badgeBlocked"
-  },
-  "sheet.badge_guarded": {
-    "text": "Vault change",
-    "kotlin": "BADGE_GUARDED",
-    "swift": "badgeGuarded"
-  },
   "sheet.sign": {
     "text": "Sign",
     "kotlin": "SIGN",
@@ -427,6 +407,136 @@
     "text": "Hold to sign",
     "kotlin": "HOLD_TO_SIGN",
     "swift": "holdToSign"
+  },
+  "sheet.hold_anyway": {
+    "text": "Hold to sign anyway",
+    "kotlin": "HOLD_ANYWAY",
+    "swift": "holdAnyway"
+  },
+  "sheet.keep_holding": {
+    "text": "Keep holding",
+    "kotlin": "KEEP_HOLDING",
+    "swift": "keepHolding"
+  },
+  "sheet.status_checking": {
+    "text": "Checking…",
+    "kotlin": "STATUS_CHECKING",
+    "swift": "statusChecking"
+  },
+  "sheet.status_safe": {
+    "text": "All clear. Hold to sign.",
+    "kotlin": "STATUS_SAFE",
+    "swift": "statusSafe"
+  },
+  "sheet.status_caution": {
+    "text": "Couldn't be sure. Your call.",
+    "kotlin": "STATUS_CAUTION",
+    "swift": "statusCaution"
+  },
+  "sheet.status_guarded": {
+    "text": "This changes your vault. Hold, then enter your PIN.",
+    "kotlin": "STATUS_GUARDED",
+    "swift": "statusGuarded"
+  },
+  "sheet.status_blocked": {
+    "text": "Blocked. Nothing was signed.",
+    "kotlin": "STATUS_BLOCKED",
+    "swift": "statusBlocked"
+  },
+  "sheet.title_transaction": {
+    "text": "Transaction request",
+    "kotlin": "TITLE_TRANSACTION",
+    "swift": "titleTransaction"
+  },
+  "sheet.title_signature": {
+    "text": "Signature request",
+    "kotlin": "TITLE_SIGNATURE",
+    "swift": "titleSignature"
+  },
+  "sheet.title_vault": {
+    "text": "Vault request",
+    "kotlin": "TITLE_VAULT",
+    "swift": "titleVault"
+  },
+  "sheet.title_review": {
+    "text": "Review",
+    "kotlin": "TITLE_REVIEW",
+    "swift": "titleReview"
+  },
+  "sheet.domain_verified": {
+    "text": "Verified domain",
+    "kotlin": "DOMAIN_VERIFIED",
+    "swift": "domainVerified"
+  },
+  "sheet.you_send": {
+    "text": "You send",
+    "kotlin": "YOU_SEND",
+    "swift": "youSend"
+  },
+  "sheet.fee_paid_to": {
+    "text": "Paid to {network:String}, not to Vigil",
+    "kotlin": "feePaidTo",
+    "swift": "feePaidTo"
+  },
+  "sheet.fee_at_most": {
+    "text": "at most",
+    "kotlin": "FEE_AT_MOST",
+    "swift": "feeAtMost"
+  },
+  "sheet.chain_id": {
+    "text": "Chain ID {id:String}",
+    "kotlin": "chainId",
+    "swift": "chainId"
+  },
+  "sheet.show_full_message": {
+    "text": "Show full message",
+    "kotlin": "SHOW_FULL_MESSAGE",
+    "swift": "showFullMessage"
+  },
+  "sheet.gas_limit": {
+    "text": "Gas limit",
+    "kotlin": "GAS_LIMIT",
+    "swift": "gasLimit"
+  },
+  "sheet.nonce_read": {
+    "text": "{nonce:String} · read from the chain",
+    "kotlin": "nonceRead",
+    "swift": "nonceRead"
+  },
+  "sheet.check_simulated": {
+    "text": "Simulated",
+    "kotlin": "CHECK_SIMULATED",
+    "swift": "checkSimulated"
+  },
+  "sheet.sim_same": {
+    "text": "Same as shown",
+    "kotlin": "SIM_SAME",
+    "swift": "simSame"
+  },
+  "sheet.sim_failed": {
+    "text": "Couldn't run it, can't be sure",
+    "kotlin": "SIM_FAILED",
+    "swift": "simFailed"
+  },
+  "sheet.sim_reverted": {
+    "text": "It would fail",
+    "kotlin": "SIM_REVERTED",
+    "swift": "simReverted"
+  },
+  "sheet.check_findings": {
+    "text": "Risk checks",
+    "kotlin": "CHECK_FINDINGS",
+    "swift": "checkFindings"
+  },
+  "sheet.findings_none": {
+    "text": "Nothing found",
+    "kotlin": "FINDINGS_NONE",
+    "swift": "findingsNone"
+  },
+  "sheet.findings_some": {
+    "text": "{count:Int} to look at",
+    "kotlin": "findingsSome",
+    "swift": "findingsSome"
   },
   "sheet.confirm_sign": {
     "text": "Confirm sign",
@@ -473,11 +583,6 @@
     "kotlin": "ACKNOWLEDGE_FAILURE",
     "swift": "acknowledgeFailure"
   },
-  "sheet.predicted": {
-    "text": "Predicted by Vigil's server",
-    "kotlin": "PREDICTED",
-    "swift": "predictedHeader"
-  },
   "sheet.unlimited": {
     "text": "Unlimited",
     "kotlin": "UNLIMITED",
@@ -517,16 +622,6 @@
     "text": "Amount can't be shown",
     "kotlin": "UNREADABLE_AMOUNT",
     "swift": "unreadable"
-  },
-  "sheet.leaves": {
-    "text": "Leaves your wallet",
-    "kotlin": "LEAVES",
-    "swift": "leaves"
-  },
-  "sheet.arrives": {
-    "text": "Arrives",
-    "kotlin": "ARRIVES",
-    "swift": "arrives"
   },
   "sheet.approves": {
     "text": "Gives permission to spend",
@@ -762,11 +857,6 @@
     "text": "Signing is blocked",
     "kotlin": "SIGNING_BLOCKED",
     "swift": "signingBlocked"
-  },
-  "sheet.intent_said": {
-    "text": "You said",
-    "kotlin": "INTENT_SAID",
-    "swift": "intentSaid"
   },
   "sheet.intent_matches": {
     "text": "Matches what you asked",

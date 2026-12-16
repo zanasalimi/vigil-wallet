@@ -10,7 +10,7 @@ enum OutcomeKind {
   var holdMillis: Int64 { self == .guarded ? HoldGesture.guardedHoldMillis : HoldGesture.holdMillis }
 }
 
-enum Gesture { case tap, hold, twoStepSign, twoStepConfirm }
+enum Gesture { case hold, twoStepSign, twoStepConfirm }
 
 enum SheetStep: Equatable {
   /// No control at all, only Close.
@@ -26,8 +26,9 @@ enum SheetStep: Equatable {
 }
 
 /// The friction rules for one confirmation sheet, kept out of the views so every outcome and
-/// path is tested. Screen-reader users get two taps instead of a hold, which cannot be
-/// performed with a touch-exploration gesture.
+/// path is tested. Every outcome that can be signed is held, so a stray tap never signs.
+/// Screen-reader users get two taps instead of a hold, which cannot be performed with a
+/// touch-exploration gesture.
 final class SheetController {
   static let presenceHelpAfter = 3
   /// How long the armed second step stays live before it lapses.
@@ -40,10 +41,11 @@ final class SheetController {
   private(set) var step: SheetStep = .blocked
   private(set) var cancelsInARow = 0
 
-  init(outcome: OutcomeKind, reverted: Bool, twoStepInsteadOfHold: Bool) {
+  init(outcome: OutcomeKind, reverted: Bool, twoStepInsteadOfHold: Bool, checksPending: Bool = false) {
     self.outcome = outcome
     self.reverted = reverted
     self.twoStepInsteadOfHold = twoStepInsteadOfHold
+    self.checksPending = checksPending
     step = initialStep()
   }
 
@@ -59,10 +61,7 @@ final class SheetController {
     return .control(controlGesture())
   }
 
-  private func controlGesture() -> Gesture {
-    if outcome == .safe { return .tap }
-    return twoStepInsteadOfHold ? .twoStepSign : .hold
-  }
+  private func controlGesture() -> Gesture { twoStepInsteadOfHold ? .twoStepSign : .hold }
 
   private var overflows = false
   private var reachedEnd = false
@@ -78,12 +77,18 @@ final class SheetController {
 
   func scrolledToEnd() { reachedEnd = true }
 
+  /// The checks are still being drawn one by one, and the control waits until the last one has landed.
+  private(set) var checksPending: Bool
+
+  func checksShown() { checksPending = false }
+
+  private var locked: Bool { reviewPending || checksPending }
+
   /// VoiceOver, Switch Control or Voice Control started or stopped while the sheet is open. The
   /// hold is swapped for the two-step control, or back, so the setting is never stale.
   func assistiveTechChanged(_ active: Bool) {
     if twoStepInsteadOfHold == active { return }
     twoStepInsteadOfHold = active
-    if outcome == .safe { return }
     switch step {
     case .control(.hold): if active { step = .control(.twoStepSign) }
     case .control(.twoStepSign), .control(.twoStepConfirm): if !active { step = .control(.hold) }
@@ -94,7 +99,7 @@ final class SheetController {
   /// The "Sign" action offered on the hold control. It takes the same two steps as everyone who
   /// cannot hold: this arms the control, and a second activation within `armWindowMillis` signs.
   func armFromAction() {
-    if reviewPending { return }
+    if locked { return }
     switch step {
     case .control(.hold), .control(.twoStepSign): step = .control(.twoStepConfirm)
     default: break
@@ -103,16 +108,16 @@ final class SheetController {
 
   /// The armed control timed out, so a stray second tap can no longer sign.
   func disarm() {
-    if step == .control(.twoStepConfirm) && outcome != .safe { step = .control(.twoStepSign) }
+    if step == .control(.twoStepConfirm) { step = .control(.twoStepSign) }
   }
 
   func signAnyway() {
-    if reviewPending { return }
+    if locked { return }
     if step == .revertGate { step = .acknowledge(ticked: false) }
   }
 
   func acknowledge(_ ticked: Bool) {
-    if reviewPending { return }
+    if locked { return }
     if case .acknowledge = step {
       step = ticked ? .control(controlGesture()) : .acknowledge(ticked: false)
     }
@@ -120,10 +125,10 @@ final class SheetController {
 
   /// A tap on the control, or the first screen-reader step. Returns true when presence is due.
   func tap() -> Bool {
-    if reviewPending { return false }
+    if locked { return false }
     guard case let .control(gesture) = step else { return false }
     switch gesture {
-    case .tap, .twoStepConfirm: return requestPresence()
+    case .twoStepConfirm: return requestPresence()
     case .twoStepSign:
       step = .control(.twoStepConfirm)
       return false
@@ -133,7 +138,7 @@ final class SheetController {
 
   /// The hold ring filled. Returns true when presence is due.
   func holdCompleted() -> Bool {
-    if reviewPending { return false }
+    if locked { return false }
     if case .control(.hold) = step { return requestPresence() }
     return false
   }

@@ -49,7 +49,7 @@ env:
       LABEL: Password
       PASSWORD: ${PASSWORD}
       SUBMIT: Continue
-- assertVisible: Your recovery phrase
+- assertVisible: Your 12 words
 - assertVisible: Hidden · screenshots blocked
 - assertNotVisible:
     id: seed-word-1
@@ -62,7 +62,7 @@ env:
       - copyTextFrom:
           id: seed-word-${output.at}
       - evalScript: ${output.words.push(maestro.copiedText.replace(/^(Word )?[0-9]+[, ]+/, '')); output.at = output.at + 1}
-- tapOn: Check my words
+- tapOn: I wrote them down
 
 # The check names three positions in ascending order, different on every attempt. The flow
 # reads them from the prompt and taps the matching words from what it saw.
@@ -77,11 +77,9 @@ env:
     id: check-chip-${output.words[output.positions[1] - 1]}
 - tapOn:
     id: check-chip-${output.words[output.positions[2] - 1]}
-# A right answer returns to the words; Done leaves them, and the backup screen records the check.
+# A passed check closes the words, and the backup screen records it.
 - extendedWaitUntil:
-    visible: Done
-- tapOn: Done
-- assertVisible: Checked.*
+    visible: Checked.*
 - tapOn:
     id: nav-back
 - assertNotVisible:

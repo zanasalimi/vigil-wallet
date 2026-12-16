@@ -1,7 +1,10 @@
 package app.vigil.signer.ui
 
 import android.app.Activity
-import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -42,31 +45,51 @@ internal class ConfirmGuardian(
     )
   }
 
-  private companion object {
-    const val ADDRESS_SP = 20f
-  }
-
+  /**
+   * The address as the kit shows one: the whole of it, in a card, with the first six and the last
+   * four characters in white, which is where look-alike addresses try to match.
+   */
   private fun layout(guardian: String): View {
-    val address = context.text(guardian, ADDRESS_SP, bold = true).apply {
-      typeface = Typeface.MONOSPACE
+    val shown = SpannableString(guardian).apply {
+      val ink = Palette.textPrimary
+      if (guardian.length > HEAD + TAIL) {
+        setSpan(ForegroundColorSpan(ink), 0, HEAD, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(ForegroundColorSpan(ink), guardian.length - TAIL, guardian.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      }
+    }
+    val address = context.text(shown, ADDRESS_SP, Palette.textSecondary, gravity = Gravity.CENTER).tabular().paragraph().apply {
       // The whole address is read out, never a shortened form.
       contentDescription = guardian
       isFocusable = true
     }
+    val card = context.card(address.spaced(top = Space.S3, bottom = Space.S3))
     val content = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S6), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(words.title, 28f, bold = true).asHeading())
-      addView(context.text(words.body, 16f, Palette.textSecondary).spaced(top = Space.S2, bottom = Space.S6))
-      addView(address.spaced(top = Space.S4, bottom = Space.S6))
-      addView(context.primaryButton(words.confirm) { events.trySend(GuardianEvent.Confirm) })
+      addView(context.title(words.title).asHeading())
+      addView(context.text(words.body, 16f, Palette.textSecondary).paragraph().spaced(top = Space.S2, bottom = Space.S6))
+      addView(card)
+    }
+    val destructive = words == GuardianWords.Forget || words == GuardianWords.Remove
+    val foot = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(context.dp(Space.GUTTER), context.dp(Space.S2), context.dp(Space.GUTTER), context.dp(Space.S4))
+      addView(context.pillButton(words.confirm, if (destructive) ButtonKind.Danger else ButtonKind.Primary) { events.trySend(GuardianEvent.Confirm) })
+      addView(context.pillButton(words.decline, ButtonKind.Secondary) { events.trySend(GuardianEvent.Decline) }.spaced(top = Space.S2_5))
+    }
+    return LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
       addView(
-        context.primaryButton(words.decline, Palette.surface2, Palette.textPrimary) { events.trySend(GuardianEvent.Decline) }
-          .spaced(top = Space.S2),
+        ScrollView(context).apply { addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
       )
+      addView(foot)
     }
-    return ScrollView(context).apply {
-      addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    }
+  }
+
+  private companion object {
+    const val ADDRESS_SP = 17f
+    const val HEAD = 6
+    const val TAIL = 4
   }
 }

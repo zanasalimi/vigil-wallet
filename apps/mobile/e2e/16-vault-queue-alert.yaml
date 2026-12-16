@@ -100,9 +100,11 @@ env:
       visible:
         id: sign-sheet
     commands:
-      - assertVisible:
-          id: sign-badge
-          text: Check this
+      - extendedWaitUntil:
+          visible:
+            id: sign-badge
+            text: Couldn't be sure. Your call.
+          timeout: 10000
       - runFlow:
           file: subflows/confirm-hold.yaml
           env:

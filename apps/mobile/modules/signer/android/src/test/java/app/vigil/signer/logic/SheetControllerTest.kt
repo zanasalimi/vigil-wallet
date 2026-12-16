@@ -10,12 +10,46 @@ class SheetControllerTest {
     SheetController(outcome, reverted, twoStep)
 
   @Test
-  fun `safe is a tap and then presence`() {
+  fun `safe is a hold too, and a tap never signs`() {
     val sheet = controller(OutcomeKind.Safe)
-    assertEquals(SheetStep.Control(Gesture.Tap), sheet.step)
-    assertFalse("a hold cannot stand in for a tap", sheet.holdCompleted())
-    assertTrue(sheet.tap())
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    assertFalse("a tap is not a hold", sheet.tap())
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    assertTrue(sheet.holdCompleted())
     assertEquals(SheetStep.Presence, sheet.step)
+  }
+
+  @Test
+  fun `no outcome offers a single tap`() {
+    for (outcome in OutcomeKind.entries) {
+      for (twoStep in listOf(false, true)) {
+        val step = controller(outcome, twoStep = twoStep).step
+        assertFalse("$outcome, two steps $twoStep", step is SheetStep.Control && step.gesture == Gesture.TwoStepConfirm)
+        assertFalse("$outcome, two steps $twoStep", controller(outcome, twoStep = twoStep).tap())
+      }
+    }
+  }
+
+  @Test
+  fun `the control waits until the checks have been shown`() {
+    val sheet = SheetController(OutcomeKind.Safe, reverted = false, twoStepInsteadOfHold = false, checksPending = true)
+    assertTrue(sheet.checksPending)
+    assertFalse(sheet.holdCompleted())
+    sheet.armFromAction()
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    sheet.checksShown()
+    assertFalse(sheet.checksPending)
+    assertTrue(sheet.holdCompleted())
+  }
+
+  @Test
+  fun `the revert gate waits for the checks as well`() {
+    val sheet = SheetController(OutcomeKind.Caution, reverted = true, twoStepInsteadOfHold = false, checksPending = true)
+    sheet.signAnyway()
+    assertEquals(SheetStep.RevertGate, sheet.step)
+    sheet.checksShown()
+    sheet.signAnyway()
+    assertEquals(SheetStep.Acknowledge(false), sheet.step)
   }
 
   @Test
@@ -71,30 +105,33 @@ class SheetControllerTest {
   }
 
   @Test
-  fun `a safe outcome stays a single tap for screen readers`() {
-    assertEquals(SheetStep.Control(Gesture.Tap), controller(OutcomeKind.Safe, twoStep = true).step)
+  fun `a safe outcome gives a screen reader the same two steps`() {
+    val sheet = controller(OutcomeKind.Safe, twoStep = true)
+    assertEquals(SheetStep.Control(Gesture.TwoStepSign), sheet.step)
+    assertFalse(sheet.tap())
+    assertTrue(sheet.tap())
   }
 
   @Test
   fun `a cancelled prompt resets the control and three in a row show the help`() {
     val sheet = controller(OutcomeKind.Safe)
     repeat(2) {
-      sheet.tap()
+      sheet.holdCompleted()
       sheet.presenceCancelled()
       assertFalse(sheet.showsPresenceHelp)
     }
-    sheet.tap()
+    sheet.holdCompleted()
     sheet.presenceCancelled()
     assertTrue(sheet.showsPresenceHelp)
-    assertEquals(SheetStep.Control(Gesture.Tap), sheet.step)
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
   }
 
   @Test
   fun `a confirmed prompt moves to signing and clears the count`() {
     val sheet = controller(OutcomeKind.Safe)
-    sheet.tap()
+    sheet.holdCompleted()
     sheet.presenceCancelled()
-    sheet.tap()
+    sheet.holdCompleted()
     sheet.presenceConfirmed()
     assertEquals(SheetStep.Signing, sheet.step)
     assertEquals(0, sheet.cancelsInARow)
@@ -105,7 +142,7 @@ class SheetControllerTest {
     val sheet = controller(OutcomeKind.Safe)
     sheet.presenceConfirmed()
     sheet.presenceCancelled()
-    assertEquals(SheetStep.Control(Gesture.Tap), sheet.step)
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
     assertEquals(0, sheet.cancelsInARow)
   }
 
@@ -140,11 +177,11 @@ class SheetControllerTest {
   }
 
   @Test
-  fun `an overlay stops a safe sheet's tap as well`() {
+  fun `an overlay stops a safe sheet's hold as well`() {
     val sheet = controller(OutcomeKind.Safe)
     sheet.overlayObscured()
-    assertFalse(sheet.tap())
-    assertEquals(SheetStep.Control(Gesture.Tap), sheet.step)
+    assertFalse(sheet.holdCompleted())
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
   }
 
   @Test
@@ -166,7 +203,7 @@ class SheetControllerTest {
     val safe = controller(OutcomeKind.Safe)
     safe.contentOverflows(true)
     assertFalse(safe.reviewPending)
-    assertTrue(safe.tap())
+    assertTrue(safe.holdCompleted())
   }
 
   @Test
@@ -224,14 +261,18 @@ class SheetControllerTest {
   }
 
   @Test
-  fun `a live change never disturbs a prompt that is already open or a safe tap`() {
+  fun `a live change never disturbs a prompt that is already open`() {
     val sheet = controller(OutcomeKind.Caution)
     sheet.holdCompleted()
     sheet.assistiveTechChanged(true)
     assertEquals(SheetStep.Presence, sheet.step)
+  }
+
+  @Test
+  fun `a live change swaps a safe hold for two steps like any other`() {
     val safe = controller(OutcomeKind.Safe)
     safe.assistiveTechChanged(true)
-    assertEquals(SheetStep.Control(Gesture.Tap), safe.step)
+    assertEquals(SheetStep.Control(Gesture.TwoStepSign), safe.step)
   }
 
   @Test
@@ -279,9 +320,10 @@ class SheetControllerTest {
   }
 
   @Test
-  fun `disarming leaves a safe tap and an open prompt alone`() {
-    val safe = controller(OutcomeKind.Safe)
+  fun `an armed safe control lapses like any other`() {
+    val safe = controller(OutcomeKind.Safe, twoStep = true)
+    safe.tap()
     safe.disarm()
-    assertEquals(SheetStep.Control(Gesture.Tap), safe.step)
+    assertEquals(SheetStep.Control(Gesture.TwoStepSign), safe.step)
   }
 }

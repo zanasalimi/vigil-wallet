@@ -1,5 +1,5 @@
-# Signs what the native sheet shows when the sheet is Caution: a deliberate hold, then presence.
-# Pass PASSWORD.
+# Signs what the native sheet shows: every outcome that can be signed takes a deliberate hold,
+# then presence. Pass PASSWORD.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
@@ -11,6 +11,12 @@ appId: app.vigil.wallet
     element:
       id: sign-hold
     direction: DOWN
+# The hold works only once the last check has landed.
+- extendedWaitUntil:
+    visible:
+      id: sign-hold
+      enabled: true
+    timeout: 10000
 - longPressOn:
     id: sign-hold
 - runFlow:

@@ -38,11 +38,11 @@ env:
 
 # The first transaction zeroes the allowance, the second invalidates the permit nonces.
 - runFlow:
-    file: subflows/confirm-tap.yaml
+    file: subflows/confirm-hold.yaml
     env:
       PASSWORD: ${PASSWORD}
 - runFlow:
-    file: subflows/confirm-tap.yaml
+    file: subflows/confirm-hold.yaml
     env:
       PASSWORD: ${PASSWORD}
 - extendedWaitUntil:

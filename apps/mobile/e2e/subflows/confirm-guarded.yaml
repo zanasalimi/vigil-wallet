@@ -6,9 +6,11 @@ appId: app.vigil.wallet
     visible:
       id: sign-sheet
     timeout: 30000
-- assertVisible:
-    id: sign-badge
-    text: Vault change
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: This changes your vault. Hold, then enter your PIN.
+    timeout: 10000
 - longPressOn:
     id: sign-hold
 - extendedWaitUntil:

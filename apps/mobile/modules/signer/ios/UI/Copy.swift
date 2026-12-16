@@ -109,19 +109,20 @@ enum Copy {
   static let cancel = "Cancel"
   static let done = "Done"
 
-  static let revealTitle = "Your recovery phrase"
+  static func revealTitle(_ count: Int) -> String {
+    "Your \(count) words"
+  }
   static let revealBody = "Write them down in order. Anyone who has them can take everything."
   static let holdToReveal = "Hold to reveal"
   static let hiddenStatus = "Hidden · screenshots blocked"
   static let revealedStatus = "Visible while you hold"
   static let wroteDown = "I wrote them down"
-  static let checkMyWords = "Check my words"
   static let screenReaderTitle = "Your screen reader will read the words aloud."
   static let screenReaderBody = "Make sure nobody can hear."
   static let reveal = "Reveal"
   static let checkTitle = "Quick check"
   static func checkBody(_ positions: String) -> String {
-    "Tap \(positions). This proves your paper copy is right."
+    "Tap word \(positions). This proves the paper copy is right."
   }
   static func wrongWord(_ position: Int) -> String {
     "That's not word #\(position). Check your paper and try again."
@@ -151,10 +152,11 @@ enum Copy {
   static let wordsKeyboardThirdParty = "Your keyboard app can see what you type here. Switch to your phone's own keyboard to enter your password."
   static let wordsKeyboardChange = "Change keyboard"
 
-  static let compareTitle = "Compare the codes"
-  static let compareBody = "Look at the other phone. Both phones must show the same six digits."
-  static let codesMatch = "The codes match"
-  static let codesDiffer = "They're different"
+  static let compareTitle = "Check the code"
+  static let compareBody = "The other phone should show the same 6 digits. If anything is different, tap No."
+  static let codesMatch = "They match"
+  static let codesDiffer = "No"
+  static let comparePeerChecking = "The other phone is checking"
   static let guardianTitle = "Is this your guardian phone?"
   static let guardianBody = "Your vault names this address as its guardian. Open the guardian phone and check that it shows the same address. Confirm only if it does."
   static let guardianConfirm = "It's my guardian phone"
@@ -170,12 +172,42 @@ enum Copy {
   static let removeBody = "This phone is no longer one of the vault's keys. Removing it only erases what this phone saved about the vault. The vault and its funds are not affected. This can't be undone."
   static let removeConfirm = "Remove"
 
-  static let badgeSafe = "Looks safe"
-  static let badgeCaution = "Check this"
-  static let badgeBlocked = "Blocked"
-  static let badgeGuarded = "Vault change"
   static let sign = "Sign"
   static let holdToSign = "Hold to sign"
+  static let holdAnyway = "Hold to sign anyway"
+  static let keepHolding = "Keep holding"
+  static let statusChecking = "Checking…"
+  static let statusSafe = "All clear. Hold to sign."
+  static let statusCaution = "Couldn't be sure. Your call."
+  static let statusGuarded = "This changes your vault. Hold, then enter your PIN."
+  static let statusBlocked = "Blocked. Nothing was signed."
+  static let titleTransaction = "Transaction request"
+  static let titleSignature = "Signature request"
+  static let titleVault = "Vault request"
+  static let titleReview = "Review"
+  static let domainVerified = "Verified domain"
+  static let youSend = "You send"
+  static func feePaidTo(_ network: String) -> String {
+    "Paid to \(network), not to Vigil"
+  }
+  static let feeAtMost = "at most"
+  static func chainId(_ id: String) -> String {
+    "Chain ID \(id)"
+  }
+  static let showFullMessage = "Show full message"
+  static let gasLimit = "Gas limit"
+  static func nonceRead(_ nonce: String) -> String {
+    "\(nonce) · read from the chain"
+  }
+  static let checkSimulated = "Simulated"
+  static let simSame = "Same as shown"
+  static let simFailed = "Couldn't run it, can't be sure"
+  static let simReverted = "It would fail"
+  static let checkFindings = "Risk checks"
+  static let findingsNone = "Nothing found"
+  static func findingsSome(_ count: Int) -> String {
+    "\(count) to look at"
+  }
   static let confirmSign = "Confirm sign"
   static let signArmed = "Tap again to sign, within 5 seconds"
   static let signExpired = "Sign request expired. Tap Sign to start again."
@@ -185,7 +217,6 @@ enum Copy {
   static let close = "Close"
   static let signAnyway = "Sign anyway"
   static let acknowledgeFailure = "I understand it will probably fail and still cost a fee."
-  static let predictedHeader = "Predicted by Vigil's server"
   static let unlimited = "Unlimited"
   static let presenceTitle = "Confirm to sign"
   static let presenceHelp = "Signing needs your fingerprint, face or phone passcode. Try again, or reject."
@@ -194,8 +225,6 @@ enum Copy {
   static let details = "Details"
   static let nothingLeaves = "Nothing leaves your wallet"
   static let unreadable = "Amount can't be shown"
-  static let leaves = "Leaves your wallet"
-  static let arrives = "Arrives"
   static let approves = "Gives permission to spend"
   static let network = "Network"
   static let from = "From"
@@ -243,7 +272,6 @@ enum Copy {
   static let delegationTitle = "Delegates your account"
   static let delegationClears = "Removes the delegation"
   static let signingBlocked = "Signing is blocked"
-  static let intentSaid = "You said"
   static let intentMatches = "Matches what you asked"
   static let intentMismatch = "Doesn't match"
   static let intentUnsure = "You weren't sure what this does"

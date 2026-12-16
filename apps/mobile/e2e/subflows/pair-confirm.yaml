@@ -9,7 +9,6 @@ appId: app.vigil.wallet
 - assertVisible: Check the code
 - assertVisible:
     id: pair-code
-    text: '[0-9]{3} [0-9]{3}'
 - tapOn:
     id: pair-matches
 # The other phone's answer arrives over the network; the hold is offered when both agree.

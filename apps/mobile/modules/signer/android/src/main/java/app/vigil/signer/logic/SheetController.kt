@@ -10,7 +10,7 @@ enum class OutcomeKind(val holdMillis: Long) {
   Blocked(HoldGesture.HOLD_MILLIS),
 }
 
-enum class Gesture { Tap, Hold, TwoStepSign, TwoStepConfirm }
+enum class Gesture { Hold, TwoStepSign, TwoStepConfirm }
 
 sealed interface SheetStep {
   /** No control at all, only Close. */
@@ -32,13 +32,15 @@ sealed interface SheetStep {
 
 /**
  * The friction rules for one confirmation sheet, kept out of the views so every outcome and
- * path is tested. Screen-reader users get two taps instead of a hold, which cannot be
- * performed with a touch-exploration gesture.
+ * path is tested. Every outcome that can be signed is held, so a stray tap never signs.
+ * Screen-reader users get two taps instead of a hold, which cannot be performed with a
+ * touch-exploration gesture.
  */
 class SheetController(
   private val outcome: OutcomeKind,
   private val reverted: Boolean,
   twoStepInsteadOfHold: Boolean,
+  checksPending: Boolean = false,
 ) {
   private var twoStepInsteadOfHold = twoStepInsteadOfHold
 
@@ -85,8 +87,16 @@ class SheetController(
     reachedEnd = true
   }
 
+  /** The checks are still being drawn one by one, and the control waits until the last one has landed. */
+  var checksPending: Boolean = checksPending
+    private set
+
+  fun checksShown() {
+    checksPending = false
+  }
+
   private val locked: Boolean
-    get() = overlayDetected || reviewPending
+    get() = overlayDetected || reviewPending || checksPending
 
   /** After three cancelled prompts the sheet explains what signing needs. */
   val showsPresenceHelp: Boolean
@@ -99,12 +109,7 @@ class SheetController(
       else -> SheetStep.Control(controlGesture())
     }
 
-  private fun controlGesture(): Gesture =
-    when {
-      outcome == OutcomeKind.Safe -> Gesture.Tap
-      twoStepInsteadOfHold -> Gesture.TwoStepSign
-      else -> Gesture.Hold
-    }
+  private fun controlGesture(): Gesture = if (twoStepInsteadOfHold) Gesture.TwoStepSign else Gesture.Hold
 
   /**
    * A screen reader, Switch Access or Voice Access started or stopped while the sheet is open.
@@ -113,7 +118,6 @@ class SheetController(
   fun assistiveTechChanged(active: Boolean) {
     if (twoStepInsteadOfHold == active) return
     twoStepInsteadOfHold = active
-    if (outcome == OutcomeKind.Safe) return
     when (step) {
       SheetStep.Control(Gesture.Hold) -> if (active) step = SheetStep.Control(Gesture.TwoStepSign)
       SheetStep.Control(Gesture.TwoStepSign), SheetStep.Control(Gesture.TwoStepConfirm) ->
@@ -137,7 +141,7 @@ class SheetController(
 
   /** The armed control timed out, so a stray second tap can no longer sign. */
   fun disarm() {
-    if (step == SheetStep.Control(Gesture.TwoStepConfirm) && outcome != OutcomeKind.Safe) {
+    if (step == SheetStep.Control(Gesture.TwoStepConfirm)) {
       step = SheetStep.Control(Gesture.TwoStepSign)
     }
   }
@@ -157,7 +161,7 @@ class SheetController(
   /** A tap on the control, or the first screen-reader step. Returns true when presence is due. */
   fun tap(): Boolean =
     if (locked) false else when ((step as? SheetStep.Control)?.gesture) {
-      Gesture.Tap, Gesture.TwoStepConfirm -> requestPresence()
+      Gesture.TwoStepConfirm -> requestPresence()
       Gesture.TwoStepSign -> {
         step = SheetStep.Control(Gesture.TwoStepConfirm)
         false

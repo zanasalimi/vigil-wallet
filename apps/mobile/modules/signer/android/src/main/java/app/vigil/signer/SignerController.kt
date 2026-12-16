@@ -775,7 +775,7 @@ class SignerController(
       do {
         event = showReveal(phrase, finishLabel = Copy.DONE, offerCheck = true, autoHideMillis = AUTO_HIDE_MILLIS)
         if (event == SeedEvent.CheckMyWords && runSeedCheck(phrase) == "passed") checked = true
-      } while (event == SeedEvent.CheckMyWords)
+      } while (event == SeedEvent.CheckMyWords && !checked)
       if (checked) "checked" else if (event == SeedEvent.Done) "done" else "cancelled"
     } catch (failure: KeyFailure) {
       "failed"
@@ -1405,7 +1405,7 @@ class SignerController(
       do {
         event = showReveal(phrase, finishLabel = Copy.DONE, offerCheck = true, autoHideMillis = AUTO_HIDE_MILLIS)
         if (event == SeedEvent.CheckMyWords && runSeedCheck(phrase) == "passed") checked = true
-      } while (event == SeedEvent.CheckMyWords)
+      } while (event == SeedEvent.CheckMyWords && !checked)
       if (checked) markGuardianWordsChecked(open)
       if (checked) "checked" else if (event == SeedEvent.Done) "done" else "cancelled"
     } catch (failure: KeyFailure) {

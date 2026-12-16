@@ -114,6 +114,8 @@ final class SecureContainerView: UIView {
 /// screen that shows or collects secrets uses it, so capture blocking is on from the first frame.
 final class SecureHostingController<Content: View>: UIViewController {
   private let hosting: UIHostingController<Content>
+  /// UIKit keeps a transitioning delegate weakly, so the screen owns its own.
+  private let spring = SpringTransition()
 
   /// Called after the system dismisses the view, for example by an interactive swipe down.
   var onDismissed: (() -> Void)?
@@ -122,6 +124,7 @@ final class SecureHostingController<Content: View>: UIViewController {
     hosting = UIHostingController(rootView: rootView)
     super.init(nibName: nil, bundle: nil)
     modalPresentationStyle = .fullScreen
+    transitioningDelegate = spring
     view.backgroundColor = UIColor(Palette.canvas)
   }
 

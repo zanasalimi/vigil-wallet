@@ -35,6 +35,8 @@ struct ConfirmGuardianView: View {
       }
     }
     var decline: String { self == .forget || self == .remove ? Copy.forgetDecline : Copy.guardianDecline }
+    /// Forgetting and removing end something, so the confirm button is red.
+    var destructive: Bool { self == .forget || self == .remove }
   }
 
   let guardian: String
@@ -43,25 +45,61 @@ struct ConfirmGuardianView: View {
 
   @StateObject private var capture = CaptureMonitor()
 
+  private static let head = 6
+  private static let tail = 4
+  private static let addressStyle = TypeStyle(
+    size: 17, weight: .medium, lineHeight: 24, letterSpacing: -0.01, textStyle: .body)
+
   var body: some View {
-    VStack(spacing: Space.s4) {
-      Text(words.title).font(.title.weight(.semibold)).foregroundColor(Palette.textPrimary)
-        .accessibilityAddTraits(.isHeader)
-      Text(words.body).font(.body).foregroundColor(Palette.textSecondary)
+    VStack(spacing: 0) {
+      ScrollView { page }
+      foot
+    }
+    .background(Palette.canvas.ignoresSafeArea())
+  }
+
+  private var page: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(words.title).kit(KitType.title).foregroundColor(Palette.textPrimary).accessibilityAddTraits(.isHeader)
+      Text(words.body).kit(KitType.bodyText).foregroundColor(Palette.textSecondary)
+        .padding(.top, Space.s2).padding(.bottom, Space.s6)
+      Card {
+        address.padding(.vertical, Space.s3).frame(maxWidth: .infinity)
+      }
+    }
+    .padding(.horizontal, Space.gutter).padding(.top, Space.s6).padding(.bottom, Space.s4)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// The address as the kit shows one: the whole of it, with the first six and the last four
+  /// characters in white, which is where look-alike addresses try to match.
+  @ViewBuilder private var address: some View {
+    if capture.isCaptured {
+      Text(Copy.recordingHidden).kit(KitType.bodyText).foregroundColor(Palette.textSecondary)
         .multilineTextAlignment(.center)
-      Spacer(minLength: Space.s4)
-      Text(capture.isCaptured ? Copy.recordingHidden : guardian)
-        .font(.system(.title3, design: .monospaced).weight(.bold)).foregroundColor(Palette.textPrimary)
+    } else {
+      let start = String(guardian.prefix(Self.head))
+      let end = String(guardian.suffix(Self.tail))
+      let middle = String(guardian.dropFirst(Self.head).dropLast(Self.tail))
+      let marked = guardian.count > Self.head + Self.tail
+      (Text(marked ? start : guardian).foregroundColor(marked ? Palette.textPrimary : Palette.textSecondary)
+        + Text(marked ? middle : "").foregroundColor(Palette.textSecondary)
+        + Text(marked ? end : "").foregroundColor(Palette.textPrimary))
+        .font(Self.addressStyle.font).kerning(Self.addressStyle.kern).monospacedDigit()
         .multilineTextAlignment(.center)
         // The whole address is read out, never a shortened form.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(guardian)
-      Spacer(minLength: Space.s4)
-      Button(words.confirm) { finish(.confirm) }
-        .buttonStyle(FilledButtonStyle(kind: .primary))
-        .disabled(capture.isCaptured)
-      Button(words.decline) { finish(.decline) }.buttonStyle(GhostButtonStyle())
     }
-    .padding(Space.gutter)
-    .background(Palette.canvas.ignoresSafeArea())
+  }
+
+  private var foot: some View {
+    VStack(spacing: Space.s2_5) {
+      Button(words.confirm) { finish(.confirm) }
+        .buttonStyle(PillButtonStyle(kind: words.destructive ? .danger : .primary))
+        .disabled(capture.isCaptured)
+      Button(words.decline) { finish(.decline) }.buttonStyle(PillButtonStyle(kind: .secondary))
+    }
+    .padding(EdgeInsets(top: Space.s2, leading: Space.gutter, bottom: Space.s4, trailing: Space.gutter))
   }
 }

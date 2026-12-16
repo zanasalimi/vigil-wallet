@@ -22,7 +22,7 @@ appId: app.vigil.wallet
       - copyTextFrom:
           id: seed-word-${output.at}
       - evalScript: ${output.words.push(maestro.copiedText.replace(/^(Word )?[0-9]+[, ]+/, '')); output.at = output.at + 1}
-- tapOn: Check my words
+- tapOn: I wrote them down
 - assertVisible: Quick check
 - copyTextFrom:
     id: check-prompt
@@ -34,6 +34,3 @@ appId: app.vigil.wallet
     id: check-chip-${output.words[output.positions[1] - 1]}
 - tapOn:
     id: check-chip-${output.words[output.positions[2] - 1]}
-- extendedWaitUntil:
-    visible: Done
-- tapOn: Done

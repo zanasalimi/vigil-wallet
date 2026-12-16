@@ -40,9 +40,11 @@ env:
     visible:
       id: sign-sheet
     timeout: 60000
-- assertVisible:
-    id: sign-badge
-    text: Blocked
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: Blocked. Nothing was signed.
+    timeout: 10000
 - assertVisible: .*Vigil does not know what this kind of request does.*
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - tapOn:

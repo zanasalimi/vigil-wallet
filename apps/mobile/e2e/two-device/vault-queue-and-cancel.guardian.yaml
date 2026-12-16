@@ -68,7 +68,7 @@ env:
         id: sign-sheet
     commands:
       - runFlow:
-          file: ../subflows/confirm-tap.yaml
+          file: ../subflows/confirm-hold.yaml
           env:
             PASSWORD: ${PASSWORD}
 - extendedWaitUntil:

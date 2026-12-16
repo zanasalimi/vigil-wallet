@@ -2,8 +2,11 @@ package app.vigil.signer.ui
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.view.View
 import androidx.core.graphics.PathParser
 
@@ -23,8 +26,91 @@ internal enum class Glyph(vararg val outlines: String) {
     "M9.85786 10C9.32783 10.53 9 11.2623 9 12.0711C9 13.6887 10.3113 15 11.9289 15C12.7377 15 13.47 14.6722 14 14.1421",
     "M3 3L21 21",
   ),
+  Backspace("M9 5H19C20.1046 5 21 5.89543 21 7V17C21 18.1046 20.1046 19 19 19H9L3 12L9 5Z", "M12 9.5L17 14.5M17 9.5L12 14.5"),
   ChevronRight("M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18"),
+  ChevronDown("M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9"),
+  Check("M5 14L8.5 17.5L19 6.5"),
+  CheckCircle(
+    "M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z",
+    "M8 12.5L10.5 15L16 9",
+  ),
+  Close("M18.9991 19L5 5.00098", "M19 5L5.00092 18.999"),
+  Alert(
+    "M13.9248 21H10.0752C5.44476 21 3.12955 21 2.27636 19.4939C1.42317 17.9879 2.60736 15.9914 4.97574 11.9985L6.90057 8.75333C9.17559 4.91778 10.3131 3 12 3C13.6869 3 14.8244 4.91777 17.0994 8.75332L19.0243 11.9985C21.3926 15.9914 22.5768 17.9879 21.7236 19.4939C20.8704 21 18.5552 21 13.9248 21Z",
+    "M12 9V13",
+    "M12.125 16.75H12M12.25 16.75C12.25 16.8881 12.1381 17 12 17C11.8619 17 11.75 16.8881 11.75 16.75C11.75 16.6119 11.8619 16.5 12 16.5C12.1381 16.5 12.25 16.6119 12.25 16.75Z",
+  ),
+  Blocked(
+    "M18.7088 3.49534C16.8165 2.55382 14.5009 2 12 2C9.4991 2 7.1835 2.55382 5.29116 3.49534C4.36318 3.95706 3.89919 4.18792 3.4496 4.91378C3 5.63965 3 6.34248 3 7.74814V11.2371C3 16.9205 7.54236 20.0804 10.173 21.4338C10.9067 21.8113 11.2735 22 12 22C12.7265 22 13.0933 21.8113 13.8269 21.4338C16.4576 20.0804 21 16.9205 21 11.2371L21 7.74814C21 6.34249 21 5.63966 20.5504 4.91378C20.1008 4.18791 19.6368 3.95706 18.7088 3.49534Z",
+    "M9.52514 13.4744C10.1585 14.1078 11.0335 14.4995 12 14.4995C13.933 14.4995 15.5 12.9324 15.5 10.9995C15.5 10.033 15.1083 9.15801 14.4749 8.52464M9.52514 13.4744C8.89175 12.841 8.5 11.966 8.5 10.9995C8.5 9.06651 10.067 7.49951 12 7.49951C12.9665 7.49951 13.8415 7.89126 14.4749 8.52464M9.52514 13.4744L14.4749 8.52464",
+  ),
+  Info(
+    "M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z",
+    "M12 16V12",
+    "M12.125 8.25H12M12.25 8.25C12.25 8.11193 12.1381 8 12 8C11.8619 8 11.75 8.11193 11.75 8.25C11.75 8.38807 11.8619 8.5 12 8.5C12.1381 8.5 12.25 8.38807 12.25 8.25Z",
+  ),
+  Link(
+    "M10 13.229C10.1416 13.4609 10.3097 13.6804 10.5042 13.8828C11.7117 15.1395 13.5522 15.336 14.9576 14.4722C15.218 14.3121 15.4634 14.1157 15.6872 13.8828L18.9266 10.5114C20.3578 9.02184 20.3578 6.60676 18.9266 5.11718C17.4953 3.6276 15.1748 3.62761 13.7435 5.11718L13.03 5.85978",
+    "M10.9703 18.14L10.2565 18.8828C8.82526 20.3724 6.50471 20.3724 5.07345 18.8828C3.64218 17.3932 3.64218 14.9782 5.07345 13.4886L8.31287 10.1172C9.74413 8.62761 12.0647 8.6276 13.4959 10.1172C13.6904 10.3195 13.8584 10.539 14 10.7708",
+  ),
+  Gas(
+    "M10.4626 13L9.06858 14.8124C8.91919 15.0066 9.02626 15.2861 9.26987 15.3378L10.7301 15.6477C10.9899 15.7028 11.0889 16.0122 10.9073 16.2011L9.17773 18",
+    "M4 10H16",
+    "M4 21L4 9C4 6.17157 4 4.75736 4.87868 3.87868C5.75736 3 7.17157 3 10 3C12.8284 3 14.2426 3 15.1213 3.87868C16 4.75736 16 6.17157 16 9L16 21H4Z",
+    "M2 21H18",
+    "M16 14H17.6667C17.9767 14 18.1317 14 18.2588 14.0341C18.6039 14.1265 18.8735 14.3961 18.9659 14.7412C19 14.8683 19 15.0233 19 15.3333V16.5C19 17.3284 19.6716 18 20.5 18C21.3284 18 22 17.3284 22 16.5V10.2111C22 9.60998 22 9.30941 21.9142 9.02598C21.8284 8.74255 21.6616 8.49247 21.3282 7.9923L20.5547 6.83205C20.2082 6.31223 19.6247 6 19 6",
+  ),
+  Key(
+    "M15.5 14.5C18.8137 14.5 21.5 11.8137 21.5 8.5C21.5 5.18629 18.8137 2.5 15.5 2.5C12.1863 2.5 9.5 5.18629 9.5 8.5C9.5 9.38041 9.68962 10.2165 10.0303 10.9697L2.5 18.5V21.5H5.5V19.5H7.5V17.5H9.5L13.0303 13.9697C13.7835 14.3104 14.6196 14.5 15.5 14.5Z",
+    "M17.5 6.5L16.5 7.5",
+  ),
+  ShieldCheck(
+    "M18.7088 3.49534C16.8165 2.55382 14.5009 2 12 2C9.4991 2 7.1835 2.55382 5.29116 3.49534C4.36318 3.95706 3.89919 4.18792 3.4496 4.91378C3 5.63965 3 6.34248 3 7.74814V11.2371C3 16.9205 7.54236 20.0804 10.173 21.4338C10.9067 21.8113 11.2735 22 12 22C12.7265 22 13.0933 21.8113 13.8269 21.4338C16.4576 20.0804 21 16.9205 21 11.2371L21 7.74814C21 6.34249 21 5.63966 20.5504 4.91378C20.1008 4.18791 19.6368 3.95706 18.7088 3.49534Z",
+    "M9 11.5C9 11.5 10.4079 11.7519 11 13.5C11 13.5 12.5 10.5 15 9.5",
+  ),
 }
+
+/** The same outlines as a Drawable, for a TextView's compound icon or a view's background. */
+internal class GlyphDrawable(glyph: Glyph, color: Int, private val sizePx: Int) : Drawable() {
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeWidth = GLYPH_STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+    this.color = color
+  }
+  private val paths = glyph.outlines.map { PathParser.createPathFromPathData(it) }
+
+  init {
+    setBounds(0, 0, sizePx, sizePx)
+  }
+
+  override fun draw(canvas: Canvas) {
+    val save = canvas.save()
+    canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+    canvas.scale(bounds.width() / GLYPH_GRID, bounds.height() / GLYPH_GRID)
+    paths.forEach { canvas.drawPath(it, paint) }
+    canvas.restoreToCount(save)
+  }
+
+  override fun getIntrinsicWidth(): Int = sizePx
+
+  override fun getIntrinsicHeight(): Int = sizePx
+
+  override fun setAlpha(alpha: Int) {
+    paint.alpha = alpha
+  }
+
+  override fun setColorFilter(colorFilter: ColorFilter?) {
+    paint.colorFilter = colorFilter
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+private const val GLYPH_GRID = 24f
+private const val GLYPH_STROKE = 1.5f
 
 /** Draws a [Glyph] as a stroked outline on the 24-unit grid the outlines were drawn on. */
 internal class GlyphView(context: Context, glyph: Glyph, color: Int, private val sizeDp: Int) : View(context) {
@@ -70,7 +156,7 @@ internal class GlyphView(context: Context, glyph: Glyph, color: Int, private val
   private fun Glyph.toPaths(): List<Path> = outlines.map { PathParser.createPathFromPathData(it) }
 
   private companion object {
-    const val GRID = 24f
-    const val STROKE_WIDTH = 1.5f
+    const val GRID = GLYPH_GRID
+    const val STROKE_WIDTH = GLYPH_STROKE
   }
 }

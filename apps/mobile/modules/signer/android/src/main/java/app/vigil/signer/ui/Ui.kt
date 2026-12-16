@@ -131,15 +131,55 @@ internal fun Context.text(
   color: Int = Palette.textPrimary,
   bold: Boolean = false,
   gravity: Int = Gravity.START,
+  weight: Int = if (bold) WEIGHT_SEMIBOLD else WEIGHT_MEDIUM,
+  /** In em, as the kit writes it; large titles are drawn tighter. */
+  tracking: Float = DEFAULT_TRACKING,
 ): TextView =
   TextView(this).apply {
     text = value
     // sp, so the system font size applies.
     setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
     setTextColor(color)
-    setTypeface(typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
+    typeface = face(weight)
+    letterSpacing = tracking
     this.gravity = gravity
   }
+
+/**
+ * The bundled typeface for a weight, the same files the React Native screens draw with. A build
+ * without the files falls back to the system face rather than failing to open a window.
+ */
+internal fun Context.face(weight: Int): Typeface =
+  faces.getOrPut(weight) {
+    val file = Fonts.files[weight] ?: Fonts.files.getValue(WEIGHT_MEDIUM)
+    try {
+      Typeface.createFromAsset(assets, file)
+    } catch (missing: RuntimeException) {
+      Typeface.create(Typeface.DEFAULT, weight, false)
+    }
+  }
+
+private val faces = HashMap<Int, Typeface>()
+
+internal const val WEIGHT_REGULAR = 400
+internal const val WEIGHT_MEDIUM = 500
+internal const val WEIGHT_SEMIBOLD = 600
+private const val DEFAULT_TRACKING = -0.01f
+
+/** Running text in the kit sits at 1.45 of its size; labels keep the face's own line gap. */
+internal fun TextView.paragraph(): TextView {
+  setLineSpacing(0f, PARAGRAPH_LINE_HEIGHT)
+  return this
+}
+
+private const val PARAGRAPH_LINE_HEIGHT = 1.2f
+
+/** A page or sheet title, 28 or 30 on the kit's tight tracking. */
+internal fun Context.title(value: CharSequence, size: Float = TITLE_SP, gravity: Int = Gravity.START): TextView =
+  text(value, size, bold = true, gravity = gravity, tracking = TITLE_TRACKING).asHeading()
+
+internal const val TITLE_SP = 28f
+private const val TITLE_TRACKING = -0.035f
 
 internal fun Context.roundedBackground(color: Int, radius: Int, stroke: Int? = null): GradientDrawable =
   GradientDrawable().apply {
@@ -162,28 +202,63 @@ internal fun View.spaced(top: Int = 0, bottom: Int = 0, start: Int = 0, end: Int
   return this
 }
 
-/** A spring from the motion tokens driving [property] of this view to [target]. */
-internal fun View.spring(property: DynamicAnimation.ViewProperty, target: Float, spring: Spring, velocity: Float = 0f) {
+/** The token spring as a SpringForce resting at [target], with the mass folded into the stiffness. */
+internal fun Spring.force(target: Float): SpringForce =
+  SpringForce(target).setStiffness(forceStiffness).setDampingRatio(dampingRatio)
+
+/**
+ * A spring from the motion tokens driving [property] of this view to [target]. A spring already
+ * running on the same property is retargeted, so it keeps its velocity instead of restarting.
+ */
+internal fun View.spring(
+  property: DynamicAnimation.ViewProperty,
+  target: Float,
+  spring: Spring,
+  velocity: Float? = null,
+  onEnd: (() -> Unit)? = null,
+) {
   if (context.reducedMotion()) {
+    springs(this).remove(property)?.cancel()
     property.setValue(this, target)
+    onEnd?.invoke()
     return
   }
-  SpringAnimation(this, property).apply {
-    this.spring = SpringForce(target).setStiffness(spring.stiffness).setDampingRatio(spring.dampingRatio)
-    setStartVelocity(velocity)
-    start()
+  val running = springs(this)[property]
+  val animation = running ?: SpringAnimation(this, property).also { created ->
+    springs(this)[property] = created
+    created.addEndListener { _, _, _, _ -> springs(this).remove(property) }
   }
+  animation.spring = spring.force(target)
+  if (velocity != null) animation.setStartVelocity(velocity)
+  if (onEnd != null) {
+    animation.addEndListener(object : DynamicAnimation.OnAnimationEndListener {
+      override fun onAnimationEnd(done: DynamicAnimation<*>, canceled: Boolean, value: Float, speed: Float) {
+        done.removeEndListener(this)
+        if (!canceled) onEnd()
+      }
+    })
+  }
+  animation.start()
 }
 
-/** A single horizontal shake that settles on a spring, never a loop. Skipped under reduced motion. */
-internal fun View.shake(spring: Spring = Springs.bouncy) {
+private fun springs(view: View): HashMap<DynamicAnimation.ViewProperty, SpringAnimation> =
+  running.getOrPut(view) { HashMap() }
+
+// Weak keys, so a closed window's views are not kept alive by the springs that moved them.
+private val running = java.util.WeakHashMap<View, HashMap<DynamicAnimation.ViewProperty, SpringAnimation>>()
+
+/**
+ * "No": a sideways kick that rings on the shake spring and comes to rest where it started, as the
+ * kit plays it. The kick is a velocity, not a target, so the view never jumps. Skipped under
+ * reduced motion, where the words that go with it carry the meaning alone.
+ */
+internal fun View.shake(spring: Spring = Springs.shakeField, kick: Int = SHAKE_KICK) {
   if (context.reducedMotion()) return
-  translationX = context.dp(SHAKE_DISTANCE).toFloat()
-  spring(DynamicAnimation.TRANSLATION_X, 0f, spring, velocity = -context.dp(SHAKE_VELOCITY).toFloat())
+  spring(DynamicAnimation.TRANSLATION_X, 0f, spring, velocity = -context.dp(kick).toFloat())
 }
 
-private const val SHAKE_DISTANCE = 12
-private const val SHAKE_VELOCITY = 600
+// dp per second, as the kit kicks the word picker and the hold button.
+internal const val SHAKE_KICK = 800
 
 /** True in every build a user can install; only a debug build made with the fixtures flag lets capture through. */
 internal fun capturePolicyBlocks(): Boolean = CapturePolicy.blocked(BuildConfig.DEBUG, BuildConfig.DEV_FIXTURES)
@@ -208,7 +283,10 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
       }
-      window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Palette.canvas))
+      // The window itself is clear so the page can slide up over a scrim, as the kit's sheets do.
+      window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+      window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+      window.setWindowAnimations(0)
       WindowCompat.setDecorFitsSystemWindows(window, false)
       WindowCompat.getInsetsController(window, window.decorView).apply {
         isAppearanceLightStatusBars = false
@@ -230,8 +308,18 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
   /** A touch that nothing covered, before the views get it. */
   protected open fun onCleanTouch(event: MotionEvent) = Unit
 
+  private val scrim = View(context).apply {
+    setBackgroundColor(Palette.canvas)
+    alpha = 0f
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+  }
+  private val page = android.widget.FrameLayout(context).apply { setBackgroundColor(Palette.canvas) }
+  private var leaving = false
+
   // The view-level filter drops obscured touches too, but only this hook can tell the screen it happened.
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    // A page on its way out takes no more touches.
+    if (leaving) return true
     if (Overlay.isObscured(ev.flags)) {
       onObscuredTouch()
       return true
@@ -250,6 +338,41 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       WindowInsetsCompat.CONSUMED
     }
-    setContentView(content)
+    page.addView(content, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    val stage = android.widget.FrameLayout(context).apply {
+      addView(scrim, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+      addView(page, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+    setContentView(stage)
+  }
+
+  /** The page rises from the bottom edge on the smooth spring while the scrim behind it darkens. */
+  override fun onStart() {
+    super.onStart()
+    if (context.reducedMotion()) {
+      scrim.alpha = Sizes.SCRIM_ALPHA
+      return
+    }
+    page.translationY = context.resources.displayMetrics.heightPixels.toFloat()
+    page.spring(DynamicAnimation.TRANSLATION_Y, 0f, Springs.smooth)
+    scrim.spring(DynamicAnimation.ALPHA, Sizes.SCRIM_ALPHA, Springs.smooth)
+  }
+
+  /**
+   * Leaves the way it came, then closes. Whatever the subclass clears on dismiss is already gone
+   * before the page starts to move, because subclasses clear first and call this last.
+   */
+  override fun dismiss() {
+    if (leaving) return
+    if (!isShowing || context.reducedMotion() || !page.isAttachedToWindow) {
+      super.dismiss()
+      return
+    }
+    leaving = true
+    scrim.spring(DynamicAnimation.ALPHA, 0f, Springs.smooth)
+    page.spring(DynamicAnimation.TRANSLATION_Y, page.height.toFloat().coerceAtLeast(1f), Springs.smooth) {
+      leaving = false
+      super.dismiss()
+    }
   }
 }

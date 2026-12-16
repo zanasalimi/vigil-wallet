@@ -1,23 +1,21 @@
 package app.vigil.signer.ui
 
 import android.app.Activity
-import android.content.Context
-import android.os.Build
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import androidx.dynamicanimation.animation.DynamicAnimation
+import app.vigil.signer.core.CheckMark
 import app.vigil.signer.core.DetailField
-import app.vigil.signer.core.IntentCheck
-import app.vigil.signer.core.IntentStatus
 import app.vigil.signer.core.LineSeverity
 import app.vigil.signer.core.SheetAmount
+import app.vigil.signer.core.SheetChecks
 import app.vigil.signer.core.SheetFacts
 import app.vigil.signer.core.SheetLine
 import app.vigil.signer.core.SheetModel
@@ -41,12 +39,13 @@ internal sealed interface SheetEvent {
 }
 
 /**
- * The confirmation sheet. It draws only what the core put in [SheetModel], pins every warning
- * above the scroll area, and offers the control the outcome allows: a tap for Safe, a 1.2 s
- * hold for Caution and a longer one for a guarded change (two taps for a screen reader, Switch
- * Access or Voice Access), nothing for Blocked. It never decides an
- * outcome itself. A touch that arrives through another app's window takes the control away
- * until a clean touch lands on the header.
+ * The confirmation sheet, laid out as the kit's signing page: who asks, what it is, the amounts
+ * in a card, the details behind a toggle, then the checks landing one by one and the control
+ * at the end. It draws only what the core put in [SheetModel] and never decides an outcome
+ * itself. Every outcome that can be signed is held (two taps for a screen reader, Switch
+ * Access or Voice Access); Caution is held on a red control and Blocked has none. A touch
+ * that arrives through another app's window takes the control away until a clean touch lands
+ * on the header.
  */
 internal class ConfirmationSheet(
   private val host: Activity,
@@ -56,22 +55,36 @@ internal class ConfirmationSheet(
   val events = Channel<SheetEvent>(Channel.UNLIMITED)
 
   private val reverted = model.simulation is SimulationView.Reverted
-  private val controller = SheetController(outcome, reverted, twoStepInsteadOfHold = context.holdUnavailable())
+  private val reduced = context.reducedMotion()
+  private val controller = SheetController(
+    outcome,
+    reverted,
+    twoStepInsteadOfHold = context.holdUnavailable(),
+    checksPending = !reduced,
+  )
   private var stopWatching: () -> Unit = { }
   private val controlSlot = FrameLayout(context)
   private val warningSlot = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-  private val help = context.text(Copy.PRESENCE_HELP, 14f, Palette.warning)
-  private val failure = context.text(Copy.SIGN_FAILED, 14f, Palette.danger)
-  private val header: View = requesterRow()
+  private val help = context.text(Copy.PRESENCE_HELP, 14f, Palette.warningText).paragraph()
+  private val failure = context.text(Copy.SIGN_FAILED, 14f, Palette.dangerText).paragraph()
+  private val header: View = headerRow()
+  private val eyes = GuardianView(context, EYES_WIDTH, EYES_HEIGHT)
+  private val status = context.text(Copy.STATUS_CHECKING, STATUS_SP, Palette.textSecondary, weight = WEIGHT_MEDIUM)
+  private val checks = SheetChecks.checks(model, outcome, overlay = false, deviceWarning = IntegrityCache.warns)
+  private val checkRows = checks.map { CheckRowView(context, it.title) }
+  private val landings = mutableListOf<Runnable>()
   private var warningsExpanded = false
   private val disarm = Runnable {
     controller.disarm()
     renderControl()
   }
   private var armedShown = false
+  private val danger = outcome == OutcomeKind.Caution || reverted
 
   // One view serves both two-step labels, so screen-reader focus stays on it when it is armed.
-  private val twoStepButton: TextView by lazy { context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() }.testId("sign-confirm") }
+  private val twoStepButton: TextView by lazy {
+    context.pillButton(Copy.SIGN, if (danger) ButtonKind.Danger else ButtonKind.Primary) { tapped() }.testId("sign-confirm")
+  }
 
   init {
     setScreen(layout(), Copy.REVIEW_TRANSACTION)
@@ -85,12 +98,6 @@ internal class ConfirmationSheet(
         }
       },
     )
-    // Haptic on show: a warning for Caution, an error for Blocked, a light tap for Safe.
-    controlSlot.post {
-      controlSlot.performHapticFeedback(hapticFor(outcome))
-      // The pane title says a review opened; this says how it came out, which is what decides what to do next.
-      controlSlot.announceForAccessibility(outcomeLabel())
-    }
   }
 
   override fun onStart() {
@@ -101,36 +108,81 @@ internal class ConfirmationSheet(
       controller.assistiveTechChanged(context.holdUnavailable())
       if (before != controller.step) renderControl()
     }
+    if (controller.checksPending) scheduleChecks() else landAllChecks()
   }
 
   override fun onStop() {
     stopWatching()
     stopWatching = { }
     controlSlot.removeCallbacks(disarm)
+    landings.forEach(controlSlot::removeCallbacks)
+    landings.clear()
     super.onStop()
   }
 
-  private fun outcomeLabel(): String =
-    when (outcome) {
-      OutcomeKind.Safe -> Copy.BADGE_SAFE
-      OutcomeKind.Caution -> Copy.BADGE_CAUTION
-      OutcomeKind.Guarded -> Copy.BADGE_GUARDED
-      OutcomeKind.Blocked -> Copy.BADGE_BLOCKED
+  /**
+   * The kit's timing: the first answer lands after 650 ms and each next one 480 ms later, each
+   * with its own haptic. The control stays inactive until the last one has landed, so nobody
+   * signs past a check they never saw.
+   */
+  private fun scheduleChecks() {
+    eyes.setMood(GuardianMood.Scan)
+    checkRows.forEachIndexed { index, row ->
+      val land = Runnable {
+        land(row, index)
+        if (index == checkRows.lastIndex) checksLanded()
+      }
+      landings += land
+      controlSlot.postDelayed(land, FIRST_CHECK_MILLIS + index * NEXT_CHECK_MILLIS)
+    }
+    if (checkRows.isEmpty()) checksLanded()
+  }
+
+  /** With reduced motion every answer is there at once, and only the worst one is felt. */
+  private fun landAllChecks() {
+    checkRows.forEachIndexed { index, row -> row.resolve(checks[index].mark.status(), checks[index].value) }
+    worst()?.let { controlSlot.haptic(it) }
+    checksLanded()
+  }
+
+  private fun land(row: CheckRowView, index: Int) {
+    val check = checks[index]
+    row.resolve(check.mark.status(), check.value)
+    // A pass is a selection tick in the kit, which Android plays as a buzz, so it is left out.
+    when (check.mark) {
+      CheckMark.Pass -> Unit
+      CheckMark.Warn -> row.haptic(Haptic.Warning)
+      CheckMark.Fail -> row.haptic(Haptic.Error)
+    }
+  }
+
+  private fun worst(): Haptic? =
+    when {
+      checks.any { it.mark == CheckMark.Fail } -> Haptic.Error
+      checks.any { it.mark == CheckMark.Warn } -> Haptic.Warning
+      else -> null
     }
 
-  private fun hapticFor(outcome: OutcomeKind): Int =
-    when (outcome) {
-      OutcomeKind.Safe -> HapticFeedbackConstants.VIRTUAL_KEY
-      OutcomeKind.Caution, OutcomeKind.Guarded -> HapticFeedbackConstants.LONG_PRESS
-      OutcomeKind.Blocked -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
-    }
+  private fun checksLanded() {
+    landings.clear()
+    status.text = SheetChecks.status(outcome)
+    eyes.setMood(
+      when (outcome) {
+        OutcomeKind.Safe -> GuardianMood.Happy
+        OutcomeKind.Caution, OutcomeKind.Guarded -> GuardianMood.Warn
+        OutcomeKind.Blocked -> GuardianMood.Alarm
+      },
+    )
+    controller.checksShown()
+    renderControl()
+  }
 
   override fun onObscuredTouch() {
     if (controller.overlayDetected) return
     controller.overlayObscured()
     renderWarnings()
     renderControl()
-    controlSlot.performHapticFeedback(hapticFor(OutcomeKind.Blocked))
+    controlSlot.haptic(Haptic.Error)
     warningSlot.announceForAccessibility(Copy.reason(SheetFacts.OVERLAY))
   }
 
@@ -167,8 +219,7 @@ internal class ConfirmationSheet(
 
   /** The signature exists. A success tap tells a user who cannot see the screen it worked. */
   fun signed() {
-    val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
-    controlSlot.performHapticFeedback(constant)
+    controlSlot.haptic(Haptic.Success)
   }
 
   /** Signing failed after confirmation. Nothing was signed; the user can try again or reject. */
@@ -176,311 +227,289 @@ internal class ConfirmationSheet(
     controller.presenceCancelled()
     failure.visibility = View.VISIBLE
     failure.announceForAccessibility(Copy.SIGN_FAILED)
+    controlSlot.shake()
     renderControl()
   }
 
   private fun layout(): View {
-    val top = LinearLayout(context).apply {
+    val body = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(context.dp(Space.GUTTER), context.dp(Space.S4), context.dp(Space.GUTTER), context.dp(Space.S3))
-      addView(header)
-      addView(badge().spaced(top = Space.S3))
+      setPadding(context.dp(Space.GUTTER), 0, context.dp(Space.GUTTER), context.dp(BOTTOM_PADDING))
+      addView(context.text(SheetChecks.title(model), PAGE_TITLE_SP, tracking = PAGE_TITLE_TRACKING).asHeading().spaced(top = Space.S3, bottom = Space.S3_5))
       addView(warningSlot)
-      model.transaction?.let { addView(recipientBlock().spaced(top = Space.S3)) }
-      addView(context.text(model.chainName, 13f, Palette.textSecondary).spaced(top = Space.S3))
-    }
-    val scrolling = LinearLayout(context).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(context.dp(Space.GUTTER), context.dp(Space.S2), context.dp(Space.GUTTER), context.dp(Space.S4))
       addBody(this)
-    }
-    val bottom = LinearLayout(context).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(context.dp(Space.GUTTER), context.dp(Space.S3), context.dp(Space.GUTTER), context.dp(Space.S4))
-      background = context.roundedBackground(Palette.sheet, 0)
-      addView(help.apply { visibility = View.GONE })
-      addView(failure.apply { visibility = View.GONE })
-      addView(controlSlot.spaced(top = Space.S2))
-      addView(rejectButton().spaced(top = Space.S2))
+      addView(statusRow().spaced(top = Space.S5, bottom = Space.S2))
+      addView(LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        checkRows.forEach(::addView)
+      })
+      addView(help.apply { visibility = View.GONE }.spaced(top = Space.S3))
+      addView(failure.apply { visibility = View.GONE }.spaced(top = Space.S3))
+      addView(controlSlot.spaced(top = Space.S4))
     }
     return LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      background = context.roundedBackground(Palette.sheet, 0)
-      addView(BoundedScroll(context, PINNED_FRACTION).apply { addView(top) })
+      setBackgroundColor(Palette.canvas)
+      addView(header)
       addView(
-        EndAwareScroll(context, ::scrollState).apply { addView(scrolling) },
+        EndAwareScroll(context, ::scrollState).apply { addView(body) },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
       )
-      addView(bottom)
       testId("sign-sheet")
     }
   }
 
-  private fun requesterRow(): View =
-    context.column(
-      context.text(model.requester ?: Copy.YOU, 17f, bold = true).testId("sign-requester"),
-      context.text(model.from, 13f, Palette.textSecondary),
-    )
-
-  /** Colour is never the only signal: each outcome has its own word and glyph. */
-  private fun badge(): View {
-    val (glyph, label, tint, tintBackground) = when (outcome) {
-      OutcomeKind.Safe -> Quad("✓", Copy.BADGE_SAFE, Palette.safe, Palette.safeBackground)
-      OutcomeKind.Caution -> Quad("!", Copy.BADGE_CAUTION, Palette.warning, Palette.warningBackground)
-      OutcomeKind.Guarded -> Quad("!", Copy.BADGE_GUARDED, Palette.warning, Palette.warningBackground)
-      OutcomeKind.Blocked -> Quad("✕", Copy.BADGE_BLOCKED, Palette.danger, Palette.dangerBackground)
+  /** Who is asking, in the kit's domain chip, and the round close button. Both stay on screen. */
+  private fun headerRow(): View {
+    val verified = model.requester != null && DOMAIN_UNCONFIRMED !in model.codes
+    val name = context.text(model.requester ?: Copy.YOU, CHIP_SP, bold = true).apply {
+      // A look-alike domain differs by a letter, so the whole name is shown, never cut short.
+      maxLines = CHIP_LINES
+      ellipsize = null
+      testId("sign-requester")
     }
-    return context.text("$glyph  $label", 15f, tint, bold = true).apply {
-      // The glyph is decoration, so it is read as the word alone, and the badge is a heading to jump to.
-      contentDescription = label
-      asHeading()
-      background = context.roundedBackground(tintBackground, Radius.SM)
-      setPadding(context.dp(Space.S3), context.dp(Space.S2), context.dp(Space.S3), context.dp(Space.S2))
-      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-      testId("sign-badge")
+    val chip = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      background = context.roundedBackground(Palette.surface1, Radius.FULL)
+      minimumHeight = context.dp(CHIP_HEIGHT)
+      setPadding(context.dp(Space.S1), context.dp(Space.S1), context.dp(Space.S3), context.dp(Space.S1))
+      val fav = FrameLayout(context).apply {
+        background = context.roundedBackground(Palette.surface2, Radius.XS)
+        addView(GlyphView(context, Glyph.Link, Palette.textPrimary, FAV_ICON), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+      }
+      addView(fav, LinearLayout.LayoutParams(context.dp(FAV_SIZE), context.dp(FAV_SIZE)))
+      addView(name.spaced(start = Space.S2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      if (verified) {
+        addView(GlyphView(context, Glyph.CheckCircle, Palette.safe, CHECK_ICON).spaced(start = Space.S2))
+      }
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+      isFocusable = true
+      contentDescription = listOfNotNull(model.requester ?: Copy.YOU, Copy.DOMAIN_VERIFIED.takeIf { verified }).joinToString(", ")
+    }
+    val closeLabel = if (outcome == OutcomeKind.Blocked) Copy.CLOSE else Copy.REJECT
+    val close = context.iconButton(Glyph.Close, closeLabel) { events.trySend(SheetEvent.Reject) }
+      .testId(if (outcome == OutcomeKind.Blocked) "sign-close" else "sign-reject")
+    return LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(context.dp(Space.GUTTER), context.dp(Space.S2), context.dp(Space.S2), context.dp(Space.S1))
+      addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(Space.S3) })
+      addView(close)
     }
   }
 
-  /** Red first, then Caution; three rows at most, and the rest one tap away, never hidden. */
+  /** The eyes and one line that says how it came out, as the kit puts them above the checks. */
+  private fun statusRow(): View =
+    LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      eyes.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      addView(eyes, LinearLayout.LayoutParams(context.dp(EYES_WIDTH), context.dp(EYES_HEIGHT)))
+      addView(
+        status.apply {
+          asHeading()
+          accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+          testId("sign-badge")
+        }.spaced(start = Space.S2_5),
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+      )
+    }
+
+  /** Red first, then Caution; three at most, and the rest one tap away, never hidden. */
   private fun renderWarnings() {
     warningSlot.removeAllViews()
     val rows = SheetFacts.warnings(model, blocked = outcome == OutcomeKind.Blocked, overlay = controller.overlayDetected, deviceWarning = IntegrityCache.warns)
     val shown = if (warningsExpanded) rows else rows.take(MAX_PINNED)
-    shown.forEach { warningSlot.addView(warning(it).spaced(top = Space.S2)) }
+    shown.forEach { warningSlot.addView(warning(it).spaced(bottom = Space.S2)) }
     val hidden = rows.size - shown.size
     if (hidden > 0) {
       warningSlot.addView(
-        context.text(Copy.moreChecks(hidden), 14f, Palette.textSecondary).apply {
-          minHeight = context.dp(Sizes.TOUCH_MIN)
-          gravity = Gravity.CENTER_VERTICAL
-          isClickable = true
-          isFocusable = true
-          asButton()
-          setOnClickListener {
-            warningsExpanded = true
-            renderWarnings()
-          }
-        },
+        context.pillButton(Copy.moreChecks(hidden), ButtonKind.Secondary, ButtonSize.Small) {
+          warningsExpanded = true
+          renderWarnings()
+        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+          .spaced(bottom = Space.S2),
       )
     }
   }
 
-  /** A word and a glyph accompany the colour, and a screen reader hears the word first. */
+  /** A word and an icon accompany the colour, and a screen reader hears the word first. */
   private fun warning(line: SheetLine): View {
     val red = line.severity == LineSeverity.Red
-    val (tint, tintBackground) = if (red) Palette.danger to Palette.dangerBackground else Palette.warning to Palette.warningBackground
-    val word = if (red) Copy.BLOCKED_WORD else Copy.CHECK_WORD
-    val text = line.text.ifEmpty { Copy.reason(line.code.orEmpty()) ?: Copy.GENERIC_CAUTION }
-    return context.text("${if (red) "✕" else "!"}  $text", 14f, Palette.textPrimary).apply {
-      background = context.roundedBackground(tintBackground, Radius.SM, tint)
-      setPadding(context.dp(Space.S3), context.dp(Space.S3), context.dp(Space.S3), context.dp(Space.S3))
-      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-      contentDescription = "$word. $text"
-    }
+    val text = reasonText(line)
+    return context.banner(if (red) BannerKind.Danger else BannerKind.Warning, if (red) Copy.BLOCKED_WORD else Copy.CHECK_WORD, text)
   }
 
-  /** Who receives the funds, in full and above the fold; the details toggle must never hide it. */
-  private fun recipientBlock(): View =
-    context.column(
-      context.text(Copy.TO, 13f, Palette.textSecondary),
-      context.text(SheetFacts.recipient(model) ?: Copy.CONTRACT_CREATION, 15f, bold = true),
-    )
+  private fun reasonText(line: SheetLine): String =
+    line.text.ifEmpty { Copy.reason(line.code.orEmpty()) ?: Copy.GENERIC_CAUTION }
 
   private fun addBody(into: LinearLayout) {
-    SheetFacts.intentCheck(model)?.let { into.addView(intentBlock(it).spaced(bottom = Space.S2)) }
-    SheetFacts.infoLines(model).forEach {
-      into.addView(context.text(it.text, 14f, Palette.textSecondary).spaced(bottom = Space.S2))
+    model.transaction?.let { into.addView(transactionCard(it)) }
+    (model.simulation as? SimulationView.Success)?.approvals.orEmpty().filter { it.granted }.forEach { approval ->
+      val amount = if (approval.unlimited) SheetFacts.unlimitedShown(approval.amount) else approval.amount?.let(SheetFacts::shown) ?: Copy.UNREADABLE_AMOUNT
+      into.addView(context.card(context.listRow(Copy.APPROVES, sub = approval.spender, value = amount, valueColor = Palette.danger, lead = context.rowMark(Glyph.Key))).spaced(top = Space.S2))
     }
-    model.message?.let { into.addView(messageBlock(it)) }
+    (model.simulation as? SimulationView.Reverted)?.reason?.let {
+      into.addView(context.banner(BannerKind.Warning, Copy.SIM_REVERTED, it).spaced(top = Space.S2))
+    }
+    model.message?.let { into.addView(messageCard(it).spaced(top = Space.S2)) }
     val sections = SheetFacts.sections(model)
     if (sections.isNotEmpty()) {
-      if (model.typedData != null) into.addView(sectionHeader(Copy.SIGNING_WHAT))
+      if (model.typedData != null) into.addView(context.sectionHeading(Copy.SIGNING_WHAT))
       sections.forEach { into.addView(sectionCard(it).spaced(top = Space.S2)) }
-      if (model.typedData != null) into.addView(context.text(Copy.TYPED_CAPTION, 13f, Palette.textSecondary).spaced(top = Space.S2))
+      if (model.typedData != null) into.addView(context.text(Copy.TYPED_CAPTION, 13f, Palette.textSecondary).paragraph().spaced(top = Space.S2, start = Space.S1))
     }
-    when (val simulation = model.simulation) {
-      is SimulationView.Success -> {
-        into.addView(sectionHeader(Copy.PREDICTED))
-        if (simulation.deltas.isEmpty() && simulation.approvals.isEmpty()) {
-          into.addView(card(listOf(context.text(Copy.NOTHING_LEAVES, 15f, Palette.textSecondary))))
-        } else {
-          into.addView(card(simulation.deltas.map(::deltaRow)))
-        }
-        simulation.approvals.filter { it.granted }.forEach { approval ->
-          into.addView(
-            card(
-              listOf(
-                context.text(Copy.APPROVES, 13f, Palette.textSecondary),
-                context.text(approval.spender, 14f),
-                context.text(if (approval.unlimited) SheetFacts.unlimitedShown(approval.amount) else approval.amount?.let(SheetFacts::shown) ?: Copy.UNREADABLE_AMOUNT, 15f, Palette.danger, bold = true),
-              ),
-            ).spaced(top = Space.S2),
-          )
-        }
-      }
-      is SimulationView.Reverted -> simulation.reason?.let { into.addView(card(listOf(context.text(it, 14f, Palette.warning)))) }
-      else -> Unit
+    SheetFacts.infoLines(model).forEach {
+      into.addView(context.text(it.text, 14f, Palette.textSecondary).paragraph().spaced(top = Space.S2, start = Space.S1))
     }
-    model.transaction?.let { transaction ->
-      if (model.simulation == SimulationView.None || model.simulation == SimulationView.Failed) {
-        // With no verified check the exact amount still comes from the transaction itself.
-        val headline = SheetFacts.headline(model) ?: transaction.value
-        into.addView(card(listOf(context.text(SheetFacts.shown(headline), 17f, bold = true))).spaced(top = Space.S2))
-      }
-      into.addView(details(detailViews(transaction)).spaced(top = Space.S3))
-    }
-    if (model.typedData != null) into.addView(details(typedDetailViews()).spaced(top = Space.S3))
+    val details = model.transaction?.let(::transactionDetails).orEmpty() + SheetFacts.typedDetailRows(model).map { kv(it.path, it.value) }
+    if (details.isNotEmpty()) into.addView(detailsToggle(details).spaced(top = Space.S2))
   }
 
-  private fun sectionHeader(title: String): View =
-    context.text(title, 13f, Palette.textSecondary, bold = true).spaced(top = Space.SECTION_GAP, bottom = Space.S2)
+  /**
+   * What moves and where, as the kit's card rows. A verified simulation gives the amounts; with
+   * none, the exact amount still comes from the transaction itself. The party that receives the
+   * funds is a row of its own, in full.
+   */
+  private fun transactionCard(transaction: TransactionView): View {
+    val rows = mutableListOf<View>()
+    val simulation = model.simulation
+    if (simulation is SimulationView.Success) {
+      if (simulation.deltas.isEmpty() && simulation.approvals.isEmpty()) rows += context.listRow(Copy.NOTHING_LEAVES)
+      simulation.deltas.forEach { rows += deltaRow(it) }
+    } else {
+      val headline = SheetFacts.headline(model) ?: transaction.value
+      rows += context.listRow(Copy.YOU_SEND, value = SheetFacts.shown(headline))
+    }
+    val recipient = SheetFacts.recipient(model)
+    rows += context.listRow(
+      if (transaction.transfer == null && recipient != null && transaction.dataHex.isNotEmpty()) Copy.CONTRACT else Copy.TO,
+      sub = recipient ?: Copy.CONTRACT_CREATION,
+      lead = context.rowMark(Glyph.Link),
+    ).also { it.testId("sign-recipient") }
+    rows += context.listRow(Copy.NETWORK, sub = Copy.chainId(model.chainId.toString()), value = model.chainName)
+    rows += context.listRow(
+      Copy.NETWORK_FEE,
+      sub = Copy.feePaidTo(model.chainName),
+      value = transaction.feeCap.text,
+      valueSub = Copy.FEE_AT_MOST,
+      lead = context.rowMark(Glyph.Gas),
+    )
+    return context.card(*rows.toTypedArray())
+  }
 
-  /** The user's own answer and how the request compares with it. A word and a glyph carry the result. */
-  private fun intentBlock(check: IntentCheck): View {
-    val label = when (check.status) {
-      IntentStatus.Matches -> Copy.INTENT_MATCHES
-      IntentStatus.Mismatch -> Copy.INTENT_MISMATCH
-      IntentStatus.Unsure -> Copy.INTENT_UNSURE
-      IntentStatus.Changed -> Copy.INTENT_CHANGED
-      IntentStatus.Unavailable -> Copy.INTENT_UNAVAILABLE
-    }
-    val status = when (check.status) {
-      IntentStatus.Matches -> CheckStatus.Pass
-      IntentStatus.Mismatch -> CheckStatus.Fail
-      else -> CheckStatus.Warn
-    }
-    return card(listOf(context.text("${Copy.INTENT_SAID}: ${check.said}", 15f), context.checkRow(status, label, check.detail)))
+  /** A sign and a word come with the colour, so nothing depends on seeing green. */
+  private fun deltaRow(amount: SheetAmount): View {
+    val leaves = amount.text.startsWith("−") || amount.text.startsWith("-")
+    val shown = SheetFacts.shown(amount).let { if (leaves) it else "+" + it.removePrefix("+") }
+    return context.listRow(if (leaves) Copy.YOU_SEND else Copy.YOU_GET, value = shown, valueColor = if (leaves) Palette.textPrimary else Palette.safe)
   }
 
   private fun sectionCard(section: SheetSection): View {
-    val rows = mutableListOf<View>()
     val tint = when (section.tone) {
       Tone.Red -> Palette.danger
       Tone.Caution -> Palette.textPrimary
       Tone.Neutral -> Palette.textSecondary
     }
-    rows += context.text(section.title, 16f, tint, bold = true)
-    section.body?.let { rows += context.text(it, 14f, Palette.textSecondary) }
-    section.rows.forEach { rows += keyValue(it.path, it.value) }
-    val card = card(rows)
-    if (section.tone == Tone.Red) card.background = context.roundedBackground(Palette.dangerBackground, Radius.LG, Palette.danger)
+    val rows = mutableListOf<View>(context.text(section.title, SECTION_TITLE_SP, tint, bold = true).spaced(top = Space.S2_5))
+    section.body?.let { rows += context.text(it, 14f, Palette.textSecondary).paragraph().spaced(top = Space.S1) }
+    section.rows.forEach { rows += if (it.value.isEmpty()) context.text(it.path, 14f).spaced(top = Space.S2) else kv(it.path, it.value) }
+    rows.last().spaced(bottom = Space.S2_5)
+    val card = context.card(*rows.toTypedArray())
+    if (section.tone == Tone.Red) card.background = context.roundedBackground(Palette.dangerBackground, Radius.TILE)
     return card
   }
 
-  private fun keyValue(path: String, value: String): View =
-    if (value.isEmpty()) context.text(path, 14f) else detail(path, value)
-
-  private fun deltaRow(amount: SheetAmount): View {
-    val leaves = amount.text.startsWith("−") || amount.text.startsWith("-")
-    // A sign and a word accompany the colour, so nothing depends on seeing it.
-    val label = if (leaves) Copy.LEAVES else Copy.ARRIVES
-    val value = context.text(
-      SheetFacts.shown(amount).let { if (leaves) it else "+" + it.removePrefix("+") },
-      17f,
-      if (leaves) Palette.textPrimary else Palette.safe,
-      bold = true,
-      gravity = Gravity.END,
-    )
-    return LinearLayout(context).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-      minimumHeight = context.dp(Sizes.TOUCH_MIN)
-      addView(context.text(label, 16f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      addView(value)
-    }
-  }
-
-  private fun card(rows: List<View>): LinearLayout =
-    LinearLayout(context).apply {
-      orientation = LinearLayout.VERTICAL
-      background = context.roundedBackground(Palette.surface1, Radius.LG)
-      setPadding(context.dp(Space.S4), context.dp(Space.S3), context.dp(Space.S4), context.dp(Space.S3))
-      rows.forEachIndexed { index, row -> addView(row.also { if (index > 0) it.spaced(top = Space.S2) }) }
-    }
-
-  private fun messageBlock(text: String): View {
+  private fun messageCard(text: String): View {
     val capped = text.length > MESSAGE_LIMIT
-    val body = context.text(if (capped) text.take(MESSAGE_LIMIT) else text, 15f)
-    val block = LinearLayout(context).apply {
-      orientation = LinearLayout.VERTICAL
-      background = context.roundedBackground(Palette.surface1, Radius.LG)
-      setPadding(context.dp(Space.S4), context.dp(Space.S3), context.dp(Space.S4), context.dp(Space.S3))
-      addView(context.text(Copy.MESSAGE, 13f, Palette.textSecondary))
-      addView(body.spaced(top = Space.S1))
-    }
+    val body = context.text(if (capped) text.take(MESSAGE_LIMIT) else text, 15f).paragraph()
+    val card = context.card(
+      context.text(Copy.MESSAGE, 13f, Palette.textSecondary, bold = true).spaced(top = Space.S2_5),
+      body.spaced(top = Space.S1, bottom = Space.S2_5),
+    )
     if (capped) {
-      block.addView(
-        context.text("Show full message", 14f, Palette.textSecondary).apply {
-          minHeight = context.dp(Sizes.TOUCH_MIN)
-          gravity = Gravity.CENTER_VERTICAL
-          isClickable = true
-          isFocusable = true
-          asButton()
-          setOnClickListener {
+      card.addView(
+        context.pillButton(Copy.SHOW_FULL_MESSAGE, ButtonKind.Ghost, ButtonSize.Small) { }.also { more ->
+          more.setOnClickListener {
             body.text = text
-            visibility = View.GONE
+            more.visibility = View.GONE
           }
         },
       )
     }
-    return block
+    return card
   }
 
-  private fun detailViews(transaction: TransactionView): List<View> =
+  private fun transactionDetails(transaction: TransactionView): List<View> =
     SheetFacts.detailRows(model).map { (field, value) ->
-      val label = when (field) {
-        DetailField.Network -> Copy.NETWORK
-        DetailField.From -> Copy.FROM
-        DetailField.To -> if (transaction.transfer == null) Copy.TO else Copy.CONTRACT
-        DetailField.Recipient -> Copy.TO
-        DetailField.TransferAmount -> Copy.AMOUNT
-        DetailField.Nonce -> Copy.NONCE
-        DetailField.NetworkFee -> Copy.NETWORK_FEE
-        DetailField.L1Fee -> Copy.L1_FEE
-        DetailField.RawData -> Copy.RAW_DATA
+      when (field) {
+        DetailField.Network -> kv(Copy.NETWORK, value)
+        DetailField.From -> kv(Copy.FROM, value)
+        DetailField.To -> kv(if (transaction.transfer == null) Copy.TO else Copy.CONTRACT, value.ifEmpty { Copy.CONTRACT_CREATION })
+        DetailField.Recipient -> kv(Copy.TO, value)
+        DetailField.TransferAmount -> kv(Copy.AMOUNT, value)
+        DetailField.Nonce -> kv(Copy.NONCE, Copy.nonceRead(value))
+        DetailField.NetworkFee -> kv(Copy.NETWORK_FEE, value)
+        DetailField.L1Fee -> kv(Copy.L1_FEE, value)
+        DetailField.RawData -> kv(Copy.RAW_DATA, value)
       }
-      detail(label, value.ifEmpty { Copy.CONTRACT_CREATION })
-    }
+    } + kv(Copy.GAS_LIMIT, transaction.gasLimit.toString())
 
-  private fun typedDetailViews(): List<View> = SheetFacts.typedDetailRows(model).map { detail(it.path, it.value) }
-
-  private fun details(rows: List<View>): View {
+  /** The kit's details toggle: a grey label with a chevron that turns, and the rows below it. */
+  private fun detailsToggle(rows: List<View>): View {
     val list = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       visibility = View.GONE
       rows.forEach(::addView)
     }
-    val toggle = context.text(Copy.DETAILS, 15f, Palette.textSecondary).apply {
-      minHeight = context.dp(Sizes.TOUCH_MIN)
+    val chevron = GlyphView(context, Glyph.ChevronDown, Palette.textSecondary, CHEVRON)
+    val toggle = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = context.dp(Sizes.TOUCH_MIN)
+      setPadding(context.dp(Space.S1), 0, context.dp(Space.S1), 0)
+      addView(context.text(Copy.DETAILS, DETAILS_SP, Palette.textSecondary, bold = true))
+      addView(chevron.spaced(start = Space.S1))
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+      contentDescription = Copy.DETAILS
       isClickable = true
       isFocusable = true
       asToggleButton { list.visibility == View.VISIBLE }
+      pressable(soft = true)
       setOnClickListener {
-        list.visibility = if (list.visibility == View.GONE) View.VISIBLE else View.GONE
-        sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED)
+        val open = list.visibility == View.GONE
+        list.visibility = if (open) View.VISIBLE else View.GONE
+        chevron.spring(DynamicAnimation.ROTATION, if (open) HALF_TURN else 0f, Springs.smooth)
+        if (open) {
+          list.alpha = 0f
+          list.spring(DynamicAnimation.ALPHA, 1f, Springs.smooth)
+        }
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED)
       }
     }
     return context.column(toggle, list)
   }
 
-  private fun detail(label: String, value: String): View =
-    context.column(context.text(label, 12f, Palette.textSecondary), context.text(value, 14f)).also { it.spaced(top = Space.S2) }
-
-  private fun rejectButton(): View =
-    context.text(if (outcome == OutcomeKind.Blocked) Copy.CLOSE else Copy.REJECT, 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply {
-      minHeight = context.dp(Sizes.BUTTON_MD)
-      isClickable = true
+  /** One line of the details: a grey label and the value on the right, wrapped and never cut. */
+  private fun kv(label: String, value: String): View =
+    LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      setPadding(context.dp(Space.S1), context.dp(Space.S2), context.dp(Space.S1), context.dp(Space.S2))
+      addView(context.text(label, KV_SP, Palette.textSecondary), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      addView(
+        context.text(value, KV_SP, gravity = Gravity.END, weight = WEIGHT_MEDIUM).tabular(),
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(Space.S3) },
+      )
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
       isFocusable = true
-      asButton()
-      testId(if (outcome == OutcomeKind.Blocked) "sign-close" else "sign-reject")
-      setOnClickListener { events.trySend(SheetEvent.Reject) }
+      contentDescription = "$label, $value"
     }
 
   private fun renderControl() {
     val step = controller.step
     val twoStep = step as? SheetStep.Control
-    val reusable = !controller.overlayDetected && !controller.reviewPending &&
+    val reusable = !controller.overlayDetected && !controller.reviewPending && !controller.checksPending &&
       (twoStep?.gesture == Gesture.TwoStepSign || twoStep?.gesture == Gesture.TwoStepConfirm)
     if (reusable && controlSlot.getChildAt(0) === twoStepButton) {
       showTwoStepLabel(twoStep?.gesture == Gesture.TwoStepConfirm, announce = true)
@@ -491,40 +520,34 @@ internal class ConfirmationSheet(
     controlSlot.removeAllViews()
     // While something covers the sheet, no control is offered at all.
     if (controller.overlayDetected) {
-      controlSlot.addView(context.banner(BannerKind.Danger, Copy.OVERLAY_TITLE, Copy.OVERLAY_BODY))
+      put(context.banner(BannerKind.Danger, Copy.OVERLAY_TITLE, Copy.OVERLAY_BODY))
+      return
+    }
+    // The control waits, drawn but inactive, until the last check has landed.
+    if (controller.checksPending) {
+      if (step is SheetStep.Control) put(holdButton().apply { isEnabled = false })
       return
     }
     if (controller.reviewPending) {
-      controlSlot.addView(
-        context.text("ⓘ  ${Copy.SCROLL_TO_REVIEW}", 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply {
-          minHeight = context.dp(Sizes.BUTTON_LG)
-          background = context.roundedBackground(Palette.surface1, Radius.MD)
+      put(
+        context.pillButton(Copy.SCROLL_TO_REVIEW, ButtonKind.Secondary, glyph = Glyph.Info) { }.apply {
           // Unavailable is a state the system announces, so the text stays readable at full strength.
           isEnabled = false
-          isFocusable = true
-          contentDescription = Copy.SCROLL_TO_REVIEW
-          asButton()
         },
       )
       return
     }
     val view: View? = when (step) {
-      SheetStep.Blocked -> context.banner(BannerKind.Danger, Copy.SIGNING_BLOCKED, Copy.BLOCKED_BODY)
-      SheetStep.RevertGate -> context.text(Copy.SIGN_ANYWAY, 16f, Palette.warning, bold = true, gravity = Gravity.CENTER).apply {
-        minHeight = context.dp(Sizes.BUTTON_LG)
-        background = context.roundedBackground(Palette.surface1, Radius.MD, Palette.warning)
-        isClickable = true
-        isFocusable = true
-        asButton()
-        testId("sign-anyway")
-        setOnClickListener {
-          controller.signAnyway()
-          renderControl()
-        }
-      }
+      SheetStep.Blocked -> context.banner(BannerKind.Danger, Copy.SIGNING_BLOCKED, blockedReason())
+      SheetStep.RevertGate -> context.pillButton(Copy.SIGN_ANYWAY, ButtonKind.DangerSoft) {
+        controller.signAnyway()
+        renderControl()
+      }.testId("sign-anyway")
       is SheetStep.Acknowledge -> CheckBox(context).apply {
         text = Copy.ACKNOWLEDGE_FAILURE
         setTextColor(Palette.textPrimary)
+        typeface = context.face(WEIGHT_MEDIUM)
+        buttonTintList = android.content.res.ColorStateList.valueOf(Palette.warning)
         isChecked = step.ticked
         minHeight = context.dp(Sizes.TOUCH_MIN)
         setOnCheckedChangeListener { _, ticked ->
@@ -533,20 +556,41 @@ internal class ConfirmationSheet(
         }
       }
       is SheetStep.Control -> when (step.gesture) {
-        Gesture.Tap -> context.primaryButton(Copy.SIGN, Palette.confirm, Palette.onConfirm) { tapped() }.testId("sign-confirm")
         Gesture.TwoStepSign, Gesture.TwoStepConfirm -> twoStepButton.also { showTwoStepLabel(step.gesture == Gesture.TwoStepConfirm, announce = false) }
-        Gesture.Hold -> HoldButton(
-          context,
-          if (controller.requiresPin) Copy.GUARDED_HOLD else Copy.HOLD_TO_SIGN,
-          outcome.holdMillis,
-          onAssistiveSign = ::armedFromAction,
-        ) { if (controller.holdCompleted()) events.trySend(SheetEvent.RequestPresence) }.testId("sign-hold")
+        Gesture.Hold -> holdButton()
       }
       SheetStep.Presence -> null
-      SheetStep.Signing -> context.text(Copy.SIGNING, 16f, Palette.textSecondary, gravity = Gravity.CENTER).apply { minHeight = context.dp(Sizes.BUTTON_LG) }
+      SheetStep.Signing -> context.text(Copy.SIGNING, 16f, Palette.textSecondary, bold = true, gravity = Gravity.CENTER).apply { minHeight = context.dp(Sizes.BUTTON_LG) }
     }
-    if (view != null) controlSlot.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    if (view != null) put(view)
   }
+
+  private fun put(view: View) {
+    controlSlot.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+  }
+
+  /** White for a clear request; red and "Hold to sign anyway" when the checks could not be sure. */
+  private fun holdButton(): HoldButton {
+    val label = when {
+      controller.requiresPin -> Copy.GUARDED_HOLD
+      danger -> Copy.HOLD_ANYWAY
+      else -> Copy.HOLD_TO_SIGN
+    }
+    return HoldButton(
+      context,
+      label,
+      outcome.holdMillis,
+      onAssistiveSign = ::armedFromAction,
+      kind = if (danger) HoldKind.Danger else HoldKind.Primary,
+    ) { if (controller.holdCompleted()) events.trySend(SheetEvent.RequestPresence) }.testId("sign-hold")
+  }
+
+  /** The first red reason says why in the user's terms; the generic line covers the rest. */
+  private fun blockedReason(): String =
+    SheetFacts.warnings(model, blocked = true, overlay = false, deviceWarning = false)
+      .firstOrNull { it.severity == LineSeverity.Red }
+      ?.let(::reasonText)
+      ?: Copy.BLOCKED_BODY
 
   /** Same view, new label: replacing it would drop the user's screen-reader focus. */
   private fun showTwoStepLabel(armed: Boolean, announce: Boolean) {
@@ -573,20 +617,35 @@ internal class ConfirmationSheet(
     if (controller.tap()) events.trySend(SheetEvent.RequestPresence) else renderControl()
   }
 
-
-  private data class Quad(val glyph: String, val label: String, val tint: Int, val tintBackground: Int)
+  private fun CheckMark.status(): CheckStatus =
+    when (this) {
+      CheckMark.Pass -> CheckStatus.Pass
+      CheckMark.Warn -> CheckStatus.Warn
+      CheckMark.Fail -> CheckStatus.Fail
+    }
 
   private companion object {
     const val MESSAGE_LIMIT = 4096
     const val MAX_PINNED = 3
-    const val PINNED_FRACTION = 0.4f
-  }
-}
-
-/** A scroll view that never takes more than a fraction of the screen, so the control below stays in reach. */
-private class BoundedScroll(context: Context, private val fraction: Float) : ScrollView(context) {
-  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    val limit = (resources.displayMetrics.heightPixels * fraction).toInt()
-    super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST))
+    const val FIRST_CHECK_MILLIS = 650L
+    const val NEXT_CHECK_MILLIS = 480L
+    const val DOMAIN_UNCONFIRMED = "dapp_domain_unconfirmed"
+    const val PAGE_TITLE_SP = 30f
+    const val PAGE_TITLE_TRACKING = -0.04f
+    const val STATUS_SP = 14.5f
+    const val EYES_WIDTH = 56
+    const val EYES_HEIGHT = 32
+    const val CHIP_SP = 14f
+    const val CHIP_LINES = 2
+    const val CHIP_HEIGHT = 36
+    const val FAV_SIZE = 28
+    const val FAV_ICON = 14
+    const val CHECK_ICON = 16
+    const val SECTION_TITLE_SP = 16.5f
+    const val DETAILS_SP = 14f
+    const val KV_SP = 14f
+    const val CHEVRON = 16
+    const val HALF_TURN = 180f
+    const val BOTTOM_PADDING = 30
   }
 }

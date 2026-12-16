@@ -586,7 +586,7 @@ final class SignerController: SecretHost {
     let open = try requireSession()
     let words = try lookup()
     var packed: Data?
-    let accepted = await askSecret(SecretWindowSpec(title: Copy.revealTitle, label: Copy.passwordCurrent)) {
+    let accepted = await askSecret(SecretWindowSpec(title: Copy.passwordCurrent, label: Copy.passwordCurrent)) {
       [weak self] entered in
       guard let self else { return .retry(.message(Copy.passwordFailed)) }
       if let refused = self.beginAttempt() { return refused }
@@ -605,7 +605,7 @@ final class SignerController: SecretHost {
     if DeviceCapabilities.hasScreenLock() {
       let context = LAContext()
       let ok = (try? await context.evaluatePolicy(
-        .deviceOwnerAuthentication, localizedReason: Copy.revealTitle)) ?? false
+        .deviceOwnerAuthentication, localizedReason: Copy.presenceTitle)) ?? false
       if !ok { return "cancelled" }
     }
     guard var phrase = try? SeedWords.unpack(revealed) else { return "failed" }
@@ -1399,7 +1399,7 @@ final class SignerController: SecretHost {
         }
         if result == .passed { checked = true }
       }
-    } while next == .checkRequested
+    } while next == .checkRequested && !checked
     if checked {
       do { try markGuardianWordsChecked(open) } catch { return "failed" }
       return "checked"

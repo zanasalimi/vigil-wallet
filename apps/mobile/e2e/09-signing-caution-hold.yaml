@@ -24,9 +24,11 @@ env:
 - assertVisible:
     id: sign-requester
     text: app.example.org
-- assertVisible:
-    id: sign-badge
-    text: Check this
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: Couldn't be sure. Your call.
+    timeout: 10000
 - assertVisible: 'Signs this message: ${MESSAGE}'
 - assertVisible: ${MESSAGE}
 - assertNotVisible:
@@ -93,9 +95,11 @@ env:
     visible:
       id: sign-sheet
     timeout: 60000
-- assertVisible:
-    id: sign-badge
-    text: Check this
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: Couldn't be sure. Your call.
+    timeout: 10000
 - assertVisible: '.*Calls a function Vigil does not recognise.*'
 # A transaction offers the control only once its whole review has been scrolled through.
 - scrollUntilVisible:
