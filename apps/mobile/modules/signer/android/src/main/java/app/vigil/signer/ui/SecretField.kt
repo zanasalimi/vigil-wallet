@@ -684,7 +684,8 @@ private class StrengthMeter(context: Context) : LinearLayout(context) {
     }
     addView(bars, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     word.minWidth = context.dp(WORD_MIN_WIDTH)
-    addView(word.spaced(start = Space.S3))
+    // Wrap, not the default match: the label must leave the bars the rest of the row.
+    addView(word, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(Space.S3) })
   }
 
   private companion object {
