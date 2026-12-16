@@ -45,6 +45,9 @@ pub const BOOK_VERSION: u8 = 1;
 pub const MAX_ATTEMPTS: usize = 8;
 /// Guardian keys a persona derives, one per guardian pairing.
 pub const GUARDIAN_KEYS: u8 = 64;
+/// Wallet accounts `0..OWNER_ACCOUNTS` can own a vault: the ones the wallet list can hold,
+/// so a seed recovery finds every owner again.
+pub const OWNER_ACCOUNTS: u32 = 64;
 
 const RESTORED_DOMAIN: &[u8] = b"vigil-restored-pairing-v1";
 /// A restored pairing never exchanged keys, so it holds this key that matches no signature.
@@ -666,7 +669,7 @@ impl PairingBook {
     pub fn paired(&self, record: PairedRecord, key: PairKey) -> Result<Self, BookError> {
         let role = VaultRole::from_pair_role(record.role);
         match (role, key) {
-            (VaultRole::Owner, PairKey::Account { .. }) => {}
+            (VaultRole::Owner, PairKey::Account { index }) if index < OWNER_ACCOUNTS => {}
             (VaultRole::Guardian, PairKey::Guardian { key, address }) => {
                 if address != record.own {
                     return Err(BookError::Mismatch);
@@ -1088,6 +1091,9 @@ impl PairingBook {
         reads: &VaultSnapshot,
         vouched: bool,
     ) -> Result<Recovered, BookError> {
+        if vault.role == VaultRole::Owner && vault.account >= OWNER_ACCOUNTS {
+            return Err(BookError::WrongState);
+        }
         let config = &vault.config;
         let matched = candidates.iter().fold(None, |found, (key, address)| {
             if *address == config.guardian {

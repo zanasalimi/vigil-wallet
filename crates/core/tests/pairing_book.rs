@@ -1406,3 +1406,35 @@ fn owner_indices_name_owner_pairings_in_force_only() {
     let guardian = guarding(&PairingBook::empty(), &pairing.guardian, 0, 1).0;
     assert!(guardian.owner_indices().is_empty());
 }
+
+#[test]
+fn an_owner_account_past_the_wallet_limit_is_refused() {
+    let owner = pairing(1, 10).owner;
+    assert_eq!(
+        PairingBook::empty().paired(owner.clone(), PairKey::Account { index: 64 }),
+        Err(BookError::WrongState)
+    );
+    assert!(
+        PairingBook::empty()
+            .paired(owner, PairKey::Account { index: 63 })
+            .is_ok()
+    );
+    let found = planned(&pairing(1, 30).owner, salt(9));
+    let vault = |account| RecoveredVault {
+        role: VaultRole::Owner,
+        account,
+        config: found.clone(),
+        found_at: 5,
+    };
+    assert_eq!(
+        PairingBook::empty()
+            .recovered(&[], &vault(64), &healthy(&found), true)
+            .err(),
+        Some(BookError::WrongState)
+    );
+    assert!(
+        PairingBook::empty()
+            .recovered(&[], &vault(63), &healthy(&found), true)
+            .is_ok()
+    );
+}

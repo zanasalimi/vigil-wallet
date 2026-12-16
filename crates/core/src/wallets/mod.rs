@@ -20,7 +20,7 @@ pub use name::{NameProblem, WalletName};
 
 pub const MAX_WALLETS: usize = 8;
 /// Derived accounts `m/44'/60'/0'/0/0..=63`; an index is never handed out twice.
-pub const DERIVED_LIMIT: u32 = 64;
+pub const DERIVED_LIMIT: u32 = crate::pairing::OWNER_ACCOUNTS;
 /// Counted as owner names are: characters that are not combining marks.
 pub const NAME_MAX_CHARS: usize = 24;
 /// UTF-8 bytes after normalisation.

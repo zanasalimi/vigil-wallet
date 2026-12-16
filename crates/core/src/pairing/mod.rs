@@ -32,10 +32,10 @@ use sha2::{Digest, Sha256};
 #[cfg(feature = "signer")]
 pub use book::{
     BOOK_VERSION, BookError, BookPairing, BookView, DelayReads, GUARDIAN_KEYS, GuardianKey,
-    MAX_ATTEMPTS, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS, PairKey, PairingBook,
-    PairingId, PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan, SuccessorView,
-    VAULT_SLOTS, VaultKey, VaultPin, VaultRole, VaultSlot, VaultView, check_not_self,
-    holds_own_key,
+    MAX_ATTEMPTS, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS, OWNER_ACCOUNTS, PairKey,
+    PairingBook, PairingId, PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan,
+    SuccessorView, VAULT_SLOTS, VaultKey, VaultPin, VaultRole, VaultSlot, VaultView,
+    check_not_self, holds_own_key,
 };
 pub use exchange::{
     ReleaseRequest, release_reply, release_request, verify_release_reply, verify_release_request,
