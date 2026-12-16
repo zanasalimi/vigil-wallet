@@ -132,7 +132,9 @@ describe('HistoryScreen', () => {
       expect(screen.getByText('Today')).toBeOnTheScreen();
       expect(screen.getAllByText('Sent')).toHaveLength(2);
       expect(screen.getByText(/^To 0x2222…\u20602222/)).toBeOnTheScreen();
-      expect(screen.getByText('Confirmed')).toBeOnTheScreen();
+      // The tick on the icon carries the state, as in the design; the word is for screen readers.
+      expect(screen.queryByText('Confirmed')).toBeNull();
+      expect(screen.getByLabelText(/Confirmed/)).toBeOnTheScreen();
     });
 
     it('counts a pending send in seconds', async () => {

@@ -99,7 +99,9 @@ export const ActivityRow = memo(function ActivityRow({
         {...(isApproval(entry)
           ? {}
           : { value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}` })}
-        badge={{ label: statusText[entry.status], variant: statusBadge[entry.status] }}
+        {...(entry.status === 'confirmed'
+          ? { spokenContext: statusText.confirmed }
+          : { badge: { label: statusText[entry.status], variant: statusBadge[entry.status] } })}
         valueTone={
           entry.status === 'failed'
             ? 'danger'
