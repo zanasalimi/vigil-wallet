@@ -99,6 +99,7 @@ export function createBaseServices(
       guardianWordsCalls(vault),
     ),
     connectivity: createStore<ConnectivityState>({ offline: false }),
+    device: netInfoConnectivity,
     platform: createPlatform(),
     nowMs: Date.now,
   };

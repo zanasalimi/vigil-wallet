@@ -1,4 +1,4 @@
-import type { ChainAccess } from '../../src/rpc/access';
+import type { ChainAccess, ConnectivitySource } from '../../src/rpc/access';
 import type { ChainReader } from '../../src/rpc/reader';
 import { createStore } from '../../src/store/store';
 import { emptyPersona } from '../../src/store/persona';
@@ -118,6 +118,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     alerts: createAlertServices({ matcher: fakeMatcher }),
     native: noPendingNative,
     connectivity: createStore<ConnectivityState>({ offline: false }),
+    device: { subscribe: () => () => undefined },
     platform: {
       copyText: (text) => {
         copied.push(text);
@@ -136,5 +137,26 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     copied,
     shared,
     ...overrides,
+  };
+}
+
+/** A device connection the test flips by hand. It reports its state to each new listener, as the system does. */
+export function controllableDevice(online = true): ConnectivitySource & {
+  set(next: boolean): void;
+} {
+  const listeners = new Set<(online: boolean) => void>();
+  let current = online;
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      listener(current);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: (next) => {
+      current = next;
+      for (const listener of listeners) listener(next);
+    },
   };
 }

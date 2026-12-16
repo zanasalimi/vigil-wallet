@@ -1,7 +1,12 @@
 import { act, renderHook } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
-import { accessWith, testAccount, testServices } from '../../test/fakes/services';
+import {
+  accessWith,
+  controllableDevice,
+  testAccount,
+  testServices,
+} from '../../test/fakes/services';
 import { fakeReader } from '../../test/fakes/reader';
 import { balanceKey } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
@@ -123,5 +128,59 @@ describe('useHomeData', () => {
       await result.current.refresh();
     });
     expect(reads - before).toBe(10);
+  });
+
+  it('goes offline the moment the device loses its connection, before any read fails', async () => {
+    const device = controllableDevice(true);
+    const services = testServices({
+      device,
+      access: accessWith([node('a', 1n), node('b', 1n)]),
+    });
+    const { result } = await renderHook(() => useHomeData(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(result.current.status).toBe('ready');
+    await act(() => {
+      device.set(false);
+    });
+    expect(result.current.status).toBe('offline');
+  });
+
+  it('stays offline through a poll while the device has no connection', async () => {
+    const device = controllableDevice(false);
+    const services = testServices({
+      device,
+      access: accessWith([node('a', 1n), node('b', 1n)]),
+    });
+    const { result } = await renderHook(() => useHomeData(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(result.current.status).toBe('offline');
+  });
+
+  it('reloads and leaves offline as soon as the connection returns', async () => {
+    const device = controllableDevice(false);
+    const services = testServices({
+      device,
+      access: accessWith([node('a', 1n), node('b', 1n)]),
+    });
+    const { result } = await renderHook(() => useHomeData(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    await act(async () => {
+      device.set(true);
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(result.current.status).toBe('ready');
+    expect(services.connectivity.get().offline).toBe(false);
   });
 });

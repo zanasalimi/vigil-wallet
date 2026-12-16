@@ -1,7 +1,7 @@
 import type { ClipboardGuard } from '../address/clipboard';
 import type { Address } from 'viem';
 
-import type { ChainAccess } from '../rpc/access';
+import type { ChainAccess, ConnectivitySource } from '../rpc/access';
 import type { HistoryRange, HistoryResult, PriceResult, PriceSnapshot } from '../prices/prices';
 import type { SignerRef, TransactionSigner } from '../signing/signer';
 import type { PersonaData } from '../store/persona';
@@ -80,6 +80,8 @@ export interface WalletServices {
   alerts: AlertServices;
   native: PendingNativeCalls;
   connectivity: Store<ConnectivityState>;
+  /** The phone's own connection, as the system reports it. */
+  device: ConnectivitySource;
   platform: PlatformServices;
   /** Addresses Vigil copied and pasted, in memory for this unlocked session only. */
   clipboard: ClipboardGuard;

@@ -34,6 +34,7 @@ export function useHomeData(account: Address): HomeData {
   const [refreshing, setRefreshing] = useState(false);
   const lastRun = useRef(new Map<number, number>());
   const unreachableRef = useRef(new Set<number>());
+  const deviceOnline = useRef(true);
   const personaRef = useRef(persona);
   personaRef.current = persona;
 
@@ -61,14 +62,30 @@ export function useHomeData(account: Address): HomeData {
     [account, wallet],
   );
 
+  // A phone that reports no connection is offline at once; waiting for every read to time out
+  // would leave the screen looking live for the length of the slowest request.
+  const publishConnectivity = useCallback(() => {
+    wallet.connectivity.set({
+      offline:
+        !deviceOnline.current || chains.every((chain) => unreachableRef.current.has(chain.id)),
+    });
+  }, [chains, wallet.connectivity]);
+
   const refresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all(chains.map((chain) => run(chain)));
-    wallet.connectivity.set({
-      offline: chains.every((chain) => unreachableRef.current.has(chain.id)),
-    });
+    publishConnectivity();
     setRefreshing(false);
-  }, [chains, run, wallet.connectivity]);
+  }, [chains, publishConnectivity, run]);
+
+  useEffect(() => {
+    return wallet.device.subscribe((online) => {
+      const returned = online && !deviceOnline.current;
+      deviceOnline.current = online;
+      publishConnectivity();
+      if (returned) void refresh();
+    });
+  }, [publishConnectivity, refresh, wallet.device]);
 
   useEffect(() => {
     let live = AppState.currentState !== 'background';
@@ -82,9 +99,7 @@ export function useHomeData(account: Address): HomeData {
       );
       if (due.length === 0) return;
       void Promise.all(due.map((chain) => run(chain))).then(() => {
-        wallet.connectivity.set({
-          offline: chains.every((chain) => unreachableRef.current.has(chain.id)),
-        });
+        publishConnectivity();
       });
     };
     tick();
@@ -97,7 +112,7 @@ export function useHomeData(account: Address): HomeData {
       clearInterval(timer);
       subscription.remove();
     };
-  }, [active.id, chains, run, wallet]);
+  }, [active.id, chains, publishConnectivity, run, wallet]);
 
   const snapshots = Object.fromEntries(
     chains.map((chain) => [String(chain.id), persona.balances[balanceKey(chain.id, account)]]),
