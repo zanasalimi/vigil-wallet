@@ -10,7 +10,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import Svg, { Ellipse, Mask, Polygon, Rect } from 'react-native-svg';
+import Svg, { Ellipse, Mask, Path, Rect } from 'react-native-svg';
 
 import { copy } from '../copy/copy';
 import { spring, theme, type SpringName } from '../theme';
@@ -33,7 +33,7 @@ import { useReducedMotion } from './useReducedMotion';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 const AnimatedEllipse = Animated.createAnimatedComponent(Ellipse);
-const AnimatedPolygon = Animated.createAnimatedComponent(Polygon);
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 function move(name: SpringName, target: number): number {
   'worklet';
@@ -66,15 +66,17 @@ function Eye({ side, frame, color, width, height, maskId }: EyeProps) {
     const g = eyeGeometry(side, frame.value, width, height).arch;
     return g === null ? { cx: 0, cy: 0, rx: 0, ry: 0 } : { cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry };
   });
+  // A path and not a polygon: the polygon turns its points into a path in JavaScript, so an
+  // animated points value never reaches the native view.
   const slice = useAnimatedProps(() => ({
-    points: eyeGeometry(side, frame.value, width, height).slice ?? '0,0 0,0 0,0',
+    d: eyeGeometry(side, frame.value, width, height).slice ?? 'M0,0',
   }));
   return (
     <>
       <Mask id={maskId} width={width} height={height} maskUnits="userSpaceOnUse">
         <Rect width={width} height={height} fill={shown} />
         <AnimatedEllipse animatedProps={arch} fill={carved} />
-        <AnimatedPolygon animatedProps={slice} fill={carved} />
+        <AnimatedPath animatedProps={slice} fill={carved} />
       </Mask>
       <AnimatedRect animatedProps={body} mask={`url(#${maskId})`} />
     </>
@@ -193,9 +195,12 @@ export function GuardianMark({
     ly.value = move('gentle', Math.max(-1, Math.min(1, lookY ?? 0)) * lookReach.y);
   }, [lookX, lookY, mood, reduced]);
 
+  // Keyed on resting and not on the mood: stopping the loop between a blink and its reopening
+  // would leave the lids shut, which is what a wrong password used to do to the lock screen.
+  const resting = mood === 'sleep';
   useEffect(() => {
-    if (reduced || mood === 'sleep') return;
-    return startBlinkLoop({
+    if (reduced || resting) return;
+    const stop = startBlinkLoop({
       blink: () => {
         blink.value = move('blink', 1);
       },
@@ -208,7 +213,11 @@ export function GuardianMark({
         clearTimeout(handle as ReturnType<typeof setTimeout>);
       },
     });
-  }, [mood, reduced]);
+    return () => {
+      stop();
+      blink.value = move('blink', 0);
+    };
+  }, [resting, reduced]);
 
   useEffect(() => {
     if (reduced || blinkSignal === 0) return undefined;

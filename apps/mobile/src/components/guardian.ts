@@ -96,7 +96,7 @@ export interface EyeGeometry {
   radius: number;
   /** The ellipse that carves the bottom away, or null when the eye is not smiling. */
   arch: { cx: number; cy: number; rx: number; ry: number } | null;
-  /** The polygon that slices the top for worry, as an SVG points string, or null. */
+  /** The polygon that slices the top for worry, as SVG path data, or null. */
   slice: string | null;
 }
 
@@ -155,7 +155,7 @@ export function eyeGeometry(
     const left = cx - rx - 3;
     const right = cx + rx + 3;
     const top = cy - ry - 3;
-    slice = `${String(left)},${String(top)} ${String(right)},${String(top)} ${String(right)},${String(cy + edge + side * lean)} ${String(left)},${String(cy + edge - side * lean)}`;
+    slice = `M${String(left)},${String(top)} L${String(right)},${String(top)} L${String(right)},${String(cy + edge + side * lean)} L${String(left)},${String(cy + edge - side * lean)} Z`;
   }
 
   return {

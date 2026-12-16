@@ -81,6 +81,16 @@ describe('GuardianMark', () => {
     expect(blinkTimers(spy)).toBe(1);
   });
 
+  it('keeps one blink loop across mood changes, so a shut lid is never left shut', async () => {
+    jest.useFakeTimers();
+    const spy = jest.spyOn(globalThis, 'setTimeout');
+    const view = await render(<GuardianMark mood="idle" />);
+    expect(blinkTimers(spy)).toBe(1);
+    await view.rerender(<GuardianMark mood="warn" />);
+    await view.rerender(<GuardianMark mood="idle" />);
+    expect(blinkTimers(spy)).toBe(1);
+  });
+
   it('shows the mood and schedules no blinks when reduce motion is on', async () => {
     jest.useFakeTimers();
     jest.spyOn(reduced, 'useReducedMotion').mockReturnValue(true);
