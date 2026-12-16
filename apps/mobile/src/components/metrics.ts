@@ -54,3 +54,32 @@ export const identiconSmall = 32;
 
 /** Room the native password field needs for its fields, strength meter and submit button. */
 export const secretFieldHeight = theme.size['touch-min-android'] * 5;
+
+// Sizes the design kit draws that design-system/tokens.json has no entry for yet.
+
+/** Round plate holding the icon of a banner, and of a dialog. */
+export const bannerDisc = 40;
+export const dialogDisc = 48;
+/** Round icon buttons: the regular one and the small one used in banners and sheet headers. */
+export const iconButtonSize = 44;
+export const iconButtonSmall = 36;
+export const chipHeight = 38;
+/** A chip that starts with a logo or avatar insets that picture by this much. */
+export const chipPictureInset = 6;
+export const dialogWidth = 290;
+/** A list row on its own, as opposed to one inside a card (`row-min`). */
+export const rowTallHeight = 68;
+/** The grabber's tap area at the top of a sheet. */
+export const sheetGrabHeight = 22;
+/** Android's grabber is slightly smaller than iOS's. */
+export const sheetHandleMaterial = { width: 32, height: 4 } as const;
+/** The Android navigation bar above the system inset, with its icon pill and icon. */
+export const navBarHeight = 72;
+export const navBarMinInset = 16;
+export const navIndicator = { width: 64, height: 32 } as const;
+export const navIconSize = 24;
+/** The iOS toast starts as the Dynamic Island and grows to a capsule. */
+export const island = {
+  closed: { width: 124, height: 36 },
+  open: { width: 354, height: 64 },
+} as const;
