@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
+import { theme } from '../theme';
 import { Screen } from './Screen';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -9,6 +10,15 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 describe('Screen', () => {
+  it('starts below the kit status bar even when the system inset is smaller', async () => {
+    await render(
+      <Screen title="Receive">
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByTestId('screen')).toHaveStyle({ paddingTop: theme.size['status-bar-ios'] });
+  });
+
   it('centres the title in the bar by default and offers back', async () => {
     const onBack = jest.fn();
     await render(

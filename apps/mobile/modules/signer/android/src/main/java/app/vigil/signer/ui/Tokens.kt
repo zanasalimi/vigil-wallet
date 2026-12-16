@@ -105,6 +105,8 @@ internal object Sizes {
   const val SCAN_FRAME = 240
   const val FRAME_DOT_WIDTH = 22
   const val CHART_HEIGHT = 200
+  const val STATUS_BAR_ANDROID = 40
+  const val STATUS_BAR_IOS = 54
   const val TAB_BAR = 64
   const val NAV_BAR = 72
   const val GUARD_PILL = 30

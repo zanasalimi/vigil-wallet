@@ -227,6 +227,8 @@ export const tokens = {
     'scan-frame': 240,
     'sheet-handle-height': 5,
     'sheet-handle-width': 38,
+    'status-bar-android': 40,
+    'status-bar-ios': 54,
     'tab-bar': 64,
     'touch-min-android': 48,
     'touch-min-ios': 44,

@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   columnWidth,
   isCompactHeight,
+  pageTop,
   sideInset,
   windowClassFor,
   type ColumnKind,
@@ -19,6 +20,8 @@ export interface Layout {
   height: number;
   windowClass: WindowClass;
   compactHeight: boolean;
+  /** Where a page starts: below the system inset and never above the kit's status bar. */
+  top: number;
   /** Width of the centred content column for screens. */
   column: number;
 }
@@ -30,13 +33,15 @@ export interface Layout {
 export function useLayout(kind: ColumnKind = 'screen'): Layout {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const compactHeight = isCompactHeight(height);
   return {
     insets,
     side: sideInset(insets),
     width,
     height,
     windowClass: windowClassFor(width),
-    compactHeight: isCompactHeight(height),
+    compactHeight,
+    top: pageTop(insets.top, compactHeight),
     column: columnWidth(width, kind),
   };
 }

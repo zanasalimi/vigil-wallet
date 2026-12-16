@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import { theme } from '../theme';
 import {
   clearanceAboveTabBar,
@@ -5,6 +7,7 @@ import {
   footerInset,
   isCompactHeight,
   maxContentWidth,
+  pageTop,
   sheetClamp,
   sheetDetentHeight,
   sideInset,
@@ -59,6 +62,37 @@ describe('sideInset', () => {
   it('follows the larger of the two sides when a cutout is wider than the gutter', () => {
     expect(sideInset({ ...none, left: 47, right: 0 })).toBe(47);
     expect(sideInset({ ...none, left: 0, right: 52 })).toBe(52);
+  });
+});
+
+describe('pageTop', () => {
+  const original = Platform.OS;
+  afterEach(() => {
+    Platform.OS = original;
+  });
+
+  it('keeps the kit status bar on Android when the device bar is shorter', () => {
+    Platform.OS = 'android';
+    expect(pageTop(24, false)).toBe(40);
+    expect(pageTop(0, false)).toBe(40);
+  });
+
+  it('keeps the kit status bar on iPhone when there is no notch', () => {
+    Platform.OS = 'ios';
+    expect(pageTop(20, false)).toBe(54);
+  });
+
+  it('follows a taller system inset such as a Dynamic Island or a tall punch hole', () => {
+    Platform.OS = 'ios';
+    expect(pageTop(59, false)).toBe(59);
+    Platform.OS = 'android';
+    expect(pageTop(48, false)).toBe(48);
+  });
+
+  it('uses only the system inset when the window is short, so a landscape phone keeps its room', () => {
+    Platform.OS = 'android';
+    expect(pageTop(0, true)).toBe(0);
+    expect(pageTop(24, true)).toBe(24);
   });
 });
 

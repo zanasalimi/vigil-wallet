@@ -115,6 +115,8 @@ enum Size {
   static let scanFrame: CGFloat = 240
   static let frameDotWidth: CGFloat = 22
   static let chartHeight: CGFloat = 200
+  static let statusBarAndroid: CGFloat = 40
+  static let statusBarIos: CGFloat = 54
   static let tabBar: CGFloat = 64
   static let navBar: CGFloat = 72
   static let guardPill: CGFloat = 30

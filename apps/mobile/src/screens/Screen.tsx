@@ -7,7 +7,6 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText } from '../components/AppText';
 import { IconButton } from '../components/IconButton';
@@ -39,7 +38,10 @@ export interface ScreenProps {
   children: ReactNode;
 }
 
-/** Safe-area shell shared by every wallet screen. Edge-to-edge on Android, notch-aware on iOS. */
+/**
+ * Safe-area shell shared by every wallet screen. Edge-to-edge on Android, notch-aware on iOS. The
+ * page starts at `useLayout().top`, so no header sits against the status bar on any device.
+ */
 export function Screen({
   title,
   onBack,
@@ -48,7 +50,7 @@ export function Screen({
   footer,
   children,
 }: ScreenProps) {
-  const { side, column, insets } = useLayout();
+  const { side, column, insets, top } = useLayout();
   const large = heading === 'large' && title !== undefined;
   const offset = useSharedValue(0);
   const collapsed = useDerivedValue(() => {
@@ -58,7 +60,7 @@ export function Screen({
   const barTitle = useAnimatedStyle(() => ({ opacity: collapsed.value }));
   const bigTitle = useAnimatedStyle(() => ({ opacity: 1 - collapsed.value }));
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
+    <View testID="screen" style={[styles.screen, { paddingTop: top }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.fill}
@@ -120,7 +122,7 @@ export function Screen({
           )}
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 

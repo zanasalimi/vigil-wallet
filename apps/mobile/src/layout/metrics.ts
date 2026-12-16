@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import { theme } from '../theme';
 
 export interface Insets {
@@ -44,6 +46,18 @@ export function columnWidth(windowWidth: number, kind: ColumnKind): number {
 /** Both sides share one inset so the column stays centred under a cutout on either edge. */
 export function sideInset(insets: Insets): number {
   return Math.max(insets.left, insets.right, theme.space['screen-gutter']);
+}
+
+/**
+ * Where a page starts, from the top of the window. The kit starts every page under a status bar of
+ * its own height, which is taller than many real ones, so the page never starts above that; a taller
+ * system inset (a notch, a Dynamic Island) wins. A short window keeps only the system inset.
+ */
+export function pageTop(topInset: number, compactHeight: boolean): number {
+  if (compactHeight) return topInset;
+  const kitBar =
+    Platform.OS === 'android' ? theme.size['status-bar-android'] : theme.size['status-bar-ios'];
+  return Math.max(topInset, kitBar);
 }
 
 /** Room below a pinned footer's button: the system inset, never less than the gutter. */
