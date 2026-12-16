@@ -177,6 +177,7 @@ export function HomeScreen({
         label={copy.home.send}
         icon="send"
         variant="primary"
+        state={offline ? 'disabled' : 'default'}
         onPress={onSend}
         testID="tile-send"
       />

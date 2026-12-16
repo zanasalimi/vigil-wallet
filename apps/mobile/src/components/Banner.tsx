@@ -87,7 +87,7 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
   warning: { ...warn, name: 'Warning', icon: 'alert', alert: false },
   danger: { ...danger, name: 'Danger', icon: 'alert', alert: true },
   backup: { ...warn, name: 'Backup needed', icon: 'key', alert: false },
-  'limited-protection': { ...warn, name: 'Limited protection', icon: 'alert', alert: true },
+  'limited-protection': { ...warn, name: 'Limited protection', icon: 'serverOff', alert: true },
   // A phone that may be compromised cannot be dismissed: hiding it would hide the risk.
   device: { ...danger, name: 'Device', icon: 'secWarn', alert: true },
   'delay-note': { ...neutral, name: 'Delay', icon: 'timer', alert: false },
@@ -125,7 +125,7 @@ export function Banner({
         <AppText variant="callout" weight="600">
           {title}
         </AppText>
-        <AppText variant="detail" style={{ color: look.body }}>
+        <AppText variant="detail" weight="400" style={{ color: look.body }}>
           {message}
         </AppText>
       </View>

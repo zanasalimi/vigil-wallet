@@ -33,7 +33,6 @@ export interface HomeBannersProps {
 // because a link banner has no room for the close button.
 const opens: ReadonlySet<HomeBannerAction> = new Set([
   'back-up',
-  'details',
   'open-alerts',
   'review-approvals',
   'settings',
@@ -46,20 +45,23 @@ function stacked(
   dismiss: HomeBannerState['dismiss'],
 ): StackedBanner {
   const checking = spec.action?.kind === 'retry' && retrying;
+  // The protection pill beside the balance already opens the details, so a banner that only says
+  // "Details" is plain text, as in the kit.
+  const action = spec.action?.kind === 'details' ? undefined : spec.action;
   const base = {
     id: spec.id,
     title: spec.title,
     message: spec.message,
     ...(spec.icon === undefined ? {} : { icon: spec.icon }),
-    ...(spec.action === undefined || spec.dismiss !== undefined || !opens.has(spec.action.kind)
+    ...(action === undefined || spec.dismiss !== undefined || !opens.has(action.kind)
       ? {}
       : { link: true }),
-    ...(spec.action === undefined
+    ...(action === undefined
       ? {}
       : {
-          actionLabel: checking ? homeCopy.banners.checking : spec.action.label,
+          actionLabel: checking ? homeCopy.banners.checking : action.label,
           onAction: () => {
-            if (!checking) run(spec.action?.kind ?? 'details', spec.id);
+            if (!checking) run(action.kind, spec.id);
           },
         }),
   };

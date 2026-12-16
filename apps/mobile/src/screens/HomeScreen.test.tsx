@@ -320,6 +320,8 @@ describe('HomeScreen', () => {
     expect(screen.getAllByLabelText('2 ETH').length).toBeGreaterThan(0);
     expect(screen.getByText(protectionCopy.pill.offline)).toBeOnTheScreen();
     expect(screen.queryByText(/Can't reach/)).toBeNull();
+    // The banner says sending waits, so the Send tile is dimmed to match, as in the kit.
+    expect(screen.getByTestId('tile-send')).toBeDisabled();
   });
 
   it('keeps its own gap above the tiles when the notice sits below them', async () => {
