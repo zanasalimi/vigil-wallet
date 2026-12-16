@@ -3,6 +3,7 @@ import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from 'react-native';
 
 import { theme } from '../theme';
+import { fontFamilyFor } from '../theme/fonts';
 import { haptic } from './haptics';
 import { Row, rowStates, rowVariants, swipeArmed, type RowVariant } from './Row';
 
@@ -345,8 +346,13 @@ describe('Row kit parity', () => {
     expect(screen.getByTestId('row')).toHaveStyle({ marginHorizontal: 0 });
   });
 
-  it('sets a list row title at 600 and its subtitle in the secondary 14', async () => {
+  it('sets a list row title at 16.5 and 600, and its subtitle in the secondary 14', async () => {
     await render(<Row variant="token" title="Ether" subtitle="Ethereum" />);
+    expect(screen.getByText('Ether')).toHaveStyle({
+      fontSize: theme.typography['row-title'].fontSize,
+      fontFamily: fontFamilyFor(theme.typography['row-title'].fontFamily, '600'),
+    });
+    expect(theme.typography['row-title'].fontSize).toBe(16.5);
     expect(screen.getByText('Ethereum')).toHaveStyle({
       fontSize: theme.typography.subhead.fontSize,
       color: theme.color.text.secondary,

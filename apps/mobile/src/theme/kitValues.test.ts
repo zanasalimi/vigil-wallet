@@ -1,0 +1,37 @@
+import { theme } from './index';
+
+// The design kit's own numbers. A token that drifts from them changes every component that reads it.
+describe('kit values in the tokens', () => {
+  it('dims the screen behind overlays to half', () => {
+    expect(theme.opacity.scrim).toBe(0.5);
+  });
+
+  it('colours the overlay surfaces', () => {
+    expect(theme.color.background.dialog).toBe('#1C1C1E');
+    expect(theme.color.background['dialog-material']).toBe('#232323');
+    expect(theme.color.background.snackbar).toBe('#2B2B2B');
+    expect(theme.color.background.navigation).toBe('#141414');
+    expect(theme.color.background.island).toBe('#000000');
+    expect(theme.color.background.indicator).toBe('#FFFFFF29');
+    expect(theme.color.text.link).toBe('#9EC1FF');
+  });
+
+  it('rounds rows, snackbars, dialogs and skeletons', () => {
+    expect(theme.radius.row).toBe(20);
+    expect(theme.radius.snackbar).toBe(16);
+    expect(theme.radius.dialog).toBe(30);
+    expect(theme.radius.skeleton).toBe(8);
+  });
+
+  it('sizes the navigation bar and times the toasts', () => {
+    expect(theme.size['nav-bar']).toBe(72);
+    expect(theme.motion.duration['toast-capsule']).toBe(2600);
+    expect(theme.motion.duration['toast-snackbar']).toBe(3400);
+  });
+
+  it('keeps the half-point type steps the kit uses', () => {
+    expect(theme.typography['row-title'].fontSize).toBe(16.5);
+    expect(theme.typography.message.fontSize).toBe(14.5);
+    expect(theme.typography.detail.fontSize).toBe(13.5);
+  });
+});

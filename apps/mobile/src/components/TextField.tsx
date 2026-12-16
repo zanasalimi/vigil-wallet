@@ -204,7 +204,7 @@ export function TextField({
             />
           ) : null}
           <AppText
-            variant="footnote"
+            variant="detail"
             weight={showError ? '600' : '500'}
             color="tertiary"
             style={[styles.messageText, showError ? { color: theme.color.status.danger } : null]}

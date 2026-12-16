@@ -19,12 +19,18 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { componentCopy } from '../copy/components';
 import { swipeOffset } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
-import { shapes, spring, theme } from '../theme';
+import { spring, theme } from '../theme';
 import { AppText } from './AppText';
 import { Badge, type BadgeVariant } from './Badge';
 import { haptic } from './haptics';
 import { Icon } from './Icon';
-import { rowBleed, rowSettingHeight, rowTallHeight, swipeArmFraction } from './metrics';
+import {
+  rowBleed,
+  rowSettingHeight,
+  rowTallHeight,
+  swipeArmFraction,
+  tokenLogoSize,
+} from './metrics';
 import { usePressPhysics } from './motion';
 import { Skeleton } from './Skeleton';
 import { Switch } from './Switch';
@@ -53,6 +59,10 @@ export interface RowProps {
   value?: string;
   subValue?: string;
   valueTone?: RowValueTone;
+  /** Tints the line under the value, for a change that went up or down. The sign still says which. */
+  subValueTone?: 'default' | 'positive' | 'danger';
+  /** Spoken after the title but not drawn, for what the picture carries, such as the network. */
+  spokenContext?: string;
   /** A status label at the trailing edge, read out with the row. The words carry the meaning. */
   badge?: { label: string; variant: BadgeVariant };
   /** Trailing control of a setting row. */
@@ -86,6 +96,11 @@ const toneColors: Readonly<Record<RowValueTone, string>> = {
   danger: theme.color.status.danger,
 };
 
+const subTones = {
+  positive: theme.color.status.safe,
+  danger: theme.color.status.danger,
+} as const;
+
 const revokeAction = [{ name: 'revoke', label: 'Revoke approval' }];
 
 // A flick this fast arms the row even before it reaches the line, and a row pulled less than this
@@ -114,6 +129,8 @@ export function Row({
   value,
   subValue,
   valueTone = 'default',
+  subValueTone = 'default',
+  spokenContext,
   badge,
   control,
   checked = false,
@@ -251,7 +268,7 @@ export function Row({
       : [];
   const actions = [...(swipeable ? revokeAction : []), ...heldAction];
 
-  const accessibleLabel = label([title, subtitle, value, subValue, badge?.label]);
+  const accessibleLabel = label([title, spokenContext, subtitle, value, subValue, badge?.label]);
   const rowStyle = [
     styles.row,
     grouped ? styles.grouped : styles.listed,
@@ -268,11 +285,7 @@ export function Row({
 
   const content = loading ? (
     <>
-      <Skeleton
-        width={theme.size['avatar-token']}
-        height={theme.size['avatar-token']}
-        radius="full"
-      />
+      <Skeleton width={tokenLogoSize} height={tokenLogoSize} radius="full" />
       <View style={styles.text}>
         <Skeleton width="45%" height={theme.space['4']} />
         <Skeleton width="30%" height={theme.space['3']} />
@@ -292,7 +305,7 @@ export function Row({
           </View>
         )}
         <View style={styles.text}>
-          <AppText variant="body" weight={grouped ? '500' : '600'}>
+          <AppText variant={grouped ? 'body' : 'row-title'} weight={grouped ? '500' : '600'}>
             {title}
           </AppText>
           {subtitle === undefined ? null : (
@@ -320,7 +333,14 @@ export function Row({
                 {value}
               </AppText>
               {subValue === undefined ? null : (
-                <AppText variant="subhead" color="secondary" style={styles.money}>
+                <AppText
+                  variant="subhead"
+                  color="secondary"
+                  style={[
+                    styles.money,
+                    subValueTone === 'default' ? null : { color: subTones[subValueTone] },
+                  ]}
+                >
                   {subValue}
                 </AppText>
               )}
@@ -464,7 +484,7 @@ const styles = StyleSheet.create({
   // A list row sits on the canvas: padded 10 all round, its touch area bleeding 10 points past
   // the content so the content lines up with the screen gutter.
   listed: {
-    borderRadius: shapes.row,
+    borderRadius: theme.radius.row,
     marginHorizontal: -rowBleed,
     padding: rowBleed,
   },
@@ -494,7 +514,7 @@ const styles = StyleSheet.create({
   // Money is never truncated, shrunk or wrapped inside its number group.
   money: { fontVariant: ['tabular-nums'], flexShrink: 0 },
   bled: { marginHorizontal: -rowBleed },
-  swipe: { alignSelf: 'stretch', borderRadius: shapes.row, overflow: 'hidden' },
+  swipe: { alignSelf: 'stretch', borderRadius: theme.radius.row, overflow: 'hidden' },
   revoke: {
     position: 'absolute',
     top: 0,

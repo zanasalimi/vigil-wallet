@@ -30,13 +30,16 @@ import { componentCopy } from '../copy/components';
 import { columnWidth, footerInset, sheetDetentHeight } from '../layout/metrics';
 import { rubber, sheetShouldClose } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
-import { reducedMotionDuration, scrimOpacity, spring, theme } from '../theme';
+import { reducedMotionDuration, spring, theme } from '../theme';
 import { AppText } from './AppText';
 import { announce, useFocusOnChange } from './a11y';
 import { haptic } from './haptics';
 import { IconButton } from './IconButton';
 import { iconButtonSmall, sheetGrabHeight, sheetHandleMaterial } from './metrics';
 import { useReducedMotion } from './useReducedMotion';
+
+/** Read once so the animated styles capture a number, not the whole theme. */
+const scrim = theme.opacity.scrim;
 
 export const sheetDetents = ['content', 'medium', 'large'] as const;
 export type SheetDetent = (typeof sheetDetents)[number];
@@ -162,7 +165,7 @@ export function Sheet({
     const open = reduceMotion.value
       ? fade.value
       : 1 - Math.min(1, Math.max(0, offset.value / range));
-    return { opacity: open * scrimOpacity };
+    return { opacity: open * scrim };
   });
 
   if (!mounted) return null;

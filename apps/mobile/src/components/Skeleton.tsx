@@ -58,7 +58,7 @@ export function textSkeletonHeight(variant: keyof typeof theme.typography): numb
  * 150 ms so quick responses never flash it, but it holds its space from the start.
  */
 export function Skeleton(props: SkeletonProps) {
-  const { radius = 'xs' } = props;
+  const { radius = 'skeleton' } = props;
   const height = props.text === undefined ? props.height : textSkeletonHeight(props.text);
   const width: DimensionValue =
     props.text === undefined ? props.width : `${String(Math.round((props.ratio ?? 1) * 100))}%`;

@@ -3,13 +3,13 @@ import Animated from 'react-native-reanimated';
 
 import { componentCopy } from '../copy/components';
 import { riseIn, riseOut } from '../motion/rise';
-import { surfaces, theme } from '../theme';
+import { theme } from '../theme';
 import { liveRegion, useAnnounceChange } from './a11y';
 import { AppText } from './AppText';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
 import { IconButton } from './IconButton';
-import { bannerDisc } from './metrics';
+import { bannerBodySize, bannerDisc } from './metrics';
 import { usePressPhysics } from './motion';
 
 export const bannerVariants = [
@@ -31,6 +31,8 @@ interface BannerBase {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** Replaces the glyph the variant draws, for a notice the variants do not name. */
+  icon?: IconName;
   /** Makes the whole banner the button, with a chevron instead of the action button. */
   link?: boolean;
   /** The action is working: its button spins, says so to a screen reader and cannot be pressed again. */
@@ -70,14 +72,14 @@ const warn = {
   background: theme.color.status['warning-bg'],
   iconBackground: theme.color.status.warning,
   iconForeground: theme.color.text.inverse,
-  body: surfaces.warningText,
+  body: theme.color.status['warning-text'],
 } as const;
 
 const danger = {
   background: theme.color.status['danger-bg'],
   iconBackground: theme.color.status.danger,
   iconForeground: theme.color.action['on-destructive'],
-  body: surfaces.dangerText,
+  body: theme.color.status['danger-text'],
 } as const;
 
 const looks: Readonly<Record<BannerVariant, Look>> = {
@@ -101,6 +103,7 @@ export function Banner({
   actionLabel,
   onAction,
   onDismiss,
+  icon,
   link = false,
   loading = false,
   testID = 'banner',
@@ -112,13 +115,13 @@ export function Banner({
   const content = (
     <>
       <View style={[styles.icon, { backgroundColor: look.iconBackground }]}>
-        <Icon name={look.icon} size={theme.size['icon-field']} color={look.iconForeground} />
+        <Icon name={icon ?? look.icon} size={theme.size['icon-field']} color={look.iconForeground} />
       </View>
       <View style={styles.text}>
         <AppText variant="callout" weight="600">
           {title}
         </AppText>
-        <AppText variant="subhead" style={{ color: look.body }}>
+        <AppText variant="detail" style={{ color: look.body }}>
           {message}
         </AppText>
       </View>
@@ -208,4 +211,5 @@ const styles = StyleSheet.create({
     gap: theme.space['3'],
   },
   text: { flex: 1, minWidth: 0, gap: theme.space['0.5'] },
+  body: { fontSize: bannerBodySize, lineHeight: bannerBodySize * 1.4 },
 });

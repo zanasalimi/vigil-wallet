@@ -181,7 +181,10 @@ describe('TextField states', () => {
       borderColor: theme.color.status.danger,
     });
     const message = screen.getByText('That is not a valid address.');
-    expect(message).toHaveStyle({ color: theme.color.status.danger });
+    expect(message).toHaveStyle({
+      color: theme.color.status.danger,
+      fontSize: theme.typography.detail.fontSize,
+    });
     expect(
       screen.getByTestId('text-field-error-icon', { includeHiddenElements: true }),
     ).toBeOnTheScreen();

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 
 import { riseIn, riseOut } from '../motion/rise';
-import { surfaces, theme } from '../theme';
+import { theme } from '../theme';
 import { Banner, bannerVariants, type BannerVariant } from './Banner';
 
 const background: Record<BannerVariant, string> = {
@@ -42,11 +42,19 @@ describe('Banner variants', () => {
 
   it.each([
     ['info', theme.color.text.secondary],
-    ['warning', surfaces.warningText],
-    ['danger', surfaces.dangerText],
+    ['warning', theme.color.status['warning-text']],
+    ['danger', theme.color.status['danger-text']],
   ] as const)('%s tints its body line to suit the banner', async (variant, color) => {
     await render(<Banner variant={variant} title="Title here" message="Detail." />);
     expect(screen.getByText('Detail.')).toHaveStyle({ color });
+  });
+
+  it('sets the body line at 13.5', async () => {
+    await render(<Banner variant="info" title="Title here" message="Detail." />);
+    expect(screen.getByText('Detail.')).toHaveStyle({
+      fontSize: theme.typography.detail.fontSize,
+    });
+    expect(theme.typography.detail.fontSize).toBe(13.5);
   });
 
   it('rises in and lifts out, like the kit banner slot', async () => {

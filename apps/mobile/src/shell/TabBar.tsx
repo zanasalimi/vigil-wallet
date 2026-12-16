@@ -11,13 +11,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '../components/AppText';
 import { haptic } from '../components/haptics';
-import { navBarHeight, navBarMinInset, navIndicator } from '../components/metrics';
+import { navBarMinInset, navIndicator } from '../components/metrics';
 import { componentCopy } from '../copy/components';
 import { clearanceAboveTabBar } from '../layout/metrics';
 import { useLayout } from '../layout/useLayout';
 import { reduceMotion } from '../motion/reduceMotion';
 import { thumbSprings } from '../motion/physics';
-import { reducedMotionDuration, surfaces, theme } from '../theme';
+import { reducedMotionDuration, theme } from '../theme';
 
 export interface TabBarItem {
   key: string;
@@ -49,7 +49,7 @@ const labelMoveMs = 300;
 /** Room a scrolling screen must leave at its end so the last row clears the navigation bar. */
 export function useTabBarClearance(): number {
   const { bottom } = useSafeAreaInsets();
-  return clearanceAboveTabBar(navBarHeight, Math.max(bottom, navBarMinInset));
+  return clearanceAboveTabBar(theme.size['nav-bar'], Math.max(bottom, navBarMinInset));
 }
 
 function spokenLabel(item: TabBarItem, position: number, total: number): string {
@@ -132,7 +132,7 @@ export function TabBar({ items, onSelect }: TabBarProps) {
         }}
         style={[
           styles.bar,
-          { height: navBarHeight + inset, paddingBottom: inset, paddingHorizontal: pad },
+          { height: theme.size['nav-bar'] + inset, paddingBottom: inset, paddingHorizontal: pad },
         ]}
       >
         <Animated.View testID="tab-thumb" style={[styles.thumb, thumb]}>
@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
   badgeText: { color: theme.color.text.inverse },
   dock: { bottom: 0, left: 0, position: 'absolute', right: 0 },
   bar: {
-    backgroundColor: surfaces.navigation,
+    backgroundColor: theme.color.background.navigation,
     flexDirection: 'row',
   },
   thumb: {
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     top: pillTop,
   },
   pill: {
-    backgroundColor: surfaces.indicator,
+    backgroundColor: theme.color.background.indicator,
     borderRadius: navIndicator.height / 2,
     height: navIndicator.height,
     width: navIndicator.width,

@@ -13,7 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { maxContentWidth } from '../layout/metrics';
 import { shouldSwipeDismiss } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
-import { reducedMotionDuration, shapes, spring, surfaces, theme } from '../theme';
+import { reducedMotionDuration, spring, theme } from '../theme';
 import { AppText } from './AppText';
 import { liveRegion, useAnnounceChange } from './a11y';
 import { haptic } from './haptics';
@@ -22,10 +22,8 @@ import {
   island,
   minTouchTarget,
   snackbar,
-  toastCapsuleMs,
   toastExtendedDurationMs,
   toastResumeMs,
-  toastSnackbarMs,
 } from './metrics';
 import { usePressPhysics } from './motion';
 import { useScreenReaderEnabled } from './useReducedMotion';
@@ -93,7 +91,9 @@ export function Toast({
   const window = useWindowDimensions();
   const capsule = appearance === 'capsule';
   const hasAction = actionLabel !== undefined && onAction !== undefined;
-  const stay = capsule ? toastCapsuleMs : toastSnackbarMs;
+  const stay = capsule
+    ? theme.motion.duration['toast-capsule']
+    : theme.motion.duration['toast-snackbar'];
   const duration = hasAction || screenReader ? toastExtendedDurationMs : stay;
 
   const [mounted, setMounted] = useState(visible);
@@ -251,7 +251,7 @@ export function Toast({
             testID="toast-body"
             style={[styles.snackbar, { maxWidth: maxContentWidth('sheet') }, snackbarStyle]}
           >
-            <AppText variant="callout" weight="500" style={styles.snackbarText}>
+            <AppText variant="message" weight="500" style={styles.snackbarText}>
               {message}
             </AppText>
             {hasAction ? <SnackbarAction label={actionLabel} onPress={onAction} /> : null}
@@ -278,7 +278,7 @@ function SnackbarAction({ label, onPress }: { label: string; onPress: () => void
       hitSlop={{ top: reach, bottom: reach }}
       style={[styles.action, { minWidth: minTouchTarget() }, physics.style]}
     >
-      <AppText variant="subhead" weight="600" style={{ color: surfaces.link }}>
+      <AppText variant="subhead" weight="600" style={{ color: theme.color.text.link }}>
         {label}
       </AppText>
     </AnimatedPressable>
@@ -294,9 +294,9 @@ const styles = StyleSheet.create({
     right: theme.space['3'],
   },
   capsule: {
-    backgroundColor: surfaces.island,
+    backgroundColor: theme.color.background.island,
     overflow: 'hidden',
-    shadowColor: surfaces.island,
+    shadowColor: theme.color.background.island,
   },
   capsuleContent: {
     alignItems: 'center',
@@ -319,8 +319,8 @@ const styles = StyleSheet.create({
   snackbar: {
     alignItems: 'center',
     alignSelf: 'stretch',
-    backgroundColor: surfaces.snackbar,
-    borderRadius: shapes.snackbar,
+    backgroundColor: theme.color.background.snackbar,
+    borderRadius: theme.radius.snackbar,
     flexDirection: 'row',
     gap: theme.space['3'],
     minHeight: snackbar.minHeight,

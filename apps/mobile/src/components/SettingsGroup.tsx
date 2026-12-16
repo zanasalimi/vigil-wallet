@@ -1,4 +1,4 @@
-import { Children, type ReactNode } from 'react';
+import { Children, Fragment, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { theme } from '../theme';
@@ -14,9 +14,10 @@ export function SettingsGroup({ children, testID }: SettingsGroupProps) {
   return (
     <View style={styles.group} {...(testID === undefined ? {} : { testID })}>
       {items.map((child, index) => (
-        <View key={index} style={index === 0 ? undefined : styles.divider}>
+        <Fragment key={index}>
+          {index === 0 ? null : <View testID="settings-divider" style={styles.divider} />}
           {child}
-        </View>
+        </Fragment>
       ))}
     </View>
   );
@@ -28,8 +29,10 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.tile,
     overflow: 'hidden',
   },
+  // The hairline stops short of the card's edge, so it runs under the text, not under the corners.
   divider: {
-    borderTopColor: theme.color.border.hairline,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    backgroundColor: theme.color.border.hairline,
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: theme.space['4'],
   },
 });

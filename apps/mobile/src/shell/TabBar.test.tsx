@@ -1,8 +1,8 @@
 import { fireEvent, render, renderHook, screen, within } from '@testing-library/react-native';
 
-import { navBarHeight, navBarMinInset, navIndicator } from '../components/metrics';
+import { navBarMinInset, navIndicator } from '../components/metrics';
 import { clearanceAboveTabBar } from '../layout/metrics';
-import { surfaces, theme } from '../theme';
+import { theme } from '../theme';
 import { TabBar, useTabBarClearance, type TabBarItem } from './TabBar';
 
 let mockInsetBottom = 20;
@@ -48,10 +48,10 @@ describe('TabBar', () => {
 
   it('is a flat bar the full width of the screen, 72 tall plus the system inset', async () => {
     await render(<TabBar items={items('home')} onSelect={jest.fn()} />);
-    expect(navBarHeight).toBe(72);
+    expect(theme.size['nav-bar']).toBe(72);
     expect(screen.getByTestId('tab-bar')).toHaveStyle({
-      backgroundColor: surfaces.navigation,
-      height: navBarHeight + 20,
+      backgroundColor: theme.color.background.navigation,
+      height: theme.size['nav-bar'] + 20,
       paddingBottom: 20,
     });
   });
@@ -60,7 +60,7 @@ describe('TabBar', () => {
     mockInsetBottom = 0;
     await render(<TabBar items={items('home')} onSelect={jest.fn()} />);
     expect(screen.getByTestId('tab-bar')).toHaveStyle({
-      height: navBarHeight + navBarMinInset,
+      height: theme.size['nav-bar'] + navBarMinInset,
       paddingBottom: navBarMinInset,
     });
   });
@@ -72,7 +72,7 @@ describe('TabBar', () => {
       width: navIndicator.width,
       height: navIndicator.height,
       borderRadius: navIndicator.height / 2,
-      backgroundColor: surfaces.indicator,
+      backgroundColor: theme.color.background.indicator,
     });
   });
 
@@ -103,13 +103,13 @@ describe('useTabBarClearance', () => {
   it('clears the bar and the system inset', async () => {
     mockInsetBottom = 20;
     const { result } = await renderHook(() => useTabBarClearance());
-    expect(result.current).toBe(clearanceAboveTabBar(navBarHeight, 20));
+    expect(result.current).toBe(clearanceAboveTabBar(theme.size['nav-bar'], 20));
   });
 
   it('clears the 16 minimum when there is no inset', async () => {
     mockInsetBottom = 0;
     const { result } = await renderHook(() => useTabBarClearance());
-    expect(result.current).toBe(clearanceAboveTabBar(navBarHeight, navBarMinInset));
+    expect(result.current).toBe(clearanceAboveTabBar(theme.size['nav-bar'], navBarMinInset));
   });
 });
 

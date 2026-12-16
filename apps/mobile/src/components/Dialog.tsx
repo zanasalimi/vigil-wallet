@@ -17,7 +17,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { reduceMotion } from '../motion/reduceMotion';
-import { reducedMotionDuration, scrimOpacity, shapes, spring, surfaces, theme } from '../theme';
+import { reducedMotionDuration, spring, theme } from '../theme';
 import { useFocusOnChange } from './a11y';
 import { AppText } from './AppText';
 import { Button } from './Button';
@@ -35,6 +35,9 @@ import {
 } from './metrics';
 import { usePressPhysics } from './motion';
 import { Spinner } from './Spinner';
+
+/** Read once so the animated styles capture a number, not the whole theme. */
+const scrim = theme.opacity.scrim;
 
 export const dialogVariants = ['neutral', 'destructive', 'hold'] as const;
 export type DialogVariant = (typeof dialogVariants)[number];
@@ -144,7 +147,7 @@ export function Dialog({
     };
   });
   const scrimStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(1, Math.max(0, progress.value)) * scrimOpacity,
+    opacity: Math.min(1, Math.max(0, progress.value)) * scrim,
   }));
 
   if (!mounted) return null;
@@ -190,8 +193,10 @@ export function Dialog({
             ios ? styles.cardIos : styles.cardMaterial,
             {
               width,
-              backgroundColor: ios ? surfaces.dialog : surfaces.dialogMaterial,
-              borderRadius: ios ? shapes.dialog : theme.radius.xl,
+              backgroundColor: ios
+                ? theme.color.background.dialog
+                : theme.color.background['dialog-material'],
+              borderRadius: ios ? theme.radius.dialog : theme.radius.xl,
             },
             cardStyle,
           ]}
@@ -220,7 +225,7 @@ export function Dialog({
             </AppText>
           </View>
           {body === undefined ? null : (
-            <AppText variant="subhead" color="secondary" style={ios ? styles.centered : null}>
+            <AppText variant="message" color="secondary" style={ios ? styles.centered : null}>
               {body}
             </AppText>
           )}

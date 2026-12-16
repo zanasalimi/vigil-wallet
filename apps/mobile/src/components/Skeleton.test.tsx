@@ -42,6 +42,12 @@ describe('Skeleton', () => {
     });
   });
 
+  it('rounds its corners at 8 unless told otherwise', async () => {
+    await render(<Skeleton width={120} height={20} />);
+    expect(screen.getByTestId('skeleton', hidden)).toHaveStyle({ borderRadius: 8 });
+    expect(theme.radius.skeleton).toBe(8);
+  });
+
   it('accepts a percentage width', async () => {
     await render(<Skeleton width="60%" height={20} />);
     expect(screen.getByTestId('skeleton', hidden)).toHaveStyle({ width: '60%' });

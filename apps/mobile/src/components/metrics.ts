@@ -2,10 +2,6 @@ import { Platform } from 'react-native';
 
 import { theme } from '../theme';
 
-/** How long the iOS capsule stays, and the Android snackbar, which the kit holds 800 ms longer. */
-export const toastCapsuleMs = 2600;
-export const toastSnackbarMs = 3400;
-
 /** A toast the finger let go of without dismissing it waits this long before leaving. */
 export const toastResumeMs = 2500;
 
@@ -77,8 +73,7 @@ export const rowTallHeight = 68;
 export const sheetGrabHeight = 22;
 /** Android's grabber is slightly smaller than iOS's. */
 export const sheetHandleMaterial = { width: 32, height: 4 } as const;
-/** The Android navigation bar above the system inset, with its icon pill and icon. */
-export const navBarHeight = 72;
+/** The navigation bar keeps at least this much below its icons, even with no system inset. */
 export const navBarMinInset = 16;
 export const navIndicator = { width: 64, height: 32 } as const;
 export const navIconSize = 24;
@@ -112,3 +107,39 @@ export const dialogActionsGap = 18;
 export const rowSettingHeight = 58;
 /** A list row's touch area reaches this far past its content on each side, so the content lines up with the screen gutter. */
 export const rowBleed = 10;
+
+/** The logo of a token in a list, and the network badge on its corner, as drawn in the kit. */
+export const tokenLogoSize = 44;
+export const tokenBadgeSize = 18;
+export const tokenBadgeOverhang = 3;
+export const tokenBadgeRing = 2.5;
+
+/** The balance on Home: tracking and line box in em of its font size, and the symbol's share of it. */
+export const balanceTracking = -0.05;
+export const balanceLine = 1.12;
+export const balanceSymbolScale = 0.62;
+
+/** The status badge: a 26 point pill set at 12.5. */
+export const badgeHeight = 26;
+export const badgeFontSize = 12.5;
+
+/** Room between the header row and the balance on Home. */
+export const heroTop = 14;
+
+/** Home's rhythm from the kit: the header row, the room above the tiles and under them. */
+export const homeHeaderHeight = 60;
+export const homeTilesTop = 26;
+export const homeSectionGap = 22;
+/** Gap under a banner before the tabs. */
+export const homeBannerGap = 18;
+/** The unread dot on the bell, its ring and where it sits in the button. */
+export const pipSize = 8;
+export const pipRing = 2.5;
+export const pipTop = 9;
+export const pipRight = 10;
+
+/** The bar under the chosen tab, a little thicker than the hairline it sits on. */
+export const underlineBarHeight = 2.5;
+
+/** The line under a banner's title is set a half point under `subhead`. */
+export const bannerBodySize = 13.5;

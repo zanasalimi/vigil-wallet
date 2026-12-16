@@ -35,5 +35,3 @@ export function spring(name: SpringName): SpringConfig {
 
 /** Length of the cross-fade that replaces every spring when the system asks for reduced motion. */
 export const reducedMotionDuration: number = tokens.motion.duration.reduced;
-
-export { scrimOpacity, shapes, surfaces } from './surfaces';

@@ -10,7 +10,6 @@ import { Monogram } from '../components/Monogram';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { SettingsGroup } from '../components/SettingsGroup';
-import { navBarHeight } from '../components/metrics';
 import { Toast } from '../components/Toast';
 import { autoLockCopy, settingsCopy } from '../copy/settings';
 import { isBackedUp } from '../store/persona';
@@ -321,7 +320,7 @@ export function SettingsScreen({
 
       <Toast
         visible={toast !== null}
-        bottomOffset={navBarHeight}
+        bottomOffset={theme.size['nav-bar']}
         message={toast ?? ''}
         onDismiss={() => {
           setToast(null);

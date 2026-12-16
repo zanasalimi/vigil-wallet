@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 
 import { setReduceMotion } from '../motion/reduceMotion';
-import { shapes, surfaces, theme } from '../theme';
+import { theme } from '../theme';
 import { Dialog, dialogVariants, type DialogVariant } from './Dialog';
 import { haptic } from './haptics';
 
@@ -50,8 +50,8 @@ describe('Dialog layout', () => {
     await render(<Subject />);
     expect(screen.getByTestId('dialog')).toHaveStyle({
       width: 290,
-      borderRadius: shapes.dialog,
-      backgroundColor: surfaces.dialog,
+      borderRadius: theme.radius.dialog,
+      backgroundColor: theme.color.background.dialog,
       paddingTop: 22,
       paddingHorizontal: 20,
       paddingBottom: 16,
@@ -64,7 +64,7 @@ describe('Dialog layout', () => {
     expect(screen.getByTestId('dialog')).toHaveStyle({
       width: 290,
       borderRadius: theme.radius.xl,
-      backgroundColor: surfaces.dialogMaterial,
+      backgroundColor: theme.color.background['dialog-material'],
       padding: theme.space['6'],
     });
   });
@@ -99,14 +99,15 @@ describe('Dialog layout', () => {
     });
   });
 
-  it('sets the title at 18 and the body at 14', async () => {
+  it('sets the title at 18 and the body at 14.5', async () => {
     await render(<Subject />);
     expect(screen.getByText('Erase Vigil on this phone?')).toHaveStyle({
       fontSize: theme.typography['title-3'].fontSize,
     });
     expect(screen.getByText('Your wallet stays safe with your recovery phrase.')).toHaveStyle({
-      fontSize: theme.typography.subhead.fontSize,
+      fontSize: theme.typography.message.fontSize,
     });
+    expect(theme.typography.message.fontSize).toBe(14.5);
   });
 
   it('centres the text on iOS', async () => {
