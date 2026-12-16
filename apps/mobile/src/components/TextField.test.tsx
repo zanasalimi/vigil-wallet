@@ -94,7 +94,7 @@ describe('TextField anatomy', () => {
     });
   });
 
-  it('eases its fill and ring between states, and not at all under reduce motion', async () => {
+  it('eases its fill and ring between states, and not at all under reduce motion', () => {
     expect(fieldTransition(false)).toEqual({
       transitionProperty: ['backgroundColor', 'borderColor'],
       transitionDuration: 200,
