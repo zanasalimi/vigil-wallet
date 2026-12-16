@@ -1,13 +1,13 @@
 import { Tabs } from 'expo-router';
 
-import { Icon } from '../../src/components/Icon';
-import { FloatingTabBar } from '../../src/shell/FloatingTabBar';
-import { theme } from '../../src/theme';
-import { useGuardWaiting } from '../../src/vaultbook/useGuardWaiting';
+import { Icon } from '../components/Icon';
+import { FloatingTabBar } from './FloatingTabBar';
+import { theme } from '../theme';
+import { useGuardWaiting } from '../vaultbook/useGuardWaiting';
 
 const tint = (focused: boolean) => (focused ? theme.color.text.primary : theme.color.text.tertiary);
 
-export default function TabsLayout() {
+export function FloatingTabs() {
   const waiting = useGuardWaiting();
   return (
     <Tabs
