@@ -105,7 +105,9 @@ export type PairFailureReason =
   | 'no_matching_key'
   | 'keys_exhausted'
   | 'not_paired'
-  | 'attempts_exhausted';
+  | 'attempts_exhausted'
+  /** A recovered vault needs a wallet this persona has no room to list. */
+  | 'wallets_full';
 
 export interface PairFailed {
   status: 'failed';
@@ -268,11 +270,85 @@ export type GuardianWordsCheckResult = 'checked' | 'cancelled' | 'failed';
 /** `guarding_active` while this persona guards a vault, whose key would change under it. */
 export type GuardianWordsRestoreResult = 'restored' | 'cancelled' | 'guarding_active' | 'failed';
 
-/** Which key signs. Mirrors the contract's `Signer`. */
-export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
+/** A wallet of the open persona. A never-reused serial, not a position: a removed wallet's id never comes back. */
+export type WalletId = number & { readonly __wallet: unique symbol };
+export type WalletKind = 'derived' | 'imported' | 'watch';
+
+/** What the app may know about a wallet. Keys, derivation paths and key slots stay native. */
+export interface Wallet {
+  id: WalletId;
+  kind: WalletKind;
+  name: string;
+  /** EIP-55. */
+  address: string;
+  canSign: boolean;
+  /** An owner pairing is keyed by it. */
+  ownsVault: boolean;
+}
+
+export type WalletsResult =
+  | {
+      status: 'ok';
+      wallets: Wallet[];
+      limit: number;
+      keysExhausted: boolean;
+      discoveryPending: boolean;
+      backupStale: boolean;
+      /** Imported keys the phone holds that have no entry in the list. */
+      unlisted: number;
+    }
+  | { status: 'unreadable'; first: Wallet }
+  | { status: 'locked' };
+
+export type NameFailure = 'name_empty' | 'name_too_long' | 'name_address_like' | 'name_taken';
+export type WalletFailure =
+  | 'full'
+  | 'keys_exhausted'
+  | NameFailure
+  | 'address_taken'
+  | 'own_address'
+  | 'unreadable'
+  | 'locked'
+  | 'failed';
+
+export type CheckWalletNameResult =
+  | { status: 'ok'; name: string }
+  | { status: NameFailure | 'unreadable' | 'locked' | 'failed' };
+export type AddWalletResult = { status: 'added'; wallet: Wallet } | { status: WalletFailure };
+export type RenameWalletResult =
+  | { status: 'renamed' }
+  | { status: NameFailure | 'unknown' | 'unreadable' | 'locked' | 'failed' };
+export type RemoveWalletResult =
+  | 'removed'
+  | 'owns_vault'
+  | 'last_derived'
+  | 'pending'
+  | 'unknown'
+  | 'cancelled'
+  | 'unreadable'
+  | 'locked'
+  | 'failed';
+export type DiscoverWalletsResult =
+  | { status: 'done'; added: Wallet[] }
+  | { status: 'not_pending' | 'unreadable' | 'locked' | 'failed' };
+
+/** Names a key that waits in native memory. It carries no part of the key. */
+export type ImportHandle = string & { readonly __import: unique symbol };
+export type ImportKeyBeginResult =
+  | { status: 'ready'; handle: ImportHandle; address: string }
+  | { status: 'cancelled' | 'invalid' | 'key_held' | 'watch_exists' | 'full' | 'locked' | 'failed' };
+export type ImportKeyCommitResult =
+  | { status: 'added'; wallet: Wallet }
+  | { status: WalletFailure | 'expired' };
+
+/** Sent after every stored change to the wallet list. `dropped` holds a wallet that became the guardian key. */
+export interface WalletsChanged {
+  dropped: { id: WalletId; name: string }[];
+}
 
 interface SignRequestBase {
-  signer: SignerRef;
+  /** The wallet that signs. The signer resolves it against its own stored list; an unlisted id is refused. */
+  walletId: WalletId;
   /** Decimal u64. */
   chainId: string;
 }
@@ -428,6 +504,7 @@ export type RestoreResult =
 /** The one event the module sends to the app itself; the field's events go to the field. */
 interface NativeEvents {
   addListener(event: 'onDeviceLock', listener: () => void): { remove(): void };
+  addListener(event: 'onWalletsChanged', listener: (event: WalletsChanged) => void): { remove(): void };
 }
 
 interface SignerModule {
@@ -468,7 +545,6 @@ interface SignerModule {
   /** Native windows for the current password, then the new one and its repeat. */
   changePassword(): Promise<ChangePasswordResult>;
   showRecoveryPhrase(): Promise<RecoveryPhraseResult>;
-  address(index: number): Promise<string>;
   /**
    * Blocks screenshots and recording while a screen that shows balances, addresses, words, codes
    * or a request is open. Below Android 13 this is also what keeps it out of recents.
@@ -483,15 +559,31 @@ interface SignerModule {
   bookHealth(): Promise<BookHealthResult>;
   /** `[0]` while wallet account 0 is the guardian key of an older guardian install. */
   reservedAccounts(): Promise<number[]>;
+  wallets(): Promise<WalletsResult>;
+  checkWalletName(name: string, renaming: WalletId | null): Promise<CheckWalletNameResult>;
+  addWallet(name: string): Promise<AddWalletResult>;
+  addWatchWallet(address: string, name: string): Promise<AddWalletResult>;
+  renameWallet(id: WalletId, name: string): Promise<RenameWalletResult>;
+  /** An imported wallet asks for the password in a native window first. `pending` true refuses with `pending`. */
+  removeWallet(id: WalletId, pending: boolean): Promise<RemoveWalletResult>;
+  /** Always eight addresses: the listed wallets' and inert ones for the empty positions. */
+  walletAddressesForRefresh(): Promise<string[]>;
+  /** Sixteen addresses while discovery is pending, else null. */
+  walletDiscoveryAddresses(): Promise<string[] | null>;
+  discoverWallets(activity: boolean[]): Promise<DiscoverWalletsResult>;
+  /** A native window takes the key; JavaScript gets the address it belongs to and a handle, never the key. */
+  importKeyBegin(): Promise<ImportKeyBeginResult>;
+  importKeyCommit(handle: ImportHandle, name: string): Promise<ImportKeyCommitResult>;
+  importKeyDiscard(handle: ImportHandle): Promise<void>;
   vaultLimits(): VaultLimits;
   /** The vaults to read on one chain: always the same number of slots, pads where there is no vault. */
   bookSlotPlan(chainId: string): Promise<SlotPlanResult>;
   /** The 64 guardian key addresses, whose nonces and balances the app reads before a guardian pairing. */
   guardianKeyAddresses(): Promise<string[]>;
-  /** Owner: starts a pairing for wallet account `account` under the terms in `settings`. */
+  /** Owner: starts a pairing keyed by the derived wallet `walletId` under the terms in `settings`. */
   pairBeginMain(
     label: string,
-    account: number,
+    walletId: WalletId,
     settings: PairSettings,
     ownerName: string,
   ): Promise<PairStepResult>;
@@ -566,11 +658,11 @@ interface SignerModule {
     delayReads: string[],
     fee: GuardianFee,
   ): Promise<GuardianTxResult>;
-  /** Guardian: the guardian key's balance, less the fee, to wallet account `toAccount` of this persona. */
+  /** Guardian: the guardian key's balance, less the fee, to the derived wallet `toWalletId` of this persona. */
   guardianSweep(
     chainId: string,
     safe: string,
-    toAccount: number,
+    toWalletId: WalletId,
     balance: string,
     fee: GuardianFee,
   ): Promise<GuardianTxResult>;
@@ -841,8 +933,60 @@ export function showRecoveryPhrase(): Promise<RecoveryPhraseResult> {
   return signer().showRecoveryPhrase();
 }
 
-export function address(index: number): Promise<string> {
-  return signer().address(index);
+export function wallets(): Promise<WalletsResult> {
+  return signer().wallets();
+}
+
+export function checkWalletName(name: string, renaming: WalletId | null): Promise<CheckWalletNameResult> {
+  return signer().checkWalletName(name, renaming);
+}
+
+export function addWallet(name: string): Promise<AddWalletResult> {
+  return signer().addWallet(name);
+}
+
+export function addWatchWallet(address: string, name: string): Promise<AddWalletResult> {
+  return signer().addWatchWallet(address, name);
+}
+
+export function renameWallet(id: WalletId, name: string): Promise<RenameWalletResult> {
+  return signer().renameWallet(id, name);
+}
+
+export function removeWallet(id: WalletId, pending: boolean): Promise<RemoveWalletResult> {
+  return signer().removeWallet(id, pending);
+}
+
+export function walletAddressesForRefresh(): Promise<string[]> {
+  return signer().walletAddressesForRefresh();
+}
+
+export function walletDiscoveryAddresses(): Promise<string[] | null> {
+  return signer().walletDiscoveryAddresses();
+}
+
+export function discoverWallets(activity: boolean[]): Promise<DiscoverWalletsResult> {
+  return signer().discoverWallets(activity);
+}
+
+export function importKeyBegin(): Promise<ImportKeyBeginResult> {
+  return signer().importKeyBegin();
+}
+
+export function importKeyCommit(handle: ImportHandle, name: string): Promise<ImportKeyCommitResult> {
+  return signer().importKeyCommit(handle, name);
+}
+
+export function importKeyDiscard(handle: ImportHandle): Promise<void> {
+  return signer().importKeyDiscard(handle);
+}
+
+/** Runs [listener] after every stored change to the wallet list. Returns the way to stop listening. */
+export function onWalletsChanged(listener: (event: WalletsChanged) => void): () => void {
+  const subscription = native?.addListener('onWalletsChanged', listener);
+  return () => {
+    subscription?.remove();
+  };
 }
 
 export function setScreenSecure(secure: boolean): void {
@@ -875,11 +1019,11 @@ export function guardianKeyAddresses(): Promise<string[]> {
 
 export function pairBeginMain(
   label: string,
-  account: number,
+  walletId: WalletId,
   settings: PairSettings,
   ownerName: string,
 ): Promise<PairStepResult> {
-  return signer().pairBeginMain(label, account, settings, ownerName);
+  return signer().pairBeginMain(label, walletId, settings, ownerName);
 }
 
 export function pairBeginGuardian(
@@ -983,11 +1127,11 @@ export function guardianCancel(
 export function guardianSweep(
   chainId: string,
   safe: string,
-  toAccount: number,
+  toWalletId: WalletId,
   balance: string,
   fee: GuardianFee,
 ): Promise<GuardianTxResult> {
-  return signer().guardianSweep(chainId, safe, toAccount, balance, fee);
+  return signer().guardianSweep(chainId, safe, toWalletId, balance, fee);
 }
 
 export function pairVerified(

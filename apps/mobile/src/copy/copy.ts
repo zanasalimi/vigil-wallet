@@ -983,6 +983,14 @@ export const copy = {
       title: 'Kept for guarding',
       body: 'This account is kept for guarding a vault, so it signs nothing else. Vigil refuses it.',
     },
+    wallet_not_listed: {
+      title: 'Not in your wallets',
+      body: 'This wallet is not in your list on this phone, so Vigil refuses to sign with it.',
+    },
+    watch_only: {
+      title: 'Watch-only wallet',
+      body: 'This wallet is watch-only, so it has no key here to sign with. Vigil refuses it.',
+    },
     not_vault_owner: {
       title: "Not this vault's owner",
       body: "Only the vault's owner account can sign for this vault. Vigil refuses it.",
