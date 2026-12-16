@@ -8,7 +8,6 @@
 
 mod keys_support;
 
-use ciborium::Value;
 use keys_support::*;
 use vigil_core::keys::{
     BACKUP_FILE_LEN, BACKUP_FLOOR, BackupError, DEVICE_FLOOR, KeyError, STORE_BLOB_LEN, Session,
@@ -45,27 +44,10 @@ fn world() -> World {
     }
 }
 
-fn cbor(value: &Value) -> Vec<u8> {
-    let mut out = Vec::new();
-    ciborium::into_writer(value, &mut out).unwrap();
-    out
-}
-
-fn text(value: &str) -> Value {
-    Value::Text(value.to_owned())
-}
-
 fn store_with_lists(world: &World) -> Vec<u8> {
     world
         .session
-        .store_seal(&cbor(&Value::Map(vec![
-            (
-                text("watch_only"),
-                Value::Array(vec![text("0x1111111111111111111111111111111111111111")]),
-            ),
-            (text("walletconnect"), text("never backed up")),
-            (text("accounts"), Value::Array(vec![text("main")])),
-        ])))
+        .store_seal(&native_store_document(CONTACTS))
         .unwrap()
 }
 
@@ -89,7 +71,7 @@ fn a_new_backup_is_the_documented_size_and_opens_with_its_passphrase() {
 }
 
 #[test]
-fn restoring_rebuilds_both_personas_and_only_the_named_lists() {
+fn restoring_rebuilds_both_personas_and_only_the_address_book() {
     let mut world = world();
     world.session.import_key(&[0x31; 32]).unwrap();
     let store = store_with_lists(&world);
@@ -119,16 +101,16 @@ fn restoring_rebuilds_both_personas_and_only_the_named_lists() {
     assert_eq!(session.address(0).unwrap(), TEST_JUNK_ADDRESS_0);
     assert_eq!(session.imported_keys().unwrap().len(), 1);
 
-    let document = session.store_open(&restored.store_a).unwrap();
-    let Value::Map(entries) = ciborium::from_reader::<Value, _>(document.as_slice()).unwrap()
-    else {
-        panic!("not a map");
-    };
-    let names: Vec<_> = entries
-        .iter()
-        .map(|(key, _)| key.as_text().unwrap().to_owned())
-        .collect();
-    assert_eq!(names, ["watch_only", "accounts"]);
+    let document: serde_json::Value =
+        serde_json::from_slice(&session.store_open(&restored.store_a).unwrap()).unwrap();
+    assert_eq!(
+        document["persona"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["contacts"]
+    );
 
     // The decoy is rebuilt from the same entropy, with empty lists.
     assert_eq!(restored.store_b.len(), STORE_BLOB_LEN);
@@ -374,10 +356,10 @@ fn a_document_that_does_not_fit_fails_instead_of_truncating() {
     let mut world = world();
     let big = world
         .session
-        .store_seal(&cbor(&Value::Map(vec![(
-            text("address_book"),
-            Value::Bytes(vec![7; 40_000]),
-        )])))
+        .store_seal(&native_store_document(&format!(
+            r#"[{{"name":"{}","address":"0x1111111111111111111111111111111111111111"}}]"#,
+            "n".repeat(40_000)
+        )))
         .unwrap();
     assert_eq!(
         world
@@ -389,12 +371,9 @@ fn a_document_that_does_not_fit_fails_instead_of_truncating() {
 }
 
 #[test]
-fn a_store_that_is_not_a_map_cannot_be_backed_up() {
+fn a_store_that_is_not_the_apps_document_cannot_be_backed_up() {
     let mut world = world();
-    let not_a_map = world
-        .session
-        .store_seal(&cbor(&Value::Array(vec![])))
-        .unwrap();
+    let not_a_map = world.session.store_seal(b"[]").unwrap();
     assert_eq!(
         world
             .session
@@ -728,5 +707,92 @@ fn updating_uses_the_stored_salt_not_the_one_in_the_file() {
     assert_eq!(
         address_in(&updated, PASSPHRASE, &world.hardware),
         TEST_JUNK_ADDRESS_0
+    );
+}
+
+/// A persona store document byte for byte as the signer module writes it: the app's JSON
+/// document (`encodeDocument`) passed through `BookSection.carryOver`, with the native section
+/// that `BookSection.write` adds (an empty book in its fixed 65 540-byte frame).
+fn native_store_document(contacts: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    let frame = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 4 + 64 * 1024]);
+    format!(
+        concat!(
+            r#"{{"v":1,"persona":{{"contacts":{contacts},"sent":[],"walletConnect":{{}},"#,
+            r#""backup":{{"phrase":{{"state":"none"}},"file":null}}}},"#,
+            r#""settings":{{"autoLock":"1m","mode":"testnet"}},"#,
+            r#""native":{{"book":"{frame}","filterInserts":"","#,
+            r#""guardianWordsChecked":"00000000000000000000"}}}}"#
+        ),
+        contacts = contacts,
+        frame = frame,
+    )
+    .into_bytes()
+}
+
+const CONTACTS: &str =
+    r#"[{"name":"Rent","address":"0x1111111111111111111111111111111111111111"}]"#;
+
+#[test]
+fn a_store_the_signer_module_wrote_can_be_backed_up() {
+    let mut world = world();
+    let store = world
+        .session
+        .store_seal(&native_store_document(CONTACTS))
+        .unwrap();
+    let written =
+        world
+            .session
+            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware);
+    assert!(written.is_ok(), "{:?}", written.err());
+}
+
+#[test]
+fn a_restored_store_is_a_document_the_app_reads_and_keeps_the_address_book() {
+    let mut world = world();
+    let store = world
+        .session
+        .store_seal(&native_store_document(CONTACTS))
+        .unwrap();
+    let written = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+
+    let hardware = TestHardware::android();
+    let backup = open_backup(&written.file, PASSPHRASE).unwrap();
+    let restored = restore(&backup, PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let session = unlock(PASSWORD, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_slice(&session.store_open(&restored.store_a).unwrap()).unwrap();
+    // The app refuses any document without its version tag; the native section is rebuilt at
+    // first open, and nothing else of the old phone's document is carried over.
+    assert_eq!(
+        document,
+        serde_json::json!({
+            "v": 1,
+            "persona": { "contacts": serde_json::from_str::<serde_json::Value>(CONTACTS).unwrap() },
+        })
+    );
+}
+
+#[test]
+fn a_store_with_an_empty_address_book_restores_to_the_empty_store() {
+    let mut world = world();
+    let store = world
+        .session
+        .store_seal(&native_store_document("[]"))
+        .unwrap();
+    let written = world
+        .session
+        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .unwrap();
+    let hardware = TestHardware::android();
+    let backup = open_backup(&written.file, PASSPHRASE).unwrap();
+    let restored = restore(&backup, PASSWORD, &DEVICE_FLOOR, None, None, &hardware).unwrap();
+    let session = unlock(PASSWORD, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
+    assert_eq!(
+        session.store_open(&restored.store_a).unwrap().as_slice(),
+        b"\xa0"
     );
 }

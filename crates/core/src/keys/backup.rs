@@ -6,6 +6,11 @@
 //! entropy, eight optional imported keys by slot, and a map of the persona's lists. The secret
 //! part is written and read by hand so no key passes through a general-purpose value tree
 //! that would leave unzeroized copies behind.
+//!
+//! The persona store holds the app's JSON document. A backup keeps only its address book, as
+//! the JSON text of `persona.contacts` under `address_book`, and a restore writes it back as a
+//! document the app reads. Files written before this kept a CBOR map read from the store; the
+//! map is still accepted and anything in it the app cannot read is left behind.
 
 use ciborium::Value;
 use hkdf::Hkdf;
@@ -17,6 +22,7 @@ use super::aead::{self, NONCE_LEN, TAG_LEN};
 use super::kdf::{self, BACKUP_FLOOR, KdfParams};
 use super::session::{BackupWritten, Session};
 use super::slot::{BackupLink, MAX_IMPORTED_KEYS, SecretKey, array_at};
+use super::store::EMPTY_DOCUMENT;
 use super::{BackupError, Hardware, KeyError, fill_random};
 
 pub const BACKUP_FILE_LEN: usize = HEADER_LEN + 2 * SECTION_LEN;
@@ -31,8 +37,10 @@ const SECTION_LEN: usize = SALT_LEN + NONCE_LEN + SECTION_PLAINTEXT_LEN + TAG_LE
 const CONTENT_VERSION: u8 = 0x01;
 const KEY_INFO: &[u8] = b"vigil-backup-v1";
 const MAX_PASSPHRASE_BYTES: usize = 1024;
-/// Lists of a persona that go into a backup; everything else in the store stays on the device.
-const LIST_KEYS: [&str; 3] = ["watch_only", "address_book", "accounts"];
+/// The backup's name for the persona's address book.
+const ADDRESS_BOOK: &str = "address_book";
+/// The version tag of the app's store document; the app refuses a document without it.
+const APP_DOCUMENT_VERSION: u8 = 1;
 
 /// A parsed file: the header (which is part of every section's associated data), its
 /// parameters and the two sections.
@@ -228,20 +236,61 @@ fn decode_document(bytes: &[u8]) -> Option<Document> {
     })
 }
 
-/// The part of a persona store that a backup keeps.
+/// The part of a persona store that a backup keeps: the address book, if it has entries.
+/// A store the app never wrote is the core's empty map and keeps nothing.
 fn extract_lists(store_document: &[u8]) -> Result<Vec<u8>, KeyError> {
-    let Value::Map(entries) =
-        ciborium::from_reader(store_document).map_err(|_| KeyError::Corrupted)?
-    else {
-        return Err(KeyError::Corrupted);
-    };
-    let kept: Vec<(Value, Value)> = entries
-        .into_iter()
-        .filter(|(key, _)| matches!(key, Value::Text(name) if LIST_KEYS.contains(&name.as_str())))
-        .collect();
+    let mut kept = Vec::new();
+    if store_document != EMPTY_DOCUMENT {
+        let document: serde_json::Value =
+            serde_json::from_slice(store_document).map_err(|_| KeyError::Corrupted)?;
+        let root = document.as_object().ok_or(KeyError::Corrupted)?;
+        let contacts = match root.get("persona") {
+            None => None,
+            Some(persona) => persona
+                .as_object()
+                .ok_or(KeyError::Corrupted)?
+                .get("contacts"),
+        };
+        match contacts {
+            None => {}
+            Some(serde_json::Value::Array(entries)) if entries.is_empty() => {}
+            Some(contacts @ serde_json::Value::Array(_)) => kept.push((
+                Value::Text(ADDRESS_BOOK.to_owned()),
+                Value::Text(serde_json::to_string(contacts).map_err(|_| KeyError::Internal)?),
+            )),
+            Some(_) => return Err(KeyError::Corrupted),
+        }
+    }
     let mut out = Vec::new();
     ciborium::into_writer(&Value::Map(kept), &mut out).map_err(|_| KeyError::Internal)?;
     Ok(out)
+}
+
+/// The store document a restore starts from: the app's document holding the backed-up address
+/// book, or the core's empty map when there is none. The address book is not worth refusing
+/// the keys over, so one the app could not read (only a file from before the JSON store can
+/// hold one) is left out rather than failing the restore.
+fn restored_store_document(lists: &[u8]) -> Result<Vec<u8>, KeyError> {
+    let Ok(Value::Map(entries)) = ciborium::from_reader::<Value, _>(lists) else {
+        return Err(KeyError::Corrupted);
+    };
+    let contacts = entries.iter().find_map(|(key, value)| match (key, value) {
+        (Value::Text(name), Value::Text(json)) if name == ADDRESS_BOOK => {
+            match serde_json::from_str::<serde_json::Value>(json) {
+                Ok(array @ serde_json::Value::Array(_)) => Some(array),
+                _ => None,
+            }
+        }
+        _ => None,
+    });
+    match contacts {
+        Some(contacts) => serde_json::to_vec(&serde_json::json!({
+            "v": APP_DOCUMENT_VERSION,
+            "persona": { "contacts": contacts },
+        }))
+        .map_err(|_| KeyError::Internal),
+        None => Ok(EMPTY_DOCUMENT.to_vec()),
+    }
 }
 
 fn section_plaintext(document: &[u8]) -> Result<Zeroizing<Vec<u8>>, KeyError> {
@@ -275,7 +324,7 @@ fn section_document(plaintext: &[u8]) -> Option<Document> {
 pub struct OpenedBackup {
     pub(crate) entropy: Zeroizing<Vec<u8>>,
     imported: [Option<SecretKey>; MAX_IMPORTED_KEYS],
-    pub(crate) lists: Vec<u8>,
+    lists: Vec<u8>,
     key: SecretKey,
     salt: [u8; SALT_LEN],
     index: u8,
@@ -288,6 +337,11 @@ impl OpenedBackup {
             *target = source.as_ref().map(|key| Zeroizing::new(**key));
         }
         copy
+    }
+
+    /// The persona store document a restore seals for this section's persona.
+    pub(crate) fn store_document(&self) -> Result<Vec<u8>, KeyError> {
+        restored_store_document(&self.lists)
     }
 
     pub(crate) fn link(&self) -> BackupLink {
@@ -656,32 +710,91 @@ mod tests {
         assert!(decode_document(&trailing_garbage).is_none());
     }
 
-    #[test]
-    fn only_the_listed_keys_of_the_store_reach_the_backup() {
-        let store = cbor(&Value::Map(vec![
-            (text("walletconnect"), text("secret session data")),
-            (text("watch_only"), Value::Array(vec![text("0xabc")])),
-            (text("settings"), Value::Bool(true)),
-            (text("accounts"), Value::Array(vec![])),
-            (Value::Integer(5.into()), text("not a text key")),
-        ]));
-        let lists = extract_lists(&store).unwrap();
-        let Value::Map(kept) = ciborium::from_reader::<Value, _>(lists.as_slice()).unwrap() else {
+    const CONTACTS: &str =
+        r#"[{"name":"Rent","address":"0x1111111111111111111111111111111111111111"}]"#;
+
+    fn kept_names(lists: &[u8]) -> Vec<String> {
+        let Value::Map(kept) = ciborium::from_reader::<Value, _>(lists).unwrap() else {
             panic!("not a map");
         };
-        let names: Vec<_> = kept
-            .iter()
-            .map(|(key, _)| match key {
-                Value::Text(name) => name.clone(),
-                _ => String::new(),
-            })
-            .collect();
-        assert_eq!(names, ["watch_only", "accounts"]);
-        assert_eq!(
-            extract_lists(&cbor(&Value::Array(vec![]))),
-            Err(KeyError::Corrupted)
+        kept.iter()
+            .map(|(key, _)| key.as_text().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn only_the_address_book_of_the_store_reaches_the_backup() {
+        let store = format!(
+            r#"{{"v":1,"persona":{{"contacts":{CONTACTS},"walletConnect":{{"k":"secret"}}}},"settings":{{}},"native":{{"book":""}}}}"#
         );
-        assert_eq!(extract_lists(&[0xff]), Err(KeyError::Corrupted));
+        let lists = extract_lists(store.as_bytes()).unwrap();
+        assert_eq!(kept_names(&lists), ["address_book"]);
+        let restored: serde_json::Value =
+            serde_json::from_slice(&restored_store_document(&lists).unwrap()).unwrap();
+        let contacts: serde_json::Value = serde_json::from_str(CONTACTS).unwrap();
+        assert_eq!(
+            restored,
+            serde_json::json!({ "v": 1, "persona": { "contacts": contacts } })
+        );
+    }
+
+    #[test]
+    fn a_store_without_an_address_book_keeps_nothing() {
+        for store in [
+            &b"\xa0"[..],
+            br#"{"v":1}"#,
+            br#"{"v":1,"persona":{}}"#,
+            br#"{"v":1,"persona":{"contacts":[]}}"#,
+        ] {
+            let lists = extract_lists(store).unwrap();
+            assert_eq!(lists, [0xa0], "{}", String::from_utf8_lossy(store));
+            assert_eq!(restored_store_document(&lists).unwrap(), EMPTY_DOCUMENT);
+        }
+    }
+
+    #[test]
+    fn a_store_that_is_not_the_apps_document_cannot_be_backed_up() {
+        for store in [
+            &b""[..],
+            &[0xff],
+            &cbor(&Value::Map(vec![(
+                text("watch_only"),
+                Value::Array(vec![]),
+            )])),
+            b"[]",
+            br#"{"persona":[]}"#,
+            br#"{"persona":{"contacts":{}}}"#,
+            br#"{"v":1"#,
+        ] {
+            assert_eq!(
+                extract_lists(store),
+                Err(KeyError::Corrupted),
+                "{}",
+                String::from_utf8_lossy(store)
+            );
+        }
+    }
+
+    #[test]
+    fn files_from_before_the_json_store_still_restore() {
+        // Lists as the CBOR-reading version kept them: none of it is a document the app reads.
+        let legacy = cbor(&Value::Map(vec![
+            (text("watch_only"), Value::Array(vec![text("0xabc")])),
+            (text("address_book"), Value::Bytes(vec![7; 8])),
+            (text("accounts"), Value::Array(vec![])),
+        ]));
+        let document = encode_document(&[1; 16], &Default::default(), &legacy).unwrap();
+        let decoded = decode_document(&document).unwrap();
+        assert_eq!(
+            restored_store_document(&decoded.lists).unwrap(),
+            EMPTY_DOCUMENT
+        );
+        let unreadable_book = cbor(&Value::Map(vec![(text("address_book"), text("{"))]));
+        assert_eq!(
+            restored_store_document(&unreadable_book).unwrap(),
+            EMPTY_DOCUMENT
+        );
+        assert_eq!(restored_store_document(&[0xff]), Err(KeyError::Corrupted));
     }
 
     #[test]

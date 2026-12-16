@@ -59,7 +59,7 @@ pub fn provision(
     )
 }
 
-/// Like [`provision`], with the entropy, imported keys, lists and backup link from a backup.
+/// Like [`provision`], with the entropy, imported keys, address book and backup link from a backup.
 /// The file holds no guardian entropy: guardian words are restored on their own.
 pub fn restore(
     backup: &OpenedBackup,
@@ -79,7 +79,7 @@ pub fn restore(
     contents.backup = Some(backup.link());
     build(
         contents,
-        Some(&backup.lists),
+        Some(&backup.store_document()?),
         password,
         params,
         presence_key_a,
@@ -90,7 +90,7 @@ pub fn restore(
 
 fn build(
     mut contents_a: SlotContents,
-    lists: Option<&[u8]>,
+    store_a: Option<&[u8]>,
     password: &[u8],
     params: &KdfParams,
     presence_key_a: Option<&[u8]>,
@@ -155,7 +155,7 @@ fn build(
         store_a: store::seal_store(
             &contents_a.persona_key,
             SlotId::A,
-            lists.unwrap_or(EMPTY_DOCUMENT),
+            store_a.unwrap_or(EMPTY_DOCUMENT),
         )?,
         store_b: store::seal_store(&contents_b.persona_key, SlotId::B, EMPTY_DOCUMENT)?,
         install_salt,
