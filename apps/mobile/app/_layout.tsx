@@ -38,6 +38,12 @@ function PriceRefresh({ onLinkFailure }: { onLinkFailure: (message: string) => v
   return null;
 }
 
+const sheetRoute = {
+  presentation: 'transparentModal',
+  animation: 'none',
+  contentStyle: { backgroundColor: 'transparent' },
+} as const;
+
 export default function RootLayout() {
   const [app] = useState(createApp);
   useTapCapture(app.base.alerts.wakes, tapInbox);
@@ -69,9 +75,9 @@ export default function RootLayout() {
               contentStyle: { backgroundColor: theme.color.background.canvas },
             }}
           >
-            {/* Send and Receive open over the screen that started them and leave with Close. */}
-            <Stack.Screen name="send" options={{ animation: 'slide_from_bottom' }} />
-            <Stack.Screen name="receive" options={{ animation: 'slide_from_bottom' }} />
+            {/* Send and Receive are sheets: they draw their own motion over the screen that opened them. */}
+            <Stack.Screen name="send" options={sheetRoute} />
+            <Stack.Screen name="receive" options={sheetRoute} />
           </Stack>
         </VaultsHost>
       </AppRoot>

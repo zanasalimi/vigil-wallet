@@ -1,5 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 
+import { ModalSheet } from '../src/components/ModalSheet';
 import { useNav } from '../src/nav/useNav';
 import { AccountGate } from '../src/screens/AccountGate';
 import { SendScreen } from '../src/screens/send/SendScreen';
@@ -14,25 +15,31 @@ export default function SendRoute() {
     ...(params.token === undefined ? {} : { token: params.token }),
   };
   return (
-    <AccountGate>
-      {(account) => (
-        <SendScreen
-          account={account}
-          prefill={prefill}
-          onScan={() => {
-            nav.open('/scan');
-          }}
-          onClose={() => {
-            nav.close('send');
-          }}
-          onActivity={() => {
-            nav.resetTo(['/', '/history']);
-          }}
-          onSent={() => {
-            nav.finish('send', 'sent');
-          }}
-        />
+    <ModalSheet
+      onClosed={() => {
+        nav.close('send');
+      }}
+    >
+      {(dismiss) => (
+        <AccountGate>
+          {(account) => (
+            <SendScreen
+              account={account}
+              prefill={prefill}
+              onScan={() => {
+                nav.open('/scan');
+              }}
+              onClose={dismiss}
+              onActivity={() => {
+                nav.resetTo(['/', '/history']);
+              }}
+              onSent={() => {
+                nav.finish('send', 'sent');
+              }}
+            />
+          )}
+        </AccountGate>
       )}
-    </AccountGate>
+    </ModalSheet>
   );
 }
