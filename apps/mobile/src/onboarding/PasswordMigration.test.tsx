@@ -3,7 +3,7 @@ import { BackHandler } from 'react-native';
 
 import { secretFieldHarness } from '../../test/fakes/secretField';
 import { fakeVault } from '../../test/fakes/vault';
-import { toastDurationMs } from '../components/metrics';
+import { toastSnackbarMs } from '../components/metrics';
 import { migrationCopy } from '../copy/migration';
 import { PasswordMigration } from './PasswordMigration';
 
@@ -68,7 +68,7 @@ describe('S79 password after the update', () => {
     expect(screen.getByText(migrationCopy.failed)).toBeOnTheScreen();
     expect(screen.getAllByText(migrationCopy.failed)).toHaveLength(1);
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(toastDurationMs + 1000);
+      await jest.advanceTimersByTimeAsync(toastSnackbarMs + 1000);
     });
     expect(screen.queryByText(migrationCopy.failed)).toBeNull();
     jest.useRealTimers();

@@ -8,6 +8,8 @@ export const surfaces = {
   /** Dialog card on Android. */
   dialogMaterial: '#232323',
   snackbar: '#2B2B2B',
+  /** The iOS toast grows out of the Dynamic Island, so it is true black like the hardware. */
+  island: '#000000',
   /** The Android navigation bar: flat, one step above the canvas. */
   navigation: '#141414',
   /** The pill behind the selected navigation bar icon: white at 16%. */

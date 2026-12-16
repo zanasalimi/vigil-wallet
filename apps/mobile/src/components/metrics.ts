@@ -2,8 +2,12 @@ import { Platform } from 'react-native';
 
 import { theme } from '../theme';
 
-/** Auto-dismiss time for toasts and snackbars (components.md). */
-export const toastDurationMs = 4000;
+/** How long the iOS capsule stays, and the Android snackbar, which the kit holds 800 ms longer. */
+export const toastCapsuleMs = 2600;
+export const toastSnackbarMs = 3400;
+
+/** A toast the finger let go of without dismissing it waits this long before leaving. */
+export const toastResumeMs = 2500;
 
 /** Toasts with an action, or read by a screen reader, need more time than a glance takes. */
 export const toastExtendedDurationMs = 8000;
@@ -82,7 +86,19 @@ export const navIconSize = 24;
 export const island = {
   closed: { width: 124, height: 36 },
   open: { width: 354, height: 64 },
+  /** Gap from the screen's top edge on a phone that has the island. */
+  top: 11,
+  /** A phone whose top inset is at least this has the island; the toast hangs below the notch otherwise. */
+  minInset: 51,
+  /** Inner padding of the open capsule. */
+  padding: 10,
+  /** The status disc inside the open capsule. */
+  disc: 40,
+  /** The capsule never gets closer than this to the side of the screen. */
+  margin: 16,
 } as const;
+/** The Android snackbar's height floor and its text action. */
+export const snackbar = { minHeight: 56, actionHeight: 40, actionRadius: 12 } as const;
 
 /** The glyph inside a dialog's icon disc. */
 export const dialogIconSize = 24;

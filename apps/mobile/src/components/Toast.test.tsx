@@ -1,15 +1,23 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 
-import { theme } from '../theme';
-import { toastDurationMs, toastExtendedDurationMs } from './metrics';
+import { shapes, surfaces, theme } from '../theme';
+import {
+  island,
+  snackbar,
+  toastCapsuleMs,
+  toastExtendedDurationMs,
+  toastResumeMs,
+  toastSnackbarMs,
+} from './metrics';
 import { haptic } from './haptics';
 import { Toast, toastAppearances, toastKinds, type ToastAppearance } from './Toast';
 
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
 
+let mockInsetTop = 47;
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({ top: mockInsetTop, bottom: 34, left: 0, right: 0 }),
 }));
 
 let announce: jest.SpyInstance;
@@ -24,15 +32,32 @@ afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
   Platform.OS = 'ios';
+  mockInsetTop = 47;
 });
 
 describe('Toast', () => {
-  it('dismisses itself after 4 seconds', async () => {
+  it('leaves the capsule after 2.6 seconds', async () => {
     const onDismiss = jest.fn();
     await render(<Toast visible message="Address copied" onDismiss={onDismiss} />);
-    expect(toastDurationMs).toBe(4000);
+    expect(toastCapsuleMs).toBe(2600);
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(toastDurationMs - 1);
+      await jest.advanceTimersByTimeAsync(toastCapsuleMs - 1);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the snackbar 800 ms longer than the capsule', async () => {
+    const onDismiss = jest.fn();
+    await render(
+      <Toast visible appearance="snackbar" message="Address copied" onDismiss={onDismiss} />,
+    );
+    expect(toastSnackbarMs - toastCapsuleMs).toBe(800);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(toastSnackbarMs - 1);
     });
     expect(onDismiss).not.toHaveBeenCalled();
     await act(async () => {
@@ -46,7 +71,7 @@ describe('Toast', () => {
     await render(<Toast visible={false} message="Address copied" onDismiss={onDismiss} />);
     expect(screen.queryByText('Address copied')).toBeNull();
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(toastDurationMs * 2);
+      await jest.advanceTimersByTimeAsync(toastSnackbarMs * 2);
     });
     expect(onDismiss).not.toHaveBeenCalled();
   });
@@ -55,15 +80,15 @@ describe('Toast', () => {
     const onDismiss = jest.fn();
     const { rerender } = await render(<Toast visible message="First" onDismiss={onDismiss} />);
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(3000);
+      await jest.advanceTimersByTimeAsync(2000);
     });
     await rerender(<Toast visible message="Second" onDismiss={onDismiss} />);
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(3000);
+      await jest.advanceTimersByTimeAsync(toastCapsuleMs - 100);
     });
     expect(onDismiss).not.toHaveBeenCalled();
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(1000);
+      await jest.advanceTimersByTimeAsync(100);
     });
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
@@ -94,7 +119,7 @@ describe('Toast', () => {
       />,
     );
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(toastDurationMs + 100);
+      await jest.advanceTimersByTimeAsync(toastSnackbarMs + 100);
     });
     expect(onDismiss).not.toHaveBeenCalled();
     await act(async () => {
@@ -108,7 +133,7 @@ describe('Toast', () => {
     const onDismiss = jest.fn();
     await render(<Toast visible message="Address copied" onDismiss={onDismiss} />);
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(toastDurationMs + 100);
+      await jest.advanceTimersByTimeAsync(toastSnackbarMs + 100);
     });
     expect(onDismiss).not.toHaveBeenCalled();
     await act(async () => {
@@ -141,9 +166,13 @@ describe('Toast appearances', () => {
     expect(screen.getByText('Address copied')).toBeOnTheScreen();
   });
 
-  it('is a fully rounded capsule', async () => {
+  it('starts as the closed island with a fully rounded end', async () => {
     await render(<Toast visible appearance="capsule" message="Hi" onDismiss={jest.fn()} />);
-    expect(screen.getByTestId('toast-body')).toHaveStyle({ borderRadius: theme.radius.full });
+    expect(screen.getByTestId('toast-body')).toHaveStyle({
+      width: island.closed.width,
+      height: island.closed.height,
+      borderRadius: island.closed.height / 2,
+    });
   });
 
   it('is a rounded-rectangle snackbar with a visible action', async () => {
@@ -158,7 +187,11 @@ describe('Toast appearances', () => {
         onDismiss={jest.fn()}
       />,
     );
-    expect(screen.getByTestId('toast-body')).toHaveStyle({ borderRadius: theme.radius.sm });
+    expect(screen.getByTestId('toast-body')).toHaveStyle({
+      borderRadius: shapes.snackbar,
+      backgroundColor: surfaces.snackbar,
+      minHeight: snackbar.minHeight,
+    });
     await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
     expect(onAction).toHaveBeenCalledTimes(1);
   });
@@ -175,7 +208,7 @@ describe('Toast appearances', () => {
       />,
     );
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveStyle({
-      minHeight: theme.size['touch-min-ios'],
+      height: snackbar.actionHeight,
     });
   });
 
@@ -196,8 +229,8 @@ describe('Toast kit parity', () => {
     expect(haptic).toHaveBeenCalledWith(kind);
   });
 
-  it('caps its width at 480 so a wide window keeps it a capsule', async () => {
-    await render(<Toast visible message="Hi" onDismiss={jest.fn()} />);
+  it('caps the snackbar width at 480 so a wide window keeps it a card', async () => {
+    await render(<Toast visible appearance="snackbar" message="Hi" onDismiss={jest.fn()} />);
     expect(screen.getByTestId('toast-body')).toHaveStyle({ maxWidth: 480 });
   });
 
@@ -205,5 +238,87 @@ describe('Toast kit parity', () => {
     Platform.OS = 'android';
     await render(<Toast visible bottomOffset={64} message="Hi" onDismiss={jest.fn()} />);
     expect(screen.getByTestId('toast')).toHaveStyle({ bottom: 34 + 64 + theme.space['2'] });
+  });
+});
+
+describe('Toast kit geometry', () => {
+  it('hangs the capsule 11 below the top edge on a phone with the island', async () => {
+    mockInsetTop = 59;
+    await render(<Toast visible message="Hi" onDismiss={jest.fn()} />);
+    expect(screen.getByTestId('toast')).toHaveStyle({ top: island.top });
+  });
+
+  it('hangs the capsule under the notch on a phone without the island', async () => {
+    await render(<Toast visible message="Hi" onDismiss={jest.fn()} />);
+    expect(screen.getByTestId('toast')).toHaveStyle({ top: 47 + theme.space['2'] });
+  });
+
+  it('sizes the open capsule 354 by 64, its disc 40 and its radius half the height', async () => {
+    await render(<Toast visible message="Hi" onDismiss={jest.fn()} />);
+    expect(island.open).toEqual({ width: 354, height: 64 });
+    expect(island.closed).toEqual({ width: 124, height: 36 });
+    expect(screen.getByTestId('toast-content')).toHaveStyle({ height: 64 });
+    expect(screen.getByTestId('toast-body')).toHaveStyle({ backgroundColor: surfaces.island });
+  });
+
+  it.each([
+    ['success', theme.color.status['safe-bg']],
+    ['warning', theme.color.status['warning-bg']],
+    ['error', theme.color.status['danger-bg']],
+  ] as const)('tints the capsule disc for a %s toast', async (kind, fill) => {
+    await render(<Toast visible kind={kind} message="Hi" onDismiss={jest.fn()} />);
+    expect(screen.getByTestId('toast-content').children[0]).toHaveStyle({
+      backgroundColor: fill,
+      height: island.disc,
+      width: island.disc,
+    });
+  });
+
+  it('sets the snackbar text 15 at weight 500 and the action in the link blue', async () => {
+    await render(
+      <Toast
+        visible
+        appearance="snackbar"
+        message="Hidden"
+        actionLabel="Undo"
+        onAction={jest.fn()}
+        onDismiss={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('Hidden')).toHaveStyle({ fontSize: theme.typography.callout.fontSize });
+    expect(screen.getByText('Undo')).toHaveStyle({ color: surfaces.link });
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveStyle({
+      borderRadius: snackbar.actionRadius,
+    });
+  });
+
+  it('gives the action a hit area the size of the platform minimum', async () => {
+    await render(
+      <Toast
+        visible
+        appearance="snackbar"
+        message="Hidden"
+        actionLabel="Undo"
+        onAction={jest.fn()}
+        onDismiss={jest.fn()}
+      />,
+    );
+    const reach = (theme.size['touch-min-ios'] - snackbar.actionHeight) / 2;
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveProp('hitSlop', {
+      top: reach,
+      bottom: reach,
+    });
+  });
+
+  it('waits 2.5 seconds after a swipe that did not dismiss', () => {
+    expect(toastResumeMs).toBe(2500);
+  });
+});
+
+describe('Toast leaving', () => {
+  it('stays on screen until its spring finishes after it is told to leave', async () => {
+    const { rerender } = await render(<Toast visible message="Hi" onDismiss={jest.fn()} />);
+    await rerender(<Toast visible={false} message="Hi" onDismiss={jest.fn()} />);
+    expect(screen.getByText('Hi')).toBeOnTheScreen();
   });
 });
