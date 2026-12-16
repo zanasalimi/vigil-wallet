@@ -128,7 +128,10 @@ data class SheetModel(
   val kind: RequestKind,
   /** The dapp's host, or null when the wallet built the request itself. */
   val requester: String?,
+  /** The address the request signs from. */
   val from: String,
+  /** The user's name for that wallet; empty where no list was consulted. */
+  val fromName: String = "",
   val chainId: ULong,
   val chainName: String,
   val lines: List<SheetLine>,

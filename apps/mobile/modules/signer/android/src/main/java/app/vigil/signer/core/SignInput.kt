@@ -3,7 +3,8 @@ package app.vigil.signer.core
 /** What JavaScript hands over for one signature, validated and typed. */
 data class SignInput(
   val kind: RequestKind,
-  val signer: SignerRef,
+  /** The id of a signing wallet of the stored list. Native resolves it; an unlisted id is refused by the core. */
+  val wallet: UInt,
   val chainId: ULong,
   val payload: ByteArray,
   val verdicts: List<VerdictData>,
@@ -76,12 +77,6 @@ sealed interface VaultRequest {
     val modules: List<String>,
     val safeNonce: String,
   ) : VaultRequest
-}
-
-sealed interface SignerRef {
-  data class Derived(val index: UInt) : SignerRef
-
-  data class Imported(val slot: UByte) : SignerRef
 }
 
 class VerdictData(val envelope: ByteArray, val requestHash: ByteArray, val minBlock: ULong)

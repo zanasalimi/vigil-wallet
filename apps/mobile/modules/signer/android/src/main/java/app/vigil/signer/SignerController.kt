@@ -25,6 +25,17 @@ import app.vigil.signer.core.ReleaseTicket
 import app.vigil.signer.core.RequesterData
 import app.vigil.signer.core.SlotPlanData
 import app.vigil.signer.core.UnreadableDocument
+import app.vigil.signer.core.ImportKeyText
+import app.vigil.signer.core.DroppedWallet
+import app.vigil.signer.core.PairKeyRef
+import app.vigil.signer.core.WalletBook
+import app.vigil.signer.core.WalletFailure
+import app.vigil.signer.core.WalletFailureCode
+import app.vigil.signer.core.WalletKindData
+import app.vigil.signer.core.WalletLookup
+import app.vigil.signer.core.WalletRow
+import app.vigil.signer.core.WalletStorage
+import app.vigil.signer.core.WalletsResult
 import app.vigil.signer.core.VaultKey
 import app.vigil.signer.core.VaultRole
 import app.vigil.signer.core.asPairFailure
@@ -100,6 +111,7 @@ import app.vigil.signer.ui.Copy
 import app.vigil.signer.ui.FieldState
 import app.vigil.signer.ui.HoldEvent
 import app.vigil.signer.ui.HoldWindow
+import app.vigil.signer.ui.ClipboardWipe
 import app.vigil.signer.ui.SecretEncoding
 import app.vigil.signer.ui.SecretEvent
 import app.vigil.signer.ui.SecretWindow
@@ -218,6 +230,24 @@ class SignerController(
   private val hideHooks = LinkedHashSet<() -> Unit>()
   private val random = SecureRandom()
   private var session: CoreSession? = null
+  private var walletBook: WalletBook? = null
+
+  /** The list a restored backup carried, kept until the restored persona's first open creates its list. */
+  private var restoredWalletList: ByteArray? = null
+
+  private val wallets: WalletBook
+    get() = walletBook ?: throw WalletFailure(WalletFailureCode.Locked)
+
+  /** Signing needs the list the stored one resolves to; one that cannot be had is a signing failure, not a crash. */
+  private fun signingList(): ByteArray =
+    try {
+      wallets.signingList()
+    } catch (failure: WalletFailure) {
+      throw SignFailure(SignFailureCode.Locked)
+    }
+
+  /** Called after every stored change to the wallet list; set by the module. */
+  var onWalletsChanged: (List<DroppedWallet>) -> Unit = { }
   private val stage = SecretStage()
 
   /** The open slot was opened with a secret that may no longer be set, such as an old PIN. */
@@ -580,6 +610,8 @@ class SignerController(
       SecretPurpose.Confirm -> confirmWithPassword(secret)
       // A signature is confirmed in the signing sheet, never from a screen JavaScript draws.
       SecretPurpose.SignFallback -> SecretOutcome.Failed
+      // A key is typed only in the native window, never in a field a screen draws.
+      SecretPurpose.ImportKey -> SecretOutcome.Failed
     }
 
   private suspend fun unlockWithPassword(password: ByteArray): SecretOutcome {
@@ -696,6 +728,9 @@ class SignerController(
   }
 
   fun lock() {
+    walletBook?.close()
+    walletBook = null
+    discardImport()
     session?.close()
     session = null
     mustSetPassword = false
@@ -876,11 +911,6 @@ class SignerController(
 
   // Persona store --------------------------------------------------------------------------
 
-  fun address(index: Int): String {
-    val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
-    return open.address(index.toUInt())
-  }
-
   // Names the open session for store writes. A write presenting an older name is refused, so a
   // delayed write from before a lock cannot land in the persona opened after it.
   private var storeToken: String? = null
@@ -1046,12 +1076,12 @@ class SignerController(
     val migrated = open.migratedSlot()
     val document = openOwnStore(open)
     try {
-      val next = when (val stored = BookSection.read(document)) {
+      val converted = when (val stored = BookSection.read(document)) {
         is BookSection.Stored.Book, BookSection.Stored.Unreadable -> null
         BookSection.Stored.Nothing -> BookSection.write(document, core.book.empty(), "")
         is BookSection.Stored.Record -> {
-          // Every persona derives the same number of accounts, so the work does not say how many it used.
-          val accounts = (0 until MIGRATION_ACCOUNTS).map { open.address(it.toUInt()) }
+          // A throwaway list names the accounts this persona can use; every persona derives the same number of them.
+          val accounts = open.walletAddresses(open.walletListCreate(core.book.empty(), null).list)
           try {
             BookSection.write(document, core.book.fromRecordJson(stored.json, accounts), BookSection.inserts(document))
           } catch (unconverted: BookFailure) {
@@ -1059,6 +1089,9 @@ class SignerController(
           }
         }
       }
+      // The list is made in the same sealed write as the book, once, at a persona's first open.
+      val next = withNewWalletList(open, converted ?: document) ?: converted
+      if (next !== converted) converted?.wipe()
       if (migrated == null && next == null) return
       val store = open.storeSeal(next ?: document)
       if (migrated == null) {
@@ -1072,6 +1105,20 @@ class SignerController(
     }
   }
 
+  /** [document] with a fresh wallet list when it has a readable book and no list yet; null when nothing is to be added. */
+  private fun withNewWalletList(open: CoreSession, document: ByteArray): ByteArray? {
+    if (BookSection.wallets(document) != BookSection.StoredWallets.Absent) return null
+    val book = (BookSection.read(document) as? BookSection.Stored.Book)?.book ?: return null
+    val restored = if (open.slot() == SlotLetter.A) restoredWalletList else null
+    restoredWalletList = null
+    val created = try {
+      open.walletListCreate(book, restored)
+    } catch (failure: WalletFailure) {
+      return null
+    }
+    return BookSection.write(document, book, BookSection.inserts(document), created.list)
+  }
+
   /** Opens [open] as the session and brings its stored state up to date. */
   private fun adopt(open: CoreSession) {
     session = open
@@ -1079,6 +1126,16 @@ class SignerController(
       migrate(open)
     } catch (failure: KeyFailure) {
       // An unlock is not undone by a migration that could not be written; it runs again at the next unlock.
+    } catch (failure: GeneralSecurityException) {
+      // As above.
+    }
+    walletBook = WalletBook(core.wallets, open, walletStorage(open), owners = ::ownerAccounts, onChanged = { onWalletsChanged(it) })
+    try {
+      wallets.open()
+    } catch (failure: KeyFailure) {
+      // The list is read again at the next unlock; until then the wallets call reports it unreadable.
+    } catch (failure: WalletFailure) {
+      // As above.
     } catch (failure: GeneralSecurityException) {
       // As above.
     }
@@ -1126,8 +1183,14 @@ class SignerController(
     return (0 until GUARDIAN_KEYS).map { open.guardianAddress(GuardianKeyRef.Tree(it)) }
   }
 
-  fun pairBeginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings) =
-    bookFlow().beginMain(account, label, ownerName, settings)
+  fun pairBeginMain(wallet: UInt, label: String, ownerName: String, settings: PairingSettings) {
+    val list = try {
+      wallets.storedList()
+    } catch (failure: WalletFailure) {
+      throw PairFailure(PairFailureCode.NotAvailable)
+    }
+    bookFlow().beginMain(list, wallet, label, ownerName, settings)
+  }
 
   /**
    * Guardian side. The guardian words are shown and checked first if they never were, because a guardian whose
@@ -1143,7 +1206,7 @@ class SignerController(
   }
 
   /** Owner: pairs the guardian that is to take over a vault, with the terms of the pairing that holds it. */
-  fun pairBeginReplacement(vault: VaultKey, label: String) = bookFlow().beginReplacement(vault, label)
+  fun pairBeginReplacement(vault: VaultKey, label: String) = bookFlow().beginReplacement(vault, label, walletLookup)
 
   fun pairFrames(): List<String> = bookFlow().frames()
 
@@ -1273,11 +1336,14 @@ class SignerController(
     guardianTransaction { open, book -> open.guardianCancel(book, vault, newTxNonce, reads, fee) }
 
   /** Guardian: the guardian address's balance, less the fee, to wallet account [toAccount] of this persona. */
-  suspend fun guardianSweep(vault: VaultKey, toAccount: UInt, balance: String, fee: FeeFields): GuardianOutcome {
-    // Account 0 of a reserved slot is a guardian key, not a wallet account to sweep into.
-    val reserved = session?.reservesAccountZero() ?: return GuardianOutcome.Failed
-    if (reserved && toAccount == 0u) return GuardianOutcome.Blocked(listOf(ACCOUNT_RESERVED))
-    return guardianTransaction { open, book -> open.guardianSweep(book, vault, toAccount, balance, fee) }
+  suspend fun guardianSweep(vault: VaultKey, toWallet: UInt, balance: String, fee: FeeFields): GuardianOutcome {
+    // The core refuses a wallet that is not a signing derived one, including account 0 while it guards.
+    val list = try {
+      wallets.storedList()
+    } catch (failure: WalletFailure) {
+      return GuardianOutcome.Failed
+    }
+    return guardianTransaction { open, book -> open.guardianSweep(book, vault, list, toWallet, balance, fee) }
   }
 
   private suspend fun guardianTransaction(build: (CoreSession, ByteArray) -> GuardianRequest): GuardianOutcome =
@@ -1372,7 +1438,33 @@ class SignerController(
   suspend fun pairRecover(vault: RecoveredVaultData, snapshot: List<ByteArray>): Boolean {
     val other = if (vault.role == VaultRole.Owner) vault.config.guardian else vault.config.owner
     val words = if (vault.role == VaultRole.Owner) GuardianWords.Guardian else GuardianWords.Owner
-    return bookFlow().recovered(vault, snapshot, other, keepSlot = { slot -> session?.let { open -> this.vault.writeSlot(open.slot(), slot) } }) { address -> askAboutAddress(address, words) }
+    // The resealed slot waits for the one write that also stores the book and the list that goes with it.
+    var resealed: ByteArray? = null
+    return bookFlow().recovered(
+      vault, snapshot, other,
+      keepSlot = { slot -> resealed = slot },
+      confirm = { address -> askAboutAddress(address, words) },
+      commit = { book -> commitRecovered(vault, book, resealed) },
+    )
+  }
+
+  /** Stores a recovered vault's book with its wallet list in one write; a full list refuses the owner's recovery. */
+  private fun commitRecovered(vault: RecoveredVaultData, book: ByteArray, resealed: ByteArray?) {
+    val open = session ?: throw PairFailure(PairFailureCode.Locked)
+    try {
+      wallets.recovered(book, ownerIndex = if (vault.role == VaultRole.Owner) vault.account else null, slotBlob = resealed)
+    } catch (failure: WalletFailure) {
+      when (failure.code) {
+        WalletFailureCode.Full -> throw PairFailure(PairFailureCode.WalletsFull)
+        // Without a readable list there is none to keep in step, so the book is stored as before.
+        WalletFailureCode.Unreadable -> {
+          if (vault.role == VaultRole.Owner) throw PairFailure(PairFailureCode.NotAvailable)
+          resealed?.let { this.vault.writeSlot(open.slot(), it) }
+          bookStore(open).write(book)
+        }
+        else -> throw PairFailure(PairFailureCode.Internal)
+      }
+    }
   }
 
   /** Drops a vault after the dialog, and after the password while this phone still guards it. */
@@ -1404,6 +1496,200 @@ class SignerController(
 
   /** The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan. */
   fun pairAbandon() = bookFlow().abandon()
+
+  // Wallets ------------------------------------------------------------------------------------
+
+  private fun ownerAccounts(): Set<UInt> =
+    runCatching {
+      bookFlow().view().pairings.filter { it.role == VaultRole.Owner }.mapNotNull { (it.key as? PairKeyRef.Account)?.index }.toSet()
+    }.getOrDefault(emptySet())
+
+  private val walletLookup = object : WalletLookup {
+    override fun list(): ByteArray =
+      try {
+        wallets.storedList()
+      } catch (failure: WalletFailure) {
+        throw PairFailure(PairFailureCode.NotAvailable)
+      }
+
+    override fun walletOfAccount(index: UInt): UInt? = walletBook?.walletOfAccount(index)
+  }
+
+  private fun walletStorage(open: CoreSession) = object : WalletStorage {
+    override fun read(): BookSection.StoredWallets {
+      val document = openOwnStore(open)
+      return try {
+        BookSection.wallets(document)
+      } finally {
+        document.wipe()
+      }
+    }
+
+    override fun book(): ByteArray =
+      try {
+        bookStore(open).read()
+      } catch (failure: PairFailure) {
+        throw WalletFailure(WalletFailureCode.Unreadable)
+      }
+
+    override fun write(list: ByteArray, book: ByteArray?, slotBlob: ByteArray?) {
+      val document = openOwnStore(open)
+      try {
+        val current = when (val stored = BookSection.read(document)) {
+          is BookSection.Stored.Book -> stored.book
+          BookSection.Stored.Nothing -> core.book.empty()
+          is BookSection.Stored.Record, BookSection.Stored.Unreadable -> throw WalletFailure(WalletFailureCode.Unreadable)
+        }
+        val updated = BookSection.write(document, book ?: current, BookSection.inserts(document), list)
+        try {
+          val sealed = open.storeSeal(updated)
+          if (slotBlob == null) vault.writeStore(open.slot(), sealed) else vault.writePersona(open.slot(), slotBlob, sealed)
+        } finally {
+          updated.wipe()
+        }
+      } finally {
+        document.wipe()
+      }
+    }
+  }
+
+  fun walletsView(): WalletsResult = walletBook?.result() ?: WalletsResult.Locked
+
+  fun walletAddressesForRefresh(): List<String> = wallets.addressesForRefresh()
+
+  fun walletDiscoveryAddresses(): List<String>? = wallets.discoveryAddresses()
+
+  fun checkWalletName(name: String, renaming: UInt?): String = wallets.checkName(name, renaming)
+
+  /** A wallet change runs under the flow lock, so two calls read the result of the one before. */
+  private suspend fun <T> walletChange(block: () -> T): T =
+    flow.withLock { withContext(Dispatchers.Default) { block() } }
+
+  suspend fun addWallet(name: String): WalletRow = walletChange { wallets.add(name) }
+
+  suspend fun addWatchWallet(address: String, name: String): WalletRow = walletChange { wallets.addWatch(address, name) }
+
+  suspend fun renameWallet(id: UInt, name: String) = walletChange { wallets.rename(id, name) }
+
+  suspend fun discoverWallets(activity: List<Boolean>): List<WalletRow> = walletChange { wallets.discover(activity) }
+
+  /**
+   * Removes a wallet. An imported one asks for the password first, in a native window; cancelling there changes
+   * nothing. Returns the wire status.
+   */
+  suspend fun removeWallet(id: UInt, pending: Boolean): String =
+    flow.withLock {
+      val open = session ?: return@withLock "locked"
+      if (pending) return@withLock "pending"
+      val overview = (walletsView() as? WalletsResult.Ok)?.overview ?: return@withLock walletStatus(walletsView())
+      val row = overview.wallets.firstOrNull { it.entry.id == id } ?: return@withLock "unknown"
+      var password: ByteArray? = null
+      try {
+        if (row.entry.kind is WalletKindData.Imported) {
+          password = askCurrentPasswordKept(open.slot(), Copy.PASSWORD_REMOVE_WALLET_TITLE) ?: return@withLock "cancelled"
+        }
+        withContext(Dispatchers.Default) { wallets.remove(id, password, keys) }
+        onWalletsChanged(emptyList())
+        "removed"
+      } catch (failure: WalletFailure) {
+        when (failure.code) {
+          WalletFailureCode.OwnsVault -> "owns_vault"
+          WalletFailureCode.LastDerived -> "last_derived"
+          WalletFailureCode.UnknownWallet -> "unknown"
+          WalletFailureCode.Unreadable -> "unreadable"
+          WalletFailureCode.Locked -> "locked"
+          else -> "failed"
+        }
+      } finally {
+        password?.wipe()
+      }
+    }
+
+  private fun walletStatus(result: WalletsResult): String = if (result is WalletsResult.Unreadable) "unreadable" else "locked"
+
+  // A key being imported waits here, in native memory only, between the key window and the name. -----
+
+  private class ImportHold(val handle: String, val key: ByteArray, val address: String)
+
+  private var importHold: ImportHold? = null
+  private val importExpiry = Runnable { discardImport() }
+
+  private fun discardImport() {
+    importHold?.key?.wipe()
+    importHold = null
+    screenTimer.removeCallbacks(importExpiry)
+  }
+
+  sealed interface ImportBegin {
+    class Ready(val handle: String, val address: String) : ImportBegin
+
+    /** [status] is the wire status: `cancelled`, `invalid`, `key_held`, `watch_exists`, `full`, `locked` or `failed`. */
+    class Refused(val status: String) : ImportBegin
+  }
+
+  /** Opens the key window, checks what was typed with the core and keeps the key for [importKeyCommit]. */
+  suspend fun importKeyBegin(): ImportBegin =
+    flow.withLock {
+      discardImport()
+      if (session == null) return@withLock ImportBegin.Refused("locked")
+      try {
+        if (wallets.full()) return@withLock ImportBegin.Refused("full")
+        wallets.storedList()
+      } catch (failure: WalletFailure) {
+        return@withLock ImportBegin.Refused(if (failure.code == WalletFailureCode.Locked) "locked" else "failed")
+      }
+      var result: ImportBegin = ImportBegin.Refused("cancelled")
+      try {
+        askPassword(SecretWindowSpec(Copy.IMPORT_KEY_TITLE, Copy.IMPORT_KEY_BODY, Copy.IMPORT_KEY_LABEL, SecretPurpose.ImportKey, SubmitLabel.Continue, SecretEncoding.Ascii)) { typed ->
+          result = importPreview(typed)
+          SecretOutcome.Done
+        }
+      } finally {
+        onMain { ClipboardWipe.run(context) }
+      }
+      result
+    }
+
+  private suspend fun importPreview(typed: ByteArray): ImportBegin {
+    val key = ImportKeyText.parse(typed) ?: return ImportBegin.Refused("invalid")
+    val address = try {
+      withContext(Dispatchers.Default) { wallets.previewImport(key) }
+    } catch (failure: WalletFailure) {
+      key.wipe()
+      return ImportBegin.Refused(
+        when (failure.code) {
+          WalletFailureCode.InvalidKey -> "invalid"
+          WalletFailureCode.KeyHeld -> "key_held"
+          WalletFailureCode.WatchExists -> "watch_exists"
+          WalletFailureCode.Full -> "full"
+          WalletFailureCode.Locked -> "locked"
+          else -> "failed"
+        },
+      )
+    }
+    val handle = Encoding.toHex(ByteArray(HANDLE_BYTES).also(random::nextBytes))
+    importHold = ImportHold(handle, key, address)
+    screenTimer.postDelayed(importExpiry, IMPORT_HOLD_MILLIS)
+    return ImportBegin.Ready(handle, address)
+  }
+
+  /** Stores the held key as a wallet named [name]. A name the core refuses keeps the key for another try. */
+  suspend fun importKeyCommit(handle: String, name: String): WalletRow? =
+    flow.withLock {
+      val held = importHold
+      if (held == null || !java.security.MessageDigest.isEqual(held.handle.toByteArray(), handle.toByteArray())) return@withLock null
+      try {
+        withContext(Dispatchers.Default) { wallets.import(held.key, name) }.also { discardImport() }
+      } catch (failure: WalletFailure) {
+        if (failure.code !in NAME_FAILURES) discardImport()
+        throw failure
+      }
+    }
+
+  fun importKeyDiscard(handle: String) {
+    val held = importHold ?: return
+    if (java.security.MessageDigest.isEqual(held.handle.toByteArray(), handle.toByteArray())) discardImport()
+  }
 
   // Guardian words ---------------------------------------------------------------------------
 
@@ -1640,8 +1926,11 @@ class SignerController(
         val params = withContext(Dispatchers.Default) { core.calibrateKdf() }
         try {
           counter.ensureOpen()
-          withContext(Dispatchers.Default) { flows.sealBackup(open, chosen, params, keys) }
+          withContext(Dispatchers.Default) { flows.sealBackup(open, chosen, params, signingList(), keys) }
+          markBackedUp()
           return BackupSealOutcome.Sealed
+        } catch (failure: SignFailure) {
+          return BackupSealOutcome.Failed("internal")
         } catch (failure: KeyFailure) {
           notice = when (failure.code) {
             KeyFailureCode.WeakPassphrase -> Copy.BACKUP_WEAK
@@ -1659,6 +1948,17 @@ class SignerController(
       return BackupSealOutcome.Failed("internal")
     } finally {
       passphrase?.wipe()
+    }
+  }
+
+  /** The list is marked as backed up only when it is the stored one; a backup of the in-memory list marks nothing. */
+  private fun markBackedUp() {
+    try {
+      wallets.markBackedUp()
+    } catch (failure: WalletFailure) {
+      // Nothing stored to mark; the backup itself is written.
+    } catch (failure: GeneralSecurityException) {
+      // The reminder stays until the next backup; the backup itself is written.
     }
   }
 
@@ -1695,6 +1995,7 @@ class SignerController(
       } ?: return RestoreOutcome.Cancelled
       opened.wipe()
       val restoring = backup ?: return RestoreOutcome.Failed("internal")
+      restoredWalletList = restoring.walletList()
       val entered = newPassword() ?: return RestoreOutcome.Cancelled
       password = entered
       return when (val outcome = installKeys(entered, backupFile = file) { params, presenceA, presenceB ->
@@ -1754,7 +2055,7 @@ class SignerController(
     // sent as an intent is never used for a request that has chips.
     input = input.copy(context = input.context.copy(intent = null))
     var prepared: Prepared = try {
-      withContext(Dispatchers.Default) { open.prepare(input) }.withGuardian(guardian)
+      withContext(Dispatchers.Default) { open.prepare(input, signingList()) }.withGuardian(guardian)
     } catch (failure: SignFailure) {
       return if (failure.code == SignFailureCode.Refused || failure.code == SignFailureCode.Blocked) {
         SignOutcome.Blocked(failure.reasons)
@@ -1819,7 +2120,7 @@ class SignerController(
               return refused
             }
             val signed = try {
-              withContext(Dispatchers.Default) { open.sign(input, prepared.confirmDigest, confirmation, keys) }
+              withContext(Dispatchers.Default) { open.sign(input, signingList(), prepared.confirmDigest, confirmation, keys) }
             } catch (failure: SignFailure) {
               when (failure.code) {
                 SignFailureCode.ConfirmationInvalid -> {
@@ -1893,7 +2194,7 @@ class SignerController(
   }
 
   private suspend fun sameSheet(open: CoreSession, input: SignInput, confirmDigest: ByteArray): Boolean =
-    runCatching { withContext(Dispatchers.Default) { open.prepare(input).confirmDigest.contentEquals(confirmDigest) } }.getOrDefault(false)
+    runCatching { withContext(Dispatchers.Default) { open.prepare(input, signingList()).confirmDigest.contentEquals(confirmDigest) } }.getOrDefault(false)
 
   /**
    * The user's presence for this one signature: the key that signs only after a prompt, or the
@@ -2188,10 +2489,12 @@ class SignerController(
     const val HANDLE_BYTES = 16
     const val NOT_PAIRED = "safe_not_paired"
     const val REPLACEMENT_ATTEMPTS = "replacement_attempts"
-    const val ACCOUNT_RESERVED = "account_reserved"
     const val BALANCE_TOO_LOW = "balance_too_low"
     const val GUARDIAN_KEYS = 64
-    const val MIGRATION_ACCOUNTS = 64
+    const val IMPORT_HOLD_MILLIS = 5 * 60 * 1000L
+    val NAME_FAILURES = setOf(
+      WalletFailureCode.NameEmpty, WalletFailureCode.NameTooLong, WalletFailureCode.NameAddressLike, WalletFailureCode.NameTaken,
+    )
     const val MILLIS_PER_SECOND = 1000L
     const val AUTO_HIDE_MILLIS = 60_000L
 

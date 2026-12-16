@@ -17,7 +17,7 @@ object SignInputParser {
   private const val MAX_DOMAIN = 253
   private const val DOMAIN_UNCONFIRMED = "dapp_domain_unconfirmed"
   private const val MAX_DERIVED_INDEX = 0x7fff_ffff
-  private const val MAX_IMPORTED_SLOT = 7
+  private const val MAX_WALLET_ID = 0xffff_ffffL
   private const val MAX_DECIMALS = 36
   private const val REQUEST_HASH_BYTES = 32
   private const val ADDRESS_LENGTH = 42
@@ -41,7 +41,7 @@ object SignInputParser {
     val vault = vaultRequest(kind, request)
     return SignInput(
       kind = kind,
-      signer = signer(request["signer"]),
+      wallet = walletId(request["walletId"]),
       chainId = u64(request["chainId"], "chainId"),
       payload = if (vault == null) hex(request["payload"], "payload") else ByteArray(0),
       verdicts = verdicts.map(::verdict),
@@ -176,14 +176,15 @@ object SignInputParser {
     return number
   }
 
-  private fun signer(value: Any?): SignerRef {
-    val map = value.asMap() ?: throw InvalidSignInput("signer")
-    return when (map["kind"]) {
-      // Derivation indices stay below 2^31 so none of them is hardened.
-      "derived" -> SignerRef.Derived(integer(map["index"], "signer.index", MAX_DERIVED_INDEX).toUInt())
-      "imported" -> SignerRef.Imported(integer(map["slot"], "signer.slot", MAX_IMPORTED_SLOT).toUByte())
-      else -> throw InvalidSignInput("signer")
+  /** A wallet id is a never-reused serial of the stored list; the core decides whether it is listed and signs. */
+  fun walletId(value: Any?, field: String = "walletId"): UInt {
+    val number = when (value) {
+      is Int -> value.toLong()
+      is Double -> if (value == Math.rint(value)) value.toLong() else null
+      else -> null
     }
+    if (number == null || number < 0 || number > MAX_WALLET_ID) throw InvalidSignInput(field)
+    return number.toUInt()
   }
 
   private fun verdict(map: Map<String, Any?>): VerdictData {

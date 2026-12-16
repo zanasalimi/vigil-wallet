@@ -41,6 +41,9 @@ interface KeyCore : WakeCore {
   /** The pairing book's pure functions. */
   val book: BookCore
 
+  /** The wallet list's pure functions. */
+  val wallets: WalletCore
+
   /** The attempt counter's rules: free attempts, waits and when the password is required. */
   val attempts: AttemptCore
 
@@ -98,7 +101,10 @@ interface FilterSession {
 }
 
 /** A decrypted backup section. Closing it zeroizes the Rust copy. */
-interface CoreBackup : AutoCloseable
+interface CoreBackup : AutoCloseable {
+  /** The wallet list the backup carries, or null for a backup made before wallets had names. */
+  fun walletList(): ByteArray?
+}
 
 enum class BackupFailureCode { Unreadable, InsufficientMemory, Internal }
 
@@ -156,10 +162,8 @@ enum class UnlockFailureCode { WrongPassword, Corrupted, UnsupportedVersion, Har
 class UnlockFailure(val code: UnlockFailureCode) : Exception(code.name)
 
 /** Decrypted slot contents. Every method throws [KeyFailure] with `Locked` after [lock]. */
-interface CoreSession : AutoCloseable, FilterSession {
+interface CoreSession : AutoCloseable, FilterSession, WalletSession {
   fun slot(): SlotLetter
-
-  fun address(index: UInt): String
 
   /** Wallet account 0 is kept as the guardian key of an install that was a guardian; accounts then start at 1. */
   fun reservesAccountZero(): Boolean
@@ -173,8 +177,11 @@ interface CoreSession : AutoCloseable, FilterSession {
   /** The address guardian [key] of this persona signs from. */
   fun guardianAddress(key: GuardianKeyRef): String
 
-  /** Starts the exchange that makes this phone the owner of a vault. Throws [PairFailure]. */
-  fun beginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings): CorePairing
+  /**
+   * Starts the exchange that makes this phone the owner of a vault, keyed by the derived wallet [wallet] of [wallets].
+   * Throws [PairFailure].
+   */
+  fun beginMain(wallets: ByteArray, wallet: UInt, label: String, ownerName: String, settings: PairingSettings): CorePairing
 
   /**
    * Starts the exchange that makes this phone a guardian, with the lowest guardian key [book] does not use and the
@@ -222,7 +229,7 @@ interface CoreSession : AutoCloseable, FilterSession {
   fun guardianRelease(book: ByteArray, ticket: ReleaseTicket, chainId: ULong, replace: VaultRequest.ReplaceGuardian?): GuardianRequest
 
   /** Throws [GuardianFailure]. */
-  fun guardianSweep(book: ByteArray, vault: VaultKey, toAccount: UInt, balance: String, fee: FeeFields): GuardianRequest
+  fun guardianSweep(book: ByteArray, vault: VaultKey, wallets: ByteArray, toWallet: UInt, balance: String, fee: FeeFields): GuardianRequest
 
   /** The sheet for a guardian request. Throws [SignFailure]. */
   fun guardianPrepare(request: GuardianRequest, verdicts: List<VerdictData>, context: ContextData): Prepared
@@ -263,8 +270,8 @@ interface CoreSession : AutoCloseable, FilterSession {
    */
   fun replacement(chainId: ULong, replace: VaultRequest.ReplaceGuardian): GuardianReplacement
 
-  /** Throws [SignFailure] only for requests that cannot be decoded at all. */
-  fun prepare(input: SignInput): Prepared
+  /** Throws [SignFailure] only for requests that cannot be decoded at all. [wallets] is the stored list. */
+  fun prepare(input: SignInput, wallets: ByteArray): Prepared
 
   /**
    * The answers to offer for the request [from] this address signs, already shuffled by the core, or null when this kind of
@@ -281,6 +288,7 @@ interface CoreSession : AutoCloseable, FilterSession {
   /** Throws [SignFailure]. Returns the signed transaction or the signature. */
   fun sign(
     input: SignInput,
+    wallets: ByteArray,
     confirmDigest: ByteArray,
     confirmation: Confirmation,
     hardware: HardwareDevice,
@@ -313,6 +321,7 @@ interface CoreSession : AutoCloseable, FilterSession {
     params: KdfParams,
     file: ByteArray?,
     store: ByteArray,
+    wallets: ByteArray,
     hardware: HardwareDevice,
   ): BackupWritten
 

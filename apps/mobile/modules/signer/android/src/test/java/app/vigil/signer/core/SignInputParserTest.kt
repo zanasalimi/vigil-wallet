@@ -9,10 +9,10 @@ class SignInputParserTest {
 
   private fun request(
     kind: String = "transaction",
-    signer: Any = mapOf("kind" to "derived", "index" to 0),
+    walletId: Any = 0,
     chainId: Any = "11155111",
     payload: Any = "02c0",
-  ) = mapOf("kind" to kind, "signer" to signer, "chainId" to chainId, "payload" to payload)
+  ) = mapOf("kind" to kind, "walletId" to walletId, "chainId" to chainId, "payload" to payload)
 
   private fun context(
     requester: Any = mapOf("kind" to "wallet"),
@@ -37,7 +37,7 @@ class SignInputParserTest {
   @Test
   fun `a valid transaction request parses to typed values`() {
     val parsed = SignInputParser.parse(
-      request(signer = mapOf("kind" to "imported", "slot" to 3.0)),
+      request(walletId = 3.0),
       listOf(verdict()),
       context(
         requester = mapOf("kind" to "dapp", "domain" to "app.uniswap.org"),
@@ -47,7 +47,7 @@ class SignInputParserTest {
       ),
     )
     assertEquals(RequestKind.Transaction, parsed.kind)
-    assertEquals(SignerRef.Imported(3u), parsed.signer)
+    assertEquals(3u, parsed.wallet)
     assertEquals(11155111uL, parsed.chainId)
     assertEquals(2, parsed.payload.size)
     assertEquals(100uL, parsed.verdicts.single().minBlock)
@@ -62,15 +62,21 @@ class SignInputParserTest {
   }
 
   @Test
+  fun `the largest unsigned wallet id is accepted`() {
+    assertEquals(UInt.MAX_VALUE, SignInputParser.parse(request(walletId = 4_294_967_295.0), listOf(verdict()), context()).wallet)
+  }
+
+  @Test
   fun `malformed fields are named and refused`() {
     assertEquals("kind", invalid(request = request(kind = "eth_sign")))
     assertEquals("chainId", invalid(request = request(chainId = "0x1")))
     assertEquals("chainId", invalid(request = request(chainId = 1)))
     assertEquals("payload", invalid(request = request(payload = "0XAB")))
-    assertEquals("signer.index", invalid(request = request(signer = mapOf("kind" to "derived", "index" to 0x8000_0000L.toDouble()))))
-    assertEquals("signer.index", invalid(request = request(signer = mapOf("kind" to "derived", "index" to -1))))
-    assertEquals("signer.slot", invalid(request = request(signer = mapOf("kind" to "imported", "slot" to 8))))
-    assertEquals("signer", invalid(request = request(signer = "derived")))
+    assertEquals("walletId", invalid(request = request(walletId = -1)))
+    assertEquals("walletId", invalid(request = request(walletId = 4_294_967_296.0)))
+    assertEquals("walletId", invalid(request = request(walletId = 1.5)))
+    assertEquals("walletId", invalid(request = request(walletId = "0")))
+    assertEquals("walletId", invalid(request = request(walletId = mapOf("kind" to "derived", "index" to 0))))
     assertEquals("verdict.envelope", invalid(verdicts = listOf(verdict(envelope = "not base64!"))))
     assertEquals("verdict.requestHash", invalid(verdicts = listOf(verdict(requestHash = "ab"))))
     assertEquals("verdict.minBlock", invalid(verdicts = listOf(verdict(minBlock = "-1"))))
@@ -153,7 +159,7 @@ class SignInputParserTest {
   private val safe = "0x" + "33".repeat(20)
 
   private fun vaultRequest(kind: String, key: String, body: Any?) = mapOf(
-    "kind" to kind, "signer" to mapOf("kind" to "derived", "index" to 0), "chainId" to "84532", key to body,
+    "kind" to kind, "walletId" to 0, "chainId" to "84532", key to body,
   )
 
   private fun safeTxBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =

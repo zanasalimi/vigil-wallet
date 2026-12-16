@@ -29,6 +29,12 @@ import app.vigil.signer.core.RecoveredBook
 import app.vigil.signer.core.RecoveredVaultData
 import app.vigil.signer.core.ReleaseTicket
 import app.vigil.signer.core.VaultKey
+import app.vigil.signer.core.WalletChangeData
+import app.vigil.signer.core.WalletChangeSetData
+import app.vigil.signer.core.WalletCore
+import app.vigil.signer.core.WalletImportedData
+import app.vigil.signer.core.WalletReconciledData
+import app.vigil.signer.core.WalletRemovedData
 import app.vigil.signer.core.VerdictData
 import app.vigil.signer.core.PairingSettings
 import app.vigil.signer.core.PlannedVault
@@ -102,7 +108,7 @@ private val params = KdfParams(1024u, 1u, 1u.toUByte())
 /** Only the calls these flows make are real; the rest fail loudly if a flow strays into them. */
 private class FakeSession(
   private val letter: SlotLetter,
-  private val onBackup: (file: ByteArray?, store: ByteArray) -> BackupWritten = { _, _ -> BackupWritten(ByteArray(0), ByteArray(0)) },
+  private val onBackup: (file: ByteArray?, store: ByteArray, wallets: ByteArray) -> BackupWritten = { _, _, _ -> BackupWritten(ByteArray(0), ByteArray(0)) },
   private val onSealOther: (ByteArray) -> SealedPersona = { SealedPersona(ByteArray(0), ByteArray(0)) },
   private val onClearOther: () -> SealedPersona = { SealedPersona(ByteArray(0), ByteArray(0)) },
   private val onChange: (ByteArray, ByteArray) -> ByteArray = { _, _ -> ByteArray(0) },
@@ -119,8 +125,9 @@ private class FakeSession(
     params: KdfParams,
     file: ByteArray?,
     store: ByteArray,
+    wallets: ByteArray,
     hardware: HardwareDevice,
-  ) = onBackup(file, store)
+  ) = onBackup(file, store, wallets)
 
   override fun sealOther(current: ByteArray?, newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): SealedPersona {
     currents += current?.let(::String)
@@ -137,7 +144,18 @@ private class FakeSession(
     return onChange(newPassword, otherSlot)
   }
 
-  override fun address(index: UInt): String = error("unused")
+  override fun walletListCreate(book: ByteArray, restored: ByteArray?): WalletReconciledData = error("unused")
+  override fun walletListReconcile(list: ByteArray, book: ByteArray): WalletReconciledData = error("unused")
+  override fun walletListAddOwner(list: ByteArray, index: UInt): WalletChangeSetData = error("unused")
+  override fun walletAddresses(list: ByteArray): List<String> = error("unused")
+  override fun walletAddDerived(list: ByteArray, name: String): WalletChangeData = error("unused")
+  override fun walletAddWatch(list: ByteArray, address: String, name: String): WalletChangeData = error("unused")
+  override fun walletImportPreview(list: ByteArray, privateKey: ByteArray): String = error("unused")
+  override fun walletImport(list: ByteArray, privateKey: ByteArray, name: String): WalletImportedData = error("unused")
+  override fun walletRemove(list: ByteArray, book: ByteArray, id: UInt, password: ByteArray?, hardware: HardwareDevice): WalletRemovedData =
+    error("unused")
+  override fun walletDiscoveryAddresses(list: ByteArray): List<String> = error("unused")
+  override fun walletDiscover(list: ByteArray, book: ByteArray, activity: List<Boolean>): WalletChangeSetData = error("unused")
 
   override fun reservesAccountZero(): Boolean = error("unused")
   override fun reserveAccountZero(guardian: String): ByteArray? = error("unused")
@@ -151,7 +169,7 @@ private class FakeSession(
 
   override fun decoyAddress(index: UInt): String = error("unused")
 
-  override fun beginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings): CorePairing = error("unused")
+  override fun beginMain(wallets: ByteArray, wallet: UInt, label: String, ownerName: String, settings: PairingSettings): CorePairing = error("unused")
 
   override fun beginGuardian(label: String, book: ByteArray, usedOnChain: List<Boolean>): CorePairing = error("unused")
 
@@ -179,7 +197,7 @@ private class FakeSession(
   override fun guardianRelease(book: ByteArray, ticket: ReleaseTicket, chainId: ULong, replace: VaultRequest.ReplaceGuardian?): GuardianRequest =
     error("unused")
 
-  override fun guardianSweep(book: ByteArray, vault: VaultKey, toAccount: UInt, balance: String, fee: FeeFields): GuardianRequest =
+  override fun guardianSweep(book: ByteArray, vault: VaultKey, wallets: ByteArray, toWallet: UInt, balance: String, fee: FeeFields): GuardianRequest =
     error("unused")
 
   override fun guardianPrepare(request: GuardianRequest, verdicts: List<VerdictData>, context: ContextData): Prepared = error("unused")
@@ -204,13 +222,13 @@ private class FakeSession(
 
   override fun planVault(chainId: ULong, owner: String, guardian: String, cooldownSecs: UInt, salt: ByteArray): PlannedVault = error("unused")
 
-  override fun prepare(input: SignInput): Prepared = error("unused")
+  override fun prepare(input: SignInput, wallets: ByteArray): Prepared = error("unused")
 
   override fun intentOptions(input: SignInput, from: String): List<IntentChip>? = error("unused")
 
   override fun compareChoice(input: SignInput, from: String, chipId: String): ChoiceResult = error("unused")
 
-  override fun sign(input: SignInput, confirmDigest: ByteArray, confirmation: Confirmation, hardware: HardwareDevice): ByteArray =
+  override fun sign(input: SignInput, wallets: ByteArray, confirmDigest: ByteArray, confirmation: Confirmation, hardware: HardwareDevice): ByteArray =
     error("unused")
 
   override fun storeOpen(sealed: ByteArray): ByteArray = error("unused")
@@ -253,6 +271,8 @@ private class FakeCore(private val settable: (String) -> Boolean = { it.length >
   override fun normalisePassword(text: String): ByteArray = text.toByteArray()
 
   override val book: BookCore get() = error("unused")
+
+  override val wallets: WalletCore get() = error("unused")
 
   override val attempts: AttemptCore get() = error("unused")
 
@@ -361,11 +381,11 @@ class WalletFlowsTest {
   fun `the first backup passes no file and stores the file with the slot`() {
     provision()
     var received: Pair<ByteArray?, ByteArray>? = null
-    val session = FakeSession(SlotLetter.A, onBackup = { file, store ->
+    val session = FakeSession(SlotLetter.A, onBackup = { file, store, _ ->
       received = file to store
       BackupWritten(ByteArray(5) { 9 }, ByteArray(8) { 7 })
     })
-    flows.sealBackup(session, ByteArray(14), params, NoHardware)
+    flows.sealBackup(session, ByteArray(14), params, LIST, NoHardware)
     assertNull(received?.first)
     assertArrayEquals(ByteArray(8) { 3 }, received?.second)
     assertArrayEquals(ByteArray(5) { 9 }, vault.backupFile())
@@ -374,15 +394,27 @@ class WalletFlowsTest {
   }
 
   @Test
+  fun `the backup carries the stored wallet list`() {
+    provision()
+    var received: ByteArray? = null
+    val session = FakeSession(SlotLetter.A, onBackup = { _, _, wallets ->
+      received = wallets
+      BackupWritten(ByteArray(5) { 9 }, ByteArray(8) { 7 })
+    })
+    flows.sealBackup(session, ByteArray(14), params, LIST, NoHardware)
+    assertArrayEquals(LIST, received)
+  }
+
+  @Test
   fun `a later backup passes the existing file and the slot's own store`() {
     provision()
     vault.writeSlotAndBackup(SlotLetter.A, ByteArray(8) { 1 }, ByteArray(5) { 9 })
     var received: Pair<ByteArray?, ByteArray>? = null
-    val session = FakeSession(SlotLetter.B, onBackup = { file, store ->
+    val session = FakeSession(SlotLetter.B, onBackup = { file, store, _ ->
       received = file to store
       BackupWritten(ByteArray(6) { 8 }, ByteArray(8) { 6 })
     })
-    flows.sealBackup(session, ByteArray(14), params, NoHardware)
+    flows.sealBackup(session, ByteArray(14), params, LIST, NoHardware)
     assertArrayEquals(ByteArray(5) { 9 }, received?.first)
     assertArrayEquals(ByteArray(8) { 4 }, received?.second)
     assertArrayEquals(ByteArray(6) { 8 }, vault.backupFile())
@@ -393,8 +425,8 @@ class WalletFlowsTest {
   @Test
   fun `a refused backup leaves the stored slot and file as they were`() {
     provision()
-    val session = FakeSession(SlotLetter.A, onBackup = { _, _ -> throw KeyFailure(KeyFailureCode.PassphraseInUse) })
-    val failure = assertThrows(KeyFailure::class.java) { flows.sealBackup(session, ByteArray(14), params, NoHardware) }
+    val session = FakeSession(SlotLetter.A, onBackup = { _, _, _ -> throw KeyFailure(KeyFailureCode.PassphraseInUse) })
+    val failure = assertThrows(KeyFailure::class.java) { flows.sealBackup(session, ByteArray(14), params, LIST, NoHardware) }
     assertEquals(KeyFailureCode.PassphraseInUse, failure.code)
     assertNull(vault.backupFile())
     assertArrayEquals(ByteArray(8) { 1 }, vault.slots().first)
@@ -570,3 +602,5 @@ class WalletFlowsTest {
     assertTrue(core.opened.all { it.closed })
   }
 }
+
+private val LIST = ByteArray(1040) { 4 }

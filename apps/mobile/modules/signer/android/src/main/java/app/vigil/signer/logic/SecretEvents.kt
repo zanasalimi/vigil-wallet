@@ -21,7 +21,14 @@ enum class SecretPurpose(val wire: String) {
    * the save that follows; the page draws the meter from the score the field reports.
    */
   BackupFile("backup_file"),
+
+  /** A private key to import, typed or pasted into a native window. */
+  ImportKey("import_key"),
   ;
+
+  /** Only a key is long enough to need the clipboard; a password never goes through it. */
+  val allowsPaste: Boolean
+    get() = this == ImportKey
 
   /** The steps where a new password is chosen show the rule lines and the strength meter. */
   val choosesPassword: Boolean

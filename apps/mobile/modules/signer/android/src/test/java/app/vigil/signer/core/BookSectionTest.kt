@@ -105,4 +105,52 @@ class BookSectionTest {
     assertTrue(BookSection.guardianWordsChecked(checked))
     assertEquals(stored.size, checked.size)
   }
+
+  private val list = ByteArray(BookSection.WALLET_LIST_BYTES) { (it % 251).toByte() }
+
+  @Test
+  fun `a section with no wallet list reads as absent`() {
+    assertTrue(BookSection.wallets(null) is BookSection.StoredWallets.Absent)
+    assertTrue(BookSection.wallets(document(null)) is BookSection.StoredWallets.Absent)
+    assertTrue(BookSection.wallets(BookSection.write(document(null), byteArrayOf(1), inserts = "")) is BookSection.StoredWallets.Absent)
+  }
+
+  @Test
+  fun `the wallet list is written with the book and read back`() {
+    val written = BookSection.write(document(null), byteArrayOf(1), inserts = "", wallets = list)
+    assertArrayEquals(list, (BookSection.wallets(written) as BookSection.StoredWallets.List).bytes)
+    assertArrayEquals(byteArrayOf(1), (BookSection.read(written) as BookSection.Stored.Book).book)
+  }
+
+  @Test
+  fun `a write about something else keeps the stored wallet list`() {
+    val first = BookSection.write(document(null), byteArrayOf(1), inserts = "", wallets = list)
+    val second = BookSection.write(first, byteArrayOf(2, 2), inserts = "QUJD")
+    assertArrayEquals(list, (BookSection.wallets(second) as BookSection.StoredWallets.List).bytes)
+    assertEquals(first.size, BookSection.write(first, byteArrayOf(9), inserts = "").size)
+  }
+
+  @Test
+  fun `a list of the wrong size or text that is not base64 is unreadable`() {
+    val short = JSONObject().put("book", "AA==").put("wallets", "AAAA")
+    assertTrue(BookSection.wallets(document(short)) is BookSection.StoredWallets.Unreadable)
+    val text = JSONObject().put("book", "AA==").put("wallets", "not base64!")
+    assertTrue(BookSection.wallets(document(text)) is BookSection.StoredWallets.Unreadable)
+    val number = JSONObject().put("book", "AA==").put("wallets", 5)
+    assertTrue(BookSection.wallets(document(number)) is BookSection.StoredWallets.Unreadable)
+  }
+
+  @Test
+  fun `a list of the wrong size is never written`() {
+    assertThrows(BookFailure::class.java) { BookSection.write(document(null), byteArrayOf(1), inserts = "", wallets = ByteArray(3)) }
+  }
+
+  @Test
+  fun `the app cannot replace or drop the wallet list`() {
+    val stored = BookSection.write(document(null), byteArrayOf(5), inserts = "", wallets = list)
+    val forged = JSONObject().put("v", 1).put("native", JSONObject().put("book", "AA==").put("wallets", "AAAA")).toString().toByteArray()
+    assertArrayEquals(list, (BookSection.wallets(BookSection.carryOver(stored, forged)) as BookSection.StoredWallets.List).bytes)
+    val bare = JSONObject().put("v", 1).toString().toByteArray()
+    assertArrayEquals(list, (BookSection.wallets(BookSection.carryOver(stored, bare)) as BookSection.StoredWallets.List).bytes)
+  }
 }

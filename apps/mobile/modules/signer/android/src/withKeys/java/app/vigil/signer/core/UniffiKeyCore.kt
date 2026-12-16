@@ -103,7 +103,11 @@ import uniffi.vigil_core_ffi.OpenedBackup as FfiBackup
 import uniffi.vigil_core_ffi.Prepared as FfiPrepared
 import uniffi.vigil_core_ffi.Seed as FfiSeed
 import uniffi.vigil_core_ffi.Session as FfiSession
-import uniffi.vigil_core_ffi.Signer as FfiSigner
+import uniffi.vigil_core_ffi.WalletEntry as FfiWalletEntry
+import uniffi.vigil_core_ffi.WalletException
+import uniffi.vigil_core_ffi.WalletKind as FfiWalletKind
+import uniffi.vigil_core_ffi.WalletReconciled as FfiWalletReconciled
+import uniffi.vigil_core_ffi.Reconciled as FfiReconciled
 import uniffi.vigil_core_ffi.UnlockException
 import uniffi.vigil_core_ffi.VerifyException
 import uniffi.vigil_core_ffi.FilterEntry as FfiFilterEntry
@@ -166,6 +170,8 @@ class UniffiKeyCore : KeyCore {
 
   override val attempts: AttemptCore = UniffiAttemptCore
 
+  override val wallets: WalletCore = UniffiWalletCore
+
   override fun unlockWithKeys(keyA: ByteArray, keyB: ByteArray, slotA: ByteArray, slotB: ByteArray): CoreSession =
     guardUnlock { Opened(uniffi.vigil_core_ffi.unlockWithKeys(keyA, keyB, slotA, slotB)) }
 
@@ -192,6 +198,8 @@ class UniffiKeyCore : KeyCore {
     }
 
   private class OpenedFile(val backup: FfiBackup) : CoreBackup {
+    override fun walletList(): ByteArray? = backup.walletList()
+
     override fun close() = backup.close()
   }
 
@@ -244,7 +252,36 @@ class UniffiKeyCore : KeyCore {
 
     override fun slot(): SlotLetter = if (session.slot() == SlotId.A) SlotLetter.A else SlotLetter.B
 
-    override fun address(index: UInt): String = guardKey { session.address(index) }
+    override fun walletListCreate(book: ByteArray, restored: ByteArray?): WalletReconciledData =
+      guardWallet { session.walletListCreate(book, restored).toData() }
+
+    override fun walletListReconcile(list: ByteArray, book: ByteArray): WalletReconciledData =
+      guardWallet { session.walletListReconcile(list, book).toData() }
+
+    override fun walletListAddOwner(list: ByteArray, index: UInt): WalletChangeSetData =
+      guardWallet { session.walletListAddOwner(list, index).let { WalletChangeSetData(it.list, it.added.map(FfiWalletEntry::toData)) } }
+
+    override fun walletAddresses(list: ByteArray): List<String> = guardWallet { session.walletAddresses(list) }
+
+    override fun walletAddDerived(list: ByteArray, name: String): WalletChangeData =
+      guardWallet { session.walletAddDerived(list, name).let { WalletChangeData(it.list, it.entry.toData()) } }
+
+    override fun walletAddWatch(list: ByteArray, address: String, name: String): WalletChangeData =
+      guardWallet { session.walletAddWatch(list, address, name).let { WalletChangeData(it.list, it.entry.toData()) } }
+
+    override fun walletImportPreview(list: ByteArray, privateKey: ByteArray): String =
+      guardWallet { session.walletImportPreview(list, privateKey) }
+
+    override fun walletImport(list: ByteArray, privateKey: ByteArray, name: String): WalletImportedData =
+      guardWallet { session.walletImport(list, privateKey, name).let { WalletImportedData(it.list, it.entry.toData(), it.slotBlob) } }
+
+    override fun walletRemove(list: ByteArray, book: ByteArray, id: UInt, password: ByteArray?, hardware: HardwareDevice): WalletRemovedData =
+      guardWallet { session.walletRemove(list, book, id, password, Binding(hardware)).let { WalletRemovedData(it.reconciled.toData(), it.slotBlob) } }
+
+    override fun walletDiscoveryAddresses(list: ByteArray): List<String> = guardWallet { session.walletDiscoveryAddresses(list) }
+
+    override fun walletDiscover(list: ByteArray, book: ByteArray, activity: List<Boolean>): WalletChangeSetData =
+      guardWallet { session.walletDiscover(list, book, activity).let { WalletChangeSetData(it.list, it.added.map(FfiWalletEntry::toData)) } }
 
     override fun updateFilter(installSalt: ByteArray, filter: ByteArray, previousInserts: ByteArray, own: List<FilterEntry>): FilterUpdate =
       guardKey {
@@ -262,9 +299,9 @@ class UniffiKeyCore : KeyCore {
 
     override fun guardianAddress(key: GuardianKeyRef): String = guardKey { session.guardianAddress(key.toFfi()) }
 
-    override fun beginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings): CorePairing =
+    override fun beginMain(wallets: ByteArray, wallet: UInt, label: String, ownerName: String, settings: PairingSettings): CorePairing =
       guardPair {
-        Exchange(Pairing.beginMain(session, account, label, ownerName, PairParams(settings.chainId, settings.cooldownSecs, settings.expirationSecs)), session)
+        Exchange(Pairing.beginMain(session, wallets, wallet, label, ownerName, PairParams(settings.chainId, settings.cooldownSecs, settings.expirationSecs)), session)
       }
 
     override fun beginGuardian(label: String, book: ByteArray, usedOnChain: List<Boolean>): CorePairing =
@@ -324,8 +361,8 @@ class UniffiKeyCore : KeyCore {
         Built(session.guardianRelease(book, (ticket as Ticket).ticket, admin))
       }
 
-    override fun guardianSweep(book: ByteArray, vault: VaultKey, toAccount: UInt, balance: String, fee: FeeFields): GuardianRequest =
-      guardGuardian { Built(session.guardianSweep(book, vault.toFfi(), toAccount, balance, fee.toFfi())) }
+    override fun guardianSweep(book: ByteArray, vault: VaultKey, wallets: ByteArray, toWallet: UInt, balance: String, fee: FeeFields): GuardianRequest =
+      guardGuardian { Built(session.guardianSweep(book, vault.toFfi(), wallets, toWallet, balance, fee.toFfi())) }
 
     override fun guardianPrepare(request: GuardianRequest, verdicts: List<VerdictData>, context: ContextData): Prepared =
       guardSign {
@@ -379,11 +416,11 @@ class UniffiKeyCore : KeyCore {
         throw SignFailure(SignFailureCode.Refused)
       }
 
-    override fun prepare(input: SignInput): Prepared =
+    override fun prepare(input: SignInput, wallets: ByteArray): Prepared =
       guardSign {
         val request = input.request(::minted)
         try {
-          session.prepare(request, input.verdicts.toFfi(), input.context.toFfi(input.vaults)).let { toPrepared(it, input.context) }
+          session.prepare(request, input.verdicts.toFfi(), input.context.toFfi(input.vaults), wallets).let { toPrepared(it, input.context) }
         } finally {
           request.finish(input)
         }
@@ -419,6 +456,7 @@ class UniffiKeyCore : KeyCore {
 
     override fun sign(
       input: SignInput,
+      wallets: ByteArray,
       confirmDigest: ByteArray,
       confirmation: Confirmation,
       hardware: HardwareDevice,
@@ -430,7 +468,7 @@ class UniffiKeyCore : KeyCore {
         }
         val request = input.request(::minted)
         try {
-          session.sign(request, input.verdicts.toFfi(), input.context.toFfi(input.vaults), confirmDigest, ffiConfirmation, Binding(hardware))
+          session.sign(request, input.verdicts.toFfi(), input.context.toFfi(input.vaults), wallets, confirmDigest, ffiConfirmation, Binding(hardware))
         } finally {
           request.finish(input)
         }
@@ -458,11 +496,12 @@ class UniffiKeyCore : KeyCore {
       params: KdfParams,
       file: ByteArray?,
       store: ByteArray,
+      wallets: ByteArray,
       hardware: HardwareDevice,
     ): BackupWritten =
       guardKey {
         session.backupSeal(
-          passphrase, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism), file, store, Binding(hardware),
+          passphrase, FfiKdfParams(params.memoryKib, params.iterations, params.parallelism), file, store, wallets, Binding(hardware),
         ).let { BackupWritten(it.file, it.slotBlob) }
       }
 
@@ -483,6 +522,54 @@ class UniffiKeyCore : KeyCore {
       session.close()
     }
   }
+}
+
+private inline fun <T> guardWallet(block: () -> T): T =
+  try {
+    block()
+  } catch (error: WalletException) {
+    throw WalletFailure(codeOf(error, WalletFailureCode.entries, WalletFailureCode.Internal))
+  }
+
+private fun FfiWalletKind.toData(): WalletKindData =
+  when (this) {
+    is FfiWalletKind.Derived -> WalletKindData.Derived(index)
+    is FfiWalletKind.Imported -> WalletKindData.Imported(slot)
+    FfiWalletKind.Watch -> WalletKindData.Watch
+  }
+
+private fun FfiWalletEntry.toData(): WalletEntryData = WalletEntryData(id, kind.toData(), name, address, canSign)
+
+private fun FfiReconciled.toData(): ReconciledData =
+  when (this) {
+    is FfiReconciled.ImportListed -> ReconciledData.ImportListed(id, slot)
+    is FfiReconciled.OwnerListed -> ReconciledData.OwnerListed(id, index)
+    is FfiReconciled.BecameGuardian -> ReconciledData.BecameGuardian(id, name)
+    is FfiReconciled.Unlisted -> ReconciledData.Unlisted(kind.toData())
+  }
+
+private fun FfiWalletReconciled.toData(): WalletReconciledData = WalletReconciledData(list, changes.map { it.toData() }, unlisted.toInt())
+
+/** The wallet list's pure functions, mapped onto the generated free functions. */
+private object UniffiWalletCore : WalletCore {
+  override fun maxWallets(): Int = uniffi.vigil_core_ffi.maxWallets().toInt()
+
+  override fun view(list: ByteArray): WalletListViewData =
+    guardWallet {
+      uniffi.vigil_core_ffi.walletListView(list).let {
+        WalletListViewData(it.entries.map(FfiWalletEntry::toData), it.firstIndex, it.nextIndex, it.full, it.keysExhausted, it.discoveryPending, it.backupStale)
+      }
+    }
+
+  override fun nameCheck(list: ByteArray, name: String, renaming: UInt?): String =
+    guardWallet { uniffi.vigil_core_ffi.walletNameCheck(list, name, renaming) }
+
+  override fun rename(list: ByteArray, id: UInt, name: String): ByteArray =
+    guardWallet { uniffi.vigil_core_ffi.walletListRename(list, id, name) }
+
+  override fun markBackedUp(list: ByteArray): ByteArray = guardWallet { uniffi.vigil_core_ffi.walletListMarkBackedUp(list) }
+
+  override fun padAddress(position: Int): String = uniffi.vigil_core_ffi.padWalletAddress(position.toUByte())
 }
 
 private inline fun <T> guardKey(block: () -> T): T =
@@ -585,25 +672,19 @@ private val EARLIER_NAMES = mapOf("WrongPin" to "WrongPassword", "InvalidPin" to
 
 private fun wire(code: ReasonCode): String = code.name.lowercase()
 
-private fun SignInput.signerRef(): FfiSigner =
-  when (val s = signer) {
-    is SignerRef.Derived -> FfiSigner.Derived(s.index)
-    is SignerRef.Imported -> FfiSigner.Imported(s.slot)
-  }
-
 private fun SignInput.request(replacement: (ULong, VaultRequest.ReplaceGuardian) -> FfiReplaceGuardian): SignRequest =
   when (kind) {
-    RequestKind.Transaction -> SignRequest.Transaction(signerRef(), chainId, payload)
-    RequestKind.PersonalMessage -> SignRequest.PersonalMessage(signerRef(), chainId, payload)
-    RequestKind.TypedData -> SignRequest.TypedData(signerRef(), chainId, payload)
+    RequestKind.Transaction -> SignRequest.Transaction(wallet, chainId, payload)
+    RequestKind.PersonalMessage -> SignRequest.PersonalMessage(wallet, chainId, payload)
+    RequestKind.TypedData -> SignRequest.TypedData(wallet, chainId, payload)
     RequestKind.SafeTx -> {
       val tx = vault as? VaultRequest.Safe ?: throw SignFailure(SignFailureCode.Refused)
-      SignRequest.SafeTx(signerRef(), tx.toFfi(chainId), null)
+      SignRequest.SafeTx(wallet, tx.toFfi(chainId), null)
     }
     RequestKind.VaultCreate -> {
       val create = vault as? VaultRequest.Create ?: throw SignFailure(SignFailureCode.Refused)
       SignRequest.VaultCreate(
-        signerRef(),
+        wallet,
         FfiVaultParams(chainId, create.owner, create.guardian, create.cooldownSecs, create.salt),
         create.nonce,
         create.maxFeePerGas,
@@ -614,7 +695,7 @@ private fun SignInput.request(replacement: (ULong, VaultRequest.ReplaceGuardian)
     RequestKind.ReplaceGuardian -> {
       val replace = vault as? VaultRequest.ReplaceGuardian ?: throw SignFailure(SignFailureCode.Refused)
       val built = replacement(chainId, replace)
-      SignRequest.SafeTx(signerRef(), built.tx, built.ticket)
+      SignRequest.SafeTx(wallet, built.tx, built.ticket)
     }
   }
 
@@ -946,7 +1027,8 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
       SummaryKind.TYPED_DATA -> RequestKind.TypedData
     },
     requester = (summary.requester as? Requester.Dapp)?.domain,
-    from = summary.from,
+    from = summary.from.address,
+    fromName = summary.from.name,
     chainId = summary.chainId,
     chainName = summary.chainName,
     lines = lines,

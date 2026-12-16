@@ -32,6 +32,10 @@ object BookSection {
   private const val BOOK = "book"
   private const val INSERTS = "filterInserts"
   private const val WORDS = "guardianWordsChecked"
+  private const val WALLETS = "wallets"
+
+  /** The wallet list has one size whatever it holds, which is what the core's encoding gives. */
+  const val WALLET_LIST_BYTES = 1040
 
   /** What the native section of a document holds. */
   sealed interface Stored {
@@ -44,6 +48,16 @@ object BookSection {
 
     /** A section that exists but cannot be read. Writing over it would drop every pairing. */
     data object Unreadable : Stored
+  }
+
+  /** What the native section holds as the wallet list. */
+  sealed interface StoredWallets {
+    data object Absent : StoredWallets
+
+    class List(val bytes: ByteArray) : StoredWallets
+
+    /** Present but not a list of the fixed size. It is never overwritten: that could drop imported wallets. */
+    data object Unreadable : StoredWallets
   }
 
   /** The book behind a four-byte length, padded with zeros to [FRAME_BYTES]. */
@@ -77,15 +91,30 @@ object BookSection {
     return unframe(frame)?.let { Stored.Book(it) } ?: Stored.Unreadable
   }
 
-  /** [document] with its native section replaced by [book], the [inserts] and the words check it had. */
-  fun write(document: ByteArray?, book: ByteArray, inserts: String): ByteArray {
+  fun wallets(document: ByteArray?): StoredWallets {
+    val section = parse(document)?.opt(KEY) as? JSONObject ?: return StoredWallets.Absent
+    if (!section.has(WALLETS)) return StoredWallets.Absent
+    val text = section.opt(WALLETS) as? String ?: return StoredWallets.Unreadable
+    val bytes = Encoding.base64(text) ?: return StoredWallets.Unreadable
+    return if (bytes.size == WALLET_LIST_BYTES) StoredWallets.List(bytes) else StoredWallets.Unreadable
+  }
+
+  /**
+   * [document] with its native section replaced by [book], the [inserts], the words check it had and the wallet
+   * list. A null [wallets] keeps the list the document holds, so a write about something else never touches it.
+   */
+  fun write(document: ByteArray?, book: ByteArray, inserts: String, wallets: ByteArray? = null): ByteArray {
     // The store starts as an empty map; the app's own reader takes the version tag as its sign of a document it wrote.
     val root = parse(document) ?: JSONObject().put("v", 1)
-    val checked = (root.opt(KEY) as? JSONObject)?.opt(WORDS) as? String
+    val previous = root.opt(KEY) as? JSONObject
+    val checked = previous?.opt(WORDS) as? String
+    if (wallets != null && wallets.size != WALLET_LIST_BYTES) throw BookFailure(BookFailureCode.Unreadable)
+    val list = wallets?.let(Encoding::toBase64) ?: previous?.opt(WALLETS) as? String
     val section = JSONObject()
       .put(BOOK, Encoding.toBase64(frame(book)))
       .put(INSERTS, inserts)
       .put(WORDS, checked ?: "0".repeat(CHECKED_DIGITS))
+    if (list != null) section.put(WALLETS, list)
     return root.put(KEY, section).toString().toByteArray(Charsets.UTF_8)
   }
 

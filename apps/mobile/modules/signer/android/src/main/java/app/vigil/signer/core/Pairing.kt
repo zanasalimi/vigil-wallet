@@ -12,6 +12,8 @@ enum class PairFailureCode {
   OwnedFull, GuardingFull, AlreadyPaired, SelfGuarding, NoMatchingKey, KeysExhausted, NotPaired,
   // Too many guardian replacements were signed for one Safe step and none has run.
   AttemptsExhausted,
+  // The wallet list has no room for the owner wallet a recovered vault needs.
+  WalletsFull,
 }
 
 class PairFailure(val code: PairFailureCode) : Exception(code.name)

@@ -31,6 +31,13 @@ private class MemoryBook(var book: ByteArray) : BookStore {
 }
 
 private val STORED = byteArrayOf(1)
+private val LIST = byteArrayOf(2)
+
+private fun lookup(vararg accounts: Pair<UInt, UInt>) = object : WalletLookup {
+  override fun list(): ByteArray = LIST
+
+  override fun walletOfAccount(index: UInt): UInt? = accounts.toMap()[index]
+}
 private val NEXT = byteArrayOf(2)
 private val OWNER_ID = ByteArray(32) { 3 }
 private val GUARDIAN_ID = ByteArray(32) { 4 }
@@ -166,7 +173,7 @@ class BookFlowTest {
       }
     }
     val flow = BookFlow(Core(view()).book, session { name, _ -> if (name == "beginMain") exchange else error(name) }, store)
-    flow.beginMain(2u, "This phone", "Sam", SETTINGS)
+    flow.beginMain(LIST, 2u, "This phone", "Sam", SETTINGS)
     var shown: String? = null
     val id = flow.compare { shown = it; true }
     assertEquals("123456", shown)
@@ -188,7 +195,7 @@ class BookFlowTest {
       }
     }
     val flow = BookFlow(Core(view()).book, session { _, _ -> exchange }, store)
-    flow.beginMain(2u, "This phone", "Sam", SETTINGS)
+    flow.beginMain(LIST, 2u, "This phone", "Sam", SETTINGS)
     assertNull(flow.compare { false })
     assertEquals(0, store.writes)
   }
@@ -407,14 +414,23 @@ class BookFlowTest {
         error(name)
       }
     }, MemoryBook(STORED))
-    flow.beginReplacement(VAULT, "New phone")
-    assertEquals(listOf<Any?>(5, "New phone", "Sam", SETTINGS), begun)
+    flow.beginReplacement(VAULT, "New phone", lookup(5u to 9u))
+    assertEquals(listOf<Any?>(9, "New phone", "Sam", SETTINGS), begun?.drop(1))
+    assertArrayEquals(LIST, begun?.get(0) as ByteArray)
+  }
+
+  @Test
+  fun `a replacement for an account no wallet holds is refused`() {
+    val core = Core(view(held(VaultRole.Owner), pairings = listOf(pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN, account = 5u))))
+    val flow = BookFlow(core.book, session(), MemoryBook(STORED))
+    val failure = assertThrows(PairFailure::class.java) { flow.beginReplacement(VAULT, "New phone", lookup(6u to 9u)) }
+    assertEquals(PairFailureCode.NotAvailable, failure.code)
   }
 
   @Test
   fun `a vault not yet checked on chain cannot get a replacement guardian`() {
     val flow = BookFlow(Core(view(held(VaultRole.Owner, PinStatus.Provisional))).book, session(), MemoryBook(STORED))
-    val failure = assertThrows(PairFailure::class.java) { flow.beginReplacement(VAULT, "New phone") }
+    val failure = assertThrows(PairFailure::class.java) { flow.beginReplacement(VAULT, "New phone", lookup(5u to 9u)) }
     assertEquals(PairFailureCode.NotAvailable, failure.code)
   }
 

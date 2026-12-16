@@ -7,6 +7,15 @@ interface BookStore {
   fun write(book: ByteArray)
 }
 
+/** The stored wallet list, as far as a pairing needs it. */
+interface WalletLookup {
+  /** The stored list, or throws [PairFailure] with `NotAvailable` when it cannot be read. */
+  fun list(): ByteArray
+
+  /** The id of the derived wallet at account [index], or null. */
+  fun walletOfAccount(index: UInt): UInt?
+}
+
 /**
  * Drives pairings and vault pins for the open persona. Every rule is the core's: this class reads the stored book,
  * hands it to one core transition and stores exactly the bytes that come back. A refused transition stores
@@ -21,9 +30,9 @@ class BookFlow(
 
   fun view(): BookView = core.view(store.read())
 
-  fun beginMain(account: UInt, label: String, ownerName: String, settings: PairingSettings) {
+  fun beginMain(wallets: ByteArray, wallet: UInt, label: String, ownerName: String, settings: PairingSettings) {
     cancel()
-    current = session.beginMain(account, label, ownerName, settings)
+    current = session.beginMain(wallets, wallet, label, ownerName, settings)
   }
 
   /** [usedOnChain] answers, for each guardian key, whether its address has a nonce or a balance. */
@@ -36,13 +45,14 @@ class BookFlow(
    * Owner: pairs the guardian that is to take over [vault]. The account and the settings are those of the pairing
    * that holds it, which the app cannot change, so the new guardian is paired for the same vault terms.
    */
-  fun beginReplacement(vault: VaultKey, label: String) {
+  fun beginReplacement(vault: VaultKey, label: String, wallets: WalletLookup) {
     val view = view()
     val held = view.vault(vault)
     if (held == null || held.role != VaultRole.Owner || held.state != PinStatus.Checked) throw PairFailure(PairFailureCode.NotAvailable)
     val pairing = view.pairing(held.pairing) ?: throw PairFailure(PairFailureCode.NotAvailable)
     val account = (pairing.key as? PairKeyRef.Account)?.index ?: throw PairFailure(PairFailureCode.NotAvailable)
-    beginMain(account, label, pairing.ownerName, pairing.settings)
+    val wallet = wallets.walletOfAccount(account) ?: throw PairFailure(PairFailureCode.NotAvailable)
+    beginMain(wallets.list(), wallet, label, pairing.ownerName, pairing.settings)
   }
 
   fun frames(): List<String> = step { it.frames() }
@@ -205,6 +215,8 @@ class BookFlow(
     reads: List<ByteArray>,
     other: String,
     keepSlot: (ByteArray) -> Unit,
+    /** Stores the new book. The owner's recovery supplies one that lists the owner wallet in the same write. */
+    commit: ((ByteArray) -> Unit)? = null,
     confirm: suspend (String) -> Boolean,
   ): Boolean {
     val book = store.read()
@@ -219,7 +231,7 @@ class BookFlow(
     // The slot is resealed before the pin is stored: a pin without the reservation would let the wallet spend from
     // its own guardian key, while a reservation without the pin is harmless.
     if (result.reserveAccountZero) session.reserveAccountZero(vault.config.guardian)?.let(keepSlot)
-    store.write(result.book)
+    (commit ?: store::write)(result.book)
     return true
   }
 

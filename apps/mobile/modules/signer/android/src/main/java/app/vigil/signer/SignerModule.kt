@@ -21,6 +21,9 @@ import app.vigil.signer.core.VaultKey
 import app.vigil.signer.core.SafeOperationData
 import app.vigil.signer.core.VaultRequest
 import app.vigil.signer.core.VaultPin
+import app.vigil.signer.core.WalletFailure
+import app.vigil.signer.core.WalletFailureCode
+import app.vigil.signer.core.WalletWire
 import app.vigil.signer.core.wire
 import app.vigil.signer.core.SignInputParser
 import app.vigil.signer.flow.SafDocuments
@@ -59,11 +62,12 @@ class SignerModule : Module() {
     // The trust anchor is set here, below JavaScript, before any response is verified.
     // Bundled keys cannot fail to install; if they somehow did, verification reports
     // NoTrustAnchor and every response is treated as unavailable.
-    Events("onDeviceLock")
+    Events("onDeviceLock", "onWalletsChanged")
 
     OnCreate {
       installTrustAnchor(TrustAnchor.Bundled)
       controller.discardIncompleteProvisioning()
+      controller.onWalletsChanged = { dropped -> sendEvent("onWalletsChanged", WalletWire.dropped(dropped)) }
       watchScreenOff()
     }
 
@@ -163,8 +167,6 @@ class SignerModule : Module() {
 
     AsyncFunction("showRecoveryPhrase") Coroutine { -> controller.showRecoveryPhrase() }
 
-    AsyncFunction("address") { index: Int -> controller.address(index) }
-
     // Screens that show balances, addresses, words, codes or a request to approve. Recordings and
     // screenshots are blocked while one is open, which also blanks recents below Android 13.
     Function("setScreenSecure") { secure: Boolean ->
@@ -183,6 +185,78 @@ class SignerModule : Module() {
     AsyncFunction("bookHealth") { pairOutcome { mapOf("status" to controller.bookHealth()) } }
 
     AsyncFunction("reservedAccounts") { controller.reservedAccounts() }
+
+    // Wallets. JavaScript sees ids, names, addresses and kinds; the list itself and every key stay in native code.
+    AsyncFunction("wallets") { -> WalletWire.result(controller.walletsView()) }
+
+    AsyncFunction("checkWalletName") { name: String, renaming: Double? ->
+      walletOutcome {
+        val id = renaming?.let { walletIdOf(it) }
+        mapOf("status" to "ok", "name" to controller.checkWalletName(name, id))
+      }
+    }
+
+    AsyncFunction("addWallet") Coroutine { name: String ->
+      walletOutcome { mapOf("status" to "added", "wallet" to WalletWire.wallet(controller.addWallet(name))) }
+    }
+
+    AsyncFunction("addWatchWallet") Coroutine { address: String, name: String ->
+      walletOutcome { mapOf("status" to "added", "wallet" to WalletWire.wallet(controller.addWatchWallet(address, name))) }
+    }
+
+    AsyncFunction("renameWallet") Coroutine { id: Double, name: String ->
+      walletOutcome {
+        controller.renameWallet(walletIdOf(id), name)
+        mapOf("status" to "renamed")
+      }
+    }
+
+    AsyncFunction("removeWallet") Coroutine { id: Double, pending: Boolean ->
+      try {
+        controller.removeWallet(walletIdOf(id), pending)
+      } catch (invalid: WalletFailure) {
+        WalletWire.status(invalid.code)
+      }
+    }
+
+    AsyncFunction("walletAddressesForRefresh") {
+      try {
+        controller.walletAddressesForRefresh()
+      } catch (failure: WalletFailure) {
+        emptyList()
+      }
+    }
+
+    AsyncFunction("walletDiscoveryAddresses") {
+      try {
+        controller.walletDiscoveryAddresses()
+      } catch (failure: WalletFailure) {
+        null
+      }
+    }
+
+    AsyncFunction("discoverWallets") Coroutine { activity: List<Boolean> ->
+      walletOutcome {
+        mapOf("status" to "done", "added" to controller.discoverWallets(activity).map(WalletWire::wallet))
+      }
+    }
+
+    // The key is typed or pasted into a native window and held here until the name arrives. The handle is all JavaScript gets.
+    AsyncFunction("importKeyBegin") Coroutine { ->
+      when (val outcome = controller.importKeyBegin()) {
+        is SignerController.ImportBegin.Ready -> mapOf("status" to "ready", "handle" to outcome.handle, "address" to outcome.address)
+        is SignerController.ImportBegin.Refused -> mapOf("status" to outcome.status)
+      }
+    }
+
+    AsyncFunction("importKeyCommit") Coroutine { handle: String, name: String ->
+      walletOutcome {
+        val row = controller.importKeyCommit(handle, name)
+        if (row == null) mapOf("status" to "expired") else mapOf("status" to "added", "wallet" to WalletWire.wallet(row))
+      }
+    }
+
+    AsyncFunction("importKeyDiscard") { handle: String -> controller.importKeyDiscard(handle) }
 
     Function("vaultLimits") {
       val (owned, guarded) = controller.vaultLimits()
@@ -203,10 +277,10 @@ class SignerModule : Module() {
     AsyncFunction("guardianKeyAddresses") { controller.guardianKeyAddresses() }
 
     // Only this phone's label, the account and the terms come from the app; the core checks each.
-    AsyncFunction("pairBeginMain") { label: String, account: Int, settings: Map<String, Any?>, ownerName: String ->
+    AsyncFunction("pairBeginMain") { label: String, walletId: Double, settings: Map<String, Any?>, ownerName: String ->
       pairOutcome {
-        val index = account.takeIf { it >= 0 }?.toUInt() ?: throw PairFailure(PairFailureCode.BadParams)
-        controller.pairBeginMain(index, label, ownerName, pairingSettings(settings))
+        val wallet = parsed { SignInputParser.walletId(walletId) }
+        controller.pairBeginMain(wallet, label, ownerName, pairingSettings(settings))
         mapOf("status" to "ok")
       }
     }
@@ -336,11 +410,11 @@ class SignerModule : Module() {
       }
     }
 
-    AsyncFunction("guardianSweep") Coroutine { chainId: String, safe: String, toAccount: Int, balance: String, fee: Map<String, Any?> ->
+    AsyncFunction("guardianSweep") Coroutine { chainId: String, safe: String, toWalletId: Double, balance: String, fee: Map<String, Any?> ->
       pairOutcome {
-        val account = toAccount.takeIf { it >= 0 }?.toUInt() ?: throw PairFailure(PairFailureCode.BadParams)
+        val wallet = parsed { SignInputParser.walletId(toWalletId) }
         val outcome = controller.guardianSweep(
-          VaultKey(releaseChain(chainId), safe), account,
+          VaultKey(releaseChain(chainId), safe), wallet,
           parsed { SignInputParser.amountOf(balance, "balance") }, parsed { SignInputParser.parseFee(fee) },
         )
         guardianMap(outcome)
@@ -635,6 +709,22 @@ class SignerModule : Module() {
 
   private fun pairingIdOf(hex: String): ByteArray =
     Encoding.hex(hex.removePrefix("0x"))?.takeIf { it.size == PAIRING_ID_BYTES } ?: throw PairFailure(PairFailureCode.BadParams)
+
+  /** A wallet call's refusals as statuses. A failure with no sentence of its own is `failed`. */
+  private inline fun walletOutcome(block: () -> Map<String, Any?>): Map<String, Any?> =
+    try {
+      block()
+    } catch (failure: WalletFailure) {
+      mapOf("status" to WalletWire.status(failure.code))
+    } catch (invalid: InvalidSignInput) {
+      mapOf("status" to "unknown")
+    } catch (failure: KeyFailure) {
+      mapOf("status" to if (failure.code == KeyFailureCode.Locked) "locked" else "failed")
+    } catch (failure: java.security.GeneralSecurityException) {
+      mapOf("status" to "failed")
+    }
+
+  private fun walletIdOf(value: Double): UInt = SignInputParser.walletId(value)
 
   private inline fun <T> parsed(block: () -> T): T =
     try {

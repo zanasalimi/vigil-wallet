@@ -68,6 +68,12 @@ internal object Copy {
   const val PASSWORD_GUARDED_TITLE = "Enter your password to confirm"
   const val PASSWORD_GUARDED_BODY = "Changing a vault needs your password, not only a tap."
   const val PASSWORD_FORGET_TITLE = "Enter your password to forget this vault"
+  const val PASSWORD_REMOVE_WALLET_TITLE = "Enter your password to remove this wallet"
+
+  const val IMPORT_KEY_TITLE = "Add a private key"
+  const val IMPORT_KEY_BODY = "Paste or type the key. Vigil keeps it on this phone and clears the clipboard."
+  const val IMPORT_KEY_LABEL = "Private key"
+
   const val PASSWORD_GUARDIAN_WORDS_TITLE = "Enter your password to see your guardian words"
 
   const val DURESS_SECOND_TITLE = "Second password"
@@ -325,6 +331,8 @@ internal object Copy {
     "safe_not_paired" to "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
     "replacement_attempts" to "This guardian change was signed too many times without finishing. Wait for the network to settle, then start again.",
     "account_reserved" to "This account is kept for guarding a vault, so it signs nothing else. Vigil refuses it.",
+    "wallet_not_listed" to "This wallet is not in your list on this phone, so Vigil refuses to sign with it.",
+    "watch_only" to "This wallet is watch-only, so it has no key here to sign with. Vigil refuses it.",
     "not_vault_owner" to "Only the vault's owner account can sign for this vault. Vigil refuses it.",
     "spender_is_eoa" to "The spender is a personal account, not a contract. Real apps use contracts, so Vigil blocks this.",
     "hidden_transfer" to "Part of this sends your assets to a personal account you didn't pick. Vigil blocks it.",

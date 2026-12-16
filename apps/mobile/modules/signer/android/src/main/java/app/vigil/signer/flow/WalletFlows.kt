@@ -45,6 +45,7 @@ class WalletFlows(private val vault: Vault, private val counter: AttemptCounter)
     session: CoreSession,
     passphrase: ByteArray,
     params: KdfParams,
+    wallets: ByteArray,
     hardware: HardwareDevice,
   ) {
     val slot = session.slot()
@@ -54,6 +55,7 @@ class WalletFlows(private val vault: Vault, private val counter: AttemptCounter)
       params,
       vault.backupFile(),
       if (slot == SlotLetter.A) storeA else storeB,
+      wallets,
       hardware,
     )
     vault.writeSlotAndBackup(slot, written.slotBlob, written.file)

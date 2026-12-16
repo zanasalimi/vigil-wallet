@@ -317,7 +317,7 @@ internal class SecretField(
 
   /** One pill: lock icon, the entry and the eye. */
   private inner class Entry(private val hint: String, last: Boolean) {
-    val field = SecretEditText(context)
+    val field = SecretEditText(context, allowPaste = purpose.allowsPaste)
     val pill = LinearLayout(context)
     var errored = false
     private var focused = false
@@ -704,19 +704,26 @@ internal fun PasswordStrength.word(): String =
 
 /**
  * An EditText that will not paste, copy or cut, and offers no selection or insertion menu, so a
- * password never goes through the clipboard in either direction.
+ * password never goes through the clipboard in either direction. A private key is the exception:
+ * 64 characters cannot be typed reliably, so a key field takes a paste and empties the clipboard
+ * as soon as the text is in.
  */
-private class SecretEditText(context: Context) : EditText(context) {
+private class SecretEditText(context: Context, private val allowPaste: Boolean) : EditText(context) {
   var onPasteRefused: () -> Unit = { }
 
   init {
-    isLongClickable = false
+    isLongClickable = allowPaste
     setTextIsSelectable(false)
-    customSelectionActionModeCallback = NoMenu
-    customInsertionActionModeCallback = NoMenu
+    if (!allowPaste) {
+      customSelectionActionModeCallback = NoMenu
+      customInsertionActionModeCallback = NoMenu
+    }
   }
 
   override fun onTextContextMenuItem(id: Int): Boolean {
+    if (allowPaste && (id == android.R.id.paste || id == android.R.id.pasteAsPlainText)) {
+      return super.onTextContextMenuItem(id).also { ClipboardWipe.run(context) }
+    }
     if (id in REFUSED) {
       if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) onPasteRefused()
       return false
