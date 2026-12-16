@@ -1,2 +1,11 @@
+import { SheetBehind } from '../../src/components/SheetBehind';
+import { AppTabs } from '../../src/shell/AppTabs';
+
 // Android and every platform without native tabs use the Material navigation bar.
-export { AppTabs as default } from '../../src/shell/AppTabs';
+export default function TabsLayout() {
+  return (
+    <SheetBehind>
+      <AppTabs />
+    </SheetBehind>
+  );
+}

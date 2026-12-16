@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { BackHandler, StyleSheet, useWindowDimensions } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -12,6 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useLayout } from '../layout/useLayout';
 import { rubber, sheetShouldClose } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
+import { sheetBehind } from '../motion/sheetBehind';
 import { reducedMotionDuration, spring, theme } from '../theme';
 
 const scrim = theme.opacity.scrim;
@@ -50,6 +52,20 @@ export function ModalSheet({ onClosed, children }: ModalSheetProps) {
       offset.value = withSpring(0, spring('smooth'));
     }
   }, []);
+
+  // The screen underneath follows the sheet; it stays put when motion is reduced.
+  useAnimatedReaction(
+    () => (reduceMotion.value ? 0 : 1 - Math.min(1, Math.max(0, offset.value / range))),
+    (open) => {
+      sheetBehind.value = open;
+    },
+  );
+  useEffect(
+    () => () => {
+      sheetBehind.value = 0;
+    },
+    [],
+  );
 
   const dismiss = () => {
     if (leaving.current) return;

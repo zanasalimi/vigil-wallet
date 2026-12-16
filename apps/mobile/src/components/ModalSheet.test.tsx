@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { BackHandler, Pressable, Text } from 'react-native';
 
+import { sheetBehind } from '../motion/sheetBehind';
 import { ModalSheet } from './ModalSheet';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -47,6 +48,17 @@ describe('ModalSheet', () => {
       await jest.advanceTimersByTimeAsync(2000);
     });
     expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it('lowers the screen underneath as the sheet opens and releases it when it closes', async () => {
+    const onClosed = jest.fn();
+    const { unmount } = await render(<Closer onClosed={onClosed} />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2000);
+    });
+    expect(sheetBehind.value).toBeCloseTo(1, 1);
+    await unmount();
+    expect(sheetBehind.value).toBe(0);
   });
 
   it('takes the system Back as a dismissal', async () => {
