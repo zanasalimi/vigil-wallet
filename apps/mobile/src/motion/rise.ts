@@ -211,3 +211,24 @@ export function shrinkOut(values: Pick<ExitAnimationsValues, 'currentWidth'>): L
     },
   };
 }
+
+/** The check that replaces a copy icon lands from 30 percent size and a tilt, as the kit's copy button does. */
+export function stampIn(): LayoutAnimation {
+  'worklet';
+  if (reduceMotion.value) {
+    return {
+      initialValues: { opacity: 0 },
+      animations: { opacity: withTiming(1, { duration: reducedMotionDuration }) },
+    };
+  }
+  return {
+    initialValues: { opacity: 0, transform: [{ scale: 0.3 }, { rotate: '-30deg' }] },
+    animations: {
+      opacity: withTiming(1, { duration: popFadeMs }),
+      transform: [
+        { scale: withSpring(1, spring('bouncy')) },
+        { rotate: withSpring('0deg', spring('bouncy')) },
+      ],
+    },
+  };
+}

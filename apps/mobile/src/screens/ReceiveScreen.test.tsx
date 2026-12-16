@@ -97,6 +97,7 @@ describe('ReceiveScreen', () => {
     await fireEvent.press(screen.getByText('Copy'));
     expect(services.copied).toEqual([testAccount.address]);
     expect(screen.getByText('Address copied')).toBeOnTheScreen();
+    expect(screen.getByText('Copied')).toBeOnTheScreen();
     expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 

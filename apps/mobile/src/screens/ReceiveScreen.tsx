@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { AddressLine } from '../components/AddressText';
 import { AppText } from '../components/AppText';
@@ -13,6 +14,7 @@ import { QrCode } from '../components/QrCode';
 import { Skeleton } from '../components/Skeleton';
 import { Toast } from '../components/Toast';
 import { useSlowOp } from '../components/useSlowOp';
+import { stampIn } from '../motion/rise';
 import { componentCopy } from '../copy/components';
 import { copy } from '../copy/copy';
 import { isBackedUp } from '../store/persona';
@@ -116,12 +118,18 @@ export function ReceiveScreen({
 
             <View style={styles.actions}>
               <Button
-                label={copy.receive.copy}
+                label={copied ? copy.receive.copiedLabel : copy.receive.copy}
                 size="md"
                 width="auto"
                 variant="secondary"
                 icon={
-                  <Icon name="copy" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+                  <Animated.View key={copied ? 'done' : 'ready'} entering={stampIn}>
+                    <Icon
+                      name={copied ? 'check' : 'copy'}
+                      size={theme.size['icon-sm']}
+                      color={theme.color.text.primary}
+                    />
+                  </Animated.View>
                 }
                 testID="receive-copy"
                 onPress={() => {

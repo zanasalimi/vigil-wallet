@@ -56,6 +56,7 @@ export const copy = {
     testModeBody: 'Test funds have no real value.',
     copied: 'Address copied',
     copy: 'Copy',
+    copiedLabel: 'Copied',
     share: 'Share',
     qrLabel: 'QR code for your address',
     gettingAddress: 'Getting your address...',

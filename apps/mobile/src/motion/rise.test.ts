@@ -15,6 +15,7 @@ import {
   riseIn,
   riseOut,
   shrinkOut,
+  stampIn,
 } from './rise';
 
 afterEach(async () => {
@@ -138,5 +139,23 @@ describe('growIn and shrinkOut', () => {
       'opacity',
     ]);
     expect(Object.keys(shrinkOut({ currentWidth: 20 }).animations)).toEqual(['opacity']);
+  });
+});
+
+describe('stampIn', () => {
+  it('drops a confirming icon in from 30 percent size and a tilt on the bouncy spring', () => {
+    const animation = stampIn();
+    expect(animation.initialValues).toEqual({
+      opacity: 0,
+      transform: [{ scale: 0.3 }, { rotate: '-30deg' }],
+    });
+    expect(Object.keys(animation.animations)).toEqual(['opacity', 'transform']);
+  });
+
+  it('only fades under reduced motion', async () => {
+    await act(() => {
+      setReduceMotion(true);
+    });
+    expect(Object.keys(stampIn().animations)).toEqual(['opacity']);
   });
 });
