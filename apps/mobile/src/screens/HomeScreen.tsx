@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, Platform, StyleSheet, View } from 'react-native';
 
 import { useAlerts } from '../alerts/useAlerts';
 import { ActionTile } from '../components/ActionTile';
 import { EmptyState } from '../components/EmptyState';
 import { haptic } from '../components/haptics';
 import { IconButton } from '../components/IconButton';
+import { PullToRefresh } from '../components/PullToRefresh';
 import { Row } from '../components/Row';
 import { Skeleton } from '../components/Skeleton';
 import { UnderlineTabs } from '../components/UnderlineTabs';
@@ -99,6 +100,7 @@ export function HomeScreen({
   const [confirming, setConfirming] = useState<{ row: HomeRow; mode: 'show' | 'hide' } | null>(
     null,
   );
+  const [atTop, setAtTop] = useState(true);
   const [attempt, setAttempt] = useState(0);
   // Rows trail in on the first load only; once they have, a refresh or a tab change shows them at once.
   const [staggering, setStaggering] = useState(true);
@@ -324,34 +326,37 @@ export function HomeScreen({
 
   return (
     <Screen>
-      <FlatList
-        data={tab === 'tokens' && model.loaded && !empty ? rows : []}
-        keyExtractor={(row) => row.key}
-        renderItem={({ item, index }) => (
-          <HomeTokenRow
-            row={item}
-            index={index}
-            stagger={staggering}
-            priceNote={mainnet}
-            onOpen={openRow}
-            onHold={askToHide}
-          />
-        )}
-        ListHeaderComponent={header}
-        ListFooterComponent={footer}
-        contentContainerStyle={[styles.content, { paddingBottom: clearance }]}
-        initialNumToRender={10}
-        windowSize={7}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              void refresh();
-            }}
-            tintColor={theme.color.text.secondary}
-          />
-        }
-      />
+      <PullToRefresh
+        atTop={atTop}
+        refreshing={refreshing}
+        onRefresh={() => {
+          void refresh();
+        }}
+      >
+        <FlatList
+          data={tab === 'tokens' && model.loaded && !empty ? rows : []}
+          keyExtractor={(row) => row.key}
+          renderItem={({ item, index }) => (
+            <HomeTokenRow
+              row={item}
+              index={index}
+              stagger={staggering}
+              priceNote={mainnet}
+              onOpen={openRow}
+              onHold={askToHide}
+            />
+          )}
+          ListHeaderComponent={header}
+          ListFooterComponent={footer}
+          contentContainerStyle={[styles.content, { paddingBottom: clearance }]}
+          initialNumToRender={10}
+          windowSize={7}
+          onScroll={(event) => {
+            setAtTop(event.nativeEvent.contentOffset.y <= 0);
+          }}
+          scrollEventThrottle={16}
+        />
+      </PullToRefresh>
 
       <TokenVisibilitySheet
         visible={confirming !== null}
